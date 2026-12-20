@@ -11,7 +11,7 @@ import {
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import type { ClientSettings, ServerProvider } from "@exodus/contracts/host";
 import {
   BindingId,
@@ -261,7 +261,7 @@ describe("ConnectedExodusComposer projection wiring", () => {
       messages: [],
       runs: [],
       runtimeRequests: [],
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
     mockedConnectedState.threadState = {
       ...EMPTY_ENVIRONMENT_THREAD_STATE,
       status: "live",
@@ -346,7 +346,7 @@ describe("ConnectedExodusComposer projection wiring", () => {
         data: Option.some({
           ...liveThreadProjection,
           ...fields,
-        } as OrchestrationV2ThreadProjection),
+        } as ExecutionThreadProjection),
       });
     expect(
       withProjection({ thread: { ...liveThreadProjection.thread, id: ThreadId.make("other") } }),
@@ -404,7 +404,7 @@ describe("ConnectedExodusComposer projection wiring", () => {
           providerTurns: [{ id: "turn", runAttemptId: "attempt", ordinal: 1, status: "running" }],
           nodes: [],
           ...fields,
-        } as unknown as OrchestrationV2ThreadProjection),
+        } as unknown as ExecutionThreadProjection),
       };
       const { queueState } = deriveConversationQueueStateFromThread({
         target: derivedScratchTarget,

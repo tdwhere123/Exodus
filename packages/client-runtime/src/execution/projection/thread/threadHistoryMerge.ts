@@ -1,9 +1,9 @@
 import type {
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2ThreadHistoryPage,
-  OrchestrationV2ThreadProjection,
+  ExecutionProjectedTurnItem,
+  ExecutionThreadHistoryPage,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
-import { isOrchestrationV2TurnItemVisible } from "@exodus/shared/orchestrationV2Timeline";
+import { isExecutionTurnItemVisible } from "@exodus/shared/executionTimeline";
 
 import { renumberVisibleItems } from "../threadReducer.ts";
 
@@ -26,7 +26,7 @@ export const EMPTY_THREAD_HISTORY_META: ThreadHistoryMeta = {
 };
 
 export function deferredWorkCursor(
-  projection: OrchestrationV2ThreadProjection | null,
+  projection: ExecutionThreadProjection | null,
   anchorId: string,
 ): string | null {
   const anchor = projection?.visibleTurnItems.find((row) => row.sourceItemId === anchorId);
@@ -50,7 +50,7 @@ export function clearActiveHistoryLoading(
   return { ...history, loading: false };
 }
 
-function projectedItemKey(row: OrchestrationV2ProjectedTurnItem): string {
+function projectedItemKey(row: ExecutionProjectedTurnItem): string {
   return JSON.stringify([row.sourceThreadId, row.sourceItemId]);
 }
 
@@ -58,13 +58,13 @@ function projectedItemKey(row: OrchestrationV2ProjectedTurnItem): string {
 // visible row are older than the page start and new page rows sit just
 // before the next row both lists share.
 function interleavePage(
-  current: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
-  page: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  current: ReadonlyArray<ExecutionProjectedTurnItem>,
+  page: ReadonlyArray<ExecutionProjectedTurnItem>,
   pageKeys: ReadonlySet<string>,
-): OrchestrationV2ProjectedTurnItem[] {
+): ExecutionProjectedTurnItem[] {
   const currentIndex = new Map(current.map((row, index) => [projectedItemKey(row), index]));
-  const merged: OrchestrationV2ProjectedTurnItem[] = [];
-  let pending: OrchestrationV2ProjectedTurnItem[] = [];
+  const merged: ExecutionProjectedTurnItem[] = [];
+  let pending: ExecutionProjectedTurnItem[] = [];
   let next = 0;
   const emitCurrentThrough = (end: number) => {
     for (; next < end; next += 1) {
@@ -88,10 +88,10 @@ function interleavePage(
 }
 
 export function mergeOlderHistoryIntoProjection(
-  projection: OrchestrationV2ThreadProjection,
-  olderItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  projection: ExecutionThreadProjection,
+  olderItems: ReadonlyArray<ExecutionProjectedTurnItem>,
   work?: { readonly anchorId: string; readonly nextCursor: string | null },
-): OrchestrationV2ThreadProjection {
+): ExecutionThreadProjection {
   if (olderItems.length === 0 && work === undefined) {
     return projection;
   }
@@ -111,7 +111,7 @@ export function mergeOlderHistoryIntoProjection(
   );
   const turnItemById = new Map(projection.turnItems.map((item) => [String(item.id), item]));
   const pageKeys = new Set<string>();
-  const page: OrchestrationV2ProjectedTurnItem[] = [];
+  const page: ExecutionProjectedTurnItem[] = [];
   for (const pageRow of olderItems) {
     if (
       work &&
@@ -139,7 +139,7 @@ export function mergeOlderHistoryIntoProjection(
             currentItem.type !== "secret_request" &&
             currentItem.type !== "link_request" &&
             currentItem.type !== "user_input_request") ||
-          !isOrchestrationV2TurnItemVisible({
+          !isExecutionTurnItemVisible({
             item: currentItem,
             runs: projection.runs,
             attempts: projection.attempts,
@@ -161,7 +161,7 @@ export function mergeOlderHistoryIntoProjection(
       turnItemById.set(String(row.sourceItemId), row.item);
   }
   if (page.length === 0 && work === undefined) return projection;
-  let visible: OrchestrationV2ProjectedTurnItem[];
+  let visible: ExecutionProjectedTurnItem[];
   if (work && anchor && deferred) {
     let end = start + 1;
     while (end < projection.visibleTurnItems.length) {
@@ -210,10 +210,10 @@ export function mergeOlderHistoryIntoProjection(
 
 /** Merge rows and their subagents together. A live record always wins over history. */
 export function mergeThreadHistoryPage(
-  projection: OrchestrationV2ThreadProjection,
-  page: Pick<OrchestrationV2ThreadHistoryPage, "items" | "subagents">,
+  projection: ExecutionThreadProjection,
+  page: Pick<ExecutionThreadHistoryPage, "items" | "subagents">,
   work?: { readonly anchorId: string; readonly nextCursor: string | null },
-): OrchestrationV2ThreadProjection {
+): ExecutionThreadProjection {
   const merged = mergeOlderHistoryIntoProjection(projection, page.items, work);
   if (!page.subagents?.length) return merged;
   const held = new Set(merged.subagents.map((agent) => agent.id));

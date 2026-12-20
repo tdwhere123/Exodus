@@ -1,7 +1,7 @@
 import type {
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionProjectedTurnItem,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
@@ -23,7 +23,7 @@ export const THREAD_HISTORY_INLINE_WORK_ITEM_LIMIT = 150;
 
 export const OLDER_THREAD_USER_TURN_LIMIT = 20;
 
-export function isConversationHistoryItem(item: Pick<OrchestrationV2TurnItem, "type">): boolean {
+export function isConversationHistoryItem(item: Pick<ExecutionTurnItem, "type">): boolean {
   return !["command_execution", "reasoning", "file_change", "dynamic_tool"].includes(item.type);
 }
 export const THREAD_HISTORY_MAX_RAW_TURNS = 150;
@@ -52,23 +52,23 @@ export type ThreadHistoryCursorPayload = {
 };
 
 type HistoryRow = Pick<
-  OrchestrationV2ProjectedTurnItem,
+  ExecutionProjectedTurnItem,
   "position" | "visibility" | "sourceThreadId" | "sourceItemId"
 > & {
-  readonly item: Pick<OrchestrationV2TurnItem, "type"> & {
+  readonly item: Pick<ExecutionTurnItem, "type"> & {
     readonly id?: string;
     readonly messageId?: string;
     readonly inputIntent?: string;
     readonly createdBy?: string;
     readonly runId?: string | null;
-    readonly status?: OrchestrationV2TurnItem["status"];
+    readonly status?: ExecutionTurnItem["status"];
     readonly parentItemId?: string | null;
     readonly ordinal?: number;
     readonly runStatus?: string | undefined;
     readonly attemptId?: string | null | undefined;
     readonly attemptStatus?: string | null | undefined;
     readonly persistentOutput?: boolean;
-    readonly deferredWork?: OrchestrationV2TurnItem["deferredWork"];
+    readonly deferredWork?: ExecutionTurnItem["deferredWork"];
   };
 };
 /** What a caller that passes only the newest part of a history knows about the rows it left out. */
@@ -78,7 +78,7 @@ export type ThreadHistoryPrefix = {
   readonly startedRuns: ReadonlySet<string>;
 };
 
-export type SelectTimelinePageResult<Row extends HistoryRow = OrchestrationV2ProjectedTurnItem> = {
+export type SelectTimelinePageResult<Row extends HistoryRow = ExecutionProjectedTurnItem> = {
   readonly items: ReadonlyArray<Row>;
   readonly nextCursor: string | null;
   readonly hasMoreHistory: boolean;
@@ -90,7 +90,7 @@ export type SelectTimelinePageResult<Row extends HistoryRow = OrchestrationV2Pro
 };
 
 export type BoundedProjectionResult = {
-  readonly projection: OrchestrationV2ThreadProjection;
+  readonly projection: ExecutionThreadProjection;
   readonly historyCursor: string | null;
   readonly hasMoreHistory: boolean;
   readonly latestLocalTurnOrdinal: number | null;
@@ -115,7 +115,7 @@ export function projectedRowEncodedBytes(row: HistoryRow): number {
 
 /** Charge local items twice because bounded snapshots also include projection.turnItems; inherited rows appear only once. */
 export function projectedRowBoundedSnapshotEncodedBytes(
-  row: OrchestrationV2ProjectedTurnItem,
+  row: ExecutionProjectedTurnItem,
   threadId: ThreadId | string,
 ): number {
   const rowBytes = projectedRowEncodedBytes(row);
@@ -406,10 +406,10 @@ function selectOlderTimelinePage<Row extends HistoryRow>(input: {
 }
 
 export function selectRecentTimelineWindow(input: {
-  readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+  readonly items: ReadonlyArray<ExecutionProjectedTurnItem>;
   readonly snapshotSequence: number;
   readonly policy?: ThreadHistoryPagePolicy | undefined;
-  readonly rowEncodedBytes?: ((row: OrchestrationV2ProjectedTurnItem) => number) | undefined;
+  readonly rowEncodedBytes?: ((row: ExecutionProjectedTurnItem) => number) | undefined;
 }): SelectTimelinePageResult {
   return selectOlderTimelinePage({
     items: input.items,
@@ -528,14 +528,14 @@ export function missingInterruptRequests<Row extends HistoryRow>(
 }
 
 function isLocalProjectedRow(
-  projection: OrchestrationV2ThreadProjection,
-  row: OrchestrationV2ProjectedTurnItem,
+  projection: ExecutionThreadProjection,
+  row: ExecutionProjectedTurnItem,
 ): boolean {
   return row.visibility === "local" || String(row.sourceThreadId) === String(projection.thread.id);
 }
 
 function pendingRequestIdsOf(
-  projection: Pick<OrchestrationV2ThreadProjection, "runtimeRequests">,
+  projection: Pick<ExecutionThreadProjection, "runtimeRequests">,
 ): ReadonlySet<string> {
   return new Set(
     projection.runtimeRequests
@@ -547,7 +547,7 @@ function pendingRequestIdsOf(
 // Clients build the answer panel of an open question or approval from its row,
 // and a run that kept working pushes that row out of the newest turns.
 function isRetainedDependency(
-  item: OrchestrationV2TurnItem,
+  item: ExecutionTurnItem,
   pendingRequestIds: ReadonlySet<string>,
 ): boolean {
   return (
@@ -561,9 +561,9 @@ function isRetainedDependency(
 
 /** Retain small requests outside the visible window; later result pages still need them for attempt/run reducers. */
 function retainedInterruptRequestTurnItems(
-  projection: OrchestrationV2ThreadProjection,
-  visible: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
-): OrchestrationV2TurnItem[] {
+  projection: ExecutionThreadProjection,
+  visible: ReadonlyArray<ExecutionProjectedTurnItem>,
+): ExecutionTurnItem[] {
   const visibleLocalIds = new Set<string>();
   for (const row of visible) {
     if (isLocalProjectedRow(projection, row)) {
@@ -572,7 +572,7 @@ function retainedInterruptRequestTurnItems(
   }
 
   const pendingRequestIds = pendingRequestIdsOf(projection);
-  const retained: OrchestrationV2TurnItem[] = [];
+  const retained: ExecutionTurnItem[] = [];
   for (const item of projection.turnItems) {
     if (!isRetainedDependency(item, pendingRequestIds)) {
       continue;
@@ -586,16 +586,16 @@ function retainedInterruptRequestTurnItems(
 }
 
 function localTurnItemsForVisibleWindow(
-  projection: OrchestrationV2ThreadProjection,
-  visible: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
-): OrchestrationV2TurnItem[] {
+  projection: ExecutionThreadProjection,
+  visible: ReadonlyArray<ExecutionProjectedTurnItem>,
+): ExecutionTurnItem[] {
   return visible.filter((row) => isLocalProjectedRow(projection, row)).map((row) => row.item);
 }
 
 function messagesForBoundedProjection(
-  projection: OrchestrationV2ThreadProjection,
-  turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
-): OrchestrationV2ThreadProjection["messages"] {
+  projection: ExecutionThreadProjection,
+  turnItems: ReadonlyArray<ExecutionTurnItem>,
+): ExecutionThreadProjection["messages"] {
   const retainedMessageIds = new Set<string>();
   for (const item of turnItems) {
     if ("messageId" in item) {
@@ -646,8 +646,8 @@ export function computeLatestLocalTurnOrdinal(
 }
 
 export function boundedTimelineEncodedBytes(input: {
-  readonly visibleTurnItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
-  readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly visibleTurnItems: ReadonlyArray<ExecutionProjectedTurnItem>;
+  readonly turnItems: ReadonlyArray<ExecutionTurnItem>;
 }): number {
   let total = 0;
   for (const row of input.visibleTurnItems) {
@@ -660,7 +660,7 @@ export function boundedTimelineEncodedBytes(input: {
 }
 
 export function buildBoundedThreadProjection(input: {
-  readonly projection: OrchestrationV2ThreadProjection;
+  readonly projection: ExecutionThreadProjection;
   readonly snapshotSequence: number;
   readonly policy?: ThreadHistoryPagePolicy | undefined;
 }): BoundedProjectionResult {
@@ -709,7 +709,7 @@ export function buildBoundedThreadProjection(input: {
     controlProjection,
     visibleTurnItems,
   );
-  const turnItemById = new Map<string, OrchestrationV2TurnItem>();
+  const turnItemById = new Map<string, ExecutionTurnItem>();
   for (const item of windowTurnItems) {
     turnItemById.set(String(item.id), item);
   }

@@ -1,9 +1,9 @@
 import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2InternalCommand,
-  OrchestrationV2RemoteTaskChild,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2Subagent,
+  ExecutionDomainEvent,
+  ExecutionInternalCommand,
+  ExecutionRemoteTaskChild,
+  ExecutionServerCommand,
+  ExecutionSubagent,
 } from "@exodus/contracts/execution";
 import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
@@ -26,18 +26,15 @@ import {
 import { delegatedCompletionPlanEvents, type makeCompletionCohort } from "./completionCohort.ts";
 import { createProjectedTask, emitAppOwnedTaskCreation, subagentCount } from "./projectedTask.ts";
 
-const reject = (command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">, cause: string) =>
+const reject = (command: Pick<ExecutionServerCommand, "commandId" | "type">, cause: string) =>
   new OrchestratorDispatchError({ commandId: command.commandId, commandType: command.type, cause });
 
 const REMOTE_WORKER_UNSUPPORTED =
   "Remote peer delegation does not support non-waking workers (completionWake: never).";
 
 const rejectUnsupportedRemoteWorker = (
-  command: Extract<
-    OrchestrationV2InternalCommand,
-    { readonly type: "delegated_task.remote.request" }
-  >,
-  subagents: ReadonlyArray<OrchestrationV2Subagent> = [],
+  command: Extract<ExecutionInternalCommand, { readonly type: "delegated_task.remote.request" }>,
+  subagents: ReadonlyArray<ExecutionSubagent> = [],
 ) =>
   command.completionWake === "never" ||
   subagents.some(
@@ -49,31 +46,26 @@ const rejectUnsupportedRemoteWorker = (
     ? reject(command, REMOTE_WORKER_UNSUPPORTED)
     : Effect.void;
 
-const requireSupportedRemoteParent = Effect.fn("orchestrationV2.requireSupportedRemoteParent")(
-  function* (
-    projectionStore: ProjectionStoreV2["Service"],
-    command: Extract<
-      OrchestrationV2InternalCommand,
-      { readonly type: "delegated_task.remote.request" }
-    >,
-  ) {
-    yield* rejectUnsupportedRemoteWorker(command);
-    const parentProjection = yield* projectionStore
-      .getThreadRecords(command.parentThreadId, ["runs", "subagents"], {
-        runStatuses: ["preparing", "starting", "running", "waiting"],
-        includeLatestExecutedRun: true,
-      })
-      .pipe(mapProjectionError(command.parentThreadId));
-    yield* rejectUnsupportedRemoteWorker(command, parentProjection.subagents);
-    return parentProjection;
-  },
-);
+const requireSupportedRemoteParent = Effect.fn("execution.requireSupportedRemoteParent")(function* (
+  projectionStore: ProjectionStoreV2["Service"],
+  command: Extract<ExecutionInternalCommand, { readonly type: "delegated_task.remote.request" }>,
+) {
+  yield* rejectUnsupportedRemoteWorker(command);
+  const parentProjection = yield* projectionStore
+    .getThreadRecords(command.parentThreadId, ["runs", "subagents"], {
+      runStatuses: ["preparing", "starting", "running", "waiting"],
+      includeLatestExecutedRun: true,
+    })
+    .pipe(mapProjectionError(command.parentThreadId));
+  yield* rejectUnsupportedRemoteWorker(command, parentProjection.subagents);
+  return parentProjection;
+});
 
 export interface RemoteDelegationDeps {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly idAllocator: IdAllocatorV2["Service"];
   readonly stopReachedRun: (
-    command: OrchestrationV2ServerCommand,
+    command: ExecutionServerCommand,
     threadId: ThreadId,
     runId: RunId,
   ) => Effect.Effect<boolean, OrchestratorDispatchError>;
@@ -89,14 +81,14 @@ export function makeRemoteDelegationCommands({
   planDelegatedCompletionDelivery,
 }: RemoteDelegationDeps) {
   const { readDelegatedCompletionPlanRecords } = makeDelegationRecords(projectionStore);
-  const emitRemoteStopOwed = Effect.fn("orchestrationV2.dispatch.remoteStopOwed")(function* (
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  const emitRemoteStopOwed = Effect.fn("execution.dispatch.remoteStopOwed")(function* (
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     command: Extract<
-      OrchestrationV2InternalCommand,
+      ExecutionInternalCommand,
       { readonly type: "delegated_task.remote.complete" | "delegated_task.remote.stop" }
     >,
-    task: OrchestrationV2Subagent,
-    remoteChild: OrchestrationV2RemoteTaskChild,
+    task: ExecutionSubagent,
+    remoteChild: ExecutionRemoteTaskChild,
   ) {
     const now = yield* DateTime.now;
     yield* emitCommandEvent(
@@ -128,13 +120,10 @@ export function makeRemoteDelegationCommands({
    * thread here. The parent's own checks are the local request's.
    */
   const dispatchRemoteDelegatedTaskRequest = Effect.fn(
-    "orchestrationV2.dispatch.remoteDelegatedTaskRequest",
+    "execution.dispatch.remoteDelegatedTaskRequest",
   )(function* (
-    command: Extract<
-      OrchestrationV2InternalCommand,
-      { readonly type: "delegated_task.remote.request" }
-    >,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionInternalCommand, { readonly type: "delegated_task.remote.request" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
     const parentProjection = yield* requireSupportedRemoteParent(projectionStore, command);
     const parentRun = parentProjection.runs.find(
@@ -200,13 +189,10 @@ export function makeRemoteDelegationCommands({
    * policy change or a delivery on the same task.
    */
   const dispatchRemoteDelegatedTaskComplete = Effect.fn(
-    "orchestrationV2.dispatch.remoteDelegatedTaskComplete",
+    "execution.dispatch.remoteDelegatedTaskComplete",
   )(function* (
-    command: Extract<
-      OrchestrationV2InternalCommand,
-      { readonly type: "delegated_task.remote.complete" }
-    >,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionInternalCommand, { readonly type: "delegated_task.remote.complete" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
     const { subagents } = yield* projectionStore
       .getThreadRecords(command.parentThreadId, ["subagents"], { subagentIds: [command.taskId] })
@@ -266,7 +252,7 @@ export function makeRemoteDelegationCommands({
       return;
     }
     const now = yield* DateTime.now;
-    const updatedTask: OrchestrationV2Subagent = {
+    const updatedTask: ExecutionSubagent = {
       ...task,
       remoteChild,
       status: command.status,
@@ -311,33 +297,30 @@ export function makeRemoteDelegationCommands({
    * result. Only `remoteChild.stoppedThere` changes, so the result and its
    * delivery stand; the follower sends the stop and clears it.
    */
-  const dispatchRemoteDelegatedTaskStop = Effect.fn(
-    "orchestrationV2.dispatch.remoteDelegatedTaskStop",
-  )(function* (
-    command: Extract<
-      OrchestrationV2InternalCommand,
-      { readonly type: "delegated_task.remote.stop" }
-    >,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-  ) {
-    const { subagents } = yield* projectionStore
-      .getThreadRecords(command.parentThreadId, ["subagents"], { subagentIds: [command.taskId] })
-      .pipe(mapProjectionError(command.parentThreadId));
-    const task = subagents.find(
-      (candidate) =>
-        candidate.id === command.taskId &&
-        candidate.origin === "app_owned" &&
-        candidate.remoteChild !== undefined &&
-        candidate.result !== null,
-    );
-    if (task?.remoteChild === undefined) {
-      return yield* reject(
-        command,
-        `Delegated task ${command.taskId} is not a finished remote task of thread ${command.parentThreadId}.`,
+  const dispatchRemoteDelegatedTaskStop = Effect.fn("execution.dispatch.remoteDelegatedTaskStop")(
+    function* (
+      command: Extract<ExecutionInternalCommand, { readonly type: "delegated_task.remote.stop" }>,
+      events: Ref.Ref<Array<ExecutionDomainEvent>>,
+    ) {
+      const { subagents } = yield* projectionStore
+        .getThreadRecords(command.parentThreadId, ["subagents"], { subagentIds: [command.taskId] })
+        .pipe(mapProjectionError(command.parentThreadId));
+      const task = subagents.find(
+        (candidate) =>
+          candidate.id === command.taskId &&
+          candidate.origin === "app_owned" &&
+          candidate.remoteChild !== undefined &&
+          candidate.result !== null,
       );
-    }
-    yield* emitRemoteStopOwed(events, command, task, task.remoteChild);
-  });
+      if (task?.remoteChild === undefined) {
+        return yield* reject(
+          command,
+          `Delegated task ${command.taskId} is not a finished remote task of thread ${command.parentThreadId}.`,
+        );
+      }
+      yield* emitRemoteStopOwed(events, command, task, task.remoteChild);
+    },
+  );
 
   return {
     dispatchRemoteDelegatedTaskRequest,

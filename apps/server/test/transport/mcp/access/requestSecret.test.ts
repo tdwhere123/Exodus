@@ -13,10 +13,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadShell,
-} from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection, ExecutionThreadShell } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -63,7 +60,7 @@ const threadScope: McpInvocationScope = {
   issuedAt: 1,
 };
 
-const activeParentProjection = (): OrchestrationV2ThreadProjection => {
+const activeParentProjection = (): ExecutionThreadProjection => {
   const base = idleThreadProjection({
     ...liveThreadShell(threadId),
     projectId,
@@ -106,7 +103,7 @@ describe("requestSecret", () => {
         });
         let secretItemStatus: "pending" | "saved" | "declined" = "pending";
         const recordedStatuses: Array<string> = [];
-        const pendingTurnItems = yield* Ref.make<OrchestrationV2ThreadProjection["turnItems"]>([]);
+        const pendingTurnItems = yield* Ref.make<ExecutionThreadProjection["turnItems"]>([]);
         const cardOpened = yield* Deferred.make<void>();
         const requestSecret = makeRequestSecret({
           threadManagement: {
@@ -281,7 +278,7 @@ describe("requestSecret", () => {
                 getThreadRecords: () => Effect.succeed(activeParentProjection()),
                 getThreadShell: () =>
                   Effect.succeed(
-                    activeParentProjection().thread as unknown as OrchestrationV2ThreadShell,
+                    activeParentProjection().thread as unknown as ExecutionThreadShell,
                   ),
                 getProjectThreadRecords: () => Effect.succeed(activeParentProjection()),
               }),

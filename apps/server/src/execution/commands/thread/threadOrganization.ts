@@ -1,18 +1,18 @@
 import type {
   ModelSelection,
-  OrchestrationV2AppThread,
-  OrchestrationV2Command,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2ThreadProjection,
+  ExecutionAppThread,
+  ExecutionCommand,
+  ExecutionDomainEvent,
+  ExecutionRun,
+  ExecutionServerCommand,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   latestExecutedRun,
   latestRootProviderFailure,
   usageLimitBlockedRun,
-} from "@exodus/shared/orchestrationV2ThreadError";
+} from "@exodus/shared/executionThreadError";
 import { recordThreadOpen } from "@exodus/shared/paletteSearch";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
@@ -42,7 +42,7 @@ import { emitProviderSessionDetaches, liveProviderSessionsForIds } from "./threa
 
 export type ThreadOrganizationWrite = WriteFor<"organization">;
 export const isThreadOrganizationWrite = (
-  command: OrchestrationV2ServerCommand,
+  command: ExecutionServerCommand,
 ): command is ThreadOrganizationWrite => isWriteFor(command, "organization");
 
 export class ThreadOrganizationWrites extends Context.Service<
@@ -53,7 +53,7 @@ export class ThreadOrganizationWrites extends Context.Service<
 >()("@exodus/server/execution/commands/thread/threadOrganization/ThreadOrganizationWrites") {}
 
 export type ThreadAvailabilityMutationCommand = Extract<
-  OrchestrationV2ServerCommand,
+  ExecutionServerCommand,
   {
     readonly type:
       | "thread.settle"
@@ -69,7 +69,7 @@ type ThreadOrganizationMutationCommand =
   | Exclude<ThreadOrganizationWrite, { readonly type: "thread.visit" }>;
 
 const rejectDispatch = (
-  command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
+  command: Pick<ExecutionServerCommand, "commandId" | "type">,
   cause: string,
 ) =>
   new OrchestratorDispatchError({
@@ -84,11 +84,11 @@ const rejectDispatch = (
  * a reported reset still in the future; an unknown reset is lifted, as transient 429s are.
  */
 export function usageLimitHoldsQueue(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems" | "providerSessions">,
+  projection: Pick<ExecutionThreadProjection, "runs" | "turnItems" | "providerSessions">,
   providerInstanceId: ModelSelection["instanceId"],
   now?: DateTime.Utc,
 ): boolean {
-  let latestSession: OrchestrationV2ThreadProjection["providerSessions"][number] | undefined;
+  let latestSession: ExecutionThreadProjection["providerSessions"][number] | undefined;
   for (const session of projection.providerSessions) {
     if (
       session.providerInstanceId === providerInstanceId &&
@@ -111,13 +111,13 @@ export function usageLimitHoldsQueue(
 }
 
 function applyOrganizationMutation(
-  thread: OrchestrationV2AppThread,
+  thread: ExecutionAppThread,
   command: ThreadOrganizationMutationCommand,
   now: DateTime.Utc,
   restoredUnsettledAt: DateTime.Utc | null | undefined,
   snoozedUntil: DateTime.Utc | null,
   markUnreadVisitedAt: DateTime.Utc | null,
-): OrchestrationV2AppThread {
+): ExecutionAppThread {
   switch (command.type) {
     case "thread.settle": {
       const wasPinned = thread.pinnedAt != null;
@@ -279,18 +279,18 @@ export interface ThreadOrganizationCommandDeps {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly dispatchRuntimeRequestRespond: (
-    command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionCommand, { readonly type: "runtime-request.respond" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) => Effect.Effect<void, OrchestratorV2Error>;
   readonly dispatchQueuedRunCancel: (
-    command: Extract<OrchestrationV2Command, { readonly type: "queued-run.cancel" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionCommand, { readonly type: "queued-run.cancel" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     disposes?: "wake" | "cohort",
   ) => Effect.Effect<void, OrchestratorV2Error>;
   readonly closePendingLinkRequests: (input: {
-    readonly command: OrchestrationV2ServerCommand;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly command: ExecutionServerCommand;
+    readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
     readonly threadId: ThreadId;
     readonly now: DateTime.Utc;
   }) => Effect.Effect<void, OrchestratorV2Error>;
@@ -307,7 +307,7 @@ export function makeThreadOrganizationCommands(deps: ThreadOrganizationCommandDe
 
   const validateAndPrepareSettle = Effect.fnUntraced(function* (
     command: Extract<ThreadOrganizationMutationCommand, { readonly type: "thread.settle" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
     const projection = yield* loadCommandProjection(projectionStore, command, [
@@ -316,7 +316,7 @@ export function makeThreadOrganizationCommands(deps: ThreadOrganizationCommandDe
     ]);
     if (
       command.expectedLatestRunId !== undefined &&
-      projection.runs.reduce<OrchestrationV2Run | undefined>(
+      projection.runs.reduce<ExecutionRun | undefined>(
         (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
         undefined,
       )?.id !== command.expectedLatestRunId
@@ -471,8 +471,8 @@ export function makeThreadOrganizationCommands(deps: ThreadOrganizationCommandDe
 
   const dispatchThreadAvailabilityMutation = Effect.fnUntraced(function* (
     command: ThreadAvailabilityMutationCommand,
-    thread: OrchestrationV2AppThread,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    thread: ExecutionAppThread,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
     if (thread.archivedAt !== null) {
@@ -554,7 +554,7 @@ export function makeThreadOrganizationCommands(deps: ThreadOrganizationCommandDe
 
 const planThreadVisit = Effect.fn("ThreadOrganizationWrites.planVisit")(function* (
   command: Extract<ThreadOrganizationWrite, { readonly type: "thread.visit" }>,
-  thread: OrchestrationV2AppThread,
+  thread: ExecutionAppThread,
 ) {
   const visitedAt = DateTime.make(command.visitedAt);
   if (Option.isNone(visitedAt)) {
@@ -586,10 +586,7 @@ const planThreadVisit = Effect.fn("ThreadOrganizationWrites.planVisit")(function
       lastVisitedAt: movesForward ? visitedAt.value : thread.lastVisitedAt,
       ...(opens ? { opens } : {}),
     },
-  } satisfies Omit<
-    Extract<OrchestrationV2DomainEvent, { readonly type: "thread.visit-recorded" }>,
-    "id"
-  >;
+  } satisfies Omit<Extract<ExecutionDomainEvent, { readonly type: "thread.visit-recorded" }>, "id">;
 });
 
 export function makeThreadOrganizationWrites({
@@ -614,7 +611,7 @@ export function makeThreadOrganizationWrites({
     if (thread.deletedAt !== null) {
       return yield* rejectDispatch(command, `Thread ${command.threadId} is deleted.`);
     }
-    const oneEvent = <Event extends OrchestrationV2DomainEvent>(event: Omit<Event, "id">) =>
+    const oneEvent = <Event extends ExecutionDomainEvent>(event: Omit<Event, "id">) =>
       makeCommandEvent<Event>(idAllocator, command, event).pipe(
         Effect.map((created) => ({ events: [created], effects: [] })),
       );

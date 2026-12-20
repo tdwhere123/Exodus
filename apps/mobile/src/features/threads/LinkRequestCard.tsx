@@ -18,7 +18,7 @@ import {
 } from "@exodus/client-runtime/transport/rpc";
 import { AuthAccessWriteScope, type AuthMcpClientAccess } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ProjectedTurnItem } from "@exodus/contracts/execution";
+import type { ExecutionProjectedTurnItem } from "@exodus/contracts/execution";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
@@ -71,7 +71,7 @@ const picksMachine = (item: LinkRequestItem) =>
  */
 export function LinkRequestCard(props: {
   readonly environmentId: EnvironmentId;
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+  readonly projectedItem: ExecutionProjectedTurnItem;
   readonly iconColor: ColorValue;
 }) {
   const m = useMessages();

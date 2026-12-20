@@ -9,7 +9,7 @@ import type {
   ForkStatus,
   TimelineWindowItem,
 } from "@exodus/contracts/conversation";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import {
   Revision,
   SourceId,
@@ -196,7 +196,7 @@ export function projectForkAnchorCardState(input: {
   readonly anchor: ForkAnchorL1;
   readonly domainState?: DomainProjectionState | null | undefined;
   readonly turnCount?: number | undefined;
-  readonly forkThread?: Pick<OrchestrationV2ThreadProjection, "runs"> | null | undefined;
+  readonly forkThread?: Pick<ExecutionThreadProjection, "runs"> | null | undefined;
   readonly fallbackModelLabel?: string | undefined;
 }): ForkAnchorCardProjection {
   const { anchor, domainState } = input;

@@ -1,8 +1,8 @@
 import type {
-  OrchestrationV2AppThread,
+  ExecutionAppThread,
   ExecutionSnapshotId,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2StoredEvent,
+  ExecutionServerCommand,
+  ExecutionStoredEvent,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Stream from "effect/Stream";
@@ -52,8 +52,8 @@ interface PostCommitFollowUpPlan {
 // A restart continuation resumes the ended run, so it must not be overtaken by the queue.
 // A steer follow-up takes its place first and starts the queue after it commits.
 export function shouldFlushQueueBeforeMessageDispatch(
-  command: OrchestrationV2ServerCommand,
-): command is Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }> {
+  command: ExecutionServerCommand,
+): command is Extract<ExecutionServerCommand, { readonly type: "message.dispatch" }> {
   return (
     command.type === "message.dispatch" &&
     command.heldQueueDisposition === undefined &&
@@ -67,8 +67,8 @@ export function shouldFlushQueueBeforeMessageDispatch(
 }
 
 export function planPostCommitFollowUps(
-  command: OrchestrationV2ServerCommand,
-  storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>,
+  command: ExecutionServerCommand,
+  storedEvents: ReadonlyArray<ExecutionStoredEvent>,
 ): PostCommitFollowUpPlan {
   const offerDelegatedDeliveriesThreadId =
     command.type === "notification.delivery.accept" ? command.threadId : undefined;
@@ -100,9 +100,9 @@ export function planPostCommitFollowUps(
 }
 
 const validateSteerClearReceipt = Effect.fn("Orchestrator.validateSteerClearReceipt")(function* (
-  command: OrchestrationV2ServerCommand,
+  command: ExecutionServerCommand,
   receipt: ThreadCommandReceipt,
-  storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>,
+  storedEvents: ReadonlyArray<ExecutionStoredEvent>,
 ) {
   if (command.type === "queue.reconcile-steer-clear") {
     const reconciled = storedEvents.find(
@@ -129,7 +129,7 @@ const validateSteerClearReceipt = Effect.fn("Orchestrator.validateSteerClearRece
 });
 
 interface PreparedCommand {
-  readonly command: OrchestrationV2ServerCommand;
+  readonly command: ExecutionServerCommand;
   readonly opening: boolean;
   readonly snapshotId: ExecutionSnapshotId | undefined;
   readonly protectedSteer?: boolean | undefined;
@@ -142,12 +142,12 @@ interface PreparedCommand {
 
 interface CommandWriteInput {
   readonly owner: WriteOwner | ThreadWriteOwner;
-  readonly command: OrchestrationV2ServerCommand;
+  readonly command: ExecutionServerCommand;
   readonly journal: CommandJournal;
   readonly receipts: CommandReceipts["Service"];
   readonly prepare: Effect.Effect<PreparedCommand, OrchestratorV2Error>;
   readonly startAcceptedQueue: (
-    command: OrchestrationV2ServerCommand,
+    command: ExecutionServerCommand,
     receipt: ThreadCommandReceipt,
     replay?: boolean,
   ) => Effect.Effect<void, OrchestratorV2Error>;
@@ -163,16 +163,16 @@ export const executeCommand = Effect.fn("ExecutionKernel.executeCommand")(functi
 ): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error> {
   const { journal, receipts } = input;
   const replay = Effect.fn("ExecutionKernel.replayReceipt")(function* (
-    command: OrchestrationV2ServerCommand,
+    command: ExecutionServerCommand,
     receipt: ThreadCommandReceipt,
-    committedEvents?: ReadonlyArray<OrchestrationV2StoredEvent>,
+    committedEvents?: ReadonlyArray<ExecutionStoredEvent>,
   ) {
     yield* validateThreadCommandReceipt(command, receipt);
     const storedEvents =
       committedEvents ??
       (yield* journal.readByCommandId({ commandId: command.commandId }).pipe(
         Stream.runCollect,
-        Effect.map((events): ReadonlyArray<OrchestrationV2StoredEvent> => Array.from(events)),
+        Effect.map((events): ReadonlyArray<ExecutionStoredEvent> => Array.from(events)),
         mapDispatchError(command),
       ));
     yield* validateSteerClearReceipt(command, receipt, storedEvents);
@@ -266,21 +266,21 @@ export const executeCommand = Effect.fn("ExecutionKernel.executeCommand")(functi
   }
   return { sequence: committed.receipt.resultSequence, storedEvents: committed.storedEvents };
 });
-type OpenThread = Extract<OrchestrationV2ServerCommand, { type: "thread.create" }>;
+type OpenThread = Extract<ExecutionServerCommand, { type: "thread.create" }>;
 
 export function makeCommandWriter<A, E>(
   locks: ThreadCommandExecutor["Service"],
-  findThread: (id: ThreadId) => Effect.Effect<Pick<OrchestrationV2AppThread, "lineage"> | null, E>,
+  findThread: (id: ThreadId) => Effect.Effect<Pick<ExecutionAppThread, "lineage"> | null, E>,
   parent: (id: ThreadId) => Effect.Effect<ThreadId | undefined, E>,
   commitCommand: (
-    command: OrchestrationV2ServerCommand,
+    command: ExecutionServerCommand,
     owner: WriteOwner,
     opening?: OpenThread | null,
   ) => Effect.Effect<A, E>,
 ) {
   // Both binding and direct commands hold intake through lineage lookup and commit.
   const run = Effect.fn("ExecutionKernel.write")(function* (
-    command: OrchestrationV2ServerCommand,
+    command: ExecutionServerCommand,
     owner: WriteOwner,
     opening?: OpenThread | null,
   ) {
@@ -310,12 +310,12 @@ export function makeCommandWriter<A, E>(
     }
   });
   return {
-    dispatch: (command: OrchestrationV2ServerCommand) => run(command, "internal"),
+    dispatch: (command: ExecutionServerCommand) => run(command, "internal"),
     mutateRemoteTask: (command: WriteFor<"remote">) => run(command, "remote"),
     recordAccessRequest: (command: WriteFor<"access">) => run(command, "access"),
     reconcileSteerClear: (command: WriteFor<"steerClear">) => run(command, "steerClear"),
     sendMessage: (
-      message: Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>,
+      message: Extract<ExecutionServerCommand, { type: "message.dispatch" }>,
       opening: OpenThread | null,
     ) => run(message, "internal", opening),
     requestDelegatedTask: (command: WriteFor<"delegation">, snapshotId?: ExecutionSnapshotId) =>

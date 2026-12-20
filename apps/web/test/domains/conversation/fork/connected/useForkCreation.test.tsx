@@ -8,7 +8,7 @@ import {
   grantKey,
 } from "@exodus/client-runtime/protocol/projection";
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import {
   BindingId,
   BotId,
@@ -179,7 +179,7 @@ function makeDomainState() {
   };
 }
 
-function makeProjection(withClosedRun: boolean): OrchestrationV2ThreadProjection {
+function makeProjection(withClosedRun: boolean): ExecutionThreadProjection {
   const providerThreadId = ProviderThreadId.make("pt-1");
   const attemptId = RunAttemptId.make("attempt-1");
   const runId = RunId.make("run-1");
@@ -212,7 +212,7 @@ function makeProjection(withClosedRun: boolean): OrchestrationV2ThreadProjection
           },
         ]
       : [],
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
 }
 
 function makeTimelineItem(role: "user" | "assistant" = "assistant"): TimelineWindowItem {

@@ -22,8 +22,8 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import {
   ExecutionSnapshotId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ServerCommand,
+  type ExecutionDomainEvent,
+  type ExecutionServerCommand,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -54,10 +54,7 @@ const runId = RunId.make("run:plan-test");
 const providerInstanceId = ProviderInstanceId.make("pi");
 const now = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
 
-const baseMessageCommand: Extract<
-  OrchestrationV2ServerCommand,
-  { readonly type: "message.dispatch" }
-> = {
+const baseMessageCommand: Extract<ExecutionServerCommand, { readonly type: "message.dispatch" }> = {
   type: "message.dispatch",
   commandId,
   threadId,
@@ -96,7 +93,7 @@ describe("kernel/commandPlan", () => {
         title: "Delegated",
         prompt: "work",
         modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
-      } as unknown as OrchestrationV2ServerCommand),
+      } as unknown as ExecutionServerCommand),
       parentThreadId,
     );
     assert.equal(
@@ -298,7 +295,7 @@ describe("kernel/commandPlan", () => {
           checkpointId: null,
           contextHandoffId: null,
         },
-      } satisfies OrchestrationV2DomainEvent;
+      } satisfies ExecutionDomainEvent;
 
       const protectedRunRejected = yield* Effect.exit(
         validateDispatchPlan(

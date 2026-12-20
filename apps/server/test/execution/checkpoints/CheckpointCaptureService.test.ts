@@ -15,7 +15,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2DomainEvent, OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent, ExecutionRun } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -94,7 +94,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
             taskIds: [taskId],
           },
         };
-        const staleRun: OrchestrationV2Run = {
+        const staleRun: ExecutionRun = {
           id: runId,
           threadId,
           ordinal: 1,
@@ -284,7 +284,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           "Failure",
         );
 
-        const committed = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
+        const committed = yield* Ref.make<ReadonlyArray<ExecutionDomainEvent>>([]);
         const layerCapture = CheckpointCaptureService.layer.pipe(
           Layer.provide(
             Layer.mergeAll(
@@ -445,7 +445,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           deletedAt: null,
         },
       });
-      const stoppedRun: OrchestrationV2Run = {
+      const stoppedRun: ExecutionRun = {
         id: stoppedRunId,
         threadId: stoppedThreadId,
         ordinal: 2,
@@ -472,7 +472,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         payload: { ...stoppedRun, status: "rolled_back" },
       });
 
-      const committed = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
+      const committed = yield* Ref.make<ReadonlyArray<ExecutionDomainEvent>>([]);
       const layerCapture = CheckpointCaptureService.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
@@ -658,7 +658,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           },
         });
 
-        const committed = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
+        const committed = yield* Ref.make<ReadonlyArray<ExecutionDomainEvent>>([]);
         const layerCapture = CheckpointCaptureService.layer.pipe(
           Layer.provide(
             Layer.mergeAll(
@@ -754,7 +754,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
             deletedAt: null,
           },
         });
-        const runningRun: OrchestrationV2Run = {
+        const runningRun: ExecutionRun = {
           id: cancelledRunId,
           threadId: cancelledThreadId,
           ordinal: 1,
@@ -1016,7 +1016,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         "provider-thread:checkpoint-capture-side-chat",
       );
       const event = { threadId: sideChatThreadId, occurredAt: now };
-      const events: ReadonlyArray<OrchestrationV2DomainEvent> = [
+      const events: ReadonlyArray<ExecutionDomainEvent> = [
         {
           ...event,
           id: EventId.make("event:checkpoint-capture-side-chat:thread"),
@@ -1231,7 +1231,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
       const folders = yield* Ref.make<ReadonlyArray<WorkspaceFolders.ThreadFolder>>([]);
       const commits = yield* Ref.make(0);
       const labels = new Map<string, string>([[repositoryRootScopeId, "root"]]);
-      const committed = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
+      const committed = yield* Ref.make<ReadonlyArray<ExecutionDomainEvent>>([]);
       const layerNode = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
       const layerVcsProcess = VcsProcess.layer.pipe(Layer.provide(layerNode));
       const layerVcsRegistry = VcsDriverRegistry.layer.pipe(Layer.provide(layerVcsProcess));
@@ -1393,7 +1393,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
               type: "checkpoint-scope.created",
               payload: rootScope,
             },
-          ] satisfies ReadonlyArray<OrchestrationV2DomainEvent>,
+          ] satisfies ReadonlyArray<ExecutionDomainEvent>,
           (seed) => projectionStore.apply(seed),
         );
         const seedRun = (ordinal: number) =>
@@ -1445,7 +1445,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
                   completedAt: null,
                 },
               },
-            ] satisfies ReadonlyArray<OrchestrationV2DomainEvent>,
+            ] satisfies ReadonlyArray<ExecutionDomainEvent>,
             (seed) => projectionStore.apply(seed),
           );
         const captureRun = (ordinal: number) =>

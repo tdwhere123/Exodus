@@ -15,8 +15,8 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ShellSnapshot,
-  OrchestrationV2ThreadDetailSnapshot,
+  ExecutionShellSnapshot,
+  ExecutionThreadDetailSnapshot,
 } from "@exodus/contracts/execution";
 import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "@effect/vitest";
@@ -39,7 +39,7 @@ const NOW = DateTime.makeUnsafe("2026-07-29T12:00:00.000Z");
 const encodeLegacyThreadSnapshot = Schema.encodeEffect(
   Schema.fromJsonString(StoredOrchestrationThreadSnapshot),
 );
-const SHELL_SNAPSHOT: OrchestrationV2ShellSnapshot = {
+const SHELL_SNAPSHOT: ExecutionShellSnapshot = {
   schemaVersion: 1,
   snapshotSequence: 3,
   projects: [
@@ -102,7 +102,7 @@ const SHELL_SNAPSHOT: OrchestrationV2ShellSnapshot = {
     },
   ],
 };
-const THREAD_SNAPSHOT: OrchestrationV2ThreadDetailSnapshot = {
+const THREAD_SNAPSHOT: ExecutionThreadDetailSnapshot = {
   snapshotSequence: 4,
   projection: {
     thread: {
@@ -162,7 +162,7 @@ function cacheId(
   return `${environmentId}:${kind}:${cacheKey}`;
 }
 
-function threadSnapshotWithItems(): OrchestrationV2ThreadDetailSnapshot {
+function threadSnapshotWithItems(): ExecutionThreadDetailSnapshot {
   const local = {
     id: TurnItemId.make("local-notice"),
     threadId: THREAD_ID,
@@ -219,7 +219,7 @@ function threadSnapshotWithItems(): OrchestrationV2ThreadDetailSnapshot {
 function threadSnapshotWithManyItems(
   snapshotSequence: number,
   message = "A settled local notice.",
-): OrchestrationV2ThreadDetailSnapshot {
+): ExecutionThreadDetailSnapshot {
   const base = threadSnapshotWithItems();
   const turnItems = Array.from({ length: 40 }, (_, index) => ({
     ...base.projection.turnItems[0]!,

@@ -1,7 +1,7 @@
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ServerCommand,
+  ExecutionAppThread,
+  ExecutionDomainEvent,
+  ExecutionServerCommand,
 } from "@exodus/contracts/execution";
 import { threadIssueKeysEqual } from "@exodus/contracts/workspace";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
@@ -38,7 +38,7 @@ import { threadPullRequestLinksEqual, withLegacyLinkedPullRequest } from "./pull
 
 export type ThreadLinkMutationCommand = WriteFor<"links">;
 export const isThreadLinkMutation = (
-  command: OrchestrationV2ServerCommand,
+  command: ExecutionServerCommand,
 ): command is ThreadLinkMutationCommand => isWriteFor(command, "links");
 
 export class ThreadLinkWrites extends Context.Service<
@@ -49,7 +49,7 @@ export class ThreadLinkWrites extends Context.Service<
 >()("@exodus/server/execution/commands/thread/threadLinks/ThreadLinkWrites") {}
 
 const rejectDispatch = (
-  command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
+  command: Pick<ExecutionServerCommand, "commandId" | "type">,
   cause: string,
 ) =>
   new OrchestratorDispatchError({
@@ -59,7 +59,7 @@ const rejectDispatch = (
   });
 
 function applyPullRequestLinkMutation(
-  thread: OrchestrationV2AppThread,
+  thread: ExecutionAppThread,
   command: Extract<
     ThreadLinkMutationCommand,
     {
@@ -70,7 +70,7 @@ function applyPullRequestLinkMutation(
     }
   >,
   now: DateTime.Utc,
-): OrchestrationV2AppThread {
+): ExecutionAppThread {
   const key = normalizeThreadPullRequestKey(command);
   const links = threadPullRequestsOf(thread);
   const existing = links.find((link) => threadPullRequestKeysEqual(link, key));
@@ -173,13 +173,13 @@ function applyPullRequestLinkMutation(
 }
 
 function applyIssueLinkMutation(
-  thread: OrchestrationV2AppThread,
+  thread: ExecutionAppThread,
   command: Extract<
     ThreadLinkMutationCommand,
     { readonly type: "thread.issue.link" | "thread.issue.unlink" }
   >,
   now: DateTime.Utc,
-): OrchestrationV2AppThread {
+): ExecutionAppThread {
   const links = thread.issues ?? [];
   const existing = links.find((link) => threadIssueKeysEqual(link, command));
   if (command.type === "thread.issue.unlink") {
@@ -210,10 +210,10 @@ function applyIssueLinkMutation(
 }
 
 function applyThreadLinkMutation(
-  thread: OrchestrationV2AppThread,
+  thread: ExecutionAppThread,
   command: ThreadLinkMutationCommand,
   now: DateTime.Utc,
-): OrchestrationV2AppThread {
+): ExecutionAppThread {
   switch (command.type) {
     case "thread.pull-request.link":
     case "thread.pull-request.unlink":
@@ -251,7 +251,7 @@ export function makeThreadLinkWrites(deps: ThreadLinkWriteDeps) {
 
   const validateSync = Effect.fnUntraced(function* (
     command: Extract<ThreadLinkMutationCommand, { readonly type: "thread.pull-request.sync" }>,
-    thread: OrchestrationV2AppThread,
+    thread: ExecutionAppThread,
   ) {
     if (thread.archivedAt !== null) {
       return yield* rejectDispatch(command, `Thread ${command.threadId} is archived.`);
@@ -300,7 +300,7 @@ export function makeThreadLinkWrites(deps: ThreadLinkWriteDeps) {
 
     const now = yield* DateTime.now;
     const updatedThread = applyThreadLinkMutation(thread, command, now);
-    const oneEvent = <Event extends OrchestrationV2DomainEvent>(event: Omit<Event, "id">) =>
+    const oneEvent = <Event extends ExecutionDomainEvent>(event: Omit<Event, "id">) =>
       makeCommandEvent<Event>(idAllocator, command, event).pipe(
         Effect.map((created) => ({ events: [created], effects: [] })),
       );

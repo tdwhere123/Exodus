@@ -2,11 +2,11 @@ import { createProjectedTask, emitAppOwnedTaskCreation, subagentCount } from "./
 import { mayStartSubagentFollowup } from "../../kernel/commandScope.ts";
 import {
   isProviderNativeSubagentThread,
-  type OrchestrationV2Command,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2Subagent,
+  type ExecutionCommand,
+  type ExecutionDomainEvent,
+  type ExecutionRun,
+  type ExecutionServerCommand,
+  type ExecutionSubagent,
 } from "@exodus/contracts/execution";
 import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
@@ -15,7 +15,7 @@ import {
   makeSubagentChildThread,
   subagentThreadTitle,
 } from "@exodus/provider-core/server/subagentProjection";
-import { hasPendingBackgroundSubagent } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+import { hasPendingBackgroundSubagent } from "@exodus/shared/executionPendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
@@ -53,7 +53,7 @@ import { makeDelegationRecords } from "./delegationRecords.ts";
 import { pendingFollowupAttempt } from "./followupAttempt.ts";
 import { isWorkerDelegationId } from "../../binding/workerCausality.ts";
 
-const reject = (command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">, cause: string) =>
+const reject = (command: Pick<ExecutionServerCommand, "commandId" | "type">, cause: string) =>
   new OrchestratorDispatchError({ commandId: command.commandId, commandType: command.type, cause });
 
 export function makeDelegatedDeliveryOffers({
@@ -162,7 +162,7 @@ export function makeDelegatedDeliveryOffers({
 // Reject unsupported provider children even when their thread ids are known.
 export const refuseNativeSubagentMessage = Effect.fnUntraced(function* (
   projectionStore: Pick<ProjectionStoreV2["Service"], "getThread">,
-  command: Pick<OrchestrationV2Command, "commandId"> & { readonly threadId: ThreadId },
+  command: Pick<ExecutionCommand, "commandId"> & { readonly threadId: ThreadId },
 ) {
   const thread = yield* projectionStore
     .getThread(command.threadId)
@@ -200,13 +200,13 @@ export interface DelegationRequestDeps {
   readonly idAllocator: IdAllocatorV2["Service"];
   readonly providerAdapters: Pick<ProviderAdapterRegistryV2["Service"], "get">;
   readonly stopReachedRun: (
-    command: OrchestrationV2ServerCommand,
+    command: ExecutionServerCommand,
     threadId: ThreadId,
     runId: RunId,
   ) => Effect.Effect<boolean, OrchestratorDispatchError>;
   readonly dispatchMessage: (
-    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionCommand, { readonly type: "message.dispatch" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) => Effect.Effect<unknown, OrchestratorV2Error>;
   readonly planDelegatedCompletionDelivery: ReturnType<
@@ -218,7 +218,7 @@ export interface DelegationRequestDeps {
 const backgroundSubagentOutlivesRun = Effect.fn("Orchestrator.backgroundSubagentOutlivesRun")(
   function* (
     projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadShell">,
-    run: OrchestrationV2Run,
+    run: ExecutionRun,
   ) {
     const shell = yield* projectionStore
       .getThreadShell(run.threadId)
@@ -241,7 +241,7 @@ export function makeDelegationRequestCommands({
   planDelegatedCompletionDelivery,
 }: DelegationRequestDeps) {
   const { readDelegatedCompletionPlanRecords } = makeDelegationRecords(projectionStore);
-  type Delegation = Extract<OrchestrationV2ServerCommand, { type: "delegated_task.request" }>;
+  type Delegation = Extract<ExecutionServerCommand, { type: "delegated_task.request" }>;
 
   const resolveDelegation = Effect.fn("Execution.resolveDelegation")(function* (
     command: Delegation,
@@ -436,8 +436,8 @@ export function makeDelegationRequestCommands({
   });
 
   const recordSubagentFollowup = Effect.fnUntraced(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionCommand, { readonly type: "message.dispatch" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
     if (!mayStartSubagentFollowup(command)) return;
     const pending = yield* Ref.get(events);
@@ -523,7 +523,7 @@ export function makeDelegationRequestCommands({
     const now = message.createdAt;
     const adapter = yield* providerAdapters.get(run.providerInstanceId);
     const taskId = idAllocator.derive.delegatedTaskNode({ commandId: command.commandId });
-    const task: OrchestrationV2Subagent = {
+    const task: ExecutionSubagent = {
       ...original,
       createdBy: command.createdBy,
       driver: adapter.driver,
@@ -583,72 +583,77 @@ export function makeDelegationRequestCommands({
 
   // After blocking waits time out, enable later completions to wake the parent.
   // Hold the parent dispatch lock shared with finalization to serialize full-row writes.
-  const dispatchDelegatedTaskWakePolicy = Effect.fn(
-    "orchestrationV2.dispatch.delegatedTaskWakePolicy",
-  )(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "delegated_task.wake-policy" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-  ) {
-    const { subagents } = yield* projectionStore
-      .getThreadRecords(command.parentThreadId, ["subagents"], { subagentIds: [command.taskId] })
-      .pipe(mapProjectionError(command.parentThreadId));
-    const task = subagents.find(
-      (candidate) => candidate.id === command.taskId && candidate.origin === "app_owned",
-    );
-    if (task === undefined) {
-      return yield* reject(
-        command,
-        `Delegated task ${command.taskId} is not an app-owned task of thread ${command.parentThreadId}.`,
+  const dispatchDelegatedTaskWakePolicy = Effect.fn("execution.dispatch.delegatedTaskWakePolicy")(
+    function* (
+      command: Extract<ExecutionCommand, { readonly type: "delegated_task.wake-policy" }>,
+      events: Ref.Ref<Array<ExecutionDomainEvent>>,
+    ) {
+      const { subagents } = yield* projectionStore
+        .getThreadRecords(command.parentThreadId, ["subagents"], { subagentIds: [command.taskId] })
+        .pipe(mapProjectionError(command.parentThreadId));
+      const task = subagents.find(
+        (candidate) => candidate.id === command.taskId && candidate.origin === "app_owned",
       );
-    }
-    const currentWake = task.completionWake;
-    const nextWake = command.completionWake;
-    if (currentWake === "never" || nextWake === "never" || currentWake === nextWake)
-      return yield* reject(
-        command,
-        `Cannot change delegated task ${task.id} wake policy from ${currentWake ?? "default"} to ${nextWake}.`,
-      );
-    const now = yield* DateTime.now;
-    const emitEvent = emitCommandEvent(idAllocator, events, command);
-    const updatedTask: OrchestrationV2Subagent = {
-      ...task,
-      completionWake: command.completionWake,
-      updatedAt: now,
-    };
-    // Finalization already offered for ended parent runs; another offer would duplicate the wake.
-    const { parentRun, ...parentProjection } = yield* readDelegatedCompletionPlanRecords(
-      command.parentThreadId,
-      updatedTask,
-    ).pipe(mapProjectionError(command.parentThreadId));
-    const completionPlan =
-      command.completionWake === "always" &&
-      isTerminalDelegatedTaskStatus(task.status) &&
-      parentRun !== undefined &&
-      hasLiveRun({ runs: [parentRun] })
-        ? yield* planDelegatedCompletionDelivery({
-            parentProjection,
-            parentRun,
-            task: updatedTask,
-            updatedTask,
-            now,
-          })
-        : undefined;
-    yield* emitEvent(
-      subagentUpdatedEvent(command.parentThreadId, task, now, completionPlan?.task ?? updatedTask),
-    );
-    if (completionPlan === undefined) return;
-    yield* Effect.forEach(
-      delegatedCompletionPlanEvents(
+      if (task === undefined) {
+        return yield* reject(
+          command,
+          `Delegated task ${command.taskId} is not an app-owned task of thread ${command.parentThreadId}.`,
+        );
+      }
+      const currentWake = task.completionWake;
+      const nextWake = command.completionWake;
+      if (currentWake === "never" || nextWake === "never" || currentWake === nextWake)
+        return yield* reject(
+          command,
+          `Cannot change delegated task ${task.id} wake policy from ${currentWake ?? "default"} to ${nextWake}.`,
+        );
+      const now = yield* DateTime.now;
+      const emitEvent = emitCommandEvent(idAllocator, events, command);
+      const updatedTask: ExecutionSubagent = {
+        ...task,
+        completionWake: command.completionWake,
+        updatedAt: now,
+      };
+      // Finalization already offered for ended parent runs; another offer would duplicate the wake.
+      const { parentRun, ...parentProjection } = yield* readDelegatedCompletionPlanRecords(
         command.parentThreadId,
-        completionPlan,
-        parentProjection.thread.providerInstanceId,
-        now,
-      ),
-      emitEvent,
-      { discard: true },
-    );
-    return completionPlan.parentRun?.id;
-  });
+        updatedTask,
+      ).pipe(mapProjectionError(command.parentThreadId));
+      const completionPlan =
+        command.completionWake === "always" &&
+        isTerminalDelegatedTaskStatus(task.status) &&
+        parentRun !== undefined &&
+        hasLiveRun({ runs: [parentRun] })
+          ? yield* planDelegatedCompletionDelivery({
+              parentProjection,
+              parentRun,
+              task: updatedTask,
+              updatedTask,
+              now,
+            })
+          : undefined;
+      yield* emitEvent(
+        subagentUpdatedEvent(
+          command.parentThreadId,
+          task,
+          now,
+          completionPlan?.task ?? updatedTask,
+        ),
+      );
+      if (completionPlan === undefined) return;
+      yield* Effect.forEach(
+        delegatedCompletionPlanEvents(
+          command.parentThreadId,
+          completionPlan,
+          parentProjection.thread.providerInstanceId,
+          now,
+        ),
+        emitEvent,
+        { discard: true },
+      );
+      return completionPlan.parentRun?.id;
+    },
+  );
 
   return {
     planDelegatedTaskRequest,

@@ -6,12 +6,12 @@ import {
   type TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionProjectedTurnItem,
+  ExecutionRun,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
-import { createOrchestrationV2TurnItemVisibility } from "@exodus/shared/orchestrationV2Timeline";
+import { createExecutionTurnItemVisibility } from "@exodus/shared/executionTimeline";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
@@ -49,7 +49,7 @@ export interface ProjectionTimelinePageOptions {
 }
 
 export interface ProjectionTimelinePage {
-  readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+  readonly items: ReadonlyArray<ExecutionProjectedTurnItem>;
   readonly totalItems: number;
   /** Matches exist after the page. */
   readonly hasMore: boolean;
@@ -61,14 +61,14 @@ export type HiddenTimelineCandidate = {
   readonly turn_item_id: string;
   readonly run_id: string;
   readonly node_id: string | null;
-  readonly type: OrchestrationV2TurnItem["type"];
+  readonly type: ExecutionTurnItem["type"];
   readonly ordinal: number;
   readonly input_intent: NonNullable<TimelineIndexItem["inputIntent"]> | null;
 };
 
 export interface LocalTimeline {
-  readonly records: Pick<OrchestrationV2ThreadProjection, "thread">;
-  readonly isVisible: ReturnType<typeof createOrchestrationV2TurnItemVisibility>;
+  readonly records: Pick<ExecutionThreadProjection, "thread">;
+  readonly isVisible: ReturnType<typeof createExecutionTurnItemVisibility>;
   readonly hidden: ReadonlyArray<HiddenTimelineCandidate>;
   readonly visibleBefore: (
     ordinal: number,
@@ -86,13 +86,13 @@ export interface LocalTimelineDeps {
   readonly readThreadRecords: (
     threadId: ThreadId,
     fields: ReadonlyArray<never>,
-  ) => Effect.Effect<Pick<OrchestrationV2ThreadProjection, "thread">, ProjectionStoreV2Error>;
+  ) => Effect.Effect<Pick<ExecutionThreadProjection, "thread">, ProjectionStoreV2Error>;
 }
 
 function classifyHiddenRuns(input: {
   readonly hidingRuns: ReadonlyArray<{
     readonly id: RunId;
-    readonly status: OrchestrationV2Run["status"];
+    readonly status: ExecutionRun["status"];
   }>;
   readonly superseded: ReadonlyArray<{
     readonly runId: RunId;
@@ -101,7 +101,7 @@ function classifyHiddenRuns(input: {
   }>;
   readonly stopRequests: ReadonlyArray<{ readonly run_id: string | null }>;
 }) {
-  const isVisible = createOrchestrationV2TurnItemVisibility({
+  const isVisible = createExecutionTurnItemVisibility({
     runs: input.hidingRuns,
     attempts: input.superseded,
     items: input.stopRequests.map((row) => ({
@@ -111,7 +111,7 @@ function classifyHiddenRuns(input: {
     })),
   });
   const stoppedRuns = new Set(input.stopRequests.map((row) => row.run_id));
-  const runsWithStatus = (...statuses: ReadonlyArray<OrchestrationV2Run["status"]>) =>
+  const runsWithStatus = (...statuses: ReadonlyArray<ExecutionRun["status"]>) =>
     input.hidingRuns.flatMap((run) => (statuses.includes(run.status) ? [String(run.id)] : []));
   const rolledBack = runsWithStatus("rolled_back");
   const heldInput = runsWithStatus("queued", "cancelled");
@@ -185,7 +185,7 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
     if (inheritedRunFork(records.thread) !== null) return null;
     // Only these runs and attempts can hide rows, and their columns are all visibility reads.
     const [hidingRuns, superseded] = yield* Effect.all([
-      sql<{ id: RunId; status: OrchestrationV2Run["status"] }>`
+      sql<{ id: RunId; status: ExecutionRun["status"] }>`
         SELECT run_id AS id, status FROM exodus_runs
         WHERE thread_id = ${threadId} AND status IN ('rolled_back', 'queued', 'cancelled')`,
       sql<{ runId: RunId; rootNodeId: NodeId; status: "superseded" }>`

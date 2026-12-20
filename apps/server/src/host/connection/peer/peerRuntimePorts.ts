@@ -1,11 +1,11 @@
 import type { NodeId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2Run,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2StoredEvent,
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionRun,
+  ExecutionServerCommand,
+  ExecutionStoredEvent,
+  ExecutionSubagent,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import * as Context from "effect/Context";
@@ -59,10 +59,7 @@ export class PeerForwardingCallerPort extends Context.Service<
   }
 >()("@exodus/server/host/connection/peer/peerRuntimePorts/PeerForwardingCallerPort") {}
 
-export type LinkRequestTurnItem = Extract<
-  OrchestrationV2TurnItem,
-  { readonly type: "link_request" }
->;
+export type LinkRequestTurnItem = Extract<ExecutionTurnItem, { readonly type: "link_request" }>;
 
 export class PeerLinkThreadPort extends Context.Service<
   PeerLinkThreadPort,
@@ -76,9 +73,9 @@ export class PeerLinkThreadPort extends Context.Service<
     >;
     readonly getThreadRuns: (
       threadId: ThreadId,
-    ) => Effect.Effect<ReadonlyArray<OrchestrationV2Run>, PeerLinkThreadPortError>;
+    ) => Effect.Effect<ReadonlyArray<ExecutionRun>, PeerLinkThreadPortError>;
     readonly recordLinkRequest: (
-      command: Extract<OrchestrationV2ServerCommand, { readonly type: "link_request.record" }>,
+      command: Extract<ExecutionServerCommand, { readonly type: "link_request.record" }>,
     ) => Effect.Effect<void, PeerLinkThreadPortError>;
   }
 >()("@exodus/server/host/connection/peer/peerRuntimePorts/PeerLinkThreadPort") {}
@@ -88,8 +85,8 @@ export class RemoteDelegationRuntimePort extends Context.Service<
   {
     readonly getThreadAndRuns: (threadId: ThreadId) => Effect.Effect<
       {
-        readonly thread: OrchestrationV2ThreadProjection["thread"];
-        readonly runs: ReadonlyArray<OrchestrationV2Run>;
+        readonly thread: ExecutionThreadProjection["thread"];
+        readonly runs: ReadonlyArray<ExecutionRun>;
       },
       RemoteDelegationPortError
     >;
@@ -98,26 +95,26 @@ export class RemoteDelegationRuntimePort extends Context.Service<
       taskId: NodeId,
     ) => Effect.Effect<
       {
-        readonly thread: OrchestrationV2ThreadProjection["thread"];
-        readonly task: OrchestrationV2Subagent | undefined;
+        readonly thread: ExecutionThreadProjection["thread"];
+        readonly task: ExecutionSubagent | undefined;
       },
       RemoteDelegationPortError
     >;
     readonly listTasks: (
       parentThreadId: ThreadId,
-    ) => Effect.Effect<ReadonlyArray<OrchestrationV2Subagent>, RemoteDelegationPortError>;
+    ) => Effect.Effect<ReadonlyArray<ExecutionSubagent>, RemoteDelegationPortError>;
     readonly recordRemoteTask: (
       request: Omit<
-        Extract<OrchestrationV2ServerCommand, { readonly type: "delegated_task.remote.request" }>,
+        Extract<ExecutionServerCommand, { readonly type: "delegated_task.remote.request" }>,
         "type"
       >,
     ) => Effect.Effect<
-      { readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent> },
+      { readonly storedEvents: ReadonlyArray<ExecutionStoredEvent> },
       RemoteDelegationPortError
     >;
     readonly settleRemoteTask: (
       result: Omit<
-        Extract<OrchestrationV2ServerCommand, { readonly type: "delegated_task.remote.complete" }>,
+        Extract<ExecutionServerCommand, { readonly type: "delegated_task.remote.complete" }>,
         "type"
       >,
     ) => Effect.Effect<void, RemoteDelegationPortError>;
@@ -127,7 +124,7 @@ export class RemoteDelegationRuntimePort extends Context.Service<
     readonly streamSubagentUpdatesFrom: (
       threadId: ThreadId,
       afterSequence: number,
-    ) => Stream.Stream<OrchestrationV2StoredEvent, RemoteDelegationPortError>;
+    ) => Stream.Stream<ExecutionStoredEvent, RemoteDelegationPortError>;
     readonly streamRemoteStopsOwed: Stream.Stream<
       { readonly parentThreadId: ThreadId; readonly taskId: NodeId },
       RemoteDelegationPortError

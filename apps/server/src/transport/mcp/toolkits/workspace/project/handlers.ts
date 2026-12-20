@@ -1,6 +1,6 @@
 import { CommandId, MessageId, ThreadId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
-import type { OrchestrationV2ThreadLaunchWorkspaceStrategy } from "@exodus/contracts/execution";
+import type { ExecutionThreadLaunchWorkspaceStrategy } from "@exodus/contracts/execution";
 import {
   EXODUS_PROJECT_FILE_NAME,
   type TaskFolderError,
@@ -133,7 +133,7 @@ const NON_REPOSITORY_FATAL =
 const defaultWorktreeStrategy = Effect.fn("mcp.defaultWorktreeStrategy")(function* (
   workspaceRoot: string,
 ): Effect.fn.Return<
-  OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined,
+  ExecutionThreadLaunchWorkspaceStrategy | undefined,
   OrchestratorMcpFailure,
   GitVcsDriver.GitVcsDriver
 > {

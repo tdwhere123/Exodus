@@ -11,7 +11,7 @@ import {
   RuntimeRequestId,
   SourceId,
 } from "@exodus/contracts/protocol/identity";
-import { OrchestrationV2ConversationMessageJson, ToolId } from "@exodus/contracts/execution";
+import { ExecutionConversationMessageJson, ToolId } from "@exodus/contracts/execution";
 import {
   RichActionId,
   RichComponentId,
@@ -79,9 +79,7 @@ import {
 } from "./journeyTestkit.ts";
 
 const decodeStartWorkerResult = Schema.decodeUnknownSync(StartWorkerResult);
-const encodeMsgJson = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
-);
+const encodeMsgJson = Schema.encodeEffect(Schema.fromJsonString(ExecutionConversationMessageJson));
 
 it.effect(
   "executes conversational and detached Workers with snapshot freezing, outbox settlement, result publication, and delivery receipts",

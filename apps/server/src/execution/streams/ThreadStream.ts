@@ -1,10 +1,10 @@
 import type {
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadStreamItem,
+  ExecutionThreadProjection,
+  ExecutionThreadStreamItem,
 } from "@exodus/contracts/execution";
 
-import { omitLocalVisibleTurnItems } from "@exodus/shared/orchestrationV2BoundedSnapshot";
-import { dedupeSnapshotBodies } from "@exodus/shared/orchestrationV2DedupedBodies";
+import { omitLocalVisibleTurnItems } from "@exodus/shared/executionBoundedSnapshot";
+import { dedupeSnapshotBodies } from "@exodus/shared/executionDedupedBodies";
 
 import {
   buildBoundedThreadProjection,
@@ -39,10 +39,7 @@ export function threadReplayEncodedBytes(
   return total;
 }
 
-type ThreadSnapshotStreamItem = Extract<
-  OrchestrationV2ThreadStreamItem,
-  { readonly kind: "snapshot" }
->;
+type ThreadSnapshotStreamItem = Extract<ExecutionThreadStreamItem, { readonly kind: "snapshot" }>;
 
 export function boundedSnapshotResponseFields(input: {
   readonly bounded: BoundedProjectionResult;
@@ -67,7 +64,7 @@ export function boundedSnapshotResponseFields(input: {
 
 export function buildBoundedThreadStreamSnapshot(input: {
   readonly snapshotSequence: number;
-  readonly projection: OrchestrationV2ThreadProjection;
+  readonly projection: ExecutionThreadProjection;
   readonly compactTurnItems?: boolean;
   readonly dedupeBodies?: boolean;
   readonly compactIds?: boolean;

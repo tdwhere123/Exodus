@@ -1,7 +1,7 @@
 import { remapComposerContextAttachments } from "@exodus/shared/composerContextReferences";
 import { appendUserInputAttachmentPaths } from "../provider/host/userInputAttachments.ts";
 import type { ChatAttachment } from "@exodus/contracts/content";
-import type { OrchestrationV2Command } from "@exodus/contracts/execution";
+import type { ExecutionCommand } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { resolveAttachmentPath } from "../../content/attachment/attachmentStore.ts";
@@ -61,7 +61,7 @@ const releaseUnusedClaims = Effect.fn("ThreadMessageIntake.releaseUnusedClaims")
 });
 
 export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
-  command: OrchestrationV2Command,
+  command: ExecutionCommand,
 ) {
   const threads = yield* ThreadManagement.ThreadManagementService;
   if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {

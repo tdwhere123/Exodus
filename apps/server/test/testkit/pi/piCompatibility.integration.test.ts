@@ -10,10 +10,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2ProviderThread,
-} from "@exodus/contracts/execution";
+import type { ExecutionAppThread, ExecutionProviderThread } from "@exodus/contracts/execution";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import type { ProviderAdapterV2SessionRuntime } from "../../../src/execution/policy/runtime/providerRuntimeTypes.ts";
 import { openAgentRuntimeSession } from "../../../src/execution/sessions/bridge/openAgentRuntimeSession.ts";
@@ -31,7 +28,7 @@ requirePinnedPiExecutable(NodeFS.existsSync);
 type PiTestHarness = Effect.Success<ReturnType<typeof makePiTestHarness>>;
 const threadId = ThreadId.make("local-pi-thread");
 
-function nativeSessionFile(thread: OrchestrationV2ProviderThread) {
+function nativeSessionFile(thread: ExecutionProviderThread) {
   const file = thread.nativeThreadRef?.nativeId;
   if (file == null) throw new Error(`Pi thread ${thread.id} has no native session file`);
   return file;
@@ -39,7 +36,7 @@ function nativeSessionFile(thread: OrchestrationV2ProviderThread) {
 
 const openPiThread = Effect.fn("PiCompatibility.openThread")(function* (
   harness: PiTestHarness,
-  existing?: OrchestrationV2ProviderThread,
+  existing?: ExecutionProviderThread,
 ) {
   const id = existing?.appThreadId ?? threadId;
   const modelSelection = {
@@ -92,7 +89,7 @@ const openPiThread = Effect.fn("PiCompatibility.openThread")(function* (
     settledAt: null,
     lastVisitedAt: null,
     deletedAt: null,
-  } satisfies OrchestrationV2AppThread;
+  } satisfies ExecutionAppThread;
   return { runtime, thread, appThread, modelSelection, runtimePolicy };
 });
 

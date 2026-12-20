@@ -3,7 +3,7 @@ import type {
   TimelineWindowAroundResponse,
   TimelineWindowItem,
 } from "@exodus/contracts/conversation";
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import {
   BindingId,
   ConversationId,
@@ -31,7 +31,7 @@ export function turnItemBase(
     completedAt = DateTime.makeUnsafe(createdAt),
     providerThreadId = null,
   }: {
-    readonly status?: OrchestrationV2TurnItem["status"];
+    readonly status?: ExecutionTurnItem["status"];
     readonly completedAt?: DateTime.Utc | null;
     readonly providerThreadId?: ProviderThreadId | null;
   } = {},
@@ -68,7 +68,7 @@ export function timelineItem(
   }: {
     readonly type?: "user_message" | "assistant_message";
     readonly text?: string;
-    readonly status?: OrchestrationV2TurnItem["status"];
+    readonly status?: ExecutionTurnItem["status"];
     readonly streaming?: boolean;
     readonly providerThreadId?: ProviderThreadId | null;
   } = {},
@@ -82,7 +82,7 @@ export function timelineItem(
     completedAt: streaming ? null : timestamp,
     providerThreadId,
   });
-  const item: OrchestrationV2TurnItem =
+  const item: ExecutionTurnItem =
     type === "user_message"
       ? {
           ...base,

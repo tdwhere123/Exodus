@@ -1,7 +1,7 @@
 import type { DelegationRecovery } from "../../../../src/execution/recovery/DelegationRecovery.ts";
 import type {
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadShell,
+  ExecutionThreadProjection,
+  ExecutionThreadShell,
   ProviderInteractionMode,
   RuntimeMode,
 } from "@exodus/contracts/execution";
@@ -33,7 +33,7 @@ export const liveThreadShell = (
     readonly interactionMode?: ProviderInteractionMode;
     readonly activeRunId?: RunId | null;
   } = {},
-): OrchestrationV2ThreadShell => {
+): ExecutionThreadShell => {
   const providerInstanceId = ProviderInstanceId.make("codex");
   return {
     id,
@@ -72,9 +72,7 @@ export const liveThreadsLayer = Layer.mock(ThreadManagement.ThreadManagementServ
   getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
 });
 
-export const idleThreadProjection = (
-  shell: OrchestrationV2ThreadShell,
-): OrchestrationV2ThreadProjection => {
+export const idleThreadProjection = (shell: ExecutionThreadShell): ExecutionThreadProjection => {
   const {
     status: _status,
     activeRunId: _activeRunId,
@@ -174,7 +172,7 @@ export const withThreadOwnerQueries = (
       ? undefined
       : (id: ThreadId) =>
           getThreadRecords(id, []).pipe(
-            Effect.map((records): OrchestrationV2ThreadShell => ({
+            Effect.map((records): ExecutionThreadShell => ({
               ...liveThreadShell(id),
               ...records.thread,
             })),

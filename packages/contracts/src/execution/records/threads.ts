@@ -33,28 +33,28 @@ import {
 import { StoredThreadTags } from "../threads/threadTags.ts";
 import {
   LenientThreadOpens,
-  OrchestrationV2Actor,
-  OrchestrationV2AppThreadLineage,
-  OrchestrationV2CreationFields,
-  OrchestrationV2CreationSource,
-  OrchestrationV2DelegatedFrom,
-  OrchestrationV2IdleCompaction,
-  OrchestrationV2LastTitleRegeneration,
-  OrchestrationV2LimitRecovery,
-  OrchestrationV2LinkedSender,
-  OrchestrationV2LinkOrigin,
-  OrchestrationV2Notification,
-  OrchestrationV2WorkflowOrigin,
+  ExecutionActor,
+  ExecutionAppThreadLineage,
+  ExecutionCreationFields,
+  ExecutionCreationSource,
+  ExecutionDelegatedFrom,
+  ExecutionIdleCompaction,
+  ExecutionLastTitleRegeneration,
+  ExecutionLimitRecovery,
+  ExecutionLinkedSender,
+  ExecutionLinkOrigin,
+  ExecutionNotification,
+  ExecutionWorkflowOrigin,
 } from "./primitives.ts";
-import type { OrchestrationV2Run } from "./runs.ts";
+import type { ExecutionRun } from "./runs.ts";
 
-export const OrchestrationV2HeldQueueDisposition = Schema.Struct({
+export const ExecutionHeldQueueDisposition = Schema.Struct({
   action: Schema.Literals(["resume_then_send", "clear_and_send"]),
   expectedPauseVersion: PositiveInt,
 });
-export type OrchestrationV2HeldQueueDisposition = typeof OrchestrationV2HeldQueueDisposition.Type;
+export type ExecutionHeldQueueDisposition = typeof ExecutionHeldQueueDisposition.Type;
 
-export const OrchestrationV2QueuePause = Schema.Struct({
+export const ExecutionQueuePause = Schema.Struct({
   version: PositiveInt,
   hold: Schema.NullOr(
     Schema.Struct({
@@ -73,10 +73,10 @@ export const OrchestrationV2QueuePause = Schema.Struct({
     }),
   ),
 });
-export type OrchestrationV2QueuePause = typeof OrchestrationV2QueuePause.Type;
+export type ExecutionQueuePause = typeof ExecutionQueuePause.Type;
 
-export const OrchestrationV2AppThread = Schema.Struct({
-  ...OrchestrationV2CreationFields,
+export const ExecutionAppThread = Schema.Struct({
+  ...ExecutionCreationFields,
   id: ThreadId,
   projectId: ProjectId,
   title: TrimmedNonEmptyString,
@@ -92,10 +92,10 @@ export const OrchestrationV2AppThread = Schema.Struct({
   /** Issues linked to this thread; optional so pre-linking servers still decode. */
   issues: Schema.optional(Schema.Array(ThreadIssueLink)),
   activeProviderThreadId: Schema.NullOr(ProviderThreadId),
-  linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
-  delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
-  workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
-  lineage: OrchestrationV2AppThreadLineage,
+  linkOrigin: Schema.optional(ExecutionLinkOrigin),
+  delegatedFrom: Schema.optional(ExecutionDelegatedFrom),
+  workflowRun: Schema.optional(ExecutionWorkflowOrigin),
+  lineage: ExecutionAppThreadLineage,
   forkedFrom: Schema.NullOr(
     Schema.Union([
       Schema.Struct({ type: Schema.Literal("run"), threadId: ThreadId, runId: RunId }),
@@ -120,8 +120,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
-  limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
-  queuePause: Schema.optionalKey(OrchestrationV2QueuePause),
+  limitRecovery: Schema.optional(Schema.NullOr(ExecutionLimitRecovery)),
+  queuePause: Schema.optionalKey(ExecutionQueuePause),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -140,7 +140,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
       }),
     ),
   ),
-  lastTitleRegeneration: Schema.optional(Schema.NullOr(OrchestrationV2LastTitleRegeneration)),
+  lastTitleRegeneration: Schema.optional(Schema.NullOr(ExecutionLastTitleRegeneration)),
   /** Set by a rename or a naming launch until a generated title replaces it; absent reads false. */
   titleRenamed: Schema.optional(Schema.Boolean),
   rollbackRequestId: Schema.optional(CommandId),
@@ -163,18 +163,18 @@ export const OrchestrationV2AppThread = Schema.Struct({
   ),
   deletedAt: Schema.NullOr(Schema.DateTimeUtc),
 });
-export type OrchestrationV2AppThread = typeof OrchestrationV2AppThread.Type;
+export type ExecutionAppThread = typeof ExecutionAppThread.Type;
 
 /** A visit changes read state only, so its event leaves the rest of the thread out. */
-export const OrchestrationV2ThreadVisit = Schema.Struct({
-  lastVisitedAt: OrchestrationV2AppThread.fields.lastVisitedAt,
-  opens: OrchestrationV2AppThread.fields.opens,
+export const ExecutionThreadVisit = Schema.Struct({
+  lastVisitedAt: ExecutionAppThread.fields.lastVisitedAt,
+  opens: ExecutionAppThread.fields.opens,
 });
-export type OrchestrationV2ThreadVisit = typeof OrchestrationV2ThreadVisit.Type;
+export type ExecutionThreadVisit = typeof ExecutionThreadVisit.Type;
 
-export function applyOrchestrationV2ThreadVisit<Thread extends OrchestrationV2AppThread>(
+export function applyExecutionThreadVisit<Thread extends ExecutionAppThread>(
   thread: Thread,
-  visit: OrchestrationV2ThreadVisit,
+  visit: ExecutionThreadVisit,
 ): Thread {
   return {
     ...thread,
@@ -185,14 +185,14 @@ export function applyOrchestrationV2ThreadVisit<Thread extends OrchestrationV2Ap
 
 /** A thread another agent drives: a local subagent or a task delegated from a linked environment. */
 export const isDelegatedAppThread = (
-  thread: Pick<OrchestrationV2AppThread, "lineage" | "delegatedFrom">,
+  thread: Pick<ExecutionAppThread, "lineage" | "delegatedFrom">,
 ): boolean =>
   // MCP-launched threads store `delegatedFrom: null` at runtime, so check both absent shapes.
   thread.lineage.relationshipToParent === "subagent" || thread.delegatedFrom != null;
 
 /** Provider-native children cannot receive messages; T3 delegate_task children can. */
 export function isProviderNativeSubagentThread(
-  thread: Pick<OrchestrationV2AppThread, "lineage" | "creationSource">,
+  thread: Pick<ExecutionAppThread, "lineage" | "creationSource">,
 ): boolean {
   return thread.lineage.relationshipToParent === "subagent" && thread.creationSource === "provider";
 }
@@ -203,9 +203,9 @@ interface CompactionMessageFields {
   readonly role: string;
   readonly text: string;
   readonly attachments?: ReadonlyArray<unknown> | undefined;
-  readonly createdBy?: OrchestrationV2Actor | undefined;
-  readonly creationSource?: OrchestrationV2CreationSource | undefined;
-  readonly idleCompaction?: OrchestrationV2IdleCompaction | undefined;
+  readonly createdBy?: ExecutionActor | undefined;
+  readonly creationSource?: ExecutionCreationSource | undefined;
+  readonly idleCompaction?: ExecutionIdleCompaction | undefined;
 }
 
 /** A prompt that only asks the provider to compact, so its turn is the compaction itself. */
@@ -230,11 +230,11 @@ export function hasLeadingProviderCommand(text: string): boolean {
  */
 export function withMessageSenderNote(
   message: {
-    readonly createdBy: OrchestrationV2Actor;
-    readonly creationSource: OrchestrationV2CreationSource;
+    readonly createdBy: ExecutionActor;
+    readonly creationSource: ExecutionCreationSource;
     readonly scheduledTaskId?: ScheduledTaskId | undefined;
     readonly senderThreadId?: ThreadId | undefined;
-    readonly linkedSender?: OrchestrationV2LinkedSender | undefined;
+    readonly linkedSender?: ExecutionLinkedSender | undefined;
   },
   text: string,
 ): string {
@@ -253,7 +253,7 @@ export function withMessageSenderNote(
   return text === "" ? note : `${note}\n\n${text}`;
 }
 
-export type OrchestrationV2GoalCommand =
+export type ExecutionGoalCommand =
   | { readonly type: "show" }
   | { readonly type: "clear" }
   | { readonly type: "pause" }
@@ -264,7 +264,7 @@ export type OrchestrationV2GoalCommand =
 export function parseGoalCommand(message: {
   readonly text: string;
   readonly attachments?: ReadonlyArray<unknown> | undefined;
-}): OrchestrationV2GoalCommand | null {
+}): ExecutionGoalCommand | null {
   if ((message.attachments?.length ?? 0) > 0) return null;
   const match = /^\/goal(?:\s+([\s\S]*))?$/u.exec(message.text.trim());
   if (match === null) return null;
@@ -287,7 +287,7 @@ export function parseGoalCommand(message: {
 /** Why T3 Code sent this `/compact` on its own, or undefined for one someone asked for. */
 export function idleCompactionOf(
   message: CompactionMessageFields,
-): OrchestrationV2IdleCompaction | undefined {
+): ExecutionIdleCompaction | undefined {
   if (!isCompactionCommandMessage(message)) return undefined;
   if (message.idleCompaction !== undefined) return message.idleCompaction;
   // Servers before `idleCompaction` marked their own as agent-created.
@@ -296,7 +296,7 @@ export function idleCompactionOf(
     : undefined;
 }
 
-export const OrchestrationV2ConversationMessage = Schema.Struct({
+export const ExecutionConversationMessage = Schema.Struct({
   /** A server-attested follow-up. The resolved question and its Bot-authored reply remain immutable. */
   workerQuestionOverride: Schema.optional(
     Schema.Struct({
@@ -307,14 +307,14 @@ export const OrchestrationV2ConversationMessage = Schema.Struct({
       ),
     }),
   ),
-  notification: Schema.optional(OrchestrationV2Notification),
-  ...OrchestrationV2CreationFields,
+  notification: Schema.optional(ExecutionNotification),
+  ...ExecutionCreationFields,
   scheduledTaskId: Schema.optional(ScheduledTaskId),
   /** A message that named no model; it runs on the thread's selection at start. */
   followsThreadSelection: Schema.optional(Schema.Literal(true)),
   senderThreadId: Schema.optional(ThreadId),
-  linkedSender: Schema.optional(OrchestrationV2LinkedSender),
-  idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
+  linkedSender: Schema.optional(ExecutionLinkedSender),
+  idleCompaction: Schema.optional(ExecutionIdleCompaction),
   /**
    * The message is the script a provider-native workflow run executes, not prose. Clients show
    * the workflow's opening instead and keep the script behind a disclosure.
@@ -339,9 +339,9 @@ export const OrchestrationV2ConversationMessage = Schema.Struct({
     }),
   ),
 });
-export type OrchestrationV2ConversationMessage = typeof OrchestrationV2ConversationMessage.Type;
+export type ExecutionConversationMessage = typeof ExecutionConversationMessage.Type;
 
-export function isPlainTextQueuedMessage(message: OrchestrationV2ConversationMessage | undefined) {
+export function isPlainTextQueuedMessage(message: ExecutionConversationMessage | undefined) {
   return (
     message?.role === "user" &&
     message.attachments.length === 0 &&
@@ -355,11 +355,11 @@ export function isPlainTextQueuedMessage(message: OrchestrationV2ConversationMes
 
 /** An independent queued run cannot always be folded into the active reply. */
 export function queuedMessageForSteer(
-  run: Pick<OrchestrationV2Run, "freshContext"> & {
-    readonly outputSchema?: OrchestrationV2Run["outputSchema"] | true;
+  run: Pick<ExecutionRun, "freshContext"> & {
+    readonly outputSchema?: ExecutionRun["outputSchema"] | true;
   },
-  message: OrchestrationV2ConversationMessage | undefined,
-): OrchestrationV2ConversationMessage | undefined {
+  message: ExecutionConversationMessage | undefined,
+): ExecutionConversationMessage | undefined {
   return message !== undefined &&
     message.delegatedCompletion === undefined &&
     message.notification === undefined &&
@@ -369,16 +369,16 @@ export function queuedMessageForSteer(
     : undefined;
 }
 
-export const OrchestrationV2PlanStep = Schema.Struct({
+export const ExecutionPlanStep = Schema.Struct({
   id: TrimmedNonEmptyString,
   text: TrimmedNonEmptyString,
   status: Schema.Literals(["pending", "running", "completed"]),
   durationAnchorAt: Schema.optional(IsoDateTime),
   durationMs: Schema.optional(NonNegativeInt),
 });
-export type OrchestrationV2PlanStep = typeof OrchestrationV2PlanStep.Type;
+export type ExecutionPlanStep = typeof ExecutionPlanStep.Type;
 
-export const OrchestrationV2UserInputQuestion = Schema.Struct({
+export const ExecutionUserInputQuestion = Schema.Struct({
   id: TrimmedNonEmptyString,
   header: TrimmedNonEmptyString,
   question: TrimmedNonEmptyString,
@@ -395,9 +395,9 @@ export const OrchestrationV2UserInputQuestion = Schema.Struct({
   initialAnswer: Schema.optional(Schema.String),
   required: Schema.optional(Schema.Boolean),
 });
-export type OrchestrationV2UserInputQuestion = typeof OrchestrationV2UserInputQuestion.Type;
+export type ExecutionUserInputQuestion = typeof ExecutionUserInputQuestion.Type;
 
-export const OrchestrationV2CheckpointScope = Schema.Struct({
+export const ExecutionCheckpointScope = Schema.Struct({
   id: CheckpointScopeId,
   threadId: ThreadId,
   runId: Schema.NullOr(RunId),
@@ -418,26 +418,26 @@ export const OrchestrationV2CheckpointScope = Schema.Struct({
   repositoryPath: Schema.optionalKey(TrimmedNonEmptyString),
   createdAt: Schema.DateTimeUtc,
 });
-export type OrchestrationV2CheckpointScope = typeof OrchestrationV2CheckpointScope.Type;
+export type ExecutionCheckpointScope = typeof ExecutionCheckpointScope.Type;
 
-export const OrchestrationV2CheckpointFileSummary = Schema.Struct({
+export const ExecutionCheckpointFileSummary = Schema.Struct({
   // Exact, as git reports it: file names may start or end with whitespace.
   path: Schema.NonEmptyString,
   kind: TrimmedNonEmptyString,
   additions: NonNegativeInt,
   deletions: NonNegativeInt,
 });
-export type OrchestrationV2CheckpointFileSummary = typeof OrchestrationV2CheckpointFileSummary.Type;
+export type ExecutionCheckpointFileSummary = typeof ExecutionCheckpointFileSummary.Type;
 
 /** Sent only when the wire carries a prefix of `files`; the totals cover the full list. */
-export const OrchestrationV2CheckpointFileTotals = Schema.Struct({
+export const ExecutionCheckpointFileTotals = Schema.Struct({
   count: NonNegativeInt,
   additions: NonNegativeInt,
   deletions: NonNegativeInt,
 });
-export type OrchestrationV2CheckpointFileTotals = typeof OrchestrationV2CheckpointFileTotals.Type;
+export type ExecutionCheckpointFileTotals = typeof ExecutionCheckpointFileTotals.Type;
 
-export const OrchestrationV2Checkpoint = Schema.Struct({
+export const ExecutionCheckpoint = Schema.Struct({
   id: CheckpointId,
   threadId: ThreadId,
   scopeId: CheckpointScopeId,
@@ -448,11 +448,11 @@ export const OrchestrationV2Checkpoint = Schema.Struct({
   appRunOrdinal: Schema.NullOr(PositiveInt),
   ref: CheckpointRef,
   status: Schema.Literals(["ready", "missing", "error", "stale"]),
-  files: Schema.Array(OrchestrationV2CheckpointFileSummary),
-  filesTotal: Schema.optionalKey(OrchestrationV2CheckpointFileTotals),
+  files: Schema.Array(ExecutionCheckpointFileSummary),
+  filesTotal: Schema.optionalKey(ExecutionCheckpointFileTotals),
   capturedAt: Schema.DateTimeUtc,
 });
-export type OrchestrationV2Checkpoint = typeof OrchestrationV2Checkpoint.Type;
+export type ExecutionCheckpoint = typeof ExecutionCheckpoint.Type;
 
 /**
  * The checkpoint a file rewind to run `targetOrdinal` restores a tracked repository to, given that
@@ -461,7 +461,7 @@ export type OrchestrationV2Checkpoint = typeof OrchestrationV2Checkpoint.Type;
  * repository. Null when no later run changed it, or when that state was never snapshotted.
  */
 export function repositoryRewindCheckpoint<
-  Checkpoint extends Pick<OrchestrationV2Checkpoint, "ordinalWithinScope" | "runId" | "status">,
+  Checkpoint extends Pick<ExecutionCheckpoint, "ordinalWithinScope" | "runId" | "status">,
 >(checkpoints: ReadonlyArray<Checkpoint>, targetOrdinal: number): Checkpoint | null {
   let first: Checkpoint | undefined;
   for (const checkpoint of checkpoints) {
@@ -484,16 +484,15 @@ export function repositoryRewindCheckpoint<
   return unrecorded ? null : first;
 }
 
-export const OrchestrationV2CheckpointRollbackRequest = Schema.Struct({
+export const ExecutionCheckpointRollbackRequest = Schema.Struct({
   scopeId: CheckpointScopeId,
   checkpointId: CheckpointId,
   requestedAt: Schema.DateTimeUtc,
 });
-export type OrchestrationV2CheckpointRollbackRequest =
-  typeof OrchestrationV2CheckpointRollbackRequest.Type;
+export type ExecutionCheckpointRollbackRequest = typeof ExecutionCheckpointRollbackRequest.Type;
 
-export class OrchestrationV2CheckpointUnavailableError extends Schema.TaggedError<OrchestrationV2CheckpointUnavailableError>()(
-  "OrchestrationV2CheckpointUnavailableError",
+export class ExecutionCheckpointUnavailableError extends Schema.TaggedError<ExecutionCheckpointUnavailableError>()(
+  "ExecutionCheckpointUnavailableError",
   {
     threadId: ThreadId,
     target: Schema.String,

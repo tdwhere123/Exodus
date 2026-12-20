@@ -1,9 +1,9 @@
 import type { ApplicationStoredEvent } from "@exodus/contracts/protocol/projection";
 import type { OrchestrationProjectShell } from "@exodus/contracts/workspace";
 import {
-  OrchestrationV2GetShellSnapshotError,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ShellStreamItem,
+  ExecutionGetShellSnapshotError,
+  type ExecutionShellSnapshot,
+  type ExecutionShellStreamItem,
 } from "@exodus/contracts/execution";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -12,7 +12,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
-import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from "../../../execution/projection/ProjectionStore.ts";
+import { EXECUTION_PROJECTION_SCHEMA_VERSION } from "../../../execution/projection/ProjectionStore.ts";
 import {
   bufferShellLiveStream,
   canResumeShellFrom,
@@ -36,7 +36,7 @@ import * as ProjectEnrichmentService from "../../../workspace/project/store/Proj
 import * as ProjectService from "../../../workspace/project/store/ProjectService.ts";
 import { rpcInitialItems } from "../session/rpcInitialItems.ts";
 
-export interface SubscribeOrchestrationV2ShellInput {
+export interface SubscribeExecutionShellInput {
   readonly afterSequence?: number | undefined;
   readonly httpSnapshotFallback?: true | undefined;
   readonly knownProjectIdentities?: string | undefined;
@@ -46,11 +46,11 @@ export interface SubscribeOrchestrationV2ShellInput {
 }
 
 interface LoadedShellSnapshot {
-  readonly snapshot: OrchestrationV2ShellSnapshot;
+  readonly snapshot: ExecutionShellSnapshot;
   readonly resolvedRepositoryIdentityRoots: ReadonlyArray<string>;
 }
 
-export const enrichProjectShells = Effect.fn("ws.orchestrationV2.enrichProjectShells")(
+export const enrichProjectShells = Effect.fn("ws.execution.enrichProjectShells")(
   (projects: ReadonlyArray<OrchestrationProjectShell>) =>
     Effect.flatMap(ProjectEnrichmentService.ProjectEnrichmentService, (projectEnrichment) =>
       Effect.forEach(
@@ -77,7 +77,7 @@ export const enrichProjectShells = Effect.fn("ws.orchestrationV2.enrichProjectSh
     ),
 );
 
-const projectShellItem = Effect.fn("ws.orchestrationV2.projectShellItem")(function* (
+const projectShellItem = Effect.fn("ws.execution.projectShellItem")(function* (
   projectService: ProjectService.ProjectService["Service"],
   stored: Extract<ShellApplicationEvent, { readonly aggregateKind: "project" }>,
 ) {
@@ -103,7 +103,7 @@ const projectShellItem = Effect.fn("ws.orchestrationV2.projectShellItem")(functi
   });
 });
 
-const projectShellItems = Effect.fn("ws.orchestrationV2.projectShellItems")(function* (
+const projectShellItems = Effect.fn("ws.execution.projectShellItems")(function* (
   projections: ProjectionStoreV2["Service"],
   projectService: ProjectService.ProjectService["Service"],
   events: ReadonlyArray<ShellApplicationEvent>,
@@ -141,27 +141,27 @@ const projectShellItems = Effect.fn("ws.orchestrationV2.projectShellItems")(func
   );
 });
 
-const loadProjectMetadataSnapshot = Effect.fn("ws.orchestrationV2.loadProjectMetadataSnapshot")(
+const loadProjectMetadataSnapshot = Effect.fn("ws.execution.loadProjectMetadataSnapshot")(
   function* (projects: ProjectStore.ProjectStoreV2["Service"], snapshotSequence: number) {
     const enriched = yield* enrichProjectShells(yield* projects.listShells());
     return {
       snapshot: {
-        schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
+        schemaVersion: EXECUTION_PROJECTION_SCHEMA_VERSION,
         snapshotSequence,
         projects: enriched.projects,
         threads: [],
-      } satisfies OrchestrationV2ShellSnapshot,
+      } satisfies ExecutionShellSnapshot,
       resolvedRepositoryIdentityRoots: enriched.resolvedRepositoryIdentityRoots,
     };
   },
 );
 
-const loadShellSnapshot = Effect.fn("ws.orchestrationV2.loadShellSnapshot")(function* (deps: {
+const loadShellSnapshot = Effect.fn("ws.execution.loadShellSnapshot")(function* (deps: {
   readonly sql: SqlClient.SqlClient;
   readonly projections: ProjectionStoreV2["Service"];
   readonly applicationEvents: OrchestrationEventStore.OrchestrationEventStore["Service"];
   readonly projects: ProjectStore.ProjectStoreV2["Service"];
-  readonly input: SubscribeOrchestrationV2ShellInput;
+  readonly input: SubscribeExecutionShellInput;
   readonly subagentState: { threadIds: Set<string> };
 }) {
   const forSubscriber = yield* loadSubscriberShellSnapshot({
@@ -185,7 +185,7 @@ const loadShellSnapshot = Effect.fn("ws.orchestrationV2.loadShellSnapshot")(func
     snapshot: {
       ...forSubscriber.snapshot,
       projects: enriched.projects,
-    } satisfies OrchestrationV2ShellSnapshot,
+    } satisfies ExecutionShellSnapshot,
     resolvedRepositoryIdentityRoots: enriched.resolvedRepositoryIdentityRoots,
   };
 });
@@ -218,7 +218,7 @@ const resolveShellResumeStream = Effect.fnUntraced(function* <
   EFromStream,
   RFrom,
 >(deps: {
-  readonly input: SubscribeOrchestrationV2ShellInput;
+  readonly input: SubscribeExecutionShellInput;
   readonly afterSequence: number;
   readonly projections: ProjectionStoreV2["Service"];
   readonly applicationEvents: OrchestrationEventStore.OrchestrationEventStore["Service"];
@@ -227,17 +227,15 @@ const resolveShellResumeStream = Effect.fnUntraced(function* <
   readonly toShellStream: <E, R>(
     stream: Stream.Stream<ShellApplicationEvent, E, R>,
   ) => Stream.Stream<
-    Extract<OrchestrationV2ShellStreamItem, { readonly sequence: number }>,
+    Extract<ExecutionShellStreamItem, { readonly sequence: number }>,
     E | EProject,
     R
   >;
-  readonly liveFrom: (
-    afterSequence: number,
-  ) => Stream.Stream<OrchestrationV2ShellStreamItem, ELive>;
-  readonly enrichmentRefreshes: Stream.Stream<OrchestrationV2ShellStreamItem, EEnrich>;
-  readonly completionMarker: Stream.Stream<OrchestrationV2ShellStreamItem>;
+  readonly liveFrom: (afterSequence: number) => Stream.Stream<ExecutionShellStreamItem, ELive>;
+  readonly enrichmentRefreshes: Stream.Stream<ExecutionShellStreamItem, EEnrich>;
+  readonly completionMarker: Stream.Stream<ExecutionShellStreamItem>;
   readonly fromSnapshot: Effect.Effect<
-    Stream.Stream<OrchestrationV2ShellStreamItem, EFromStream>,
+    Stream.Stream<ExecutionShellStreamItem, EFromStream>,
     EFromEffect,
     RFrom
   >;
@@ -278,151 +276,149 @@ const resolveShellResumeStream = Effect.fnUntraced(function* <
   });
 });
 
-export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subscribeShell")(
-  function* (input: SubscribeOrchestrationV2ShellInput) {
-    const sql = yield* SqlClient.SqlClient;
-    const projections = yield* ProjectionStoreV2;
-    const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
-    const projects = yield* ProjectStore.ProjectStoreV2;
-    const projectService = yield* ProjectService.ProjectService;
-    const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
-    const subagentState = { threadIds: new Set<string>() };
-    const filterSubagentTranscript = (stored: ApplicationStoredEvent) =>
-      shouldPublishShellApplicationEvent(stored, subagentState.threadIds);
+export const subscribeExecutionShell = Effect.fn("ws.orchestrationV2.subscribeShell")(function* (
+  input: SubscribeExecutionShellInput,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const projections = yield* ProjectionStoreV2;
+  const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
+  const projects = yield* ProjectStore.ProjectStoreV2;
+  const projectService = yield* ProjectService.ProjectService;
+  const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
+  const subagentState = { threadIds: new Set<string>() };
+  const filterSubagentTranscript = (stored: ApplicationStoredEvent) =>
+    shouldPublishShellApplicationEvent(stored, subagentState.threadIds);
 
-    const enrichmentChanges = yield* projectEnrichment.subscribeChanges;
+  const enrichmentChanges = yield* projectEnrichment.subscribeChanges;
 
-    const toShellStream = <E, R>(stream: Stream.Stream<ShellApplicationEvent, E, R>) =>
-      stream.pipe(
-        Stream.groupedWithin(512, Duration.millis(50)),
-        Stream.mapEffect((events) =>
-          projectShellItems(projections, projectService, Array.from(events)),
-        ),
-        Stream.flatMap(Stream.fromIterable),
-        skipUnchangedThreadShells,
-      );
+  const toShellStream = <E, R>(stream: Stream.Stream<ShellApplicationEvent, E, R>) =>
+    stream.pipe(
+      Stream.groupedWithin(512, Duration.millis(50)),
+      Stream.mapEffect((events) =>
+        projectShellItems(projections, projectService, Array.from(events)),
+      ),
+      Stream.flatMap(Stream.fromIterable),
+      skipUnchangedThreadShells,
+    );
 
-    const liveFrom = (afterSequence: number) =>
-      bufferShellLiveStream(
-        toShellStream(
-          applicationEvents.streamProjectedApplicationEvents({
-            afterSequence,
-            project: toShellApplicationEvent,
-            filter: filterSubagentTranscript,
-          }),
-        ),
-      );
-
-    const enrichmentRefreshes = Stream.fromSubscription(enrichmentChanges).pipe(
-      Stream.filter((change) => change.repositoryIdentityResolved),
-      Stream.groupedWithin(64, Duration.millis(25)),
-      Stream.mapEffect((changes) =>
-        Effect.gen(function* () {
-          const identities = new Map(
-            Array.from(changes, (change) => [
-              change.workspaceRoot,
-              change.enrichment.repositoryIdentity,
-            ]),
-          );
-          const snapshotSequence = yield* applicationEvents.latestApplicationSequence;
-          const changedProjects = (yield* projects.listShells()).flatMap((project) =>
-            identities.has(project.workspaceRoot)
-              ? [{ ...project, repositoryIdentity: identities.get(project.workspaceRoot) ?? null }]
-              : [],
-          );
-          return shellStreamItemFromEnrichmentRefresh({
-            snapshot: {
-              schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
-              snapshotSequence,
-              projects: changedProjects,
-              threads: [],
-            } satisfies OrchestrationV2ShellSnapshot,
-            changes: Array.from(changes),
-          });
+  const liveFrom = (afterSequence: number) =>
+    bufferShellLiveStream(
+      toShellStream(
+        applicationEvents.streamProjectedApplicationEvents({
+          afterSequence,
+          project: toShellApplicationEvent,
+          filter: filterSubagentTranscript,
         }),
       ),
     );
 
-    // Subscribe before loading for racing enrichments; initial refresh covers pre-subscription completions and cold HTTP snapshots.
-    const completionMarker =
-      input.requestCompletionMarker === true
-        ? Stream.make({ kind: "synchronized" as const })
-        : Stream.empty;
-    // Drain initial frames before merging enrichment with live events so marked refreshes cannot precede the initial frame.
-    const completionThenLive = (afterSequence: number) =>
-      Stream.concat(completionMarker, liveFrom(afterSequence));
+  const enrichmentRefreshes = Stream.fromSubscription(enrichmentChanges).pipe(
+    Stream.filter((change) => change.repositoryIdentityResolved),
+    Stream.groupedWithin(64, Duration.millis(25)),
+    Stream.mapEffect((changes) =>
+      Effect.gen(function* () {
+        const identities = new Map(
+          Array.from(changes, (change) => [
+            change.workspaceRoot,
+            change.enrichment.repositoryIdentity,
+          ]),
+        );
+        const snapshotSequence = yield* applicationEvents.latestApplicationSequence;
+        const changedProjects = (yield* projects.listShells()).flatMap((project) =>
+          identities.has(project.workspaceRoot)
+            ? [{ ...project, repositoryIdentity: identities.get(project.workspaceRoot) ?? null }]
+            : [],
+        );
+        return shellStreamItemFromEnrichmentRefresh({
+          snapshot: {
+            schemaVersion: EXECUTION_PROJECTION_SCHEMA_VERSION,
+            snapshotSequence,
+            projects: changedProjects,
+            threads: [],
+          } satisfies ExecutionShellSnapshot,
+          changes: Array.from(changes),
+        });
+      }),
+    ),
+  );
 
-    const loadFullSnapshotStream = () =>
-      loadShellSnapshot({
-        sql,
-        projections,
-        applicationEvents,
-        projects,
-        input,
-        subagentState,
-      }).pipe(
-        Effect.map((loaded) =>
-          composeShellStreamWithEnrichment({
-            initial: initialSnapshotItems(loaded),
-            tail: completionThenLive(loaded.snapshot.snapshotSequence),
-            enrichment: enrichmentRefreshes,
-          }),
-        ),
-      );
+  // Subscribe before loading for racing enrichments; initial refresh covers pre-subscription completions and cold HTTP snapshots.
+  const completionMarker =
+    input.requestCompletionMarker === true
+      ? Stream.make({ kind: "synchronized" as const })
+      : Stream.empty;
+  // Drain initial frames before merging enrichment with live events so marked refreshes cannot precede the initial frame.
+  const completionThenLive = (afterSequence: number) =>
+    Stream.concat(completionMarker, liveFrom(afterSequence));
 
-    const snapshotRequired: Stream.Stream<OrchestrationV2ShellStreamItem> = Stream.make({
-      kind: "snapshot-required",
-    });
-
-    const stream = yield* (
-      input.afterSequence === undefined
-        ? loadFullSnapshotStream()
-        : resolveShellResumeStream({
-            input,
-            afterSequence: input.afterSequence,
-            projections,
-            applicationEvents,
-            projects,
-            subagentState,
-            toShellStream,
-            liveFrom,
-            enrichmentRefreshes,
-            completionMarker,
-            fromSnapshot:
-              input.httpSnapshotFallback === true
-                ? Effect.succeed(snapshotRequired)
-                : loadFullSnapshotStream(),
-            readReplay: (afterSequence, throughSequence) =>
-              applicationEvents
-                .readApplicationEvents({
-                  afterSequence,
-                  throughSequence,
-                  // A row a newer build wrote (e.g. after a downgrade) must not fail
-                  // every shell resubscribe. The live tail below resumes from
-                  // highWater, so a dropped row never hides later events.
-                  skipUnknownEventTypes: true,
-                })
-                .pipe(Stream.filter(filterSubagentTranscript), Stream.runCollect),
-          })
-    ).pipe(
-      Effect.mapError(
-        (cause) =>
-          new OrchestrationV2GetShellSnapshotError({
-            message: "Failed to prepare the application shell stream",
-            cause,
-          }),
+  const loadFullSnapshotStream = () =>
+    loadShellSnapshot({
+      sql,
+      projections,
+      applicationEvents,
+      projects,
+      input,
+      subagentState,
+    }).pipe(
+      Effect.map((loaded) =>
+        composeShellStreamWithEnrichment({
+          initial: initialSnapshotItems(loaded),
+          tail: completionThenLive(loaded.snapshot.snapshotSequence),
+          enrichment: enrichmentRefreshes,
+        }),
       ),
     );
 
-    return stream.pipe(
-      dedupeShellEnrichment,
-      Stream.mapError(
-        (cause) =>
-          new OrchestrationV2GetShellSnapshotError({
-            message: "Failed while streaming the application shell",
-            cause,
-          }),
-      ),
-    );
-  },
-);
+  const snapshotRequired = Stream.make({ kind: "snapshot-required" as const });
+
+  const stream = yield* (
+    input.afterSequence === undefined
+      ? loadFullSnapshotStream()
+      : resolveShellResumeStream({
+          input,
+          afterSequence: input.afterSequence,
+          projections,
+          applicationEvents,
+          projects,
+          subagentState,
+          toShellStream,
+          liveFrom,
+          enrichmentRefreshes,
+          completionMarker,
+          fromSnapshot:
+            input.httpSnapshotFallback === true
+              ? Effect.succeed(snapshotRequired)
+              : loadFullSnapshotStream(),
+          readReplay: (afterSequence, throughSequence) =>
+            applicationEvents
+              .readApplicationEvents({
+                afterSequence,
+                throughSequence,
+                // A row a newer build wrote (e.g. after a downgrade) must not fail
+                // every shell resubscribe. The live tail below resumes from
+                // highWater, so a dropped row never hides later events.
+                skipUnknownEventTypes: true,
+              })
+              .pipe(Stream.filter(filterSubagentTranscript), Stream.runCollect),
+        })
+  ).pipe(
+    Effect.mapError(
+      (cause) =>
+        new ExecutionGetShellSnapshotError({
+          message: "Failed to prepare the application shell stream",
+          cause,
+        }),
+    ),
+  );
+
+  return stream.pipe(
+    dedupeShellEnrichment,
+    Stream.mapError(
+      (cause) =>
+        new ExecutionGetShellSnapshotError({
+          message: "Failed while streaming the application shell",
+          cause,
+        }),
+    ),
+  );
+});

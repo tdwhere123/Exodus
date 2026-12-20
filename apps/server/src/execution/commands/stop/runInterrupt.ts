@@ -1,13 +1,13 @@
-import { pendingBackgroundTurnItems } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+import { pendingBackgroundTurnItems } from "@exodus/shared/executionPendingBackgroundWork";
 import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2Command,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2QueuePause,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
+  isExecutionWorkActive,
+  type ExecutionCommand,
+  type ExecutionDomainEvent,
+  type ExecutionNode,
+  type ExecutionQueuePause,
+  type ExecutionSubagent,
+  type ExecutionThreadProjection,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { CommandId, RunId } from "@exodus/contracts/protocol/identity";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
@@ -39,10 +39,10 @@ import type { makeBackgroundSettle } from "./backgroundSettle.ts";
 import { isTerminalRunStatus } from "../../../protocol/command/rpcCommandPolicy.ts";
 
 const settleRunInterrupt = Effect.fn("Orchestrator.settleRunInterrupt")(function* (
-  command: Extract<OrchestrationV2Command, { readonly type: "run.interrupt" }>,
+  command: Extract<ExecutionCommand, { readonly type: "run.interrupt" }>,
   projection: {
-    readonly thread: { readonly queuePause?: OrchestrationV2QueuePause | null };
-    readonly runs: OrchestrationV2ThreadProjection["runs"];
+    readonly thread: { readonly queuePause?: ExecutionQueuePause | null };
+    readonly runs: ExecutionThreadProjection["runs"];
   },
   terminate: Effect.Effect<
     | {
@@ -79,9 +79,9 @@ const settleRunInterrupt = Effect.fn("Orchestrator.settleRunInterrupt")(function
 
 /** Stop ended this task, so its result is not delivered to the parent agent. */
 export function cancelledAppOwnedTask(
-  task: OrchestrationV2Subagent,
+  task: ExecutionSubagent,
   now: DateTime.Utc,
-): OrchestrationV2Subagent {
+): ExecutionSubagent {
   return {
     ...task,
     status: "cancelled",
@@ -92,10 +92,10 @@ export function cancelledAppOwnedTask(
 }
 
 function initialSteerClear(
-  turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
+  turnItems: ReadonlyArray<ExecutionTurnItem>,
   commandId: CommandId,
   effects: ReadonlyArray<PendingExecutionEffect>,
-): NonNullable<OrchestrationV2QueuePause["hold"]>["steerClear"] {
+): NonNullable<ExecutionQueuePause["hold"]>["steerClear"] {
   const messageIds = turnItems.flatMap((item) =>
     item.type === "user_message" &&
     (item.inputIntent === "steer" || item.inputIntent === "promoted_queued_to_steer")
@@ -122,9 +122,9 @@ interface RunInterruptDeps {
 
 const disarmRecoveryForInterrupt = Effect.fn("Orchestrator.disarmRecoveryForInterrupt")(function* (
   idAllocator: RunInterruptDeps["idAllocator"],
-  events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-  command: Extract<OrchestrationV2Command, { type: "run.interrupt" }>,
-  thread: OrchestrationV2ThreadProjection["thread"],
+  events: Ref.Ref<Array<ExecutionDomainEvent>>,
+  command: Extract<ExecutionCommand, { type: "run.interrupt" }>,
+  thread: ExecutionThreadProjection["thread"],
   now: DateTime.Utc,
 ) {
   const recovery = thread.limitRecovery;
@@ -153,14 +153,14 @@ const disarmRecoveryForInterrupt = Effect.fn("Orchestrator.disarmRecoveryForInte
 
 const makeInterruptRequestTurnItem = (input: {
   readonly idAllocator: RunInterruptDeps["idAllocator"];
-  readonly command: Extract<OrchestrationV2Command, { type: "run.interrupt" }>;
-  readonly runId: OrchestrationV2ThreadProjection["runs"][number]["id"];
-  readonly rootNodeId: OrchestrationV2ExecutionNode["id"];
-  readonly providerThreadId: OrchestrationV2ThreadProjection["providerThreads"][number]["id"];
-  readonly providerTurnId: OrchestrationV2ThreadProjection["providerTurns"][number]["id"] | null;
+  readonly command: Extract<ExecutionCommand, { type: "run.interrupt" }>;
+  readonly runId: ExecutionThreadProjection["runs"][number]["id"];
+  readonly rootNodeId: ExecutionNode["id"];
+  readonly providerThreadId: ExecutionThreadProjection["providerThreads"][number]["id"];
+  readonly providerTurnId: ExecutionThreadProjection["providerTurns"][number]["id"] | null;
   readonly ordinal: number;
   readonly now: DateTime.Utc;
-}): OrchestrationV2TurnItem => ({
+}): ExecutionTurnItem => ({
   id: input.idAllocator.derive.runSignalTurnItem({
     runId: input.runId,
     signal: "interrupt-request",
@@ -186,18 +186,18 @@ const settleMissingSessionInterrupt = Effect.fn("Orchestrator.settleMissingSessi
   function* (input: {
     readonly idAllocator: RunInterruptDeps["idAllocator"];
     readonly background: RunInterruptDeps["background"];
-    readonly command: Extract<OrchestrationV2Command, { type: "run.interrupt" }>;
+    readonly command: Extract<ExecutionCommand, { type: "run.interrupt" }>;
     readonly projection: Parameters<
       RunInterruptDeps["background"]["settleInterruptedRun"]
     >[0]["projection"];
-    readonly run: OrchestrationV2ThreadProjection["runs"][number];
-    readonly rootNodeId: OrchestrationV2ExecutionNode["id"];
-    readonly providerThreadId: OrchestrationV2ThreadProjection["providerThreads"][number]["id"];
+    readonly run: ExecutionThreadProjection["runs"][number];
+    readonly rootNodeId: ExecutionNode["id"];
+    readonly providerThreadId: ExecutionThreadProjection["providerThreads"][number]["id"];
     readonly providerTurn: Parameters<
       RunInterruptDeps["background"]["settleInterruptedRun"]
     >[0]["providerTurn"];
-    readonly interruptRequestItem: OrchestrationV2TurnItem;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly interruptRequestItem: ExecutionTurnItem;
+    readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
     readonly effects: Ref.Ref<Array<PendingExecutionEffect>>;
     readonly stopThreadBackground: boolean;
     readonly now: DateTime.Utc;
@@ -244,8 +244,8 @@ export function makeRunInterruptCommands({
   background,
 }: RunInterruptDeps) {
   const dispatchSubagentStop = Effect.fn("Orchestrator.dispatchSubagentStop")(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "subagent.stop" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionCommand, { readonly type: "subagent.stop" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
     const projection = yield* loadCommandProjection(projectionStore, command, ["subagents"]);
     const subagent = projection.subagents.find((candidate) => candidate.id === command.subagentId);
@@ -265,7 +265,7 @@ export function makeRunInterruptCommands({
           (cause) => new OrchestratorProjectionError({ threadId: childThreadId, cause }),
         ),
       );
-      const active = isOrchestrationV2WorkActive(subagent.status);
+      const active = isExecutionWorkActive(subagent.status);
       if (
         active &&
         child !== null &&
@@ -295,8 +295,8 @@ export function makeRunInterruptCommands({
   });
 
   const dispatchRunTermination = Effect.fn("Orchestrator.dispatchRunInterrupt")(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "run.interrupt" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionCommand, { readonly type: "run.interrupt" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
     stopThreadBackground = false,
   ) {
@@ -399,7 +399,7 @@ export function makeRunInterruptCommands({
           cause: `Run ${command.runId} has no active attempt to interrupt.`,
         });
       }
-      const interruptResultItem: OrchestrationV2TurnItem = {
+      const interruptResultItem: ExecutionTurnItem = {
         id: idAllocator.derive.runSignalTurnItem({
           runId: run.id,
           signal: "interrupt-result",
@@ -441,7 +441,7 @@ export function makeRunInterruptCommands({
       const preparationItem = projection.turnItems.find(
         (
           candidate,
-        ): candidate is Extract<OrchestrationV2TurnItem, { readonly type: "command_execution" }> =>
+        ): candidate is Extract<ExecutionTurnItem, { readonly type: "command_execution" }> =>
           candidate.runId === run.id &&
           candidate.type === "command_execution" &&
           candidate.input === WORKSPACE_PREPARATION_INPUT &&
@@ -625,8 +625,8 @@ export function makeRunInterruptCommands({
   });
 
   const dispatchRunInterrupt = Effect.fn("Orchestrator.dispatchUserRunInterrupt")(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "run.interrupt" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionCommand, { readonly type: "run.interrupt" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
     stopThreadBackground = false,
   ) {

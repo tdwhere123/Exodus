@@ -1,4 +1,4 @@
-import type { OrchestrationV2ServerCommand } from "@exodus/contracts/execution";
+import type { ExecutionServerCommand } from "@exodus/contracts/execution";
 import { resolveProjectProviderInstanceEnabled } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -63,7 +63,7 @@ export const makeThreadDispatch = ({
       Effect.map(Option.isSome),
     );
 
-  const assertDispatchTargetEnabled = (command: OrchestrationV2ServerCommand) => {
+  const assertDispatchTargetEnabled = (command: ExecutionServerCommand) => {
     switch (command.type) {
       case "thread.metadata.update":
       case "message.dispatch": {

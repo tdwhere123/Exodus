@@ -1,6 +1,6 @@
 import * as ProjectCloneTracker from "../../../workspace/project/clone/ProjectCloneTracker.ts";
 import { CommandId, type ThreadId, type RunId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ExecutionRun } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { DispatchModeLimit } from "../../kernel/commandScope.ts";
@@ -34,7 +34,7 @@ const verifyLaunchProject = Effect.fn("ThreadLaunchService.verifyLaunchProject")
 const readLaunchRecords = Effect.fn("ThreadLaunchService.readLaunchRecords")(function* (
   threads: LaunchDependencies["threads"],
   threadId: ThreadId,
-  accepted: OrchestrationV2Run | undefined,
+  accepted: ExecutionRun | undefined,
 ) {
   const { thread, runs, messages } = yield* threads.getThreadRecords(
     threadId,
@@ -249,7 +249,7 @@ export const makeThreadLaunchAdmission = ({
             threadId,
           ),
         );
-        let acceptedRun: OrchestrationV2Run | undefined;
+        let acceptedRun: ExecutionRun | undefined;
         let messageSequence: number | undefined;
         let messageWasAlreadyAccepted = false;
         let accepted = claimed;

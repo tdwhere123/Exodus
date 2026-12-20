@@ -8,7 +8,7 @@ import type { DomainProjectionState } from "@exodus/client-runtime/protocol/proj
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
 import {
   latestProviderTurnForAttempt,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { ConversationId, EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
@@ -37,7 +37,7 @@ export type OriginThreadLoadState =
   | { readonly status: "unbound" }
   | { readonly status: "loading" }
   | { readonly status: "error"; readonly message: string | null }
-  | { readonly status: "ready"; readonly projection: OrchestrationV2ThreadProjection };
+  | { readonly status: "ready"; readonly projection: ExecutionThreadProjection };
 
 export function resolveOriginThreadLoadState(
   bound: boolean,
@@ -57,7 +57,7 @@ export function resolveOriginThreadLoadState(
 }
 
 function latestClosedForkRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "providerTurns" | "providerThreads">,
+  projection: Pick<ExecutionThreadProjection, "runs" | "providerTurns" | "providerThreads">,
 ) {
   return projection.runs
     .toSorted((a, b) => b.ordinal - a.ordinal)

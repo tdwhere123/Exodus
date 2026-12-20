@@ -1,5 +1,5 @@
 import { processBoundToolCallTypes } from "../../policy/runtime/providerRuntimeEvents.ts";
-import { isOrchestrationV2WorkActive } from "@exodus/contracts/execution";
+import { isExecutionWorkActive } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import {
   cancelledRosterTaskWork,
@@ -246,7 +246,7 @@ export const recordRecoveryTerminalEvents = Effect.fnUntraced(function* ({
       task.runId === null ||
       !cutRunIds.has(task.runId) ||
       task.completionWake !== "settled_only" ||
-      !isOrchestrationV2WorkActive(task.status)
+      !isExecutionWorkActive(task.status)
     )
       continue;
     events.push({

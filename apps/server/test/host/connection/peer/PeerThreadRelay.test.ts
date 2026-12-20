@@ -1,9 +1,6 @@
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { EnvironmentId, EventId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
-import {
-  OrchestrationV2ThreadStreamItem,
-  type OrchestrationV2StoredEvent,
-} from "@exodus/contracts/execution";
+import { ExecutionThreadStreamItem, type ExecutionStoredEvent } from "@exodus/contracts/execution";
 import {
   PEER_LINK_THREAD_HISTORY_ROUTE,
   PEER_LINK_THREAD_ITEM_ROUTE,
@@ -52,7 +49,7 @@ const input = { environmentId: box.environmentId, threadId: boxThread };
 const boxShell = { ...liveThreadShell(boxThread, { activeRunId: null }), title: "On the box" };
 const boxProjection = idleThreadProjection(boxShell);
 
-const archived = (sequence: number): OrchestrationV2StoredEvent => ({
+const archived = (sequence: number): ExecutionStoredEvent => ({
   sequence,
   commandId: null,
   event: {
@@ -69,7 +66,7 @@ const archived = (sequence: number): OrchestrationV2StoredEvent => ({
  * completes when B's stream of them is torn down.
  */
 const serveBox = Effect.gen(function* () {
-  const live = yield* Queue.unbounded<OrchestrationV2StoredEvent, Cause.Done>();
+  const live = yield* Queue.unbounded<ExecutionStoredEvent, Cause.Done>();
   const closed = yield* Deferred.make<void>();
   const events = Layer.mock(EventSinkV2)({
     stream: () => Stream.fromQueue(live).pipe(Stream.ensuring(Deferred.succeed(closed, undefined))),
@@ -121,7 +118,7 @@ const makeLaptop = Effect.gen(function* () {
 });
 
 const encodeStreamItem = Schema.encodeSync(
-  Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadStreamItem)),
+  Schema.fromJsonString(Schema.toCodecJson(ExecutionThreadStreamItem)),
 );
 
 it.effect("relays a linked thread's snapshot and live items, and stops when the client does", () =>

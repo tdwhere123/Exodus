@@ -1,13 +1,13 @@
 import type {
   ModelSelection,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
+  ExecutionConversationMessage,
+  ExecutionRun,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 
 export function queuedRunsInDeliveryOrder(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs">,
-): ReadonlyArray<OrchestrationV2Run> {
+  projection: Pick<ExecutionThreadProjection, "runs">,
+): ReadonlyArray<ExecutionRun> {
   return projection.runs
     .filter((run) => run.status === "queued")
     .toSorted((left, right) => left.ordinal - right.ordinal);
@@ -17,7 +17,7 @@ export function queuedRunsInDeliveryOrder(
 export function followsCurrentConversation(
   message:
     | Pick<
-        OrchestrationV2ConversationMessage,
+        ExecutionConversationMessage,
         | "createdBy"
         | "creationSource"
         | "notification"
@@ -35,7 +35,7 @@ export function followsCurrentConversation(
 
 /** The selection the thread will be on once every queued run has started. */
 export function queueTailModelSelection(
-  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,
+  projection: Pick<ExecutionThreadProjection, "thread" | "runs" | "messages">,
 ): ModelSelection {
   return (
     queuedRunsInDeliveryOrder(projection).findLast(
@@ -48,7 +48,7 @@ export function queueTailModelSelection(
 }
 
 /** A run that still owns the thread's provider turn. */
-export function isActiveRun(run: OrchestrationV2Run): boolean {
+export function isActiveRun(run: ExecutionRun): boolean {
   return (
     run.status === "preparing" ||
     run.status === "starting" ||
@@ -59,7 +59,7 @@ export function isActiveRun(run: OrchestrationV2Run): boolean {
 
 export function isBufferedProviderNotification(
   message: Pick<
-    OrchestrationV2ConversationMessage,
+    ExecutionConversationMessage,
     "createdBy" | "creationSource" | "notification" | "delegatedCompletion"
   >,
 ): boolean {
@@ -72,6 +72,6 @@ export function isBufferedProviderNotification(
 }
 
 /** Run ordinals can skip values: a queued run moves past newer runs when it starts. */
-export function nextRunOrdinal(projection: Pick<OrchestrationV2ThreadProjection, "runs">): number {
+export function nextRunOrdinal(projection: Pick<ExecutionThreadProjection, "runs">): number {
   return projection.runs.reduce((max, run) => Math.max(max, run.ordinal), 0) + 1;
 }

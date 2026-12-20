@@ -1,18 +1,15 @@
-import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2Subagent,
-} from "@exodus/contracts/execution";
+import { isExecutionWorkActive, type ExecutionSubagent } from "@exodus/contracts/execution";
 
 export function deriveSubagentElapsedMs(
   agent: {
-    readonly status: OrchestrationV2Subagent["status"];
+    readonly status: ExecutionSubagent["status"];
     readonly startedAt: string | null;
     readonly completedAt: string | null;
   },
   nowMs: number,
 ): number | null {
   if (agent.startedAt === null) return null;
-  const end = isOrchestrationV2WorkActive(agent.status)
+  const end = isExecutionWorkActive(agent.status)
     ? nowMs
     : agent.completedAt === null
       ? null

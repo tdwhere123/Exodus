@@ -2,7 +2,7 @@ import { selectBotById } from "@exodus/client-runtime/bot";
 import { selectForkById, selectMainActiveProjectGrant } from "@exodus/client-runtime/conversation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
-import type { OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ExecutionRun } from "@exodus/contracts/execution";
 import type {
   BindingId,
   BotId,
@@ -21,9 +21,9 @@ export interface ForkCutPointEligibilityInput {
   readonly originBindingId?: BindingId | null | undefined;
   readonly item?: TimelineWindowItem | null | undefined;
   readonly targetProjectId?: ProjectId | null | undefined;
-  readonly originRun?: Pick<OrchestrationV2Run, "id" | "status" | "completedAt"> | null | undefined;
+  readonly originRun?: Pick<ExecutionRun, "id" | "status" | "completedAt"> | null | undefined;
   readonly threadRuns?:
-    | ReadonlyArray<Pick<OrchestrationV2Run, "id" | "status" | "ordinal" | "completedAt">>
+    | ReadonlyArray<Pick<ExecutionRun, "id" | "status" | "ordinal" | "completedAt">>
     | undefined;
   readonly canForkWhileSourceRunning?: boolean | undefined;
   readonly hasNativeCutBoundary?: boolean | undefined;
@@ -60,7 +60,7 @@ export type ForkCutPointEligibilityResult =
       readonly hasTargetProjectGrant: boolean;
     };
 
-const ACTIVE_RUN_STATUSES = new Set<OrchestrationV2Run["status"]>([
+const ACTIVE_RUN_STATUSES = new Set<ExecutionRun["status"]>([
   "preparing",
   "starting",
   "running",

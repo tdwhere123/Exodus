@@ -3,8 +3,8 @@
  * `AgentRuntimeSession` bridge.
  */
 import type {
-  OrchestrationV2ProviderSession,
-  OrchestrationV2ProviderThread,
+  ExecutionProviderSession,
+  ExecutionProviderThread,
 } from "@exodus/contracts/execution";
 import type {
   NodeId,
@@ -45,7 +45,7 @@ export interface BridgeTurnContext {
   readonly runId: RunId;
   readonly runOrdinal: number;
   readonly rootNodeId: NodeId;
-  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly providerThread: ExecutionProviderThread;
   readonly providerTurnId: ProviderTurnId;
   readonly attemptId: RunAttemptId;
   readonly providerTurnOrdinal: number;
@@ -67,10 +67,10 @@ export interface BridgeTurnContext {
 }
 
 export interface BridgeMutableState {
-  activeThreadId: OrchestrationV2ProviderThread["id"] | null;
+  activeThreadId: ExecutionProviderThread["id"] | null;
   stopRequested: boolean;
   readonly endEvents: Effect.Effect<void>;
-  sessionEntity: OrchestrationV2ProviderSession;
+  sessionEntity: ExecutionProviderSession;
   currentRuntime: {
     readonly owner: TurnOwner;
     session: AgentRuntimeSession;
@@ -85,7 +85,7 @@ export type TurnOwner = RuntimeTurnOwner<BridgeTurnContext, TrackedRequest>;
 export const publishSessionStatus = Effect.fn("AgentRuntimeBridge.publishSessionStatus")(function* (
   state: BridgeMutableState,
   emit: EmitEvent,
-  patch: (cur: OrchestrationV2ProviderSession) => OrchestrationV2ProviderSession,
+  patch: (cur: ExecutionProviderSession) => ExecutionProviderSession,
 ) {
   const updated = patch(state.sessionEntity);
   if (Equal.equals(state.sessionEntity, updated)) return;

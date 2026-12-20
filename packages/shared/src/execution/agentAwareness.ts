@@ -1,7 +1,4 @@
-import {
-  isListedThreadLineage,
-  type OrchestrationV2ThreadShell,
-} from "@exodus/contracts/execution";
+import { isListedThreadLineage, type ExecutionThreadShell } from "@exodus/contracts/execution";
 import type {
   EnvironmentId,
   RuntimeRequestId,
@@ -13,7 +10,7 @@ import * as DateTime from "effect/DateTime";
 import {
   backgroundWorkHoldsCompletion,
   monitorHoldsWakeCompletion,
-} from "./orchestrationV2PendingBackgroundWork.ts";
+} from "./executionPendingBackgroundWork.ts";
 
 export type AgentAwarenessPhase =
   | "starting"
@@ -64,7 +61,7 @@ export interface ProjectThreadAwarenessV2Input {
   readonly environmentId: EnvironmentId;
   readonly project: Pick<Project, "title">;
   readonly thread: Pick<
-    OrchestrationV2ThreadShell,
+    ExecutionThreadShell,
     | "activityRunStatus"
     | "id"
     | "lineage"

@@ -30,22 +30,22 @@ import {
   UserInputAttachments,
 } from "../provider/providerPolicy.ts";
 import {
-  OrchestrationV2CreationFields,
-  OrchestrationV2IdleCompaction,
-  OrchestrationV2LinkedSender,
-  OrchestrationV2Notification,
-  OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  ExecutionCreationFields,
+  ExecutionIdleCompaction,
+  ExecutionLinkedSender,
+  ExecutionNotification,
+  ExecutionThreadLaunchWorkspaceStrategy,
 } from "../records/primitives.ts";
-import { OrchestrationV2ProviderFailure, RuntimeRequestAnswerActor } from "../records/runs.ts";
-import { OrchestrationV2HeldQueueDisposition } from "../records/threads.ts";
+import { ExecutionProviderFailure, RuntimeRequestAnswerActor } from "../records/runs.ts";
+import { ExecutionHeldQueueDisposition } from "../records/threads.ts";
 import {
-  OrchestrationV2LinkRequestStatus,
-  OrchestrationV2SecretRequestDelivery,
-  OrchestrationV2SecretRequestField,
-  OrchestrationV2SecretRequestStatus,
+  ExecutionLinkRequestStatus,
+  ExecutionSecretRequestDelivery,
+  ExecutionSecretRequestField,
+  ExecutionSecretRequestStatus,
 } from "../records/timeline.ts";
 
-export const OrchestrationV2ExecutionCommandMembers = [
+export const ExecutionRunCommandMembers = [
   Schema.Struct({
     type: Schema.Literal("thread.stop"),
     commandId: CommandId,
@@ -59,12 +59,12 @@ export const OrchestrationV2ExecutionCommandMembers = [
   }),
   Schema.Struct({
     type: Schema.Literal("message.dispatch"),
-    notification: Schema.optional(OrchestrationV2Notification),
-    ...OrchestrationV2CreationFields,
+    notification: Schema.optional(ExecutionNotification),
+    ...ExecutionCreationFields,
     scheduledTaskId: Schema.optional(ScheduledTaskId),
     senderThreadId: Schema.optional(ThreadId),
-    linkedSender: Schema.optional(OrchestrationV2LinkedSender),
-    idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
+    linkedSender: Schema.optional(ExecutionLinkedSender),
+    idleCompaction: Schema.optional(ExecutionIdleCompaction),
     /** Start a new provider session without the thread's earlier context. Never steers. */
     freshContext: Schema.optional(Schema.Boolean),
     /** Asks the run for a result as data matching this JSON Schema. Never steers. */
@@ -83,7 +83,7 @@ export const OrchestrationV2ExecutionCommandMembers = [
     steerFollowUpOfRunId: Schema.optional(RunId),
     usageLimitRecoveryRequestId: Schema.optional(CommandId),
     deliveryIntent: Schema.optional(Schema.Literals(["auto", "steer", "restart"])),
-    heldQueueDisposition: Schema.optional(OrchestrationV2HeldQueueDisposition),
+    heldQueueDisposition: Schema.optional(ExecutionHeldQueueDisposition),
     delegatedCompletion: Schema.optional(
       Schema.Struct({
         parentRunId: RunId,
@@ -94,7 +94,7 @@ export const OrchestrationV2ExecutionCommandMembers = [
     dispatchMode: Schema.Union([
       Schema.Struct({
         type: Schema.Literal("defer_start"),
-        workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
+        workspaceStrategy: Schema.optional(ExecutionThreadLaunchWorkspaceStrategy),
       }),
       Schema.Struct({ type: Schema.Literal("steer_active"), targetRunId: RunId }),
       Schema.Struct({ type: Schema.Literal("restart_active"), targetRunId: RunId }),
@@ -126,7 +126,7 @@ export const OrchestrationV2ExecutionCommandMembers = [
     commandId: CommandId,
     threadId: ThreadId,
     runId: RunId,
-    failure: OrchestrationV2ProviderFailure,
+    failure: ExecutionProviderFailure,
   }),
   Schema.Struct({
     type: Schema.Literal("prepared-run.retry"),
@@ -211,7 +211,7 @@ export const OrchestrationV2ExecutionCommandMembers = [
   }),
 ] as const;
 
-export const OrchestrationV2ExecutionInternalCommandMembers = [
+export const ExecutionRunInternalCommandMembers = [
   Schema.Struct({
     type: Schema.Literal("queue.reconcile-steer-clear"),
     commandId: CommandId,
@@ -271,9 +271,9 @@ export const OrchestrationV2ExecutionInternalCommandMembers = [
     reason: Schema.String,
     url: Schema.optional(Schema.String),
     placeholder: Schema.optional(Schema.String),
-    delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
-    fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
-    secretStatus: OrchestrationV2SecretRequestStatus,
+    delivery: Schema.optional(ExecutionSecretRequestDelivery),
+    fields: Schema.optional(Schema.Array(ExecutionSecretRequestField)),
+    secretStatus: ExecutionSecretRequestStatus,
   }),
   /**
    * Records or updates a link an agent asked the user to make. Internal so no
@@ -292,7 +292,7 @@ export const OrchestrationV2ExecutionInternalCommandMembers = [
     label: Schema.optional(Schema.String),
     hint: Schema.optional(Schema.String),
     requestedAccess: Schema.optional(AuthMcpClientAccess),
-    linkStatus: OrchestrationV2LinkRequestStatus,
+    linkStatus: ExecutionLinkRequestStatus,
     linkedEnvironmentId: Schema.optional(EnvironmentId),
     linkedLabel: Schema.optional(Schema.String),
     linkedAccess: Schema.optional(AuthMcpClientAccess),
@@ -307,19 +307,19 @@ export const OrchestrationV2ExecutionInternalCommandMembers = [
       Schema.Struct({
         messageId: MessageId,
         text: Schema.String,
-        notification: OrchestrationV2Notification,
+        notification: ExecutionNotification,
       }),
     ),
   }),
 ] as const;
 
-export const OrchestrationV2DispatchCommandResult = Schema.Struct({
+export const ExecutionDispatchCommandResult = Schema.Struct({
   sequence: NonNegativeInt,
 });
-export type OrchestrationV2DispatchCommandResult = typeof OrchestrationV2DispatchCommandResult.Type;
+export type ExecutionDispatchCommandResult = typeof ExecutionDispatchCommandResult.Type;
 
-export class OrchestrationV2DispatchCommandError extends Schema.TaggedError<OrchestrationV2DispatchCommandError>()(
-  "OrchestrationV2DispatchCommandError",
+export class ExecutionDispatchCommandError extends Schema.TaggedError<ExecutionDispatchCommandError>()(
+  "ExecutionDispatchCommandError",
   {
     commandId: CommandId,
     commandType: Schema.String,

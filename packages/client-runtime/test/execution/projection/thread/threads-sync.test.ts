@@ -10,11 +10,11 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import {
-  ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2ThreadDetailSnapshot,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadStreamItem,
-  type OrchestrationV2TurnItem,
+  EXECUTION_WS_METHODS,
+  type ExecutionThreadDetailSnapshot,
+  type ExecutionThreadProjection,
+  type ExecutionThreadStreamItem,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -32,7 +32,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { pendingBackgroundTurnItems } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+import { pendingBackgroundTurnItems } from "@exodus/shared/executionPendingBackgroundWork";
 
 import type { WsRpcProtocolClient } from "../../../../src/transport/rpc/protocol.ts";
 import {
@@ -54,7 +54,7 @@ import {
   decodeOrDiscardOrchestrationCache,
 } from "../../../../src/execution/shell/cache/orchestrationCache.ts";
 import * as RpcSession from "../../../../src/transport/rpc/session.ts";
-import { v2Now, v2Projection, v2ThreadId } from "../../../testkit/orchestrationV2TestFixtures.ts";
+import { v2Now, v2Projection, v2ThreadId } from "../../../testkit/executionTestFixtures.ts";
 import {
   onThreadRequestsResolved,
   type ThreadRequestsResolved,
@@ -85,14 +85,14 @@ const PREPARED: PreparedConnection = {
   httpAuthorization: null,
   target: TARGET,
 };
-const BASE_PROJECTION: OrchestrationV2ThreadProjection = {
+const BASE_PROJECTION: ExecutionThreadProjection = {
   ...v2Projection,
   thread: { ...v2Projection.thread, title: "Cached thread" },
 };
 
 const TEST_DEFECT = { defect: "Malformed snapshot" } as const;
 
-type TestThreadInput = OrchestrationV2ThreadStreamItem | Error | typeof TEST_DEFECT;
+type TestThreadInput = ExecutionThreadStreamItem | Error | typeof TEST_DEFECT;
 
 function testSession(
   client: WsRpcProtocolClient,
@@ -121,7 +121,7 @@ function awaitThreadState(
 }
 
 const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (options?: {
-  readonly cached?: OrchestrationV2ThreadProjection;
+  readonly cached?: ExecutionThreadProjection;
   readonly cachedHistory?: {
     readonly historyCursor: string | null;
     readonly hasMoreHistory: boolean;
@@ -140,10 +140,10 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
   readonly historyHttpClient?: HttpClient.HttpClient;
   readonly getTurnItem?: (input: {
     readonly itemId: TurnItemId;
-  }) => Effect.Effect<{ readonly item: OrchestrationV2TurnItem | null }>;
+  }) => Effect.Effect<{ readonly item: ExecutionTurnItem | null }>;
   readonly streamFor?: (
     subscription: number,
-  ) => Stream.Stream<OrchestrationV2ThreadStreamItem> | undefined;
+  ) => Stream.Stream<ExecutionThreadStreamItem> | undefined;
 }) {
   const inputs = yield* Queue.unbounded<TestThreadInput>();
   const observed = yield* Queue.unbounded<EnvironmentThreadState>();
@@ -154,7 +154,7 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
   const lastSubscribeAfterSequence = yield* Ref.make<number | undefined>(undefined);
   const lastSubscriptionKeys = yield* Ref.make<readonly string[]>([]);
   const wakeups = yield* Queue.unbounded<ConnectionWakeups.ConnectionWakeup>();
-  const savedThreads = yield* Ref.make<ReadonlyArray<OrchestrationV2ThreadDetailSnapshot>>([]);
+  const savedThreads = yield* Ref.make<ReadonlyArray<ExecutionThreadDetailSnapshot>>([]);
   const removedThreads = yield* Ref.make<ReadonlyArray<ThreadId>>([]);
   const supervisorState = yield* SubscriptionRef.make<SupervisorConnectionState>(
     AVAILABLE_CONNECTION_STATE,
@@ -170,7 +170,7 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
       ),
     );
   const client = {
-    [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input: { readonly afterSequence?: number }) =>
+    [EXECUTION_WS_METHODS.subscribeThread]: (input: { readonly afterSequence?: number }) =>
       Stream.unwrap(
         Effect.all([
           Ref.set(lastSubscribeAfterSequence, input.afterSequence),
@@ -186,7 +186,7 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
           ),
         ),
       ),
-    [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input: { readonly itemId: TurnItemId }) =>
+    [EXECUTION_WS_METHODS.getTurnItem]: (input: { readonly itemId: TurnItemId }) =>
       options?.getTurnItem?.(input) ?? Effect.die("Unexpected getTurnItem request"),
   } as unknown as WsRpcProtocolClient;
   const sessionConfig =
@@ -319,15 +319,15 @@ const awaitSubscriptionCount = (
   );
 
 const snapshot = (
-  projection: OrchestrationV2ThreadProjection,
+  projection: ExecutionThreadProjection,
   snapshotSequence = 1,
-): Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "snapshot" }> => ({
+): Extract<ExecutionThreadStreamItem, { readonly kind: "snapshot" }> => ({
   kind: "snapshot",
   snapshotSequence,
   projection,
 });
 
-const synchronized = (): OrchestrationV2ThreadStreamItem => ({ kind: "synchronized" });
+const synchronized = (): ExecutionThreadStreamItem => ({ kind: "synchronized" });
 
 const PENDING_QUESTION = {
   id: RuntimeRequestId.make("question"),
@@ -341,7 +341,7 @@ const PENDING_QUESTION = {
   resolvedAt: null,
 };
 
-const QUESTION_CARD: OrchestrationV2TurnItem = {
+const QUESTION_CARD: ExecutionTurnItem = {
   id: TurnItemId.make("question-card"),
   threadId: THREAD_ID,
   runId: null,
@@ -367,7 +367,7 @@ const PROJECTION_WITH_QUESTION = {
   turnItems: [QUESTION_CARD],
 };
 
-const questionResolved = (sequence: number): OrchestrationV2ThreadStreamItem => ({
+const questionResolved = (sequence: number): ExecutionThreadStreamItem => ({
   kind: "event",
   sequence,
   event: {
@@ -379,7 +379,7 @@ const questionResolved = (sequence: number): OrchestrationV2ThreadStreamItem => 
   },
 });
 
-const titleUpdated = (title: string, sequence = 2): OrchestrationV2ThreadStreamItem => {
+const titleUpdated = (title: string, sequence = 2): ExecutionThreadStreamItem => {
   const occurredAt = DateTime.makeUnsafe("2026-06-20T01:00:00.000Z");
   return {
     kind: "event",
@@ -394,7 +394,7 @@ const titleUpdated = (title: string, sequence = 2): OrchestrationV2ThreadStreamI
   };
 };
 
-const deleted = (sequence = 3): OrchestrationV2ThreadStreamItem => {
+const deleted = (sequence = 3): ExecutionThreadStreamItem => {
   const occurredAt = DateTime.makeUnsafe("2026-06-20T02:00:00.000Z");
   return {
     kind: "event",
@@ -468,7 +468,7 @@ describe("EnvironmentThreads", () => {
 
   it.effect("discards an oversized version-4 cache and requests a fresh bounded snapshot", () =>
     Effect.gen(function* () {
-      const item: OrchestrationV2TurnItem = {
+      const item: ExecutionTurnItem = {
         id: TurnItemId.make("old-unbounded-cache-item"),
         threadId: THREAD_ID,
         runId: null,
@@ -703,7 +703,7 @@ describe("EnvironmentThreads", () => {
         owner: undefined,
       };
       const loading = yield* Deferred.make<void>();
-      const response = yield* Deferred.make<Option.Option<OrchestrationV2ThreadDetailSnapshot>>();
+      const response = yield* Deferred.make<Option.Option<ExecutionThreadDetailSnapshot>>();
       const oldFiber = yield* makeHarness({
         resumeCache,
         loadCached: Deferred.succeed(loading, undefined).pipe(
@@ -971,7 +971,7 @@ describe("EnvironmentThreads", () => {
       status: "running" | "completed",
       exitCode?: number,
       ordinal = id === "older-command" ? 1 : 2,
-    ): Extract<OrchestrationV2TurnItem, { type: "command_execution" }> => ({
+    ): Extract<ExecutionTurnItem, { type: "command_execution" }> => ({
       id: TurnItemId.make(id),
       threadId: THREAD_ID,
       runId: null,
@@ -991,14 +991,14 @@ describe("EnvironmentThreads", () => {
       output: "",
       ...(exitCode === undefined ? {} : { exitCode }),
     });
-    const localRow = (item: OrchestrationV2TurnItem, position: number) => ({
+    const localRow = (item: ExecutionTurnItem, position: number) => ({
       position,
       visibility: "local" as const,
       sourceThreadId: THREAD_ID,
       sourceItemId: item.id,
       item,
     });
-    const cachedItem = (item: OrchestrationV2TurnItem) => ({
+    const cachedItem = (item: ExecutionTurnItem) => ({
       ...BASE_PROJECTION,
       turnItems: [item],
       visibleTurnItems: [localRow(item, 0)],
@@ -1131,7 +1131,7 @@ describe("EnvironmentThreads", () => {
           historyHttpClient: HttpClient.make((request, url) => {
             const cursor = url.searchParams.get("cursor")!;
             requests.push(cursor);
-            const items = (pages[cursor] ?? []) as ReadonlyArray<OrchestrationV2TurnItem>;
+            const items = (pages[cursor] ?? []) as ReadonlyArray<ExecutionTurnItem>;
             return Effect.succeed(
               historyPage(request, items.map(localRow), String(Number(cursor) - 1)),
             );
@@ -1321,18 +1321,18 @@ describe("EnvironmentThreads", () => {
       sourceItemId: TurnItemId.make("cached-command"),
       item: { ...command("cached-command", "running"), threadId: parentThreadId },
     };
-    const cachedProjection = (items: ReadonlyArray<OrchestrationV2TurnItem>) => ({
+    const cachedProjection = (items: ReadonlyArray<ExecutionTurnItem>) => ({
       ...BASE_PROJECTION,
       turnItems: items,
       visibleTurnItems: [inheritedRow, ...items.map((item, index) => localRow(item, index + 1))],
     });
     // Loaded older history the bounded window would drop, next to the stale item.
-    const cached: OrchestrationV2ThreadProjection = cachedProjection([
+    const cached: ExecutionThreadProjection = cachedProjection([
       command("older-command", "completed", 0),
       command("cached-command", "running"),
     ]);
     const cachedHistory = { historyCursor: "older", hasMoreHistory: true };
-    const projectionStatuses = (projection: OrchestrationV2ThreadProjection) => ({
+    const projectionStatuses = (projection: ExecutionThreadProjection) => ({
       items: projection.turnItems.map((item) => [String(item.id), item.status]),
       rows: projection.visibleTurnItems.map((row) => [
         row.visibility,
@@ -1355,14 +1355,14 @@ describe("EnvironmentThreads", () => {
       ],
       pending: [],
     };
-    const serverItems = (items: Record<string, OrchestrationV2TurnItem | null>) => ({
+    const serverItems = (items: Record<string, ExecutionTurnItem | null>) => ({
       getTurnItem: ({ itemId }: { readonly itemId: TurnItemId }) =>
         Effect.succeed({ item: items[itemId] ?? null }),
     });
 
     it.effect("settles an item the server finished without any new event, keeping history", () =>
       Effect.gen(function* () {
-        const written = yield* Deferred.make<OrchestrationV2ThreadDetailSnapshot>();
+        const written = yield* Deferred.make<ExecutionThreadDetailSnapshot>();
         const harness = yield* makeHarness({
           cached,
           cachedHistory,
@@ -1514,7 +1514,7 @@ describe("EnvironmentThreads", () => {
     it.effect("saves a completion event that lands while the server is asked", () =>
       Effect.gen(function* () {
         const asked = yield* Deferred.make<void>();
-        const answer = yield* Deferred.make<OrchestrationV2TurnItem>();
+        const answer = yield* Deferred.make<ExecutionTurnItem>();
         const scope = yield* Scope.make();
         const harness = yield* expandedHarness(scope, {
           getTurnItem: () =>
@@ -1694,7 +1694,7 @@ describe("EnvironmentThreads", () => {
     it.effect("keeps events that land while the server is asked", () =>
       Effect.gen(function* () {
         const asked = yield* Deferred.make<void>();
-        const answer = yield* Deferred.make<OrchestrationV2TurnItem>();
+        const answer = yield* Deferred.make<ExecutionTurnItem>();
         const harness = yield* makeHarness({
           cached,
           cachedHistory,
@@ -1988,7 +1988,7 @@ describe("EnvironmentThreads", () => {
           input: id,
           output: id,
           exitCode: 0,
-        }) satisfies OrchestrationV2TurnItem;
+        }) satisfies ExecutionTurnItem;
       const parentThread = ThreadId.make("thread:compact-parent");
       const inherited = command("parent-item", 1, parentThread);
       const local = [command("local-1", 1), command("local-2", 2)];
@@ -1996,7 +1996,7 @@ describe("EnvironmentThreads", () => {
         ...command("retained-request", 0),
         type: "run_interrupt_request" as const,
         message: "Stop",
-      } as unknown as OrchestrationV2TurnItem;
+      } as unknown as ExecutionTurnItem;
       const visibleTurnItems = [
         {
           position: 0,
@@ -2069,7 +2069,7 @@ describe("EnvironmentThreads", () => {
 
   it.effect("installs bounded snapshot history meta and resumes via afterSequence", () =>
     Effect.gen(function* () {
-      const httpProjection: OrchestrationV2ThreadProjection = {
+      const httpProjection: ExecutionThreadProjection = {
         ...BASE_PROJECTION,
         thread: { ...BASE_PROJECTION.thread, title: "Bounded title" },
       };
@@ -2281,7 +2281,7 @@ describe("EnvironmentThreads", () => {
         input: "echo newer",
         output: "newer",
         exitCode: 0,
-      } satisfies OrchestrationV2TurnItem;
+      } satisfies ExecutionTurnItem;
 
       yield* Queue.offer(harness.inputs, {
         kind: "event",
@@ -2371,7 +2371,7 @@ describe("EnvironmentThreads", () => {
     Effect.gen(function* () {
       const scope = yield* Scope.make();
       const harness = yield* makeHarness().pipe(Effect.provideService(Scope.Scope, scope));
-      const running: OrchestrationV2ThreadProjection = {
+      const running: ExecutionThreadProjection = {
         ...BASE_PROJECTION,
         runs: [
           {
@@ -2731,7 +2731,7 @@ describe("EnvironmentThreads", () => {
   it.effect("skips an unknown event type and resumes after it", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ cached: BASE_PROJECTION, completionMarker: true });
-      const unknown = (sequence: number): OrchestrationV2ThreadStreamItem => ({
+      const unknown = (sequence: number): ExecutionThreadStreamItem => ({
         kind: "unknown-event",
         sequence,
         eventType: "run.from-a-future-server",

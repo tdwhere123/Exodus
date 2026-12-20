@@ -15,9 +15,9 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2RunAttempt,
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2TurnItem,
+  ExecutionRunAttempt,
+  ExecutionProjectedTurnItem,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import { deriveThreadCheckpointSummaries } from "@exodus/client-runtime/execution";
 import { summarizeToolGroup } from "@exodus/client-runtime/execution/work-log";
@@ -64,7 +64,7 @@ it("keeps historical plan detail accessible from its paged turn item", () => {
     planId: "plan-historical",
     markdown: "Full historical plan text",
     streaming: false,
-  } as OrchestrationV2TurnItem;
+  } as ExecutionTurnItem;
 
   const entries = buildThreadFeed([projected(item, 0)]);
   const activity = entries.flatMap((entry) =>
@@ -97,7 +97,7 @@ it("shows a compact command as one mobile divider before, during, and after comp
   const startedAt = "2026-06-20T00:00:01.000Z";
   const prompt = projected({ ...userMessage(), text: "/compact", idleCompaction: "onReturn" }, 0);
   const latestRun = { runId, status: "running" as const, startedAt, completedAt: null };
-  const present = (items: OrchestrationV2ProjectedTurnItem[]) =>
+  const present = (items: ExecutionProjectedTurnItem[]) =>
     deriveThreadFeedPresentation(
       buildThreadFeed(items),
       latestRun,
@@ -306,10 +306,10 @@ function base(id: string, updatedAt: string, ordinal: number) {
 }
 
 function projected(
-  item: OrchestrationV2TurnItem,
+  item: ExecutionTurnItem,
   position: number,
-  visibility: OrchestrationV2ProjectedTurnItem["visibility"] = "local",
-): OrchestrationV2ProjectedTurnItem {
+  visibility: ExecutionProjectedTurnItem["visibility"] = "local",
+): ExecutionProjectedTurnItem {
   return {
     position,
     visibility,
@@ -355,14 +355,14 @@ function assistantMessage(updatedAt = "2026-06-20T00:00:03.000Z") {
 describe("buildThreadFeed", () => {
   it("keeps async answers in question history instead of user bubbles", () => {
     const requestId = RuntimeRequestId.make("question");
-    const question: OrchestrationV2TurnItem = {
+    const question: ExecutionTurnItem = {
       ...base("question", "2026-06-20T00:00:01.000Z", 0),
       type: "user_input_request",
       requestId,
       questions: [],
       questionAnswer: { requestId, answers: { color: "Blue" }, attachmentsByQuestionId: {} },
     };
-    const reply: OrchestrationV2TurnItem = {
+    const reply: ExecutionTurnItem = {
       ...userMessage(),
       id: TurnItemId.make("answer"),
       messageId: MessageId.make(`async-answer:${requestId}`),
@@ -380,9 +380,9 @@ describe("buildThreadFeed", () => {
     "shows an async answer that started a later run where that run begins (cache: %s)",
     (cached) => {
       const requestId = RuntimeRequestId.make("late-question");
-      const inRun = (item: OrchestrationV2TurnItem, run: string, position: number) =>
+      const inRun = (item: ExecutionTurnItem, run: string, position: number) =>
         projected({ ...item, runId: RunId.make(run) }, position);
-      const message = (id: string, role: "user" | "assistant"): OrchestrationV2TurnItem => ({
+      const message = (id: string, role: "user" | "assistant"): ExecutionTurnItem => ({
         ...(role === "user" ? userMessage() : assistantMessage()),
         id: TurnItemId.make(id),
         messageId: MessageId.make(id),
@@ -422,7 +422,7 @@ describe("buildThreadFeed", () => {
     "keeps answered questions outside settled work (attachments only: %s)",
     (attachmentsOnly) => {
       const requestId = RuntimeRequestId.make("answered-question");
-      const question: OrchestrationV2TurnItem = {
+      const question: ExecutionTurnItem = {
         ...base("answered-question", "2026-06-20T00:00:02.500Z", 2),
         type: "user_input_request",
         requestId,
@@ -605,7 +605,7 @@ describe("buildThreadFeed", () => {
 
   it("omits cached tool output and patch bodies from expanded and copied activity", () => {
     const rawOutput = "RAW_TOOL_OUTPUT";
-    const items: OrchestrationV2TurnItem[] = [
+    const items: ExecutionTurnItem[] = [
       { ...command(), output: rawOutput },
       {
         ...base("dynamic-output", "2026-06-20T00:00:03.000Z", 2),
@@ -639,7 +639,7 @@ describe("buildThreadFeed", () => {
   });
 
   it("counts every file of a multi-file patch", () => {
-    const item: OrchestrationV2TurnItem = {
+    const item: ExecutionTurnItem = {
       ...base("multi-file-change", "2026-06-20T00:00:04.000Z", 3),
       type: "file_change",
       fileName: "src/a.ts",
@@ -657,7 +657,7 @@ describe("buildThreadFeed", () => {
   });
 
   it("labels a running command without command text by its status", () => {
-    const item: OrchestrationV2TurnItem = {
+    const item: ExecutionTurnItem = {
       ...base("commandless", "2026-06-20T00:00:02.000Z", 1),
       type: "command_execution",
       title: "Ran command",
@@ -792,7 +792,7 @@ describe("buildThreadFeed", () => {
         startedAt: DateTime.makeUnsafe("2026-06-20T00:00:02.000Z"),
         completedAt: DateTime.makeUnsafe("2026-06-20T00:00:03.000Z"),
       },
-    ] satisfies ReadonlyArray<OrchestrationV2RunAttempt>;
+    ] satisfies ReadonlyArray<ExecutionRunAttempt>;
 
     const feed = buildThreadFeed([projected(firstCommand, 0), projected(secondCommand, 1)], {
       attempts,
@@ -1094,7 +1094,7 @@ describe("buildThreadFeed", () => {
         targetProviderInstanceId: ProviderInstanceId.make("codex"),
         targetModel: "gpt-5.4",
       },
-    ] satisfies ReadonlyArray<OrchestrationV2TurnItem>;
+    ] satisfies ReadonlyArray<ExecutionTurnItem>;
     const projectedResources = [
       projected(resourceItems[0]!, 1),
       projected(resourceItems[1]!, 2),
@@ -1143,8 +1143,8 @@ describe("buildThreadFeed", () => {
       id: string,
       updatedAt: string,
       ordinal: number,
-      status: OrchestrationV2TurnItem["status"],
-    ): OrchestrationV2TurnItem => ({
+      status: ExecutionTurnItem["status"],
+    ): ExecutionTurnItem => ({
       ...base(id, updatedAt, ordinal),
       providerTurnId: ProviderTurnId.make("provider-turn-1"),
       status,
@@ -1164,7 +1164,7 @@ describe("buildThreadFeed", () => {
       startedAt: "2026-06-20T00:00:01.000Z",
       completedAt: "2026-06-20T00:00:05.000Z",
     };
-    const present = (children: ReadonlyArray<OrchestrationV2TurnItem>) =>
+    const present = (children: ReadonlyArray<ExecutionTurnItem>) =>
       deriveThreadFeedPresentation(
         buildThreadFeed([
           projected(userMessage(), 0),
@@ -1206,12 +1206,12 @@ describe("buildThreadFeed", () => {
   });
 
   it("keeps imported V1 turns folded once the thread's first V2 run starts", () => {
-    const imported = <T extends OrchestrationV2TurnItem>(item: T, id: string) => ({
+    const imported = <T extends ExecutionTurnItem>(item: T, id: string) => ({
       ...item,
       id: TurnItemId.make(id),
       runId: null,
     });
-    const presented = (start: OrchestrationV2TurnItem) =>
+    const presented = (start: ExecutionTurnItem) =>
       deriveThreadFeedPresentation(
         buildThreadFeed(
           [
@@ -1305,7 +1305,7 @@ describe("buildThreadFeed", () => {
     ];
     const running = { runId, status: "running" as const, startedAt: at(1), completedAt: null };
     const rows = (
-      items: ReadonlyArray<OrchestrationV2TurnItem>,
+      items: ReadonlyArray<ExecutionTurnItem>,
       toolCallVisibility: "hideSuccessful" | "hideAll" | "zen",
       latestRun: ThreadFeedLatestRun | null = null,
     ) =>
@@ -1376,7 +1376,7 @@ describe("buildThreadFeed", () => {
       "follow-up",
       "thinking:",
     ]);
-    const wake: OrchestrationV2TurnItem = {
+    const wake: ExecutionTurnItem = {
       ...base("wake", at(6), 5),
       runId: nextRun.runId,
       type: "notification",
@@ -1461,7 +1461,7 @@ describe("retained v2 feed presentation", () => {
       const delegation = (
         id: string,
         index: number,
-        overrides: Partial<Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>> = {},
+        overrides: Partial<Extract<ExecutionTurnItem, { type: "dynamic_tool" }>> = {},
       ) =>
         projected(
           {
@@ -1592,7 +1592,7 @@ describe("subagent continued by a later turn", () => {
     text: "Thinking",
     streaming: false,
   });
-  const items: OrchestrationV2TurnItem[] = [
+  const items: ExecutionTurnItem[] = [
     user("prompt-1", runId, 1_000_001, 0),
     reasoning("reasoning-1", runId, 1_000_002, 1),
     {
@@ -1663,7 +1663,7 @@ describe("subagent continued by a later turn", () => {
           planId: "plan",
           markdown: "The plan",
           streaming: false,
-        } as OrchestrationV2TurnItem,
+        } as ExecutionTurnItem,
         reasoning("reasoning", run2, 3, 2),
         assistant("closing", run2, 4, 9),
       ].map((entry, index) => projected(entry, index)),
@@ -1687,7 +1687,7 @@ describe("subagent continued by a later turn", () => {
 
 it("stops stranded thinking after a steer and follows the next thought or tool", () => {
   const at = "2026-06-20T00:00:02.000Z";
-  const thought = (id: string): OrchestrationV2TurnItem => ({
+  const thought = (id: string): ExecutionTurnItem => ({
     ...base(id, at, 1),
     type: "reasoning",
     status: "running",
@@ -1699,7 +1699,7 @@ it("stops stranded thinking after a steer and follows the next thought or tool",
   const next = thought("next-thought");
   const steer = { ...userMessage(at), inputIntent: "steer" as const };
   const tool = { ...command(at), status: "running" as const, completedAt: null };
-  const rows = (items: ReadonlyArray<OrchestrationV2TurnItem>, expanded = new Set<string>()) =>
+  const rows = (items: ReadonlyArray<ExecutionTurnItem>, expanded = new Set<string>()) =>
     deriveThreadFeedPresentation(
       buildThreadFeed(items.map((item, position) => projected(item, position))),
       { runId, status: "running", startedAt: at, completedAt: null },
@@ -1746,7 +1746,7 @@ it.each(["provider_error", "usage_limit"] as const)(
   "keeps a historical %s failure and preceding work visible without disclosures",
   (failureClass) => {
     const at = "2026-06-20T00:00:03.000Z";
-    const error: OrchestrationV2TurnItem = {
+    const error: ExecutionTurnItem = {
       ...base("failure", at, 2),
       type: "error",
       status: "failed",
@@ -1757,7 +1757,7 @@ it.each(["provider_error", "usage_limit"] as const)(
         retryable: true,
       },
     };
-    const command: OrchestrationV2TurnItem = {
+    const command: ExecutionTurnItem = {
       ...base("command", "2026-06-20T00:00:02.000Z", 1),
       type: "command_execution",
       input: "pwd",
@@ -1812,7 +1812,7 @@ describe("streamed feed updates", () => {
     id: string,
     second: number,
     run: RunId,
-  ): Extract<OrchestrationV2TurnItem, { type: "user_message" }> => ({
+  ): Extract<ExecutionTurnItem, { type: "user_message" }> => ({
     ...item(id, second, run),
     type: "user_message",
     messageId: MessageId.make(`message-${id}`),
@@ -1830,8 +1830,8 @@ describe("streamed feed updates", () => {
       messageId: MessageId.make(`message-${id}`),
       text,
       streaming,
-    }) satisfies OrchestrationV2TurnItem;
-  const shell = (id: string, second: number, run: RunId): OrchestrationV2TurnItem => ({
+    }) satisfies ExecutionTurnItem;
+  const shell = (id: string, second: number, run: RunId): ExecutionTurnItem => ({
     ...item(id, second, run),
     type: "command_execution",
     input: `echo ${id}`,
@@ -1839,7 +1839,7 @@ describe("streamed feed updates", () => {
     exitCode: 0,
   });
   const requestId = RuntimeRequestId.make("request-color");
-  const question = (answered: boolean): OrchestrationV2TurnItem => ({
+  const question = (answered: boolean): ExecutionTurnItem => ({
     ...item("question", 12, runs[1]),
     type: "user_input_request",
     requestId,
@@ -1848,18 +1848,18 @@ describe("streamed feed updates", () => {
       ? { questionAnswer: { requestId, answers: { color: "Blue" }, attachmentsByQuestionId: {} } }
       : {}),
   });
-  const answer: OrchestrationV2TurnItem = {
+  const answer: ExecutionTurnItem = {
     ...user("answer", 40, runs[1]),
     messageId: MessageId.make(`async-answer:${requestId}`),
   };
-  const delegation: OrchestrationV2TurnItem = {
+  const delegation: ExecutionTurnItem = {
     ...item("delegation", 3, runs[0]),
     type: "dynamic_tool",
     toolName: "exodus.delegate_task",
     input: { task: "Check" },
     output: { taskId: "child" },
   };
-  const lateChild: OrchestrationV2TurnItem = {
+  const lateChild: ExecutionTurnItem = {
     ...item("late-child", 30, runs[0]),
     type: "subagent",
     subagentId: NodeId.make("child"),
@@ -1870,13 +1870,13 @@ describe("streamed feed updates", () => {
     prompt: "Check",
     result: "Fine",
   };
-  const resumed: OrchestrationV2TurnItem = {
+  const resumed: ExecutionTurnItem = {
     ...lateChild,
     ...item("resumed", 3, runs[2]),
     subagentId: NodeId.make("resumed"),
     childThreadId: null,
   };
-  const history: OrchestrationV2TurnItem[] = [
+  const history: ExecutionTurnItem[] = [
     user("u1", 1, runs[0]),
     shell("s1", 2, runs[0]),
     delegation,
@@ -1896,7 +1896,7 @@ describe("streamed feed updates", () => {
   };
   const settled = { ...running, status: "completed" as const, completedAt: at(50) };
   // A follow-up the server accepted waits under the running turn until a run picks it up.
-  const queuedBehindRun: OrchestrationV2TurnItem[] = [
+  const queuedBehindRun: ExecutionTurnItem[] = [
     ...history,
     reply("a3", 22, runs[2], "Working", true),
     shell("s4", 23, runs[2]),
@@ -1905,7 +1905,7 @@ describe("streamed feed updates", () => {
   // Each step is what one streamed event leaves behind, including the edits
   // that reach back into earlier runs.
   const steps: ReadonlyArray<{
-    readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+    readonly items: ReadonlyArray<ExecutionTurnItem>;
     readonly latestRun: ThreadFeedLatestRun;
   }> = [
     { items: [...history, reply("a3", 22, runs[2], "W", true)], latestRun: running },
@@ -1992,12 +1992,9 @@ describe("streamed feed updates", () => {
     { items: queuedBehindRun, latestRun: running },
   ];
   // Like the projection reducer, an unchanged item at an unchanged position keeps its row.
-  const rowsByItem = new Map<
-    OrchestrationV2TurnItem,
-    Map<number, OrchestrationV2ProjectedTurnItem>
-  >();
-  const row = (entry: OrchestrationV2TurnItem, position: number) => {
-    const byPosition = rowsByItem.get(entry) ?? new Map<number, OrchestrationV2ProjectedTurnItem>();
+  const rowsByItem = new Map<ExecutionTurnItem, Map<number, ExecutionProjectedTurnItem>>();
+  const row = (entry: ExecutionTurnItem, position: number) => {
+    const byPosition = rowsByItem.get(entry) ?? new Map<number, ExecutionProjectedTurnItem>();
     rowsByItem.set(entry, byPosition);
     const cached = byPosition.get(position) ?? projected(entry, position);
     byPosition.set(position, cached);
@@ -2048,7 +2045,7 @@ it.each([false, true])(
   (grouped) => {
     const at = "2026-06-20T00:00:02.000Z";
     const prompt = `python3 - <<'PY'\n${"print('approval')\n".repeat(400)}PY`;
-    const approval: OrchestrationV2TurnItem = {
+    const approval: ExecutionTurnItem = {
       ...base("long-approval", at, 2),
       type: "approval_request",
       status: "waiting",
@@ -2094,7 +2091,7 @@ it.each([false, true])(
 it("caps live thought previews while preserving reasoning detail", () => {
   const at = "2026-06-20T00:00:02.000Z";
   const text = "Considering the pending approval\n".repeat(100);
-  const thought: OrchestrationV2TurnItem = {
+  const thought: ExecutionTurnItem = {
     ...base("long-thought", at, 1),
     type: "reasoning",
     status: "running",

@@ -1,7 +1,4 @@
-import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2InternalCommand,
-} from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent, ExecutionInternalCommand } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
@@ -25,11 +22,8 @@ export const makeDispatchBackgroundWorkSettle = ({
   readonly settleBackgroundWork: ReturnType<typeof makeSettleBackgroundWork>;
 }) =>
   Effect.fn("Orchestrator.dispatchBackgroundWorkSettle")(function* (
-    command: Extract<
-      OrchestrationV2InternalCommand,
-      { readonly type: "thread.background-work.settle" }
-    >,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionInternalCommand, { readonly type: "thread.background-work.settle" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
     const [projection, stopped] = yield* Effect.all([

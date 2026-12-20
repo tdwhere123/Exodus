@@ -16,9 +16,9 @@ import {
 } from "../identity/baseSchemas.ts";
 import { ProviderRequestKind } from "../../execution/provider/providerPolicy.ts";
 import {
-  OrchestrationV2Actor,
-  OrchestrationV2CreationSource,
-  OrchestrationV2RunStatus,
+  ExecutionActor,
+  ExecutionCreationSource,
+  ExecutionRunStatus,
 } from "../../execution/records/primitives.ts";
 import { ProviderOptionSelection } from "../../execution/provider/model.ts";
 import { ProviderInstanceId } from "../identity/providerInstance.ts";
@@ -159,8 +159,8 @@ export const OrchestratorMcpCreatedThread = Schema.Struct({
   runId: Schema.NullOr(RunId),
   status: OrchestratorMcpCreatedThreadStatus,
   title: Schema.String,
-  createdBy: OrchestrationV2Actor,
-  creationSource: OrchestrationV2CreationSource,
+  createdBy: ExecutionActor,
+  creationSource: ExecutionCreationSource,
   providerInstanceId: ProviderInstanceId,
   model: Schema.String,
 });
@@ -198,7 +198,7 @@ export const OrchestratorMcpThreadSendResult = Schema.Struct({
   messageId: MessageId,
   runId: RunId,
   taskId: Schema.optional(NodeId),
-  status: OrchestrationV2RunStatus,
+  status: ExecutionRunStatus,
   delivery: Schema.Literals(["started", "queued", "steered", "restarted"]),
 });
 export type OrchestratorMcpThreadSendResult = typeof OrchestratorMcpThreadSendResult.Type;

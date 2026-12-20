@@ -1,4 +1,4 @@
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -10,8 +10,8 @@ type EmitDispatchEvent = ReturnType<typeof emitCommandEvent>;
 
 /** A worker thread created without a worktree still runs in the cwd its snapshot admitted. */
 export const admitMissingWorkerWorktree = Effect.fn("admitMissingWorkerWorktree")(function* (
-  projection: OrchestrationV2ThreadProjection,
-  threadId: OrchestrationV2ThreadProjection["thread"]["id"],
+  projection: ExecutionThreadProjection,
+  threadId: ExecutionThreadProjection["thread"]["id"],
   emitEvent: EmitDispatchEvent,
 ) {
   const admittedCwd = yield* readAdmittedIsolatedCwd(projection.thread).pipe(

@@ -42,31 +42,31 @@ import {
   ToolActivitySource,
   ToolActivitySurface,
 } from "../provider/providerRuntime.ts";
-import { OrchestrationV2RemoteTaskChild } from "./delegation.ts";
+import { ExecutionRemoteTaskChild } from "./delegation.ts";
 import {
   DedupedBodyMarker,
-  OrchestrationV2CreationFields,
-  OrchestrationV2IdleCompaction,
-  OrchestrationV2LinkedSender,
-  OrchestrationV2Notification,
-  OrchestrationV2ProviderRef,
+  ExecutionCreationFields,
+  ExecutionIdleCompaction,
+  ExecutionLinkedSender,
+  ExecutionNotification,
+  ExecutionProviderRef,
 } from "./primitives.ts";
 import {
-  OrchestrationV2ModelSwitch,
-  OrchestrationV2ProviderFailure,
-  OrchestrationV2ProviderRetry,
-  OrchestrationV2Run,
-  OrchestrationV2UserMessageInputIntent,
+  ExecutionModelSwitch,
+  ExecutionProviderFailure,
+  ExecutionProviderRetry,
+  ExecutionRun,
+  ExecutionUserMessageInputIntent,
 } from "./runs.ts";
 import {
-  OrchestrationV2CheckpointFileSummary,
-  OrchestrationV2CheckpointFileTotals,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2PlanStep,
-  OrchestrationV2UserInputQuestion,
+  ExecutionCheckpointFileSummary,
+  ExecutionCheckpointFileTotals,
+  ExecutionConversationMessage,
+  ExecutionPlanStep,
+  ExecutionUserInputQuestion,
 } from "./threads.ts";
 
-export const OrchestrationV2TurnItemStatus = Schema.Literals([
+export const ExecutionTurnItemStatus = Schema.Literals([
   "idle",
   "pending",
   "running",
@@ -76,30 +76,30 @@ export const OrchestrationV2TurnItemStatus = Schema.Literals([
   "cancelled",
   "interrupted",
 ]);
-export type OrchestrationV2TurnItemStatus = typeof OrchestrationV2TurnItemStatus.Type;
+export type ExecutionTurnItemStatus = typeof ExecutionTurnItemStatus.Type;
 
-export const OrchestrationV2FileChangeDetail = Schema.Struct({
+export const ExecutionFileChangeDetail = Schema.Struct({
   operation: TrimmedNonEmptyString,
   path: TrimmedNonEmptyString,
   oldPath: Schema.optional(TrimmedNonEmptyString),
   fileType: Schema.optional(TrimmedNonEmptyString),
   mimeType: Schema.optional(TrimmedNonEmptyString),
 });
-export type OrchestrationV2FileChangeDetail = typeof OrchestrationV2FileChangeDetail.Type;
+export type ExecutionFileChangeDetail = typeof ExecutionFileChangeDetail.Type;
 
 /** Notices without a level predate it and are warnings. */
-const OrchestrationV2SystemNoticeLevel = Schema.Literals(["info", "warning", "error"]);
+const ExecutionSystemNoticeLevel = Schema.Literals(["info", "warning", "error"]);
 const systemNoticeFields = {
   type: Schema.Literal("system_notice"),
   message: Schema.String,
-  level: Schema.optional(OrchestrationV2SystemNoticeLevel),
+  level: Schema.optional(ExecutionSystemNoticeLevel),
   /** The notice title is the source branch title recorded when the conclusion was brought back. */
   forkConclusion: Schema.optionalKey(Schema.Literal(true)),
 };
 
 const AssistantMessagePhase = Schema.Literals(["commentary", "partial_answer", "final_answer"]);
 
-const OrchestrationV2TurnItemBaseFields = {
+const ExecutionTurnItemBaseFields = {
   /** Wire-only cursor for collapsed work; persisted items keep their complete history. */
   deferredWork: Schema.optionalKey(
     Schema.Struct({
@@ -118,77 +118,77 @@ const OrchestrationV2TurnItemBaseFields = {
   nodeId: Schema.NullOr(NodeId),
   providerThreadId: Schema.NullOr(ProviderThreadId),
   providerTurnId: Schema.NullOr(ProviderTurnId),
-  nativeItemRef: Schema.NullOr(OrchestrationV2ProviderRef),
+  nativeItemRef: Schema.NullOr(ExecutionProviderRef),
   parentItemId: Schema.NullOr(TurnItemId),
   ordinal: NonNegativeInt,
-  status: OrchestrationV2TurnItemStatus,
+  status: ExecutionTurnItemStatus,
   title: Schema.NullOr(Schema.String),
   startedAt: Schema.NullOr(Schema.DateTimeUtc),
   completedAt: Schema.NullOr(Schema.DateTimeUtc),
   updatedAt: Schema.DateTimeUtc,
 } as const;
 
-export const OrchestrationV2FileSearchResult = Schema.Struct({
+export const ExecutionFileSearchResult = Schema.Struct({
   fileName: TrimmedNonEmptyString,
   line: Schema.optional(PositiveInt),
   column: Schema.optional(PositiveInt),
   preview: Schema.optional(Schema.String),
 });
-export type OrchestrationV2FileSearchResult = typeof OrchestrationV2FileSearchResult.Type;
+export type ExecutionFileSearchResult = typeof ExecutionFileSearchResult.Type;
 
-export const OrchestrationV2WebSearchResult = Schema.Struct({
+export const ExecutionWebSearchResult = Schema.Struct({
   title: Schema.optional(Schema.String),
   url: Schema.optional(TrimmedNonEmptyString),
   snippet: Schema.optional(Schema.String),
 });
-export type OrchestrationV2WebSearchResult = typeof OrchestrationV2WebSearchResult.Type;
+export type ExecutionWebSearchResult = typeof ExecutionWebSearchResult.Type;
 
-export const OrchestrationV2SecretRequestStatus = Schema.Literals([
+export const ExecutionSecretRequestStatus = Schema.Literals([
   "pending",
   "saved",
   "declined",
   "cancelled",
 ]);
-export type OrchestrationV2SecretRequestStatus = typeof OrchestrationV2SecretRequestStatus.Type;
+export type ExecutionSecretRequestStatus = typeof ExecutionSecretRequestStatus.Type;
 
 /** `file`: the value goes to an owner-only file the agent's shell commands can read. */
-export const OrchestrationV2SecretRequestDelivery = Schema.Literal("file");
+export const ExecutionSecretRequestDelivery = Schema.Literal("file");
 
 /** One input of a multi-value card. `secret: false` shows what the user types, such as an email. */
-export const OrchestrationV2SecretRequestField = Schema.Struct({
+export const ExecutionSecretRequestField = Schema.Struct({
   name: TrimmedNonEmptyString,
   label: TrimmedNonEmptyString,
   placeholder: Schema.optional(Schema.String),
   secret: Schema.optional(Schema.Boolean),
 });
-export type OrchestrationV2SecretRequestField = typeof OrchestrationV2SecretRequestField.Type;
+export type ExecutionSecretRequestField = typeof ExecutionSecretRequestField.Type;
 
-const OrchestrationV2SecretRequestFields = {
+const ExecutionSecretRequestFields = {
   type: Schema.Literal("secret_request"),
   label: TrimmedNonEmptyString,
   reason: Schema.String,
   url: Schema.optional(Schema.String),
   placeholder: Schema.optional(Schema.String),
-  delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
-  fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
-  secretStatus: OrchestrationV2SecretRequestStatus,
+  delivery: Schema.optional(ExecutionSecretRequestDelivery),
+  fields: Schema.optional(Schema.Array(ExecutionSecretRequestField)),
+  secretStatus: ExecutionSecretRequestStatus,
 } as const;
 
-export const OrchestrationV2LinkRequestStatus = Schema.Literals([
+export const ExecutionLinkRequestStatus = Schema.Literals([
   "pending",
   "linked",
   "declined",
   "cancelled",
   "failed",
 ]);
-export type OrchestrationV2LinkRequestStatus = typeof OrchestrationV2LinkRequestStatus.Type;
+export type ExecutionLinkRequestStatus = typeof ExecutionLinkRequestStatus.Type;
 
 /**
  * An agent asked the user to link another environment. The user picks the
  * access; the pairing code never passes through orchestration, so the item
  * carries only what was asked and how it ended.
  */
-const OrchestrationV2LinkRequestFields = {
+const ExecutionLinkRequestFields = {
   type: Schema.Literal("link_request"),
   /** The address the agent named, if it named one. */
   url: Schema.optional(TrimmedNonEmptyString),
@@ -204,40 +204,40 @@ const OrchestrationV2LinkRequestFields = {
   hint: Schema.optional(Schema.String),
   /** The access the agent suggested; the user's choice is final. */
   requestedAccess: Schema.optional(AuthMcpClientAccess),
-  linkStatus: OrchestrationV2LinkRequestStatus,
+  linkStatus: ExecutionLinkRequestStatus,
   linkedEnvironmentId: Schema.optional(EnvironmentId),
   linkedLabel: Schema.optional(Schema.String),
   linkedAccess: Schema.optional(AuthMcpClientAccess),
   failure: Schema.optional(Schema.String),
 } as const;
 
-export const OrchestrationV2TurnItem = Schema.Union([
+export const ExecutionTurnItem = Schema.Union([
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("notification"),
-    ...OrchestrationV2Notification.fields,
+    ...ExecutionNotification.fields,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
-    ...OrchestrationV2CreationFields,
+    ...ExecutionTurnItemBaseFields,
+    ...ExecutionCreationFields,
     type: Schema.Literal("user_message"),
     messageId: MessageId,
     scheduledTaskId: Schema.optional(ScheduledTaskId),
     senderThreadId: Schema.optional(ThreadId),
-    linkedSender: Schema.optional(OrchestrationV2LinkedSender),
-    idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
-    workflowScript: OrchestrationV2ConversationMessage.fields.workflowScript,
-    freshContext: OrchestrationV2Run.fields.freshContext,
-    inputIntent: OrchestrationV2UserMessageInputIntent,
+    linkedSender: Schema.optional(ExecutionLinkedSender),
+    idleCompaction: Schema.optional(ExecutionIdleCompaction),
+    workflowScript: ExecutionConversationMessage.fields.workflowScript,
+    freshContext: ExecutionRun.fields.freshContext,
+    inputIntent: ExecutionUserMessageInputIntent,
     text: Schema.String,
     /** Same as the text of message `messageId`. */
     textOmitted: DedupedBodyMarker,
     context: Schema.optional(OrchestrationMessageContext),
     attachments: Schema.Array(ChatAttachment),
-    modelSwitch: Schema.optional(OrchestrationV2ModelSwitch),
+    modelSwitch: Schema.optional(ExecutionModelSwitch),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("assistant_message"),
     phase: Schema.optional(AssistantMessagePhase),
     messageId: MessageId,
@@ -247,35 +247,35 @@ export const OrchestrationV2TurnItem = Schema.Union([
     streaming: Schema.Boolean,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("reasoning"),
     text: Schema.String,
     streaming: Schema.Boolean,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("proposed_plan"),
     planId: PlanId,
     markdown: Schema.String,
     streaming: Schema.Boolean,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("todo_list"),
     planId: PlanId,
-    steps: Schema.Array(OrchestrationV2PlanStep),
+    steps: Schema.Array(ExecutionPlanStep),
     explanation: Schema.optional(Schema.String),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("user_input_request"),
     requestId: RuntimeRequestId,
-    questions: Schema.Array(OrchestrationV2UserInputQuestion),
+    questions: Schema.Array(ExecutionUserInputQuestion),
     questionAnswer: Schema.optional(UserInputAttachmentAnswerPayload),
     responseMode: Schema.optional(Schema.Literal("message")),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("file_change"),
     fileName: TrimmedNonEmptyString,
     additions: Schema.optional(NonNegativeInt),
@@ -283,12 +283,12 @@ export const OrchestrationV2TurnItem = Schema.Union([
     diffStr: Schema.optional(Schema.String),
     oldStr: Schema.optional(Schema.String),
     newStr: Schema.optional(Schema.String),
-    changes: Schema.optional(Schema.Array(OrchestrationV2FileChangeDetail)),
+    changes: Schema.optional(Schema.Array(ExecutionFileChangeDetail)),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("command_execution"),
-    executionLocation: OrchestrationV2Run.fields.executionLocation,
+    executionLocation: ExecutionRun.fields.executionLocation,
     input: Schema.String,
     output: Schema.optional(Schema.String),
     /** Set on the wire when output was withheld; fetch it with getTurnItem. */
@@ -301,19 +301,19 @@ export const OrchestrationV2TurnItem = Schema.Union([
     completionWake: Schema.optional(Schema.Literal("always")),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("file_search"),
     pattern: Schema.optional(Schema.String),
-    results: Schema.optional(Schema.Array(OrchestrationV2FileSearchResult)),
+    results: Schema.optional(Schema.Array(ExecutionFileSearchResult)),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("web_search"),
     patterns: Schema.optional(Schema.Array(Schema.String)),
-    results: Schema.optional(Schema.Array(OrchestrationV2WebSearchResult)),
+    results: Schema.optional(Schema.Array(ExecutionWebSearchResult)),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("approval_request"),
     requestId: RuntimeRequestId,
     requestKind: ProviderRequestKind,
@@ -324,39 +324,39 @@ export const OrchestrationV2TurnItem = Schema.Union([
     options: Schema.optional(Schema.Array(ProviderApprovalOption)),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("checkpoint"),
     checkpointId: CheckpointId,
     scopeId: CheckpointScopeId,
-    files: Schema.Array(OrchestrationV2CheckpointFileSummary),
-    filesTotal: Schema.optionalKey(OrchestrationV2CheckpointFileTotals),
+    files: Schema.Array(ExecutionCheckpointFileSummary),
+    filesTotal: Schema.optionalKey(ExecutionCheckpointFileTotals),
     /** Same as the files of checkpoint `checkpointId`. */
     filesOmitted: DedupedBodyMarker,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("run_interrupt_request"),
     message: Schema.String,
     /** Set when the provider did not confirm the stop in time. */
     unresponsiveAt: Schema.optionalKey(Schema.DateTimeUtc),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("run_interrupt_result"),
     message: Schema.String,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     ...systemNoticeFields,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("error"),
-    failure: OrchestrationV2ProviderFailure,
-    retry: Schema.optional(OrchestrationV2ProviderRetry),
+    failure: ExecutionProviderFailure,
+    retry: Schema.optional(ExecutionProviderRetry),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("compaction"),
     driver: Schema.NullOr(ProviderDriverKind),
     summary: Schema.optional(Schema.String),
@@ -364,7 +364,7 @@ export const OrchestrationV2TurnItem = Schema.Union([
     afterTokenCount: Schema.optional(NonNegativeInt),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("handoff"),
     contextHandoffId: ContextHandoffId,
     fromProviderThreadIds: Schema.Array(ProviderThreadId),
@@ -383,7 +383,7 @@ export const OrchestrationV2TurnItem = Schema.Union([
     summary: Schema.optional(Schema.String),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("fork"),
     source: Schema.Union([
       Schema.Struct({ type: Schema.Literal("run"), threadId: ThreadId, runId: RunId }),
@@ -398,7 +398,7 @@ export const OrchestrationV2TurnItem = Schema.Union([
     providerThreadId: Schema.optional(ProviderThreadId),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("thread_created"),
     targetThreadId: ThreadId,
     targetRunId: Schema.NullOr(RunId),
@@ -406,22 +406,22 @@ export const OrchestrationV2TurnItem = Schema.Union([
     targetModel: TrimmedNonEmptyString,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
-    ...OrchestrationV2SecretRequestFields,
+    ...ExecutionTurnItemBaseFields,
+    ...ExecutionSecretRequestFields,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
-    ...OrchestrationV2LinkRequestFields,
+    ...ExecutionTurnItemBaseFields,
+    ...ExecutionLinkRequestFields,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("subagent"),
     subagentId: NodeId,
     origin: Schema.Literal("app_owned"),
     driver: ProviderDriverKind,
     providerInstanceId: ProviderInstanceId,
     childThreadId: Schema.NullOr(ThreadId),
-    remoteChild: Schema.optional(OrchestrationV2RemoteTaskChild),
+    remoteChild: Schema.optional(ExecutionRemoteTaskChild),
     prompt: Schema.String,
     progress: Schema.optional(Schema.String),
     result: Schema.NullOr(Schema.String),
@@ -430,7 +430,7 @@ export const OrchestrationV2TurnItem = Schema.Union([
     resultOmitted: DedupedBodyMarker,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemBaseFields,
+    ...ExecutionTurnItemBaseFields,
     type: Schema.Literal("dynamic_tool"),
     toolName: Schema.NullOr(TrimmedNonEmptyString),
     viewedImagePath: Schema.optional(TrimmedNonEmptyString),
@@ -440,9 +440,9 @@ export const OrchestrationV2TurnItem = Schema.Union([
     outputOmitted: Schema.optional(Schema.Boolean),
   }),
 ]);
-export type OrchestrationV2TurnItem = typeof OrchestrationV2TurnItem.Type;
+export type ExecutionTurnItem = typeof ExecutionTurnItem.Type;
 
-export const isUnknownTurnItem = hasUnknownUnionTag(OrchestrationV2TurnItem.members, "type");
+export const isUnknownTurnItem = hasUnknownUnionTag(ExecutionTurnItem.members, "type");
 
 export const turnItemArray = <
   Members extends ReadonlyArray<Schema.Top & { readonly fields: object }>,
@@ -467,47 +467,47 @@ export const projectedTurnItemArray = <Row extends Schema.Top, Item extends Sche
     ),
   );
 
-export const OrchestrationV2ProjectedTurnItem = Schema.Struct({
+export const ExecutionProjectedTurnItem = Schema.Struct({
   position: NonNegativeInt,
   visibility: Schema.Literals(["local", "inherited", "synthetic"]),
   sourceThreadId: ThreadId,
   sourceItemId: TurnItemId,
-  item: OrchestrationV2TurnItem,
+  item: ExecutionTurnItem,
 });
-export type OrchestrationV2ProjectedTurnItem = typeof OrchestrationV2ProjectedTurnItem.Type;
+export type ExecutionProjectedTurnItem = typeof ExecutionProjectedTurnItem.Type;
 
-const OrchestrationV2TurnItemJsonBaseFields = {
-  ...OrchestrationV2TurnItemBaseFields,
+const ExecutionTurnItemJsonBaseFields = {
+  ...ExecutionTurnItemBaseFields,
   startedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   completedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   updatedAt: Schema.DateTimeUtcFromString,
 } as const;
 
-export const OrchestrationV2TurnItemJson = Schema.Union([
+export const ExecutionTurnItemJson = Schema.Union([
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("notification"),
-    ...OrchestrationV2Notification.fields,
+    ...ExecutionNotification.fields,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
-    ...OrchestrationV2CreationFields,
+    ...ExecutionTurnItemJsonBaseFields,
+    ...ExecutionCreationFields,
     type: Schema.Literal("user_message"),
     messageId: MessageId,
     scheduledTaskId: Schema.optional(ScheduledTaskId),
     senderThreadId: Schema.optional(ThreadId),
-    linkedSender: Schema.optional(OrchestrationV2LinkedSender),
-    idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
-    workflowScript: OrchestrationV2ConversationMessage.fields.workflowScript,
-    freshContext: OrchestrationV2Run.fields.freshContext,
-    inputIntent: OrchestrationV2UserMessageInputIntent,
+    linkedSender: Schema.optional(ExecutionLinkedSender),
+    idleCompaction: Schema.optional(ExecutionIdleCompaction),
+    workflowScript: ExecutionConversationMessage.fields.workflowScript,
+    freshContext: ExecutionRun.fields.freshContext,
+    inputIntent: ExecutionUserMessageInputIntent,
     text: Schema.String,
     context: Schema.optional(OrchestrationMessageContext),
     attachments: Schema.Array(ChatAttachment),
-    modelSwitch: Schema.optional(OrchestrationV2ModelSwitch),
+    modelSwitch: Schema.optional(ExecutionModelSwitch),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("assistant_message"),
     phase: Schema.optional(AssistantMessagePhase),
     messageId: MessageId,
@@ -516,35 +516,35 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     streaming: Schema.Boolean,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("reasoning"),
     text: Schema.String,
     streaming: Schema.Boolean,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("proposed_plan"),
     planId: PlanId,
     markdown: Schema.String,
     streaming: Schema.Boolean,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("todo_list"),
     planId: PlanId,
-    steps: Schema.Array(OrchestrationV2PlanStep),
+    steps: Schema.Array(ExecutionPlanStep),
     explanation: Schema.optional(Schema.String),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("user_input_request"),
     requestId: RuntimeRequestId,
-    questions: Schema.Array(OrchestrationV2UserInputQuestion),
+    questions: Schema.Array(ExecutionUserInputQuestion),
     questionAnswer: Schema.optional(UserInputAttachmentAnswerPayload),
     responseMode: Schema.optional(Schema.Literal("message")),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("file_change"),
     fileName: TrimmedNonEmptyString,
     additions: Schema.optional(NonNegativeInt),
@@ -552,12 +552,12 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     diffStr: Schema.optional(Schema.String),
     oldStr: Schema.optional(Schema.String),
     newStr: Schema.optional(Schema.String),
-    changes: Schema.optional(Schema.Array(OrchestrationV2FileChangeDetail)),
+    changes: Schema.optional(Schema.Array(ExecutionFileChangeDetail)),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("command_execution"),
-    executionLocation: OrchestrationV2Run.fields.executionLocation,
+    executionLocation: ExecutionRun.fields.executionLocation,
     input: Schema.String,
     output: Schema.optional(Schema.String),
     /** Set on the wire when output was withheld; fetch it with getTurnItem. */
@@ -570,19 +570,19 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     completionWake: Schema.optional(Schema.Literal("always")),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("file_search"),
     pattern: Schema.optional(Schema.String),
-    results: Schema.optional(Schema.Array(OrchestrationV2FileSearchResult)),
+    results: Schema.optional(Schema.Array(ExecutionFileSearchResult)),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("web_search"),
     patterns: Schema.optional(Schema.Array(Schema.String)),
-    results: Schema.optional(Schema.Array(OrchestrationV2WebSearchResult)),
+    results: Schema.optional(Schema.Array(ExecutionWebSearchResult)),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("approval_request"),
     requestId: RuntimeRequestId,
     requestKind: ProviderRequestKind,
@@ -593,35 +593,35 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     options: Schema.optional(Schema.Array(ProviderApprovalOption)),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("checkpoint"),
     checkpointId: CheckpointId,
     scopeId: CheckpointScopeId,
-    files: Schema.Array(OrchestrationV2CheckpointFileSummary),
+    files: Schema.Array(ExecutionCheckpointFileSummary),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("run_interrupt_request"),
     message: Schema.String,
     unresponsiveAt: Schema.optionalKey(Schema.DateTimeUtcFromString),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("run_interrupt_result"),
     message: Schema.String,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     ...systemNoticeFields,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("error"),
-    failure: OrchestrationV2ProviderFailure,
-    retry: Schema.optional(OrchestrationV2ProviderRetry),
+    failure: ExecutionProviderFailure,
+    retry: Schema.optional(ExecutionProviderRetry),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("compaction"),
     driver: Schema.NullOr(ProviderDriverKind),
     summary: Schema.optional(Schema.String),
@@ -629,7 +629,7 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     afterTokenCount: Schema.optional(NonNegativeInt),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("handoff"),
     contextHandoffId: ContextHandoffId,
     fromProviderThreadIds: Schema.Array(ProviderThreadId),
@@ -648,7 +648,7 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     summary: Schema.optional(Schema.String),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("fork"),
     source: Schema.Union([
       Schema.Struct({ type: Schema.Literal("run"), threadId: ThreadId, runId: RunId }),
@@ -663,7 +663,7 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     providerThreadId: Schema.optional(ProviderThreadId),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("thread_created"),
     targetThreadId: ThreadId,
     targetRunId: Schema.NullOr(RunId),
@@ -671,28 +671,28 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     targetModel: TrimmedNonEmptyString,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
-    ...OrchestrationV2SecretRequestFields,
+    ...ExecutionTurnItemJsonBaseFields,
+    ...ExecutionSecretRequestFields,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
-    ...OrchestrationV2LinkRequestFields,
+    ...ExecutionTurnItemJsonBaseFields,
+    ...ExecutionLinkRequestFields,
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("subagent"),
     subagentId: NodeId,
     origin: Schema.Literal("app_owned"),
     driver: ProviderDriverKind,
     providerInstanceId: ProviderInstanceId,
     childThreadId: Schema.NullOr(ThreadId),
-    remoteChild: Schema.optional(OrchestrationV2RemoteTaskChild),
+    remoteChild: Schema.optional(ExecutionRemoteTaskChild),
     prompt: Schema.String,
     progress: Schema.optional(Schema.String),
     result: Schema.NullOr(Schema.String),
   }),
   Schema.Struct({
-    ...OrchestrationV2TurnItemJsonBaseFields,
+    ...ExecutionTurnItemJsonBaseFields,
     type: Schema.Literal("dynamic_tool"),
     toolName: Schema.NullOr(TrimmedNonEmptyString),
     viewedImagePath: Schema.optional(TrimmedNonEmptyString),
@@ -702,12 +702,10 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     outputOmitted: Schema.optional(Schema.Boolean),
   }),
 ]);
-export type OrchestrationV2TurnItemJson = typeof OrchestrationV2TurnItemJson.Type;
+export type ExecutionTurnItemJson = typeof ExecutionTurnItemJson.Type;
 
-export const OrchestrationV2ProjectedTurnItemJson = OrchestrationV2ProjectedTurnItem.mapFields(
-  (fields) => ({
-    ...fields,
-    item: OrchestrationV2TurnItemJson,
-  }),
-);
-export type OrchestrationV2ProjectedTurnItemJson = typeof OrchestrationV2ProjectedTurnItemJson.Type;
+export const ExecutionProjectedTurnItemJson = ExecutionProjectedTurnItem.mapFields((fields) => ({
+  ...fields,
+  item: ExecutionTurnItemJson,
+}));
+export type ExecutionProjectedTurnItemJson = typeof ExecutionProjectedTurnItemJson.Type;

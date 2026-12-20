@@ -22,9 +22,9 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
-  OrchestrationV2HeldQueueDisposition,
+  ExecutionDomainEvent,
+  ExecutionRun,
+  ExecutionHeldQueueDisposition,
 } from "@exodus/contracts/execution";
 import {
   CodexProviderCapabilitiesV2,
@@ -118,7 +118,7 @@ const makeQueueThread = Effect.fn("ReceiptRaceTest.makeQueueThread")(function* (
     text: string,
     dispatchMode: "start_immediately" | "queue_after_active",
     selection?: typeof modelSelection,
-    heldQueueDisposition?: OrchestrationV2HeldQueueDisposition,
+    heldQueueDisposition?: ExecutionHeldQueueDisposition,
   ) =>
     orchestrator({
       type: "message.dispatch",
@@ -145,7 +145,7 @@ const makeQueueThread = Effect.fn("ReceiptRaceTest.makeQueueThread")(function* (
       }),
     );
   // Model persisted terminal state before the run-end reaction can advance the queue.
-  const completeRun = Effect.fn("ReceiptRaceTest.completeRun")(function* (run: OrchestrationV2Run) {
+  const completeRun = Effect.fn("ReceiptRaceTest.completeRun")(function* (run: ExecutionRun) {
     const now = yield* DateTime.now;
     yield* projections.apply({
       id: EventId.make(`complete:${run.id}`),
@@ -269,7 +269,7 @@ const makeHeldQueue = Effect.fn("ReceiptRaceTest.makeHeldQueue")(function* () {
 
 const queueStaleQuestionWake = Effect.fn("ReceiptRaceTest.queueStaleQuestionWake")(function* (
   { threadId, projections, send, readRun }: Effect.Success<ReturnType<typeof makeQueueThread>>,
-  parent: OrchestrationV2Run,
+  parent: ExecutionRun,
 ) {
   assert.ok(parent.rootNodeId);
   yield* (yield* DelegatedTaskRequests)({
@@ -323,7 +323,7 @@ const queueStaleQuestionWake = Effect.fn("ReceiptRaceTest.queueStaleQuestionWake
 });
 
 const recordUsageLimit = Effect.fn("ReceiptRaceTest.recordUsageLimit")(function* (
-  run: OrchestrationV2Run,
+  run: ExecutionRun,
   projectWithoutRunEndReaction = false,
 ) {
   const now = yield* DateTime.now;
@@ -367,7 +367,7 @@ const recordUsageLimit = Effect.fn("ReceiptRaceTest.recordUsageLimit")(function*
         },
       },
     },
-  ] satisfies ReadonlyArray<OrchestrationV2DomainEvent>;
+  ] satisfies ReadonlyArray<ExecutionDomainEvent>;
   if (projectWithoutRunEndReaction) {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     yield* Effect.forEach(events, projections.apply, { discard: true });
@@ -1054,7 +1054,7 @@ it.effect("clear and send cancels retained runs in the send receipt", () =>
 );
 
 const heldBindingSendFixture = Effect.fn("ReceiptRaceTest.heldBindingSendFixture")(function* (
-  action: OrchestrationV2HeldQueueDisposition["action"],
+  action: ExecutionHeldQueueDisposition["action"],
 ) {
   const fixture = yield* makeQueueThread(piSelection);
   const { projections, threadId, send, readRun } = fixture;

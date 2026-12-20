@@ -11,13 +11,13 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
 import * as Cause from "effect/Cause";
-import { applyOrchestrationV2ProjectionEvent } from "../../../src/execution/projection/threadReducer.ts";
-import { v2Now, v2Projection, v2ThreadShell } from "../../testkit/orchestrationV2TestFixtures.ts";
+import { applyExecutionProjectionEvent } from "../../../src/execution/projection/threadReducer.ts";
+import { v2Now, v2Projection, v2ThreadShell } from "../../testkit/executionTestFixtures.ts";
 import {
   createQuestionHistoryProjector,
   createChildThreadApprovalsAtom,
@@ -257,7 +257,7 @@ describe("initial user input drafts", () => {
     );
   });
 });
-const projection: OrchestrationV2ThreadProjection = {
+const projection: ExecutionThreadProjection = {
   ...v2Projection,
   runtimeRequests: [
     {
@@ -385,7 +385,7 @@ it("restores old text answers without mutating history or replacing unchanged ro
 });
 
 type QuestionItem = Extract<
-  OrchestrationV2ThreadProjection["turnItems"][number],
+  ExecutionThreadProjection["turnItems"][number],
   { readonly type: "user_input_request" }
 >;
 
@@ -413,10 +413,7 @@ describe("question history through exact row replacements", () => {
     text,
     streaming: true,
   });
-  const localRow = (
-    item: OrchestrationV2ThreadProjection["turnItems"][number],
-    position: number,
-  ) => ({
+  const localRow = (item: ExecutionThreadProjection["turnItems"][number], position: number) => ({
     item,
     position,
     sourceItemId: item.id,
@@ -424,10 +421,10 @@ describe("question history through exact row replacements", () => {
     visibility: "local" as const,
   });
   const updated = (
-    current: OrchestrationV2ThreadProjection,
-    item: OrchestrationV2ThreadProjection["turnItems"][number],
+    current: ExecutionThreadProjection,
+    item: ExecutionThreadProjection["turnItems"][number],
   ) =>
-    applyOrchestrationV2ProjectionEvent(current, {
+    applyExecutionProjectionEvent(current, {
       id: EventId.make(`event-${item.id}`),
       type: "turn-item.updated",
       threadId: current.thread.id,
@@ -462,14 +459,14 @@ describe("question history through exact row replacements", () => {
         },
       });
     });
-    const initial: OrchestrationV2ThreadProjection = {
+    const initial: ExecutionThreadProjection = {
       ...v2Projection,
       turnItems: items,
       visibleTurnItems: countedRows,
       runtimeRequests: countedRequests,
     };
     const project = createQuestionHistoryProjector();
-    const scan = (current: OrchestrationV2ThreadProjection) => {
+    const scan = (current: ExecutionThreadProjection) => {
       counts.items = 0;
       counts.requestIds = 0;
       const result = project(current);
@@ -524,14 +521,14 @@ describe("question history through exact row replacements", () => {
       sourceThreadId: ThreadId.make("parent-thread"),
     };
     const turnItems = [question, explicit, stream];
-    let current: OrchestrationV2ThreadProjection = {
+    let current: ExecutionThreadProjection = {
       ...v2Projection,
       turnItems,
       visibleTurnItems: [...turnItems.map(localRow), inherited],
       runtimeRequests: [projection.runtimeRequests[0]!, explicitRequest],
     };
     const project = createQuestionHistoryProjector();
-    const step = (next: OrchestrationV2ThreadProjection) => {
+    const step = (next: ExecutionThreadProjection) => {
       current = next;
       const result = project(next);
       expect(result).toEqual(createQuestionHistoryProjector()(next));

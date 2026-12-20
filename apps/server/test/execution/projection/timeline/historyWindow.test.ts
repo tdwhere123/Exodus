@@ -10,12 +10,12 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
-  OrchestrationV2ThreadHistoryPage,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionAppThread,
+  ExecutionDomainEvent,
+  ExecutionRun,
+  ExecutionThreadHistoryPage,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import { readOnly } from "@exodus/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
@@ -54,7 +54,7 @@ it.effect("reads history payloads from the same SQLite snapshot as the event seq
     const providerInstanceId = ProviderInstanceId.make("codex");
     const now = DateTime.makeUnsafe("2026-11-01T00:00:00.000Z");
     const nowIso = DateTime.formatIso(now);
-    const thread: OrchestrationV2AppThread = {
+    const thread: ExecutionAppThread = {
       id: threadId,
       projectId,
       title: "History",
@@ -87,7 +87,7 @@ it.effect("reads history payloads from the same SQLite snapshot as the event seq
       [firstId, 0, "Before the commit"],
       [cursorId, 1, "Cursor"],
     ] as const) {
-      const item: OrchestrationV2TurnItem = {
+      const item: ExecutionTurnItem = {
         id,
         threadId,
         runId: null,
@@ -126,7 +126,7 @@ it.effect("reads history payloads from the same SQLite snapshot as the event seq
     `;
     yield* appendEvent(1);
 
-    const records: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "attempts"> = {
+    const records: Pick<ExecutionThreadProjection, "thread" | "runs" | "attempts"> = {
       thread,
       runs: [],
       attempts: [],
@@ -134,7 +134,7 @@ it.effect("reads history payloads from the same SQLite snapshot as the event seq
     const readThreadRecords = <K extends "runs" | "attempts">(
       _threadId: ThreadId,
       _fields: ReadonlyArray<K>,
-    ) => Effect.succeed<Pick<OrchestrationV2ThreadProjection, "thread" | K>>(records);
+    ) => Effect.succeed<Pick<ExecutionThreadProjection, "thread" | K>>(records);
     const timelineIndex = makeTimelineIndex({
       sql,
       readThreadRecords,
@@ -236,7 +236,7 @@ const thread = (
   threadId: ThreadId,
   projectId: ProjectId,
   overrides: { readonly archivedAt?: DateTime.Utc; readonly deletedAt?: DateTime.Utc } = {},
-): OrchestrationV2DomainEvent => ({
+): ExecutionDomainEvent => ({
   id: EventId.make(`created:${threadId}`),
   type: "thread.created",
   threadId,
@@ -277,10 +277,7 @@ function item(
   text: string,
   kind: "user_message" | "assistant_message" | "proposed_plan" = "assistant_message",
   owner = threadId,
-): Extract<
-  OrchestrationV2TurnItem,
-  { type: "user_message" | "assistant_message" | "proposed_plan" }
-> {
+): Extract<ExecutionTurnItem, { type: "user_message" | "assistant_message" | "proposed_plan" }> {
   const base = {
     id: TurnItemId.make(id),
     threadId: owner,
@@ -317,8 +314,8 @@ function run(
   owner = threadId,
   id = runId,
   ordinal = 1,
-  status: OrchestrationV2Run["status"] = "completed",
-): Extract<OrchestrationV2DomainEvent, { type: "run.created" }> {
+  status: ExecutionRun["status"] = "completed",
+): Extract<ExecutionDomainEvent, { type: "run.created" }> {
   return {
     id: EventId.make(`run:${owner}:${id}:${status}`),
     threadId: owner,
@@ -345,14 +342,14 @@ function run(
 }
 
 const commit = Effect.fn("HistoryWindowTest.commit")(function* (
-  events: readonly OrchestrationV2DomainEvent[],
+  events: readonly ExecutionDomainEvent[],
 ) {
   const store = yield* EventStore.OrchestrationEventStore;
   const projection = yield* ProjectionStore.ProjectionStoreV2;
   yield* store.appendAgentEvents({ events });
   yield* Effect.forEach(events, projection.apply, { discard: true });
 });
-const putItems = (items: readonly OrchestrationV2TurnItem[], version = "initial") =>
+const putItems = (items: readonly ExecutionTurnItem[], version = "initial") =>
   commit(
     items.map((payload) => ({
       id: EventId.make(`${payload.threadId}:${payload.id}:${version}`),
@@ -469,7 +466,7 @@ describe("V2 history materialization", () => {
       });
       const collected: string[] = [];
       while (cursor !== null) {
-        const page: OrchestrationV2ThreadHistoryPage = yield* projection.getThreadHistoryPage(
+        const page: ExecutionThreadHistoryPage = yield* projection.getThreadHistoryPage(
           threadId,
           cursor,
         );
@@ -518,7 +515,7 @@ describe("V2 history materialization", () => {
       });
       const sizes: number[] = [];
       while (cursor !== null) {
-        const page: OrchestrationV2ThreadHistoryPage = yield* projection.getThreadHistoryPage(
+        const page: ExecutionThreadHistoryPage = yield* projection.getThreadHistoryPage(
           threadId,
           cursor,
         );

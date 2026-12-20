@@ -7,13 +7,13 @@ import {
   type ProviderThreadId,
 } from "@exodus/contracts/protocol/identity";
 import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2RestartCancelledBackgroundWork as Work,
-  type OrchestrationV2Run,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2TurnItem,
+  isExecutionWorkActive,
+  type ExecutionDomainEvent,
+  type ExecutionProviderSession,
+  type ExecutionRestartCancelledBackgroundWork as Work,
+  type ExecutionRun,
+  type ExecutionRuntimeRequest,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -42,12 +42,12 @@ export const ProviderSessionReleaseReason = Schema.Literals([
 export type ProviderSessionReleaseReason = typeof ProviderSessionReleaseReason.Type;
 
 // Tool calls that only a live provider process can end.
-const lostTurnItemStatuses: ReadonlyArray<OrchestrationV2TurnItem["status"]> = [
+const lostTurnItemStatuses: ReadonlyArray<ExecutionTurnItem["status"]> = [
   "interrupted",
   "failed",
   "cancelled",
 ];
-const activeTurnItemStatuses: ReadonlyArray<OrchestrationV2TurnItem["status"]> = [
+const activeTurnItemStatuses: ReadonlyArray<ExecutionTurnItem["status"]> = [
   "pending",
   "running",
   "waiting",
@@ -55,21 +55,18 @@ const activeTurnItemStatuses: ReadonlyArray<OrchestrationV2TurnItem["status"]> =
 
 type ReleaseEventBase = {
   readonly threadId: ThreadId;
-  readonly driver: OrchestrationV2DomainEvent["driver"];
+  readonly driver: ExecutionDomainEvent["driver"];
   readonly occurredAt: DateTime.Utc;
 };
-type ReleaseNode = Extract<
-  OrchestrationV2DomainEvent,
-  { readonly type: "node.updated" }
->["payload"];
+type ReleaseNode = Extract<ExecutionDomainEvent, { readonly type: "node.updated" }>["payload"];
 const releasedRuntimeStatus = (r: ProviderSessionReleaseReason) =>
   r === "runtime_error" ? ("failed" as const) : ("cancelled" as const);
 const releasedNodeEvent = (
-  id: OrchestrationV2DomainEvent["id"],
+  id: ExecutionDomainEvent["id"],
   common: ReleaseEventBase,
   node: ReleaseNode,
   status: "failed" | "cancelled" | "interrupted",
-): OrchestrationV2DomainEvent => ({
+): ExecutionDomainEvent => ({
   ...common,
   id,
   type: "node.updated",
@@ -78,11 +75,11 @@ const releasedNodeEvent = (
   payload: { ...node, status, completedAt: common.occurredAt },
 });
 const releasedTurnItemEvent = (
-  id: OrchestrationV2DomainEvent["id"],
+  id: ExecutionDomainEvent["id"],
   common: ReleaseEventBase,
-  item: OrchestrationV2TurnItem,
+  item: ExecutionTurnItem,
   status: "failed" | "cancelled" | "interrupted",
-): OrchestrationV2DomainEvent => ({
+): ExecutionDomainEvent => ({
   ...common,
   id,
   type: "turn-item.updated",
@@ -91,14 +88,12 @@ const releasedTurnItemEvent = (
   payload: { ...item, status, completedAt: common.occurredAt, updatedAt: common.occurredAt },
 });
 
-function releaseStatusFor(
-  r: ProviderSessionReleaseReason,
-): OrchestrationV2ProviderSession["status"] {
+function releaseStatusFor(r: ProviderSessionReleaseReason): ExecutionProviderSession["status"] {
   return r === "runtime_error" ? "error" : "stopped";
 }
 function releasedRuntimeRequestStatusFor(
   r: ProviderSessionReleaseReason,
-): OrchestrationV2RuntimeRequest["status"] {
+): ExecutionRuntimeRequest["status"] {
   return r === "manual_shutdown" || r === "server_shutdown" ? "cancelled" : "expired";
 }
 
@@ -116,7 +111,7 @@ export const writeProviderSessionEvents = Effect.fn(
     readonly runtime: ProviderAdapterV2SessionRuntime;
     readonly threadId: ThreadId;
     readonly type: "provider-session.attached" | "provider-session.updated";
-    readonly payload: OrchestrationV2ProviderSession;
+    readonly payload: ExecutionProviderSession;
   },
 ) {
   const now = yield* DateTime.now;
@@ -185,7 +180,7 @@ const writeReleasedRuntimeRequestEvents = Effect.fn(
       ? "Provider session failed before this runtime request was resolved."
       : "Provider session was closed before this runtime request was resolved.";
 
-  const events: Array<OrchestrationV2DomainEvent> = [];
+  const events: Array<ExecutionDomainEvent> = [];
   const threadId = input.entry.threadId;
   const { runtimeRequests } = yield* services.projectionStore.getThreadRecords(
     threadId,
@@ -376,8 +371,8 @@ export const writeReleasedToolCallEvents = Effect.fn(
       const now = yield* DateTime.now;
       const common = { threadId, driver, occurredAt: now } as const;
       const node = nodes.find((candidate) => candidate.id === item.nodeId);
-      const events: Array<OrchestrationV2DomainEvent> = [];
-      if (node !== undefined && isOrchestrationV2WorkActive(node.status)) {
+      const events: Array<ExecutionDomainEvent> = [];
+      if (node !== undefined && isExecutionWorkActive(node.status)) {
         events.push(releasedNodeEvent(yield* nextId(), common, node, "interrupted"));
       }
       events.push(releasedTurnItemEvent(yield* nextId(), common, item, "interrupted"));
@@ -412,7 +407,7 @@ const writeReleasedWorkNote = Effect.fn("ProviderSessionManager.writeReleasedWor
   );
   // Either this release or the run's consumer ended it; a late completion means it finished.
   const lostItemIds = new Set(lostItems.map((item) => item.id));
-  const workByRun = new Map<RunId, { run: OrchestrationV2Run; work: Array<Work> }>();
+  const workByRun = new Map<RunId, { run: ExecutionRun; work: Array<Work> }>();
   const addWork = (pid: ProviderThreadId | null | undefined, work: Work | undefined) => {
     if (pid == null || work === undefined) return;
     const run = latestStartedRun(runs, pid);
@@ -431,7 +426,7 @@ const writeReleasedWorkNote = Effect.fn("ProviderSessionManager.writeReleasedWor
   const values = [...workByRun.values()];
   const events = yield* Effect.forEach(values, ({ run, work }) =>
     services.idAllocator.allocate.event({ threadId, providerSessionId }).pipe(
-      Effect.map((id): OrchestrationV2DomainEvent => ({
+      Effect.map((id): ExecutionDomainEvent => ({
         id,
         type: "run.background-work-cancelled",
         threadId,

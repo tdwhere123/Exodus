@@ -1,7 +1,4 @@
-import {
-  OrchestrationV2RuntimeRequestJson,
-  type ExecutionSnapshotId,
-} from "@exodus/contracts/execution";
+import { ExecutionRuntimeRequestJson, type ExecutionSnapshotId } from "@exodus/contracts/execution";
 import type { NodeId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -10,7 +7,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import { workerRunLineage } from "./workerRunLineage.ts";
 
 const decodeQuestion = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2RuntimeRequestJson),
+  Schema.fromJsonString(ExecutionRuntimeRequestJson),
 );
 
 export interface WorkerQuestionTarget {

@@ -8,9 +8,9 @@ import {
 } from "@exodus/client-runtime/work";
 import type { ProjectGrantRequest } from "@exodus/contracts/access";
 import type {
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2UserInputQuestion,
-  OrchestrationV2TurnItem,
+  ExecutionRuntimeRequest,
+  ExecutionUserInputQuestion,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { Bot, WorkItemId } from "@exodus/contracts/protocol/identity";
 import type { PhysicalResourceAdmissionProjectionSnapshotSchema } from "@exodus/contracts/protocol/rpc";
@@ -61,8 +61,8 @@ function resolveBotPortraitSrc(bot: Bot | undefined): string | undefined {
 }
 
 function formatUserInputAnswers(
-  questions: ReadonlyArray<OrchestrationV2UserInputQuestion>,
-  answers: OrchestrationV2RuntimeRequest["answers"],
+  questions: ReadonlyArray<ExecutionUserInputQuestion>,
+  answers: ExecutionRuntimeRequest["answers"],
 ): string | undefined {
   if (!answers) return undefined;
   const lines = questions.flatMap((question) => {
@@ -117,9 +117,7 @@ function projectWorkerRequests(input: {
     const action = workerRequestAction(workItem, request);
     if (request.kind === "user_input") {
       const turnItem = turnItems.find(
-        (
-          candidate,
-        ): candidate is Extract<OrchestrationV2TurnItem, { type: "user_input_request" }> =>
+        (candidate): candidate is Extract<ExecutionTurnItem, { type: "user_input_request" }> =>
           candidate.type === "user_input_request" && candidate.requestId === request.id,
       );
       const questions = turnItem?.questions ?? [];
@@ -167,7 +165,7 @@ function projectWorkerRequests(input: {
       }
     } else if (isThreadApprovalKind(request.kind)) {
       const turnItem = turnItems.find(
-        (candidate): candidate is Extract<OrchestrationV2TurnItem, { type: "approval_request" }> =>
+        (candidate): candidate is Extract<ExecutionTurnItem, { type: "approval_request" }> =>
           candidate.type === "approval_request" && candidate.requestId === request.id,
       );
       const approvalStatus =
@@ -288,7 +286,7 @@ export function projectWorkerReadOnlyView(input: {
   });
 
   const assistantMessages = turnItems.filter(
-    (item): item is Extract<OrchestrationV2TurnItem, { type: "assistant_message" }> =>
+    (item): item is Extract<ExecutionTurnItem, { type: "assistant_message" }> =>
       item.type === "assistant_message" && item.text.trim().length > 0,
   );
   const latestAssistantSummary = assistantMessages[assistantMessages.length - 1]?.text;

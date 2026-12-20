@@ -1,5 +1,5 @@
 import type { AssetResource } from "@exodus/contracts/content";
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import { commandItemOutput } from "@exodus/shared/commandOutput";
 import { toolOutputImageBlocks, toolOutputImages } from "@exodus/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
@@ -160,7 +160,7 @@ function toolCallHasLines(lines: ReturnType<typeof toolCallLines>): boolean {
   return lines.command !== null || lines.args !== null || lines.argsText !== null;
 }
 
-const LIVE_TURN_ITEM_STATUSES: ReadonlySet<OrchestrationV2TurnItem["status"]> = new Set([
+const LIVE_TURN_ITEM_STATUSES: ReadonlySet<ExecutionTurnItem["status"]> = new Set([
   "idle",
   "pending",
   "running",
@@ -171,11 +171,11 @@ const LIVE_TURN_ITEM_STATUSES: ReadonlySet<OrchestrationV2TurnItem["status"]> = 
  * A running item keeps one key, so an open row fetches once while it streams and
  * again when it finishes, not on every update.
  */
-export function turnItemDetailRevision(item: OrchestrationV2TurnItem): string {
+export function turnItemDetailRevision(item: ExecutionTurnItem): string {
   return LIVE_TURN_ITEM_STATUSES.has(item.status) ? "live" : DateTime.formatIso(item.updatedAt);
 }
 
-export function turnItemNeedsDetailFetch(item: OrchestrationV2TurnItem): boolean {
+export function turnItemNeedsDetailFetch(item: ExecutionTurnItem): boolean {
   switch (item.type) {
     case "command_execution":
       return item.outputOmitted === true;
@@ -186,7 +186,7 @@ export function turnItemNeedsDetailFetch(item: OrchestrationV2TurnItem): boolean
   }
 }
 
-export function turnItemOutputText(item: OrchestrationV2TurnItem): string | null {
+export function turnItemOutputText(item: ExecutionTurnItem): string | null {
   switch (item.type) {
     case "command_execution": {
       const output = commandItemOutput(item);
@@ -229,7 +229,7 @@ export function turnItemOutputText(item: OrchestrationV2TurnItem): string | null
 }
 
 export function turnItemOutputImages(
-  item: OrchestrationV2TurnItem,
+  item: ExecutionTurnItem,
 ): ReadonlyArray<Extract<AssetResource, { readonly _tag: "tool-output-image" }>> {
   if (item.type !== "dynamic_tool" || item.outputOmitted === true) return [];
   return toolOutputImages(item.output).map((_, index) => ({
@@ -240,7 +240,7 @@ export function turnItemOutputImages(
   }));
 }
 
-export function turnItemHasDetail(item: OrchestrationV2TurnItem): boolean {
+export function turnItemHasDetail(item: ExecutionTurnItem): boolean {
   switch (item.type) {
     case "reasoning":
       return item.text.trim().length > 0;

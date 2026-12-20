@@ -15,7 +15,7 @@ import {
   ThreadId,
   type ProjectId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import type { ExecutionAppThread } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -345,7 +345,7 @@ const seedNativeThreads = Effect.fn("ProjectCliTest.seedNativeThreads")(function
     yield* eventSink.write({
       commandId: CommandId.make("project-cli-seed-threads"),
       events: threads.map(({ id, projectId, archived }) => {
-        const payload: OrchestrationV2AppThread = {
+        const payload: ExecutionAppThread = {
           createdBy: "user",
           creationSource: "web",
           id,

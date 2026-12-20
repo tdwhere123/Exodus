@@ -46,9 +46,9 @@ import {
 import {
   ExecutionSnapshotId,
   type ModelSelection,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2DelegatedCompletionWake,
-  type OrchestrationV2Run,
+  type ExecutionDomainEvent,
+  type ExecutionDelegatedCompletionWake,
+  type ExecutionRun,
 } from "@exodus/contracts/execution";
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
@@ -615,7 +615,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
             const persisted = yield* Effect.forEach(events, (event) =>
               Effect.gen(function* () {
                 const id = yield* idAllocator.allocate.event({ threadId: event.threadId });
-                return { ...event, id } as OrchestrationV2DomainEvent;
+                return { ...event, id } as ExecutionDomainEvent;
               }),
             );
             yield* sink.write({ events: persisted });
@@ -1725,7 +1725,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         const { delegatedCompletion: _cohort, ...settledRun } = parent;
         const commit = sink.commitCommand;
         let settled = false;
-        let planned: OrchestrationV2Run["delegatedCompletion"];
+        let planned: ExecutionRun["delegatedCompletion"];
         yield* Effect.acquireUseRelease(
           Effect.sync(() =>
             vi.spyOn(sink, "commitCommand").mockImplementation((input) =>
@@ -1881,7 +1881,7 @@ it.layer(layerObservedCompletions)("non-waking delegated work", (it) => {
         });
         const parent = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
         const delegate = Effect.fn("test.delegate")(function* (
-          policy: OrchestrationV2DelegatedCompletionWake,
+          policy: ExecutionDelegatedCompletionWake,
         ) {
           const command = {
             type: "delegated_task.request",
@@ -2053,7 +2053,7 @@ it.layer(layerObservedCompletions)("non-waking delegated work", (it) => {
 
         const finish = Effect.fn("test.finishDelegatedRun")(function* (
           childThreadId: ThreadId,
-          run: OrchestrationV2Run,
+          run: ExecutionRun,
           status: "completed" | typeof outcome,
         ) {
           yield* sink.write({
@@ -2158,11 +2158,11 @@ const runEvent = (input: {
   readonly threadId: ThreadId;
   readonly runId: RunId;
   readonly ordinal: number;
-  readonly status: OrchestrationV2Run["status"];
+  readonly status: ExecutionRun["status"];
   readonly now: DateTime.Utc;
   readonly providerThreadId?: ProviderThreadId;
   readonly userMessageId?: MessageId;
-  readonly delegatedCompletion?: OrchestrationV2Run["delegatedCompletion"];
+  readonly delegatedCompletion?: ExecutionRun["delegatedCompletion"];
 }) => ({
   id: EventId.make(`event:${input.runId}:${input.status}`),
   type: "run.updated" as const,
@@ -2198,10 +2198,10 @@ const seedRestartCancelledChild = (input: {
   readonly parentRunId: RunId;
   readonly rootNodeId: NodeId;
   readonly name: string;
-  readonly completionWake: OrchestrationV2DelegatedCompletionWake;
+  readonly completionWake: ExecutionDelegatedCompletionWake;
   readonly continuationPending: boolean;
   readonly runStatus?: "cancelled" | "completed" | "interrupted";
-  readonly lostWork?: OrchestrationV2Run["restartCancelledBackgroundWork"];
+  readonly lostWork?: ExecutionRun["restartCancelledBackgroundWork"];
   readonly now: DateTime.Utc;
 }) =>
   Effect.gen(function* () {
@@ -3156,7 +3156,7 @@ it.layer(layerObservedCompletions)(
         });
         const write = sink.writeWithEffects;
         let captured = false;
-        const committedParentRuns: Array<OrchestrationV2Run> = [];
+        const committedParentRuns: Array<ExecutionRun> = [];
         yield* Effect.acquireUseRelease(
           Effect.sync(() =>
             vi.spyOn(sink, "writeWithEffects").mockImplementation((input) =>
@@ -3852,7 +3852,7 @@ it.layer(layerObservedCompletions)(
           child.childThreadId,
         )).runs.find((row) => row.userMessageId === selfQueuedMessageId)!;
         assert.equal(selfQueuedRun.status, "queued");
-        const finishRun = (step: string, run: OrchestrationV2Run, text: string) =>
+        const finishRun = (step: string, run: ExecutionRun, text: string) =>
           eventSink.write({
             commandId: reconcileCommandId(`${name}-${step}`),
             events: [

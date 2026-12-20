@@ -1,6 +1,6 @@
 import {
   isQueuedProviderThreadPlaceholder,
-  type OrchestrationV2DomainEvent,
+  type ExecutionDomainEvent,
 } from "@exodus/contracts/execution";
 import type { NodeId, ProviderThreadId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
@@ -22,7 +22,7 @@ import {
 import { attributePendingBackgroundTasks, upsertProviderTurn } from "./inMemoryApplier.ts";
 
 export type ExecutionProjectionEvent = Extract<
-  OrchestrationV2DomainEvent,
+  ExecutionDomainEvent,
   {
     readonly type:
       | "run-attempt.created"

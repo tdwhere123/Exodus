@@ -1,9 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { ApplicationStoredEvent } from "@exodus/contracts/protocol/projection";
 import type {
-  OrchestrationV2ShellSnapshot,
-  OrchestrationV2ShellStreamItem,
-  OrchestrationV2ThreadShell,
+  ExecutionShellSnapshot,
+  ExecutionShellStreamItem,
+  ExecutionThreadShell,
 } from "@exodus/contracts/execution";
 import { ProjectId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as Cause from "effect/Cause";
@@ -34,7 +34,7 @@ const emptyShellSnapshot = {
   snapshotSequence: 0,
   projects: [],
   threads: [],
-} as OrchestrationV2ShellSnapshot;
+} as ExecutionShellSnapshot;
 
 describe("subagent shell events", () => {
   const stored = (threadId: string, type: string, itemType = "command_execution") =>
@@ -90,7 +90,7 @@ describe("subagent shell events", () => {
 it.effect("coalesces a slow shell subscriber by identity and location in sequence order", () =>
   Effect.gen(function* () {
     const input = yield* Queue.unbounded<
-      Extract<OrchestrationV2ShellStreamItem, { readonly sequence: number }>,
+      Extract<ExecutionShellStreamItem, { readonly sequence: number }>,
       Cause.Done
     >();
     const drained = yield* Deferred.make<void>();
@@ -126,7 +126,7 @@ it.effect("coalesces a slow shell subscriber by identity and location in sequenc
       { kind: "project.updated", sequence: 9, project: { ...project, title: "Recreated" } },
       { ...initial, sequence: 10, thread: { ...shell, title: "Recreated" } },
       { kind: "thread.removed", sequence: 11, location: "archive", threadId: shell.id },
-    ] satisfies Array<Extract<OrchestrationV2ShellStreamItem, { readonly sequence: number }>>;
+    ] satisfies Array<Extract<ExecutionShellStreamItem, { readonly sequence: number }>>;
     const pull = yield* Stream.toPull(
       bufferShellLiveStream(
         Stream.fromQueue(input).pipe(Stream.ensuring(Deferred.succeed(drained, undefined))),
@@ -143,16 +143,12 @@ it.effect("coalesces a slow shell subscriber by identity and location in sequenc
   }),
 );
 
-function shellFixture(overrides: Partial<OrchestrationV2ThreadShell>): OrchestrationV2ThreadShell {
-  return { id: "thread-a", archivedAt: null, ...overrides } as OrchestrationV2ThreadShell;
+function shellFixture(overrides: Partial<ExecutionThreadShell>): ExecutionThreadShell {
+  return { id: "thread-a", archivedAt: null, ...overrides } as ExecutionThreadShell;
 }
 
 describe("omitIdleSubagentShells", () => {
-  const row = (
-    id: string,
-    parent: string | null,
-    overrides: Partial<OrchestrationV2ThreadShell> = {},
-  ) =>
+  const row = (id: string, parent: string | null, overrides: Partial<ExecutionThreadShell> = {}) =>
     shellFixture({
       id: ThreadId.make(id),
       lineage: {
@@ -222,7 +218,7 @@ describe("omitOlderSettledShells", () => {
   const row = (
     id: string,
     settledDaysAgo: number | null,
-    overrides: Partial<OrchestrationV2ThreadShell> = {},
+    overrides: Partial<ExecutionThreadShell> = {},
   ) =>
     shellFixture({
       id: ThreadId.make(id),
@@ -242,7 +238,7 @@ describe("omitOlderSettledShells", () => {
       ...overrides,
     });
   const newest = Array.from({ length: 25 }, (_, index) => row(`new-${index}`, index / 10));
-  const omit = (threads: ReadonlyArray<OrchestrationV2ThreadShell>) =>
+  const omit = (threads: ReadonlyArray<ExecutionThreadShell>) =>
     omitOlderSettledShells({ threads, snapshotSequence: 7, now });
 
   it("keeps the 25 newest settled threads and counts the rest per project", () => {
@@ -338,7 +334,7 @@ describe("shellStreamItemsFromInitialSnapshot", () => {
         { id: "project-b", workspaceRoot: "/workspace/b" },
       ],
       threads: [shellFixture({})],
-    } as unknown as OrchestrationV2ShellSnapshot;
+    } as unknown as ExecutionShellSnapshot;
 
     const items = shellStreamItemsFromInitialSnapshot({
       snapshot,
@@ -459,11 +455,11 @@ describe("composeShellStreamWithEnrichment", () => {
         const initialSnapshot = {
           ...emptyShellSnapshot,
           snapshotSequence: 5,
-        } as OrchestrationV2ShellSnapshot;
+        } as ExecutionShellSnapshot;
         const enrichmentSnapshot = {
           ...emptyShellSnapshot,
           snapshotSequence: 10,
-        } as OrchestrationV2ShellSnapshot;
+        } as ExecutionShellSnapshot;
 
         const initialItems = shellStreamItemsFromInitialSnapshot({
           snapshot: initialSnapshot,
@@ -625,8 +621,8 @@ describe("skipUnchangedThreadShells", () => {
   const at = (ms: number) => DateTime.makeUnsafe(Date.parse("2026-10-01T00:00:00.000Z") + ms);
   const shell = (
     id: string,
-    overrides: Partial<OrchestrationV2ThreadShell> = {},
-  ): OrchestrationV2ThreadShell => ({
+    overrides: Partial<ExecutionThreadShell> = {},
+  ): ExecutionThreadShell => ({
     id: ThreadId.make(id),
     projectId: ProjectId.make("project-a"),
     title: "Thread",
@@ -660,8 +656,8 @@ describe("skipUnchangedThreadShells", () => {
   });
   type Step =
     | { readonly advanceMs: number }
-    | Exclude<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" | "synchronized" }>;
-  const updated = (sequence: number, thread: OrchestrationV2ThreadShell): Step => ({
+    | Exclude<ExecutionShellStreamItem, { readonly kind: "snapshot" | "synchronized" }>;
+  const updated = (sequence: number, thread: ExecutionThreadShell): Step => ({
     kind: "thread.updated",
     sequence,
     location: "active",

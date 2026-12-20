@@ -5,7 +5,7 @@ import {
   ExecutionSnapshot,
   ExecutionSnapshotId,
   type ModelSelection,
-  type OrchestrationV2AppThread,
+  type ExecutionAppThread,
   type RuntimeMode,
 } from "@exodus/contracts/execution";
 import {
@@ -55,7 +55,7 @@ function makeThread(input: {
   readonly now: DateTime.Utc;
   readonly worktreePath: string | null;
   readonly runtimeMode?: RuntimeMode;
-}): OrchestrationV2AppThread {
+}): ExecutionAppThread {
   const threadId = ThreadId.make("thread:runtime-policy");
   return {
     createdBy: "user",
@@ -465,7 +465,7 @@ it.effect(
     `;
 
       const now = yield* DateTime.now;
-      const scratchThread: OrchestrationV2AppThread = {
+      const scratchThread: ExecutionAppThread = {
         ...makeThread({ now, worktreePath: null }),
         projectId: scratchProjectId,
       };
@@ -486,7 +486,7 @@ it.effect(
 
       yield* seedMainBot();
       const mainThread = ThreadId.make("thread:main-bot-runtime-test");
-      const boundThread: OrchestrationV2AppThread = {
+      const boundThread: ExecutionAppThread = {
         ...scratchThread,
         id: mainThread,
       };

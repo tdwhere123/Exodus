@@ -34,27 +34,27 @@ import {
 } from "../provider/providerPolicy.ts";
 import { ThreadTokenUsageSnapshot, TurnTokenUsage } from "../provider/providerRuntime.ts";
 import {
-  OrchestrationV2DelegatedCompletionCohort,
-  OrchestrationV2PendingBackgroundTask,
-  OrchestrationV2RestartCancelledBackgroundWork,
+  ExecutionDelegatedCompletionCohort,
+  ExecutionPendingBackgroundTask,
+  ExecutionRestartCancelledBackgroundWork,
 } from "./delegation.ts";
 import {
-  OrchestrationV2ProviderCapabilities,
-  OrchestrationV2ProviderRef,
-  OrchestrationV2ProviderTurnTokenUsage,
-  OrchestrationV2RunStatus,
-  OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  ExecutionProviderCapabilities,
+  ExecutionProviderRef,
+  ExecutionProviderTurnTokenUsage,
+  ExecutionRunStatus,
+  ExecutionThreadLaunchWorkspaceStrategy,
 } from "./primitives.ts";
 
 /** What a run returned as data: a value the server accepted against the run's `outputSchema`. */
-export const OrchestrationV2RunOutput = Schema.Struct({
+export const ExecutionRunOutput = Schema.Struct({
   value: Schema.Json,
   // A string, not a DateTime: the run's JSON form only converts its own top-level dates.
   submittedAt: IsoDateTime,
 });
-export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
+export type ExecutionRunOutput = typeof ExecutionRunOutput.Type;
 
-export const OrchestrationV2Run = Schema.Struct({
+export const ExecutionRun = Schema.Struct({
   id: RunId,
   threadId: ThreadId,
   ordinal: PositiveInt,
@@ -64,7 +64,7 @@ export const OrchestrationV2Run = Schema.Struct({
   userMessageId: MessageId,
   rootNodeId: Schema.NullOr(NodeId),
   activeAttemptId: Schema.NullOr(RunAttemptId),
-  status: OrchestrationV2RunStatus,
+  status: ExecutionRunStatus,
   queuePosition: Schema.optional(Schema.NullOr(PositiveInt)),
   /** Queued item identity is this run's host-allocated id. Edits increment its revision. */
   queueRevision: Schema.optionalKey(NonNegativeInt),
@@ -81,10 +81,10 @@ export const OrchestrationV2Run = Schema.Struct({
   delegatedTaskId: Schema.optional(NodeId),
   workStartedAt: Schema.optional(Schema.DateTimeUtc),
   restartCancelledBackgroundWork: Schema.optional(
-    Schema.Array(OrchestrationV2RestartCancelledBackgroundWork),
+    Schema.Array(ExecutionRestartCancelledBackgroundWork),
   ),
-  delegatedCompletion: Schema.optional(OrchestrationV2DelegatedCompletionCohort),
-  workspacePreparation: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
+  delegatedCompletion: Schema.optional(ExecutionDelegatedCompletionCohort),
+  workspacePreparation: Schema.optional(ExecutionThreadLaunchWorkspaceStrategy),
   /** Provider process at startup. Never inferred from a thread, project, or queued target. */
   executionLocation: Schema.optionalKey(
     Schema.Struct({ host: TrimmedNonEmptyString, cwd: TrimmedNonEmptyString }),
@@ -97,23 +97,23 @@ export const OrchestrationV2Run = Schema.Struct({
    * Its own field, written by its own event: lifecycle writers hold a copy of the run from when
    * the turn started, and their updates must not put an unanswered run back.
    */
-  output: Schema.optional(OrchestrationV2RunOutput),
+  output: Schema.optional(ExecutionRunOutput),
 });
-export type OrchestrationV2Run = typeof OrchestrationV2Run.Type;
+export type ExecutionRun = typeof ExecutionRun.Type;
 
-export const OrchestrationV2RunOutputSubmitted = Schema.Struct({
+export const ExecutionRunOutputSubmitted = Schema.Struct({
   runId: RunId,
-  output: OrchestrationV2RunOutput,
+  output: ExecutionRunOutput,
 });
-export type OrchestrationV2RunOutputSubmitted = typeof OrchestrationV2RunOutputSubmitted.Type;
+export type ExecutionRunOutputSubmitted = typeof ExecutionRunOutputSubmitted.Type;
 
-export function orchestrationV2RunWorkStartedAt(
-  run: Pick<OrchestrationV2Run, "workStartedAt" | "startedAt" | "requestedAt">,
-): OrchestrationV2Run["requestedAt"] {
+export function executionRunWorkStartedAt(
+  run: Pick<ExecutionRun, "workStartedAt" | "startedAt" | "requestedAt">,
+): ExecutionRun["requestedAt"] {
   return run.workStartedAt ?? run.startedAt ?? run.requestedAt;
 }
 
-export const OrchestrationV2RunAttempt = Schema.Struct({
+export const ExecutionRunAttempt = Schema.Struct({
   id: RunAttemptId,
   // Provider-thread rows can be reused after recovery; retain the native input destination.
   nativeThreadId: Schema.optional(Schema.String),
@@ -136,9 +136,9 @@ export const OrchestrationV2RunAttempt = Schema.Struct({
   startedAt: Schema.NullOr(Schema.DateTimeUtc),
   completedAt: Schema.NullOr(Schema.DateTimeUtc),
 });
-export type OrchestrationV2RunAttempt = typeof OrchestrationV2RunAttempt.Type;
+export type ExecutionRunAttempt = typeof ExecutionRunAttempt.Type;
 
-export const OrchestrationV2ExecutionNode = Schema.Struct({
+export const ExecutionNode = Schema.Struct({
   id: NodeId,
   threadId: ThreadId,
   runId: Schema.NullOr(RunId),
@@ -171,28 +171,26 @@ export const OrchestrationV2ExecutionNode = Schema.Struct({
   countsForRun: Schema.Boolean,
   providerThreadId: Schema.NullOr(ProviderThreadId),
   providerTurnId: Schema.NullOr(ProviderTurnId),
-  nativeItemRef: Schema.NullOr(OrchestrationV2ProviderRef),
+  nativeItemRef: Schema.NullOr(ExecutionProviderRef),
   runtimeRequestId: Schema.NullOr(RuntimeRequestId),
   checkpointScopeId: Schema.NullOr(CheckpointScopeId),
   startedAt: Schema.NullOr(Schema.DateTimeUtc),
   completedAt: Schema.NullOr(Schema.DateTimeUtc),
 });
-export type OrchestrationV2ExecutionNode = typeof OrchestrationV2ExecutionNode.Type;
+export type ExecutionNode = typeof ExecutionNode.Type;
 
-export function isOrchestrationV2WorkActive(
-  status: OrchestrationV2ExecutionNode["status"],
-): boolean {
+export function isExecutionWorkActive(status: ExecutionNode["status"]): boolean {
   return status === "pending" || status === "running" || status === "waiting";
 }
 
-export const OrchestrationV2ProviderSession = Schema.Struct({
+export const ExecutionProviderSession = Schema.Struct({
   id: ProviderSessionId,
   driver: ProviderDriverKind,
   providerInstanceId: ProviderInstanceId,
   status: Schema.Literals(["starting", "ready", "running", "waiting", "stopped", "error"]),
   cwd: TrimmedNonEmptyString,
   model: Schema.NullOr(TrimmedNonEmptyString),
-  capabilities: OrchestrationV2ProviderCapabilities,
+  capabilities: ExecutionProviderCapabilities,
   extensionStatuses: Schema.optional(
     Schema.Array(
       Schema.Struct({
@@ -205,17 +203,16 @@ export const OrchestrationV2ProviderSession = Schema.Struct({
   updatedAt: Schema.DateTimeUtc,
   lastError: Schema.NullOr(Schema.String),
 });
-export type OrchestrationV2ProviderSession = typeof OrchestrationV2ProviderSession.Type;
+export type ExecutionProviderSession = typeof ExecutionProviderSession.Type;
 
-export const OrchestrationV2ProviderSessionDetached = Schema.Struct({
+export const ExecutionProviderSessionDetached = Schema.Struct({
   providerSessionId: ProviderSessionId,
   detachedAt: Schema.DateTimeUtc,
   reason: Schema.optional(Schema.String),
 });
-export type OrchestrationV2ProviderSessionDetached =
-  typeof OrchestrationV2ProviderSessionDetached.Type;
+export type ExecutionProviderSessionDetached = typeof ExecutionProviderSessionDetached.Type;
 
-export const OrchestrationV2ProviderThreadNativeMetadata = Schema.Struct({
+export const ExecutionProviderThreadNativeMetadata = Schema.Struct({
   cursorStoreCwd: Schema.optional(TrimmedNonEmptyString),
   modelSelection: Schema.optional(ModelSelection),
   title: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -226,10 +223,10 @@ export const OrchestrationV2ProviderThreadNativeMetadata = Schema.Struct({
     Schema.Struct({ bytesUsed: NonNegativeInt, pagesUsed: NonNegativeInt }),
   ),
 });
-export type OrchestrationV2ProviderThreadNativeMetadata =
-  typeof OrchestrationV2ProviderThreadNativeMetadata.Type;
+export type ExecutionProviderThreadNativeMetadata =
+  typeof ExecutionProviderThreadNativeMetadata.Type;
 
-export const OrchestrationV2ProviderGoalStatus = Schema.Literals([
+export const ExecutionProviderGoalStatus = Schema.Literals([
   "active",
   "paused",
   "blocked",
@@ -237,28 +234,28 @@ export const OrchestrationV2ProviderGoalStatus = Schema.Literals([
   "budget_limited",
   "complete",
 ]);
-export type OrchestrationV2ProviderGoalStatus = typeof OrchestrationV2ProviderGoalStatus.Type;
+export type ExecutionProviderGoalStatus = typeof ExecutionProviderGoalStatus.Type;
 
-export const OrchestrationV2ProviderGoal = Schema.Struct({
+export const ExecutionProviderGoal = Schema.Struct({
   objective: TrimmedNonEmptyString,
-  status: OrchestrationV2ProviderGoalStatus,
+  status: ExecutionProviderGoalStatus,
   tokensUsed: Schema.optional(NonNegativeInt),
   tokenBudget: Schema.optional(Schema.NullOr(NonNegativeInt)),
   timeUsedSeconds: Schema.optional(NonNegativeInt),
   checks: Schema.optional(NonNegativeInt),
   lastCheck: Schema.optional(Schema.String),
 });
-export type OrchestrationV2ProviderGoal = typeof OrchestrationV2ProviderGoal.Type;
+export type ExecutionProviderGoal = typeof ExecutionProviderGoal.Type;
 
-export const OrchestrationV2ProviderThread = Schema.Struct({
+export const ExecutionProviderThread = Schema.Struct({
   id: ProviderThreadId,
   driver: ProviderDriverKind,
   providerInstanceId: ProviderInstanceId,
   providerSessionId: Schema.NullOr(ProviderSessionId),
   appThreadId: Schema.NullOr(ThreadId),
   ownerNodeId: Schema.NullOr(NodeId),
-  nativeThreadRef: Schema.NullOr(OrchestrationV2ProviderRef),
-  nativeConversationHeadRef: Schema.NullOr(OrchestrationV2ProviderRef),
+  nativeThreadRef: Schema.NullOr(ExecutionProviderRef),
+  nativeConversationHeadRef: Schema.NullOr(ExecutionProviderRef),
   status: Schema.Literals(["not_loaded", "idle", "active", "archived", "closed", "error"]),
   firstRunOrdinal: Schema.NullOr(PositiveInt),
   lastRunOrdinal: Schema.NullOr(PositiveInt),
@@ -270,24 +267,24 @@ export const OrchestrationV2ProviderThread = Schema.Struct({
       checkpointId: Schema.optional(CheckpointId),
     }),
   ),
-  pendingBackgroundTasks: Schema.optional(Schema.Array(OrchestrationV2PendingBackgroundTask)).pipe(
+  pendingBackgroundTasks: Schema.optional(Schema.Array(ExecutionPendingBackgroundTask)).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   contextUsage: Schema.optional(Schema.NullOr(ThreadTokenUsageSnapshot)).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
-  nativeMetadata: Schema.optional(Schema.NullOr(OrchestrationV2ProviderThreadNativeMetadata)).pipe(
+  nativeMetadata: Schema.optional(Schema.NullOr(ExecutionProviderThreadNativeMetadata)).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
-  goal: Schema.optional(Schema.NullOr(OrchestrationV2ProviderGoal)).pipe(
+  goal: Schema.optional(Schema.NullOr(ExecutionProviderGoal)).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
   createdAt: Schema.DateTimeUtc,
   updatedAt: Schema.DateTimeUtc,
 });
-export type OrchestrationV2ProviderThread = typeof OrchestrationV2ProviderThread.Type;
+export type ExecutionProviderThread = typeof ExecutionProviderThread.Type;
 
-export const OrchestrationV2HistoricalMessage = Schema.Struct({
+export const ExecutionHistoricalMessage = Schema.Struct({
   role: Schema.Literals(["user", "assistant"]),
   text: Schema.String,
   runStatus: Schema.optional(Schema.String),
@@ -298,9 +295,9 @@ export const OrchestrationV2HistoricalMessage = Schema.Struct({
   status: Schema.String,
   kind: Schema.String,
 });
-export type OrchestrationV2HistoricalMessage = typeof OrchestrationV2HistoricalMessage.Type;
+export type ExecutionHistoricalMessage = typeof ExecutionHistoricalMessage.Type;
 
-export const OrchestrationV2ContextHandoff = Schema.Struct({
+export const ExecutionContextHandoff = Schema.Struct({
   id: ContextHandoffId,
   transferId: Schema.optional(Schema.NullOr(ContextTransferId)),
   threadId: ThreadId,
@@ -323,7 +320,7 @@ export const OrchestrationV2ContextHandoff = Schema.Struct({
   summaryText: Schema.String,
   history: Schema.optional(
     Schema.Struct({
-      messages: Schema.Array(OrchestrationV2HistoricalMessage),
+      messages: Schema.Array(ExecutionHistoricalMessage),
       coverage: Schema.String,
       omittedItems: NonNegativeInt,
       omittedItemIds: Schema.optional(Schema.Array(TurnItemId)),
@@ -342,16 +339,16 @@ export const OrchestrationV2ContextHandoff = Schema.Struct({
   createdAt: Schema.DateTimeUtc,
   updatedAt: Schema.DateTimeUtc,
 });
-export type OrchestrationV2ContextHandoff = typeof OrchestrationV2ContextHandoff.Type;
+export type ExecutionContextHandoff = typeof ExecutionContextHandoff.Type;
 
-export const OrchestrationV2ProviderTurn = Schema.Struct({
+export const ExecutionProviderTurn = Schema.Struct({
   id: ProviderTurnId,
   providerThreadId: ProviderThreadId,
   nodeId: NodeId,
   runAttemptId: Schema.NullOr(RunAttemptId),
-  nativeTurnRef: Schema.NullOr(OrchestrationV2ProviderRef),
+  nativeTurnRef: Schema.NullOr(ExecutionProviderRef),
   /** The native session that held this turn, when a provider can move a thread between sessions. */
-  nativeThreadRef: Schema.optional(OrchestrationV2ProviderRef),
+  nativeThreadRef: Schema.optional(ExecutionProviderRef),
   ordinal: PositiveInt,
   status: Schema.Literals([
     "pending",
@@ -363,24 +360,24 @@ export const OrchestrationV2ProviderTurn = Schema.Struct({
   ]),
   startedAt: Schema.NullOr(Schema.DateTimeUtc),
   completedAt: Schema.NullOr(Schema.DateTimeUtc),
-  tokenUsage: Schema.optional(OrchestrationV2ProviderTurnTokenUsage),
+  tokenUsage: Schema.optional(ExecutionProviderTurnTokenUsage),
   turnTokenUsage: Schema.optional(TurnTokenUsage),
   /** The model the provider reported running this turn's root agent, which can differ from the requested one. */
   model: Schema.optional(TrimmedNonEmptyString),
   /** True when the provider dropped this turn's request before persisting it to native history. */
   promptDropped: Schema.optional(Schema.Literal(true)),
 });
-export type OrchestrationV2ProviderTurn = typeof OrchestrationV2ProviderTurn.Type;
+export type ExecutionProviderTurn = typeof ExecutionProviderTurn.Type;
 
 export function isDeliveredProviderTurn(
-  turn: Pick<OrchestrationV2ProviderTurn, "promptDropped">,
+  turn: Pick<ExecutionProviderTurn, "promptDropped">,
 ): boolean {
   return turn.promptDropped !== true;
 }
 
 /** Codex goals can span multiple native turns within one attempt. */
 export function latestProviderTurnForAttempt<
-  Turn extends Pick<OrchestrationV2ProviderTurn, "runAttemptId" | "ordinal">,
+  Turn extends Pick<ExecutionProviderTurn, "runAttemptId" | "ordinal">,
 >(
   providerTurns: ReadonlyArray<Turn>,
   attemptId: RunAttemptId | null | undefined,
@@ -396,7 +393,7 @@ export function latestProviderTurnForAttempt<
 /** A queued provider thread reserves a seat for the next run; it does not own the thread yet. */
 export function isQueuedProviderThreadPlaceholder(
   providerThread: Pick<
-    OrchestrationV2ProviderThread,
+    ExecutionProviderThread,
     "status" | "firstRunOrdinal" | "nativeThreadRef" | "providerSessionId"
   >,
 ): boolean {
@@ -414,11 +411,11 @@ export const RuntimeRequestAnswerActor = Schema.Union([
 ]);
 export type RuntimeRequestAnswerActor = typeof RuntimeRequestAnswerActor.Type;
 
-export const OrchestrationV2RuntimeRequest = Schema.Struct({
+export const ExecutionRuntimeRequest = Schema.Struct({
   id: RuntimeRequestId,
   nodeId: NodeId,
   providerTurnId: Schema.NullOr(ProviderTurnId),
-  nativeRequestRef: Schema.NullOr(OrchestrationV2ProviderRef),
+  nativeRequestRef: Schema.NullOr(ExecutionProviderRef),
   kind: Schema.Union([
     ProviderRequestKind,
     Schema.Literals(["dynamic_tool_call", "user_input", "auth_refresh"]),
@@ -443,9 +440,9 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
   escalatedByBotId: Schema.optional(Schema.NullOr(BotId)),
   escalationReason: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
 });
-export type OrchestrationV2RuntimeRequest = typeof OrchestrationV2RuntimeRequest.Type;
+export type ExecutionRuntimeRequest = typeof ExecutionRuntimeRequest.Type;
 
-export const OrchestrationV2ProviderFailureClass = Schema.Literals([
+export const ExecutionProviderFailureClass = Schema.Literals([
   "usage_limit",
   "provider_error",
   "transport_error",
@@ -453,42 +450,39 @@ export const OrchestrationV2ProviderFailureClass = Schema.Literals([
   "validation_error",
   "unknown",
 ]);
-export type OrchestrationV2ProviderFailureClass = typeof OrchestrationV2ProviderFailureClass.Type;
+export type ExecutionProviderFailureClass = typeof ExecutionProviderFailureClass.Type;
 
-const OrchestrationV2ProviderFailureMessage = TrimmedNonEmptyString.check(
-  Schema.isMaxLength(4_096),
-);
-const OrchestrationV2ProviderFailureCode = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+const ExecutionProviderFailureMessage = TrimmedNonEmptyString.check(Schema.isMaxLength(4_096));
+const ExecutionProviderFailureCode = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
 
 /** Producers must redact credentials before construction. */
-export const OrchestrationV2ProviderFailure = Schema.Struct({
-  class: OrchestrationV2ProviderFailureClass,
-  message: OrchestrationV2ProviderFailureMessage,
-  code: Schema.NullOr(OrchestrationV2ProviderFailureCode),
+export const ExecutionProviderFailure = Schema.Struct({
+  class: ExecutionProviderFailureClass,
+  message: ExecutionProviderFailureMessage,
+  code: Schema.NullOr(ExecutionProviderFailureCode),
   retryable: Schema.NullOr(Schema.Boolean),
   resetAt: Schema.optional(Schema.NullOr(IsoDateTime)),
 });
-export type OrchestrationV2ProviderFailure = typeof OrchestrationV2ProviderFailure.Type;
+export type ExecutionProviderFailure = typeof ExecutionProviderFailure.Type;
 
-export const OrchestrationV2ProviderRetry = Schema.Struct({
+export const ExecutionProviderRetry = Schema.Struct({
   attempt: PositiveInt,
   maxAttempts: Schema.NullOr(PositiveInt),
   retryDelayMs: Schema.NullOr(NonNegativeInt),
 });
-export type OrchestrationV2ProviderRetry = typeof OrchestrationV2ProviderRetry.Type;
+export type ExecutionProviderRetry = typeof ExecutionProviderRetry.Type;
 
-export const OrchestrationV2UserMessageInputIntent = Schema.Literals([
+export const ExecutionUserMessageInputIntent = Schema.Literals([
   "turn_start",
   "queued_turn",
   "steer",
   "promoted_queued_to_steer",
 ]);
-export type OrchestrationV2UserMessageInputIntent =
-  typeof OrchestrationV2UserMessageInputIntent.Type;
+export type ExecutionUserMessageInputIntent = typeof ExecutionUserMessageInputIntent.Type;
 
 /** A same-harness model or effort change that took effect with this message. */
-export const OrchestrationV2ModelSwitch = Schema.Struct({
+export const ExecutionModelSwitch = Schema.Struct({
   from: ModelSelection,
   to: ModelSelection,
 });
-export type OrchestrationV2ModelSwitch = typeof OrchestrationV2ModelSwitch.Type;
+export type ExecutionModelSwitch = typeof ExecutionModelSwitch.Type;

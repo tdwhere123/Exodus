@@ -1,12 +1,12 @@
 import type {
-  OrchestrationV2CheckpointScope,
-  OrchestrationV2ContextHandoff,
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
-  OrchestrationV2TurnItem,
+  ExecutionCheckpointScope,
+  ExecutionContextHandoff,
+  ExecutionNode,
+  ExecutionProviderThread,
+  ExecutionProviderTurn,
+  ExecutionRun,
+  ExecutionRunAttempt,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import { CommandId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
@@ -78,19 +78,19 @@ export const makeRunTerminalEvents = ({
 }: RunTerminalEventDeps) => {
   const writeFinalRunEvents = Effect.fn("RunExecutionService.writeFinalRunEvents")(
     function* (input: {
-      readonly run: OrchestrationV2Run;
-      readonly rootNode: OrchestrationV2ExecutionNode;
-      readonly checkpointScope: OrchestrationV2CheckpointScope;
-      readonly providerThread: OrchestrationV2ProviderThread;
-      readonly attempt: OrchestrationV2RunAttempt;
+      readonly run: ExecutionRun;
+      readonly rootNode: ExecutionNode;
+      readonly checkpointScope: ExecutionCheckpointScope;
+      readonly providerThread: ExecutionProviderThread;
+      readonly attempt: ExecutionRunAttempt;
       readonly shouldFinalizeRun?: () => Effect.Effect<boolean, ProjectionStoreV2Error>;
       readonly hasUnpairedRunInterruptRequest?: () => Effect.Effect<boolean, never>;
       readonly loadRunInterruptReason?: () => Effect.Effect<string | undefined, never>;
       // Root turn snapshot written with the run when T3 ends the run itself.
-      readonly abandonedProviderTurn?: OrchestrationV2ProviderTurn;
+      readonly abandonedProviderTurn?: ExecutionProviderTurn;
       // Stored root tool calls still open when the provider runtime was lost; nothing else ends them.
-      readonly lostToolCalls?: ReadonlyArray<OrchestrationV2TurnItem>;
-      readonly restoredHandoffs?: ReadonlyArray<OrchestrationV2ContextHandoff>;
+      readonly lostToolCalls?: ReadonlyArray<ExecutionTurnItem>;
+      readonly restoredHandoffs?: ReadonlyArray<ExecutionContextHandoff>;
       readonly terminal: ProviderSettledEvent;
       readonly completedAt?: DateTime.Utc;
       readonly failureItemPersisted: boolean;
@@ -98,7 +98,7 @@ export const makeRunTerminalEvents = ({
       readonly unlessInterruptRequested?: boolean;
     }) {
       const completedAt = input.completedAt ?? (yield* DateTime.now);
-      const finalizedAttempt: OrchestrationV2RunAttempt = {
+      const finalizedAttempt: ExecutionRunAttempt = {
         ...input.attempt,
         status: input.terminal.outcome,
         completedAt,
@@ -173,18 +173,18 @@ export const makeRunTerminalEvents = ({
       // Omit delegatedCompletion; the startup snapshot must not overwrite newer acknowledgements, successors, or Stop barriers.
       const { delegatedCompletion: _delegatedCompletion, ...runWithoutDelegatedCompletion } =
         input.run;
-      const finalizedRun: OrchestrationV2Run = {
+      const finalizedRun: ExecutionRun = {
         ...runWithoutDelegatedCompletion,
         status: persistedStatus,
         completedAt: input.terminal.outcome === "completed" ? null : completedAt,
       };
-      const finalizedRootNode: OrchestrationV2ExecutionNode = {
+      const finalizedRootNode: ExecutionNode = {
         ...input.rootNode,
         status: persistedStatus,
         completedAt: input.terminal.outcome === "completed" ? null : completedAt,
         checkpointScopeId: input.checkpointScope.id,
       };
-      const finalizedProviderThread: OrchestrationV2ProviderThread = {
+      const finalizedProviderThread: ExecutionProviderThread = {
         ...input.providerThread,
         status: finalProviderThreadStatus(input.terminal.threadDisposition),
         updatedAt: completedAt,

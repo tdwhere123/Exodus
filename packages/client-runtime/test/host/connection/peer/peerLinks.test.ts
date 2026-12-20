@@ -2,8 +2,8 @@ import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { PeerLinkThreadReadError, type PeerLinkSummary } from "@exodus/contracts/host";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import type {
-  OrchestrationV2ThreadHistoryPage,
-  OrchestrationV2ThreadStreamItem,
+  ExecutionThreadHistoryPage,
+  ExecutionThreadStreamItem,
 } from "@exodus/contracts/execution";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -21,11 +21,7 @@ import { EnvironmentRegistry } from "../../../../src/host/connection/supervisor/
 import { EnvironmentSupervisor } from "../../../../src/host/connection/supervisor/supervisor.ts";
 import type { LinkedThreadView } from "../../../../src/host/connection/peer/linkedThread.ts";
 import type { RpcSession } from "../../../../src/transport/rpc/session.ts";
-import {
-  v2MessageRow,
-  v2Projection,
-  v2ThreadId,
-} from "../../../testkit/orchestrationV2TestFixtures.ts";
+import { v2MessageRow, v2Projection, v2ThreadId } from "../../../testkit/executionTestFixtures.ts";
 import {
   createPeerLinkEnvironmentAtoms,
   linkThroughRoutes,
@@ -38,7 +34,7 @@ it.effect(
     Effect.gen(function* () {
       const recent = v2MessageRow("Recent message", 2);
       const older = v2MessageRow("Earlier message", 1);
-      const snapshot = (historyCursor: string): OrchestrationV2ThreadStreamItem => ({
+      const snapshot = (historyCursor: string): ExecutionThreadStreamItem => ({
         kind: "snapshot",
         snapshotSequence: 7,
         projection: { ...v2Projection, turnItems: [recent.item], visibleTurnItems: [recent] },
@@ -46,7 +42,7 @@ it.effect(
         hasMoreHistory: true,
       });
       const subscriptions = yield* Queue.unbounded<{
-        items: Queue.Queue<OrchestrationV2ThreadStreamItem, PeerLinkThreadReadError>;
+        items: Queue.Queue<ExecutionThreadStreamItem, PeerLinkThreadReadError>;
         stopped: Deferred.Deferred<void>;
       }>();
       const requested: string[] = [];
@@ -55,7 +51,7 @@ it.effect(
           Stream.unwrap(
             Effect.gen(function* () {
               const items = yield* Queue.unbounded<
-                OrchestrationV2ThreadStreamItem,
+                ExecutionThreadStreamItem,
                 PeerLinkThreadReadError
               >();
               const stopped = yield* Deferred.make<void>();
@@ -65,7 +61,7 @@ it.effect(
             }),
           ),
         [WS_METHODS.peerLinksThreadHistoryPage]: ({ cursor }: { cursor: string }) =>
-          Effect.sync((): OrchestrationV2ThreadHistoryPage => {
+          Effect.sync((): ExecutionThreadHistoryPage => {
             requested.push(cursor);
             return cursor === "before-recent"
               ? {

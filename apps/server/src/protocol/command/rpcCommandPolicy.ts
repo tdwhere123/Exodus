@@ -1,12 +1,12 @@
 import type { ChatAttachment } from "@exodus/contracts/content";
-import type { OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ExecutionRun } from "@exodus/contracts/execution";
 import type {
   CommandError,
   CommandResultFor,
   ExodusCommandTag,
 } from "@exodus/contracts/protocol/command";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
-import { latestExecutedRun } from "@exodus/shared/orchestrationV2ThreadError";
+import { latestExecutedRun } from "@exodus/shared/executionThreadError";
 import type * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
@@ -36,7 +36,7 @@ export type PureCommandWrite<K extends ExodusCommandTag = ExodusCommandTag> = Ef
 >;
 
 export type TerminalRunStatus = Extract<
-  OrchestrationV2Run["status"],
+  ExecutionRun["status"],
   "completed" | "failed" | "cancelled" | "interrupted" | "rolled_back"
 >;
 
@@ -48,7 +48,7 @@ export function isProviderSignOutPrompt(message: {
 }
 
 /** A run that still owns the thread's provider turn. */
-export function isActiveRun(run: OrchestrationV2Run): boolean {
+export function isActiveRun(run: ExecutionRun): boolean {
   return (
     run.status === "preparing" ||
     run.status === "starting" ||
@@ -57,9 +57,7 @@ export function isActiveRun(run: OrchestrationV2Run): boolean {
   );
 }
 
-export function isTerminalRunStatus(
-  status: OrchestrationV2Run["status"],
-): status is TerminalRunStatus {
+export function isTerminalRunStatus(status: ExecutionRun["status"]): status is TerminalRunStatus {
   return (
     status === "completed" ||
     status === "failed" ||
@@ -70,17 +68,15 @@ export function isTerminalRunStatus(
 }
 
 export function latestActiveRun(projection: {
-  readonly runs: ReadonlyArray<OrchestrationV2Run>;
-}): OrchestrationV2Run | undefined {
+  readonly runs: ReadonlyArray<ExecutionRun>;
+}): ExecutionRun | undefined {
   return projection.runs
     .filter(isActiveRun)
     .toSorted((left, right) => right.ordinal - left.ordinal)[0];
 }
 
 /** The run a follow-up to a finished child binds to: the latest active one, else the last that ran. */
-export function followUpOwnerRun(
-  runs: ReadonlyArray<OrchestrationV2Run>,
-): OrchestrationV2Run | null {
+export function followUpOwnerRun(runs: ReadonlyArray<ExecutionRun>): ExecutionRun | null {
   return (
     runs.filter(isActiveRun).toSorted((a, b) => b.ordinal - a.ordinal)[0] ?? latestExecutedRun(runs)
   );

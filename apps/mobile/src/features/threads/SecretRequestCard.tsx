@@ -17,7 +17,7 @@ import {
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ProjectedTurnItem } from "@exodus/contracts/execution";
+import type { ExecutionProjectedTurnItem } from "@exodus/contracts/execution";
 import type { SecretProviderId } from "@exodus/contracts/access";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react-native";
@@ -40,7 +40,7 @@ const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
 
 export function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+  readonly projectedItem: ExecutionProjectedTurnItem;
   readonly iconColor: ColorValue;
 }) {
   const m = useMessages();

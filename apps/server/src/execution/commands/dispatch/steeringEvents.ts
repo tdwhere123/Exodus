@@ -6,15 +6,15 @@ import type {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2TurnItem,
+  ExecutionConversationMessage,
+  ExecutionProviderThread,
+  ExecutionProviderTurn,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type * as DateTime from "effect/DateTime";
 
 export type SteeringMessageContent = Pick<
-  OrchestrationV2ConversationMessage,
+  ExecutionConversationMessage,
   | "text"
   | "attachments"
   | "context"
@@ -38,15 +38,15 @@ export function steeringMessageRecords(
   messageInput: {
     readonly runId: RunId;
     readonly nodeId: NodeId;
-    readonly providerThreadId: OrchestrationV2ProviderThread["id"];
-    readonly providerTurnId: OrchestrationV2ProviderTurn["id"];
+    readonly providerThreadId: ExecutionProviderThread["id"];
+    readonly providerTurnId: ExecutionProviderTurn["id"];
     readonly ordinal: number;
     readonly now: DateTime.Utc;
     readonly turnItemId: TurnItemId;
   },
 ) {
   const { now, ordinal, turnItemId } = messageInput;
-  const message: OrchestrationV2ConversationMessage = {
+  const message: ExecutionConversationMessage = {
     createdBy: input.createdBy,
     creationSource: input.creationSource,
     ...(input.delegatedCompletion === undefined
@@ -69,7 +69,7 @@ export function steeringMessageRecords(
     createdAt: now,
     updatedAt: now,
   };
-  const turnItem: OrchestrationV2TurnItem = {
+  const turnItem: ExecutionTurnItem = {
     createdBy: input.createdBy,
     creationSource: input.creationSource,
     ...(input.scheduledTaskId === undefined ? {} : { scheduledTaskId: input.scheduledTaskId }),

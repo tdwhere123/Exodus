@@ -5,14 +5,14 @@ import type { makeSteerClear } from "../router/steerClear.ts";
 import {
   isPlainTextQueuedMessage,
   queuedMessageForSteer,
-  type OrchestrationV2Command,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2InternalCommand,
-  type OrchestrationV2QueuePause,
-  type OrchestrationV2Run,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
+  type ExecutionCommand,
+  type ExecutionDomainEvent,
+  type ExecutionInternalCommand,
+  type ExecutionQueuePause,
+  type ExecutionRun,
+  type ExecutionServerCommand,
+  type ExecutionThreadProjection,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { NodeId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
@@ -35,7 +35,7 @@ import {
 } from "../../kernel/commandErrors.ts";
 
 type PromoteToSteer = Extract<
-  OrchestrationV2Command,
+  ExecutionCommand,
   { readonly type: "queued-message.promote-to-steer" }
 >;
 
@@ -52,18 +52,18 @@ const steerProjectionFields = [
   "subagents",
 ] as const satisfies ReadonlyArray<ProjectionRecordField>;
 
-type CommandIdentity = Pick<OrchestrationV2ServerCommand, "commandId" | "type">;
+type CommandIdentity = Pick<ExecutionServerCommand, "commandId" | "type">;
 
 const reject = (command: CommandIdentity, cause: string) =>
   new OrchestratorDispatchError({ commandId: command.commandId, commandType: command.type, cause });
 
 type UserStopDispositionCommand = Extract<
-  OrchestrationV2ServerCommand,
+  ExecutionServerCommand,
   { readonly type: "message.dispatch" | "queue.resume" | "queue.clear" }
 >;
 
 const requireResolvableUserStopPause = Effect.fn("Orchestrator.requireResolvableUserStopPause")(
-  function* (command: UserStopDispositionCommand, pause: OrchestrationV2QueuePause | undefined) {
+  function* (command: UserStopDispositionCommand, pause: ExecutionQueuePause | undefined) {
     const expectedVersion =
       command.type === "message.dispatch"
         ? command.heldQueueDisposition?.expectedPauseVersion
@@ -91,7 +91,7 @@ const requireResolvableUserStopPause = Effect.fn("Orchestrator.requireResolvable
 );
 
 function requireQueuedRevision(
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: ReadonlyArray<ExecutionRun>,
   runId: RunId,
   revision: number,
   command: CommandIdentity,
@@ -103,7 +103,7 @@ function requireQueuedRevision(
 }
 
 export function withoutPreparationResult(
-  item: Extract<OrchestrationV2TurnItem, { readonly type: "command_execution" }>,
+  item: Extract<ExecutionTurnItem, { readonly type: "command_execution" }>,
 ) {
   const { output: _output, exitCode: _exitCode, outputIndicatesFailure: _failure, ...rest } = item;
   return rest;
@@ -114,16 +114,16 @@ interface QueueMutationCommandDeps {
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly reconcileSteerClear: ReturnType<typeof makeSteerClear>;
   readonly stopReachedRun: (
-    command: OrchestrationV2ServerCommand,
+    command: ExecutionServerCommand,
     threadId: ThreadId,
     runId: RunId,
   ) => Effect.Effect<boolean, OrchestratorDispatchError>;
   readonly dispatchSteerIntoRun: ReturnType<typeof makeSteerDispatch>;
   readonly disposeDelegatedCompletionCohort: (input: {
-    readonly command: OrchestrationV2ServerCommand;
+    readonly command: ExecutionServerCommand;
     readonly events: CommandDispatchContext["events"];
     readonly projection: Pick<
-      OrchestrationV2ThreadProjection,
+      ExecutionThreadProjection,
       "runs" | "subagents" | "messages" | "nodes" | "attempts"
     >;
     readonly parentRunId: RunId;
@@ -133,10 +133,10 @@ interface QueueMutationCommandDeps {
     readonly interruptedWakeTaskIds?: ReadonlyArray<NodeId>;
   }) => Effect.Effect<void, OrchestratorV2Error>;
   readonly emitQueuedRunCancellation: (input: {
-    readonly command: OrchestrationV2ServerCommand;
+    readonly command: ExecutionServerCommand;
     readonly events: CommandDispatchContext["events"];
-    readonly projection: Pick<OrchestrationV2ThreadProjection, "nodes" | "attempts">;
-    readonly run: OrchestrationV2Run;
+    readonly projection: Pick<ExecutionThreadProjection, "nodes" | "attempts">;
+    readonly run: ExecutionRun;
     readonly now: DateTime.Utc;
   }) => Effect.Effect<void, OrchestratorDispatchError>;
 }
@@ -145,7 +145,7 @@ const clearQueuedDeliveries = Effect.fn("Orchestrator.clearQueuedDeliveries")(fu
   command: UserStopDispositionCommand,
   events: CommandDispatchContext["events"],
   projection: Pick<
-    OrchestrationV2ThreadProjection,
+    ExecutionThreadProjection,
     "runs" | "messages" | "nodes" | "attempts" | "subagents"
   >,
   now: DateTime.Utc,
@@ -205,14 +205,14 @@ export function makeQueueMutationCommands({
   disposeDelegatedCompletionCohort,
   emitQueuedRunCancellation,
 }: QueueMutationCommandDeps) {
-  const emit = (events: CommandDispatchContext["events"], command: OrchestrationV2ServerCommand) =>
+  const emit = (events: CommandDispatchContext["events"], command: ExecutionServerCommand) =>
     emitCommandEvent(idAllocator, events, command);
 
   const dispatchQueuedMessagePromoteToSteer = Effect.fn(
     "Orchestrator.dispatchQueuedMessagePromoteToSteer",
   )(function* (
     command: PromoteToSteer,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
     const projection = yield* loadCommandProjection(
@@ -258,8 +258,8 @@ export function makeQueueMutationCommands({
   });
 
   const dispatchQueuedRunCancel = Effect.fn("Orchestrator.dispatchQueuedRunCancel")(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "queued-run.cancel" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionCommand, { readonly type: "queued-run.cancel" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     // Settling disposes a cancelled wake's whole cohort, so a sibling's late result cannot unsettle it.
     disposes: "wake" | "cohort" = "wake",
   ) {
@@ -305,8 +305,8 @@ export function makeQueueMutationCommands({
   });
 
   const dispatchRunOutputSubmit = Effect.fn("Orchestrator.dispatchRunOutputSubmit")(function* (
-    command: Extract<OrchestrationV2InternalCommand, { readonly type: "run.output.submit" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionInternalCommand, { readonly type: "run.output.submit" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
     const projection = yield* projectionStore
       .getThreadRecords(command.threadId, ["runs"])
@@ -347,8 +347,8 @@ export function makeQueueMutationCommands({
   });
 
   const dispatchQueuedRunEdit = Effect.fn("Orchestrator.dispatchQueuedRunEdit")(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "queued-run.edit" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionCommand, { readonly type: "queued-run.edit" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
     if (command.text.trim().length === 0) {
       return yield* reject(command, "A queued message cannot be edited to empty text.");
@@ -404,7 +404,7 @@ export function makeQueueMutationCommands({
     command: UserStopDispositionCommand,
     events: CommandDispatchContext["events"],
     projection: Pick<
-      OrchestrationV2ThreadProjection,
+      ExecutionThreadProjection,
       "thread" | "runs" | "messages" | "nodes" | "attempts" | "subagents"
     >,
     clear: boolean,
@@ -412,7 +412,7 @@ export function makeQueueMutationCommands({
     const pause = yield* requireResolvableUserStopPause(command, projection.thread.queuePause);
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
-    const reconciledSteerIds = new Set<OrchestrationV2TurnItem["id"]>();
+    const reconciledSteerIds = new Set<ExecutionTurnItem["id"]>();
     const { hold } = pause;
     if (hold.steerClear.status === "reconciled" || clear) {
       const { turnItems } = yield* projectionStore
@@ -471,7 +471,7 @@ export function makeQueueMutationCommands({
 
   const dispatchQueueDisposition = Effect.fn("Orchestrator.dispatchQueueDisposition")(function* (
     command: Extract<
-      OrchestrationV2ServerCommand,
+      ExecutionServerCommand,
       {
         readonly type:
           | "queued-run.start"
@@ -480,7 +480,7 @@ export function makeQueueMutationCommands({
           | "queue.reconcile-steer-clear";
       }
     >,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
     const emitEvent = emit(events, command);
     if (command.type === "queue.reconcile-steer-clear") {
@@ -520,7 +520,7 @@ export function makeQueueMutationCommands({
     const now = yield* DateTime.now;
     const acceptedRuns = command.type === "queued-run.start" ? queued.slice(0, 1) : queued;
     for (const run of acceptedRuns) {
-      yield* emitEvent<Extract<OrchestrationV2DomainEvent, { type: "run.updated" }>>({
+      yield* emitEvent<Extract<ExecutionDomainEvent, { type: "run.updated" }>>({
         type: "run.updated",
         threadId: command.threadId,
         runId: run.id,

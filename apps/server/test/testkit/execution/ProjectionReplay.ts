@@ -82,7 +82,7 @@ export const layer: Layer.Layer<
       const projectionSequence = metadata[0]?.last_sequence ?? 0;
       return {
         valid:
-          schemaVersion === ProjectionStore.ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION &&
+          schemaVersion === ProjectionStore.EXECUTION_PROJECTION_SCHEMA_VERSION &&
           projectionSequence === expectedSequence &&
           missingThreadIds.length === 0 &&
           unexpectedThreadIds.length === 0 &&
@@ -148,7 +148,7 @@ export const layer: Layer.Layer<
           }
           yield* recordProjectedSequence(
             sql,
-            ProjectionStore.ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
+            ProjectionStore.EXECUTION_PROJECTION_SCHEMA_VERSION,
           )(lastSequence);
         }),
       );

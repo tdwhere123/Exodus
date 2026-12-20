@@ -8,7 +8,7 @@ import {
   SourceId,
   type BotId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent } from "@exodus/contracts/execution";
 import type { CommandEnvelope, CommandError } from "@exodus/contracts/protocol/command";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import {
@@ -313,7 +313,7 @@ const appendPassiveOriginCitationInTx = Effect.fn(
         level: "info",
       },
     },
-  ] satisfies ReadonlyArray<OrchestrationV2DomainEvent>;
+  ] satisfies ReadonlyArray<ExecutionDomainEvent>;
 });
 
 export const writeBringBackConclusionInTx = Effect.fn("ExodusForkBringBack.writeConclusionInTx")(

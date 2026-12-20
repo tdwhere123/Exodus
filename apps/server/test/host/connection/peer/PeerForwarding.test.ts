@@ -12,8 +12,8 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import { OrchestrationV2ProjectedTurnItem } from "@exodus/contracts/execution";
-import type { OrchestrationV2Run, OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import { ExecutionProjectedTurnItem } from "@exodus/contracts/execution";
+import type { ExecutionRun, ExecutionThreadShell } from "@exodus/contracts/execution";
 import type { SourceControlCloneRepositoryInput } from "@exodus/contracts/workspace";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import { expect, it } from "@effect/vitest";
@@ -98,7 +98,7 @@ const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
   const base = { ...liveThreadShell(boxThread, { runtimeMode: "auto" }), projectId: boxProject };
   const rows = Array.from({ length: 12 }, (_, position) => {
     const id = TurnItemId.make("page-turn-" + position);
-    return OrchestrationV2ProjectedTurnItem.make({
+    return ExecutionProjectedTurnItem.make({
       position,
       visibility: "local",
       sourceThreadId: boxThread,
@@ -129,7 +129,7 @@ const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
     Effect.map((sessionId) => ({ ...base, linkOrigin: { sessionId, label: "T3 Code · Laptop" } })),
   );
   const users = { ...liveThreadShell(usersThread, { runtimeMode: "auto" }), projectId: boxProject };
-  const run = (status: OrchestrationV2Run["status"]) =>
+  const run = (status: ExecutionRun["status"]) =>
     ({
       id: boxRun,
       ordinal: 1,
@@ -138,8 +138,8 @@ const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
       requestedAt: base.createdAt,
       startedAt: null,
       completedAt: null,
-    }) as unknown as OrchestrationV2Run;
-  const shellOf = (threadId: ThreadId): Effect.Effect<OrchestrationV2ThreadShell | null> =>
+    }) as unknown as ExecutionRun;
+  const shellOf = (threadId: ThreadId): Effect.Effect<ExecutionThreadShell | null> =>
     threadId === boxThread ? linked : Effect.succeed(threadId === usersThread ? users : null);
   const projectionOf = (threadId: ThreadId) =>
     shellOf(threadId).pipe(

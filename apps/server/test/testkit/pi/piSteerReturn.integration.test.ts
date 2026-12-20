@@ -5,10 +5,7 @@ import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { expect, it } from "@effect/vitest";
 import { ChatAttachmentId } from "@exodus/contracts/content";
 import { CommandId, EventId, MessageId, Revision } from "@exodus/contracts/protocol/identity";
-import {
-  ExecutionSnapshotId,
-  type OrchestrationV2ServerCommand,
-} from "@exodus/contracts/execution";
+import { ExecutionSnapshotId, type ExecutionServerCommand } from "@exodus/contracts/execution";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -171,7 +168,7 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
         return snapshotId;
       });
       const dispatchFrozen = (
-        command: Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>,
+        command: Extract<ExecutionServerCommand, { type: "message.dispatch" }>,
         snapshotId: ExecutionSnapshotId,
       ) => orchestrator(command).pipe(Effect.provideService(DispatchExecutionSnapshot, snapshotId));
       const activeMessageId = MessageId.make("active");

@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import type { OrchestrationV2Run, OrchestrationV2StoredEvent } from "@exodus/contracts/execution";
+import type { ExecutionRun, ExecutionStoredEvent } from "@exodus/contracts/execution";
 import { CommandId, RunAttemptId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as Deferred from "effect/Deferred";
@@ -13,26 +13,22 @@ const child = ThreadId.make("thread:child");
 const parent = ThreadId.make("thread:parent");
 
 // Lifecycle ports read only identity, queue order and state; persistence validation is tested separately.
-function run(
-  id: string,
-  status: OrchestrationV2Run["status"],
-  extra: Partial<OrchestrationV2Run> = {},
-) {
+function run(id: string, status: ExecutionRun["status"], extra: Partial<ExecutionRun> = {}) {
   return {
     id: RunId.make(id),
     threadId: child,
     status,
     ordinal: 1,
     ...extra,
-  } as OrchestrationV2Run;
+  } as ExecutionRun;
 }
 
-function update(sequence: number, payload: OrchestrationV2Run, recovery = false) {
+function update(sequence: number, payload: ExecutionRun, recovery = false) {
   return {
     sequence,
     commandId: CommandId.make(`${recovery ? "command:runtime-reconcile:" : "command:"}${sequence}`),
     event: { type: "run.updated", threadId: payload.threadId, payload },
-  } as OrchestrationV2StoredEvent;
+  } as ExecutionStoredEvent;
 }
 
 function runningTurn(sequence: number, attemptId: string) {
@@ -43,13 +39,13 @@ function runningTurn(sequence: number, attemptId: string) {
       threadId: child,
       payload: { status: "running", runAttemptId: RunAttemptId.make(attemptId) },
     },
-  } as OrchestrationV2StoredEvent;
+  } as ExecutionStoredEvent;
 }
 
 const harness = Effect.fn("test.queueLifecycle")(function* (
-  events: ReadonlyArray<OrchestrationV2StoredEvent>,
+  events: ReadonlyArray<ExecutionStoredEvent>,
   options: {
-    readonly runs?: ReadonlyArray<OrchestrationV2Run>;
+    readonly runs?: ReadonlyArray<ExecutionRun>;
     readonly commitSteer?: CommitDeferredSteer;
     readonly retryFails?: boolean;
     readonly blockAdvance?: Effect.Effect<void>;
@@ -165,7 +161,7 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const delegatedTaskId = "task:held" as NonNullable<OrchestrationV2Run["delegatedTaskId"]>;
+        const delegatedTaskId = "task:held" as NonNullable<ExecutionRun["delegatedTaskId"]>;
         const h = yield* harness([
           update(10, run("old", "completed")),
           update(11, run("recovered", "failed"), true),

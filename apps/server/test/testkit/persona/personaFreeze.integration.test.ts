@@ -11,7 +11,7 @@ import {
   Revision,
   type RunId,
 } from "@exodus/contracts/protocol/identity";
-import { ExecutionSnapshotId, type OrchestrationV2Run } from "@exodus/contracts/execution";
+import { ExecutionSnapshotId, type ExecutionRun } from "@exodus/contracts/execution";
 import { SetBotSkillsConfigCommand, type PersonaDocumentWriteResult } from "@exodus/contracts/bot";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -234,7 +234,7 @@ const storeUnverifiedHandoff = Effect.fn("PersonaFreeze.storeUnverifiedHandoff")
 const awaitRun = (
   orchestrator: InternalCommandWrites["Service"],
   runId: RunId,
-  status: OrchestrationV2Run["status"],
+  status: ExecutionRun["status"],
 ) =>
   Stream.unwrap(
     Effect.map(EventSink.EventSinkV2, (committedEvents) =>

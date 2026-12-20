@@ -9,8 +9,8 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@exodus/contracts/content";
 import {
-  type OrchestrationV2HistoricalMessage,
-  type OrchestrationV2ProviderThread,
+  type ExecutionHistoricalMessage,
+  type ExecutionProviderThread,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import {
@@ -25,7 +25,7 @@ import {
 
 const now = DateTime.makeUnsafe("2026-09-17T00:00:00Z");
 const threadId = ThreadId.make("thread:handoff");
-const providerThread: OrchestrationV2ProviderThread = {
+const providerThread: ExecutionProviderThread = {
   id: ProviderThreadId.make("provider-thread:target"),
   driver: ProviderDriverKind.make("codex"),
   providerInstanceId: ProviderInstanceId.make("codex"),
@@ -50,7 +50,7 @@ const message = (
   id: string,
   role: "user" | "assistant",
   text: string,
-): OrchestrationV2HistoricalMessage => ({
+): ExecutionHistoricalMessage => ({
   itemId: TurnItemId.make(id),
   role,
   text,

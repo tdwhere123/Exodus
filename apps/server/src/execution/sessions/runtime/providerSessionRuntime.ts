@@ -1,4 +1,4 @@
-import type { OrchestrationV2ProviderThread } from "@exodus/contracts/execution";
+import type { ExecutionProviderThread } from "@exodus/contracts/execution";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -219,7 +219,7 @@ export const makeProviderSessionRuntime = ({
       );
     const recordLoadedThread = (
       threadId: ThreadId,
-      loaded: OrchestrationV2ProviderThread,
+      loaded: ExecutionProviderThread,
       selection?: Omit<Parameters<typeof providerThreadLoadKey>[0], "providerThread">,
     ) =>
       markProviderThreadLoaded({

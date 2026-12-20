@@ -6,7 +6,7 @@ import {
   BotId,
   type RunId,
 } from "@exodus/contracts/protocol/identity";
-import { OrchestrationV2Command } from "@exodus/contracts/execution";
+import { ExecutionCommand } from "@exodus/contracts/execution";
 import type { CommandEnvelope, CommandResultFor } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -35,7 +35,7 @@ type NativeControlThreads = Pick<
 
 const ControlTarget = Schema.Struct({ botId: BotId, bindingId: BindingId, threadId: ThreadId });
 type ControlTarget = typeof ControlTarget.Type;
-const ReservedControl = Schema.Struct({ command: OrchestrationV2Command, target: ControlTarget });
+const ReservedControl = Schema.Struct({ command: ExecutionCommand, target: ControlTarget });
 const decodeReservedControl = Schema.decodeUnknownEffect(ReservedControl);
 const encodeReservedControl = Schema.encodeEffect(ReservedControl);
 
@@ -104,7 +104,7 @@ function extractQueueControlProofResult(command: NativeQueueControl, recorded: N
   }
 }
 
-function isNativeBindingControl(command: OrchestrationV2Command): command is NativeBindingControl {
+function isNativeBindingControl(command: ExecutionCommand): command is NativeBindingControl {
   return (
     isBindingControlCommand(command) &&
     (command.type === "run.interrupt" ||

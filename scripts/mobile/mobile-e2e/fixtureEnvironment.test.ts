@@ -5,11 +5,11 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import {
-  OrchestrationV2AppThreadJson,
-  OrchestrationV2ConversationMessageJson,
-  OrchestrationV2RunJson,
-  OrchestrationV2RuntimeRequestJson,
-  OrchestrationV2TurnItemJson,
+  ExecutionAppThreadJson,
+  ExecutionConversationMessageJson,
+  ExecutionRunJson,
+  ExecutionRuntimeRequestJson,
+  ExecutionTurnItemJson,
 } from "@exodus/contracts/execution";
 import { describe, expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
@@ -24,15 +24,15 @@ import {
   seedFixtureEnvironment,
 } from "./fixtureEnvironment.ts";
 
-const decodeThread = Schema.decodeUnknownSync(Schema.fromJsonString(OrchestrationV2AppThreadJson));
-const decodeRun = Schema.decodeUnknownSync(Schema.fromJsonString(OrchestrationV2RunJson));
+const decodeThread = Schema.decodeUnknownSync(Schema.fromJsonString(ExecutionAppThreadJson));
+const decodeRun = Schema.decodeUnknownSync(Schema.fromJsonString(ExecutionRunJson));
 const decodeMessage = Schema.decodeUnknownSync(
-  Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
+  Schema.fromJsonString(ExecutionConversationMessageJson),
 );
 const decodeRuntimeRequest = Schema.decodeUnknownSync(
-  Schema.fromJsonString(OrchestrationV2RuntimeRequestJson),
+  Schema.fromJsonString(ExecutionRuntimeRequestJson),
 );
-const decodeTurnItem = Schema.decodeUnknownSync(Schema.fromJsonString(OrchestrationV2TurnItemJson));
+const decodeTurnItem = Schema.decodeUnknownSync(Schema.fromJsonString(ExecutionTurnItemJson));
 
 const FIXTURE_NOW_MS = 1_700_000_000_000;
 

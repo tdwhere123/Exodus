@@ -1,4 +1,4 @@
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import type { ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
@@ -9,7 +9,7 @@ export class AssetTurnItems extends Context.Service<
     readonly getTurnItem: (input: {
       readonly threadId: ThreadId;
       readonly itemId: TurnItemId;
-    }) => Effect.Effect<OrchestrationV2TurnItem | null, Error>;
+    }) => Effect.Effect<ExecutionTurnItem | null, Error>;
   }
 >()("@exodus/server/content/media/assetWorkspace/AssetTurnItems") {}
 

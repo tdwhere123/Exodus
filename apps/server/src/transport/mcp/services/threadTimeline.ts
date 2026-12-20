@@ -1,10 +1,10 @@
 import {
   idleCompactionOf,
   latestProviderTurnForAttempt,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2TurnItem,
+  type ExecutionRun,
+  type ExecutionThreadProjection,
+  type ExecutionThreadShell,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type {
   OrchestratorMcpThreadDetail,
@@ -14,7 +14,7 @@ import type {
   OrchestratorMcpThreadTimelineItem,
 } from "@exodus/contracts/protocol/mcp";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
-import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+import { backgroundWorkHoldsCompletion } from "@exodus/shared/executionPendingBackgroundWork";
 import { threadPullRequestUpdatedAtMs } from "@exodus/shared/threadPullRequests";
 import * as DateTime from "effect/DateTime";
 
@@ -42,7 +42,7 @@ const THREAD_PULL_REQUEST_PREVIEW_LIMIT = 5;
 const THREAD_READ_RESULT_MAX_BYTES = 30_000;
 
 export function threadSettlement(
-  thread: Pick<OrchestrationV2ThreadShell, "settledOverride" | "settledAt">,
+  thread: Pick<ExecutionThreadShell, "settledOverride" | "settledAt">,
 ): Pick<OrchestratorMcpThreadListItem, "settled" | "settledAt"> {
   const settled = thread.settledOverride === "settled";
   return {
@@ -65,7 +65,7 @@ function threadSnooze(
 
 // Provider-internal links (parentTaskId, providerInstanceId) stay out of agent results.
 function threadBackgroundWork(
-  thread: Pick<OrchestrationV2ThreadShell, "blockedOnThreadWait" | "pendingBackgroundTasks">,
+  thread: Pick<ExecutionThreadShell, "blockedOnThreadWait" | "pendingBackgroundTasks">,
 ): Required<Pick<OrchestratorMcpThreadListItem, "blockedOnThreadWait" | "pendingBackgroundTasks">> {
   return {
     blockedOnThreadWait: thread.blockedOnThreadWait === true,
@@ -82,7 +82,7 @@ function threadBackgroundWork(
 }
 
 function threadPullRequests(
-  links: OrchestrationV2ThreadShell["pullRequests"],
+  links: ExecutionThreadShell["pullRequests"],
   includeLinks = true,
 ): Pick<
   OrchestratorMcpThreadListItem,
@@ -121,20 +121,20 @@ function threadPullRequests(
 function threadStatus(
   activeStatus: OrchestratorMcpThreadListItem["status"] | null | undefined,
   settledStatus: OrchestratorMcpThreadListItem["status"],
-  pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"],
+  pendingBackgroundTasks: ExecutionThreadShell["pendingBackgroundTasks"],
 ) {
   if (activeStatus != null) return activeStatus;
   if (settledStatus === "failed") return settledStatus;
   return backgroundWorkHoldsCompletion(pendingBackgroundTasks ?? []) ? "waiting" : settledStatus;
 }
 
-export function listedThreadStatus(shell: OrchestrationV2ThreadShell) {
+export function listedThreadStatus(shell: ExecutionThreadShell) {
   return threadStatus(shell.activityRunStatus, shell.status, shell.pendingBackgroundTasks);
 }
 
 export function listItemFromShell(
   scope: McpInvocationScope,
-  shell: OrchestrationV2ThreadShell,
+  shell: ExecutionThreadShell,
   nowMs: number,
 ): OrchestratorMcpThreadListItem {
   return {
@@ -167,10 +167,10 @@ export function listItemFromShell(
 
 export function threadDetail(
   scope: McpInvocationScope,
-  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "runtimeRequests">,
+  projection: Pick<ExecutionThreadProjection, "thread" | "runs" | "runtimeRequests">,
   runCount: number,
   itemCount: number,
-  shell: OrchestrationV2ThreadShell,
+  shell: ExecutionThreadShell,
   nowMs: number,
   firstPage: boolean,
 ): OrchestratorMcpThreadDetail {
@@ -230,8 +230,8 @@ export function threadDetail(
 }
 
 export function runExecutedModel(
-  projection: Pick<OrchestrationV2ThreadProjection, "providerTurns">,
-  run: Pick<OrchestrationV2Run, "activeAttemptId"> | undefined,
+  projection: Pick<ExecutionThreadProjection, "providerTurns">,
+  run: Pick<ExecutionRun, "activeAttemptId"> | undefined,
 ): string | null {
   return run === undefined
     ? null
@@ -239,8 +239,8 @@ export function runExecutedModel(
 }
 
 export function threadRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "providerTurns">,
-  run: OrchestrationV2Run,
+  projection: Pick<ExecutionThreadProjection, "providerTurns">,
+  run: ExecutionRun,
 ): OrchestratorMcpThreadRun {
   return {
     runId: run.id,
@@ -263,7 +263,7 @@ function jsonText(value: unknown): string {
   }
 }
 
-function turnItemText(item: OrchestrationV2TurnItem): string | null {
+function turnItemText(item: ExecutionTurnItem): string | null {
   switch (item.type) {
     case "notification":
       return [item.summary, item.detail].filter((part) => part !== undefined).join("\n");
@@ -340,14 +340,14 @@ function textPageEnd(text: string | null, offset: number, maxChars: number): num
 }
 
 interface TimelineItemInput {
-  readonly row: OrchestrationV2ThreadProjection["visibleTurnItems"][number];
+  readonly row: ExecutionThreadProjection["visibleTurnItems"][number];
   readonly maxChars: number;
   readonly textOffset?: number;
   readonly redactRuntimeRequest?: boolean;
-  readonly messagesByThreadId: ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection["messages"]>;
+  readonly messagesByThreadId: ReadonlyMap<ThreadId, ExecutionThreadProjection["messages"]>;
 }
 
-function isHumanRuntimeRequestItem(item: OrchestrationV2TurnItem): boolean {
+function isHumanRuntimeRequestItem(item: ExecutionTurnItem): boolean {
   return (
     item.type === "user_input_request" ||
     item.type === "approval_request" ||

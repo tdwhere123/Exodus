@@ -364,7 +364,7 @@ const layerThreadPullRequestWorker = Layer.effectDiscard(
 export const makeRuntimeDependencies = (input: {
   readonly layerProduction: typeof RuntimeLayer.layerProduction;
 }) => {
-  const layerOrchestrationV2Runtime = input.layerProduction.pipe(
+  const layerExecutionRuntime = input.layerProduction.pipe(
     Layer.provide(
       layerLazyWorkflowForge.pipe(
         Layer.provide(
@@ -392,7 +392,7 @@ export const makeRuntimeDependencies = (input: {
       setStopWriterRun(yield* makeStopWriterRun);
       yield* Effect.addFinalizer(() => Effect.sync(() => setStopWriterRun(undefined)));
     }),
-  ).pipe(Layer.provide(layerOrchestrationV2Runtime));
+  ).pipe(Layer.provide(layerExecutionRuntime));
 
   const layerOrchestrationApplication = CheckpointDiffQuery.layer.pipe(
     Layer.provide(layerCheckpointContextPort),
@@ -402,7 +402,7 @@ export const makeRuntimeDependencies = (input: {
       GitTurnCheckpointService.layer.pipe(Layer.provideMerge(layerGitTurnCheckpoints)),
     ),
     Layer.provideMerge(layerCheckpointStore),
-    Layer.provideMerge(Layer.mergeAll(layerOrchestrationV2Runtime, layerWriterStopBridge)),
+    Layer.provideMerge(Layer.mergeAll(layerExecutionRuntime, layerWriterStopBridge)),
   );
 
   const layerRuntimeCoreDependenciesBase = Layer.mergeAll(

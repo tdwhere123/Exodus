@@ -1,7 +1,7 @@
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ShellSnapshot,
-  OrchestrationV2ThreadDetailSnapshot,
+  ExecutionShellSnapshot,
+  ExecutionThreadDetailSnapshot,
 } from "@exodus/contracts/execution";
 import type { ServerConfig } from "@exodus/contracts/host";
 import type { VcsListRefsResult } from "@exodus/contracts/workspace";
@@ -92,19 +92,16 @@ export class EnvironmentCacheStore extends Context.Service<
     /** `origin` only when the rows descend from a server snapshot. */
     readonly saveShell: (
       environmentId: EnvironmentId,
-      snapshot: OrchestrationV2ShellSnapshot,
+      snapshot: ExecutionShellSnapshot,
       origin?: ShellCacheOrigin,
     ) => Effect.Effect<void, ConnectionPersistenceError>;
     readonly loadThread: (
       environmentId: EnvironmentId,
       threadId: ThreadId,
-    ) => Effect.Effect<
-      Option.Option<OrchestrationV2ThreadDetailSnapshot>,
-      ConnectionPersistenceError
-    >;
+    ) => Effect.Effect<Option.Option<ExecutionThreadDetailSnapshot>, ConnectionPersistenceError>;
     readonly saveThread: (
       environmentId: EnvironmentId,
-      snapshot: OrchestrationV2ThreadDetailSnapshot,
+      snapshot: ExecutionThreadDetailSnapshot,
     ) => Effect.Effect<void, ConnectionPersistenceError>;
     readonly removeThread: (
       environmentId: EnvironmentId,

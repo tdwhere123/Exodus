@@ -14,7 +14,7 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2DomainEvent, OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent, ExecutionRun } from "@exodus/contracts/execution";
 import { CodexProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -145,13 +145,13 @@ it.effect("tells each thread transition once, with its lineage", () =>
       threadId,
       occurredAt: now,
     });
-    const ended = (id: string, run: OrchestrationV2Run, status: OrchestrationV2Run["status"]) =>
+    const ended = (id: string, run: ExecutionRun, status: ExecutionRun["status"]) =>
       ({
         ...base(id, run.threadId),
         type: "run.updated",
         runId: run.id,
         payload: { ...run, status, startedAt: now, completedAt: now },
-      }) satisfies OrchestrationV2DomainEvent;
+      }) satisfies ExecutionDomainEvent;
     const request = (id: string, status: "pending" | "resolved") =>
       ({
         ...base(id, parentThreadId),
@@ -167,7 +167,7 @@ it.effect("tells each thread transition once, with its lineage", () =>
           createdAt: now,
           resolvedAt: status === "pending" ? null : now,
         },
-      }) satisfies OrchestrationV2DomainEvent;
+      }) satisfies ExecutionDomainEvent;
     const wake = {
       ...base("event:wake", parentThreadId),
       type: "message.updated",
@@ -200,7 +200,7 @@ it.effect("tells each thread transition once, with its lineage", () =>
           summary: "#7: checks passed",
         },
       },
-    } satisfies OrchestrationV2DomainEvent;
+    } satisfies ExecutionDomainEvent;
 
     for (const event of [
       ended("event:parent-done", parentRun, "completed"),

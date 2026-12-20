@@ -4,7 +4,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { expect, it } from "vite-plus/test";
@@ -45,7 +45,7 @@ it("uses the thread provider for stale background work without provider threads"
         status: "running",
       },
     ],
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
   const layer = ProviderRuntimeRecovery.layer.pipe(
     Layer.provide(ServerSettings.layerTest()),
     Layer.provide(

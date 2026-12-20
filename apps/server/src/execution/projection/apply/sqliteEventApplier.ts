@@ -1,14 +1,14 @@
 import * as Schema from "effect/Schema";
 import {
-  OrchestrationV2QueuePause,
-  applyOrchestrationV2ThreadVisit,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Checkpoint,
-  type OrchestrationV2CheckpointScope,
-  type OrchestrationV2ContextHandoff,
-  type OrchestrationV2ContextTransfer,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2TurnItem,
+  ExecutionQueuePause,
+  applyExecutionThreadVisit,
+  type ExecutionAppThread,
+  type ExecutionCheckpoint,
+  type ExecutionCheckpointScope,
+  type ExecutionContextHandoff,
+  type ExecutionContextTransfer,
+  type ExecutionDomainEvent,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { NodeId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
@@ -53,7 +53,7 @@ export function recordThreadTouch(
 }
 
 // These events rewrite the thread row from what they read, so a deferred bump must land first.
-const threadRowRewrittenBy = (event: OrchestrationV2DomainEvent) =>
+const threadRowRewrittenBy = (event: ExecutionDomainEvent) =>
   event.type.startsWith("thread.")
     ? event.threadId
     : event.type === "provider-thread.updated"
@@ -96,11 +96,11 @@ const isInlineWorkOutput = (payloadJson: string) => {
   );
 };
 
-const encodeQueuePause = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2QueuePause));
+const encodeQueuePause = Schema.encodeEffect(Schema.fromJsonString(ExecutionQueuePause));
 
 const upsertThreadRow = Effect.fn("ProjectionStore.upsertThreadRow")(function* (
   sql: SqlClient.SqlClient,
-  thread: OrchestrationV2AppThread,
+  thread: ExecutionAppThread,
 ) {
   const payloadJson = yield* encodeThreadPayload(thread);
   yield* sql`
@@ -121,7 +121,7 @@ const upsertThreadRow = Effect.fn("ProjectionStore.upsertThreadRow")(function* (
 
 const applyQueuePause = Effect.fn("ProjectionStore.applyQueuePause")(function* (
   sql: SqlClient.SqlClient,
-  event: Extract<OrchestrationV2DomainEvent, { type: "thread.queue-pause-updated" }>,
+  event: Extract<ExecutionDomainEvent, { type: "thread.queue-pause-updated" }>,
 ) {
   const updatedAt = yield* encodeThreadUpdatedAt(event.occurredAt);
   const pause = yield* encodeQueuePause(event.payload);
@@ -151,13 +151,13 @@ export function makeSqliteEventApplier(deps: {
   readonly sql: SqlClient.SqlClient;
   readonly getThread: (
     threadId: ThreadId,
-  ) => Effect.Effect<OrchestrationV2AppThread, ProjectionStoreV2Error>;
+  ) => Effect.Effect<ExecutionAppThread, ProjectionStoreV2Error>;
   readonly invalidateThread: (threadId: ThreadId) => void;
 }) {
   const { sql, getThread, invalidateThread } = deps;
   const { writeExecutionEvent } = makeSqliteRunWriter(sql);
 
-  const upsertTurnItemRow = Effect.fnUntraced(function* (item: OrchestrationV2TurnItem) {
+  const upsertTurnItemRow = Effect.fnUntraced(function* (item: ExecutionTurnItem) {
     const payloadJson = yield* encodeTurnItemPayload(item);
     yield* sql`
       INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json, inline_work_output)
@@ -173,7 +173,7 @@ export function makeSqliteEventApplier(deps: {
   });
 
   const upsertCheckpointScopeRow = Effect.fn("WorkspaceCheckpoints.writeScope")(function* (
-    scope: OrchestrationV2CheckpointScope,
+    scope: ExecutionCheckpointScope,
   ) {
     const payload = yield* encodeCheckpointScopePayload(scope);
     yield* sql`
@@ -183,7 +183,7 @@ export function makeSqliteEventApplier(deps: {
   });
 
   const upsertCheckpointRow = Effect.fn("WorkspaceCheckpoints.writeCheckpoint")(function* (
-    checkpoint: OrchestrationV2Checkpoint,
+    checkpoint: ExecutionCheckpoint,
   ) {
     const payload = yield* encodeCheckpointPayload(checkpoint);
     yield* sql`
@@ -193,7 +193,7 @@ export function makeSqliteEventApplier(deps: {
   });
 
   const upsertRuntimeEvidence = Effect.fn("HandoffEvidence.upsertRuntimeEvidence")(function* (
-    evidence: OrchestrationV2ContextHandoff | OrchestrationV2ContextTransfer,
+    evidence: ExecutionContextHandoff | ExecutionContextTransfer,
   ) {
     const transfer = "sourceThreadId" in evidence;
     const payloadJson = yield* transfer
@@ -223,10 +223,10 @@ export function makeSqliteEventApplier(deps: {
     `;
   });
 
-  const apply: (event: OrchestrationV2DomainEvent) => Effect.Effect<void, ProjectionStoreV2Error> =
+  const apply: (event: ExecutionDomainEvent) => Effect.Effect<void, ProjectionStoreV2Error> =
     /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
     Effect.fnUntraced(
-      function* (event: OrchestrationV2DomainEvent) {
+      function* (event: ExecutionDomainEvent) {
         invalidateThread(event.threadId);
         const batch = yield* ProviderBatchProjectionState;
         const rewrittenThreadId = threadRowRewrittenBy(event);
@@ -255,7 +255,7 @@ export function makeSqliteEventApplier(deps: {
             yield* apply({
               ...event,
               type: "thread.visited",
-              payload: applyOrchestrationV2ThreadVisit(thread, event.payload),
+              payload: applyExecutionThreadVisit(thread, event.payload),
             });
             break;
           }

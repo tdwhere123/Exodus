@@ -6,7 +6,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
+import type { ExecutionSubagent } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
 import {
@@ -17,8 +17,8 @@ import {
 const at = (iso: string) => DateTime.makeUnsafe(iso);
 
 function subagent(
-  overrides: Omit<Partial<OrchestrationV2Subagent>, "id"> & { readonly id: string },
-): OrchestrationV2Subagent {
+  overrides: Omit<Partial<ExecutionSubagent>, "id"> & { readonly id: string },
+): ExecutionSubagent {
   const { id, ...rest } = overrides;
   return {
     id: NodeId.make(id),

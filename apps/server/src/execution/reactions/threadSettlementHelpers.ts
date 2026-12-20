@@ -1,8 +1,8 @@
 import { visibleThreadPullRequests } from "@exodus/shared/threadPullRequests";
-import { type OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import { type ExecutionThreadShell } from "@exodus/contracts/execution";
 import { type ServerSettings as ContractServerSettings } from "@exodus/contracts/host";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
-import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+import { backgroundWorkHoldsCompletion } from "@exodus/shared/executionPendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 
 import { makeNoPullRequestRechecks } from "../../workspace/source-control/pull-request/sync/noPullRequestRechecks.ts";
@@ -109,7 +109,7 @@ export function quietPullRequestReadKey(reference: {
 
 export function threadHasQueuedTurnStart(
   thread: Pick<
-    OrchestrationV2ThreadShell,
+    ExecutionThreadShell,
     | "latestUserMessageAt"
     | "latestRunRequestedAt"
     | "latestRunStartedAt"

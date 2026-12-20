@@ -14,10 +14,7 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2StoredEvent,
-} from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent, ExecutionStoredEvent } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -46,7 +43,7 @@ const providerInstanceId = ProviderInstanceId.make("codex");
 const driver = ProviderDriverKind.make("codex");
 const modelSelection = { instanceId: providerInstanceId, model: "gpt-6" };
 
-function fixtureEvents(now: DateTime.Utc): ReadonlyArray<OrchestrationV2DomainEvent> {
+function fixtureEvents(now: DateTime.Utc): ReadonlyArray<ExecutionDomainEvent> {
   const common = { threadId, occurredAt: now };
   return [
     {
@@ -309,7 +306,7 @@ it.effect.each(storageCases)(
       });
       // Each pull is announced, so a second pull proves Stop judged the first event.
       const pulls = yield* Queue.unbounded<void>();
-      const committed = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
+      const committed = yield* Queue.unbounded<ExecutionStoredEvent>();
       const layerEvents = Layer.mock(EventSink.EventSinkV2)({
         latestSequence: () => Effect.succeed(0),
         stream: () =>
@@ -366,7 +363,7 @@ it.effect.each(storageCases)(
         assert.lengthOf(calls, 3);
         const confirmed = yield* Effect.forkChild(interrupt);
         yield* Queue.take(pulls);
-        const ingest = (sequence: number, event: OrchestrationV2DomainEvent) =>
+        const ingest = (sequence: number, event: ExecutionDomainEvent) =>
           store
             .apply(event)
             .pipe(Effect.andThen(Queue.offer(committed, { sequence, commandId: null, event })));

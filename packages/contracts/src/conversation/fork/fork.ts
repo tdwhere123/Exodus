@@ -14,7 +14,7 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "../../protocol/identity/baseSchemas.ts";
-import { OrchestrationV2HeldQueueDisposition } from "../../execution/records/threads.ts";
+import { ExecutionHeldQueueDisposition } from "../../execution/records/threads.ts";
 import {
   defineCommandDescriptor,
   makeCommandEnvelopeSchema,
@@ -156,7 +156,7 @@ export const ForkSendMessagePayload = strictCommandStruct({
   attachments: Schema.optionalKey(Schema.Array(ChatAttachment)),
   composerContext: Schema.optionalKey(OrchestrationMessageContext),
   explicitSources: Schema.optionalKey(Schema.Array(SourceRevisionRef)),
-  heldQueueDisposition: Schema.optionalKey(OrchestrationV2HeldQueueDisposition),
+  heldQueueDisposition: Schema.optionalKey(ExecutionHeldQueueDisposition),
 });
 export type ForkSendMessagePayload = typeof ForkSendMessagePayload.Type;
 

@@ -1,12 +1,12 @@
 import { CheckpointScopeId, CommandId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2Checkpoint,
-  OrchestrationV2CheckpointScope,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2Run,
-  OrchestrationV2TurnItem,
+  ExecutionCheckpoint,
+  ExecutionCheckpointScope,
+  ExecutionDomainEvent,
+  ExecutionNode,
+  ExecutionProviderThread,
+  ExecutionRun,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -66,9 +66,9 @@ const materializeScopeBaselineWith = Effect.fn("CheckpointCaptureService.materia
       readonly projectId: Parameters<
         GitTurnCheckpointService.GitTurnCheckpointService["Service"]["materializeBaselineStatus"]
       >[0]["projectId"];
-      readonly run: OrchestrationV2Run;
-      readonly rootNode: OrchestrationV2ExecutionNode;
-      readonly scope: OrchestrationV2CheckpointScope;
+      readonly run: ExecutionRun;
+      readonly rootNode: ExecutionNode;
+      readonly scope: ExecutionCheckpointScope;
       readonly sideChat: boolean;
     },
     ordinalWithinScope: number,
@@ -111,14 +111,14 @@ const captureRepositoryScopeWith = Effect.fnUntraced(function* (
     readonly projectId: Parameters<
       GitTurnCheckpointService.GitTurnCheckpointService["Service"]["captureRepositoryTurn"]
     >[0]["projectId"];
-    readonly run: OrchestrationV2Run;
-    readonly rootNode: OrchestrationV2ExecutionNode;
+    readonly run: ExecutionRun;
+    readonly rootNode: ExecutionNode;
     readonly capturedAt: DateTime.Utc;
-    readonly recordedScopes: ReadonlyMap<CheckpointScopeId, OrchestrationV2CheckpointScope>;
+    readonly recordedScopes: ReadonlyMap<CheckpointScopeId, ExecutionCheckpointScope>;
     readonly repositoryScopesWithBaseline: ReadonlyArray<CheckpointScopeId>;
     readonly nested: ReadonlyMap<CheckpointScopeId, ReadonlyArray<string>> | undefined;
   },
-  prepared: OrchestrationV2CheckpointScope,
+  prepared: ExecutionCheckpointScope,
 ) {
   const recorded = context.recordedScopes.get(prepared.id);
   // A recorded scope keeps the run that first used it; only a renamed folder rewrites it.
@@ -197,15 +197,15 @@ function makeCheckpointCapturedEvent(
   input: {
     readonly commandId: CommandId;
     readonly threadId: ThreadId;
-    readonly providerThread: OrchestrationV2ProviderThread;
-    readonly providerInstanceId: OrchestrationV2Run["providerInstanceId"];
+    readonly providerThread: ExecutionProviderThread;
+    readonly providerInstanceId: ExecutionRun["providerInstanceId"];
     readonly capturedAt: DateTime.Utc;
   },
-  payload: OrchestrationV2Checkpoint,
-): Effect.Effect<OrchestrationV2DomainEvent, IdAllocator.IdAllocatorV2AllocationError> {
+  payload: ExecutionCheckpoint,
+): Effect.Effect<ExecutionDomainEvent, IdAllocator.IdAllocatorV2AllocationError> {
   return Effect.map(
     ids.allocate.event({ threadId: input.threadId, commandId: input.commandId }),
-    (id): OrchestrationV2DomainEvent =>
+    (id): ExecutionDomainEvent =>
       payload.runId === null
         ? {
             id,
@@ -236,22 +236,19 @@ const makeRepositoryCaptureCommitEvents = Effect.fnUntraced(function* (
   input: {
     readonly commandId: CommandId;
     readonly threadId: ThreadId;
-    readonly currentRun: OrchestrationV2Run;
-    readonly rootNode: OrchestrationV2ExecutionNode;
-    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly currentRun: ExecutionRun;
+    readonly rootNode: ExecutionNode;
+    readonly providerThread: ExecutionProviderThread;
     readonly capturedAt: DateTime.Utc;
     readonly repositoryCaptures: ReadonlyArray<
       ReadonlyArray<{
-        readonly scope: OrchestrationV2CheckpointScope | null;
-        readonly baseline: OrchestrationV2Checkpoint | null;
-        readonly checkpoint: OrchestrationV2Checkpoint;
+        readonly scope: ExecutionCheckpointScope | null;
+        readonly baseline: ExecutionCheckpoint | null;
+        readonly checkpoint: ExecutionCheckpoint;
       }>
     >;
   },
-): Effect.fn.Return<
-  ReadonlyArray<OrchestrationV2DomainEvent>,
-  IdAllocator.IdAllocatorV2AllocationError
-> {
+): Effect.fn.Return<ReadonlyArray<ExecutionDomainEvent>, IdAllocator.IdAllocatorV2AllocationError> {
   const eventMeta = {
     commandId: input.commandId,
     threadId: input.threadId,
@@ -267,7 +264,7 @@ const makeRepositoryCaptureCommitEvents = Effect.fnUntraced(function* (
         : [
             Effect.map(
               ids.allocate.event({ threadId: input.threadId, commandId: input.commandId }),
-              (id): OrchestrationV2DomainEvent => ({
+              (id): ExecutionDomainEvent => ({
                 id,
                 type: "checkpoint-scope.created",
                 threadId: input.threadId,
@@ -293,27 +290,24 @@ const buildCheckpointCaptureCommitEvents = Effect.fnUntraced(function* (
   input: {
     readonly commandId: CommandId;
     readonly threadId: ThreadId;
-    readonly currentRun: OrchestrationV2Run;
-    readonly rootNode: OrchestrationV2ExecutionNode;
-    readonly scope: OrchestrationV2CheckpointScope;
-    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly currentRun: ExecutionRun;
+    readonly rootNode: ExecutionNode;
+    readonly scope: ExecutionCheckpointScope;
+    readonly providerThread: ExecutionProviderThread;
     readonly capturedAt: DateTime.Utc;
     readonly stoppedNow: boolean;
-    readonly threadStartCheckpoint: OrchestrationV2Checkpoint | null;
-    readonly baselineCheckpoint: OrchestrationV2Checkpoint | null;
-    readonly checkpoint: OrchestrationV2Checkpoint;
+    readonly threadStartCheckpoint: ExecutionCheckpoint | null;
+    readonly baselineCheckpoint: ExecutionCheckpoint | null;
+    readonly checkpoint: ExecutionCheckpoint;
     readonly repositoryCaptures: ReadonlyArray<
       ReadonlyArray<{
-        readonly scope: OrchestrationV2CheckpointScope | null;
-        readonly baseline: OrchestrationV2Checkpoint | null;
-        readonly checkpoint: OrchestrationV2Checkpoint;
+        readonly scope: ExecutionCheckpointScope | null;
+        readonly baseline: ExecutionCheckpoint | null;
+        readonly checkpoint: ExecutionCheckpoint;
       }>
     >;
   },
-): Effect.fn.Return<
-  ReadonlyArray<OrchestrationV2DomainEvent>,
-  IdAllocator.IdAllocatorV2AllocationError
-> {
+): Effect.fn.Return<ReadonlyArray<ExecutionDomainEvent>, IdAllocator.IdAllocatorV2AllocationError> {
   const eventMeta = {
     commandId: input.commandId,
     threadId: input.threadId,
@@ -321,7 +315,7 @@ const buildCheckpointCaptureCommitEvents = Effect.fnUntraced(function* (
     providerInstanceId: input.currentRun.providerInstanceId,
     capturedAt: input.capturedAt,
   };
-  const checkpointEvent = (payload: OrchestrationV2Checkpoint) =>
+  const checkpointEvent = (payload: ExecutionCheckpoint) =>
     makeCheckpointCapturedEvent(ids, eventMeta, payload);
   const allocateEventId = () =>
     ids.allocate.event({ threadId: input.threadId, commandId: input.commandId });
@@ -613,12 +607,12 @@ export const layer: Layer.Layer<
 
 function makeCheckpointTurnItem(input: {
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-  readonly run: OrchestrationV2Run;
-  readonly rootNode: OrchestrationV2ExecutionNode;
-  readonly providerThread: OrchestrationV2ProviderThread;
-  readonly checkpoint: OrchestrationV2Checkpoint;
+  readonly run: ExecutionRun;
+  readonly rootNode: ExecutionNode;
+  readonly providerThread: ExecutionProviderThread;
+  readonly checkpoint: ExecutionCheckpoint;
   readonly completedAt: DateTime.Utc;
-}): OrchestrationV2TurnItem {
+}): ExecutionTurnItem {
   return {
     id: input.idAllocator.derive.turnItemFromProviderItem({
       driver: input.providerThread.driver,

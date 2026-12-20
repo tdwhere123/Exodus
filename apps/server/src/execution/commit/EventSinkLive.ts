@@ -1,8 +1,5 @@
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2StoredEvent,
-} from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent, ExecutionStoredEvent } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
@@ -57,15 +54,15 @@ function replayAndResyncProjectedLiveEvents<
 export const makeEventSinkLive = Effect.fn("EventSink.live")(function* (input: {
   readonly eventStore: EventStore.OrchestrationEventStore["Service"];
 }) {
-  const liveEvents = yield* PubSub.unbounded<OrchestrationV2StoredEvent>();
+  const liveEvents = yield* PubSub.unbounded<ExecutionStoredEvent>();
   const liveEventsByType = new Map<
-    OrchestrationV2DomainEvent["type"],
-    PubSub.PubSub<OrchestrationV2StoredEvent>
+    ExecutionDomainEvent["type"],
+    PubSub.PubSub<ExecutionStoredEvent>
   >();
 
   const publishLiveEvents =
     /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
-    Effect.fnUntraced(function* (events: ReadonlyArray<OrchestrationV2StoredEvent>) {
+    Effect.fnUntraced(function* (events: ReadonlyArray<ExecutionStoredEvent>) {
       yield* PubSub.publishAll(liveEvents, events);
       for (const [type, pubsub] of liveEventsByType) {
         yield* PubSub.publishAll(
@@ -79,10 +76,10 @@ export const makeEventSinkLive = Effect.fn("EventSink.live")(function* (input: {
     readonly afterSequence: number;
     readonly throughSequence: number;
     readonly threadId?: ThreadId;
-    readonly eventType?: OrchestrationV2DomainEvent["type"];
-  }): Stream.Stream<OrchestrationV2StoredEvent, unknown> => {
+    readonly eventType?: ExecutionDomainEvent["type"];
+  }): Stream.Stream<ExecutionStoredEvent, unknown> => {
     const pageSize = 256;
-    const loop = (afterSequence: number): Stream.Stream<OrchestrationV2StoredEvent, unknown> =>
+    const loop = (afterSequence: number): Stream.Stream<ExecutionStoredEvent, unknown> =>
       Stream.unwrap(
         input.eventStore
           .readAgentEvents({
@@ -113,11 +110,11 @@ export const makeEventSinkLive = Effect.fn("EventSink.live")(function* (input: {
   const stream = (streamInput?: {
     readonly threadId?: ThreadId;
     readonly afterSequence?: number;
-    readonly eventType?: OrchestrationV2DomainEvent["type"];
+    readonly eventType?: ExecutionDomainEvent["type"];
     readonly bounded?: boolean;
   }) => {
     const afterSequence = streamInput?.afterSequence ?? 0;
-    const matches = (stored: OrchestrationV2StoredEvent) =>
+    const matches = (stored: ExecutionStoredEvent) =>
       (streamInput?.threadId === undefined || stored.event.threadId === streamInput.threadId) &&
       (streamInput?.eventType === undefined || stored.event.type === streamInput.eventType);
     const replay = (fromSequence: number) => (throughSequence: number) =>
@@ -135,7 +132,7 @@ export const makeEventSinkLive = Effect.fn("EventSink.live")(function* (input: {
           if (existing !== undefined) {
             pubsub = existing;
           } else {
-            const created = yield* PubSub.unbounded<OrchestrationV2StoredEvent>();
+            const created = yield* PubSub.unbounded<ExecutionStoredEvent>();
             pubsub = liveEventsByType.get(streamInput.eventType) ?? created;
             liveEventsByType.set(streamInput.eventType, pubsub);
           }

@@ -22,17 +22,17 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { ChatAttachmentId, ChatFileAttachment } from "@exodus/contracts/content";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2CheckpointScope,
-  OrchestrationV2ContextHandoff,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
-  OrchestrationV2StoredEvent,
-  OrchestrationV2TurnItem,
+  ExecutionAppThread,
+  ExecutionCheckpointScope,
+  ExecutionContextHandoff,
+  ExecutionDomainEvent,
+  ExecutionNode,
+  ExecutionProviderThread,
+  ExecutionProviderTurn,
+  ExecutionRun,
+  ExecutionRunAttempt,
+  ExecutionStoredEvent,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import { ServerSettingsError } from "@exodus/contracts/host";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -108,7 +108,7 @@ const rootAppThread = (id: ThreadId) =>
   ({
     id,
     lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
-  }) as OrchestrationV2AppThread;
+  }) as ExecutionAppThread;
 
 const layerTurnItemPositionsTest = Layer.mock(TurnItemPositionStore.TimelinePositions)({
   allocate: () => Effect.succeed(1),
@@ -439,7 +439,7 @@ it("selects only live background items from non-completed settled prior runs", (
   const makeRun = (
     id: RunId,
     ordinal: number,
-    status: OrchestrationV2Run["status"],
+    status: ExecutionRun["status"],
     runThreadId = threadId,
   ) =>
     ({
@@ -447,12 +447,12 @@ it("selects only live background items from non-completed settled prior runs", (
       threadId: runThreadId,
       ordinal,
       status,
-    }) as OrchestrationV2Run;
+    }) as ExecutionRun;
   const makeItem = (
     id: TurnItemId,
     runId: RunId,
-    status: OrchestrationV2TurnItem["status"],
-    type: OrchestrationV2TurnItem["type"] = "dynamic_tool",
+    status: ExecutionTurnItem["status"],
+    type: ExecutionTurnItem["type"] = "dynamic_tool",
     itemThreadId = threadId,
     providerThreadId = currentProviderThreadId,
   ) =>
@@ -463,7 +463,7 @@ it("selects only live background items from non-completed settled prior runs", (
       providerThreadId,
       type,
       status,
-    }) as OrchestrationV2TurnItem;
+    }) as ExecutionTurnItem;
 
   const selected = RunExecutionService.selectInheritedBackgroundTurnItems({
     threadId,
@@ -551,16 +551,16 @@ it.effect("rechecks run ownership immediately before calling the provider", () =
       threadId,
       ordinal: 1,
       providerInstanceId,
-    } as OrchestrationV2Run;
-    const rootNode = { id: rootNodeId } as OrchestrationV2ExecutionNode;
+    } as ExecutionRun;
+    const rootNode = { id: rootNodeId } as ExecutionNode;
     const providerThread = {
       id: providerThreadId,
       driver,
-    } as OrchestrationV2ProviderThread;
+    } as ExecutionProviderThread;
     const attempt = {
       id: attemptId,
       providerTurnId: null,
-    } as OrchestrationV2RunAttempt;
+    } as ExecutionRunAttempt;
     const session = {
       events: Stream.never,
       startTurn: () => Ref.update(providerStarts, (count) => count + 1),
@@ -575,7 +575,7 @@ it.effect("rechecks run ownership immediately before calling the provider", () =
       rootNode,
       checkpointScope: {
         id: CheckpointScopeId.make("checkpoint-scope:run-execution-start-guard"),
-      } as OrchestrationV2CheckpointScope,
+      } as ExecutionCheckpointScope,
       providerThread,
       attempt,
       providerTurnOrdinal: 1,
@@ -611,7 +611,7 @@ it.effect("fails the run when its ownership check cannot be read before calling 
   Effect.gen(function* () {
     const guardCalls = yield* Ref.make(0);
     const providerStarts = yield* Ref.make(0);
-    const writes = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
+    const writes = yield* Ref.make<ReadonlyArray<ExecutionDomainEvent>>([]);
     const threadId = ThreadId.make("thread:run-execution-start-guard-read");
     const runId = RunId.make("run:run-execution-start-guard-read");
     const attemptId = RunAttemptId.make("attempt:run-execution-start-guard-read");
@@ -651,18 +651,18 @@ it.effect("fails the run when its ownership check cannot be read before calling 
           events: Stream.never,
           startTurn: () => Ref.update(providerStarts, (count) => count + 1),
         } as unknown as ProviderAdapterV2SessionRuntime,
-        run: { id: runId, threadId, ordinal: 1, providerInstanceId } as OrchestrationV2Run,
+        run: { id: runId, threadId, ordinal: 1, providerInstanceId } as ExecutionRun,
         rootNode: {
           id: NodeId.make("node:run-execution-start-guard-read"),
-        } as OrchestrationV2ExecutionNode,
+        } as ExecutionNode,
         checkpointScope: {
           id: CheckpointScopeId.make("checkpoint-scope:run-execution-start-guard-read"),
-        } as OrchestrationV2CheckpointScope,
+        } as ExecutionCheckpointScope,
         providerThread: {
           id: ProviderThreadId.make("provider-thread:run-execution-start-guard-read"),
           driver,
-        } as OrchestrationV2ProviderThread,
-        attempt: { id: attemptId, providerTurnId: null } as OrchestrationV2RunAttempt,
+        } as ExecutionProviderThread,
+        attempt: { id: attemptId, providerTurnId: null } as ExecutionRunAttempt,
         providerTurnOrdinal: 1,
         shouldStartProviderTurn: () =>
           Ref.getAndUpdate(guardCalls, (calls) => calls + 1).pipe(
@@ -755,18 +755,18 @@ it.effect("submits compact commands and attached prompts through the same turn a
           threadId,
           ordinal: 1,
           providerInstanceId: ProviderInstanceId.make("codex"),
-        } as OrchestrationV2Run,
+        } as ExecutionRun,
         rootNode: {
           id: NodeId.make(`node:compact-routing:${index}`),
-        } as OrchestrationV2ExecutionNode,
+        } as ExecutionNode,
         checkpointScope: {
           id: CheckpointScopeId.make(`checkpoint:compact-routing:${index}`),
-        } as OrchestrationV2CheckpointScope,
+        } as ExecutionCheckpointScope,
         providerThread: {
           id: ProviderThreadId.make(`provider-thread:compact-routing:${index}`),
           driver,
-        } as OrchestrationV2ProviderThread,
-        attempt: { id: attemptId, providerTurnId: null } as OrchestrationV2RunAttempt,
+        } as ExecutionProviderThread,
+        attempt: { id: attemptId, providerTurnId: null } as ExecutionRunAttempt,
         providerTurnOrdinal: 1,
         message: {
           messageId: MessageId.make(`message:compact-routing:${index}`),
@@ -809,11 +809,11 @@ it.effect("starts the provider when checkpoint baseline capture fails", () =>
     const rootNodeId = NodeId.make("node:run-execution-baseline-failure");
     const checkpointScope = {
       id: CheckpointScopeId.make("checkpoint-scope:run-execution-baseline-failure"),
-    } as OrchestrationV2CheckpointScope;
+    } as ExecutionCheckpointScope;
     const providerStarts = yield* Ref.make(0);
     const writes = yield* Ref.make<
       ReadonlyArray<{
-        events: ReadonlyArray<OrchestrationV2DomainEvent>;
+        events: ReadonlyArray<ExecutionDomainEvent>;
         effects: ReadonlyArray<PendingExecutionEffect>;
       }>
     >([]);
@@ -865,17 +865,17 @@ it.effect("starts the provider when checkpoint baseline capture fails", () =>
           threadId,
           ordinal: 1,
           providerInstanceId,
-        } as OrchestrationV2Run,
-        rootNode: { id: rootNodeId } as OrchestrationV2ExecutionNode,
+        } as ExecutionRun,
+        rootNode: { id: rootNodeId } as ExecutionNode,
         checkpointScope,
         providerThread: {
           id: providerThreadId,
           driver,
-        } as OrchestrationV2ProviderThread,
+        } as ExecutionProviderThread,
         attempt: {
           id: attemptId,
           providerTurnId: null,
-        } as OrchestrationV2RunAttempt,
+        } as ExecutionRunAttempt,
         providerTurnOrdinal: 1,
         message: {
           messageId: MessageId.make("message:run-execution-baseline-failure"),
@@ -925,8 +925,8 @@ it.effect("prompts the provider only after a forked baseline capture finishes", 
     const providerInstanceId = ProviderInstanceId.make("codex");
     const checkpointScope = {
       id: CheckpointScopeId.make("checkpoint-scope:run-execution-forked-baseline"),
-    } as OrchestrationV2CheckpointScope;
-    const run = { id: runId, threadId, ordinal: 1, providerInstanceId } as OrchestrationV2Run;
+    } as ExecutionCheckpointScope;
+    const run = { id: runId, threadId, ordinal: 1, providerInstanceId } as ExecutionRun;
     const order = yield* Ref.make<ReadonlyArray<string>>([]);
     const layerTest = RunExecutionService.layer.pipe(
       Layer.provide(ProviderMcpCredentialsTestkit.layer),
@@ -969,13 +969,13 @@ it.effect("prompts the provider only after a forked baseline capture finishes", 
         run,
         rootNode: {
           id: NodeId.make("node:run-execution-forked-baseline"),
-        } as OrchestrationV2ExecutionNode,
+        } as ExecutionNode,
         checkpointScope,
         providerThread: {
           id: ProviderThreadId.make("provider-thread:run-execution-forked-baseline"),
           driver,
-        } as OrchestrationV2ProviderThread,
-        attempt: { id: attemptId, providerTurnId: null } as OrchestrationV2RunAttempt,
+        } as ExecutionProviderThread,
+        attempt: { id: attemptId, providerTurnId: null } as ExecutionRunAttempt,
         baseline,
         providerTurnOrdinal: 1,
         message: {
@@ -1021,11 +1021,11 @@ it.effect.each(["failure", "interruption", "stale-attempt", "start-guard"] as co
       const rootNodeId = NodeId.make("node:run-execution-settings-failure");
       const checkpointScope = {
         id: CheckpointScopeId.make("checkpoint-scope:run-execution-settings-failure"),
-      } as OrchestrationV2CheckpointScope;
+      } as ExecutionCheckpointScope;
       const providerStarts = yield* Ref.make(0);
       const refreshes = yield* Ref.make(0);
       const guardedWrites = yield* Ref.make(0);
-      const writes = yield* Ref.make<ReadonlyArray<ReadonlyArray<OrchestrationV2DomainEvent>>>([]);
+      const writes = yield* Ref.make<ReadonlyArray<ReadonlyArray<ExecutionDomainEvent>>>([]);
       const layerTest = RunExecutionService.layer.pipe(
         Layer.provide(ProviderMcpCredentialsTestkit.layer),
         Layer.provide(
@@ -1095,18 +1095,18 @@ it.effect.each(["failure", "interruption", "stale-attempt", "start-guard"] as co
             ordinal: 1,
             providerInstanceId,
             status: "running",
-          } as OrchestrationV2Run,
-          rootNode: { id: rootNodeId, status: "running" } as OrchestrationV2ExecutionNode,
+          } as ExecutionRun,
+          rootNode: { id: rootNodeId, status: "running" } as ExecutionNode,
           checkpointScope,
           providerThread: {
             id: providerThreadId,
             driver,
-          } as OrchestrationV2ProviderThread,
+          } as ExecutionProviderThread,
           attempt: {
             id: attemptId,
             providerTurnId: null,
             status: "running",
-          } as OrchestrationV2RunAttempt,
+          } as ExecutionRunAttempt,
           providerTurnOrdinal: 1,
           ...(scenario === "start-guard"
             ? { shouldStartProviderTurn: () => Effect.succeed(false) }
@@ -1231,7 +1231,7 @@ it.effect("refreshes inherited background items after event subscription", () =>
     const key = "inherited-background-subscription-refresh";
     const ids = backgroundScenarioIds(key);
     const priorRunId = RunId.make(`run:${key}:prior`);
-    const itemStatus = yield* Ref.make<OrchestrationV2TurnItem["status"]>("running");
+    const itemStatus = yield* Ref.make<ExecutionTurnItem["status"]>("running");
     const loadInheritedBackgroundTurnItems = () =>
       Ref.get(itemStatus).pipe(
         Effect.map((status) =>
@@ -1245,7 +1245,7 @@ it.effect("refreshes inherited background items after event subscription", () =>
                 threadId: ids.threadId,
                 ordinal: 1,
                 status: "interrupted",
-              } as OrchestrationV2Run,
+              } as ExecutionRun,
             ],
             turnItems: [
               {
@@ -1255,7 +1255,7 @@ it.effect("refreshes inherited background items after event subscription", () =>
                 providerThreadId: ids.providerThreadId,
                 type: "command_execution",
                 status,
-              } as OrchestrationV2TurnItem,
+              } as ExecutionTurnItem,
             ],
           }),
         ),
@@ -1356,7 +1356,7 @@ it.effect("keeps a Stop that commits while a workspace handoff completes the run
           Effect.map((stopped) => !(stopped && request.unlessInterruptRequested !== undefined)),
         ),
     });
-    const statuses = (type: OrchestrationV2DomainEvent["type"]) =>
+    const statuses = (type: ExecutionDomainEvent["type"]) =>
       finalEvents.flatMap((event) =>
         event.type === type ? [(event.payload as { readonly status: string }).status] : [],
       );
@@ -1695,10 +1695,10 @@ it.effect.each(["succeeds", "fails"] as const)(
       const key = `terminal-ingest:${interrupt}`;
       const ids = backgroundScenarioIds(key);
       const interrupts = yield* Ref.make<ReadonlyArray<ProviderAdapterV2InterruptInput>>([]);
-      const durableTurns = yield* Ref.make<
-        ReadonlyMap<ProviderTurnId, OrchestrationV2ProviderTurn>
-      >(new Map());
-      const persist = (turn: OrchestrationV2ProviderTurn) =>
+      const durableTurns = yield* Ref.make<ReadonlyMap<ProviderTurnId, ExecutionProviderTurn>>(
+        new Map(),
+      );
+      const persist = (turn: ExecutionProviderTurn) =>
         Ref.update(durableTurns, (current) => new Map(current).set(turn.id, turn));
       const { observed, finalEvents } = yield* captureRootRunTermination({
         key,
@@ -1871,7 +1871,7 @@ it.effect("restores dropped inline handoffs when ingestion fails before the term
   Effect.gen(function* () {
     const key = "dropped-turn-ingest-error";
     const ids = backgroundScenarioIds(key);
-    const handoff = { id: `handoff:${key}` } as unknown as OrchestrationV2ContextHandoff;
+    const handoff = { id: `handoff:${key}` } as unknown as ExecutionContextHandoff;
     const { finalEvents } = yield* captureRootRunTermination({
       key,
       shouldFinalizeRun: () => Effect.succeed(true),
@@ -2105,7 +2105,7 @@ it.effect.each([true, false])(
                   completedAt: now,
                 },
               },
-            } satisfies OrchestrationV2StoredEvent,
+            } satisfies ExecutionStoredEvent,
           ]);
         },
       });
@@ -2229,9 +2229,9 @@ function captureRootRunTermination(input: {
     const ids = backgroundScenarioIds(input.key);
     // The rows the provider's events stored, which the run reads back when its runtime is lost.
     const stored = {
-      turnItems: new Map<string, OrchestrationV2TurnItem>(),
+      turnItems: new Map<string, ExecutionTurnItem>(),
     };
-    const store = (events: ReadonlyArray<OrchestrationV2StoredEvent>) =>
+    const store = (events: ReadonlyArray<ExecutionStoredEvent>) =>
       Effect.sync(() => {
         for (const { event } of events) {
           if (event.type === "turn-item.updated")
@@ -2243,15 +2243,15 @@ function captureRootRunTermination(input: {
         turnItems: [...stored.turnItems.values()].filter((row) => row.threadId === threadId),
       }));
     const providerInstanceId = ProviderInstanceId.make("codex");
-    const writtenItems = yield* Ref.make<ReadonlyArray<OrchestrationV2TurnItem>>([]);
-    const finalEvents = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
+    const writtenItems = yield* Ref.make<ReadonlyArray<ExecutionTurnItem>>([]);
+    const finalEvents = yield* Ref.make<ReadonlyArray<ExecutionDomainEvent>>([]);
     const observed = yield* Ref.make<ReadonlyArray<string>>([]);
     const submittedEffects = yield* Ref.make<ReadonlyArray<PendingExecutionEffect>>([]);
     const committedEffects = yield* Ref.make<ReadonlyArray<PendingExecutionEffect>>([]);
     const ingestionDone = yield* Deferred.make<void>();
-    const captureTurnItem = (payload: OrchestrationV2TurnItem) =>
+    const captureTurnItem = (payload: ExecutionTurnItem) =>
       Ref.update(writtenItems, (current) => [...current, payload]);
-    const captureFinalEvents = (events: ReadonlyArray<OrchestrationV2DomainEvent>) =>
+    const captureFinalEvents = (events: ReadonlyArray<ExecutionDomainEvent>) =>
       Effect.gen(function* () {
         yield* Ref.update(finalEvents, (current) => [...current, ...events]);
         for (const event of events) {
@@ -2337,7 +2337,7 @@ function captureRootRunTermination(input: {
                     sequence: 1,
                     commandId: null,
                   },
-                ] satisfies ReadonlyArray<OrchestrationV2StoredEvent>;
+                ] satisfies ReadonlyArray<ExecutionStoredEvent>;
               }),
           }),
           ServerSettings.layerTest(),
@@ -2382,25 +2382,25 @@ function captureRootRunTermination(input: {
           threadId: ids.threadId,
           ordinal: 1,
           providerInstanceId,
-        } as OrchestrationV2Run,
+        } as ExecutionRun,
         rootNode: {
           id: ids.rootNodeId,
           providerTurnId: ids.rootProviderTurnId,
-        } as OrchestrationV2ExecutionNode,
+        } as ExecutionNode,
         checkpointScope: {
           id: CheckpointScopeId.make(`checkpoint-scope:${input.key}`),
-        } as OrchestrationV2CheckpointScope,
+        } as ExecutionCheckpointScope,
         providerThread: {
           id: ids.providerThreadId,
           driver,
-        } as OrchestrationV2ProviderThread,
+        } as ExecutionProviderThread,
         attempt: {
           id: ids.attemptId,
           providerTurnId:
             input.initialProviderTurnId === undefined
               ? ids.rootProviderTurnId
               : input.initialProviderTurnId,
-        } as OrchestrationV2RunAttempt,
+        } as ExecutionRunAttempt,
         providerTurnOrdinal: 1,
         shouldFinalizeRun: input.shouldFinalizeRun,
         loadUnsettledWork,
@@ -2521,7 +2521,7 @@ function backgroundTurnItemEvent(
 
 function committedToolEvents(
   event: ProviderEventIngestor.ProviderEventIngestInput["event"],
-): ReadonlyArray<OrchestrationV2StoredEvent> {
+): ReadonlyArray<ExecutionStoredEvent> {
   if (event.type !== "tool.started" && event.type !== "tool.completed") return [];
   const identity = runtimeToolIdentity(event);
   const completed = event.type === "tool.completed";
@@ -2582,10 +2582,7 @@ function rootAdmissionEvent(ids: BackgroundScenarioIds, now: DateTime.Utc) {
   };
 }
 
-function runningRootTurn(
-  ids: BackgroundScenarioIds,
-  now: DateTime.Utc,
-): OrchestrationV2ProviderTurn {
+function runningRootTurn(ids: BackgroundScenarioIds, now: DateTime.Utc): ExecutionProviderTurn {
   return {
     id: ids.rootProviderTurnId,
     providerThreadId: ids.providerThreadId,
@@ -2672,15 +2669,13 @@ function runBackgroundItemScenario(
     readonly onReserve?: (itemId: TurnItemId) => Effect.Effect<void>;
     readonly keepEventStreamOpen?: boolean;
     readonly hasPendingBackgroundWorkForThread?: (
-      providerThread: OrchestrationV2ProviderThread,
+      providerThread: ExecutionProviderThread,
     ) => Effect.Effect<boolean>;
     readonly loadInheritedBackgroundTurnItems?: () => Effect.Effect<
       ReadonlyArray<{ readonly id: TurnItemId; readonly runId: RunId }>
     >;
     readonly onSubscribe?: Effect.Effect<void>;
-    readonly onFinalized?: (
-      events: ReadonlyArray<OrchestrationV2DomainEvent>,
-    ) => Effect.Effect<void>;
+    readonly onFinalized?: (events: ReadonlyArray<ExecutionDomainEvent>) => Effect.Effect<void>;
   },
 ) {
   return Effect.gen(function* () {
@@ -2771,19 +2766,19 @@ function runBackgroundItemScenario(
           threadId: ids.threadId,
           ordinal: 1,
           providerInstanceId,
-        } as OrchestrationV2Run,
-        rootNode: { id: ids.rootNodeId } as OrchestrationV2ExecutionNode,
+        } as ExecutionRun,
+        rootNode: { id: ids.rootNodeId } as ExecutionNode,
         checkpointScope: {
           id: CheckpointScopeId.make(`checkpoint-scope:${key}`),
-        } as OrchestrationV2CheckpointScope,
+        } as ExecutionCheckpointScope,
         providerThread: {
           id: ids.providerThreadId,
           driver,
-        } as OrchestrationV2ProviderThread,
+        } as ExecutionProviderThread,
         attempt: {
           id: ids.attemptId,
           providerTurnId: ids.rootProviderTurnId,
-        } as OrchestrationV2RunAttempt,
+        } as ExecutionRunAttempt,
         ...(options?.loadInheritedBackgroundTurnItems === undefined
           ? {}
           : {

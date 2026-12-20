@@ -5,7 +5,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
+import type { ExecutionShellSnapshot } from "@exodus/contracts/execution";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -22,7 +22,7 @@ const PROJECT_ID = ProjectId.make("project-1");
 const THREAD_ID = ThreadId.make("thread-1");
 const PROVIDER_INSTANCE_ID = ProviderInstanceId.make("codex");
 const NOW = DateTime.makeUnsafe("2026-07-29T12:00:00.000Z");
-const SHELL_SNAPSHOT: OrchestrationV2ShellSnapshot = {
+const SHELL_SNAPSHOT: ExecutionShellSnapshot = {
   schemaVersion: 1,
   snapshotSequence: 3,
   projects: [

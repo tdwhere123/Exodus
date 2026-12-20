@@ -8,7 +8,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import { WorktreeMcpHandoffInput, type Project } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -64,7 +64,7 @@ interface ThreadFixture {
   readonly deletedAt?: string | null;
 }
 
-const makeProjection = (overrides: ThreadFixture = {}): OrchestrationV2ThreadProjection =>
+const makeProjection = (overrides: ThreadFixture = {}): ExecutionThreadProjection =>
   ({
     thread: {
       id: threadId,
@@ -76,7 +76,7 @@ const makeProjection = (overrides: ThreadFixture = {}): OrchestrationV2ThreadPro
       deletedAt: null,
       ...overrides,
     },
-  }) as OrchestrationV2ThreadProjection;
+  }) as ExecutionThreadProjection;
 
 const project: Project = {
   id: projectId,

@@ -1,15 +1,15 @@
 import type { WorkspaceThreadSnapshot } from "../../../workspace/project/store/workspaceThreadPorts.ts";
 import { ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadShell,
-  OrchestrationV2TurnItem,
+  ExecutionThreadProjection,
+  ExecutionThreadShell,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import {
   deriveBlockedOnThreadWait,
   derivePendingBackgroundWork,
-} from "@exodus/shared/orchestrationV2PendingBackgroundWork";
-import { threadErrorSummary } from "@exodus/shared/orchestrationV2ThreadError";
+} from "@exodus/shared/executionPendingBackgroundWork";
+import { threadErrorSummary } from "@exodus/shared/executionThreadError";
 import { normalizeProjectPathForComparison } from "@exodus/shared/path";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -131,7 +131,7 @@ export function makeShellQueries(deps: {
   }) {
     const providerThreadsByThreadId = new Map<
       ThreadId,
-      Array<OrchestrationV2ThreadProjection["providerThreads"][number]>
+      Array<ExecutionThreadProjection["providerThreads"][number]>
     >();
     for (const row of input.providerThreadRows) {
       const providerThread = yield* decodeProviderThreadPayload(row.payload_json);
@@ -145,7 +145,7 @@ export function makeShellQueries(deps: {
       providerThreadsByThreadId.set(threadId, existing);
     }
 
-    const pendingTurnItemsByThreadId = new Map<ThreadId, Array<OrchestrationV2TurnItem>>();
+    const pendingTurnItemsByThreadId = new Map<ThreadId, Array<ExecutionTurnItem>>();
     for (const row of input.pendingTurnItemRows) {
       const turnItem = {
         ...(yield* decodeTurnItemPayload(row.payload_json)),
@@ -176,12 +176,9 @@ export function makeShellQueries(deps: {
       >;
       readonly providerThreadsByThreadId: ReadonlyMap<
         ThreadId,
-        ReadonlyArray<OrchestrationV2ThreadProjection["providerThreads"][number]>
+        ReadonlyArray<ExecutionThreadProjection["providerThreads"][number]>
       >;
-      readonly pendingTurnItemsByThreadId: ReadonlyMap<
-        ThreadId,
-        ReadonlyArray<OrchestrationV2TurnItem>
-      >;
+      readonly pendingTurnItemsByThreadId: ReadonlyMap<ThreadId, ReadonlyArray<ExecutionTurnItem>>;
     }) {
       const {
         row,
@@ -453,7 +450,7 @@ export function makeShellQueries(deps: {
   const getThreadShell = (
     threadId: ThreadId,
     options?: Pick<ShellSnapshotOptions, "includeInheritedItems">,
-  ): Effect.Effect<OrchestrationV2ThreadShell | null, ProjectionStoreV2Error> =>
+  ): Effect.Effect<ExecutionThreadShell | null, ProjectionStoreV2Error> =>
     sql
       .withTransaction(
         Effect.gen(function* () {

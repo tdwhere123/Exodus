@@ -1,10 +1,7 @@
-import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2StoredEvent,
-} from "@exodus/contracts/execution";
+import { isExecutionWorkActive, type ExecutionStoredEvent } from "@exodus/contracts/execution";
 import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { KeyedRunner } from "@exodus/shared/KeyedLock";
-import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+import { backgroundWorkHoldsCompletion } from "@exodus/shared/executionPendingBackgroundWork";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
@@ -31,11 +28,10 @@ const parentTaskSyncRetry = Schedule.exponential("1 second").pipe(
 
 function makeChildWorkSettlePredicate() {
   const holdingTaskIdsByProviderThread = new Map<string, ReadonlySet<string>>();
-  return (stored: OrchestrationV2StoredEvent) => {
+  return (stored: ExecutionStoredEvent) => {
     const { event } = stored;
     if (event.type === "thread.queue-pause-updated") return true;
-    if (event.type === "subagent.updated")
-      return !isOrchestrationV2WorkActive(event.payload.status);
+    if (event.type === "subagent.updated") return !isExecutionWorkActive(event.payload.status);
     if (event.type !== "provider-thread.updated") return false;
     const holding = new Set(
       (event.payload.pendingBackgroundTasks ?? [])

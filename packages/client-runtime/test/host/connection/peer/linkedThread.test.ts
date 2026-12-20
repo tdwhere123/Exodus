@@ -2,8 +2,8 @@
 import * as NodeTimersPromises from "node:timers/promises";
 import { EnvironmentId, EventId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ThreadHistoryPage,
-  OrchestrationV2ThreadStreamItem,
+  ExecutionThreadHistoryPage,
+  ExecutionThreadStreamItem,
 } from "@exodus/contracts/execution";
 import type { PeerLinkClientPairingResult } from "@exodus/contracts/host";
 import { describe, expect, it } from "@effect/vitest";
@@ -21,12 +21,12 @@ import {
   LINKED_THREAD_RETRY_MS,
   type LinkedThreadView,
 } from "../../../../src/host/connection/peer/linkedThread.ts";
-import { v2MessageRow, v2Now, v2Projection } from "../../../testkit/orchestrationV2TestFixtures.ts";
+import { v2MessageRow, v2Now, v2Projection } from "../../../testkit/executionTestFixtures.ts";
 
 const snapshot = (
   snapshotSequence: number,
   historyCursor: string | null = null,
-): OrchestrationV2ThreadStreamItem => ({
+): ExecutionThreadStreamItem => ({
   kind: "snapshot",
   snapshotSequence,
   projection: v2Projection,
@@ -34,7 +34,7 @@ const snapshot = (
   hasMoreHistory: historyCursor !== null,
 });
 
-const retitled = (sequence: number, title: string): OrchestrationV2ThreadStreamItem => ({
+const retitled = (sequence: number, title: string): ExecutionThreadStreamItem => ({
   kind: "event",
   sequence,
   event: {
@@ -130,7 +130,7 @@ it.effect("keeps the thread a view showed while its reopened stream has read not
 
 it.effect("drops the linked window on deletion and ignores a late update", () =>
   Effect.gen(function* () {
-    const deleted: OrchestrationV2ThreadStreamItem = {
+    const deleted: ExecutionThreadStreamItem = {
       kind: "event",
       sequence: 3,
       event: {
@@ -163,7 +163,7 @@ it.effect("drops the linked window on deletion and ignores a late update", () =>
 it.effect("loads the turns before a snapshot's window once per request", () =>
   Effect.gen(function* () {
     const asked: string[] = [];
-    const page: OrchestrationV2ThreadHistoryPage = {
+    const page: ExecutionThreadHistoryPage = {
       snapshotSequence: 1,
       items: [],
       nextCursor: null,
@@ -206,20 +206,20 @@ it.effect("brings back the turns a closed view had loaded when it opens again", 
       snapshotSequence: number,
       historyCursor: string,
       row: typeof recent,
-    ): OrchestrationV2ThreadStreamItem => ({
+    ): ExecutionThreadStreamItem => ({
       kind: "snapshot",
       snapshotSequence,
       projection: { ...v2Projection, turnItems: [row.item], visibleTurnItems: [row] },
       historyCursor,
       hasMoreHistory: true,
     });
-    const pages: Record<string, Pick<OrchestrationV2ThreadHistoryPage, "items" | "nextCursor">> = {
+    const pages: Record<string, Pick<ExecutionThreadHistoryPage, "items" | "nextCursor">> = {
       "before-recent": { items: [older], nextCursor: "before-older" },
       "before-latest": { items: [recent], nextCursor: "before-recent" },
     };
     const asked: string[] = [];
     const follow = (
-      items: ReadonlyArray<OrchestrationV2ThreadStreamItem>,
+      items: ReadonlyArray<ExecutionThreadStreamItem>,
       previous: LinkedThreadView | null,
     ) =>
       Effect.gen(function* () {

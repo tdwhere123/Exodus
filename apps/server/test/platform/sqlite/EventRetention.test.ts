@@ -10,9 +10,9 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2TurnItem,
+  ExecutionAppThread,
+  ExecutionDomainEvent,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -44,7 +44,7 @@ const providerInstanceId = ProviderInstanceId.make("codex");
 const providerDriver = ProviderDriverKind.make("codex");
 const modelSelection = { instanceId: providerInstanceId, model: "gpt-5.4" };
 
-function makeThread(threadId: ThreadId, now: DateTime.Utc): OrchestrationV2AppThread {
+function makeThread(threadId: ThreadId, now: DateTime.Utc): ExecutionAppThread {
   return {
     id: threadId,
     projectId: ProjectId.make(`project:${threadId}`),
@@ -70,7 +70,7 @@ function makeThread(threadId: ThreadId, now: DateTime.Utc): OrchestrationV2AppTh
   };
 }
 
-function threadCreated(thread: OrchestrationV2AppThread, now: DateTime.Utc) {
+function threadCreated(thread: ExecutionAppThread, now: DateTime.Utc) {
   return {
     id: EventId.make("event:turn-item-compaction:thread"),
     type: "thread.created",
@@ -78,7 +78,7 @@ function threadCreated(thread: OrchestrationV2AppThread, now: DateTime.Utc) {
     providerInstanceId,
     occurredAt: now,
     payload: thread,
-  } satisfies OrchestrationV2DomainEvent;
+  } satisfies ExecutionDomainEvent;
 }
 
 const itemSpecs = [
@@ -94,7 +94,7 @@ function itemEvent(
   spec: (typeof itemSpecs)[number],
   revision: number,
   eventId = `event:turn-item-compaction:${spec.key}:${revision}`,
-): OrchestrationV2DomainEvent {
+): ExecutionDomainEvent {
   const id = TurnItemId.make(`turn-item:compaction:${spec.key}`);
   const growing = `${spec.key}:${revision}:` + "x".repeat((revision + 1) * 192);
   const completed = revision === 69;
@@ -114,7 +114,7 @@ function itemEvent(
     completedAt: completed ? now : null,
     updatedAt: now,
   };
-  let payload: OrchestrationV2TurnItem;
+  let payload: ExecutionTurnItem;
   switch (spec.type) {
     case "command_execution":
       payload = {
@@ -151,7 +151,7 @@ function subagentEvents(
   now: DateTime.Utc,
   revision: number,
   eventSuffix = String(revision),
-): ReadonlyArray<OrchestrationV2DomainEvent> {
+): ReadonlyArray<ExecutionDomainEvent> {
   const id = NodeId.make("subagent:turn-item-compaction");
   const prompt = revision === 0 ? "Review prompt A. ".repeat(40) : "Review prompt B. ".repeat(40);
   const progress = `Review progress ${revision}`;
@@ -214,7 +214,7 @@ function subagentEvents(
         result: null,
       },
     },
-  ] satisfies ReadonlyArray<OrchestrationV2DomainEvent>;
+  ] satisfies ReadonlyArray<ExecutionDomainEvent>;
 }
 
 const insertRunningRunUpdate = (threadId: ThreadId) =>

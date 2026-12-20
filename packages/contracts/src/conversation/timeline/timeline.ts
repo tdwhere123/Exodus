@@ -11,10 +11,10 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "../../protocol/identity/baseSchemas.ts";
-import { OrchestrationV2Run, OrchestrationV2RuntimeRequest } from "../../execution/records/runs.ts";
+import { ExecutionRun, ExecutionRuntimeRequest } from "../../execution/records/runs.ts";
 import { ChatAttachment } from "../../content/attachment/chatAttachment.ts";
 import { TimelineBotBatchResultCard } from "../../bot/identity/bots.ts";
-import { OrchestrationV2TurnItem } from "../../execution/records/timeline.ts";
+import { ExecutionTurnItem } from "../../execution/records/timeline.ts";
 import {
   defineCommandDescriptor,
   makeCommandEnvelopeSchema,
@@ -245,17 +245,17 @@ export const TimelineWindowItem = Schema.Struct({
   turnItemId: TurnItemId,
   runId: Schema.NullOr(RunId),
   messageId: Schema.NullOr(NativeMessageId),
-  item: OrchestrationV2TurnItem,
+  item: ExecutionTurnItem,
   /** This binding's own historical run only. Neither value follows the current project. */
   runLocation: Schema.optionalKey(
     Schema.Struct({
       acceptedCwd: Schema.NullOr(TrimmedNonEmptyString),
-      started: OrchestrationV2Run.fields.executionLocation,
+      started: ExecutionRun.fields.executionLocation,
     }),
   ),
   /** Only a Host-confirmed completed run, not just a persisted user message. */
   userRunCompleted: Schema.optionalKey(Schema.Literal(true)),
-  runtimeRequestStatus: Schema.optionalKey(OrchestrationV2RuntimeRequest.fields.status),
+  runtimeRequestStatus: Schema.optionalKey(ExecutionRuntimeRequest.fields.status),
   /** Scoped Host receipts anchored to the native user request; never read from tool output. */
   botBatchResults: Schema.optionalKey(
     Schema.Array(TimelineBotBatchResultCard).check(Schema.isMaxLength(16)),
@@ -335,7 +335,7 @@ export const TimelineTurnItemType = Schema.Literals([
   "link_request",
   "subagent",
   "dynamic_tool",
-]) satisfies Schema.Schema<OrchestrationV2TurnItem["type"]>;
+]) satisfies Schema.Schema<ExecutionTurnItem["type"]>;
 export type TimelineTurnItemType = typeof TimelineTurnItemType.Type;
 
 export const TimelineSearchHit = Schema.Struct({

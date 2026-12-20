@@ -1,6 +1,6 @@
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2LinkOrigin,
+  ExecutionLinkOrigin,
   ProviderInteractionMode,
   RuntimeMode,
 } from "@exodus/contracts/execution";
@@ -254,7 +254,7 @@ export interface StartedModes {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   /** The linked environment the caller acts for. The thread must carry it. */
-  readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
+  readonly linkOrigin: ExecutionLinkOrigin | undefined;
 }
 
 /**

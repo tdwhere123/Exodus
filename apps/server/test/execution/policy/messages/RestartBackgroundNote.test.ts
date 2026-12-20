@@ -13,9 +13,9 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2Run,
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadProjection,
+  ExecutionRun,
+  ExecutionSubagent,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
@@ -39,8 +39,8 @@ const lost = [{ kind: "subagent" as const, label: "Background subagent test" }];
 function run(
   ordinal: number,
   providerThreadId: ProviderThreadId,
-  extra: Partial<OrchestrationV2Run> = {},
-): OrchestrationV2Run {
+  extra: Partial<ExecutionRun> = {},
+): ExecutionRun {
   return {
     id: RunId.make(`run:${ordinal}`),
     ordinal,
@@ -49,10 +49,10 @@ function run(
     activeAttemptId: RunAttemptId.make(`attempt:${ordinal}`),
     status: "completed",
     ...extra,
-  } as OrchestrationV2Run;
+  } as ExecutionRun;
 }
 
-const turnFor = (source: OrchestrationV2Run) => ({
+const turnFor = (source: ExecutionRun) => ({
   runAttemptId: source.activeAttemptId,
   providerThreadId: source.providerThreadId!,
   status: "completed" as const,
@@ -62,7 +62,7 @@ it("keeps the note for the provider thread that lost the work across a session s
   const root = run(1, firstSession, { restartCancelledBackgroundWork: lost });
   const onSecondSession = run(2, secondSession);
   const backOnFirstSession = run(3, firstSession);
-  const pending = (target: OrchestrationV2Run, runs: ReadonlyArray<OrchestrationV2Run>) =>
+  const pending = (target: ExecutionRun, runs: ReadonlyArray<ExecutionRun>) =>
     pendingRestartCancelledBackgroundWork({
       runs,
       providerTurns: runs.filter((source) => source.id !== target.id).map(turnFor),
@@ -276,7 +276,7 @@ it("tells the next completed turn about delegated tasks its Stop interrupted, on
     requestedAt: at(0),
     delegatedCompletion: { disposition: "stopped", nextGeneration: 1, delivery: null },
   });
-  const task = (id: string, extra: Partial<OrchestrationV2Subagent> = {}) =>
+  const task = (id: string, extra: Partial<ExecutionSubagent> = {}) =>
     ({
       id: NodeId.make(id),
       runId: spawning.id,
@@ -287,7 +287,7 @@ it("tells the next completed turn about delegated tasks its Stop interrupted, on
       completionDelivery: { state: "disposed", observedByRunId: null },
       completedAt: at(1),
       ...extra,
-    }) as OrchestrationV2Subagent;
+    }) as ExecutionSubagent;
   const stopped = task("stopped", { title: "Build A" });
   const subagents = [
     stopped,
@@ -295,7 +295,7 @@ it("tells the next completed turn about delegated tasks its Stop interrupted, on
     task("finished", { status: "completed" }),
     task("delivered", { completionDelivery: { state: "delivered", observedByRunId: null } }),
   ];
-  const pending = (runs: ReadonlyArray<OrchestrationV2Run>, providerThreadId = firstSession) =>
+  const pending = (runs: ReadonlyArray<ExecutionRun>, providerThreadId = firstSession) =>
     pendingStoppedDelegatedTasks({
       providerThreadId,
       runs,
@@ -327,7 +327,7 @@ it("excludes non-waking interrupted disposed tasks from pending stopped delegate
   const baseTask = (
     id: string,
     title: string,
-    completionWake: OrchestrationV2Subagent["completionWake"],
+    completionWake: ExecutionSubagent["completionWake"],
   ) =>
     ({
       id: NodeId.make(id),
@@ -339,7 +339,7 @@ it("excludes non-waking interrupted disposed tasks from pending stopped delegate
       prompt: title,
       completedAt: at(1),
       completionDelivery: { state: "disposed", observedByRunId: null },
-    }) as unknown as OrchestrationV2Subagent;
+    }) as unknown as ExecutionSubagent;
   const alwaysStopped = baseTask("task_always_stopped", "Visible always task", "always");
   const neverStopped = baseTask("task_never_stopped", "Silent worker task", "never");
 
@@ -419,7 +419,7 @@ function makeProjection() {
     subagents: [],
     messages: [],
     turnItems: [],
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
 }
 
 it("backs off twice from a continuation the provider never took, then lets it fail", () => {

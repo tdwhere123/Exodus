@@ -29,8 +29,11 @@ import {
   IssueUpdateInput,
   ThreadIssueKey,
 } from "../../workspace/source-control/issue/issue.ts";
-import { OrchestrationV2RpcSchemas } from "../../execution/commands/executionRpc.ts";
-import { OrchestrationV2ThreadHistoryPage } from "../../execution/projection/threadProjection.ts";
+import { ExecutionGetTurnItemResult } from "../../execution/commands/executionRpc.ts";
+import {
+  ExecutionThreadStreamItem,
+  ExecutionThreadHistoryPage,
+} from "../../execution/projection/threadProjection.ts";
 import {
   PeerLink,
   PeerLinkClientPairingInput,
@@ -129,20 +132,20 @@ const WsPeerLinksUnlinkRpc = Rpc.make(WS_METHODS.peerLinksUnlink, {
 /** A linked environment's thread, as its own thread subscription streams it. */
 const WsPeerLinksSubscribeThreadRpc = Rpc.make(WS_METHODS.peerLinksSubscribeThread, {
   payload: PeerLinkThreadInput,
-  success: OrchestrationV2RpcSchemas.subscribeThread.output,
+  success: ExecutionThreadStreamItem,
   error: Schema.Union([PeerLinkThreadReadError, EnvironmentAuthorizationError]),
   stream: true,
 });
 
 const WsPeerLinksThreadHistoryPageRpc = Rpc.make(WS_METHODS.peerLinksThreadHistoryPage, {
   payload: PeerLinkThreadHistoryInput,
-  success: OrchestrationV2ThreadHistoryPage,
+  success: ExecutionThreadHistoryPage,
   error: Schema.Union([PeerLinkThreadReadError, EnvironmentAuthorizationError]),
 });
 
 const WsPeerLinksThreadItemRpc = Rpc.make(WS_METHODS.peerLinksThreadItem, {
   payload: PeerLinkThreadItemInput,
-  success: OrchestrationV2RpcSchemas.getTurnItem.output,
+  success: ExecutionGetTurnItemResult,
   error: Schema.Union([PeerLinkThreadReadError, EnvironmentAuthorizationError]),
 });
 

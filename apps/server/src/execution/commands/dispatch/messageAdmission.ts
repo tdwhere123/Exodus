@@ -3,13 +3,13 @@ import {
   latestRootProviderFailure,
   runRanAfter,
   usageLimitBlockedRun,
-} from "@exodus/shared/orchestrationV2ThreadError";
+} from "@exodus/shared/executionThreadError";
 import {
   parseGoalCommand,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionConversationMessage,
+  type ExecutionRun,
+  type ExecutionSubagent,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type {
   ProviderDriverKind,
@@ -63,7 +63,7 @@ import type { makeQueuedRunStart } from "../queue/queuedRunStart.ts";
 // A run that continues one cut short still owes that run's result.
 function resolveDispatchOutputSchema(
   command: MessageDispatchCommand,
-  runs: OrchestrationV2ThreadProjection["runs"],
+  runs: ExecutionThreadProjection["runs"],
 ) {
   const continuedRunId =
     command.restartContinuationOfRunId ??
@@ -79,7 +79,7 @@ function resolveDispatchOutputSchema(
 
 function activeTurnRecords(
   projection: Pick<
-    OrchestrationV2ThreadProjection,
+    ExecutionThreadProjection,
     "runs" | "providerThreads" | "providerTurns" | "messages"
   >,
 ) {
@@ -118,7 +118,7 @@ export function makeMessageAdmission({
     command: MessageDispatchCommand,
     providerInstanceId: ProviderInstanceId,
   ) => Effect.Effect<ProviderDriverKind | undefined, OrchestratorDispatchError>;
-  readonly isLiveRun: (run: OrchestrationV2Run) => boolean;
+  readonly isLiveRun: (run: ExecutionRun) => boolean;
   readonly isStaleQuestionWake: ReturnType<typeof makeQueuedRunStart>["isStaleQuestionWake"];
   readonly stopReachedRun: (
     command: MessageDispatchCommand,
@@ -129,10 +129,10 @@ export function makeMessageAdmission({
     threadId: ThreadId,
     events: CommandDispatchContext["events"],
     recent?: ProjectionRecordFilter["sinceLastCompaction"],
-  ) => Effect.Effect<OrchestrationV2ThreadProjection, OrchestratorProjectionError>;
+  ) => Effect.Effect<ExecutionThreadProjection, OrchestratorProjectionError>;
   readonly delegatedCompletionWakeDetail: (
-    taskIds: NonNullable<OrchestrationV2ConversationMessage["delegatedCompletion"]>["taskIds"],
-    subagents: ReadonlyArray<OrchestrationV2Subagent>,
+    taskIds: NonNullable<ExecutionConversationMessage["delegatedCompletion"]>["taskIds"],
+    subagents: ReadonlyArray<ExecutionSubagent>,
   ) => string;
 }) {
   const emit = (events: CommandDispatchContext["events"], command: MessageDispatchCommand) =>
@@ -324,7 +324,7 @@ export function makeMessageAdmission({
   const admitMessage = Effect.fnUntraced(function* (
     command: MessageDispatchCommand,
     { events, effects }: CommandDispatchContext,
-    projection: OrchestrationV2ThreadProjection,
+    projection: ExecutionThreadProjection,
   ) {
     const modelSelection = command.modelSelection ?? projection.thread.modelSelection;
     // Native goal commands must not steer an existing turn.
@@ -441,7 +441,7 @@ export function makeMessageAdmission({
         cause: "Notifications must be server- or provider-created queued messages.",
       });
     }
-    let delegatedCompletion: OrchestrationV2ConversationMessage["delegatedCompletion"] | undefined;
+    let delegatedCompletion: ExecutionConversationMessage["delegatedCompletion"] | undefined;
     if (command.delegatedCompletion !== undefined) {
       const requestedCompletion = command.delegatedCompletion;
       if (

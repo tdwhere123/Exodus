@@ -1,13 +1,10 @@
-import type {
-  ModelSelection,
-  OrchestrationV2ProviderCapabilities,
-} from "@exodus/contracts/execution";
+import type { ModelSelection, ExecutionProviderCapabilities } from "@exodus/contracts/execution";
 import { modelSelectionsEqual } from "@exodus/shared/model";
 
 export interface ProviderSelectionTransitionInput {
   readonly current: ModelSelection;
   readonly target: ModelSelection;
-  readonly sessionCapabilities: OrchestrationV2ProviderCapabilities;
+  readonly sessionCapabilities: ExecutionProviderCapabilities;
 }
 
 export type ProviderSelectionTransitionPlan =
@@ -29,7 +26,7 @@ export function turnScopedSelectionTransition(
 }
 
 /** Canonical runtime capability profile for Pi sessions. */
-export const PI_PROVIDER_CAPABILITIES: OrchestrationV2ProviderCapabilities = {
+export const PI_PROVIDER_CAPABILITIES: ExecutionProviderCapabilities = {
   runtimePolicy: { enforcement: "client-boundary" },
   sessions: {
     supportsModelSwitchInSession: true,

@@ -5,10 +5,7 @@ import {
   type RuntimeRequestId,
   type RunId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2Command,
-} from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection, ExecutionCommand } from "@exodus/contracts/execution";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -53,7 +50,7 @@ import { queuedRunsInDeliveryOrder } from "../../../../../execution/kernel/queue
 import { ThreadToolkit } from "./tools.ts";
 
 function queueEntry(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
+  projection: Pick<ExecutionThreadProjection, "runs" | "messages">,
   runId: RunId,
   limit: number,
 ) {
@@ -69,7 +66,7 @@ function queueEntry(
   };
 }
 type ThreadCommand = Extract<
-  OrchestrationV2Command,
+  ExecutionCommand,
   Parameters<ThreadManagement.ThreadManagementService["Service"]["dispatch"]>[0] & {
     threadId: ThreadId;
   }
@@ -102,7 +99,7 @@ const topOfPinnedRunKey = Effect.fn("mcp.topOfPinnedRunKey")(function* (
 
 const isNonWakingDelegatedThread = Effect.fn("mcp.isNonWakingDelegatedThread")(function* (
   threads: ThreadManagement.ThreadManagementService["Service"],
-  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+  projection: Pick<ExecutionThreadProjection, "thread" | "runs">,
 ) {
   if (projection.thread.lineage.parentThreadId !== null) {
     const parent = yield* threads.getThreadRecords(projection.thread.lineage.parentThreadId, [

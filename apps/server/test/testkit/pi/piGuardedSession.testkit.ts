@@ -7,8 +7,8 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2ProviderThread,
+  ExecutionAppThread,
+  ExecutionProviderThread,
   ExplicitPiModelSelection,
 } from "@exodus/contracts/execution";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
@@ -108,7 +108,7 @@ const openExecution = Effect.fn("GuardedPiFixture.openExecution")(function* (
     readonly cwd?: string;
     readonly selection?: ExplicitPiModelSelection;
     readonly caller?: ExecutionCallerContext;
-    readonly existing?: OrchestrationV2ProviderThread;
+    readonly existing?: ExecutionProviderThread;
     readonly missingCredential?: boolean;
   } = {},
 ) {
@@ -230,7 +230,7 @@ export const launch = Effect.fn("GuardedPiFixture.launch")(function* (
     settledAt: null,
     lastVisitedAt: null,
     deletedAt: null,
-  } satisfies OrchestrationV2AppThread;
+  } satisfies ExecutionAppThread;
   const start = (text: string, senderThreadId?: ThreadId) =>
     Effect.gen(function* () {
       const turn = {

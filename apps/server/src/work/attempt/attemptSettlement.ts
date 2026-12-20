@@ -1,4 +1,4 @@
-import type { OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ExecutionRun } from "@exodus/contracts/execution";
 import type { RunId } from "@exodus/contracts/protocol/identity";
 import type { WorkAttempt } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
@@ -67,7 +67,7 @@ export const settleAttemptInTx = Effect.fn("WorkAttempt.settle")(function* (
   });
   const [run] = yield* sql<{
     id: RunId;
-    status: OrchestrationV2Run["status"];
+    status: ExecutionRun["status"];
     pendingQuestion: 0 | 1;
   }>`
     ${workerRunLineage(sql, attempt.childThreadId, { snapshotId: attempt.executionSnapshotId, runId: admission.runId })}

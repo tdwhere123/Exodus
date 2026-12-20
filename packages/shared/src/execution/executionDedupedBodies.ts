@@ -1,9 +1,9 @@
 import {
-  OrchestrationV2CheckpointFileSummary,
-  type OrchestrationV2Checkpoint,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
+  ExecutionCheckpointFileSummary,
+  type ExecutionCheckpoint,
+  type ExecutionSubagent,
+  type ExecutionThreadProjection,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { CheckpointId, MessageId, NodeId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
@@ -31,19 +31,17 @@ export function truncateDetail(value: string | undefined, maxBytes = 32_768): st
  */
 export interface DedupedBodySource {
   readonly messageText: (id: MessageId) => string | undefined;
-  readonly checkpointFiles: (id: CheckpointId) => OrchestrationV2Checkpoint["files"] | undefined;
+  readonly checkpointFiles: (id: CheckpointId) => ExecutionCheckpoint["files"] | undefined;
   readonly subagent: (id: NodeId) => WithSubagentBodies | undefined;
 }
 
-type SubagentBodies = Pick<OrchestrationV2Subagent, "prompt" | "result">;
+type SubagentBodies = Pick<ExecutionSubagent, "prompt" | "result">;
 type WithSubagentBodies = SubagentBodies & {
   readonly promptOmitted?: true;
   readonly resultOmitted?: true;
 };
 
-const sameCheckpointFiles = Schema.toEquivalence(
-  Schema.Array(OrchestrationV2CheckpointFileSummary),
-);
+const sameCheckpointFiles = Schema.toEquivalence(Schema.Array(ExecutionCheckpointFileSummary));
 
 /** For subagent items and for a repeated `subagent.updated`, whose `previous` was sent earlier. */
 export function dedupeSubagentBodies<T extends WithSubagentBodies>(
@@ -82,9 +80,9 @@ export function restoreSubagentBodies<T extends WithSubagentBodies>(
 }
 
 export function dedupeTurnItemBodies(
-  item: OrchestrationV2TurnItem,
+  item: ExecutionTurnItem,
   source: DedupedBodySource,
-): OrchestrationV2TurnItem {
+): ExecutionTurnItem {
   switch (item.type) {
     case "user_message":
     case "assistant_message":
@@ -105,9 +103,9 @@ export function dedupeTurnItemBodies(
 }
 
 export function restoreTurnItemBodies(
-  item: OrchestrationV2TurnItem,
+  item: ExecutionTurnItem,
   source: DedupedBodySource,
-): OrchestrationV2TurnItem {
+): ExecutionTurnItem {
   switch (item.type) {
     case "user_message":
     case "assistant_message": {
@@ -133,10 +131,10 @@ export function restoreTurnItemBodies(
 }
 
 /** Builds each index on first lookup, so a snapshot without marked items builds none. */
-function snapshotBodySource(projection: OrchestrationV2ThreadProjection): DedupedBodySource {
+function snapshotBodySource(projection: ExecutionThreadProjection): DedupedBodySource {
   let messages: Map<MessageId, string> | undefined;
-  let checkpoints: Map<CheckpointId, OrchestrationV2Checkpoint["files"]> | undefined;
-  let subagents: Map<NodeId, OrchestrationV2Subagent> | undefined;
+  let checkpoints: Map<CheckpointId, ExecutionCheckpoint["files"]> | undefined;
+  let subagents: Map<NodeId, ExecutionSubagent> | undefined;
   return {
     messageText: (id) =>
       (messages ??= new Map(projection.messages.map((message) => [message.id, message.text]))).get(
@@ -158,12 +156,12 @@ function snapshotBodySource(projection: OrchestrationV2ThreadProjection): Dedupe
  * once, so an item shared by `visibleTurnItems` and `turnItems` stays one object.
  */
 function mapLocalTurnItems(
-  projection: OrchestrationV2ThreadProjection,
-  map: (item: OrchestrationV2TurnItem) => OrchestrationV2TurnItem,
-): OrchestrationV2ThreadProjection {
-  const mapped = new Map<OrchestrationV2TurnItem, OrchestrationV2TurnItem>();
+  projection: ExecutionThreadProjection,
+  map: (item: ExecutionTurnItem) => ExecutionTurnItem,
+): ExecutionThreadProjection {
+  const mapped = new Map<ExecutionTurnItem, ExecutionTurnItem>();
   let changed = false;
-  const once = (item: OrchestrationV2TurnItem) => {
+  const once = (item: ExecutionTurnItem) => {
     let next = mapped.get(item);
     if (next === undefined) {
       next = map(item);
@@ -182,16 +180,16 @@ function mapLocalTurnItems(
 }
 
 export function dedupeSnapshotBodies(
-  projection: OrchestrationV2ThreadProjection,
-): OrchestrationV2ThreadProjection {
+  projection: ExecutionThreadProjection,
+): ExecutionThreadProjection {
   const source = snapshotBodySource(projection);
   return mapLocalTurnItems(projection, (item) => dedupeTurnItemBodies(item, source));
 }
 
 /** Call on every decoded snapshot before reducers or caches see it. */
 export function restoreSnapshotBodies(
-  projection: OrchestrationV2ThreadProjection,
-): OrchestrationV2ThreadProjection {
+  projection: ExecutionThreadProjection,
+): ExecutionThreadProjection {
   const source = snapshotBodySource(projection);
   return mapLocalTurnItems(projection, (item) => restoreTurnItemBodies(item, source));
 }

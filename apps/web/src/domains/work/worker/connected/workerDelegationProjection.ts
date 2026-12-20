@@ -9,10 +9,10 @@ import {
   workerRequestAction,
 } from "@exodus/client-runtime/work";
 import type {
-  OrchestrationV2Run,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2TurnItem,
+  ExecutionRun,
+  ExecutionRuntimeRequest,
+  ExecutionConversationMessage,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { PhysicalResourceOperationProjection } from "@exodus/contracts/host";
 import type {
@@ -42,17 +42,17 @@ export type BackgroundWorkGroupKey = "needs_you" | "running" | "completed";
 export type BackgroundWorkDispatcherFilter = "all" | "bot" | "automation";
 
 export interface WorkerThreadDetailInput {
-  readonly runs?: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "threadId" | "executionLocation">>;
+  readonly runs?: ReadonlyArray<Pick<ExecutionRun, "id" | "threadId" | "executionLocation">>;
   readonly messages?:
     | ReadonlyArray<
         Pick<
-          OrchestrationV2ConversationMessage,
+          ExecutionConversationMessage,
           "id" | "threadId" | "createdBy" | "creationSource" | "role" | "workerQuestionOverride"
         >
       >
     | undefined;
-  readonly turnItems?: ReadonlyArray<OrchestrationV2TurnItem> | undefined;
-  readonly runtimeRequests?: ReadonlyArray<OrchestrationV2RuntimeRequest> | undefined;
+  readonly turnItems?: ReadonlyArray<ExecutionTurnItem> | undefined;
+  readonly runtimeRequests?: ReadonlyArray<ExecutionRuntimeRequest> | undefined;
   readonly model?: string | null | undefined;
   readonly workspaceCopyLabel?: string | null | undefined;
   readonly branch?: string | null | undefined;

@@ -13,14 +13,14 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type {
   ModelSelection,
-  OrchestrationV2ThreadProjection,
+  ExecutionThreadProjection,
   RuntimeMode,
 } from "@exodus/contracts/execution";
 import type { OrchestrationMessageContext } from "@exodus/contracts/content";
 import {
   v2Now,
   v2Projection,
-} from "../../../../packages/client-runtime/test/testkit/orchestrationV2TestFixtures";
+} from "../../../../packages/client-runtime/test/testkit/executionTestFixtures";
 import type { DraftComposerImageAttachment } from "../lib/composerImages";
 import {
   type PendingThreadRequests,
@@ -43,7 +43,7 @@ const state = vi.hoisted(() => ({
     runtimeMode: undefined as RuntimeMode | undefined,
   },
   serverConfig: null as ServerConfig | null,
-  projection: null as OrchestrationV2ThreadProjection | null,
+  projection: null as ExecutionThreadProjection | null,
   pendingRequests: { approvals: [], userInputs: [] } as PendingThreadRequests,
   enqueue: vi.fn(async () => undefined),
   getQueuedRunEdit: vi.fn((): { runId: string } | null => null),
@@ -396,7 +396,7 @@ describe("mobile task permissions", () => {
       contextTransfers: [],
       visibleTurnItems: [],
       updatedAt: DateTime.makeUnsafe(0),
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
     state.compactModel = "gpt-5.4";
     // The notice's minute clock (the epoch here) trails a deadline the send's exact time has passed.
     state.compactDueAt = "2026-01-01T00:00:00.000Z";

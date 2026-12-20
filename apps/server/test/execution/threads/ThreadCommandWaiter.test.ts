@@ -17,7 +17,7 @@ import * as Deferred from "effect/Deferred";
 import { vi } from "vite-plus/test";
 import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { restartContinuationEffectId } from "../../../src/execution/outbox/effectRequests.ts";
-import type { OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ExecutionRun } from "@exodus/contracts/execution";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -75,7 +75,7 @@ const createWaitRun = Effect.fn("test.createWaitRun")(function* (status: "runnin
     createdBy: "user",
     creationSource: "web",
   });
-  const run: OrchestrationV2Run = {
+  const run: ExecutionRun = {
     id: runId,
     threadId,
     ordinal: 1,

@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { OrchestrationV2ConversationMessageJson } from "@exodus/contracts/execution";
+import { ExecutionConversationMessageJson } from "@exodus/contracts/execution";
 import {
   PositiveInt,
   ProviderThreadId,
@@ -63,9 +63,7 @@ import {
 const rev1 = Revision.make(1);
 const rev2 = Revision.make(2);
 const pos1 = PositiveInt.make(1);
-const encodeMsgJson = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
-);
+const encodeMsgJson = Schema.encodeEffect(Schema.fromJsonString(ExecutionConversationMessageJson));
 
 it.effect(
   "creates bots and retries batch creation with external persona staging, strict model readiness, and scoped skill freshness",

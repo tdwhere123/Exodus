@@ -4,9 +4,9 @@ import type { ExecutionPolicyShape } from "../../binding/executionStart.ts";
 import { pendingProviderThread } from "../../provider/providerThread.ts";
 import type {
   ModelSelection,
-  OrchestrationV2ProviderSession,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ThreadProjection,
+  ExecutionProviderSession,
+  ExecutionProviderThread,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type {
   CommandId,
@@ -33,19 +33,19 @@ interface ProviderStartPlan {
 // may release those sessions, must wait, or must refuse an interactive send.
 export function makeProviderStart<S extends ProviderStartPlan, E>(ports: {
   readonly plan: (input: {
-    readonly projection: OrchestrationV2ThreadProjection;
+    readonly projection: ExecutionThreadProjection;
     readonly targetModelSelection: ModelSelection;
   }) => Effect.Effect<S, E>;
   readonly sessionHasBackgroundWork: (
-    session: OrchestrationV2ProviderSession,
-    threads: OrchestrationV2ThreadProjection["providerThreads"],
+    session: ExecutionProviderSession,
+    threads: ExecutionThreadProjection["providerThreads"],
   ) => Effect.Effect<boolean>;
 }) {
   return Effect.fn("ExecutionKernel.planProviderStart")(function* (input: {
     readonly commandId: CommandId;
-    readonly projection: OrchestrationV2ThreadProjection;
+    readonly projection: ExecutionThreadProjection;
     readonly modelSelection: ModelSelection;
-    readonly activeProviderThread: OrchestrationV2ProviderThread | undefined;
+    readonly activeProviderThread: ExecutionProviderThread | undefined;
     readonly freshContext: boolean;
     readonly delivery: "direct" | "queued";
     readonly followsCurrent: boolean;
@@ -87,7 +87,7 @@ export function makeProviderStart<S extends ProviderStartPlan, E>(ports: {
         (switchPlan?.releaseProviderSessionIds.includes(session.id) ||
           (freshContext && session.id === activeProviderThread?.providerSessionId)),
     );
-    const sessionsToDetach: Array<OrchestrationV2ProviderSession> = [];
+    const sessionsToDetach: Array<ExecutionProviderSession> = [];
     let blocked = false;
     for (const session of releasable) {
       if (!(yield* ports.sessionHasBackgroundWork(session, projection.providerThreads))) {
@@ -130,7 +130,7 @@ export const reserveProviderSession = Effect.fn("ExecutionKernel.reserveProvider
     input: {
       readonly threadId: ThreadId;
       readonly providerInstanceId: ProviderInstanceId;
-      readonly target: OrchestrationV2ProviderThread | undefined;
+      readonly target: ExecutionProviderThread | undefined;
       readonly releasing?: ReadonlyArray<ProviderSessionId> | undefined;
     },
   ) {
@@ -146,7 +146,7 @@ export const reserveProviderSession = Effect.fn("ExecutionKernel.reserveProvider
 );
 
 export const prepareDispatchSession = Effect.fn("ExecutionKernel.prepareDispatchSession")(
-  function* <Adapter extends { readonly driver: OrchestrationV2ProviderThread["driver"] }, E>(
+  function* <Adapter extends { readonly driver: ExecutionProviderThread["driver"] }, E>(
     ports: {
       readonly idAllocator: IdAllocatorV2["Service"];
       readonly providerAdapters: {
@@ -160,12 +160,12 @@ export const prepareDispatchSession = Effect.fn("ExecutionKernel.prepareDispatch
         readonly threadId: ThreadId;
         readonly type: "message.dispatch";
       };
-      readonly projection: Pick<OrchestrationV2ThreadProjection, "thread" | "providerSessions">;
+      readonly projection: Pick<ExecutionThreadProjection, "thread" | "providerSessions">;
       readonly modelSelection: ModelSelection;
       readonly now: DateTime.Utc;
       readonly ordinal: number;
       readonly runId: RunId;
-      readonly target: OrchestrationV2ProviderThread | undefined;
+      readonly target: ExecutionProviderThread | undefined;
       readonly mode: "deferred" | "direct" | "handoff";
     },
   ) {

@@ -8,7 +8,7 @@ import { SetBotSkillsConfigCommand } from "@exodus/contracts/bot";
 import {
   ExecutionSnapshotId,
   ToolId,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import {
   BindingId,
@@ -68,7 +68,7 @@ const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 type PiHarness = Effect.Success<ReturnType<typeof makePiTestHarness>>;
 
 const waitForParent = Effect.fn("WorkerCompletionTest.waitForParent")(function* (
-  until: (state: OrchestrationV2ThreadProjection) => boolean,
+  until: (state: ExecutionThreadProjection) => boolean,
 ) {
   const projectionReads = yield* ProjectionStoreV2;
   const read = projectionReads.getThreadProjection(threadId);

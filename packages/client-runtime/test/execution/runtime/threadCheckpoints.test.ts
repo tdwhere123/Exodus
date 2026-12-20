@@ -8,8 +8,8 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2Checkpoint,
-  OrchestrationV2ConversationMessage,
+  ExecutionCheckpoint,
+  ExecutionConversationMessage,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
@@ -18,8 +18,8 @@ import { deriveThreadCheckpointSummaries } from "../../../src/execution/runtime/
 
 function checkpoint(
   run: string,
-  overrides: Partial<OrchestrationV2Checkpoint> = {},
-): OrchestrationV2Checkpoint {
+  overrides: Partial<ExecutionCheckpoint> = {},
+): ExecutionCheckpoint {
   return {
     id: CheckpointId.make(`checkpoint-${run}`),
     threadId: ThreadId.make("thread"),
@@ -40,8 +40,8 @@ function checkpoint(
 function message(
   run: string,
   id: string,
-  overrides: Partial<OrchestrationV2ConversationMessage> = {},
-): OrchestrationV2ConversationMessage {
+  overrides: Partial<ExecutionConversationMessage> = {},
+): ExecutionConversationMessage {
   return {
     id: MessageId.make(id),
     threadId: ThreadId.make("thread"),
@@ -66,7 +66,7 @@ describe("deriveThreadCheckpointSummaries", () => {
     ]);
     const eligible = ["stale", "error", "missing", "ready"].map((status, index) =>
       checkpoint(`run-${index}`, {
-        status: status as OrchestrationV2Checkpoint["status"],
+        status: status as ExecutionCheckpoint["status"],
         appRunOrdinal: 4 - index,
         files,
       }),
@@ -144,7 +144,7 @@ describe("deriveThreadCheckpointSummaries", () => {
     // Preserve the runtime fallback even for legacy objects outside the decoded schema.
     const last = (
       id === undefined ? withoutId : { ...withoutId, id }
-    ) as OrchestrationV2ConversationMessage;
+    ) as ExecutionConversationMessage;
     const summaries = deriveThreadCheckpointSummaries({
       checkpoints: [checkpoint("a"), checkpoint("a")],
       messages: [message("a", "earlier-valid-id"), last],
@@ -164,7 +164,7 @@ describe("deriveThreadCheckpointSummaries", () => {
     expect(
       deriveThreadCheckpointSummaries({
         checkpoints,
-        get messages(): ReadonlyArray<OrchestrationV2ConversationMessage> {
+        get messages(): ReadonlyArray<ExecutionConversationMessage> {
           throw new Error("Ineligible checkpoints must not read message history");
         },
       }),

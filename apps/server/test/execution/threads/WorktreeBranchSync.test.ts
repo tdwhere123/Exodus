@@ -1,9 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { ThreadId } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2ThreadShell,
-  OrchestrationV2ServerCommand,
-} from "@exodus/contracts/execution";
+import type { ExecutionThreadShell, ExecutionServerCommand } from "@exodus/contracts/execution";
 import * as Deferred from "effect/Deferred";
 import * as Stream from "effect/Stream";
 import * as Effect from "effect/Effect";
@@ -21,9 +18,9 @@ it.effect.each([false, true])(
   "reconciles shared worktree branches without changing root checkouts or detached HEADs, conflict=%s",
   (conflict) => {
     const reconciled = Deferred.makeUnsafe<void>();
-    const commands: OrchestrationV2ServerCommand[] = [];
+    const commands: ExecutionServerCommand[] = [];
     const thread = (id: string, branch: string, worktreePath: string | null) =>
-      ({ id: ThreadId.make(id), branch, worktreePath }) as OrchestrationV2ThreadShell;
+      ({ id: ThreadId.make(id), branch, worktreePath }) as ExecutionThreadShell;
     const snapshot = {
       schemaVersion: 2,
       snapshotSequence: 0,

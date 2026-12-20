@@ -15,7 +15,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2AppThread, OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ExecutionAppThread, ExecutionRun } from "@exodus/contracts/execution";
 import { CodexProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -38,12 +38,12 @@ const driver = ProviderDriverKind.make("codex");
 
 const createThread = Effect.fn(function* (
   name: string,
-  overrides: Partial<OrchestrationV2AppThread> = {},
+  overrides: Partial<ExecutionAppThread> = {},
 ) {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const now = yield* DateTime.now;
   const threadId = ThreadId.make(`thread:recovery:${name}`);
-  const thread: OrchestrationV2AppThread = {
+  const thread: ExecutionAppThread = {
     createdBy: "user",
     creationSource: "web",
     id: threadId,
@@ -79,8 +79,8 @@ const createThread = Effect.fn(function* (
 
 const createRun = Effect.fn(function* (
   threadId: ThreadId,
-  status: OrchestrationV2Run["status"],
-  overrides: Partial<OrchestrationV2Run> = {},
+  status: ExecutionRun["status"],
+  overrides: Partial<ExecutionRun> = {},
 ) {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const now = yield* DateTime.now;

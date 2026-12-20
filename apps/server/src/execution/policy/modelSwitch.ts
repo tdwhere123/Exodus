@@ -1,23 +1,23 @@
 import {
   isCompactionCommandMessage,
   type ModelSelection,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
+  type ExecutionThreadProjection,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import { modelSelectionsEqual } from "@exodus/shared/model";
-import { runRanAfter } from "@exodus/shared/orchestrationV2ThreadError";
+import { runRanAfter } from "@exodus/shared/executionThreadError";
 
 /**
  * Clients hide pending queued messages, fold async answers into their question, and replace
  * `/compact` with a compaction row.
  */
-export const isShownUserMessageItem = (item: OrchestrationV2TurnItem): boolean =>
+export const isShownUserMessageItem = (item: ExecutionTurnItem): boolean =>
   item.type === "user_message" &&
   !(item.inputIntent === "queued_turn" && item.status === "pending") &&
   !item.messageId.startsWith("async-answer:") &&
   !isCompactionCommandMessage({ role: "user", ...item });
 
-type ModelSwitchRun = OrchestrationV2ThreadProjection["runs"][number];
+type ModelSwitchRun = ExecutionThreadProjection["runs"][number];
 
 /** A run that has not been undone and has started or can start. */
 export const isModelSwitchCandidate = (run: ModelSwitchRun): boolean =>
@@ -35,10 +35,10 @@ export const anchorsModelSwitch = (run: ModelSwitchRun, shownMessageIds: Readonl
  * the handoff item already shows those.
  */
 export function modelSwitchSince(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">,
+  projection: Pick<ExecutionThreadProjection, "runs" | "turnItems">,
   to: ModelSelection,
   baseline?: ModelSelection,
-): Pick<Extract<OrchestrationV2TurnItem, { type: "user_message" }>, "modelSwitch"> {
+): Pick<Extract<ExecutionTurnItem, { type: "user_message" }>, "modelSwitch"> {
   const shown = new Set(
     projection.turnItems.flatMap((item) =>
       item.type === "user_message" && isShownUserMessageItem(item) ? [item.messageId] : [],

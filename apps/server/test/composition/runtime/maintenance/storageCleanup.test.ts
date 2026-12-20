@@ -58,9 +58,9 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2ThreadShell,
+  ExecutionDomainEvent,
+  ExecutionServerCommand,
+  ExecutionThreadShell,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import {
@@ -76,7 +76,7 @@ function at(offsetMs: number): DateTime.Utc {
   return DateTime.makeUnsafe(NOW_MS + offsetMs);
 }
 
-function shell(overrides: Partial<OrchestrationV2ThreadShell> = {}): OrchestrationV2ThreadShell {
+function shell(overrides: Partial<ExecutionThreadShell> = {}): ExecutionThreadShell {
   return {
     id: ThreadId.make("thread-1"),
     projectId: ProjectId.make("project-1"),
@@ -271,7 +271,7 @@ describe("V2 storage cleanup eligibility", () => {
     ).toBe(DateTime.toEpochMillis(runTime));
   });
 
-  function candidateWithStatus(status: OrchestrationV2ThreadShell["status"]) {
+  function candidateWithStatus(status: ExecutionThreadShell["status"]) {
     return { ...candidate(), status };
   }
 });
@@ -367,7 +367,7 @@ const cleanupFixture = (
       storageCleanup,
     };
     let threads = [shell({ branch: "feature", worktreePath: worktree })];
-    let deletedThreads: OrchestrationV2ThreadShell[] = [];
+    let deletedThreads: ExecutionThreadShell[] = [];
     let storedWorktreePaths: string[] = [worktree];
     let projectRoots = [repo];
     let editBeforeRemoval = false;
@@ -385,7 +385,7 @@ const cleanupFixture = (
       find: () => Effect.succeed(null),
       remove: () => Effect.succeed({ removed: [], kept: [] }),
     };
-    let events: Stream.Stream<OrchestrationV2DomainEvent> = Stream.empty;
+    let events: Stream.Stream<ExecutionDomainEvent> = Stream.empty;
     const activated = yield* Deferred.make<void>();
     const context = yield* Layer.build(StorageCleanup.layer).pipe(
       Effect.provideService(GitVcsDriver.GitVcsDriver, {
@@ -457,7 +457,7 @@ const cleanupFixture = (
             threads: threads.filter((thread) => input?.threadIds?.includes(thread.id) ?? true),
             archivedThreads: [],
           })),
-        dispatch: (command: OrchestrationV2ServerCommand) =>
+        dispatch: (command: ExecutionServerCommand) =>
           Effect.sync(() => {
             if (command.type === "thread.metadata.update" && command.branch != null) {
               const branch = command.branch;
@@ -604,7 +604,7 @@ const cleanupFixture = (
       setOutboxStatus: (status: string | null) => {
         outboxStatus = status;
       },
-      setDeletedThreads: (next: OrchestrationV2ThreadShell[]) => {
+      setDeletedThreads: (next: ExecutionThreadShell[]) => {
         deletedThreads = next;
       },
       setStoredWorktreePaths: (paths: string[]) => {
@@ -640,7 +640,7 @@ const cleanupFixture = (
       statusCommands: () => statusCommands,
       snapshotReads: () => snapshotReads,
       sessionLiveChecks: () => sessionLiveChecks,
-      activate: (domainEvents: Stream.Stream<OrchestrationV2DomainEvent>) => {
+      activate: (domainEvents: Stream.Stream<ExecutionDomainEvent>) => {
         events = domainEvents;
         return Deferred.succeed(activated, undefined);
       },
@@ -1727,10 +1727,7 @@ describe("deleted thread worktrees", () => {
   const parent = (worktreePath: string) =>
     shell({ branch: "feature", worktreePath, deletedAt: at(-DAY_MS) });
   // Deleting the parent leaves its native subagent thread in the projection.
-  const subagent = (
-    owner: OrchestrationV2ThreadShell,
-    overrides: Partial<OrchestrationV2ThreadShell> = {},
-  ) =>
+  const subagent = (owner: ExecutionThreadShell, overrides: Partial<ExecutionThreadShell> = {}) =>
     shell({
       id: ThreadId.make("child"),
       title: "Subagent",
@@ -1824,7 +1821,7 @@ describe("deleted thread worktrees", () => {
     Effect.gen(function* () {
       const startupSwept = yield* Deferred.make<void>();
       const delivered = yield* Deferred.make<void>();
-      const stopped: OrchestrationV2DomainEvent = {
+      const stopped: ExecutionDomainEvent = {
         id: EventId.make("event:session-stopped"),
         type: "provider-session.updated",
         threadId,
@@ -2077,8 +2074,8 @@ describe("deleted thread worktrees", () => {
           threadId: owner.id,
           occurredAt: at(0),
           payload: owner,
-        } as unknown as OrchestrationV2DomainEvent;
-        const stopped: OrchestrationV2DomainEvent = {
+        } as unknown as ExecutionDomainEvent;
+        const stopped: ExecutionDomainEvent = {
           id: EventId.make("event:session-stopped"),
           type: "provider-session.updated",
           threadId: owner.id,
@@ -2775,7 +2772,7 @@ describe("storage cleanup reports and local file policies", () => {
           ]);
           yield* fixture.fs.writeFileString(`${fixture.worktree}/tracked.txt`, "agent edit\n");
           const events = yield* Queue.unbounded<{
-            readonly event: OrchestrationV2DomainEvent;
+            readonly event: ExecutionDomainEvent;
             readonly processed: Deferred.Deferred<void>;
           }>();
           yield* fixture.activate(
@@ -2798,7 +2795,7 @@ describe("storage cleanup reports and local file policies", () => {
           yield* fixture.service.drain;
           const startupReads = fixture.snapshotReads();
           const publish = Effect.fn("StorageCleanupTest.publish")(function* (
-            event: OrchestrationV2DomainEvent,
+            event: ExecutionDomainEvent,
           ) {
             const processed = yield* Deferred.make<void>();
             yield* Queue.offer(events, { event, processed });
@@ -2808,7 +2805,7 @@ describe("storage cleanup reports and local file policies", () => {
           const sessionUpdated = (
             status: "ready" | "error" | "stopped",
             text: string,
-          ): OrchestrationV2DomainEvent => ({
+          ): ExecutionDomainEvent => ({
             id: EventId.make(`event:session:${status}:${text}`),
             type: "provider-session.updated",
             threadId: ThreadId.make("thread-1"),

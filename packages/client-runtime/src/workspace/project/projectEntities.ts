@@ -1,6 +1,6 @@
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationProjectShell } from "@exodus/contracts/workspace";
-import type { OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
+import type { ExecutionShellSnapshot } from "@exodus/contracts/execution";
 import type { ScopedProjectRef, ServerConfig } from "@exodus/contracts/host";
 import { Atom } from "effect/reactivity";
 
@@ -22,9 +22,7 @@ const EMPTY_PROJECT_INDEX: ReadonlyMap<ProjectId, OrchestrationProjectShell> = n
 
 export function createEnvironmentProjectAtoms(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
-  readonly snapshotAtom: (
-    environmentId: EnvironmentId,
-  ) => Atom.Atom<OrchestrationV2ShellSnapshot | null>;
+  readonly snapshotAtom: (environmentId: EnvironmentId) => Atom.Atom<ExecutionShellSnapshot | null>;
   readonly serverConfigValueAtom?: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<Pick<ServerConfig, "scratchWorkspaceRoot"> | null>;

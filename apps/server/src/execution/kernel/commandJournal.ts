@@ -2,8 +2,8 @@ import * as Schema from "effect/Schema";
 import { CommandId, type RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   ExecutionSnapshotId,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2StoredEvent,
+  ExecutionDomainEvent,
+  ExecutionStoredEvent,
 } from "@exodus/contracts/execution";
 import type * as DateTime from "effect/DateTime";
 import type * as Effect from "effect/Effect";
@@ -51,7 +51,7 @@ export interface CommandJournal {
     readonly threadId: ThreadId;
     readonly commandType: string;
     readonly acceptedAt: DateTime.Utc;
-    readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
+    readonly events: ReadonlyArray<ExecutionDomainEvent>;
     readonly effects: ReadonlyArray<PendingExecutionEffect>;
     readonly execution?: {
       readonly snapshotId: ExecutionSnapshotId;
@@ -66,7 +66,7 @@ export interface CommandJournal {
   }) => Effect.Effect<
     {
       readonly receipt: ThreadCommandReceipt;
-      readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
+      readonly storedEvents: ReadonlyArray<ExecutionStoredEvent>;
       readonly committed: boolean;
       readonly cancelledEffectCount: number;
     },
@@ -84,5 +84,5 @@ export interface CommandJournal {
   }) => Effect.Effect<number, EventSinkV2Error>;
   readonly readByCommandId: (input: {
     readonly commandId: CommandId;
-  }) => Stream.Stream<OrchestrationV2StoredEvent, EventSinkV2Error>;
+  }) => Stream.Stream<ExecutionStoredEvent, EventSinkV2Error>;
 }

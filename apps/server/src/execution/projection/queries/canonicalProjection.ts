@@ -1,8 +1,8 @@
 import { TurnItemId, type RunId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionConversationMessage,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -116,7 +116,7 @@ export function makeCanonicalProjection(deps: {
     readonly threadId: ThreadId;
     readonly window: ProjectionWindow;
     readonly fields: ReadonlyArray<ProjectionRecordField> | undefined;
-    readonly storedTurnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+    readonly storedTurnItems: ReadonlyArray<ExecutionTurnItem>;
   }) {
     const { threadId, window, fields, storedTurnItems } = input;
     const cohortJson = (field: string) =>
@@ -377,14 +377,14 @@ export function makeCanonicalProjection(deps: {
     readonly fields: ReadonlyArray<ProjectionRecordField> | undefined;
     readonly filter: ProjectionRecordFilter | undefined;
     readonly promptRuns: ReadonlyArray<RunId> | null;
-    readonly messages: ReadonlyArray<OrchestrationV2ConversationMessage>;
+    readonly messages: ReadonlyArray<ExecutionConversationMessage>;
   }) {
     const { threadId, window, fields, filter, promptRuns, messages } = input;
     const messageOrdinals = new Map<string, number>();
     // Only user items can name a user message, so a user-only read needs no assistant items.
     const userOnly = messages.every((message) => message.role === "user");
     // The loaded items already order the messages when they hold every item the lookup reads.
-    const loadsEveryItemOf = (type: OrchestrationV2TurnItem["type"]) =>
+    const loadsEveryItemOf = (type: ExecutionTurnItem["type"]) =>
       window === undefined &&
       promptRuns === null &&
       (fields === undefined || fields.includes("turnItems")) &&
@@ -579,7 +579,7 @@ export function makeCanonicalProjection(deps: {
         contextTransfers,
         visibleTurnItems: [],
         updatedAt: thread.updatedAt,
-      } satisfies OrchestrationV2ThreadProjection;
+      } satisfies ExecutionThreadProjection;
     },
     (effect, threadId, _window?, _fields?, _filter?) =>
       effect.pipe(

@@ -8,7 +8,7 @@ import {
   type ProjectId,
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent } from "@exodus/contracts/execution";
 import type { FormalSourceStatus, SourceAuthor, SourceOwner } from "@exodus/contracts/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -106,7 +106,7 @@ const runStatus = Effect.fn("MainMessageSources.runStatus")(function* (
 });
 
 const retainAssistantReply = Effect.fn("MainMessageSources.retainReply")(function* (
-  message: Extract<OrchestrationV2DomainEvent, { type: "message.updated" }>["payload"],
+  message: Extract<ExecutionDomainEvent, { type: "message.updated" }>["payload"],
   occurredAt: string,
 ) {
   if (message.role !== "assistant" || message.streaming || message.runId === null) return;
@@ -154,7 +154,7 @@ const retainAssistantReply = Effect.fn("MainMessageSources.retainReply")(functio
 
 /** Plans the attachment rows composition inserts after the message source commits. */
 export const attachmentRetentionPlans = Effect.fn("MainMessageSources.attachmentPlans")(function* (
-  event: OrchestrationV2DomainEvent,
+  event: ExecutionDomainEvent,
 ) {
   if (event.type !== "message.updated") return [];
   const message = event.payload;
@@ -188,7 +188,7 @@ export const attachmentRetentionPlans = Effect.fn("MainMessageSources.attachment
 });
 
 const markRunRepliesInterrupted = Effect.fn("MainMessageSources.markInterrupted")(function* (
-  event: Extract<OrchestrationV2DomainEvent, { type: "run.updated" }>,
+  event: Extract<ExecutionDomainEvent, { type: "run.updated" }>,
   occurredAt: string,
 ) {
   if (!interruptedRun.has(event.payload.status)) return;
@@ -217,7 +217,7 @@ const markRunRepliesInterrupted = Effect.fn("MainMessageSources.markInterrupted"
 
 export const updateMainUserMessageSource = Effect.fn("MainMessageSources.update")(function* (
   sql: SqlClient.SqlClient,
-  event: OrchestrationV2DomainEvent,
+  event: ExecutionDomainEvent,
 ) {
   const occurredAt = DateTime.formatIso(event.occurredAt);
   if (event.type === "thread.deleted") {

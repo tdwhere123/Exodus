@@ -4,16 +4,16 @@ import {
   type MilestoneInputKind,
 } from "@exodus/contracts/workflow";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2RuntimeRequest,
+  ExecutionAppThread,
+  ExecutionDomainEvent,
+  ExecutionRuntimeRequest,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import * as MilestoneHub from "./MilestoneHub.ts";
 
-const inputKind = (kind: OrchestrationV2RuntimeRequest["kind"]): MilestoneInputKind | null => {
+const inputKind = (kind: ExecutionRuntimeRequest["kind"]): MilestoneInputKind | null => {
   switch (kind) {
     case "user_input":
     case "mcp-elicitation":
@@ -30,9 +30,7 @@ const inputKind = (kind: OrchestrationV2RuntimeRequest["kind"]): MilestoneInputK
 
 export const makeThreadMilestonePublisher = Effect.fn("Workflow.makeThreadMilestonePublisher")(
   function* <E>(
-    getThread: (
-      threadId: OrchestrationV2AppThread["id"],
-    ) => Effect.Effect<OrchestrationV2AppThread, E>,
+    getThread: (threadId: ExecutionAppThread["id"]) => Effect.Effect<ExecutionAppThread, E>,
   ) {
     const hub = yield* MilestoneHub.MilestoneHub;
     // A record updated again after a restart is not news unless its change is from after it.
@@ -42,7 +40,7 @@ export const makeThreadMilestonePublisher = Effect.fn("Workflow.makeThreadMilest
 
     const envelope = (
       id: string,
-      thread: OrchestrationV2AppThread,
+      thread: ExecutionAppThread,
       occurredAt: DateTime.Utc,
       actor: MilestoneActor,
     ) => ({
@@ -58,7 +56,7 @@ export const makeThreadMilestonePublisher = Effect.fn("Workflow.makeThreadMilest
 
     // Runs for every domain event, token deltas included; most return before reading anything.
     return Effect.fnUntraced(
-      function* (event: OrchestrationV2DomainEvent) {
+      function* (event: ExecutionDomainEvent) {
         switch (event.type) {
           case "run.updated": {
             const run = event.payload;

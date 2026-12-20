@@ -10,7 +10,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent } from "@exodus/contracts/execution";
 import type { ThreadLinkedPullRequest } from "@exodus/contracts/workspace";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
@@ -77,7 +77,7 @@ const thread = (
     readonly linkedPullRequest?: ThreadLinkedPullRequest;
     readonly branchPullRequest?: ThreadLinkedPullRequest;
   } = {},
-): OrchestrationV2DomainEvent => ({
+): ExecutionDomainEvent => ({
   id: EventId.make(`created:${threadId}`),
   type: "thread.created",
   threadId,
@@ -134,7 +134,7 @@ const message = (
     readonly createdBy?: "user" | "agent";
     readonly runId?: RunId;
   } = {},
-): OrchestrationV2DomainEvent => ({
+): ExecutionDomainEvent => ({
   id: EventId.make(`message:${id}`),
   type: "message.updated",
   threadId,
@@ -296,7 +296,7 @@ it.layer(layerTest)("ThreadSearch", (it) => {
 
       const both = ThreadId.make("thread:both");
       const assistantOnly = ThreadId.make("thread:assistant");
-      const events: ReadonlyArray<OrchestrationV2DomainEvent> = [
+      const events: ReadonlyArray<ExecutionDomainEvent> = [
         thread(both, project),
         message(both, "both-assistant", "assistant", "needle from the answer", { minute: 3 }),
         message(both, "both-user-old", "user", "older needle question", { minute: 1 }),
@@ -737,7 +737,7 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
             checkpointId: null,
             contextHandoffId: null,
           },
-        }) satisfies OrchestrationV2DomainEvent;
+        }) satisfies ExecutionDomainEvent;
       const shown = (
         owner: ThreadId,
         id: string,
@@ -780,7 +780,7 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
                   creationSource: "web",
                 }),
           },
-        }) satisfies OrchestrationV2DomainEvent;
+        }) satisfies ExecutionDomainEvent;
       yield* createProject(project);
       yield* Effect.forEach(
         [

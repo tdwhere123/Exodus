@@ -8,14 +8,14 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
-  OrchestrationV2UserMessageInputIntent,
+  ExecutionProjectedTurnItem,
+  ExecutionRun,
+  ExecutionRunAttempt,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
+  ExecutionUserMessageInputIntent,
 } from "@exodus/contracts/execution";
-import { createOrchestrationV2TurnItemVisibility } from "@exodus/shared/orchestrationV2Timeline";
+import { createExecutionTurnItemVisibility } from "@exodus/shared/executionTimeline";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -46,29 +46,29 @@ export const conversationIndexExcludedTypes = (sql: SqlClient.SqlClient) =>
   sql.literal(`(${DEFERRED_WORK_ITEM_TYPES.map((type) => `'${type}'`).join(", ")})`);
 
 export type TimelineIndexItem = Pick<
-  OrchestrationV2TurnItem,
+  ExecutionTurnItem,
   "id" | "threadId" | "runId" | "nodeId" | "parentItemId" | "type" | "status" | "ordinal"
 > & {
-  readonly inputIntent?: Extract<OrchestrationV2TurnItem, { type: "user_message" }>["inputIntent"];
+  readonly inputIntent?: Extract<ExecutionTurnItem, { type: "user_message" }>["inputIntent"];
   readonly createdBy?: "user" | "agent" | "system";
   readonly messageId?: MessageId;
   readonly runStatus?: string | undefined;
   readonly attemptId?: string | null;
   readonly attemptStatus?: string | null;
   readonly persistentOutput?: boolean;
-  readonly deferredWork?: OrchestrationV2TurnItem["deferredWork"];
+  readonly deferredWork?: ExecutionTurnItem["deferredWork"];
 };
 
 export type TimelineIndexRow = {
   readonly sourceThreadId: ThreadId;
   readonly sourceItemId: TurnItemId;
-  readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
+  readonly visibility: ExecutionProjectedTurnItem["visibility"];
   readonly item: TimelineIndexItem;
-  readonly synthetic?: OrchestrationV2TurnItem;
+  readonly synthetic?: ExecutionTurnItem;
 };
 
 export type TimelineIndex = {
-  readonly records: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "attempts"> | null;
+  readonly records: Pick<ExecutionThreadProjection, "thread" | "runs" | "attempts"> | null;
   /** The thread and every fork source the index read. */
   readonly threadIds: ReadonlyArray<ThreadId>;
   readonly local: ReadonlyArray<TimelineIndexRow>;
@@ -80,7 +80,7 @@ export interface TimelineIndexDeps {
   readonly readThreadRecords: <K extends "runs" | "attempts">(
     threadId: ThreadId,
     fields: ReadonlyArray<K>,
-  ) => Effect.Effect<Pick<OrchestrationV2ThreadProjection, "thread" | K>, ProjectionStoreV2Error>;
+  ) => Effect.Effect<Pick<ExecutionThreadProjection, "thread" | K>, ProjectionStoreV2Error>;
   readonly findThreadLineage: (threadId: ThreadId) => Effect.Effect<
     {
       readonly id: ThreadId;
@@ -105,11 +105,11 @@ type TimelineIndexQueryRow = {
   readonly run_id: string | null;
   readonly node_id: string | null;
   readonly parent_item_id: string | null;
-  readonly type: OrchestrationV2TurnItem["type"];
+  readonly type: ExecutionTurnItem["type"];
   readonly input_intent: NonNullable<TimelineIndexItem["inputIntent"]> | null;
   readonly created_by: "user" | "agent" | "system" | null;
   readonly message_id: string | null;
-  readonly status: OrchestrationV2TurnItem["status"];
+  readonly status: ExecutionTurnItem["status"];
   readonly ordinal: number;
   readonly attempt_id: string | null;
   readonly attempt_status: string | null;
@@ -258,7 +258,7 @@ export function makeTimelineIndex(deps: TimelineIndexDeps) {
         }),
       );
       const local = items.map(localTimelineRow);
-      const isVisible = createOrchestrationV2TurnItemVisibility({
+      const isVisible = createExecutionTurnItemVisibility({
         runs,
         attempts: records?.attempts ?? [],
         items,
@@ -406,8 +406,8 @@ export interface VisibleThreadTurnEntry {
   readonly turnItemId: TurnItemId;
   readonly runId: RunId | null;
   readonly messageId: MessageId | null;
-  readonly itemType: OrchestrationV2TurnItem["type"];
-  readonly itemStatus: OrchestrationV2TurnItem["status"];
+  readonly itemType: ExecutionTurnItem["type"];
+  readonly itemStatus: ExecutionTurnItem["status"];
   readonly messageStreaming: boolean;
   readonly ordinal: number;
   readonly updatedAt: string;
@@ -417,14 +417,14 @@ export interface VisibleThreadTurnEntry {
 type MultiThreadRunRow = {
   readonly thread_id: string;
   readonly run_id: string;
-  readonly status: OrchestrationV2Run["status"];
+  readonly status: ExecutionRun["status"];
 };
 
 type MultiThreadAttemptRow = {
   readonly thread_id: string;
   readonly run_id: string;
   readonly root_node_id: string;
-  readonly status: OrchestrationV2RunAttempt["status"];
+  readonly status: ExecutionRunAttempt["status"];
 };
 
 type MultiThreadTurnItemRow = {
@@ -432,11 +432,11 @@ type MultiThreadTurnItemRow = {
   readonly turn_item_id: string;
   readonly run_id: string | null;
   readonly node_id: string | null;
-  readonly type: OrchestrationV2TurnItem["type"];
-  readonly status: OrchestrationV2TurnItem["status"];
+  readonly type: ExecutionTurnItem["type"];
+  readonly status: ExecutionTurnItem["status"];
   readonly ordinal: number;
   readonly updated_at: string;
-  readonly input_intent: OrchestrationV2UserMessageInputIntent | null;
+  readonly input_intent: ExecutionUserMessageInputIntent | null;
   readonly message_id: string | null;
   readonly message_streaming: number | null;
   readonly raw_timestamp: string;
@@ -457,16 +457,13 @@ function filterVisibleEntriesByThread(
   attemptRows: ReadonlyArray<MultiThreadAttemptRow>,
   itemRows: ReadonlyArray<MultiThreadTurnItemRow>,
 ): Array<VisibleThreadTurnEntry> {
-  const runsByThread = new Map<
-    string,
-    Array<{ id: RunId; status: OrchestrationV2Run["status"] }>
-  >();
+  const runsByThread = new Map<string, Array<{ id: RunId; status: ExecutionRun["status"] }>>();
   for (const row of runRows) {
     pushGrouped(runsByThread, row.thread_id, { id: RunId.make(row.run_id), status: row.status });
   }
   const attemptsByThread = new Map<
     string,
-    Array<{ runId: RunId; rootNodeId: NodeId; status: OrchestrationV2RunAttempt["status"] }>
+    Array<{ runId: RunId; rootNodeId: NodeId; status: ExecutionRunAttempt["status"] }>
   >();
   for (const row of attemptRows) {
     pushGrouped(attemptsByThread, row.thread_id, {
@@ -491,7 +488,7 @@ function filterVisibleEntriesByThread(
       nodeId: row.node_id === null ? null : NodeId.make(row.node_id),
       ...(row.input_intent === null ? {} : { inputIntent: row.input_intent }),
     }));
-    const isVisible = createOrchestrationV2TurnItemVisibility({
+    const isVisible = createExecutionTurnItemVisibility({
       runs: runsByThread.get(key) ?? [],
       attempts: attemptsByThread.get(key) ?? [],
       items: visibilityItems,

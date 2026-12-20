@@ -98,7 +98,7 @@ import {
   useComposerDraftSettings,
 } from "./use-composer-drafts";
 import { isClearComposerCommand, parseSideChatCommand } from "@exodus/shared/composerTrigger";
-import { orchestrationV2WorktreePending } from "@exodus/shared/orchestrationV2ThreadError";
+import { executionWorktreePending } from "@exodus/shared/executionThreadError";
 import {
   compactionBlocksSteering,
   resolveComposerDispatchMode,
@@ -832,7 +832,7 @@ export function useThreadComposerState(input: {
       return resolve(msg("Side chats start after the first message."));
     }
     if (
-      orchestrationV2WorktreePending(
+      executionWorktreePending(
         selectedThreadShell.worktreePath ?? null,
         selectedThreadProjection?.projection.runs ?? [],
       )

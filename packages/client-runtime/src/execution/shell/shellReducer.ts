@@ -1,13 +1,13 @@
 import { OrchestrationProjectShell, ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import {
-  OrchestrationV2ThreadShell,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ShellStreamItem,
+  ExecutionThreadShell,
+  type ExecutionShellSnapshot,
+  type ExecutionShellStreamItem,
 } from "@exodus/contracts/execution";
 import { RepositoryIdentity } from "@exodus/contracts/host";
 import * as Schema from "effect/Schema";
 
-const sameThreadShell = Schema.toEquivalence(OrchestrationV2ThreadShell);
+const sameThreadShell = Schema.toEquivalence(ExecutionThreadShell);
 const sameProjectShell = Schema.toEquivalence(OrchestrationProjectShell);
 const sameLinks = Schema.toEquivalence(Schema.UndefinedOr(Schema.Array(ThreadPullRequestLink)));
 const sameRepositoryIdentity = Schema.toEquivalence(
@@ -15,8 +15,8 @@ const sameRepositoryIdentity = Schema.toEquivalence(
 );
 
 export function sameThreadPullRequests(
-  left: OrchestrationV2ThreadShell["pullRequests"],
-  right: OrchestrationV2ThreadShell["pullRequests"],
+  left: ExecutionThreadShell["pullRequests"],
+  right: ExecutionThreadShell["pullRequests"],
 ): boolean {
   return left === right || sameLinks(left, right);
 }
@@ -26,9 +26,9 @@ export function sameThreadPullRequests(
  * them; such a row keeps its links until they fill in.
  */
 export function reuseUnchangedThreadShells(
-  previous: OrchestrationV2ShellSnapshot | null,
-  next: OrchestrationV2ShellSnapshot,
-): OrchestrationV2ShellSnapshot {
+  previous: ExecutionShellSnapshot | null,
+  next: ExecutionShellSnapshot,
+): ExecutionShellSnapshot {
   if (previous === null || previous.threads.length === 0) return next;
   const previousById = new Map(previous.threads.map((thread) => [thread.id, thread] as const));
   let changed = false;
@@ -79,10 +79,10 @@ export interface MergeShellSnapshotOptions {
 }
 
 export function mergeShellSnapshotProjects(
-  previous: OrchestrationV2ShellSnapshot | null | undefined,
-  next: OrchestrationV2ShellSnapshot,
+  previous: ExecutionShellSnapshot | null | undefined,
+  next: ExecutionShellSnapshot,
   options?: MergeShellSnapshotOptions,
-): OrchestrationV2ShellSnapshot {
+): ExecutionShellSnapshot {
   if (previous === null || previous === undefined) {
     return next;
   }
@@ -166,16 +166,13 @@ function batchRows<T extends { readonly id: unknown }>(rows: ReadonlyArray<T>, s
   };
 }
 
-export type ShellStreamEvent = Extract<
-  OrchestrationV2ShellStreamItem,
-  { readonly sequence: number }
->;
+export type ShellStreamEvent = Extract<ExecutionShellStreamItem, { readonly sequence: number }>;
 
 /** Apply ordered deltas with one index and at most one new array per collection. */
 export function applyShellStreamEvents(
-  snapshot: OrchestrationV2ShellSnapshot,
+  snapshot: ExecutionShellSnapshot,
   events: ReadonlyArray<ShellStreamEvent>,
-): OrchestrationV2ShellSnapshot {
+): ExecutionShellSnapshot {
   const projects = batchRows(snapshot.projects, events.length === 1);
   const threads = batchRows(snapshot.threads, events.length === 1);
   let sequence = snapshot.snapshotSequence;

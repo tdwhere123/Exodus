@@ -19,15 +19,15 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import {
-  OrchestrationV2AppThreadJson,
-  OrchestrationV2ConversationMessageJson,
-  OrchestrationV2RunJson,
-  OrchestrationV2RuntimeRequestJson,
-  OrchestrationV2TurnItemJson,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2Run,
-  type OrchestrationV2RuntimeRequest,
+  ExecutionAppThreadJson,
+  ExecutionConversationMessageJson,
+  ExecutionRunJson,
+  ExecutionRuntimeRequestJson,
+  ExecutionTurnItemJson,
+  type ExecutionAppThread,
+  type ExecutionConversationMessage,
+  type ExecutionRun,
+  type ExecutionRuntimeRequest,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -42,15 +42,15 @@ export const FIXTURE_PRIMARY_THREAD_ID = "remote-command-center";
 const PI_INSTANCE = ProviderInstanceId.make("pi");
 const PI_MODEL = { instanceId: PI_INSTANCE, model: "default" };
 const MODEL_SELECTION = JSON.stringify({ instanceId: "pi", model: "default" });
-const encodeThreadPayload = Schema.encodeSync(Schema.fromJsonString(OrchestrationV2AppThreadJson));
-const encodeRunPayload = Schema.encodeSync(Schema.fromJsonString(OrchestrationV2RunJson));
+const encodeThreadPayload = Schema.encodeSync(Schema.fromJsonString(ExecutionAppThreadJson));
+const encodeRunPayload = Schema.encodeSync(Schema.fromJsonString(ExecutionRunJson));
 const encodeMessagePayload = Schema.encodeSync(
-  Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
+  Schema.fromJsonString(ExecutionConversationMessageJson),
 );
 const encodeRuntimeRequestPayload = Schema.encodeSync(
-  Schema.fromJsonString(OrchestrationV2RuntimeRequestJson),
+  Schema.fromJsonString(ExecutionRuntimeRequestJson),
 );
-const encodeTurnItemPayload = Schema.encodeSync(Schema.fromJsonString(OrchestrationV2TurnItemJson));
+const encodeTurnItemPayload = Schema.encodeSync(Schema.fromJsonString(ExecutionTurnItemJson));
 const PROJECT_SCRIPTS = JSON.stringify([
   {
     id: "dev",
@@ -235,7 +235,7 @@ function utc(iso: string): DateTime.Utc {
   return DateTime.makeUnsafe(iso);
 }
 
-type FixtureTurnItem = OrchestrationV2TurnItemJson;
+type FixtureTurnItem = ExecutionTurnItemJson;
 
 function turnItemBase(
   threadId: ThreadId,
@@ -290,10 +290,10 @@ function insertThread(
     thread.snoozeMinutes === undefined
       ? null
       : minutesBefore(now, Math.max(1, Math.floor(thread.minutesAgo / 2)));
-  const runStatus: OrchestrationV2Run["status"] =
+  const runStatus: ExecutionRun["status"] =
     thread.state === "working" ? "running" : thread.state === "approval" ? "waiting" : "completed";
   const runCompletedAt = runStatus === "completed" ? updatedAt : null;
-  const payload: OrchestrationV2AppThread = {
+  const payload: ExecutionAppThread = {
     createdBy: "user",
     creationSource: "mobile",
     id: threadId,
@@ -326,7 +326,7 @@ function insertThread(
     .prepare(`INSERT INTO exodus_threads (thread_id, payload_json) VALUES (?, ?)`)
     .run(thread.id, encodeThreadPayload(payload));
 
-  const run: OrchestrationV2Run = {
+  const run: ExecutionRun = {
     id: runId,
     threadId,
     ordinal: 1,
@@ -364,7 +364,7 @@ function insertThread(
     );
 
   const insertMessage = (
-    message: OrchestrationV2ConversationMessage,
+    message: ExecutionConversationMessage,
     createdIso: string,
     updatedIso: string,
   ) => {
@@ -462,7 +462,7 @@ function insertThread(
   }
   if (thread.state === "approval") {
     const requestId = RuntimeRequestId.make(`${thread.id}-approval`);
-    const runtimeRequest: OrchestrationV2RuntimeRequest = {
+    const runtimeRequest: ExecutionRuntimeRequest = {
       id: requestId,
       nodeId,
       providerTurnId: null,

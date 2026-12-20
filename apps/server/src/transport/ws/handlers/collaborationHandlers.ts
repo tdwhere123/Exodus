@@ -130,11 +130,11 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
     [WS_METHODS.peerLinksUnlink]: ({ environmentId }) => peerLinks.unlink(environmentId),
     [WS_METHODS.peerLinksSubscribeThread]: (input) => peerThreadRelay.subscribe(input),
     [WS_METHODS.peerLinksThreadHistoryPage]: (input) =>
-      Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+      Effect.annotateCurrentSpan({ "execution.thread_id": input.threadId }).pipe(
         Effect.andThen(peerThreadRelay.historyPage(input)),
       ),
     [WS_METHODS.peerLinksThreadItem]: (input) =>
-      Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+      Effect.annotateCurrentSpan({ "execution.thread_id": input.threadId }).pipe(
         Effect.andThen(peerThreadRelay.item(input)),
       ),
     [WS_METHODS.peerLinksPairClient]: (input) =>
@@ -142,7 +142,7 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
     [WS_METHODS.peerLinksPairLink]: (input) =>
       peerClientPairing.requestForLink(input, deps.currentSession),
     [WS_METHODS.peerLinksAnswerRequest]: (input) =>
-      Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+      Effect.annotateCurrentSpan({ "execution.thread_id": input.threadId }).pipe(
         Effect.andThen(peerLinkRequests.answer(input)),
       ),
     [WS_METHODS.pullRequestsList]: (input) => pullRequestCoordinator.list(input),

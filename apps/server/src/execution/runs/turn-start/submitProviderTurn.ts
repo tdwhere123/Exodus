@@ -1,5 +1,5 @@
 import { CommandId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ContextHandoff } from "@exodus/contracts/execution";
+import type { ExecutionContextHandoff } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
@@ -106,7 +106,7 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
     | "runningRootNode"
   >) {
   const persistHandoff = Effect.fn("ProviderTurnStartService.persist")(function* (
-    handoff: OrchestrationV2ContextHandoff,
+    handoff: ExecutionContextHandoff,
   ) {
     const updatedAt = yield* DateTime.now;
     yield* eventSink.write({
@@ -125,7 +125,7 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
       ],
     });
   });
-  let inlineDeliveredHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff> = [];
+  let inlineDeliveredHandoffs: ReadonlyArray<ExecutionContextHandoff> = [];
   let promptDroppedOnTerminal = false;
   const inlineDeliveryLock = yield* Semaphore.make(1);
   const retryHandoffIds = new Set(retryHandoff.handoffs.map((handoff) => handoff.id));

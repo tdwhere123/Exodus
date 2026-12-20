@@ -4,10 +4,7 @@ import type {
   PullRequestSummary,
   ThreadLinkedPullRequest,
 } from "@exodus/contracts/workspace";
-import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ThreadShell,
-} from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent, ExecutionThreadShell } from "@exodus/contracts/execution";
 import { makeDrainableWorker } from "@exodus/shared/DrainableWorker";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -144,10 +141,10 @@ export const make = Effect.gen(function* () {
   let dueController: DueSweepController | null = null;
   let didInitialBackfill = false;
 
-  const finishBackfill = (threads: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "id">>) => {
+  const finishBackfill = (threads: ReadonlyArray<Pick<ExecutionThreadShell, "id">>) => {
     for (const thread of threads) pendingBackfill.delete(thread.id);
   };
-  const failBackfill = (threads: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "id">>) => {
+  const failBackfill = (threads: ReadonlyArray<Pick<ExecutionThreadShell, "id">>) => {
     for (const thread of threads) {
       const remaining = pendingBackfill.get(thread.id);
       if (remaining === undefined) continue;
@@ -168,7 +165,7 @@ export const make = Effect.gen(function* () {
     "ThreadPullRequestServiceV2.linkRepositoryPullRequests",
   )(function* (
     thread: Pick<
-      OrchestrationV2ThreadShell,
+      ExecutionThreadShell,
       "id" | "worktreePath" | "branch" | "archivedAt" | "pullRequests" | "linkedPullRequest"
     >,
     project: OrchestrationProjectShell,
@@ -612,7 +609,7 @@ export const make = Effect.gen(function* () {
   // most once per 10s, the cadence clients used to poll at.
   const linkedThreadReorders = yield* Queue.dropping<void>(1);
 
-  const notifyLinkedThreads = (event: OrchestrationV2DomainEvent) => {
+  const notifyLinkedThreads = (event: ExecutionDomainEvent) => {
     switch (linkedThreadsChange(event)) {
       case "changed":
         return pullRequests.notifyLinkedThreadsChanged;
@@ -623,10 +620,10 @@ export const make = Effect.gen(function* () {
     }
   };
 
-  const processEvent = (event: OrchestrationV2DomainEvent) =>
+  const processEvent = (event: ExecutionDomainEvent) =>
     Effect.andThen(notifyLinkedThreads(event), refreshForEvent(event));
 
-  const refreshForEvent = (event: OrchestrationV2DomainEvent) => {
+  const refreshForEvent = (event: ExecutionDomainEvent) => {
     switch (event.type) {
       case "thread.created":
       case "thread.unarchived":

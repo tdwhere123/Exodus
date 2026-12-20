@@ -3,7 +3,7 @@ import {
   QueueRecoveryWrites,
 } from "../../../src/execution/kernel/writeAuthority.ts";
 import { ThreadRetentionWrites } from "../../../src/execution/commands/thread/retention/ThreadRetention.ts";
-import { createOrchestrationV2TurnItemVisibility } from "@exodus/shared/orchestrationV2Timeline";
+import { createExecutionTurnItemVisibility } from "@exodus/shared/executionTimeline";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -14,7 +14,7 @@ import {
   ProviderTurnId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { ModelSelection, OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ModelSelection, ExecutionRun } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as TestClock from "effect/testing/TestClock";
@@ -95,8 +95,8 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           creationSource: "web",
         });
         const [source, queued] = (yield* projectionReads.getThreadProjection(threadId)).runs as [
-          OrchestrationV2Run,
-          OrchestrationV2Run,
+          ExecutionRun,
+          ExecutionRun,
         ];
         // Keep this row held while the thread's last run ends.
         yield* events.write({
@@ -865,7 +865,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           yield* orchestrator(retry);
         }
         const resumed = yield* projectionReads.getThreadProjection(threadId);
-        const visible = createOrchestrationV2TurnItemVisibility({
+        const visible = createExecutionTurnItemVisibility({
           runs: resumed.runs,
           attempts: resumed.attempts,
           items: resumed.turnItems,

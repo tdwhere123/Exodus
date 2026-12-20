@@ -1,14 +1,14 @@
 import { reserveProviderSession } from "../../kernel/queue/providerStart.ts";
 import {
-  orchestrationV2RunWorkStartedAt,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
+  executionRunWorkStartedAt,
+  type ExecutionAppThread,
+  type ExecutionConversationMessage,
+  type ExecutionDomainEvent,
+  type ExecutionProviderThread,
+  type ExecutionRun,
+  type ExecutionServerCommand,
+  type ExecutionSubagent,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
@@ -38,17 +38,14 @@ import type { QueuedRunClaim } from "./queuedRunRecovery.ts";
  * Auto-drained agent messages continue active work; explicit queue starts reset it.
  */
 function wakeWorkStartedAt(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "subagents">,
-  trigger: Pick<
-    OrchestrationV2ConversationMessage,
-    "createdBy" | "creationSource" | "senderThreadId"
-  > & {
+  projection: Pick<ExecutionThreadProjection, "runs" | "subagents">,
+  trigger: Pick<ExecutionConversationMessage, "createdBy" | "creationSource" | "senderThreadId"> & {
     readonly notification?: unknown;
     readonly delegatedCompletion?: unknown;
     readonly restartContinuationOfRunId?: RunId | undefined;
   },
   delivery: "immediate" | "automatic-queue" | "explicit-queue" = "immediate",
-): Pick<OrchestrationV2Run, "workStartedAt"> {
+): Pick<ExecutionRun, "workStartedAt"> {
   if (
     trigger.notification === undefined &&
     trigger.delegatedCompletion === undefined &&
@@ -73,13 +70,13 @@ function wakeWorkStartedAt(
       (left, right) =>
         DateTime.Order(right.startedAt, left.startedAt) || right.run.ordinal - left.run.ordinal,
     )[0]?.run;
-  return previous === undefined ? {} : { workStartedAt: orchestrationV2RunWorkStartedAt(previous) };
+  return previous === undefined ? {} : { workStartedAt: executionRunWorkStartedAt(previous) };
 }
 
 /** The driver when this provider runs `/goal` natively, else undefined. */
 const makeGoalDriverFor = (providerAdapters: ProviderAdapterRegistryV2["Service"]) =>
   Effect.fn("Orchestrator.goalDriverFor")(function* (
-    command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
+    command: Pick<ExecutionServerCommand, "commandId" | "type">,
     providerInstanceId: ProviderInstanceId,
   ) {
     const adapter = yield* providerAdapters.get(providerInstanceId).pipe(mapDispatchError(command));
@@ -93,8 +90,8 @@ const makeNotificationTasksReader =
   (projectionStore: ProjectionStoreV2["Service"]) =>
   (
     threadId: ThreadId,
-    message: Pick<OrchestrationV2ConversationMessage, "delegatedCompletion">,
-    loaded: ReadonlyArray<OrchestrationV2Subagent>,
+    message: Pick<ExecutionConversationMessage, "delegatedCompletion">,
+    loaded: ReadonlyArray<ExecutionSubagent>,
   ) =>
     message.delegatedCompletion === undefined
       ? Effect.succeed(loaded)
@@ -120,7 +117,7 @@ function makeHandoffItemReaders(projectionStore: ProjectionStoreV2["Service"]) {
         Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })),
       );
 
-  const readInheritedItems = (thread: OrchestrationV2AppThread) =>
+  const readInheritedItems = (thread: ExecutionAppThread) =>
     readInheritedHandoffItems(projectionStore, thread).pipe(
       Effect.mapError((cause) => new OrchestratorProjectionError({ threadId: thread.id, cause })),
     );
@@ -278,7 +275,7 @@ export function makeQueuedRunContext({
       releasing: switchPlan?.releaseProviderSessionIds,
     }).pipe(mapStartError);
     const { handoffIds } = queuedProviderThread;
-    const providerThread: OrchestrationV2ProviderThread = {
+    const providerThread: ExecutionProviderThread = {
       ...queuedProviderThread,
       providerSessionId,
       status: queuedProviderThread.status === "error" ? "error" : "not_loaded",
@@ -293,7 +290,7 @@ export function makeQueuedRunContext({
       providerInstanceId: queuedRun.providerInstanceId,
       occurredAt: now,
     };
-    const contextEvents: Array<Omit<OrchestrationV2DomainEvent, "id">> = [];
+    const contextEvents: Array<Omit<ExecutionDomainEvent, "id">> = [];
     if (handoff !== null && transferId !== null && latestHandoffRun !== undefined) {
       contextEvents.push(
         {

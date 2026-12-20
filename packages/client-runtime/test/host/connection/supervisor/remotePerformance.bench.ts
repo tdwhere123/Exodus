@@ -1,8 +1,5 @@
 import { EnvironmentId, EventId, MessageId } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ThreadProjection,
-} from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent, ExecutionThreadProjection } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -13,12 +10,12 @@ import { PrimaryConnectionTarget } from "../../../../src/host/connection/model/m
 import { fetchRemoteEnvironmentDescriptor } from "../../../../src/host/connection/descriptor.ts";
 import type { RemoteEnvironmentRequestError } from "../../../../src/transport/rpc/http.ts";
 import { fetchEnvironmentBoundedThreadSnapshot } from "../../../../src/execution/projection/thread/boundedThreadSnapshotHttp.ts";
-import { applyOrchestrationV2ProjectionEvent } from "../../../../src/execution/projection/threadReducer.ts";
-import { v2Projection, v2Now } from "../../../testkit/orchestrationV2TestFixtures.ts";
+import { applyExecutionProjectionEvent } from "../../../../src/execution/projection/threadReducer.ts";
+import { v2Projection, v2Now } from "../../../testkit/executionTestFixtures.ts";
 
 const timestamp = "2026-09-01T00:00:00.000Z";
 const runOptions = { warmupTime: 1_000, time: 1_500 };
-const thread: OrchestrationV2ThreadProjection = {
+const thread: ExecutionThreadProjection = {
   ...v2Projection,
   messages: Array.from({ length: 100 }, (_, index) => ({
     id: MessageId.make(`message-${index}`),
@@ -101,7 +98,7 @@ describe("remote HTTP processing with an in-memory transport", () => {
   }
 });
 
-const delta: Extract<OrchestrationV2DomainEvent, { type: "message.updated" }> = {
+const delta: Extract<ExecutionDomainEvent, { type: "message.updated" }> = {
   id: EventId.make("delta"),
   type: "message.updated",
   threadId: thread.thread.id,
@@ -125,10 +122,10 @@ describe("remote message replay", () => {
     const name = `apply 200 message updates to ${count} loaded messages`;
     test(name, async ({ bench }) => {
       await bench(name, () => {
-        let current: OrchestrationV2ThreadProjection = loaded;
+        let current: ExecutionThreadProjection = loaded;
         for (let index = 0; index < 200; index += 1) {
           current =
-            applyOrchestrationV2ProjectionEvent(current, {
+            applyExecutionProjectionEvent(current, {
               ...event,
               payload: { ...event.payload, text: ` next ${index}` },
             }) ?? current;

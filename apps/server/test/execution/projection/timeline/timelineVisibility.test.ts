@@ -14,12 +14,12 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type {
   ModelSelection,
-  OrchestrationV2AppThread,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionAppThread,
+  ExecutionConversationMessage,
+  ExecutionRun,
+  ExecutionRunAttempt,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
@@ -46,10 +46,7 @@ const modelSelection: ModelSelection = {
   model: "gpt-5.4",
 };
 
-function makeThread(
-  id: string,
-  overrides: Partial<OrchestrationV2AppThread> = {},
-): OrchestrationV2AppThread {
+function makeThread(id: string, overrides: Partial<ExecutionAppThread> = {}): ExecutionAppThread {
   const threadId = ThreadId.make(id);
   return {
     createdBy: "user",
@@ -85,8 +82,8 @@ function makeRun(
   threadId: ThreadId,
   id: string,
   ordinal: number,
-  overrides: Partial<OrchestrationV2Run> = {},
-): OrchestrationV2Run {
+  overrides: Partial<ExecutionRun> = {},
+): ExecutionRun {
   return {
     id: RunId.make(id),
     threadId,
@@ -112,8 +109,8 @@ function makeUserItem(
   id: string,
   runId: RunId | null,
   ordinal: number,
-  overrides: Partial<Extract<OrchestrationV2TurnItem, { type: "user_message" }>> = {},
-): Extract<OrchestrationV2TurnItem, { type: "user_message" }> {
+  overrides: Partial<Extract<ExecutionTurnItem, { type: "user_message" }>> = {},
+): Extract<ExecutionTurnItem, { type: "user_message" }> {
   return {
     id: TurnItemId.make(id),
     threadId,
@@ -141,9 +138,9 @@ function makeUserItem(
 }
 
 function makeEmptyProjection(
-  thread: OrchestrationV2AppThread,
-  overrides: Partial<OrchestrationV2ThreadProjection> = {},
-): OrchestrationV2ThreadProjection {
+  thread: ExecutionAppThread,
+  overrides: Partial<ExecutionThreadProjection> = {},
+): ExecutionThreadProjection {
   return {
     thread,
     runs: [],
@@ -182,11 +179,11 @@ describe("timelineVisibility", () => {
       streaming: false,
       createdAt: t0,
       updatedAt: t0,
-    } satisfies OrchestrationV2ConversationMessage;
+    } satisfies ExecutionConversationMessage;
     const mB = { ...mA, id: MessageId.make("msg:a"), text: "a", createdAt: t2, updatedAt: t2 };
     const mC = { ...mA, id: MessageId.make("msg:c"), text: "c", createdAt: t1, updatedAt: t1 };
 
-    const items: Array<OrchestrationV2TurnItem> = [
+    const items: Array<ExecutionTurnItem> = [
       makeUserItem(threadId, "item:1", null, 1, { messageId: mB.id }),
       makeUserItem(threadId, "item:2", null, 5, { messageId: mB.id }),
     ];
@@ -203,7 +200,7 @@ describe("timelineVisibility", () => {
     const completedRun = makeRun(thread.id, "run:1", 1);
     const queuedRun = makeRun(thread.id, "run:2", 2, { status: "queued", completedAt: null });
     const rolledBackRun = makeRun(thread.id, "run:3", 3, { status: "rolled_back" });
-    const attemptSuperseded: OrchestrationV2RunAttempt = {
+    const attemptSuperseded: ExecutionRunAttempt = {
       id: RunAttemptId.make("attempt:1"),
       runId: completedRun.id,
       attemptOrdinal: 1,
@@ -222,7 +219,7 @@ describe("timelineVisibility", () => {
       inputIntent: "queued_turn",
     });
     const rolledBackItem = makeUserItem(thread.id, "item:rewound", rolledBackRun.id, 2);
-    const hiddenInterruptResult: OrchestrationV2TurnItem = {
+    const hiddenInterruptResult: ExecutionTurnItem = {
       id: TurnItemId.make("item:interrupt-result"),
       threadId: thread.id,
       runId: completedRun.id,
@@ -355,7 +352,7 @@ describe("timelineVisibility", () => {
       forkedFrom: { type: "run", threadId: sourceId, runId },
     });
     const handoffId = ContextHandoffId.make("handoff:1");
-    const transfer: OrchestrationV2ThreadProjection["contextTransfers"][number] = {
+    const transfer: ExecutionThreadProjection["contextTransfers"][number] = {
       id: ContextTransferId.make("transfer:1"),
       type: "fork",
       sourceThreadId: sourceId,
@@ -396,7 +393,7 @@ describe("timelineVisibility", () => {
             history: {
               messages: [{ role: "user", text: "hi" }],
             },
-          } as unknown as OrchestrationV2ThreadProjection["contextHandoffs"][number],
+          } as unknown as ExecutionThreadProjection["contextHandoffs"][number],
         ],
       }),
     );

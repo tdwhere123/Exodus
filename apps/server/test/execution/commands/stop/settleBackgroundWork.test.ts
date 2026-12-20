@@ -7,10 +7,7 @@ import {
   ProviderThreadId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ServerCommand,
-} from "@exodus/contracts/execution";
+import type { ExecutionProviderThread, ExecutionServerCommand } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
@@ -30,12 +27,9 @@ const command = {
   threadId,
   providerThreadId,
   providerTurnId: undefined,
-} as unknown as Extract<
-  OrchestrationV2ServerCommand,
-  { readonly type: "thread.background-work.settle" }
->;
+} as unknown as Extract<ExecutionServerCommand, { readonly type: "thread.background-work.settle" }>;
 
-const providerThread: OrchestrationV2ProviderThread = {
+const providerThread: ExecutionProviderThread = {
   id: providerThreadId,
   driver,
   providerInstanceId: instanceId,

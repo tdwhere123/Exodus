@@ -1,4 +1,4 @@
-import type { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
+import type { ExecutionRuntimeRequest } from "@exodus/contracts/execution";
 import type {
   DomainProjectionSnapshot,
   DomainProjectionStreamItem,
@@ -27,11 +27,11 @@ export function applyStreamDeltaAfterSnapshot(
   return state.cursor === null ? state : applyDomainProjectionStreamItem(state, delta);
 }
 
-export function isRuntimeRequestExpiredAfterRestart(request: OrchestrationV2RuntimeRequest) {
+export function isRuntimeRequestExpiredAfterRestart(request: ExecutionRuntimeRequest) {
   return request.status === "expired";
 }
 
-export function selectExpiredApprovals(requests: ReadonlyArray<OrchestrationV2RuntimeRequest>) {
+export function selectExpiredApprovals(requests: ReadonlyArray<ExecutionRuntimeRequest>) {
   return requests.filter(
     (request) =>
       request.kind !== "dynamic_tool_call" &&

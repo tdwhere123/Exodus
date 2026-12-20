@@ -1,6 +1,6 @@
-import type { OrchestrationV2Run, OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionRun, ExecutionTurnItem } from "@exodus/contracts/execution";
 import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
-import { runRanAfter } from "@exodus/shared/orchestrationV2ThreadError";
+import { runRanAfter } from "@exodus/shared/executionThreadError";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
@@ -188,7 +188,7 @@ export function makeCanonicalRecordQueries(deps: {
    */
   const commandTurnItems = Effect.fn("ProjectionStore.commandTurnItems")(function* (
     threadId: ThreadId,
-    runs: ReadonlyArray<OrchestrationV2Run>,
+    runs: ReadonlyArray<ExecutionRun>,
     recentRunIds: ReadonlyArray<RunId>,
   ) {
     const errors = yield* sql<PayloadRow>`
@@ -209,7 +209,7 @@ export function makeCanonicalRecordQueries(deps: {
     for (const run of runs) if (run.freshContext === true) read.add(run.id);
     const prompts = yield* readPrompts([...read]);
     const shownMessageIds = new Set<string>();
-    const showPrompts = (items: ReadonlyArray<OrchestrationV2TurnItem>) => {
+    const showPrompts = (items: ReadonlyArray<ExecutionTurnItem>) => {
       for (const item of items) {
         if (item.type === "user_message" && isShownUserMessageItem(item)) {
           shownMessageIds.add(item.messageId);

@@ -1,16 +1,16 @@
 import { TurnItemId, type RunId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionAppThread,
+  ExecutionConversationMessage,
+  ExecutionProjectedTurnItem,
+  ExecutionRun,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
-import { createOrchestrationV2TurnItemVisibility } from "@exodus/shared/orchestrationV2Timeline";
+import { createExecutionTurnItemVisibility } from "@exodus/shared/executionTimeline";
 import * as DateTime from "effect/DateTime";
 
-function messageIdForTurnItem(item: OrchestrationV2TurnItem): string | null {
+function messageIdForTurnItem(item: ExecutionTurnItem): string | null {
   switch (item.type) {
     case "user_message":
     case "assistant_message":
@@ -21,10 +21,10 @@ function messageIdForTurnItem(item: OrchestrationV2TurnItem): string | null {
 }
 
 export function sortMessagesByTurnItemOrder(
-  messages: ReadonlyArray<OrchestrationV2ConversationMessage>,
-  turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
+  messages: ReadonlyArray<ExecutionConversationMessage>,
+  turnItems: ReadonlyArray<ExecutionTurnItem>,
   messageOrdinals = new Map<string, number>(),
-): Array<OrchestrationV2ConversationMessage> {
+): Array<ExecutionConversationMessage> {
   for (const turnItem of turnItems) {
     const messageId = messageIdForTurnItem(turnItem);
     if (messageId === null) {
@@ -54,9 +54,9 @@ export function sortMessagesByTurnItemOrder(
 }
 
 export function activeLocalTurnItems(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "attempts" | "turnItems">,
-): Array<OrchestrationV2ProjectedTurnItem> {
-  const isVisible = createOrchestrationV2TurnItemVisibility({
+  projection: Pick<ExecutionThreadProjection, "runs" | "attempts" | "turnItems">,
+): Array<ExecutionProjectedTurnItem> {
+  const isVisible = createExecutionTurnItemVisibility({
     runs: projection.runs,
     attempts: projection.attempts,
     items: projection.turnItems,
@@ -71,8 +71,8 @@ export function activeLocalTurnItems(
 }
 
 function inheritedVisibleTurnItemsFromLocalItems(
-  items: ReadonlyArray<OrchestrationV2TurnItem>,
-): Array<Omit<OrchestrationV2ProjectedTurnItem, "position">> {
+  items: ReadonlyArray<ExecutionTurnItem>,
+): Array<Omit<ExecutionProjectedTurnItem, "position">> {
   return items.map((item) => ({
     visibility: "inherited" as const,
     sourceThreadId: item.threadId,
@@ -82,8 +82,8 @@ function inheritedVisibleTurnItemsFromLocalItems(
 }
 
 export function withLocalVisibleTurnItems(
-  projection: OrchestrationV2ThreadProjection,
-): OrchestrationV2ThreadProjection {
+  projection: ExecutionThreadProjection,
+): ExecutionThreadProjection {
   return {
     ...projection,
     visibleTurnItems: activeLocalTurnItems(projection),
@@ -91,17 +91,17 @@ export function withLocalVisibleTurnItems(
 }
 
 function renumberVisibleTurnItems(
-  rows: ReadonlyArray<Omit<OrchestrationV2ProjectedTurnItem, "position">>,
+  rows: ReadonlyArray<Omit<ExecutionProjectedTurnItem, "position">>,
   offset = 0,
-): Array<OrchestrationV2ProjectedTurnItem> {
+): Array<ExecutionProjectedTurnItem> {
   return rows.map((row, position) => ({ ...row, position: position + offset }));
 }
 
 export function makeForkMarkerTurnItem(input: {
-  readonly targetProjection: Pick<OrchestrationV2ThreadProjection, "thread">;
+  readonly targetProjection: Pick<ExecutionThreadProjection, "thread">;
   readonly sourceThreadId: ThreadId;
-  readonly sourceRunId: NonNullable<OrchestrationV2TurnItem["runId"]>;
-}): Extract<OrchestrationV2TurnItem, { type: "fork" }> {
+  readonly sourceRunId: NonNullable<ExecutionTurnItem["runId"]>;
+}): Extract<ExecutionTurnItem, { type: "fork" }> {
   const createdAt = input.targetProjection.thread.createdAt;
   return {
     id: TurnItemId.make(`turn-item:fork:${input.targetProjection.thread.id}`),
@@ -124,8 +124,8 @@ export function makeForkMarkerTurnItem(input: {
 }
 
 export function isTurnItemAtOrBeforeRun(input: {
-  readonly itemRunId: OrchestrationV2TurnItem["runId"];
-  readonly runOrdinalById: ReadonlyMap<NonNullable<OrchestrationV2TurnItem["runId"]>, number>;
+  readonly itemRunId: ExecutionTurnItem["runId"];
+  readonly runOrdinalById: ReadonlyMap<NonNullable<ExecutionTurnItem["runId"]>, number>;
   readonly sourceRunOrdinal: number;
 }): boolean {
   if (input.itemRunId === null) {
@@ -138,14 +138,14 @@ export function isTurnItemAtOrBeforeRun(input: {
 // Run ordinals enforce the fork cutoff; this keeps later rollbacks from hiding
 // inherited history while retaining cancellation evidence for undelivered input.
 export function createInheritedTurnItemVisibility(
-  source: Parameters<typeof createOrchestrationV2TurnItemVisibility>[0],
+  source: Parameters<typeof createExecutionTurnItemVisibility>[0],
 ) {
   const cancelledRunIds = new Set(
     source.attempts
       .filter((attempt) => attempt.status === "cancelled")
       .map((attempt) => attempt.runId),
   );
-  return createOrchestrationV2TurnItemVisibility({
+  return createExecutionTurnItemVisibility({
     ...source,
     runs: source.runs.flatMap((run) =>
       run.status !== "rolled_back"
@@ -158,7 +158,7 @@ export function createInheritedTurnItemVisibility(
 }
 
 // Rollback stamps completedAt; a fork made after the rewind never received that run.
-function runRolledBackAt(run: Pick<OrchestrationV2Run, "status" | "completedAt">) {
+function runRolledBackAt(run: Pick<ExecutionRun, "status" | "completedAt">) {
   return run.status === "rolled_back" ? run.completedAt : null;
 }
 
@@ -170,7 +170,7 @@ export function isRolledBackBeforeFork(
 }
 
 export function forkInheritedRunOrdinals(
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: ReadonlyArray<ExecutionRun>,
   forkCreatedAt: DateTime.Utc,
 ): Map<RunId, number> {
   return new Map(
@@ -181,10 +181,10 @@ export function forkInheritedRunOrdinals(
 }
 
 function visibleTurnItemsThroughRun(input: {
-  readonly sourceProjection: OrchestrationV2ThreadProjection;
-  readonly sourceRunId: NonNullable<OrchestrationV2TurnItem["runId"]>;
+  readonly sourceProjection: ExecutionThreadProjection;
+  readonly sourceRunId: NonNullable<ExecutionTurnItem["runId"]>;
   readonly forkCreatedAt: DateTime.Utc;
-}): Array<Omit<OrchestrationV2ProjectedTurnItem, "position">> {
+}): Array<Omit<ExecutionProjectedTurnItem, "position">> {
   const sourceRun = input.sourceProjection.runs.find((run) => run.id === input.sourceRunId);
   if (sourceRun === undefined) {
     return [];
@@ -222,17 +222,17 @@ function visibleTurnItemsThroughRun(input: {
 }
 
 // Side chats show only their own rows; the fork transfer carries the parent's context to the model.
-export function inheritedRunFork(thread: Pick<OrchestrationV2AppThread, "forkedFrom" | "lineage">) {
+export function inheritedRunFork(thread: Pick<ExecutionAppThread, "forkedFrom" | "lineage">) {
   return thread.forkedFrom?.type === "run" && thread.lineage.sideChat !== true
     ? thread.forkedFrom
     : null;
 }
 
 export function buildVisibleTurnItems(input: {
-  readonly projection: OrchestrationV2ThreadProjection;
-  readonly sourceProjection: OrchestrationV2ThreadProjection | null;
+  readonly projection: ExecutionThreadProjection;
+  readonly sourceProjection: ExecutionThreadProjection | null;
   readonly inheritedRowCount?: number;
-}): Array<OrchestrationV2ProjectedTurnItem> {
+}): Array<ExecutionProjectedTurnItem> {
   const forkedFrom = inheritedRunFork(input.projection.thread);
   if (
     forkedFrom === null ||
@@ -282,7 +282,7 @@ export function inheritsForkConversation({
   thread,
   contextTransfers,
   contextHandoffs,
-}: Pick<OrchestrationV2ThreadProjection, "thread" | "contextTransfers" | "contextHandoffs">) {
+}: Pick<ExecutionThreadProjection, "thread" | "contextTransfers" | "contextHandoffs">) {
   if (thread.forkedFrom?.type !== "run") return false;
   const resolution = contextTransfers.find(
     (transfer) => transfer.type === "fork" && transfer.targetThreadId === thread.id,

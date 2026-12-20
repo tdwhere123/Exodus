@@ -1,7 +1,4 @@
-import type {
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2Subagent,
-} from "@exodus/contracts/execution";
+import type { ExecutionProjectedTurnItem, ExecutionSubagent } from "@exodus/contracts/execution";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 
@@ -11,17 +8,17 @@ import {
   initialThreadStreamState,
   threadStreamWindow,
 } from "../../../../src/execution/threadStream.ts";
-import { v2Projection, v2ThreadId } from "../../../testkit/orchestrationV2TestFixtures.ts";
+import { v2Projection, v2ThreadId } from "../../../testkit/executionTestFixtures.ts";
 import {
   mergeOlderHistoryIntoProjection,
   mergeThreadHistoryPage,
 } from "../../../../src/execution/projection/thread/threadHistoryMerge.ts";
-import { applyOrchestrationV2ProjectionEvent } from "../../../../src/execution/projection/threadReducer.ts";
+import { applyExecutionProjectionEvent } from "../../../../src/execution/projection/threadReducer.ts";
 import { derivePendingThreadRequests } from "../../../../src/execution/runtime/threadRequests.ts";
 
 const NOW = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
 
-function row(index: number): OrchestrationV2ProjectedTurnItem {
+function row(index: number): ExecutionProjectedTurnItem {
   const id = `item-${index}` as never;
   return {
     position: index,
@@ -159,7 +156,7 @@ describe("threadHistoryMerge", () => {
 
   it("adds older subagent records and keeps the newer record of one already held", () => {
     const subagent = (id: string, model: string) =>
-      ({ id, model, status: "completed" }) as unknown as OrchestrationV2Subagent;
+      ({ id, model, status: "completed" }) as unknown as ExecutionSubagent;
     const live = subagent("agent-live", "claude-sonnet-live");
     const projection = { ...v2Projection, subagents: [live] };
     const merged = mergeThreadHistoryPage(projection, {
@@ -339,7 +336,7 @@ describe("threadHistoryMerge", () => {
       ...row(3).item,
       output: "streamed",
     };
-    const next = applyOrchestrationV2ProjectionEvent(merged, {
+    const next = applyExecutionProjectionEvent(merged, {
       id: "event-live-item" as never,
       type: "turn-item.updated",
       threadId: v2ThreadId,
@@ -583,7 +580,7 @@ describe("threadHistoryMerge", () => {
     expect(merged.turnItems.some((item) => item.type === "run_interrupt_request")).toBe(true);
     expect(merged.turnItems.some((item) => item.type === "run_interrupt_result")).toBe(true);
 
-    const attemptSuperseded = applyOrchestrationV2ProjectionEvent(
+    const attemptSuperseded = applyExecutionProjectionEvent(
       merged,
       {
         id: "event-attempt-superseded" as never,
@@ -617,7 +614,7 @@ describe("threadHistoryMerge", () => {
       ...merged,
       turnItems: merged.turnItems.filter((item) => item.type !== "run_interrupt_request"),
     };
-    const hidden = applyOrchestrationV2ProjectionEvent(
+    const hidden = applyExecutionProjectionEvent(
       withoutRequest,
       {
         id: "event-attempt-superseded-missing" as never,

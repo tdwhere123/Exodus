@@ -1,7 +1,7 @@
 import { decodeWaitingCards } from "../shell/shellQueries.ts";
 import type { makeShellRowQueries } from "../shell/shellRowQueries.ts";
 import { ThreadId, TurnItemId, type RunId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
@@ -40,11 +40,7 @@ import type {
   ThreadRecordLookup,
 } from "./delegatedQueries.ts";
 
-const transcriptOf = ({
-  thread,
-  updatedAt,
-  visibleTurnItems,
-}: OrchestrationV2ThreadProjection) => ({
+const transcriptOf = ({ thread, updatedAt, visibleTurnItems }: ExecutionThreadProjection) => ({
   threadId: thread.id,
   title: thread.title,
   updatedAt,
@@ -57,7 +53,7 @@ const snapshotReadError = (threadId: ThreadId) => (cause: unknown) =>
     : new ProjectionStoreReadError({ threadId, cause });
 
 const includeWaitingCards = Effect.fn("ProjectionStore.includeWaitingCards")(function* (
-  projection: OrchestrationV2ThreadProjection,
+  projection: ExecutionThreadProjection,
   sql: SqlClient.SqlClient,
   selectWaitingCards: ReturnType<typeof makeShellRowQueries>["selectWaitingCards"],
 ) {
@@ -106,7 +102,7 @@ export function makeThreadSnapshotQueries(deps: {
 
   const resolveForkSourceWindow = Effect.fnUntraced(function* (input: {
     readonly threadId: ThreadId;
-    readonly projection: OrchestrationV2ThreadProjection;
+    readonly projection: ExecutionThreadProjection;
     readonly forkedFrom: { readonly threadId: ThreadId; readonly runId: RunId };
     readonly window: ProjectionWindow;
   }) {
@@ -187,7 +183,7 @@ export function makeThreadSnapshotQueries(deps: {
     seenThreadIds: ReadonlySet<ThreadId>,
     window?: ProjectionWindow,
     mode?: "full" | "timeline",
-  ) => Effect.Effect<OrchestrationV2ThreadProjection, ProjectionStoreV2Error> = Effect.fn(
+  ) => Effect.Effect<ExecutionThreadProjection, ProjectionStoreV2Error> = Effect.fn(
     "ProjectionStore.readProjection",
   )(
     function* (

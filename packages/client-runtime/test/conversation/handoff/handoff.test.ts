@@ -1,5 +1,5 @@
 import { ContextHandoffId, ProviderInstanceId, RunId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -81,7 +81,7 @@ const projection = {
     },
   ],
   visibleTurnItems: [{ item: { type: "user_message" } }],
-} as unknown as OrchestrationV2ThreadProjection;
+} as unknown as ExecutionThreadProjection;
 
 describe("pending context handoff", () => {
   it("removes the preview while the handoff starts", () => {
@@ -154,7 +154,7 @@ describe("pending context handoff", () => {
     const toolRowsOnly = {
       ...projection,
       visibleTurnItems: [{ item: { type: "command_execution" } }],
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
     expect(
       resolvePendingHandoff(toolRowsOnly, { instanceId: to, model: "first" }, [])?.to.model,
     ).toBe("first");

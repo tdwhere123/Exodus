@@ -1,13 +1,13 @@
 import {
-  ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
-  type OrchestrationV2Command,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
+  EXECUTION_WORKSPACE_PREPARATION_FAILURE_CODE,
+  type ExecutionCommand,
+  type ExecutionDomainEvent,
+  type ExecutionServerCommand,
+  type ExecutionThreadProjection,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import { latestExecutedRun } from "@exodus/shared/orchestrationV2ThreadError";
+import { latestExecutedRun } from "@exodus/shared/executionThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
@@ -34,7 +34,7 @@ import { WORKSPACE_PREPARATION_INPUT } from "../thread/threadLifecycle.ts";
 
 const preparedRunState = (
   command: Extract<
-    OrchestrationV2Command,
+    ExecutionCommand,
     {
       readonly type:
         | "prepared-run.release"
@@ -44,7 +44,7 @@ const preparedRunState = (
     }
   >,
   projection: Pick<
-    OrchestrationV2ThreadProjection,
+    ExecutionThreadProjection,
     "runs" | "attempts" | "nodes" | "providerThreads" | "turnItems"
   >,
 ) => {
@@ -55,9 +55,7 @@ const preparedRunState = (
     (candidate) => candidate.id === run?.providerThreadId,
   );
   const preparationItem = projection.turnItems.find(
-    (
-      candidate,
-    ): candidate is Extract<OrchestrationV2TurnItem, { readonly type: "command_execution" }> =>
+    (candidate): candidate is Extract<ExecutionTurnItem, { readonly type: "command_execution" }> =>
       candidate.runId === command.runId &&
       candidate.type === "command_execution" &&
       candidate.input === WORKSPACE_PREPARATION_INPUT,
@@ -83,18 +81,18 @@ export function makePreparedRunCommands({
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly runtimePolicy: Pick<ExecutionPolicy["Service"], "resolve">;
 }) {
-  const emit = (events: CommandDispatchContext["events"], command: OrchestrationV2ServerCommand) =>
+  const emit = (events: CommandDispatchContext["events"], command: ExecutionServerCommand) =>
     emitCommandEvent(idAllocator, events, command);
   const loadProjectionForCommand = <K extends ProjectionRecordField>(
-    command: OrchestrationV2Command,
+    command: ExecutionCommand,
     fields: ReadonlyArray<K>,
     filter?: ProjectionRecordFilter,
   ) => loadCommandProjection(projectionStore, command, fields, filter);
 
   const dispatchPreparedRunProgress = Effect.fn("Orchestrator.dispatchPreparedRunProgress")(
     function* (
-      command: Extract<OrchestrationV2Command, { readonly type: "prepared-run.progress" }>,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      command: Extract<ExecutionCommand, { readonly type: "prepared-run.progress" }>,
+      events: Ref.Ref<Array<ExecutionDomainEvent>>,
     ) {
       const projection = yield* loadProjectionForCommand(
         command,
@@ -131,8 +129,8 @@ export function makePreparedRunCommands({
 
   const dispatchPreparedRunRelease = Effect.fn("Orchestrator.dispatchPreparedRunRelease")(
     function* (
-      command: Extract<OrchestrationV2Command, { readonly type: "prepared-run.release" }>,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      command: Extract<ExecutionCommand, { readonly type: "prepared-run.release" }>,
+      events: Ref.Ref<Array<ExecutionDomainEvent>>,
       effects: Ref.Ref<Array<PendingExecutionEffect>>,
     ) {
       const projection = yield* loadProjectionForCommand(
@@ -218,8 +216,8 @@ export function makePreparedRunCommands({
   );
 
   const dispatchPreparedRunFail = Effect.fn("Orchestrator.dispatchPreparedRunFail")(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "prepared-run.fail" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionCommand, { readonly type: "prepared-run.fail" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
     const projection = yield* loadProjectionForCommand(
       command,
@@ -255,7 +253,7 @@ export function makePreparedRunCommands({
         title: "Workspace preparation failed",
         failure: {
           ...command.failure,
-          code: ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+          code: EXECUTION_WORKSPACE_PREPARATION_FAILURE_CODE,
         },
       },
     });
@@ -264,8 +262,8 @@ export function makePreparedRunCommands({
   });
 
   const dispatchPreparedRunRetry = Effect.fn("Orchestrator.dispatchPreparedRunRetry")(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "prepared-run.retry" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionCommand, { readonly type: "prepared-run.retry" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
     const projection = yield* loadProjectionForCommand(
       command,
@@ -274,10 +272,10 @@ export function makePreparedRunCommands({
     );
     const state = preparedRunState(command, projection);
     const failureItem = projection.turnItems.find(
-      (candidate): candidate is Extract<OrchestrationV2TurnItem, { readonly type: "error" }> =>
+      (candidate): candidate is Extract<ExecutionTurnItem, { readonly type: "error" }> =>
         candidate.type === "error" &&
         candidate.status === "failed" &&
-        candidate.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+        candidate.failure.code === EXECUTION_WORKSPACE_PREPARATION_FAILURE_CODE,
     );
     if (
       state === null ||

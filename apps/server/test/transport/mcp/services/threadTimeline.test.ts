@@ -14,10 +14,10 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import {
   ModelSelection,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
+  type ExecutionConversationMessage,
+  type ExecutionRun,
+  type ExecutionThreadProjection,
+  type ExecutionThreadShell,
 } from "@exodus/contracts/execution";
 import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
@@ -52,9 +52,7 @@ const makeScope = (overrides?: Partial<McpInvocationScope>): McpInvocationScope 
   ...overrides,
 });
 
-const makeShell = (
-  overrides?: Partial<OrchestrationV2ThreadShell>,
-): OrchestrationV2ThreadShell => ({
+const makeShell = (overrides?: Partial<ExecutionThreadShell>): ExecutionThreadShell => ({
   ...liveThreadShell(threadId),
   projectId,
   title: "Timeline thread",
@@ -69,7 +67,7 @@ const makeShell = (
   ...overrides,
 });
 
-const makeRun = (overrides?: Partial<OrchestrationV2Run>): OrchestrationV2Run => ({
+const makeRun = (overrides?: Partial<ExecutionRun>): ExecutionRun => ({
   id: runId,
   threadId,
   ordinal: 1,
@@ -201,7 +199,7 @@ it("formats thread detail with first-page-only PR previews and executed model ru
     ],
   });
   const projection: Pick<
-    OrchestrationV2ThreadProjection,
+    ExecutionThreadProjection,
     "thread" | "runs" | "runtimeRequests" | "providerTurns"
   > = {
     thread: { ...shell, lastVisitedAt: null },
@@ -238,7 +236,7 @@ it("formats thread detail with first-page-only PR previews and executed model ru
 it("pages timeline items without splitting surrogate pairs and preserves half-budget under huge titles", () => {
   const messageId = MessageId.make("msg:1");
   const idleMessageId = MessageId.make("msg:idle");
-  const messagesByThreadId = new Map<ThreadId, ReadonlyArray<OrchestrationV2ConversationMessage>>([
+  const messagesByThreadId = new Map<ThreadId, ReadonlyArray<ExecutionConversationMessage>>([
     [
       threadId,
       [
@@ -293,7 +291,7 @@ it("pages timeline items without splitting surrogate pairs and preserves half-bu
     earlierPosition: null,
   };
 
-  const rows: OrchestrationV2ThreadProjection["visibleTurnItems"] = [
+  const rows: ExecutionThreadProjection["visibleTurnItems"] = [
     {
       position: 0,
       visibility: "local",

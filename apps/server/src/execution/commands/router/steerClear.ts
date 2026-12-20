@@ -1,10 +1,10 @@
 import type { IdAllocatorV2Error } from "@exodus/provider-core/server/IdAllocator";
 import type { CommandId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
-  OrchestrationV2ServerCommand,
+  ExecutionConversationMessage,
+  ExecutionDomainEvent,
+  ExecutionRun,
+  ExecutionServerCommand,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -25,12 +25,12 @@ export function makeSteerClear({
 }: {
   readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">;
   readonly writeSystemEvents: (
-    events: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">>,
+    events: ReadonlyArray<Omit<ExecutionDomainEvent, "id">>,
   ) => Effect.Effect<void, IdAllocatorV2Error | EventSinkV2Error>;
   readonly returnUnreadSteer: (
     threadId: ThreadId,
-    run: OrchestrationV2Run,
-    message: OrchestrationV2ConversationMessage,
+    run: ExecutionRun,
+    message: ExecutionConversationMessage,
     interruptCommandId: CommandId,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
 }) {
@@ -38,10 +38,7 @@ export function makeSteerClear({
   // the per-message receipts can then replay after a partial write or restart.
   return Effect.fn("Orchestrator.reconcileSteerClear")(
     function* (
-      command: Extract<
-        OrchestrationV2ServerCommand,
-        { readonly type: "queue.reconcile-steer-clear" }
-      >,
+      command: Extract<ExecutionServerCommand, { readonly type: "queue.reconcile-steer-clear" }>,
     ) {
       const { threadId, interruptCommandId, outcome } = command;
       const projection = yield* projectionStore.getThreadRecords(threadId, ["runs", "messages"], {

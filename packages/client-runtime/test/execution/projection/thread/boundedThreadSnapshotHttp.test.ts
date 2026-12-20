@@ -1,4 +1,4 @@
-import { OrchestrationV2ThreadBoundedSnapshot } from "@exodus/contracts/execution";
+import { ExecutionThreadBoundedSnapshot } from "@exodus/contracts/execution";
 import { ThreadId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -121,7 +121,7 @@ const boundedBody = (compact: boolean) => ({
   latestLocalTurnOrdinal: 2,
   ...(compact ? { turnItemsOmitLocalVisible: true } : {}),
 });
-const BoundedJson = Schema.toCodecJson(OrchestrationV2ThreadBoundedSnapshot);
+const BoundedJson = Schema.toCodecJson(ExecutionThreadBoundedSnapshot);
 const idTableBody = () => {
   const decodeBoundedJson = Schema.decodeSync(BoundedJson);
 

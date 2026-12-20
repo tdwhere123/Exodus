@@ -1,4 +1,4 @@
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import {
   MessageId,
   NodeId,
@@ -18,7 +18,7 @@ export function mainControlState(
   runId: RunId,
   activeAttemptId: RunAttemptId,
   queuedRunId?: RunId,
-): Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "attempts"> {
+): Pick<ExecutionThreadProjection, "thread" | "runs" | "attempts"> {
   const now = DateTime.makeUnsafe("2026-06-21T00:00:00.000Z");
   const providerInstanceId = ProviderInstanceId.make("pi-unit");
   const modelSelection = { instanceId: providerInstanceId, model: "local/model-a" };

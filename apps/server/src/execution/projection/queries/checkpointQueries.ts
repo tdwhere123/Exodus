@@ -8,14 +8,14 @@ import {
   type RunId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2Checkpoint,
-  OrchestrationV2CheckpointScope,
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
+  ExecutionAppThread,
+  ExecutionCheckpoint,
+  ExecutionCheckpointScope,
+  ExecutionNode,
+  ExecutionProviderThread,
+  ExecutionProviderTurn,
+  ExecutionRun,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import type { SchemaError } from "effect/Schema";
@@ -53,10 +53,10 @@ import {
 import { controlReadError, type makeControlQueries } from "./controlQueries.ts";
 
 export interface ProjectionCheckpointCaptureContext {
-  readonly run: OrchestrationV2Run | undefined;
-  readonly rootNode: OrchestrationV2ExecutionNode | undefined;
-  readonly scope: OrchestrationV2CheckpointScope | undefined;
-  readonly providerThread: OrchestrationV2ProviderThread | undefined;
+  readonly run: ExecutionRun | undefined;
+  readonly rootNode: ExecutionNode | undefined;
+  readonly scope: ExecutionCheckpointScope | undefined;
+  readonly providerThread: ExecutionProviderThread | undefined;
   /**
    * Ordinals a runless baseline must not overwrite: ready snapshots, and missing checkpoints pinning
    * a run. Without file snapshots that run link is what rewind uses. Stale rows are rebaselined.
@@ -65,26 +65,26 @@ export interface ProjectionCheckpointCaptureContext {
   /** Side chats share their parent's worktree and never snapshot it. */
   readonly sideChat: boolean;
   /** What resolves the tracked folders the thread reaches. */
-  readonly thread: Pick<OrchestrationV2AppThread, "projectId" | "worktreePath"> | undefined;
+  readonly thread: Pick<ExecutionAppThread, "projectId" | "worktreePath"> | undefined;
   /** Every repository scope the thread has recorded so far. */
-  readonly repositoryScopes: ReadonlyArray<OrchestrationV2CheckpointScope>;
+  readonly repositoryScopes: ReadonlyArray<ExecutionCheckpointScope>;
   /** Repository scopes whose baseline for this run a runless baseline must not overwrite. */
   readonly repositoryScopesWithBaseline: ReadonlyArray<CheckpointScopeId>;
 }
 
 export interface ProjectionCheckpointRollbackContext {
-  readonly thread: OrchestrationV2AppThread;
-  readonly providerThread: OrchestrationV2ProviderThread | undefined;
-  readonly providerSession: OrchestrationV2ThreadProjection["providerSessions"][number] | undefined;
-  readonly checkpoint: OrchestrationV2Checkpoint | undefined;
-  readonly scope: OrchestrationV2CheckpointScope | undefined;
+  readonly thread: ExecutionAppThread;
+  readonly providerThread: ExecutionProviderThread | undefined;
+  readonly providerSession: ExecutionThreadProjection["providerSessions"][number] | undefined;
+  readonly checkpoint: ExecutionCheckpoint | undefined;
+  readonly scope: ExecutionCheckpointScope | undefined;
   readonly targetAttempt: RollbackTargetAttempt | undefined;
-  readonly providerTurns: ReadonlyArray<OrchestrationV2ProviderTurn>;
+  readonly providerTurns: ReadonlyArray<ExecutionProviderTurn>;
   readonly rolledBackAttemptIds: ReadonlyArray<RunAttemptId>;
-  readonly runsToRollback: ReadonlyArray<OrchestrationV2Run>;
-  readonly rootNodes: ReadonlyArray<OrchestrationV2ExecutionNode>;
+  readonly runsToRollback: ReadonlyArray<ExecutionRun>;
+  readonly rootNodes: ReadonlyArray<ExecutionNode>;
   /** Ready checkpoints of the target scope and of repository scopes that the rollback discards. */
-  readonly staleCheckpoints: ReadonlyArray<OrchestrationV2Checkpoint>;
+  readonly staleCheckpoints: ReadonlyArray<ExecutionCheckpoint>;
 }
 
 function checkpointValidationTables(forkChildren: Map<ThreadId, ThreadId[]>) {

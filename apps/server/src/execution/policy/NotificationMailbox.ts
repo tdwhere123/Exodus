@@ -1,12 +1,12 @@
 import {
   latestProviderTurnForAttempt,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { MessageId } from "@exodus/contracts/protocol/identity";
 
 /** Acceptance and receipts cannot commit atomically; reuse message ids for at-least-once delivery. */
 export function isUndeliveredMailboxSteer(
-  projection: Pick<OrchestrationV2ThreadProjection, "messages" | "runs" | "providerTurns">,
+  projection: Pick<ExecutionThreadProjection, "messages" | "runs" | "providerTurns">,
   messageId: MessageId,
 ): boolean {
   const message = projection.messages.find((candidate) => candidate.id === messageId);

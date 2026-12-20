@@ -1,12 +1,12 @@
 import { CommandId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2Command,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionAppThread,
+  ExecutionCommand,
+  ExecutionDomainEvent,
+  ExecutionRun,
+  ExecutionServerCommand,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
@@ -50,7 +50,7 @@ type ThreadLifecycleMutationCommand = Exclude<
   { readonly type: "thread.delete" }
 >;
 export const isThreadRetentionCommand = (
-  command: OrchestrationV2ServerCommand,
+  command: ExecutionServerCommand,
 ): command is ThreadRetentionCommand => isWriteFor(command, "retention");
 
 export class ThreadRetentionWrites extends Context.Service<
@@ -62,16 +62,16 @@ export class ThreadRetentionWrites extends Context.Service<
 
 export interface ThreadRetentionParticipants {
   readonly closePendingLinkRequests: (input: {
-    readonly command: OrchestrationV2ServerCommand;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly command: ExecutionServerCommand;
+    readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
     readonly threadId: ThreadId;
     readonly now: DateTime.Utc;
   }) => Effect.Effect<void, OrchestratorV2Error>;
   readonly disposeAllDelegatedCompletionCohorts: (input: {
-    readonly command: OrchestrationV2Command;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly command: ExecutionCommand;
+    readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
     readonly projection: Pick<
-      OrchestrationV2ThreadProjection,
+      ExecutionThreadProjection,
       "runs" | "subagents" | "messages" | "nodes" | "attempts"
     >;
     readonly now: DateTime.Utc;
@@ -100,7 +100,7 @@ export interface ThreadRetentionWriteDeps extends ThreadRetentionPlanDeps {
 }
 
 const rejectDispatch = (
-  command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
+  command: Pick<ExecutionServerCommand, "commandId" | "type">,
   cause: string,
 ) =>
   new OrchestratorDispatchError({
@@ -111,11 +111,11 @@ const rejectDispatch = (
 
 const archivedPreparationCancellation = (
   threadId: ThreadId,
-  run: OrchestrationV2Run,
-  preparationItems: ReadonlyArray<OrchestrationV2TurnItem>,
+  run: ExecutionRun,
+  preparationItems: ReadonlyArray<ExecutionTurnItem>,
   now: DateTime.Utc,
 ):
-  | Omit<Extract<OrchestrationV2DomainEvent, { readonly type: "turn-item.updated" }>, "id">
+  | Omit<Extract<ExecutionDomainEvent, { readonly type: "turn-item.updated" }>, "id">
   | undefined => {
   const preparationItem = preparationItems.find(
     (item) =>
@@ -146,7 +146,7 @@ const cancelArchivedThreadWork = Effect.fnUntraced(function* (
   { projectionStore, idAllocator, disposeAllDelegatedCompletionCohorts }: ThreadRetentionPlanDeps,
   command: Extract<ThreadLifecycleMutationCommand, { readonly type: "thread.archive" }>,
   now: DateTime.Utc,
-  events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  events: Ref.Ref<Array<ExecutionDomainEvent>>,
 ) {
   const projection = yield* loadCommandProjection(
     projectionStore,
@@ -250,7 +250,7 @@ const cancelArchivedThreadWork = Effect.fnUntraced(function* (
 const dispatchArchiveMutation = Effect.fnUntraced(function* (
   deps: ThreadRetentionPlanDeps,
   command: ThreadLifecycleMutationCommand,
-  events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  events: Ref.Ref<Array<ExecutionDomainEvent>>,
   effects: Ref.Ref<Array<PendingExecutionEffect>>,
 ) {
   const { projectionStore, idAllocator, closePendingLinkRequests } = deps;
@@ -299,7 +299,7 @@ const dispatchArchiveMutation = Effect.fnUntraced(function* (
   const liveSessions = providerContext.providerSessions;
 
   const now = yield* DateTime.now;
-  const updatedThread: OrchestrationV2AppThread = {
+  const updatedThread: ExecutionAppThread = {
     ...thread,
     archivedAt: now,
     titleRegeneration: null,
@@ -365,7 +365,7 @@ const liveSideChatIds = Effect.fn("ThreadRetention.liveSideChatIds")(
 
 const planDeleteCascade = Effect.fn("ThreadRetention.planDelete")(function* (
   { projectionStore, idAllocator }: ThreadRetentionPlanDeps,
-  command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.delete" }>,
+  command: Extract<ExecutionServerCommand, { readonly type: "thread.delete" }>,
   sideChatIds: ReadonlyArray<ThreadId>,
 ) {
   const now = yield* DateTime.now;

@@ -7,9 +7,9 @@ import {
   ModelSelection,
   OrchestrationSearchThreadsInput,
   OrchestrationThreadSearchMatch,
-  OrchestrationV2ContextTransfer,
-  OrchestrationV2DispatchCommandResult,
-  OrchestrationV2ThreadForkSourcePoint,
+  ExecutionContextTransfer,
+  ExecutionDispatchCommandResult,
+  ExecutionThreadForkSourcePoint,
   ProviderInteractionMode,
   ProviderUserInputAnswers,
   RuntimeMode,
@@ -53,7 +53,7 @@ const ThreadOrganizeTool = Tool.make("exodus_thread_organize", {
     snoozedUntil: Schema.optional(IsoDateTime),
   }),
   success: Schema.Union([
-    OrchestrationV2DispatchCommandResult,
+    ExecutionDispatchCommandResult,
     Schema.Struct({ settlesWhenTurnEnds: Schema.Literal(true) }),
   ]),
   failure: OrchestratorMcpFailure,
@@ -70,7 +70,7 @@ const ThreadOrganizeTool = Tool.make("exodus_thread_organize", {
   .annotate(ExodusToolCategoryTag, "project_orchestration");
 
 const commandTool = {
-  success: OrchestrationV2DispatchCommandResult,
+  success: ExecutionDispatchCommandResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
   dependencies: [
@@ -105,7 +105,7 @@ const QueueTool = Tool.make("exodus_queue", {
   success: Schema.Union([
     Schema.Struct({ items: Schema.Array(queueEntry), nextCursor: Schema.NullOr(NonNegativeInt) }),
     queueEntry,
-    OrchestrationV2DispatchCommandResult,
+    ExecutionDispatchCommandResult,
   ]),
 })
   .annotate(Tool.Destructive, true)
@@ -143,7 +143,7 @@ const PendingRequestTool = Tool.make("exodus_pending_request", {
   success: Schema.Union([
     Schema.Struct({ requestIds: Schema.Array(RuntimeRequestId) }),
     Schema.Struct({ requestId: RuntimeRequestId, questions: Schema.Array(question) }),
-    OrchestrationV2DispatchCommandResult,
+    ExecutionDispatchCommandResult,
   ]),
 })
   .annotate(Tool.Destructive, true)
@@ -165,7 +165,7 @@ const ThreadConfigureTool = Tool.make("exodus_thread_configure", {
     threadId: Schema.optional(ThreadId),
     modelSelection: Schema.optional(ModelSelection),
   }),
-  success: Schema.Union([threadConfiguration, OrchestrationV2DispatchCommandResult]),
+  success: Schema.Union([threadConfiguration, ExecutionDispatchCommandResult]),
 })
   .annotate(Tool.Destructive, true)
   .annotate(ExodusToolCategoryTag, "project_orchestration");
@@ -178,7 +178,7 @@ const ThreadTransferTool = Tool.make("exodus_thread_transfer", {
     action: Schema.Literals(["fork", "merge_back", "status"]),
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
-    sourcePoint: Schema.optional(OrchestrationV2ThreadForkSourcePoint),
+    sourcePoint: Schema.optional(ExecutionThreadForkSourcePoint),
     targetThreadId: Schema.optional(ThreadId),
     title: Schema.optional(TrimmedNonEmptyString),
   }),
@@ -187,10 +187,10 @@ const ThreadTransferTool = Tool.make("exodus_thread_transfer", {
     Schema.Struct({
       transfers: Schema.Array(
         Schema.Struct({
-          id: OrchestrationV2ContextTransfer.fields.id,
-          sourceThreadId: OrchestrationV2ContextTransfer.fields.sourceThreadId,
-          targetThreadId: OrchestrationV2ContextTransfer.fields.targetThreadId,
-          status: OrchestrationV2ContextTransfer.fields.status,
+          id: ExecutionContextTransfer.fields.id,
+          sourceThreadId: ExecutionContextTransfer.fields.sourceThreadId,
+          targetThreadId: ExecutionContextTransfer.fields.targetThreadId,
+          status: ExecutionContextTransfer.fields.status,
         }),
       ),
     }),

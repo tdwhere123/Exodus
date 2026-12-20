@@ -23,18 +23,17 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
 import {
-  ORCHESTRATION_V2_WS_METHODS,
-  OrchestrationV2RpcSchemas,
-  OrchestrationV2ThreadBoundedSnapshot,
-  OrchestrationV2ThreadHistoryPage,
-  OrchestrationV2ShellHttpSnapshot,
-  OrchestrationV2ShellResumable,
-  OrchestrationV2GetThreadProjectionError,
-  OrchestrationV2GetShellSnapshotError,
-  type OrchestrationV2SubscribeShellInput,
-  type OrchestrationV2SubscribeThreadInput,
-  type OrchestrationV2ThreadStreamItem,
-  type OrchestrationV2ShellStreamItem,
+  EXECUTION_WS_METHODS,
+  ExecutionThreadBoundedSnapshot,
+  ExecutionThreadHistoryPage,
+  ExecutionShellHttpSnapshot,
+  ExecutionShellResumable,
+  ExecutionGetThreadProjectionError,
+  ExecutionGetShellSnapshotError,
+  ExecutionSubscribeShellInput,
+  ExecutionSubscribeThreadInput,
+  ExecutionThreadStreamItem,
+  ExecutionShellStreamItem,
 } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as Config from "effect/Config";
@@ -60,10 +59,7 @@ import * as ProjectService from "../src/workspace/project/store/ProjectService.t
 import * as ProjectEnrichmentService from "../src/workspace/project/store/ProjectEnrichmentService.ts";
 import * as OrchestrationHttp from "../src/transport/http/routes/orchestrationHttp.ts";
 import * as ServerHttp from "../src/transport/http/routes/http.ts";
-import {
-  subscribeOrchestrationV2Thread,
-  subscribeOrchestrationV2Shell,
-} from "../src/transport/ws/ws.ts";
+import { subscribeExecutionThread, subscribeExecutionShell } from "../src/transport/ws/ws.ts";
 import {
   measureHttpGet,
   openMeasuredWsClient,
@@ -78,7 +74,7 @@ import {
   transferBudgetViolations,
   type TransferBudgetRun,
 } from "./TransferBudgetReport.integration.ts";
-import { boundedSnapshotProjection } from "@exodus/shared/orchestrationV2BoundedSnapshot";
+import { boundedSnapshotProjection } from "@exodus/shared/executionBoundedSnapshot";
 import {
   TRANSFER_HISTORY_TOOLS_PER_TURN,
   TRANSFER_HISTORY_TURN_COUNT,
@@ -123,7 +119,7 @@ const CLIENT_SHELL_SUBSCRIPTION = {
   requestCompletionMarker: true,
   omitIdleSubagents: true,
   omitOlderSettled: true,
-} satisfies Required<Omit<OrchestrationV2SubscribeShellInput, ShellResumeField>>;
+} satisfies Required<Omit<ExecutionSubscribeShellInput, ShellResumeField>>;
 const query = (optIns: Readonly<Record<string, string>>) => new URLSearchParams(optIns).toString();
 const CLIENT_BOUNDED_QUERY = query(CLIENT_BOUNDED_OPT_INS);
 const CLIENT_HISTORY_QUERY = query(CLIENT_HISTORY_OPT_INS);
@@ -136,16 +132,16 @@ const clientShellResumeQuery = (resumeFrom: number) =>
   } satisfies Required<typeof EnvironmentOrchestrationShellSnapshotQuery.Type>);
 
 const decodeBoundedSnapshot = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadBoundedSnapshot)),
+  Schema.fromJsonString(Schema.toCodecJson(ExecutionThreadBoundedSnapshot)),
 );
 const decodeHistoryPage = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadHistoryPage)),
+  Schema.fromJsonString(Schema.toCodecJson(ExecutionThreadHistoryPage)),
 );
 const decodeShellSnapshot = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ShellHttpSnapshot)),
+  Schema.fromJsonString(Schema.toCodecJson(ExecutionShellHttpSnapshot)),
 );
 const decodeShellResumable = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ShellResumable)),
+  Schema.fromJsonString(Schema.toCodecJson(ExecutionShellResumable)),
 );
 
 const layerPersistence = EventSink.layer.pipe(
@@ -189,24 +185,22 @@ const layerAuth = Layer.succeed(EnvironmentAuthenticatedAuth, (effect) =>
   ),
 );
 const group = RpcGroup.make(
-  Rpc.make(ORCHESTRATION_V2_WS_METHODS.subscribeThread, {
-    payload: OrchestrationV2RpcSchemas.subscribeThread.input,
-    success: OrchestrationV2RpcSchemas.subscribeThread.output,
-    error: OrchestrationV2GetThreadProjectionError,
+  Rpc.make(EXECUTION_WS_METHODS.subscribeThread, {
+    payload: ExecutionSubscribeThreadInput,
+    success: ExecutionThreadStreamItem,
+    error: ExecutionGetThreadProjectionError,
     stream: true,
   }),
-  Rpc.make(ORCHESTRATION_V2_WS_METHODS.subscribeShell, {
-    payload: OrchestrationV2RpcSchemas.subscribeShell.input,
-    success: OrchestrationV2RpcSchemas.subscribeShell.output,
-    error: OrchestrationV2GetShellSnapshotError,
+  Rpc.make(EXECUTION_WS_METHODS.subscribeShell, {
+    payload: ExecutionSubscribeShellInput,
+    success: ExecutionShellStreamItem,
+    error: ExecutionGetShellSnapshotError,
     stream: true,
   }),
 );
 const layerHandlers = group.toLayer({
-  [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input) =>
-    Stream.unwrap(subscribeOrchestrationV2Thread(input)),
-  [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: (input) =>
-    Stream.unwrap(subscribeOrchestrationV2Shell(input)),
+  [EXECUTION_WS_METHODS.subscribeThread]: (input) => Stream.unwrap(subscribeExecutionThread(input)),
+  [EXECUTION_WS_METHODS.subscribeShell]: (input) => Stream.unwrap(subscribeExecutionShell(input)),
 });
 const layerRoutes = Layer.mergeAll(
   HttpApiBuilder.layer(TransferApi).pipe(
@@ -229,7 +223,7 @@ function difference(
     messages: after.messages - before.messages,
   };
 }
-type StreamItem = OrchestrationV2ThreadStreamItem | OrchestrationV2ShellStreamItem;
+type StreamItem = ExecutionThreadStreamItem | ExecutionShellStreamItem;
 const collectUntil = Effect.fn("transfer.collectUntil")(function* <T extends StreamItem>(
   queue: Queue.Queue<T>,
   done: (item: T) => boolean,
@@ -242,21 +236,21 @@ const collectUntil = Effect.fn("transfer.collectUntil")(function* <T extends Str
   }
 });
 type Subscription =
-  | ({ readonly thread: ThreadId } & Pick<OrchestrationV2SubscribeThreadInput, "afterSequence">)
-  | ({ readonly shell: true } & Pick<OrchestrationV2SubscribeShellInput, ShellResumeField>);
+  | ({ readonly thread: ThreadId } & Pick<ExecutionSubscribeThreadInput, "afterSequence">)
+  | ({ readonly shell: true } & Pick<ExecutionSubscribeShellInput, ShellResumeField>);
 function subscriptionStream(
   client: MeasuredWsClient,
   subscription: Subscription,
 ): Stream.Stream<StreamItem, unknown> {
   if ("thread" in subscription) {
     const { thread, ...resume } = subscription;
-    return client.client[ORCHESTRATION_V2_WS_METHODS.subscribeThread]({
+    return client.client[EXECUTION_WS_METHODS.subscribeThread]({
       ...resume,
       threadId: thread,
     });
   }
   const { shell: _, ...resume } = subscription;
-  return client.client[ORCHESTRATION_V2_WS_METHODS.subscribeShell]({
+  return client.client[EXECUTION_WS_METHODS.subscribeShell]({
     ...CLIENT_SHELL_SUBSCRIPTION,
     ...resume,
   });

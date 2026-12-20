@@ -6,12 +6,12 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2Command,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2TurnItem,
+  ExecutionAppThread,
+  ExecutionCommand,
+  ExecutionConversationMessage,
+  ExecutionDomainEvent,
+  ExecutionRuntimeRequest,
+  ExecutionTurnItem,
   RuntimeRequestAnswerActor,
 } from "@exodus/contracts/execution";
 import { resolveProjectProviderInstanceEnabled } from "@exodus/contracts/host";
@@ -53,7 +53,7 @@ import {
   type OrchestratorV2Error,
 } from "../../kernel/commandErrors.ts";
 
-type RuntimeResponse = Extract<OrchestrationV2Command, { type: "runtime-request.respond" }>;
+type RuntimeResponse = Extract<ExecutionCommand, { type: "runtime-request.respond" }>;
 
 export { hasEphemeralWorkerExecutionBinding, isNonWakingWorkerSubagent, RuntimeRequestActor };
 
@@ -122,8 +122,8 @@ function normalizeAttachmentsRecord(
 }
 
 function isSameResolvedRuntimeResponse(
-  runtimeRequest: OrchestrationV2RuntimeRequest,
-  item: OrchestrationV2TurnItem | undefined,
+  runtimeRequest: ExecutionRuntimeRequest,
+  item: ExecutionTurnItem | undefined,
   command: Pick<RuntimeResponse, "decision" | "feedback" | "attachmentsByQuestionId">,
   normalizedAnswers: unknown,
 ): boolean {
@@ -150,17 +150,17 @@ export interface RuntimeRequestCommandDeps {
   readonly providerSessions: ProviderSessionManagerV2["Service"];
   readonly serverSettings: ServerSettings.ServerSettingsService["Service"];
   readonly dispatchMessage: (
-    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionCommand, { readonly type: "message.dispatch" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) => Effect.Effect<unknown, OrchestratorV2Error>;
   readonly recordSubagentFollowup: (
-    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionCommand, { readonly type: "message.dispatch" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) => Effect.Effect<void, OrchestratorV2Error>;
   readonly cancelQueuedRun: (
-    command: Extract<OrchestrationV2Command, { readonly type: "queued-run.cancel" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionCommand, { readonly type: "queued-run.cancel" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) => Effect.Effect<void, OrchestratorV2Error>;
 }
 
@@ -169,10 +169,10 @@ const recordWorkerQuestionEscalation = Effect.fn("Orchestrator.recordWorkerQuest
     deps: RuntimeRequestCommandDeps,
     command: RuntimeResponse,
     parentThreadId: ThreadId | null,
-    request: OrchestrationV2RuntimeRequest,
+    request: ExecutionRuntimeRequest,
     nodeRunId: RunId | null | undefined,
     answeredBy: RuntimeRequestAnswerActor | undefined,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
     if (
       request.kind !== "user_input" ||
@@ -234,8 +234,8 @@ const recordWorkerQuestionEscalation = Effect.fn("Orchestrator.recordWorkerQuest
 
 export const isIdenticalResolvedReplay = Effect.fn("Orchestrator.isIdenticalResolvedReplay")(
   function* (
-    runtimeRequest: OrchestrationV2RuntimeRequest,
-    item: OrchestrationV2TurnItem | undefined,
+    runtimeRequest: ExecutionRuntimeRequest,
+    item: ExecutionTurnItem | undefined,
     command: Pick<RuntimeResponse, "decision" | "feedback" | "answers" | "attachmentsByQuestionId">,
     humanWorkerThreadId?: ThreadId,
   ) {
@@ -278,8 +278,8 @@ const formatRuntimeQuestionReplies = Effect.fn("Orchestrator.formatRuntimeQuesti
   function* (
     deps: RuntimeRequestCommandDeps,
     command: RuntimeResponse,
-    thread: OrchestrationV2AppThread,
-    item: OrchestrationV2TurnItem | undefined,
+    thread: ExecutionAppThread,
+    item: ExecutionTurnItem | undefined,
     answers: RuntimeResponse["answers"],
   ) {
     const reject = (cause: string) =>
@@ -332,18 +332,17 @@ const dispatchRuntimeResponseMessage = Effect.fn("Orchestrator.dispatchRuntimeRe
     command: RuntimeResponse,
     replies: ReadonlyArray<string>,
     answeredBy: RuntimeRequestAnswerActor | undefined,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
     override?: {
       readonly botId: BotId;
-      readonly record: NonNullable<OrchestrationV2ConversationMessage["workerQuestionOverride"]>;
+      readonly record: NonNullable<ExecutionConversationMessage["workerQuestionOverride"]>;
     },
   ) {
     const modelSelection = workerResponseDispatchModel(command);
-    let dispatchMode: Extract<
-      OrchestrationV2Command,
-      { type: "message.dispatch" }
-    >["dispatchMode"] = { type: "queue_after_active" };
+    let dispatchMode: Extract<ExecutionCommand, { type: "message.dispatch" }>["dispatchMode"] = {
+      type: "queue_after_active",
+    };
     if (modelSelection === undefined) {
       const { run, providerThread, providerTurn } = yield* deps.projectionStore
         .getRunningTurnContext(command.threadId)
@@ -380,7 +379,7 @@ const dispatchRuntimeResponseMessage = Effect.fn("Orchestrator.dispatchRuntimeRe
       creationSource: "server",
       dispatchMode,
       ...(modelSelection === undefined ? {} : { modelSelection }),
-    } satisfies Extract<OrchestrationV2Command, { type: "message.dispatch" }>;
+    } satisfies Extract<ExecutionCommand, { type: "message.dispatch" }>;
     yield* deps.dispatchMessage(answer, events, effects);
     if (override !== undefined) {
       // Stamp the actual follow-up in the same event commit. Metadata is not accepted
@@ -436,7 +435,7 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
   const dispatchRuntimeRequestRespond = Effect.fn("Orchestrator.dispatchRuntimeRequestRespond")(
     function* (
       command: RuntimeResponse,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      events: Ref.Ref<Array<ExecutionDomainEvent>>,
       effects: Ref.Ref<Array<PendingExecutionEffect>>,
     ) {
       const context = yield* projectionStore
@@ -683,8 +682,8 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
 
   const dispatchThreadUserInputDismiss = Effect.fn("Orchestrator.dispatchThreadUserInputDismiss")(
     function* (
-      command: Extract<OrchestrationV2Command, { readonly type: "thread.user-input.dismiss" }>,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      command: Extract<ExecutionCommand, { readonly type: "thread.user-input.dismiss" }>,
+      events: Ref.Ref<Array<ExecutionDomainEvent>>,
       effects: Ref.Ref<Array<PendingExecutionEffect>>,
     ) {
       const request = yield* projectionStore

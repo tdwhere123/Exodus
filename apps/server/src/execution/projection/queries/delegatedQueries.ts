@@ -11,15 +11,15 @@ import type {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ContextTransfer,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2Run,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionContextTransfer,
+  ExecutionConversationMessage,
+  ExecutionNode,
+  ExecutionRun,
+  ExecutionRuntimeRequest,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
-import { unsentManualContinuationSource } from "@exodus/shared/orchestrationV2ManualContinuation";
+import { unsentManualContinuationSource } from "@exodus/shared/executionManualContinuation";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
@@ -58,7 +58,7 @@ export interface ProjectionRecordFilter {
   readonly providerTurnIds?: ReadonlyArray<ProviderTurnId>;
   readonly providerTurnAttemptIds?: ReadonlyArray<RunAttemptId>;
   readonly attemptIds?: ReadonlyArray<RunAttemptId>;
-  readonly messageRoles?: ReadonlyArray<OrchestrationV2ConversationMessage["role"]>;
+  readonly messageRoles?: ReadonlyArray<ExecutionConversationMessage["role"]>;
   readonly monitorNotificationsOnly?: boolean;
   /** User messages that are monitor notifications or delegated-completion wakes, through their partial index. */
   readonly delegatedTaskMessagesOnly?: true;
@@ -69,7 +69,7 @@ export interface ProjectionRecordFilter {
   readonly turnItemNodeIds?: ReadonlyArray<NodeId>;
   readonly runIds?: ReadonlyArray<RunId>;
   /** Without `includeLatestRun`, reads through a status index and sorts the matches, so keep it to statuses few runs hold. */
-  readonly runStatuses?: ReadonlyArray<OrchestrationV2Run["status"]>;
+  readonly runStatuses?: ReadonlyArray<ExecutionRun["status"]>;
   /** Keeps the thread's highest-ordinal run even when `runStatuses` excludes it. */
   readonly includeLatestRun?: true;
   /** The thread's N highest-ordinal runs, plus any run `runStatuses` matches. Ignores `includeLatestRun`. */
@@ -79,16 +79,16 @@ export interface ProjectionRecordFilter {
   readonly providerTurnThreadIds?: ReadonlyArray<ProviderThreadId>;
   /** Newest token usage on the highest-ordinal Run’s root, excluding unstarted cancellations. */
   readonly latestRunUsageOnly?: true;
-  readonly runtimeRequestStatuses?: ReadonlyArray<OrchestrationV2RuntimeRequest["status"]>;
+  readonly runtimeRequestStatuses?: ReadonlyArray<ExecutionRuntimeRequest["status"]>;
   readonly contextHandoffIds?: ReadonlyArray<ContextHandoffId>;
-  readonly contextTransferStatuses?: ReadonlyArray<OrchestrationV2ContextTransfer["status"]>;
+  readonly contextTransferStatuses?: ReadonlyArray<ExecutionContextTransfer["status"]>;
   readonly subagentIds?: ReadonlyArray<NodeId>;
   readonly subagentRunIds?: ReadonlyArray<RunId>;
   readonly subagentChildThreadIds?: ReadonlyArray<ThreadId>;
   readonly nodeIds?: ReadonlyArray<NodeId>;
   readonly turnItemRequestIds?: ReadonlyArray<RuntimeRequestId>;
-  readonly turnItemTypes?: ReadonlyArray<OrchestrationV2TurnItem["type"]>;
-  readonly turnItemStatuses?: ReadonlyArray<OrchestrationV2TurnItem["status"]>;
+  readonly turnItemTypes?: ReadonlyArray<ExecutionTurnItem["type"]>;
+  readonly turnItemStatuses?: ReadonlyArray<ExecutionTurnItem["status"]>;
   readonly omitSettledLeafNodes?: boolean;
   /**
    * Skips ended subagents whose completion was acknowledged, delivered or disposed, unless their
@@ -115,11 +115,11 @@ export interface ProjectionRecordFilter {
 }
 
 export type ProjectionRecordField = Exclude<
-  keyof OrchestrationV2ThreadProjection,
+  keyof ExecutionThreadProjection,
   "thread" | "updatedAt" | "visibleTurnItems"
 >;
 export type ProjectionRecords<K extends ProjectionRecordField> = Pick<
-  OrchestrationV2ThreadProjection,
+  ExecutionThreadProjection,
   "thread" | K
 >;
 
@@ -317,7 +317,7 @@ export function makeDelegatedQueries(deps: {
       .pipe(Effect.mapError(controlReadError(threadId)));
 
   const isNodeStored = Effect.fn("ProjectionStore.isNodeStored")(
-    function* (node: OrchestrationV2ExecutionNode) {
+    function* (node: ExecutionNode) {
       const payloadJson = yield* encodeNodePayload(node);
       const cache = (yield* providerBatchState)?.nodeReads;
       if (cache?.has(node.id)) return cache.get(node.id) === payloadJson;

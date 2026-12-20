@@ -1,8 +1,8 @@
 import { RunId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionProjectedTurnItem,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -10,7 +10,7 @@ import {
   boundedSnapshotProjection,
   omitLocalVisibleTurnItems,
   restoreLocalVisibleTurnItems,
-} from "../../../src/orchestration/v2/orchestrationV2BoundedSnapshot.ts";
+} from "../../src/execution/executionBoundedSnapshot.ts";
 
 const PARENT = ThreadId.make("thread:compact-parent");
 const CHILD = ThreadId.make("thread:compact-child");
@@ -21,7 +21,7 @@ function item(
   id: string,
   ordinal: number,
   type: "command_execution" | "run_interrupt_request" | "fork" = "command_execution",
-): OrchestrationV2TurnItem {
+): ExecutionTurnItem {
   return {
     id: TurnItemId.make(id),
     type,
@@ -40,26 +40,26 @@ function item(
     startedAt: null,
     completedAt: null,
     updatedAt: "2026-10-01T00:00:00.000Z",
-  } as unknown as OrchestrationV2TurnItem;
+  } as unknown as ExecutionTurnItem;
 }
 
 function row(
-  visibility: OrchestrationV2ProjectedTurnItem["visibility"],
+  visibility: ExecutionProjectedTurnItem["visibility"],
   sourceThreadId: ThreadId,
-  value: OrchestrationV2TurnItem,
-): Omit<OrchestrationV2ProjectedTurnItem, "position"> {
+  value: ExecutionTurnItem,
+): Omit<ExecutionProjectedTurnItem, "position"> {
   return { visibility, sourceThreadId, sourceItemId: value.id, item: value };
 }
 
 function projection(input: {
-  readonly visible: ReadonlyArray<Omit<OrchestrationV2ProjectedTurnItem, "position">>;
-  readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
-}): OrchestrationV2ThreadProjection {
+  readonly visible: ReadonlyArray<Omit<ExecutionProjectedTurnItem, "position">>;
+  readonly turnItems: ReadonlyArray<ExecutionTurnItem>;
+}): ExecutionThreadProjection {
   return {
     thread: { id: CHILD },
     turnItems: [...input.turnItems],
     visibleTurnItems: input.visible.map((value, position) => ({ ...value, position })),
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
 }
 
 function forkWindow() {

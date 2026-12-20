@@ -24,9 +24,9 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2Command as OrchestrationCommand,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
+  ExecutionCommand as OrchestrationCommand,
+  ExecutionDomainEvent,
+  ExecutionRun,
 } from "@exodus/contracts/execution";
 import { assert, describe, it } from "@effect/vitest";
 import * as Cache from "effect/Cache";
@@ -218,7 +218,7 @@ const makeHarness = Effect.fn("makePullRequestSyncHarness")(function* (options: 
   const linkCommands = yield* Ref.make<ReadonlyArray<LinkCommand>>([]);
   const summaryCalls = yield* Ref.make<ReadonlyArray<PullRequestRef>>([]);
   const stackCalls = yield* Ref.make<ReadonlyArray<PullRequestRef>>([]);
-  const domainEvents = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+  const domainEvents = yield* Queue.unbounded<ExecutionDomainEvent>();
   const stateChanges = yield* Queue.unbounded<ThreadPullRequestKey>();
 
   const summary: PullRequestService.PullRequestService["Service"]["summary"] = (
@@ -351,10 +351,7 @@ const gitLabCliFailure = new PullRequestOperationError({
   detail: "GitLab CLI command failed",
 });
 
-function runUpdated(
-  threadId: ThreadId,
-  status: OrchestrationV2Run["status"],
-): OrchestrationV2DomainEvent {
+function runUpdated(threadId: ThreadId, status: ExecutionRun["status"]): ExecutionDomainEvent {
   const runId = RunId.make(`run:${threadId}:1`);
   const at = DateTime.makeUnsafe(NOW);
   return {
@@ -388,7 +385,7 @@ function commandRan(
   input: string,
   output?: string,
   name = "command",
-): OrchestrationV2DomainEvent {
+): ExecutionDomainEvent {
   const runId = RunId.make(`run:${threadId}:1`);
   const at = DateTime.makeUnsafe(NOW);
   return {
@@ -530,7 +527,7 @@ const MERGING_THREAD = ThreadId.make("merging");
 const linksFrom = Effect.fn("linksFrom")(function* (
   fixture: Harness,
   reactor: PullRequestSyncReactor.PullRequestSyncReactor["Service"],
-  events: ReadonlyArray<OrchestrationV2DomainEvent>,
+  events: ReadonlyArray<ExecutionDomainEvent>,
 ) {
   yield* Ref.set(fixture.linkCommands, []);
   yield* Queue.offerAll(fixture.domainEvents, [
@@ -2521,7 +2518,7 @@ describe("PullRequestSyncReactor", () => {
                 causationEventId: null,
                 metadata: {},
                 payload: { threadId: boundMainThreadId },
-              } as unknown as OrchestrationV2DomainEvent,
+              } as unknown as ExecutionDomainEvent,
             ]);
             assert.deepStrictEqual(links, []);
           }).pipe(Effect.provide(fixture.layer));

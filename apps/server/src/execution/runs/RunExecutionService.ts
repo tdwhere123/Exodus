@@ -1,5 +1,5 @@
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
-import type { OrchestrationV2ProviderFailure } from "@exodus/contracts/execution";
+import type { ExecutionProviderFailure } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -264,7 +264,7 @@ function hostFailure(
       nativeTurnId: `failed:${input.attempt.id}`,
     });
   const makeFailedTerminalEvent = (
-    failure: OrchestrationV2ProviderFailure,
+    failure: ExecutionProviderFailure,
     failureItemOrdinal: number,
   ): ProviderSettledEvent => ({
     type: "turn.settled",

@@ -1,8 +1,8 @@
 import {
   repositoryRewindCheckpoint,
-  type OrchestrationV2Command,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2InternalCommand,
+  type ExecutionCommand,
+  type ExecutionDomainEvent,
+  type ExecutionInternalCommand,
 } from "@exodus/contracts/execution";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
@@ -50,8 +50,8 @@ export function makeCheckpointRollbackCommands({
 }) {
   const dispatchCheckpointRollback = Effect.fn("Orchestrator.dispatchCheckpointRollback")(
     function* (
-      command: Extract<OrchestrationV2Command, { readonly type: "checkpoint.rollback" }>,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      command: Extract<ExecutionCommand, { readonly type: "checkpoint.rollback" }>,
+      events: Ref.Ref<Array<ExecutionDomainEvent>>,
       effects: Ref.Ref<Array<PendingExecutionEffect>>,
     ) {
       const projection = yield* loadCommandProjection(
@@ -289,11 +289,8 @@ export function makeCheckpointRollbackCommands({
 
   const dispatchCheckpointRollbackFail = Effect.fn("Orchestrator.dispatchCheckpointRollbackFail")(
     function* (
-      command: Extract<
-        OrchestrationV2InternalCommand,
-        { readonly type: "checkpoint.rollback.fail" }
-      >,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      command: Extract<ExecutionInternalCommand, { readonly type: "checkpoint.rollback.fail" }>,
+      events: Ref.Ref<Array<ExecutionDomainEvent>>,
     ) {
       const thread = yield* projectionStore
         .getThread(command.threadId)

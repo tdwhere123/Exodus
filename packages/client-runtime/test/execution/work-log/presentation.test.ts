@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
 import {
@@ -28,17 +28,13 @@ const itemBase = {
   updatedAt: DateTime.makeUnsafe("2026-09-08T00:00:00.000Z"),
 } as const;
 
-function dynamicItem(
-  toolName: string,
-  input: unknown = {},
-  output?: unknown,
-): OrchestrationV2TurnItem {
+function dynamicItem(toolName: string, input: unknown = {}, output?: unknown): ExecutionTurnItem {
   return { ...itemBase, type: "dynamic_tool", toolName, input, output };
 }
 
 function commandItem(
-  fields: Partial<Extract<OrchestrationV2TurnItem, { type: "command_execution" }>> = {},
-): OrchestrationV2TurnItem {
+  fields: Partial<Extract<ExecutionTurnItem, { type: "command_execution" }>> = {},
+): ExecutionTurnItem {
   return {
     ...itemBase,
     type: "command_execution",

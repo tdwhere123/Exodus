@@ -1,5 +1,5 @@
 import type { InternalCommandWrites } from "../../kernel/writeAuthority.ts";
-import type { OrchestrationV2Command, OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionCommand, ExecutionTurnItem } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -71,7 +71,7 @@ export const makeThreadMessageCommands = ({
     }
 
     let dispatchMode: Extract<
-      OrchestrationV2Command,
+      ExecutionCommand,
       { readonly type: "message.dispatch" }
     >["dispatchMode"];
     if ((explicitSteer || mode === "auto") && steerableRun !== undefined) {
@@ -134,9 +134,7 @@ export const makeThreadMessageCommands = ({
         : projection.runs.find((candidate) => candidate.id === message.runId);
     const turnItem =
       projection.turnItems.find(
-        (
-          candidate,
-        ): candidate is Extract<OrchestrationV2TurnItem, { readonly type: "user_message" }> =>
+        (candidate): candidate is Extract<ExecutionTurnItem, { readonly type: "user_message" }> =>
           candidate.type === "user_message" && candidate.messageId === input.messageId,
       ) ?? null;
     if (

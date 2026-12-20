@@ -1,13 +1,13 @@
 import { NonNegativeInt, PositiveInt } from "@exodus/contracts/protocol/identity";
 import type {
   CommandReceiptResultProof,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ServerCommand,
+  ExecutionDomainEvent,
+  ExecutionServerCommand,
 } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 
 import type { ThreadCommandReceipt } from "../CommandReceiptStore.ts";
-import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import type { ExecutionAppThread } from "@exodus/contracts/execution";
 import type { ThreadId, RunId } from "@exodus/contracts/protocol/identity";
 import { mapDispatchError, OrchestratorDispatchError } from "../commandErrors.ts";
 
@@ -27,12 +27,12 @@ interface AcceptedQueueStarts {
 interface QueueControlReads {
   readonly getThread: (
     threadId: ThreadId,
-  ) => Effect.Effect<Pick<OrchestrationV2AppThread, "queuePause">, Error>;
+  ) => Effect.Effect<Pick<ExecutionAppThread, "queuePause">, Error>;
 }
 
 export function queueResultProof(
-  command: OrchestrationV2ServerCommand,
-  events: readonly OrchestrationV2DomainEvent[],
+  command: ExecutionServerCommand,
+  events: readonly ExecutionDomainEvent[],
 ): CommandReceiptResultProof | undefined {
   if (
     command.type !== "queue.resume" &&
@@ -96,10 +96,10 @@ export function queueResultProof(
   };
 }
 
-const startQueueFromProof = Effect.fn("orchestrationV2.dispatch.startQueueFromProof")(function* (
+const startQueueFromProof = Effect.fn("execution.dispatch.startQueueFromProof")(function* (
   projectionStore: QueueControlReads,
   queue: AcceptedQueueStarts,
-  command: OrchestrationV2ServerCommand,
+  command: ExecutionServerCommand,
   receipt: ThreadCommandReceipt,
   proof: NonNullable<ThreadCommandReceipt["resultProof"]>,
   replayingReceipt: boolean,
@@ -203,8 +203,8 @@ export function makeAcceptedQueueStart({
   readonly projectionStore: QueueControlReads;
   readonly queue: AcceptedQueueStarts;
 }) {
-  return Effect.fn("orchestrationV2.dispatch.startAcceptedQueue")(function* (
-    command: OrchestrationV2ServerCommand,
+  return Effect.fn("execution.dispatch.startAcceptedQueue")(function* (
+    command: ExecutionServerCommand,
     receipt: ThreadCommandReceipt,
     replayingReceipt = false,
   ) {

@@ -1,5 +1,5 @@
 import { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -173,9 +173,7 @@ export const layerPeerLinkThreadPort = Layer.effect(
             Effect.map((records) => ({
               deletedAt: records.thread.deletedAt,
               items: records.turnItems.filter(
-                (
-                  item,
-                ): item is Extract<OrchestrationV2TurnItem, { readonly type: "link_request" }> =>
+                (item): item is Extract<ExecutionTurnItem, { readonly type: "link_request" }> =>
                   item.type === "link_request",
               ),
             })),

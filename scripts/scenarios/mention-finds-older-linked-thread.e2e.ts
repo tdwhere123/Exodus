@@ -21,7 +21,7 @@ const settle = Effect.fn("scenario.settle")(
   function* (home: string, origin: string, threadIds: ReadonlyArray<string>) {
     const client = yield* rpcClient(home, origin);
     for (const threadId of threadIds) {
-      yield* client["orchestration.dispatchCommand"]({
+      yield* client["execution.dispatchCommand"]({
         type: "thread.settle",
         commandId: CommandId.make(yield* uuid),
         threadId: ThreadId.make(threadId),

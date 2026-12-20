@@ -1,4 +1,4 @@
-import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import type { ExecutionAppThread } from "@exodus/contracts/execution";
 import type {
   ThreadLinkedPullRequest,
   ThreadPullRequestKey,
@@ -329,9 +329,9 @@ export function makeThreadPullRequests(
   }
 
   function applyThreadPullRequestLinkUpdate(
-    thread: OrchestrationV2AppThread,
+    thread: ExecutionAppThread,
     updated: ThreadPullRequestLink,
-  ): OrchestrationV2AppThread {
+  ): ExecutionAppThread {
     return {
       ...thread,
       pullRequests: threadPullRequestsOf(thread).map((link) =>

@@ -28,10 +28,10 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
+  ExecutionDomainEvent,
+  ExecutionProviderTurn,
+  ExecutionRun,
+  ExecutionRunAttempt,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -1442,7 +1442,7 @@ it.effect("wakes the parent once when its delegated task asks a question", () =>
           createdAt: now,
           resolvedAt: null,
         },
-      }) satisfies OrchestrationV2DomainEvent;
+      }) satisfies ExecutionDomainEvent;
     const question = requestEvent("event:question", "request:question", "live");
     const asyncQuestion = requestEvent("event:async-question", "request:async-question");
     const answered = requestEvent("event:answered", "request:answered", "live");
@@ -1522,7 +1522,7 @@ it.effect("wakes the parent once when its delegated task asks a question", () =>
       runId: parentRun.id,
       occurredAt: now,
       payload: { ...parentRun, status: "completed", completedAt: now },
-    } satisfies OrchestrationV2DomainEvent;
+    } satisfies ExecutionDomainEvent;
     for (const status of [
       "preparing",
       "starting",
@@ -1769,7 +1769,7 @@ it.effect.each([false, true])(
           createdAt: now,
           resolvedAt: null,
         },
-      } satisfies OrchestrationV2DomainEvent;
+      } satisfies ExecutionDomainEvent;
       yield* eventSink.write({ events: [question] });
       yield* reactor.handle(question);
       const wake = (yield* projections.getThreadRecords(parentThreadId, [
@@ -1789,14 +1789,14 @@ it.effect.each([false, true])(
         runId: childRun.id,
         occurredAt: now,
         payload: { ...childRun, status: "completed", completedAt: now },
-      } satisfies OrchestrationV2DomainEvent;
+      } satisfies ExecutionDomainEvent;
       const taskCompleted = {
         id: EventId.make("event:stale-question-task-completed"),
         type: "subagent.updated",
         threadId: parentThreadId,
         occurredAt: now,
         payload: { ...task, status: "completed", result: "Proof captured.", completedAt: now },
-      } satisfies OrchestrationV2DomainEvent;
+      } satisfies ExecutionDomainEvent;
       yield* eventSink.write({
         commandId: CommandId.make("command:runtime-reconcile:stale-question"),
         events: [childCompleted, taskCompleted],
@@ -2092,7 +2092,7 @@ it.effect("starts, finishes and follows up a task without reading the parent's h
 
     // Keep the statements of the task start, finish and follow-up, not of the recovery around them.
     const taskSpans = [
-      "orchestrationV2.dispatch.delegatedTaskRequest",
+      "execution.dispatch.delegatedTaskRequest",
       "Orchestrator.finalizeAppOwnedSubagent",
       "test.followUp",
     ];
@@ -2309,8 +2309,8 @@ it.effect("records a secret and a link card without reading the thread's history
     });
 
     const cardSpans = [
-      "orchestrationV2.dispatch.secretRequestRecord",
-      "orchestrationV2.dispatch.linkRequestRecord",
+      "execution.dispatch.secretRequestRecord",
+      "execution.dispatch.linkRequestRecord",
     ];
     const statements: Array<readonly [string, ReadonlyArray<unknown>]> = [];
     const recordStatements = Effect.provideService(
@@ -3289,7 +3289,7 @@ it.each([
     const reads = { count: 0 };
     const providerThreadId = ProviderThreadId.make("provider-thread:lookup");
     const attempts = Array.from({ length: size }, (_, index) =>
-      countingIdReads<OrchestrationV2RunAttempt>(
+      countingIdReads<ExecutionRunAttempt>(
         {
           id: RunAttemptId.make(`attempt:lookup:${index}`),
           runId: RunId.make(`run:lookup:${index}`),
@@ -3313,7 +3313,7 @@ it.each([
     );
     const providerTurns = Array.from({ length: size }, (_, index) => {
       const untagged = index >= size - 2;
-      return countingIdReads<OrchestrationV2ProviderTurn>(
+      return countingIdReads<ExecutionProviderTurn>(
         {
           id: ProviderTurnId.make(`provider-turn:lookup:${untagged ? "legacy" : index}`),
           providerThreadId,
@@ -3328,7 +3328,7 @@ it.each([
         reads,
       );
     });
-    const owner: OrchestrationV2Run = {
+    const owner: ExecutionRun = {
       id: RunId.make(`run:lookup:${size - 1}`),
       threadId: ThreadId.make("thread:lookup"),
       ordinal: size,

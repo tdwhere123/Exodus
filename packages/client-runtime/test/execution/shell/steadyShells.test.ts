@@ -1,5 +1,5 @@
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
+import type { ExecutionShellSnapshot } from "@exodus/contracts/execution";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -10,7 +10,7 @@ import {
   type SupervisorConnectionState,
 } from "../../../src/host/connection/model/model.ts";
 import type { EnvironmentCatalogState } from "../../../src/host/connection/connections.ts";
-import { v2ShellSnapshot } from "../../testkit/orchestrationV2TestFixtures.ts";
+import { v2ShellSnapshot } from "../../testkit/executionTestFixtures.ts";
 import {
   EMPTY_SHELL_STATE,
   type EnvironmentShellState,
@@ -27,13 +27,13 @@ const A = EnvironmentId.make("a");
 const B = EnvironmentId.make("b");
 const WINDOW = 2_000;
 
-const snapshot = (snapshotSequence: number): OrchestrationV2ShellSnapshot => ({
+const snapshot = (snapshotSequence: number): ExecutionShellSnapshot => ({
   ...v2ShellSnapshot,
   snapshotSequence,
 });
 const shell = (
   environmentId: EnvironmentId,
-  value: OrchestrationV2ShellSnapshot | null,
+  value: ExecutionShellSnapshot | null,
   phase: "connecting" | "disconnected" | "live",
   generation = 0,
   rowActions = 0,
@@ -301,7 +301,7 @@ describe("createSteadyShellAtoms", () => {
     });
     const [cachedA, liveA] = [snapshot(1), snapshot(3)];
     const snapshots = Atom.family((environmentId: EnvironmentId) =>
-      Atom.make<OrchestrationV2ShellSnapshot | null>(environmentId === A ? cachedA : snapshot(2)),
+      Atom.make<ExecutionShellSnapshot | null>(environmentId === A ? cachedA : snapshot(2)),
     );
     const rowActions = Atom.family((_: EnvironmentId) => Atom.make(0));
     const shellStates = Atom.family((_: EnvironmentId) =>

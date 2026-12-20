@@ -12,7 +12,7 @@ import {
   ConversationId,
   EntityVersion,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import {
   ChapterAnchor,
   ChapterAnchorKind,
@@ -171,8 +171,8 @@ export interface ConversationTimelineEntry {
   readonly turnItemId: TurnItemId;
   readonly runId: RunId | null;
   readonly messageId: MessageId | null;
-  readonly itemType: OrchestrationV2TurnItem["type"];
-  readonly itemStatus: OrchestrationV2TurnItem["status"];
+  readonly itemType: ExecutionTurnItem["type"];
+  readonly itemStatus: ExecutionTurnItem["status"];
   readonly messageStreaming: boolean;
   readonly ordinal: number;
   readonly updatedAt: string;

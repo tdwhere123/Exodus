@@ -16,7 +16,7 @@ import {
   type ConversationId,
   type RoomId,
 } from "@exodus/contracts/protocol/identity";
-import { PI_DRIVER_KIND, ToolId, type OrchestrationV2Run } from "@exodus/contracts/execution";
+import { PI_DRIVER_KIND, ToolId, type ExecutionRun } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import {
   CompactionId,
@@ -147,7 +147,7 @@ const terminalStatuses = ["completed", "failed", "interrupted", "cancelled"] as 
 const awaitRunStatus = Effect.fn("ForkE2E.awaitRunStatus")(function* (
   threadId: ThreadId,
   messageId: MessageId,
-  statuses: ReadonlyArray<OrchestrationV2Run["status"]>,
+  statuses: ReadonlyArray<ExecutionRun["status"]>,
 ) {
   const projectionReads = yield* ProjectionStoreV2;
   const current = yield* projectionReads.getThreadProjection(threadId).pipe(

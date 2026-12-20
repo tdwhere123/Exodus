@@ -1,8 +1,8 @@
 import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2StoredEvent,
+  ExecutionDomainEvent,
+  ExecutionRun,
+  ExecutionProviderThread,
+  ExecutionStoredEvent,
 } from "@exodus/contracts/execution";
 import type {
   CommandId,
@@ -34,7 +34,7 @@ type EventSinkWriteInput<CE, PE> = {
   readonly participants: {
     readonly onEventApplied: (
       sql: SqlClient.SqlClient,
-      event: OrchestrationV2DomainEvent,
+      event: ExecutionDomainEvent,
     ) => Effect.Effect<void, PE>;
   };
   readonly commitThenPublish: <A, E, R>(
@@ -43,7 +43,7 @@ type EventSinkWriteInput<CE, PE> = {
   ) => Effect.Effect<A, E | CE, R>;
   readonly recordProjectedSequence: (sequence: number) => Effect.Effect<unknown, SqlError.SqlError>;
   readonly publishStoredEvents: (
-    events: ReadonlyArray<OrchestrationV2StoredEvent>,
+    events: ReadonlyArray<ExecutionStoredEvent>,
     outcomes: ReadonlyArray<RunOutcome>,
   ) => Effect.Effect<unknown>;
 };
@@ -51,18 +51,18 @@ type EventSinkWriteInput<CE, PE> = {
 type WriteRequest = {
   readonly updateDelegatedCompletionOnly?: boolean;
   readonly unlessNativeThreadOwned?: Pick<
-    OrchestrationV2ProviderThread,
+    ExecutionProviderThread,
     "driver" | "providerInstanceId" | "appThreadId" | "nativeThreadRef"
   >;
   readonly runtimeActor?: "provider" | "server";
   readonly commandId?: CommandId;
-  readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
+  readonly events: ReadonlyArray<ExecutionDomainEvent>;
   readonly effects: ReadonlyArray<EffectOutbox.PendingExecutionEffect>;
 };
 
 const guardRuntimeClosures = (projectionStore: ProjectionStore.ProjectionStoreV2["Service"]) =>
   /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
-  Effect.fnUntraced(function* (events: ReadonlyArray<OrchestrationV2DomainEvent>) {
+  Effect.fnUntraced(function* (events: ReadonlyArray<ExecutionDomainEvent>) {
     const staleRequests = new Set<RuntimeRequestId>();
     const staleNodes = new Set<NodeId>();
     for (const event of events) {
@@ -103,7 +103,7 @@ const guardRuntimeClosures = (projectionStore: ProjectionStore.ProjectionStoreV2
 
 const normalizeEvents =
   (turnItemPositions: TurnItemPositionStore.TimelinePositions["Service"]) =>
-  (events: ReadonlyArray<OrchestrationV2DomainEvent>) => {
+  (events: ReadonlyArray<ExecutionDomainEvent>) => {
     const runOrdinals = new Map(
       events.flatMap((event) =>
         event.type === "run.created" || event.type === "run.updated"
@@ -120,7 +120,7 @@ const normalizeEvents =
                 event.payload,
                 event.payload.runId === null ? undefined : runOrdinals.get(event.payload.runId),
               )
-              .pipe(Effect.map((payload): OrchestrationV2DomainEvent => ({ ...event, payload })))
+              .pipe(Effect.map((payload): ExecutionDomainEvent => ({ ...event, payload })))
           : Effect.succeed(event),
       { concurrency: 1 },
     );
@@ -133,7 +133,7 @@ const applyStoredEvents = <PE>(input: {
   readonly recordProjectedSequence: EventSinkWriteInput<never, PE>["recordProjectedSequence"];
 }) =>
   /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
-  Effect.fnUntraced(function* (storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>) {
+  Effect.fnUntraced(function* (storedEvents: ReadonlyArray<ExecutionStoredEvent>) {
     const outcomes: RunOutcome[] = [];
     for (const { event } of storedEvents) {
       if (event.type === "run.updated") {
@@ -156,7 +156,7 @@ const updateDelegatedCompletionOnly = (
   projectionStore: ProjectionStore.ProjectionStoreV2["Service"],
 ) =>
   Effect.fnUntraced(function* (
-    events: ReadonlyArray<OrchestrationV2DomainEvent>,
+    events: ReadonlyArray<ExecutionDomainEvent>,
     includesRun: (runId: RunId) => boolean,
   ) {
     return yield* Effect.forEach(events, (event) =>
@@ -185,11 +185,11 @@ const writeEvents = <CE, PE>(
     readonly updateDelegatedCompletionOnly: ReturnType<typeof updateDelegatedCompletionOnly>;
   },
 ) =>
-  Effect.fn("orchestrationV2.EventSink.write")(function* (writeInput: WriteRequest) {
+  Effect.fn("execution.EventSink.write")(function* (writeInput: WriteRequest) {
     yield* Effect.annotateCurrentSpan({
-      "orchestration_v2.command_id": writeInput.commandId ?? null,
-      "orchestration_v2.event_count": writeInput.events.length,
-      "orchestration_v2.thread_id": writeInput.events[0]?.threadId ?? null,
+      "execution.command_id": writeInput.commandId ?? null,
+      "execution.event_count": writeInput.events.length,
+      "execution.thread_id": writeInput.events[0]?.threadId ?? null,
     });
 
     const batch = yield* CurrentProviderBatch;
@@ -260,7 +260,7 @@ export const makeEventSinkWrite = <CE, PE>(input: EventSinkWriteInput<CE, PE>) =
 // earlier updates in the same transaction. Failed reads must never block a commit.
 const prepareRunOutcome = Effect.fnUntraced(function* (
   store: Pick<ProjectionStore.ProjectionStoreV2["Service"], "getRun" | "getThread">,
-  run: OrchestrationV2Run,
+  run: ExecutionRun,
 ) {
   if (!isTerminalRunStatus(run.status) || run.status === "rolled_back") return;
   const previous = yield* store

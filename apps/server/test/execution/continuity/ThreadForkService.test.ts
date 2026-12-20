@@ -16,9 +16,9 @@ import {
 import {
   PI_DRIVER_KIND,
   type ModelSelection,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionAppThread,
+  type ExecutionRun,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import * as StrictForkCut from "../../../src/execution/continuity/StrictForkCutProvider.ts";
 import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
@@ -42,7 +42,7 @@ const snoozedAt = DateTime.makeUnsafe("2026-07-24T09:05:00.000Z");
 const snoozedUntil = DateTime.makeUnsafe("2026-07-25T09:00:00.000Z");
 const forkCreatedAt = DateTime.makeUnsafe("2026-07-24T09:10:00.000Z");
 
-function makeSourceThread(): OrchestrationV2AppThread {
+function makeSourceThread(): ExecutionAppThread {
   return {
     createdBy: "user",
     creationSource: "web",
@@ -74,7 +74,7 @@ function makeSourceThread(): OrchestrationV2AppThread {
   };
 }
 
-function makeSourceRun(status: OrchestrationV2Run["status"]): OrchestrationV2Run {
+function makeSourceRun(status: ExecutionRun["status"]): ExecutionRun {
   return {
     id: sourceRunId,
     threadId: sourceThreadId,
@@ -95,7 +95,7 @@ function makeSourceRun(status: OrchestrationV2Run["status"]): OrchestrationV2Run
   };
 }
 
-function makeSourceProjection(sourceRun: OrchestrationV2Run): OrchestrationV2ThreadProjection {
+function makeSourceProjection(sourceRun: ExecutionRun): ExecutionThreadProjection {
   return {
     thread: makeSourceThread(),
     runs: [sourceRun],
@@ -118,7 +118,7 @@ function makeSourceProjection(sourceRun: OrchestrationV2Run): OrchestrationV2Thr
 }
 
 const planFork = (
-  sourceRun: OrchestrationV2Run,
+  sourceRun: ExecutionRun,
   sourceProjection = makeSourceProjection(sourceRun),
   options: { readonly sideChat?: boolean } = {},
 ) =>
@@ -145,7 +145,7 @@ const planFork = (
 it.effect("resets fork metadata while preserving its link origin", () =>
   Effect.gen(function* () {
     const linkOrigin = { sessionId: "mcp-session:fork-source", label: "Linked laptop" };
-    const sourceThread: OrchestrationV2AppThread = {
+    const sourceThread: ExecutionAppThread = {
       ...makeSourceThread(),
       lastSnoozeWakeAt: snoozedAt,
       pinnedAt: snoozedAt,

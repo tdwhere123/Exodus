@@ -40,7 +40,7 @@ import {
   ConfirmAutomationProposalPayload,
   RejectAutomationProposalPayload,
 } from "../../../src/automation/rule/commands.ts";
-import { ORCHESTRATION_V2_WS_METHODS } from "../../../src/execution/commands/executionRpc.ts";
+import { EXECUTION_WS_METHODS } from "../../../src/execution/commands/executionRpc.ts";
 import { WORKSPACE_COLLAB_METHODS } from "../../../src/workspace/files/collaboration.ts";
 import { WS_METHODS, WsRpcGroup } from "../../../src/protocol/rpc/rpc.ts";
 
@@ -79,8 +79,17 @@ describe("WebSocket RPC contracts", () => {
     }
   });
 
+  it("registers only the current execution methods", () => {
+    const registered = new Set<string>(WsRpcGroup.requests.keys());
+    for (const method of Object.values(EXECUTION_WS_METHODS)) {
+      expect(registered.has(method)).toBe(true);
+      expect(method.startsWith("execution.")).toBe(true);
+      expect(registered.has(method.replace(/^execution\./, "orchestration."))).toBe(false);
+    }
+  });
+
   it("rejects server-internal commands sent to dispatchCommand", () => {
-    const dispatchCommand = WsRpcGroup.requests.get(ORCHESTRATION_V2_WS_METHODS.dispatchCommand);
+    const dispatchCommand = WsRpcGroup.requests.get(EXECUTION_WS_METHODS.dispatchCommand);
     if (dispatchCommand === undefined) throw new Error("dispatchCommand is not registered");
     const decode = Schema.decodeUnknownExit(dispatchCommand.payloadSchema);
 
@@ -122,7 +131,7 @@ describe("WebSocket RPC contracts", () => {
     const expectedMethods = [
       ...Object.values(EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS),
       ...Object.values(WS_METHODS),
-      ...Object.values(ORCHESTRATION_V2_WS_METHODS),
+      ...Object.values(EXECUTION_WS_METHODS),
       ...Object.values(EXODUS_WS_METHODS),
       ...Object.values(EXODUS_PERSONA_QUERY_METHODS),
       ...Object.values(EXODUS_TIMELINE_QUERY_METHODS),

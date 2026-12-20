@@ -6,10 +6,7 @@ import {
   liveThoughtLine,
   turnItemOutputText,
 } from "@exodus/client-runtime/execution/work-log";
-import type {
-  OrchestrationV2TurnItem,
-  OrchestrationV2TurnItemStatus,
-} from "@exodus/contracts/execution";
+import type { ExecutionTurnItem, ExecutionTurnItemStatus } from "@exodus/contracts/execution";
 import { commandItemOutput } from "@exodus/shared/commandOutput";
 import { msg } from "gt-react";
 
@@ -42,22 +39,20 @@ const EXECUTION_TRACE_TYPES = new Set<ExecutionTraceTurnItem["type"]>([
   "todo_list",
 ]);
 
-const ACTIVE_ITEM_STATUSES = new Set<OrchestrationV2TurnItemStatus>([
+const ACTIVE_ITEM_STATUSES = new Set<ExecutionTurnItemStatus>([
   "idle",
   "pending",
   "running",
   "waiting",
 ]);
 
-const TERMINAL_ERROR_STATUSES = new Set<OrchestrationV2TurnItemStatus>([
+const TERMINAL_ERROR_STATUSES = new Set<ExecutionTurnItemStatus>([
   "failed",
   "cancelled",
   "interrupted",
 ]);
 
-export function isExecutionTraceItem(
-  item: OrchestrationV2TurnItem,
-): item is ExecutionTraceTurnItem {
+export function isExecutionTraceItem(item: ExecutionTurnItem): item is ExecutionTraceTurnItem {
   return EXECUTION_TRACE_TYPES.has(item.type as ExecutionTraceTurnItem["type"]);
 }
 
@@ -66,14 +61,14 @@ export function isExecutionTraceItem(
  * Any active lifecycle status, streaming flag, or missing `completedAt` on a
  * `"completed"` item keeps it in-flight until a terminal snapshot arrives.
  */
-function isTurnItemStreamingOrPartial(item: OrchestrationV2TurnItem): boolean {
+function isTurnItemStreamingOrPartial(item: ExecutionTurnItem): boolean {
   if (ACTIVE_ITEM_STATUSES.has(item.status)) return true;
   if (item.type === "reasoning" && item.streaming) return true;
   if (item.status === "completed" && item.completedAt === null) return true;
   return false;
 }
 
-export function resolveTurnItemTraceStatus(item: OrchestrationV2TurnItem): ToolTraceStatus {
+export function resolveTurnItemTraceStatus(item: ExecutionTurnItem): ToolTraceStatus {
   if (TERMINAL_ERROR_STATUSES.has(item.status)) return "error";
   if (isTurnItemStreamingOrPartial(item)) return "running";
   if (item.type === "command_execution") {

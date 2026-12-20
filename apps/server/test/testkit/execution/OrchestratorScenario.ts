@@ -19,13 +19,13 @@ import {
 } from "../../../src/execution/commands/thread/threadOrganization.ts";
 import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import type {
-  OrchestrationV2Command,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2Run,
-  OrchestrationV2StoredEvent,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionCommand,
+  ExecutionDomainEvent,
+  ExecutionRuntimeRequest,
+  ExecutionRun,
+  ExecutionStoredEvent,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
   ProviderApprovalDecision,
   ProviderUserInputAnswers,
 } from "@exodus/contracts/execution";
@@ -52,7 +52,7 @@ import type { ProviderReplayGate } from "@exodus/provider-testing/replayGate";
 export type OrchestratorV2ScenarioStep =
   | {
       readonly type: "dispatch";
-      readonly command: OrchestrationV2Command;
+      readonly command: ExecutionCommand;
       readonly await?: boolean;
       readonly key?: string;
     }
@@ -80,27 +80,27 @@ export type OrchestratorV2ScenarioStep =
   | {
       readonly type: "await_run_steerable";
       readonly threadId: ThreadId;
-      readonly runId: OrchestrationV2Run["id"];
+      readonly runId: ExecutionRun["id"];
     }
   | {
       readonly type: "await_run_status";
       readonly threadId: ThreadId;
-      readonly runId: OrchestrationV2Run["id"];
-      readonly status: OrchestrationV2Run["status"];
+      readonly runId: ExecutionRun["id"];
+      readonly status: ExecutionRun["status"];
     }
   | {
       readonly type: "finish_held_run";
       readonly threadId: ThreadId;
-      readonly runId: OrchestrationV2Run["id"];
-      readonly status: OrchestrationV2Run["status"];
+      readonly runId: ExecutionRun["id"];
+      readonly status: ExecutionRun["status"];
     }
   | {
       readonly type: "await_run_turn_item";
       readonly threadId: ThreadId;
-      readonly runId: OrchestrationV2Run["id"];
-      readonly itemType: OrchestrationV2TurnItem["type"];
+      readonly runId: ExecutionRun["id"];
+      readonly itemType: ExecutionTurnItem["type"];
       /** Wait until the item also has this status. */
-      readonly itemStatus?: OrchestrationV2TurnItem["status"];
+      readonly itemStatus?: ExecutionTurnItem["status"];
       /** Look in the threads of the run's provider subagents instead of the run itself. */
       readonly inSubagentThreads?: boolean;
     }
@@ -108,7 +108,7 @@ export type OrchestratorV2ScenarioStep =
       readonly type: "release_replay_gate_after_waiting";
       readonly label: string;
       readonly threadId: ThreadId;
-      readonly runId: OrchestrationV2Run["id"];
+      readonly runId: ExecutionRun["id"];
     }
   | {
       readonly type: "release_replay_gate";
@@ -129,15 +129,15 @@ export type OrchestratorV2ScenarioStep =
 
 export interface OrchestratorV2Scenario {
   readonly name: string;
-  readonly commands: ReadonlyArray<OrchestrationV2Command>;
+  readonly commands: ReadonlyArray<ExecutionCommand>;
   readonly steps?: ReadonlyArray<OrchestratorV2ScenarioStep>;
   readonly projectionThreadIds?: ReadonlyArray<ThreadId>;
 }
 
 export interface OrchestratorV2ScenarioResult {
-  readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
-  readonly domainEvents: ReadonlyArray<OrchestrationV2DomainEvent>;
-  readonly projections: ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection>;
+  readonly storedEvents: ReadonlyArray<ExecutionStoredEvent>;
+  readonly domainEvents: ReadonlyArray<ExecutionDomainEvent>;
+  readonly projections: ReadonlyMap<ThreadId, ExecutionThreadProjection>;
   readonly shellSnapshot: WorkspaceThreadSnapshot;
   readonly capturedShellSnapshots: ReadonlyMap<string, WorkspaceThreadSnapshot>;
   /** Live output each command streamed (never persisted). Provider replays fill it in. */
@@ -156,7 +156,7 @@ export class OrchestratorV2ScenarioStepError extends Schema.TaggedError<Orchestr
   }
 }
 
-function commandThreadIds(command: OrchestrationV2Command): ReadonlyArray<ThreadId> {
+function commandThreadIds(command: ExecutionCommand): ReadonlyArray<ThreadId> {
   switch (command.type) {
     case "thread.create":
     case "thread.stop":
@@ -232,16 +232,16 @@ function scenarioSteps(
   );
 }
 
-function scenarioCommands(scenario: OrchestratorV2Scenario): ReadonlyArray<OrchestrationV2Command> {
+function scenarioCommands(scenario: OrchestratorV2Scenario): ReadonlyArray<ExecutionCommand> {
   return scenarioSteps(scenario).flatMap((step) =>
     step.type === "dispatch" ? [step.command] : [],
   );
 }
 
-const findPendingRuntimeRequest = (projection: OrchestrationV2ThreadProjection) =>
+const findPendingRuntimeRequest = (projection: ExecutionThreadProjection) =>
   projection.runtimeRequests.find((request) => request.status === "pending");
 
-const hasActiveRun = (projection: OrchestrationV2ThreadProjection) =>
+const hasActiveRun = (projection: ExecutionThreadProjection) =>
   projection.runs.some((run) =>
     ["preparing", "queued", "starting", "running", "waiting"].includes(run.status),
   );
@@ -302,8 +302,8 @@ export function runOrchestratorV2Scenario(
       const projectionReads = yield* ProjectionStoreV2;
       const readThreadProjection = (threadId: ThreadId) =>
         projectionReads.getThreadProjection(threadId).pipe(mapProjectionError(threadId));
-      const storedEventGroups: Array<ReadonlyArray<OrchestrationV2StoredEvent>> = [];
-      const observedStoredEvents = yield* Ref.make<Array<OrchestrationV2StoredEvent>>([]);
+      const storedEventGroups: Array<ReadonlyArray<ExecutionStoredEvent>> = [];
+      const observedStoredEvents = yield* Ref.make<Array<ExecutionStoredEvent>>([]);
       let releaseWatch:
         | { readonly threadId: ThreadId; readonly released: Deferred.Deferred<void> }
         | undefined;
@@ -324,7 +324,7 @@ export function runOrchestratorV2Scenario(
       );
       const backgroundDispatches = new Map<
         string,
-        Fiber.Fiber<ReadonlyArray<OrchestrationV2StoredEvent>, CommandErrors.OrchestratorV2Error>
+        Fiber.Fiber<ReadonlyArray<ExecutionStoredEvent>, CommandErrors.OrchestratorV2Error>
       >();
       const capturedShellSnapshots = new Map<string, WorkspaceThreadSnapshot>();
       let anonymousBackgroundDispatchIndex = 0;
@@ -347,7 +347,7 @@ export function runOrchestratorV2Scenario(
         attemptsRemaining = SCENARIO_WAIT_ATTEMPTS,
         deadlineAt = scenarioWaitDeadline(),
       ): Effect.Effect<
-        OrchestrationV2RuntimeRequest,
+        ExecutionRuntimeRequest,
         CommandErrors.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
         never
       > =>
@@ -430,7 +430,7 @@ export function runOrchestratorV2Scenario(
 
       const waitForRunSteerable = (
         threadId: ThreadId,
-        runId: OrchestrationV2Run["id"],
+        runId: ExecutionRun["id"],
         attemptsRemaining = SCENARIO_WAIT_ATTEMPTS,
         deadlineAt = scenarioWaitDeadline(),
       ): Effect.Effect<
@@ -462,8 +462,8 @@ export function runOrchestratorV2Scenario(
 
       const waitForRunStatus = (
         threadId: ThreadId,
-        runId: OrchestrationV2Run["id"],
-        status: OrchestrationV2Run["status"],
+        runId: ExecutionRun["id"],
+        status: ExecutionRun["status"],
         attemptsRemaining = SCENARIO_WAIT_ATTEMPTS,
         deadlineAt = scenarioWaitDeadline(),
       ): Effect.Effect<
@@ -495,9 +495,9 @@ export function runOrchestratorV2Scenario(
 
       const waitForRunTurnItem = (
         threadId: ThreadId,
-        runId: OrchestrationV2Run["id"],
-        itemType: OrchestrationV2TurnItem["type"],
-        itemStatus: OrchestrationV2TurnItem["status"] | undefined,
+        runId: ExecutionRun["id"],
+        itemType: ExecutionTurnItem["type"],
+        itemStatus: ExecutionTurnItem["status"] | undefined,
         inSubagentThreads: boolean,
         attemptsRemaining = SCENARIO_WAIT_ATTEMPTS,
         deadlineAt = scenarioWaitDeadline(),
@@ -508,7 +508,7 @@ export function runOrchestratorV2Scenario(
       > =>
         Effect.gen(function* () {
           const projection = yield* readThreadProjection(threadId);
-          const matches = (item: OrchestrationV2TurnItem) =>
+          const matches = (item: ExecutionTurnItem) =>
             item.type === itemType && (itemStatus === undefined || item.status === itemStatus);
           if (!inSubagentThreads) {
             if (projection.turnItems.some((item) => item.runId === runId && matches(item))) return;
@@ -540,7 +540,7 @@ export function runOrchestratorV2Scenario(
       const releaseReplayGateAfterWaiting = (
         label: string,
         threadId: ThreadId,
-        runId: OrchestrationV2Run["id"],
+        runId: ExecutionRun["id"],
         attemptsRemaining = SCENARIO_WAIT_ATTEMPTS,
       ): Effect.Effect<
         void,
@@ -583,7 +583,7 @@ export function runOrchestratorV2Scenario(
 
       const waitForProviderBackgroundTasksCleared = (
         threadId: ThreadId,
-        providerThreadId: NonNullable<OrchestrationV2Run["providerThreadId"]>,
+        providerThreadId: NonNullable<ExecutionRun["providerThreadId"]>,
         attemptsRemaining = SCENARIO_WAIT_ATTEMPTS,
       ): Effect.Effect<
         void,
@@ -810,7 +810,7 @@ export function runOrchestratorV2Scenario(
       for (const thread of shellSnapshot.threads) {
         projectionThreadIds.add(thread.id);
       }
-      const projections = new Map<ThreadId, OrchestrationV2ThreadProjection>();
+      const projections = new Map<ThreadId, ExecutionThreadProjection>();
       for (const threadId of projectionThreadIds) {
         projections.set(threadId, yield* readThreadProjection(threadId));
       }

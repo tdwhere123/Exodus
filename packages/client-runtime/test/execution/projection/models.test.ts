@@ -12,7 +12,7 @@ import {
   presentThreadShell,
   resolveThreadWorkingStartedAt,
 } from "../../../src/execution/projection/models.ts";
-import { v2Projection, v2ThreadShell } from "../../testkit/orchestrationV2TestFixtures.ts";
+import { v2Projection, v2ThreadShell } from "../../testkit/executionTestFixtures.ts";
 import {
   deriveLatestThreadRun,
   deriveThreadRuntime,

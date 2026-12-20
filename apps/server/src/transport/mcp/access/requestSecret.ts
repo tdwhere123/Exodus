@@ -1,6 +1,6 @@
 import { isTerminalRunStatus } from "../../../protocol/command/rpcCommandPolicy.ts";
 import { SECRET_REQUEST_UNSAVED_NOTE } from "@exodus/contracts/access";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import type {
   OrchestratorMcpFailure,
   OrchestratorMcpRequestSecretInput,
@@ -59,7 +59,7 @@ const awaitSecretRequestCard = Effect.fnUntraced(function* (
   threadManagement: RequestSecretDependencies["threadManagement"],
   threadId: ThreadId,
   runId: RunId,
-  nodeId: NonNullable<OrchestrationV2ThreadProjection["runs"][number]["rootNodeId"]>,
+  nodeId: NonNullable<ExecutionThreadProjection["runs"][number]["rootNodeId"]>,
   turnItemId: TurnItemId,
   requestedTimeoutMs: number | undefined,
   record: (status: "pending" | "cancelled") => Effect.Effect<unknown, OrchestratorMcpFailure>,

@@ -2,15 +2,15 @@ import { planSessionRelease } from "../../kernel/queue/sessionRelease.ts";
 import { reserveRunIdentity, initialRunEvents } from "../../kernel/queue/runAdmission.ts";
 import type {
   ModelSelection,
-  OrchestrationV2ContextHandoff,
-  OrchestrationV2ContextTransfer,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2ProviderSession,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2Run,
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionContextHandoff,
+  ExecutionContextTransfer,
+  ExecutionConversationMessage,
+  ExecutionProviderSession,
+  ExecutionProviderThread,
+  ExecutionRun,
+  ExecutionSubagent,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { modelSelectionsEqual } from "@exodus/shared/model";
@@ -54,18 +54,18 @@ export function makeMessageRunStart(
       projection: Parameters<typeof nextTurnItemOrdinalForProjection>[1],
     ) => ReturnType<typeof nextTurnItemOrdinalForProjection>;
     readonly sessionHasBackgroundWork: (
-      session: OrchestrationV2ProviderSession,
-      providerThreads: OrchestrationV2ThreadProjection["providerThreads"],
+      session: ExecutionProviderSession,
+      providerThreads: ExecutionThreadProjection["providerThreads"],
     ) => Effect.Effect<boolean>;
     readonly notificationTasks: (
       threadId: ThreadId,
-      message: Pick<OrchestrationV2ConversationMessage, "delegatedCompletion">,
-      loaded: ReadonlyArray<OrchestrationV2Subagent>,
-    ) => Effect.Effect<ReadonlyArray<OrchestrationV2Subagent>, OrchestratorProjectionError>;
+      message: Pick<ExecutionConversationMessage, "delegatedCompletion">,
+      loaded: ReadonlyArray<ExecutionSubagent>,
+    ) => Effect.Effect<ReadonlyArray<ExecutionSubagent>, OrchestratorProjectionError>;
     readonly wakeWorkStartedAt: (
-      projection: Pick<OrchestrationV2ThreadProjection, "runs" | "subagents">,
+      projection: Pick<ExecutionThreadProjection, "runs" | "subagents">,
       command: MessageDispatchCommand,
-    ) => Pick<OrchestrationV2Run, "workStartedAt">;
+    ) => Pick<ExecutionRun, "workStartedAt">;
   },
 ) {
   const {
@@ -95,13 +95,13 @@ export function makeMessageRunStart(
     pendingMergeBackTransfers,
   }: CommandDispatchContext & {
     readonly command: MessageDispatchCommand;
-    readonly projection: OrchestrationV2ThreadProjection;
+    readonly projection: ExecutionThreadProjection;
     readonly admitted: AdmittedMessage;
-    readonly continuedTaskId: OrchestrationV2Run["delegatedTaskId"];
-    readonly activeProviderThread: OrchestrationV2ProviderThread | undefined;
+    readonly continuedTaskId: ExecutionRun["delegatedTaskId"];
+    readonly activeProviderThread: ExecutionProviderThread | undefined;
     readonly modelSelection: ModelSelection;
     readonly followsThreadSelection: boolean;
-    readonly pendingMergeBackTransfers: ReadonlyArray<OrchestrationV2ContextTransfer>;
+    readonly pendingMergeBackTransfers: ReadonlyArray<ExecutionContextTransfer>;
   }) {
     const { dispatchMode, freshContext } = admitted;
     const emitEvent = emitCommandEvent(idAllocator, events, command);
@@ -254,7 +254,7 @@ export function makeMessageRunStart(
           ? makeHandoffTurnItem(start.activeHandoff, start.handoffSourceRuns, start.handoffTitle)
           : null,
     });
-    const turnItem: OrchestrationV2TurnItem = {
+    const turnItem: ExecutionTurnItem = {
       ...userTurnItemForRun(
         message,
         {
@@ -276,7 +276,7 @@ export function makeMessageRunStart(
           )
         : {}),
     };
-    const preparationTurnItem: OrchestrationV2TurnItem | null =
+    const preparationTurnItem: ExecutionTurnItem | null =
       start.kind === "direct" && deferred
         ? {
             id: idAllocator.derive.turnItemFromProviderItem({
@@ -359,10 +359,10 @@ export function makeMessageRunStart(
     }
 
     function makeHandoffTurnItem(
-      activeHandoff: OrchestrationV2ContextHandoff | null,
-      handoffSourceRuns: ReadonlyArray<OrchestrationV2Run>,
+      activeHandoff: ExecutionContextHandoff | null,
+      handoffSourceRuns: ReadonlyArray<ExecutionRun>,
       handoffTitle: string,
-    ): OrchestrationV2TurnItem | null {
+    ): ExecutionTurnItem | null {
       const handoffFromModelSelections = Array.from(
         new Map(
           handoffSourceRuns.map((run) => [

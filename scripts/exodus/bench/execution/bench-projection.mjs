@@ -205,7 +205,7 @@ try {
     // The WS handler owns resume negotiation, real SQLite reader window, wire projection and
     // stored-event replay. Stop at synchronized; a subsequently polled live tail is out of scope.
     const read = (request) =>
-      Ws.subscribeOrchestrationV2Thread(request).pipe(
+      Ws.subscribeExecutionThread(request).pipe(
         Effect.flatMap((s) =>
           s.pipe(
             Stream.takeUntil((x) => x.kind === "synchronized"),

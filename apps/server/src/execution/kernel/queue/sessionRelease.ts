@@ -1,7 +1,4 @@
-import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ProviderSession,
-} from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent, ExecutionProviderSession } from "@exodus/contracts/execution";
 import type { CommandId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
 import type { PendingExecutionEffect } from "../../outbox/EffectOutbox.ts";
@@ -34,7 +31,7 @@ function releaseReason(release: Release) {
 export function planSessionRelease(input: {
   readonly commandId: CommandId;
   readonly threadId: ThreadId;
-  readonly sessions: ReadonlyArray<OrchestrationV2ProviderSession>;
+  readonly sessions: ReadonlyArray<ExecutionProviderSession>;
   readonly now: DateTime.Utc;
   readonly release: Release;
 }) {
@@ -42,7 +39,7 @@ export function planSessionRelease(input: {
   const reason = releaseReason(release);
   const terminal = release.kind === "thread.archive" || release.kind === "thread.delete";
   const events: Array<
-    Omit<Extract<OrchestrationV2DomainEvent, { type: "provider-session.detached" }>, "id">
+    Omit<Extract<ExecutionDomainEvent, { type: "provider-session.detached" }>, "id">
   > = [];
   const effects: PendingExecutionEffect[] = [];
   for (const session of input.sessions) {

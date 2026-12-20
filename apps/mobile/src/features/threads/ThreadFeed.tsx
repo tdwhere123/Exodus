@@ -78,8 +78,8 @@ import { threadChipCopyTarget } from "../../legacy-ade/threadUi";
 import { AuthFilesystemReadScope } from "@exodus/contracts/access";
 import {
   idleCompactionOf,
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2ProjectedTurnItem,
+  isExecutionWorkActive,
+  type ExecutionProjectedTurnItem,
 } from "@exodus/contracts/execution";
 import {
   ThreadId,
@@ -461,7 +461,7 @@ function AssistantForkButton(props: {
   readonly iconColor: ColorValue;
   readonly buttonSize: number;
   readonly iconSize: number;
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+  readonly projectedItem: ExecutionProjectedTurnItem;
   readonly sourceTitle: string;
 }) {
   const support = useV2ItemSupport({
@@ -1217,7 +1217,7 @@ function ThreadMediaVisibility(props: {
 }
 
 /** The reply a link sits in; a file it cites may be where the agent worked before writing it. */
-type MarkdownLinkReply = Pick<OrchestrationV2ProjectedTurnItem, "sourceThreadId" | "sourceItemId">;
+type MarkdownLinkReply = Pick<ExecutionProjectedTurnItem, "sourceThreadId" | "sourceItemId">;
 
 interface MarkdownLinkHandlers {
   readonly onLinkPress: (href: string, reply?: MarkdownLinkReply) => void;
@@ -1816,7 +1816,7 @@ function ThreadAutomationMessageRow(props: {
 function compactionLabel(
   label: string,
   title: string | undefined,
-  item: OrchestrationV2ProjectedTurnItem["item"],
+  item: ExecutionProjectedTurnItem["item"],
   m: ReturnType<typeof useMessages>,
 ) {
   const compacted =
@@ -1824,7 +1824,7 @@ function compactionLabel(
     item.status !== "failed" &&
     item.status !== "cancelled" &&
     item.status !== "interrupted" &&
-    !isOrchestrationV2WorkActive(item.status);
+    !isExecutionWorkActive(item.status);
   const tokens = compacted ? contextCompactionTokenCounts(item) : null;
   const text =
     title === undefined || !compacted

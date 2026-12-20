@@ -1,25 +1,25 @@
 import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
-  OrchestrationV2TurnItem,
+  ExecutionDomainEvent,
+  ExecutionNode,
+  ExecutionProviderThread,
+  ExecutionRun,
+  ExecutionRunAttempt,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { TurnItemId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
 
-type ErrorItem = Extract<OrchestrationV2TurnItem, { readonly type: "error" }>;
+type ErrorItem = Extract<ExecutionTurnItem, { readonly type: "error" }>;
 
 // Both a queued claim and an admitted workspace preparation fail before a
 // native turn exists. Settle their owned records together, preserving the input.
 export function runStartFailureEvents(input: {
-  readonly run: OrchestrationV2Run;
-  readonly attempt: OrchestrationV2RunAttempt | undefined;
-  readonly rootNode: OrchestrationV2ExecutionNode | undefined;
-  readonly providerThread: OrchestrationV2ProviderThread | undefined;
+  readonly run: ExecutionRun;
+  readonly attempt: ExecutionRunAttempt | undefined;
+  readonly rootNode: ExecutionNode | undefined;
+  readonly providerThread: ExecutionProviderThread | undefined;
   readonly now: DateTime.Utc;
-  readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly items: ReadonlyArray<ExecutionTurnItem>;
   readonly error:
     | {
         readonly id: TurnItemId;
@@ -28,8 +28,8 @@ export function runStartFailureEvents(input: {
         readonly failure: ErrorItem["failure"];
       }
     | undefined;
-  readonly releaseEvents?: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">>;
-}): Array<Omit<OrchestrationV2DomainEvent, "id">> {
+  readonly releaseEvents?: ReadonlyArray<Omit<ExecutionDomainEvent, "id">>;
+}): Array<Omit<ExecutionDomainEvent, "id">> {
   const { run, attempt, rootNode, providerThread, now, error } = input;
   const scope = {
     threadId: run.threadId,
@@ -38,7 +38,7 @@ export function runStartFailureEvents(input: {
     providerInstanceId: run.providerInstanceId,
     occurredAt: now,
   };
-  const events: Array<Omit<OrchestrationV2DomainEvent, "id">> = [];
+  const events: Array<Omit<ExecutionDomainEvent, "id">> = [];
   if (attempt !== undefined && rootNode !== undefined) {
     events.push({
       ...scope,

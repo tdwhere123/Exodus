@@ -3,7 +3,7 @@ import {
   resolveProjectProviderInstanceEnabled,
 } from "@exodus/contracts/host";
 import type { ProviderThreadId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { ExecutionSnapshotId, OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ExecutionSnapshotId, ExecutionRun } from "@exodus/contracts/execution";
 import type { MaintenanceCompactionOutcome } from "@exodus/provider-core/server/maintenanceCompaction";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -93,7 +93,7 @@ export const makeCompactOnReturn = (
   persistCompleted?: (record: IdleCompactionRecord) => Effect.Effect<void>,
 ) =>
   Effect.fn("IdleCompactionService.compactOnReturn")(
-    function* (snapshotId: ExecutionSnapshotId, incoming: OrchestrationV2Run) {
+    function* (snapshotId: ExecutionSnapshotId, incoming: ExecutionRun) {
       const compact = sessions.compactIdleThread;
       if (
         compact === undefined ||

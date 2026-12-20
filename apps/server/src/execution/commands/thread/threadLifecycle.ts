@@ -1,11 +1,11 @@
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Command,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2Subagent,
+  isExecutionWorkActive,
+  type ExecutionAppThread,
+  type ExecutionCommand,
+  type ExecutionDomainEvent,
+  type ExecutionServerCommand,
+  type ExecutionSubagent,
 } from "@exodus/contracts/execution";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
@@ -33,7 +33,7 @@ export const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
 type ThreadMutationCommand = ThreadAvailabilityMutationCommand | ThreadMetadataMutationCommand;
 
 const rejectDispatch = (
-  command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
+  command: Pick<ExecutionServerCommand, "commandId" | "type">,
   cause: string,
 ) =>
   new OrchestratorDispatchError({
@@ -59,12 +59,12 @@ export function threadHasUnfinishedWork(records: {
   );
 }
 
-export const hasRunningDelegatedTasks = (subagents: ReadonlyArray<OrchestrationV2Subagent>) =>
+export const hasRunningDelegatedTasks = (subagents: ReadonlyArray<ExecutionSubagent>) =>
   subagents.some(
     (task) =>
       task.origin === "app_owned" &&
       task.childThreadId !== null &&
-      isOrchestrationV2WorkActive(task.status),
+      isExecutionWorkActive(task.status),
   );
 
 export interface ThreadLifecycleCommandDeps {
@@ -73,14 +73,14 @@ export interface ThreadLifecycleCommandDeps {
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly dispatchThreadAvailabilityMutation: (
     command: ThreadAvailabilityMutationCommand,
-    thread: OrchestrationV2AppThread,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    thread: ExecutionAppThread,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) => Effect.Effect<void, OrchestratorV2Error>;
   readonly dispatchThreadMetadataMutation: (
     command: ThreadMetadataMutationCommand,
-    thread: OrchestrationV2AppThread,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    thread: ExecutionAppThread,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) => Effect.Effect<void, OrchestratorV2Error>;
 }
@@ -94,15 +94,15 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
     dispatchThreadMetadataMutation,
   } = deps;
 
-  const dispatchThreadCreate = Effect.fn("orchestrationV2.dispatch.threadCreate")(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  const dispatchThreadCreate = Effect.fn("execution.dispatch.threadCreate")(function* (
+    command: Extract<ExecutionCommand, { readonly type: "thread.create" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
     yield* Effect.annotateCurrentSpan({
-      "orchestration_v2.command_id": command.commandId,
-      "orchestration_v2.command_type": command.type,
-      "orchestration_v2.thread_id": command.threadId,
-      "orchestration_v2.driver": command.modelSelection.instanceId,
+      "execution.command_id": command.commandId,
+      "execution.command_type": command.type,
+      "execution.thread_id": command.threadId,
+      "execution.driver": command.modelSelection.instanceId,
     });
 
     // Tombstones reserve their ids too; recreating one would overwrite its history.
@@ -118,7 +118,7 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
 
     const now = yield* DateTime.now;
     const emitEvent = emitCommandEvent(idAllocator, events, command);
-    const thread: OrchestrationV2AppThread = {
+    const thread: ExecutionAppThread = {
       createdBy: command.createdBy,
       creationSource: command.creationSource,
       id: command.threadId,
@@ -198,52 +198,49 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
     }
   });
 
-  const dispatchThreadProjectAdoptFolder = Effect.fn(
-    "orchestrationV2.dispatch.threadProjectAdoptFolder",
-  )(function* (
-    command: Extract<
-      OrchestrationV2ServerCommand,
-      { readonly type: "thread.project.adopt-folder" }
-    >,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-  ) {
-    const reject = (cause: string) =>
-      rejectDispatch(command, `Thread ${command.threadId} ${cause}`);
-    const projection = yield* projectionStore
-      .getThreadRecords(command.threadId, ["runs", "runtimeRequests"], { turnItemTypes: [] })
-      .pipe(mapProjectionError(command.threadId));
-    const thread = projection.thread;
-    if (thread.deletedAt !== null) return yield* reject("is deleted.");
-    if (threadHasUnfinishedWork(projection)) {
-      return yield* reject("still has work in progress. Finish or stop it first.");
-    }
-    const current = yield* projects.get(thread.projectId).pipe(mapDispatchError(command));
-    const target = yield* projects.get(command.projectId).pipe(mapDispatchError(command));
-    if (Option.isNone(target) || target.value.deletedAt !== null) {
-      return yield* reject(`cannot move to missing project ${command.projectId}.`);
-    }
-    // The thread always lands in the project root, so the move must not change its cwd.
-    const cwd = thread.worktreePath ?? Option.getOrUndefined(current)?.workspaceRoot;
-    if (cwd !== target.value.workspaceRoot) {
-      return yield* reject(`does not work in ${target.value.workspaceRoot}.`);
-    }
-    const now = yield* DateTime.now;
-    yield* emitCommandEvent(
-      idAllocator,
-      events,
-      command,
-    )({
-      type: "thread.metadata-updated",
-      threadId: command.threadId,
-      providerInstanceId: thread.providerInstanceId,
-      occurredAt: now,
-      payload: { ...thread, projectId: command.projectId, worktreePath: null, updatedAt: now },
-    });
-  });
+  const dispatchThreadProjectAdoptFolder = Effect.fn("execution.dispatch.threadProjectAdoptFolder")(
+    function* (
+      command: Extract<ExecutionServerCommand, { readonly type: "thread.project.adopt-folder" }>,
+      events: Ref.Ref<Array<ExecutionDomainEvent>>,
+    ) {
+      const reject = (cause: string) =>
+        rejectDispatch(command, `Thread ${command.threadId} ${cause}`);
+      const projection = yield* projectionStore
+        .getThreadRecords(command.threadId, ["runs", "runtimeRequests"], { turnItemTypes: [] })
+        .pipe(mapProjectionError(command.threadId));
+      const thread = projection.thread;
+      if (thread.deletedAt !== null) return yield* reject("is deleted.");
+      if (threadHasUnfinishedWork(projection)) {
+        return yield* reject("still has work in progress. Finish or stop it first.");
+      }
+      const current = yield* projects.get(thread.projectId).pipe(mapDispatchError(command));
+      const target = yield* projects.get(command.projectId).pipe(mapDispatchError(command));
+      if (Option.isNone(target) || target.value.deletedAt !== null) {
+        return yield* reject(`cannot move to missing project ${command.projectId}.`);
+      }
+      // The thread always lands in the project root, so the move must not change its cwd.
+      const cwd = thread.worktreePath ?? Option.getOrUndefined(current)?.workspaceRoot;
+      if (cwd !== target.value.workspaceRoot) {
+        return yield* reject(`does not work in ${target.value.workspaceRoot}.`);
+      }
+      const now = yield* DateTime.now;
+      yield* emitCommandEvent(
+        idAllocator,
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: { ...thread, projectId: command.projectId, worktreePath: null, updatedAt: now },
+      });
+    },
+  );
 
-  const dispatchThreadMutation = Effect.fn("orchestrationV2.dispatch.threadMutation")(function* (
+  const dispatchThreadMutation = Effect.fn("execution.dispatch.threadMutation")(function* (
     command: ThreadMutationCommand,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
     const thread = yield* projectionStore
@@ -277,8 +274,8 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
 
   // These handlers share the enclosing command dispatch span.
   const dispatchThreadAutoSettle = Effect.fnUntraced(function* (
-    command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.auto-settle" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionServerCommand, { readonly type: "thread.auto-settle" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
     // Recheck live state; changes and explicit overrides take precedence over the sweep snapshot.

@@ -15,17 +15,17 @@ import type {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadTranscript,
-  OrchestrationV2ThreadShell,
-  OrchestrationV2TurnItem,
-  OrchestrationV2ThreadHistoryPage,
+  ExecutionAppThread,
+  ExecutionDomainEvent,
+  ExecutionNode,
+  ExecutionConversationMessage,
+  ExecutionProviderTurn,
+  ExecutionRun,
+  ExecutionThreadProjection,
+  ExecutionThreadTranscript,
+  ExecutionThreadShell,
+  ExecutionTurnItem,
+  ExecutionThreadHistoryPage,
 } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
@@ -137,31 +137,31 @@ export {
   type ProviderBatchProjection,
 } from "./apply/sqliteEventApplier.ts";
 
-export const ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION = 2;
+export const EXECUTION_PROJECTION_SCHEMA_VERSION = 2;
 
 export interface ProjectionProviderControlContext {
-  readonly providerThread: OrchestrationV2ThreadProjection["providerThreads"][number] | undefined;
-  readonly providerTurn: OrchestrationV2ProviderTurn | undefined;
-  readonly attempt: OrchestrationV2ThreadProjection["attempts"][number] | undefined;
-  readonly message: OrchestrationV2ConversationMessage | undefined;
-  readonly run: OrchestrationV2Run | undefined;
+  readonly providerThread: ExecutionThreadProjection["providerThreads"][number] | undefined;
+  readonly providerTurn: ExecutionProviderTurn | undefined;
+  readonly attempt: ExecutionThreadProjection["attempts"][number] | undefined;
+  readonly message: ExecutionConversationMessage | undefined;
+  readonly run: ExecutionRun | undefined;
 }
 
 export type ProjectionPendingUserInputs = Pick<
-  OrchestrationV2ThreadProjection,
+  ExecutionThreadProjection,
   "runtimeRequests" | "nodes" | "turnItems"
 >;
 
 export type ProjectionThreadProviderContext = Pick<
-  OrchestrationV2ThreadProjection,
+  ExecutionThreadProjection,
   "thread" | "providerSessions" | "providerThreads"
 >;
 export interface ProjectionRuntimeResponseContext {
-  readonly thread: OrchestrationV2ThreadProjection["thread"];
-  readonly request: OrchestrationV2ThreadProjection["runtimeRequests"][number] | undefined;
-  readonly node: OrchestrationV2ThreadProjection["nodes"][number] | undefined;
-  readonly item: OrchestrationV2ThreadProjection["turnItems"][number] | undefined;
-  readonly session: OrchestrationV2ThreadProjection["providerSessions"][number] | undefined;
+  readonly thread: ExecutionThreadProjection["thread"];
+  readonly request: ExecutionThreadProjection["runtimeRequests"][number] | undefined;
+  readonly node: ExecutionThreadProjection["nodes"][number] | undefined;
+  readonly item: ExecutionThreadProjection["turnItems"][number] | undefined;
+  readonly session: ExecutionThreadProjection["providerSessions"][number] | undefined;
 }
 
 export interface ProjectionStoreV2Shape {
@@ -176,7 +176,7 @@ export interface ProjectionStoreV2Shape {
     throughEntryId?: string,
     conversationOnly?: boolean,
     workMode?: "deferred" | "work",
-  ) => Effect.Effect<OrchestrationV2ThreadHistoryPage, ProjectionStoreV2Error>;
+  ) => Effect.Effect<ExecutionThreadHistoryPage, ProjectionStoreV2Error>;
   readonly getTimelinePage: (
     threadId: ThreadId,
     options: ProjectionTimelinePageOptions,
@@ -198,19 +198,14 @@ export interface ProjectionStoreV2Shape {
   readonly getTurnItem: (input: {
     readonly threadId: ThreadId;
     readonly itemId: TurnItemId;
-  }) => Effect.Effect<OrchestrationV2TurnItem | null, ProjectionStoreV2Error>;
+  }) => Effect.Effect<ExecutionTurnItem | null, ProjectionStoreV2Error>;
   readonly getMessagesById: (
     threadId: ThreadId,
     messageIds: ReadonlyArray<MessageId>,
-  ) => Effect.Effect<
-    ReadonlyMap<MessageId, OrchestrationV2ConversationMessage>,
-    ProjectionStoreV2Error
-  >;
+  ) => Effect.Effect<ReadonlyMap<MessageId, ExecutionConversationMessage>, ProjectionStoreV2Error>;
   readonly getThreadRecords: ThreadRecordLookup;
 
-  readonly apply: (
-    event: OrchestrationV2DomainEvent,
-  ) => Effect.Effect<void, ProjectionStoreV2Error>;
+  readonly apply: (event: ExecutionDomainEvent) => Effect.Effect<void, ProjectionStoreV2Error>;
   readonly getPullRequestSnapshot: (options: {
     readonly threadId?: ThreadId;
     readonly unsettledOnly?: boolean;
@@ -261,14 +256,14 @@ export interface ProjectionStoreV2Shape {
   readonly getThreadShell: (
     threadId: ThreadId,
     options?: Pick<ShellSnapshotOptions, "includeInheritedItems">,
-  ) => Effect.Effect<OrchestrationV2ThreadShell | null, ProjectionStoreV2Error>;
+  ) => Effect.Effect<ExecutionThreadShell | null, ProjectionStoreV2Error>;
   readonly getThread: (
     threadId: ThreadId,
-  ) => Effect.Effect<OrchestrationV2AppThread, ProjectionStoreV2Error>;
+  ) => Effect.Effect<ExecutionAppThread, ProjectionStoreV2Error>;
   /** Like getThread, but a missing thread is null, so an expected miss is not an error span. */
   readonly findThread: (
     threadId: ThreadId,
-  ) => Effect.Effect<OrchestrationV2AppThread | null, ProjectionStoreV2Error>;
+  ) => Effect.Effect<ExecutionAppThread | null, ProjectionStoreV2Error>;
   readonly findThreadLineage: (threadId: ThreadId) => Effect.Effect<
     {
       readonly id: ThreadId;
@@ -315,7 +310,7 @@ export interface ProjectionStoreV2Shape {
     runId: RunId,
   ) => Effect.Effect<
     Pick<
-      OrchestrationV2ThreadProjection,
+      ExecutionThreadProjection,
       | "thread"
       | "runs"
       | "attempts"
@@ -334,13 +329,13 @@ export interface ProjectionStoreV2Shape {
   readonly getTurnStartHistory: (
     threadId: ThreadId,
     runIds?: ReadonlyArray<RunId>,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2TurnItem>, ProjectionStoreV2Error>;
+  ) => Effect.Effect<ReadonlyArray<ExecutionTurnItem>, ProjectionStoreV2Error>;
   readonly getThreadProjection: (
     threadId: ThreadId,
-  ) => Effect.Effect<OrchestrationV2ThreadProjection, ProjectionStoreV2Error>;
+  ) => Effect.Effect<ExecutionThreadProjection, ProjectionStoreV2Error>;
   readonly getThreadTranscript: (
     threadId: ThreadId,
-  ) => Effect.Effect<OrchestrationV2ThreadTranscript, ProjectionStoreV2Error>;
+  ) => Effect.Effect<ExecutionThreadTranscript, ProjectionStoreV2Error>;
   readonly getRuntimeRecoveryProjection: (
     threadId: ThreadId,
   ) => Effect.Effect<ProjectionRuntimeRecoveryState, ProjectionStoreV2Error>;
@@ -379,14 +374,12 @@ export interface ProjectionStoreV2Shape {
     >,
     ProjectionStoreV2Error
   >;
-  readonly isNodeStored: (
-    node: OrchestrationV2ExecutionNode,
-  ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
+  readonly isNodeStored: (node: ExecutionNode) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   readonly getRuntimeRequest: (
     threadId: ThreadId,
     requestId: RuntimeRequestId,
   ) => Effect.Effect<
-    OrchestrationV2ThreadProjection["runtimeRequests"][number] | undefined,
+    ExecutionThreadProjection["runtimeRequests"][number] | undefined,
     ProjectionStoreV2Error
   >;
   readonly getProviderControlContext: (
@@ -425,11 +418,11 @@ export interface ProjectionStoreV2Shape {
   readonly getRunMessage: (
     threadId: ThreadId,
     runId: RunId,
-  ) => Effect.Effect<OrchestrationV2ConversationMessage | undefined, ProjectionStoreV2Error>;
+  ) => Effect.Effect<ExecutionConversationMessage | undefined, ProjectionStoreV2Error>;
   readonly getRun: (
     threadId: ThreadId,
     runId: RunId,
-  ) => Effect.Effect<OrchestrationV2Run | undefined, ProjectionStoreV2Error>;
+  ) => Effect.Effect<ExecutionRun | undefined, ProjectionStoreV2Error>;
   /**
    * One snapshot: the `windowSize` runs that ended last, unfinished runs, the runs of `taskIds` and
    * their wakes. `runsFloor` is set when older runs were left out; every run that ran after it is
@@ -440,7 +433,7 @@ export interface ProjectionStoreV2Shape {
     input: { readonly taskIds: ReadonlyArray<NodeId>; readonly windowSize: number },
   ) => Effect.Effect<
     ProjectionRecords<"runs" | "messages" | "subagents" | "providerThreads"> & {
-      readonly runsFloor: OrchestrationV2Run | undefined;
+      readonly runsFloor: ExecutionRun | undefined;
     },
     ProjectionStoreV2Error
   >;
@@ -450,7 +443,7 @@ export interface ProjectionStoreV2Shape {
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   readonly getHeldQueuedRuns: (
     threadId: ThreadId,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2Run>, ProjectionStoreV2Error>;
+  ) => Effect.Effect<ReadonlyArray<ExecutionRun>, ProjectionStoreV2Error>;
   readonly getRecoveryThreadIds: (
     kind: ProjectionRecoveryKind,
     projects?: {
@@ -470,7 +463,7 @@ export interface ProjectionStoreV2Shape {
     {
       readonly schemaVersion: number;
       readonly snapshotSequence: number;
-      readonly projection: OrchestrationV2ThreadProjection;
+      readonly projection: ExecutionThreadProjection;
     },
     ProjectionStoreV2Error
   >;
@@ -490,7 +483,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
     const shellQueries = makeShellQueries({
       sql,
       shellRows,
-      schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
+      schemaVersion: EXECUTION_PROJECTION_SCHEMA_VERSION,
     });
     const threadListings = makeThreadListings({ sql, shellRows, shellQueries });
     const controlQueries = makeControlQueries({
@@ -518,7 +511,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
     const threadSnapshots = makeThreadSnapshotQueries({
       selectWaitingCards: shellRows.selectWaitingCards,
       sql,
-      schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
+      schemaVersion: EXECUTION_PROJECTION_SCHEMA_VERSION,
       retainedWindowRows,
       readCanonicalProjection,
     });

@@ -2,10 +2,7 @@
  * Thread operation builders adapting `AgentRuntimeSession` into the
  * server execution-engine session runtime.
  */
-import type {
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ProviderTurn,
-} from "@exodus/contracts/execution";
+import type { ExecutionProviderThread, ExecutionProviderTurn } from "@exodus/contracts/execution";
 import {
   type ProviderDriverKind,
   type ProviderInstanceId,
@@ -73,7 +70,7 @@ const makeEnsureThreadOp = (ctx: BridgeThreadOpsCtx) =>
     }
     const nativeId = currentNative ?? openInput.providerSessionId;
     const t = yield* DateTime.now;
-    const thread: OrchestrationV2ProviderThread = ensureInput.existingProviderThread
+    const thread: ExecutionProviderThread = ensureInput.existingProviderThread
       ? {
           ...ensureInput.existingProviderThread,
           providerSessionId: openInput.providerSessionId,
@@ -109,7 +106,7 @@ const makeEnsureThreadOp = (ctx: BridgeThreadOpsCtx) =>
 
 const makeResumeThreadOp = (ctx: BridgeThreadOpsCtx) =>
   Effect.fn("AgentRuntimeBridge.resumeThread")(function* (resumeInput: {
-    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly providerThread: ExecutionProviderThread;
     readonly threadId?: ThreadId;
   }) {
     const { driver, openInput, state, openUnderlying } = ctx;
@@ -133,7 +130,7 @@ const makeResumeThreadOp = (ctx: BridgeThreadOpsCtx) =>
       currentNative = yield* opened.nativeSessionId;
     }
     const resolvedNative = currentNative ?? nativeId ?? openInput.providerSessionId;
-    const thread: OrchestrationV2ProviderThread = {
+    const thread: ExecutionProviderThread = {
       ...resumeInput.providerThread,
       providerSessionId: openInput.providerSessionId,
       nativeThreadRef: { driver, nativeId: resolvedNative, strength: "strong" },
@@ -146,12 +143,12 @@ const makeResumeThreadOp = (ctx: BridgeThreadOpsCtx) =>
 
 // A weak first successor cannot be skipped in favor of a later strong entry.
 export function forkBoundaryEntryId(
-  thread: OrchestrationV2ProviderThread,
-  turns: ReadonlyArray<OrchestrationV2ProviderTurn>,
+  thread: ExecutionProviderThread,
+  turns: ReadonlyArray<ExecutionProviderTurn>,
   targetOrdinal: number,
 ) {
   const source = thread.nativeThreadRef?.nativeId;
-  let boundary: OrchestrationV2ProviderTurn | undefined;
+  let boundary: ExecutionProviderTurn | undefined;
   for (const turn of turns) {
     if (
       turn.ordinal > targetOrdinal &&
@@ -215,7 +212,7 @@ const makeForkThreadOp = (ctx: BridgeThreadOpsCtx) =>
     );
     const resolvedNative = (yield* reopened.nativeSessionId) ?? forked.sessionId;
     const t = yield* DateTime.now;
-    const forkedThread: OrchestrationV2ProviderThread = {
+    const forkedThread: ExecutionProviderThread = {
       // The projection reserved this row before Pi minted the native fork file.
       id: forkInput.targetProviderThreadId,
       driver,

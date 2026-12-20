@@ -5,13 +5,13 @@ import type {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2Command,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadProjection,
+  ExecutionCommand,
+  ExecutionConversationMessage,
+  ExecutionDomainEvent,
+  ExecutionRun,
+  ExecutionServerCommand,
+  ExecutionSubagent,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { IdAllocatorV2, IdAllocatorV2Error } from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
@@ -59,14 +59,14 @@ import {
 export { delegatedCompletionWakeDetail } from "./completionWakePlan.ts";
 export { completionCohortsForMessage } from "./delegatedWakeOwnership.ts";
 
-const reject = (command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">, cause: string) =>
+const reject = (command: Pick<ExecutionServerCommand, "commandId" | "type">, cause: string) =>
   new OrchestratorDispatchError({ commandId: command.commandId, commandType: command.type, cause });
 
-export function hasLiveRun(projection: Pick<OrchestrationV2ThreadProjection, "runs">): boolean {
+export function hasLiveRun(projection: Pick<ExecutionThreadProjection, "runs">): boolean {
   return projection.runs.some(runHasLiveTurn);
 }
 
-export function isTerminalDelegatedTaskStatus(status: OrchestrationV2Subagent["status"]): boolean {
+export function isTerminalDelegatedTaskStatus(status: ExecutionSubagent["status"]): boolean {
   return (
     status === "completed" ||
     status === "failed" ||
@@ -75,7 +75,7 @@ export function isTerminalDelegatedTaskStatus(status: OrchestrationV2Subagent["s
   );
 }
 
-function belongsToCompletionCohort(task: OrchestrationV2Subagent, parentRunId: RunId): boolean {
+function belongsToCompletionCohort(task: ExecutionSubagent, parentRunId: RunId): boolean {
   return (
     task.origin === "app_owned" &&
     !isWorkerDelegationId(task.id) &&
@@ -88,8 +88,8 @@ const loadQueuedWakeCancellationRecords = Effect.fn(
   "Orchestrator.loadQueuedWakeCancellationRecords",
 )(function* (
   projectionStore: ProjectionStoreV2["Service"],
-  command: OrchestrationV2Command,
-  run: OrchestrationV2Run,
+  command: ExecutionCommand,
+  run: ExecutionRun,
 ) {
   const filter = { nodeIds: run.rootNodeId === null ? [] : [run.rootNodeId] };
   if (run.activeAttemptId !== null) {
@@ -101,10 +101,10 @@ const loadQueuedWakeCancellationRecords = Effect.fn(
 
 function cohortRunUpdatedEvent(
   threadId: ThreadId,
-  parentRun: OrchestrationV2Run,
+  parentRun: ExecutionRun,
   occurredAt: DateTime.Utc,
-  payload: OrchestrationV2Run = parentRun,
-): Omit<Extract<OrchestrationV2DomainEvent, { readonly type: "run.updated" }>, "id"> {
+  payload: ExecutionRun = parentRun,
+): Omit<Extract<ExecutionDomainEvent, { readonly type: "run.updated" }>, "id"> {
   return {
     type: "run.updated",
     threadId,
@@ -119,13 +119,13 @@ function cohortRunUpdatedEvent(
 export function delegatedCompletionPlanEvents(
   threadId: ThreadId,
   plan: {
-    readonly parentRun: OrchestrationV2Run | undefined;
-    readonly message: OrchestrationV2ThreadProjection["messages"][number] | undefined;
+    readonly parentRun: ExecutionRun | undefined;
+    readonly message: ExecutionThreadProjection["messages"][number] | undefined;
   },
   threadProviderInstanceId: ProviderInstanceId,
   occurredAt: DateTime.Utc,
-): ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">> {
-  const events: Array<Omit<OrchestrationV2DomainEvent, "id">> = [];
+): ReadonlyArray<Omit<ExecutionDomainEvent, "id">> {
+  const events: Array<Omit<ExecutionDomainEvent, "id">> = [];
   if (plan.parentRun !== undefined) {
     events.push(cohortRunUpdatedEvent(threadId, plan.parentRun, occurredAt));
   }
@@ -145,10 +145,10 @@ export function delegatedCompletionPlanEvents(
 
 export function subagentUpdatedEvent(
   threadId: ThreadId,
-  task: OrchestrationV2Subagent,
+  task: ExecutionSubagent,
   occurredAt: DateTime.Utc,
-  payload: OrchestrationV2Subagent,
-): Omit<Extract<OrchestrationV2DomainEvent, { readonly type: "subagent.updated" }>, "id"> {
+  payload: ExecutionSubagent,
+): Omit<Extract<ExecutionDomainEvent, { readonly type: "subagent.updated" }>, "id"> {
   return {
     type: "subagent.updated",
     threadId,
@@ -162,13 +162,13 @@ export function subagentUpdatedEvent(
 }
 
 export type WriteSystemEvents = (
-  events: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">>,
+  events: ReadonlyArray<Omit<ExecutionDomainEvent, "id">>,
   effects?: ReadonlyArray<PendingExecutionEffect>,
   options?: { readonly updateDelegatedCompletionOnly?: boolean },
 ) => Effect.Effect<void, IdAllocatorV2Error | EventSinkV2Error>;
 
 type CompletionDeliveryResolution = Extract<
-  OrchestrationV2Command,
+  ExecutionCommand,
   {
     readonly type:
       | "delegated_task.completion-delivery.acknowledge"
@@ -186,17 +186,17 @@ export interface CompletionCohortDeps {
     parentRunId: RunId,
   ) => Effect.Effect<void, ProjectionStoreV2Error>;
   readonly emitQueuedRunCancellation: (input: {
-    readonly command: OrchestrationV2ServerCommand;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-    readonly projection: Pick<OrchestrationV2ThreadProjection, "nodes" | "attempts">;
-    readonly run: OrchestrationV2Run;
+    readonly command: ExecutionServerCommand;
+    readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
+    readonly projection: Pick<ExecutionThreadProjection, "nodes" | "attempts">;
+    readonly run: ExecutionRun;
     readonly now: DateTime.Utc;
   }) => Effect.Effect<void, OrchestratorDispatchError>;
 }
 
 function canOfferAfterUnobservedWait(
-  task: OrchestrationV2Subagent,
-  parentRun: OrchestrationV2Run | undefined,
+  task: ExecutionSubagent,
+  parentRun: ExecutionRun | undefined,
 ): boolean {
   return (
     isTerminalDelegatedTaskStatus(task.status) &&
@@ -299,8 +299,8 @@ function makeDeliveryRelease({
 }: CompletionCohortDeps) {
   return Effect.fn("Execution.releaseDelivery")(function* (
     command: CompletionDeliveryResolution,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    parentRun: OrchestrationV2Run | undefined,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
+    parentRun: ExecutionRun | undefined,
     now: DateTime.Utc,
   ) {
     const emitEvent = emitCommandEvent(idAllocator, events, command);
@@ -378,7 +378,7 @@ export function makeCompletionCohort(deps: CompletionCohortDeps) {
   const planDelegatedCompletionDelivery = makeCompletionWakePlan(idAllocator, projectionStore);
 
   const settleCohort = Effect.fn("Orchestrator.settleCompletionCohort")(function* (
-    projection: Pick<OrchestrationV2ThreadProjection, "thread" | "subagents">,
+    projection: Pick<ExecutionThreadProjection, "thread" | "subagents">,
     { parentRun, cohort, delivery }: ReturnType<typeof completionCohortsForMessage>[number],
     now: DateTime.Utc,
     resolution: "accepted" | "settled" | "cancelled",
@@ -413,7 +413,7 @@ export function makeCompletionCohort(deps: CompletionCohortDeps) {
             taskIds: [...pending],
           }
         : null;
-    const events: Array<Omit<OrchestrationV2DomainEvent, "id">> = tasks.flatMap((task) => {
+    const events: Array<Omit<ExecutionDomainEvent, "id">> = tasks.flatMap((task) => {
       const state =
         nextDelivery !== null && pending.has(task.id)
           ? "claimed"
@@ -439,13 +439,13 @@ export function makeCompletionCohort(deps: CompletionCohortDeps) {
   const acceptDelegatedCompletionDelivery = Effect.fn(
     "Orchestrator.acceptDelegatedCompletionDelivery",
   )(function* (input: {
-    readonly command: OrchestrationV2ServerCommand;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly command: ExecutionServerCommand;
+    readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
     readonly projection: Pick<
-      OrchestrationV2ThreadProjection,
+      ExecutionThreadProjection,
       "thread" | "runs" | "messages" | "subagents"
     >;
-    readonly messageId: OrchestrationV2ConversationMessage["id"];
+    readonly messageId: ExecutionConversationMessage["id"];
     readonly now: DateTime.Utc;
   }) {
     const { projection, now } = input;
@@ -471,7 +471,7 @@ export function makeCompletionCohort(deps: CompletionCohortDeps) {
 
   const resolveWorkerCompletion = Effect.fn("Execution.resolveWorkerCompletion")(function* (
     command: CompletionDeliveryResolution,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
     const owner = yield* readWorkerCompletionParent(
       deps.executionSql,
@@ -512,7 +512,7 @@ export function makeCompletionCohort(deps: CompletionCohortDeps) {
     "Orchestrator.dispatchDelegatedTaskCompletionDeliveryResolution",
   )(function* (
     command: CompletionDeliveryResolution,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
     const disposeMessageId = yield* DisposeSystemWake;
     if (
@@ -601,10 +601,10 @@ export function makeCompletionCohort(deps: CompletionCohortDeps) {
   const disposeDelegatedCompletionCohort = Effect.fn(
     "Orchestrator.disposeDelegatedCompletionCohort",
   )(function* (input: {
-    readonly command: OrchestrationV2ServerCommand;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly command: ExecutionServerCommand;
+    readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
     readonly projection: Pick<
-      OrchestrationV2ThreadProjection,
+      ExecutionThreadProjection,
       "runs" | "subagents" | "messages" | "nodes" | "attempts"
     >;
     readonly parentRunId: RunId;
@@ -612,7 +612,7 @@ export function makeCompletionCohort(deps: CompletionCohortDeps) {
     readonly now: DateTime.Utc;
     readonly cancelQueuedDelivery?: boolean;
     // An interrupted wake can leave siblings pending for the terminal listener.
-    readonly interruptedWakeTaskIds?: ReadonlyArray<OrchestrationV2Subagent["id"]>;
+    readonly interruptedWakeTaskIds?: ReadonlyArray<ExecutionSubagent["id"]>;
   }) {
     const parentRun = input.projection.runs.find((candidate) => candidate.id === input.parentRunId);
     if (parentRun === undefined) return;
@@ -673,10 +673,10 @@ export function makeCompletionCohort(deps: CompletionCohortDeps) {
 
   const disposeAllDelegatedCompletionCohorts = Effect.fn("Execution.disposeAllCompletionCohorts")(
     function* (input: {
-      readonly command: OrchestrationV2Command;
-      readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+      readonly command: ExecutionCommand;
+      readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
       readonly projection: Pick<
-        OrchestrationV2ThreadProjection,
+        ExecutionThreadProjection,
         "runs" | "subagents" | "messages" | "nodes" | "attempts"
       >;
       readonly now: DateTime.Utc;
@@ -706,11 +706,8 @@ export function makeCompletionCohort(deps: CompletionCohortDeps) {
   );
 
   const disposeReservedWake = Effect.fn("Orchestrator.disposeReservedWake")(function* (
-    command: Extract<
-      OrchestrationV2Command,
-      { type: "delegated_task.completion-delivery.dispose" }
-    >,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionCommand, { type: "delegated_task.completion-delivery.dispose" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     messageId: MessageId,
   ) {
     const projection = yield* loadCommandProjection(

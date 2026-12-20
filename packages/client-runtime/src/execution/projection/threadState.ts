@@ -1,4 +1,4 @@
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import * as Option from "effect/Option";
 
 import { EMPTY_THREAD_HISTORY_META, type ThreadHistoryMeta } from "./thread/threadHistoryMerge.ts";
@@ -12,7 +12,7 @@ export type EnvironmentThreadStatus =
   | "deleted";
 
 export interface EnvironmentThreadState {
-  readonly data: Option.Option<OrchestrationV2ThreadProjection>;
+  readonly data: Option.Option<ExecutionThreadProjection>;
   readonly status: EnvironmentThreadStatus;
   readonly error: Option.Option<string>;
   /**

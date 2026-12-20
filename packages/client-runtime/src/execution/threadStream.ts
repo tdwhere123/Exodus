@@ -1,13 +1,13 @@
 import type {
-  OrchestrationV2ThreadDetailSnapshot,
-  OrchestrationV2ThreadHistoryPage,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadStreamItem,
+  ExecutionThreadDetailSnapshot,
+  ExecutionThreadHistoryPage,
+  ExecutionThreadProjection,
+  ExecutionThreadStreamItem,
 } from "@exodus/contracts/execution";
-import { boundedSnapshotProjection } from "@exodus/shared/orchestrationV2BoundedSnapshot";
+import { boundedSnapshotProjection } from "@exodus/shared/executionBoundedSnapshot";
 import * as Stream from "effect/Stream";
 
-import { applyOrchestrationV2ProjectionEvent } from "./projection/threadReducer.ts";
+import { applyExecutionProjectionEvent } from "./projection/threadReducer.ts";
 import {
   deferredWorkCursor,
   mergeThreadHistoryPage,
@@ -19,7 +19,7 @@ import {
  */
 export interface ThreadStreamState {
   /** The thread as the owner's client holds it, built with the same reducer. */
-  readonly projection: OrchestrationV2ThreadProjection | null;
+  readonly projection: ExecutionThreadProjection | null;
   readonly sequence: number;
   /** Set while the snapshot is a window of a longer history, as the owner's client tracks it. */
   readonly partial: { readonly latestLocalTurnOrdinal: number | null } | null;
@@ -36,10 +36,10 @@ export const initialThreadStreamState: ThreadStreamState = {
 
 /** Resume a local window or install the window from a linked thread snapshot. */
 export function threadStreamWindow(
-  projection: OrchestrationV2ThreadProjection | null,
+  projection: ExecutionThreadProjection | null,
   sequence: number,
   history: Pick<
-    OrchestrationV2ThreadDetailSnapshot,
+    ExecutionThreadDetailSnapshot,
     "hasMoreHistory" | "historyCursor" | "latestLocalTurnOrdinal"
   >,
 ): ThreadStreamState {
@@ -61,7 +61,7 @@ export function threadStreamWindow(
  */
 export function applyThreadStreamItem(
   state: ThreadStreamState,
-  item: OrchestrationV2ThreadStreamItem,
+  item: ExecutionThreadStreamItem,
 ): ThreadStreamState {
   if (item.kind === "snapshot") {
     return threadStreamWindow(boundedSnapshotProjection(item), item.snapshotSequence, item);
@@ -71,7 +71,7 @@ export function applyThreadStreamItem(
   if (item.event.type === "thread.deleted" && item.event.threadId === state.projection?.thread.id)
     return { ...initialThreadStreamState, sequence: item.sequence };
   const projection =
-    applyOrchestrationV2ProjectionEvent(
+    applyExecutionProjectionEvent(
       state.projection,
       item.event,
       state.partial === null ? undefined : { partialTimeline: true, ...state.partial },
@@ -93,9 +93,7 @@ export function applyThreadStreamItem(
 }
 
 /** Cold subscriptions start with a snapshot. Cursors and sync markers alone cannot provide one. */
-export function threadProjections<E, R>(
-  items: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>,
-) {
+export function threadProjections<E, R>(items: Stream.Stream<ExecutionThreadStreamItem, E, R>) {
   return items.pipe(
     Stream.scan(() => initialThreadStreamState, applyThreadStreamItem),
     Stream.map((state) => state.projection),
@@ -108,7 +106,7 @@ export function threadProjections<E, R>(
 export function applyThreadHistoryPage(
   state: ThreadStreamState,
   cursor: string,
-  page: OrchestrationV2ThreadHistoryPage,
+  page: ExecutionThreadHistoryPage,
   view?: "conversation" | { readonly anchorId: string },
 ): ThreadStreamState {
   // Work has a separate cursor on its anchor. Neither work nor a conversation
@@ -135,7 +133,7 @@ export function applyThreadHistoryPage(
 /** Adds older timeline rows and their subagent records, with the cursor that follows them. */
 export function prependThreadHistory(
   state: ThreadStreamState,
-  history: Pick<OrchestrationV2ThreadHistoryPage, "items" | "subagents">,
+  history: Pick<ExecutionThreadHistoryPage, "items" | "subagents">,
   nextCursor: string | null,
 ): ThreadStreamState {
   if (state.projection === null) return state;

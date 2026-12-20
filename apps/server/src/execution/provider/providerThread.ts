@@ -1,4 +1,4 @@
-import type { OrchestrationV2ProviderThread } from "@exodus/contracts/execution";
+import type { ExecutionProviderThread } from "@exodus/contracts/execution";
 import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import type * as DateTime from "effect/DateTime";
@@ -7,17 +7,17 @@ import type * as DateTime from "effect/DateTime";
 export function pendingProviderThread(
   allocator: IdAllocatorV2["Service"],
   input: {
-    readonly driver: OrchestrationV2ProviderThread["driver"];
-    readonly providerInstanceId: OrchestrationV2ProviderThread["providerInstanceId"];
+    readonly driver: ExecutionProviderThread["driver"];
+    readonly providerInstanceId: ExecutionProviderThread["providerInstanceId"];
     readonly threadId: ThreadId;
     readonly runId: RunId;
     readonly now: DateTime.Utc;
     readonly freshReservation?: boolean;
-    readonly providerSessionId?: OrchestrationV2ProviderThread["providerSessionId"];
+    readonly providerSessionId?: ExecutionProviderThread["providerSessionId"];
     readonly ordinal?: number;
-    readonly forkedFrom?: OrchestrationV2ProviderThread["forkedFrom"];
+    readonly forkedFrom?: ExecutionProviderThread["forkedFrom"];
   },
-): OrchestrationV2ProviderThread {
+): ExecutionProviderThread {
   return {
     id: allocator.derive.providerThread({
       driver: input.driver,

@@ -19,9 +19,9 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { OrchestratorMcpThreadReadResult } from "@exodus/contracts/protocol/mcp";
 import type {
-  OrchestrationV2ServerCommand,
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2ThreadShell,
+  ExecutionServerCommand,
+  ExecutionProjectedTurnItem,
+  ExecutionThreadShell,
 } from "@exodus/contracts/execution";
 import { pinOrderKeyBetween } from "@exodus/shared/pinOrderKey";
 import * as DateTime from "effect/DateTime";
@@ -367,7 +367,7 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
                   providerInstanceId: ProviderInstanceId.make("codex"),
                   runtimeMode: id === fullAccessThreadId ? "full-access" : "approval-required",
                   interactionMode: "default",
-                } as OrchestrationV2ThreadShell),
+                } as ExecutionThreadShell),
             }),
           ),
         ),
@@ -723,7 +723,7 @@ it.effect("a client caller targets any thread within its ceiling and cannot act 
 );
 
 it.effect("an MCP pin lands above every existing pin, as a client pin does", () => {
-  const dispatched: Array<OrchestrationV2ServerCommand> = [];
+  const dispatched: Array<ExecutionServerCommand> = [];
   let targetPinnedAt: DateTime.Utc | null = null;
   const pinnedAt = DateTime.makeUnsafe("2026-11-10T00:00:00.000Z");
   const indexEntry = (id: string, pinned: boolean, pinOrderKey: string | null) => ({
@@ -1038,7 +1038,7 @@ it.effect(
     const shell = McpToolAccessTestkit.liveThreadShell(threadId);
     const subagentId = NodeId.make("workflow-coordinator");
     const itemId = TurnItemId.make("workflow-coordinator-activity");
-    const row: OrchestrationV2ProjectedTurnItem = {
+    const row: ExecutionProjectedTurnItem = {
       position: 0,
       visibility: "local",
       sourceThreadId: threadId,

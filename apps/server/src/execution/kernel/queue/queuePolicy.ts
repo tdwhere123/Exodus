@@ -1,25 +1,25 @@
 import type { RunId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2Run,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2ThreadProjection,
+  ExecutionAppThread,
+  ExecutionConversationMessage,
+  ExecutionRun,
+  ExecutionServerCommand,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import {
   latestExecutedRun,
   latestRootProviderFailure,
   usageLimitBlockedRun,
-} from "@exodus/shared/orchestrationV2ThreadError";
+} from "@exodus/shared/executionThreadError";
 import * as DateTime from "effect/DateTime";
 
 import { isActiveRun, queuedRunsInDeliveryOrder } from "./queueOrder.ts";
 
-export const hasUserStopHold = (thread: Pick<OrchestrationV2AppThread, "queuePause">) =>
+export const hasUserStopHold = (thread: Pick<ExecutionAppThread, "queuePause">) =>
   thread.queuePause?.hold != null;
 
 export function unresolvedWorktreeRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+  projection: Pick<ExecutionThreadProjection, "thread" | "runs">,
 ) {
   if (projection.thread.worktreePath !== null) return;
   return projection.runs.findLast(
@@ -30,7 +30,7 @@ export function unresolvedWorktreeRun(
   );
 }
 
-export function pendingUnreadSteer(item: OrchestrationV2ThreadProjection["turnItems"][number]) {
+export function pendingUnreadSteer(item: ExecutionThreadProjection["turnItems"][number]) {
   return (
     item.type === "user_message" &&
     item.status === "pending" &&
@@ -39,7 +39,7 @@ export function pendingUnreadSteer(item: OrchestrationV2ThreadProjection["turnIt
 }
 
 export function bindingQueueBarrier(
-  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "turnItems">,
+  projection: Pick<ExecutionThreadProjection, "thread" | "runs" | "turnItems">,
 ) {
   const { thread, runs, turnItems } = projection;
   if (thread.archivedAt !== null || thread.deletedAt !== null) {
@@ -61,16 +61,13 @@ export function bindingQueueBarrier(
   }
 }
 
-type QueueEvidence = Pick<
-  OrchestrationV2ThreadProjection,
-  "runs" | "turnItems" | "providerSessions"
-> & {
-  readonly messages: ReadonlyArray<Pick<OrchestrationV2ConversationMessage, "id">>;
+type QueueEvidence = Pick<ExecutionThreadProjection, "runs" | "turnItems" | "providerSessions"> & {
+  readonly messages: ReadonlyArray<Pick<ExecutionConversationMessage, "id">>;
 };
 
 export function limitingProviderRun(
   projection: Omit<QueueEvidence, "messages">,
-  providerId: OrchestrationV2Run["providerInstanceId"],
+  providerId: ExecutionRun["providerInstanceId"],
   now: DateTime.Utc | undefined,
 ) {
   let latestSession: QueueEvidence["providerSessions"][number] | undefined;
@@ -101,7 +98,7 @@ export function limitingProviderRun(
 export function* queuedRunCandidates(projection: QueueEvidence, now: DateTime.Utc | undefined) {
   const messages = new Set(projection.messages.map((message) => message.id));
   const runs = new Map(projection.runs.map((run) => [run.id, run]));
-  const limitedProviders = new Map<OrchestrationV2Run["providerInstanceId"], boolean>();
+  const limitedProviders = new Map<ExecutionRun["providerInstanceId"], boolean>();
   for (const run of queuedRunsInDeliveryOrder(projection)) {
     if (run.queueHeld === true) continue;
     const providerId = run.modelSelection.instanceId;
@@ -132,15 +129,12 @@ export function* queuedRunCandidates(projection: QueueEvidence, now: DateTime.Ut
 }
 
 export function queueDispositionBlockReason(
-  command: Extract<
-    OrchestrationV2ServerCommand,
-    { readonly type: "queued-run.start" | "queue.resume" }
-  >,
+  command: Extract<ExecutionServerCommand, { readonly type: "queued-run.start" | "queue.resume" }>,
   projection: Pick<
-    OrchestrationV2ThreadProjection,
+    ExecutionThreadProjection,
     "thread" | "runs" | "turnItems" | "providerSessions" | "messages"
   >,
-  nextRun: OrchestrationV2Run | undefined,
+  nextRun: ExecutionRun | undefined,
 ): string | undefined {
   if (command.type === "queued-run.start") {
     const message = projection.messages.find(
@@ -172,10 +166,10 @@ export function queueDispositionBlockReason(
 }
 
 export function unattendedHoldsToRelease(
-  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages" | "turnItems">,
-  held: ReadonlyArray<OrchestrationV2Run>,
+  projection: Pick<ExecutionThreadProjection, "thread" | "runs" | "messages" | "turnItems">,
+  held: ReadonlyArray<ExecutionRun>,
   completedRunId: RunId,
-): ReadonlyArray<OrchestrationV2Run> {
+): ReadonlyArray<ExecutionRun> {
   // Newest ended run completing is past the hold; a started successor is queue drain, not overtake.
   if (
     projection.thread.queuePause?.hold != null ||

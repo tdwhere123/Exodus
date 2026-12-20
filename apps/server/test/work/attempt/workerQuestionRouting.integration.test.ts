@@ -6,7 +6,7 @@ import { SetBotSkillsConfigCommand } from "@exodus/contracts/bot";
 import {
   ExecutionSnapshotId,
   ToolId,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import {
   BindingId,
@@ -108,7 +108,7 @@ const projectionFreeQuestionReactor = QuestionReactor.DelegatedTaskQuestionReact
 
 const waitForThread = Effect.fn("WorkerQuestionTest.waitForThread")(function* (
   threadId: ThreadId,
-  until: (state: OrchestrationV2ThreadProjection) => boolean,
+  until: (state: ExecutionThreadProjection) => boolean,
 ) {
   const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
   const read = projectionReads.getThreadProjection(threadId);
@@ -492,7 +492,7 @@ const startScenario = Effect.fn("WorkerQuestionTest.startScenario")(function* (
   };
 });
 
-const questionWake = (state: OrchestrationV2ThreadProjection) =>
+const questionWake = (state: ExecutionThreadProjection) =>
   state.runs.find(({ userMessageId }) =>
     userMessageId?.startsWith("message:delegated-task-question:"),
   );
@@ -674,7 +674,7 @@ it.live(
           answeredBy: { kind: "bot", botId: parent.bot.botId },
           answers: { color: "Blue" },
         });
-        const questionItem = (state: OrchestrationV2ThreadProjection) =>
+        const questionItem = (state: ExecutionThreadProjection) =>
           state.turnItems.find(
             (item) => item.type === "user_input_request" && item.requestId === target.requestId,
           );

@@ -1,8 +1,5 @@
 import type { ProjectId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadShell,
-} from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection, ExecutionThreadShell } from "@exodus/contracts/execution";
 import type {
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListInput,
@@ -62,9 +59,9 @@ interface ThreadReadDependencies {
   readonly requireProject: (projectId: ProjectId) => Effect.Effect<unknown, OrchestratorMcpFailure>;
   readonly acknowledgeReadTaskResults: (input: {
     readonly scope: McpThreadInvocationScope;
-    readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
+    readonly parent: Pick<ExecutionThreadProjection, "thread">;
     readonly target: Pick<
-      OrchestrationV2ThreadProjection,
+      ExecutionThreadProjection,
       "thread" | "runs" | "providerTurns" | "contextTransfers"
     >;
     readonly items: ReadonlyArray<OrchestratorMcpThreadTimelineItem>;
@@ -120,15 +117,12 @@ const resolveAuthorizedAncestry = Effect.fn("OrchestratorMcpService.resolveAutho
   function* (
     projections: ThreadReadDependencies["projections"],
     scope: McpInvocationScope,
-    thread: Pick<OrchestrationV2ThreadShell, "id" | "projectId" | "forkedFrom" | "lineage">,
+    thread: Pick<ExecutionThreadShell, "id" | "projectId" | "forkedFrom" | "lineage">,
   ) {
     if (scope.thread === undefined) return { sourceProjects: undefined, parentVisible: true };
     const readAncestor = (threadId: ThreadId) =>
       projections.findThreadLineage(threadId).pipe(Effect.mapError(unavailable));
-    const sourceVisible = ({
-      id,
-      projectId,
-    }: Pick<OrchestrationV2ThreadShell, "id" | "projectId">) =>
+    const sourceVisible = ({ id, projectId }: Pick<ExecutionThreadShell, "id" | "projectId">) =>
       ExodusMcpAccess.targetVisible(scope, { threadId: id, projectId });
     const sourceProjects = new Map<ThreadId, ProjectId>([[thread.id, thread.projectId]]);
     const seen = new Set([thread.id]);

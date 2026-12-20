@@ -1,13 +1,10 @@
 import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
+  ExecutionConversationMessage,
+  ExecutionRun,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
-import {
-  latestExecutedRun,
-  latestRootProviderFailure,
-} from "@exodus/shared/orchestrationV2ThreadError";
+import { latestExecutedRun, latestRootProviderFailure } from "@exodus/shared/executionThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { bindingQueueBarrier, queuedRunCandidates } from "./queuePolicy.ts";
@@ -24,29 +21,24 @@ interface QueuePorts<E> {
     threadId: ThreadId,
     releasedPauseVersion?: number,
   ) => Effect.Effect<boolean, E>;
-  readonly readProjection: (
-    threadId: ThreadId,
-  ) => Effect.Effect<OrchestrationV2ThreadProjection, E>;
+  readonly readProjection: (threadId: ThreadId) => Effect.Effect<ExecutionThreadProjection, E>;
   readonly isStaleWake: (
-    projection: OrchestrationV2ThreadProjection,
-    message: OrchestrationV2ConversationMessage,
+    projection: ExecutionThreadProjection,
+    message: ExecutionConversationMessage,
   ) => Effect.Effect<boolean | undefined, E>;
   readonly providerEnabled: (
-    projection: OrchestrationV2ThreadProjection,
-    run: OrchestrationV2Run,
+    projection: ExecutionThreadProjection,
+    run: ExecutionRun,
   ) => Effect.Effect<boolean, E>;
-  readonly hold: (
-    runs: ReadonlyArray<OrchestrationV2Run>,
-    now: DateTime.Utc,
-  ) => Effect.Effect<void, E>;
+  readonly hold: (runs: ReadonlyArray<ExecutionRun>, now: DateTime.Utc) => Effect.Effect<void, E>;
   readonly cancelStale: (
-    projection: OrchestrationV2ThreadProjection,
+    projection: ExecutionThreadProjection,
     stale: ReadonlySet<RunId>,
     now: DateTime.Utc,
   ) => Effect.Effect<void, E>;
   readonly start: (
-    projection: OrchestrationV2ThreadProjection,
-    run: OrchestrationV2Run,
+    projection: ExecutionThreadProjection,
+    run: ExecutionRun,
     claim: NonNullable<ReturnType<typeof readQueuedRunClaim>>,
     endedRunId: RunId | undefined,
     replayingReceipt: boolean,
@@ -99,7 +91,7 @@ function makeQueueProgress<E>(
   // Live terminal advancement and accepted commands reach the same claim under the caller's lock.
   const advanceAfterTerminal = Effect.fn("BindingQueue.advanceAfterTerminal")(function* (
     threadId: ThreadId,
-    run: Pick<OrchestrationV2Run, "id" | "status">,
+    run: Pick<ExecutionRun, "id" | "status">,
   ) {
     if (run.status === "completed") yield* releaseUnattendedHolds(threadId, run.id);
     yield* requeueUnreadSteers(threadId, [run.id]).pipe(
@@ -153,8 +145,8 @@ function makeQueueProgress<E>(
 }
 
 function providerHoldCandidates(
-  projection: OrchestrationV2ThreadProjection,
-  providerId: OrchestrationV2Run["providerInstanceId"],
+  projection: ExecutionThreadProjection,
+  providerId: ExecutionRun["providerInstanceId"],
   providerEnabled: boolean,
   staleWakes: ReadonlySet<RunId>,
 ) {
@@ -207,7 +199,7 @@ export function makeBindingQueue<E>(ports: QueuePorts<E>) {
 
     // Discover stale wakes without writing: skipping one can expose a different provider.
     const staleWakes = new Set<RunId>();
-    let run: OrchestrationV2Run | undefined;
+    let run: ExecutionRun | undefined;
     for (const candidate of queuedRunCandidates(projection, limitTime)) {
       if (!candidate.executable || !matchesQueuedRunTarget(candidate.run.id, options)) break;
       // A replay cannot substitute a later row for a rate-limited accepted target.

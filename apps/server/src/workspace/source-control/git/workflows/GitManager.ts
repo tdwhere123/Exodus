@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import { GitManagerError } from "@exodus/contracts/workspace";
-import { type OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import { type ExecutionTurnItem } from "@exodus/contracts/execution";
 import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   hasProjectSettingsOverrides,
@@ -67,7 +67,7 @@ const PR_THREAD_CONTEXT_BYTES = 16_000;
 const PR_THREAD_COMMAND_OUTPUT_CHARS = 2_000;
 
 // Preserve command evidence when selectHistory drops oversized items; test verdicts are at the tail.
-function limitCommandOutput(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+function limitCommandOutput(item: ExecutionTurnItem): ExecutionTurnItem {
   if (item.type !== "command_execution" || item.output === undefined) return item;
   if (item.output.length <= PR_THREAD_COMMAND_OUTPUT_CHARS) return item;
   return { ...item, output: `[truncated]\n${item.output.slice(-PR_THREAD_COMMAND_OUTPUT_CHARS)}` };

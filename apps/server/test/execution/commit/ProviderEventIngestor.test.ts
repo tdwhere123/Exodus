@@ -20,13 +20,13 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type {
   ModelSelection,
-  OrchestrationV2AppThread,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2Run,
-  OrchestrationV2TurnItem,
+  ExecutionAppThread,
+  ExecutionDomainEvent,
+  ExecutionNode,
+  ExecutionRuntimeRequest,
+  ExecutionProviderThread,
+  ExecutionRun,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -146,7 +146,7 @@ const constraintFailure = new EventSink.EventSinkWriteError({
 /** The ingestor's next sink writes of `events` fail with `errors`, in order; the rest go through. */
 const layerFailingWrites = (
   errors: ReadonlyArray<EventSink.EventSinkWriteError>,
-  matches: (events: ReadonlyArray<OrchestrationV2DomainEvent>) => boolean = () => true,
+  matches: (events: ReadonlyArray<ExecutionDomainEvent>) => boolean = () => true,
 ) =>
   makeLayerTest(
     Layer.effect(
@@ -155,7 +155,7 @@ const layerFailingWrites = (
         const eventSink = yield* EventSink.EventSinkV2;
         const pending = [...errors];
         const failNext = <A, R>(
-          events: ReadonlyArray<OrchestrationV2DomainEvent>,
+          events: ReadonlyArray<ExecutionDomainEvent>,
           write: Effect.Effect<A, EventSink.EventSinkV2Error, R>,
         ) => Effect.suspend(() => (matches(events) ? (pending.shift() ?? write) : write));
         return EventSink.EventSinkV2.of({
@@ -175,11 +175,7 @@ const CODEX_DRIVER = ProviderDriverKind.make("codex");
 
 function threadCreatedEvent(
   now: DateTime.Utc,
-): Effect.Effect<
-  OrchestrationV2DomainEvent,
-  IdAllocator.IdAllocatorV2Error,
-  IdAllocator.IdAllocatorV2
-> {
+): Effect.Effect<ExecutionDomainEvent, IdAllocator.IdAllocatorV2Error, IdAllocator.IdAllocatorV2> {
   return Effect.gen(function* () {
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const projectId = yield* idAllocator.allocate.project({
@@ -193,7 +189,7 @@ function threadCreatedEvent(
       driver: CODEX_DRIVER,
       nativeThreadId: "native-thread",
     });
-    const thread: OrchestrationV2AppThread = {
+    const thread: ExecutionAppThread = {
       createdBy: "user",
       creationSource: "web",
       id: threadId,
@@ -517,7 +513,7 @@ it.effect(
       const nodeId = NodeId.make("node:admission");
       const providerThreadId = ProviderThreadId.make("provider-thread:admission");
       const providerTurnId = ProviderTurnId.make("provider-turn:admission");
-      const run: OrchestrationV2Run = {
+      const run: ExecutionRun = {
         id: runId,
         threadId,
         ordinal: 1,
@@ -628,7 +624,7 @@ layer("ProviderEventIngestorV2", (it) => {
         providerInstanceId: modelSelection.instanceId,
         threadId: threadEvent.threadId,
       });
-      const providerThread: OrchestrationV2ProviderThread = {
+      const providerThread: ExecutionProviderThread = {
         id: idAllocator.derive.providerThread({
           driver: CODEX_DRIVER,
           nativeThreadId: "native-thread",
@@ -794,7 +790,7 @@ layer("ProviderEventIngestorV2", (it) => {
         const providerTurnId = ProviderTurnId.make(`provider-turn:rewound:${input.ordinal}`);
         const completedAt = input.status === "running" ? null : now;
         const eventId = () => idAllocator.allocate.event({ threadId });
-        const events: Array<OrchestrationV2DomainEvent> = [
+        const events: Array<ExecutionDomainEvent> = [
           {
             id: yield* eventId(),
             type: "run.created",
@@ -1099,7 +1095,7 @@ layer("ProviderEventIngestorV2", (it) => {
         const fixtures = specs.map((spec, ordinal) => {
           const nodeId = NodeId.make(`${threadId}:${spec.key}`);
           const resolved = spec.key === "answered";
-          const request: OrchestrationV2RuntimeRequest = {
+          const request: ExecutionRuntimeRequest = {
             id: RuntimeRequestId.make(`${threadId}:${spec.key}`),
             nodeId,
             providerTurnId: spec.key === "other-turn" ? otherTurnId : providerTurnId,
@@ -1110,7 +1106,7 @@ layer("ProviderEventIngestorV2", (it) => {
             createdAt: now,
             resolvedAt: resolved ? now : null,
           };
-          const node: OrchestrationV2ExecutionNode = {
+          const node: ExecutionNode = {
             id: nodeId,
             threadId,
             runId: null,
@@ -1127,7 +1123,7 @@ layer("ProviderEventIngestorV2", (it) => {
             startedAt: now,
             completedAt: resolved ? now : null,
           };
-          const item: OrchestrationV2TurnItem = {
+          const item: ExecutionTurnItem = {
             id: TurnItemId.make(`${threadId}:${spec.key}`),
             threadId,
             runId: null,
@@ -1153,7 +1149,7 @@ layer("ProviderEventIngestorV2", (it) => {
           };
           return { key: spec.key, request, node, item };
         });
-        const seedEvents: Array<OrchestrationV2DomainEvent> = [threadEvent];
+        const seedEvents: Array<ExecutionDomainEvent> = [threadEvent];
         for (const fixture of fixtures) {
           for (const payload of [
             { type: "runtime-request.updated" as const, payload: fixture.request },
@@ -1272,7 +1268,7 @@ layer("ProviderEventIngestorV2", (it) => {
           nativeTurnId: `${threadId}:race`,
         });
         const nodeId = NodeId.make(`${threadId}:question`);
-        const request: OrchestrationV2RuntimeRequest = {
+        const request: ExecutionRuntimeRequest = {
           id: RuntimeRequestId.make(`${threadId}:question`),
           nodeId,
           providerTurnId,
@@ -1283,7 +1279,7 @@ layer("ProviderEventIngestorV2", (it) => {
           createdAt: now,
           resolvedAt: null,
         };
-        const node: OrchestrationV2ExecutionNode = {
+        const node: ExecutionNode = {
           id: nodeId,
           threadId,
           runId: null,
@@ -1300,7 +1296,7 @@ layer("ProviderEventIngestorV2", (it) => {
           startedAt: now,
           completedAt: null,
         };
-        const item: OrchestrationV2TurnItem = {
+        const item: ExecutionTurnItem = {
           id: TurnItemId.make(`${threadId}:question`),
           threadId,
           runId: null,
@@ -1319,7 +1315,7 @@ layer("ProviderEventIngestorV2", (it) => {
           requestId: request.id,
           questions: [],
         };
-        const seedEvents: Array<OrchestrationV2DomainEvent> = [threadEvent];
+        const seedEvents: Array<ExecutionDomainEvent> = [threadEvent];
         for (const payload of [
           { type: "runtime-request.updated" as const, payload: request },
           { type: "node.updated" as const, payload: node },
@@ -1365,7 +1361,7 @@ layer("ProviderEventIngestorV2", (it) => {
           .pipe(Effect.forkScoped);
         yield* Deferred.await(normalized);
         const answers = { decision: "Use the existing workspace" };
-        const responseEvents: Array<OrchestrationV2DomainEvent> = [];
+        const responseEvents: Array<ExecutionDomainEvent> = [];
         for (const payload of [
           {
             type: "runtime-request.updated" as const,
@@ -1761,7 +1757,7 @@ layer("ProviderEventIngestorV2", (it) => {
       });
       const runId = RunId.make("run:steer-read");
       const messageId = MessageId.make("message:steer-read");
-      const steer: OrchestrationV2TurnItem = {
+      const steer: ExecutionTurnItem = {
         id: idAllocator.derive.userTurnItem({ messageId }),
         threadId: threadEvent.threadId,
         runId,
@@ -1921,7 +1917,7 @@ layer("ProviderEventIngestorV2", (it) => {
         projectId: rootEvent.payload.projectId,
       });
       const childRootNodeId = NodeId.make("node:subagent-root");
-      const childThread: OrchestrationV2AppThread = {
+      const childThread: ExecutionAppThread = {
         ...rootEvent.payload,
         id: childThreadId,
         title: "inspect package",
@@ -2378,7 +2374,7 @@ it.effect.each(["accept", "decline"] as const)(
       assert.strictEqual(node.parentNodeId, requested.rootNodeId);
       assert.strictEqual(node.rootNodeId, requested.rootNodeId);
       const responseStatus = decision === "decline" ? "cancelled" : "completed";
-      const reply: OrchestrationV2DomainEvent[] = [];
+      const reply: ExecutionDomainEvent[] = [];
       for (const update of [
         {
           type: "runtime-request.updated" as const,

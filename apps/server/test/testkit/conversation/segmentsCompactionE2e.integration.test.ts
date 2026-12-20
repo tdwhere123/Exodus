@@ -58,7 +58,7 @@ import { ProjectService } from "../../../src/workspace/project/store/ProjectServ
 import { HostResources } from "../../../src/host/perception/telemetry/HostResources.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import { makeExodusQueryHandlers } from "../../../src/transport/ws/handlers/exodusQueryHandlers.ts";
-import { makeExodusCommandHandlers } from "../../../src/transport/ws/handlers/orchestrationHandlers.ts";
+import { makeExodusCommandHandlers } from "../../../src/transport/ws/handlers/executionHandlers.ts";
 import * as BotService from "../../../src/bot/identity/BotService.ts";
 import { ChapterService } from "../../../src/conversation/chapter/chapterService.ts";
 import {

@@ -1,19 +1,16 @@
 import type {
   ExecutionSnapshotId,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2ThreadProjection,
+  ExecutionServerCommand,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { CommandId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
-type InterruptRun = Extract<OrchestrationV2ServerCommand, { type: "run.interrupt" }>;
-type QueueDisposition = Extract<
-  OrchestrationV2ServerCommand,
-  { type: "queue.resume" | "queue.clear" }
->;
+type InterruptRun = Extract<ExecutionServerCommand, { type: "run.interrupt" }>;
+type QueueDisposition = Extract<ExecutionServerCommand, { type: "queue.resume" | "queue.clear" }>;
 type QueueMutation = Extract<
-  OrchestrationV2ServerCommand,
+  ExecutionServerCommand,
   { type: "queued-run.edit" | "queued-run.cancel" | "queued-message.promote-to-steer" }
 >;
 
@@ -24,7 +21,7 @@ export type BindingControlCommand =
   | QueueMutation;
 
 export function isBindingControlCommand(
-  command: OrchestrationV2ServerCommand,
+  command: ExecutionServerCommand,
 ): command is BindingControlCommand {
   switch (command.type) {
     case "run.interrupt":
@@ -41,12 +38,12 @@ export function isBindingControlCommand(
   }
 }
 
-type ControlState = Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "attempts">;
+type ControlState = Pick<ExecutionThreadProjection, "thread" | "runs" | "attempts">;
 type ExecutionStop = Extract<
-  OrchestrationV2ServerCommand,
+  ExecutionServerCommand,
   { type: "queued-run.cancel" | "run.interrupt" | "thread.stop" }
 >;
-type OpenSegment = Extract<OrchestrationV2ServerCommand, { type: "thread.create" }>;
+type OpenSegment = Extract<ExecutionServerCommand, { type: "thread.create" }>;
 type ForkAtRun = {
   readonly commandId: CommandId;
   readonly sourceThreadId: ThreadId;
@@ -67,7 +64,7 @@ export class BindingExecution extends Context.Service<
     readonly reconcileWorkerCompletion: (childThreadId: ThreadId) => Effect.Effect<void, Error>;
     readonly delegateWorker: (
       command: Extract<
-        OrchestrationV2ServerCommand,
+        ExecutionServerCommand,
         { type: "delegated_task.request"; projectId: string }
       >,
       snapshotId: ExecutionSnapshotId,
@@ -82,7 +79,7 @@ export class BindingExecution extends Context.Service<
 export function makeBindingExecution(
   readControlState: BindingExecution["Service"]["readControlState"],
   control: (command: BindingControlCommand | ExecutionStop) => Write,
-  fork: (command: Extract<OrchestrationV2ServerCommand, { type: "thread.fork" }>) => Write,
+  fork: (command: Extract<ExecutionServerCommand, { type: "thread.fork" }>) => Write,
   open: (command: OpenSegment) => Write,
   delegateWorker: BindingExecution["Service"]["delegateWorker"],
   reconcileWorkerCompletion: BindingExecution["Service"]["reconcileWorkerCompletion"],
@@ -108,7 +105,7 @@ export function makeBindingExecution(
   });
 }
 
-type MessageCommand = Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>;
+type MessageCommand = Extract<ExecutionServerCommand, { type: "message.dispatch" }>;
 type OriginNotice = Pick<MessageCommand, "commandId" | "threadId" | "messageId" | "text"> & {
   readonly notification: NonNullable<MessageCommand["notification"]>;
 };

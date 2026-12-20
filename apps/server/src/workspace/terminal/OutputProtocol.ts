@@ -1,4 +1,4 @@
-import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
+import { EXECUTION_WS_METHODS } from "@exodus/contracts/execution";
 import type { TerminalAttachStreamEvent, TerminalEvent } from "@exodus/contracts/workspace";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import type * as Arr from "effect/Array";
@@ -26,8 +26,8 @@ const BYTE_WINDOWED_STREAMS: ReadonlySet<string> = new Set([
 // One ACK round trip per chunk stalls sync on high-latency links.
 const COUNT_WINDOWED_STREAMS: ReadonlySet<string> = new Set([
   WS_METHODS.subscribeServerConfig,
-  ORCHESTRATION_V2_WS_METHODS.subscribeShell,
-  ORCHESTRATION_V2_WS_METHODS.subscribeThread,
+  EXECUTION_WS_METHODS.subscribeShell,
+  EXECUTION_WS_METHODS.subscribeThread,
 ]);
 
 const byteLengthOf = (value: unknown) => (typeof value === "string" ? Buffer.byteLength(value) : 0);

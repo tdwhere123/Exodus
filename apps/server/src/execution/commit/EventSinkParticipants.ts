@@ -1,5 +1,5 @@
 import type { CommandId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2DomainEvent, ExecutionSnapshotId } from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent, ExecutionSnapshotId } from "@exodus/contracts/execution";
 import type { DomainEvent } from "@exodus/contracts/protocol/projection";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
@@ -16,7 +16,7 @@ export interface CommandExecutionAssociation {
 interface TransactionParticipants {
   readonly onEventApplied: (
     sql: SqlClient.SqlClient,
-    event: OrchestrationV2DomainEvent,
+    event: ExecutionDomainEvent,
   ) => Effect.Effect<void, SqlError.SqlError>;
   readonly onCommandExecutionAssociate: (
     sql: SqlClient.SqlClient,

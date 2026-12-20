@@ -6,7 +6,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ServerCommand } from "@exodus/contracts/execution";
+import type { ExecutionServerCommand } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -33,13 +33,13 @@ const message = {
   dispatchMode: { type: "queue_after_active" },
   createdBy: "user",
   creationSource: "web",
-} satisfies OrchestrationV2ServerCommand;
+} satisfies ExecutionServerCommand;
 const visit = {
   type: "thread.visit",
   commandId: message.commandId,
   threadId: message.threadId,
   visitedAt: DateTime.formatIso(now),
-} satisfies OrchestrationV2ServerCommand;
+} satisfies ExecutionServerCommand;
 const testStores = Layer.mergeAll(EventStore.layer, Projections.layer, Receipts.layer).pipe(
   Layer.provideMerge(Sqlite.layerMemory),
 );

@@ -20,10 +20,7 @@ import {
   type RoomMessage,
 } from "@exodus/contracts/conversation";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
-import type {
-  OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
-} from "@exodus/contracts/execution";
+import type { ExecutionRun, ExecutionThreadProjection } from "@exodus/contracts/execution";
 import type {
   Bot,
   BotId,
@@ -97,17 +94,17 @@ export function buildRoomSendEnvelope({
 }
 
 export type RoomDeliveryRun = Pick<
-  OrchestrationV2Run,
+  ExecutionRun,
   "id" | "threadId" | "status" | "activeAttemptId"
 > & {
-  readonly userMessageId?: OrchestrationV2Run["userMessageId"];
+  readonly userMessageId?: ExecutionRun["userMessageId"];
   readonly activity?: "using_tool" | "replying" | undefined;
   readonly approvalRequestIds?: readonly RuntimeRequestId[] | undefined;
   readonly steerDeliveryStatus?: "accepted" | "completed" | "stopped";
 };
 
 type RoomDeliveryTurnItem = Pick<
-  OrchestrationV2ThreadProjection["turnItems"][number],
+  ExecutionThreadProjection["turnItems"][number],
   "type" | "threadId" | "runId" | "status"
 > & {
   readonly messageId?: string | undefined;
@@ -118,15 +115,15 @@ type RoomRunProgressInput = {
   readonly runs: readonly RoomDeliveryRun[];
   readonly turnItems?: readonly RoomDeliveryTurnItem[];
   readonly nodes: readonly Pick<
-    OrchestrationV2ThreadProjection["nodes"][number],
+    ExecutionThreadProjection["nodes"][number],
     "id" | "kind" | "runId" | "runtimeRequestId" | "providerTurnId" | "threadId" | "status"
   >[];
   readonly providerTurns: readonly Pick<
-    OrchestrationV2ThreadProjection["providerTurns"][number],
+    ExecutionThreadProjection["providerTurns"][number],
     "id" | "runAttemptId" | "status" | "ordinal"
   >[];
   readonly runtimeRequests: readonly Pick<
-    OrchestrationV2ThreadProjection["runtimeRequests"][number],
+    ExecutionThreadProjection["runtimeRequests"][number],
     "id" | "status" | "kind" | "responseCapability" | "nodeId" | "providerTurnId"
   >[];
 };
@@ -138,7 +135,7 @@ export function projectRoomDeliveryRuns(
   const runs = new Map(projection.runs.map((run) => [run.id, run]));
   const nodes = new Map(projection.nodes.map((node) => [node.id, node]));
   const turns = new Map(projection.providerTurns.map((turn) => [turn.id, turn]));
-  const waiting = new Map<OrchestrationV2Run["id"], RuntimeRequestId[]>();
+  const waiting = new Map<ExecutionRun["id"], RuntimeRequestId[]>();
   for (const request of projection.runtimeRequests) {
     if (threadRequestAction(request) !== "approval" || request.providerTurnId === null) continue;
     const node = nodes.get(request.nodeId);

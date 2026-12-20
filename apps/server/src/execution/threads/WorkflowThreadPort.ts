@@ -1,4 +1,4 @@
-import type { OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ExecutionRun } from "@exodus/contracts/execution";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { subagentResultForRun } from "@exodus/provider-core/server/subagentProjection";
 import * as Context from "effect/Context";
@@ -19,7 +19,7 @@ export interface WorkflowThreadPortShape {
   readonly waitForThread: ThreadManagement.ThreadManagementService["Service"]["waitForThread"];
   readonly readTurnReply: (
     threadId: ThreadId,
-    run: OrchestrationV2Run,
+    run: ExecutionRun,
   ) => Effect.Effect<string, ReadTurnReplyError>;
   readonly interruptThread: ThreadManagement.ThreadManagementService["Service"]["interruptThread"];
 }

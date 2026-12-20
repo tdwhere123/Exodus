@@ -18,7 +18,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent } from "@exodus/contracts/execution";
 import { CodexProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -155,7 +155,7 @@ const stopEarlierBackgroundWork = ({
         yield* TestClock.adjust("2 seconds");
         yield* Fiber.join(drained);
       });
-      const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
+      const watch = (predicate: (event: ExecutionDomainEvent) => boolean) =>
         liveCommittedEvents.pipe(
           Stream.filter(predicate),
           Stream.take(1),
@@ -548,7 +548,7 @@ const stopEarlierBackgroundWork = ({
         const attemptId = RunAttemptId.make(`attempt:${input.ordinal}`);
         const nodeId = NodeId.make(`node:${input.ordinal}`);
         const providerTurnId = ProviderTurnId.make(`provider-turn:${input.ordinal}`);
-        const events: Array<OrchestrationV2DomainEvent> = [
+        const events: Array<ExecutionDomainEvent> = [
           {
             id: EventId.make(`run:${input.ordinal}`),
             type: "run.created",
@@ -713,7 +713,7 @@ const stopEarlierBackgroundWork = ({
                 pendingBackgroundTasks: backgroundTasks,
               },
             },
-            ...failedRun.events.flatMap((event): Array<OrchestrationV2DomainEvent> => {
+            ...failedRun.events.flatMap((event): Array<ExecutionDomainEvent> => {
               switch (event.type) {
                 case "provider-turn.updated":
                   return [];

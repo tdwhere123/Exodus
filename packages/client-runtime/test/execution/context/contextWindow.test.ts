@@ -17,7 +17,7 @@ import {
   shouldOfferResumeCompaction,
 } from "../../../src/execution/context/contextWindow.ts";
 import type { ThreadStructure } from "../../../src/execution/projection/models.ts";
-import { v2Projection } from "../../testkit/orchestrationV2TestFixtures.ts";
+import { v2Projection } from "../../testkit/executionTestFixtures.ts";
 
 const pi = ProviderInstanceId.make("pi");
 const piWork = ProviderInstanceId.make("pi_work");

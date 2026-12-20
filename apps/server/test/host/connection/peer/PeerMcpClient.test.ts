@@ -1,7 +1,7 @@
 import { NodeHttpServer } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
-import { OrchestrationV2LinkedSender } from "@exodus/contracts/execution";
+import { ExecutionLinkedSender } from "@exodus/contracts/execution";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -98,7 +98,7 @@ const refusal = new OrchestratorMcpFailure({
 const senderToolkit = Toolkit.make(
   Tool.make("sender", {
     description: "Returns the thread this request is made for.",
-    success: Schema.Struct({ senderThread: Schema.NullOr(OrchestrationV2LinkedSender) }),
+    success: Schema.Struct({ senderThread: Schema.NullOr(ExecutionLinkedSender) }),
     dependencies: [McpInvocationContext.McpInvocationContext],
   }).annotate(ExodusToolCategoryTag, "project_orchestration"),
 );
@@ -134,7 +134,7 @@ it.effect("tells the peer which thread a call is made for", () =>
           arguments: {},
           limits: { runtimeMode: "full-access", interactionMode: "default" },
           ...input,
-          success: Schema.Struct({ senderThread: Schema.NullOr(OrchestrationV2LinkedSender) }),
+          success: Schema.Struct({ senderThread: Schema.NullOr(ExecutionLinkedSender) }),
         });
       expect(yield* call({ sender })).toEqual({ senderThread: sender });
       expect(yield* call({})).toEqual({ senderThread: null });

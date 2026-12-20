@@ -28,7 +28,7 @@ import {
   RunId,
 } from "@exodus/contracts/protocol/identity";
 import { IssueTrackerKind } from "@exodus/contracts/workspace";
-import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
+import { EXECUTION_WS_METHODS } from "@exodus/contracts/execution";
 import {
   WS_METHODS,
   WsRpcGroup,
@@ -899,12 +899,12 @@ it.effect("requires provider management to send /logout through chat", () =>
           tag,
         ): tag is Exclude<
           keyof typeof RPC_REQUIRED_SCOPES,
-          typeof ORCHESTRATION_V2_WS_METHODS.dispatchCommand
-        > => tag !== ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+          typeof EXECUTION_WS_METHODS.dispatchCommand
+        > => tag !== EXECUTION_WS_METHODS.dispatchCommand,
       ),
     );
     const handled: string[] = [];
-    const handler = group.toLayerHandler(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, (command) =>
+    const handler = group.toLayerHandler(EXECUTION_WS_METHODS.dispatchCommand, (command) =>
       Effect.sync(() => {
         handled.push(command.commandId);
         return { sequence: 1 };
@@ -936,7 +936,7 @@ it.effect("requires provider management to send /logout through chat", () =>
     const operator = yield* RpcTest.makeClient(group).pipe(
       Effect.provide(Layer.merge(handler, RpcAuthorization.layer([AuthOrchestrationOperateScope]))),
     );
-    const dispatch = operator[ORCHESTRATION_V2_WS_METHODS.dispatchCommand];
+    const dispatch = operator[EXECUTION_WS_METHODS.dispatchCommand];
     yield* dispatch(message("hello", "hello"));
     yield* dispatch({ ...message("attached", "/logout"), attachments });
     for (const command of [message("logout", " /LOGOUT "), edit("edit")]) {
@@ -952,8 +952,8 @@ it.effect("requires provider management to send /logout through chat", () =>
         ),
       ),
     );
-    yield* manager[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](message("manager", "/logout"));
-    yield* manager[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](edit("manager-edit"));
+    yield* manager[EXECUTION_WS_METHODS.dispatchCommand](message("manager", "/logout"));
+    yield* manager[EXECUTION_WS_METHODS.dispatchCommand](edit("manager-edit"));
     expect(handled).toEqual(["hello", "attached", "manager", "manager-edit"]);
   }).pipe(Effect.scoped),
 );

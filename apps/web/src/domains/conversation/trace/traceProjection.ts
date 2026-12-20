@@ -1,4 +1,4 @@
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import { formatDuration } from "@exodus/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
@@ -38,7 +38,7 @@ export interface ProjectedToolTraceGroup {
 }
 
 export function groupConsecutiveExecutionItems(
-  items: readonly OrchestrationV2TurnItem[],
+  items: readonly ExecutionTurnItem[],
 ): readonly (readonly ExecutionTraceTurnItem[])[] {
   const groups: ExecutionTraceTurnItem[][] = [];
   let current: ExecutionTraceTurnItem[] = [];
@@ -127,14 +127,14 @@ function projectExecutionRun(
 }
 
 export function projectTurnItemsToToolTrace(
-  items: readonly OrchestrationV2TurnItem[],
+  items: readonly ExecutionTurnItem[],
   options: TraceProjectionOptions = {},
 ): ProjectedToolTraceGroup | null {
   return projectExecutionRun(items.filter(isExecutionTraceItem), options);
 }
 
 export function projectExecutionTraceGroups(
-  items: readonly OrchestrationV2TurnItem[],
+  items: readonly ExecutionTurnItem[],
   options: TraceProjectionOptions = {},
 ): readonly ProjectedToolTraceGroup[] {
   const groups: ProjectedToolTraceGroup[] = [];

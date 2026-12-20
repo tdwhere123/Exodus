@@ -9,9 +9,9 @@ import {
 } from "@exodus/client-runtime/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
+  isExecutionWorkActive,
+  type ExecutionSubagent,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { ServerConfig } from "@exodus/contracts/host";
 import { Pressable, View, type ColorValue } from "react-native";
@@ -34,11 +34,11 @@ import { WorkLogBlock } from "./work-log-layout";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 
-type SubagentItem = Extract<OrchestrationV2TurnItem, { type: "subagent" }>;
-type AgentTiming = Pick<OrchestrationV2Subagent, "status" | "startedAt" | "completedAt">;
+type SubagentItem = Extract<ExecutionTurnItem, { type: "subagent" }>;
+type AgentTiming = Pick<ExecutionSubagent, "status" | "startedAt" | "completedAt">;
 
 function SubagentElapsed({ agents }: { readonly agents: ReadonlyArray<AgentTiming> }) {
-  const live = agents.some((agent) => isOrchestrationV2WorkActive(agent.status));
+  const live = agents.some((agent) => isExecutionWorkActive(agent.status));
   const nowMs = useVisibleSecondClock(live);
   const messages = useMessages();
   const elapsed = subagentCardElapsed(agents, nowMs, messages);
@@ -171,7 +171,7 @@ export function ThreadSubagentGroup(props: {
               numberOfLines={1}
               className={cn(
                 "text-2xs text-foreground-muted",
-                agents.some((agent) => isOrchestrationV2WorkActive(agent.status))
+                agents.some((agent) => isExecutionWorkActive(agent.status))
                   ? "text-adaptive-sky-600-400"
                   : agents.some((agent) => agent.status === "failed") &&
                       "text-adaptive-rose-600-400",

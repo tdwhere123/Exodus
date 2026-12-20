@@ -1,4 +1,4 @@
-import { shouldPreserveAssistantLineBreaks } from "../v2/assistantInsights.ts";
+import { shouldPreserveAssistantLineBreaks } from "../../execution/assistantInsights.ts";
 import { THREAD_FIND_BLOCK_TAGS } from "./threadFindBlockTags.ts";
 import {
   matchInlineSkills,
@@ -26,7 +26,7 @@ import {
   parseComposerContextHref,
 } from "../composer/composerContextReferences.ts";
 import { parseAssistantCitationHref } from "../composer/assistantCitations.ts";
-import type { OrchestrationV2ConversationMessage } from "@exodus/contracts/execution";
+import type { ExecutionConversationMessage } from "@exodus/contracts/execution";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "../composer/proposedPlanText.ts";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
@@ -218,7 +218,7 @@ export function searchablePlanSegments(
 }
 
 export function searchableMessageSegments(
-  message: Pick<OrchestrationV2ConversationMessage, "role" | "text" | "streaming" | "context">,
+  message: Pick<ExecutionConversationMessage, "role" | "text" | "streaming" | "context">,
   cwd?: string,
   skills: readonly InlineSkill[] = [],
   theme?: "dark" | "light",

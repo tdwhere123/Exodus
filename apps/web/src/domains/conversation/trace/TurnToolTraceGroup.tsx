@@ -1,4 +1,4 @@
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import type { ToolCallVisibility } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
@@ -16,7 +16,7 @@ export { projectTurnItemsToToolTrace, type ProjectedToolTraceGroup };
 
 export interface TurnToolTraceGroupProps {
   readonly visibility?: ToolCallVisibility;
-  readonly items: readonly OrchestrationV2TurnItem[];
+  readonly items: readonly ExecutionTurnItem[];
   readonly renderTrace?: (trace: ProjectedToolTraceGroup) => ReactNode;
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly workspaceRoot?: string | undefined;

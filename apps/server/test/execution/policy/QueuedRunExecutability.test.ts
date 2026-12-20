@@ -8,7 +8,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ExecutionRun } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
 import { queuedRunCandidates } from "../../../src/execution/kernel/queue/queuePolicy.ts";
@@ -17,7 +17,7 @@ const now = DateTime.makeUnsafe("2026-11-20T00:00:00.000Z");
 const threadId = ThreadId.make("queue-executability");
 const instanceId = ProviderInstanceId.make("pi");
 
-function queued(ordinal: number): OrchestrationV2Run {
+function queued(ordinal: number): ExecutionRun {
   return {
     id: RunId.make(`queue-run:${ordinal}`),
     userMessageId: MessageId.make(`queue-message:${ordinal}`),

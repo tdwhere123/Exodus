@@ -49,14 +49,14 @@ import {
 import {
   idleCompactionOf,
   isCompactionCommandMessage,
-  type OrchestrationV2Actor,
-  type OrchestrationV2CreationSource,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2RunAttempt,
-  type OrchestrationV2RunStatus,
-  type OrchestrationV2TurnItem,
-  type OrchestrationV2UserMessageInputIntent,
+  type ExecutionActor,
+  type ExecutionCreationSource,
+  type ExecutionNode,
+  type ExecutionProjectedTurnItem,
+  type ExecutionRunAttempt,
+  type ExecutionRunStatus,
+  type ExecutionTurnItem,
+  type ExecutionUserMessageInputIntent,
 } from "@exodus/contracts/execution";
 import {
   classifyToolActivity,
@@ -127,7 +127,7 @@ export interface ThreadFeedActivity {
   readonly live?: boolean;
   /** Lone calls carry the group header's label and id until a second call joins. */
   readonly groupStandIn?: { readonly groupId: string; readonly label: string };
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+  readonly projectedItem: ExecutionProjectedTurnItem;
 }
 
 export interface ThreadFeedMessage {
@@ -138,18 +138,18 @@ export interface ThreadFeedMessage {
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly runId: RunId | null;
   readonly streaming: boolean;
-  readonly inputIntent?: OrchestrationV2UserMessageInputIntent;
-  readonly createdBy?: OrchestrationV2Actor;
-  readonly creationSource?: OrchestrationV2CreationSource;
+  readonly inputIntent?: ExecutionUserMessageInputIntent;
+  readonly createdBy?: ExecutionActor;
+  readonly creationSource?: ExecutionCreationSource;
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly senderThreadId?: ThreadId;
-  readonly linkedSender?: import("@exodus/contracts/execution").OrchestrationV2LinkedSender;
-  readonly idleCompaction?: import("@exodus/contracts/execution").OrchestrationV2IdleCompaction;
-  readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
+  readonly linkedSender?: import("@exodus/contracts/execution").ExecutionLinkedSender;
+  readonly idleCompaction?: import("@exodus/contracts/execution").ExecutionIdleCompaction;
+  readonly visibility: ExecutionProjectedTurnItem["visibility"];
   readonly sourceThreadId: ThreadId;
   readonly createdAt: string;
   readonly updatedAt: string;
-  readonly projectedItem?: OrchestrationV2ProjectedTurnItem;
+  readonly projectedItem?: ExecutionProjectedTurnItem;
   readonly checkpointSummary?: ThreadCheckpointSummary;
 }
 
@@ -256,7 +256,7 @@ type ThreadFeedEntryContent =
 
 export interface ThreadFeedLatestRun {
   readonly runId: RunId;
-  readonly status: OrchestrationV2RunStatus;
+  readonly status: ExecutionRunStatus;
   readonly startedAt: string | null;
   readonly completedAt: string | null;
   readonly turnEnded?: boolean;
@@ -333,7 +333,7 @@ type ThreadFeedActivityGroup = Extract<ThreadFeedEntry, { readonly type: "activi
 
 // Immutable source rows let retained history keep its identities while the active item streams.
 const projectedEntriesCache = new WeakMap<
-  OrchestrationV2ProjectedTurnItem,
+  ExecutionProjectedTurnItem,
   {
     readonly attemptId: RunAttemptId | null;
     readonly locale: string | undefined;
@@ -436,7 +436,7 @@ function memoizeValue<T>(build: () => T): () => T {
   };
 }
 
-function itemIsToolLike(item: OrchestrationV2TurnItem): boolean {
+function itemIsToolLike(item: ExecutionTurnItem): boolean {
   return (
     item.type === "reasoning" ||
     item.type === "command_execution" ||
@@ -450,7 +450,7 @@ function itemIsToolLike(item: OrchestrationV2TurnItem): boolean {
   );
 }
 
-function itemIsProminent(item: OrchestrationV2TurnItem): boolean {
+function itemIsProminent(item: ExecutionTurnItem): boolean {
   return (
     item.type === "fork" ||
     item.type === "thread_created" ||
@@ -461,7 +461,7 @@ function itemIsProminent(item: OrchestrationV2TurnItem): boolean {
   );
 }
 
-function itemStatus(item: OrchestrationV2TurnItem): ThreadFeedActivity["status"] {
+function itemStatus(item: ExecutionTurnItem): ThreadFeedActivity["status"] {
   if (item.type === "notification") return item.outcome === "failed" ? "failure" : null;
   if (item.type === "error") {
     if (item.status === "failed")
@@ -473,7 +473,7 @@ function itemStatus(item: OrchestrationV2TurnItem): ThreadFeedActivity["status"]
   return item.status === "completed" ? "success" : "neutral";
 }
 
-function itemLifecycleStatus(item: OrchestrationV2TurnItem): WorkLogToolLifecycleStatus {
+function itemLifecycleStatus(item: ExecutionTurnItem): WorkLogToolLifecycleStatus {
   switch (item.status) {
     case "pending":
     case "running":
@@ -491,7 +491,7 @@ function itemLifecycleStatus(item: OrchestrationV2TurnItem): WorkLogToolLifecycl
   }
 }
 
-function itemWorkLogTone(item: OrchestrationV2TurnItem): WorkLogPresentationEntry["tone"] {
+function itemWorkLogTone(item: ExecutionTurnItem): WorkLogPresentationEntry["tone"] {
   if (item.type === "error") return "info";
   if (item.type === "reasoning") return "thinking";
   switch (item.type) {
@@ -507,7 +507,7 @@ function itemWorkLogTone(item: OrchestrationV2TurnItem): WorkLogPresentationEntr
   }
 }
 
-function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
+function itemIcon(item: ExecutionTurnItem): ThreadFeedActivity["icon"] {
   if (item.type === "notification") {
     const source = item.source;
     switch (source.kind) {
@@ -585,7 +585,7 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
 }
 
 function itemToolPresentation(
-  item: OrchestrationV2TurnItem,
+  item: ExecutionTurnItem,
   resolve: MessageResolver,
 ): ExodusMcpToolPresentation | null {
   if (item.type !== "dynamic_tool") {
@@ -598,7 +598,7 @@ function itemToolPresentation(
 }
 
 function itemSummary(
-  item: OrchestrationV2TurnItem,
+  item: ExecutionTurnItem,
   toolPresentation: ExodusMcpToolPresentation | null,
   resolve: MessageResolver,
 ): string {
@@ -684,7 +684,7 @@ function itemSummary(
   }
 }
 
-function itemPreview(item: OrchestrationV2TurnItem, resolve: MessageResolver): string | null {
+function itemPreview(item: ExecutionTurnItem, resolve: MessageResolver): string | null {
   switch (item.type) {
     case "reasoning":
       return item.text || null;
@@ -745,7 +745,7 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: MessageResolver): s
 }
 
 function toWorkLogEntry(
-  item: OrchestrationV2TurnItem,
+  item: ExecutionTurnItem,
   createdAt: string,
   summary: string,
   detail: string | null,
@@ -815,8 +815,8 @@ function toWorkLogEntry(
 }
 
 export function formatItemFullDetail(
-  row: OrchestrationV2ProjectedTurnItem,
-  item: OrchestrationV2TurnItem,
+  row: ExecutionProjectedTurnItem,
+  item: ExecutionTurnItem,
 ): string {
   return JSON.stringify(
     {
@@ -831,7 +831,7 @@ export function formatItemFullDetail(
 }
 
 function toFeedActivity(
-  row: OrchestrationV2ProjectedTurnItem,
+  row: ExecutionProjectedTurnItem,
   attemptId: RunAttemptId | null,
   resolve: MessageResolver,
 ): ThreadFeedActivity {
@@ -2373,10 +2373,10 @@ function liveToolActivitySummary(
 }
 
 interface ThreadFeedBuild {
-  readonly rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+  readonly rows: ReadonlyArray<ExecutionProjectedTurnItem>;
   readonly locale: string | undefined;
-  readonly attempts: ReadonlyArray<OrchestrationV2RunAttempt> | undefined;
-  readonly nodes: ReadonlyArray<OrchestrationV2ExecutionNode> | undefined;
+  readonly attempts: ReadonlyArray<ExecutionRunAttempt> | undefined;
+  readonly nodes: ReadonlyArray<ExecutionNode> | undefined;
   readonly checkpointSummaries: ReadonlyArray<ThreadCheckpointSummary> | undefined;
   readonly foldedAnswerRunIdByMessageId: ReadonlyMap<string, RunId | null>;
   readonly delegatedChildrenByRun: ReadonlyMap<RunId, ReadonlySet<string>>;
@@ -2458,11 +2458,11 @@ function firstChangedIndex<T>(previous: ReadonlyArray<T>, next: ReadonlyArray<T>
 }
 
 export function buildThreadFeed(
-  visibleTurnItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  visibleTurnItems: ReadonlyArray<ExecutionProjectedTurnItem>,
   options?: {
     readonly anchoredMessages?: ReadonlyArray<LocalThreadMessage>;
-    readonly attempts?: ReadonlyArray<OrchestrationV2RunAttempt>;
-    readonly nodes?: ReadonlyArray<OrchestrationV2ExecutionNode>;
+    readonly attempts?: ReadonlyArray<ExecutionRunAttempt>;
+    readonly nodes?: ReadonlyArray<ExecutionNode>;
     readonly checkpointSummaries?: ReadonlyArray<ThreadCheckpointSummary>;
     readonly cache?: ThreadFeedCache;
     readonly resolve?: MessageResolver;
@@ -2477,10 +2477,10 @@ export function buildThreadFeed(
     (options?.attempts ?? []).map((attempt) => [attempt.rootNodeId, attempt] as const),
   );
   const nodeById = new Map((options?.nodes ?? []).map((node) => [node.id, node] as const));
-  const resolveAttemptId = (item: OrchestrationV2TurnItem): RunAttemptId | null => {
+  const resolveAttemptId = (item: ExecutionTurnItem): RunAttemptId | null => {
     if (item.nodeId === null || item.runId === null) return null;
-    let nodeId: OrchestrationV2ExecutionNode["id"] | null = item.nodeId;
-    const visited = new Set<OrchestrationV2ExecutionNode["id"]>();
+    let nodeId: ExecutionNode["id"] | null = item.nodeId;
+    const visited = new Set<ExecutionNode["id"]>();
     while (nodeId !== null && !visited.has(nodeId)) {
       visited.add(nodeId);
       const directAttempt = attemptByRootNodeId.get(nodeId);

@@ -75,7 +75,7 @@ const makeWithProviderBatch = (
   },
   commitThenPublishNow: ReturnType<typeof makeCommitThenPublishNow>,
 ) =>
-  Effect.fn("orchestrationV2.EventSink.providerBatch")(function* <A, E, R>(
+  Effect.fn("execution.EventSink.providerBatch")(function* <A, E, R>(
     effect: Effect.Effect<A, E, R>,
   ) {
     const current = yield* CurrentProviderBatch;
@@ -154,8 +154,8 @@ const makeWithProviderBatch = (
       ),
     );
     yield* Effect.annotateCurrentSpan({
-      "orchestration_v2.event_count": batch.eventCount,
-      "orchestration_v2.batch_writes": batch.publish.length,
+      "execution.event_count": batch.eventCount,
+      "execution.batch_writes": batch.publish.length,
     });
     return result;
   });

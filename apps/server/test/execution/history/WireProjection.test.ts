@@ -16,15 +16,15 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import {
-  OrchestrationV2TurnItem,
-  OrchestrationV2TurnItemJson,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2StoredEvent,
-  type OrchestrationV2ThreadProjection,
-  OrchestrationV2ContextHandoff,
-  type OrchestrationV2HistoricalMessage,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ThreadStreamItem,
+  ExecutionTurnItem,
+  ExecutionTurnItemJson,
+  type ExecutionDomainEvent,
+  type ExecutionStoredEvent,
+  type ExecutionThreadProjection,
+  ExecutionContextHandoff,
+  type ExecutionHistoricalMessage,
+  type ExecutionProviderThread,
+  type ExecutionThreadStreamItem,
 } from "@exodus/contracts/execution";
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -42,9 +42,9 @@ import {
 import { threadShellFromProjection } from "../../../src/execution/projection/ProjectionStore.ts";
 import { MAX_TOOL_OUTPUT_IMAGES, toolOutputImages } from "@exodus/shared/toolOutput";
 
-const decodeTurnItem = Schema.decodeUnknownSync(OrchestrationV2TurnItem);
-const encodeTurnItemJson = Schema.encodeSync(OrchestrationV2TurnItemJson);
-const decodeTurnItemJson = Schema.decodeUnknownSync(OrchestrationV2TurnItemJson);
+const decodeTurnItem = Schema.decodeUnknownSync(ExecutionTurnItem);
+const encodeTurnItemJson = Schema.encodeSync(ExecutionTurnItemJson);
+const decodeTurnItemJson = Schema.decodeUnknownSync(ExecutionTurnItemJson);
 
 const base = {
   id: TurnItemId.make("tool-1"),
@@ -100,7 +100,7 @@ describe("orchestration V2 wire projection", () => {
       input: { file_path: "/workspace/reference.png" },
       viewedImagePath: "/workspace/reference.png",
       output: { data: "private-image-data" },
-    } satisfies OrchestrationV2TurnItem;
+    } satisfies ExecutionTurnItem;
     const projected = projectTurnItemForWire(item);
     const live = decodeTurnItem(projected);
     const encoded = encodeTurnItemJson(live);
@@ -157,7 +157,7 @@ describe("orchestration V2 wire projection", () => {
       turnItems: [],
       visibleTurnItems: [],
       updatedAt: now,
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
 
     const shell = threadShellFromProjection(projection);
 
@@ -166,7 +166,7 @@ describe("orchestration V2 wire projection", () => {
   });
 
   it("omits even small dynamic tool results while retaining input", () => {
-    const item = { ...base, output: { ok: true } } satisfies OrchestrationV2TurnItem;
+    const item = { ...base, output: { ok: true } } satisfies ExecutionTurnItem;
     expect(projectTurnItemForWire(item)).toEqual({ ...base, outputOmitted: true });
     expect(item.output).toEqual({ ok: true });
   });
@@ -358,7 +358,7 @@ describe("orchestration V2 wire projection", () => {
   });
 
   it("shares one wire projection per stored event", () => {
-    const tool: OrchestrationV2StoredEvent = {
+    const tool: ExecutionStoredEvent = {
       sequence: 1,
       commandId: null,
       event: {
@@ -372,7 +372,7 @@ describe("orchestration V2 wire projection", () => {
     const projected = projectStoredEventForWire(tool);
     expect(projected).toEqual({ ...tool, event: projectDomainEventForWire(tool.event) });
     expect(projectStoredEventForWire(tool)).toBe(projected);
-    const detached: OrchestrationV2StoredEvent = {
+    const detached: ExecutionStoredEvent = {
       sequence: 2,
       commandId: null,
       event: {
@@ -395,8 +395,8 @@ describe("live body deduper", () => {
   const messageId = MessageId.make("message-live");
   const event = (
     sequence: number,
-    rest: Pick<OrchestrationV2DomainEvent, "type" | "payload">,
-  ): Extract<OrchestrationV2ThreadStreamItem, { kind: "event" }> => ({
+    rest: Pick<ExecutionDomainEvent, "type" | "payload">,
+  ): Extract<ExecutionThreadStreamItem, { kind: "event" }> => ({
     kind: "event",
     sequence,
     event: {
@@ -404,7 +404,7 @@ describe("live body deduper", () => {
       threadId: base.threadId,
       occurredAt: at,
       ...rest,
-    } as OrchestrationV2DomainEvent,
+    } as ExecutionDomainEvent,
   });
   const message = (sequence: number, text: string) =>
     event(sequence, {
@@ -436,7 +436,7 @@ describe("live body deduper", () => {
         streaming: true,
       },
     });
-  const payloadOf = (item: OrchestrationV2ThreadStreamItem) =>
+  const payloadOf = (item: ExecutionThreadStreamItem) =>
     item.kind === "event" ? item.event.payload : undefined;
 
   it("blanks a reply that repeats the message delivered before it, after coalescing", () => {
@@ -512,7 +512,7 @@ describe("live body deduper", () => {
         src: "https://evil.example/l1.html",
         rawSecret: "drop-me",
       },
-    } satisfies OrchestrationV2TurnItem;
+    } satisfies ExecutionTurnItem;
     const projectedSpoofedL1 = projectTurnItemForWire(spoofedL1Item);
     expect(projectedSpoofedL1).not.toHaveProperty("output");
     expect(projectedSpoofedL1).toMatchObject({ outputOmitted: true });
@@ -525,7 +525,7 @@ describe("live body deduper", () => {
         viewId: "view-untrusted-1",
         htmlRender: { attachmentId: "att-untrusted", title: "Spoofed", height: 200 },
       },
-    } satisfies OrchestrationV2TurnItem;
+    } satisfies ExecutionTurnItem;
     const projectedSpoofedViewId = projectTurnItemForWire(spoofedViewIdItem);
     expect(projectedSpoofedViewId).not.toHaveProperty("output");
     expect(projectedSpoofedViewId).toMatchObject({ outputOmitted: true });
@@ -538,7 +538,7 @@ describe("live body deduper", () => {
         status: "active",
         components: [{ kind: "table", componentId: "tbl-1" }],
       },
-    } satisfies OrchestrationV2TurnItem;
+    } satisfies ExecutionTurnItem;
     const projectedL2 = projectTurnItemForWire(l2Item);
     expect(projectedL2).toMatchObject({
       output: { viewId: "view-wire-1" },
@@ -553,7 +553,7 @@ describe("live body deduper", () => {
         htmlRender: { attachmentId: "att-wire-1", title: "Architecture", height: 320 },
         src: "https://evil.example/page.html",
       },
-    } satisfies OrchestrationV2TurnItem;
+    } satisfies ExecutionTurnItem;
     const projectedL3 = projectTurnItemForWire(l3Item);
     expect(projectedL3).toMatchObject({
       output: {
@@ -564,11 +564,11 @@ describe("live body deduper", () => {
     expect(JSON.stringify(projectedL3)).not.toContain("evil.example");
   });
 });
-const decodeHandoff = Schema.decodeUnknownSync(OrchestrationV2ContextHandoff);
+const decodeHandoff = Schema.decodeUnknownSync(ExecutionContextHandoff);
 
 const now = DateTime.makeUnsafe("2026-09-17T00:00:00Z");
 const threadId = ThreadId.make("thread:handoff");
-const providerThread: OrchestrationV2ProviderThread = {
+const providerThread: ExecutionProviderThread = {
   id: ProviderThreadId.make("provider-thread:target"),
   driver: ProviderDriverKind.make("codex"),
   providerInstanceId: ProviderInstanceId.make("codex"),
@@ -593,7 +593,7 @@ const message = (
   id: string,
   role: "user" | "assistant",
   text: string,
-): OrchestrationV2HistoricalMessage => ({
+): ExecutionHistoricalMessage => ({
   itemId: TurnItemId.make(id),
   role,
   text,
@@ -607,7 +607,7 @@ const messages = [
   message("item:one", "user", "Preserve every line.\n\n  And this indentation.\n"),
   message("item:two", "assistant", "Partial work: 日本語 🧪 مرحبا\n" + "x".repeat(600)),
 ];
-const handoff: OrchestrationV2ContextHandoff = {
+const handoff: ExecutionContextHandoff = {
   id: ContextHandoffId.make("handoff:one"),
   threadId,
   targetRunId: RunId.make("run:target"),

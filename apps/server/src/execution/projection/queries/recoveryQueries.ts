@@ -1,10 +1,7 @@
 import { NodeId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2ThreadShell,
-} from "@exodus/contracts/execution";
-import { derivePendingBackgroundWork } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
-import { threadErrorSummary } from "@exodus/shared/orchestrationV2ThreadError";
+import type { ExecutionAppThread, ExecutionThreadShell } from "@exodus/contracts/execution";
+import { derivePendingBackgroundWork } from "@exodus/shared/executionPendingBackgroundWork";
+import { threadErrorSummary } from "@exodus/shared/executionThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -33,7 +30,7 @@ export type ProjectionRecoveryKind =
   | "unread-steers";
 
 export type ProjectionLimitRecoveryCandidate = Pick<
-  OrchestrationV2ThreadShell,
+  ExecutionThreadShell,
   | "id"
   | "status"
   | "lastErrorClass"
@@ -49,12 +46,12 @@ export type ProjectionLimitRecoveryCandidate = Pick<
 >;
 
 export type ProjectionThreadPullRequests = Pick<
-  OrchestrationV2AppThread,
+  ExecutionAppThread,
   "id" | "projectId" | "lineage" | "settledOverride" | "settledAt" | "pullRequests"
 >;
 
 export type ProjectionSettlementCandidate = Pick<
-  OrchestrationV2ThreadShell,
+  ExecutionThreadShell,
   | "id"
   | "projectId"
   | "branch"
@@ -82,7 +79,7 @@ export type ProjectionSettlementCandidate = Pick<
   | "pendingRuntimeRequest"
   | "pendingBackgroundTasks"
 > &
-  Pick<OrchestrationV2AppThread, "lastSnoozeWakeAt"> & {
+  Pick<ExecutionAppThread, "lastSnoozeWakeAt"> & {
     readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   };
 

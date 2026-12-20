@@ -1,5 +1,5 @@
 import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2Run, OrchestrationV2StoredEvent } from "@exodus/contracts/execution";
+import type { ExecutionRun, ExecutionStoredEvent } from "@exodus/contracts/execution";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -15,12 +15,12 @@ import { isActiveRun } from "./queueOrder.ts";
 interface BindingQueueLifecyclePorts<ReadError, RetryError, SettlementError, QueueError> {
   readonly readSteerRuns: (
     threadId: ThreadId,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2Run>, ReadError>;
+  ) => Effect.Effect<ReadonlyArray<ExecutionRun>, ReadError>;
   readonly eventSink: Pick<CommandJournal, "latestSequence"> & {
     readonly stream: (input?: {
       readonly afterSequence?: number;
-      readonly eventType?: OrchestrationV2StoredEvent["event"]["type"];
-    }) => Stream.Stream<OrchestrationV2StoredEvent, EventSinkV2Error>;
+      readonly eventType?: ExecutionStoredEvent["event"]["type"];
+    }) => Stream.Stream<ExecutionStoredEvent, EventSinkV2Error>;
   };
   readonly locks: Pick<KeyedLock.KeyedLock<ThreadId>, "withLock">;
   readonly queue: Pick<ReturnType<typeof makeBindingQueue<QueueError>>, "advanceAfterTerminal">;
@@ -48,15 +48,15 @@ interface BindingQueueLifecyclePorts<ReadError, RetryError, SettlementError, Que
   readonly commitSteer: CommitDeferredSteer;
 }
 
-function isTerminal(run: OrchestrationV2Run): boolean {
+function isTerminal(run: ExecutionRun): boolean {
   return run.status !== "queued" && !isActiveRun(run);
 }
 
-type StoredRunUpdate = OrchestrationV2StoredEvent & {
-  readonly event: Extract<OrchestrationV2StoredEvent["event"], { readonly type: "run.updated" }>;
+type StoredRunUpdate = ExecutionStoredEvent & {
+  readonly event: Extract<ExecutionStoredEvent["event"], { readonly type: "run.updated" }>;
 };
 
-function advancesBindingLifecycle(stored: OrchestrationV2StoredEvent): stored is StoredRunUpdate {
+function advancesBindingLifecycle(stored: ExecutionStoredEvent): stored is StoredRunUpdate {
   if (stored.event.type !== "run.updated") return false;
   const run = stored.event.payload;
   // Recovery owns old rows. Held delegated work still needs to update its parent card.

@@ -9,7 +9,7 @@ import {
   BotHistorySearchResult,
   BotHistoryToolNames,
 } from "@exodus/contracts/conversation";
-import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import type { ExecutionAppThread } from "@exodus/contracts/execution";
 import {
   BindingId,
   BotId,
@@ -347,7 +347,7 @@ const startPiScenario = Effect.fn("BotHistoryPi.start")(function* (
       runtimePolicy,
     });
     const now = yield* DateTime.now;
-    const appThread: OrchestrationV2AppThread = {
+    const appThread: ExecutionAppThread = {
       id: input.caller.threadId,
       projectId: input.caller.projectId ?? scratchProjectId,
       title: "Bot History Scenario",

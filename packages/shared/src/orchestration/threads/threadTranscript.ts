@@ -1,10 +1,10 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ThreadTranscript } from "@exodus/contracts/execution";
+import type { ExecutionThreadTranscript } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
 export function threadTranscriptHeader(
   environmentId: EnvironmentId,
-  transcript: Pick<OrchestrationV2ThreadTranscript, "title" | "threadId" | "updatedAt">,
+  transcript: Pick<ExecutionThreadTranscript, "title" | "threadId" | "updatedAt">,
 ): string {
   return `${JSON.stringify({
     title: transcript.title,

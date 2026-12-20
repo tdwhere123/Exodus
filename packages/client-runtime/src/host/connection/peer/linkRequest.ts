@@ -9,7 +9,7 @@ import {
   type PeerLinkSummary,
   type ServerConfig,
 } from "@exodus/contracts/host";
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import { isLocalLoopbackHost } from "@exodus/shared/hostClassification";
 import * as Option from "effect/Option";
 
@@ -19,7 +19,7 @@ import type { RelayDiscoveredEnvironment } from "../relay/discovery.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
-export type LinkRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "link_request" }>;
+export type LinkRequestItem = Extract<ExecutionTurnItem, { readonly type: "link_request" }>;
 
 /** Whether an environment offers links: it supports them and its Linked environments beta is on. */
 export const offersLinkedEnvironments = (

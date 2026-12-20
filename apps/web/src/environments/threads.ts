@@ -20,10 +20,7 @@ import {
   projectRefCollectionKey,
   threadKey,
 } from "@exodus/client-runtime/protocol/identity";
-import {
-  OrchestrationV2ThreadShell,
-  type OrchestrationV2ShellSnapshot,
-} from "@exodus/contracts/execution";
+import { ExecutionThreadShell, type ExecutionShellSnapshot } from "@exodus/contracts/execution";
 import type { ScopedProjectRef } from "@exodus/contracts/host";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
@@ -34,18 +31,18 @@ import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { environmentSnapshotAtom } from "./shell";
 
-const EMPTY_THREADS: ReadonlyArray<OrchestrationV2ThreadShell> = Object.freeze([]);
+const EMPTY_THREADS: ReadonlyArray<ExecutionThreadShell> = Object.freeze([]);
 const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = Object.freeze([]);
 
-const sameWireThreadShell = Schema.toEquivalence(OrchestrationV2ThreadShell);
+const sameWireThreadShell = Schema.toEquivalence(ExecutionThreadShell);
 const scopedThreads = new WeakMap<
-  OrchestrationV2ThreadShell,
+  ExecutionThreadShell,
   Map<EnvironmentId, EnvironmentThreadShell>
 >();
 
 function scopedThread(
   environmentId: EnvironmentId,
-  thread: OrchestrationV2ThreadShell,
+  thread: ExecutionThreadShell,
 ): EnvironmentThreadShell {
   let byEnvironment = scopedThreads.get(thread);
   if (byEnvironment === undefined) {
@@ -96,13 +93,11 @@ const isRunning = (status: string) =>
 /** Projects canonical shell snapshots into EnvironmentThreadShell lists. */
 export function createThreadShellAtoms(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
-  readonly snapshotAtom: (
-    environmentId: EnvironmentId,
-  ) => Atom.Atom<OrchestrationV2ShellSnapshot | null>;
+  readonly snapshotAtom: (environmentId: EnvironmentId) => Atom.Atom<ExecutionShellSnapshot | null>;
 }) {
   const environmentThreadsAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make(
-      (get): ReadonlyArray<OrchestrationV2ThreadShell> =>
+      (get): ReadonlyArray<ExecutionThreadShell> =>
         get(input.snapshotAtom(environmentId))?.threads ?? EMPTY_THREADS,
     ).pipe(Atom.withLabel(`web-environment-threads:${environmentId}`)),
   );

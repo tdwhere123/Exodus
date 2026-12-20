@@ -10,8 +10,8 @@ import {
 } from "../../protocol/identity/baseSchemas.ts";
 import { SourceControlProviderKind } from "../../workspace/source-control/forge/sourceControl.ts";
 
-export const ORCHESTRATION_PROTOCOL_VERSION = 4;
-export const ORCHESTRATION_PROTOCOL_VERSION_TEXT = "4";
+export const ORCHESTRATION_PROTOCOL_VERSION = 5;
+export const ORCHESTRATION_PROTOCOL_VERSION_TEXT = "5";
 export const ORCHESTRATION_PROTOCOL_QUERY_PARAM = "orchestrationProtocol";
 export const ORCHESTRATION_PROTOCOL_HEADER = "x-t3-orchestration-protocol";
 

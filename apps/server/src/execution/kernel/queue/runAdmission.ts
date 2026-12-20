@@ -1,15 +1,15 @@
 import type {
   ModelSelection,
-  OrchestrationV2CheckpointScope,
-  OrchestrationV2Command,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionCheckpointScope,
+  ExecutionCommand,
+  ExecutionConversationMessage,
+  ExecutionDomainEvent,
+  ExecutionNode,
+  ExecutionProviderThread,
+  ExecutionRun,
+  ExecutionRunAttempt,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import type * as DateTime from "effect/DateTime";
@@ -17,7 +17,7 @@ import { nextRunOrdinal } from "./queueOrder.ts";
 
 export function reserveRunIdentity(
   allocator: IdAllocatorV2["Service"],
-  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+  projection: Pick<ExecutionThreadProjection, "thread" | "runs">,
 ) {
   const ordinal = nextRunOrdinal(projection);
   const runId = allocator.derive.run({ threadId: projection.thread.id, ordinal });
@@ -33,38 +33,38 @@ type RunMode =
   | {
       readonly status: "queued";
       readonly held: boolean;
-      readonly steerWhenReadyRunId: OrchestrationV2Run["steerWhenReadyRunId"];
+      readonly steerWhenReadyRunId: ExecutionRun["steerWhenReadyRunId"];
     }
-  | { readonly status: "starting"; readonly wake: Pick<OrchestrationV2Run, "workStartedAt"> }
+  | { readonly status: "starting"; readonly wake: Pick<ExecutionRun, "workStartedAt"> }
   | {
       readonly status: "preparing";
-      readonly wake: Pick<OrchestrationV2Run, "workStartedAt">;
-      readonly workspaceStrategy: OrchestrationV2Run["workspacePreparation"];
+      readonly wake: Pick<ExecutionRun, "workStartedAt">;
+      readonly workspaceStrategy: ExecutionRun["workspacePreparation"];
     };
 
 interface RunAdmission {
   readonly identity: ReturnType<typeof reserveRunIdentity>;
-  readonly command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
+  readonly command: Extract<ExecutionCommand, { readonly type: "message.dispatch" }>;
   readonly admitted: {
     readonly freshContext: boolean;
-    readonly output: Pick<OrchestrationV2Run, "outputSchema">;
+    readonly output: Pick<ExecutionRun, "outputSchema">;
     readonly dispatchText: string;
-    readonly delegatedCompletion: OrchestrationV2ConversationMessage["delegatedCompletion"];
-    readonly notification: OrchestrationV2ConversationMessage["notification"];
+    readonly delegatedCompletion: ExecutionConversationMessage["delegatedCompletion"];
+    readonly notification: ExecutionConversationMessage["notification"];
   };
   readonly mode: RunMode;
   readonly modelSelection: ModelSelection;
-  readonly providerThreadId: OrchestrationV2ProviderThread["id"];
-  readonly checkpointScope: OrchestrationV2CheckpointScope | null;
-  readonly contextHandoffId: OrchestrationV2Run["contextHandoffId"];
-  readonly continuedTaskId: OrchestrationV2Run["delegatedTaskId"];
+  readonly providerThreadId: ExecutionProviderThread["id"];
+  readonly checkpointScope: ExecutionCheckpointScope | null;
+  readonly contextHandoffId: ExecutionRun["contextHandoffId"];
+  readonly continuedTaskId: ExecutionRun["delegatedTaskId"];
   readonly followsThreadSelection: boolean;
   readonly now: DateTime.Utc;
-  readonly supersededFork?: Omit<OrchestrationV2DomainEvent, "id">;
-  readonly handoffItem?: OrchestrationV2TurnItem | null;
+  readonly supersededFork?: Omit<ExecutionDomainEvent, "id">;
+  readonly handoffItem?: ExecutionTurnItem | null;
 }
 
-function initialRun(input: RunAdmission): OrchestrationV2Run {
+function initialRun(input: RunAdmission): ExecutionRun {
   const { command, mode, modelSelection, providerThreadId, continuedTaskId, now } = input;
   const { runId, ordinal, attemptId, rootNodeId } = input.identity;
   const { freshContext, output } = input.admitted;
@@ -117,7 +117,7 @@ export function initialRunEvents(input: RunAdmission) {
   const { command, modelSelection, providerThreadId, checkpointScope, now } = input;
   const { runId, attemptId, rootNodeId } = input.identity;
   const { dispatchText, delegatedCompletion, notification } = input.admitted;
-  const attempt: OrchestrationV2RunAttempt = {
+  const attempt: ExecutionRunAttempt = {
     id: attemptId,
     runId,
     attemptOrdinal: 1,
@@ -130,7 +130,7 @@ export function initialRunEvents(input: RunAdmission) {
     startedAt: null,
     completedAt: null,
   };
-  const rootNode: OrchestrationV2ExecutionNode = {
+  const rootNode: ExecutionNode = {
     id: rootNodeId,
     threadId: command.threadId,
     runId,
@@ -147,7 +147,7 @@ export function initialRunEvents(input: RunAdmission) {
     startedAt: null,
     completedAt: null,
   };
-  const message: OrchestrationV2ConversationMessage = {
+  const message: ExecutionConversationMessage = {
     createdBy: command.createdBy,
     creationSource: command.creationSource,
     ...(command.scheduledTaskId === undefined ? {} : { scheduledTaskId: command.scheduledTaskId }),
@@ -178,7 +178,7 @@ export function initialRunEvents(input: RunAdmission) {
     providerInstanceId: modelSelection.instanceId,
     occurredAt: now,
   };
-  const events: Array<Omit<OrchestrationV2DomainEvent, "id">> = [
+  const events: Array<Omit<ExecutionDomainEvent, "id">> = [
     { ...scope, type: "run.created", payload: run },
   ];
   if (input.supersededFork) events.push(input.supersededFork);

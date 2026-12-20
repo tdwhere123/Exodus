@@ -6,11 +6,11 @@ import {
   type EnvironmentId,
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { ExecutionThreadShell } from "@exodus/contracts/execution";
 import type { Project } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
 
-import { projectThreadAwarenessV2 } from "../../../src/orchestration/v2/agentAwareness.ts";
+import { projectThreadAwarenessV2 } from "../../src/execution/agentAwareness.ts";
 
 const NOW = "2026-05-22T12:00:00.000Z";
 
@@ -23,7 +23,7 @@ describe("projectThreadAwarenessV2", () => {
   const v2Thread = (
     overrides: Partial<
       Pick<
-        OrchestrationV2ThreadShell,
+        ExecutionThreadShell,
         | "activityRunStatus"
         | "latestRunBackgroundWake"
         | "latestRunStopRequested"

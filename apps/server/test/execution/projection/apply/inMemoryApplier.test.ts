@@ -14,10 +14,10 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2Run,
-  OrchestrationV2Subagent,
+  ExecutionProviderThread,
+  ExecutionProviderTurn,
+  ExecutionRun,
+  ExecutionSubagent,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
@@ -69,7 +69,7 @@ describe("inMemoryApplier", () => {
   it("preserves recorded run fields and output across subsequent run lifecycle updates", () => {
     const runId = RunId.make("run:recorded-fields");
     const rootNodeId = NodeId.make("node:recorded-fields");
-    const baseRun: OrchestrationV2Run = {
+    const baseRun: ExecutionRun = {
       id: runId,
       threadId,
       ordinal: 1,
@@ -146,7 +146,7 @@ describe("inMemoryApplier", () => {
   it("preserves subagent completionDelivery when lifecycle updates omit it", () => {
     const subagentId = NodeId.make("node:subagent");
     const runId = RunId.make("run:subagent");
-    const baseSubagent: OrchestrationV2Subagent = {
+    const baseSubagent: ExecutionSubagent = {
       id: subagentId,
       threadId,
       runId,
@@ -205,7 +205,7 @@ describe("inMemoryApplier", () => {
   it("attributes pending background tasks to their originating run and preserves turn tokenUsage", () => {
     const firstRunId = RunId.make("run:first");
     const secondRunId = RunId.make("run:second");
-    const baseThread: OrchestrationV2ProviderThread = {
+    const baseThread: ExecutionProviderThread = {
       id: ProviderThreadId.make("provider-thread:1"),
       appThreadId: threadId,
       ownerNodeId: null,
@@ -247,7 +247,7 @@ describe("inMemoryApplier", () => {
     );
 
     const turnId = ProviderTurnId.make("turn:1");
-    const initialTurn: OrchestrationV2ProviderTurn = {
+    const initialTurn: ExecutionProviderTurn = {
       id: turnId,
       providerThreadId: baseThread.id,
       nodeId: NodeId.make("node:turn"),

@@ -15,9 +15,9 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type {
   ModelSelection,
-  OrchestrationV2Run,
-  OrchestrationV2TurnItem,
-  OrchestrationV2AppThread,
+  ExecutionRun,
+  ExecutionTurnItem,
+  ExecutionAppThread,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -53,7 +53,7 @@ const snoozedAt = DateTime.makeUnsafe("2026-07-24T09:05:00.000Z");
 const snoozedUntil = DateTime.makeUnsafe("2026-07-25T09:00:00.000Z");
 const childCreatedAt = DateTime.makeUnsafe("2026-07-24T09:10:00.000Z");
 
-function makeParentThread(): OrchestrationV2AppThread {
+function makeParentThread(): ExecutionAppThread {
   return {
     createdBy: "user",
     creationSource: "web",
@@ -86,7 +86,7 @@ function makeParentThread(): OrchestrationV2AppThread {
 }
 
 it("creates a child with the selected target scope and fresh thread state", () => {
-  const parentThread: OrchestrationV2AppThread = {
+  const parentThread: ExecutionAppThread = {
     ...makeParentThread(),
     titleRegeneration: { requestId: CommandId.make("command:parent-title"), startedAt: snoozedAt },
     activeOrderKey: "a0",
@@ -240,7 +240,7 @@ function taskFixture() {
     occurredAt: parentCreatedAt,
     payload: makeParentThread(),
   });
-  const run: OrchestrationV2Run = {
+  const run: ExecutionRun = {
     id: RunId.make("initial"),
     threadId: parentThreadId,
     ordinal: 1,
@@ -262,7 +262,7 @@ function taskFixture() {
 
 it("reports the run that ended last, not the highest ordinal", () => {
   const { projection, run } = taskFixture();
-  const ended = (ordinal: number, completedAt: string): OrchestrationV2Run => ({
+  const ended = (ordinal: number, completedAt: string): ExecutionRun => ({
     ...run,
     id: RunId.make(`run:${ordinal}`),
     ordinal,
@@ -436,7 +436,7 @@ it("keeps the report when a run queued behind it ends without assistant text", (
     ordinal: 1,
     now: childCreatedAt,
   });
-  const queued: OrchestrationV2Run = {
+  const queued: ExecutionRun = {
     ...run,
     id: RunId.make("queued-after-report"),
     ordinal: 2,
@@ -543,7 +543,7 @@ it("reports a provider's stop reason with and without assistant progress", () =>
     type: "system_notice",
     level: "warning",
     message: "sessionStart hook (user): Plugin guard blocked this session.",
-  } satisfies OrchestrationV2TurnItem;
+  } satisfies ExecutionTurnItem;
   assert.equal(
     subagentResultForRun({ ...projection, turnItems: [notice] }, run).text,
     `Child task completed without an assistant result.\n\n${notice.message}`,
@@ -578,7 +578,7 @@ it("reports a provider's stop reason with and without assistant progress", () =>
     status: "interrupted",
     title: "Interrupted",
     type: "run_interrupt_result",
-  } satisfies OrchestrationV2TurnItem;
+  } satisfies ExecutionTurnItem;
   assert.equal(
     subagentResultForRun(
       {

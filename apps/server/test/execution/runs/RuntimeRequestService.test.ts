@@ -5,7 +5,7 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -46,7 +46,7 @@ it.effect.each(["expired", "resolved"] as const)(
           resolvedAt: DateTime.makeUnsafe("2026-07-29T00:00:01.000Z"),
         },
       ],
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
     const layerTest = RuntimeRequestService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(

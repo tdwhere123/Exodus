@@ -1,9 +1,9 @@
 import { TurnItemId, MessageId, RunId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2RunStatus } from "@exodus/contracts/execution";
+import type { ExecutionRunStatus } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { v2Projection } from "../../testkit/orchestrationV2TestFixtures.ts";
+import { v2Projection } from "../../testkit/executionTestFixtures.ts";
 import {
   isBackgroundWorkStopPending,
   presentPendingBackgroundWork,
@@ -13,7 +13,7 @@ import {
 
 const now = DateTime.makeUnsafe("2026-07-28T10:00:00.000Z");
 
-function run(id: string, ordinal: number, status: OrchestrationV2RunStatus) {
+function run(id: string, ordinal: number, status: ExecutionRunStatus) {
   return {
     id: RunId.make(id),
     threadId: v2Projection.thread.id,

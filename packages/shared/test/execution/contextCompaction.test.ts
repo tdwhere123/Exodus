@@ -4,7 +4,7 @@ import {
   DEFAULT_COMPACTION_RESERVE_TOKENS,
   effectiveCompactionThreshold,
   isCompactionThresholdMet,
-} from "../../../src/orchestration/v2/contextCompaction.ts";
+} from "../../src/execution/contextCompaction.ts";
 
 describe("effectiveCompactionThreshold", () => {
   it("subtracts the default Pi reserve from standard context windows", () => {

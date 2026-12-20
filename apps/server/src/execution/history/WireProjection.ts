@@ -1,19 +1,19 @@
 import type { CheckpointId, MessageId, NodeId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2Checkpoint,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ContextHandoff,
-  OrchestrationV2StoredEvent,
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadStreamItem,
-  OrchestrationV2TurnItem,
+  ExecutionCheckpoint,
+  ExecutionDomainEvent,
+  ExecutionContextHandoff,
+  ExecutionStoredEvent,
+  ExecutionSubagent,
+  ExecutionThreadProjection,
+  ExecutionThreadStreamItem,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import {
   dedupeSubagentBodies,
   dedupeTurnItemBodies,
   truncateDetail,
-} from "@exodus/shared/orchestrationV2DedupedBodies";
+} from "@exodus/shared/executionDedupedBodies";
 import {
   commandIndicatesFailure,
   compactDynamicToolOutput,
@@ -27,7 +27,7 @@ const MAX_DYNAMIC_VALUE_BYTES = 16_384;
 const MAX_ON_DEMAND_BYTES = 256 * 1024;
 
 /** Bound stored diffs to the client wire limit to avoid retaining invisible data in SQLite and heap. */
-export function boundFileChangeForStorage(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+export function boundFileChangeForStorage(item: ExecutionTurnItem): ExecutionTurnItem {
   if (item.type !== "file_change") return item;
   const { diffStr, oldStr, newStr } = item;
   const bounded = {
@@ -81,7 +81,7 @@ function summarizeDynamicValue(value: unknown): unknown {
   };
 }
 
-type CheckpointFiles = Pick<OrchestrationV2Checkpoint, "files" | "filesTotal">;
+type CheckpointFiles = Pick<ExecutionCheckpoint, "files" | "filesTotal">;
 
 // Same input, same output object: snapshot compaction relies on shared item identity.
 const cappedCheckpointFiles = new WeakMap<object, object>();
@@ -109,8 +109,8 @@ function capCheckpointFiles<T extends CheckpointFiles>(value: T): T {
 
 /** Idempotent; bounded snapshots that skip `projectThreadProjectionForWire` still need it. */
 export function capProjectionCheckpointFilesForWire(
-  projection: OrchestrationV2ThreadProjection,
-): OrchestrationV2ThreadProjection {
+  projection: ExecutionThreadProjection,
+): ExecutionThreadProjection {
   const checkpoints = projection.checkpoints.map(capCheckpointFiles);
   const turnItems = projection.turnItems.map(capCheckpointItemFiles);
   const visibleTurnItems = projection.visibleTurnItems.map((row) => {
@@ -126,11 +126,11 @@ export function capProjectionCheckpointFilesForWire(
     : { ...projection, checkpoints, turnItems, visibleTurnItems };
 }
 
-function capCheckpointItemFiles(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+function capCheckpointItemFiles(item: ExecutionTurnItem): ExecutionTurnItem {
   return item.type === "checkpoint" ? capCheckpointFiles(item) : item;
 }
 
-export function projectTurnItemForWire(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+export function projectTurnItemForWire(item: ExecutionTurnItem): ExecutionTurnItem {
   switch (item.type) {
     case "checkpoint":
       return capCheckpointFiles(item);
@@ -212,7 +212,7 @@ function boundToolResult(output: unknown): unknown {
       ];
 }
 
-export function projectTurnItemForDetail(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+export function projectTurnItemForDetail(item: ExecutionTurnItem): ExecutionTurnItem {
   switch (item.type) {
     case "command_execution":
       return {
@@ -255,17 +255,17 @@ export function projectTurnItemForDetail(item: OrchestrationV2TurnItem): Orchest
 }
 
 export function projectContextHandoffForWire(
-  handoff: OrchestrationV2ContextHandoff,
-): OrchestrationV2ContextHandoff {
+  handoff: ExecutionContextHandoff,
+): ExecutionContextHandoff {
   const { history: _history, delivery: _delivery, ...projected } = handoff;
   return { ...projected, summaryText: "" };
 }
 
 export function projectThreadProjectionForWire(
-  projection: OrchestrationV2ThreadProjection,
-): OrchestrationV2ThreadProjection {
-  const projectedById = new Map<string, OrchestrationV2TurnItem>();
-  const project = (item: OrchestrationV2TurnItem) => {
+  projection: ExecutionThreadProjection,
+): ExecutionThreadProjection {
+  const projectedById = new Map<string, ExecutionTurnItem>();
+  const project = (item: ExecutionTurnItem) => {
     const key = `${item.threadId}:${item.id}`;
     const existing = projectedById.get(key);
     if (existing !== undefined) return existing;
@@ -285,9 +285,7 @@ export function projectThreadProjectionForWire(
   };
 }
 
-export function projectDomainEventForWire(
-  event: OrchestrationV2DomainEvent,
-): OrchestrationV2DomainEvent {
+export function projectDomainEventForWire(event: ExecutionDomainEvent): ExecutionDomainEvent {
   return event.type === "turn-item.updated"
     ? { ...event, payload: projectTurnItemForWire(event.payload) }
     : event.type === "context-handoff.updated"
@@ -299,11 +297,9 @@ export function projectDomainEventForWire(
 
 // Keyed on the stored event PubSub hands every subscriber, so all of them share one projection
 // and BoundedLiveDelivery sizes it once. Consumers must not mutate the shared result.
-const projectedStoredEvents = new WeakMap<OrchestrationV2StoredEvent, OrchestrationV2StoredEvent>();
+const projectedStoredEvents = new WeakMap<ExecutionStoredEvent, ExecutionStoredEvent>();
 
-export function projectStoredEventForWire(
-  stored: OrchestrationV2StoredEvent,
-): OrchestrationV2StoredEvent {
+export function projectStoredEventForWire(stored: ExecutionStoredEvent): ExecutionStoredEvent {
   const cached = projectedStoredEvents.get(stored);
   if (cached !== undefined) return cached;
   const event = projectDomainEventForWire(stored.event);
@@ -313,12 +309,12 @@ export function projectStoredEventForWire(
   return projected;
 }
 
-type ThreadStreamEvent = Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "event" }>;
+type ThreadStreamEvent = Extract<ExecutionThreadStreamItem, { readonly kind: "event" }>;
 
-const threadStreamEvents = new WeakMap<OrchestrationV2StoredEvent, ThreadStreamEvent>();
+const threadStreamEvents = new WeakMap<ExecutionStoredEvent, ThreadStreamEvent>();
 
 /** For an event already projected for the wire; subscribers share the item and its cached size. */
-export function threadStreamEventItem(stored: OrchestrationV2StoredEvent): ThreadStreamEvent {
+export function threadStreamEventItem(stored: ExecutionStoredEvent): ThreadStreamEvent {
   const cached = threadStreamEvents.get(stored);
   if (cached !== undefined) return cached;
   const item = { kind: "event" as const, sequence: stored.sequence, event: stored.event };
@@ -341,17 +337,17 @@ function remember<K, V>(memory: Map<K, V>, key: K, value: V): void {
  * bytes: the repeat ships whole.
  */
 export function makeLiveBodyDeduper(): (
-  item: OrchestrationV2ThreadStreamItem,
-) => OrchestrationV2ThreadStreamItem {
+  item: ExecutionThreadStreamItem,
+) => ExecutionThreadStreamItem {
   const messageText = new Map<MessageId, string>();
-  const checkpointFiles = new Map<CheckpointId, OrchestrationV2Checkpoint["files"]>();
-  const subagents = new Map<NodeId, Pick<OrchestrationV2Subagent, "prompt" | "result">>();
+  const checkpointFiles = new Map<CheckpointId, ExecutionCheckpoint["files"]>();
+  const subagents = new Map<NodeId, Pick<ExecutionSubagent, "prompt" | "result">>();
   const source = {
     messageText: (id: MessageId) => messageText.get(id),
     checkpointFiles: (id: CheckpointId) => checkpointFiles.get(id),
     subagent: (id: NodeId) => subagents.get(id),
   };
-  const rememberSubagent = ({ id, prompt, result }: OrchestrationV2Subagent) =>
+  const rememberSubagent = ({ id, prompt, result }: ExecutionSubagent) =>
     remember(subagents, id, { prompt, result });
   return (item) => {
     if (item.kind === "snapshot") {

@@ -9,9 +9,9 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
+  ExecutionAppThread,
+  ExecutionDomainEvent,
+  ExecutionRun,
 } from "@exodus/contracts/execution";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -49,7 +49,7 @@ const isLiveStreamBufferError = Schema.is(LiveStreamBufferError);
 const OVERFLOW_BURST = LIVE_STREAM_MAX_ITEMS + 8;
 const COMMIT_BURST = 48;
 
-function makeThread(threadId: ThreadId, now: DateTime.Utc): OrchestrationV2AppThread {
+function makeThread(threadId: ThreadId, now: DateTime.Utc): ExecutionAppThread {
   const providerInstanceId = ProviderInstanceId.make("codex");
   return {
     id: threadId,
@@ -86,9 +86,9 @@ const modelSelection = {
 
 function threadCreatedEvent(input: {
   readonly id: string;
-  readonly thread: OrchestrationV2AppThread;
+  readonly thread: ExecutionAppThread;
   readonly now: DateTime.Utc;
-}): OrchestrationV2DomainEvent {
+}): ExecutionDomainEvent {
   return {
     id: EventId.make(input.id),
     type: "thread.created",
@@ -100,13 +100,13 @@ function threadCreatedEvent(input: {
 }
 
 function runUpdatedEvents(
-  thread: OrchestrationV2AppThread,
+  thread: ExecutionAppThread,
   now: DateTime.Utc,
   runId: RunId,
   count: number,
   prefix: string,
   status: "running" | "cancelled" = "running",
-): ReadonlyArray<OrchestrationV2DomainEvent> {
+): ReadonlyArray<ExecutionDomainEvent> {
   return Array.from({ length: count }, (_, index) => ({
     id: EventId.make(`${prefix}:${index}`),
     type: "run.updated" as const,
@@ -134,11 +134,11 @@ function runUpdatedEvents(
 }
 
 function metadataEvents(
-  thread: OrchestrationV2AppThread,
+  thread: ExecutionAppThread,
   now: DateTime.Utc,
   count: number,
   prefix: string,
-): ReadonlyArray<OrchestrationV2DomainEvent> {
+): ReadonlyArray<ExecutionDomainEvent> {
   return Array.from({ length: count }, (_, index) => ({
     id: EventId.make(`${prefix}:${index}`),
     type: "thread.metadata-updated" as const,
@@ -582,7 +582,7 @@ it.layer(layerWithSql)("EventSink live and catch-up streams", (it) => {
       const now = yield* DateTime.now;
       const thread = makeThread(ThreadId.make("thread:filtered-worker"), now);
       const other = makeThread(ThreadId.make("thread:filtered-worker-other"), now);
-      const run: OrchestrationV2Run = {
+      const run: ExecutionRun = {
         id: RunId.make("run:filtered-worker"),
         threadId: thread.id,
         ordinal: 1,
@@ -600,7 +600,7 @@ it.layer(layerWithSql)("EventSink live and catch-up streams", (it) => {
         checkpointId: null,
         contextHandoffId: null,
       };
-      const runEvent = (id: string, payload: OrchestrationV2Run): OrchestrationV2DomainEvent => ({
+      const runEvent = (id: string, payload: ExecutionRun): ExecutionDomainEvent => ({
         id: EventId.make(id),
         type: "run.updated",
         threadId: payload.threadId,
@@ -675,7 +675,7 @@ it.layer(layerWithSql)("EventSink live and catch-up streams", (it) => {
       const threadId = ThreadId.make("thread:foundation-large-catch-up");
       const thread = makeThread(threadId, now);
       const eventCount = 1_005;
-      const events: Array<OrchestrationV2DomainEvent> = [
+      const events: Array<ExecutionDomainEvent> = [
         threadCreatedEvent({ id: "event:foundation-catch-up:0", thread, now }),
         ...Array.from({ length: eventCount - 1 }, (_, index) => ({
           id: EventId.make(`event:foundation-catch-up:${index + 1}`),
@@ -725,7 +725,7 @@ it.layer(layerWithSql)("EventSink live and catch-up streams", (it) => {
           providerInstanceId,
           occurredAt: now,
           payload: { ...thread, title: `Race update ${index}` },
-        } satisfies OrchestrationV2DomainEvent;
+        } satisfies ExecutionDomainEvent;
         const reader = yield* eventSink
           .stream({ threadId, afterSequence })
           .pipe(Stream.runHead, Effect.forkChild);

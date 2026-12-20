@@ -1,9 +1,9 @@
 import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2Subagent,
-  OrchestrationV2TurnItem,
+  ExecutionDomainEvent,
+  ExecutionNode,
+  ExecutionServerCommand,
+  ExecutionSubagent,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type {
   NodeId,
@@ -24,14 +24,14 @@ import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 // Only ordinary and remote delegated threads have a projected task. WorkAttempt owns local Workers.
 export function createProjectedTask(
   command:
-    | (Extract<OrchestrationV2ServerCommand, { type: "delegated_task.request" }> & {
+    | (Extract<ExecutionServerCommand, { type: "delegated_task.request" }> & {
         readonly childThreadId: ThreadId;
-        readonly driver: OrchestrationV2Subagent["driver"];
+        readonly driver: ExecutionSubagent["driver"];
       })
-    | Extract<OrchestrationV2ServerCommand, { type: "delegated_task.remote.request" }>,
+    | Extract<ExecutionServerCommand, { type: "delegated_task.remote.request" }>,
   taskNodeId: NodeId,
   now: DateTime.Utc,
-): OrchestrationV2Subagent {
+): ExecutionSubagent {
   const remote = command.type === "delegated_task.remote.request";
   return {
     id: taskNodeId,
@@ -61,8 +61,8 @@ export function createProjectedTask(
 // Creation is emitted as part of the enclosing dispatch span.
 export const emitAppOwnedTaskCreation = Effect.fnUntraced(function* (input: {
   readonly idAllocator: IdAllocatorV2["Service"];
-  readonly command: OrchestrationV2ServerCommand;
-  readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+  readonly command: ExecutionServerCommand;
+  readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
   readonly turnItemId: TurnItemId;
   readonly runId: RunId;
   readonly parentNodeId: NodeId;
@@ -74,7 +74,7 @@ export const emitAppOwnedTaskCreation = Effect.fnUntraced(function* (input: {
   readonly title: string;
   readonly prompt: string;
   readonly now: DateTime.Utc;
-  readonly task: OrchestrationV2Subagent;
+  readonly task: ExecutionSubagent;
   readonly scopeDriver: boolean;
 }) {
   const { task, now } = input;
@@ -87,7 +87,7 @@ export const emitAppOwnedTaskCreation = Effect.fnUntraced(function* (input: {
       : {}),
     occurredAt: now,
   };
-  const nodePayload: OrchestrationV2ExecutionNode = {
+  const nodePayload: ExecutionNode = {
     id: task.id,
     threadId: task.threadId,
     runId: input.runId,
@@ -104,7 +104,7 @@ export const emitAppOwnedTaskCreation = Effect.fnUntraced(function* (input: {
     startedAt: now,
     completedAt: null,
   };
-  const turnItemPayload: OrchestrationV2TurnItem = {
+  const turnItemPayload: ExecutionTurnItem = {
     id: input.turnItemId,
     threadId: task.threadId,
     runId: input.runId,

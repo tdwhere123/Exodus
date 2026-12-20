@@ -1,9 +1,9 @@
 import { isTerminalRunStatus } from "../../../../protocol/command/rpcCommandPolicy.ts";
 import { CommandId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2TurnItem,
+  isExecutionWorkActive,
+  type ExecutionDomainEvent,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type {
   PullRequestSummary,
@@ -77,7 +77,7 @@ import {
 
 const snapshotFieldsOf = PullRequestSharedObservation.buildSummarySnapshotFields;
 const rateLimitRetryAt = PullRequestSharedObservation.rateLimitRetryAtFromCause;
-type CommandExecution = Extract<OrchestrationV2TurnItem, { readonly type: "command_execution" }>;
+type CommandExecution = Extract<ExecutionTurnItem, { readonly type: "command_execution" }>;
 
 const logSkipped =
   (message: string, fields: Record<string, unknown>) =>
@@ -572,7 +572,7 @@ export const make = Effect.gen(function* () {
 
   const linkCreatedChangeRequests = Effect.fn("PullRequestSyncReactor.linkCreatedChangeRequests")(
     function* (threadId: ThreadId, item: CommandExecution) {
-      if (isOrchestrationV2WorkActive(item.status)) return;
+      if (isExecutionWorkActive(item.status)) return;
       yield* Effect.forEach(
         changeRequestsCreatedBy(item.input, item.output ?? ""),
         (created) =>
@@ -595,7 +595,7 @@ export const make = Effect.gen(function* () {
   );
 
   const handleDomainEvent = (
-    event: OrchestrationV2DomainEvent,
+    event: ExecutionDomainEvent,
     inThreadOrder: <Err>(
       threadId: ThreadId,
       reaction: Effect.Effect<void, Err>,
@@ -612,7 +612,7 @@ export const make = Effect.gen(function* () {
       case "turn-item.updated": {
         const item = event.payload;
         if (item.type !== "command_execution") return Effect.void;
-        const active = isOrchestrationV2WorkActive(item.status);
+        const active = isExecutionWorkActive(item.status);
         let shouldRefresh = false;
         if (isChangeRequestCloseCommand(item.input)) {
           const ended = closeCommands.get(event.threadId) ?? new Set<string>();

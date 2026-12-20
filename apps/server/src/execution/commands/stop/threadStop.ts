@@ -1,19 +1,16 @@
 import { threadBackgroundInterrupts } from "./threadBackgroundInterrupts.ts";
 import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Command,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2ThreadProjection,
+  isExecutionWorkActive,
+  type ExecutionAppThread,
+  type ExecutionCommand,
+  type ExecutionDomainEvent,
+  type ExecutionRun,
+  type ExecutionServerCommand,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { CommandId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
-import { derivePendingBackgroundWork } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
-import {
-  latestExecutedRun,
-  latestRootProviderFailure,
-} from "@exodus/shared/orchestrationV2ThreadError";
+import { derivePendingBackgroundWork } from "@exodus/shared/executionPendingBackgroundWork";
+import { latestExecutedRun, latestRootProviderFailure } from "@exodus/shared/executionThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -41,7 +38,7 @@ import { makeBackgroundSettle } from "./backgroundSettle.ts";
 import { cancelledAppOwnedTask, makeRunInterruptCommands } from "./runInterrupt.ts";
 
 /** Waiting runs only drain post-terminal output; their agent turn is over and still needs a wake. */
-export function isLiveRun(run: OrchestrationV2Run): boolean {
+export function isLiveRun(run: ExecutionRun): boolean {
   return run.status === "preparing" || run.status === "starting" || run.status === "running";
 }
 
@@ -66,10 +63,10 @@ interface StopCommandDeps extends Pick<
   "idAllocator" | "projectionStore" | "providerSessions" | "commandPolicy"
 > {
   readonly disposeDelegatedCompletionCohort: (input: {
-    readonly command: OrchestrationV2ServerCommand;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly command: ExecutionServerCommand;
+    readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
     readonly projection: Pick<
-      OrchestrationV2ThreadProjection,
+      ExecutionThreadProjection,
       "runs" | "subagents" | "messages" | "nodes" | "attempts"
     >;
     readonly parentRunId: RunId;
@@ -77,7 +74,7 @@ interface StopCommandDeps extends Pick<
     readonly now: DateTime.Utc;
   }) => Effect.Effect<void, OrchestratorV2Error>;
   readonly awaitsRestartContinuation: (
-    run: OrchestrationV2Run,
+    run: ExecutionRun,
   ) => Effect.Effect<boolean, EffectOutboxError>;
   readonly dispatchQueuedRunCancel: ReturnType<
     typeof makeQueueMutationCommands
@@ -89,10 +86,10 @@ interface StopCommandDeps extends Pick<
 
 const pauseIdleQueue = Effect.fn("Orchestrator.pauseIdleQueue")(function* (
   idAllocator: StopCommandDeps["idAllocator"],
-  command: Extract<OrchestrationV2ServerCommand, { type: "thread.stop" }>,
-  events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-  thread: OrchestrationV2ThreadProjection["thread"],
-  latest: OrchestrationV2Run | null,
+  command: Extract<ExecutionServerCommand, { type: "thread.stop" }>,
+  events: Ref.Ref<Array<ExecutionDomainEvent>>,
+  thread: ExecutionThreadProjection["thread"],
+  latest: ExecutionRun | null,
   now: DateTime.Utc,
 ) {
   if (latest === null || thread.queuePause?.hold != null) return;
@@ -131,20 +128,17 @@ export function makeStopCommands({
   const { dispatchInterruptUnresponsive, dispatchBackgroundWorkSettle } = background;
 
   /** Late tool calls and restart continuations must not outlive Stop. */
-  const stopReachedRun = (
-    command: OrchestrationV2ServerCommand,
-    threadId: ThreadId,
-    runId: RunId,
-  ) => projectionStore.hasRunInterruptRequest(threadId, runId).pipe(mapDispatchError(command));
+  const stopReachedRun = (command: ExecutionServerCommand, threadId: ThreadId, runId: RunId) =>
+    projectionStore.hasRunInterruptRequest(threadId, runId).pipe(mapDispatchError(command));
 
   const markStoppedRun = Effect.fnUntraced(function* (input: {
     readonly command: Extract<
-      OrchestrationV2ServerCommand,
+      ExecutionServerCommand,
       { readonly type: "run.interrupt" | "thread.stop" }
     >;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-    readonly thread: OrchestrationV2AppThread;
-    readonly run: OrchestrationV2Run;
+    readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
+    readonly thread: ExecutionAppThread;
+    readonly run: ExecutionRun;
     readonly now: DateTime.Utc;
   }) {
     const { command, events, thread, run, now } = input;
@@ -195,11 +189,11 @@ export function makeStopCommands({
 
   const holdStoppedThread = Effect.fn("Orchestrator.holdStoppedThread")(function* (input: {
     readonly command: Extract<
-      OrchestrationV2ServerCommand,
+      ExecutionServerCommand,
       { readonly type: "run.interrupt" | "thread.stop" }
     >;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-    readonly projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "subagents">;
+    readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
+    readonly projection: Pick<ExecutionThreadProjection, "thread" | "runs" | "subagents">;
     readonly now: DateTime.Utc;
   }) {
     const emitEvent = emitCommandEvent(idAllocator, input.events, input.command);
@@ -330,11 +324,11 @@ export function makeStopCommands({
   const cancelIdleOrphans = Effect.fn("Orchestrator.cancelIdleOrphans")(
     function* (input: {
       readonly command: Extract<
-        OrchestrationV2ServerCommand,
+        ExecutionServerCommand,
         { readonly type: "run.interrupt" | "thread.stop" }
       >;
-      readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-      readonly projection: Pick<OrchestrationV2ThreadProjection, "subagents">;
+      readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
+      readonly projection: Pick<ExecutionThreadProjection, "subagents">;
     }) {
       const { command, events, projection } = input;
       const pending = yield* Ref.get(events);
@@ -351,7 +345,7 @@ export function makeStopCommands({
         if (
           task.origin !== "app_owned" ||
           task.childThreadId === null ||
-          !isOrchestrationV2WorkActive(task.status)
+          !isExecutionWorkActive(task.status)
         )
           continue;
         const childThreadId = task.childThreadId;
@@ -428,14 +422,14 @@ export function makeStopCommands({
     targetRunId,
     reason,
   }: {
-    readonly command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly command: Extract<ExecutionCommand, { readonly type: "message.dispatch" }>;
+    readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
     readonly effects: Ref.Ref<Array<PendingExecutionEffect>>;
     readonly targetRunId: RunId | undefined;
     readonly reason: string;
   }) {
     if (targetRunId === undefined) return undefined;
-    const interruptEvents = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+    const interruptEvents = yield* Ref.make<Array<ExecutionDomainEvent>>([]);
     const interruptEffects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
     const interrupted = yield* Effect.exit(
       dispatchRunTermination(
@@ -469,8 +463,8 @@ export function makeStopCommands({
   });
 
   const dispatchThreadStop = Effect.fn("Orchestrator.dispatchThreadStop")(function* (
-    command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.stop" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionServerCommand, { readonly type: "thread.stop" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
     const projection = yield* projectionStore
@@ -517,7 +511,7 @@ export function makeStopCommands({
       providerSessions,
     });
     if (target !== undefined) {
-      const interruptEvents = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+      const interruptEvents = yield* Ref.make<Array<ExecutionDomainEvent>>([]);
       const interruptEffects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
       const interrupted = yield* Effect.exit(
         dispatchRunInterrupt(
@@ -558,7 +552,7 @@ export function makeStopCommands({
     // Record that Stop reached the turn it could not interrupt and the thread's last executed
     // run, so a late tool call from their agent starts nothing.
     const executed = latestExecutedRun(projection.runs);
-    const reached = new Map<RunId, OrchestrationV2Run>();
+    const reached = new Map<RunId, ExecutionRun>();
     if (target !== undefined) reached.set(target.id, target);
     if (executed !== null && !isLiveRun(executed)) reached.set(executed.id, executed);
     for (const run of reached.values()) {

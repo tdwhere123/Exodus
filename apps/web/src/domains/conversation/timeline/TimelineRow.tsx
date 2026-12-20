@@ -7,7 +7,7 @@ import type {
   TimelineWindowItem,
   WorkerDispatchAnchorL1,
 } from "@exodus/contracts/conversation";
-import type { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
+import type { ExecutionRuntimeRequest } from "@exodus/contracts/execution";
 import type {
   AnchorId,
   BindingId,
@@ -67,7 +67,7 @@ interface TimelineRowProps {
   readonly environmentId: EnvironmentId | null;
   readonly resolveRoomBotName?: ((botId: BotId) => string | undefined) | undefined;
   readonly runtimeRequestStatusById?:
-    | ReadonlyMap<RuntimeRequestId, OrchestrationV2RuntimeRequest["status"]>
+    | ReadonlyMap<RuntimeRequestId, ExecutionRuntimeRequest["status"]>
     | undefined;
   readonly onOpenAnchor: (
     target: TimelineAnchorTarget,

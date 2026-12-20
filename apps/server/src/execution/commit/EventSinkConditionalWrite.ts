@@ -1,9 +1,9 @@
 import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2Run,
-  OrchestrationV2StoredEvent,
-  OrchestrationV2TurnItem,
+  ExecutionDomainEvent,
+  ExecutionProviderThread,
+  ExecutionRun,
+  ExecutionStoredEvent,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { CommandId, RunAttemptId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
@@ -23,16 +23,16 @@ interface ConditionalWriteDeps<NE, GE, AE, CE> {
     publish: (committed: A) => Effect.Effect<void>,
   ) => Effect.Effect<A, E | CE, R>;
   readonly normalizeEvents: (
-    events: ReadonlyArray<OrchestrationV2DomainEvent>,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2DomainEvent>, NE>;
+    events: ReadonlyArray<ExecutionDomainEvent>,
+  ) => Effect.Effect<ReadonlyArray<ExecutionDomainEvent>, NE>;
   readonly guardRuntimeClosures: (
-    events: ReadonlyArray<OrchestrationV2DomainEvent>,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2DomainEvent>, GE>;
+    events: ReadonlyArray<ExecutionDomainEvent>,
+  ) => Effect.Effect<ReadonlyArray<ExecutionDomainEvent>, GE>;
   readonly applyStoredEvents: (
-    storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>,
+    storedEvents: ReadonlyArray<ExecutionStoredEvent>,
   ) => Effect.Effect<ReadonlyArray<RunOutcome>, AE>;
   readonly publishStoredEvents: (
-    events: ReadonlyArray<OrchestrationV2StoredEvent>,
+    events: ReadonlyArray<ExecutionStoredEvent>,
     outcomes: ReadonlyArray<RunOutcome>,
   ) => Effect.Effect<unknown>;
 }
@@ -42,7 +42,7 @@ export const appendNormalizedEvents = Effect.fn("appendNormalizedEvents")(functi
     ConditionalWriteDeps<NE, GE, AE, never>,
     "normalizeEvents" | "guardRuntimeClosures" | "eventStore" | "applyStoredEvents"
   >,
-  events: ReadonlyArray<OrchestrationV2DomainEvent>,
+  events: ReadonlyArray<ExecutionDomainEvent>,
   options?: {
     readonly commandId?: CommandId | undefined;
     readonly runtimeActor?: "provider" | "server" | undefined;
@@ -61,25 +61,25 @@ export const appendNormalizedEvents = Effect.fn("appendNormalizedEvents")(functi
 });
 
 const writeIfRunCurrentEffect = <NE, GE, AE, CE>(input: ConditionalWriteDeps<NE, GE, AE, CE>) =>
-  Effect.fn("orchestrationV2.EventSink.writeIfRunCurrent")(function* (writeInput: {
+  Effect.fn("execution.EventSink.writeIfRunCurrent")(function* (writeInput: {
     readonly runtimeActor?: "provider" | "server";
     readonly commandId?: CommandId;
     readonly threadId: ThreadId;
     readonly runId: RunId;
     readonly activeAttemptId: RunAttemptId;
-    readonly expectedStatus: OrchestrationV2Run["status"];
+    readonly expectedStatus: ExecutionRun["status"];
     readonly unlessInterruptRequested?: {
-      readonly requestId: OrchestrationV2TurnItem["id"];
-      readonly resultId: OrchestrationV2TurnItem["id"];
+      readonly requestId: ExecutionTurnItem["id"];
+      readonly resultId: ExecutionTurnItem["id"];
     };
-    readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
+    readonly events: ReadonlyArray<ExecutionDomainEvent>;
     readonly effects?: ReadonlyArray<EffectOutbox.PendingExecutionEffect>;
   }) {
     yield* Effect.annotateCurrentSpan({
-      "orchestration_v2.command_id": writeInput.commandId ?? null,
-      "orchestration_v2.event_count": writeInput.events.length,
-      "orchestration_v2.run_id": writeInput.runId,
-      "orchestration_v2.thread_id": writeInput.threadId,
+      "execution.command_id": writeInput.commandId ?? null,
+      "execution.event_count": writeInput.events.length,
+      "execution.run_id": writeInput.runId,
+      "execution.thread_id": writeInput.threadId,
     });
 
     return yield* input.commitThenPublish(
@@ -104,7 +104,7 @@ const writeIfRunCurrentEffect = <NE, GE, AE, CE>(input: ConditionalWriteDeps<NE,
         ) {
           return {
             committed: false as const,
-            storedEvents: [] as ReadonlyArray<OrchestrationV2StoredEvent>,
+            storedEvents: [] as ReadonlyArray<ExecutionStoredEvent>,
           };
         }
         if (writeInput.unlessInterruptRequested !== undefined) {
@@ -121,7 +121,7 @@ const writeIfRunCurrentEffect = <NE, GE, AE, CE>(input: ConditionalWriteDeps<NE,
           if (pending[0]?.pending === 1) {
             return {
               committed: false as const,
-              storedEvents: [] as ReadonlyArray<OrchestrationV2StoredEvent>,
+              storedEvents: [] as ReadonlyArray<ExecutionStoredEvent>,
             };
           }
         }
@@ -148,7 +148,7 @@ const writeIfStoredPayloadMatches = <NE, GE, AE, CE, E>(
   input: ConditionalWriteDeps<NE, GE, AE, CE>,
   readStoredPayload: Effect.Effect<ReadonlyArray<{ readonly payload_json: string }>, E>,
   expectedJson: string,
-  events: ReadonlyArray<OrchestrationV2DomainEvent>,
+  events: ReadonlyArray<ExecutionDomainEvent>,
 ) =>
   input.commitThenPublish(
     Effect.gen(function* () {
@@ -156,7 +156,7 @@ const writeIfStoredPayloadMatches = <NE, GE, AE, CE, E>(
       if (rows[0]?.payload_json !== expectedJson) {
         return {
           committed: false as const,
-          storedEvents: [] as ReadonlyArray<OrchestrationV2StoredEvent>,
+          storedEvents: [] as ReadonlyArray<ExecutionStoredEvent>,
         };
       }
 
@@ -172,13 +172,13 @@ const writeIfStoredPayloadMatches = <NE, GE, AE, CE, E>(
 const writeIfProviderThreadUnchangedEffect = <NE, GE, AE, CE>(
   input: ConditionalWriteDeps<NE, GE, AE, CE>,
 ) =>
-  Effect.fn("orchestrationV2.EventSink.writeIfProviderThreadUnchanged")(function* (writeInput: {
-    readonly expected: OrchestrationV2ProviderThread;
-    readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
+  Effect.fn("execution.EventSink.writeIfProviderThreadUnchanged")(function* (writeInput: {
+    readonly expected: ExecutionProviderThread;
+    readonly events: ReadonlyArray<ExecutionDomainEvent>;
   }) {
     yield* Effect.annotateCurrentSpan({
-      "orchestration_v2.event_count": writeInput.events.length,
-      "orchestration_v2.provider_thread_id": writeInput.expected.id,
+      "execution.event_count": writeInput.events.length,
+      "execution.provider_thread_id": writeInput.expected.id,
     });
     const expectedJson = yield* ProjectionStore.encodeProviderThreadPayload(writeInput.expected);
     return yield* writeIfStoredPayloadMatches(
@@ -197,13 +197,13 @@ const writeIfProviderThreadUnchangedEffect = <NE, GE, AE, CE>(
 const writeIfTurnItemUnchangedEffect = <NE, GE, AE, CE>(
   input: ConditionalWriteDeps<NE, GE, AE, CE>,
 ) =>
-  Effect.fn("orchestrationV2.EventSink.writeIfTurnItemUnchanged")(function* (writeInput: {
-    readonly expected: OrchestrationV2TurnItem;
-    readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
+  Effect.fn("execution.EventSink.writeIfTurnItemUnchanged")(function* (writeInput: {
+    readonly expected: ExecutionTurnItem;
+    readonly events: ReadonlyArray<ExecutionDomainEvent>;
   }) {
     yield* Effect.annotateCurrentSpan({
-      "orchestration_v2.event_count": writeInput.events.length,
-      "orchestration_v2.turn_item_id": writeInput.expected.id,
+      "execution.event_count": writeInput.events.length,
+      "execution.turn_item_id": writeInput.expected.id,
     });
     const expectedJson = yield* ProjectionStore.encodeTurnItemPayload(writeInput.expected);
     return yield* writeIfStoredPayloadMatches(

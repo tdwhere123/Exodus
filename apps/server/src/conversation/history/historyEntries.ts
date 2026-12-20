@@ -15,7 +15,7 @@ import {
   type ConversationId,
   type ProjectId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import type { SourceAuthor } from "@exodus/contracts/source";
 import { formatHistoryLinkHref } from "@exodus/shared/historyLinks";
 import { findThreadSearchOccurrences } from "@exodus/shared/threadSearch";
@@ -38,7 +38,7 @@ import {
   type BotHistoryError,
 } from "./historyScope.ts";
 
-const HISTORY_TURN_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"]>([
+const HISTORY_TURN_ITEM_TYPES = new Set<ExecutionTurnItem["type"]>([
   "user_message",
   "assistant_message",
   "proposed_plan",
@@ -153,7 +153,7 @@ export function validateTimeBounds(
 }
 
 function resolveTurnItemAuthor(
-  item: OrchestrationV2TurnItem,
+  item: ExecutionTurnItem,
   botId: BotId | null,
   senderBotByThreadId: ReadonlyMap<string, BotId>,
 ): SourceAuthor {
@@ -193,7 +193,7 @@ const readSenderBotsByThreadIdInTx = Effect.fn("BotHistoryEntries.readSenderBots
   return map;
 });
 
-function resolveTurnItemText(item: OrchestrationV2TurnItem): string {
+function resolveTurnItemText(item: ExecutionTurnItem): string {
   switch (item.type) {
     case "user_message":
     case "assistant_message":
@@ -249,7 +249,7 @@ const loadTimelineHistoryRecordsInTx = Effect.fn("BotHistoryEntries.loadTimeline
 
   const decodedEntries: Array<{
     readonly entry: (typeof eligible)[number];
-    readonly decoded: OrchestrationV2TurnItem;
+    readonly decoded: ExecutionTurnItem;
   }> = [];
   const agentSenderThreadIds: Array<string> = [];
   for (const entry of eligible) {

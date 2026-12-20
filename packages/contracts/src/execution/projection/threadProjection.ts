@@ -28,133 +28,129 @@ import {
   ThreadPullRequestLink,
 } from "../../workspace/source-control/pull-request/threadPullRequest.ts";
 import { StoredThreadTags } from "../threads/threadTags.ts";
-import {
-  OrchestrationV2PendingBackgroundTask,
-  OrchestrationV2Subagent,
-} from "../records/delegation.ts";
+import { ExecutionPendingBackgroundTask, ExecutionSubagent } from "../records/delegation.ts";
 import {
   knownDomainEventTypes,
-  OrchestrationV2AppThreadJson,
-  OrchestrationV2CheckpointJson,
-  OrchestrationV2CheckpointScopeJson,
-  OrchestrationV2ContextHandoffJson,
-  OrchestrationV2ContextTransferJson,
-  OrchestrationV2ConversationMessageJson,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ExecutionNodeJson,
-  OrchestrationV2ProviderSessionJson,
-  OrchestrationV2ProviderThreadJson,
-  OrchestrationV2ProviderTurnJson,
-  OrchestrationV2RunAttemptJson,
-  OrchestrationV2RunJson,
-  OrchestrationV2RuntimeRequestJson,
-  OrchestrationV2SubagentJson,
+  ExecutionAppThreadJson,
+  ExecutionCheckpointJson,
+  ExecutionCheckpointScopeJson,
+  ExecutionContextHandoffJson,
+  ExecutionContextTransferJson,
+  ExecutionConversationMessageJson,
+  ExecutionDomainEvent,
+  ExecutionNodeJson,
+  ExecutionProviderSessionJson,
+  ExecutionProviderThreadJson,
+  ExecutionProviderTurnJson,
+  ExecutionRunAttemptJson,
+  ExecutionRunJson,
+  ExecutionRuntimeRequestJson,
+  ExecutionSubagentJson,
 } from "../events/domainEvents.ts";
 import {
   isListedThreadLineage,
   LenientThreadOpens,
-  OrchestrationV2AppThreadLineage,
-  OrchestrationV2ContextTransfer,
-  OrchestrationV2CreationFields,
-  OrchestrationV2DelegatedFrom,
-  OrchestrationV2LastTitleRegeneration,
-  OrchestrationV2LimitRecovery,
-  OrchestrationV2LinkOrigin,
-  OrchestrationV2RunStatus,
-  OrchestrationV2WorkflowOrigin,
+  ExecutionAppThreadLineage,
+  ExecutionContextTransfer,
+  ExecutionCreationFields,
+  ExecutionDelegatedFrom,
+  ExecutionLastTitleRegeneration,
+  ExecutionLimitRecovery,
+  ExecutionLinkOrigin,
+  ExecutionRunStatus,
+  ExecutionWorkflowOrigin,
 } from "../records/primitives.ts";
 import {
-  OrchestrationV2ContextHandoff,
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2ProviderFailureClass,
-  OrchestrationV2ProviderGoal,
-  OrchestrationV2ProviderSession,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
-  OrchestrationV2RuntimeRequest,
+  ExecutionContextHandoff,
+  ExecutionNode,
+  ExecutionProviderFailureClass,
+  ExecutionProviderGoal,
+  ExecutionProviderSession,
+  ExecutionProviderThread,
+  ExecutionProviderTurn,
+  ExecutionRun,
+  ExecutionRunAttempt,
+  ExecutionRuntimeRequest,
 } from "../records/runs.ts";
 import {
-  OrchestrationV2AppThread,
-  OrchestrationV2Checkpoint,
-  OrchestrationV2CheckpointScope,
-  OrchestrationV2ConversationMessage,
+  ExecutionAppThread,
+  ExecutionCheckpoint,
+  ExecutionCheckpointScope,
+  ExecutionConversationMessage,
 } from "../records/threads.ts";
 import {
   isUnknownTurnItem,
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2ProjectedTurnItemJson,
-  OrchestrationV2TurnItem,
-  OrchestrationV2TurnItemJson,
+  ExecutionProjectedTurnItem,
+  ExecutionProjectedTurnItemJson,
+  ExecutionTurnItem,
+  ExecutionTurnItemJson,
   projectedTurnItemArray,
   turnItemArray,
 } from "../records/timeline.ts";
 
-export const OrchestrationV2ThreadProjection = Schema.Struct({
-  thread: OrchestrationV2AppThread,
-  runs: Schema.Array(OrchestrationV2Run),
-  attempts: Schema.Array(OrchestrationV2RunAttempt),
-  nodes: Schema.Array(OrchestrationV2ExecutionNode),
-  subagents: Schema.Array(OrchestrationV2Subagent),
-  providerSessions: Schema.Array(OrchestrationV2ProviderSession),
-  providerThreads: Schema.Array(OrchestrationV2ProviderThread),
-  providerTurns: Schema.Array(OrchestrationV2ProviderTurn),
-  runtimeRequests: Schema.Array(OrchestrationV2RuntimeRequest),
-  messages: Schema.Array(OrchestrationV2ConversationMessage),
-  turnItems: turnItemArray(OrchestrationV2TurnItem),
-  checkpointScopes: Schema.Array(OrchestrationV2CheckpointScope),
-  checkpoints: Schema.Array(OrchestrationV2Checkpoint),
-  contextHandoffs: Schema.Array(OrchestrationV2ContextHandoff),
-  contextTransfers: Schema.Array(OrchestrationV2ContextTransfer),
+export const ExecutionThreadProjection = Schema.Struct({
+  thread: ExecutionAppThread,
+  runs: Schema.Array(ExecutionRun),
+  attempts: Schema.Array(ExecutionRunAttempt),
+  nodes: Schema.Array(ExecutionNode),
+  subagents: Schema.Array(ExecutionSubagent),
+  providerSessions: Schema.Array(ExecutionProviderSession),
+  providerThreads: Schema.Array(ExecutionProviderThread),
+  providerTurns: Schema.Array(ExecutionProviderTurn),
+  runtimeRequests: Schema.Array(ExecutionRuntimeRequest),
+  messages: Schema.Array(ExecutionConversationMessage),
+  turnItems: turnItemArray(ExecutionTurnItem),
+  checkpointScopes: Schema.Array(ExecutionCheckpointScope),
+  checkpoints: Schema.Array(ExecutionCheckpoint),
+  contextHandoffs: Schema.Array(ExecutionContextHandoff),
+  contextTransfers: Schema.Array(ExecutionContextTransfer),
   visibleTurnItems: projectedTurnItemArray(
-    OrchestrationV2ProjectedTurnItem,
-    OrchestrationV2ProjectedTurnItem.mapFields((fields) => ({
+    ExecutionProjectedTurnItem,
+    ExecutionProjectedTurnItem.mapFields((fields) => ({
       ...fields,
-      item: ForwardCompatibleUnion(OrchestrationV2TurnItem.members, "type"),
+      item: ForwardCompatibleUnion(ExecutionTurnItem.members, "type"),
     })),
   ),
   updatedAt: Schema.DateTimeUtc,
 });
-export type OrchestrationV2ThreadProjection = typeof OrchestrationV2ThreadProjection.Type;
+export type ExecutionThreadProjection = typeof ExecutionThreadProjection.Type;
 
-export const OrchestrationV2ThreadTranscript = Schema.Struct({
+export const ExecutionThreadTranscript = Schema.Struct({
   threadId: ThreadId,
   title: Schema.String,
   updatedAt: Schema.DateTimeUtc,
-  items: Schema.Array(OrchestrationV2ProjectedTurnItem),
+  items: Schema.Array(ExecutionProjectedTurnItem),
 });
-export type OrchestrationV2ThreadTranscript = typeof OrchestrationV2ThreadTranscript.Type;
+export type ExecutionThreadTranscript = typeof ExecutionThreadTranscript.Type;
 
-export const OrchestrationV2ShellThreadStatus = Schema.Union([
+export const ExecutionShellThreadStatus = Schema.Union([
   Schema.Literal("idle"),
-  OrchestrationV2RunStatus,
+  ExecutionRunStatus,
 ]);
-export type OrchestrationV2ShellThreadStatus = typeof OrchestrationV2ShellThreadStatus.Type;
+export type ExecutionShellThreadStatus = typeof ExecutionShellThreadStatus.Type;
 
-export const OrchestrationV2PendingRuntimeRequestSummary = Schema.Struct({
+export const ExecutionPendingRuntimeRequestSummary = Schema.Struct({
   id: RuntimeRequestId,
-  kind: OrchestrationV2RuntimeRequest.fields.kind,
+  kind: ExecutionRuntimeRequest.fields.kind,
   createdAt: Schema.DateTimeUtc,
   /** False for async questions the run keeps working past. Absent from older servers. */
   blocking: Schema.optional(Schema.Boolean),
   /** Secret and link cards: only the user can answer them, never a coordinating agent. */
   userOnly: Schema.optional(Schema.Boolean),
 });
-export type OrchestrationV2PendingRuntimeRequestSummary =
-  typeof OrchestrationV2PendingRuntimeRequestSummary.Type;
+export type ExecutionPendingRuntimeRequestSummary =
+  typeof ExecutionPendingRuntimeRequestSummary.Type;
 
-export const OrchestrationV2LatestVisibleMessageSummary = Schema.Struct({
+export const ExecutionLatestVisibleMessageSummary = Schema.Struct({
   id: MessageId,
-  role: OrchestrationV2ConversationMessage.fields.role,
+  role: ExecutionConversationMessage.fields.role,
   text: Schema.String,
   updatedAt: Schema.DateTimeUtc,
 });
-export type OrchestrationV2LatestVisibleMessageSummary =
-  typeof OrchestrationV2LatestVisibleMessageSummary.Type;
+export type ExecutionLatestVisibleMessageSummary = typeof ExecutionLatestVisibleMessageSummary.Type;
 
-export const OrchestrationV2ThreadShell = Schema.Struct({
-  ...OrchestrationV2CreationFields,
+export const ExecutionThreadShell = Schema.Struct({
+  ...ExecutionCreationFields,
   id: ThreadId,
   projectId: ProjectId,
   title: Schema.String,
@@ -169,14 +165,14 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   branchPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   /** Issues linked to this thread; optional so pre-linking servers still decode. */
   issues: Schema.optional(Schema.Array(ThreadIssueLink)),
-  lineage: OrchestrationV2AppThreadLineage,
-  forkedFrom: Schema.NullOr(OrchestrationV2AppThread.fields.forkedFrom),
-  queuePause: OrchestrationV2AppThread.fields.queuePause,
+  lineage: ExecutionAppThreadLineage,
+  forkedFrom: Schema.NullOr(ExecutionAppThread.fields.forkedFrom),
+  queuePause: ExecutionAppThread.fields.queuePause,
   pausedQueuedCount: Schema.optionalKey(NonNegativeInt),
   activeProviderThreadId: Schema.NullOr(ProviderThreadId),
-  linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
-  delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
-  workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
+  linkOrigin: Schema.optional(ExecutionLinkOrigin),
+  delegatedFrom: Schema.optional(ExecutionDelegatedFrom),
+  workflowRun: Schema.optional(ExecutionWorkflowOrigin),
   latestRunId: Schema.NullOr(RunId),
   latestRunRequestedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   latestRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -190,23 +186,23 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
     Schema.NullOr(Schema.Literals(["preparing", "starting", "running", "waiting"])),
   ),
   blockedOnThreadWait: Schema.optional(Schema.Boolean),
-  status: OrchestrationV2ShellThreadStatus,
+  status: ExecutionShellThreadStatus,
   lastError: Schema.optional(Schema.NullOr(Schema.String)),
-  lastErrorClass: Schema.optional(Schema.NullOr(OrchestrationV2ProviderFailureClass)),
+  lastErrorClass: Schema.optional(Schema.NullOr(ExecutionProviderFailureClass)),
   lastErrorCode: Schema.optional(Schema.NullOr(Schema.String)),
   usageLimitResetAt: Schema.optional(Schema.NullOr(IsoDateTime)),
-  pendingRuntimeRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummary),
-  latestVisibleMessage: Schema.NullOr(OrchestrationV2LatestVisibleMessageSummary),
+  pendingRuntimeRequest: Schema.NullOr(ExecutionPendingRuntimeRequestSummary),
+  latestVisibleMessage: Schema.NullOr(ExecutionLatestVisibleMessageSummary),
   latestUserMessageAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Excludes wakes and agent messages that advance latestUserMessageAt through the user role. */
   latestUserAuthoredMessageAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
-  pendingBackgroundTasks: Schema.optional(Schema.Array(OrchestrationV2PendingBackgroundTask)).pipe(
+  pendingBackgroundTasks: Schema.optional(Schema.Array(ExecutionPendingBackgroundTask)).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   providerInstanceHistory: Schema.optional(Schema.Array(ProviderInstanceId)).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
-  goal: Schema.optional(Schema.NullOr(OrchestrationV2ProviderGoal)),
+  goal: Schema.optional(Schema.NullOr(ExecutionProviderGoal)),
   itemCount: NonNegativeInt,
   visibleItemCount: NonNegativeInt,
   createdAt: Schema.DateTimeUtc,
@@ -217,7 +213,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   unsettledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
-  limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
+  limitRecovery: Schema.optional(Schema.NullOr(ExecutionLimitRecovery)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -234,12 +230,12 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
       }),
     ),
   ),
-  lastTitleRegeneration: Schema.optional(Schema.NullOr(OrchestrationV2LastTitleRegeneration)),
+  lastTitleRegeneration: Schema.optional(Schema.NullOr(ExecutionLastTitleRegeneration)),
   deletedAt: Schema.NullOr(Schema.DateTimeUtc),
 });
-export type OrchestrationV2ThreadShell = typeof OrchestrationV2ThreadShell.Type;
+export type ExecutionThreadShell = typeof ExecutionThreadShell.Type;
 
-const LIVE_SHELL_STATUSES: ReadonlySet<OrchestrationV2ShellThreadStatus> = new Set([
+const LIVE_SHELL_STATUSES: ReadonlySet<ExecutionShellThreadStatus> = new Set([
   "queued",
   "preparing",
   "starting",
@@ -254,7 +250,7 @@ const LIVE_SHELL_STATUSES: ReadonlySet<OrchestrationV2ShellThreadStatus> = new S
  */
 export function isLiveSubagentShell(
   thread: Pick<
-    OrchestrationV2ThreadShell,
+    ExecutionThreadShell,
     "activityRunStatus" | "status" | "pendingRuntimeRequest" | "pendingBackgroundTasks"
   >,
 ): boolean {
@@ -271,7 +267,7 @@ export function isLiveSubagentShell(
  * count every such thread, so the server and clients share this one rule.
  */
 export function isOlderSettledThreadShell(
-  thread: Pick<OrchestrationV2ThreadShell, "lineage" | "settledOverride" | "settledAt">,
+  thread: Pick<ExecutionThreadShell, "lineage" | "settledOverride" | "settledAt">,
   beforeMs: number,
 ): boolean {
   return (
@@ -282,51 +278,51 @@ export function isOlderSettledThreadShell(
   );
 }
 
-export const OrchestrationV2OlderSettledCount = Schema.Struct({
+export const ExecutionOlderSettledCount = Schema.Struct({
   projectId: ProjectId,
   count: NonNegativeInt,
 });
-export type OrchestrationV2OlderSettledCount = typeof OrchestrationV2OlderSettledCount.Type;
+export type ExecutionOlderSettledCount = typeof ExecutionOlderSettledCount.Type;
 
 /**
  * Snapshots that leave out older settled threads (`omitOlderSettled`) name the cut and count, per
  * project, every thread `isOlderSettledThreadShell` matches, sent or not. `asOfSequence` is the
  * snapshot's own sequence: the counts are exact until a later change.
  */
-export const OrchestrationV2OlderSettledThreads = Schema.Struct({
+export const ExecutionOlderSettledThreads = Schema.Struct({
   before: IsoDateTime,
   asOfSequence: NonNegativeInt,
-  counts: Schema.Array(OrchestrationV2OlderSettledCount),
+  counts: Schema.Array(ExecutionOlderSettledCount),
 });
-export type OrchestrationV2OlderSettledThreads = typeof OrchestrationV2OlderSettledThreads.Type;
+export type ExecutionOlderSettledThreads = typeof ExecutionOlderSettledThreads.Type;
 
 // The active stream never includes archives. Those use the separate archive query.
-export const OrchestrationV2ShellSnapshot = Schema.Struct({
+export const ExecutionShellSnapshot = Schema.Struct({
   schemaVersion: PositiveInt,
   snapshotSequence: NonNegativeInt,
-  threads: Schema.Array(OrchestrationV2ThreadShell),
+  threads: Schema.Array(ExecutionThreadShell),
   projects: Schema.Array(OrchestrationProjectShell),
-  olderSettled: Schema.optionalKey(OrchestrationV2OlderSettledThreads),
+  olderSettled: Schema.optionalKey(ExecutionOlderSettledThreads),
 });
-export type OrchestrationV2ShellSnapshot = typeof OrchestrationV2ShellSnapshot.Type;
+export type ExecutionShellSnapshot = typeof ExecutionShellSnapshot.Type;
 
 /** The HTTP shell snapshot. `projectIdentities` names its repository identities; see `knownProjectIdentities`. */
-export const OrchestrationV2ShellHttpSnapshot = Schema.Struct({
-  ...OrchestrationV2ShellSnapshot.fields,
+export const ExecutionShellHttpSnapshot = Schema.Struct({
+  ...ExecutionShellSnapshot.fields,
   projectIdentities: Schema.optionalKey(Schema.String),
 });
-export type OrchestrationV2ShellHttpSnapshot = typeof OrchestrationV2ShellHttpSnapshot.Type;
+export type ExecutionShellHttpSnapshot = typeof ExecutionShellHttpSnapshot.Type;
 
 /**
  * The HTTP shell route's answer to `resumeFrom` when the socket can replay from that cursor:
  * the client keeps its rows and subscribes from the cursor.
  */
-export const OrchestrationV2ShellResumable = Schema.Struct({
+export const ExecutionShellResumable = Schema.Struct({
   resumable: Schema.Literal(true),
 });
-export type OrchestrationV2ShellResumable = typeof OrchestrationV2ShellResumable.Type;
+export type ExecutionShellResumable = typeof ExecutionShellResumable.Type;
 
-export const OrchestrationV2ShellStreamItem = Schema.Union([
+export const ExecutionShellStreamItem = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("synchronized"),
   }),
@@ -339,7 +335,7 @@ export const OrchestrationV2ShellStreamItem = Schema.Union([
   }),
   Schema.Struct({
     kind: Schema.Literal("snapshot"),
-    snapshot: OrchestrationV2ShellSnapshot,
+    snapshot: ExecutionShellSnapshot,
     resolvedRepositoryIdentityRoots: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
   Schema.Struct({
@@ -356,7 +352,7 @@ export const OrchestrationV2ShellStreamItem = Schema.Union([
     kind: Schema.Literal("thread.updated"),
     sequence: NonNegativeInt,
     location: Schema.Literals(["active", "archive"]),
-    thread: OrchestrationV2ThreadShell,
+    thread: ExecutionThreadShell,
   }),
   Schema.Struct({
     kind: Schema.Literal("thread.removed"),
@@ -365,62 +361,60 @@ export const OrchestrationV2ShellStreamItem = Schema.Union([
     threadId: ThreadId,
   }),
 ]);
-export type OrchestrationV2ShellStreamItem = typeof OrchestrationV2ShellStreamItem.Type;
+export type ExecutionShellStreamItem = typeof ExecutionShellStreamItem.Type;
 
-export const OrchestrationV2ThreadProjectionJson = OrchestrationV2ThreadProjection.mapFields(
-  (fields) => ({
-    ...fields,
-    thread: OrchestrationV2AppThreadJson,
-    runs: Schema.Array(OrchestrationV2RunJson),
-    attempts: Schema.Array(OrchestrationV2RunAttemptJson),
-    nodes: Schema.Array(OrchestrationV2ExecutionNodeJson),
-    subagents: Schema.Array(OrchestrationV2SubagentJson),
-    providerSessions: Schema.Array(OrchestrationV2ProviderSessionJson),
-    providerThreads: Schema.Array(OrchestrationV2ProviderThreadJson),
-    providerTurns: Schema.Array(OrchestrationV2ProviderTurnJson),
-    runtimeRequests: Schema.Array(OrchestrationV2RuntimeRequestJson),
-    messages: Schema.Array(OrchestrationV2ConversationMessageJson),
-    turnItems: turnItemArray(OrchestrationV2TurnItemJson),
-    checkpointScopes: Schema.Array(OrchestrationV2CheckpointScopeJson),
-    checkpoints: Schema.Array(OrchestrationV2CheckpointJson),
-    contextHandoffs: Schema.Array(OrchestrationV2ContextHandoffJson),
-    contextTransfers: Schema.Array(OrchestrationV2ContextTransferJson),
-    visibleTurnItems: projectedTurnItemArray(
-      OrchestrationV2ProjectedTurnItemJson,
-      OrchestrationV2ProjectedTurnItemJson.mapFields((fields) => ({
-        ...fields,
-        item: ForwardCompatibleUnion(OrchestrationV2TurnItemJson.members, "type"),
-      })),
-    ),
-    updatedAt: Schema.DateTimeUtcFromString,
-  }),
-);
-export type OrchestrationV2ThreadProjectionJson = typeof OrchestrationV2ThreadProjectionJson.Type;
+export const ExecutionThreadProjectionJson = ExecutionThreadProjection.mapFields((fields) => ({
+  ...fields,
+  thread: ExecutionAppThreadJson,
+  runs: Schema.Array(ExecutionRunJson),
+  attempts: Schema.Array(ExecutionRunAttemptJson),
+  nodes: Schema.Array(ExecutionNodeJson),
+  subagents: Schema.Array(ExecutionSubagentJson),
+  providerSessions: Schema.Array(ExecutionProviderSessionJson),
+  providerThreads: Schema.Array(ExecutionProviderThreadJson),
+  providerTurns: Schema.Array(ExecutionProviderTurnJson),
+  runtimeRequests: Schema.Array(ExecutionRuntimeRequestJson),
+  messages: Schema.Array(ExecutionConversationMessageJson),
+  turnItems: turnItemArray(ExecutionTurnItemJson),
+  checkpointScopes: Schema.Array(ExecutionCheckpointScopeJson),
+  checkpoints: Schema.Array(ExecutionCheckpointJson),
+  contextHandoffs: Schema.Array(ExecutionContextHandoffJson),
+  contextTransfers: Schema.Array(ExecutionContextTransferJson),
+  visibleTurnItems: projectedTurnItemArray(
+    ExecutionProjectedTurnItemJson,
+    ExecutionProjectedTurnItemJson.mapFields((fields) => ({
+      ...fields,
+      item: ForwardCompatibleUnion(ExecutionTurnItemJson.members, "type"),
+    })),
+  ),
+  updatedAt: Schema.DateTimeUtcFromString,
+}));
+export type ExecutionThreadProjectionJson = typeof ExecutionThreadProjectionJson.Type;
 
-export const OrchestrationV2PendingRuntimeRequestSummaryJson =
-  OrchestrationV2PendingRuntimeRequestSummary.mapFields((fields) => ({
+export const ExecutionPendingRuntimeRequestSummaryJson =
+  ExecutionPendingRuntimeRequestSummary.mapFields((fields) => ({
     ...fields,
     createdAt: Schema.DateTimeUtcFromString,
   }));
-export type OrchestrationV2PendingRuntimeRequestSummaryJson =
-  typeof OrchestrationV2PendingRuntimeRequestSummaryJson.Type;
+export type ExecutionPendingRuntimeRequestSummaryJson =
+  typeof ExecutionPendingRuntimeRequestSummaryJson.Type;
 
-export const OrchestrationV2LatestVisibleMessageSummaryJson =
-  OrchestrationV2LatestVisibleMessageSummary.mapFields((fields) => ({
+export const ExecutionLatestVisibleMessageSummaryJson =
+  ExecutionLatestVisibleMessageSummary.mapFields((fields) => ({
     ...fields,
     updatedAt: Schema.DateTimeUtcFromString,
   }));
-export type OrchestrationV2LatestVisibleMessageSummaryJson =
-  typeof OrchestrationV2LatestVisibleMessageSummaryJson.Type;
+export type ExecutionLatestVisibleMessageSummaryJson =
+  typeof ExecutionLatestVisibleMessageSummaryJson.Type;
 
-export const OrchestrationV2ThreadShellJson = OrchestrationV2ThreadShell.mapFields((fields) => ({
+export const ExecutionThreadShellJson = ExecutionThreadShell.mapFields((fields) => ({
   ...fields,
   latestRunRequestedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   latestRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   latestRunCompletedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   activityRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
-  pendingRuntimeRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummaryJson),
-  latestVisibleMessage: Schema.NullOr(OrchestrationV2LatestVisibleMessageSummaryJson),
+  pendingRuntimeRequest: Schema.NullOr(ExecutionPendingRuntimeRequestSummaryJson),
+  latestVisibleMessage: Schema.NullOr(ExecutionLatestVisibleMessageSummaryJson),
   latestUserMessageAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   latestUserAuthoredMessageAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   createdAt: Schema.DateTimeUtcFromString,
@@ -443,7 +437,7 @@ export const OrchestrationV2ThreadShellJson = OrchestrationV2ThreadShell.mapFiel
   ),
   lastTitleRegeneration: Schema.optional(
     Schema.NullOr(
-      OrchestrationV2LastTitleRegeneration.mapFields((fields) => ({
+      ExecutionLastTitleRegeneration.mapFields((fields) => ({
         ...fields,
         completedAt: Schema.DateTimeUtcFromString,
       })),
@@ -451,62 +445,59 @@ export const OrchestrationV2ThreadShellJson = OrchestrationV2ThreadShell.mapFiel
   ),
   deletedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
 }));
-export type OrchestrationV2ThreadShellJson = typeof OrchestrationV2ThreadShellJson.Type;
+export type ExecutionThreadShellJson = typeof ExecutionThreadShellJson.Type;
 
-export const OrchestrationV2ShellSnapshotJson = OrchestrationV2ShellSnapshot.mapFields(
-  (fields) => ({
-    ...fields,
-    threads: Schema.Array(OrchestrationV2ThreadShellJson),
-  }),
-);
-export type OrchestrationV2ShellSnapshotJson = typeof OrchestrationV2ShellSnapshotJson.Type;
+export const ExecutionShellSnapshotJson = ExecutionShellSnapshot.mapFields((fields) => ({
+  ...fields,
+  threads: Schema.Array(ExecutionThreadShellJson),
+}));
+export type ExecutionShellSnapshotJson = typeof ExecutionShellSnapshotJson.Type;
 
-export const OrchestrationV2ArchivedShellSnapshot = Schema.Struct({
+export const ExecutionArchivedShellSnapshot = Schema.Struct({
   schemaVersion: PositiveInt,
   snapshotSequence: NonNegativeInt,
   projects: Schema.Array(OrchestrationProjectShell),
-  threads: Schema.Array(OrchestrationV2ThreadShell),
+  threads: Schema.Array(ExecutionThreadShell),
 });
-export type OrchestrationV2ArchivedShellSnapshot = typeof OrchestrationV2ArchivedShellSnapshot.Type;
+export type ExecutionArchivedShellSnapshot = typeof ExecutionArchivedShellSnapshot.Type;
 
-export const OrchestrationV2ThreadLaunchResult = Schema.Struct({
+export const ExecutionThreadLaunchResult = Schema.Struct({
   threadId: ThreadId,
   resumed: Schema.Boolean,
   /** Present when the launch committed an initial message. */
   sequence: Schema.optionalKey(NonNegativeInt),
 });
-export type OrchestrationV2ThreadLaunchResult = typeof OrchestrationV2ThreadLaunchResult.Type;
+export type ExecutionThreadLaunchResult = typeof ExecutionThreadLaunchResult.Type;
 
 /**
  * The active threads that share the requested thread's `lineage.rootThreadId`: the root, its
  * forks, and their whole subagent trees, in any run state. An unknown thread has an empty family;
  * a deleted one still names its root.
  */
-export const OrchestrationV2ThreadFamily = Schema.Struct({
+export const ExecutionThreadFamily = Schema.Struct({
   snapshotSequence: NonNegativeInt,
-  threads: Schema.Array(OrchestrationV2ThreadShell),
+  threads: Schema.Array(ExecutionThreadShell),
 });
-export type OrchestrationV2ThreadFamily = typeof OrchestrationV2ThreadFamily.Type;
+export type ExecutionThreadFamily = typeof ExecutionThreadFamily.Type;
 
 /** Where a page of older settled threads starts: below this settle time, then after this id. */
-export const OrchestrationV2OlderSettledCursor = Schema.Struct({
+export const ExecutionOlderSettledCursor = Schema.Struct({
   settledAt: IsoDateTime,
   threadId: Schema.optionalKey(ThreadId),
 });
-export type OrchestrationV2OlderSettledCursor = typeof OrchestrationV2OlderSettledCursor.Type;
+export type ExecutionOlderSettledCursor = typeof ExecutionOlderSettledCursor.Type;
 
 /**
  * Older settled threads below the cursor, newest settle first (`settledAt` desc, then id asc). A
  * `limit: 0` read fills `counts` instead: the older settled threads below the cursor per project,
- * as `OrchestrationV2OlderSettledThreads.counts` count them. A cursor without an id is strict.
+ * as `ExecutionOlderSettledThreads.counts` count them. A cursor without an id is strict.
  */
-export const OrchestrationV2OlderSettledThreadsPage = Schema.Struct({
+export const ExecutionOlderSettledThreadsPage = Schema.Struct({
   snapshotSequence: NonNegativeInt,
-  threads: Schema.Array(OrchestrationV2ThreadShell),
-  counts: Schema.Array(OrchestrationV2OlderSettledCount),
+  threads: Schema.Array(ExecutionThreadShell),
+  counts: Schema.Array(ExecutionOlderSettledCount),
 });
-export type OrchestrationV2OlderSettledThreadsPage =
-  typeof OrchestrationV2OlderSettledThreadsPage.Type;
+export type ExecutionOlderSettledThreadsPage = typeof ExecutionOlderSettledThreadsPage.Type;
 
 /**
  * Server-side only: set it on a response for a client that opted in, and the
@@ -514,21 +505,21 @@ export type OrchestrationV2OlderSettledThreadsPage =
  */
 const IdTableMarker = Schema.optionalKey(Schema.Literal(true));
 
-export const OrchestrationV2ThreadDetailSnapshot = Schema.Struct({
+export const ExecutionThreadDetailSnapshot = Schema.Struct({
   snapshotSequence: NonNegativeInt,
-  projection: OrchestrationV2ThreadProjection,
+  projection: ExecutionThreadProjection,
   /** With hasMoreHistory/cursor, this projection is a bounded window, not a complete timeline. */
   historyCursor: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   hasMoreHistory: Schema.optionalKey(Schema.Boolean),
   latestLocalTurnOrdinal: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
 });
-export type OrchestrationV2ThreadDetailSnapshot = typeof OrchestrationV2ThreadDetailSnapshot.Type;
+export type ExecutionThreadDetailSnapshot = typeof ExecutionThreadDetailSnapshot.Type;
 
 /** Keep historyCursor opaque; resume events with afterSequence = snapshotSequence. */
-export const OrchestrationV2ThreadBoundedSnapshot = withRecordIdTable(
+export const ExecutionThreadBoundedSnapshot = withRecordIdTable(
   Schema.Struct({
     snapshotSequence: NonNegativeInt,
-    projection: OrchestrationV2ThreadProjection,
+    projection: ExecutionThreadProjection,
     historyCursor: Schema.NullOr(TrimmedNonEmptyString),
     hasMoreHistory: Schema.Boolean,
     latestLocalTurnOrdinal: Schema.NullOr(NonNegativeInt),
@@ -542,30 +533,30 @@ export const OrchestrationV2ThreadBoundedSnapshot = withRecordIdTable(
   }),
   () => "projection",
 );
-export type OrchestrationV2ThreadBoundedSnapshot = typeof OrchestrationV2ThreadBoundedSnapshot.Type;
+export type ExecutionThreadBoundedSnapshot = typeof ExecutionThreadBoundedSnapshot.Type;
 
-export const OrchestrationV2ThreadHistoryPage = withRecordIdTable(
+export const ExecutionThreadHistoryPage = withRecordIdTable(
   Schema.Struct({
     snapshotSequence: NonNegativeInt,
     items: projectedTurnItemArray(
-      OrchestrationV2ProjectedTurnItem,
-      OrchestrationV2ProjectedTurnItem.mapFields((fields) => ({
+      ExecutionProjectedTurnItem,
+      ExecutionProjectedTurnItem.mapFields((fields) => ({
         ...fields,
-        item: ForwardCompatibleUnion(OrchestrationV2TurnItem.members, "type"),
+        item: ForwardCompatibleUnion(ExecutionTurnItem.members, "type"),
       })),
     ),
     nextCursor: Schema.NullOr(TrimmedNonEmptyString),
     hasMoreHistory: Schema.Boolean,
     /** Records of the page's subagent items, which a bounded snapshot can omit. */
-    subagents: Schema.optionalKey(Schema.Array(OrchestrationV2Subagent)),
+    subagents: Schema.optionalKey(Schema.Array(ExecutionSubagent)),
     idTable: IdTableMarker,
   }),
   () => null,
 );
-export type OrchestrationV2ThreadHistoryPage = typeof OrchestrationV2ThreadHistoryPage.Type;
+export type ExecutionThreadHistoryPage = typeof ExecutionThreadHistoryPage.Type;
 
 // Skip unknown event or turn-item types while advancing the resume cursor.
-const OrchestrationV2UnknownThreadStreamEvent = Schema.Struct({
+const ExecutionUnknownThreadStreamEvent = Schema.Struct({
   kind: Schema.Literal("event"),
   sequence: NonNegativeInt,
   event: Schema.Struct({
@@ -597,7 +588,7 @@ const OrchestrationV2UnknownThreadStreamEvent = Schema.Struct({
   ),
 );
 
-export const OrchestrationV2ThreadStreamItem = withRecordIdTable(
+export const ExecutionThreadStreamItem = withRecordIdTable(
   Schema.Union([
     Schema.Struct({
       kind: Schema.Literal("synchronized"),
@@ -605,7 +596,7 @@ export const OrchestrationV2ThreadStreamItem = withRecordIdTable(
     Schema.Struct({
       kind: Schema.Literal("snapshot"),
       snapshotSequence: NonNegativeInt,
-      projection: OrchestrationV2ThreadProjection,
+      projection: ExecutionThreadProjection,
       historyCursor: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
       hasMoreHistory: Schema.optionalKey(Schema.Boolean),
       latestLocalTurnOrdinal: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
@@ -615,10 +606,10 @@ export const OrchestrationV2ThreadStreamItem = withRecordIdTable(
     Schema.Struct({
       kind: Schema.Literal("event"),
       sequence: NonNegativeInt,
-      event: OrchestrationV2DomainEvent,
+      event: ExecutionDomainEvent,
     }),
-    OrchestrationV2UnknownThreadStreamEvent,
+    ExecutionUnknownThreadStreamEvent,
   ]),
   (item) => (item.kind === "snapshot" ? "projection" : undefined),
 );
-export type OrchestrationV2ThreadStreamItem = typeof OrchestrationV2ThreadStreamItem.Type;
+export type ExecutionThreadStreamItem = typeof ExecutionThreadStreamItem.Type;

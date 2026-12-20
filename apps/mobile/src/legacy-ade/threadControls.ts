@@ -4,10 +4,10 @@ import type { EnvironmentAuthorizationError } from "@exodus/contracts/access";
 import type { ChatAttachment, OrchestrationMessageContext } from "@exodus/contracts/content";
 import type {
   ModelSelection,
-  OrchestrationV2CreationSource,
-  OrchestrationV2Run,
-  OrchestrationV2RunStatus,
-  OrchestrationV2ShellSnapshot,
+  ExecutionCreationSource,
+  ExecutionRun,
+  ExecutionRunStatus,
+  ExecutionShellSnapshot,
   ProviderInteractionMode,
   RuntimeMode,
 } from "@exodus/contracts/execution";
@@ -21,7 +21,7 @@ import type {
 import { assistantCitationsToPlainText } from "@exodus/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@exodus/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@exodus/shared/composerInlineTokens";
-import { latestExecutedRun } from "@exodus/shared/orchestrationV2ThreadError";
+import { latestExecutedRun } from "@exodus/shared/executionThreadError";
 import { truncate } from "@exodus/shared/String";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -45,7 +45,7 @@ export interface StartThreadTurnInput {
   readonly modelSelection?: ModelSelection;
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: ProviderInteractionMode;
-  readonly creationSource?: OrchestrationV2CreationSource;
+  readonly creationSource?: ExecutionCreationSource;
   readonly createdAt?: string;
   readonly [key: string]: unknown;
 }
@@ -74,7 +74,7 @@ export interface ThreadActivitySnapshot {
   readonly status: ThreadActivityStatus;
   readonly requestId: string | null;
   readonly runId: RunId | null;
-  readonly runStatus: OrchestrationV2RunStatus | null;
+  readonly runStatus: ExecutionRunStatus | null;
 }
 
 export interface ThreadAnnouncementMemory {
@@ -84,21 +84,21 @@ export interface ThreadAnnouncementMemory {
   readonly idleRunId: RunId | null;
 }
 
-const ACTIVE_RUN_STATUSES: ReadonlySet<OrchestrationV2RunStatus | null> = new Set([
+const ACTIVE_RUN_STATUSES: ReadonlySet<ExecutionRunStatus | null> = new Set([
   "preparing",
   "starting",
   "running",
   "waiting",
 ]);
 
-const STARTING_RUN_STATUSES: ReadonlySet<OrchestrationV2RunStatus | null> = new Set([
+const STARTING_RUN_STATUSES: ReadonlySet<ExecutionRunStatus | null> = new Set([
   "queued",
   "preparing",
   "starting",
 ]);
 
 function runOutcomeText(
-  status: OrchestrationV2RunStatus | null,
+  status: ExecutionRunStatus | null,
   resolve: MessageResolver = m,
 ): string | null {
   switch (status) {
@@ -115,8 +115,8 @@ function runOutcomeText(
 }
 
 export function isDetailBehindShell(
-  detailRun: { readonly runId: RunId; readonly status: OrchestrationV2RunStatus } | null,
-  shellRun: { readonly runId: RunId; readonly status: OrchestrationV2RunStatus } | null,
+  detailRun: { readonly runId: RunId; readonly status: ExecutionRunStatus } | null,
+  shellRun: { readonly runId: RunId; readonly status: ExecutionRunStatus } | null,
 ) {
   return (
     shellRun !== null &&
@@ -127,10 +127,10 @@ export function isDetailBehindShell(
 export function announcedRun(
   activityRun: {
     readonly runId: RunId;
-    readonly status: OrchestrationV2RunStatus;
+    readonly status: ExecutionRunStatus;
     readonly startedAt: string | null;
   } | null,
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: ReadonlyArray<ExecutionRun>,
 ) {
   if (activityRun?.status !== "cancelled" || activityRun.startedAt !== null) return activityRun;
   const run = latestExecutedRun(runs);
@@ -311,7 +311,7 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
 
 export function createThreadEnvironmentAtoms<R, E>(
   _runtime: Atom.AtomRuntime<R, E>,
-  snapshotAtom: (environmentId: EnvironmentId) => Atom.Atom<OrchestrationV2ShellSnapshot | null>,
+  snapshotAtom: (environmentId: EnvironmentId) => Atom.Atom<ExecutionShellSnapshot | null>,
 ) {
   const rowActionsAtom = Atom.family((_environmentId: EnvironmentId) => Atom.make(0));
   const pendingThreadIdsAtom = Atom.family((_environmentId: EnvironmentId) =>

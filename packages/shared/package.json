@@ -23,9 +23,9 @@
       "types": "./src/network/auth/authScopeOptions.ts",
       "import": "./src/network/auth/authScopeOptions.ts"
     },
-    "./orchestrationV2ThreadError": {
-      "types": "./src/orchestration/v2/orchestrationV2ThreadError.ts",
-      "import": "./src/orchestration/v2/orchestrationV2ThreadError.ts"
+    "./executionThreadError": {
+      "types": "./src/execution/executionThreadError.ts",
+      "import": "./src/execution/executionThreadError.ts"
     },
     "./delimitedPreview": {
       "types": "./src/content/media/delimitedPreview.ts",
@@ -84,8 +84,8 @@
       "import": "./src/network/advertisedEndpoint.ts"
     },
     "./agentAwareness": {
-      "types": "./src/orchestration/v2/agentAwareness.ts",
-      "import": "./src/orchestration/v2/agentAwareness.ts"
+      "types": "./src/execution/agentAwareness.ts",
+      "import": "./src/execution/agentAwareness.ts"
     },
     "./git": {
       "types": "./src/source-control/git.ts",
@@ -204,8 +204,8 @@
       "import": "./src/projects/exodusProjectFile.ts"
     },
     "./orchestrationTiming": {
-      "types": "./src/orchestration/v2/orchestrationTiming.ts",
-      "import": "./src/orchestration/v2/orchestrationTiming.ts"
+      "types": "./src/execution/orchestrationTiming.ts",
+      "import": "./src/execution/orchestrationTiming.ts"
     },
     "./remote": {
       "types": "./src/network/remote.ts",
@@ -452,24 +452,24 @@
       "import": "./src/orchestration/tools/commandOutput.ts"
     },
     "./contextCompaction": {
-      "types": "./src/orchestration/v2/contextCompaction.ts",
-      "import": "./src/orchestration/v2/contextCompaction.ts"
+      "types": "./src/execution/contextCompaction.ts",
+      "import": "./src/execution/contextCompaction.ts"
     },
     "./nodeSqliteClient": {
       "types": "./src/persistence/nodeSqliteClient.ts",
       "import": "./src/persistence/nodeSqliteClient.ts"
     },
-    "./orchestrationV2BoundedSnapshot": {
-      "types": "./src/orchestration/v2/orchestrationV2BoundedSnapshot.ts",
-      "import": "./src/orchestration/v2/orchestrationV2BoundedSnapshot.ts"
+    "./executionBoundedSnapshot": {
+      "types": "./src/execution/executionBoundedSnapshot.ts",
+      "import": "./src/execution/executionBoundedSnapshot.ts"
     },
-    "./orchestrationV2DedupedBodies": {
-      "types": "./src/orchestration/v2/orchestrationV2DedupedBodies.ts",
-      "import": "./src/orchestration/v2/orchestrationV2DedupedBodies.ts"
+    "./executionDedupedBodies": {
+      "types": "./src/execution/executionDedupedBodies.ts",
+      "import": "./src/execution/executionDedupedBodies.ts"
     },
-    "./orchestrationV2Timeline": {
-      "types": "./src/orchestration/v2/orchestrationV2Timeline.ts",
-      "import": "./src/orchestration/v2/orchestrationV2Timeline.ts"
+    "./executionTimeline": {
+      "types": "./src/execution/executionTimeline.ts",
+      "import": "./src/execution/executionTimeline.ts"
     },
     "./exodusMcpToolPresentation": {
       "types": "./src/orchestration/tools/exodusMcpToolPresentation.ts",
@@ -483,13 +483,13 @@
       "types": "./src/host/Array.ts",
       "import": "./src/host/Array.ts"
     },
-    "./orchestrationV2PendingBackgroundWork": {
-      "types": "./src/orchestration/v2/orchestrationV2PendingBackgroundWork.ts",
-      "import": "./src/orchestration/v2/orchestrationV2PendingBackgroundWork.ts"
+    "./executionPendingBackgroundWork": {
+      "types": "./src/execution/executionPendingBackgroundWork.ts",
+      "import": "./src/execution/executionPendingBackgroundWork.ts"
     },
-    "./orchestrationV2ManualContinuation": {
-      "types": "./src/orchestration/v2/orchestrationV2ManualContinuation.ts",
-      "import": "./src/orchestration/v2/orchestrationV2ManualContinuation.ts"
+    "./executionManualContinuation": {
+      "types": "./src/execution/executionManualContinuation.ts",
+      "import": "./src/execution/executionManualContinuation.ts"
     },
     "./hostClassification": {
       "types": "./src/network/hostClassification.ts",
@@ -644,8 +644,8 @@
       "import": "./src/projects/projectScriptsCopy.ts"
     },
     "./orchestrationTimingCopy": {
-      "types": "./src/orchestration/v2/orchestrationTimingCopy.ts",
-      "import": "./src/orchestration/v2/orchestrationTimingCopy.ts"
+      "types": "./src/execution/orchestrationTimingCopy.ts",
+      "import": "./src/execution/orchestrationTimingCopy.ts"
     },
     "./codexArtifactTemplatesCopy": {
       "types": "./src/content/directives/codexArtifactTemplatesCopy.ts",
@@ -672,8 +672,8 @@
       "import": "./src/orchestration/threads/threadFindBlockTags.ts"
     },
     "./assistantInsights": {
-      "types": "./src/orchestration/v2/assistantInsights.ts",
-      "import": "./src/orchestration/v2/assistantInsights.ts"
+      "types": "./src/execution/assistantInsights.ts",
+      "import": "./src/execution/assistantInsights.ts"
     },
     "./collectStreamText": {
       "types": "./src/streams/collectStreamText.ts",

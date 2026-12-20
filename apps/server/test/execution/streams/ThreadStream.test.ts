@@ -8,16 +8,16 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import {
-  OrchestrationV2ThreadStreamItem,
-  type OrchestrationV2ContextHandoff,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
+  ExecutionThreadStreamItem,
+  type ExecutionContextHandoff,
+  type ExecutionProjectedTurnItem,
+  type ExecutionThreadProjection,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import { describe, expect, it } from "vite-plus/test";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
-import { boundedSnapshotProjection } from "@exodus/shared/orchestrationV2BoundedSnapshot";
+import { boundedSnapshotProjection } from "@exodus/shared/executionBoundedSnapshot";
 
 import {
   buildBoundedThreadStreamSnapshot,
@@ -36,8 +36,8 @@ const LARGE_PROJECTABLE_OUTPUT_BYTES = 10 * 1_048_576;
 const LARGE_PROJECTABLE_RAW_PAYLOAD_BYTES = 10_486_214;
 const MAX_PROJECTED_DYNAMIC_REPLAY_BYTES = 2_048;
 
-function timelineProjection(itemCount: number): OrchestrationV2ThreadProjection {
-  const visibleTurnItems: OrchestrationV2ProjectedTurnItem[] = Array.from(
+function timelineProjection(itemCount: number): ExecutionThreadProjection {
+  const visibleTurnItems: ExecutionProjectedTurnItem[] = Array.from(
     { length: itemCount },
     (_, index) => {
       const id = TurnItemId.make(`item-${index}`);
@@ -60,7 +60,7 @@ function timelineProjection(itemCount: number): OrchestrationV2ThreadProjection 
         startedAt: NOW,
         completedAt: NOW,
         updatedAt: NOW,
-      } satisfies OrchestrationV2TurnItem;
+      } satisfies ExecutionTurnItem;
       return {
         position: index,
         visibility: "local",
@@ -113,7 +113,7 @@ function timelineProjection(itemCount: number): OrchestrationV2ThreadProjection 
     contextTransfers: [],
     visibleTurnItems,
     updatedAt: NOW,
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
 }
 
 describe("decideThreadResume", () => {
@@ -173,7 +173,7 @@ describe("decideThreadResume", () => {
       createdByProviderInstanceId: null,
       createdAt: NOW,
       updatedAt: NOW,
-    } satisfies OrchestrationV2ContextHandoff;
+    } satisfies ExecutionContextHandoff;
     const snapshot = buildBoundedThreadStreamSnapshot({
       snapshotSequence: 44,
       projection: { ...projection, contextHandoffs: [sideChatHandoff] },
@@ -209,7 +209,7 @@ describe("decideThreadResume", () => {
       startedAt: NOW,
       completedAt: NOW,
       updatedAt: NOW,
-    } satisfies OrchestrationV2TurnItem;
+    } satisfies ExecutionTurnItem;
     const event = {
       id: EventId.make("large-dynamic-tool-event"),
       type: "turn-item.updated" as const,
@@ -248,12 +248,10 @@ describe("decideThreadResume", () => {
 
 describe("compact bounded snapshots", () => {
   const FORK_PARENT = ThreadId.make("thread-stream-parent");
-  const decodeStreamItem = Schema.decodeUnknownSync(
-    Schema.toCodecJson(OrchestrationV2ThreadStreamItem),
-  );
-  const encodeStreamItem = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ThreadStreamItem));
+  const decodeStreamItem = Schema.decodeUnknownSync(Schema.toCodecJson(ExecutionThreadStreamItem));
+  const encodeStreamItem = Schema.encodeSync(Schema.toCodecJson(ExecutionThreadStreamItem));
 
-  function forkProjection(): OrchestrationV2ThreadProjection {
+  function forkProjection(): ExecutionThreadProjection {
     const base = timelineProjection(6);
     const local = base.visibleTurnItems.slice(3).map((row, index) => ({ ...row, position: index }));
     const inherited = base.visibleTurnItems.slice(0, 3).map((row, index) => {
@@ -272,7 +270,7 @@ describe("compact bounded snapshots", () => {
       type: "run_interrupt_request",
       ordinal: 0,
       message: "Stop",
-    } as unknown as OrchestrationV2TurnItem;
+    } as unknown as ExecutionTurnItem;
     return {
       ...base,
       turnItems: [request, ...local.map((row) => row.item)],
@@ -288,7 +286,7 @@ describe("compact bounded snapshots", () => {
     const projection = {
       ...base,
       thread: { ...base.thread, modelSelection: { instanceId: "codex", model: "gpt-5" } },
-    } as OrchestrationV2ThreadProjection;
+    } as ExecutionThreadProjection;
     const full = buildBoundedThreadStreamSnapshot({ snapshotSequence: 44, projection });
     const compact = buildBoundedThreadStreamSnapshot({
       snapshotSequence: 44,

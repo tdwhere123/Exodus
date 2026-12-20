@@ -10,7 +10,7 @@ import type { ComposerContextClipboardFragment } from "@exodus/contracts/content
 import {
   isListedThreadLineage,
   type ModelSelection,
-  type OrchestrationV2AppThread,
+  type ExecutionAppThread,
 } from "@exodus/contracts/execution";
 import {
   repositoryGroupingKeyOf,
@@ -40,8 +40,7 @@ export type SideThreadKind = "side-chat" | "subagent" | "provider-subagent" | "l
 
 export function sideThreadKindOf(
   thread:
-    | (Pick<OrchestrationV2AppThread, "lineage"> &
-        Partial<Pick<OrchestrationV2AppThread, "creationSource">>)
+    | (Pick<ExecutionAppThread, "lineage"> & Partial<Pick<ExecutionAppThread, "creationSource">>)
     | null
     | undefined,
 ): Exclude<SideThreadKind, "linked"> | null {

@@ -24,7 +24,7 @@ import {
 import {
   PI_DRIVER_KIND,
   ExecutionSnapshotId,
-  type OrchestrationV2Run,
+  type ExecutionRun,
 } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import * as DateTime from "effect/DateTime";
@@ -80,7 +80,7 @@ const childReply = { chunks: [{ text: "child answer" }] };
 const awaitRun = Effect.fn("StrictForkFixture.awaitRun")(function* (
   threadId: ThreadId,
   messageId: MessageId,
-  statuses: ReadonlyArray<OrchestrationV2Run["status"]>,
+  statuses: ReadonlyArray<ExecutionRun["status"]>,
 ) {
   const found = yield* (yield* EventSinkV2)
     .stream({ bounded: true, threadId, afterSequence: 0 })

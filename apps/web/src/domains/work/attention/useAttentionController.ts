@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { derivePendingThreadRequests } from "@exodus/client-runtime/execution";
 import { selectThreadBindingIndex } from "@exodus/client-runtime/protocol/projection";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
-import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { ExecutionThreadShell } from "@exodus/contracts/execution";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -55,10 +55,7 @@ const emptyThreadDetails: ThreadDetailsValue = { details: [], loading: false, er
 const noDetailsAtom: Atom.Atom<ThreadDetailsValue> = Atom.make(emptyThreadDetails);
 
 export function buildAttentionThread(
-  shellThread: Pick<
-    OrchestrationV2ThreadShell,
-    "id" | "title" | "updatedAt" | "pendingRuntimeRequest"
-  >,
+  shellThread: Pick<ExecutionThreadShell, "id" | "title" | "updatedAt" | "pendingRuntimeRequest">,
   detail: Parameters<typeof derivePendingThreadRequests>[0],
 ): AttentionThread {
   const { approvals, userInputs } = derivePendingThreadRequests(detail);

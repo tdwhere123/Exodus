@@ -6,10 +6,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2Checkpoint,
-  OrchestrationV2CheckpointScope,
-} from "@exodus/contracts/execution";
+import type { ExecutionCheckpoint, ExecutionCheckpointScope } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -44,7 +41,7 @@ function scope(
   id: string,
   cwd: string,
   repository?: { readonly label?: string; readonly path?: string },
-): OrchestrationV2CheckpointScope {
+): ExecutionCheckpointScope {
   return {
     id: CheckpointScopeId.make(id),
     threadId: ThreadId.make("thread"),
@@ -66,8 +63,8 @@ function checkpoint(
   id: string,
   scopeId: string,
   ordinal: number,
-  overrides: Partial<OrchestrationV2Checkpoint> = {},
-): OrchestrationV2Checkpoint {
+  overrides: Partial<ExecutionCheckpoint> = {},
+): ExecutionCheckpoint {
   return {
     id: CheckpointId.make(id),
     threadId: ThreadId.make("thread"),
@@ -621,7 +618,7 @@ describe("turnDiffSections", () => {
     expect(repositoryFilePath("", "src/a.ts")).toBe("src/a.ts");
     const match = repositorySectionForPath(sections, "api/client/src/a.ts");
     expect([match?.section.name, match?.path]).toEqual(["api-client", "src/a.ts"]);
-    expect(repositorySectionForPath(sections, "../engine/shared/x.ts")?.path).toBe("x.ts");
+    expect(repositorySectionForPath(sections, "../shared/x.ts")?.path).toBe("x.ts");
     expect(repositorySectionForPath(sections, "README.md")).toBeNull();
     expect(repositorySectionForPath(sections, "apiary/x.ts")).toBeNull();
   });

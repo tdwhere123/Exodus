@@ -1,8 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import type {
-  OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
-} from "@exodus/contracts/execution";
+import type { ExecutionRun, ExecutionThreadProjection } from "@exodus/contracts/execution";
 import {
   MessageId,
   NodeId,
@@ -21,7 +18,7 @@ const now = DateTime.makeUnsafe("2026-12-19T00:00:00.000Z");
 const threadId = ThreadId.make("thread:kernel-queue");
 const providerId = ProviderInstanceId.make("pi");
 
-function queued(ordinal: number): OrchestrationV2Run {
+function queued(ordinal: number): ExecutionRun {
   return {
     id: RunId.make(`run:${ordinal}`),
     userMessageId: MessageId.make(`message:${ordinal}`),
@@ -41,7 +38,7 @@ function queued(ordinal: number): OrchestrationV2Run {
   };
 }
 
-function harness(runs: ReadonlyArray<OrchestrationV2Run>) {
+function harness(runs: ReadonlyArray<ExecutionRun>) {
   // Only the projection fields consumed by queue policy are needed by this port test.
   let projection = {
     thread: { id: threadId, archivedAt: null, deletedAt: null, worktreePath: "/tmp" },
@@ -53,7 +50,7 @@ function harness(runs: ReadonlyArray<OrchestrationV2Run>) {
     checkpointScopes: [],
     turnItems: [],
     providerSessions: [],
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
   const started: Array<RunId> = [];
   const released: Array<RunId> = [];
   const requeued: Array<ReadonlyArray<RunId> | undefined> = [];
@@ -110,7 +107,7 @@ function harness(runs: ReadonlyArray<OrchestrationV2Run>) {
     disableProvider: () => {
       enabled = false;
     },
-    update: (value: Partial<OrchestrationV2ThreadProjection>) => {
+    update: (value: Partial<ExecutionThreadProjection>) => {
       projection = { ...projection, ...value };
     },
   };
@@ -196,7 +193,7 @@ it.effect("leaves a paused queue untouched", () =>
         archivedAt: null,
         deletedAt: null,
         queuePause: { hold: { runId: RunId.make("run:stopped") } },
-      } as OrchestrationV2ThreadProjection["thread"],
+      } as ExecutionThreadProjection["thread"],
     });
     yield* h.queue.catchUpBeforeSend(threadId);
     assert.deepEqual(h.started, []);

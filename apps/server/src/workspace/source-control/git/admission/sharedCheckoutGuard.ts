@@ -1,5 +1,5 @@
 import { GitCommandError, type GitManagerServiceError } from "@exodus/contracts/workspace";
-import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { ExecutionThreadShell } from "@exodus/contracts/execution";
 import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 
@@ -8,7 +8,7 @@ import { WorkspaceThreadCommands } from "../../../project/store/workspaceThreadP
 import * as ProjectService from "../../../project/store/ProjectService.ts";
 
 type CheckoutThread = Pick<
-  OrchestrationV2ThreadShell,
+  ExecutionThreadShell,
   "id" | "title" | "projectId" | "worktreePath" | "activityRunStatus"
 >;
 

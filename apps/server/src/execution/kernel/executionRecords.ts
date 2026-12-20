@@ -1,9 +1,9 @@
 import {
-  OrchestrationV2ConversationMessageJson,
-  OrchestrationV2RunJson,
-  OrchestrationV2RuntimeRequestJson,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2DomainEvent,
+  ExecutionConversationMessageJson,
+  ExecutionRunJson,
+  ExecutionRuntimeRequestJson,
+  type ExecutionConversationMessage,
+  type ExecutionDomainEvent,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -13,24 +13,22 @@ import type { SqlError } from "effect/sql/SqlError";
 import type * as Statement from "effect/sql/Statement";
 import { isSearchEligibleMessage, normalizeMessageSearchText } from "./messageSearchIndex.ts";
 
-export const encodeRunPayload = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2RunJson));
+export const encodeRunPayload = Schema.encodeEffect(Schema.fromJsonString(ExecutionRunJson));
 const encodeRestartCancelledBackgroundWork = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2RunJson.fields.restartCancelledBackgroundWork),
+  Schema.fromJsonString(ExecutionRunJson.fields.restartCancelledBackgroundWork),
 );
-const encodeRunOutput = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2RunJson.fields.output),
-);
+const encodeRunOutput = Schema.encodeEffect(Schema.fromJsonString(ExecutionRunJson.fields.output));
 const encodeRuntimeRequestPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2RuntimeRequestJson),
+  Schema.fromJsonString(ExecutionRuntimeRequestJson),
 );
 const encodeMessagePayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
+  Schema.fromJsonString(ExecutionConversationMessageJson),
 );
 
 // The event sink supplies the transaction.
 export const upsertRun = Effect.fn("ExecutionRecords.upsertRun")(function* (
   sql: SqlClient.SqlClient,
-  event: Extract<OrchestrationV2DomainEvent, { readonly type: "run.created" | "run.updated" }>,
+  event: Extract<ExecutionDomainEvent, { readonly type: "run.created" | "run.updated" }>,
 ) {
   const keepRecordedRunField = (payload: Statement.Fragment, path: string) => sql`
     CASE
@@ -106,7 +104,7 @@ export const upsertRun = Effect.fn("ExecutionRecords.upsertRun")(function* (
 export const cancelRunBackgroundWork = Effect.fn("ExecutionRecords.cancelRunBackgroundWork")(
   function* (
     sql: SqlClient.SqlClient,
-    event: Extract<OrchestrationV2DomainEvent, { readonly type: "run.background-work-cancelled" }>,
+    event: Extract<ExecutionDomainEvent, { readonly type: "run.background-work-cancelled" }>,
   ) {
     // Only this field changes, so a concurrent lifecycle write is never regressed.
     const workJson = yield* encodeRestartCancelledBackgroundWork(
@@ -126,7 +124,7 @@ export const cancelRunBackgroundWork = Effect.fn("ExecutionRecords.cancelRunBack
 
 export const submitRunOutput = Effect.fn("ExecutionRecords.submitRunOutput")(function* (
   sql: SqlClient.SqlClient,
-  event: Extract<OrchestrationV2DomainEvent, { readonly type: "run.output-submitted" }>,
+  event: Extract<ExecutionDomainEvent, { readonly type: "run.output-submitted" }>,
 ) {
   // Only this field changes, so a concurrent lifecycle write is never regressed.
   const outputJson = yield* encodeRunOutput(event.payload.output);
@@ -139,7 +137,7 @@ export const submitRunOutput = Effect.fn("ExecutionRecords.submitRunOutput")(fun
 
 export const upsertRuntimeRequest = Effect.fn("ExecutionRecords.upsertRuntimeRequest")(function* (
   sql: SqlClient.SqlClient,
-  event: Extract<OrchestrationV2DomainEvent, { readonly type: "runtime-request.updated" }>,
+  event: Extract<ExecutionDomainEvent, { readonly type: "runtime-request.updated" }>,
 ) {
   const payloadJson = yield* encodeRuntimeRequestPayload(event.payload);
   yield* sql`
@@ -183,7 +181,7 @@ export const upsertRuntimeRequest = Effect.fn("ExecutionRecords.upsertRuntimeReq
 
 export const upsertMessageRow = Effect.fn("ExecutionRecords.upsertMessageRow")(function* (
   sql: SqlClient.SqlClient,
-  message: OrchestrationV2ConversationMessage,
+  message: ExecutionConversationMessage,
   isSubagentThread: Effect.Effect<boolean, SqlError>,
 ) {
   // Don't read thread lineage or normalize text on every streaming delta.

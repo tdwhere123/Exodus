@@ -1,9 +1,6 @@
 import { QueueRecoveryWrites } from "../kernel/writeAuthority.ts";
 import { CommandId, MessageId } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2Command,
-  OrchestrationV2DomainEvent,
-} from "@exodus/contracts/execution";
+import type { ExecutionCommand, ExecutionDomainEvent } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -23,7 +20,7 @@ export function limitRecoveryCommand(
   autoResume: boolean,
   nowMs: number,
   snooze = false,
-): Extract<OrchestrationV2Command, { type: "message.dispatch" | "thread.metadata.update" }> | null {
+): Extract<ExecutionCommand, { type: "message.dispatch" | "thread.metadata.update" }> | null {
   if (
     thread.status !== "failed" ||
     thread.lastErrorClass !== "usage_limit" ||
@@ -83,7 +80,7 @@ export function limitRecoveryCommand(
 }
 
 // Events that can make a thread a candidate or change its command; streaming items cannot.
-const affectsLimitRecovery = (event: OrchestrationV2DomainEvent) =>
+const affectsLimitRecovery = (event: ExecutionDomainEvent) =>
   event.type.startsWith("thread.") ||
   event.type === "run.created" ||
   event.type === "run.updated" ||

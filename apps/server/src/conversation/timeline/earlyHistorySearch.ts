@@ -11,7 +11,7 @@ import {
   TurnItemId,
   type ConversationId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import type {
   ChapterAnchor,
   TimelineSearchHit,
@@ -150,9 +150,7 @@ export function matchesIsoTimeBounds(
   return true;
 }
 
-export function extractTurnItemSearchSegments(
-  item: OrchestrationV2TurnItem,
-): ReadonlyArray<string> {
+export function extractTurnItemSearchSegments(item: ExecutionTurnItem): ReadonlyArray<string> {
   switch (item.type) {
     case "user_message":
       return (
@@ -200,7 +198,7 @@ export function extractTurnItemSearchSegments(
   }
 }
 
-export function summarizeTurnItemPreview(item: OrchestrationV2TurnItem, maxChars = 140): string {
+export function summarizeTurnItemPreview(item: ExecutionTurnItem, maxChars = 140): string {
   const joined = normalizeWhitespace(extractTurnItemSearchSegments(item).join(" "));
   if (joined.length <= maxChars) return joined;
   return `${joined.slice(0, maxChars - 1).trimEnd()}…`;

@@ -7,7 +7,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2AppThread, OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ExecutionAppThread, ExecutionRun } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -30,7 +30,7 @@ it.effect.each(["sqlite"] as const)(
       const runId = RunId.make("run:completion-reads");
       const messageId = MessageId.make("message:completion-reads");
       const instanceId = ProviderInstanceId.make("codex");
-      const thread: OrchestrationV2AppThread = {
+      const thread: ExecutionAppThread = {
         id: threadId,
         projectId: ProjectId.make("project:completion-reads"),
         title: "Completion controls",
@@ -53,7 +53,7 @@ it.effect.each(["sqlite"] as const)(
         lastVisitedAt: null,
         deletedAt: null,
       };
-      const run: OrchestrationV2Run = {
+      const run: ExecutionRun = {
         id: runId,
         threadId,
         ordinal: 1,
@@ -70,7 +70,7 @@ it.effect.each(["sqlite"] as const)(
         checkpointId: null,
         contextHandoffId: null,
       };
-      const putThread = (value: OrchestrationV2AppThread) =>
+      const putThread = (value: ExecutionAppThread) =>
         store.apply({
           id: EventId.make(`event:thread:${value.id}`),
           type: "thread.created",
@@ -78,7 +78,7 @@ it.effect.each(["sqlite"] as const)(
           occurredAt: now,
           payload: value,
         });
-      const putRun = (value: OrchestrationV2Run) =>
+      const putRun = (value: ExecutionRun) =>
         store.apply({
           id: EventId.make(`event:run:${value.id}:${value.status}`),
           type: "run.updated",

@@ -7,7 +7,7 @@ import {
   RunId,
   SourceId,
 } from "@exodus/contracts/protocol/identity";
-import { OrchestrationV2ConversationMessageJson } from "@exodus/contracts/execution";
+import { ExecutionConversationMessageJson } from "@exodus/contracts/execution";
 import {
   CreateBotsToolName,
   personaSelfWriteCeilingId,
@@ -208,7 +208,7 @@ const persistHumanMessage = Effect.fn("PersonaMcp.persistHumanMessage")(function
   const sql = yield* SqlClient.SqlClient;
   const now = yield* DateTime.now;
   const timestamp = DateTime.formatIso(now);
-  const encode = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2ConversationMessageJson));
+  const encode = Schema.encodeEffect(Schema.fromJsonString(ExecutionConversationMessageJson));
   const message = yield* encode({
     id: MessageId.make(id),
     threadId: mainCaller.threadId,

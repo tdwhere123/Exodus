@@ -6,8 +6,8 @@ import type {
   RunId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2CheckpointFileTotals,
-  OrchestrationV2ThreadProjection,
+  ExecutionCheckpointFileTotals,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
@@ -27,7 +27,7 @@ export interface ThreadCheckpointSummary {
     readonly additions: number;
     readonly deletions: number;
   }>;
-  readonly filesTotal?: OrchestrationV2CheckpointFileTotals;
+  readonly filesTotal?: ExecutionCheckpointFileTotals;
   /**
    * Tracked repositories this turn changed, by name; set only when there are any. `files` above
    * stays the thread folder's own, so a turn can have repositories while `status` is `missing`.
@@ -38,8 +38,8 @@ export interface ThreadCheckpointSummary {
 }
 
 export function deriveThreadCheckpointSummaries(
-  projection: Pick<OrchestrationV2ThreadProjection, "checkpoints" | "messages"> &
-    Partial<Pick<OrchestrationV2ThreadProjection, "checkpointScopes">>,
+  projection: Pick<ExecutionThreadProjection, "checkpoints" | "messages"> &
+    Partial<Pick<ExecutionThreadProjection, "checkpointScopes">>,
 ): ReadonlyArray<ThreadCheckpointSummary> {
   const repositoriesByRun =
     projection.checkpointScopes === undefined

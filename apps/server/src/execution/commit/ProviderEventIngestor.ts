@@ -9,9 +9,9 @@ import {
   type RuntimeRequestId,
 } from "@exodus/contracts/protocol/identity";
 import {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2StoredEvent,
-  type OrchestrationV2Run,
+  ExecutionDomainEvent,
+  ExecutionStoredEvent,
+  type ExecutionRun,
 } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -83,10 +83,10 @@ export interface ProviderEventIngestorV2Shape {
       readonly writeIfRunCurrent?: {
         readonly runId: RunId;
         readonly activeAttemptId: RunAttemptId;
-        readonly expectedStatus: OrchestrationV2Run["status"];
+        readonly expectedStatus: ExecutionRun["status"];
       };
     },
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2StoredEvent>, ProviderEventIngestorV2Error>;
+  ) => Effect.Effect<ReadonlyArray<ExecutionStoredEvent>, ProviderEventIngestorV2Error>;
 }
 
 export class ProviderEventIngestorV2 extends Context.Service<
@@ -94,7 +94,7 @@ export class ProviderEventIngestorV2 extends Context.Service<
   ProviderEventIngestorV2Shape
 >()("@exodus/server/execution/commit/ProviderEventIngestor/ProviderEventIngestorV2") {}
 
-const decodeDomainEvent = Schema.decodeUnknownEffect(OrchestrationV2DomainEvent);
+const decodeDomainEvent = Schema.decodeUnknownEffect(ExecutionDomainEvent);
 
 export const layer: Layer.Layer<
   ProviderEventIngestorV2,
@@ -118,8 +118,8 @@ export const layer: Layer.Layer<
       Effect.fnUntraced(function* (
         input: ProviderEventIngestInput,
         payloadInput: {
-          readonly type: OrchestrationV2DomainEvent["type"];
-          readonly payload: OrchestrationV2DomainEvent["payload"];
+          readonly type: ExecutionDomainEvent["type"];
+          readonly payload: ExecutionDomainEvent["payload"];
           readonly threadId?: ThreadId;
           readonly runId?: RunId | null;
           readonly nodeId?: NodeId | null;
@@ -156,7 +156,7 @@ export const layer: Layer.Layer<
       ) {
         const pending = yield* projections.getPendingNativeUserInputs(threadId, providerTurnId);
         const now = yield* DateTime.now;
-        const events: Array<OrchestrationV2DomainEvent> = [];
+        const events: Array<ExecutionDomainEvent> = [];
         const kept = new Set(retained);
         for (const request of pending.runtimeRequests) {
           if (kept.has(request.id)) continue;
@@ -227,7 +227,7 @@ export const layer: Layer.Layer<
           providerSessionId: input.providerSessionId,
         });
       const runIds = new Set(runs.map((run) => run.id));
-      const events: Array<OrchestrationV2DomainEvent> = [];
+      const events: Array<ExecutionDomainEvent> = [];
       for (const checkpoint of projection.checkpoints) {
         if (checkpoint.status !== "ready" || checkpoint.runId === null) continue;
         if (!runIds.has(checkpoint.runId)) continue;

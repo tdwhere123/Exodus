@@ -26,7 +26,7 @@ import {
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import type { ModelPreferences, ServerProvider } from "@exodus/contracts/host";
 import type {
   BotId,
@@ -313,10 +313,10 @@ function resolveThreadLoadState(input: {
   readonly target: ComposerTargetBinding | null;
   readonly threadId?: ThreadId | null | undefined;
   readonly threadState?: EnvironmentThreadState | undefined;
-  readonly thread?: OrchestrationV2ThreadProjection | undefined;
+  readonly thread?: ExecutionThreadProjection | undefined;
 }): {
   readonly loadState: ConversationQueueLoadState;
-  readonly thread: OrchestrationV2ThreadProjection | undefined;
+  readonly thread: ExecutionThreadProjection | undefined;
 } {
   if (input.target === null) {
     return { loadState: { status: "unbound" }, thread: undefined };
@@ -425,7 +425,7 @@ export function deriveConversationQueueStateFromThread(input: {
   readonly target: ComposerTargetBinding | null;
   readonly threadId?: ThreadId | null | undefined;
   readonly threadState?: EnvironmentThreadState | undefined;
-  readonly thread?: OrchestrationV2ThreadProjection | undefined;
+  readonly thread?: ExecutionThreadProjection | undefined;
   readonly resourceWait: PhysicalResourceWaitSummary | null;
 }): {
   readonly queueState: ConversationQueueState;

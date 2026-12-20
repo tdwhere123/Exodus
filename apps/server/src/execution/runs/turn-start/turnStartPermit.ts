@@ -4,7 +4,7 @@ import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@exodus/contracts/content";
 import {
   isCompactionCommandMessage,
   StartValidationFailure,
-  type OrchestrationV2Run,
+  type ExecutionRun,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -118,7 +118,7 @@ export const prepareTurnStartPermit = Effect.fnUntraced(function* ({
         .filter((candidate) => candidate.ownerNodeId === null && candidate.nativeThreadRef !== null)
         .map((candidate) => [candidate.id, candidate]),
     );
-    const previousNativeRun = projection.runs.reduce<OrchestrationV2Run | undefined>(
+    const previousNativeRun = projection.runs.reduce<ExecutionRun | undefined>(
       (previous, candidate) =>
         candidate.ordinal < run.ordinal &&
         candidate.providerThreadId !== null &&

@@ -2,9 +2,9 @@ import { isTerminalRunStatus } from "../../../protocol/command/rpcCommandPolicy.
 import type { NodeId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   ProviderRequestKind,
-  type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionRun,
+  type ExecutionSubagent,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import {
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
@@ -94,7 +94,7 @@ export type TerminalTaskStatus = Extract<
 >;
 
 function taskStatusForRun(
-  run: Pick<OrchestrationV2Run, "status" | "restartCancelledBackgroundWork"> | undefined,
+  run: Pick<ExecutionRun, "status" | "restartCancelledBackgroundWork"> | undefined,
 ): OrchestratorMcpDelegateTaskResult["status"] {
   switch (run === undefined ? undefined : runOutcome(run)) {
     case "queued":
@@ -139,8 +139,8 @@ function endsTaskWait(result: OrchestratorMcpDelegateTaskResult): boolean {
 }
 
 function hasPendingChildRuns(
-  childProjection: Pick<OrchestrationV2ThreadProjection, "runs">,
-  delegatedRun: OrchestrationV2Run | undefined,
+  childProjection: Pick<ExecutionThreadProjection, "runs">,
+  delegatedRun: ExecutionRun | undefined,
 ): boolean {
   return childProjection.runs.some(
     (run) =>
@@ -151,9 +151,9 @@ function hasPendingChildRuns(
 }
 
 function pendingTaskApproval(
-  child: Pick<OrchestrationV2ThreadProjection, "runs" | "nodes" | "runtimeRequests">,
+  child: Pick<ExecutionThreadProjection, "runs" | "nodes" | "runtimeRequests">,
   taskId: NodeId,
-  originalRun: OrchestrationV2Run | undefined,
+  originalRun: ExecutionRun | undefined,
 ) {
   const taskRunIds = new Set(
     child.runs
@@ -187,7 +187,7 @@ function pendingTaskApproval(
 }
 
 export function directChildTaskIds(
-  target: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+  target: Pick<ExecutionThreadProjection, "thread" | "runs">,
   returnedRunIds: ReadonlySet<RunId | null>,
 ): ReadonlyArray<NodeId> {
   const ids = new Set<NodeId>();
@@ -201,10 +201,10 @@ export function directChildTaskIds(
 }
 
 export function directAppOwnedChildTasks(
-  parent: Pick<OrchestrationV2ThreadProjection, "thread" | "subagents">,
-  target: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+  parent: Pick<ExecutionThreadProjection, "thread" | "subagents">,
+  target: Pick<ExecutionThreadProjection, "thread" | "runs">,
   returnedRunIds: ReadonlySet<RunId | null>,
-): ReadonlyArray<OrchestrationV2Subagent> {
+): ReadonlyArray<ExecutionSubagent> {
   if (
     target.thread.lineage.parentThreadId !== parent.thread.id ||
     target.thread.lineage.relationshipToParent !== "subagent"
@@ -234,8 +234,8 @@ export function directAppOwnedChildTasks(
 
 export function taskResultTransfer(
   parentThreadId: ThreadId,
-  child: Pick<OrchestrationV2ThreadProjection, "runs" | "contextTransfers">,
-  task: OrchestrationV2Subagent,
+  child: Pick<ExecutionThreadProjection, "runs" | "contextTransfers">,
+  task: ExecutionSubagent,
 ) {
   const originalRun = delegatedTaskRun(child, task);
   const resultRunIds = new Set(
@@ -261,9 +261,9 @@ export function taskResultTransfer(
 export function pageIncludesTerminalTaskResult(input: {
   readonly parentThreadId: ThreadId;
   readonly items: ReadonlyArray<OrchestratorMcpThreadTimelineItem>;
-  readonly task: OrchestrationV2Subagent;
+  readonly task: ExecutionSubagent;
   readonly target: Pick<
-    OrchestrationV2ThreadProjection,
+    ExecutionThreadProjection,
     "thread" | "runs" | "contextTransfers" | "messages" | "turnItems" | "providerTurns"
   >;
 }): boolean {
@@ -299,7 +299,7 @@ export function pageIncludesTerminalTaskResult(input: {
 
 export function formatTaskNotFoundMessage(
   threadId: ThreadId,
-  subagents: ReadonlyArray<OrchestrationV2Subagent>,
+  subagents: ReadonlyArray<ExecutionSubagent>,
 ): string {
   const open = subagents.filter(
     (task) =>
@@ -320,12 +320,12 @@ export function formatTaskNotFoundMessage(
 }
 
 function resolveLocalTaskStatusAndResult(input: {
-  readonly task: OrchestrationV2Subagent;
-  readonly childRun: OrchestrationV2Run | undefined;
-  readonly taskResultRun: OrchestrationV2Run | undefined;
+  readonly task: ExecutionSubagent;
+  readonly childRun: ExecutionRun | undefined;
+  readonly taskResultRun: ExecutionRun | undefined;
   readonly taskWorkState: OrchestratorMcpDelegateTaskResult["workState"];
   readonly heldForRestart: boolean;
-  readonly resultText: (run: OrchestrationV2Run) => string;
+  readonly resultText: (run: ExecutionRun) => string;
 }) {
   const { task, childRun, taskResultRun, taskWorkState, heldForRestart, resultText } = input;
   const workState =
@@ -360,17 +360,17 @@ function resolveLocalTaskStatusAndResult(input: {
 function buildResultTransferFields(input: {
   readonly parentThreadId: ThreadId;
   readonly childThreadId: ThreadId;
-  readonly task: OrchestrationV2Subagent;
-  readonly childControls: Pick<OrchestrationV2ThreadProjection, "runs" | "contextTransfers">;
+  readonly task: ExecutionSubagent;
+  readonly childControls: Pick<ExecutionThreadProjection, "runs" | "contextTransfers">;
   readonly childProjection: Pick<
-    OrchestrationV2ThreadProjection,
+    ExecutionThreadProjection,
     "runs" | "contextTransfers" | "messages" | "turnItems" | "providerTurns"
   >;
-  readonly childRun: OrchestrationV2Run | undefined;
-  readonly taskResultRun: OrchestrationV2Run | undefined;
-  readonly terminalRun: OrchestrationV2Run | undefined;
+  readonly childRun: ExecutionRun | undefined;
+  readonly taskResultRun: ExecutionRun | undefined;
+  readonly terminalRun: ExecutionRun | undefined;
   readonly derivedResult: string | null;
-  readonly resultText: (run: OrchestrationV2Run) => string;
+  readonly resultText: (run: ExecutionRun) => string;
 }) {
   const resultTransfers = input.childControls.contextTransfers.filter(
     (transfer) =>
@@ -378,11 +378,11 @@ function buildResultTransferFields(input: {
       transfer.sourceThreadId === input.childThreadId &&
       transfer.targetThreadId === input.parentThreadId,
   );
-  const canExpose = (run: OrchestrationV2Run | undefined): run is OrchestrationV2Run =>
+  const canExpose = (run: ExecutionRun | undefined): run is ExecutionRun =>
     run !== undefined &&
     run.status !== "rolled_back" &&
     isTerminalTaskStatus(taskStatusForRun(run));
-  const resultTransferForRun = (run: OrchestrationV2Run | undefined) =>
+  const resultTransferForRun = (run: ExecutionRun | undefined) =>
     !canExpose(run)
       ? null
       : (resultTransfers.find((transfer) => transfer.sourcePoint.runId === run.id) ??
@@ -417,10 +417,10 @@ function buildResultTransferFields(input: {
 
 export interface ProjectLocalTaskResultInput {
   readonly scope: McpThreadInvocationScope;
-  readonly task: OrchestrationV2Subagent;
+  readonly task: ExecutionSubagent;
   readonly childThreadId: ThreadId;
   readonly childControls: Pick<
-    OrchestrationV2ThreadProjection,
+    ExecutionThreadProjection,
     | "thread"
     | "runs"
     | "messages"
@@ -429,13 +429,13 @@ export interface ProjectLocalTaskResultInput {
     | "runtimeRequests"
     | "nodes"
   >;
-  readonly resultRecords: Pick<OrchestrationV2ThreadProjection, "messages" | "turnItems">;
-  readonly childRun: OrchestrationV2Run | undefined;
-  readonly taskResultRun: OrchestrationV2Run | undefined;
+  readonly resultRecords: Pick<ExecutionThreadProjection, "messages" | "turnItems">;
+  readonly childRun: ExecutionRun | undefined;
+  readonly taskResultRun: ExecutionRun | undefined;
   readonly taskWorkState: OrchestratorMcpDelegateTaskResult["workState"];
   readonly heldForRestart: boolean;
-  readonly terminalRun: OrchestrationV2Run | undefined;
-  readonly reportRuns: ReadonlyArray<OrchestrationV2Run>;
+  readonly terminalRun: ExecutionRun | undefined;
+  readonly reportRuns: ReadonlyArray<ExecutionRun>;
   readonly waitTimedOut: boolean;
 }
 
@@ -461,7 +461,7 @@ export function projectLocalTaskResult(
     messages: [...childControls.messages, ...resultRecords.messages],
     turnItems: resultRecords.turnItems,
   };
-  const resultText = (run: OrchestrationV2Run) =>
+  const resultText = (run: ExecutionRun) =>
     subagentResultForRun(
       { ...childProjection, runs: run.id === taskResultRun?.id ? reportRuns : [] },
       run,

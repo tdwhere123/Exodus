@@ -2,12 +2,12 @@ import type { ChatAttachment } from "@exodus/contracts/content";
 import {
   withMessageSenderNote,
   type ModelSelection,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionThreadProjection,
   type ThreadTokenUsageSnapshot,
-  type OrchestrationV2ContextHandoff,
-  type OrchestrationV2HistoricalMessage,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2TurnItem,
+  type ExecutionContextHandoff,
+  type ExecutionHistoricalMessage,
+  type ExecutionProviderThread,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 
 import * as Config from "effect/Config";
@@ -21,8 +21,8 @@ export const handoffTokenCapConfig = Config.Int("EXODUS_CONTEXT_HANDOFF_TOKEN_CA
 
 // Only accepted roots with matching native identity count; row reuse must not revive old usage.
 export function latestNativeContextUsage(
-  projection: Pick<OrchestrationV2ThreadProjection, "providerTurns" | "attempts" | "runs">,
-  providerThread: OrchestrationV2ProviderThread,
+  projection: Pick<ExecutionThreadProjection, "providerTurns" | "attempts" | "runs">,
+  providerThread: ExecutionProviderThread,
 ) {
   const nativeId = providerThread.nativeThreadRef?.nativeId;
   if (nativeId === undefined) return undefined;
@@ -106,7 +106,7 @@ export function handoffBudget(input: {
   readonly tokenCap: number;
   readonly userText: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
-  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly providerThread: ExecutionProviderThread;
   readonly nativeContextEstimate: number;
   readonly modelContextWindow?: number | undefined;
 }): number {
@@ -132,9 +132,7 @@ export function handoffBudget(input: {
   );
 }
 
-export function historicalMessage(
-  item: OrchestrationV2TurnItem,
-): OrchestrationV2HistoricalMessage | null {
+export function historicalMessage(item: ExecutionTurnItem): ExecutionHistoricalMessage | null {
   let text: string;
   switch (item.type) {
     case "user_message":
@@ -177,12 +175,12 @@ export function historicalMessage(
   };
 }
 
-function renderHistoricalMessage(message: OrchestrationV2HistoricalMessage): string {
+function renderHistoricalMessage(message: ExecutionHistoricalMessage): string {
   return `[Historical ${message.role}; ${message.kind}; thread=${message.threadId}; run=${message.runId ?? "imported"}; item=${message.itemId}; provider-thread=${message.providerThreadId ?? "none"}; status=${message.status}${message.runStatus === undefined ? "" : `; run-status=${message.runStatus}`}]\n${message.text}`;
 }
 
 export function historyResponseItems(
-  messages: ReadonlyArray<OrchestrationV2HistoricalMessage>,
+  messages: ReadonlyArray<ExecutionHistoricalMessage>,
   context: string,
 ) {
   return [
@@ -201,7 +199,7 @@ export function historyResponseItems(
 }
 
 export function renderHistory(
-  messages: ReadonlyArray<OrchestrationV2HistoricalMessage>,
+  messages: ReadonlyArray<ExecutionHistoricalMessage>,
   context: string,
 ): string {
   return [context, ...messages.map(renderHistoricalMessage)].join("\n\n");
@@ -210,7 +208,7 @@ export function renderHistory(
 const jsonByteLength = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 
 export function historyCost(
-  messages: ReadonlyArray<OrchestrationV2HistoricalMessage>,
+  messages: ReadonlyArray<ExecutionHistoricalMessage>,
   context: string,
 ): number {
   return (
@@ -224,7 +222,7 @@ export function historyCost(
 const MAX_LISTED_OMITTED_ITEMS = 20;
 
 export function selectHistory(input: {
-  readonly messages: ReadonlyArray<OrchestrationV2HistoricalMessage>;
+  readonly messages: ReadonlyArray<ExecutionHistoricalMessage>;
   readonly coverage: string;
   readonly omittedItems?: number;
   readonly omittedItemIds?: ReadonlyArray<string>;
@@ -282,8 +280,8 @@ export function selectHistory(input: {
 
 export function handoffCoverage(input: {
   readonly threadId: string;
-  readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
-  readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly coveredRunOrdinals: ExecutionContextHandoff["coveredRunOrdinals"];
+  readonly items: ReadonlyArray<ExecutionTurnItem>;
 }): string {
   return [
     `Provider context handoff. Thread: ${input.threadId}. Covered app runs: ${input.coveredRunOrdinals.from}-${input.coveredRunOrdinals.to}.`,

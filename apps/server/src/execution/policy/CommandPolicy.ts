@@ -3,15 +3,15 @@ import type { ChatAttachment } from "@exodus/contracts/content";
 import { CommandId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   isCompactionCommandMessage,
-  OrchestrationV2ProviderCapabilities,
-  OrchestrationV2ThreadProjection,
-  type OrchestrationV2Command,
-  type OrchestrationV2GoalCommand,
-  type OrchestrationV2ProviderGoalStatus,
-  type OrchestrationV2Run,
+  ExecutionProviderCapabilities,
+  ExecutionThreadProjection,
+  type ExecutionCommand,
+  type ExecutionGoalCommand,
+  type ExecutionProviderGoalStatus,
+  type ExecutionRun,
 } from "@exodus/contracts/execution";
 import { isSlashCommand } from "@exodus/shared/composerTrigger";
-import { latestExecutedRun } from "@exodus/shared/orchestrationV2ThreadError";
+import { latestExecutedRun } from "@exodus/shared/executionThreadError";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -120,7 +120,7 @@ export function forkBindingMismatch(
 }
 
 type MessageDispatchMode = Extract<
-  OrchestrationV2Command,
+  ExecutionCommand,
   { readonly type: "message.dispatch" }
 >["dispatchMode"];
 
@@ -150,8 +150,8 @@ export function isNativeMaintenanceCommand(message: {
  * replaces goal work, or ends a goal that is driving the run.
  */
 export function goalCommandStopsActiveRun(
-  command: OrchestrationV2GoalCommand,
-  goalStatus: OrchestrationV2ProviderGoalStatus | null,
+  command: ExecutionGoalCommand,
+  goalStatus: ExecutionProviderGoalStatus | null,
 ): boolean {
   switch (command.type) {
     case "set":
@@ -166,9 +166,9 @@ export function goalCommandStopsActiveRun(
 }
 
 export function resolveMessageDispatch(
-  projection: OrchestrationV2ThreadProjection,
+  projection: ExecutionThreadProjection,
   message: Pick<
-    Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+    Extract<ExecutionCommand, { readonly type: "message.dispatch" }>,
     "dispatchMode" | "deliveryIntent" | "text" | "attachments" | "modelSelection"
   >,
 ): MessageDispatchMode {
@@ -186,7 +186,7 @@ export function resolveMessageDispatch(
 
 /** How a message joins active work when it is free to steer. */
 export function resolveMessageDispatchIntent(
-  projection: OrchestrationV2ThreadProjection,
+  projection: ExecutionThreadProjection,
   requestedMode: MessageDispatchMode,
   deliveryIntent?: "auto" | "steer" | "restart",
   incomingInstanceId?: ProviderInstanceId,
@@ -221,7 +221,7 @@ export function resolveMessageDispatchIntent(
  * a synthetic or missing boundary would fork the live conversation, including the running turn.
  */
 export function canForkBusySourceNatively(
-  capabilities: OrchestrationV2ProviderCapabilities,
+  capabilities: ExecutionProviderCapabilities,
   hasNativeTurnBoundary: boolean,
 ): boolean {
   return (
@@ -231,18 +231,13 @@ export function canForkBusySourceNatively(
 }
 
 /** The run a follow-up to a finished child binds to: the latest active one, else the last that ran. */
-export function followUpOwnerRun(
-  runs: ReadonlyArray<OrchestrationV2Run>,
-): OrchestrationV2Run | null {
+export function followUpOwnerRun(runs: ReadonlyArray<ExecutionRun>): ExecutionRun | null {
   return (
     runs.filter(isActiveRun).toSorted((a, b) => b.ordinal - a.ordinal)[0] ?? latestExecutedRun(runs)
   );
 }
 
-function providerTurnCapabilities(
-  projection: OrchestrationV2ThreadProjection,
-  run: OrchestrationV2Run,
-) {
+function providerTurnCapabilities(projection: ExecutionThreadProjection, run: ExecutionRun) {
   const providerThread = projection.providerThreads.find(
     (candidate) => candidate.id === run.providerThreadId,
   );
@@ -256,7 +251,7 @@ function providerTurnCapabilities(
 }
 
 function resolveDeliveryIntent(
-  projection: OrchestrationV2ThreadProjection,
+  projection: ExecutionThreadProjection,
   requestedMode: MessageDispatchMode,
   deliveryIntent?: "auto" | "steer" | "restart",
 ): MessageDispatchMode {
@@ -307,7 +302,7 @@ interface CapabilityCheckInput {
   readonly commandId: CommandId;
   readonly threadId: ThreadId;
   readonly providerInstanceId: ProviderInstanceId;
-  readonly capabilities: OrchestrationV2ProviderCapabilities;
+  readonly capabilities: ExecutionProviderCapabilities;
 }
 
 export interface CommandPolicyV2Shape {
@@ -332,7 +327,7 @@ export interface CommandPolicyV2Shape {
       readonly sameProvider: boolean;
       readonly hasStrongNativeSource: boolean;
       readonly hasNativeTurnBoundary: boolean;
-      readonly sourceRunStatus: OrchestrationV2Run["status"];
+      readonly sourceRunStatus: ExecutionRun["status"];
       readonly fromSpecificTurn: boolean;
       /** Later source runs are still active. */
       readonly sourceBusy: boolean;

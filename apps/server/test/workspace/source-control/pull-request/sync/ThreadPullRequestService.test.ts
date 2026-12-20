@@ -10,9 +10,9 @@ import {
   type OrchestrationProjectShell,
 } from "@exodus/contracts/workspace";
 import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ThreadShell,
-  OrchestrationV2ServerCommand,
+  ExecutionDomainEvent,
+  ExecutionThreadShell,
+  ExecutionServerCommand,
 } from "@exodus/contracts/execution";
 import { describe, expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -69,7 +69,7 @@ describe("ThreadPullRequestServiceV2 project guard", () => {
 
 describe("ThreadPullRequestServiceV2 reads", () => {
   const NOW = DateTime.makeUnsafe("2026-09-20T00:00:00.000Z");
-  const threadShell = (id: string): OrchestrationV2ThreadShell => {
+  const threadShell = (id: string): ExecutionThreadShell => {
     const threadId = ThreadId.make(id);
     return {
       id: threadId,
@@ -118,7 +118,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         updatedAt: "2026-08-01T00:00:00.000Z",
       };
       const activation = yield* Deferred.make<void>();
-      const domainEvents = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+      const domainEvents = yield* Queue.unbounded<ExecutionDomainEvent>();
       const turnLookup = yield* Deferred.make<void>();
       const lookups: Array<{ readonly refresh: boolean }> = [];
       const dependencies = Layer.mergeAll(
@@ -186,7 +186,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         yield* Queue.offer(domainEvents, {
           type: "checkpoint.captured",
           threadId: thread.id,
-        } as OrchestrationV2DomainEvent);
+        } as ExecutionDomainEvent);
         yield* Deferred.await(turnLookup);
         yield* service.drain;
         const lookupsBeforeIdle = lookups.length;
@@ -213,14 +213,14 @@ describe("ThreadPullRequestServiceV2 reads", () => {
           type: "thread.pull-request-synced",
           threadId: ThreadId.make(id),
           payload: { ...threadShell(id), pullRequests: [link] },
-        }) as unknown as OrchestrationV2DomainEvent;
+        }) as unknown as ExecutionDomainEvent;
       const activity = (id: string, second: number) =>
         ({
           type: "message.updated",
           threadId: ThreadId.make(id),
           occurredAt: DateTime.makeUnsafe(`2026-09-20T00:00:${String(second).padStart(2, "0")}Z`),
-        }) as unknown as OrchestrationV2DomainEvent;
-      const domainEvents = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+        }) as unknown as ExecutionDomainEvent;
+      const domainEvents = yield* Queue.unbounded<ExecutionDomainEvent>();
       const notified = yield* Queue.unbounded<void>();
       const dependencies = Layer.mergeAll(
         mockDiscovery({
@@ -301,12 +301,12 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         { type: "run.updated", threadId: thread.id, payload: { status: "completed" } },
         { type: "checkpoint.captured", threadId: otherThread.id },
         { type: "run.updated", threadId: otherThread.id, payload: { status: "completed" } },
-      ] as Array<OrchestrationV2DomainEvent>;
+      ] as Array<ExecutionDomainEvent>;
       // Arrives during the thread's own lookup, which may already have read the old host state.
       const duringLookup = [
         { type: "checkpoint.captured", threadId: thread.id },
         { type: "thread.metadata-updated", threadId: thread.id, payload: thread },
-      ] as unknown as Array<OrchestrationV2DomainEvent>;
+      ] as unknown as Array<ExecutionDomainEvent>;
       const activation = yield* Deferred.make<void>();
       const sweepStarted = yield* Deferred.make<void>();
       const turnEndQueued = yield* Deferred.make<void>();
@@ -546,7 +546,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
     ({ checkouts, branch }) =>
       Effect.scoped(
         Effect.gen(function* () {
-          let thread: OrchestrationV2ThreadShell = {
+          let thread: ExecutionThreadShell = {
             ...threadShell("repositories-thread"),
             branch,
             worktreePath: branch === null ? null : checkouts,
@@ -565,16 +565,16 @@ describe("ThreadPullRequestServiceV2 reads", () => {
             updatedAt: "2026-08-01T00:00:00.000Z",
           };
           const activation = yield* Deferred.make<void>();
-          const domainEvents = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+          const domainEvents = yield* Queue.unbounded<ExecutionDomainEvent>();
           const lookedUp = yield* Queue.unbounded<void>();
           const lookups: Array<{ readonly cwd: string; readonly branch: string }> = [];
-          const dispatched: Array<OrchestrationV2ServerCommand> = [];
+          const dispatched: Array<ExecutionServerCommand> = [];
           const dependencies = Layer.mergeAll(
             mockDiscovery({
               streamDomainEvents: Stream.fromQueue(domainEvents),
               writeLink: (command) =>
                 Effect.sync(() => {
-                  dispatched.push(command as OrchestrationV2ServerCommand);
+                  dispatched.push(command as ExecutionServerCommand);
                   return {} as never;
                 }),
             }),
@@ -657,7 +657,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
             const turnEnd = {
               type: "checkpoint.captured",
               threadId: thread.id,
-            } as OrchestrationV2DomainEvent;
+            } as ExecutionDomainEvent;
             yield* Queue.offer(domainEvents, turnEnd);
             yield* Queue.take(lookedUp);
             yield* service.drain;
@@ -707,7 +707,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         branch: "feature/parent",
         worktreePath: "/workspace/parent",
       };
-      const child: OrchestrationV2ThreadShell = {
+      const child: ExecutionThreadShell = {
         ...threadShell("child-thread"),
         branch: "t3/reply-ok",
         worktreePath: "/workspace/child",
@@ -727,7 +727,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         updatedAt: "2026-08-01T00:00:00.000Z",
       };
       const activation = yield* Deferred.make<void>();
-      const domainEvents = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+      const domainEvents = yield* Queue.unbounded<ExecutionDomainEvent>();
       const sweeps = yield* Queue.unbounded<void>();
       const childLookup = yield* Deferred.make<void>();
       const lookups: Array<{ readonly branch: string; readonly refresh: boolean }> = [];
@@ -813,7 +813,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         yield* Queue.offer(domainEvents, {
           type: "checkpoint.captured",
           threadId: child.id,
-        } as OrchestrationV2DomainEvent);
+        } as ExecutionDomainEvent);
         yield* Deferred.await(childLookup);
         yield* service.drain;
 
@@ -871,7 +871,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         };
         const activation = yield* Deferred.make<void>();
         const sweepStarted = yield* Deferred.make<void>();
-        const commands: Array<OrchestrationV2ServerCommand> = [];
+        const commands: Array<ExecutionServerCommand> = [];
         const dependencies = Layer.mergeAll(
           mockDiscovery({
             streamDomainEvents: Stream.never,
@@ -983,7 +983,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         };
         const activation = yield* Deferred.make<void>();
         const sweepStarted = yield* Deferred.make<void>();
-        const commands: Array<OrchestrationV2ServerCommand> = [];
+        const commands: Array<ExecutionServerCommand> = [];
         let snapshotThread: unknown;
         const dependencies = Layer.mergeAll(
           mockDiscovery({
@@ -1126,7 +1126,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
       };
       const activation = yield* Deferred.make<void>();
       const sweeps = yield* Queue.unbounded<void>();
-      const commands: Array<OrchestrationV2ServerCommand> = [];
+      const commands: Array<ExecutionServerCommand> = [];
       const lookups: Array<Parameters<GitManager.GitManager["Service"]["branchPullRequest"]>[1]> =
         [];
       const dependencies = Layer.mergeAll(
@@ -1267,7 +1267,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
       };
       const activation = yield* Deferred.make<void>();
       const sweeps = yield* Queue.unbounded<void>();
-      const commands: Array<OrchestrationV2ServerCommand> = [];
+      const commands: Array<ExecutionServerCommand> = [];
       const dependencies = Layer.mergeAll(
         mockDiscovery({
           streamDomainEvents: Stream.never,

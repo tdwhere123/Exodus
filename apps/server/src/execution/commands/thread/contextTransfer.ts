@@ -1,14 +1,14 @@
 import type {
-  OrchestrationV2Command,
-  OrchestrationV2ContextTransfer,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2ThreadProjection,
+  ExecutionCommand,
+  ExecutionContextTransfer,
+  ExecutionConversationMessage,
+  ExecutionDomainEvent,
+  ExecutionServerCommand,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { ThreadId, RunId } from "@exodus/contracts/protocol/identity";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import { orchestrationV2WorktreePending } from "@exodus/shared/orchestrationV2ThreadError";
+import { executionWorktreePending } from "@exodus/shared/executionThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as Ref from "effect/Ref";
@@ -47,22 +47,22 @@ export interface ContextTransferCommandDeps {
   readonly threadForkService: ThreadForkServiceV2["Service"];
   readonly contextHandoffService: Pick<ContextHandoffServiceV2["Service"], "prepareForkDelta">;
   readonly acceptDelegatedCompletionDelivery: (input: {
-    readonly command: OrchestrationV2ServerCommand;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly command: ExecutionServerCommand;
+    readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
     readonly projection: Pick<
-      OrchestrationV2ThreadProjection,
+      ExecutionThreadProjection,
       "thread" | "runs" | "messages" | "subagents"
     >;
-    readonly messageId: OrchestrationV2ConversationMessage["id"];
+    readonly messageId: ExecutionConversationMessage["id"];
     readonly now: DateTime.Utc;
   }) => Effect.Effect<RunId | undefined, OrchestratorV2Error>;
 }
 
 const isOrchestratorDispatchError = Schema.is(OrchestratorDispatchError);
 
-type MergeBackCommand = Extract<OrchestrationV2Command, { readonly type: "thread.merge_back" }>;
+type MergeBackCommand = Extract<ExecutionCommand, { readonly type: "thread.merge_back" }>;
 type MergeBackSource = Pick<
-  OrchestrationV2ThreadProjection,
+  ExecutionThreadProjection,
   | "thread"
   | "runs"
   | "checkpoints"
@@ -72,13 +72,13 @@ type MergeBackSource = Pick<
   | "contextTransfers"
 >;
 type MergeBackTarget = Pick<
-  OrchestrationV2ThreadProjection,
+  ExecutionThreadProjection,
   "thread" | "runs" | "contextTransfers" | "contextHandoffs" | "providerThreads"
 >;
 
 function reservedQueuedRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "contextHandoffs">,
-  transfer: OrchestrationV2ContextTransfer,
+  projection: Pick<ExecutionThreadProjection, "runs" | "contextHandoffs">,
+  transfer: ExecutionContextTransfer,
 ) {
   if (transfer.targetRunId === null) return undefined;
   const run = projection.runs.find((candidate) => candidate.id === transfer.targetRunId);
@@ -158,7 +158,7 @@ const prepareReboundMergeBackHandoff = Effect.fn("Orchestrator.prepareReboundMer
     sourceProjection: MergeBackSource,
     sourceRun: MergeBackSource["runs"][number],
     reserved: NonNullable<ReturnType<typeof reservedQueuedRun>>,
-    transferId: OrchestrationV2ContextTransfer["id"],
+    transferId: ExecutionContextTransfer["id"],
     now: DateTime.Utc,
   ) {
     const sourceProviderThread = providerThreadForRun(sourceProjection, sourceRun);
@@ -197,14 +197,14 @@ const prepareReboundMergeBackHandoff = Effect.fn("Orchestrator.prepareReboundMer
 
 const emitPlannedMergeBack = Effect.fnUntraced(function* (input: {
   readonly command: MergeBackCommand;
-  readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+  readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">;
   readonly contextHandoffService: Pick<ContextHandoffServiceV2["Service"], "prepareForkDelta">;
   readonly sourceProjection: MergeBackSource;
   readonly targetProjection: MergeBackTarget;
   readonly sourceRun: MergeBackSource["runs"][number];
-  readonly forkTransfer: OrchestrationV2ContextTransfer;
+  readonly forkTransfer: ExecutionContextTransfer;
   readonly now: DateTime.Utc;
 }) {
   const {
@@ -238,7 +238,7 @@ const emitPlannedMergeBack = Effect.fnUntraced(function* (input: {
     .map((transfer) => reservedQueuedRun(targetProjection, transfer))
     .find((candidate) => candidate !== undefined);
   const sourceProviderThread = providerThreadForRun(sourceProjection, sourceRun);
-  const transfer: OrchestrationV2ContextTransfer = {
+  const transfer: ExecutionContextTransfer = {
     id: transferId,
     type: "merge_back",
     sourceThreadId: command.sourceThreadId,
@@ -358,7 +358,7 @@ const emitReboundMergeBackReservation = Effect.fnUntraced(function* (input: {
 });
 
 const unreadySideChatError = (
-  command: Extract<OrchestrationV2Command, { readonly type: "thread.fork" }>,
+  command: Extract<ExecutionCommand, { readonly type: "thread.fork" }>,
   worktreePath: string | null,
 ) => {
   const status = worktreePath === null ? "has no worktree yet" : "is still preparing its worktree";
@@ -373,16 +373,16 @@ export function makeContextTransferCommands(deps: ContextTransferCommandDeps) {
   const { projectionStore, idAllocator, threadForkService, acceptDelegatedCompletionDelivery } =
     deps;
 
-  const dispatchThreadFork = Effect.fn("orchestrationV2.dispatch.threadFork")(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "thread.fork" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  const dispatchThreadFork = Effect.fn("execution.dispatch.threadFork")(function* (
+    command: Extract<ExecutionCommand, { readonly type: "thread.fork" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
     yield* Effect.annotateCurrentSpan({
-      "orchestration_v2.command_id": command.commandId,
-      "orchestration_v2.command_type": command.type,
-      "orchestration_v2.source_thread_id": command.sourceThreadId,
-      "orchestration_v2.target_thread_id": command.targetThreadId,
-      "orchestration_v2.source_point_type": command.sourcePoint.type,
+      "execution.command_id": command.commandId,
+      "execution.command_type": command.type,
+      "execution.source_thread_id": command.sourceThreadId,
+      "execution.target_thread_id": command.targetThreadId,
+      "execution.source_point_type": command.sourcePoint.type,
     });
 
     const sourceProjection = yield* projectionStore
@@ -406,10 +406,7 @@ export function makeContextTransferCommands(deps: ContextTransferCommandDeps) {
     // A recorded path can still be rolled back while blocking setup is in progress.
     if (
       command.sideChat === true &&
-      (orchestrationV2WorktreePending(
-        sourceProjection.thread.worktreePath,
-        sourceProjection.runs,
-      ) ||
+      (executionWorktreePending(sourceProjection.thread.worktreePath, sourceProjection.runs) ||
         (yield* deps.workspaceIsHeld(command.sourceThreadId)))
     ) {
       return yield* unreadySideChatError(command, sourceProjection.thread.worktreePath);
@@ -427,8 +424,8 @@ export function makeContextTransferCommands(deps: ContextTransferCommandDeps) {
 
     const sourceRun = runForSourcePoint(sourceProjection, command.sourcePoint);
     const strictNativeFork = yield* StrictNativeForkRequested;
-    yield* Effect.annotateCurrentSpan("orchestration_v2.source_run_id", sourceRun?.id ?? null);
-    yield* Effect.annotateCurrentSpan("orchestration_v2.strict_fork", strictNativeFork);
+    yield* Effect.annotateCurrentSpan("execution.source_run_id", sourceRun?.id ?? null);
+    yield* Effect.annotateCurrentSpan("execution.strict_fork", strictNativeFork);
 
     const sourceProviderThread =
       sourceRun === null ? undefined : providerThreadForRun(sourceProjection, sourceRun);
@@ -495,16 +492,16 @@ export function makeContextTransferCommands(deps: ContextTransferCommandDeps) {
     });
   });
 
-  const dispatchThreadMergeBack = Effect.fn("orchestrationV2.dispatch.threadMergeBack")(function* (
+  const dispatchThreadMergeBack = Effect.fn("execution.dispatch.threadMergeBack")(function* (
     command: MergeBackCommand,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
     yield* Effect.annotateCurrentSpan({
-      "orchestration_v2.command_id": command.commandId,
-      "orchestration_v2.command_type": command.type,
-      "orchestration_v2.source_thread_id": command.sourceThreadId,
-      "orchestration_v2.target_thread_id": command.targetThreadId,
-      "orchestration_v2.source_point_type": command.sourcePoint.type,
+      "execution.command_id": command.commandId,
+      "execution.command_type": command.type,
+      "execution.source_thread_id": command.sourceThreadId,
+      "execution.target_thread_id": command.targetThreadId,
+      "execution.source_point_type": command.sourcePoint.type,
     });
     const sourceProjection = yield* projectionStore
       .getThreadRecords(command.sourceThreadId, [
@@ -541,9 +538,9 @@ export function makeContextTransferCommands(deps: ContextTransferCommandDeps) {
     });
   });
 
-  const dispatchNotificationAccepted = Effect.fn("orchestrationV2.notificationAccepted")(function* (
-    command: Extract<OrchestrationV2Command, { type: "notification.delivery.accept" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  const dispatchNotificationAccepted = Effect.fn("execution.notificationAccepted")(function* (
+    command: Extract<ExecutionCommand, { type: "notification.delivery.accept" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
     const projection = yield* getProjectionWithPendingCommandEvents(
       projectionStore,

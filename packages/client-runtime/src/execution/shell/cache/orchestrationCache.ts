@@ -1,8 +1,8 @@
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  OrchestrationV2ShellSnapshotJson,
-  OrchestrationV2ThreadDetailSnapshot,
-  OrchestrationV2ThreadProjectionJson,
+  ExecutionShellSnapshotJson,
+  ExecutionThreadDetailSnapshot,
+  ExecutionThreadProjectionJson,
 } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -29,7 +29,7 @@ export type ShellCacheOrigin = typeof ShellCacheOrigin.Type;
 export const StoredOrchestrationShellSnapshot = Schema.Struct({
   schemaVersion: Schema.Literal(ORCHESTRATION_CACHE_SCHEMA_VERSION),
   environmentId: EnvironmentId,
-  snapshot: OrchestrationV2ShellSnapshotJson,
+  snapshot: ExecutionShellSnapshotJson,
   origin: Schema.optionalKey(ShellCacheOrigin),
 });
 
@@ -37,9 +37,9 @@ export const StoredOrchestrationThreadSnapshot = Schema.Struct({
   schemaVersion: Schema.Literal(ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION),
   environmentId: EnvironmentId,
   threadId: ThreadId,
-  snapshot: OrchestrationV2ThreadDetailSnapshot.mapFields((fields) => ({
+  snapshot: ExecutionThreadDetailSnapshot.mapFields((fields) => ({
     ...fields,
-    projection: OrchestrationV2ThreadProjectionJson,
+    projection: ExecutionThreadProjectionJson,
   })),
 });
 

@@ -3,9 +3,9 @@ import {
   isRuntimeModeAbove,
   type ProviderInteractionMode,
   type RuntimeMode,
-  type OrchestrationV2Command,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ServerCommand,
+  type ExecutionCommand,
+  type ExecutionAppThread,
+  type ExecutionServerCommand,
 } from "@exodus/contracts/execution";
 import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 
@@ -14,7 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import { OrchestratorThreadAboveModeLimitError } from "./commandErrors.ts";
 
-export function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
+export function commandThreadId(command: ExecutionServerCommand): ThreadId {
   switch (command.type) {
     case "thread.fork":
     case "thread.merge_back":
@@ -35,8 +35,8 @@ export function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId
 // A workspace change can settle the calling run immediately. Commit the follow-up
 // with that change so a delegated task cannot report its result between the two.
 export function metadataUpdateContinuation(
-  command: Extract<OrchestrationV2Command, { readonly type: "thread.metadata.update" }>,
-): Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> | undefined {
+  command: Extract<ExecutionCommand, { readonly type: "thread.metadata.update" }>,
+): Extract<ExecutionCommand, { readonly type: "message.dispatch" }> | undefined {
   return command.continuation === undefined
     ? undefined
     : {
@@ -55,7 +55,7 @@ export function metadataUpdateContinuation(
 // Provider wakes can start follow-up work; monitor updates only report progress.
 // Dispatch takes the parent's lock for follow-ups because intake writes the parent.
 export function mayStartSubagentFollowup(
-  command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+  command: Extract<ExecutionCommand, { readonly type: "message.dispatch" }>,
 ): boolean {
   if (command.scheduledTaskId !== undefined || command.restartContinuationOfRunId !== undefined)
     return false;
@@ -73,7 +73,7 @@ export function mayStartSubagentFollowup(
 
 export function shouldSkipForkSourceLock(
   command: { readonly sideChat?: boolean },
-  source: Pick<OrchestrationV2AppThread, "lineage"> | null,
+  source: Pick<ExecutionAppThread, "lineage"> | null,
   target: unknown | null,
 ): boolean {
   return (
@@ -83,7 +83,7 @@ export function shouldSkipForkSourceLock(
   );
 }
 
-export function resolveCommandDispatchLockStrategy(command: OrchestrationV2ServerCommand) {
+export function resolveCommandDispatchLockStrategy(command: ExecutionServerCommand) {
   if (command.type === "thread.fork" && command.sourceThreadId !== command.targetThreadId) {
     return {
       kind: "fork" as const,
@@ -109,9 +109,9 @@ export function resolveCommandDispatchLockStrategy(command: OrchestrationV2Serve
 }
 
 export function isUnobservedAcknowledgement(
-  command: OrchestrationV2ServerCommand,
+  command: ExecutionServerCommand,
 ): command is Extract<
-  OrchestrationV2ServerCommand,
+  ExecutionServerCommand,
   { readonly type: "delegated_task.completion-delivery.acknowledge" }
 > & { readonly observedByRunId: null } {
   return (
@@ -157,21 +157,21 @@ const exceededDispatchModeLimit = (
       ? "interaction"
       : undefined;
 
-export const refuseAboveDispatchModeLimit = Effect.fn(
-  "orchestrationV2.dispatch.refuseAboveModeLimit",
-)(function* (command: OrchestrationV2ServerCommand, threadId: ThreadId, modes: DispatchModes) {
-  const limit = yield* DispatchModeLimit;
-  const exceeded = limit === undefined ? undefined : exceededDispatchModeLimit(limit, modes);
-  if (limit === undefined || exceeded === undefined) return;
-  const refusal = {
-    threadId,
-    mode: exceeded,
-    runtimeMode: modes.runtimeMode,
-    interactionMode: modes.interactionMode,
-  };
-  if (limit.refused !== undefined) yield* Ref.set(limit.refused, refusal);
-  return yield* new OrchestratorThreadAboveModeLimitError({
-    commandId: command.commandId,
-    ...refusal,
-  });
-});
+export const refuseAboveDispatchModeLimit = Effect.fn("execution.dispatch.refuseAboveModeLimit")(
+  function* (command: ExecutionServerCommand, threadId: ThreadId, modes: DispatchModes) {
+    const limit = yield* DispatchModeLimit;
+    const exceeded = limit === undefined ? undefined : exceededDispatchModeLimit(limit, modes);
+    if (limit === undefined || exceeded === undefined) return;
+    const refusal = {
+      threadId,
+      mode: exceeded,
+      runtimeMode: modes.runtimeMode,
+      interactionMode: modes.interactionMode,
+    };
+    if (limit.refused !== undefined) yield* Ref.set(limit.refused, refusal);
+    return yield* new OrchestratorThreadAboveModeLimitError({
+      commandId: command.commandId,
+      ...refusal,
+    });
+  },
+);

@@ -7,19 +7,19 @@ import type {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import {
-  isOrchestrationV2WorkActive,
+  isExecutionWorkActive,
   latestProviderTurnForAttempt,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Actor,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2CreationSource,
-  type OrchestrationV2ProviderRef,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
+  type ExecutionAppThread,
+  type ExecutionActor,
+  type ExecutionConversationMessage,
+  type ExecutionCreationSource,
+  type ExecutionProviderRef,
+  type ExecutionRun,
+  type ExecutionThreadProjection,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
-import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
-import { runRanAfter } from "@exodus/shared/orchestrationV2ThreadError";
+import { backgroundWorkHoldsCompletion } from "@exodus/shared/executionPendingBackgroundWork";
+import { runRanAfter } from "@exodus/shared/executionThreadError";
 import * as DateTime from "effect/DateTime";
 import { derive } from "../adapter/IdAllocator.ts";
 
@@ -49,20 +49,20 @@ export function subagentThreadTitle(input: {
 }
 
 export function makeSubagentChildThread(input: {
-  readonly parentThread: Pick<OrchestrationV2AppThread, "id" | "lineage">;
+  readonly parentThread: Pick<ExecutionAppThread, "id" | "lineage">;
   readonly targetScope: Pick<
-    OrchestrationV2AppThread,
+    ExecutionAppThread,
     "projectId" | "branch" | "worktreePath" | "runtimeMode" | "interactionMode" | "modelSelection"
   >;
-  readonly linkOrigin?: OrchestrationV2AppThread["linkOrigin"];
+  readonly linkOrigin?: ExecutionAppThread["linkOrigin"];
   readonly childThreadId: ThreadId;
   readonly parentNodeId: NodeId;
   readonly activeProviderThreadId: ProviderThreadId | null;
   readonly title: string;
   readonly now: DateTime.Utc;
-  readonly createdBy: OrchestrationV2Actor;
-  readonly creationSource: OrchestrationV2CreationSource;
-}): OrchestrationV2AppThread {
+  readonly createdBy: ExecutionActor;
+  readonly creationSource: ExecutionCreationSource;
+}): ExecutionAppThread {
   const { targetScope } = input;
   return {
     createdBy: input.createdBy,
@@ -114,17 +114,17 @@ export function makeSubagentConversationArtifacts(input: {
   readonly rootNodeId: NodeId;
   readonly providerThreadId: ProviderThreadId | null;
   readonly providerTurnId: ProviderTurnId | null;
-  readonly nativeItemRef: OrchestrationV2ProviderRef | null;
+  readonly nativeItemRef: ExecutionProviderRef | null;
   readonly role: "user" | "assistant";
   readonly text: string;
   readonly workflowScript?: boolean;
   readonly ordinal: number;
   readonly now: DateTime.Utc;
 }): {
-  readonly message: OrchestrationV2ConversationMessage;
-  readonly turnItem: OrchestrationV2TurnItem;
+  readonly message: ExecutionConversationMessage;
+  readonly turnItem: ExecutionTurnItem;
 } {
-  const message: OrchestrationV2ConversationMessage = {
+  const message: ExecutionConversationMessage = {
     createdBy: "agent",
     creationSource: "provider",
     id: input.messageId,
@@ -162,7 +162,7 @@ export function makeSubagentConversationArtifacts(input: {
     messageId: input.messageId,
     text: input.text,
   };
-  const turnItem: OrchestrationV2TurnItem =
+  const turnItem: ExecutionTurnItem =
     input.role === "user"
       ? {
           ...base,
@@ -202,12 +202,12 @@ export const SUBAGENT_RESULT_TURN_ITEM_TYPES = [
   "error",
   "system_notice",
   "run_interrupt_result",
-] as const satisfies ReadonlyArray<OrchestrationV2TurnItem["type"]>;
+] as const satisfies ReadonlyArray<ExecutionTurnItem["type"]>;
 
 /** The item carrying a provider's stop reason for a run, which its delegated result ends with. */
 export function subagentStopNotice(
-  projection: Pick<OrchestrationV2ThreadProjection, "turnItems">,
-  run: OrchestrationV2Run,
+  projection: Pick<ExecutionThreadProjection, "turnItems">,
+  run: ExecutionRun,
 ) {
   // Codex ends a hook-stopped turn as completed or interrupted, depending on its version.
   const ids = [
@@ -218,7 +218,7 @@ export function subagentStopNotice(
     (
       item,
     ): item is Extract<
-      OrchestrationV2TurnItem,
+      ExecutionTurnItem,
       { readonly type: "system_notice" | "run_interrupt_result" }
     > =>
       ids.includes(item.id) &&
@@ -227,15 +227,15 @@ export function subagentStopNotice(
 }
 
 function withStopNotice(
-  projection: Pick<OrchestrationV2ThreadProjection, "turnItems">,
-  run: OrchestrationV2Run,
+  projection: Pick<ExecutionThreadProjection, "turnItems">,
+  run: ExecutionRun,
   text: string,
 ): string {
   const notice = subagentStopNotice(projection, run);
   return notice === undefined ? text : `${text}\n\n${notice.message}`;
 }
 
-type MonitorNotice = Pick<OrchestrationV2ConversationMessage, "runId" | "notification">;
+type MonitorNotice = Pick<ExecutionConversationMessage, "runId" | "notification">;
 
 /** Runs that only acknowledge a monitor update are never a task's work. */
 export function monitorUpdateRunIds(messages: ReadonlyArray<MonitorNotice>) {
@@ -256,11 +256,11 @@ export function monitorUpdateRunIds(messages: ReadonlyArray<MonitorNotice>) {
  */
 export function delegatedTaskReportRuns(
   projection: {
-    readonly runs: ReadonlyArray<OrchestrationV2Run>;
+    readonly runs: ReadonlyArray<ExecutionRun>;
     readonly messages: ReadonlyArray<MonitorNotice>;
   },
-  run: OrchestrationV2Run,
-): ReadonlyArray<OrchestrationV2Run> {
+  run: ExecutionRun,
+): ReadonlyArray<ExecutionRun> {
   if (run.status !== "completed") return [];
   const monitorRuns = monitorUpdateRunIds(projection.messages);
   const earlier = projection.runs
@@ -285,10 +285,10 @@ export function delegatedTaskReportRuns(
  * `delegatedTaskReportRuns`. The projection must hold the assistant records of every run given.
  */
 export function subagentResultForRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "messages" | "turnItems" | "providerTurns"> & {
-    readonly runs?: ReadonlyArray<OrchestrationV2Run>;
+  projection: Pick<ExecutionThreadProjection, "messages" | "turnItems" | "providerTurns"> & {
+    readonly runs?: ReadonlyArray<ExecutionRun>;
   },
-  run: OrchestrationV2Run,
+  run: ExecutionRun,
 ) {
   const result = resultOfRun(projection, run);
   if (
@@ -309,19 +309,19 @@ export function subagentResultForRun(
 }
 
 function resultOfRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "messages" | "turnItems" | "providerTurns">,
-  run: OrchestrationV2Run,
+  projection: Pick<ExecutionThreadProjection, "messages" | "turnItems" | "providerTurns">,
+  run: ExecutionRun,
 ): {
   readonly text: string;
-  readonly messageId: OrchestrationV2ConversationMessage["id"] | null;
-  readonly turnItemId: OrchestrationV2TurnItem["id"] | null;
+  readonly messageId: ExecutionConversationMessage["id"] | null;
+  readonly turnItemId: ExecutionTurnItem["id"] | null;
 } {
   const turnItem =
     projection.turnItems
       .filter(
         (
           candidate,
-        ): candidate is Extract<OrchestrationV2TurnItem, { readonly type: "assistant_message" }> =>
+        ): candidate is Extract<ExecutionTurnItem, { readonly type: "assistant_message" }> =>
           candidate.runId === run.id &&
           candidate.type === "assistant_message" &&
           candidate.text.trim().length > 0,
@@ -383,13 +383,13 @@ function resultOfRun(
 
 export function subagentHoldsCompletion(
   task: Pick<
-    OrchestrationV2ThreadProjection["subagents"][number],
+    ExecutionThreadProjection["subagents"][number],
     "status" | "completionDelivery" | "completionWake"
   >,
 ): boolean {
   if (task.completionWake === "never") return false;
   return (
-    isOrchestrationV2WorkActive(task.status) ||
+    isExecutionWorkActive(task.status) ||
     // Publishing a child's result precedes scheduling its parent's wake.
     // The parent still owes that follow-up even between those transactions.
     (task.status !== "idle" &&
@@ -399,14 +399,14 @@ export function subagentHoldsCompletion(
 }
 
 export function delegatedTaskProgress(projection: {
-  readonly thread?: Pick<OrchestrationV2ThreadProjection["thread"], "queuePause">;
-  readonly runs: OrchestrationV2ThreadProjection["runs"];
+  readonly thread?: Pick<ExecutionThreadProjection["thread"], "queuePause">;
+  readonly runs: ExecutionThreadProjection["runs"];
   readonly messages: ReadonlyArray<
-    Pick<OrchestrationV2ConversationMessage, "runId" | "notification" | "createdBy">
+    Pick<ExecutionConversationMessage, "runId" | "notification" | "createdBy">
   >;
   readonly subagents: ReadonlyArray<Parameters<typeof subagentHoldsCompletion>[0]>;
   readonly providerThreads: ReadonlyArray<
-    Pick<OrchestrationV2ThreadProjection["providerThreads"][number], "pendingBackgroundTasks">
+    Pick<ExecutionThreadProjection["providerThreads"][number], "pendingBackgroundTasks">
   >;
 }) {
   const terminal = (status: string) =>
@@ -416,7 +416,7 @@ export function delegatedTaskProgress(projection: {
     (run) => !monitorRuns.has(run.id) && run.status !== "rolled_back",
   );
   const userStopHeld = projection.thread?.queuePause?.hold != null;
-  const held = (run: OrchestrationV2Run) =>
+  const held = (run: ExecutionRun) =>
     run.status === "queued" && (run.queueHeld === true || userStopHeld);
   const active = workRuns.some((run) => !terminal(run.status) && !held(run));
   // Held wakes wait on nobody, but a held message the user wrote is the child's next work.

@@ -18,7 +18,7 @@ import {
   TurnItemId,
   BindingId,
 } from "@exodus/contracts/protocol/identity";
-import type { ModelSelection, OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ModelSelection, ExecutionRun } from "@exodus/contracts/execution";
 import {
   OrchestratorMcpCapabilitiesInput,
   OrchestratorMcpCapabilitiesResult,
@@ -130,7 +130,7 @@ interface BoxThread {
   readonly launchedWith: Ref.Ref<LaunchedWith | null>;
   /** The first message the thread there was launched with. */
   readonly message: Ref.Ref<string | null>;
-  readonly status: Ref.Ref<OrchestrationV2Run["status"]>;
+  readonly status: Ref.Ref<ExecutionRun["status"]>;
   readonly reply: Ref.Ref<string | null>;
   readonly error: Ref.Ref<string | null>;
   readonly laterError: Ref.Ref<string | null>;
@@ -190,7 +190,7 @@ const makeBoxThread = Effect.gen(function* () {
     delegatedFrom: yield* Ref.make<ThreadLaunch.ThreadLaunchInput["delegatedFrom"] | null>(null),
     launchedWith: yield* Ref.make<LaunchedWith | null>(null),
     message: yield* Ref.make<string | null>(null),
-    status: yield* Ref.make<OrchestrationV2Run["status"]>("running"),
+    status: yield* Ref.make<ExecutionRun["status"]>("running"),
     reply: yield* Ref.make<string | null>("Working…"),
     error: yield* Ref.make<string | null>(null),
     laterError: yield* Ref.make<string | null>(null),
@@ -276,7 +276,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
         ...(linkOrigin === null ? {} : { linkOrigin }),
       };
     });
-  const runOf = (status: OrchestrationV2Run["status"]) =>
+  const runOf = (status: ExecutionRun["status"]) =>
     ({
       id: runId,
       threadId: ThreadId.make("thread:box"),
@@ -287,7 +287,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
       requestedAt: DateTime.makeUnsafe(0),
       startedAt: DateTime.makeUnsafe(0),
       completedAt: null,
-    }) as unknown as OrchestrationV2Run;
+    }) as unknown as ExecutionRun;
   const projectionOf = (threadId: ThreadId) =>
     Effect.gen(function* () {
       const shell = yield* shellOf(threadId);
@@ -511,14 +511,14 @@ const boxToolkitLayer = (thread: BoxThread) => {
             run: {
               id: latest(boxLaterRunId),
               status: Option.isSome(laterDone) ? "completed" : "running",
-            } as OrchestrationV2Run,
+            } as ExecutionRun,
             timedOut: Option.isNone(laterDone),
             ...(queued
               ? {
                   resultRun: {
                     id: latest(boxQueuedRunId),
                     status: "completed",
-                  } as OrchestrationV2Run,
+                  } as ExecutionRun,
                 }
               : {}),
           };
@@ -538,10 +538,10 @@ const boxToolkitLayer = (thread: BoxThread) => {
           );
           return {
             threadId: input.threadId,
-            run: { id: runId, status: yield* Ref.get(thread.status) } as OrchestrationV2Run,
+            run: { id: runId, status: yield* Ref.get(thread.status) } as ExecutionRun,
             timedOut: Option.isNone(settled),
             ...(Option.isSome(settled)
-              ? { resultRun: { id: boxLaterRunId, status: "completed" } as OrchestrationV2Run }
+              ? { resultRun: { id: boxLaterRunId, status: "completed" } as ExecutionRun }
               : {}),
           };
         }
@@ -552,7 +552,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
           run: {
             id: later ? boxLaterRunId : runId,
             status: later ? "completed" : yield* Ref.get(thread.status),
-          } as OrchestrationV2Run,
+          } as ExecutionRun,
           timedOut: Option.isNone(done),
         };
       }),
@@ -1307,7 +1307,7 @@ it.effect.each(["no active parent run", "a newer run owned by another provider"]
         if (parentRun === undefined) return yield* Effect.die("The parent run was not seeded.");
         const now = yield* DateTime.now;
         const otherInstanceId = ProviderInstanceId.make("codex-other");
-        const observingRun: OrchestrationV2Run =
+        const observingRun: ExecutionRun =
           observer === "no active parent run"
             ? { ...parentRun, status: "completed", completedAt: now }
             : {

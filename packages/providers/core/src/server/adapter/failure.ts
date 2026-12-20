@@ -7,10 +7,10 @@ import type {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ProviderFailure,
-  OrchestrationV2ProviderFailureClass,
-  OrchestrationV2ProviderRetry,
-  OrchestrationV2TurnItem,
+  ExecutionProviderFailure,
+  ExecutionProviderFailureClass,
+  ExecutionProviderRetry,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Cause from "effect/Cause";
@@ -233,10 +233,10 @@ export function makeProviderFailure(input: {
   readonly cause?: unknown;
   readonly message?: string | undefined;
   readonly code?: string | null | undefined;
-  readonly class?: OrchestrationV2ProviderFailureClass;
+  readonly class?: ExecutionProviderFailureClass;
   readonly retryable?: boolean | null;
   readonly resetAt?: string | null;
-}): OrchestrationV2ProviderFailure {
+}): ExecutionProviderFailure {
   const curated = curatedCauseMessages(input.cause);
   const requestTooLarge =
     input.message !== undefined &&
@@ -270,11 +270,11 @@ export function makeProviderFailureTurnItem(input: {
   readonly providerThreadId: ProviderThreadId;
   readonly providerTurnId: ProviderTurnId;
   readonly itemOrdinal: number;
-  readonly failure: OrchestrationV2ProviderFailure;
-  readonly retry?: OrchestrationV2ProviderRetry;
+  readonly failure: ExecutionProviderFailure;
+  readonly retry?: ExecutionProviderRetry;
   readonly retryStartedAt?: DateTime.Utc;
   readonly occurredAt: DateTime.Utc;
-}): Extract<OrchestrationV2TurnItem, { readonly type: "error" }> {
+}): Extract<ExecutionTurnItem, { readonly type: "error" }> {
   return {
     id: IdAllocator.derive.turnItemFromProviderItem({
       driver: input.driver,

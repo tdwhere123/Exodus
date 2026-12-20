@@ -1,7 +1,7 @@
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import type { TurnItemId } from "@exodus/contracts/protocol/identity";
 
-type Projection = OrchestrationV2ThreadProjection;
+type Projection = ExecutionThreadProjection;
 
 export interface V2ItemSupport {
   readonly item: Projection["turnItems"][number] | null;

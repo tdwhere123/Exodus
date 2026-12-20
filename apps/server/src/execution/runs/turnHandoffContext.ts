@@ -1,9 +1,9 @@
 import { modelSelectionsEqual } from "@exodus/shared/model";
 import {
   isDeliveredProviderTurn,
-  type OrchestrationV2ContextHandoff,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2Run,
+  type ExecutionContextHandoff,
+  type ExecutionProviderThread,
+  type ExecutionRun,
 } from "@exodus/contracts/execution";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
@@ -24,7 +24,7 @@ type TurnStartProjection = Effect.Success<
   ReturnType<ProjectionStore.ProjectionStoreV2Shape["getTurnStartContext"]>
 >;
 
-export function pendingTurnHandoffs(projection: TurnStartProjection, run: OrchestrationV2Run) {
+export function pendingTurnHandoffs(projection: TurnStartProjection, run: ExecutionRun) {
   // Older versions also stored subagent replies as history handoffs. Their
   // queued completion messages carry the results without a history budget.
   const subagentResultTransfers = new Set(
@@ -32,7 +32,7 @@ export function pendingTurnHandoffs(projection: TurnStartProjection, run: Orches
       .filter((transfer) => transfer.type === "subagent_result")
       .map((transfer) => transfer.id),
   );
-  const isPendingForRun = (handoff: OrchestrationV2ContextHandoff, anyProviderThread = false) =>
+  const isPendingForRun = (handoff: ExecutionContextHandoff, anyProviderThread = false) =>
     handoff.status === "ready" &&
     (handoff.targetRunId === run.id ||
       ((anyProviderThread || handoff.toProviderThreadId === run.providerThreadId) &&
@@ -61,7 +61,7 @@ export function pendingTurnHandoffs(projection: TurnStartProjection, run: Orches
                     message.id === source.userMessageId && isSlashCommandMessage(message),
                 ))),
         )));
-  const isSideChatHandoff = (handoff: OrchestrationV2ContextHandoff) =>
+  const isSideChatHandoff = (handoff: ExecutionContextHandoff) =>
     projection.thread.lineage.sideChat === true &&
     ContextHandoffService.isSideChatContextHandoff(handoff);
   const handoffs = projection.contextHandoffs.filter(
@@ -85,9 +85,9 @@ export function pendingTurnHandoffs(projection: TurnStartProjection, run: Orches
 
 function handoffHistory(
   projection: TurnStartProjection,
-  run: OrchestrationV2Run,
-  providerThread: OrchestrationV2ProviderThread,
-  loadedProviderThread: OrchestrationV2ProviderThread,
+  run: ExecutionRun,
+  providerThread: ExecutionProviderThread,
+  loadedProviderThread: ExecutionProviderThread,
 ) {
   const settledHandoffs = projection.contextHandoffs.filter(
     (handoff) =>
@@ -166,10 +166,10 @@ function handoffHistory(
 
 interface HandoffInputs {
   readonly projection: TurnStartProjection;
-  readonly run: OrchestrationV2Run;
+  readonly run: ExecutionRun;
   readonly projectionStore: ProjectionStore.ProjectionStoreV2Shape;
   readonly session: ProviderAdapterV2SessionRuntime;
-  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly providerThread: ExecutionProviderThread;
   readonly cwd: string | null | undefined;
   readonly threadId: ThreadId;
   readonly tokenCap: number;
@@ -191,7 +191,7 @@ export const makeHandoffContextForThread =
     restartNote,
     attachments,
   }: HandoffInputs) =>
-  (loadedProviderThread: OrchestrationV2ProviderThread) => {
+  (loadedProviderThread: ExecutionProviderThread) => {
     const measuredContext = latestNativeContextUsage(projection, providerThread);
     const previousSelection =
       measuredContext?.modelSelection ??

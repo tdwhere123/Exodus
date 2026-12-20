@@ -5,9 +5,9 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type {
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2UserInputQuestion,
+  ExecutionThreadProjection,
+  ExecutionRuntimeRequest,
+  ExecutionUserInputQuestion,
   ProviderApprovalFullAccessOverride,
   ProviderApprovalOption,
   ProviderApprovalDecision,
@@ -90,10 +90,7 @@ export function fullAccessOverrideExplanation(
       );
 }
 
-export interface ThreadUserInputQuestion extends Omit<
-  OrchestrationV2UserInputQuestion,
-  "multiSelect"
-> {
+export interface ThreadUserInputQuestion extends Omit<ExecutionUserInputQuestion, "multiSelect"> {
   readonly multiSelect: boolean;
 }
 
@@ -101,7 +98,7 @@ export interface ThreadPendingUserInput {
   readonly requestId: RuntimeRequestId;
   readonly createdAt: string;
   readonly questions: ReadonlyArray<ThreadUserInputQuestion>;
-  readonly responseCapability: OrchestrationV2RuntimeRequest["responseCapability"]["type"];
+  readonly responseCapability: ExecutionRuntimeRequest["responseCapability"]["type"];
   readonly responseMode?: "message";
   readonly dismissible: boolean;
 }
@@ -113,7 +110,7 @@ export interface PendingThreadRequests {
 
 export function seedUserInputDraftAnswers<Draft extends { readonly customAnswer?: string }>(
   questions: ReadonlyArray<
-    Pick<OrchestrationV2UserInputQuestion, "id" | "allowCustomAnswer" | "initialAnswer">
+    Pick<ExecutionUserInputQuestion, "id" | "allowCustomAnswer" | "initialAnswer">
   >,
   drafts: Record<string, Draft>,
 ): Record<string, Draft | { customAnswer: string }> {
@@ -229,7 +226,7 @@ export function makeThreadRequestsResolvedAnnouncer(
   let announced: ReadonlySet<RuntimeRequestId> | null = null;
   return (
     runtimeRequests: ReadonlyArray<
-      Pick<OrchestrationV2ThreadProjection["runtimeRequests"][number], "id" | "status">
+      Pick<ExecutionThreadProjection["runtimeRequests"][number], "id" | "status">
     >,
   ) => {
     const pendingRequestIds = runtimeRequests.flatMap((request) =>
@@ -312,10 +309,10 @@ export function derivePendingThreadRequests(
 
 export function createQuestionHistoryProjector<
   Row extends ThreadStructureVisibleTurnItem =
-    OrchestrationV2ThreadProjection["visibleTurnItems"][number],
+    ExecutionThreadProjection["visibleTurnItems"][number],
 >() {
   type Rows = ReadonlyArray<Row>;
-  type Requests = OrchestrationV2ThreadProjection["runtimeRequests"];
+  type Requests = ExecutionThreadProjection["runtimeRequests"];
   let previousRows: Rows | undefined;
   let previousRequests: Requests | undefined;
   let previousResult: Rows | undefined;

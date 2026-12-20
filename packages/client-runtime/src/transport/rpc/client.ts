@@ -14,7 +14,7 @@ import {
   type ClientGuardedRpcTag,
 } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
+import { EXECUTION_WS_METHODS } from "@exodus/contracts/execution";
 import {
   WORKSPACE_COLLAB_METHODS,
   WS_METHODS,
@@ -69,10 +69,10 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof EXODUS_OBSERVATION_QUERY_METHODS.subscribe
   | typeof EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe
   | typeof WS_METHODS.providerAuthSubscribe
-  | typeof ORCHESTRATION_V2_WS_METHODS.subscribeShell
-  | typeof ORCHESTRATION_V2_WS_METHODS.subscribeThread
+  | typeof EXECUTION_WS_METHODS.subscribeShell
+  | typeof EXECUTION_WS_METHODS.subscribeThread
   | typeof WS_METHODS.peerLinksSubscribeThread
-  | typeof ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput
+  | typeof EXECUTION_WS_METHODS.subscribeCommandOutput
   | typeof WS_METHODS.subscribeAuthAccess
   | typeof WS_METHODS.subscribeServerConfig
   | typeof WS_METHODS.subscribeServerLifecycle

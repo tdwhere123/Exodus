@@ -1,8 +1,5 @@
 import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@exodus/client-runtime/execution";
-import type {
-  OrchestrationV2QueuePause,
-  OrchestrationV2ThreadProjection,
-} from "@exodus/contracts/execution";
+import type { ExecutionQueuePause, ExecutionThreadProjection } from "@exodus/contracts/execution";
 import {
   BindingId,
   BotId,
@@ -39,7 +36,7 @@ const scope: VoiceRunScope = {
 const nextScope = { ...scope, bindingId: BindingId.make("binding-b"), generation: 2 };
 const runId = RunId.make("running-turn");
 const unrelatedRun = RunId.make("other-turn");
-const hold = (version: number, run = runId): OrchestrationV2QueuePause => ({
+const hold = (version: number, run = runId): ExecutionQueuePause => ({
   version: PositiveInt.make(version),
   hold: {
     reason: "user_stop",
@@ -111,7 +108,7 @@ it("recognizes only an exact current stop envelope, not queue disposition, old a
 it("ignores cached thread data and authority for a different thread", () => {
   const projection = {
     thread: { id: scope.threadId, queuePause: hold(3) },
-  } as OrchestrationV2ThreadProjection;
+  } as ExecutionThreadProjection;
   const state = {
     ...EMPTY_ENVIRONMENT_THREAD_STATE,
     status: "live",

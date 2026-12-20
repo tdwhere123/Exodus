@@ -7,21 +7,21 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2Subagent,
-  OrchestrationV2TurnItem,
+  ExecutionThreadProjection,
+  ExecutionSubagent,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   boundedSnapshotProjection,
   omitLocalVisibleTurnItems,
-} from "../../../src/orchestration/v2/orchestrationV2BoundedSnapshot.ts";
+} from "../../src/execution/executionBoundedSnapshot.ts";
 import {
   dedupeSnapshotBodies,
   restoreSnapshotBodies,
   restoreSubagentBodies,
-} from "../../../src/orchestration/v2/orchestrationV2DedupedBodies.ts";
+} from "../../src/execution/executionDedupedBodies.ts";
 
 const THREAD = ThreadId.make("thread:bodies");
 const PARENT = ThreadId.make("thread:bodies-parent");
@@ -44,7 +44,7 @@ function item(id: string, fields: Record<string, unknown>, threadId = THREAD) {
     completedAt: at,
     updatedAt: at,
     ...fields,
-  } as unknown as OrchestrationV2TurnItem;
+  } as unknown as ExecutionTurnItem;
 }
 
 const message = (id: string, role: "user" | "assistant", text: string) => ({
@@ -66,7 +66,7 @@ const subagent = {
   id: NodeId.make("node:task"),
   prompt: "do the task",
   result: "final result",
-} as Partial<OrchestrationV2Subagent>;
+} as Partial<ExecutionSubagent>;
 
 const userMessage = (id: string, messageId: string, text: string) =>
   item(id, {
@@ -92,7 +92,7 @@ const checkpoint = (id: string, checkpointId: string, itemFiles: typeof files) =
     files: itemFiles,
   });
 
-const local: OrchestrationV2TurnItem[] = [
+const local: ExecutionTurnItem[] = [
   userMessage("user", "m-user", "hello"),
   assistantMessage("assistant", "m-assistant", "hi there"),
   assistantMessage("stale", "m-stale", "older text"),
@@ -144,9 +144,9 @@ const projection = {
       item: value,
     })),
   ],
-} as unknown as OrchestrationV2ThreadProjection;
+} as unknown as ExecutionThreadProjection;
 
-function markers(value: OrchestrationV2ThreadProjection) {
+function markers(value: ExecutionThreadProjection) {
   return Object.fromEntries(
     value.visibleTurnItems.flatMap(({ item }) => {
       const marked = ["textOmitted", "filesOmitted", "promptOmitted", "resultOmitted"].filter(

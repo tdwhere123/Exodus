@@ -4,7 +4,7 @@ import type {
   ProjectTrackedFolder,
 } from "@exodus/contracts/workspace";
 import { CommandId, type ProjectId } from "@exodus/contracts/protocol/identity";
-import type { ModelSelection, OrchestrationV2CreationSource } from "@exodus/contracts/execution";
+import type { ModelSelection, ExecutionCreationSource } from "@exodus/contracts/execution";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import type { ThreadEnvMode } from "@exodus/contracts/host";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -15,7 +15,7 @@ import { request } from "../../../transport/rpc/client.ts";
 interface CommandMetadata {
   readonly commandId?: CommandId;
   readonly createdAt?: string;
-  readonly creationSource?: OrchestrationV2CreationSource;
+  readonly creationSource?: ExecutionCreationSource;
 }
 
 export interface CreateProjectInput extends CommandMetadata {

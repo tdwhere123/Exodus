@@ -4,11 +4,11 @@ import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 
 import { ThreadId, TrimmedNonEmptyString } from "../../../protocol/identity/baseSchemas.ts";
 import {
-  OrchestrationV2ShellHttpSnapshot,
-  OrchestrationV2ShellResumable,
-  OrchestrationV2ThreadBoundedSnapshot,
-  OrchestrationV2ThreadHistoryPage,
-  OrchestrationV2ThreadTranscript,
+  ExecutionShellHttpSnapshot,
+  ExecutionShellResumable,
+  ExecutionThreadBoundedSnapshot,
+  ExecutionThreadHistoryPage,
+  ExecutionThreadTranscript,
 } from "../../../execution/projection/threadProjection.ts";
 import { Project, ProjectMutation, ProjectSnapshot } from "../../../workspace/project/project.ts";
 import {
@@ -66,7 +66,7 @@ export class EnvironmentOrchestrationHttpApi extends HttpApiGroup.make("orchestr
     HttpApiEndpoint.get("shellSnapshot", "/api/orchestration/shell", {
       headers: OrchestrationProtocolHeaders,
       query: EnvironmentOrchestrationShellSnapshotQuery,
-      success: [OrchestrationV2ShellHttpSnapshot, OrchestrationV2ShellResumable],
+      success: [ExecutionShellHttpSnapshot, ExecutionShellResumable],
       error: EnvironmentOrchestrationSnapshotErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )
@@ -74,7 +74,7 @@ export class EnvironmentOrchestrationHttpApi extends HttpApiGroup.make("orchestr
     HttpApiEndpoint.get("threadTranscript", "/api/orchestration/threads/:threadId/transcript", {
       headers: OrchestrationProtocolHeaders,
       params: EnvironmentOrchestrationThreadSnapshotParams,
-      success: OrchestrationV2ThreadTranscript,
+      success: ExecutionThreadTranscript,
       error: [EnvironmentRequestInvalidError, ...EnvironmentOrchestrationThreadSnapshotErrors],
     }).middleware(EnvironmentAuthenticatedAuth),
   )
@@ -83,7 +83,7 @@ export class EnvironmentOrchestrationHttpApi extends HttpApiGroup.make("orchestr
       headers: OrchestrationProtocolHeaders,
       params: EnvironmentOrchestrationThreadSnapshotParams,
       query: EnvironmentOrchestrationThreadBoundedSnapshotQuery,
-      success: OrchestrationV2ThreadBoundedSnapshot,
+      success: ExecutionThreadBoundedSnapshot,
       error: EnvironmentOrchestrationThreadSnapshotErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )
@@ -92,7 +92,7 @@ export class EnvironmentOrchestrationHttpApi extends HttpApiGroup.make("orchestr
       headers: OrchestrationProtocolHeaders,
       params: EnvironmentOrchestrationThreadSnapshotParams,
       query: EnvironmentOrchestrationThreadHistoryQuery,
-      success: OrchestrationV2ThreadHistoryPage,
+      success: ExecutionThreadHistoryPage,
       error: EnvironmentOrchestrationThreadHistoryErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}

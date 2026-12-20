@@ -7,7 +7,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ContextHandoff } from "@exodus/contracts/execution";
+import type { ExecutionContextHandoff } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
 import { withRecoveryHandoff } from "../../../../src/execution/runs/turn-start/prepareTurnStartHandoffs.ts";
@@ -19,7 +19,7 @@ const earlierRunId = RunId.make("run:earlier");
 const instanceId = ProviderInstanceId.make("pi");
 const providerThreadId = ProviderThreadId.make("provider-thread:pi");
 
-const handoff = (id: string, targetRunId: RunId): OrchestrationV2ContextHandoff => ({
+const handoff = (id: string, targetRunId: RunId): ExecutionContextHandoff => ({
   id: ContextHandoffId.make(id),
   transferId: ContextTransferId.make(`transfer:${id}`),
   threadId,

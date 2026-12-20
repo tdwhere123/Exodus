@@ -1,4 +1,4 @@
-import type { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
+import type { ExecutionRuntimeRequest } from "@exodus/contracts/execution";
 import { threadRequestAction } from "../../execution/interaction.ts";
 import type { BindingId, ConversationId, WorkItemId } from "@exodus/contracts/protocol/identity";
 import {
@@ -126,7 +126,7 @@ export function isObservedByParentRun(
 
 export function workerRequestAction(
   workItem: WorkItemProjection,
-  request: OrchestrationV2RuntimeRequest,
+  request: ExecutionRuntimeRequest,
 ): "approval" | "question" | "bot_question" | null {
   if (workItem.status !== "running" && workItem.status !== "waiting") return null;
   const action = threadRequestAction(request);
@@ -146,7 +146,7 @@ export function selectWorkDelegationRowsL1(
       Record<
         string,
         | {
-            readonly runtimeRequests?: ReadonlyArray<OrchestrationV2RuntimeRequest> | undefined;
+            readonly runtimeRequests?: ReadonlyArray<ExecutionRuntimeRequest> | undefined;
           }
         | undefined
       >

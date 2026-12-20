@@ -5,13 +5,13 @@ import {
   type TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
-import type { OrchestrationV2ProviderTurnTokenUsage } from "@exodus/contracts/execution";
+import type { ExecutionProviderTurnTokenUsage } from "@exodus/contracts/execution";
 import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2TurnItem,
-  OrchestrationV2UserInputQuestion,
+  ExecutionDomainEvent,
+  ExecutionNode,
+  ExecutionRuntimeRequest,
+  ExecutionTurnItem,
+  ExecutionUserInputQuestion,
   ProviderRequestKind,
 } from "@exodus/contracts/execution";
 import type { RuntimeRunEvent } from "../policy/runtime/providerRuntimeEvents.ts";
@@ -27,7 +27,7 @@ type RuntimeActivity = Extract<
       | "interaction.resolved";
   }
 >;
-type ActivityRecord = Pick<OrchestrationV2DomainEvent, "type" | "payload">;
+type ActivityRecord = Pick<ExecutionDomainEvent, "type" | "payload">;
 type CommittedInteraction = Extract<
   RuntimeActivity,
   { type: "interaction.requested" | "interaction.resolved" }
@@ -76,7 +76,7 @@ function compactionRecords(
           ? "failed"
           : "completed";
   const completedAt = event.type === "compaction.started" ? null : event.timestamp;
-  const node: OrchestrationV2ExecutionNode = {
+  const node: ExecutionNode = {
     id: event.nodeId,
     threadId: event.threadId,
     runId: event.runId,
@@ -95,7 +95,7 @@ function compactionRecords(
   };
   const summary =
     event.type === "compaction.completed" ? (event.summary ?? event.errorMessage) : undefined;
-  const item: OrchestrationV2TurnItem = {
+  const item: ExecutionTurnItem = {
     id: event.itemId,
     threadId: event.threadId,
     runId: event.runId,
@@ -156,7 +156,7 @@ function interactionRecords(event: CommittedInteraction): ReadonlyArray<Activity
   const nodeStatus =
     status === "pending" ? "waiting" : status === "resolved" ? "completed" : "cancelled";
   const completedAt = status === "pending" ? null : event.timestamp;
-  const node: OrchestrationV2ExecutionNode = {
+  const node: ExecutionNode = {
     id: event.nodeId,
     threadId: event.threadId,
     runId: event.runId,
@@ -173,7 +173,7 @@ function interactionRecords(event: CommittedInteraction): ReadonlyArray<Activity
     startedAt: request.timestamp,
     completedAt,
   };
-  const runtimeRequest: OrchestrationV2RuntimeRequest = {
+  const runtimeRequest: ExecutionRuntimeRequest = {
     id: event.runtimeRequestId,
     nodeId: event.nodeId,
     providerTurnId: event.providerTurnId,
@@ -197,7 +197,7 @@ function interactionTurnItem(
   input: CommittedInteraction,
   approvalRequestKind: ProviderRequestKind,
   status: "waiting" | "completed" | "cancelled",
-): OrchestrationV2TurnItem | undefined {
+): ExecutionTurnItem | undefined {
   const {
     itemId,
     runId,
@@ -233,7 +233,7 @@ function interactionTurnItem(
       prompt: event.message ?? event.title,
     };
   }
-  const questions: ReadonlyArray<OrchestrationV2UserInputQuestion> = (
+  const questions: ReadonlyArray<ExecutionUserInputQuestion> = (
     event.askUserQuestions ?? [
       {
         id: event.requestId,
@@ -257,7 +257,7 @@ function interactionTurnItem(
 
 export function buildSettledTokenUsage(
   event: Extract<RuntimeRunEvent, { readonly type: "turn.settled"; readonly origin: "native" }>,
-): OrchestrationV2ProviderTurnTokenUsage | undefined {
+): ExecutionProviderTurnTokenUsage | undefined {
   // Billing includes tool continuations and summaries. Only Pi measures the live window.
   const ctxUsage = event.contextUsage;
   const used = ctxUsage?.usedTokens;

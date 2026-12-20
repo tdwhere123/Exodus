@@ -67,10 +67,7 @@ import {
   WsServerRefreshProvidersRpc,
   WsSubscribeServerConfigRpc,
 } from "@exodus/contracts/protocol/rpc";
-import type {
-  OrchestrationV2StoredEvent,
-  OrchestrationV2ThreadShell,
-} from "@exodus/contracts/execution";
+import type { ExecutionStoredEvent, ExecutionThreadShell } from "@exodus/contracts/execution";
 import { SOCKET_FRAME_PARTS_QUERY_PARAM } from "@exodus/shared/socketFrameParts";
 import * as Deferred from "effect/Deferred";
 import * as DateTime from "effect/DateTime";
@@ -217,8 +214,8 @@ import * as ProjectService from "../../../src/workspace/project/store/ProjectSer
 import {
   layerWsRpc,
   resolveOpenDiscoveryForConfig,
-  subscribeOrchestrationV2Shell,
-  subscribeOrchestrationV2Thread,
+  subscribeExecutionShell,
+  subscribeExecutionThread,
   WS_RPC_SERVER_OPTIONS,
   withLateConfigDiscovery,
 } from "../../../src/transport/ws/ws.ts";
@@ -402,11 +399,11 @@ const resumeSkipsUnknownTypes = (scope: "thread" | "shell") =>
       );
     const subscription = Effect.gen(function* () {
       return scope === "thread"
-        ? yield* subscribeOrchestrationV2Thread({
+        ? yield* subscribeExecutionThread({
             threadId,
             afterSequence: before!.sequence,
           }).pipe(Effect.flatMap(consume))
-        : yield* subscribeOrchestrationV2Shell({
+        : yield* subscribeExecutionShell({
             afterSequence: before!.sequence,
             requestCompletionMarker: true,
           }).pipe(Effect.flatMap(consume));
@@ -425,7 +422,7 @@ const resumeSkipsUnknownTypes = (scope: "thread" | "shell") =>
               return store
                 .streamApplicationEvents({ afterSequence: input?.afterSequence ?? 0 })
                 .pipe(
-                  Stream.filter((event): event is OrchestrationV2StoredEvent => "event" in event),
+                  Stream.filter((event): event is ExecutionStoredEvent => "event" in event),
                   Stream.orDie,
                 );
             },
@@ -497,7 +494,7 @@ it.effect("coalesces streaming replay before synchronization and the live tail",
     yield* insert(1, "He", true);
     const [latest] = yield* insert(2, "Hello", true);
     const [completed] = yield* insert(3, "Hello!", false);
-    const items = yield* subscribeOrchestrationV2Thread({
+    const items = yield* subscribeExecutionThread({
       threadId,
       afterSequence: 0,
     }).pipe(
@@ -556,7 +553,7 @@ it.effect("shell groups read distinct threads once and keep each event's own seq
       ) RETURNING sequence
     `.pipe(Effect.map(([row]) => row!.sequence));
     const shell = (id: string, archivedAt: string | null = null) =>
-      ({ id: ThreadId.make(id), archivedAt }) as unknown as OrchestrationV2ThreadShell;
+      ({ id: ThreadId.make(id), archivedAt }) as unknown as ExecutionThreadShell;
     const project = {
       id: ProjectId.make("project:group"),
     } as unknown as OrchestrationProjectShell;
@@ -571,7 +568,7 @@ it.effect("shell groups read distinct threads once and keep each event's own seq
     const shellReads: Array<ReadonlyArray<string> | undefined> = [];
     let batchFails = false;
     const collect = (afterSequence: number) =>
-      subscribeOrchestrationV2Shell({ afterSequence, requestCompletionMarker: true }).pipe(
+      subscribeExecutionShell({ afterSequence, requestCompletionMarker: true }).pipe(
         Effect.flatMap((stream) =>
           stream.pipe(
             Stream.takeUntil((item) => item.kind === "synchronized"),
@@ -675,7 +672,7 @@ it.effect("shares each live event item across subscribers and dedupes bodies per
       }
       return value;
     };
-    const live: ReadonlyArray<OrchestrationV2StoredEvent> = freeze([
+    const live: ReadonlyArray<ExecutionStoredEvent> = freeze([
       {
         sequence: 1,
         commandId: null,
@@ -723,14 +720,14 @@ it.effect("shares each live event item across subscribers and dedupes bodies per
           },
         },
       },
-    ] as ReadonlyArray<OrchestrationV2StoredEvent>);
+    ] as ReadonlyArray<ExecutionStoredEvent>);
     const stringify = yield* Effect.acquireRelease(
       Effect.sync(() => vi.spyOn(JSON, "stringify")),
       (spy) => Effect.sync(() => spy.mockRestore()),
     );
     // The EventSink hands every subscriber the same projected objects.
     const subscribe = () =>
-      subscribeOrchestrationV2Thread({ threadId, afterSequence: 0 }).pipe(
+      subscribeExecutionThread({ threadId, afterSequence: 0 }).pipe(
         Effect.map(Stream.filter((item) => item.kind !== "synchronized")),
         Effect.flatMap(Stream.runCollect),
         Effect.map((items) => Array.from(items)),
@@ -792,7 +789,7 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
           relationshipToParent: parent === null ? null : "subagent",
           rootThreadId: ThreadId.make(parent ?? id),
         },
-      }) as unknown as OrchestrationV2ThreadShell;
+      }) as unknown as ExecutionThreadShell;
     const threads = [
       shell("parent", null, null),
       shell("idle", "parent", null),
@@ -806,7 +803,7 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
       readonly omitIdleSubagents?: boolean;
       readonly omitOlderSettled?: boolean;
     }) =>
-      subscribeOrchestrationV2Shell(input).pipe(
+      subscribeExecutionShell(input).pipe(
         Effect.flatMap((stream) => stream.pipe(Stream.take(1), Stream.runCollect)),
         Effect.map(([item]) => (item?.kind === "snapshot" ? item.snapshot : null)),
         Effect.provideService(ProjectionStoreV2, {
@@ -1839,7 +1836,7 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
       archivedAt: null,
       worktreePath,
       branch: "t3/reply-ok",
-    } as unknown as OrchestrationV2ThreadShell;
+    } as unknown as ExecutionThreadShell;
     const project = {
       id: projectId,
       title: "proj",
@@ -2171,10 +2168,10 @@ it.effect.each([
         const items: ReadonlyArray<unknown> =
           scope === "thread"
             ? yield* Stream.runCollect(
-                yield* subscribeOrchestrationV2Thread({ threadId, afterSequence: first!.sequence }),
+                yield* subscribeExecutionThread({ threadId, afterSequence: first!.sequence }),
               )
             : yield* Stream.runCollect(
-                yield* subscribeOrchestrationV2Shell({
+                yield* subscribeExecutionShell({
                   afterSequence: first!.sequence,
                   ...(httpSnapshotFallback ? { httpSnapshotFallback: true as const } : {}),
                 }),
@@ -2244,8 +2241,8 @@ it.effect.each(["thread", "shell"] as const)(
       const subscription = Effect.gen(function* () {
         const stream =
           scope === "thread"
-            ? yield* subscribeOrchestrationV2Thread({ threadId, afterSequence: first!.sequence })
-            : yield* subscribeOrchestrationV2Shell({ afterSequence: first!.sequence });
+            ? yield* subscribeExecutionThread({ threadId, afterSequence: first!.sequence })
+            : yield* subscribeExecutionShell({ afterSequence: first!.sequence });
         return stream;
       }).pipe(
         Effect.provideService(Statement.CurrentTransformer, gateReplayRead),
@@ -2336,12 +2333,12 @@ it.effect.each([
       } satisfies OrchestrationProjectShell;
       const subscription = Effect.gen(function* () {
         if (scope === "thread") {
-          return yield* subscribeOrchestrationV2Thread({
+          return yield* subscribeExecutionThread({
             threadId,
             afterSequence: last!.sequence,
           }).pipe(Effect.as([]));
         }
-        const stream = yield* subscribeOrchestrationV2Shell({
+        const stream = yield* subscribeExecutionShell({
           afterSequence: last!.sequence,
           requestCompletionMarker: true,
           ...(knowsIdentities

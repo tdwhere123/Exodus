@@ -16,7 +16,7 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import { VcsProcessExitError } from "@exodus/contracts/workspace";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -737,7 +737,7 @@ it.effect.each([3, 4])(
               runtimeRequests: [],
               turnItems: [],
               attempts: [],
-            } as unknown as OrchestrationV2ThreadProjection),
+            } as unknown as ExecutionThreadProjection),
           dispatch: () =>
             Ref.update(events, (entries) => [...entries, "dispatch"]).pipe(Effect.as({} as never)),
         },
@@ -817,7 +817,7 @@ it.effect.each(["turnCompleted", "steerDeclined"] as const)(
                   creationSource: "web",
                 },
               ],
-            } as unknown as OrchestrationV2ThreadProjection),
+            } as unknown as ExecutionThreadProjection),
           dispatch: (command) =>
             Effect.gen(function* () {
               const unreadSteer = yield* Effect.serviceOption(ReturnUnreadSteer);

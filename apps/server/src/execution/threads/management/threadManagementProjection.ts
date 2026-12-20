@@ -1,14 +1,14 @@
 import type {
-  OrchestrationV2Run,
-  OrchestrationV2ShellThreadStatus,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadShell,
-  OrchestrationV2TurnItem,
+  ExecutionRun,
+  ExecutionShellThreadStatus,
+  ExecutionThreadProjection,
+  ExecutionThreadShell,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
-import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+import { backgroundWorkHoldsCompletion } from "@exodus/shared/executionPendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 
-export const LIVE_LISTED_THREAD_STATUSES: ReadonlySet<OrchestrationV2ShellThreadStatus> = new Set([
+export const LIVE_LISTED_THREAD_STATUSES: ReadonlySet<ExecutionShellThreadStatus> = new Set([
   "queued",
   "preparing",
   "starting",
@@ -16,9 +16,7 @@ export const LIVE_LISTED_THREAD_STATUSES: ReadonlySet<OrchestrationV2ShellThread
   "waiting",
 ]);
 
-export function listedShellStatus(
-  shell: OrchestrationV2ThreadShell,
-): OrchestrationV2ShellThreadStatus {
+export function listedShellStatus(shell: ExecutionThreadShell): ExecutionShellThreadStatus {
   if (shell.activityRunStatus != null) return shell.activityRunStatus;
   if (shell.status === "failed") return shell.status;
   return backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? [])
@@ -26,15 +24,13 @@ export function listedShellStatus(
     : shell.status;
 }
 
-export function threadIsSettled(
-  thread: Pick<OrchestrationV2ThreadShell, "settledOverride">,
-): boolean {
+export function threadIsSettled(thread: Pick<ExecutionThreadShell, "settledOverride">): boolean {
   return thread.settledOverride === "settled";
 }
 
 export function shellIsSnoozed(
   thread: Pick<
-    OrchestrationV2ThreadShell,
+    ExecutionThreadShell,
     "snoozedUntil" | "snoozedAt" | "latestRunCompletedAt" | "status" | "pendingRuntimeRequest"
   >,
   nowMs: number,
@@ -60,7 +56,7 @@ export function shellIsSnoozed(
   );
 }
 
-export function isHumanRuntimeRequestItem(item: OrchestrationV2TurnItem): boolean {
+export function isHumanRuntimeRequestItem(item: ExecutionTurnItem): boolean {
   return (
     item.type === "user_input_request" ||
     item.type === "approval_request" ||
@@ -73,22 +69,22 @@ export const ACTIVE_RUN_STATUSES = [
   "starting",
   "running",
   "waiting",
-] as const satisfies ReadonlyArray<OrchestrationV2Run["status"]>;
+] as const satisfies ReadonlyArray<ExecutionRun["status"]>;
 
-function isActiveRun(run: OrchestrationV2Run): boolean {
-  return (ACTIVE_RUN_STATUSES as ReadonlyArray<OrchestrationV2Run["status"]>).includes(run.status);
+function isActiveRun(run: ExecutionRun): boolean {
+  return (ACTIVE_RUN_STATUSES as ReadonlyArray<ExecutionRun["status"]>).includes(run.status);
 }
 
 export function latestRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs">,
-): OrchestrationV2Run | undefined {
+  projection: Pick<ExecutionThreadProjection, "runs">,
+): ExecutionRun | undefined {
   return projection.runs.toSorted((left, right) => right.ordinal - left.ordinal)[0];
 }
 
 export function latestRestartContinuation(
-  runs: ReadonlyArray<OrchestrationV2Run>,
-  run: OrchestrationV2Run,
-): OrchestrationV2Run {
+  runs: ReadonlyArray<ExecutionRun>,
+  run: ExecutionRun,
+): ExecutionRun {
   let current = run;
   for (let hops = 0; hops < runs.length; hops++) {
     const next = runs.find((candidate) => candidate.restartContinuationOfRunId === current.id);
@@ -99,16 +95,16 @@ export function latestRestartContinuation(
 }
 
 export function latestActiveRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs">,
-): OrchestrationV2Run | undefined {
+  projection: Pick<ExecutionThreadProjection, "runs">,
+): ExecutionRun | undefined {
   return projection.runs
     .filter(isActiveRun)
     .toSorted((left, right) => right.ordinal - left.ordinal)[0];
 }
 
 export function latestSteerableRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "providerTurns">,
-): OrchestrationV2Run | undefined {
+  projection: Pick<ExecutionThreadProjection, "runs" | "providerTurns">,
+): ExecutionRun | undefined {
   return projection.runs
     .filter(
       (run) =>

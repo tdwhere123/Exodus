@@ -1,4 +1,4 @@
-import { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import { ExecutionTurnItem } from "@exodus/contracts/execution";
 import { RunId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -29,9 +29,9 @@ export interface TimelinePositionsShape {
     readonly keepExisting?: boolean;
   }) => Effect.Effect<number, TurnItemPositionStoreError>;
   readonly normalize: (
-    item: OrchestrationV2TurnItem,
+    item: ExecutionTurnItem,
     runOrdinal?: number,
-  ) => Effect.Effect<OrchestrationV2TurnItem, TurnItemPositionStoreError>;
+  ) => Effect.Effect<ExecutionTurnItem, TurnItemPositionStoreError>;
 }
 
 export class TimelinePositions extends Context.Service<TimelinePositions, TimelinePositionsShape>()(

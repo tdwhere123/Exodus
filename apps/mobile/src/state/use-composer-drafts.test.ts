@@ -12,7 +12,7 @@ import { createEnvironmentThreadShellAtoms } from "../legacy-ade/threadShell";
 import {
   v2ShellSnapshot,
   v2ThreadShell,
-} from "../../../../packages/client-runtime/test/testkit/orchestrationV2TestFixtures";
+} from "../../../../packages/client-runtime/test/testkit/executionTestFixtures";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { afterEach, describe, expect, it } from "@effect/vitest";
@@ -27,8 +27,8 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { ComposerContextId } from "@exodus/contracts/content";
 import type {
-  OrchestrationV2ThreadShell,
-  OrchestrationV2ShellSnapshot,
+  ExecutionThreadShell,
+  ExecutionShellSnapshot,
   ModelSelection,
 } from "@exodus/contracts/execution";
 import { onTestFinished, vi } from "vite-plus/test";
@@ -367,7 +367,7 @@ function modelReconciliationHarness(
     for (let task = tasks.shift(); task !== undefined; task = tasks.shift()) task();
   };
   const selectedThreadId = ThreadId.make("another-selected-thread");
-  const initialSnapshot: OrchestrationV2ShellSnapshot = {
+  const initialSnapshot: ExecutionShellSnapshot = {
     ...v2ShellSnapshot,
     threads: [
       { ...v2ThreadShell, id: threadId },
@@ -423,7 +423,7 @@ function modelReconciliationHarness(
       registry.set(shellStateAtom, { ...registry.get(shellStateAtom), status });
       flush();
     },
-    update(changes: Partial<OrchestrationV2ThreadShell>, status?: EnvironmentShellStatus) {
+    update(changes: Partial<ExecutionThreadShell>, status?: EnvironmentShellStatus) {
       const state = registry.get(shellStateAtom);
       const snapshot = Option.getOrThrow(state.snapshot);
       registry.set(shellStateAtom, {

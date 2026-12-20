@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   deriveSubagentElapsedMs,
   formatDuration,
-} from "../../../src/orchestration/v2/orchestrationTiming.ts";
+} from "../../src/execution/orchestrationTiming.ts";
 
 describe("formatDuration", () => {
   it.each([

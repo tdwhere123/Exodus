@@ -4,8 +4,8 @@
  * for the server execution engine.
  */
 import type {
-  OrchestrationV2ProviderCapabilities,
-  OrchestrationV2ProviderSession,
+  ExecutionProviderCapabilities,
+  ExecutionProviderSession,
 } from "@exodus/contracts/execution";
 import {
   EnvironmentId,
@@ -234,7 +234,7 @@ export const openAgentRuntimeSession = Effect.fn("AgentRuntimeBridge.openSession
     readonly runtimeDriver: AgentRuntimeDriver;
     readonly openInput: ProviderAdapterV2OpenSessionInput;
     readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-    readonly capabilities?: OrchestrationV2ProviderCapabilities;
+    readonly capabilities?: ExecutionProviderCapabilities;
   }): Effect.fn.Return<ProviderAdapterV2SessionRuntime, ProviderAdapterV2Error, Scope.Scope> {
     const { driver, instanceId, idAllocator, openInput } = input;
     const outerScope = yield* Effect.scope;
@@ -250,7 +250,7 @@ export const openAgentRuntimeSession = Effect.fn("AgentRuntimeBridge.openSession
     >();
     const emit: EmitEvent = (ev) => Queue.offer(events, ev).pipe(Effect.asVoid);
     const now = yield* DateTime.now;
-    const initial: OrchestrationV2ProviderSession = {
+    const initial: ExecutionProviderSession = {
       id: openInput.providerSessionId,
       driver,
       providerInstanceId: instanceId,

@@ -24,12 +24,12 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2Run,
-  OrchestrationV2AppThread,
-  OrchestrationV2Command,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ShellSnapshot,
-  OrchestrationV2ThreadShell,
+  ExecutionRun,
+  ExecutionAppThread,
+  ExecutionCommand,
+  ExecutionDomainEvent,
+  ExecutionShellSnapshot,
+  ExecutionThreadShell,
 } from "@exodus/contracts/execution";
 import { applyServerSettingsPatch } from "@exodus/shared/serverSettings";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -65,7 +65,7 @@ function at(offsetMs: number): DateTime.Utc {
   return DateTime.makeUnsafe(NOW_MS + offsetMs);
 }
 
-type SettlementShell = OrchestrationV2ThreadShell &
+type SettlementShell = ExecutionThreadShell &
   Pick<ProjectionStore.ProjectionSettlementCandidate, "latestUserAuthoredMessageAt">;
 
 function shell(overrides: Partial<SettlementShell> = {}): SettlementShell {
@@ -463,7 +463,7 @@ describe("autoSettlementSettingsKey", () => {
   });
 });
 
-type AutoSettleCommand = Extract<OrchestrationV2Command, { readonly type: "thread.auto-settle" }>;
+type AutoSettleCommand = Extract<ExecutionCommand, { readonly type: "thread.auto-settle" }>;
 
 const testCrypto = SecureRandom.make((size) => new Uint8Array(size).fill(1));
 
@@ -494,7 +494,7 @@ function makeThread(id: string, overrides: Partial<SettlementShell> = {}): Settl
   });
 }
 
-type SettlementSnapshot = Omit<OrchestrationV2ShellSnapshot, "threads"> & {
+type SettlementSnapshot = Omit<ExecutionShellSnapshot, "threads"> & {
   readonly threads: ReadonlyArray<SettlementShell>;
 };
 
@@ -571,7 +571,7 @@ interface HarnessOptions {
   ) => Effect.Effect<void>;
   readonly onCloseIdle?: () => Effect.Effect<void>;
   readonly hasActiveSubprocess?: (input: { readonly threadId: string }) => Effect.Effect<boolean>;
-  readonly currentThreads?: ReadonlyArray<OrchestrationV2AppThread>;
+  readonly currentThreads?: ReadonlyArray<ExecutionAppThread>;
   readonly projections?: ProjectionStore.ProjectionStoreV2Shape;
 }
 
@@ -599,7 +599,7 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
   >([]);
   const summaryRecovery = yield* Ref.make<ReadonlyArray<boolean | undefined>>([]);
   const invalidatedCwds = yield* Ref.make<ReadonlyArray<string>>([]);
-  const domainEvents = yield* PubSub.unbounded<OrchestrationV2DomainEvent>();
+  const domainEvents = yield* PubSub.unbounded<ExecutionDomainEvent>();
   const observedEvents = yield* Queue.unbounded<EventId>();
   const closedIdle = yield* Queue.unbounded<{ readonly threadId: string }>();
   const scriptRuns =
@@ -775,7 +775,7 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
     closedIdle,
     scriptRuns,
     observedEvents,
-    publishEvent: (event: OrchestrationV2DomainEvent) => PubSub.publish(domainEvents, event),
+    publishEvent: (event: ExecutionDomainEvent) => PubSub.publish(domainEvents, event),
     updateSettings,
     publishRefresh: PubSub.publish(pullRequestRefreshes, 1),
     publishMerge: PubSub.publish(mergedPullRequests, {
@@ -808,9 +808,9 @@ const projectionStoreSql = ProjectionStore.layer.pipe(
 
 const appThread = (
   id: string,
-  settledOverride: OrchestrationV2AppThread["settledOverride"],
+  settledOverride: ExecutionAppThread["settledOverride"],
   worktreePath: string | null = null,
-): OrchestrationV2AppThread => {
+): ExecutionAppThread => {
   const threadId = ThreadId.make(id);
   return {
     createdBy: "user",
@@ -836,7 +836,7 @@ const appThread = (
     deletedAt: null,
   };
 };
-const settledEvent = (thread: OrchestrationV2AppThread): OrchestrationV2DomainEvent => ({
+const settledEvent = (thread: ExecutionAppThread): ExecutionDomainEvent => ({
   type: "thread.settled",
   id: EventId.make(`event:settled:${thread.id}`),
   threadId: thread.id,
@@ -1073,7 +1073,7 @@ describe("ThreadSettlementServiceV2 worker", () => {
         yield* TestClock.setTime(Date.parse(NOW));
         const store = yield* ProjectionStore.ProjectionStoreV2;
         const parent = appThread("subagent-parent", "settled");
-        const child = (id: string, overrides: Partial<OrchestrationV2AppThread> = {}) => ({
+        const child = (id: string, overrides: Partial<ExecutionAppThread> = {}) => ({
           ...appThread(id, null),
           branch: "feature",
           lineage: {
@@ -1104,7 +1104,7 @@ describe("ThreadSettlementServiceV2 worker", () => {
             payload: thread,
           });
         }
-        const run = (threadId: ThreadId, status: "running" | "completed"): OrchestrationV2Run => ({
+        const run = (threadId: ThreadId, status: "running" | "completed"): ExecutionRun => ({
           id: RunId.make(`run:${threadId}`),
           threadId,
           ordinal: 1,
@@ -1160,7 +1160,7 @@ describe("ThreadSettlementServiceV2 worker", () => {
             expect(command.snapshotAt).toEqual(DateTime.makeUnsafe(NOW));
             expect(command.settledAt).toBeUndefined();
           }
-          const finished: OrchestrationV2DomainEvent = {
+          const finished: ExecutionDomainEvent = {
             type: "run.updated",
             id: EventId.make("busy:completed"),
             threadId: busy.id,
@@ -1339,7 +1339,7 @@ describe("ThreadSettlementServiceV2 worker", () => {
 
           for (const [i, thread] of parents.entries()) {
             const type = (["thread.settled", "thread.archived", "thread.deleted"] as const)[i % 3]!;
-            const event: OrchestrationV2DomainEvent = {
+            const event: ExecutionDomainEvent = {
               type,
               id: EventId.make(`bulk:${thread.id}`),
               threadId: thread.id,
@@ -1670,7 +1670,7 @@ describe("ThreadSettlementServiceV2 worker", () => {
           ),
         onDispatch: () => Deferred.succeed(settled, undefined),
       });
-      const backgroundEnded = (threadId: ThreadId): OrchestrationV2DomainEvent => ({
+      const backgroundEnded = (threadId: ThreadId): ExecutionDomainEvent => ({
         type: "run.background-work-cancelled",
         id: EventId.make(`event:background-ended:${threadId}`),
         threadId,
@@ -1744,7 +1744,7 @@ describe("ThreadSettlementServiceV2 worker", () => {
       });
       const at = DateTime.makeUnsafe(NOW);
       const runId = RunId.make("run:shell-merged");
-      const runEnded: OrchestrationV2DomainEvent = {
+      const runEnded: ExecutionDomainEvent = {
         type: "run.background-work-cancelled",
         id: EventId.make("event:shell-merged:run-ended"),
         threadId: thread.id,

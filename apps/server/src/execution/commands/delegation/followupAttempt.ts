@@ -1,11 +1,8 @@
-import type {
-  OrchestrationV2Command,
-  OrchestrationV2DomainEvent,
-} from "@exodus/contracts/execution";
+import type { ExecutionCommand, ExecutionDomainEvent } from "@exodus/contracts/execution";
 
 export function pendingFollowupAttempt(
-  pending: ReadonlyArray<OrchestrationV2DomainEvent>,
-  messageId: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>["messageId"],
+  pending: ReadonlyArray<ExecutionDomainEvent>,
+  messageId: Extract<ExecutionCommand, { readonly type: "message.dispatch" }>["messageId"],
 ) {
   const message = pending
     .flatMap((event) =>

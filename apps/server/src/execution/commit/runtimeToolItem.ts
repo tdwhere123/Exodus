@@ -1,5 +1,5 @@
 // Compatibility materialization for timeline readers, owned by the Run commit boundary.
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import type {
   NodeId,
   TurnItemId,
@@ -37,7 +37,7 @@ export function buildToolTurnItem(input: {
   readonly outputText?: string | undefined;
   readonly structuredOutput?: unknown;
   readonly details?: unknown;
-}): OrchestrationV2TurnItem {
+}): ExecutionTurnItem {
   const base = {
     id: input.itemId,
     threadId: input.threadId,

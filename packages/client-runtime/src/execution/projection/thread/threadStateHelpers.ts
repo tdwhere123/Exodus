@@ -1,8 +1,8 @@
 import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2ThreadDetailSnapshot,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
+  isExecutionWorkActive,
+  type ExecutionThreadDetailSnapshot,
+  type ExecutionThreadProjection,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { ThreadId as ThreadIdType } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
@@ -13,7 +13,7 @@ import { EMPTY_THREAD_HISTORY_META, type ThreadHistoryMeta } from "./threadHisto
 import { type EnvironmentThreadState, type EnvironmentThreadStatus } from "../threadState.ts";
 
 export function statusWithoutLiveData(
-  data: Option.Option<OrchestrationV2ThreadProjection>,
+  data: Option.Option<ExecutionThreadProjection>,
 ): EnvironmentThreadStatus {
   return Option.isSome(data) ? "cached" : "empty";
 }
@@ -37,7 +37,7 @@ export function formatHistoryError(error: unknown): string {
 
 // Steers join a running turn; every other user message opens one. The timeline shows every
 // notification as a response boundary, whether it opened its run or arrived mid-run.
-export function startsTurn(item: OrchestrationV2TurnItem): boolean {
+export function startsTurn(item: ExecutionTurnItem): boolean {
   return (
     item.type === "notification" ||
     (item.type === "user_message" &&
@@ -47,7 +47,7 @@ export function startsTurn(item: OrchestrationV2TurnItem): boolean {
 }
 
 export function historyMetaFromSnapshot(
-  snapshot: OrchestrationV2ThreadDetailSnapshot,
+  snapshot: ExecutionThreadDetailSnapshot,
 ): ThreadHistoryMeta {
   return {
     ...EMPTY_THREAD_HISTORY_META,
@@ -59,9 +59,9 @@ export function historyMetaFromSnapshot(
 
 export function snapshotToPersist(
   snapshotSequence: number,
-  projection: OrchestrationV2ThreadProjection,
+  projection: ExecutionThreadProjection,
   history: ThreadHistoryMeta,
-): OrchestrationV2ThreadDetailSnapshot {
+): ExecutionThreadDetailSnapshot {
   return {
     snapshotSequence,
     projection,
@@ -72,7 +72,7 @@ export function snapshotToPersist(
 }
 
 export function shouldPersistThread(
-  thread: OrchestrationV2ThreadProjection,
+  thread: ExecutionThreadProjection,
   history: ThreadHistoryMeta,
 ): boolean {
   // After the user loads older pages the in-memory timeline can grow large.
@@ -89,13 +89,13 @@ export function shouldPersistThread(
 // and inherited rows belong to another thread.
 export function settleTurnItems(
   threadId: ThreadIdType,
-  projection: OrchestrationV2ThreadProjection,
-  settled: ReadonlyMap<string, OrchestrationV2TurnItem>,
-): OrchestrationV2ThreadProjection {
+  projection: ExecutionThreadProjection,
+  settled: ReadonlyMap<string, ExecutionTurnItem>,
+): ExecutionThreadProjection {
   let changed = false;
-  const settle = (item: OrchestrationV2TurnItem, id: string) => {
+  const settle = (item: ExecutionTurnItem, id: string) => {
     const server = settled.get(id);
-    if (server === undefined || !isOrchestrationV2WorkActive(item.status)) return item;
+    if (server === undefined || !isExecutionWorkActive(item.status)) return item;
     changed = true;
     return server;
   };
@@ -120,7 +120,7 @@ export interface ThreadResumeCache {
 
 export function matchesThreadSnapshot(
   current: ThreadResumeSnapshot,
-  projection: OrchestrationV2ThreadProjection | null,
+  projection: ExecutionThreadProjection | null,
   sequence: number,
   history: Pick<ThreadHistoryMeta, "historyCursor" | "hasMoreHistory" | "latestLocalTurnOrdinal">,
 ): boolean {
@@ -147,9 +147,7 @@ export function cachedThreadState(value: EnvironmentThreadState): EnvironmentThr
   };
 }
 
-export function hasMissingPendingQuestionCard(
-  projection: OrchestrationV2ThreadProjection,
-): boolean {
+export function hasMissingPendingQuestionCard(projection: ExecutionThreadProjection): boolean {
   const pending = new Set(
     projection.runtimeRequests
       .filter((request) => request.kind === "user_input" && request.status === "pending")

@@ -13,11 +13,11 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2ContextTransfer,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
-  OrchestrationV2TurnItem,
+  ExecutionAppThread,
+  ExecutionContextTransfer,
+  ExecutionDomainEvent,
+  ExecutionRun,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -37,7 +37,7 @@ const instanceId = ProviderInstanceId.make("pi");
 const driver = ProviderDriverKind.make("pi");
 const now = DateTime.makeUnsafe("2026-08-01T12:00:00.000Z");
 
-const baseThread: OrchestrationV2AppThread = {
+const baseThread: ExecutionAppThread = {
   createdBy: "user",
   creationSource: "web",
   id: sourceThreadId,
@@ -85,7 +85,7 @@ function makeIdAllocator() {
 describe("commands/contextTransfer & recordCommands", () => {
   it.effect("dispatches thread fork, merge-back supersession, and notification fallback", () =>
     Effect.gen(function* () {
-      const sourceRun: OrchestrationV2Run = {
+      const sourceRun: ExecutionRun = {
         id: RunId.make("run:source"),
         threadId: sourceThreadId,
         ordinal: 1,
@@ -102,7 +102,7 @@ describe("commands/contextTransfer & recordCommands", () => {
         checkpointId: "cp:source" as never,
         contextHandoffId: null,
       };
-      const forkThread: OrchestrationV2AppThread = {
+      const forkThread: ExecutionAppThread = {
         ...baseThread,
         id: targetThreadId,
         title: "Forked thread",
@@ -113,7 +113,7 @@ describe("commands/contextTransfer & recordCommands", () => {
         },
         forkedFrom: { type: "run", threadId: sourceThreadId, runId: sourceRun.id },
       };
-      const forkTransfer: OrchestrationV2ContextTransfer = {
+      const forkTransfer: ExecutionContextTransfer = {
         id: ContextTransferId.make("transfer:fork-base"),
         type: "fork",
         sourceThreadId,
@@ -131,7 +131,7 @@ describe("commands/contextTransfer & recordCommands", () => {
         updatedAt: now,
         consumedAt: now,
       };
-      const priorMergeBack: OrchestrationV2ContextTransfer = {
+      const priorMergeBack: ExecutionContextTransfer = {
         ...forkTransfer,
         id: ContextTransferId.make("transfer:mb-old"),
         type: "merge_back",
@@ -141,7 +141,7 @@ describe("commands/contextTransfer & recordCommands", () => {
         consumedAt: null,
       };
 
-      const forkRun: OrchestrationV2Run = {
+      const forkRun: ExecutionRun = {
         ...sourceRun,
         id: RunId.make("run:fork-child"),
         threadId: targetThreadId,
@@ -205,7 +205,7 @@ describe("commands/contextTransfer & recordCommands", () => {
         acceptDelegatedCompletionDelivery: () => Effect.undefined,
       });
 
-      const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+      const events = yield* Ref.make<Array<ExecutionDomainEvent>>([]);
       yield* commands.dispatchThreadFork(
         {
           type: "thread.fork",
@@ -280,7 +280,7 @@ describe("commands/contextTransfer & recordCommands", () => {
     Effect.gen(function* () {
       const parentRunId = RunId.make("run:parent");
       const parentNodeId = NodeId.make("node:parent");
-      const parentRun: OrchestrationV2Run = {
+      const parentRun: ExecutionRun = {
         id: parentRunId,
         threadId: sourceThreadId,
         ordinal: 1,
@@ -297,7 +297,7 @@ describe("commands/contextTransfer & recordCommands", () => {
         checkpointId: null,
         contextHandoffId: null,
       };
-      const pendingLinkItem: OrchestrationV2TurnItem = {
+      const pendingLinkItem: ExecutionTurnItem = {
         id: TurnItemId.make("item:link-older"),
         threadId: sourceThreadId,
         runId: parentRunId,
@@ -369,7 +369,7 @@ describe("commands/contextTransfer & recordCommands", () => {
           }),
       });
 
-      const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+      const events = yield* Ref.make<Array<ExecutionDomainEvent>>([]);
       const effects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
 
       yield* records.dispatchCreatedThreadRecord(

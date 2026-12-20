@@ -27,7 +27,7 @@ import {
   TaskFolderError,
   type DeviceServiceState,
 } from "@exodus/contracts/workspace";
-import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
+import { EXECUTION_WS_METHODS } from "@exodus/contracts/execution";
 import {
   RpcScopeAuthorization,
   WS_DOMAIN_RPC_GROUPS,
@@ -523,7 +523,7 @@ it.effect("projectWorkspaceHandlers maps workspace entry, file, and browse error
 );
 
 it.effect(
-  "orchestrationHandlers, gitTerminalHandlers, collaborationHandlers, and systemDevicePreviewHandlers preserve domain error, auth, and scoping contracts",
+  "executionHandlers, gitTerminalHandlers, collaborationHandlers, and systemDevicePreviewHandlers preserve domain error, auth, and scoping contracts",
   () =>
     Effect.gen(function* () {
       const answeredSecrets: Array<string> = [];
@@ -577,7 +577,7 @@ it.effect(
 
       const subsetGroup = omitAllExcept([
         EXODUS_PERSONA_QUERY_METHODS.current,
-        ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot,
+        EXECUTION_WS_METHODS.getArchivedShellSnapshot,
         WS_METHODS.secretsAnswerRequest,
         WS_METHODS.deviceList,
       ]);
@@ -603,10 +603,10 @@ it.effect(
       }).pipe(Effect.flip);
       assert.deepEqual(personaMissing, { _tag: "internal_fault" });
 
-      const archivedSnapshotError = yield* reader[
-        ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot
-      ]({}).pipe(Effect.flip);
-      assert.equal(archivedSnapshotError._tag, "OrchestrationV2GetShellSnapshotError");
+      const archivedSnapshotError = yield* reader[EXECUTION_WS_METHODS.getArchivedShellSnapshot](
+        {},
+      ).pipe(Effect.flip);
+      assert.equal(archivedSnapshotError._tag, "ExecutionGetShellSnapshotError");
 
       yield* reader[WS_METHODS.deviceList]({ inspectOnly: true });
       yield* reader[WS_METHODS.deviceList]({});
@@ -695,7 +695,7 @@ it.effect("legacy wire title completion requires operate and reaches the typed w
         enqueueCommand: (effect) => effect,
       }),
     );
-    const method = ORCHESTRATION_V2_WS_METHODS.dispatchCommand;
+    const method = EXECUTION_WS_METHODS.dispatchCommand;
     const connect = (scopes: typeof testSession.scopes) =>
       RpcTest.makeClient(omitAllExcept([method])).pipe(
         Effect.provide(
@@ -739,7 +739,7 @@ it.effect("legacy wire organization dispatch requires operate and calls the type
         enqueueCommand: (effect) => effect,
       }),
     );
-    const method = ORCHESTRATION_V2_WS_METHODS.dispatchCommand;
+    const method = EXECUTION_WS_METHODS.dispatchCommand;
     const connect = (scopes: typeof testSession.scopes) =>
       RpcTest.makeClient(omitAllExcept([method])).pipe(
         Effect.provide(
@@ -782,7 +782,7 @@ it.effect("legacy wire thread retention requires operate and enters the typed wr
         enqueueCommand: (effect) => effect,
       }),
     );
-    const method = ORCHESTRATION_V2_WS_METHODS.dispatchCommand;
+    const method = EXECUTION_WS_METHODS.dispatchCommand;
     const connect = (scopes: typeof testSession.scopes) =>
       RpcTest.makeClient(omitAllExcept([method])).pipe(
         Effect.provide(

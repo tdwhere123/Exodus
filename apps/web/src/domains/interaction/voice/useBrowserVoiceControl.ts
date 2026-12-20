@@ -5,7 +5,7 @@ import {
 } from "@exodus/client-runtime/content";
 import { AuthSettingsWriteScope } from "@exodus/contracts/access";
 import type { SpeechTranscriptionOptions } from "@exodus/contracts/content";
-import type { OrchestrationV2QueuePause } from "@exodus/contracts/execution";
+import type { ExecutionQueuePause } from "@exodus/contracts/execution";
 import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react";
@@ -90,7 +90,7 @@ export function useBrowserVoiceControl(input: {
   readonly conversationId: ConversationId | null;
   readonly store: InteractionTargetStore;
   readonly voiceScope: VoiceRunScope | null;
-  readonly voicePause: OrchestrationV2QueuePause | null;
+  readonly voicePause: ExecutionQueuePause | null;
   readonly onTranscriptInserted?: (() => void) | undefined;
 }): BrowserVoiceControl {
   const gt = useGT();

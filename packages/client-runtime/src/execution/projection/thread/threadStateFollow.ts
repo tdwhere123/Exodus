@@ -1,8 +1,8 @@
 import {
-  ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2ThreadDetailSnapshot,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadStreamItem,
+  EXECUTION_WS_METHODS,
+  type ExecutionThreadDetailSnapshot,
+  type ExecutionThreadProjection,
+  type ExecutionThreadStreamItem,
 } from "@exodus/contracts/execution";
 import type {
   EnvironmentId as EnvironmentIdType,
@@ -53,11 +53,11 @@ export interface ThreadFollowContext {
   readonly startAttempt: Effect.Effect<unknown>;
   readonly streamAttempt: { current: unknown };
   readonly receiveItems: (
-    received: ReadonlyArray<readonly [input: unknown, item: OrchestrationV2ThreadStreamItem]>,
+    received: ReadonlyArray<readonly [input: unknown, item: ExecutionThreadStreamItem]>,
   ) => Effect.Effect<unknown>;
   readonly setThread: (
-    thread: OrchestrationV2ThreadProjection,
-    snapshot: OrchestrationV2ThreadDetailSnapshot,
+    thread: ExecutionThreadProjection,
+    snapshot: ExecutionThreadDetailSnapshot,
   ) => Effect.Effect<unknown>;
   readonly setAbsent: Effect.Effect<unknown>;
   readonly remember: Effect.Effect<void>;
@@ -137,7 +137,7 @@ export const followEnvironmentThread = Effect.fn("EnvironmentThreadState.follow"
     EnvironmentSupervisor.EnvironmentSupervisor
   > =>
     subscribeDynamicWithInput(
-      ORCHESTRATION_V2_WS_METHODS.subscribeThread,
+      EXECUTION_WS_METHODS.subscribeThread,
       Effect.fn("EnvironmentThreadState.makeSubscribeInput")(function* (session) {
         yield* startAttempt;
         let current = yield* SubscriptionRef.get(state);

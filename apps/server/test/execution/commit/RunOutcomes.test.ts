@@ -8,9 +8,9 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
+  ExecutionAppThread,
+  ExecutionDomainEvent,
+  ExecutionRun,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -42,7 +42,7 @@ describe("EventSink run outcomes", () => {
   const childId = ThreadId.make("thread:metrics:sink:child");
   const provider = ProviderInstanceId.make("p-sink");
   const now = at("2026-10-19T12:00:00.000Z");
-  const thread = (id: ThreadId, lineage: OrchestrationV2AppThread["lineage"]) =>
+  const thread = (id: ThreadId, lineage: ExecutionAppThread["lineage"]) =>
     ({
       type: "thread.created",
       id: EventId.make(`event:${id}:created`),
@@ -71,9 +71,9 @@ describe("EventSink run outcomes", () => {
         lastVisitedAt: null,
         deletedAt: null,
       },
-    }) satisfies OrchestrationV2DomainEvent;
+    }) satisfies ExecutionDomainEvent;
   const runId = RunId.make("run:metrics:sink:child");
-  const run = (status: OrchestrationV2Run["status"]): OrchestrationV2Run => ({
+  const run = (status: ExecutionRun["status"]): ExecutionRun => ({
     id: runId,
     threadId: childId,
     ordinal: 1,
@@ -91,7 +91,7 @@ describe("EventSink run outcomes", () => {
     checkpointId: null,
     contextHandoffId: null,
   });
-  const runEvent = (type: "run.created" | "run.updated", status: OrchestrationV2Run["status"]) =>
+  const runEvent = (type: "run.created" | "run.updated", status: ExecutionRun["status"]) =>
     ({
       type,
       id: EventId.make(`event:${runId}:${status}`),
@@ -99,7 +99,7 @@ describe("EventSink run outcomes", () => {
       runId,
       occurredAt: now,
       payload: run(status),
-    }) satisfies OrchestrationV2DomainEvent;
+    }) satisfies ExecutionDomainEvent;
 
   it.effect("counts only the committed terminal transition after a failed batch", () =>
     Effect.gen(function* () {

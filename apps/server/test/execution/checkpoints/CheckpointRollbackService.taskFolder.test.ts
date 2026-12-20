@@ -15,7 +15,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -64,7 +64,7 @@ interface Options {
 
 /** What the test supplies before the layer is built; the last commit's events land in `committed`. */
 interface State extends TaskFoldersTestState {
-  readonly committed: Array<OrchestrationV2DomainEvent>;
+  readonly committed: Array<ExecutionDomainEvent>;
 }
 
 const layerFor = (state: State, options: Options) => {
@@ -122,12 +122,12 @@ const layerFor = (state: State, options: Options) => {
     EventSink.EventSinkV2,
     Effect.gen(function* () {
       const store = yield* ProjectionStore.ProjectionStoreV2;
-      const record = (events: ReadonlyArray<OrchestrationV2DomainEvent>) =>
+      const record = (events: ReadonlyArray<ExecutionDomainEvent>) =>
         Effect.forEach(events, (event) => store.apply(event), { discard: true }).pipe(
           Effect.andThen(Effect.sync(() => committed.splice(0, committed.length, ...events))),
           Effect.orDie,
         );
-      type Written = { readonly events: ReadonlyArray<OrchestrationV2DomainEvent> };
+      type Written = { readonly events: ReadonlyArray<ExecutionDomainEvent> };
       return {
         commitCommand: (input: Written) =>
           record(input.events).pipe(Effect.as({ committed: true })),
@@ -265,7 +265,7 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
     createdAt: now,
   });
   let sequence = 0;
-  type EventInput<Event = OrchestrationV2DomainEvent> = Event extends OrchestrationV2DomainEvent
+  type EventInput<Event = ExecutionDomainEvent> = Event extends ExecutionDomainEvent
     ? Omit<Event, "id" | "occurredAt" | "threadId">
     : never;
   const apply = (event: EventInput) =>
@@ -275,7 +275,7 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
         id: EventId.make(`event:rewind:${sequence++}`),
         threadId,
         occurredAt: now,
-      } as OrchestrationV2DomainEvent)
+      } as ExecutionDomainEvent)
       .pipe(Effect.orDie);
   yield* apply({
     type: "thread.created",

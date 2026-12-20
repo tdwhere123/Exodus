@@ -12,7 +12,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import type { ExecutionAppThread } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -95,7 +95,7 @@ const seedProject = Effect.fn("ProjectDeletionTest.seedProject")(function* (proj
 function nativeThreadCreated(projectId: ProjectId, threadId: ThreadId) {
   const createdAt = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
   const providerInstanceId = ProviderInstanceId.make("pi");
-  const payload: OrchestrationV2AppThread = {
+  const payload: ExecutionAppThread = {
     createdBy: "user",
     creationSource: "web",
     id: threadId,

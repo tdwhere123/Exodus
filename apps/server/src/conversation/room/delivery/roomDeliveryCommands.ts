@@ -8,7 +8,7 @@ import {
   type EntityVersion,
   type RoomId,
 } from "@exodus/contracts/protocol/identity";
-import { OrchestrationV2Command, ExplicitPiModelSelection } from "@exodus/contracts/execution";
+import { ExecutionCommand, ExplicitPiModelSelection } from "@exodus/contracts/execution";
 import {
   CancelRoomDeliveryPayload,
   RetryRoomDeliveryPayload,
@@ -249,7 +249,7 @@ type NativeRoomControl = Extract<
   BindingControlCommand,
   { readonly type: "queued-run.cancel" | "run.interrupt" }
 >;
-const decodeControl = Schema.decodeUnknownEffect(OrchestrationV2Command);
+const decodeControl = Schema.decodeUnknownEffect(ExecutionCommand);
 
 const nativeControlOutcome = Effect.fn("RoomDeliveryCommands.nativeControlOutcome")(function* ({
   commandId,

@@ -1,8 +1,8 @@
 import type {
   ModelSelection,
-  OrchestrationV2Actor,
-  OrchestrationV2CreationSource,
-  OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  ExecutionActor,
+  ExecutionCreationSource,
+  ExecutionThreadLaunchWorkspaceStrategy,
   ProviderInteractionMode,
   RuntimeMode,
 } from "@exodus/contracts/execution";
@@ -77,12 +77,12 @@ export interface ScheduledTask {
   readonly projectId: ProjectId;
   readonly threadId: ThreadId | null;
   readonly threadMode?: ScheduledTaskThreadMode | undefined;
-  readonly workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy;
+  readonly workspaceStrategy: ExecutionThreadLaunchWorkspaceStrategy;
   readonly modelSelection: ModelSelection;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
-  readonly createdBy: OrchestrationV2Actor;
-  readonly creationSource: OrchestrationV2CreationSource;
+  readonly createdBy: ExecutionActor;
+  readonly creationSource: ExecutionCreationSource;
   readonly createdAt: IsoDateTime;
   readonly updatedAt: IsoDateTime;
   readonly nextRunAt: IsoDateTime | null;
@@ -111,12 +111,12 @@ export interface ScheduledTaskUpsertInput {
   readonly threadId?: ThreadId | null | undefined;
   readonly unbindThread?: boolean | undefined;
   readonly threadMode?: ScheduledTaskThreadMode | undefined;
-  readonly workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy;
+  readonly workspaceStrategy: ExecutionThreadLaunchWorkspaceStrategy;
   readonly modelSelection: ModelSelection;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
-  readonly createdBy?: OrchestrationV2Actor | undefined;
-  readonly creationSource?: OrchestrationV2CreationSource | undefined;
+  readonly createdBy?: ExecutionActor | undefined;
+  readonly creationSource?: ExecutionCreationSource | undefined;
 }
 
 export function scheduledTaskThreadMode(

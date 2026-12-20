@@ -9,10 +9,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import {
-  ExecutionSnapshotId,
-  type OrchestrationV2ThreadProjection,
-} from "@exodus/contracts/execution";
+import { ExecutionSnapshotId, type ExecutionThreadProjection } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -63,13 +60,9 @@ const delegatedProjection = (
         },
       },
     ],
-  }) as unknown as OrchestrationV2ThreadProjection;
+  }) as unknown as ExecutionThreadProjection;
 
-function runDispatch(
-  projection: OrchestrationV2ThreadProjection,
-  commands: unknown[],
-  input = request,
-) {
+function runDispatch(projection: ExecutionThreadProjection, commands: unknown[], input = request) {
   return ProviderContinuationService.dispatchDelegatedCompletion(input).pipe(
     Effect.provide(
       Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -139,7 +132,7 @@ describe("ProviderContinuationService", () => {
         {
           ...base,
           messages: [{ id: delegatedMessageId }],
-        } as unknown as OrchestrationV2ThreadProjection,
+        } as unknown as ExecutionThreadProjection,
         commands,
       );
       assert.lengthOf(commands, 0);
@@ -162,7 +155,7 @@ describe("ProviderContinuationService", () => {
             delegatedCompletion: { parentRunId, generation: 1, taskIds: [] },
           },
         ],
-      } as unknown as OrchestrationV2ThreadProjection;
+      } as unknown as ExecutionThreadProjection;
       yield* runDispatch(recovered, commands);
       yield* runDispatch(recovered, commands);
       const [first, second] = commands as Array<{ commandId: CommandId; messageId: MessageId }>;
@@ -182,10 +175,7 @@ describe("ProviderContinuationService", () => {
       const subagents = [
         { id: NodeId.make("node-provider-continuation-first"), completionWake: "never" },
       ];
-      yield* runDispatch(
-        { ...base, subagents } as unknown as OrchestrationV2ThreadProjection,
-        commands,
-      );
+      yield* runDispatch({ ...base, subagents } as unknown as ExecutionThreadProjection, commands);
       assert.deepEqual(
         (commands[0] as { delegatedCompletion: { taskIds: string[] } }).delegatedCompletion.taskIds,
         ["node-provider-continuation-second"],
@@ -197,7 +187,7 @@ describe("ProviderContinuationService", () => {
             ...subagents,
             { id: NodeId.make("node-provider-continuation-second"), completionWake: "never" },
           ],
-        } as unknown as OrchestrationV2ThreadProjection,
+        } as unknown as ExecutionThreadProjection,
         commands,
       );
       assert.lengthOf(commands, 1);

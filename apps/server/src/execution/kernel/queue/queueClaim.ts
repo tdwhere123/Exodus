@@ -1,19 +1,19 @@
 import { CommandId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2Run,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2TurnItem,
+  ExecutionDomainEvent,
+  ExecutionThreadProjection,
+  ExecutionRun,
+  ExecutionConversationMessage,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type * as DateTime from "effect/DateTime";
 
 import { nextRunOrdinal } from "./queueOrder.ts";
 
 export function readQueuedRunClaim(
-  projection: OrchestrationV2ThreadProjection,
-  queuedRun: OrchestrationV2Run,
-  queuedMessage: OrchestrationV2ConversationMessage | undefined,
+  projection: ExecutionThreadProjection,
+  queuedRun: ExecutionRun,
+  queuedMessage: ExecutionConversationMessage | undefined,
 ) {
   // Move queued ordinals after runs that started while they waited to preserve transcript and checkpoint order.
   // Started runs have prompts; cancelled queued messages do not.
@@ -34,7 +34,7 @@ export function readQueuedRunClaim(
   const attempt = projection.attempts.find((candidate) => candidate.id === attemptId);
   // Unread steering and restart recovery retain a real item, including its transcript ordinal.
   const queuedTurnItem = projection.turnItems.find(
-    (candidate): candidate is Extract<OrchestrationV2TurnItem, { readonly type: "user_message" }> =>
+    (candidate): candidate is Extract<ExecutionTurnItem, { readonly type: "user_message" }> =>
       candidate.type === "user_message" &&
       candidate.runId === queuedRun.id &&
       candidate.messageId === queuedRun.userMessageId,
@@ -67,11 +67,11 @@ export function readQueuedRunClaim(
   };
 }
 
-type UserTurnItem = Extract<OrchestrationV2TurnItem, { readonly type: "user_message" }>;
+type UserTurnItem = Extract<ExecutionTurnItem, { readonly type: "user_message" }>;
 
 // Direct and queued starts materialize the same admitted message; the caller owns execution scope.
 export function userTurnItemForRun(
-  message: OrchestrationV2ConversationMessage,
+  message: ExecutionConversationMessage,
   scope: Pick<
     UserTurnItem,
     "id" | "runId" | "nodeId" | "providerThreadId" | "ordinal" | "inputIntent"
@@ -104,8 +104,8 @@ export function userTurnItemForRun(
 }
 
 function reservedMergeBack(
-  projection: Pick<OrchestrationV2ThreadProjection, "contextTransfers">,
-  run: OrchestrationV2Run,
+  projection: Pick<ExecutionThreadProjection, "contextTransfers">,
+  run: ExecutionRun,
 ) {
   return projection.contextTransfers.find(
     (candidate) =>
@@ -116,7 +116,7 @@ function reservedMergeBack(
 }
 
 function runScope(
-  run: Pick<OrchestrationV2Run, "id" | "threadId" | "providerInstanceId">,
+  run: Pick<ExecutionRun, "id" | "threadId" | "providerInstanceId">,
   now: DateTime.Utc,
 ) {
   return {
@@ -129,10 +129,10 @@ function runScope(
 
 /** Consume the reserved merge-back when the queued run actually starts. */
 export function mergeBackClaimEvents(
-  projection: Pick<OrchestrationV2ThreadProjection, "contextTransfers">,
-  queuedRun: OrchestrationV2Run,
+  projection: Pick<ExecutionThreadProjection, "contextTransfers">,
+  queuedRun: ExecutionRun,
   now: DateTime.Utc,
-): ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">> {
+): ReadonlyArray<Omit<ExecutionDomainEvent, "id">> {
   const contextHandoffId = queuedRun.contextHandoffId;
   const transfer = reservedMergeBack(projection, queuedRun);
   if (transfer === undefined || contextHandoffId === null) return [];
@@ -154,12 +154,12 @@ export function mergeBackClaimEvents(
 
 /** Unbind a reserved merge-back so cancel-before-claim can retry it. */
 export function mergeBackReleaseEvents(
-  projection: Pick<OrchestrationV2ThreadProjection, "contextTransfers" | "contextHandoffs">,
-  run: OrchestrationV2Run,
+  projection: Pick<ExecutionThreadProjection, "contextTransfers" | "contextHandoffs">,
+  run: ExecutionRun,
   now: DateTime.Utc,
-): ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">> {
+): ReadonlyArray<Omit<ExecutionDomainEvent, "id">> {
   const scope = runScope(run, now);
-  const events: Array<Omit<OrchestrationV2DomainEvent, "id">> = [];
+  const events: Array<Omit<ExecutionDomainEvent, "id">> = [];
   const transfer = reservedMergeBack(projection, run);
   if (transfer !== undefined) {
     events.push({
@@ -189,7 +189,7 @@ export function mergeBackReleaseEvents(
   return events;
 }
 
-export function runEventScope(run: OrchestrationV2Run, now: DateTime.Utc, threadId = run.threadId) {
+export function runEventScope(run: ExecutionRun, now: DateTime.Utc, threadId = run.threadId) {
   return {
     ...runScope(run, now),
     threadId,
@@ -199,16 +199,16 @@ export function runEventScope(run: OrchestrationV2Run, now: DateTime.Utc, thread
 
 export function queuedRunCancellationEvents(
   projection: Pick<
-    OrchestrationV2ThreadProjection,
+    ExecutionThreadProjection,
     "nodes" | "attempts" | "contextTransfers" | "contextHandoffs"
   >,
-  run: OrchestrationV2Run,
+  run: ExecutionRun,
   now: DateTime.Utc,
-): ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">> {
+): ReadonlyArray<Omit<ExecutionDomainEvent, "id">> {
   const rootNode = projection.nodes.find((node) => node.id === run.rootNodeId);
   const attempt = projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
   const scope = runEventScope(run, now);
-  const events: Array<Omit<OrchestrationV2DomainEvent, "id">> = [
+  const events: Array<Omit<ExecutionDomainEvent, "id">> = [
     {
       type: "run.updated",
       ...scope,

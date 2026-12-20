@@ -1,7 +1,7 @@
 import {
-  OrchestrationV2GetTurnItemResult,
-  OrchestrationV2ThreadHistoryPage,
-  OrchestrationV2ThreadStreamItem,
+  ExecutionGetTurnItemResult,
+  ExecutionThreadHistoryPage,
+  ExecutionThreadStreamItem,
 } from "@exodus/contracts/execution";
 import {
   PEER_LINK_THREAD_HISTORY_ROUTE,
@@ -48,25 +48,25 @@ export class PeerThreadRelay extends Context.Service<
     /** A snapshot of the thread, then its live items, until the client or the peer ends it. */
     readonly subscribe: (
       input: PeerLinkThreadInput,
-    ) => Stream.Stream<OrchestrationV2ThreadStreamItem, PeerLinkThreadReadError>;
+    ) => Stream.Stream<ExecutionThreadStreamItem, PeerLinkThreadReadError>;
     /** The turns before a snapshot's window, as the owner's client pages them. */
     readonly historyPage: (
       input: PeerLinkThreadHistoryInput,
-    ) => Effect.Effect<OrchestrationV2ThreadHistoryPage, PeerLinkThreadReadError>;
+    ) => Effect.Effect<ExecutionThreadHistoryPage, PeerLinkThreadReadError>;
     /** One item in full, for a row the reader opens. */
     readonly item: (
       input: PeerLinkThreadItemInput,
-    ) => Effect.Effect<OrchestrationV2GetTurnItemResult, PeerLinkThreadReadError>;
+    ) => Effect.Effect<ExecutionGetTurnItemResult, PeerLinkThreadReadError>;
   }
 >()("@exodus/server/host/connection/peer/PeerThreadRelay") {}
 
 const decodeStreamItem = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadStreamItem)),
+  Schema.fromJsonString(Schema.toCodecJson(ExecutionThreadStreamItem)),
 );
 const decodeHistoryPage = Schema.decodeUnknownEffect(
-  Schema.toCodecJson(OrchestrationV2ThreadHistoryPage),
+  Schema.toCodecJson(ExecutionThreadHistoryPage),
 );
-const decodeItem = Schema.decodeUnknownEffect(Schema.toCodecJson(OrchestrationV2GetTurnItemResult));
+const decodeItem = Schema.decodeUnknownEffect(Schema.toCodecJson(ExecutionGetTurnItemResult));
 const decodeRefusal = Schema.decodeUnknownOption(Schema.Struct({ error: Schema.String }));
 
 const unreachable = (label: string, cause?: unknown) =>

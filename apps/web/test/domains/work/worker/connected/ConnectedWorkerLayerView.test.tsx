@@ -1,8 +1,5 @@
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import type {
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2TurnItem,
-} from "@exodus/contracts/execution";
+import type { ExecutionRuntimeRequest, ExecutionTurnItem } from "@exodus/contracts/execution";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
   EntityVersion,
@@ -443,7 +440,7 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
       workItems: { [workId]: makeWorkerItem({ workItemId: workId, status: "running" }) },
       workAttempts: { [`att-${workId}`]: makeWorkerAttempt(workId) },
     };
-    const runtimeRequest: OrchestrationV2RuntimeRequest = {
+    const runtimeRequest: ExecutionRuntimeRequest = {
       id: rtReqId,
       nodeId: NodeId.make("node-1"),
       providerTurnId: null,
@@ -456,7 +453,7 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
       answers: { q1: "Keep current ordering." },
       answeredBy: { kind: "bot", botId: BOT_LIN },
     };
-    const turnItem: OrchestrationV2TurnItem = {
+    const turnItem: ExecutionTurnItem = {
       id: TurnItemId.make("item-q1"),
       threadId: ThreadId.make(`thread-${workId}`),
       nodeId: NodeId.make("node-1"),

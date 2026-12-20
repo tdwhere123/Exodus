@@ -1,5 +1,5 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
+import type { ExecutionShellSnapshot } from "@exodus/contracts/execution";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -11,7 +11,7 @@ export function createEnvironmentSnapshotAtom<E>(
   ) => Atom.Atom<AsyncResult.AsyncResult<EnvironmentShellState, E>>,
 ) {
   return Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get): OrchestrationV2ShellSnapshot | null =>
+    Atom.make((get): ExecutionShellSnapshot | null =>
       Option.match(AsyncResult.value(get(shellStateAtom(environmentId))), {
         onNone: () => null,
         onSome: (state) => Option.getOrNull(state.snapshot),

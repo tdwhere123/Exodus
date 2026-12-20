@@ -4,7 +4,7 @@ import {
   type LinkedThreadView as LinkedThreadState,
 } from "@exodus/client-runtime/host/connection";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ThreadHistoryPage } from "@exodus/contracts/execution";
+import type { ExecutionThreadHistoryPage } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -12,7 +12,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { vi } from "vite-plus/test";
 
-import { v2Projection } from "../../../../../packages/client-runtime/test/testkit/orchestrationV2TestFixtures";
+import { v2Projection } from "../../../../../packages/client-runtime/test/testkit/executionTestFixtures";
 import { useLinkedThreadView } from "../../state/linkedThread";
 import { LinkedThreadView } from "./LinkedThreadSheet";
 
@@ -83,9 +83,7 @@ it.effect(
       try {
         const unavailable = { _tag: "PeerLinkThreadReadError", reason: "unreachable" };
         const pages =
-          yield* Queue.unbounded<
-            Effect.Effect<OrchestrationV2ThreadHistoryPage, typeof unavailable>
-          >();
+          yield* Queue.unbounded<Effect.Effect<ExecutionThreadHistoryPage, typeof unavailable>>();
         const views = yield* Queue.unbounded<LinkedThreadState>();
         yield* followLinkedThread({
           items: Stream.make({

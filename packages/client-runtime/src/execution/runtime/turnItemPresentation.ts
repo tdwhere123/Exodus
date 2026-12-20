@@ -1,38 +1,38 @@
 import {
-  ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
-  type OrchestrationV2Run,
-  type OrchestrationV2TurnItem,
+  EXECUTION_WORKSPACE_PREPARATION_FAILURE_CODE,
+  type ExecutionRun,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 
 import type { ThreadStructureTurnItem } from "../projection/models.ts";
 
 const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
 
-export function turnItemIsWorkspacePreparation(item: OrchestrationV2TurnItem): boolean {
+export function turnItemIsWorkspacePreparation(item: ExecutionTurnItem): boolean {
   return (
     (item.type === "command_execution" && item.input === WORKSPACE_PREPARATION_INPUT) ||
     (item.type === "error" &&
       item.status === "cancelled" &&
-      item.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE)
+      item.failure.code === EXECUTION_WORKSPACE_PREPARATION_FAILURE_CODE)
   );
 }
 
 export function workspacePreparationRetryRunIds(
-  runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "status" | "workspacePreparation">>,
+  runs: ReadonlyArray<Pick<ExecutionRun, "id" | "status" | "workspacePreparation">>,
   items: ReadonlyArray<ThreadStructureTurnItem>,
-): ReadonlySet<OrchestrationV2Run["id"]> {
+): ReadonlySet<ExecutionRun["id"]> {
   const failedRuns = new Set(
     runs.flatMap((run) =>
       run.status === "failed" && run.workspacePreparation !== undefined ? [run.id] : [],
     ),
   );
-  const retryable = new Set<OrchestrationV2Run["id"]>();
+  const retryable = new Set<ExecutionRun["id"]>();
   if (failedRuns.size === 0) return retryable;
   for (const item of items) {
     if (
       item.type === "error" &&
       item.status === "failed" &&
-      item.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE &&
+      item.failure.code === EXECUTION_WORKSPACE_PREPARATION_FAILURE_CODE &&
       item.runId !== null &&
       failedRuns.has(item.runId)
     )

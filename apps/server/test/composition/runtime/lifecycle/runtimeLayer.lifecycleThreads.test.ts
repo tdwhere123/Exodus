@@ -20,7 +20,7 @@ import {
   ScheduledTaskId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2Run, OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
+import type { ExecutionRun, ExecutionShellSnapshot } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Fiber from "effect/Fiber";
@@ -46,7 +46,7 @@ import {
   seedProject,
 } from "../runtimeLayer.testkit.ts";
 
-it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and recovery", (it) => {
+it.layer(layerTest)("ExecutionLayerLive lifecycle - thread commands and recovery", (it) => {
   it.effect("applies lifecycle commands idempotently and emits archive/removal shell deltas", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
@@ -222,7 +222,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         "a0",
       );
 
-      const shellOf = (shell: Pick<OrchestrationV2ShellSnapshot, "threads">) =>
+      const shellOf = (shell: Pick<ExecutionShellSnapshot, "threads">) =>
         shell.threads.find((thread) => thread.id === threadId)!;
       const untaggedShell = shellOf(yield* projectionReads.getShellSnapshot());
       yield* TestClock.adjust("1 minute");
@@ -1586,7 +1586,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           );
         const write = (
           key: string,
-          payload: OrchestrationV2Run,
+          payload: ExecutionRun,
           extra: Parameters<typeof eventSink.write>[0]["events"] = [],
         ) =>
           Effect.gen(function* () {

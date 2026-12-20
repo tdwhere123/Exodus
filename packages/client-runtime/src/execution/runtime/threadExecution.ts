@@ -4,22 +4,22 @@ import {
   latestUnheldRun,
   threadErrorSummary,
   usageLimitRunPresentedAsLatest,
-} from "@exodus/shared/orchestrationV2ThreadError";
+} from "@exodus/shared/executionThreadError";
 import {
   latestProviderTurnForAttempt,
   PROVIDER_DISPLAY_NAMES,
-  orchestrationV2RunWorkStartedAt,
+  executionRunWorkStartedAt,
   type ModelSelection,
-  type OrchestrationV2ProviderSession,
+  type ExecutionProviderSession,
   type ProviderOptionDescriptor,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
 import type { RunId } from "@exodus/contracts/protocol/identity";
 import {
   backgroundWorkHoldsCompletion,
   derivePendingBackgroundWork,
-} from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+} from "@exodus/shared/executionPendingBackgroundWork";
 import {
   DEFAULT_VARIANT_CHOICE_ID,
   getModelSelectionStringOptionValue,
@@ -28,7 +28,7 @@ import {
   resolveSelectableModel,
   withLegacyUltracodeEffort,
 } from "@exodus/shared/model";
-import { unsentManualContinuationSource } from "@exodus/shared/orchestrationV2ManualContinuation";
+import { unsentManualContinuationSource } from "@exodus/shared/executionManualContinuation";
 import { REASONING_EFFORT_OPTION_IDS } from "../provider/modelTraits.ts";
 import * as DateTime from "effect/DateTime";
 
@@ -46,8 +46,7 @@ export const INTERRUPTIBLE_RUN_STATUSES = new Set(["preparing", "starting", "run
 // Preparing runs show their workspace setup instead.
 const PROVIDER_STARTING_RUN_STATUSES = new Set(["starting", "running"]);
 
-const EMPTY_EXTENSION_STATUSES: NonNullable<OrchestrationV2ProviderSession["extensionStatuses"]> =
-  [];
+const EMPTY_EXTENSION_STATUSES: NonNullable<ExecutionProviderSession["extensionStatuses"]> = [];
 
 /** Only the selected provider's current session can supply transient extension status. */
 export function deriveProviderExtensionStatuses(
@@ -61,7 +60,7 @@ export function deriveProviderExtensionStatuses(
         >;
         readonly providerSessions: ReadonlyArray<
           Pick<
-            OrchestrationV2ProviderSession,
+            ExecutionProviderSession,
             "id" | "providerInstanceId" | "status" | "extensionStatuses"
           >
         >;
@@ -87,9 +86,9 @@ export function deriveProviderExtensionStatuses(
 
 function latestMatchingRun(
   projection: ThreadStructure,
-  predicate: (run: OrchestrationV2ThreadProjection["runs"][number]) => boolean,
-): OrchestrationV2ThreadProjection["runs"][number] | null {
-  return projection.runs.reduce<OrchestrationV2ThreadProjection["runs"][number] | null>(
+  predicate: (run: ExecutionThreadProjection["runs"][number]) => boolean,
+): ExecutionThreadProjection["runs"][number] | null {
+  return projection.runs.reduce<ExecutionThreadProjection["runs"][number] | null>(
     (latest, candidate) =>
       predicate(candidate) && (latest === null || candidate.ordinal > latest.ordinal)
         ? candidate
@@ -100,7 +99,7 @@ function latestMatchingRun(
 
 function providerStarting(
   projection: ThreadStructure,
-  run: OrchestrationV2ThreadProjection["runs"][number],
+  run: ExecutionThreadProjection["runs"][number],
 ): Pick<ThreadRunSummary, "providerStartingLabel" | "providerStartingLabelMsg"> {
   const driver = projection.providerSessions.findLast(
     (session) => session.providerInstanceId === run.providerInstanceId,
@@ -115,7 +114,7 @@ function providerStarting(
 
 function summarizeThreadRun(
   projection: ThreadStructure,
-  run: OrchestrationV2ThreadProjection["runs"][number],
+  run: ExecutionThreadProjection["runs"][number],
 ): ThreadRunSummary {
   const turnStatus = ACTIVITY_RUN_STATUSES.has(run.status)
     ? latestProviderTurnForAttempt(projection.providerTurns, run.activeAttemptId)?.status
@@ -160,7 +159,7 @@ function selectLatestRun(projection: ThreadStructure) {
 
 export function presentedLatestRun(
   projection: ThreadStructure,
-): OrchestrationV2ThreadProjection["runs"][number] | null {
+): ExecutionThreadProjection["runs"][number] | null {
   return selectLatestRun(projection).latestRun;
 }
 
@@ -289,7 +288,7 @@ export function canResumeThread(
 }
 
 export function deriveThreadRuntime(
-  projection: ThreadStructure & Pick<OrchestrationV2ThreadProjection, "updatedAt">,
+  projection: ThreadStructure & Pick<ExecutionThreadProjection, "updatedAt">,
 ): ThreadRuntimeSummary | null {
   const runtime = deriveThreadStructureRuntime(projection);
   return runtime === null
@@ -330,7 +329,7 @@ export function deriveThreadStructureRuntime(
     activityStartedAt:
       liveActivityRun === null
         ? null
-        : DateTime.formatIso(orchestrationV2RunWorkStartedAt(liveActivityRun)),
+        : DateTime.formatIso(executionRunWorkStartedAt(liveActivityRun)),
     providerInstanceId: projection.thread.providerInstanceId,
     providerName: providerSession?.driver ?? null,
     ...threadErrorSummary(failure, providerSession?.lastError ?? null),

@@ -1,5 +1,5 @@
 import type { NodeId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
+import type { ExecutionSubagent } from "@exodus/contracts/execution";
 import { delegatedTaskProgress } from "@exodus/provider-core/server/subagentProjection";
 import * as Effect from "effect/Effect";
 
@@ -13,7 +13,7 @@ export function makeDelegationRecords(projectionStore: ProjectionStoreV2["Servic
   /** The parent records `planDelegatedCompletionDelivery` reads for one task: its run, and the queued wake's message, run and tasks. */
   const readDelegatedCompletionPlanRecords =
     /* The delegated task operation that calls this owns the span. */
-    Effect.fnUntraced(function* (parentThreadId: ThreadId, task: OrchestrationV2Subagent) {
+    Effect.fnUntraced(function* (parentThreadId: ThreadId, task: ExecutionSubagent) {
       const { thread, runs } = yield* projectionStore.getThreadRecords(parentThreadId, ["runs"], {
         runIds: task.runId === null ? [] : [task.runId],
       });

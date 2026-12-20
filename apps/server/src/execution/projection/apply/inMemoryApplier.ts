@@ -1,15 +1,15 @@
 import {
-  applyOrchestrationV2ThreadVisit,
+  applyExecutionThreadVisit,
   isQueuedProviderThreadPlaceholder,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionDomainEvent,
+  type ExecutionProviderThread,
+  type ExecutionProviderTurn,
+  type ExecutionRun,
+  type ExecutionSubagent,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 
-import { projectDelegatedTask } from "@exodus/shared/orchestrationV2Timeline";
+import { projectDelegatedTask } from "@exodus/shared/executionTimeline";
 import { applyThreadPullRequestLinkUpdate } from "../../../workspace/source-control/forge/threadPullRequests.ts";
 import { withLocalVisibleTurnItems } from "../timeline/timelineVisibility.ts";
 
@@ -26,10 +26,10 @@ function upsertById<T extends { readonly id: string }>(items: ReadonlyArray<T>, 
 
 /** Adapters resend whole rosters without runs, so a task keeps the run it first appeared under. */
 export function attributePendingBackgroundTasks(
-  next: OrchestrationV2ProviderThread,
-  previous: Pick<OrchestrationV2ProviderThread, "pendingBackgroundTasks"> | undefined,
-  runId: OrchestrationV2DomainEvent["runId"],
-): OrchestrationV2ProviderThread {
+  next: ExecutionProviderThread,
+  previous: Pick<ExecutionProviderThread, "pendingBackgroundTasks"> | undefined,
+  runId: ExecutionDomainEvent["runId"],
+): ExecutionProviderThread {
   const tasks = next.pendingBackgroundTasks ?? [];
   if (tasks.every((task) => task.runId !== undefined)) return next;
   const known = new Map(
@@ -45,9 +45,9 @@ export function attributePendingBackgroundTasks(
 }
 
 export function upsertProviderTurn(
-  turns: ReadonlyArray<OrchestrationV2ProviderTurn>,
-  next: OrchestrationV2ProviderTurn,
-): Array<OrchestrationV2ProviderTurn> {
+  turns: ReadonlyArray<ExecutionProviderTurn>,
+  next: ExecutionProviderTurn,
+): Array<ExecutionProviderTurn> {
   const current = turns.find((turn) => turn.id === next.id);
   return upsertById(turns, {
     ...next,
@@ -58,9 +58,9 @@ export function upsertProviderTurn(
 }
 
 function preserveRunRecordedFields(
-  current: OrchestrationV2Run | undefined,
-  next: OrchestrationV2Run,
-): OrchestrationV2Run {
+  current: ExecutionRun | undefined,
+  next: ExecutionRun,
+): ExecutionRun {
   if (current === undefined) return next;
   return {
     ...next,
@@ -77,9 +77,9 @@ function preserveRunRecordedFields(
 }
 
 function preserveCompletionDelivery(
-  current: OrchestrationV2Subagent | undefined,
-  next: OrchestrationV2Subagent,
-): OrchestrationV2Subagent {
+  current: ExecutionSubagent | undefined,
+  next: ExecutionSubagent,
+): ExecutionSubagent {
   if (next.completionDelivery !== undefined || current?.completionDelivery === undefined) {
     return next;
   }
@@ -87,8 +87,8 @@ function preserveCompletionDelivery(
 }
 
 export function emptyProjection(
-  event: Extract<OrchestrationV2DomainEvent, { readonly type: "thread.created" }>,
-): OrchestrationV2ThreadProjection {
+  event: Extract<ExecutionDomainEvent, { readonly type: "thread.created" }>,
+): ExecutionThreadProjection {
   return {
     thread: event.payload,
     runs: [],
@@ -111,9 +111,9 @@ export function emptyProjection(
 }
 
 export function applyToProjection(
-  projection: OrchestrationV2ThreadProjection,
-  event: OrchestrationV2DomainEvent,
-): OrchestrationV2ThreadProjection {
+  projection: ExecutionThreadProjection,
+  event: ExecutionDomainEvent,
+): ExecutionThreadProjection {
   const { queuePause } = projection.thread;
   const queuePauseField = queuePause === undefined ? {} : { queuePause };
   const base = {
@@ -169,7 +169,7 @@ export function applyToProjection(
     case "thread.visit-recorded":
       return {
         ...projection,
-        thread: applyOrchestrationV2ThreadVisit(projection.thread, event.payload),
+        thread: applyExecutionThreadVisit(projection.thread, event.payload),
       };
     case "run.created":
     case "run.updated":

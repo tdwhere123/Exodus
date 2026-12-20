@@ -26,9 +26,9 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import {
   isLiveSubagentShell,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionThreadShell,
+  type ExecutionServerCommand,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import { ORCHESTRATOR_MCP_RUNNING_TASK_NEXT } from "@exodus/contracts/protocol/mcp";
 import type { ServerProvider } from "@exodus/contracts/host";
@@ -102,7 +102,7 @@ describe("OrchestratorMcpService", () => {
             completionDelivery: { state: "pending" },
           },
         ],
-      } as unknown as OrchestrationV2ThreadProjection;
+      } as unknown as ExecutionThreadProjection;
       const childProjection = {
         thread: { id: childThreadId, title: "Child" },
         runs: [
@@ -145,7 +145,7 @@ describe("OrchestratorMcpService", () => {
         providerThreads: [],
         providerTurns: [],
         runtimeRequests: [],
-      } as unknown as OrchestrationV2ThreadProjection;
+      } as unknown as ExecutionThreadProjection;
       let hasNestedWork = true;
       let settleAfterTaskRead = false;
       const layerDependencies = Layer.mergeAll(
@@ -281,7 +281,7 @@ describe("OrchestratorMcpService", () => {
             completionDelivery: { state: "pending" },
           },
         ],
-      } as unknown as OrchestrationV2ThreadProjection;
+      } as unknown as ExecutionThreadProjection;
       const childProjection = {
         thread: { id: childThreadId, title: "Child" },
         runs: [
@@ -302,7 +302,7 @@ describe("OrchestratorMcpService", () => {
         providerTurns: [],
         runtimeRequests: [],
         turnItems: [],
-      } as unknown as OrchestrationV2ThreadProjection;
+      } as unknown as ExecutionThreadProjection;
       let childRuns = childProjection.runs;
       const layerDependencies = Layer.mergeAll(
         NodeServices.layer,
@@ -439,7 +439,7 @@ describe("OrchestratorMcpService", () => {
             completionDelivery: null,
           },
         ],
-      } as unknown as OrchestrationV2ThreadProjection;
+      } as unknown as ExecutionThreadProjection;
       let providerStarted = false;
       const childProjection = () =>
         ({
@@ -460,7 +460,7 @@ describe("OrchestratorMcpService", () => {
           providerTurns: [],
           runtimeRequests: [],
           turnItems: [],
-        }) as unknown as OrchestrationV2ThreadProjection;
+        }) as unknown as ExecutionThreadProjection;
       const layerDependencies = Layer.mergeAll(
         NodeServices.layer,
         NodeCrypto.layer,
@@ -528,7 +528,7 @@ describe("OrchestratorMcpService", () => {
           result: null,
           completionDelivery: null,
         })),
-      } as unknown as OrchestrationV2ThreadProjection;
+      } as unknown as ExecutionThreadProjection;
       const run = (ordinal: number, delegatedTaskId: NodeId) => ({
         id: RunId.make(`run:mcp-report-${ordinal}`),
         ordinal,
@@ -558,7 +558,7 @@ describe("OrchestratorMcpService", () => {
           providerTurns: [],
           runtimeRequests: [],
           turnItems: [],
-        }) as unknown as OrchestrationV2ThreadProjection;
+        }) as unknown as ExecutionThreadProjection;
       const layerDependencies = Layer.mergeAll(
         NodeServices.layer,
         NodeCrypto.layer,
@@ -639,7 +639,7 @@ describe("OrchestratorMcpService", () => {
               completionDelivery: { state: "pending" },
             },
           ],
-        }) as unknown as OrchestrationV2ThreadProjection;
+        }) as unknown as ExecutionThreadProjection;
       const childRun = () => ({
         id: RunId.make("run:mcp-next-child"),
         ordinal: 1,
@@ -672,7 +672,7 @@ describe("OrchestratorMcpService", () => {
                 ],
           nodes: [],
           turnItems: [],
-        }) as unknown as OrchestrationV2ThreadProjection;
+        }) as unknown as ExecutionThreadProjection;
       const layerDependencies = Layer.mergeAll(
         NodeServices.layer,
         NodeCrypto.layer,
@@ -686,7 +686,7 @@ describe("OrchestratorMcpService", () => {
             waitForThread: () =>
               Effect.succeed({
                 threadId: childThreadId,
-                run: childRun() as unknown as OrchestrationV2ThreadProjection["runs"][number],
+                run: childRun() as unknown as ExecutionThreadProjection["runs"][number],
                 timedOut: !finished || firstRun,
                 ...(!finished && pendingRequest !== "live" ? { wakesCaller: true } : {}),
               }),
@@ -784,7 +784,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       readonly model: string;
       readonly options?: ReadonlyArray<{ readonly id: string; readonly value: unknown }>;
     } = { instanceId: piInstanceId, model: "gpt-5.4" },
-  ): OrchestrationV2ThreadProjection =>
+  ): ExecutionThreadProjection =>
     ({
       thread: {
         id: parentThreadId,
@@ -808,7 +808,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       ],
       contextTransfers: [],
       subagents,
-    }) as unknown as OrchestrationV2ThreadProjection;
+    }) as unknown as ExecutionThreadProjection;
 
   it.effect(
     "reports the dispatch cause instead of the generic wrapper when interrupting fails",
@@ -895,7 +895,7 @@ describe("OrchestratorMcpService thread lookup", () => {
     linkedEnvironments: false,
   };
   const service = (
-    shells: ReadonlyArray<OrchestrationV2ThreadShell>,
+    shells: ReadonlyArray<ExecutionThreadShell>,
     sent: Ref.Ref<number>,
     overrides: Partial<ThreadManagementService.ThreadManagementService["Service"]> = {},
   ) =>
@@ -925,7 +925,7 @@ describe("OrchestratorMcpService thread lookup", () => {
         ),
       ),
     );
-  const failuresFor = (shells: ReadonlyArray<OrchestrationV2ThreadShell>) =>
+  const failuresFor = (shells: ReadonlyArray<ExecutionThreadShell>) =>
     Effect.gen(function* () {
       const sent = yield* Ref.make(0);
       return yield* Effect.gen(function* () {
@@ -1712,7 +1712,7 @@ describe("OrchestratorMcpService thread stop", () => {
           nodeId: NodeId;
         }> = [];
         const subscribed = yield* Deferred.make<void>();
-        const dispatched: Array<OrchestrationV2ServerCommand> = [];
+        const dispatched: Array<ExecutionServerCommand> = [];
 
         const makeParentProj = () =>
           ({
@@ -1776,7 +1776,7 @@ describe("OrchestratorMcpService thread stop", () => {
             nodes: [],
             providerThreads: [],
             providerTurns: [],
-          }) as unknown as OrchestrationV2ThreadProjection;
+          }) as unknown as ExecutionThreadProjection;
 
         const makeChildProj = () =>
           ({
@@ -1865,7 +1865,7 @@ describe("OrchestratorMcpService thread stop", () => {
             })),
             providerThreads: [],
             providerTurns: [],
-          }) as unknown as OrchestrationV2ThreadProjection;
+          }) as unknown as ExecutionThreadProjection;
 
         const layerThreads = Layer.mock(ThreadManagementService.ThreadManagementService)(
           withThreadOwnerQueries(

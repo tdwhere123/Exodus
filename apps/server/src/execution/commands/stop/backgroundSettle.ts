@@ -1,7 +1,4 @@
-import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2InternalCommand,
-} from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent, ExecutionInternalCommand } from "@exodus/contracts/execution";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -40,10 +37,10 @@ export function makeBackgroundSettle({
   const dispatchInterruptUnresponsive = Effect.fn("Orchestrator.dispatchInterruptUnresponsive")(
     function* (
       command: Extract<
-        OrchestrationV2InternalCommand,
+        ExecutionInternalCommand,
         { readonly type: "thread.interrupt.unresponsive" }
       >,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      events: Ref.Ref<Array<ExecutionDomainEvent>>,
     ) {
       const { providerTurn } = yield* projectionStore
         .getProviderControlContext(command.threadId, {

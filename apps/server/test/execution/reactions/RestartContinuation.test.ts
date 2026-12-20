@@ -14,10 +14,7 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2Command,
-  OrchestrationV2ThreadProjection,
-} from "@exodus/contracts/execution";
+import type { ExecutionCommand, ExecutionThreadProjection } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -99,7 +96,7 @@ function makeProjection() {
     subagents: [],
     messages: [],
     turnItems: [],
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
 }
 
 it("requires matching saved native state for an unfinished root run", () => {
@@ -137,7 +134,7 @@ it("requires matching saved native state for an unfinished root run", () => {
       "interrupted",
     ].map((status) => ({ ...projection, runs: [{ ...projection.runs[0]!, status }] })),
   ])
-    assert.isUndefined(restartContinuationRun(invalid as OrchestrationV2ThreadProjection, now));
+    assert.isUndefined(restartContinuationRun(invalid as ExecutionThreadProjection, now));
 });
 
 it("continues a live turn whose session the adapter never marked running", () => {
@@ -146,7 +143,7 @@ it("continues a live turn whose session the adapter never marked running", () =>
     ({
       ...projection,
       providerSessions: [{ ...projection.providerSessions[0]!, status }],
-    }) as OrchestrationV2ThreadProjection;
+    }) as ExecutionThreadProjection;
   for (const status of ["starting", "ready", "running", "waiting"])
     assert.equal(restartContinuationRun(withSessionStatus(status), now)?.id, runId, status);
   for (const status of ["stopped", "error"])
@@ -178,7 +175,7 @@ it.effect("recovers an admitted continuation after another crash before provider
         { ...projection.runs[0]!, restartContinuationOfRunId: RunId.make("run:previous-crash") },
       ],
       providerTurns: [],
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
     const commits: Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0][] = [];
     const recovery = yield* ProviderRuntimeRecovery.make.pipe(
       Effect.provide(
@@ -255,7 +252,7 @@ it.effect.each(["completed", "waiting", "cancelled"] as const)(
         ...base,
         runs: [{ ...base.runs[0]!, status, restartCancelledBackgroundWork: work }],
         providerTurns: [{ ...base.providerTurns[0]!, status: "completed" }],
-      } as unknown as OrchestrationV2ThreadProjection;
+      } as unknown as ExecutionThreadProjection;
       const commands: Parameters<
         ThreadManagementService.ThreadManagementService["Service"]["dispatch"]
       >[0][] = [];
@@ -366,7 +363,7 @@ it("does not wake a settled run for work left by a session that already stopped"
     runs: [{ ...base.runs[0]!, status: "completed" }],
     providerThreads: [{ ...base.providerThreads[0]!, status: "idle" }],
     turnItems: [backgroundTool],
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
   assert.equal(restartContinuationRun(projection, now)?.id, runId);
   for (const status of ["stopped", "error"])
     assert.isUndefined(
@@ -374,7 +371,7 @@ it("does not wake a settled run for work left by a session that already stopped"
         {
           ...projection,
           providerSessions: [{ ...projection.providerSessions[0]!, status }],
-        } as OrchestrationV2ThreadProjection,
+        } as ExecutionThreadProjection,
         now,
       ),
       status,
@@ -410,7 +407,7 @@ it.effect("wakes a run whose subagent's own shell the restart cut, past a wake i
           },
         ],
         providerTurns: [{ ...base.providerTurns[0]!, status: "completed" }],
-      }) as unknown as OrchestrationV2ThreadProjection;
+      }) as unknown as ExecutionThreadProjection;
     assert.equal(restartContinuationRun(withShell("agent:1"), now)?.id, runId);
     assert.isUndefined(restartContinuationRun(withShell(), now));
 
@@ -429,7 +426,7 @@ it.effect("wakes a run whose subagent's own shell the restart cut, past a wake i
         { ...cutWake, status: "cancelled", completedAt: now },
       ],
       providerTurns: [{ ...base.providerTurns[0]!, status: "completed" }],
-    } as unknown as OrchestrationV2ThreadProjection);
+    } as unknown as ExecutionThreadProjection);
     assert.lengthOf(texts, 1);
     assert.include(texts[0], "- subagent: sleep 150 (subagent agent:1)");
     const stopped = yield* continuationTexts({
@@ -447,7 +444,7 @@ it.effect("wakes a run whose subagent's own shell the restart cut, past a wake i
         { ...cutWake, status: "interrupted", completedAt: now },
       ],
       providerTurns: [{ ...base.providerTurns[0]!, status: "completed" }],
-    } as unknown as OrchestrationV2ThreadProjection);
+    } as unknown as ExecutionThreadProjection);
     assert.lengthOf(stopped, 0);
   }),
 );
@@ -518,11 +515,11 @@ it.effect("does not cancel or resume a run that completes while shutdown intent 
 );
 
 const continuationDispatches = (
-  projection: OrchestrationV2ThreadProjection,
+  projection: ExecutionThreadProjection,
   sourceRunId: RunId = runId,
 ) =>
   Effect.gen(function* () {
-    const dispatches: Array<Extract<OrchestrationV2Command, { type: "message.dispatch" }>> = [];
+    const dispatches: Array<Extract<ExecutionCommand, { type: "message.dispatch" }>> = [];
     yield* continueRestartedRun({ threadId, sourceRunId }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -563,7 +560,7 @@ it.effect.each([
         { ...base.providerTurns[0]!, status: status === "running" ? "running" : "completed" },
       ],
       turnItems: status === "running" ? [] : [backgroundTool],
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
     const commits: Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0][] = [];
     const recovery = yield* ProviderRuntimeRecovery.make.pipe(
       Effect.provide(
@@ -610,7 +607,7 @@ it.effect.each([
   }),
 );
 
-const continuationTexts = (projection: OrchestrationV2ThreadProjection) =>
+const continuationTexts = (projection: ExecutionThreadProjection) =>
   continuationDispatches(projection).pipe(
     Effect.map((dispatches) => dispatches.map((command) => command.text)),
   );
@@ -629,7 +626,7 @@ const cutMidTurn = (extra: Record<string, unknown> = {}) => {
       },
     ],
     providerTurns: [{ ...base.providerTurns[0]!, status: "cancelled" }],
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
 };
 
 const queuedFollowUp = {
@@ -649,7 +646,7 @@ it.effect("continues a cut run past queued follow-ups, which stay held", () =>
         {
           ...live,
           runs: [...live.runs, queuedFollowUp],
-        } as unknown as OrchestrationV2ThreadProjection,
+        } as unknown as ExecutionThreadProjection,
         now,
       )?.id,
       runId,
@@ -658,7 +655,7 @@ it.effect("continues a cut run past queued follow-ups, which stay held", () =>
     const texts = yield* continuationTexts({
       ...cut,
       runs: [...cut.runs, queuedFollowUp],
-    } as unknown as OrchestrationV2ThreadProjection);
+    } as unknown as ExecutionThreadProjection);
     assert.deepEqual(texts, [
       "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.",
     ]);
@@ -681,7 +678,7 @@ it.effect("continues a resumed queued run that ran after an earlier continuation
         {
           ...live,
           runs: [...live.runs, finishedContinuation],
-        } as unknown as OrchestrationV2ThreadProjection,
+        } as unknown as ExecutionThreadProjection,
         now,
       )?.id,
       runId,
@@ -690,7 +687,7 @@ it.effect("continues a resumed queued run that ran after an earlier continuation
     const texts = yield* continuationTexts({
       ...cut,
       runs: [...cut.runs, finishedContinuation],
-    } as unknown as OrchestrationV2ThreadProjection);
+    } as unknown as ExecutionThreadProjection);
     assert.deepEqual(texts, [
       "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.",
     ]);
@@ -709,7 +706,7 @@ it.effect("continues again after a continuation fails before its prompt", () =>
       restartContinuationOfRunId: runId,
     };
     const dispatches = yield* continuationDispatches(
-      { ...cut, runs: [...cut.runs, failedStart] } as unknown as OrchestrationV2ThreadProjection,
+      { ...cut, runs: [...cut.runs, failedStart] } as unknown as ExecutionThreadProjection,
       failedStart.id,
     );
     assert.deepEqual(
@@ -737,7 +734,7 @@ it.effect.each([
           lineage: { parentThreadId, relationshipToParent: "subagent" },
           forkedFrom: { type: "node", nodeId: taskId },
         },
-      } as unknown as OrchestrationV2ThreadProjection;
+      } as unknown as ExecutionThreadProjection;
       const parent = {
         thread: { id: parentThreadId },
         subagents: [{ id: taskId, runId: parentRunId, origin: "app_owned", status, result }],
@@ -770,7 +767,7 @@ it.effect("does not continue a run the user asked to stop before the restart", (
     const texts = yield* continuationTexts({
       ...cutMidTurn(),
       turnItems: [{ id: "turn-item:interrupt", runId, type: "run_interrupt_request" }],
-    } as unknown as OrchestrationV2ThreadProjection);
+    } as unknown as ExecutionThreadProjection);
     assert.deepEqual(texts, []);
   }),
 );
@@ -781,13 +778,13 @@ it.effect("does not continue a cut /compact or /logout turn", () =>
       const texts = yield* continuationTexts({
         ...cutMidTurn(),
         messages: [{ id: MessageId.make("message:user"), text, attachments: [] }],
-      } as unknown as OrchestrationV2ThreadProjection);
+      } as unknown as ExecutionThreadProjection);
       assert.deepEqual(texts, [], text);
     }
     const texts = yield* continuationTexts({
       ...cutMidTurn(),
       messages: [{ id: MessageId.make("message:user"), text: "/compacted later", attachments: [] }],
-    } as unknown as OrchestrationV2ThreadProjection);
+    } as unknown as ExecutionThreadProjection);
     assert.lengthOf(texts, 1);
   }),
 );
@@ -822,7 +819,7 @@ it.effect(
             status: "completed",
           },
         ],
-      } as unknown as OrchestrationV2ThreadProjection;
+      } as unknown as ExecutionThreadProjection;
       const texts = yield* continuationTexts(projection);
       assert.lengthOf(texts, 1);
       assert.include(texts[0]!, "sleep 25 && echo DONE");
@@ -861,12 +858,12 @@ it.effect.each([
                 : { type: capability },
         },
       ];
-      const live = { ...base, runtimeRequests } as unknown as OrchestrationV2ThreadProjection;
+      const live = { ...base, runtimeRequests } as unknown as ExecutionThreadProjection;
       assert.equal(restartContinuationRun(live, now) !== undefined, shouldContinue);
       const cut = {
         ...cutMidTurn(),
         runtimeRequests,
-      } as unknown as OrchestrationV2ThreadProjection;
+      } as unknown as ExecutionThreadProjection;
       assert.lengthOf(yield* continuationTexts(cut), shouldContinue ? 1 : 0);
     }),
 );

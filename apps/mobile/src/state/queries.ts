@@ -14,7 +14,7 @@ import type { VcsRefTarget } from "@exodus/client-runtime/workspace/source-contr
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   THREAD_SEARCH_QUERY_MAX_LENGTH,
-  type OrchestrationV2ProjectedTurnItem,
+  type ExecutionProjectedTurnItem,
 } from "@exodus/contracts/execution";
 import type { ThreadPullRequestLink, VcsListRefsResult, VcsRef } from "@exodus/contracts/workspace";
 import {
@@ -412,7 +412,7 @@ export function useCheckpointDiff(target: CheckpointDiffTarget) {
 export function useTurnItemDetail(
   target: {
     readonly environmentId: EnvironmentId;
-    readonly row: OrchestrationV2ProjectedTurnItem;
+    readonly row: ExecutionProjectedTurnItem;
   } | null,
 ) {
   return useEnvironmentQuery(

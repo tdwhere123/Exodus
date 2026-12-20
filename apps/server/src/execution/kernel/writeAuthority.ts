@@ -1,9 +1,9 @@
 import type { CommandId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ServerCommand,
-  OrchestrationV2StoredEvent,
+  ExecutionServerCommand,
+  ExecutionStoredEvent,
   ExecutionSnapshotId,
-  OrchestrationV2LimitRecoveryUpdate,
+  ExecutionLimitRecoveryUpdate,
 } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -62,7 +62,7 @@ const plannedOwners = {
   "delegated_task.remote.stop": "remote",
   "secret_request.record": "access",
   "link_request.record": "access",
-} as const satisfies Partial<Record<OrchestrationV2ServerCommand["type"], string>>;
+} as const satisfies Partial<Record<ExecutionServerCommand["type"], string>>;
 
 const threadOwners = {
   "thread.visit": "organization",
@@ -83,7 +83,7 @@ const threadOwners = {
   "thread.delete": "retention",
   "thread.title.regeneration.complete": "title",
 } as const satisfies Partial<
-  Record<Exclude<OrchestrationV2ServerCommand["type"], keyof typeof plannedOwners>, string>
+  Record<Exclude<ExecutionServerCommand["type"], keyof typeof plannedOwners>, string>
 >;
 
 const writeOwners = { ...plannedOwners, ...threadOwners };
@@ -91,26 +91,26 @@ type Owners = typeof writeOwners;
 export type WriteOwner = (typeof plannedOwners)[keyof typeof plannedOwners];
 export type ThreadWriteOwner = (typeof threadOwners)[keyof typeof threadOwners];
 export type WriteFor<Owner extends WriteOwner | ThreadWriteOwner> = Extract<
-  OrchestrationV2ServerCommand,
+  ExecutionServerCommand,
   { type: { [K in keyof Owners]: Owners[K] extends Owner ? K : never }[keyof Owners] }
 >;
 export type PlannedWriteCommand = WriteFor<WriteOwner>;
 
 function hasWriteOwner(
-  command: OrchestrationV2ServerCommand,
+  command: ExecutionServerCommand,
 ): command is WriteFor<WriteOwner | ThreadWriteOwner> {
   return Object.hasOwn(writeOwners, command.type);
 }
 
 export function isWriteFor<Owner extends WriteOwner | ThreadWriteOwner>(
-  command: OrchestrationV2ServerCommand,
+  command: ExecutionServerCommand,
   owner: Owner,
 ): command is WriteFor<Owner> {
   return hasWriteOwner(command) && writeOwners[command.type] === owner;
 }
 
 export function validateWriteCommand<Owner extends WriteOwner | ThreadWriteOwner>(
-  command: OrchestrationV2ServerCommand,
+  command: ExecutionServerCommand,
   owner: Owner,
 ): Effect.Effect<WriteFor<Owner>, OrchestratorDispatchError> {
   return isWriteFor(command, owner)
@@ -126,7 +126,7 @@ export function validateWriteCommand<Owner extends WriteOwner | ThreadWriteOwner
 
 export interface OrchestratorV2DispatchResult {
   readonly sequence: number;
-  readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
+  readonly storedEvents: ReadonlyArray<ExecutionStoredEvent>;
   /** The command id was already accepted; analytics skip it. */
   readonly replayed?: true;
 }
@@ -170,7 +170,7 @@ export class QueueRecoveryWrites extends Context.Service<
     readonly autoArmLimitRecovery: (input: {
       readonly commandId: CommandId;
       readonly threadId: ThreadId;
-      readonly limitRecovery: OrchestrationV2LimitRecoveryUpdate;
+      readonly limitRecovery: ExecutionLimitRecoveryUpdate;
     }) => Effect.Effect<void, OrchestratorV2Error>;
   }
 >()("@exodus/server/execution/kernel/writeAuthority/QueueRecoveryWrites") {}

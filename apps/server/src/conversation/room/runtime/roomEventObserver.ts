@@ -9,7 +9,7 @@ import {
   type BotId,
   type RoomId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent } from "@exodus/contracts/execution";
 import { MessageId } from "@exodus/contracts/conversation";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -206,7 +206,7 @@ export const reconcileFinishedRoomReplies = Effect.fn("RoomEventObserver.reconci
 
 const handleRunUpdated = Effect.fn("RoomEventObserver.handleRunUpdated")(function* (
   binding: RoomMemberBindingRow,
-  event: Extract<OrchestrationV2DomainEvent, { readonly type: "run.updated" }>,
+  event: Extract<ExecutionDomainEvent, { readonly type: "run.updated" }>,
 ) {
   const run = event.payload;
   if (run.status === "failed") {

@@ -1,8 +1,8 @@
 import type {
-  OrchestrationV2Command,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2InternalCommand,
-  OrchestrationV2RuntimeRequest,
+  ExecutionCommand,
+  ExecutionDomainEvent,
+  ExecutionInternalCommand,
+  ExecutionRuntimeRequest,
   RuntimeRequestAnswerActor,
 } from "@exodus/contracts/execution";
 import { MessageId, TurnItemId } from "@exodus/contracts/protocol/identity";
@@ -14,10 +14,7 @@ import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { emitCommandEvent, nextTurnItemOrdinalForProjection } from "../router/context.ts";
 import { mapDispatchError, mapProjectionError } from "../../kernel/commandErrors.ts";
 
-type RuntimeResponse = Extract<
-  OrchestrationV2Command,
-  { readonly type: "runtime-request.respond" }
->;
+type RuntimeResponse = Extract<ExecutionCommand, { readonly type: "runtime-request.respond" }>;
 interface RuntimeResponseEventDeps {
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly projectionStore: ProjectionStoreV2["Service"];
@@ -41,7 +38,7 @@ const appendApprovalFeedback = Effect.fnUntraced(function* ({
   feedback,
 }: RuntimeResponseEventDeps & {
   readonly command: RuntimeResponse;
-  readonly runtimeRequest: OrchestrationV2RuntimeRequest;
+  readonly runtimeRequest: ExecutionRuntimeRequest;
   readonly context: RuntimeResponseContext;
   readonly emitEvent: ReturnType<typeof emitCommandEvent>;
   readonly now: DateTime.Utc;
@@ -119,9 +116,9 @@ export const appendRuntimeResponseEvents = Effect.fnUntraced(function* ({
   answeredBy,
 }: RuntimeResponseEventDeps & {
   readonly command: RuntimeResponse;
-  readonly runtimeRequest: OrchestrationV2RuntimeRequest;
+  readonly runtimeRequest: ExecutionRuntimeRequest;
   readonly context: RuntimeResponseContext;
-  readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+  readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
   readonly now: DateTime.Utc;
   readonly resolvedNodeStatus: "cancelled" | "completed";
   readonly answers: RuntimeResponse["answers"];
@@ -230,11 +227,8 @@ export const makeRuntimeResponseDeliveryFailure = ({
   idAllocator,
 }: RuntimeResponseEventDeps) =>
   Effect.fn("Orchestrator.dispatchRuntimeRequestDeliveryFail")(function* (
-    command: Extract<
-      OrchestrationV2InternalCommand,
-      { readonly type: "runtime-request.delivery.fail" }
-    >,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionInternalCommand, { readonly type: "runtime-request.delivery.fail" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
     const { thread, node } = yield* projectionStore
       .getRuntimeResponseContext(command.threadId, command.requestId)

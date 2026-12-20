@@ -1,14 +1,11 @@
-import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2Subagent,
-} from "@exodus/contracts/execution";
+import { isExecutionWorkActive, type ExecutionSubagent } from "@exodus/contracts/execution";
 import { formatDuration } from "@exodus/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 
 export function subagentCardElapsed(
-  agents: ReadonlyArray<Pick<OrchestrationV2Subagent, "status" | "startedAt" | "completedAt">>,
+  agents: ReadonlyArray<Pick<ExecutionSubagent, "status" | "startedAt" | "completedAt">>,
   nowMs: number,
   resolve: MessageResolver = m,
 ): string | null {
@@ -16,7 +13,7 @@ export function subagentCardElapsed(
     agent.startedAt ? [DateTime.toEpochMillis(agent.startedAt)] : [],
   );
   if (starts.length === 0) return null;
-  const live = agents.some((agent) => isOrchestrationV2WorkActive(agent.status));
+  const live = agents.some((agent) => isExecutionWorkActive(agent.status));
   if (!live && agents.some((agent) => agent.completedAt === null)) return null;
   const ends = agents.flatMap((agent) =>
     agent.completedAt ? [DateTime.toEpochMillis(agent.completedAt)] : [],

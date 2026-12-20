@@ -4,12 +4,12 @@ import { ReturnUnreadSteer } from "../../binding/executionDispatch.ts";
 import { isServerDelegatedWake } from "../../binding/systemWakeSnapshot.ts";
 import type { makeQueueMutationCommands } from "../queue/queueMutations.ts";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2ContextHandoff,
-  OrchestrationV2ContextTransfer,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
+  ExecutionAppThread,
+  ExecutionContextHandoff,
+  ExecutionContextTransfer,
+  ExecutionProviderThread,
+  ExecutionRun,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { RunId } from "@exodus/contracts/protocol/identity";
 import { isPlaceholderThreadTitle } from "../../policy/messages/placeholderThreadTitle.ts";
@@ -53,7 +53,7 @@ import {
 // an agent's placeholder. Any other title on a thread without messages was chosen on purpose.
 // A fork or side chat starts with a title its first message replaces, so only a rename keeps it.
 function hasTitleSetBeforeFirstMessage(
-  thread: OrchestrationV2AppThread,
+  thread: ExecutionAppThread,
   titleSeed: string | undefined,
 ): boolean {
   if (thread.titleRenamed === true) return true;
@@ -71,7 +71,7 @@ function hasTitleSetBeforeFirstMessage(
 const prepareHeldQueueDispatch = Effect.fn("Orchestrator.prepareHeldQueueDispatch")(function* (
   command: MessageDispatchCommand,
   events: CommandDispatchContext["events"],
-  projection: OrchestrationV2ThreadProjection,
+  projection: ExecutionThreadProjection,
   releaseUserStopPause: ReturnType<typeof makeQueueMutationCommands>["releaseUserStopPause"],
 ) {
   const hold = projection.thread.queuePause?.hold;
@@ -144,12 +144,12 @@ const emitQueuedRunAdmission = Effect.fnUntraced(function* ({
   readonly modelSelection: AdmittedMessage["modelSelection"];
   readonly now: DateTime.Utc;
   readonly initial: ReturnType<typeof initialRunEvents>;
-  readonly projection: OrchestrationV2ThreadProjection;
-  readonly queuedProviderThread: OrchestrationV2ProviderThread;
+  readonly projection: ExecutionThreadProjection;
+  readonly queuedProviderThread: ExecutionProviderThread;
   readonly publishProviderThread: boolean;
-  readonly mergeBackHandoff: OrchestrationV2ContextHandoff | null;
-  readonly pendingMergeBackTransfer: OrchestrationV2ContextTransfer | undefined;
-  readonly supersededMergeBackTransfers: ReadonlyArray<OrchestrationV2ContextTransfer>;
+  readonly mergeBackHandoff: ExecutionContextHandoff | null;
+  readonly pendingMergeBackTransfer: ExecutionContextTransfer | undefined;
+  readonly supersededMergeBackTransfers: ReadonlyArray<ExecutionContextTransfer>;
 }) {
   const emitEvent = emitCommandEvent(idAllocator, events, command);
   const runEvent = initial.scope;
@@ -236,7 +236,7 @@ export function makeMessageDispatchCommands(
   const prepareDispatchThread = Effect.fnUntraced(function* (
     command: MessageDispatchCommand,
     { events, effects }: CommandDispatchContext,
-    projection: OrchestrationV2ThreadProjection,
+    projection: ExecutionThreadProjection,
   ) {
     const emitEvent = emit(events, command);
     projection = yield* admitMissingWorkerWorktree(projection, command.threadId, emitEvent);
@@ -264,7 +264,7 @@ export function makeMessageDispatchCommands(
 
     if (projection.thread.settledOverride !== null) {
       const now = yield* DateTime.now;
-      const thread: OrchestrationV2AppThread = {
+      const thread: ExecutionAppThread = {
         ...projection.thread,
         settledOverride: null,
         settledAt: null,
@@ -289,7 +289,7 @@ export function makeMessageDispatchCommands(
       command.notification !== undefined || command.delegatedCompletion !== undefined;
     if (projection.thread.snoozedUntil != null && !automaticWake) {
       const now = yield* DateTime.now;
-      const thread: OrchestrationV2AppThread = {
+      const thread: ExecutionAppThread = {
         ...projection.thread,
         snoozedUntil: null,
         snoozedAt: null,
@@ -340,7 +340,7 @@ export function makeMessageDispatchCommands(
           (yield* onlyMaintenanceHistory)))
     ) {
       const now = yield* DateTime.now;
-      const thread: OrchestrationV2AppThread = {
+      const thread: ExecutionAppThread = {
         ...projection.thread,
         title: command.titleSeed ?? projection.thread.title,
         titleRegeneration: { requestId: command.commandId, startedAt: now },
@@ -381,12 +381,12 @@ export function makeMessageDispatchCommands(
     pendingMergeBackTransfers,
   }: CommandDispatchContext & {
     readonly command: MessageDispatchCommand;
-    readonly projection: OrchestrationV2ThreadProjection;
+    readonly projection: ExecutionThreadProjection;
     readonly admitted: AdmittedMessage;
-    readonly continuedTaskId: OrchestrationV2Run["delegatedTaskId"];
-    readonly activeProviderThread: OrchestrationV2ProviderThread | undefined;
+    readonly continuedTaskId: ExecutionRun["delegatedTaskId"];
+    readonly activeProviderThread: ExecutionProviderThread | undefined;
     readonly queue: ReturnType<typeof planMessageQueue>;
-    readonly queueBehindRun: OrchestrationV2Run;
+    readonly queueBehindRun: ExecutionRun;
     readonly modelSelection: AdmittedMessage["modelSelection"];
     readonly pendingMergeBackTransfers: ReturnType<typeof pendingMergeBackTransfersForThread>;
   }) {
@@ -458,7 +458,7 @@ export function makeMessageDispatchCommands(
         capabilities: queuedCapabilities,
       });
     const handoffId = mergeBackHandoff?.id ?? null;
-    const queuedProviderThread: OrchestrationV2ProviderThread = {
+    const queuedProviderThread: ExecutionProviderThread = {
       ...reservedProviderThread,
       handoffIds: appendContextHandoffId(reservedProviderThread.handoffIds, handoffId),
     };

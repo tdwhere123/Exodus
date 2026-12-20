@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { ChatAttachment } from "../../content/attachment/chatAttachment.ts";
 import { OrchestrationMessageContext } from "../../content/attachment/composerContext.ts";
-import { OrchestrationV2HeldQueueDisposition } from "../../execution/records/threads.ts";
+import { ExecutionHeldQueueDisposition } from "../../execution/records/threads.ts";
 import {
   PositiveInt,
   ProjectId,
@@ -148,7 +148,7 @@ export const SendRoomMessagePayload = strictCommandStruct({
       strictCommandStruct({
         botId: BotId,
         bindingId: BindingId,
-        ...OrchestrationV2HeldQueueDisposition.fields,
+        ...ExecutionHeldQueueDisposition.fields,
       }),
     ).check(
       Schema.makeFilter(

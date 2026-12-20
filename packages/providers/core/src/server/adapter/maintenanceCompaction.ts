@@ -1,10 +1,10 @@
-import type { OrchestrationV2ProviderThread } from "@exodus/contracts/execution";
+import type { ExecutionProviderThread } from "@exodus/contracts/execution";
 import type { RunId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
 import type * as Effect from "effect/Effect";
 
 interface MaintenanceCompactionInput {
-  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly providerThread: ExecutionProviderThread;
   readonly settledRunId: RunId;
   readonly operationId: string;
   /** Exclusive deadline for starting the provider request. A warm-cache caller uses the measured cache expiry. */

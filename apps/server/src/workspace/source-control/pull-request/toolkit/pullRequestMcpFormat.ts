@@ -7,7 +7,7 @@ import type {
   ThreadPullRequestLink,
   ThreadPullRequestLinkSource,
 } from "@exodus/contracts/workspace";
-import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { ExecutionThreadShell } from "@exodus/contracts/execution";
 
 import { ownPullRequestRepositories, pullRequestSyncKey } from "../core/pullRequestSyncKey.ts";
 import {
@@ -149,7 +149,7 @@ function pullRequestListPosition(link: ThreadPullRequestLink): string {
 }
 
 export function listThreadPullRequests(
-  thread: Pick<OrchestrationV2ThreadShell, "pullRequests">,
+  thread: Pick<ExecutionThreadShell, "pullRequests">,
   cursor?: string,
   states?: ReadonlyArray<PullRequestState>,
 ): ListThreadPullRequestsResult {

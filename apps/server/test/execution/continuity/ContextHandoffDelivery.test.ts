@@ -12,21 +12,21 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import {
-  OrchestrationV2ContextHandoff,
-  type OrchestrationV2HistoricalMessage,
-  type OrchestrationV2ProviderThread,
+  ExecutionContextHandoff,
+  type ExecutionHistoricalMessage,
+  type ExecutionProviderThread,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { deliverContextHandoffs } from "../../../src/execution/continuity/ContextHandoffDelivery.ts";
 
-const decodeHandoff = Schema.decodeUnknownSync(OrchestrationV2ContextHandoff);
+const decodeHandoff = Schema.decodeUnknownSync(ExecutionContextHandoff);
 
 const now = DateTime.makeUnsafe("2026-09-17T00:00:00Z");
 const threadId = ThreadId.make("thread:handoff");
 const nativeThreadId = "native:target";
-const providerThread: OrchestrationV2ProviderThread = {
+const providerThread: ExecutionProviderThread = {
   id: ProviderThreadId.make("provider-thread:target"),
   driver: ProviderDriverKind.make("pi"),
   providerInstanceId: ProviderInstanceId.make("pi"),
@@ -51,7 +51,7 @@ const message = (
   id: string,
   role: "user" | "assistant",
   text: string,
-): OrchestrationV2HistoricalMessage => ({
+): ExecutionHistoricalMessage => ({
   itemId: TurnItemId.make(id),
   role,
   text,
@@ -65,7 +65,7 @@ const messages = [
   message("item:one", "user", "Preserve every line.\n\n  And this indentation.\n"),
   message("item:two", "assistant", "Partial work: 日本語 🧪 مرحبا\n" + "x".repeat(600)),
 ];
-const handoff: OrchestrationV2ContextHandoff = {
+const handoff: ExecutionContextHandoff = {
   id: ContextHandoffId.make("handoff:one"),
   threadId,
   targetRunId: RunId.make("run:target"),
@@ -91,7 +91,7 @@ describe("handoff delivery", () => {
     Effect.gen(function* () {
       const omittedBeforeDelivery = TurnItemId.make("item:omitted-during-preparation");
       const oversized = message("item:oversized", "user", "x".repeat(20_000));
-      let durable: OrchestrationV2ContextHandoff = {
+      let durable: ExecutionContextHandoff = {
         ...handoff,
         history: {
           ...handoff.history!,
@@ -132,7 +132,7 @@ describe("handoff delivery", () => {
         providerThread,
         budget: 16_000,
         alreadyDeliveredItemIds: new Set<string>(),
-        persist: (value: OrchestrationV2ContextHandoff) =>
+        persist: (value: ExecutionContextHandoff) =>
           Effect.sync(() => {
             durable = value;
             statuses.push(value.delivery!.status);
@@ -172,7 +172,7 @@ describe("handoff delivery", () => {
   it.effect("defers handoff history during compaction until a normal turn", () =>
     Effect.gen(function* () {
       let durable = handoff;
-      const persist = (value: OrchestrationV2ContextHandoff) =>
+      const persist = (value: ExecutionContextHandoff) =>
         Effect.sync(() => {
           durable = value;
         });

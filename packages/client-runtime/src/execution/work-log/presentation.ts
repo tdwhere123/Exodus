@@ -1,11 +1,11 @@
 import {
-  isOrchestrationV2WorkActive,
+  isExecutionWorkActive,
   isToolLifecycleItemType,
   type RuntimeItemStatus,
   type ToolActivitySource,
   type ToolActivitySurface,
   type ToolActivityIcon,
-  type OrchestrationV2TurnItem,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { AssetResource } from "@exodus/contracts/content";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
@@ -29,7 +29,7 @@ import type { MFunctionType } from "gt-i18n/types";
 
 export type WorkLogToolLifecycleStatus = RuntimeItemStatus | "stopped" | "idle";
 
-export function toolItemForDisplay(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+export function toolItemForDisplay(item: ExecutionTurnItem): ExecutionTurnItem {
   switch (item.type) {
     case "command_execution":
     case "dynamic_tool": {
@@ -49,7 +49,7 @@ export function toolItemForDisplay(item: OrchestrationV2TurnItem): Orchestration
 }
 
 type CompactionLabelItem = Pick<
-  Extract<OrchestrationV2TurnItem, { type: "compaction" }>,
+  Extract<ExecutionTurnItem, { type: "compaction" }>,
   "status" | "beforeTokenCount" | "afterTokenCount"
 >;
 
@@ -73,7 +73,7 @@ export function contextCompactionLabel(
   if (item.status === "failed") return resolve(msg("Context compaction failed"));
   if (item.status === "cancelled" || item.status === "interrupted")
     return resolve(msg("Context compaction stopped"));
-  if (isOrchestrationV2WorkActive(item.status)) return resolve(msg("Compacting context"));
+  if (isExecutionWorkActive(item.status)) return resolve(msg("Compacting context"));
   const tokens = contextCompactionTokenCounts(item);
   return tokens
     ? resolve(msg("Context compacted {before} → {after} tokens", tokens))
@@ -93,7 +93,7 @@ export interface WorkLogPresentationEntry {
   readonly toolTitle?: string;
   readonly requestKind?: string;
   readonly toolLifecycleStatus?: WorkLogToolLifecycleStatus;
-  readonly structuredPayload: OrchestrationV2TurnItem;
+  readonly structuredPayload: ExecutionTurnItem;
   readonly toolSource?: ToolActivitySource;
   readonly toolSurface?: ToolActivitySurface;
   readonly toolIcon?: ToolActivityIcon;
@@ -346,7 +346,7 @@ export function workEntryDisplayIndicatesToolFailure(entry: WorkLogPresentationE
   return (checksFor(entry).displayFailure ??= workEntryIndicatesToolFailureFromOutput(entry));
 }
 
-const HIDEABLE_TOOL_CALL_ITEM_TYPES: ReadonlySet<OrchestrationV2TurnItem["type"]> = new Set([
+const HIDEABLE_TOOL_CALL_ITEM_TYPES: ReadonlySet<ExecutionTurnItem["type"]> = new Set([
   "command_execution",
   "file_change",
   "file_search",

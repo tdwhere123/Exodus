@@ -4,10 +4,10 @@ import type {
   OrchestrationMessageContext,
 } from "@exodus/contracts/content";
 import type {
-  OrchestrationV2Actor,
-  OrchestrationV2CreationSource,
-  OrchestrationV2IdleCompaction,
-  OrchestrationV2UserMessageInputIntent,
+  ExecutionActor,
+  ExecutionCreationSource,
+  ExecutionIdleCompaction,
+  ExecutionUserMessageInputIntent,
 } from "@exodus/contracts/execution";
 import { ScheduledTaskId } from "@exodus/contracts/protocol/identity";
 import {
@@ -23,13 +23,13 @@ import { msg } from "gt-i18n";
 export const IDLE_COMPACTING_LABELS = {
   beforeCacheExpires: msg("Compacting before the cache expires…"),
   onReturn: msg("Compacting…"),
-} satisfies Record<OrchestrationV2IdleCompaction, string>;
+} satisfies Record<ExecutionIdleCompaction, string>;
 
 /** Leads the finished compaction's token counts, in place of "Context compacted". */
 export const IDLE_COMPACTION_TITLES = {
   beforeCacheExpires: msg("Auto-compacted before cache expiry"),
   onReturn: msg("Context compacted before sending"),
-} satisfies Record<OrchestrationV2IdleCompaction, string>;
+} satisfies Record<ExecutionIdleCompaction, string>;
 
 const LEGACY_AUTOMATION_PREFIX = /^\[Triggered by schedule task: [^\r\n]+\]\r?\n\r?\n/;
 const LEGACY_AUTOMATION_MESSAGE_ID = /^scheduled-task-message:(.+):\d+:(?:scheduled|manual)$/;
@@ -64,8 +64,8 @@ export function resolveUserMessagePresentation(message: {
   readonly id?: string;
   readonly role: string;
   readonly text: string;
-  readonly createdBy?: OrchestrationV2Actor;
-  readonly creationSource?: OrchestrationV2CreationSource;
+  readonly createdBy?: ExecutionActor;
+  readonly creationSource?: ExecutionCreationSource;
   readonly scheduledTaskId?: ScheduledTaskId | undefined;
 }): {
   readonly text: string;
@@ -107,7 +107,7 @@ export function resolveUserMessagePresentation(message: {
 }
 
 type GroupableUserMessage = Parameters<typeof resolveUserMessagePresentation>[0] & {
-  readonly inputIntent?: OrchestrationV2UserMessageInputIntent;
+  readonly inputIntent?: ExecutionUserMessageInputIntent;
 };
 
 export function resolveUserMessageGrouping(

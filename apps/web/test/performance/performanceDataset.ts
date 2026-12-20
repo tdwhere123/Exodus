@@ -6,10 +6,10 @@ import type {
   TimelineWindowItem,
 } from "@exodus/contracts/conversation";
 import type {
-  OrchestrationV2ShellSnapshot,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadShell,
-  OrchestrationV2TurnItem,
+  ExecutionShellSnapshot,
+  ExecutionThreadProjection,
+  ExecutionThreadShell,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import {
@@ -128,7 +128,7 @@ function makeTurnItem(input: {
   readonly kind: "user" | "tool_read" | "tool_search" | "assistant";
   readonly text: string;
   readonly streaming?: boolean;
-}): { readonly item: OrchestrationV2TurnItem; readonly messageId: MessageId | null } {
+}): { readonly item: ExecutionTurnItem; readonly messageId: MessageId | null } {
   const timestamp = DateTime.makeUnsafe(input.iso);
   const base = {
     id: TurnItemId.make(input.id),
@@ -140,7 +140,7 @@ function makeTurnItem(input: {
     nativeItemRef: null,
     parentItemId: null,
     ordinal: input.ordinal,
-    status: (input.streaming ? "running" : "completed") as OrchestrationV2TurnItem["status"],
+    status: (input.streaming ? "running" : "completed") as ExecutionTurnItem["status"],
     title: null,
     startedAt: timestamp,
     completedAt: input.streaming ? null : timestamp,
@@ -200,8 +200,8 @@ export interface BenchmarkDataset {
   readonly providers: readonly ServerProvider[];
   readonly timelineItemsByConversation: ReadonlyMap<ConversationId, readonly TimelineWindowItem[]>;
   readonly anchorsByConversation: ReadonlyMap<ConversationId, readonly TimelineAnchorL1[]>;
-  readonly threadProjections: ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection>;
-  readonly shellSnapshot: OrchestrationV2ShellSnapshot;
+  readonly threadProjections: ReadonlyMap<ThreadId, ExecutionThreadProjection>;
+  readonly shellSnapshot: ExecutionShellSnapshot;
   readonly activeStreamingTarget: {
     readonly conversationId: ConversationId;
     readonly bindingId: BindingId;
@@ -240,8 +240,8 @@ export function createBenchmarkDataset(): BenchmarkDataset {
   const currentBindingsPayload: Array<Record<string, unknown>> = [];
   const timelineItemsByConversation = new Map<ConversationId, readonly TimelineWindowItem[]>();
   const anchorsByConversation = new Map<ConversationId, readonly TimelineAnchorL1[]>();
-  const threadProjections = new Map<ThreadId, OrchestrationV2ThreadProjection>();
-  const threadShells: OrchestrationV2ThreadShell[] = [];
+  const threadProjections = new Map<ThreadId, ExecutionThreadProjection>();
+  const threadShells: ExecutionThreadShell[] = [];
 
   for (const [botIndex, bot] of BENCHMARK_BOTS.entries()) {
     const conversationId = mainConversationIdForBot(bot.botId);
@@ -281,7 +281,7 @@ export function createBenchmarkDataset(): BenchmarkDataset {
         updatedAt: segIso,
       });
 
-      const segTurnItems: OrchestrationV2TurnItem[] = [];
+      const segTurnItems: ExecutionTurnItem[] = [];
       for (let localIdx = 0; localIdx < perSegmentCount; localIdx += 1) {
         const runId = RunId.make(`run-${bot.botId}-${generation}-${Math.floor(localIdx / 3)}`);
         const slot = localIdx % 3;
@@ -374,7 +374,7 @@ export function createBenchmarkDataset(): BenchmarkDataset {
       const baseProjection = makeThreadProjectionFixture();
       const updatedUtc = DateTime.makeUnsafe(segIso);
       const effectiveProjectId = projectId ?? BENCHMARK_SECONDARY_PROJECT_ID;
-      const projection: OrchestrationV2ThreadProjection = {
+      const projection: ExecutionThreadProjection = {
         ...baseProjection,
         thread: {
           ...baseProjection.thread,
@@ -559,7 +559,7 @@ export function createBenchmarkDataset(): BenchmarkDataset {
     } as unknown as ServerProvider,
   ];
 
-  const shellSnapshot: OrchestrationV2ShellSnapshot = {
+  const shellSnapshot: ExecutionShellSnapshot = {
     schemaVersion: PositiveInt.make(1),
     snapshotSequence: NonNegativeInt.make(1),
     projects: [],

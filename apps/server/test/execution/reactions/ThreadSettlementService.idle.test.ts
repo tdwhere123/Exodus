@@ -6,10 +6,7 @@ import {
 } from "@exodus/contracts/host";
 import { type OrchestrationProjectShell } from "@exodus/contracts/workspace";
 import { ProjectId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ThreadShell,
-} from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent, ExecutionThreadShell } from "@exodus/contracts/execution";
 import { assert, describe, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -44,7 +41,7 @@ type Candidate = ProjectionStore.ProjectionSettlementCandidate;
 
 function makeCandidate(
   id: string,
-  overrides: Partial<OrchestrationV2ThreadShell & Candidate> = {},
+  overrides: Partial<ExecutionThreadShell & Candidate> = {},
 ): Candidate {
   const createdAt = DateTime.makeUnsafe(NOW_MS - 10 * DAY_MS);
   const latestUserMessageAt =
@@ -108,7 +105,7 @@ const makeIdleHarness = Effect.fn("makeThreadSettlementIdleHarness")(function* (
   const candidateReads = yield* Ref.make(0);
   const branchLookups = yield* Ref.make(0);
   const dispatchedSettles = yield* Ref.make<Array<ThreadId>>([]);
-  const domainEvents = yield* PubSub.unbounded<OrchestrationV2DomainEvent>();
+  const domainEvents = yield* PubSub.unbounded<ExecutionDomainEvent>();
   const settingsChanges = yield* Queue.unbounded<ContractServerSettings>();
   const mergedPullRequests = yield* Queue.unbounded<PullRequestService.PullRequestMergeEvent>();
   const refreshes = yield* Queue.unbounded<number>();

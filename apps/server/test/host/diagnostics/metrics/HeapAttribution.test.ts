@@ -40,7 +40,7 @@ it.effect("names the span that grew the heap in a spike, not an older open or en
         sampled: true,
       });
 
-    const subscription = open("ws.rpc.orchestration.subscribeShell");
+    const subscription = open("ws.rpc.execution.subscribeShell");
     const old = open("ProjectionStore.getSnapshot");
     // Slow drift never spikes, but leaves the long-lived span far above its start.
     for (let step = 0; step < 5; step++) {

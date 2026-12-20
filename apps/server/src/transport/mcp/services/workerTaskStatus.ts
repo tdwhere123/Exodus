@@ -1,8 +1,5 @@
 import type { NodeId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadProjection,
-} from "@exodus/contracts/execution";
+import type { ExecutionSubagent, ExecutionThreadProjection } from "@exodus/contracts/execution";
 import type {
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpFailure,
@@ -51,7 +48,7 @@ export interface WorkerTaskStatusDependencies {
   readonly loadTasks: (
     threadId: ThreadId,
     taskIds: ReadonlyArray<NodeId>,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2Subagent>, OrchestratorMcpFailure>;
+  ) => Effect.Effect<ReadonlyArray<ExecutionSubagent>, OrchestratorMcpFailure>;
   readonly requestKey: (clientRequestId: string | undefined) => Effect.Effect<string>;
 }
 
@@ -59,14 +56,14 @@ const readPublishedTaskResult = Effect.fn("OrchestratorMcpService.readPublishedT
   function* (
     threadManagement: WorkerTaskStatusDependencies["threadManagement"],
     input: {
-      readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
+      readonly parent: Pick<ExecutionThreadProjection, "thread">;
       readonly target: Pick<
-        OrchestrationV2ThreadProjection,
+        ExecutionThreadProjection,
         "thread" | "runs" | "providerTurns" | "contextTransfers"
       >;
       readonly items: ReadonlyArray<OrchestratorMcpThreadTimelineItem>;
     },
-    task: OrchestrationV2Subagent,
+    task: ExecutionSubagent,
   ) {
     const transfer = taskResultTransfer(input.parent.thread.id, input.target, task);
     const resultRunId = transfer?.sourcePoint.runId ?? delegatedTaskRun(input.target, task)?.id;
@@ -109,7 +106,7 @@ const acknowledgeTaskResultWith = Effect.fnUntraced(function* (
   deps: Pick<WorkerTaskStatusDependencies, "threadManagement" | "requestKey"> &
     Pick<WorkerTaskStatusDependencies["callerContext"], "loadCallerRecords">,
   scope: McpThreadInvocationScope,
-  task: OrchestrationV2Subagent,
+  task: ExecutionSubagent,
   operation = "task-status-acknowledge",
 ) {
   if (
@@ -148,7 +145,7 @@ const readRemoteTaskWith = Effect.fn("OrchestratorMcpService.readRemoteTask")(fu
   deps: Pick<WorkerTaskStatusDependencies, "remoteDelegation" | "threadManagement" | "requestKey"> &
     Pick<WorkerTaskStatusDependencies["callerContext"], "loadCallerRecords">,
   scope: McpThreadInvocationScope,
-  task: OrchestrationV2Subagent,
+  task: ExecutionSubagent,
   acknowledgeTerminal: boolean,
 ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
   yield* PeerForwarding.assertForwardable(scope);
@@ -276,9 +273,9 @@ const observeTaskPage = Effect.fn("OrchestratorMcpService.observeTaskPage")(func
   }: WorkerTaskStatusDependencies,
   input: {
     readonly scope: McpThreadInvocationScope;
-    readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
+    readonly parent: Pick<ExecutionThreadProjection, "thread">;
     readonly target: Pick<
-      OrchestrationV2ThreadProjection,
+      ExecutionThreadProjection,
       "thread" | "runs" | "providerTurns" | "contextTransfers"
     >;
     readonly items: ReadonlyArray<OrchestratorMcpThreadTimelineItem>;

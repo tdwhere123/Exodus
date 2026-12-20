@@ -11,10 +11,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadShell,
-} from "@exodus/contracts/execution";
+import type { ExecutionSubagent, ExecutionThreadShell } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -69,8 +66,8 @@ const client = McpSchema.McpServerClient.of({
 const makeSubagent = (
   id: NodeId,
   childThreadId: ThreadId,
-  completionWake: OrchestrationV2Subagent["completionWake"],
-): OrchestrationV2Subagent => ({
+  completionWake: ExecutionSubagent["completionWake"],
+): ExecutionSubagent => ({
   id,
   threadId: parentThreadId,
   runId: null,
@@ -97,7 +94,7 @@ const makeQuestionShell = (
   threadId: ThreadId,
   parentId: ThreadId | null,
   forkedNodeId: NodeId | null,
-): OrchestrationV2ThreadShell => ({
+): ExecutionThreadShell => ({
   ...McpToolAccessTestkit.liveThreadShell(threadId),
   lineage: {
     parentThreadId: parentId,
@@ -107,7 +104,7 @@ const makeQuestionShell = (
   forkedFrom: forkedNodeId === null ? null : ({ type: "node", nodeId: forkedNodeId } as const),
 });
 
-const pendingQuestionProjection = (shell: OrchestrationV2ThreadShell) => {
+const pendingQuestionProjection = (shell: ExecutionThreadShell) => {
   const threadId = shell.id;
   const base = McpToolAccessTestkit.idleThreadProjection(shell);
   return {
@@ -161,7 +158,7 @@ const pendingQuestionProjection = (shell: OrchestrationV2ThreadShell) => {
 const makeHarness = (dispatched: Array<unknown>) => {
   const parentShell = McpToolAccessTestkit.liveThreadShell(parentThreadId);
   const parentProjection = McpToolAccessTestkit.idleThreadProjection(parentShell);
-  const shells = new Map<ThreadId, OrchestrationV2ThreadShell>([
+  const shells = new Map<ThreadId, ExecutionThreadShell>([
     [parentThreadId, parentShell],
     [neverChildThreadId, makeQuestionShell(neverChildThreadId, parentThreadId, neverTaskId)],
     [alwaysChildThreadId, makeQuestionShell(alwaysChildThreadId, parentThreadId, alwaysTaskId)],

@@ -1,6 +1,6 @@
 import type {
-  OrchestrationV2ContextHandoff,
-  OrchestrationV2ProviderThread,
+  ExecutionContextHandoff,
+  ExecutionProviderThread,
   ExecutionSnapshot,
 } from "@exodus/contracts/execution";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
@@ -115,8 +115,8 @@ const emptyDelivery = {
 };
 
 interface HandoffDeliveryInput<PersistError, BudgetError, AuthorizationError> {
-  readonly handoffs: ReadonlyArray<OrchestrationV2ContextHandoff>;
-  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly handoffs: ReadonlyArray<ExecutionContextHandoff>;
+  readonly providerThread: ExecutionProviderThread;
   readonly budget: number | Effect.Effect<number, BudgetError>;
   readonly deferInline?: boolean;
   readonly requireSourceAuthorization?: boolean;
@@ -125,109 +125,111 @@ interface HandoffDeliveryInput<PersistError, BudgetError, AuthorizationError> {
     AuthorizationError
   >;
   readonly alreadyDeliveredItemIds: ReadonlySet<string>;
-  readonly persist: (handoff: OrchestrationV2ContextHandoff) => Effect.Effect<void, PersistError>;
+  readonly persist: (handoff: ExecutionContextHandoff) => Effect.Effect<void, PersistError>;
 }
 
 /** Reserve inline delivery before starting a turn, and restore it if the prompt is refused. */
-export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextHandoffs")(
-  function* <P = never, B = never, A = never>(input: HandoffDeliveryInput<P, B, A>) {
-    const nativeThreadId = input.providerThread.nativeThreadRef?.nativeId ?? undefined;
-    const pending = input.handoffs.filter(
-      (handoff) =>
-        nativeThreadId === undefined ||
-        handoff.delivery?.nativeThreadId !== nativeThreadId ||
-        handoff.delivery.status === "pending",
-    );
-    if (input.requireSourceAuthorization) {
-      const protectedReferences = input.deferInline
-        ? []
-        : yield* input.prepareProtectedReferences ?? Effect.succeed([]);
-      return {
-        ...emptyDelivery,
-        protectedReferences,
-        excludedUnverifiedHistory: pending.length > 0,
-      };
-    }
-    if (pending.length === 0 || input.deferInline) return emptyDelivery;
-    const budget = typeof input.budget === "number" ? input.budget : yield* input.budget;
-    let coverage = pending
-      .map(
-        (handoff) =>
-          `Context handoff (${handoff.strategy === "fork_delta_summary" ? "merge_back / fork_delta_summary" : handoff.strategy}):\n${
-            handoff.history?.coverage ??
-            `From thread ${handoff.threadId}, runs ${handoff.coveredRunOrdinals.from}-${handoff.coveredRunOrdinals.to}. Recover history with exodus_thread_read, view=activity, afterPosition=-1; paginate with afterPosition=nextPosition, and use itemId/textOffset for long items.`
-          }`,
-      )
-      .join("\n");
-    if (historyCost([], coverage) > Math.min(4_000, budget / 2)) {
-      const strategies = Array.from(new Set(pending.map((handoff) => handoff.strategy)));
-      coverage = `Context handoff (${strategies.join(", ")}). ${pending.length} handoff records; detailed coverage references omitted. Recover an omitted item only when the request needs it, with exodus_thread_read({threadId:"${input.providerThread.appThreadId ?? pending[0]!.threadId}",view:"activity",itemId:"<omitted item ID>",maxCharsPerItem:4000}); continue long text with textOffset=nextTextOffset until null. Follow fork/handoff source references in activity. Items included below need no read.`;
-    }
-    const seen = new Set(input.alreadyDeliveredItemIds);
-    const messages = pending
-      .flatMap((handoff) => handoff.history?.messages ?? [])
-      .filter((message) => {
-        if (seen.has(message.itemId)) return false;
-        seen.add(message.itemId);
-        return true;
-      });
-    const oldContext = pending
-      .filter((handoff) => handoff.history === undefined)
-      .map((handoff) => handoff.summaryText)
-      .join("\n\n");
-    const fullCoverage =
-      oldContext && historyCost([], `${coverage}\n${oldContext}`) + 512 <= budget
-        ? `${coverage}\n${oldContext}`
-        : coverage;
-    const selected = selectHistory({
-      messages,
-      coverage: fullCoverage,
-      omittedItems: pending.reduce((sum, handoff) => sum + (handoff.history?.omittedItems ?? 0), 0),
-      omittedItemIds: pending.flatMap((handoff) => handoff.history?.omittedItemIds ?? []),
-      budget,
-    });
-    if (historyCost(selected.messages, selected.context) > budget) {
-      return yield* new ContextHandoffBudgetError();
-    }
-    const omittedItemIds = new Set(selected.omittedItemIds);
-    const persist = (status: "pending" | "inline") =>
-      Effect.forEach(
-        pending,
-        (handoff) =>
-          input.persist({
-            ...handoff,
-            ...(nativeThreadId === undefined
-              ? {}
-              : {
-                  delivery: {
-                    nativeThreadId,
-                    status,
-                    omittedItemIds: [
-                      ...(handoff.history?.omittedItemIds ?? []),
-                      ...(handoff.history?.messages ?? [])
-                        .filter((message) => omittedItemIds.has(message.itemId))
-                        .map((message) => message.itemId),
-                    ],
-                    itemIds: selected.messages
-                      .filter((message) =>
-                        handoff.history?.messages.some(
-                          (candidate) => candidate.itemId === message.itemId,
-                        ),
-                      )
-                      .map((message) => message.itemId),
-                  },
-                }),
-          }),
-        { discard: true },
-      );
-    yield* persist("pending");
+export const deliverContextHandoffs = Effect.fn("execution.deliverContextHandoffs")(function* <
+  P = never,
+  B = never,
+  A = never,
+>(input: HandoffDeliveryInput<P, B, A>) {
+  const nativeThreadId = input.providerThread.nativeThreadRef?.nativeId ?? undefined;
+  const pending = input.handoffs.filter(
+    (handoff) =>
+      nativeThreadId === undefined ||
+      handoff.delivery?.nativeThreadId !== nativeThreadId ||
+      handoff.delivery.status === "pending",
+  );
+  if (input.requireSourceAuthorization) {
+    const protectedReferences = input.deferInline
+      ? []
+      : yield* input.prepareProtectedReferences ?? Effect.succeed([]);
     return {
-      context: renderHistory(selected.messages, selected.context),
-      delivered: persist("inline"),
-      unsent: Effect.forEach(pending, input.persist, { discard: true }),
-      inlineHandoffs: pending,
-      excludedUnverifiedHistory: false,
-      protectedReferences: emptyDelivery.protectedReferences,
+      ...emptyDelivery,
+      protectedReferences,
+      excludedUnverifiedHistory: pending.length > 0,
     };
-  },
-);
+  }
+  if (pending.length === 0 || input.deferInline) return emptyDelivery;
+  const budget = typeof input.budget === "number" ? input.budget : yield* input.budget;
+  let coverage = pending
+    .map(
+      (handoff) =>
+        `Context handoff (${handoff.strategy === "fork_delta_summary" ? "merge_back / fork_delta_summary" : handoff.strategy}):\n${
+          handoff.history?.coverage ??
+          `From thread ${handoff.threadId}, runs ${handoff.coveredRunOrdinals.from}-${handoff.coveredRunOrdinals.to}. Recover history with exodus_thread_read, view=activity, afterPosition=-1; paginate with afterPosition=nextPosition, and use itemId/textOffset for long items.`
+        }`,
+    )
+    .join("\n");
+  if (historyCost([], coverage) > Math.min(4_000, budget / 2)) {
+    const strategies = Array.from(new Set(pending.map((handoff) => handoff.strategy)));
+    coverage = `Context handoff (${strategies.join(", ")}). ${pending.length} handoff records; detailed coverage references omitted. Recover an omitted item only when the request needs it, with exodus_thread_read({threadId:"${input.providerThread.appThreadId ?? pending[0]!.threadId}",view:"activity",itemId:"<omitted item ID>",maxCharsPerItem:4000}); continue long text with textOffset=nextTextOffset until null. Follow fork/handoff source references in activity. Items included below need no read.`;
+  }
+  const seen = new Set(input.alreadyDeliveredItemIds);
+  const messages = pending
+    .flatMap((handoff) => handoff.history?.messages ?? [])
+    .filter((message) => {
+      if (seen.has(message.itemId)) return false;
+      seen.add(message.itemId);
+      return true;
+    });
+  const oldContext = pending
+    .filter((handoff) => handoff.history === undefined)
+    .map((handoff) => handoff.summaryText)
+    .join("\n\n");
+  const fullCoverage =
+    oldContext && historyCost([], `${coverage}\n${oldContext}`) + 512 <= budget
+      ? `${coverage}\n${oldContext}`
+      : coverage;
+  const selected = selectHistory({
+    messages,
+    coverage: fullCoverage,
+    omittedItems: pending.reduce((sum, handoff) => sum + (handoff.history?.omittedItems ?? 0), 0),
+    omittedItemIds: pending.flatMap((handoff) => handoff.history?.omittedItemIds ?? []),
+    budget,
+  });
+  if (historyCost(selected.messages, selected.context) > budget) {
+    return yield* new ContextHandoffBudgetError();
+  }
+  const omittedItemIds = new Set(selected.omittedItemIds);
+  const persist = (status: "pending" | "inline") =>
+    Effect.forEach(
+      pending,
+      (handoff) =>
+        input.persist({
+          ...handoff,
+          ...(nativeThreadId === undefined
+            ? {}
+            : {
+                delivery: {
+                  nativeThreadId,
+                  status,
+                  omittedItemIds: [
+                    ...(handoff.history?.omittedItemIds ?? []),
+                    ...(handoff.history?.messages ?? [])
+                      .filter((message) => omittedItemIds.has(message.itemId))
+                      .map((message) => message.itemId),
+                  ],
+                  itemIds: selected.messages
+                    .filter((message) =>
+                      handoff.history?.messages.some(
+                        (candidate) => candidate.itemId === message.itemId,
+                      ),
+                    )
+                    .map((message) => message.itemId),
+                },
+              }),
+        }),
+      { discard: true },
+    );
+  yield* persist("pending");
+  return {
+    context: renderHistory(selected.messages, selected.context),
+    delivered: persist("inline"),
+    unsent: Effect.forEach(pending, input.persist, { discard: true }),
+    inlineHandoffs: pending,
+    excludedUnverifiedHistory: false,
+    protectedReferences: emptyDelivery.protectedReferences,
+  };
+});

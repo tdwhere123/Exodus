@@ -2,11 +2,11 @@ import {
   isCompactionCommandMessage,
   parseGoalCommand,
   type ModelSelection,
-  type OrchestrationV2Command,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionCommand,
+  type ExecutionConversationMessage,
+  type ExecutionRun,
+  type ExecutionSubagent,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@exodus/contracts/content";
@@ -33,14 +33,14 @@ import {
 import { type SteeringMessageContent, steeringMessageRecords } from "./steeringEvents.ts";
 
 type SteeringCommand = Extract<
-  OrchestrationV2Command,
+  ExecutionCommand,
   { readonly type: "message.dispatch" | "queued-message.promote-to-steer" }
 >;
 
 interface SteerDispatchInput extends CommandDispatchContext, SteeringMessageContent {
   readonly command: SteeringCommand;
   readonly projection: Pick<
-    OrchestrationV2ThreadProjection,
+    ExecutionThreadProjection,
     | "runs"
     | "messages"
     | "providerSessions"
@@ -53,12 +53,12 @@ interface SteerDispatchInput extends CommandDispatchContext, SteeringMessageCont
     | "turnItems"
   >;
   readonly modelSelection: ModelSelection;
-  readonly targetRunId: OrchestrationV2Run["id"];
+  readonly targetRunId: ExecutionRun["id"];
 }
 
 export const ensureSteeringMessage = Effect.fn("Orchestrator.ensureSteeringMessage")(function* (
   command: SteeringCommand,
-  message: Pick<OrchestrationV2ConversationMessage, "text" | "attachments" | "context">,
+  message: Pick<ExecutionConversationMessage, "text" | "attachments" | "context">,
 ) {
   if (
     expandAssistantCitationsForProvider(message.text).length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS
@@ -113,9 +113,9 @@ export function makeSteerDispatch({
   ) => Effect.Effect<boolean, OrchestratorDispatchError>;
   readonly notificationTasks: (
     threadId: ThreadId,
-    message: Pick<OrchestrationV2ConversationMessage, "delegatedCompletion">,
-    loaded: ReadonlyArray<OrchestrationV2Subagent>,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2Subagent>, OrchestratorProjectionError>;
+    message: Pick<ExecutionConversationMessage, "delegatedCompletion">,
+    loaded: ReadonlyArray<ExecutionSubagent>,
+  ) => Effect.Effect<ReadonlyArray<ExecutionSubagent>, OrchestratorProjectionError>;
 }) {
   return Effect.fn("Orchestrator.dispatchSteerIntoRun")(function* (input: SteerDispatchInput) {
     const targetRun = input.projection.runs.find((candidate) => candidate.id === input.targetRunId);

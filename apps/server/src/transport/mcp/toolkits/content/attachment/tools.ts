@@ -5,7 +5,7 @@ import {
   AttachmentDeleteInput,
 } from "@exodus/contracts/content";
 import { MessageId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
-import { OrchestrationV2RunStatus } from "@exodus/contracts/execution";
+import { ExecutionRunStatus } from "@exodus/contracts/execution";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as FileSystem from "effect/FileSystem";
@@ -67,7 +67,7 @@ const AttachmentSendTool = Tool.make("exodus_thread_send_attachments", {
     threadId: ThreadId,
     messageId: MessageId,
     runId: RunId,
-    status: OrchestrationV2RunStatus,
+    status: ExecutionRunStatus,
   }),
 })
   .annotate(Tool.Destructive, true)

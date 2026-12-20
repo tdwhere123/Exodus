@@ -1,10 +1,10 @@
 import { EnvironmentId, EventId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import {
-  ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2ThreadHistoryPage,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadDetailSnapshot,
-  type OrchestrationV2ThreadStreamItem,
+  EXECUTION_WS_METHODS,
+  type ExecutionThreadHistoryPage,
+  type ExecutionThreadProjection,
+  type ExecutionThreadDetailSnapshot,
+  type ExecutionThreadStreamItem,
 } from "@exodus/contracts/execution";
 import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
@@ -32,7 +32,7 @@ import * as Persistence from "../../../../src/host/connection/storage/persistenc
 import type { WsRpcProtocolClient } from "../../../../src/transport/rpc/protocol.ts";
 import type { RpcSession } from "../../../../src/transport/rpc/session.ts";
 import { createEnvironmentThreadDetailAtoms } from "../../../../src/execution/runtime/threadDetail.ts";
-import { v2Projection, v2ThreadId } from "../../../testkit/orchestrationV2TestFixtures.ts";
+import { v2Projection, v2ThreadId } from "../../../testkit/executionTestFixtures.ts";
 import * as ThreadHistoryController from "../../../../src/execution/projection/thread/threadHistoryController.ts";
 import {
   createEnvironmentThreadStateAtoms,
@@ -47,24 +47,24 @@ const TARGET = new PrimaryConnectionTarget({
   wsBaseUrl: "wss://environment.example.test",
 });
 const THREAD_ID = v2ThreadId;
-const THREAD: OrchestrationV2ThreadProjection = {
+const THREAD: ExecutionThreadProjection = {
   ...v2Projection,
   thread: { ...v2Projection.thread, title: "Cached thread" },
 };
-const SNAPSHOT: OrchestrationV2ThreadDetailSnapshot = { snapshotSequence: 7, projection: THREAD };
+const SNAPSHOT: ExecutionThreadDetailSnapshot = { snapshotSequence: 7, projection: THREAD };
 
 const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?: {
-  readonly snapshot?: OrchestrationV2ThreadDetailSnapshot;
+  readonly snapshot?: ExecutionThreadDetailSnapshot;
   readonly socketSnapshot?: false;
 }) {
   const subscriptions = yield* Queue.unbounded<{
     readonly afterSequence: number | undefined;
-    readonly events: Queue.Queue<OrchestrationV2ThreadStreamItem>;
+    readonly events: Queue.Queue<ExecutionThreadStreamItem>;
     readonly closed: Deferred.Deferred<void>;
   }>();
   const olderLoads = yield* Queue.unbounded<{
     readonly cursor: string | null;
-    readonly response: Deferred.Deferred<OrchestrationV2ThreadHistoryPage>;
+    readonly response: Deferred.Deferred<ExecutionThreadHistoryPage>;
     readonly closed: Deferred.Deferred<void>;
   }>();
   const snapshot = options?.snapshot ?? SNAPSHOT;
@@ -73,10 +73,10 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
   let opened = 0;
   let active = 0;
   const client = {
-    [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input: { readonly afterSequence?: number }) =>
+    [EXECUTION_WS_METHODS.subscribeThread]: (input: { readonly afterSequence?: number }) =>
       Stream.unwrap(
         Effect.gen(function* () {
-          const events = yield* Queue.unbounded<OrchestrationV2ThreadStreamItem>();
+          const events = yield* Queue.unbounded<ExecutionThreadStreamItem>();
           const closed = yield* Deferred.make<void>();
           yield* Effect.acquireRelease(
             Effect.sync(() => {
@@ -157,7 +157,7 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
   ).pipe(Effect.provide(ThreadHistoryController.layer));
   const historyHttpClient = HttpClient.make((request, url) =>
     Effect.gen(function* () {
-      const response = yield* Deferred.make<OrchestrationV2ThreadHistoryPage>();
+      const response = yield* Deferred.make<ExecutionThreadHistoryPage>();
       const closed = yield* Deferred.make<void>();
       yield* Effect.addFinalizer(() => Deferred.succeed(closed, undefined));
       yield* Queue.offer(olderLoads, { cursor: url.searchParams.get("cursor"), response, closed });
@@ -404,7 +404,7 @@ it.effect("keeps snapshot boundaries and completion markers ordered inside a rep
     const h = yield* makeHarness();
     const unmount = h.registry.mount(h.stateAtom);
     const first = yield* Queue.take(h.subscriptions);
-    const title = (sequence: number, value: string): OrchestrationV2ThreadStreamItem => ({
+    const title = (sequence: number, value: string): ExecutionThreadStreamItem => ({
       kind: "event",
       sequence,
       event: {

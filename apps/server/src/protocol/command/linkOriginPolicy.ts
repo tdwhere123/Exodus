@@ -1,21 +1,18 @@
 import {
   linkOriginIsFenced,
-  type OrchestrationV2LinkOrigin,
-  type OrchestrationV2ThreadShell,
+  type ExecutionLinkOrigin,
+  type ExecutionThreadShell,
 } from "@exodus/contracts/execution";
 
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 
 type LinkCaller = {
   readonly scope: Pick<McpInvocationScope, "client">;
-  readonly caller: Pick<OrchestrationV2ThreadShell, "linkOrigin"> | undefined;
+  readonly caller: Pick<ExecutionThreadShell, "linkOrigin"> | undefined;
 };
 
 /** The link a caller acts for: its own session, or the link that started its thread. */
-export const callerLinkOrigin = ({
-  caller,
-  scope,
-}: LinkCaller): OrchestrationV2LinkOrigin | undefined =>
+export const callerLinkOrigin = ({ caller, scope }: LinkCaller): ExecutionLinkOrigin | undefined =>
   caller?.linkOrigin ??
   (scope.client?.linked === true
     ? {

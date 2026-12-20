@@ -1,7 +1,7 @@
 import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import {
   ProviderSetupError,
-  type OrchestrationV2ProviderCapabilities,
+  type ExecutionProviderCapabilities,
 } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import type { AgentRuntimeDriver } from "@exodus/provider-core/server/AgentRuntimeProtocol";
@@ -54,9 +54,9 @@ export interface ProviderRuntimeEntry {
   readonly continuationKey: string;
   readonly enabled: boolean;
   readonly runtimeDriver?: AgentRuntimeDriver | undefined;
-  readonly capabilities?: OrchestrationV2ProviderCapabilities | undefined;
+  readonly capabilities?: ExecutionProviderCapabilities | undefined;
   readonly getCapabilities: () => Effect.Effect<
-    OrchestrationV2ProviderCapabilities,
+    ExecutionProviderCapabilities,
     ProviderAdapterV2Error
   >;
   readonly planSelectionTransition: (

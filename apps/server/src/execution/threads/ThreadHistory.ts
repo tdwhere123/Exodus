@@ -1,5 +1,5 @@
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@exodus/contracts/content";
-import type { OrchestrationV2GetTurnItemResult } from "@exodus/contracts/execution";
+import type { ExecutionGetTurnItemResult } from "@exodus/contracts/execution";
 import { ThreadId } from "@exodus/contracts/protocol/identity";
 import { threadTranscriptHeader } from "@exodus/shared/threadTranscript";
 import * as Effect from "effect/Effect";
@@ -23,7 +23,7 @@ export class ThreadTranscriptTooLargeError extends Schema.TaggedError<ThreadTran
 export const makeTurnItemQuery = (read: ProjectionStoreV2["Service"]["getTurnItem"]) =>
   Effect.fn("ThreadHistory.getTurnItem")(function (input: Parameters<typeof read>[0]) {
     return read(input).pipe(
-      Effect.map((item): OrchestrationV2GetTurnItemResult => ({
+      Effect.map((item): ExecutionGetTurnItemResult => ({
         item: item === null ? null : projectTurnItemForDetail(item),
       })),
     );

@@ -1,5 +1,5 @@
 import { EnvironmentHttpCommonError } from "@exodus/contracts/host";
-import { OrchestrationV2ShellResumable } from "@exodus/contracts/execution";
+import { ExecutionShellResumable } from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -33,7 +33,7 @@ export interface ShellHttpSnapshot extends DeferredShellSnapshot {
   readonly projectIdentities?: string;
 }
 
-export type ShellHttpAnswer = ShellHttpSnapshot | OrchestrationV2ShellResumable;
+export type ShellHttpAnswer = ShellHttpSnapshot | ExecutionShellResumable;
 
 // On timeout the socket asks the same server for the same full snapshot, so a
 // short deadline only throws the first build away. The socket fallback is for
@@ -80,7 +80,7 @@ const decodeEnvironmentHttpCommonError = Schema.decodeUnknownEffect(
   Schema.toCodecJson(EnvironmentHttpCommonError),
 );
 
-const isShellResumable = Schema.is(OrchestrationV2ShellResumable);
+const isShellResumable = Schema.is(ExecutionShellResumable);
 
 const decodeShellSnapshotResponse = (
   response: HttpClientResponse.HttpClientResponse,

@@ -3,7 +3,7 @@ import {
   MessageId,
   ProviderInstanceId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import { describe, expect, it } from "vite-plus/test";
 
 import { modelSwitchSince } from "../../../src/execution/policy/modelSwitch.ts";
@@ -14,7 +14,7 @@ const run = (
   message: string,
   ordinal: number,
   model: string,
-  status: OrchestrationV2ThreadProjection["runs"][number]["status"] = "completed",
+  status: ExecutionThreadProjection["runs"][number]["status"] = "completed",
 ) =>
   ({
     ordinal,
@@ -23,7 +23,7 @@ const run = (
     contextHandoffId: null,
     userMessageId: MessageId.make(message),
     modelSelection: selection(model),
-  }) as OrchestrationV2ThreadProjection["runs"][number];
+  }) as ExecutionThreadProjection["runs"][number];
 const shown = (...messages: ReadonlyArray<string>) =>
   messages.map((message) => ({
     type: "user_message",
@@ -32,7 +32,7 @@ const shown = (...messages: ReadonlyArray<string>) =>
     status: "completed",
     text: message,
     attachments: [],
-  })) as unknown as OrchestrationV2ThreadProjection["turnItems"];
+  })) as unknown as ExecutionThreadProjection["turnItems"];
 
 describe("modelSwitchSince", () => {
   it("measures from the latest run whose message is in the timeline", () => {
@@ -74,7 +74,7 @@ describe("modelSwitchSince", () => {
             { ...pending!, inputIntent: "queued_turn", status: "pending" },
             compact!,
             answer!,
-          ] as OrchestrationV2ThreadProjection["turnItems"],
+          ] as ExecutionThreadProjection["turnItems"],
         },
         selection("c"),
       ),

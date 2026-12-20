@@ -9,10 +9,10 @@ import {
 } from "../../kernel/queue/queueClaim.ts";
 import type { MessageId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2ThreadProjection,
+  ExecutionDomainEvent,
+  ExecutionRun,
+  ExecutionServerCommand,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import { resolveProjectProviderInstanceEnabled } from "@exodus/contracts/host";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
@@ -52,7 +52,7 @@ const FAILED_START_RECORD_FIELDS = [
   ...MERGE_BACK_RECORD_FIELDS,
 ] as const;
 
-function mergeBackFilter(runs: ReadonlyArray<OrchestrationV2Run>) {
+function mergeBackFilter(runs: ReadonlyArray<ExecutionRun>) {
   return {
     contextHandoffIds: runs.flatMap((run) =>
       run.contextHandoffId === null ? [] : [run.contextHandoffId],
@@ -63,7 +63,7 @@ function mergeBackFilter(runs: ReadonlyArray<OrchestrationV2Run>) {
 
 type QueueClaim = NonNullable<ReturnType<typeof readQueuedRunClaim>>;
 
-function failedClaimFilter(run: OrchestrationV2Run, claim: QueueClaim) {
+function failedClaimFilter(run: ExecutionRun, claim: QueueClaim) {
   return {
     ...mergeBackFilter([run]),
     runIds: [run.id],
@@ -79,7 +79,7 @@ function withMergeBackRecords<P extends object>(
   projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
   threadId: ThreadId,
   projection: P,
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: ReadonlyArray<ExecutionRun>,
 ) {
   return projectionStore
     .getThreadRecords(threadId, MERGE_BACK_RECORD_FIELDS, mergeBackFilter(runs))
@@ -91,10 +91,10 @@ function makeEmitQueuedRunCancellation(
   projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
 ) {
   return Effect.fn("Orchestrator.emitQueuedRunCancellation")(function* (input: {
-    readonly command: OrchestrationV2ServerCommand;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-    readonly projection: Pick<OrchestrationV2ThreadProjection, "nodes" | "attempts">;
-    readonly run: OrchestrationV2Run;
+    readonly command: ExecutionServerCommand;
+    readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
+    readonly projection: Pick<ExecutionThreadProjection, "nodes" | "attempts">;
+    readonly run: ExecutionRun;
     readonly now: DateTime.Utc;
   }) {
     const emitEvent = emitCommandEvent(idAllocator, input.events, input.command);
@@ -111,9 +111,9 @@ function makeEmitQueuedRunCancellation(
 }
 
 function queueHoldEvents(
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: ReadonlyArray<ExecutionRun>,
   now: DateTime.Utc,
-): ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">> {
+): ReadonlyArray<Omit<ExecutionDomainEvent, "id">> {
   return runs.map((run) => ({
     type: "run.updated",
     threadId: run.threadId,
@@ -154,9 +154,9 @@ export function makeQueuedRunStart({
   readonly providerSessions: Parameters<typeof sessionHasBackgroundWork>[0];
   readonly readCommandProjection: (
     threadId: ThreadId,
-  ) => Effect.Effect<OrchestrationV2ThreadProjection, OrchestratorProjectionError>;
+  ) => Effect.Effect<ExecutionThreadProjection, OrchestratorProjectionError>;
   readonly nextTurnItemOrdinal: (
-    projection: Pick<OrchestrationV2ThreadProjection, "thread" | "turnItems">,
+    projection: Pick<ExecutionThreadProjection, "thread" | "turnItems">,
   ) => Effect.Effect<number, OrchestratorProjectionError>;
   readonly writeSystemEvents: WriteQueueEvents;
   readonly recovery: QueueStartRecovery;
@@ -164,7 +164,7 @@ export function makeQueuedRunStart({
   const emitQueuedRunCancellation = makeEmitQueuedRunCancellation(idAllocator, projectionStore);
 
   const failQueuedRunStart = Effect.fn("Orchestrator.failQueuedRunStart")(function* (
-    run: OrchestrationV2Run,
+    run: ExecutionRun,
     claim: QueueClaim,
     cause: unknown,
   ) {
@@ -226,9 +226,9 @@ export function makeQueuedRunStart({
   });
 
   const isStaleQuestionWake = Effect.fn("Orchestrator.isStaleQuestionWake")(function* (
-    projection: Pick<OrchestrationV2ThreadProjection, "thread" | "subagents">,
+    projection: Pick<ExecutionThreadProjection, "thread" | "subagents">,
     messageId: MessageId,
-    notification: OrchestrationV2ThreadProjection["messages"][number]["notification"],
+    notification: ExecutionThreadProjection["messages"][number]["notification"],
   ) {
     if (notification?.source.kind !== "delegated_task" || notification.outcome !== "updated")
       return false;
@@ -259,7 +259,7 @@ export function makeQueuedRunStart({
   });
 
   const writeQueueWakeEvents = Effect.fn("Orchestrator.writeQueueWakeEvents")(function* (
-    projection: OrchestrationV2ThreadProjection,
+    projection: ExecutionThreadProjection,
     staleWakes: ReadonlySet<RunId>,
     now: DateTime.Utc,
   ) {
@@ -282,8 +282,8 @@ export function makeQueuedRunStart({
   });
 
   const planQueuedProvider = Effect.fn("Orchestrator.planQueuedProvider")(function* (
-    projection: OrchestrationV2ThreadProjection,
-    queuedRun: OrchestrationV2Run,
+    projection: ExecutionThreadProjection,
+    queuedRun: ExecutionRun,
     claim: QueueClaim,
     now: DateTime.Utc,
   ) {
@@ -364,8 +364,8 @@ export function makeQueuedRunStart({
 
   const startEligibleQueuedRun = Effect.fn("Orchestrator.startEligibleQueuedRun")(
     function* (
-      projection: OrchestrationV2ThreadProjection,
-      queuedRun: OrchestrationV2Run,
+      projection: ExecutionThreadProjection,
+      queuedRun: ExecutionRun,
       claim: QueueClaim,
       endedRunId: RunId | undefined,
       replayingReceipt: boolean,
@@ -414,8 +414,8 @@ export function makeQueuedRunStart({
           }),
         ),
       providerEnabled: Effect.fn("QueuedRunStart.providerEnabled")(function* (
-        projection: OrchestrationV2ThreadProjection,
-        run: OrchestrationV2Run,
+        projection: ExecutionThreadProjection,
+        run: ExecutionRun,
       ) {
         const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
         return resolveProjectProviderInstanceEnabled(

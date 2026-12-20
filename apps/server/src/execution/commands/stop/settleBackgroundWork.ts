@@ -1,12 +1,12 @@
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2ThreadProjection,
+  ExecutionDomainEvent,
+  ExecutionProviderThread,
+  ExecutionServerCommand,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import { pendingBackgroundTurnItems } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+import { pendingBackgroundTurnItems } from "@exodus/shared/executionPendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -24,15 +24,12 @@ export const makeSettleBackgroundWork = ({
 }) =>
   Effect.fn("Orchestrator.settleBackgroundWork")(function* (input: {
     readonly command: Extract<
-      OrchestrationV2ServerCommand,
+      ExecutionServerCommand,
       { readonly type: "run.interrupt" | "thread.background-work.settle" }
     >;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-    readonly projection: Pick<
-      OrchestrationV2ThreadProjection,
-      "runs" | "turnItems" | "providerThreads"
-    >;
-    readonly stoppedProviderThreadId: OrchestrationV2ProviderThread["id"] | null;
+    readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
+    readonly projection: Pick<ExecutionThreadProjection, "runs" | "turnItems" | "providerThreads">;
+    readonly stoppedProviderThreadId: ExecutionProviderThread["id"] | null;
     readonly throughRunOrdinal: number;
     readonly now: DateTime.Utc;
   }) {
@@ -40,7 +37,7 @@ export const makeSettleBackgroundWork = ({
     const runOrdinals = new Map(input.projection.runs.map((run) => [run.id, run.ordinal]));
     const liveness = new Map<string, boolean>();
     const hasLiveSession = Effect.fn("Orchestrator.hasLiveSession")(function* (
-      providerThreadId: OrchestrationV2ProviderThread["id"],
+      providerThreadId: ExecutionProviderThread["id"],
     ) {
       const known = liveness.get(providerThreadId);
       if (known !== undefined) return known;
@@ -57,7 +54,7 @@ export const makeSettleBackgroundWork = ({
       return live;
     });
     const stillReportsBackgroundWork = Effect.fnUntraced(function* (
-      providerThread: OrchestrationV2ProviderThread,
+      providerThread: ExecutionProviderThread,
     ) {
       if (providerThread.providerSessionId == null) return false;
       const session = yield* providerSessions
@@ -116,14 +113,14 @@ export const makeSettleBackgroundWork = ({
 const clearStoppedBackgroundRosters = Effect.fnUntraced(function* (input: {
   readonly emitEvent: ReturnType<typeof emitCommandEvent>;
   readonly hasLiveSession: (
-    providerThreadId: OrchestrationV2ProviderThread["id"],
+    providerThreadId: ExecutionProviderThread["id"],
   ) => Effect.Effect<boolean>;
   readonly stillReportsBackgroundWork: (
-    providerThread: OrchestrationV2ProviderThread,
+    providerThread: ExecutionProviderThread,
   ) => Effect.Effect<boolean>;
   readonly commandThreadId: ThreadId;
-  readonly projection: Pick<OrchestrationV2ThreadProjection, "providerThreads">;
-  readonly stoppedProviderThreadId: OrchestrationV2ProviderThread["id"] | null;
+  readonly projection: Pick<ExecutionThreadProjection, "providerThreads">;
+  readonly stoppedProviderThreadId: ExecutionProviderThread["id"] | null;
   readonly throughRunOrdinal: number;
   readonly now: DateTime.Utc;
 }) {

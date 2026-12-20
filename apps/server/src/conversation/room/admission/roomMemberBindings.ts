@@ -1,7 +1,7 @@
 import {
   ExecutionSnapshotId,
   ExplicitPiModelSelection,
-  type OrchestrationV2AppThread,
+  type ExecutionAppThread,
 } from "@exodus/contracts/execution";
 import {
   PositiveInt,
@@ -301,7 +301,7 @@ export const prepareRoomMemberExecution = Effect.fn("RoomMemberBindings.prepareE
         settledOverride: null,
         settledAt: null,
         lastVisitedAt: null,
-      } satisfies OrchestrationV2AppThread;
+      } satisfies ExecutionAppThread;
       const { policy, workspaceIdentity } = yield* resolveExecutionWorkspace(
         {
           snapshotId: ExecutionSnapshotId.make(`room-preview:${target.bindingId}`),

@@ -14,38 +14,32 @@ import {
   ProviderInstanceId,
 } from "../../protocol/identity/providerInstance.ts";
 import { ThreadPullRequestLink } from "../../workspace/source-control/pull-request/threadPullRequest.ts";
+import { ExecutionRunBackgroundWorkCancelled, ExecutionSubagent } from "../records/delegation.ts";
+import { ExecutionContextTransfer, ExecutionLastTitleRegeneration } from "../records/primitives.ts";
 import {
-  OrchestrationV2RunBackgroundWorkCancelled,
-  OrchestrationV2Subagent,
-} from "../records/delegation.ts";
-import {
-  OrchestrationV2ContextTransfer,
-  OrchestrationV2LastTitleRegeneration,
-} from "../records/primitives.ts";
-import {
-  OrchestrationV2ContextHandoff,
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2ProviderSession,
-  OrchestrationV2ProviderSessionDetached,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
-  OrchestrationV2RunOutputSubmitted,
-  OrchestrationV2RuntimeRequest,
+  ExecutionContextHandoff,
+  ExecutionNode,
+  ExecutionProviderSession,
+  ExecutionProviderSessionDetached,
+  ExecutionProviderThread,
+  ExecutionProviderTurn,
+  ExecutionRun,
+  ExecutionRunAttempt,
+  ExecutionRunOutputSubmitted,
+  ExecutionRuntimeRequest,
 } from "../records/runs.ts";
 import {
-  OrchestrationV2AppThread,
-  OrchestrationV2Checkpoint,
-  OrchestrationV2CheckpointRollbackRequest,
-  OrchestrationV2CheckpointScope,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2QueuePause,
-  OrchestrationV2ThreadVisit,
+  ExecutionAppThread,
+  ExecutionCheckpoint,
+  ExecutionCheckpointRollbackRequest,
+  ExecutionCheckpointScope,
+  ExecutionConversationMessage,
+  ExecutionQueuePause,
+  ExecutionThreadVisit,
 } from "../records/threads.ts";
-import { OrchestrationV2TurnItem, OrchestrationV2TurnItemJson } from "../records/timeline.ts";
+import { ExecutionTurnItem, ExecutionTurnItemJson } from "../records/timeline.ts";
 
-const OrchestrationV2EventBase = Schema.Struct({
+const ExecutionEventBase = Schema.Struct({
   id: EventId,
   threadId: ThreadId,
   runId: Schema.optional(RunId),
@@ -55,7 +49,7 @@ const OrchestrationV2EventBase = Schema.Struct({
   occurredAt: Schema.DateTimeUtc,
 });
 
-const OrchestrationV2ThreadUpdateType = Schema.Literals([
+const ExecutionThreadUpdateType = Schema.Literals([
   "thread.archived",
   "thread.unarchived",
   "thread.deleted",
@@ -80,161 +74,161 @@ const OrchestrationV2ThreadUpdateType = Schema.Literals([
   "thread.provider-switched",
 ]);
 
-export const OrchestrationV2DomainEvent = Schema.Union([
+export const ExecutionDomainEvent = Schema.Union([
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("thread.created"),
-    payload: OrchestrationV2AppThread,
+    payload: ExecutionAppThread,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
-    type: OrchestrationV2ThreadUpdateType,
-    payload: OrchestrationV2AppThread,
+    ...ExecutionEventBase.fields,
+    type: ExecutionThreadUpdateType,
+    payload: ExecutionAppThread,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("thread.pull-request-link-updated"),
     payload: ThreadPullRequestLink,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("thread.visit-recorded"),
-    payload: OrchestrationV2ThreadVisit,
+    payload: ExecutionThreadVisit,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("thread.queue-pause-updated"),
     resumedRunIds: Schema.optionalKey(Schema.Array(RunId)),
-    payload: OrchestrationV2QueuePause,
+    payload: ExecutionQueuePause,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("run.created"),
-    payload: OrchestrationV2Run,
+    payload: ExecutionRun,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("run.updated"),
     queuedRunStartTarget: Schema.optionalKey(Schema.Literal(true)),
-    payload: OrchestrationV2Run,
+    payload: ExecutionRun,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("run.background-work-cancelled"),
-    payload: OrchestrationV2RunBackgroundWorkCancelled,
+    payload: ExecutionRunBackgroundWorkCancelled,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("run.output-submitted"),
-    payload: OrchestrationV2RunOutputSubmitted,
+    payload: ExecutionRunOutputSubmitted,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("run-attempt.created"),
-    payload: OrchestrationV2RunAttempt,
+    payload: ExecutionRunAttempt,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("run-attempt.updated"),
-    payload: OrchestrationV2RunAttempt,
+    payload: ExecutionRunAttempt,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("node.updated"),
-    payload: OrchestrationV2ExecutionNode,
+    payload: ExecutionNode,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("subagent.updated"),
-    payload: OrchestrationV2Subagent,
+    payload: ExecutionSubagent,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literals(["provider-session.attached", "provider-session.updated"]),
-    payload: OrchestrationV2ProviderSession,
+    payload: ExecutionProviderSession,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("provider-session.detached"),
-    payload: OrchestrationV2ProviderSessionDetached,
+    payload: ExecutionProviderSessionDetached,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("provider-thread.updated"),
-    payload: OrchestrationV2ProviderThread,
+    payload: ExecutionProviderThread,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("provider-turn.updated"),
-    payload: OrchestrationV2ProviderTurn,
+    payload: ExecutionProviderTurn,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("runtime-request.updated"),
-    payload: OrchestrationV2RuntimeRequest,
+    payload: ExecutionRuntimeRequest,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("message.updated"),
-    payload: OrchestrationV2ConversationMessage,
+    payload: ExecutionConversationMessage,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("turn-item.updated"),
-    payload: OrchestrationV2TurnItem,
+    payload: ExecutionTurnItem,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("checkpoint-scope.created"),
-    payload: OrchestrationV2CheckpointScope,
+    payload: ExecutionCheckpointScope,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("checkpoint.captured"),
-    payload: OrchestrationV2Checkpoint,
+    payload: ExecutionCheckpoint,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("checkpoint.rollback-requested"),
-    payload: OrchestrationV2CheckpointRollbackRequest,
+    payload: ExecutionCheckpointRollbackRequest,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("context-handoff.updated"),
-    payload: OrchestrationV2ContextHandoff,
+    payload: ExecutionContextHandoff,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("context-transfer.created"),
-    payload: OrchestrationV2ContextTransfer,
+    payload: ExecutionContextTransfer,
   }),
   Schema.Struct({
-    ...OrchestrationV2EventBase.fields,
+    ...ExecutionEventBase.fields,
     type: Schema.Literal("context-transfer.updated"),
-    payload: OrchestrationV2ContextTransfer,
+    payload: ExecutionContextTransfer,
   }),
 ]);
-export type OrchestrationV2DomainEvent = typeof OrchestrationV2DomainEvent.Type;
+export type ExecutionDomainEvent = typeof ExecutionDomainEvent.Type;
 
-export const OrchestrationV2StoredEvent = Schema.Struct({
+export const ExecutionStoredEvent = Schema.Struct({
   sequence: NonNegativeInt,
   commandId: Schema.NullOr(CommandId),
-  event: OrchestrationV2DomainEvent,
+  event: ExecutionDomainEvent,
 });
-export type OrchestrationV2StoredEvent = typeof OrchestrationV2StoredEvent.Type;
+export type ExecutionStoredEvent = typeof ExecutionStoredEvent.Type;
 
 export const knownDomainEventTypes: ReadonlySet<string> = new Set(
-  OrchestrationV2DomainEvent.members.flatMap((member) => {
+  ExecutionDomainEvent.members.flatMap((member) => {
     const type = member.fields.type;
     return "literals" in type ? type.literals : [type.literal];
   }),
 );
 
-export function isKnownOrchestrationV2EventType(type: string): boolean {
+export function isKnownExecutionEventType(type: string): boolean {
   return knownDomainEventTypes.has(type);
 }
 
-export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((fields) => ({
+export const ExecutionAppThreadJson = ExecutionAppThread.mapFields((fields) => ({
   ...fields,
   createdAt: Schema.DateTimeUtcFromString,
   updatedAt: Schema.DateTimeUtcFromString,
@@ -261,7 +255,7 @@ export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((
   ),
   lastTitleRegeneration: Schema.optional(
     Schema.NullOr(
-      OrchestrationV2LastTitleRegeneration.mapFields((fields) => ({
+      ExecutionLastTitleRegeneration.mapFields((fields) => ({
         ...fields,
         completedAt: Schema.DateTimeUtcFromString,
       })),
@@ -269,274 +263,260 @@ export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((
   ),
   deletedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
 }));
-export type OrchestrationV2AppThreadJson = typeof OrchestrationV2AppThreadJson.Type;
+export type ExecutionAppThreadJson = typeof ExecutionAppThreadJson.Type;
 
-export const OrchestrationV2ThreadVisitJson = Schema.Struct({
-  lastVisitedAt: OrchestrationV2AppThreadJson.fields.lastVisitedAt,
-  opens: OrchestrationV2AppThreadJson.fields.opens,
+export const ExecutionThreadVisitJson = Schema.Struct({
+  lastVisitedAt: ExecutionAppThreadJson.fields.lastVisitedAt,
+  opens: ExecutionAppThreadJson.fields.opens,
 });
 
-export const OrchestrationV2RunJson = OrchestrationV2Run.mapFields((fields) => ({
+export const ExecutionRunJson = ExecutionRun.mapFields((fields) => ({
   ...fields,
   requestedAt: Schema.DateTimeUtcFromString,
   startedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   completedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   workStartedAt: Schema.optional(Schema.DateTimeUtcFromString),
 }));
-export type OrchestrationV2RunJson = typeof OrchestrationV2RunJson.Type;
+export type ExecutionRunJson = typeof ExecutionRunJson.Type;
 
-export const OrchestrationV2RunAttemptJson = OrchestrationV2RunAttempt.mapFields((fields) => ({
+export const ExecutionRunAttemptJson = ExecutionRunAttempt.mapFields((fields) => ({
   ...fields,
   startedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   completedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
 }));
-export type OrchestrationV2RunAttemptJson = typeof OrchestrationV2RunAttemptJson.Type;
+export type ExecutionRunAttemptJson = typeof ExecutionRunAttemptJson.Type;
 
-export const OrchestrationV2ExecutionNodeJson = OrchestrationV2ExecutionNode.mapFields(
-  (fields) => ({
-    ...fields,
-    startedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
-    completedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
-  }),
-);
-export type OrchestrationV2ExecutionNodeJson = typeof OrchestrationV2ExecutionNodeJson.Type;
+export const ExecutionNodeJson = ExecutionNode.mapFields((fields) => ({
+  ...fields,
+  startedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  completedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+}));
+export type ExecutionNodeJson = typeof ExecutionNodeJson.Type;
 
-export const OrchestrationV2SubagentJson = OrchestrationV2Subagent.mapFields((fields) => ({
+export const ExecutionSubagentJson = ExecutionSubagent.mapFields((fields) => ({
   ...fields,
   startedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   completedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   updatedAt: Schema.DateTimeUtcFromString,
 }));
-export type OrchestrationV2SubagentJson = typeof OrchestrationV2SubagentJson.Type;
+export type ExecutionSubagentJson = typeof ExecutionSubagentJson.Type;
 
-export const OrchestrationV2CheckpointScopeJson = OrchestrationV2CheckpointScope.mapFields(
+export const ExecutionCheckpointScopeJson = ExecutionCheckpointScope.mapFields((fields) => ({
+  ...fields,
+  createdAt: Schema.DateTimeUtcFromString,
+}));
+export type ExecutionCheckpointScopeJson = typeof ExecutionCheckpointScopeJson.Type;
+
+export const ExecutionProviderSessionJson = ExecutionProviderSession.mapFields((fields) => ({
+  ...fields,
+  createdAt: Schema.DateTimeUtcFromString,
+  updatedAt: Schema.DateTimeUtcFromString,
+}));
+export type ExecutionProviderSessionJson = typeof ExecutionProviderSessionJson.Type;
+
+export const ExecutionProviderSessionDetachedJson = ExecutionProviderSessionDetached.mapFields(
   (fields) => ({
-    ...fields,
-    createdAt: Schema.DateTimeUtcFromString,
-  }),
-);
-export type OrchestrationV2CheckpointScopeJson = typeof OrchestrationV2CheckpointScopeJson.Type;
-
-export const OrchestrationV2ProviderSessionJson = OrchestrationV2ProviderSession.mapFields(
-  (fields) => ({
-    ...fields,
-    createdAt: Schema.DateTimeUtcFromString,
-    updatedAt: Schema.DateTimeUtcFromString,
-  }),
-);
-export type OrchestrationV2ProviderSessionJson = typeof OrchestrationV2ProviderSessionJson.Type;
-
-export const OrchestrationV2ProviderSessionDetachedJson =
-  OrchestrationV2ProviderSessionDetached.mapFields((fields) => ({
     ...fields,
     detachedAt: Schema.DateTimeUtcFromString,
-  }));
-export type OrchestrationV2ProviderSessionDetachedJson =
-  typeof OrchestrationV2ProviderSessionDetachedJson.Type;
-
-export const OrchestrationV2ProviderThreadJson = OrchestrationV2ProviderThread.mapFields(
-  (fields) => ({
-    ...fields,
-    createdAt: Schema.DateTimeUtcFromString,
-    updatedAt: Schema.DateTimeUtcFromString,
   }),
 );
-export type OrchestrationV2ProviderThreadJson = typeof OrchestrationV2ProviderThreadJson.Type;
+export type ExecutionProviderSessionDetachedJson = typeof ExecutionProviderSessionDetachedJson.Type;
 
-export const OrchestrationV2ContextHandoffJson = OrchestrationV2ContextHandoff.mapFields(
-  (fields) => ({
-    ...fields,
-    createdAt: Schema.DateTimeUtcFromString,
-    updatedAt: Schema.DateTimeUtcFromString,
-  }),
-);
-export type OrchestrationV2ContextHandoffJson = typeof OrchestrationV2ContextHandoffJson.Type;
+export const ExecutionProviderThreadJson = ExecutionProviderThread.mapFields((fields) => ({
+  ...fields,
+  createdAt: Schema.DateTimeUtcFromString,
+  updatedAt: Schema.DateTimeUtcFromString,
+}));
+export type ExecutionProviderThreadJson = typeof ExecutionProviderThreadJson.Type;
 
-export const OrchestrationV2ContextTransferJson = OrchestrationV2ContextTransfer.mapFields(
-  (fields) => ({
-    ...fields,
-    createdAt: Schema.DateTimeUtcFromString,
-    updatedAt: Schema.DateTimeUtcFromString,
-    consumedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
-  }),
-);
-export type OrchestrationV2ContextTransferJson = typeof OrchestrationV2ContextTransferJson.Type;
+export const ExecutionContextHandoffJson = ExecutionContextHandoff.mapFields((fields) => ({
+  ...fields,
+  createdAt: Schema.DateTimeUtcFromString,
+  updatedAt: Schema.DateTimeUtcFromString,
+}));
+export type ExecutionContextHandoffJson = typeof ExecutionContextHandoffJson.Type;
 
-export const OrchestrationV2ProviderTurnJson = OrchestrationV2ProviderTurn.mapFields((fields) => ({
+export const ExecutionContextTransferJson = ExecutionContextTransfer.mapFields((fields) => ({
+  ...fields,
+  createdAt: Schema.DateTimeUtcFromString,
+  updatedAt: Schema.DateTimeUtcFromString,
+  consumedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+}));
+export type ExecutionContextTransferJson = typeof ExecutionContextTransferJson.Type;
+
+export const ExecutionProviderTurnJson = ExecutionProviderTurn.mapFields((fields) => ({
   ...fields,
   startedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   completedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
 }));
-export type OrchestrationV2ProviderTurnJson = typeof OrchestrationV2ProviderTurnJson.Type;
+export type ExecutionProviderTurnJson = typeof ExecutionProviderTurnJson.Type;
 
-export const OrchestrationV2RuntimeRequestJson = OrchestrationV2RuntimeRequest.mapFields(
-  (fields) => ({
-    ...fields,
-    createdAt: Schema.DateTimeUtcFromString,
-    resolvedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
-  }),
-);
-export type OrchestrationV2RuntimeRequestJson = typeof OrchestrationV2RuntimeRequestJson.Type;
+export const ExecutionRuntimeRequestJson = ExecutionRuntimeRequest.mapFields((fields) => ({
+  ...fields,
+  createdAt: Schema.DateTimeUtcFromString,
+  resolvedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+}));
+export type ExecutionRuntimeRequestJson = typeof ExecutionRuntimeRequestJson.Type;
 
-export const OrchestrationV2ConversationMessageJson = OrchestrationV2ConversationMessage.mapFields(
+export const ExecutionConversationMessageJson = ExecutionConversationMessage.mapFields(
   (fields) => ({
     ...fields,
     createdAt: Schema.DateTimeUtcFromString,
     updatedAt: Schema.DateTimeUtcFromString,
   }),
 );
-export type OrchestrationV2ConversationMessageJson =
-  typeof OrchestrationV2ConversationMessageJson.Type;
+export type ExecutionConversationMessageJson = typeof ExecutionConversationMessageJson.Type;
 
-export const OrchestrationV2CheckpointJson = OrchestrationV2Checkpoint.mapFields((fields) => ({
+export const ExecutionCheckpointJson = ExecutionCheckpoint.mapFields((fields) => ({
   ...fields,
   capturedAt: Schema.DateTimeUtcFromString,
 }));
-export type OrchestrationV2CheckpointJson = typeof OrchestrationV2CheckpointJson.Type;
+export type ExecutionCheckpointJson = typeof ExecutionCheckpointJson.Type;
 
-export const OrchestrationV2CheckpointRollbackRequestJson =
-  OrchestrationV2CheckpointRollbackRequest.mapFields((fields) => ({
+export const ExecutionCheckpointRollbackRequestJson = ExecutionCheckpointRollbackRequest.mapFields(
+  (fields) => ({
     ...fields,
     requestedAt: Schema.DateTimeUtcFromString,
-  }));
+  }),
+);
 
-const OrchestrationV2JsonEventBaseFields = {
-  ...OrchestrationV2EventBase.fields,
+const ExecutionJsonEventBaseFields = {
+  ...ExecutionEventBase.fields,
   occurredAt: Schema.DateTimeUtcFromString,
 } as const;
 
-export const OrchestrationV2DomainEventJson = Schema.Union([
+export const ExecutionDomainEventJson = Schema.Union([
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("thread.created"),
-    payload: OrchestrationV2AppThreadJson,
+    payload: ExecutionAppThreadJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
-    type: OrchestrationV2ThreadUpdateType,
-    payload: OrchestrationV2AppThreadJson,
+    ...ExecutionJsonEventBaseFields,
+    type: ExecutionThreadUpdateType,
+    payload: ExecutionAppThreadJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("thread.pull-request-link-updated"),
     payload: ThreadPullRequestLink,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("thread.visit-recorded"),
-    payload: OrchestrationV2ThreadVisitJson,
+    payload: ExecutionThreadVisitJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("thread.queue-pause-updated"),
     resumedRunIds: Schema.optionalKey(Schema.Array(RunId)),
-    payload: OrchestrationV2QueuePause,
+    payload: ExecutionQueuePause,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("run.created"),
-    payload: OrchestrationV2RunJson,
+    payload: ExecutionRunJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("run.updated"),
     queuedRunStartTarget: Schema.optionalKey(Schema.Literal(true)),
-    payload: OrchestrationV2RunJson,
+    payload: ExecutionRunJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("run.background-work-cancelled"),
-    payload: OrchestrationV2RunBackgroundWorkCancelled,
+    payload: ExecutionRunBackgroundWorkCancelled,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("run.output-submitted"),
-    payload: OrchestrationV2RunOutputSubmitted,
+    payload: ExecutionRunOutputSubmitted,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("run-attempt.created"),
-    payload: OrchestrationV2RunAttemptJson,
+    payload: ExecutionRunAttemptJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("run-attempt.updated"),
-    payload: OrchestrationV2RunAttemptJson,
+    payload: ExecutionRunAttemptJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("node.updated"),
-    payload: OrchestrationV2ExecutionNodeJson,
+    payload: ExecutionNodeJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("subagent.updated"),
-    payload: OrchestrationV2SubagentJson,
+    payload: ExecutionSubagentJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literals(["provider-session.attached", "provider-session.updated"]),
-    payload: OrchestrationV2ProviderSessionJson,
+    payload: ExecutionProviderSessionJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("provider-session.detached"),
-    payload: OrchestrationV2ProviderSessionDetachedJson,
+    payload: ExecutionProviderSessionDetachedJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("provider-thread.updated"),
-    payload: OrchestrationV2ProviderThreadJson,
+    payload: ExecutionProviderThreadJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("provider-turn.updated"),
-    payload: OrchestrationV2ProviderTurnJson,
+    payload: ExecutionProviderTurnJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("runtime-request.updated"),
-    payload: OrchestrationV2RuntimeRequestJson,
+    payload: ExecutionRuntimeRequestJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("message.updated"),
-    payload: OrchestrationV2ConversationMessageJson,
+    payload: ExecutionConversationMessageJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("turn-item.updated"),
-    payload: OrchestrationV2TurnItemJson,
+    payload: ExecutionTurnItemJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("checkpoint-scope.created"),
-    payload: OrchestrationV2CheckpointScopeJson,
+    payload: ExecutionCheckpointScopeJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("checkpoint.captured"),
-    payload: OrchestrationV2CheckpointJson,
+    payload: ExecutionCheckpointJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("checkpoint.rollback-requested"),
-    payload: OrchestrationV2CheckpointRollbackRequestJson,
+    payload: ExecutionCheckpointRollbackRequestJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("context-handoff.updated"),
-    payload: OrchestrationV2ContextHandoffJson,
+    payload: ExecutionContextHandoffJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("context-transfer.created"),
-    payload: OrchestrationV2ContextTransferJson,
+    payload: ExecutionContextTransferJson,
   }),
   Schema.Struct({
-    ...OrchestrationV2JsonEventBaseFields,
+    ...ExecutionJsonEventBaseFields,
     type: Schema.Literal("context-transfer.updated"),
-    payload: OrchestrationV2ContextTransferJson,
+    payload: ExecutionContextTransferJson,
   }),
 ]);
-export type OrchestrationV2DomainEventJson = typeof OrchestrationV2DomainEventJson.Type;
+export type ExecutionDomainEventJson = typeof ExecutionDomainEventJson.Type;

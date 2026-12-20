@@ -1,8 +1,8 @@
 import {
   isLiveSubagentShell,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2CheckpointScope,
-  type OrchestrationV2ThreadShell,
+  type ExecutionAppThread,
+  type ExecutionCheckpointScope,
+  type ExecutionThreadShell,
 } from "@exodus/contracts/execution";
 import type { TaskFolder } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
@@ -20,8 +20,8 @@ export const SHARED_WORKSPACE_RESTORE_MESSAGE =
 // Check isolation at admission and rollback; checkpoints restore whole checkouts, which may become shared.
 export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpointRestoreIsolated")(
   function* (
-    thread: Pick<OrchestrationV2AppThread, "id" | "worktreePath">,
-    scope: Pick<OrchestrationV2CheckpointScope, "cwd">,
+    thread: Pick<ExecutionAppThread, "id" | "worktreePath">,
+    scope: Pick<ExecutionCheckpointScope, "cwd">,
     /** The task folder the thread works in: a file restore reaches its repository worktrees too. */
     taskFolder: Pick<TaskFolder, "repositories"> | null,
     dependencies: {
@@ -63,13 +63,13 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
         const shell = yield* projections.getShellSnapshot();
         const threads = [...shell.threads, ...shell.archivedThreads];
         const threadsById = new Map(threads.map((candidate) => [candidate.id, candidate]));
-        const isDescendantTask = (candidate: OrchestrationV2ThreadShell) => {
+        const isDescendantTask = (candidate: ExecutionThreadShell) => {
           const seen = new Set<string>();
-          let current: OrchestrationV2ThreadShell | undefined = candidate;
+          let current: ExecutionThreadShell | undefined = candidate;
           while (current !== undefined && !seen.has(current.id)) {
             seen.add(current.id);
             if (current.lineage.relationshipToParent !== "subagent") return false;
-            const parentId: OrchestrationV2AppThread["id"] | null = current.lineage.parentThreadId;
+            const parentId: ExecutionAppThread["id"] | null = current.lineage.parentThreadId;
             if (parentId === null) return false;
             if (parentId === thread.id) return true;
             current = threadsById.get(parentId);

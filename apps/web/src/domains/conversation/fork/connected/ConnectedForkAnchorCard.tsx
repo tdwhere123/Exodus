@@ -1,6 +1,6 @@
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import { ForkAnchorL1 } from "@exodus/contracts/conversation";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
@@ -36,7 +36,7 @@ export interface ConnectedForkAnchorCardProps {
   readonly domainState?: DomainProjectionState | null | undefined;
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly turnCount?: number | undefined;
-  readonly forkThread?: Pick<OrchestrationV2ThreadProjection, "runs"> | null | undefined;
+  readonly forkThread?: Pick<ExecutionThreadProjection, "runs"> | null | undefined;
   readonly modelLabel?: string | undefined;
   readonly onOpenForkLayer?:
     | ((forkConversationId: ConversationId, anchor: ForkAnchorL1) => void)

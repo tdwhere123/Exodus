@@ -6,7 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { PrimaryConnectionTarget } from "../../../src/host/connection/model/model.ts";
 import { createEnvironmentProjectAtoms } from "../../../src/workspace/project/projectEntities.ts";
-import { v2Project, v2ShellSnapshot } from "../../testkit/orchestrationV2TestFixtures.ts";
+import { v2Project, v2ShellSnapshot } from "../../testkit/executionTestFixtures.ts";
 
 const environmentId = EnvironmentId.make("local");
 const remoteEnvironmentId = EnvironmentId.make("remote");

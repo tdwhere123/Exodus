@@ -7,19 +7,19 @@ import {
   type ThreadId,
   type ReceiptId,
 } from "@exodus/contracts/protocol/identity";
-import { OrchestrationV2Command, ExecutionSnapshotId } from "@exodus/contracts/execution";
+import { ExecutionCommand, ExecutionSnapshotId } from "@exodus/contracts/execution";
 import { WorkLaunchMode, WorkRuntimeRequestResponse } from "@exodus/contracts/work";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import * as Schema from "effect/Schema";
 
-type CommandSchema = (typeof OrchestrationV2Command.members)[number];
-const ThreadCreate = OrchestrationV2Command.members.find(
+type CommandSchema = (typeof ExecutionCommand.members)[number];
+const ThreadCreate = ExecutionCommand.members.find(
   (
     member,
   ): member is Extract<CommandSchema, { readonly Type: { readonly type: "thread.create" } }> =>
     member.fields.type.literal === "thread.create",
 )!;
-const MessageDispatch = OrchestrationV2Command.members.find(
+const MessageDispatch = ExecutionCommand.members.find(
   (
     member,
   ): member is Extract<CommandSchema, { readonly Type: { readonly type: "message.dispatch" } }> =>
@@ -99,7 +99,7 @@ export function workerAnswerCommand(effect: {
   readonly id: string;
   readonly threadId: ThreadId;
   readonly request: ExodusWorkerAnswerEffect;
-}): Extract<OrchestrationV2Command, { type: "runtime-request.respond" }> {
+}): Extract<ExecutionCommand, { type: "runtime-request.respond" }> {
   const { kind: _kind, ...response } = effect.request.response;
   return {
     ...response,

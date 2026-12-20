@@ -11,11 +11,7 @@ import {
   Revision,
   SourceId,
 } from "@exodus/contracts/protocol/identity";
-import {
-  PI_DRIVER_KIND,
-  SkillId,
-  type OrchestrationV2ProviderThread,
-} from "@exodus/contracts/execution";
+import { PI_DRIVER_KIND, SkillId, type ExecutionProviderThread } from "@exodus/contracts/execution";
 import {
   AuthSettingsWriteScope,
   AuthOrchestrationReadScope,
@@ -133,7 +129,7 @@ const seedCompactionHistory = Effect.fn("GuardedPiFixture.seedCompactionHistory"
     path.join(pi.harness.agentDir, "settings.json"),
     '{"compaction":{"keepRecentTokens":1}}',
   );
-  let existing: OrchestrationV2ProviderThread | undefined;
+  let existing: ExecutionProviderThread | undefined;
   for (const ordinal of [1, 2]) {
     existing = yield* Effect.scoped(
       Effect.gen(function* () {

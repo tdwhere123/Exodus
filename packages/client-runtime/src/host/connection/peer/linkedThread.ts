@@ -1,9 +1,9 @@
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2ThreadHistoryPage,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadStreamItem,
+  ExecutionProjectedTurnItem,
+  ExecutionThreadHistoryPage,
+  ExecutionThreadProjection,
+  ExecutionThreadStreamItem,
 } from "@exodus/contracts/execution";
 import type { PeerLinkClientPairingResult } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
@@ -210,14 +210,14 @@ export function linkedThreadFailure(
 const WORKING_STATUSES = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 
 /** Whether the thread has work under way, for the note that stands where its composer would. */
-export function isLinkedThreadWorking(projection: OrchestrationV2ThreadProjection): boolean {
+export function isLinkedThreadWorking(projection: ExecutionThreadProjection): boolean {
   return WORKING_STATUSES.has(deriveThreadStructureRuntime(projection)?.status ?? "");
 }
 
 /** How long a view waits before asking again for a thread whose environment did not answer. */
 export const LINKED_THREAD_RETRY_MS = 15_000;
 
-type HistoryAnchor = Pick<OrchestrationV2ProjectedTurnItem, "sourceThreadId" | "sourceItemId">;
+type HistoryAnchor = Pick<ExecutionProjectedTurnItem, "sourceThreadId" | "sourceItemId">;
 
 interface LinkedHistoryWindow {
   readonly sequence: number;
@@ -276,8 +276,8 @@ export const keepLinkedThreadView = (
  * after a wait, with what was read kept; any other failure ends the stream.
  */
 export const followLinkedThread = <E, R, E2, R2>(source: {
-  readonly items: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>;
-  readonly historyPage: (cursor: string) => Effect.Effect<OrchestrationV2ThreadHistoryPage, E2, R2>;
+  readonly items: Stream.Stream<ExecutionThreadStreamItem, E, R>;
+  readonly historyPage: (cursor: string) => Effect.Effect<ExecutionThreadHistoryPage, E2, R2>;
   readonly previous?: LinkedThreadView | null;
 }): Stream.Stream<LinkedThreadView, E, R | R2> =>
   Stream.unwrap(
@@ -306,7 +306,7 @@ export const followLinkedThread = <E, R, E2, R2>(source: {
         return view;
       };
 
-      const onItem = (item: OrchestrationV2ThreadStreamItem) => {
+      const onItem = (item: ExecutionThreadStreamItem) => {
         let thread = applyThreadStreamItem(view.thread, item);
         if (item.kind !== "snapshot") {
           if (thread.projection !== null || view.thread.projection === null)
@@ -374,7 +374,7 @@ export const followLinkedThread = <E, R, E2, R2>(source: {
       };
 
       const attempt = (): Stream.Stream<
-        | { readonly kind: "item"; readonly item: OrchestrationV2ThreadStreamItem }
+        | { readonly kind: "item"; readonly item: ExecutionThreadStreamItem }
         | { readonly kind: "unreachable"; readonly error: E },
         E,
         R

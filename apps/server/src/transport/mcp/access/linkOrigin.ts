@@ -1,8 +1,5 @@
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
-import type {
-  OrchestrationV2LinkOrigin,
-  OrchestrationV2ThreadShell,
-} from "@exodus/contracts/execution";
+import type { ExecutionLinkOrigin, ExecutionThreadShell } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 
 import { fencingLinkOrigin } from "../../../protocol/command/linkOriginPolicy.ts";
@@ -17,10 +14,10 @@ export { callerLinkOrigin } from "../../../protocol/command/linkOriginPolicy.ts"
  * still run as this environment's user, so a full-access link is not fenced at all.
  */
 
-const outsideLinkMessage = (origin: OrchestrationV2LinkOrigin, message: string) =>
+const outsideLinkMessage = (origin: ExecutionLinkOrigin, message: string) =>
   `This work was started from ${origin.label} through a linked environment, so ${message} A link paired with full access is not limited this way.`;
 
-const outsideLink = (origin: OrchestrationV2LinkOrigin, message: string) =>
+const outsideLink = (origin: ExecutionLinkOrigin, message: string) =>
   new OrchestratorMcpFailure({
     code: "capability_denied",
     message: outsideLinkMessage(origin, message),
@@ -29,7 +26,7 @@ const outsideLink = (origin: OrchestrationV2LinkOrigin, message: string) =>
 /** A thread a fenced caller may change: one its own link started. */
 export const assertSameLink = (
   caller: Pick<Caller, "scope" | "caller">,
-  target: Pick<OrchestrationV2ThreadShell, "id" | "linkOrigin">,
+  target: Pick<ExecutionThreadShell, "id" | "linkOrigin">,
 ) => {
   const origin = fencingLinkOrigin(caller);
   return origin === undefined || target.linkOrigin?.sessionId === origin.sessionId

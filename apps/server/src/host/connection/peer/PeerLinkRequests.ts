@@ -13,10 +13,7 @@ import {
   type RunId,
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2Notification,
-  OrchestrationV2TurnItem,
-} from "@exodus/contracts/execution";
+import type { ExecutionNotification, ExecutionTurnItem } from "@exodus/contracts/execution";
 import {
   OrchestratorMcpFailure,
   type OrchestratorMcpEnvironmentLinkInput,
@@ -41,7 +38,7 @@ import { latestActiveRun } from "../../../protocol/command/rpcCommandPolicy.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import { PeerLinkThreadPort } from "./peerRuntimePorts.ts";
 
-type LinkRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "link_request" }>;
+type LinkRequestItem = Extract<ExecutionTurnItem, { readonly type: "link_request" }>;
 
 /** The request as it was asked, which every update of its card repeats. */
 type LinkRequestAsk = Pick<
@@ -53,7 +50,7 @@ type LinkRequestAsk = Pick<
 type LinkRequestWake = {
   readonly messageId: MessageId;
   readonly text: string;
-  readonly notification: OrchestrationV2Notification;
+  readonly notification: ExecutionNotification;
 };
 
 /** What a card update may change. */
@@ -347,7 +344,7 @@ const make = Effect.gen(function* () {
   const answer: PeerLinkRequests["Service"]["answer"] = Effect.fn("PeerLinkRequests.answer")(
     function* (input) {
       yield* Effect.annotateCurrentSpan({
-        "orchestration_v2.thread_id": input.threadId,
+        "execution.thread_id": input.threadId,
         "link_request.answer": input.answer.type,
       });
       const card = yield* lifecycleLocks.withLock(

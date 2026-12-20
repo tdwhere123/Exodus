@@ -15,12 +15,12 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2Subagent,
+  ExecutionAppThread,
+  ExecutionDomainEvent,
+  ExecutionRun,
+  ExecutionRuntimeRequest,
+  ExecutionServerCommand,
+  ExecutionSubagent,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -43,7 +43,7 @@ const makeThread = (
   id: ThreadId,
   lineageParent: ThreadId | null,
   forkedNodeId: NodeId | null,
-): OrchestrationV2AppThread => ({
+): ExecutionAppThread => ({
   createdBy: lineageParent === null ? "user" : "agent",
   creationSource: lineageParent === null ? "web" : "server",
   id,
@@ -77,8 +77,8 @@ const makeThread = (
 const makeSubagent = (
   id: NodeId,
   childThreadId: ThreadId,
-  completionWake: OrchestrationV2Subagent["completionWake"],
-): OrchestrationV2Subagent => ({
+  completionWake: ExecutionSubagent["completionWake"],
+): ExecutionSubagent => ({
   id,
   threadId: parentThreadId,
   runId: parentRunId,
@@ -101,7 +101,7 @@ const makeSubagent = (
   updatedAt: now,
 });
 
-const makeQuestionRequest = (id: RuntimeRequestId): OrchestrationV2RuntimeRequest => ({
+const makeQuestionRequest = (id: RuntimeRequestId): ExecutionRuntimeRequest => ({
   id,
   nodeId: NodeId.make(`node_${id}`),
   providerTurnId: ProviderTurnId.make(`turn_${id}`),
@@ -136,22 +136,22 @@ it.effect(
       const neverTask = makeSubagent(neverTaskId, neverChildThreadId, "never");
       const alwaysTask = makeSubagent(alwaysTaskId, alwaysChildThreadId, "always");
 
-      const dispatched = yield* Ref.make<Array<OrchestrationV2ServerCommand>>([]);
+      const dispatched = yield* Ref.make<Array<ExecutionServerCommand>>([]);
 
       const neverQuestion = makeQuestionRequest(neverQuestionId);
       const alwaysQuestion = makeQuestionRequest(alwaysQuestionId);
-      const neverApproval: OrchestrationV2RuntimeRequest = {
+      const neverApproval: ExecutionRuntimeRequest = {
         ...makeQuestionRequest(neverApprovalId),
         kind: "command",
       };
 
-      const runsByThread = new Map<ThreadId, ReadonlyArray<OrchestrationV2Run>>([
+      const runsByThread = new Map<ThreadId, ReadonlyArray<ExecutionRun>>([
         [parentThreadId, []],
         [neverChildThreadId, []],
         [alwaysChildThreadId, []],
       ]);
 
-      const requestsByKey = new Map<string, OrchestrationV2RuntimeRequest>([
+      const requestsByKey = new Map<string, ExecutionRuntimeRequest>([
         [`${neverChildThreadId}:${neverQuestionId}`, neverQuestion],
         [`${neverChildThreadId}:${neverApprovalId}`, neverApproval],
         [`${alwaysChildThreadId}:${alwaysQuestionId}`, alwaysQuestion],
@@ -203,14 +203,14 @@ it.effect(
         ),
       );
 
-      function currentSeq(_command: OrchestrationV2ServerCommand): number {
+      function currentSeq(_command: ExecutionServerCommand): number {
         return 1;
       }
 
       yield* Effect.gen(function* () {
         const reactor = yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor;
 
-        const neverQuestionEvent: OrchestrationV2DomainEvent = {
+        const neverQuestionEvent: ExecutionDomainEvent = {
           id: EventId.make("evt_1"),
           threadId: neverChildThreadId,
           nodeId: neverQuestion.nodeId,
@@ -220,7 +220,7 @@ it.effect(
           type: "runtime-request.updated",
           payload: neverQuestion,
         };
-        const neverApprovalEvent: OrchestrationV2DomainEvent = {
+        const neverApprovalEvent: ExecutionDomainEvent = {
           id: EventId.make("evt_2"),
           threadId: neverChildThreadId,
           nodeId: neverApproval.nodeId,
@@ -230,7 +230,7 @@ it.effect(
           type: "runtime-request.updated",
           payload: neverApproval,
         };
-        const neverSettledEvent: OrchestrationV2DomainEvent = {
+        const neverSettledEvent: ExecutionDomainEvent = {
           id: EventId.make("evt_3"),
           threadId: parentThreadId,
           nodeId: neverTaskId,
@@ -240,7 +240,7 @@ it.effect(
           type: "subagent.updated",
           payload: { ...neverTask, status: "completed", completedAt: now, updatedAt: now },
         };
-        const alwaysQuestionEvent: OrchestrationV2DomainEvent = {
+        const alwaysQuestionEvent: ExecutionDomainEvent = {
           id: EventId.make("evt_4"),
           threadId: alwaysChildThreadId,
           nodeId: alwaysQuestion.nodeId,
@@ -292,9 +292,9 @@ it.effect(
       );
       const neverQuestion = makeQuestionRequest(neverQuestionId);
       const settledOnlyQuestion = makeQuestionRequest(settledOnlyQuestionId);
-      const dispatched = yield* Ref.make<Array<OrchestrationV2ServerCommand>>([]);
+      const dispatched = yield* Ref.make<Array<ExecutionServerCommand>>([]);
 
-      const parentRun: OrchestrationV2Run = {
+      const parentRun: ExecutionRun = {
         id: parentRunId,
         threadId: parentThreadId,
         ordinal: 1,

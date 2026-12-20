@@ -12,9 +12,9 @@ import { executeCommand, makeCommandWriter } from "../../kernel/commandWrite.ts"
 import { makeAcceptedQueueStart } from "../../kernel/queue/queueReceipts.ts";
 import { CommandId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ServerCommand,
+  ExecutionDomainEvent,
+  ExecutionThreadProjection,
+  ExecutionServerCommand,
 } from "@exodus/contracts/execution";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
@@ -138,9 +138,7 @@ const createSystemEventWriter = (
 ) => {
   const makeSystemEvent =
     /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
-    Effect.fnUntraced(function* <Event extends OrchestrationV2DomainEvent>(
-      event: Omit<Event, "id">,
-    ) {
+    Effect.fnUntraced(function* <Event extends ExecutionDomainEvent>(event: Omit<Event, "id">) {
       const eventId = yield* idAllocator.allocate.event({ threadId: event.threadId });
       return { ...event, id: eventId } as Event;
     });
@@ -148,7 +146,7 @@ const createSystemEventWriter = (
   const writeSystemEvents =
     /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
     Effect.fnUntraced(function* (
-      events: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">>,
+      events: ReadonlyArray<Omit<ExecutionDomainEvent, "id">>,
       effects: ReadonlyArray<PendingExecutionEffect> = [],
       options: { readonly updateDelegatedCompletionOnly?: boolean } = {},
     ) {
@@ -161,7 +159,7 @@ const createSystemEventWriter = (
 
 const checkDispatchProject = Effect.fnUntraced(function* (
   projectionStore: Pick<ProjectionStoreV2["Service"], "getThread">,
-  command: OrchestrationV2ServerCommand,
+  command: ExecutionServerCommand,
 ) {
   if (command.type !== "message.dispatch") return;
   const targetProject = yield* DispatchTargetProject;
@@ -179,7 +177,7 @@ const checkDispatchProject = Effect.fnUntraced(function* (
 const prepareTarget = Effect.fn("Execution.prepareTarget")(function* (
   projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadShell" | "findThread">,
   settings: ServerSettings.ServerSettingsService["Service"],
-  command: OrchestrationV2ServerCommand,
+  command: ExecutionServerCommand,
   bindingOpen?: OpenThread | null,
 ) {
   const opening = yield* prepareBindingOpen(projectionStore, settings, command, bindingOpen);
@@ -224,8 +222,8 @@ const makeRunLifecycle = Effect.fn("Execution.runLifecycle")(function* ({
   });
 
   const nextTurnItemOrdinal = (
-    projection: Pick<OrchestrationV2ThreadProjection, "thread"> &
-      Partial<Pick<OrchestrationV2ThreadProjection, "turnItems">>,
+    projection: Pick<ExecutionThreadProjection, "thread"> &
+      Partial<Pick<ExecutionThreadProjection, "turnItems">>,
   ) => nextTurnItemOrdinalForProjection(projectionStore, projection);
 
   const queueRecovery = makeQueuedRunRecovery({
@@ -292,13 +290,13 @@ const makeRunWrites = Effect.fn("Execution.runWrites")(function* ({
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const providerSessions = yield* ProviderSessionManagerV2;
   const sessionHasBackgroundWork = (
-    detaching: OrchestrationV2ThreadProjection["providerSessions"][number],
-    providerThreads: OrchestrationV2ThreadProjection["providerThreads"],
+    detaching: ExecutionThreadProjection["providerSessions"][number],
+    providerThreads: ExecutionThreadProjection["providerThreads"],
   ) => checkSessionHasBackgroundWork(providerSessions, detaching, providerThreads);
 
   const getProjectionWithPendingEvents = (
     threadId: ThreadId,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     recent?: ProjectionRecordFilter["sinceLastCompaction"],
   ) => getProjectionWithPendingCommandEvents(projectionStore, threadId, events, recent);
 
@@ -586,8 +584,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const startAcceptedQueue = makeAcceptedQueueStart({ projectionStore, queue });
 
-  const commitWithReceipt = Effect.fn("orchestrationV2.dispatch.withReceipt")(function* (
-    command: OrchestrationV2ServerCommand,
+  const commitWithReceipt = Effect.fn("execution.dispatch.withReceipt")(function* (
+    command: ExecutionServerCommand,
     source: WriteOwner | ThreadWritePlan,
     bindingOpen?: OpenThread | null,
   ): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error> {
@@ -647,7 +645,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
   }, withCommandMetrics);
 
-  const dispatchWithReceiptEffect = (command: OrchestrationV2ServerCommand) =>
+  const dispatchWithReceiptEffect = (command: ExecutionServerCommand) =>
     commitWithReceipt(command, "internal");
 
   const writer = makeCommandWriter(

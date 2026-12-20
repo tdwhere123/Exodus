@@ -3,7 +3,7 @@ import {
   isTerminalRunStatus,
   type TerminalRunStatus,
 } from "../../../protocol/command/rpcCommandPolicy.ts";
-import type { OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ExecutionRun } from "@exodus/contracts/execution";
 import { CommandId, type NodeId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import { delegatedTaskProgress } from "@exodus/provider-core/server/subagentProjection";
 import * as Duration from "effect/Duration";
@@ -107,7 +107,7 @@ const withAssembledWait =
 function waitWakeEvents(
   sink: Pick<EventSinkV2Shape, "stream">,
   input: ThreadManagementWaitInput,
-  runId: OrchestrationV2Run["id"],
+  runId: ExecutionRun["id"],
   afterSequence: number,
 ) {
   const types = [
@@ -187,7 +187,7 @@ export const makeThreadCommandWaiter = ({
     // A restart cuts a run and continues it as a new run. Follow that chain,
     // so a cut run is not the answer while its continuation is pending.
     // Runs per matching event and is already covered by the waitForThread span.
-    const outcome = Effect.fnUntraced(function* (runs: ReadonlyArray<OrchestrationV2Run>) {
+    const outcome = Effect.fnUntraced(function* (runs: ReadonlyArray<ExecutionRun>) {
       const current = runs.find((candidate) => candidate.id === selectedRun.id);
       if (current === undefined) {
         return yield* new ThreadManagementRunNotFoundError({
@@ -229,8 +229,8 @@ export const makeThreadCommandWaiter = ({
       );
       return pending ? undefined : progress.resultRun;
     });
-    const evaluate = Effect.fn("orchestrationV2.threadManagement.evaluate")(function* (
-      runs: ReadonlyArray<OrchestrationV2Run>,
+    const evaluate = Effect.fn("execution.threadManagement.evaluate")(function* (
+      runs: ReadonlyArray<ExecutionRun>,
     ) {
       const current = yield* outcome(runs);
       if (!current.settled || !untilDelegatedWorkSettled) {
@@ -284,7 +284,7 @@ export const makeThreadCommandWaiter = ({
   });
 
   const settleAfterRun: ThreadManagementServiceShape["settleAfterRun"] = Effect.fn(
-    "orchestrationV2.threadManagement.settleAfterRun",
+    "execution.threadManagement.settleAfterRun",
   )(function* (input) {
     const { run } = yield* waitForThread({ ...input, timeoutMs: SETTLE_AFTER_RUN_WAIT_MS });
     if (run?.status !== "completed") return;
@@ -389,7 +389,7 @@ export const makeThreadCommandWaiter = ({
   });
 
   const settleThread: ThreadManagementServiceShape["settleThread"] = Effect.fn(
-    "orchestrationV2.threadManagement.settleThread",
+    "execution.threadManagement.settleThread",
   )(function* (input) {
     const shell = input.byOwnAgent ? yield* getThreadShell(input.threadId) : null;
     if (shell != null && shell.activeRunId !== null) {
@@ -425,7 +425,7 @@ export const makeThreadCommandWaiter = ({
     if (explicitRun !== undefined && isTerminalRunStatus(explicitRun.status)) {
       return {
         type: "already_terminal",
-        run: explicitRun as OrchestrationV2Run & {
+        run: explicitRun as ExecutionRun & {
           readonly status: TerminalRunStatus;
         },
       } as const;

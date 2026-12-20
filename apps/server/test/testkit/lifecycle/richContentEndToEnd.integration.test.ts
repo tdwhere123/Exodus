@@ -33,7 +33,7 @@ import {
   Revision,
   SourceId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import type { ExecutionAppThread } from "@exodus/contracts/execution";
 import { openAgentRuntimeSession } from "../../../src/execution/sessions/bridge/openAgentRuntimeSession.ts";
 import { ExecutionCallerContext } from "@exodus/contracts/access";
 import { RichActionId, RichComponentId, RichViewId } from "@exodus/contracts/content";
@@ -543,7 +543,7 @@ const startRealPiScenario = Effect.fn("RichContent.start")(function* (input: {
       runtimePolicy,
     });
     const now = yield* DateTime.now;
-    const appThread: OrchestrationV2AppThread = {
+    const appThread: ExecutionAppThread = {
       id: turnInput.caller.threadId,
       projectId: turnInput.caller.projectId ?? scratchProjectId,
       title: "Structured view scenario",

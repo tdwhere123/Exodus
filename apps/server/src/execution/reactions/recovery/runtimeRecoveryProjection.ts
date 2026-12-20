@@ -1,9 +1,9 @@
 import { processBoundToolCallTypes } from "../../policy/runtime/providerRuntimeEvents.ts";
 import { CommandId, type ProviderThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2RestartCancelledBackgroundWork,
-  OrchestrationV2ThreadProjection,
+  ExecutionDomainEvent,
+  ExecutionRestartCancelledBackgroundWork,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -39,7 +39,7 @@ export const prepareRecoveryProjection = Effect.fnUntraced(function* ({
   const projection = yield* rewindUnacceptedRuns(stored);
   const blocked = yield* restartBlocked(projection.thread.id);
   const continueAfterRestart = continuationEnabled && !blocked;
-  const runs = [] as Array<OrchestrationV2ThreadProjection["runs"][number]>;
+  const runs = [] as Array<ExecutionThreadProjection["runs"][number]>;
   for (const run of nonterminalRuns(projection)) {
     if (run.status === "waiting") {
       const checkpointEffects = yield* outbox
@@ -91,23 +91,21 @@ export const prepareRecoveryProjection = Effect.fnUntraced(function* ({
           }),
       ),
     );
-  const events: Array<OrchestrationV2DomainEvent> = [];
+  const events: Array<ExecutionDomainEvent> = [];
   const cancelledBackgroundWork = new Map<
     ProviderThreadId,
-    Array<OrchestrationV2RestartCancelledBackgroundWork>
+    Array<ExecutionRestartCancelledBackgroundWork>
   >();
   const recordCancelledBackgroundWork = (
     providerThreadId: ProviderThreadId | null | undefined,
-    work: OrchestrationV2RestartCancelledBackgroundWork,
+    work: ExecutionRestartCancelledBackgroundWork,
   ) => {
     if (providerThreadId == null) return;
     const existing = cancelledBackgroundWork.get(providerThreadId);
     if (existing === undefined) cancelledBackgroundWork.set(providerThreadId, [work]);
     else existing.push(work);
   };
-  const recordCancelledBackgroundItem = (
-    item: OrchestrationV2ThreadProjection["turnItems"][number],
-  ) => {
+  const recordCancelledBackgroundItem = (item: ExecutionThreadProjection["turnItems"][number]) => {
     if (!processBoundToolCallTypes.includes(item.type)) return;
     const awaitingId = awaitingProviderThreadId(item, projection.runs);
     const work = cancelledTurnItemWork(item);

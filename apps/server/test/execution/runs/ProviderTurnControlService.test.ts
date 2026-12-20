@@ -1,8 +1,8 @@
 import { assert, it } from "@effect/vitest";
 import type {
   ModelSelection,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ThreadProjection,
+  ExecutionProviderThread,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import {
   NodeId,
@@ -41,10 +41,10 @@ const modelSelection = {
 function makeProjection(input: {
   readonly now: DateTime.Utc;
   readonly threadId: ThreadId;
-  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly providerThread: ExecutionProviderThread;
   readonly providerTurnId: ProviderTurnId;
   readonly attemptId: RunAttemptId;
-}): OrchestrationV2ThreadProjection {
+}): ExecutionThreadProjection {
   const runId = RunId.make("run:restart-session");
   const nodeId = NodeId.make("node:restart-session");
   return {
@@ -221,7 +221,7 @@ it.effect("rejects a stale interrupt binding and permits the current binding", (
     const providerThreadId = ProviderThreadId.make("provider-thread:restart-session");
     const providerTurnId = ProviderTurnId.make("provider-turn:restart-session");
     const attemptId = RunAttemptId.make("run-attempt:restart-session");
-    const providerThread: OrchestrationV2ProviderThread = {
+    const providerThread: ExecutionProviderThread = {
       id: providerThreadId,
       driver,
       providerInstanceId,
@@ -245,7 +245,7 @@ it.effect("rejects a stale interrupt binding and permits the current binding", (
     const projection = yield* Ref.make(
       makeProjection({ now, threadId, providerThread, providerTurnId, attemptId }),
     );
-    const interruptedThread = yield* Ref.make<OrchestrationV2ProviderThread | null>(null);
+    const interruptedThread = yield* Ref.make<ExecutionProviderThread | null>(null);
     const providerSession = {
       id: oldSessionId,
       driver,

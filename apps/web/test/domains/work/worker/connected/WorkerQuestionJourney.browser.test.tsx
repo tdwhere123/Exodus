@@ -1,7 +1,4 @@
-import type {
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2TurnItem,
-} from "@exodus/contracts/execution";
+import type { ExecutionRuntimeRequest, ExecutionTurnItem } from "@exodus/contracts/execution";
 import type { WorkItemProjection } from "@exodus/contracts/work";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
@@ -33,7 +30,7 @@ const workId = WorkItemId.make("work-qa-journey");
 const id = RuntimeRequestId.make("qa-journey");
 const timestamp = DateTime.makeUnsafe(TEST_ISO_TS);
 const nodeId = NodeId.make("qa-node");
-const pending: OrchestrationV2RuntimeRequest = {
+const pending: ExecutionRuntimeRequest = {
   id,
   nodeId,
   kind: "user_input",
@@ -44,7 +41,7 @@ const pending: OrchestrationV2RuntimeRequest = {
   createdAt: timestamp,
   resolvedAt: null,
 };
-const question: Extract<OrchestrationV2TurnItem, { type: "user_input_request" }> = {
+const question: Extract<ExecutionTurnItem, { type: "user_input_request" }> = {
   type: "user_input_request",
   requestId: id,
   id: TurnItemId.make("qa-item"),
@@ -91,7 +88,7 @@ const domainState = {
 };
 it("lets the Bot handle routine details; submits all required IDs together only after escalation, preserving a failed draft", async () => {
   const dispatchCommand = vi.fn((_command: CommandEnvelope) => true).mockReturnValueOnce(false);
-  const view = (request: OrchestrationV2RuntimeRequest) => (
+  const view = (request: ExecutionRuntimeRequest) => (
     <div data-exodus-shell="" style={{ height: "85vh", width: "min(100vw,740px)" }}>
       <WorkerLayerSurface
         workItemId={workId}
@@ -151,7 +148,7 @@ it("routes Automation and Workflow questions directly to the user; does not pres
       WorkItemProjection["origin"]["initiator"],
       { kind: "automation" | "workflow_step" }
     >,
-    request: OrchestrationV2RuntimeRequest,
+    request: ExecutionRuntimeRequest,
   ) => (
     <div data-exodus-shell="" style={{ height: "85vh" }}>
       <WorkerLayerSurface
@@ -207,7 +204,7 @@ it("routes Automation and Workflow questions directly to the user; does not pres
 });
 
 it("reopens the original Bot answer plus its ordered human overrides, scoped to this question and thread", async () => {
-  const resolved: OrchestrationV2RuntimeRequest = {
+  const resolved: ExecutionRuntimeRequest = {
     ...pending,
     status: "resolved",
     answeredBy: { kind: "bot", botId: BOT_LIN },

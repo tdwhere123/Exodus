@@ -1,10 +1,10 @@
 import {
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2Run,
-  type OrchestrationV2TurnItem,
+  type ExecutionDomainEvent,
+  type ExecutionNode,
+  type ExecutionProviderThread,
+  type ExecutionProviderTurn,
+  type ExecutionRun,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { EventId, NodeId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
@@ -15,9 +15,7 @@ import { isSettledTurnItemStatus } from "../providerEventRouting.ts";
 
 export type ProviderSettledEvent = Extract<RuntimeRunEvent, { readonly type: "turn.settled" }>;
 
-export function isTerminalProviderTurnStatus(
-  status: OrchestrationV2ProviderTurn["status"],
-): boolean {
+export function isTerminalProviderTurnStatus(status: ExecutionProviderTurn["status"]): boolean {
   return (
     status === "completed" ||
     status === "interrupted" ||
@@ -27,30 +25,30 @@ export function isTerminalProviderTurnStatus(
 }
 
 type RunOwnedTerminalStatus = Extract<
-  OrchestrationV2ExecutionNode["status"],
+  ExecutionNode["status"],
   "interrupted" | "failed" | "cancelled"
 >;
 
-function isOpenExecutionNodeStatus(status: OrchestrationV2ExecutionNode["status"]): boolean {
+function isOpenExecutionNodeStatus(status: ExecutionNode["status"]): boolean {
   return status === "pending" || status === "running" || status === "waiting";
 }
 
 export const terminalizeRunOwnedRecords = Effect.fn(
   "RunExecutionService.terminalizeRunOwnedRecords",
 )(function* (input: {
-  readonly run: OrchestrationV2Run;
+  readonly run: ExecutionRun;
   readonly open: {
-    readonly nodes: ReadonlyMap<NodeId, OrchestrationV2ExecutionNode>;
-    readonly turnItems: ReadonlyMap<TurnItemId, OrchestrationV2TurnItem>;
+    readonly nodes: ReadonlyMap<NodeId, ExecutionNode>;
+    readonly turnItems: ReadonlyMap<TurnItemId, ExecutionTurnItem>;
   };
   readonly status: RunOwnedTerminalStatus;
   readonly completedAt: DateTime.Utc;
   readonly allocateEventId: () => Effect.Effect<EventId, IdAllocator.IdAllocatorV2AllocationError>;
 }): Effect.fn.Return<
-  ReadonlyArray<OrchestrationV2DomainEvent>,
+  ReadonlyArray<ExecutionDomainEvent>,
   IdAllocator.IdAllocatorV2AllocationError
 > {
-  const events: Array<OrchestrationV2DomainEvent> = [];
+  const events: Array<ExecutionDomainEvent> = [];
   for (const node of input.open.nodes.values()) {
     if (
       node.threadId === input.run.threadId &&
@@ -103,15 +101,15 @@ export const terminalizeRunOwnedRecords = Effect.fn(
 
 export const interruptLostToolCalls = Effect.fn("RunExecutionService.interruptLostToolCalls")(
   function* (input: {
-    readonly run: OrchestrationV2Run;
-    readonly toolCalls: Iterable<OrchestrationV2TurnItem>;
+    readonly run: ExecutionRun;
+    readonly toolCalls: Iterable<ExecutionTurnItem>;
     readonly completedAt: DateTime.Utc;
     readonly allocateEventId: () => Effect.Effect<
       EventId,
       IdAllocator.IdAllocatorV2AllocationError
     >;
   }) {
-    const events: Array<OrchestrationV2DomainEvent> = [];
+    const events: Array<ExecutionDomainEvent> = [];
     for (const toolCall of input.toolCalls) {
       events.push({
         id: yield* input.allocateEventId(),
@@ -135,7 +133,7 @@ export const interruptLostToolCalls = Effect.fn("RunExecutionService.interruptLo
 
 export function finalProviderThreadStatus(
   disposition: ProviderSettledEvent["threadDisposition"],
-): OrchestrationV2ProviderThread["status"] {
+): ExecutionProviderThread["status"] {
   return disposition === "broken" ? "error" : "idle";
 }
 
@@ -147,12 +145,12 @@ export const USER_STOP_REASON = "Stopped by user";
 
 export function makeInterruptResultTurnItem(input: {
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-  readonly run: OrchestrationV2Run;
-  readonly rootNode: OrchestrationV2ExecutionNode;
-  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly run: ExecutionRun;
+  readonly rootNode: ExecutionNode;
+  readonly providerThread: ExecutionProviderThread;
   readonly reason: string | undefined;
   readonly completedAt: DateTime.Utc;
-}): OrchestrationV2TurnItem {
+}): ExecutionTurnItem {
   return {
     id: input.idAllocator.derive.runSignalTurnItem({
       runId: input.run.id,

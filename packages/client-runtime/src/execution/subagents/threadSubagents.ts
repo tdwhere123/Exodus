@@ -1,8 +1,8 @@
 import * as DateTime from "effect/DateTime";
 import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
+  isExecutionWorkActive,
+  type ExecutionSubagent,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import { copySorted } from "@exodus/shared/Array";
 
@@ -11,8 +11,8 @@ import { resolveActiveThreadRun } from "../runtime/threadWorkflows.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
-type Projection = OrchestrationV2ThreadProjection;
-type Subagent = OrchestrationV2Subagent;
+type Projection = ExecutionThreadProjection;
+type Subagent = ExecutionSubagent;
 type RunId = Projection["runs"][number]["id"];
 
 export interface ThreadTurnSubagents {
@@ -71,7 +71,7 @@ export function deriveThreadTurnSubagents(
     activeRun?.id ?? (latestStartedRunHasAgents ? latestStartedRun.id : latestUpdated.runId);
   const subagents = copySorted(
     eligible.filter(
-      (subagent) => subagent.runId === runId || isOrchestrationV2WorkActive(subagent.status),
+      (subagent) => subagent.runId === runId || isExecutionWorkActive(subagent.status),
     ),
     (left, right) => orderKey(left) - orderKey(right) || left.id.localeCompare(right.id),
   );
@@ -80,7 +80,7 @@ export function deriveThreadTurnSubagents(
   let liveCount = 0;
   let settledCount = 0;
   for (const subagent of subagents) {
-    if (isOrchestrationV2WorkActive(subagent.status)) liveCount += 1;
+    if (isExecutionWorkActive(subagent.status)) liveCount += 1;
     else if (isTerminalSubagentStatus(subagent.status)) settledCount += 1;
   }
   return {

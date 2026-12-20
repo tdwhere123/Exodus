@@ -37,11 +37,11 @@ import {
   PI_DRIVER_KIND,
   isCompactionCommandMessage,
   ProviderSetupError,
-  OrchestrationV2DomainEvent,
+  ExecutionDomainEvent,
   ExecutionSnapshot,
   ExecutionSnapshotId,
   SkillId,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@exodus/contracts/content";
 import { ProviderDriverError } from "@exodus/provider-core/server/errors";
@@ -122,7 +122,7 @@ import { ExecutionSkillCatalog } from "../../../src/execution/binding/skillResol
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 
-const isDomainEvent = Schema.is(OrchestrationV2DomainEvent);
+const isDomainEvent = Schema.is(ExecutionDomainEvent);
 
 const managedWorktreesDir = "/tmp/provider-turn-start-worktrees";
 import { rootProviderTurnInput } from "../../../src/execution/runs/run/runExecutionTypes.ts";
@@ -192,7 +192,7 @@ function startWithMissingWorktree(
     contextHandoffs: [],
     contextTransfers: [],
     turnItems: [],
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
   let projectionReadCount = 0;
   const writeIfRunCurrent = vi.fn(() =>
     Effect.succeed({ committed: true, storedEvents: [] } as never),
@@ -389,7 +389,7 @@ function makeLocalCommandHarness(input: {
     readonly sourceBoundary?: "native" | "synthetic";
     readonly sourceRolledBack?: boolean;
     readonly switchedProvider?: boolean;
-    readonly threadRuntimeMode?: OrchestrationV2ThreadProjection["thread"]["runtimeMode"];
+    readonly threadRuntimeMode?: ExecutionThreadProjection["thread"]["runtimeMode"];
   };
 }) {
   const now = DateTime.makeUnsafe("2026-09-04T12:00:00Z");
@@ -404,7 +404,7 @@ function makeLocalCommandHarness(input: {
   const newInstanceId = ProviderInstanceId.make("codex-personal");
   const checkpointScopeId = CheckpointScopeId.make("scope-native-account-command");
   const messageId = MessageId.make("message-native-account-command");
-  const run: OrchestrationV2ThreadProjection["runs"][number] = {
+  const run: ExecutionThreadProjection["runs"][number] = {
     ...(input.manualContinuation ? { manualContinuationOfRunId: RunId.make("stopped-run") } : {}),
     id: runId,
     threadId,
@@ -422,7 +422,7 @@ function makeLocalCommandHarness(input: {
     checkpointId: null,
     contextHandoffId: null,
   };
-  const providerThread: OrchestrationV2ThreadProjection["providerThreads"][number] = {
+  const providerThread: ExecutionThreadProjection["providerThreads"][number] = {
     id: providerThreadId,
     driver: ProviderDriverKind.make(
       input.nativeGoals === undefined ? "codex" : (input.goalDriver ?? "opencode"),
@@ -441,7 +441,7 @@ function makeLocalCommandHarness(input: {
     createdAt: now,
     updatedAt: now,
   };
-  const message: OrchestrationV2ThreadProjection["messages"][number] = {
+  const message: ExecutionThreadProjection["messages"][number] = {
     id: messageId,
     threadId,
     runId,
@@ -456,7 +456,7 @@ function makeLocalCommandHarness(input: {
     createdAt: now,
     updatedAt: now,
   };
-  let projection: OrchestrationV2ThreadProjection = {
+  let projection: ExecutionThreadProjection = {
     thread: {
       id: threadId,
       activeProviderThreadId: providerThreadId,
@@ -464,7 +464,7 @@ function makeLocalCommandHarness(input: {
       branch: input.worktreePath === undefined ? null : "feature/restore",
       worktreePath: input.worktreePath ?? null,
       lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
-    } as OrchestrationV2ThreadProjection["thread"],
+    } as ExecutionThreadProjection["thread"],
     runs: [
       ...(input.previousNativeSession
         ? [
@@ -959,7 +959,7 @@ function makeLocalCommandHarness(input: {
       if (input.previousTurn?.interruptCurrentRun) interruptRun();
     }),
   );
-  const events: Array<OrchestrationV2DomainEvent> = [];
+  const events: Array<ExecutionDomainEvent> = [];
   const interruptRun = () => {
     projection = {
       ...projection,
@@ -1276,7 +1276,7 @@ function makeLocalCommandHarness(input: {
     getTurnStartContext,
     getRuntimeRecoveryProjection,
     getRun,
-    setProjection: (next: OrchestrationV2ThreadProjection) => {
+    setProjection: (next: ExecutionThreadProjection) => {
       projection = next;
     },
     resolveRuntimePolicy,
@@ -1339,7 +1339,7 @@ function layerStartEffectWorker(
 }
 
 const enqueueStart = (
-  projection: OrchestrationV2ThreadProjection,
+  projection: ExecutionThreadProjection,
   request?: EffectOutbox.ExecutionEffectRequest,
 ) =>
   Effect.gen(function* () {
@@ -1495,7 +1495,7 @@ effectIt.effect("preserves a replacement committed after the final pre-running s
   const harness = makeLocalCommandHarness({ text: "Continue", missingProviderSession: true });
   const read = harness.getTurnStartContext.getMockImplementation()!;
   let reads = 0;
-  let replacement: OrchestrationV2ThreadProjection;
+  let replacement: ExecutionThreadProjection;
   harness.getTurnStartContext.mockImplementation(() =>
     Effect.suspend(() => {
       const snapshot = read();
@@ -3211,7 +3211,7 @@ effectIt.effect(
       const now = DateTime.makeUnsafe("2026-06-21T00:00:00.000Z");
       const timestamp = DateTime.formatIso(now);
 
-      let projection: OrchestrationV2ThreadProjection = {
+      let projection: ExecutionThreadProjection = {
         schemaVersion: 1,
         snapshotSequence: 1,
         updatedAt: now,
@@ -3352,7 +3352,7 @@ effectIt.effect(
         ],
         proposedPlans: [],
         hasConversation: true,
-      } as unknown as OrchestrationV2ThreadProjection;
+      } as unknown as ExecutionThreadProjection;
 
       const snapshot = yield* decodeExecutionSnapshot({
         snapshotId: "snap-turn-start-skill-fail",

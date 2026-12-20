@@ -17,8 +17,8 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
 } from "@exodus/contracts/host";
 import {
-  OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ThreadProjection,
+  ExecutionShellSnapshot,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import { WsRpcGroup } from "@exodus/contracts/protocol/rpc";
 import { threadProjections } from "@exodus/client-runtime/execution/thread-stream";
@@ -139,7 +139,7 @@ const connectServer = Effect.fn("measure.connectServer")(function* (options: Opt
     .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(ExecutionEnvironmentDescriptor)));
   const shell = yield* http
     .get(`${options.server}/api/orchestration/shell`)
-    .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(OrchestrationV2ShellSnapshot)));
+    .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(ExecutionShellSnapshot)));
   let projectId = shell.projects.find(
     (project) => project.workspaceRoot === options.projectRoot,
   )?.id;
@@ -180,7 +180,7 @@ const connectServer = Effect.fn("measure.connectServer")(function* (options: Opt
 });
 
 // Some providers stream only reasoning, so any streaming text item counts.
-const streamingItem = (projection: OrchestrationV2ThreadProjection) =>
+const streamingItem = (projection: ExecutionThreadProjection) =>
   projection.turnItems.find(
     (item) => (item.type === "assistant_message" || item.type === "reasoning") && item.streaming,
   );
@@ -194,7 +194,7 @@ const measureStreamReply = Effect.fn("measure.streamReply")(function* (
   const evaluate = yield* connectInspector(options.metro);
   const { client, environmentId, projectId } = yield* connectServer(options);
   const threadId = ThreadId.make(yield* uuid);
-  yield* client["orchestration.launchThread"]({
+  yield* client["execution.launchThread"]({
     commandId: CommandId.make(yield* uuid),
     threadId,
     projectId,
@@ -210,7 +210,7 @@ const measureStreamReply = Effect.fn("measure.streamReply")(function* (
     initialMessage: { text: STREAM_PROMPT, attachments: [] },
   });
   const projections = () =>
-    client["orchestration.subscribeThread"]({ threadId }).pipe(threadProjections);
+    client["execution.subscribeThread"]({ threadId }).pipe(threadProjections);
   const snapshot = projections().pipe(
     Stream.runHead,
     Effect.timeout("10 seconds"),
@@ -228,7 +228,7 @@ const measureStreamReply = Effect.fn("measure.streamReply")(function* (
         (entry) => !["completed", "failed", "interrupted", "cancelled"].includes(entry.status),
       );
       if (!activeRun) return;
-      yield* client["orchestration.dispatchCommand"]({
+      yield* client["execution.dispatchCommand"]({
         type: "run.interrupt",
         commandId: CommandId.make(yield* uuid),
         threadId,

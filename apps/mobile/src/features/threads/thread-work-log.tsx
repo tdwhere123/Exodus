@@ -44,7 +44,7 @@ import {
 } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import {
-  ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+  EXECUTION_WORKSPACE_PREPARATION_FAILURE_CODE,
   type ToolActivityIcon,
 } from "@exodus/contracts/execution";
 import type { EnvironmentId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
@@ -963,7 +963,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
               {failureItem.failure.message}
             </Text>
           ) : null}
-          {failureItem.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE &&
+          {failureItem.failure.code === EXECUTION_WORKSPACE_PREPARATION_FAILURE_CODE &&
           failureItem.runId !== null ? (
             <WorkspacePreparationRetryButton
               environmentId={props.environmentId}

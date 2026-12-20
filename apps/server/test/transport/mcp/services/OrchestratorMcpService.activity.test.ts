@@ -11,10 +11,7 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type { OrchestratorMcpThreadReadResult } from "@exodus/contracts/protocol/mcp";
-import type {
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadShell,
-} from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection, ExecutionThreadShell } from "@exodus/contracts/execution";
 import { SECRET_REQUEST_UNSAVED_NOTE } from "@exodus/contracts/access";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -130,7 +127,7 @@ function makeRun(input: {
 
 it("readThread preserves caller access errors and prefers activity-run status over a newer cancelled queued run", async () => {
   let callerUnavailable = false;
-  let pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"] = [
+  let pendingBackgroundTasks: ExecutionThreadShell["pendingBackgroundTasks"] = [
     {
       taskId: "task-subagent",
       kind: "subagent",
@@ -189,7 +186,7 @@ it("readThread preserves caller access errors and prefers activity-run status ov
     contextTransfers: [],
     subagents: [],
     updatedAt: now,
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
 
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
@@ -221,7 +218,7 @@ it("readThread preserves caller access errors and prefers activity-run status ov
                           pinnedAt: now,
                           blockedOnThreadWait: true,
                           pendingBackgroundTasks,
-                        } as unknown as OrchestrationV2ThreadShell)
+                        } as unknown as ExecutionThreadShell)
                       : null,
                   ),
             getProjectThreadRecords: (input) =>
@@ -330,7 +327,7 @@ it("readThread pages cut-off text without splitting an emoji across pages", asyn
     contextTransfers: [],
     subagents: [],
     updatedAt: now,
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
   const row = {
     position: 0,
     visibility: "visible",
@@ -369,7 +366,7 @@ it("readThread pages cut-off text without splitting an emoji across pages", asyn
               items: remaining.slice(
                 0,
                 options.limit,
-              ) as unknown as OrchestrationV2ThreadProjection["visibleTurnItems"],
+              ) as unknown as ExecutionThreadProjection["visibleTurnItems"],
               totalItems: rows.length,
               hasMore: remaining.length > options.limit,
               hasEarlier: false,
@@ -382,7 +379,7 @@ it("readThread pages cut-off text without splitting an emoji across pages", asyn
             getProjectThreadRecords: () => Effect.succeed(projection),
             getRunCount: () => Effect.succeed(projection.runs.length),
             getThreadShell: () =>
-              Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
+              Effect.succeed(projection.thread as unknown as ExecutionThreadShell),
           } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
         ),
         ServerSettings.layerTest(),
@@ -482,7 +479,7 @@ it("readThread does not attribute the /compact Exodus sends before a stale send 
     contextTransfers: [],
     subagents: [],
     updatedAt: now,
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
   const userRow = (position: number, runId: RunId, messageId: MessageId, text: string) => ({
     position,
     visibility: "visible",
@@ -524,7 +521,7 @@ it("readThread does not attribute the /compact Exodus sends before a stale send 
         Layer.mock(ProjectionStoreV2)({
           getTimelinePage: () =>
             Effect.succeed({
-              items: rows as unknown as OrchestrationV2ThreadProjection["visibleTurnItems"],
+              items: rows as unknown as ExecutionThreadProjection["visibleTurnItems"],
               totalItems: rows.length,
               hasMore: false,
               hasEarlier: false,
@@ -536,7 +533,7 @@ it("readThread does not attribute the /compact Exodus sends before a stale send 
             getProjectThreadRecords: () => Effect.succeed(projection),
             getRunCount: () => Effect.succeed(projection.runs.length),
             getThreadShell: () =>
-              Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
+              Effect.succeed(projection.thread as unknown as ExecutionThreadShell),
           } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
         ),
         ServerSettings.layerTest(),
@@ -582,7 +579,7 @@ it("readThread returns the newest items that fit the response budget", async () 
     contextTransfers: [],
     subagents: [],
     updatedAt: now,
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
   // A long thread's newest 100 activity items, the read agents make most.
   const rows = Array.from({ length: 100 }, (_, position) => ({
     position,
@@ -607,7 +604,7 @@ it("readThread returns the newest items that fit the response budget", async () 
           getTimelinePage: (_threadId, options) => {
             pageOptions.push(options);
             return Effect.succeed({
-              items: rows as unknown as OrchestrationV2ThreadProjection["visibleTurnItems"],
+              items: rows as unknown as ExecutionThreadProjection["visibleTurnItems"],
               totalItems: 3_000,
               hasMore: false,
               hasEarlier: true,
@@ -620,7 +617,7 @@ it("readThread returns the newest items that fit the response budget", async () 
             getProjectThreadRecords: () => Effect.succeed(projection),
             getRunCount: () => Effect.succeed(projection.runs.length),
             getThreadShell: () =>
-              Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
+              Effect.succeed(projection.thread as unknown as ExecutionThreadShell),
           } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
         ),
         ServerSettings.layerTest(),
@@ -703,7 +700,7 @@ it("readThread keeps an activity page within an MCP client's output limit and pa
     contextTransfers: [],
     subagents: [],
     updatedAt: now,
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
   const rows = Array.from({ length: 60 }, (_, position) => ({
     position,
     visibility: "visible",
@@ -733,7 +730,7 @@ it("readThread keeps an activity page within an MCP client's output limit and pa
               items: after.slice(
                 0,
                 options.limit,
-              ) as unknown as OrchestrationV2ThreadProjection["visibleTurnItems"],
+              ) as unknown as ExecutionThreadProjection["visibleTurnItems"],
               totalItems: rows.length,
               hasMore: after.length > options.limit,
               hasEarlier: false,
@@ -746,7 +743,7 @@ it("readThread keeps an activity page within an MCP client's output limit and pa
             getProjectThreadRecords: () => Effect.succeed(projection),
             getRunCount: () => Effect.succeed(projection.runs.length),
             getThreadShell: () =>
-              Effect.succeed(projection.thread as unknown as OrchestrationV2ThreadShell),
+              Effect.succeed(projection.thread as unknown as ExecutionThreadShell),
           } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
         ),
         ServerSettings.layerTest(),
@@ -853,7 +850,7 @@ it("taskStatus returns task.providerInstanceId rather than the driver kind", asy
       },
     ],
     updatedAt: now,
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
 
   const childProjection = {
     thread: {
@@ -893,7 +890,7 @@ it("taskStatus returns task.providerInstanceId rather than the driver kind", asy
     subagents: [],
     providerThreads: [],
     updatedAt: now,
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
 
   const layer = layerOrchestratorService.pipe(
     Layer.provide(
@@ -938,7 +935,7 @@ it("taskStatus returns task.providerInstanceId rather than the driver kind", asy
 });
 
 it("readThread and sendToThread reach threads in other projects", async () => {
-  let parentShell: OrchestrationV2ThreadShell | null = null;
+  let parentShell: ExecutionThreadShell | null = null;
   let parentRuns: ReadonlyArray<unknown> = [
     makeRun({ id: RunId.make("run-parent-live"), ordinal: 1, status: "running" }),
   ];
@@ -961,7 +958,7 @@ it("readThread and sendToThread reach threads in other projects", async () => {
     contextTransfers: [],
     subagents: [],
     updatedAt: now,
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
   const foreignProjection = (threadId: ThreadId) =>
     ({
       thread: {
@@ -998,7 +995,7 @@ it("readThread and sendToThread reach threads in other projects", async () => {
       contextTransfers: [],
       subagents: [],
       updatedAt: now,
-    }) as unknown as OrchestrationV2ThreadProjection;
+    }) as unknown as ExecutionThreadProjection;
 
   const layer = layerOrchestratorService.pipe(
     Layer.provideMerge(
@@ -1022,7 +1019,7 @@ it("readThread and sendToThread reach threads in other projects", async () => {
             getThreadShell: (threadId) =>
               Effect.succeed(
                 threadId === foreignThreadId
-                  ? (foreignProjection(threadId).thread as unknown as OrchestrationV2ThreadShell)
+                  ? (foreignProjection(threadId).thread as unknown as ExecutionThreadShell)
                   : threadId === parentThreadId
                     ? parentShell
                     : null,
@@ -1167,7 +1164,7 @@ it("requestSecret saves a pasted value to a file without opening a card", async 
     contextTransfers: [],
     subagents: [],
     updatedAt: now,
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
   const dispatched: Array<unknown> = [];
   const saved: Array<{
     readonly requestNamespace: string;
@@ -1189,7 +1186,7 @@ it("requestSecret saves a pasted value to a file without opening a card", async 
             getThreadShell: (threadId) =>
               Effect.succeed(
                 threadId === parentThreadId
-                  ? (projection.thread as unknown as OrchestrationV2ThreadShell)
+                  ? (projection.thread as unknown as ExecutionThreadShell)
                   : null,
               ),
             recordAccessRequest: (command) =>
@@ -1295,7 +1292,7 @@ it("requestSecret returns the unsaved note for a declined, cancelled or timed-ou
         contextTransfers: [],
         subagents: [],
         updatedAt: now,
-      } as unknown as OrchestrationV2ThreadProjection;
+      } as unknown as ExecutionThreadProjection;
     };
     const layer = layerOrchestratorService.pipe(
       Layer.provideMerge(
@@ -1305,7 +1302,7 @@ it("requestSecret returns the unsaved note for a declined, cancelled or timed-ou
             withThreadOwnerQueries({
               getThreadRecords: () => Effect.sync(projection),
               getThreadShell: () =>
-                Effect.sync(() => projection().thread as unknown as OrchestrationV2ThreadShell),
+                Effect.sync(() => projection().thread as unknown as ExecutionThreadShell),
               recordAccessRequest: (command) =>
                 Effect.sync(() => void dispatched.push(command) as never),
             } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
@@ -1386,7 +1383,7 @@ it("requestSecret cancels its card when a new attempt supersedes the request", a
       contextTransfers: [],
       subagents: [],
       updatedAt: now,
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
   };
   const layer = layerOrchestratorService.pipe(
     Layer.provideMerge(
@@ -1396,7 +1393,7 @@ it("requestSecret cancels its card when a new attempt supersedes the request", a
           withThreadOwnerQueries({
             getThreadRecords: () => Effect.sync(projection),
             getThreadShell: () =>
-              Effect.sync(() => projection().thread as unknown as OrchestrationV2ThreadShell),
+              Effect.sync(() => projection().thread as unknown as ExecutionThreadShell),
             recordAccessRequest: (command) =>
               Effect.sync(() => {
                 dispatched.push(command as (typeof dispatched)[number]);
@@ -1477,7 +1474,7 @@ it("requestSecret delivers a fields card as one file per field", async () => {
       contextTransfers: [],
       subagents: [],
       updatedAt: now,
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
   };
   const layer = layerOrchestratorService.pipe(
     Layer.provideMerge(
@@ -1487,7 +1484,7 @@ it("requestSecret delivers a fields card as one file per field", async () => {
           withThreadOwnerQueries({
             getThreadRecords: () => Effect.sync(projection),
             getThreadShell: () =>
-              Effect.sync(() => projection().thread as unknown as OrchestrationV2ThreadShell),
+              Effect.sync(() => projection().thread as unknown as ExecutionThreadShell),
             recordAccessRequest: (command) =>
               Effect.sync(() => void dispatched.push(command) as never),
           } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),

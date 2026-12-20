@@ -6,9 +6,9 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import {
   ExecutionSnapshotId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2Subagent,
+  type ExecutionAppThread,
+  type ExecutionServerCommand,
+  type ExecutionSubagent,
 } from "@exodus/contracts/execution";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
@@ -54,7 +54,7 @@ export const RuntimeRequestBotActor = Context.Reference<ExecutionCallerContext |
 const workerResponseModel = Symbol("workerResponseModel");
 type WorkerResponseModel = ReturnType<typeof executionDispatchSelection>;
 export const workerQuestionEscalation = Symbol("workerQuestionEscalation");
-type RuntimeResponse = Extract<OrchestrationV2ServerCommand, { type: "runtime-request.respond" }>;
+type RuntimeResponse = Extract<ExecutionServerCommand, { type: "runtime-request.respond" }>;
 
 // Escalation shares the response's thread lock and receipt without exposing a wire command.
 export function escalateWorkerQuestion({
@@ -97,9 +97,9 @@ export const hasEphemeralWorkerExecutionBinding = Effect.fn(
 
 export const isNonWakingWorkerSubagent = (input: {
   readonly childThreadId: ThreadId;
-  readonly forkedFrom: OrchestrationV2AppThread["forkedFrom"];
+  readonly forkedFrom: ExecutionAppThread["forkedFrom"];
   readonly parentSubagents: ReadonlyArray<
-    Pick<OrchestrationV2Subagent, "id" | "origin" | "completionWake" | "childThreadId">
+    Pick<ExecutionSubagent, "id" | "origin" | "completionWake" | "childThreadId">
   >;
   readonly taskIds?: Iterable<string>;
 }) => {
@@ -169,7 +169,7 @@ export const isWorkerQuestionOrigin = Effect.fn("ExodusExecution.isWorkerQuestio
 );
 
 export const workerResponseDispatchModel = (
-  command: Extract<OrchestrationV2ServerCommand, { type: "runtime-request.respond" }>,
+  command: Extract<ExecutionServerCommand, { type: "runtime-request.respond" }>,
 ) =>
   (command as typeof command & { readonly [workerResponseModel]?: WorkerResponseModel })[
     workerResponseModel
@@ -177,7 +177,7 @@ export const workerResponseDispatchModel = (
 
 const prepareWorkerResponse = Effect.fn("ExodusExecution.prepareWorkerResponse")(function* (
   sql: SqlClient.SqlClient,
-  command: Extract<OrchestrationV2ServerCommand, { type: "runtime-request.respond" }>,
+  command: Extract<ExecutionServerCommand, { type: "runtime-request.respond" }>,
 ) {
   if (command.decision === "decline" || command.decision === "cancel") return { command };
   const actor = yield* RuntimeRequestActor;
@@ -262,7 +262,7 @@ const prepareWorkerResponse = Effect.fn("ExodusExecution.prepareWorkerResponse")
 
 const freezeReturnedSteer = Effect.fn("ExodusExecution.freezeReturnedSteer")(function* (
   sql: SqlClient.SqlClient,
-  command: Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>,
+  command: Extract<ExecutionServerCommand, { type: "message.dispatch" }>,
   runId: RunId,
 ) {
   const snapshot = yield* readExecutionSnapshot({ runId }).pipe(
@@ -297,7 +297,7 @@ const freezeReturnedSteer = Effect.fn("ExodusExecution.freezeReturnedSteer")(fun
 
 const prepareDelegatedTaskDispatch = Effect.fn("ExodusExecution.prepareDelegatedTaskDispatch")(
   function* (
-    command: Extract<OrchestrationV2ServerCommand, { type: "delegated_task.request" }>,
+    command: Extract<ExecutionServerCommand, { type: "delegated_task.request" }>,
     sql: SqlClient.SqlClient | undefined,
     authorization: SourceAuthorization["Service"] | undefined,
   ) {
@@ -358,7 +358,7 @@ const prepareDelegatedTaskDispatch = Effect.fn("ExodusExecution.prepareDelegated
 
 export const provideDispatchContext =
   (
-    command: OrchestrationV2ServerCommand,
+    command: ExecutionServerCommand,
     sql: Option.Option<SqlClient.SqlClient>,
     snapshotId: typeof DispatchExecutionSnapshot.Service,
   ) =>
@@ -373,7 +373,7 @@ export const provideDispatchContext =
   };
 
 export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispatch")(function* (
-  command: OrchestrationV2ServerCommand,
+  command: ExecutionServerCommand,
   sql: SqlClient.SqlClient | undefined,
   authorization: SourceAuthorization["Service"] | undefined,
 ) {

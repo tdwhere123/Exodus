@@ -2,7 +2,7 @@ import { QueueRecoveryWrites } from "../../../src/execution/kernel/writeAuthorit
 import { layerLiveDomainEventFixture } from "../../testkit/execution/liveDomainEventFixture.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent } from "@exodus/contracts/execution";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -25,7 +25,7 @@ it.effect("idle sweeps skip SQL until the next wake time or a relevant event", (
     yield* TestClock.setTime(Date.parse("2026-07-01T09:00:00.000Z"));
     const startMs = Date.parse("2026-07-01T09:00:00.000Z");
     const queries = yield* Queue.unbounded<number>();
-    const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+    const events = yield* Queue.unbounded<ExecutionDomainEvent>();
     const layer = UsageLimitRecoveryWorker.layer.pipe(
       Layer.provide(
         Layer.mergeAll(

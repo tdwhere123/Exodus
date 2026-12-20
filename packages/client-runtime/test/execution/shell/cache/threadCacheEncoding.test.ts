@@ -1,12 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { v2Now, v2Projection, v2ThreadId } from "../../../testkit/orchestrationV2TestFixtures.ts";
+import { v2Now, v2Projection, v2ThreadId } from "../../../testkit/executionTestFixtures.ts";
 import {
   ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION,
   StoredOrchestrationThreadSnapshot,
@@ -42,7 +42,7 @@ const notice = (index: number, threadId = v2ThreadId) => ({
 });
 
 // Inherited rows come first, as in a fork, then local rows whose items alias turnItems.
-function projectionWith(count: number): OrchestrationV2ThreadProjection {
+function projectionWith(count: number): ExecutionThreadProjection {
   const inherited = Array.from({ length: 5 }, (_, index) => notice(index, otherThreadId));
   const turnItems = Array.from({ length: count }, (_, index) => notice(index));
   return {
@@ -67,7 +67,7 @@ function projectionWith(count: number): OrchestrationV2ThreadProjection {
   };
 }
 
-const stored = (projection: OrchestrationV2ThreadProjection) => ({
+const stored = (projection: ExecutionThreadProjection) => ({
   environmentId,
   threadId: v2ThreadId,
   snapshot: { snapshotSequence: 7, projection, historyCursor: null, hasMoreHistory: false },
@@ -77,7 +77,7 @@ describe("cooperative thread cache encoding", () => {
   it.effect("matches the plain encoding across chunks, cold and after rows change", () =>
     Effect.gen(function* () {
       const encode = makeStoredThreadSnapshotEncoder({ format: "full" });
-      const original = (projection: OrchestrationV2ThreadProjection) =>
+      const original = (projection: ExecutionThreadProjection) =>
         encodeOriginal({
           ...stored(projection),
           schemaVersion: ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION,
@@ -88,7 +88,7 @@ describe("cooperative thread cache encoding", () => {
       const [first, ...rest] = cold.turnItems;
       const replaced = { ...first!, message: "Edited" };
       const added = notice(70);
-      const warm: OrchestrationV2ThreadProjection = {
+      const warm: ExecutionThreadProjection = {
         ...cold,
         turnItems: [replaced, ...rest, added],
         visibleTurnItems: [

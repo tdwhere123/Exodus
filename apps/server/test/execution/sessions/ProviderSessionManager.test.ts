@@ -19,13 +19,13 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type {
   ModelSelection,
-  OrchestrationV2AppThread,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ProviderCapabilities,
-  OrchestrationV2ProviderSession,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2RestartCancelledBackgroundWork,
-  OrchestrationV2TurnItem,
+  ExecutionAppThread,
+  ExecutionDomainEvent,
+  ExecutionProviderCapabilities,
+  ExecutionProviderSession,
+  ExecutionProviderThread,
+  ExecutionRestartCancelledBackgroundWork,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { Project } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
@@ -220,7 +220,7 @@ const layerBeforeUnchangedWriteEventSink = (
     }),
   ).pipe(Layer.provide(layerTestEventSink));
 
-const PiCapabilities: OrchestrationV2ProviderCapabilities = PiProviderCapabilitiesV2;
+const PiCapabilities: ExecutionProviderCapabilities = PiProviderCapabilitiesV2;
 
 interface TestProviderRuntimeState {
   readonly openCount: number;
@@ -253,10 +253,10 @@ const runtimePolicy = {
 function makeProviderSession(input: {
   readonly providerSessionId: ProviderSessionId;
   readonly now: DateTime.Utc;
-  readonly capabilities?: OrchestrationV2ProviderCapabilities;
+  readonly capabilities?: ExecutionProviderCapabilities;
   readonly driver?: ProviderDriverKind;
   readonly instanceId?: ProviderInstanceId;
-}): OrchestrationV2ProviderSession {
+}): ExecutionProviderSession {
   return {
     id: input.providerSessionId,
     driver: input.driver ?? PI_DRIVER,
@@ -277,8 +277,8 @@ function makeThreadCreatedEvent(input: {
   readonly now: DateTime.Utc;
   readonly projectId?: ProjectId;
   readonly delegatedBy?: ThreadId;
-  readonly createdBy?: OrchestrationV2AppThread["createdBy"];
-  readonly creationSource?: OrchestrationV2AppThread["creationSource"];
+  readonly createdBy?: ExecutionAppThread["createdBy"];
+  readonly creationSource?: ExecutionAppThread["creationSource"];
 }) {
   return Effect.gen(function* () {
     const projectId =
@@ -290,7 +290,7 @@ function makeThreadCreatedEvent(input: {
       driver: PI_DRIVER,
       nativeThreadId: "native-thread",
     });
-    const thread: OrchestrationV2AppThread = {
+    const thread: ExecutionAppThread = {
       createdBy: input.createdBy ?? "user",
       creationSource: input.creationSource ?? "web",
       id: input.threadId,
@@ -338,7 +338,7 @@ function makeProviderThread(input: {
   readonly nativeThreadId?: string;
   readonly driver?: ProviderDriverKind;
   readonly instanceId?: ProviderInstanceId;
-}): OrchestrationV2ProviderThread {
+}): ExecutionProviderThread {
   const nativeThreadId = input.nativeThreadId ?? "native-thread";
   const driver = input.driver ?? PI_DRIVER;
   return {
@@ -382,8 +382,8 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly instanceId?: ProviderInstanceId;
     readonly driver?: ProviderDriverKind;
     readonly failEventStream?: boolean;
-    readonly capabilities?: OrchestrationV2ProviderCapabilities;
-    readonly extensionStatuses?: OrchestrationV2ProviderSession["extensionStatuses"];
+    readonly capabilities?: ExecutionProviderCapabilities;
+    readonly extensionStatuses?: ExecutionProviderSession["extensionStatuses"];
     readonly mcpConfigs?: Ref.Ref<
       ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
     >;
@@ -446,7 +446,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
         }
         const now = yield* DateTime.now;
         const events = yield* Queue.unbounded<RuntimeSessionEvent, Cause.Done>();
-        let session: OrchestrationV2ProviderSession = {
+        let session: ExecutionProviderSession = {
           ...makeProviderSession({
             providerSessionId: input.providerSessionId,
             now,
@@ -541,8 +541,8 @@ function layerTest(input: {
   readonly instanceId?: ProviderInstanceId;
   readonly driver?: ProviderDriverKind;
   readonly failEventStream?: boolean;
-  readonly capabilities?: OrchestrationV2ProviderCapabilities;
-  readonly extensionStatuses?: OrchestrationV2ProviderSession["extensionStatuses"];
+  readonly capabilities?: ExecutionProviderCapabilities;
+  readonly extensionStatuses?: ExecutionProviderSession["extensionStatuses"];
   readonly mcpConfigs?: Ref.Ref<
     ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
   >;
@@ -916,7 +916,7 @@ function makePendingRuntimeRequestEvents(input: {
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly threadId: ThreadId;
   readonly providerSessionId: ProviderSessionId;
-  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly providerThread: ExecutionProviderThread;
   readonly now: DateTime.Utc;
 }) {
   return Effect.gen(function* () {
@@ -1016,7 +1016,7 @@ function makePendingRuntimeRequestEvents(input: {
         occurredAt: input.now,
         payload: turnItem,
       },
-    ] satisfies ReadonlyArray<OrchestrationV2DomainEvent>;
+    ] satisfies ReadonlyArray<ExecutionDomainEvent>;
     const providerEvent = {
       type: "interaction.requested",
       driver: PI_DRIVER,
@@ -2773,7 +2773,7 @@ const openSessionWithBackgroundCommand = (fixtureName: string) =>
         pendingBackgroundTasks,
       },
     ];
-    const writeProviderThread = (payload: OrchestrationV2ProviderThread) =>
+    const writeProviderThread = (payload: ExecutionProviderThread) =>
       Effect.gen(function* () {
         yield* eventSink.write({
           events: [
@@ -2794,7 +2794,7 @@ const openSessionWithBackgroundCommand = (fixtureName: string) =>
     yield* Effect.forEach(providerThreads, writeProviderThread);
     const toolCall = (
       nativeItemId: string,
-      providerThread: OrchestrationV2ProviderThread,
+      providerThread: ExecutionProviderThread,
       status: "running" | "completed",
       startedAt: DateTime.Utc,
     ) =>
@@ -2816,7 +2816,7 @@ const openSessionWithBackgroundCommand = (fixtureName: string) =>
         type: "dynamic_tool",
         toolName: "mcp__exodus__exodus_worktree_handoff",
         input: {},
-      }) satisfies OrchestrationV2TurnItem;
+      }) satisfies ExecutionTurnItem;
     const cutOffNodeId = idAllocator.derive.nodeFromProviderItem({
       driver: PI_DRIVER,
       nativeItemId: "cut-off",
@@ -2833,7 +2833,7 @@ const openSessionWithBackgroundCommand = (fixtureName: string) =>
         DateTime.add(now, { hours: 1 }),
       ),
     };
-    const writeToolCall = (payload: OrchestrationV2TurnItem) =>
+    const writeToolCall = (payload: ExecutionTurnItem) =>
       Effect.gen(function* () {
         yield* eventSink.write({
           events: [
@@ -2884,14 +2884,14 @@ const openSessionWithBackgroundCommand = (fixtureName: string) =>
       return projection.nodes.find((node) => node.id === cutOffNodeId)?.status;
     });
     yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
-    const toolCallStatus = (id: OrchestrationV2TurnItem["id"]) =>
+    const toolCallStatus = (id: ExecutionTurnItem["id"]) =>
       Effect.gen(function* () {
         const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
         const projection = yield* projectionStore.getThreadProjection(threadId);
         return projection.turnItems.find((item) => item.id === id)?.status;
       });
     const toolCalls = Effect.gen(function* () {
-      const statusOf = (seeded: OrchestrationV2TurnItem) => toolCallStatus(seeded.id);
+      const statusOf = (seeded: ExecutionTurnItem) => toolCallStatus(seeded.id);
       return {
         cutOff: yield* statusOf(seededToolCalls.cutOff),
         finished: yield* statusOf(seededToolCalls.finished),
@@ -3099,7 +3099,7 @@ it.effect.each(["stream failure", "detach"] as const)(
           ],
         });
         const afterSequence = yield* eventSink.latestSequence({ threadId });
-        const expectedWork: ReadonlyArray<OrchestrationV2RestartCancelledBackgroundWork> = [
+        const expectedWork: ReadonlyArray<ExecutionRestartCancelledBackgroundWork> = [
           {
             kind: "shell",
             label: "python3 -m http.server (id dev-server)",
@@ -3179,8 +3179,7 @@ it.effect("ProviderSessionManagerV2 keeps provider updates that land while relea
         ...seededToolCalls.cutOff,
         id: TurnItemId.make("turn-item:stored-in-clean-pass"),
       };
-      const complete = (item: OrchestrationV2TurnItem) =>
-        writeToolCall({ ...item, status: "completed" });
+      const complete = (item: ExecutionTurnItem) => writeToolCall({ ...item, status: "completed" });
       // One hook runs before each cleanup write. The first pass writes the cut-off call, the
       // four late calls and the last open call; the second pass writes the cut-off call again
       // and the call stored late; the third pass writes the call stored in the clean pass.
@@ -3393,7 +3392,7 @@ it.effect.each(["pending", "claimed"] as const)(
           now,
           delegatedBy: parent,
         });
-        const task: OrchestrationV2DomainEvent = {
+        const task: ExecutionDomainEvent = {
           id: yield* ids.allocate.event({ threadId: parent }),
           type: "subagent.updated",
           threadId: parent,

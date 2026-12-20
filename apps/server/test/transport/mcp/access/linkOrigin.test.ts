@@ -14,7 +14,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ExecutionRun } from "@exodus/contracts/execution";
 import { CodexProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -332,7 +332,7 @@ it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts
         Effect.flatMap((forks) =>
           forks.plan({
             sourceProjection: { thread },
-            sourceRun: { id: RunId.make("run:source"), status: "completed" } as OrchestrationV2Run,
+            sourceRun: { id: RunId.make("run:source"), status: "completed" } as ExecutionRun,
             sourceProviderThread: undefined,
             canonicalSourcePoint: { threadId: launched },
             transferId: ContextTransferId.make("transfer:fork"),

@@ -30,7 +30,7 @@ import {
   WorkAttemptId,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
-import { ExecutionSnapshotId, type OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import { ExecutionSnapshotId, type ExecutionAppThread } from "@exodus/contracts/execution";
 import { AutomationPutGrantCommand } from "@exodus/contracts/automation";
 import { StartWorkerResult } from "@exodus/contracts/work";
 import type { ObservationSubscription } from "@exodus/contracts/observation";
@@ -152,7 +152,7 @@ const seedNativeThread = Effect.fn("RecoveryFixture.seedNativeThread")(function*
   const store = yield* ProjectionStore.ProjectionStoreV2;
   const now = yield* DateTime.now;
   const providerInstanceId = ProviderInstanceId.make("pi");
-  const thread: OrchestrationV2AppThread = {
+  const thread: ExecutionAppThread = {
     createdBy: "user",
     creationSource: "web",
     id: threadId,

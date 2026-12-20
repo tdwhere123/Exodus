@@ -1,13 +1,13 @@
 import {
   isDeliveredProviderTurn,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ContextTransfer,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2RunAttempt,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
+  type ExecutionDomainEvent,
+  type ExecutionContextTransfer,
+  type ExecutionNode,
+  type ExecutionProviderThread,
+  type ExecutionRun,
+  type ExecutionRunAttempt,
+  type ExecutionThreadProjection,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
@@ -23,7 +23,7 @@ import type * as ProjectionStore from "../projection/ProjectionStore.ts";
 import { selectInheritedBackgroundTurnItems } from "./providerEventRouting.ts";
 
 /** Runs that ended without completing: their provider turn may still project as running. */
-const NON_COMPLETING_TERMINAL_RUN_STATUSES: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
+const NON_COMPLETING_TERMINAL_RUN_STATUSES: ReadonlySet<ExecutionRun["status"]> = new Set([
   "failed",
   "interrupted",
   "cancelled",
@@ -31,12 +31,12 @@ const NON_COMPLETING_TERMINAL_RUN_STATUSES: ReadonlySet<OrchestrationV2Run["stat
 ]);
 
 export function abandonedProviderTurns(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "attempts" | "providerTurns">,
-  run: Pick<OrchestrationV2Run, "ordinal">,
-  providerThreadId: OrchestrationV2ProviderThread["id"],
+  projection: Pick<ExecutionThreadProjection, "runs" | "attempts" | "providerTurns">,
+  run: Pick<ExecutionRun, "ordinal">,
+  providerThreadId: ExecutionProviderThread["id"],
 ) {
   const attemptsByRun = Map.groupBy(projection.attempts, (attempt) => attempt.runId);
-  const abandonedRuns = new Map<string | null, OrchestrationV2Run>();
+  const abandonedRuns = new Map<string | null, ExecutionRun>();
   for (const previous of projection.runs) {
     if (
       previous.ordinal >= run.ordinal ||
@@ -69,11 +69,11 @@ export function abandonedProviderTurns(
  */
 export const nativeSessionMissesKeptTurns = (
   projection: Pick<
-    OrchestrationV2ThreadProjection,
+    ExecutionThreadProjection,
     "thread" | "runs" | "attempts" | "providerTurns" | "contextHandoffs"
   >,
-  providerThread: OrchestrationV2ProviderThread,
-  run: OrchestrationV2Run,
+  providerThread: ExecutionProviderThread,
+  run: ExecutionRun,
 ): boolean => {
   const nativeId = providerThread.nativeThreadRef?.nativeId;
   if (nativeId === undefined) return false;
@@ -82,8 +82,7 @@ export const nativeSessionMissesKeptTurns = (
   );
   const accepted = projection.attempts.filter((attempt) => acceptedAttemptIds.has(attempt.id));
   const runsById = new Map(projection.runs.map((source) => [source.id, source]));
-  const ordinalOf = (attempt: OrchestrationV2RunAttempt) =>
-    runsById.get(attempt.runId)?.ordinal ?? 0;
+  const ordinalOf = (attempt: ExecutionRunAttempt) => runsById.get(attempt.runId)?.ordinal ?? 0;
   const newest = accepted
     .filter((attempt) => attempt.providerThreadId === providerThread.id)
     .toSorted((a, b) => ordinalOf(a) - ordinalOf(b) || a.attemptOrdinal - b.attemptOrdinal)
@@ -118,14 +117,14 @@ export const makeRunControls = (
   input: {
     readonly threadId: ThreadId;
     readonly runId: RunId;
-    readonly attemptId: OrchestrationV2RunAttempt["id"];
-    readonly providerThreadId: OrchestrationV2ProviderThread["id"];
+    readonly attemptId: ExecutionRunAttempt["id"];
+    readonly providerThreadId: ExecutionProviderThread["id"];
     readonly runOrdinal: number;
     readonly worktreePath: string | null;
     readonly inheritedBackgroundTurnItems: ReturnType<typeof selectInheritedBackgroundTurnItems>;
   },
 ) => {
-  const isCurrentAttemptIn = (statuses: ReadonlyArray<OrchestrationV2Run["status"]>) =>
+  const isCurrentAttemptIn = (statuses: ReadonlyArray<ExecutionRun["status"]>) =>
     projectionStore
       .getRun(input.threadId, input.runId)
       .pipe(
@@ -133,7 +132,7 @@ export const makeRunControls = (
           (run) => run?.activeAttemptId === input.attemptId && statuses.includes(run.status),
         ),
       );
-  const isCurrentAttemptInStatus = (expectedStatus: OrchestrationV2Run["status"]) =>
+  const isCurrentAttemptInStatus = (expectedStatus: ExecutionRun["status"]) =>
     isCurrentAttemptIn([expectedStatus]);
   return {
     isCurrentAttemptInStatus,
@@ -201,30 +200,30 @@ export const makeSettleRunBeforeStart = (
   idAllocator: IdAllocator.IdAllocatorV2["Service"],
   eventSink: EventSink.EventSinkV2["Service"],
 ) =>
-  Effect.fn("orchestrationV2.providerTurnStart.settleBeforeStart")(function* (input: {
-    readonly run: OrchestrationV2Run;
-    readonly rootNode: OrchestrationV2ExecutionNode;
-    readonly attempt: OrchestrationV2RunAttempt;
-    readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  Effect.fn("execution.providerTurnStart.settleBeforeStart")(function* (input: {
+    readonly run: ExecutionRun;
+    readonly rootNode: ExecutionNode;
+    readonly attempt: ExecutionRunAttempt;
+    readonly turnItems: ReadonlyArray<ExecutionTurnItem>;
     readonly signal: string;
     readonly status: "completed" | "failed";
     readonly now: DateTime.Utc;
     readonly startedAt?: DateTime.Utc;
-    readonly providerInstanceId: OrchestrationV2Run["providerInstanceId"];
-    readonly itemProviderThreadId: OrchestrationV2ProviderThread["id"] | null;
+    readonly providerInstanceId: ExecutionRun["providerInstanceId"];
+    readonly itemProviderThreadId: ExecutionProviderThread["id"] | null;
     readonly item:
-      | Pick<Extract<OrchestrationV2TurnItem, { type: "error" }>, "type" | "title" | "failure">
+      | Pick<Extract<ExecutionTurnItem, { type: "error" }>, "type" | "title" | "failure">
       | Pick<
-          Extract<OrchestrationV2TurnItem, { type: "command_execution" }>,
+          Extract<ExecutionTurnItem, { type: "command_execution" }>,
           "type" | "title" | "input" | "output" | "exitCode"
         >;
-    readonly providerThreadUpdate?: OrchestrationV2ProviderThread;
-    readonly failedFork?: OrchestrationV2ContextTransfer;
+    readonly providerThreadUpdate?: ExecutionProviderThread;
+    readonly failedFork?: ExecutionContextTransfer;
   }) {
     const { run, rootNode, attempt, turnItems, now, status } = input;
     const runId = run.id;
     const started = input.startedAt === undefined ? {} : { startedAt: input.startedAt };
-    const item: OrchestrationV2TurnItem = {
+    const item: ExecutionTurnItem = {
       id: idAllocator.derive.runSignalTurnItem({ runId, signal: input.signal }),
       threadId: run.threadId,
       runId,
@@ -277,7 +276,7 @@ export const makeSettleRunBeforeStart = (
           nodeId: rootNode.id,
           providerInstanceId: input.providerInstanceId,
           occurredAt: now,
-        } satisfies OrchestrationV2DomainEvent;
+        } satisfies ExecutionDomainEvent;
       }),
     );
     yield* eventSink.writeIfRunCurrent({

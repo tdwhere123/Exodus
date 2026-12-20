@@ -7,7 +7,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
+import type { ExecutionSubagent } from "@exodus/contracts/execution";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -60,7 +60,7 @@ import { SubagentStopButton } from "./SubagentStopButton";
 
 const environmentId = EnvironmentId.make("env-1");
 
-function makeSubagent(overrides: Partial<OrchestrationV2Subagent> = {}): OrchestrationV2Subagent {
+function makeSubagent(overrides: Partial<ExecutionSubagent> = {}): ExecutionSubagent {
   return {
     id: NodeId.make("subagent-1"),
     threadId: ThreadId.make("thread-parent"),
@@ -74,7 +74,7 @@ function makeSubagent(overrides: Partial<OrchestrationV2Subagent> = {}): Orchest
     prompt: "Inspect auth permissions",
     result: null,
     ...overrides,
-  } as unknown as OrchestrationV2Subagent;
+  } as unknown as ExecutionSubagent;
 }
 
 describe("SubagentStopButton", () => {

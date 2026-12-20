@@ -9,7 +9,7 @@ import {
   TrimmedNonEmptyString,
 } from "../identity/baseSchemas.ts";
 import { ProviderInteractionMode, RuntimeMode } from "../../execution/provider/providerPolicy.ts";
-import { OrchestrationV2RunStatus } from "../../execution/records/primitives.ts";
+import { ExecutionRunStatus } from "../../execution/records/primitives.ts";
 import {
   ProviderOptionSelection,
   ProviderOptionSelectionValue,
@@ -155,7 +155,7 @@ export const OrchestratorMcpExecutedModel = Schema.NullOr(Schema.String).annotat
 
 export const OrchestratorMcpThreadStatus = Schema.Union([
   Schema.Literal("idle"),
-  OrchestrationV2RunStatus,
+  ExecutionRunStatus,
 ]);
 export type OrchestratorMcpThreadStatus = typeof OrchestratorMcpThreadStatus.Type;
 

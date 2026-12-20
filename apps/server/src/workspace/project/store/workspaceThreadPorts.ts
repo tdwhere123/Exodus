@@ -1,7 +1,7 @@
 import type {
-  OrchestrationV2ServerCommand,
-  OrchestrationV2ThreadTranscript,
-  OrchestrationV2ThreadShell,
+  ExecutionServerCommand,
+  ExecutionThreadTranscript,
+  ExecutionThreadShell,
 } from "@exodus/contracts/execution";
 import type { CommandId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
@@ -12,8 +12,8 @@ import type { UnsequencedProjectEvent } from "../../../platform/sqlite/Orchestra
 export interface WorkspaceThreadSnapshot {
   readonly schemaVersion: number;
   readonly snapshotSequence: number;
-  readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
-  readonly archivedThreads: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly threads: ReadonlyArray<ExecutionThreadShell>;
+  readonly archivedThreads: ReadonlyArray<ExecutionThreadShell>;
 }
 
 type ThreadFilter = { readonly projectId?: ProjectId; readonly worktreePath?: string };
@@ -24,10 +24,10 @@ export class WorkspaceThreadRecords extends Context.Service<
   {
     readonly getThreadShell: (
       threadId: ThreadId,
-    ) => Effect.Effect<OrchestrationV2ThreadShell | null, ThreadReadError>;
+    ) => Effect.Effect<ExecutionThreadShell | null, ThreadReadError>;
     readonly getThreadTranscript: (
       threadId: ThreadId,
-    ) => Effect.Effect<OrchestrationV2ThreadTranscript, ThreadReadError>;
+    ) => Effect.Effect<ExecutionThreadTranscript, ThreadReadError>;
     readonly getShellSnapshot: (
       filter: ThreadFilter,
     ) => Effect.Effect<WorkspaceThreadSnapshot, ThreadReadError>;
@@ -43,7 +43,7 @@ export class WorkspaceThreadCommands extends Context.Service<
     readonly getThreadShell: WorkspaceThreadRecords["Service"]["getThreadShell"];
     readonly getShellSnapshot: WorkspaceThreadRecords["Service"]["getShellSnapshot"];
     readonly linkCreatedPullRequest: (
-      command: Extract<OrchestrationV2ServerCommand, { type: "thread.pull-request.link" }>,
+      command: Extract<ExecutionServerCommand, { type: "thread.pull-request.link" }>,
     ) => Effect.Effect<void, Error>;
   }
 >()("@exodus/server/workspace/project/store/workspaceThreadPorts/WorkspaceThreadCommands") {}

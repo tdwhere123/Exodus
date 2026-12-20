@@ -1,4 +1,4 @@
-import type { OrchestrationV2ProviderThread } from "@exodus/contracts/execution";
+import type { ExecutionProviderThread } from "@exodus/contracts/execution";
 import type {
   ProviderTurnId,
   ProviderSessionId,
@@ -12,7 +12,7 @@ type Resolution = Extract<AgentRuntimeEvent, { type: "interaction.resolved" }>;
 
 interface RuntimeTurn {
   readonly threadId: ThreadId;
-  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly providerThread: ExecutionProviderThread;
   readonly providerTurnId: ProviderTurnId;
 }
 
@@ -39,7 +39,7 @@ export class RuntimeTurnOwner<
     return this.#active !== undefined;
   }
 
-  owns(thread: OrchestrationV2ProviderThread) {
+  owns(thread: ExecutionProviderThread) {
     return thread.providerSessionId === this.sessionId && thread.appThreadId === this.threadId;
   }
 

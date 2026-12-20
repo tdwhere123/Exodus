@@ -1,10 +1,10 @@
 import { CommandId, type RunId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionDomainEvent,
+  ExecutionProviderTurn,
+  ExecutionServerCommand,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
@@ -21,12 +21,12 @@ import { emitCommandEvent } from "../router/context.ts";
 import { mapDispatchError } from "../../kernel/commandErrors.ts";
 
 type SettleInterruptedCommand = Extract<
-  OrchestrationV2ServerCommand,
+  ExecutionServerCommand,
   { readonly type: "run.interrupt" | "thread.background-work.settle" }
 >;
 
 type SettleInterruptedProjection = Pick<
-  OrchestrationV2ThreadProjection,
+  ExecutionThreadProjection,
   | "runs"
   | "attempts"
   | "nodes"
@@ -40,12 +40,12 @@ type SettleInterruptedProjection = Pick<
 const runInterruptReason = Effect.fnUntraced(function* (
   projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
   command: SettleInterruptedCommand,
-  events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  events: Ref.Ref<Array<ExecutionDomainEvent>>,
   runId: RunId,
 ) {
   const isRequest = (
-    item: OrchestrationV2TurnItem,
-  ): item is Extract<OrchestrationV2TurnItem, { readonly type: "run_interrupt_request" }> =>
+    item: ExecutionTurnItem,
+  ): item is Extract<ExecutionTurnItem, { readonly type: "run_interrupt_request" }> =>
     item.runId === runId && item.type === "run_interrupt_request";
   const pending = (yield* Ref.get(events))
     .flatMap((event) => (event.type === "turn-item.updated" ? [event.payload] : []))
@@ -64,7 +64,7 @@ const interruptOpenTurnRecords = Effect.fnUntraced(function* (input: {
   readonly emitEvent: ReturnType<typeof emitCommandEvent>;
   readonly commandThreadId: SettleInterruptedCommand["threadId"];
   readonly projection: SettleInterruptedProjection;
-  readonly providerTurn: OrchestrationV2ProviderTurn;
+  readonly providerTurn: ExecutionProviderTurn;
   readonly run: SettleInterruptedProjection["runs"][number];
   readonly attempt: SettleInterruptedProjection["attempts"][number];
   readonly rootNode: SettleInterruptedProjection["nodes"][number];
@@ -127,7 +127,7 @@ const settleInterruptedRunOwned = Effect.fnUntraced(function* (input: {
   readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">;
   readonly emitEvent: ReturnType<typeof emitCommandEvent>;
   readonly command: SettleInterruptedCommand;
-  readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+  readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
   readonly projection: SettleInterruptedProjection;
   readonly run: SettleInterruptedProjection["runs"][number];
   readonly now: DateTime.Utc;
@@ -210,8 +210,8 @@ export const makeSettleInterruptedRun = ({
   Effect.fn("Orchestrator.settleInterruptedRun")(function* (input: {
     readonly command: SettleInterruptedCommand;
     readonly projection: SettleInterruptedProjection;
-    readonly providerTurn: OrchestrationV2ProviderTurn;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+    readonly providerTurn: ExecutionProviderTurn;
+    readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
     readonly effects: Ref.Ref<Array<PendingExecutionEffect>>;
     readonly now: DateTime.Utc;
   }) {

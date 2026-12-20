@@ -11,12 +11,12 @@ import type {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ProviderFailure,
-  OrchestrationV2ProviderRetry,
-  OrchestrationV2ProviderRef,
-  OrchestrationV2ProviderSession,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2TurnItem,
+  ExecutionProviderFailure,
+  ExecutionProviderRetry,
+  ExecutionProviderRef,
+  ExecutionProviderSession,
+  ExecutionProviderThread,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { AgentRuntimeEvent } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import type * as DateTime from "effect/DateTime";
@@ -71,8 +71,8 @@ type Settlement = {
   | {
       readonly outcome: "failed";
       readonly failureItemOrdinal: number;
-      readonly failure: OrchestrationV2ProviderFailure;
-      readonly retry?: OrchestrationV2ProviderRetry | undefined;
+      readonly failure: ExecutionProviderFailure;
+      readonly retry?: ExecutionProviderRetry | undefined;
       readonly retryStartedAt?: DateTime.Utc | undefined;
     }
 ) &
@@ -81,7 +81,7 @@ type Settlement = {
     | { readonly origin: "host" }
     | (Native<"turn.settled"> & {
         readonly origin: "native";
-        readonly providerThread: OrchestrationV2ProviderThread;
+        readonly providerThread: ExecutionProviderThread;
         readonly rootNodeId: NodeId;
         readonly attemptId: RunAttemptId;
         readonly providerTurnOrdinal: number;
@@ -99,7 +99,7 @@ export type RuntimeRunEvent =
       readonly timestamp: DateTime.Utc;
       readonly providerTurnOrdinal: number;
       readonly startedAt: DateTime.Utc;
-      readonly nativeThreadRef?: OrchestrationV2ProviderRef | undefined;
+      readonly nativeThreadRef?: ExecutionProviderRef | undefined;
     })
   | (Positioned & Native<"content.delta" | "content.completed">)
   | (Positioned &
@@ -129,7 +129,7 @@ export type RuntimeRunEvent =
     };
 
 type SessionStatus = { readonly type: "session.status" } & Pick<
-  OrchestrationV2ProviderSession,
+  ExecutionProviderSession,
   "status" | "extensionStatuses" | "updatedAt" | "lastError"
 >;
 export type RuntimeSessionEvent = RuntimeRunEvent | SessionStatus;
@@ -140,7 +140,7 @@ export function sessionStatusEvent({
   extensionStatuses,
   updatedAt,
   lastError,
-}: OrchestrationV2ProviderSession) {
+}: ExecutionProviderSession) {
   return {
     type: "session.status",
     status,
@@ -151,14 +151,14 @@ export function sessionStatusEvent({
 }
 
 export function applySessionStatus(
-  session: OrchestrationV2ProviderSession,
+  session: ExecutionProviderSession,
   { status, extensionStatuses, updatedAt, lastError }: SessionStatus,
-): OrchestrationV2ProviderSession {
+): ExecutionProviderSession {
   return { ...session, status, extensionStatuses, updatedAt, lastError };
 }
 
 // Only these tools are interrupted when their provider process exits.
-export const processBoundToolCallTypes: ReadonlyArray<OrchestrationV2TurnItem["type"]> = [
+export const processBoundToolCallTypes: ReadonlyArray<ExecutionTurnItem["type"]> = [
   "command_execution",
   "dynamic_tool",
 ];

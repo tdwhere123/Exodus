@@ -1,7 +1,7 @@
 import {
-  OrchestrationV2GetTurnItemResult,
-  OrchestrationV2ThreadHistoryPage,
-  OrchestrationV2ThreadStreamItem,
+  ExecutionGetTurnItemResult,
+  ExecutionThreadHistoryPage,
+  ExecutionThreadStreamItem,
 } from "@exodus/contracts/execution";
 import {
   PEER_LINK_THREAD_HISTORY_ROUTE,
@@ -23,7 +23,7 @@ import { eventStreamResponse } from "../../../platform/http/eventStreamResponse.
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
 import * as PeerThreadReadPort from "../../../execution/threads/PeerThreadReadPort.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
-import { subscribeOrchestrationV2Thread } from "../../ws/ws.ts";
+import { subscribeExecutionThread } from "../../ws/ws.ts";
 
 /** How soon an open stream ends after its link is revoked here or the beta is turned off. */
 const ACCESS_RECHECK_INTERVAL = Duration.seconds(30);
@@ -31,10 +31,10 @@ const NO_STORE = { "cache-control": "no-store" };
 
 // The owner's thread types hold DateTime values; the JSON codec writes them as strings.
 const encodeStreamItem = Schema.encodeEffect(
-  Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadStreamItem)),
+  Schema.fromJsonString(Schema.toCodecJson(ExecutionThreadStreamItem)),
 );
-const encodeHistoryPage = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2ThreadHistoryPage));
-const encodeItem = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2GetTurnItemResult));
+const encodeHistoryPage = Schema.encodeEffect(Schema.toCodecJson(ExecutionThreadHistoryPage));
+const encodeItem = Schema.encodeEffect(Schema.toCodecJson(ExecutionGetTurnItemResult));
 
 const refusal = (status: number, error: string) =>
   HttpServerResponse.jsonUnsafe({ error }, { status, headers: NO_STORE });
@@ -101,7 +101,7 @@ const streamRoute = HttpRouter.add(
   Effect.gen(function* () {
     const admitted = yield* admitLink;
     if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
-    const items = yield* subscribeOrchestrationV2Thread({
+    const items = yield* subscribeExecutionThread({
       threadId: admitted.threadId,
     }).pipe(Effect.option);
     if (items._tag === "None") return refusal(500, "thread_read_failed");

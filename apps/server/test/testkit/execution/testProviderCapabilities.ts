@@ -1,7 +1,4 @@
-import type {
-  ModelSelection,
-  OrchestrationV2ProviderCapabilities,
-} from "@exodus/contracts/execution";
+import type { ModelSelection, ExecutionProviderCapabilities } from "@exodus/contracts/execution";
 import { modelSelectionsEqual } from "@exodus/shared/model";
 
 export { PI_PROVIDER_CAPABILITIES as PiProviderCapabilitiesV2 } from "../../../src/execution/provider/piCapabilities.ts";
@@ -46,7 +43,7 @@ export const CodexProviderCapabilitiesV2 = {
   runtimePolicy: {
     enforcement: "native",
   },
-} satisfies OrchestrationV2ProviderCapabilities;
+} satisfies ExecutionProviderCapabilities;
 
 export const ClaudeProviderCapabilitiesV2 = {
   sessions: {
@@ -87,7 +84,7 @@ export const ClaudeProviderCapabilitiesV2 = {
   runtimePolicy: {
     enforcement: "native",
   },
-} satisfies OrchestrationV2ProviderCapabilities;
+} satisfies ExecutionProviderCapabilities;
 
 export const CursorProviderCapabilitiesV2 = {
   sessions: {
@@ -128,7 +125,7 @@ export const CursorProviderCapabilitiesV2 = {
   runtimePolicy: {
     enforcement: "native",
   },
-} satisfies OrchestrationV2ProviderCapabilities;
+} satisfies ExecutionProviderCapabilities;
 
 export const AcpProviderCapabilitiesV2 = {
   sessions: {
@@ -167,7 +164,7 @@ export const AcpProviderCapabilitiesV2 = {
   runtimePolicy: {
     enforcement: "client-boundary",
   },
-} satisfies OrchestrationV2ProviderCapabilities;
+} satisfies ExecutionProviderCapabilities;
 
 export const GrokProviderCapabilitiesV2 = {
   ...AcpProviderCapabilitiesV2,
@@ -186,7 +183,7 @@ export const GrokProviderCapabilitiesV2 = {
     supportsActiveSteering: true,
     activeSteeringInterruptsTools: false,
   },
-} satisfies OrchestrationV2ProviderCapabilities;
+} satisfies ExecutionProviderCapabilities;
 
 export function canReuseCodexContextUsage(previous: ModelSelection, next: ModelSelection): boolean {
   return modelSelectionsEqual(

@@ -24,16 +24,16 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
 } from "@exodus/contracts/host";
 import {
-  OrchestrationV2ThreadBoundedSnapshot,
-  OrchestrationV2ThreadHistoryPage,
-  OrchestrationV2ThreadStreamItem,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2StoredEvent,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
+  ExecutionThreadBoundedSnapshot,
+  ExecutionThreadHistoryPage,
+  ExecutionThreadStreamItem,
+  type ExecutionDomainEvent,
+  type ExecutionStoredEvent,
+  type ExecutionSubagent,
+  type ExecutionThreadProjection,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
-import { boundedSnapshotProjection } from "@exodus/shared/orchestrationV2BoundedSnapshot";
+import { boundedSnapshotProjection } from "@exodus/shared/executionBoundedSnapshot";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
@@ -49,7 +49,7 @@ import * as ServerEnvironment from "../../../src/host/connection/endpoints/Serve
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectEnrichmentService from "../../../src/workspace/project/store/ProjectEnrichmentService.ts";
-import { subscribeOrchestrationV2Thread } from "../../../src/transport/ws/ws.ts";
+import { subscribeExecutionThread } from "../../../src/transport/ws/ws.ts";
 import * as OrchestrationHttp from "../../../src/transport/http/routes/orchestrationHttp.ts";
 import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
@@ -57,15 +57,13 @@ import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { projectThreadProjectionForWire } from "../../../src/execution/history/WireProjection.ts";
 
 const decodeBounded = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadBoundedSnapshot)),
+  Schema.fromJsonString(Schema.toCodecJson(ExecutionThreadBoundedSnapshot)),
 );
 const decodeHistoryPage = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadHistoryPage)),
+  Schema.fromJsonString(Schema.toCodecJson(ExecutionThreadHistoryPage)),
 );
-const decodeStreamItem = Schema.decodeUnknownSync(
-  Schema.toCodecJson(OrchestrationV2ThreadStreamItem),
-);
-const encodeStreamItem = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ThreadStreamItem));
+const decodeStreamItem = Schema.decodeUnknownSync(Schema.toCodecJson(ExecutionThreadStreamItem));
+const encodeStreamItem = Schema.encodeSync(Schema.toCodecJson(ExecutionThreadStreamItem));
 
 const provider = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId: provider, model: "gpt-5.4" };
@@ -101,7 +99,7 @@ const auth = Layer.succeed(EnvironmentAuthenticatedAuth, (effect) =>
   ),
 );
 
-function threadCreated(id: ThreadId, at: DateTime.Utc, forkOf?: RunId): OrchestrationV2DomainEvent {
+function threadCreated(id: ThreadId, at: DateTime.Utc, forkOf?: RunId): ExecutionDomainEvent {
   return {
     id: EventId.make(`event:${id}:created`),
     type: "thread.created",
@@ -136,11 +134,7 @@ function threadCreated(id: ThreadId, at: DateTime.Utc, forkOf?: RunId): Orchestr
   };
 }
 
-function runCreated(
-  threadId: ThreadId,
-  runId: RunId,
-  at: DateTime.Utc,
-): OrchestrationV2DomainEvent {
+function runCreated(threadId: ThreadId, runId: RunId, at: DateTime.Utc): ExecutionDomainEvent {
   const rootNodeId = NodeId.make(`node:${runId}`);
   return {
     id: EventId.make(`event:${runId}:created`),
@@ -180,7 +174,7 @@ function itemUpdated(
     | "command_execution"
     | "run_interrupt_request"
     | "run_interrupt_result" = "command_execution",
-): OrchestrationV2DomainEvent {
+): ExecutionDomainEvent {
   const base = {
     id: TurnItemId.make(`turn-item:${threadId}:${key}`),
     threadId,
@@ -197,7 +191,7 @@ function itemUpdated(
     completedAt: at,
     updatedAt: at,
   };
-  const payload: OrchestrationV2TurnItem =
+  const payload: ExecutionTurnItem =
     type === "command_execution"
       ? { ...base, type, input: `echo ${key}`, output: `output ${key}`, exitCode: 0 }
       : { ...base, type, message: key };
@@ -212,15 +206,15 @@ function itemUpdated(
 }
 
 // A conversation turn whose records (message, checkpoint, subagent) repeat in its turn items.
-function bodiesEvents(at: DateTime.Utc): OrchestrationV2DomainEvent[] {
-  const event = (key: string, rest: Pick<OrchestrationV2DomainEvent, "type" | "payload">) =>
+function bodiesEvents(at: DateTime.Utc): ExecutionDomainEvent[] {
+  const event = (key: string, rest: Pick<ExecutionDomainEvent, "type" | "payload">) =>
     ({
       id: EventId.make(`event:${BODIES}:${key}`),
       threadId: BODIES,
       runId: bodiesRun,
       occurredAt: at,
       ...rest,
-    }) as OrchestrationV2DomainEvent;
+    }) as ExecutionDomainEvent;
   const item = (key: string, ordinal: number, fields: object) =>
     event(`${key}-item`, {
       type: "turn-item.updated",
@@ -240,7 +234,7 @@ function bodiesEvents(at: DateTime.Utc): OrchestrationV2DomainEvent[] {
         completedAt: at,
         updatedAt: at,
         ...fields,
-      } as OrchestrationV2TurnItem,
+      } as ExecutionTurnItem,
     });
   const message = (key: string, role: "user" | "assistant", text: string) =>
     event(`${key}-message`, {
@@ -318,7 +312,7 @@ function bodiesEvents(at: DateTime.Utc): OrchestrationV2DomainEvent[] {
   ];
 }
 
-function bodiesSubagent(at: DateTime.Utc): OrchestrationV2Subagent {
+function bodiesSubagent(at: DateTime.Utc): ExecutionSubagent {
   return {
     id: NodeId.make(`node:${BODIES}:task`),
     threadId: BODIES,
@@ -342,7 +336,7 @@ function bodiesSubagent(at: DateTime.Utc): OrchestrationV2Subagent {
 }
 
 // Live after the snapshot: a reply pair, then a subagent update that repeats its prompt.
-function bodiesLiveTail(): OrchestrationV2StoredEvent[] {
+function bodiesLiveTail(): ExecutionStoredEvent[] {
   const at = DateTime.makeUnsafe("2026-10-01T00:00:00.000Z");
   const [reply, replyItem] = bodiesEvents(at).filter((event) =>
     String(event.id).includes(":reply-"),
@@ -357,14 +351,14 @@ function bodiesLiveTail(): OrchestrationV2StoredEvent[] {
       runId: bodiesRun,
       occurredAt: at,
       payload: { ...bodiesSubagent(at), progress: "Checked the build." },
-    } as OrchestrationV2DomainEvent,
+    } as ExecutionDomainEvent,
   ].map((event, index) => ({ sequence: 1_000 + index, commandId: null, event }));
 }
 
 const seed = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const at = yield* DateTime.now;
-  const events: OrchestrationV2DomainEvent[] = [
+  const events: ExecutionDomainEvent[] = [
     threadCreated(PARENT, at),
     runCreated(PARENT, parentRun, at),
     ...[1, 2, 3].map((n) => itemUpdated(PARENT, parentRun, `parent-${n}`, n, at)),
@@ -422,8 +416,8 @@ const withHttp = <A>(use: (get: (path: string) => Promise<Response>) => Promise<
     );
   });
 
-const firstSnapshot = (input: Parameters<typeof subscribeOrchestrationV2Thread>[0]) =>
-  subscribeOrchestrationV2Thread(input).pipe(
+const firstSnapshot = (input: Parameters<typeof subscribeExecutionThread>[0]) =>
+  subscribeExecutionThread(input).pipe(
     Effect.flatMap((stream) => Stream.runHead(stream)),
     Effect.map((head) => {
       if (head._tag !== "Some" || head.value.kind !== "snapshot") throw new Error("No snapshot");
@@ -433,7 +427,7 @@ const firstSnapshot = (input: Parameters<typeof subscribeOrchestrationV2Thread>[
     }),
   );
 
-function itemIds(projection: OrchestrationV2ThreadProjection): string[] {
+function itemIds(projection: ExecutionThreadProjection): string[] {
   return projection.turnItems.map((item) => String(item.id));
 }
 
@@ -579,7 +573,7 @@ it.layer(TestLayer)("compact bounded snapshot transport", (it) => {
       Effect.gen(function* () {
         const projections = yield* ProjectionStore.ProjectionStoreV2;
         const stored = yield* projections.getThreadProjection(BODIES);
-        const [dedupedSnapshot, marker, ...dedupedTail] = yield* subscribeOrchestrationV2Thread({
+        const [dedupedSnapshot, marker, ...dedupedTail] = yield* subscribeExecutionThread({
           threadId: BODIES,
         }).pipe(
           Effect.flatMap(Stream.runCollect),

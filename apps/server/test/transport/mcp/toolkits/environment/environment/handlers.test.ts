@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { ExecutionThreadShell } from "@exodus/contracts/execution";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -24,7 +24,7 @@ const threadId = ThreadId.make("thread:preferences");
 
 it.effect("refuses a preferences update when the caller's turn ends while it waits", () =>
   Effect.gen(function* () {
-    const caller = yield* Ref.make<OrchestrationV2ThreadShell>(liveThreadShell(threadId));
+    const caller = yield* Ref.make<ExecutionThreadShell>(liveThreadShell(threadId));
     const updates = yield* Ref.make(0);
     const checked = yield* Deferred.make<void>();
     const layerDependencies = Layer.mergeAll(

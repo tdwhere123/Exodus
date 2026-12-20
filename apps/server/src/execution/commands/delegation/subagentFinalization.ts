@@ -6,10 +6,10 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ContextTransfer,
-  OrchestrationV2Run,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2Subagent,
+  ExecutionContextTransfer,
+  ExecutionRun,
+  ExecutionServerCommand,
+  ExecutionSubagent,
 } from "@exodus/contracts/execution";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import {
@@ -17,7 +17,7 @@ import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
   subagentResultForRun,
 } from "@exodus/provider-core/server/subagentProjection";
-import { runRanAfter } from "@exodus/shared/orchestrationV2ThreadError";
+import { runRanAfter } from "@exodus/shared/executionThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -49,8 +49,8 @@ import { makeDelegationRecords } from "./delegationRecords.ts";
 import { isWorkerDelegationId } from "../../binding/workerCausality.ts";
 
 export function delegatedTaskTerminalStatus(
-  status: OrchestrationV2Run["status"],
-): OrchestrationV2Subagent["status"] | null {
+  status: ExecutionRun["status"],
+): ExecutionSubagent["status"] | null {
   switch (status) {
     case "completed":
     case "failed":
@@ -69,9 +69,9 @@ export function delegatedTaskTerminalStatus(
 }
 
 function nonTerminalSubagentStatus(
-  childRun: OrchestrationV2Run,
+  childRun: ExecutionRun,
   userStopHeld: boolean,
-): OrchestrationV2Subagent["status"] {
+): ExecutionSubagent["status"] {
   if (childRun.status === "queued") {
     return childRun.queueHeld === true || userStopHeld ? "idle" : "pending";
   }
@@ -79,13 +79,13 @@ function nonTerminalSubagentStatus(
 }
 
 function terminalTask(
-  task: OrchestrationV2Subagent,
-  childRun: OrchestrationV2Run,
-  status: OrchestrationV2Subagent["status"],
+  task: ExecutionSubagent,
+  childRun: ExecutionRun,
+  status: ExecutionSubagent["status"],
   result: string | null,
   now: DateTime.Utc,
   cancelled: boolean,
-): OrchestrationV2Subagent {
+): ExecutionSubagent {
   return {
     ...task,
     providerThreadId: childRun.providerThreadId,
@@ -117,20 +117,20 @@ export interface SubagentFinalizationDeps {
     parentRunId: RunId,
   ) => Effect.Effect<void, ProjectionStoreV2Error>;
   readonly dispatchWithReceiptEffect: (
-    command: OrchestrationV2ServerCommand,
+    command: ExecutionServerCommand,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
   readonly dispatchWithReceipt: (
-    command: OrchestrationV2ServerCommand,
+    command: ExecutionServerCommand,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
 }
 
 function restartContinuationReader(effectOutbox: ExecutionOutbox["Service"]) {
-  const awaitsRestartContinuation = (run: OrchestrationV2Run) =>
+  const awaitsRestartContinuation = (run: ExecutionRun) =>
     effectOutbox.isUnsettled(restartContinuationEffectId(run.id));
 
   const childAwaitsRestartContinuation = (
-    runs: ReadonlyArray<OrchestrationV2Run>,
-    resultRun: OrchestrationV2Run,
+    runs: ReadonlyArray<ExecutionRun>,
+    resultRun: ExecutionRun,
     settledContinuationOf?: RunId,
   ) =>
     Effect.forEach(
@@ -206,8 +206,8 @@ export function makeSubagentFinalization({
 
   const syncNonTerminalSubagentStatus = Effect.fnUntraced(function* (
     parentThreadId: ThreadId,
-    childRun: OrchestrationV2Run,
-    task: OrchestrationV2Subagent,
+    childRun: ExecutionRun,
+    task: ExecutionSubagent,
     syncRunId: RunId | undefined,
     userStopHeld: boolean,
   ) {
@@ -242,8 +242,8 @@ export function makeSubagentFinalization({
       options: {
         readonly settledContinuationOf?: RunId;
         readonly syncRunId?: RunId;
-        readonly task: OrchestrationV2Subagent;
-        readonly resultRun?: OrchestrationV2Run;
+        readonly task: ExecutionSubagent;
+        readonly resultRun?: ExecutionRun;
       },
     ) {
       const childThreadId = childControls.thread.id;
@@ -388,7 +388,7 @@ export function makeSubagentFinalization({
         updatedTask,
         now,
       });
-      const resultTransfer: OrchestrationV2ContextTransfer = {
+      const resultTransfer: ExecutionContextTransfer = {
         id: yield* idAllocator.allocate.contextTransfer({
           sourceThreadId: childThreadId,
           targetThreadId: parentThreadId,
@@ -539,7 +539,7 @@ export function makeSubagentFinalization({
     if (pendingQuestions.length === 0) return;
     const { nodes } = yield* projectionStore.getThreadRecords(childThreadId, ["nodes"]);
     const resultRunIds = new Set<RunId>();
-    let run: OrchestrationV2Run | undefined = resultRun;
+    let run: ExecutionRun | undefined = resultRun;
     while (run !== undefined && !resultRunIds.has(run.id)) {
       resultRunIds.add(run.id);
       const previousRunId: RunId | undefined = run.restartContinuationOfRunId;

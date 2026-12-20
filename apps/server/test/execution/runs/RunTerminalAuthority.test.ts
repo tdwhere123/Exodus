@@ -1,6 +1,6 @@
 import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
 import { assert, it } from "@effect/vitest";
-import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent } from "@exodus/contracts/execution";
 import {
   CommandId,
   EventId,
@@ -172,7 +172,7 @@ it.effect("settles only the persisted active attempt and enqueues its checkpoint
         type: "run.updated",
         payload: replacementRun,
       },
-    ] satisfies ReadonlyArray<OrchestrationV2DomainEvent>;
+    ] satisfies ReadonlyArray<ExecutionDomainEvent>;
     const restart = yield* eventSink.writeIfRunCurrent({
       threadId,
       runId: run.id,

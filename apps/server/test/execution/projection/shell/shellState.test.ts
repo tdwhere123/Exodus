@@ -13,12 +13,12 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type {
   ModelSelection,
-  OrchestrationV2AppThread,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2Run,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionAppThread,
+  ExecutionConversationMessage,
+  ExecutionRun,
+  ExecutionRuntimeRequest,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
@@ -44,10 +44,7 @@ const modelSelection: ModelSelection = {
   model: "gpt-5.4",
 };
 
-function makeThread(
-  id: string,
-  overrides: Partial<OrchestrationV2AppThread> = {},
-): OrchestrationV2AppThread {
+function makeThread(id: string, overrides: Partial<ExecutionAppThread> = {}): ExecutionAppThread {
   const threadId = ThreadId.make(id);
   return {
     createdBy: "user",
@@ -80,9 +77,9 @@ function makeThread(
 }
 
 function makeProjection(
-  thread: OrchestrationV2AppThread,
-  overrides: Partial<OrchestrationV2ThreadProjection> = {},
-): OrchestrationV2ThreadProjection {
+  thread: ExecutionAppThread,
+  overrides: Partial<ExecutionThreadProjection> = {},
+): ExecutionThreadProjection {
   return {
     thread,
     runs: [],
@@ -109,8 +106,8 @@ function makeRun(
   threadId: ThreadId,
   id: string,
   ordinal: number,
-  overrides: Partial<OrchestrationV2Run> = {},
-): OrchestrationV2Run {
+  overrides: Partial<ExecutionRun> = {},
+): ExecutionRun {
   return {
     id: RunId.make(id),
     threadId,
@@ -134,8 +131,8 @@ function makeRun(
 function makeUserMessage(
   threadId: ThreadId,
   id: string,
-  overrides: Partial<OrchestrationV2ConversationMessage> = {},
-): OrchestrationV2ConversationMessage {
+  overrides: Partial<ExecutionConversationMessage> = {},
+): ExecutionConversationMessage {
   return {
     id: MessageId.make(id),
     threadId,
@@ -185,7 +182,7 @@ describe("shellState", () => {
     assert.strictEqual(hiddenShell.status, "completed");
     assert.isNull(hiddenShell.activeRunId);
 
-    const failedCompactionItem: OrchestrationV2TurnItem = {
+    const failedCompactionItem: ExecutionTurnItem = {
       id: TurnItemId.make("item:compaction-failed"),
       threadId,
       runId: idleRun.id,
@@ -221,7 +218,7 @@ describe("shellState", () => {
       status: "waiting",
       completedAt: null,
     });
-    const pendingInput: OrchestrationV2RuntimeRequest = {
+    const pendingInput: ExecutionRuntimeRequest = {
       id: RuntimeRequestId.make("req:input"),
       nodeId: NodeId.make("node:live"),
       providerTurnId: null,
@@ -235,7 +232,7 @@ describe("shellState", () => {
       createdAt: t1,
       resolvedAt: null,
     };
-    const secretItem: OrchestrationV2TurnItem = {
+    const secretItem: ExecutionTurnItem = {
       id: TurnItemId.make("item:secret"),
       threadId,
       runId: liveRun.id,
@@ -256,7 +253,7 @@ describe("shellState", () => {
       delivery: "file",
       secretStatus: "pending",
     };
-    const linkItem: OrchestrationV2TurnItem = {
+    const linkItem: ExecutionTurnItem = {
       id: TurnItemId.make("item:link"),
       threadId,
       runId: null,
@@ -313,7 +310,7 @@ describe("shellState", () => {
     const r3 = RunId.make("run:mid:1");
 
     const makeState = (
-      thread: OrchestrationV2AppThread,
+      thread: ExecutionAppThread,
       itemCount: number,
       runlessItemCount: number,
       runsById: ShellThreadState["runsById"],

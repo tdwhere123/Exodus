@@ -14,9 +14,9 @@ import {
   type SecretRequestAnswerInput,
 } from "@exodus/contracts/access";
 import type {
-  OrchestrationV2Run,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2TurnItem,
+  ExecutionRun,
+  ExecutionServerCommand,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 
@@ -51,7 +51,7 @@ const StoredSecret = Schema.fromJsonString(
 const encodeStored = Schema.encodeEffect(StoredSecret);
 const decodeStored = Schema.decodeUnknownOption(StoredSecret);
 
-type SecretRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "secret_request" }>;
+type SecretRequestItem = Extract<ExecutionTurnItem, { readonly type: "secret_request" }>;
 /** `undefined` names the value of a request without fields. */
 type FieldName = string | undefined;
 const fieldNames = (item: SecretRequestItem): ReadonlyArray<FieldName> =>
@@ -91,13 +91,13 @@ export interface SecretRequestThreadPortShape {
   readonly getSecretRequestThreadState: (threadId: ThreadId) => Effect.Effect<
     {
       readonly projectId: ProjectId;
-      readonly runs: ReadonlyArray<OrchestrationV2Run>;
-      readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+      readonly runs: ReadonlyArray<ExecutionRun>;
+      readonly turnItems: ReadonlyArray<ExecutionTurnItem>;
     },
     SecretRequestThreadPortError
   >;
   readonly recordSecretRequest: (
-    command: Extract<OrchestrationV2ServerCommand, { readonly type: "secret_request.record" }>,
+    command: Extract<ExecutionServerCommand, { readonly type: "secret_request.record" }>,
   ) => Effect.Effect<void, SecretRequestThreadPortError>;
 }
 
@@ -216,7 +216,7 @@ const make = Effect.gen(function* () {
     input,
   ) {
     yield* Effect.annotateCurrentSpan({
-      "orchestration_v2.thread_id": input.threadId,
+      "execution.thread_id": input.threadId,
       "secret_request.answer": input.answer.type,
     });
     const threadPort = yield* resolveThreadPort;

@@ -1,8 +1,5 @@
 import { makeAssistantStreamingFilter } from "../../policy/messages/assistantStreaming.ts";
-import type {
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2TurnItem,
-} from "@exodus/contracts/execution";
+import type { ExecutionProviderTurn, ExecutionTurnItem } from "@exodus/contracts/execution";
 import type { TurnItemId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import type * as DateTime from "effect/DateTime";
@@ -45,7 +42,7 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
   const terminalEvent = yield* Ref.make<ProviderSettledEvent | null>(null);
   const latestTurnItemOrdinal = yield* Ref.make(input.providerTurnOrdinal * 100);
   const latestProviderThread = yield* Ref.make(input.providerThread);
-  const latestRootProviderTurn = yield* Ref.make<OrchestrationV2ProviderTurn | null>(null);
+  const latestRootProviderTurn = yield* Ref.make<ExecutionProviderTurn | null>(null);
   const routeIdentity: ProviderEventRouteIdentity = {
     rootNodeId: input.rootNode.id,
     threadId: input.run.threadId,
@@ -81,7 +78,7 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
     }),
   );
   const rootRunFinalized = yield* Ref.make(false);
-  const activeBackgroundTurnItems = yield* Ref.make<ReadonlySet<OrchestrationV2TurnItem["id"]>>(
+  const activeBackgroundTurnItems = yield* Ref.make<ReadonlySet<ExecutionTurnItem["id"]>>(
     new Set(inheritedBackgroundTurnItemsById.keys()),
   );
   // Open tool calls on the root thread, to end from their stored rows if the runtime is lost.
@@ -96,7 +93,7 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
   );
   const finalizeRootRun = Effect.fn("RunExecutionService.finalizeRootRun")(function* (
     terminal: ProviderSettledEvent,
-    abandonedProviderTurn?: OrchestrationV2ProviderTurn,
+    abandonedProviderTurn?: ExecutionProviderTurn,
   ) {
     if (yield* Ref.get(rootRunFinalized)) {
       return;
@@ -188,7 +185,7 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
       ),
   );
   // Root tool calls may continue producing updates after the turn settles.
-  const trackBackgroundToolLifecycle = Effect.fnUntraced(function* (item: OrchestrationV2TurnItem) {
+  const trackBackgroundToolLifecycle = Effect.fnUntraced(function* (item: ExecutionTurnItem) {
     if (item.threadId !== input.run.threadId) return;
     const belongsToRootRun = item.runId === input.run.id;
     const belongsToInheritedBackgroundItem =

@@ -4,10 +4,10 @@ import {
   isListedThreadLineage,
   isLiveSubagentShell,
   isOlderSettledThreadShell,
-  type OrchestrationV2OlderSettledCount,
-  type OrchestrationV2OlderSettledThreads,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ThreadShell,
+  type ExecutionOlderSettledCount,
+  type ExecutionOlderSettledThreads,
+  type ExecutionShellSnapshot,
+  type ExecutionThreadShell,
 } from "@exodus/contracts/execution";
 import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
@@ -18,7 +18,7 @@ export function buildActiveShellSnapshot(input: {
   readonly projects: ReadonlyArray<OrchestrationProjectShell>;
   readonly threads: WorkspaceThreadSnapshot;
   readonly snapshotSequence: number;
-}): OrchestrationV2ShellSnapshot {
+}): ExecutionShellSnapshot {
   return {
     schemaVersion: input.threads.schemaVersion,
     snapshotSequence: input.snapshotSequence,
@@ -28,7 +28,7 @@ export function buildActiveShellSnapshot(input: {
 }
 
 type ShellTrimRow = Pick<
-  OrchestrationV2ThreadShell,
+  ExecutionThreadShell,
   "id" | "projectId" | "lineage" | "settledOverride" | "settledAt"
 > & { readonly hasRemoteTasks?: boolean };
 
@@ -43,7 +43,7 @@ export interface ShellTrimFacts {
   readonly remoteTaskParentIds: ReadonlySet<string>;
   /** Undefined when no thread is settled, so none is older. */
   readonly olderSettledBeforeMs: number | undefined;
-  readonly olderSettledCounts: ReadonlyArray<OrchestrationV2OlderSettledCount>;
+  readonly olderSettledCounts: ReadonlyArray<ExecutionOlderSettledCount>;
 }
 
 const NEWEST_SETTLED_KEPT = 25;
@@ -86,9 +86,7 @@ export function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFact
   };
 }
 
-function hiddenChildAncestorIds(
-  threads: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "lineage">>,
-) {
+function hiddenChildAncestorIds(threads: ReadonlyArray<Pick<ExecutionThreadShell, "lineage">>) {
   const ancestorIds = new Set<string>();
   for (const thread of threads) {
     if (isListedThreadLineage(thread.lineage)) continue;
@@ -99,9 +97,9 @@ function hiddenChildAncestorIds(
 }
 
 function omitIdleSubagentShellsWith(
-  threads: ReadonlyArray<OrchestrationV2ThreadShell>,
+  threads: ReadonlyArray<ExecutionThreadShell>,
   facts: Pick<ShellTrimFacts, "subagentParentIds" | "remoteTaskParentIds">,
-): ReadonlyArray<OrchestrationV2ThreadShell> {
+): ReadonlyArray<ExecutionThreadShell> {
   return threads.filter(
     (thread) =>
       thread.lineage.relationshipToParent !== "subagent" ||
@@ -113,7 +111,7 @@ function omitIdleSubagentShellsWith(
 
 function omitOlderSettledShellsWith(
   input: {
-    readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
+    readonly threads: ReadonlyArray<ExecutionThreadShell>;
     readonly snapshotSequence: number;
     readonly now: DateTime.Utc;
   },
@@ -122,8 +120,8 @@ function omitOlderSettledShellsWith(
     "olderSettledBeforeMs" | "olderSettledCounts" | "remoteTaskParentIds"
   >,
 ): {
-  readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
-  readonly olderSettled: OrchestrationV2OlderSettledThreads;
+  readonly threads: ReadonlyArray<ExecutionThreadShell>;
+  readonly olderSettled: ExecutionOlderSettledThreads;
 } {
   const nowMs = DateTime.toEpochMillis(input.now);
   const beforeMs = facts.olderSettledBeforeMs ?? nowMs;
@@ -154,8 +152,8 @@ function omitOlderSettledShellsWith(
  * parent of a task in a linked environment, whose clients nest that task under it.
  */
 export function omitIdleSubagentShells(
-  threads: ReadonlyArray<OrchestrationV2ThreadShell>,
-): ReadonlyArray<OrchestrationV2ThreadShell> {
+  threads: ReadonlyArray<ExecutionThreadShell>,
+): ReadonlyArray<ExecutionThreadShell> {
   return omitIdleSubagentShellsWith(threads, shellTrimFacts(threads));
 }
 
@@ -164,10 +162,10 @@ export function omitIdleSubagentShells(
  * drops. The ids come from every row, so an omitted child that wakes keeps that filter.
  */
 export function activeShellRowsForSubscriber(
-  threads: ReadonlyArray<OrchestrationV2ThreadShell>,
+  threads: ReadonlyArray<ExecutionThreadShell>,
   omitIdleSubagents: boolean,
 ): {
-  readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly threads: ReadonlyArray<ExecutionThreadShell>;
   readonly subagentThreadIds: Set<string>;
 } {
   const facts = shellTrimFacts(threads);
@@ -184,12 +182,12 @@ export function activeShellRowsForSubscriber(
  * environment, so walks over shell rows and other environments' tasks still find them.
  */
 export function omitOlderSettledShells(input: {
-  readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly threads: ReadonlyArray<ExecutionThreadShell>;
   readonly snapshotSequence: number;
   readonly now: DateTime.Utc;
 }): {
-  readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
-  readonly olderSettled: OrchestrationV2OlderSettledThreads;
+  readonly threads: ReadonlyArray<ExecutionThreadShell>;
+  readonly olderSettled: ExecutionOlderSettledThreads;
 } {
   return omitOlderSettledShellsWith(input, shellTrimFacts(input.threads));
 }
@@ -200,10 +198,10 @@ export interface ShellSubscriberOptions {
 }
 
 export function trimShellSnapshot(
-  base: OrchestrationV2ShellSnapshot,
+  base: ExecutionShellSnapshot,
   facts: ShellTrimFacts,
   options: ShellSubscriberOptions & { readonly now: DateTime.Utc },
-): OrchestrationV2ShellSnapshot {
+): ExecutionShellSnapshot {
   const threads = options.omitIdleSubagents
     ? omitIdleSubagentShellsWith(base.threads, facts)
     : base.threads;

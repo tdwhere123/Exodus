@@ -65,7 +65,7 @@ export function committedBarrier({ Effect: E, Stream, Option, client }, threadId
     E.gen(function* () {
       // A send receipt precedes native thread materialization. Wait for this exact shell,
       // not an arbitrary retry of a failed write. Errors (including authorization) propagate.
-      const visible = yield* client["orchestration.subscribeShell"]({}).pipe(
+      const visible = yield* client["execution.subscribeShell"]({}).pipe(
         Stream.filter(
           (f) =>
             (f.kind === "snapshot" && f.snapshot.threads.some((t) => t.id === threadId)) ||
@@ -75,7 +75,7 @@ export function committedBarrier({ Effect: E, Stream, Option, client }, threadId
       );
       Option.getOrThrow(visible);
       while (true) {
-        const done = yield* client["orchestration.subscribeThread"]({
+        const done = yield* client["execution.subscribeThread"]({
           threadId,
         }).pipe(
           Stream.map((frame) => {
@@ -158,7 +158,7 @@ async function libraries(repo) {
       "packages/contracts/src/host/index.ts",
       "apps/server/test/testkit/model/localModelEndpoint.ts",
       "packages/shared/src/exodus/botModelReadiness.ts",
-      "packages/shared/src/orchestration/v2/orchestrationV2BoundedSnapshot.ts",
+      "packages/shared/src/execution/executionBoundedSnapshot.ts",
     ].map((path) => import(src(path))),
   );
   return [...deps, ...extras];
@@ -330,8 +330,8 @@ export async function withMainHistories(context, use) {
             const checkedClient = {
               "exodus.command.dispatch": (payload) =>
                 E.promise(check).pipe(E.andThen(() => client["exodus.command.dispatch"](payload))),
-              "orchestration.subscribeThread": (payload) =>
-                client["orchestration.subscribeThread"](payload),
+              "execution.subscribeThread": (payload) =>
+                client["execution.subscribeThread"](payload),
             };
             const { rows } = yield* seedFour(
               E,

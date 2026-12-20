@@ -1,10 +1,10 @@
 import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
+  isExecutionWorkActive,
+  type ExecutionSubagent,
+  type ExecutionTurnItem,
   type ModelSelection,
-  type OrchestrationV2TurnItemStatus,
-  type OrchestrationV2ThreadShell,
+  type ExecutionTurnItemStatus,
+  type ExecutionThreadShell,
 } from "@exodus/contracts/execution";
 import type { OrchestrationProjectShell } from "@exodus/contracts/workspace";
 import type { ServerProvider } from "@exodus/contracts/host";
@@ -14,19 +14,19 @@ import { resolveModelShortName } from "../provider/providerClients.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
-const TERMINAL_STATUSES: ReadonlySet<OrchestrationV2Subagent["status"]> = new Set([
+const TERMINAL_STATUSES: ReadonlySet<ExecutionSubagent["status"]> = new Set([
   "completed",
   "failed",
   "cancelled",
   "interrupted",
 ]);
 
-export function isTerminalSubagentStatus(status: OrchestrationV2Subagent["status"]): boolean {
+export function isTerminalSubagentStatus(status: ExecutionSubagent["status"]): boolean {
   return TERMINAL_STATUSES.has(status);
 }
 
-export function isLiveSubagentTurnItem(item: OrchestrationV2TurnItem): boolean {
-  return item.type === "subagent" && isOrchestrationV2WorkActive(item.status);
+export function isLiveSubagentTurnItem(item: ExecutionTurnItem): boolean {
+  return item.type === "subagent" && isExecutionWorkActive(item.status);
 }
 
 export function waitingOnSubagentsLabel(count: number, resolve: MFunctionType = mFallback): string {
@@ -46,7 +46,7 @@ const SUBAGENT_STATUS_COUNTS = {
 };
 
 export function summarizeSubagentStatuses(
-  statuses: ReadonlyArray<OrchestrationV2TurnItemStatus>,
+  statuses: ReadonlyArray<ExecutionTurnItemStatus>,
   resolve: MFunctionType = mFallback,
 ): string {
   const counts = { working: 0, done: 0, failed: 0, stopped: 0, idle: 0 };
@@ -78,13 +78,10 @@ export function resolveSubagentMetadata(
     readonly modelSelection?: Pick<ModelSelection, "model"> | undefined;
     readonly provider?: Pick<ServerProvider, "driver" | "models"> | null | undefined;
     readonly parentThread?:
-      | Pick<OrchestrationV2ThreadShell, "projectId" | "worktreePath">
+      | Pick<ExecutionThreadShell, "projectId" | "worktreePath">
       | null
       | undefined;
-    readonly childThread?:
-      | Pick<OrchestrationV2ThreadShell, "branch" | "worktreePath">
-      | null
-      | undefined;
+    readonly childThread?: Pick<ExecutionThreadShell, "branch" | "worktreePath"> | null | undefined;
     readonly parentProject?: Pick<OrchestrationProjectShell, "workspaceRoot"> | null | undefined;
     readonly childProject?:
       | Pick<OrchestrationProjectShell, "id" | "title" | "workspaceRoot">
@@ -145,7 +142,7 @@ export function resolveSubagentMetadata(
 }
 
 export function subagentDetailPreview(input: {
-  readonly status: OrchestrationV2TurnItemStatus;
+  readonly status: ExecutionTurnItemStatus;
   readonly result?: string | null | undefined;
   readonly progress?: string | null | undefined;
 }): string | null {

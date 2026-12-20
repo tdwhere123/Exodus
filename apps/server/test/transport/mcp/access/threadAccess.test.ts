@@ -5,7 +5,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { ExecutionThreadShell } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -43,7 +43,7 @@ const linksHint =
   "Thread ids belong to one environment: for a thread on a linked one, find it with `exodus_environment_links` and pass its `environmentId` to a tool that takes one.";
 
 const readBare = (
-  existing: ReadonlyArray<OrchestrationV2ThreadShell | ThreadId>,
+  existing: ReadonlyArray<ExecutionThreadShell | ThreadId>,
   scope: McpInvocationContext.McpInvocationScope = client,
   threadId: ThreadId = bareId,
 ) => {

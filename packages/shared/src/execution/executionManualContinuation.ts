@@ -1,12 +1,12 @@
 import {
   isDeliveredProviderTurn,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionRun,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 
 export function unsentManualContinuationSource(
-  run: Pick<OrchestrationV2Run, "manualContinuationOfRunId"> | undefined,
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "attempts" | "providerTurns">,
+  run: Pick<ExecutionRun, "manualContinuationOfRunId"> | undefined,
+  projection: Pick<ExecutionThreadProjection, "runs" | "attempts" | "providerTurns">,
 ) {
   let sourceId = run?.manualContinuationOfRunId;
   if (sourceId === undefined) return undefined;
@@ -19,7 +19,7 @@ export function unsentManualContinuationSource(
       .filter((attempt) => acceptedAttempts.has(attempt.id))
       .map((attempt) => attempt.runId),
   );
-  const visited = new Set<OrchestrationV2Run["id"]>();
+  const visited = new Set<ExecutionRun["id"]>();
   while (sourceId !== undefined && !visited.has(sourceId)) {
     visited.add(sourceId);
     const source = runs.get(sourceId);

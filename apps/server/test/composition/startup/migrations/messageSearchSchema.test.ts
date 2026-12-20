@@ -2,7 +2,7 @@ import { assert, it } from "@effect/vitest";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@exodus/shared/composerContextReferences";
 import { serializeAssistantCitation } from "@exodus/shared/assistantCitations";
 import { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ConversationMessage } from "@exodus/contracts/execution";
+import type { ExecutionConversationMessage } from "@exodus/contracts/execution";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -19,8 +19,8 @@ const mainThread = Effect.succeed(false);
 
 const message = (
   text: string,
-  overrides: Partial<OrchestrationV2ConversationMessage> = {},
-): OrchestrationV2ConversationMessage => ({
+  overrides: Partial<ExecutionConversationMessage> = {},
+): ExecutionConversationMessage => ({
   id: MessageId.make("message:search"),
   threadId: ThreadId.make("thread:search"),
   runId: null,

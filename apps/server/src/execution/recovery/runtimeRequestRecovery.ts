@@ -1,9 +1,9 @@
 import {
   isProviderNativeSubagentThread,
   ProviderRequestKind,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionAppThread,
+  type ExecutionRuntimeRequest,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import * as Schema from "effect/Schema";
 
@@ -11,15 +11,15 @@ const isApproval = Schema.is(ProviderRequestKind);
 
 export function reconcileRuntimeRequests(
   projection: {
-    readonly thread: Pick<OrchestrationV2AppThread, "lineage" | "creationSource">;
-    readonly runtimeRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>;
-    readonly turnItems: OrchestrationV2ThreadProjection["turnItems"];
+    readonly thread: Pick<ExecutionAppThread, "lineage" | "creationSource">;
+    readonly runtimeRequests: ReadonlyArray<ExecutionRuntimeRequest>;
+    readonly turnItems: ExecutionThreadProjection["turnItems"];
   },
   blocked: boolean,
 ) {
-  const messageNodeIds = new Set<OrchestrationV2RuntimeRequest["nodeId"]>();
-  const expiredRequestIds = new Set<OrchestrationV2RuntimeRequest["id"]>();
-  const updates: Array<{ request: OrchestrationV2RuntimeRequest; resumeByMessage: boolean }> = [];
+  const messageNodeIds = new Set<ExecutionRuntimeRequest["nodeId"]>();
+  const expiredRequestIds = new Set<ExecutionRuntimeRequest["id"]>();
+  const updates: Array<{ request: ExecutionRuntimeRequest; resumeByMessage: boolean }> = [];
   const canReceiveMessages =
     !blocked &&
     (projection.thread.creationSource !== "provider" ||

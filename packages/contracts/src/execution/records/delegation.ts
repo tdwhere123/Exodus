@@ -25,76 +25,72 @@ import { ProviderInteractionMode, RuntimeMode } from "../provider/providerPolicy
 import {
   DedupedBodyMarker,
   kindUnionWithFallback,
-  OrchestrationV2Actor,
-  OrchestrationV2CreationFields,
-  OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  ExecutionActor,
+  ExecutionCreationFields,
+  ExecutionThreadLaunchWorkspaceStrategy,
 } from "./primitives.ts";
 
-export const OrchestrationV2DelegatedCompletionWake = Schema.Literals([
+export const ExecutionDelegatedCompletionWake = Schema.Literals([
   "always",
   "settled_only",
   "never",
 ]);
-export type OrchestrationV2DelegatedCompletionWake =
-  typeof OrchestrationV2DelegatedCompletionWake.Type;
+export type ExecutionDelegatedCompletionWake = typeof ExecutionDelegatedCompletionWake.Type;
 
-export const OrchestrationV2DelegatedCompletionTaskDeliveryState = Schema.Literals([
+export const ExecutionDelegatedCompletionTaskDeliveryState = Schema.Literals([
   "pending",
   "claimed",
   "acknowledged",
   "delivered",
   "disposed",
 ]);
-export type OrchestrationV2DelegatedCompletionTaskDeliveryState =
-  typeof OrchestrationV2DelegatedCompletionTaskDeliveryState.Type;
+export type ExecutionDelegatedCompletionTaskDeliveryState =
+  typeof ExecutionDelegatedCompletionTaskDeliveryState.Type;
 
-export const OrchestrationV2DelegatedCompletionTaskDelivery = Schema.Struct({
-  state: OrchestrationV2DelegatedCompletionTaskDeliveryState,
+export const ExecutionDelegatedCompletionTaskDelivery = Schema.Struct({
+  state: ExecutionDelegatedCompletionTaskDeliveryState,
   observedByRunId: Schema.NullOr(RunId),
 });
-export type OrchestrationV2DelegatedCompletionTaskDelivery =
-  typeof OrchestrationV2DelegatedCompletionTaskDelivery.Type;
+export type ExecutionDelegatedCompletionTaskDelivery =
+  typeof ExecutionDelegatedCompletionTaskDelivery.Type;
 
-export const OrchestrationV2DelegatedCompletionDelivery = Schema.Struct({
+export const ExecutionDelegatedCompletionDelivery = Schema.Struct({
   generation: PositiveInt,
   messageId: MessageId,
   taskIds: Schema.Array(NodeId),
 });
-export type OrchestrationV2DelegatedCompletionDelivery =
-  typeof OrchestrationV2DelegatedCompletionDelivery.Type;
+export type ExecutionDelegatedCompletionDelivery = typeof ExecutionDelegatedCompletionDelivery.Type;
 
-export const OrchestrationV2DelegatedCompletionCohort = Schema.Struct({
+export const ExecutionDelegatedCompletionCohort = Schema.Struct({
   disposition: Schema.Literals(["open", "stopped", "disposed"]),
   nextGeneration: PositiveInt,
   dismissedTaskIds: Schema.optional(Schema.Array(NodeId)),
-  delivery: Schema.NullOr(OrchestrationV2DelegatedCompletionDelivery),
+  delivery: Schema.NullOr(ExecutionDelegatedCompletionDelivery),
 });
-export type OrchestrationV2DelegatedCompletionCohort =
-  typeof OrchestrationV2DelegatedCompletionCohort.Type;
+export type ExecutionDelegatedCompletionCohort = typeof ExecutionDelegatedCompletionCohort.Type;
 
-export const OrchestrationV2RestartCancelledBackgroundWork = Schema.Struct({
+export const ExecutionRestartCancelledBackgroundWork = Schema.Struct({
   kind: Schema.Literals(["subagent", "shell", "monitor", "task"]),
   label: TrimmedNonEmptyString,
   id: Schema.optional(TrimmedNonEmptyString),
   /** The agent was waiting on this work, so its restart note wakes the agent even for a shell. */
   awaited: Schema.optional(Schema.Literal(true)),
 });
-export type OrchestrationV2RestartCancelledBackgroundWork =
-  typeof OrchestrationV2RestartCancelledBackgroundWork.Type;
+export type ExecutionRestartCancelledBackgroundWork =
+  typeof ExecutionRestartCancelledBackgroundWork.Type;
 
-export const OrchestrationV2RunBackgroundWorkCancelled = Schema.Struct({
+export const ExecutionRunBackgroundWorkCancelled = Schema.Struct({
   runId: RunId,
-  restartCancelledBackgroundWork: Schema.Array(OrchestrationV2RestartCancelledBackgroundWork),
+  restartCancelledBackgroundWork: Schema.Array(ExecutionRestartCancelledBackgroundWork),
 });
-export type OrchestrationV2RunBackgroundWorkCancelled =
-  typeof OrchestrationV2RunBackgroundWorkCancelled.Type;
+export type ExecutionRunBackgroundWorkCancelled = typeof ExecutionRunBackgroundWorkCancelled.Type;
 
 /**
  * Where an app-owned task runs when it runs in a linked environment instead
  * of in a child thread here: that environment and the ordinary thread it runs
  * as there. Such a task has no `childThreadId`.
  */
-export const OrchestrationV2RemoteTaskChild = Schema.Struct({
+export const ExecutionRemoteTaskChild = Schema.Struct({
   environmentId: EnvironmentId,
   threadId: ThreadId,
   label: Schema.String,
@@ -115,27 +111,27 @@ export const OrchestrationV2RemoteTaskChild = Schema.Struct({
    */
   stopCount: Schema.optional(NonNegativeInt),
 });
-export type OrchestrationV2RemoteTaskChild = typeof OrchestrationV2RemoteTaskChild.Type;
+export type ExecutionRemoteTaskChild = typeof ExecutionRemoteTaskChild.Type;
 
-export const OrchestrationV2Subagent = strictStruct({
+export const ExecutionSubagent = strictStruct({
   id: NodeId,
   threadId: ThreadId,
   runId: Schema.NullOr(RunId),
   parentNodeId: NodeId,
   origin: Schema.Literal("app_owned"),
-  createdBy: OrchestrationV2Actor,
+  createdBy: ExecutionActor,
   driver: ProviderDriverKind,
   providerInstanceId: ProviderInstanceId,
   providerThreadId: Schema.NullOr(ProviderThreadId),
   childThreadId: Schema.NullOr(ThreadId),
-  remoteChild: Schema.optional(OrchestrationV2RemoteTaskChild),
+  remoteChild: Schema.optional(ExecutionRemoteTaskChild),
   prompt: Schema.String,
   title: Schema.NullOr(Schema.String),
   model: Schema.NullOr(Schema.String),
   modelSelection: Schema.optional(ModelSelection),
   executedModel: Schema.optional(Schema.String),
-  completionWake: Schema.optional(OrchestrationV2DelegatedCompletionWake),
-  completionDelivery: Schema.optional(OrchestrationV2DelegatedCompletionTaskDelivery),
+  completionWake: Schema.optional(ExecutionDelegatedCompletionWake),
+  completionDelivery: Schema.optional(ExecutionDelegatedCompletionTaskDelivery),
   // The run whose unfinished task was cancelled, committed with its Stop.
   cancelledRunId: Schema.optional(RunId),
   status: Schema.Literals([
@@ -157,7 +153,7 @@ export const OrchestrationV2Subagent = strictStruct({
   promptOmitted: DedupedBodyMarker,
   resultOmitted: DedupedBodyMarker,
 });
-export type OrchestrationV2Subagent = typeof OrchestrationV2Subagent.Type;
+export type ExecutionSubagent = typeof ExecutionSubagent.Type;
 
 const PendingBackgroundTaskFields = {
   command: Schema.optional(Schema.String),
@@ -178,7 +174,7 @@ const PendingBackgroundTaskFields = {
   awaited: Schema.optional(Schema.Literal(true)),
 };
 
-export const OrchestrationV2PendingBackgroundTask = kindUnionWithFallback(
+export const ExecutionPendingBackgroundTask = kindUnionWithFallback(
   [
     Schema.Struct({
       ...PendingBackgroundTaskFields,
@@ -199,11 +195,11 @@ export const OrchestrationV2PendingBackgroundTask = kindUnionWithFallback(
     kind: "background_task",
   }),
 );
-export type OrchestrationV2PendingBackgroundTask = typeof OrchestrationV2PendingBackgroundTask.Type;
+export type ExecutionPendingBackgroundTask = typeof ExecutionPendingBackgroundTask.Type;
 
 const DelegatedTaskRequestFields = {
   type: Schema.Literal("delegated_task.request"),
-  ...OrchestrationV2CreationFields,
+  ...ExecutionCreationFields,
   commandId: CommandId,
   parentThreadId: ThreadId,
   parentRunId: RunId,
@@ -213,11 +209,11 @@ const DelegatedTaskRequestFields = {
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
-  workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
+  workspaceStrategy: Schema.optional(ExecutionThreadLaunchWorkspaceStrategy),
   createdAt: Schema.optional(Schema.DateTimeUtc),
 };
 
-export const OrchestrationV2DelegationCommandMembers = [
+export const ExecutionDelegationCommandMembers = [
   Schema.Struct({
     type: Schema.Literal("subagent.stop"),
     commandId: CommandId,
@@ -228,7 +224,7 @@ export const OrchestrationV2DelegationCommandMembers = [
   Schema.Struct({
     ...DelegatedTaskRequestFields,
     completionWake: Schema.optional(
-      OrchestrationV2DelegatedCompletionWake.check(
+      ExecutionDelegatedCompletionWake.check(
         Schema.makeFilter(
           (wake) => wake !== "never" || "Non-waking delegation is reserved for admitted Workers.",
         ),
@@ -240,7 +236,7 @@ export const OrchestrationV2DelegationCommandMembers = [
     commandId: CommandId,
     parentThreadId: ThreadId,
     taskId: NodeId,
-    completionWake: OrchestrationV2DelegatedCompletionWake,
+    completionWake: ExecutionDelegatedCompletionWake,
   }),
   Schema.Struct({
     type: Schema.Literal("delegated_task.completion-delivery.acknowledge"),
@@ -266,7 +262,7 @@ export const OrchestrationV2DelegationCommandMembers = [
   }),
 ] as const;
 
-export const OrchestrationV2DelegationInternalCommandMembers = [
+export const ExecutionDelegationInternalCommandMembers = [
   // An explicitly selected project comes from server-side admission.
   Schema.Struct({
     ...DelegatedTaskRequestFields,
@@ -289,8 +285,8 @@ export const OrchestrationV2DelegationInternalCommandMembers = [
     title: Schema.optional(TrimmedNonEmptyString),
     driver: ProviderDriverKind,
     modelSelection: ModelSelection,
-    remoteChild: OrchestrationV2RemoteTaskChild,
-    completionWake: Schema.optional(OrchestrationV2DelegatedCompletionWake),
+    remoteChild: ExecutionRemoteTaskChild,
+    completionWake: Schema.optional(ExecutionDelegatedCompletionWake),
   }),
   /**
    * Completes a delegated task that ran in a linked environment, with what its

@@ -1,5 +1,5 @@
 import { WorkspaceThreadRecords } from "../../../../src/workspace/project/store/workspaceThreadPorts.ts";
-import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { ExecutionThreadShell } from "@exodus/contracts/execution";
 import { ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ProjectTrackedFolder } from "@exodus/contracts/workspace";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -91,7 +91,7 @@ export const layerTaskFoldersWithGit = (state: TaskFoldersTestState) => {
                 : ({
                     projectId: taskFoldersTestProjectId,
                     ...state.thread,
-                  } as OrchestrationV2ThreadShell),
+                  } as ExecutionThreadShell),
             ),
         }),
         ServerSettings.layerTest(),

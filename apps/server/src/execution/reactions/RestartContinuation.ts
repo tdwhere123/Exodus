@@ -1,5 +1,5 @@
 import { DelegationRecovery } from "../recovery/DelegationRecovery.ts";
-import { runRanAfter } from "@exodus/shared/orchestrationV2ThreadError";
+import { runRanAfter } from "@exodus/shared/executionThreadError";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import {
   CommandId,
@@ -8,9 +8,9 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import {
-  isOrchestrationV2WorkActive,
+  isExecutionWorkActive,
   latestProviderTurnForAttempt,
-  type OrchestrationV2Run,
+  type ExecutionRun,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -50,7 +50,7 @@ export function restartContinuationBlocked(
     ProjectionRuntimeRecoveryState,
     "thread" | "runtimeRequests" | "providerTurns" | "turnItems"
   >,
-  source: OrchestrationV2Run,
+  source: ExecutionRun,
   now: DateTime.Utc,
   settled: boolean,
 ): boolean {
@@ -102,7 +102,7 @@ export const restartStopRequested = Effect.fn("RestartContinuation.restartStopRe
       filter: ProjectionRecordFilter,
     ) => Effect.Effect<ProjectionRecords<K>, E>,
     thread: Pick<ProjectionRuntimeRecoveryState["thread"], "id" | "lineage" | "forkedFrom">,
-    source: Pick<OrchestrationV2Run, "id" | "delegatedTaskId">,
+    source: Pick<ExecutionRun, "id" | "delegatedTaskId">,
   ) {
     const { turnItems } = yield* getThreadRecords(thread.id, ["turnItems"], {
       turnItemRunIds: [source.id],
@@ -127,7 +127,7 @@ export const restartStopRequested = Effect.fn("RestartContinuation.restartStopRe
       task === undefined ||
       task.runId === null ||
       task.result !== null ||
-      !isOrchestrationV2WorkActive(task.status)
+      !isExecutionWorkActive(task.status)
     )
       return false;
     return (
@@ -176,8 +176,8 @@ export function restartContinuationRun(
     | "turnItems"
   >,
   now: DateTime.Utc,
-): OrchestrationV2Run | undefined {
-  const run = projection.runs.reduce<OrchestrationV2Run | undefined>(
+): ExecutionRun | undefined {
+  const run = projection.runs.reduce<ExecutionRun | undefined>(
     (latest, candidate) =>
       candidate.status !== "queued" &&
       !neverStarted(candidate) &&
@@ -290,7 +290,7 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       DateTime.toEpochMillis(source.completedAt ?? source.requestedAt) -
       CONTINUATION_LOOP_WINDOW_MS;
     for (
-      let run: OrchestrationV2Run | undefined = source;
+      let run: ExecutionRun | undefined = source;
       run?.restartContinuationOfRunId !== undefined && chainLength < MAX_CONTINUATION_CHAIN;
       run = projection.runs.find((candidate) => candidate.id === run?.restartContinuationOfRunId)
     ) {

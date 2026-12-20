@@ -1,13 +1,9 @@
-import type { OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
+import type { ExecutionShellSnapshot } from "@exodus/contracts/execution";
 import { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  v2Project,
-  v2ShellSnapshot,
-  v2ThreadShell,
-} from "../../testkit/orchestrationV2TestFixtures.ts";
+import { v2Project, v2ShellSnapshot, v2ThreadShell } from "../../testkit/executionTestFixtures.ts";
 import {
   applyShellStreamEvents,
   type ShellStreamEvent,
@@ -379,7 +375,7 @@ describe("applyShellStreamEvents", () => {
 
   it("matches sequential mixed deltas, including remove/reinsert order and stale events", () => {
     const otherProject = { ...v2Project, id: ProjectId.make("other-project") };
-    const seed: OrchestrationV2ShellSnapshot = {
+    const seed: ExecutionShellSnapshot = {
       ...v2ShellSnapshot,
       snapshotSequence: 4,
       projects: [{ ...v2Project, repositoryIdentity }, otherProject],
@@ -425,7 +421,7 @@ describe("applyShellStreamEvents", () => {
   });
 
   it("keeps collection identities for equal rows and rejects stale deltas without indexing", () => {
-    const seed: OrchestrationV2ShellSnapshot = {
+    const seed: ExecutionShellSnapshot = {
       ...v2ShellSnapshot,
       threads: [a, b],
       snapshotSequence: 4,

@@ -31,7 +31,7 @@ import {
 import {
   PI_DRIVER_KIND,
   type CommandReceiptResultProof,
-  type OrchestrationV2ServerCommand,
+  type ExecutionServerCommand,
 } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import {
@@ -241,7 +241,7 @@ export interface JourneyPaths {
 }
 
 export type ThreadDispatchOverride = (
-  command: OrchestrationV2ServerCommand,
+  command: ExecutionServerCommand,
   defaultHandle: () => Effect.Effect<OrchestratorV2DispatchResult, never>,
 ) => Effect.Effect<OrchestratorV2DispatchResult>;
 
@@ -249,7 +249,7 @@ export class JourneyHarness extends Context.Service<
   JourneyHarness,
   {
     readonly paths: JourneyPaths;
-    readonly dispatchedCommands: Array<OrchestrationV2ServerCommand>;
+    readonly dispatchedCommands: Array<ExecutionServerCommand>;
     readonly setProviders: (next: ReadonlyArray<ServerProvider>) => void;
     readonly getProviders: () => ReadonlyArray<ServerProvider>;
     readonly setThreadProjection: (
@@ -424,7 +424,7 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
       let recoverWorker: BindingExecution["Service"]["reconcileWorkerCompletion"] = () =>
         Effect.die("Unexpected Worker completion recovery");
       let eventSequence = 0;
-      const dispatchedCommands: Array<OrchestrationV2ServerCommand> = [];
+      const dispatchedCommands: Array<ExecutionServerCommand> = [];
       const threadProjections = new Map<string, Record<string, unknown>>();
 
       const dbLayer = Sqlite.layerFromPath(dbPath);
@@ -491,7 +491,7 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
       });
 
       const dispatchThread = Effect.fn("JourneyTestkit.dispatchThread")((
-        command: OrchestrationV2ServerCommand,
+        command: ExecutionServerCommand,
       ) => {
         const runDefault = Effect.sync(() => {
           dispatchedCommands.push(command);
@@ -506,7 +506,7 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
         dispatch: dispatchThread,
       });
       const writeBinding = Effect.fn("JourneyTestkit.writeBinding")(
-        (command: OrchestrationV2ServerCommand) =>
+        (command: ExecutionServerCommand) =>
           dispatchThread(command).pipe(
             Effect.asVoid,
             Effect.mapError((error) => ({

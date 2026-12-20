@@ -10,7 +10,7 @@ import * as EffectWorker from "../../../../src/execution/effects/EffectWorker.ts
 import * as ProjectionReplay from "../../../testkit/execution/ProjectionReplay.ts";
 import { layerTest, modelSelection, seedProject } from "../runtimeLayer.testkit.ts";
 
-it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links", (it) => {
+it.layer(layerTest)("ExecutionLayerLive lifecycle - source control links", (it) => {
   it.effect("keeps the branch pull request when linking another pull request", () =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;

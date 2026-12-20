@@ -2,7 +2,7 @@ import { CommandId, ProviderInstanceId, ThreadId } from "@exodus/contracts/proto
 import {
   ProviderInteractionMode,
   RuntimeMode,
-  type OrchestrationV2ServerCommand,
+  type ExecutionServerCommand,
 } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -152,7 +152,7 @@ export const OrchestratorV2Error = Schema.Union([
 export type OrchestratorV2Error = typeof OrchestratorV2Error.Type;
 
 export const mapDispatchError =
-  (command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">) =>
+  (command: Pick<ExecutionServerCommand, "commandId" | "type">) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, OrchestratorDispatchError, R> =>
     effect.pipe(
       Effect.mapError(
@@ -192,7 +192,7 @@ export function formatCommandRejectionError(cause: unknown): string {
 }
 
 export function normalizeRejectedDispatchError(
-  commandType: OrchestrationV2ServerCommand["type"],
+  commandType: ExecutionServerCommand["type"],
   receiptStatus: "accepted" | "rejected",
   cause: OrchestratorV2Error,
 ): OrchestratorV2Error {

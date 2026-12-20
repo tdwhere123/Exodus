@@ -1,10 +1,10 @@
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import {
-  ORCHESTRATION_V2_WS_METHODS,
-  OrchestrationV2DispatchCommandError,
-  OrchestrationV2GetShellSnapshotError,
-  OrchestrationV2GetThreadProjectionError,
-  OrchestrationV2ThreadLaunchError,
+  EXECUTION_WS_METHODS,
+  ExecutionDispatchCommandError,
+  ExecutionGetShellSnapshotError,
+  ExecutionGetThreadProjectionError,
+  ExecutionThreadLaunchError,
 } from "@exodus/contracts/execution";
 import { OrchestrationGetTurnDiffError } from "@exodus/contracts/workspace";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
@@ -49,16 +49,16 @@ import * as ServerRuntimeStartup from "../../../host/diagnostics/serverRuntimeSt
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import type {
   ServerExodusCommandRpcGroup,
-  ServerOrchestrationRpcGroup,
+  ServerExecutionRpcGroup,
 } from "../session/rpcSessionSetup.ts";
-import { enrichProjectShells, subscribeOrchestrationV2Shell } from "../streams/shellStreams.ts";
-import { subscribeOrchestrationV2Thread } from "../streams/threadStreams.ts";
+import { enrichProjectShells, subscribeExecutionShell } from "../streams/shellStreams.ts";
+import { subscribeExecutionThread } from "../streams/threadStreams.ts";
 import { resolveVerifiedHostWsSession } from "./exodusQueryHandlers.ts";
 
 export const makeExodusCommandHandlers = Effect.fn("ws.handlers.exodusCommandDispatch")(
   function* (options?: { readonly currentSession?: EnvironmentAuth.AuthenticatedSession }) {
     const commandDispatcher = yield* CommandDispatcher;
-    const dispatch = Effect.fn("ws.handlers.orchestration.dispatchCommand")(function* (
+    const dispatch = Effect.fn("ws.handlers.exodus.dispatchCommand")(function* (
       envelope: CommandEnvelope,
     ) {
       const session = yield* resolveVerifiedHostWsSession(options);
@@ -81,7 +81,7 @@ export const makeExodusCommandHandlers = Effect.fn("ws.handlers.exodusCommandDis
   },
 );
 
-type LegacyThreadCommandDependencies =
+type ThreadCommandDependencies =
   | ThreadLinkWrites
   | ThreadTitleWrites
   | ThreadManagementService.ThreadManagementService
@@ -91,11 +91,11 @@ type LegacyThreadCommandDependencies =
   | ServerSettings.ServerSettingsService
   | DocumentText.DocumentText;
 
-export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(function* () {
+export const makeExecutionHandlers = Effect.fn("ws.handlers.orchestration")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const projections = yield* ProjectionStoreV2;
   const getTurnItem = makeTurnItemQuery(projections.getTurnItem);
-  const intakeContext = yield* Effect.context<LegacyThreadCommandDependencies>();
+  const intakeContext = yield* Effect.context<ThreadCommandDependencies>();
   const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
@@ -104,7 +104,7 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
   const checkpointDiffQuery = yield* CheckpointDiffQuery.CheckpointDiffQuery;
   const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
 
-  const getOrchestrationV2ArchivedShellSnapshot = Effect.gen(function* () {
+  const getExecutionArchivedShellSnapshot = Effect.gen(function* () {
     const { threads, projects, snapshotSequence } = yield* loadShellSnapshotParts({
       sql,
       readThreads: projections.readShellSnapshot({ location: "archive" }),
@@ -125,7 +125,7 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
     ),
     Effect.mapError(
       (cause) =>
-        new OrchestrationV2GetShellSnapshotError({
+        new ExecutionGetShellSnapshotError({
           message: "Failed to load archived thread snapshot",
           cause,
         }),
@@ -133,7 +133,7 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
   );
 
   // Rows the shell can omit, read with the same snapshot sequence the shell uses.
-  const readThreadFamily = Effect.fn("ws.orchestrationV2.readThreadFamily")(function* (
+  const readThreadFamily = Effect.fn("ws.execution.readThreadFamily")(function* (
     familyOf: ThreadId,
   ) {
     const { threads, snapshotSequence } = yield* loadShellSnapshotParts({
@@ -144,7 +144,7 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
     }).pipe(
       Effect.mapError(
         (cause) =>
-          new OrchestrationV2GetShellSnapshotError({
+          new ExecutionGetShellSnapshotError({
             message: "Failed to load the thread family",
             cause,
           }),
@@ -154,11 +154,11 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
   });
 
   return {
-    [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command) =>
+    [EXECUTION_WS_METHODS.dispatchCommand]: (command) =>
       Effect.annotateCurrentSpan({
-        "orchestration_v2.command_id": command.commandId,
-        "orchestration_v2.command_type": command.type,
-        "orchestration_v2.thread_id":
+        "execution.command_id": command.commandId,
+        "execution.command_type": command.type,
+        "execution.thread_id":
           command.type === "thread.fork" || command.type === "thread.merge_back"
             ? command.targetThreadId
             : command.type === "delegated_task.request" ||
@@ -169,7 +169,7 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
               ? command.parentThreadId
               : command.threadId,
         ...(command.type === "thread.fork" || command.type === "thread.merge_back"
-          ? { "orchestration_v2.source_thread_id": command.sourceThreadId }
+          ? { "execution.source_thread_id": command.sourceThreadId }
           : {}),
       }).pipe(
         Effect.andThen(
@@ -189,7 +189,7 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
               Effect.map((result) => ({ sequence: result.sequence })),
               Effect.mapError((cause) => {
                 const detail = userFacingDispatchErrorMessage(cause);
-                return new OrchestrationV2DispatchCommandError({
+                return new ExecutionDispatchCommandError({
                   commandId: command.commandId,
                   commandType: command.type,
                   message: detail ?? "Failed to dispatch orchestration V2 command",
@@ -200,18 +200,18 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
             ),
         ),
       ),
-    [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input) =>
+    [EXECUTION_WS_METHODS.getTurnItem]: (input) =>
       getTurnItem(input).pipe(
         Effect.mapError(
           (cause) =>
-            new OrchestrationV2GetThreadProjectionError({
+            new ExecutionGetThreadProjectionError({
               threadId: input.threadId,
               message: "Failed to load turn item",
               cause,
             }),
         ),
       ),
-    [ORCHESTRATION_V2_WS_METHODS.getTurnDiff]: (input) =>
+    [EXECUTION_WS_METHODS.getTurnDiff]: (input) =>
       checkpointDiffQuery.getTurnDiff(input).pipe(
         Effect.mapError(
           (cause) =>
@@ -221,10 +221,9 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
             }),
         ),
       ),
-    [ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot]: (_input) =>
-      getOrchestrationV2ArchivedShellSnapshot,
-    [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: (input) => readThreadFamily(input.threadId),
-    [ORCHESTRATION_V2_WS_METHODS.getOlderSettledThreads]: (input) =>
+    [EXECUTION_WS_METHODS.getArchivedShellSnapshot]: (_input) => getExecutionArchivedShellSnapshot,
+    [EXECUTION_WS_METHODS.getThreadFamily]: (input) => readThreadFamily(input.threadId),
+    [EXECUTION_WS_METHODS.getOlderSettledThreads]: (input) =>
       loadOlderSettledThreadsPage({
         sql,
         listThreads: projections.listOlderSettledThreads(input),
@@ -234,16 +233,16 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
       }).pipe(
         Effect.mapError(
           (cause) =>
-            new OrchestrationV2GetShellSnapshotError({
+            new ExecutionGetShellSnapshotError({
               message: "Failed to load older settled threads",
               cause,
             }),
         ),
       ),
-    [ORCHESTRATION_V2_WS_METHODS.launchThread]: (input) =>
+    [EXECUTION_WS_METHODS.launchThread]: (input) =>
       Effect.annotateCurrentSpan({
-        "orchestration_v2.command_id": input.commandId,
-        "orchestration_v2.project_id": input.projectId,
+        "execution.command_id": input.commandId,
+        "execution.project_id": input.projectId,
       }).pipe(
         Effect.andThen(
           startup
@@ -298,63 +297,63 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
               ),
               Effect.catchTags({
                 AttachmentClaimError: (cause) =>
-                  new OrchestrationV2ThreadLaunchError({
+                  new ExecutionThreadLaunchError({
                     commandId: input.commandId,
                     projectId: input.projectId,
                     message: cause.message,
                     cause,
                   }),
                 ThreadLaunchError: (cause) =>
-                  new OrchestrationV2ThreadLaunchError({
+                  new ExecutionThreadLaunchError({
                     commandId: input.commandId,
                     projectId: input.projectId,
                     message: "Failed to launch thread",
                     cause,
                   }),
                 ServerRuntimeStartupError: (cause) =>
-                  new OrchestrationV2ThreadLaunchError({
+                  new ExecutionThreadLaunchError({
                     commandId: input.commandId,
                     projectId: input.projectId,
                     message: "Failed to launch thread",
                     cause,
                   }),
                 ThreadManagementProviderInstanceDisabledError: (cause) =>
-                  new OrchestrationV2ThreadLaunchError({
+                  new ExecutionThreadLaunchError({
                     commandId: input.commandId,
                     projectId: input.projectId,
                     message: cause.message,
                     cause,
                   }),
                 ThreadLaunchBaseRefError: (cause) =>
-                  new OrchestrationV2ThreadLaunchError({
+                  new ExecutionThreadLaunchError({
                     commandId: input.commandId,
                     projectId: input.projectId,
                     message: cause.message,
                     cause,
                   }),
                 ThreadLaunchBranchExistsError: (cause) =>
-                  new OrchestrationV2ThreadLaunchError({
+                  new ExecutionThreadLaunchError({
                     commandId: input.commandId,
                     projectId: input.projectId,
                     message: cause.message,
                     cause,
                   }),
                 ThreadLaunchBranchConflictError: (cause) =>
-                  new OrchestrationV2ThreadLaunchError({
+                  new ExecutionThreadLaunchError({
                     commandId: input.commandId,
                     projectId: input.projectId,
                     message: cause.message,
                     cause,
                   }),
                 ThreadLaunchNotRepositoryError: (cause) =>
-                  new OrchestrationV2ThreadLaunchError({
+                  new ExecutionThreadLaunchError({
                     commandId: input.commandId,
                     projectId: input.projectId,
                     message: cause.message,
                     cause,
                   }),
                 TaskFolderError: (cause) =>
-                  new OrchestrationV2ThreadLaunchError({
+                  new ExecutionThreadLaunchError({
                     commandId: input.commandId,
                     projectId: input.projectId,
                     message: cause.message,
@@ -364,23 +363,22 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
             ),
         ),
       ),
-    [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: (input) =>
-      Stream.unwrap(subscribeOrchestrationV2Shell(input)),
-    [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input) =>
+    [EXECUTION_WS_METHODS.subscribeShell]: (input) => Stream.unwrap(subscribeExecutionShell(input)),
+    [EXECUTION_WS_METHODS.subscribeThread]: (input) =>
       Stream.unwrap(
-        Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-          Effect.andThen(subscribeOrchestrationV2Thread(input)),
+        Effect.annotateCurrentSpan({ "execution.thread_id": input.threadId }).pipe(
+          Effect.andThen(subscribeExecutionThread(input)),
         ),
       ),
-    [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: (input) =>
+    [EXECUTION_WS_METHODS.subscribeCommandOutput]: (input) =>
       Stream.unwrap(
-        Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+        Effect.annotateCurrentSpan({ "execution.thread_id": input.threadId }).pipe(
           Effect.as(commandOutputHub.subscribe(input)),
         ),
       ),
     [WS_METHODS.secretsAnswerRequest]: (input) =>
-      Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+      Effect.annotateCurrentSpan({ "execution.thread_id": input.threadId }).pipe(
         Effect.andThen(secretRequests.answer(input)),
       ),
-  } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerOrchestrationRpcGroup>>;
+  } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerExecutionRpcGroup>>;
 });

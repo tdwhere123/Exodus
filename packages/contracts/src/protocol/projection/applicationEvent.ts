@@ -13,7 +13,7 @@ import {
 } from "../identity/baseSchemas.ts";
 import { RepositoryIdentity, ThreadEnvMode } from "../../host/connection/environment.ts";
 import { ModelSelection } from "../../execution/provider/modelSelection.ts";
-import type { OrchestrationV2StoredEvent } from "../../execution/events/domainEvents.ts";
+import type { ExecutionStoredEvent } from "../../execution/events/domainEvents.ts";
 import {
   ProjectScript,
   ProjectTrackedFolders,
@@ -118,4 +118,4 @@ export const ApplicationProjectEvent = Schema.Union([
 ]);
 export type ApplicationProjectEvent = typeof ApplicationProjectEvent.Type;
 
-export type ApplicationStoredEvent = ApplicationProjectEvent | OrchestrationV2StoredEvent;
+export type ApplicationStoredEvent = ApplicationProjectEvent | ExecutionStoredEvent;

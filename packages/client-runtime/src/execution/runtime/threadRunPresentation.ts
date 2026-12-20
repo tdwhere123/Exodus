@@ -1,12 +1,12 @@
 import {
-  type OrchestrationV2LimitRecovery,
-  type OrchestrationV2NotificationSource,
-  type OrchestrationV2PendingBackgroundTask,
-  type OrchestrationV2ProviderGoal,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionLimitRecovery,
+  type ExecutionNotificationSource,
+  type ExecutionPendingBackgroundTask,
+  type ExecutionProviderGoal,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
-import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+import { backgroundWorkHoldsCompletion } from "@exodus/shared/executionPendingBackgroundWork";
 import { formatDuration } from "@exodus/shared/orchestrationTiming";
 import * as DateTime from "effect/DateTime";
 import { mFallback, msg } from "gt-i18n";
@@ -54,7 +54,7 @@ export function deriveUsageLimitNoticeRows(
 }
 
 export function withoutUsageLimitNoticeRows<
-  Row extends OrchestrationV2ThreadProjection["visibleTurnItems"][number],
+  Row extends ExecutionThreadProjection["visibleTurnItems"][number],
 >(rows: ReadonlyArray<Row>, notice: UsageLimitNoticeRows | null): ReadonlyArray<Row> {
   if (notice === null) return rows;
   const hidden = ({ item }: Row) => notice.has(item.id);
@@ -65,7 +65,7 @@ export function withoutUsageLimitNoticeRows<
 export function limitRecoveryOwnsSnooze(input: {
   readonly runId: RunId | null | undefined;
   readonly resetAt: string | null | undefined;
-  readonly recovery: OrchestrationV2LimitRecovery | null | undefined;
+  readonly recovery: ExecutionLimitRecovery | null | undefined;
   readonly snoozedUntil: string | null | undefined;
 }): boolean {
   const { runId, resetAt, recovery, snoozedUntil } = input;
@@ -90,7 +90,7 @@ export function threadRuntimeHasInterruptibleRun(
   );
 }
 
-type BackgroundWorkKind = OrchestrationV2PendingBackgroundTask["kind"];
+type BackgroundWorkKind = ExecutionPendingBackgroundTask["kind"];
 
 const BACKGROUND_WORK_KINDS: Record<
   BackgroundWorkKind,
@@ -199,7 +199,7 @@ export interface BackgroundWorkStopRequest {
 export function isBackgroundWorkStopPending(
   request: BackgroundWorkStopRequest | null,
   threadKey: string,
-  tasks: ReadonlyArray<Pick<OrchestrationV2PendingBackgroundTask, "taskId">>,
+  tasks: ReadonlyArray<Pick<ExecutionPendingBackgroundTask, "taskId">>,
   retryExpired: boolean,
 ): boolean {
   if (request === null || request.threadKey !== threadKey || retryExpired) return false;
@@ -207,7 +207,7 @@ export function isBackgroundWorkStopPending(
 }
 
 export function presentPendingBackgroundWork(
-  tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
+  tasks: ReadonlyArray<ExecutionPendingBackgroundTask>,
   resolve: MFunctionType = mFallback,
 ): PendingBackgroundWorkPresentation | null {
   if (tasks.length === 0) return null;
@@ -290,7 +290,7 @@ export interface ProviderGoalPresentation {
   readonly canResume: boolean;
 }
 
-const PROVIDER_GOAL_TITLES: Record<OrchestrationV2ProviderGoal["status"], string> = {
+const PROVIDER_GOAL_TITLES: Record<ExecutionProviderGoal["status"], string> = {
   active: msg("Pursuing goal"),
   paused: msg("Goal paused"),
   blocked: msg("Goal blocked"),
@@ -307,7 +307,7 @@ function formatGoalTokens(tokens: number): string {
 }
 
 export function presentProviderGoal(
-  goal: OrchestrationV2ProviderGoal,
+  goal: ExecutionProviderGoal,
   working: boolean,
   resolve: MFunctionType = mFallback,
 ): ProviderGoalPresentation {
@@ -346,7 +346,7 @@ export function presentProviderGoal(
 }
 
 export function notificationChildThreadId(
-  source: OrchestrationV2NotificationSource,
+  source: ExecutionNotificationSource,
 ): ThreadId | undefined {
   switch (source.kind) {
     case "subagent":

@@ -1,4 +1,4 @@
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 
@@ -92,7 +92,7 @@ export const makeCallerContext = (
   });
 
   const resolveProjectTarget = (
-    parent: Pick<OrchestrationV2ThreadProjection, "thread"> | undefined,
+    parent: Pick<ExecutionThreadProjection, "thread"> | undefined,
     projectId: ProjectId | undefined,
     missingMessage = "Pass projectId: this MCP client is not running inside an Exodus thread.",
   ) =>
@@ -128,7 +128,7 @@ export const makeCallerContext = (
   >(scope: McpInvocationScope, threadId: ThreadId, callerFields: ReadonlyArray<K>) {
     const caller = yield* loadCaller(scope, callerFields);
     // Only the thread row: the caller's own record holds just its active runs.
-    const target: Pick<OrchestrationV2ThreadProjection, "thread"> =
+    const target: Pick<ExecutionThreadProjection, "thread"> =
       caller.parent !== undefined && threadId === caller.parent.thread.id
         ? caller.parent
         : yield* loadTargetThread(scope, threadId);
@@ -142,8 +142,8 @@ export const makeCallerContext = (
   /** Cross-thread writes require a live caller run; stale session credentials cannot authorize them. */
   const assertLiveCallerForOtherThread = (
     scope: McpInvocationScope,
-    parent: Pick<OrchestrationV2ThreadProjection, "thread" | "runs"> | undefined,
-    target: Pick<OrchestrationV2ThreadProjection, "thread">,
+    parent: Pick<ExecutionThreadProjection, "thread" | "runs"> | undefined,
+    target: Pick<ExecutionThreadProjection, "thread">,
   ) =>
     parent === undefined || target.thread.id === parent.thread.id
       ? Effect.void
@@ -151,7 +151,7 @@ export const makeCallerContext = (
 
   const assertLiveCallerForOtherProject = (
     scope: McpInvocationScope,
-    parent: Pick<OrchestrationV2ThreadProjection, "thread" | "runs"> | undefined,
+    parent: Pick<ExecutionThreadProjection, "thread" | "runs"> | undefined,
     projectId: ProjectId,
   ) =>
     parent === undefined || projectId === parent.thread.projectId
@@ -160,7 +160,7 @@ export const makeCallerContext = (
 
   const assertLiveCaller = (
     scope: McpInvocationScope,
-    parent: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+    parent: Pick<ExecutionThreadProjection, "thread" | "runs">,
   ) => {
     const notActive = failure(
       "parent_not_active",

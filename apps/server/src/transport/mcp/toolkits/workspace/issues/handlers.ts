@@ -1,5 +1,5 @@
 import { threadIssueKeysEqual, type IssueDetail, type IssueRef } from "@exodus/contracts/workspace";
-import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { ExecutionThreadShell } from "@exodus/contracts/execution";
 import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -34,9 +34,7 @@ interface ResolvedTarget extends IssueRef {
 }
 
 /** What the tools report from a thread shell; exported so the shape is testable without a layer. */
-function listThreadIssues(
-  thread: Pick<OrchestrationV2ThreadShell, "issues">,
-): ListThreadIssuesResult {
+function listThreadIssues(thread: Pick<ExecutionThreadShell, "issues">): ListThreadIssuesResult {
   return {
     issues: (thread.issues ?? []).map((link) => ({
       projectId: link.projectId,

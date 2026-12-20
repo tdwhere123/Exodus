@@ -2,16 +2,13 @@ import { InternalCommandWrites } from "../kernel/writeAuthority.ts";
 import {
   backgroundWorkHoldsCompletion,
   turnItemUpdateCanEndBackgroundWork,
-} from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+} from "@exodus/shared/executionPendingBackgroundWork";
 import { resolveProjectScripts, settleProjectScript } from "@exodus/shared/projectScripts";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import { visibleThreadPullRequests } from "@exodus/shared/threadPullRequests";
 import type { OrchestrationProjectShell } from "@exodus/contracts/workspace";
 import { CommandId, type ThreadId } from "@exodus/contracts/protocol/identity";
-import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2DomainEvent,
-} from "@exodus/contracts/execution";
+import { isExecutionWorkActive, type ExecutionDomainEvent } from "@exodus/contracts/execution";
 import { makeDrainableWorker } from "@exodus/shared/DrainableWorker";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -673,7 +670,7 @@ export const make = Effect.gen(function* () {
       ),
   );
 
-  const processEvent = (event: OrchestrationV2DomainEvent) => {
+  const processEvent = (event: ExecutionDomainEvent) => {
     switch (event.type) {
       case "thread.settled":
         return cleanUpSettledThread(event.threadId).pipe(Effect.andThen(enqueueFullSweep()));
@@ -692,7 +689,7 @@ export const make = Effect.gen(function* () {
       case "run.background-work-cancelled":
         return enqueueThread(event.threadId);
       case "subagent.updated":
-        return isOrchestrationV2WorkActive(event.payload.status)
+        return isExecutionWorkActive(event.payload.status)
           ? Effect.void
           : enqueueThread(event.threadId);
       case "provider-thread.updated":
@@ -703,7 +700,7 @@ export const make = Effect.gen(function* () {
         const item = event.payload;
         if (
           item.type === "command_execution" &&
-          !isOrchestrationV2WorkActive(item.status) &&
+          !isExecutionWorkActive(item.status) &&
           sourceControlDefinitions.definitions.some(
             (definition) => definition.changeRequestCloseCommand?.test(item.input) === true,
           )

@@ -1,5 +1,5 @@
 import { ProviderDriverKind, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -31,7 +31,7 @@ const commandItem = (driver: string, startedAt: string) =>
     type: "command_execution",
     input: "node print-json.js",
     output: envelope,
-  }) satisfies OrchestrationV2TurnItem;
+  }) satisfies ExecutionTurnItem;
 
 describe("commandItemOutput", () => {
   it("unwraps an early Claude row's raw Bash result into stdout and stderr", () => {

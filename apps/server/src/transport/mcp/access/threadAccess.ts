@@ -10,14 +10,14 @@ import {
   type ProviderInstanceId,
 } from "@exodus/contracts/protocol/identity";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
-import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { ExecutionThreadShell } from "@exodus/contracts/execution";
 import {
   hasThreadLinks,
   parseThreadLinkHref,
   threadLinkCandidates,
   threadLinkRefs,
 } from "@exodus/shared/threadLinks";
-import { hasPendingBackgroundSubagent } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+import { hasPendingBackgroundSubagent } from "@exodus/shared/executionPendingBackgroundWork";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -180,7 +180,7 @@ export type CallerLimits = McpCallerLimits;
 export interface Caller {
   readonly scope: McpInvocationContext.McpInvocationScope;
   readonly threads: ThreadManagement.ThreadManagementService["Service"];
-  readonly caller: OrchestrationV2ThreadShell | undefined;
+  readonly caller: ExecutionThreadShell | undefined;
   readonly limits: CallerLimits;
 }
 
@@ -230,7 +230,7 @@ export const loadCaller = Effect.fn("mcp.loadCaller")(function* () {
 
 export const assertTargetWithinLimits = (
   limits: CallerLimits,
-  target: Pick<OrchestrationV2ThreadShell, "id" | "runtimeMode" | "interactionMode">,
+  target: Pick<ExecutionThreadShell, "id" | "runtimeMode" | "interactionMode">,
 ) =>
   resolveRuntimeMode(limits.runtimeMode, target.runtimeMode).pipe(
     Effect.andThen(resolveInteractionMode(limits.interactionMode, target.interactionMode)),
@@ -247,7 +247,7 @@ export const assertTargetWithinLimits = (
 /** Background subagents retain credentials until provider exit; archived threads and other instances cannot act. */
 export const isLiveCallerShell = (
   shell: Pick<
-    OrchestrationV2ThreadShell,
+    ExecutionThreadShell,
     "archivedAt" | "activeRunId" | "providerInstanceId" | "pendingBackgroundTasks"
   > | null,
   providerInstanceId: ProviderInstanceId | undefined,

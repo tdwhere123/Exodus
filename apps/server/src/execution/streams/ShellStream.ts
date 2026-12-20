@@ -5,12 +5,12 @@ import {
   type OrchestrationProjectShell,
 } from "@exodus/contracts/workspace";
 import {
-  OrchestrationV2ThreadShell as ThreadShellSchema,
-  type OrchestrationV2OlderSettledCount,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2ShellStreamItem,
-  type OrchestrationV2StoredEvent,
+  ExecutionThreadShell as ThreadShellSchema,
+  type ExecutionOlderSettledCount,
+  type ExecutionShellSnapshot,
+  type ExecutionThreadShell,
+  type ExecutionShellStreamItem,
+  type ExecutionStoredEvent,
 } from "@exodus/contracts/execution";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { turnItemCanChangeUserWait } from "@exodus/shared/agentAwareness";
@@ -234,7 +234,7 @@ export const loadOlderSettledThreadsPage = Effect.fn("ShellStream.loadOlderSettl
     readonly listThreads: Effect.Effect<
       {
         readonly threadIds: ReadonlyArray<ThreadId>;
-        readonly counts: ReadonlyArray<OrchestrationV2OlderSettledCount>;
+        readonly counts: ReadonlyArray<ExecutionOlderSettledCount>;
       },
       E1
     >;
@@ -273,7 +273,7 @@ export type ShellApplicationEvent =
     >
   | {
       readonly sequence: number;
-      readonly event: Pick<OrchestrationV2StoredEvent["event"], "threadId">;
+      readonly event: Pick<ExecutionStoredEvent["event"], "threadId">;
     };
 
 /** Focused subagents receive these updates through their thread subscription. */
@@ -395,8 +395,8 @@ export function composeShellStreamWithEnrichment<A, E, R, A2, E2, R2, A3, E3, R3
 const sameProjects = Schema.toEquivalence(Schema.Array(ProjectShellSchema));
 
 export function dedupeShellEnrichment<E, R>(
-  stream: Stream.Stream<OrchestrationV2ShellStreamItem, E, R>,
-): Stream.Stream<OrchestrationV2ShellStreamItem, E, R> {
+  stream: Stream.Stream<ExecutionShellStreamItem, E, R>,
+): Stream.Stream<ExecutionShellStreamItem, E, R> {
   return Stream.suspend(() => {
     let previous:
       | {
@@ -435,9 +435,9 @@ export function dedupeShellEnrichment<E, R>(
 }
 
 export function shellStreamItemFromEnrichmentRefresh(input: {
-  readonly snapshot: OrchestrationV2ShellSnapshot;
+  readonly snapshot: ExecutionShellSnapshot;
   readonly changes: ReadonlyArray<{ readonly workspaceRoot: string }>;
-}): Extract<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" }> {
+}): Extract<ExecutionShellStreamItem, { readonly kind: "snapshot" }> {
   const resolvedRepositoryIdentityRoots = [
     ...new Set(input.changes.map((change) => change.workspaceRoot)),
   ];
@@ -455,9 +455,9 @@ export function shellStreamItemFromEnrichmentRefresh(input: {
 }
 
 export function shellStreamItemsFromInitialSnapshot(input: {
-  readonly snapshot: OrchestrationV2ShellSnapshot;
+  readonly snapshot: ExecutionShellSnapshot;
   readonly resolvedRepositoryIdentityRoots: ReadonlyArray<string>;
-}): ReadonlyArray<Extract<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" }>> {
+}): ReadonlyArray<Extract<ExecutionShellStreamItem, { readonly kind: "snapshot" }>> {
   const authoritative = {
     kind: "snapshot" as const,
     snapshot: input.snapshot,
@@ -482,9 +482,9 @@ export function shellStreamItemsFromInitialSnapshot(input: {
 }
 
 export function shellStreamItemsFromResumeSnapshot(input: {
-  readonly snapshot: OrchestrationV2ShellSnapshot;
+  readonly snapshot: ExecutionShellSnapshot;
   readonly resolvedRepositoryIdentityRoots: ReadonlyArray<string>;
-}): ReadonlyArray<Extract<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" }>> {
+}): ReadonlyArray<Extract<ExecutionShellStreamItem, { readonly kind: "snapshot" }>> {
   return shellStreamItemsFromInitialSnapshot(input).filter(
     (item) => item.resolvedRepositoryIdentityRoots !== undefined,
   );
@@ -495,13 +495,13 @@ const sameThreadShell = Schema.toEquivalence(ThreadShellSchema);
 const UNCHANGED_THREAD_SHELL_RESEND_MS = 5_000;
 
 /** Resend unchanged shells after UNCHANGED_THREAD_SHELL_RESEND_MS so skipped deltas cannot leave resume cursors behind. */
-export function skipUnchangedThreadShells<A extends OrchestrationV2ShellStreamItem, E, R>(
+export function skipUnchangedThreadShells<A extends ExecutionShellStreamItem, E, R>(
   stream: Stream.Stream<A, E, R>,
 ): Stream.Stream<A, E, R> {
   return Stream.suspend(() => {
     const lastSent = new Map<
-      OrchestrationV2ThreadShell["id"],
-      { readonly thread: OrchestrationV2ThreadShell; readonly sentAt: number }
+      ExecutionThreadShell["id"],
+      { readonly thread: ExecutionThreadShell; readonly sentAt: number }
     >();
     return stream.pipe(
       Stream.filterEffect((item) =>
@@ -532,11 +532,8 @@ export function skipUnchangedThreadShells<A extends OrchestrationV2ShellStreamIt
 
 export function shellStreamItemFromThreadShell(input: {
   readonly stored: Extract<ShellApplicationEvent, { readonly event: unknown }>;
-  readonly shell: OrchestrationV2ThreadShell | null;
-}): Extract<
-  OrchestrationV2ShellStreamItem,
-  { readonly kind: "thread.updated" | "thread.removed" }
-> {
+  readonly shell: ExecutionThreadShell | null;
+}): Extract<ExecutionShellStreamItem, { readonly kind: "thread.updated" | "thread.removed" }> {
   if (input.shell !== null) {
     if (input.shell.archivedAt !== null) {
       return {

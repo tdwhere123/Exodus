@@ -1,5 +1,5 @@
 import { type ProjectId, type ThreadId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { ExecutionThreadShell } from "@exodus/contracts/execution";
 import type { ServerSettings, WorktreeCleanupRules } from "@exodus/contracts/host";
 import { resolveWorktreeCleanup } from "@exodus/shared/projectSettings";
 import * as DateTime from "effect/DateTime";
@@ -52,7 +52,7 @@ type LimitRecoverySettings = Pick<
 >;
 
 export function storageCleanupThreadIdle(
-  thread: OrchestrationV2ThreadShell,
+  thread: ExecutionThreadShell,
   now: number,
   settings: LimitRecoverySettings,
 ): boolean {
@@ -60,7 +60,7 @@ export function storageCleanupThreadIdle(
 }
 
 function threadIdle(
-  thread: OrchestrationV2ThreadShell,
+  thread: ExecutionThreadShell,
   now: number,
   settings: LimitRecoverySettings,
 ): boolean {
@@ -82,7 +82,7 @@ function threadIdle(
 // A run held for its usage-limit reset has its work still ahead of it, and a
 // fresh worktree would otherwise look unchanged and be removed before it runs.
 function heldForLimitRecovery(
-  thread: OrchestrationV2ThreadShell,
+  thread: ExecutionThreadShell,
   now: number,
   settings: LimitRecoverySettings,
 ): boolean {
@@ -112,7 +112,7 @@ function heldForLimitRecovery(
 }
 
 /** PR metadata refreshes must not reset the inactivity clock. */
-export function storageCleanupActivityAt(thread: OrchestrationV2ThreadShell): number {
+export function storageCleanupActivityAt(thread: ExecutionThreadShell): number {
   return Math.max(
     ...[
       thread.createdAt,
@@ -125,7 +125,7 @@ export function storageCleanupActivityAt(thread: OrchestrationV2ThreadShell): nu
 }
 
 /** Only a complete subagent or side chat chain within this worktree shares ownership. */
-export function worktreeOwner<T extends Pick<OrchestrationV2ThreadShell, "id" | "lineage">>(
+export function worktreeOwner<T extends Pick<ExecutionThreadShell, "id" | "lineage">>(
   threads: ReadonlyArray<T>,
 ) {
   if (threads.length === 1) return threads[0];
@@ -154,8 +154,8 @@ export function worktreeOwner<T extends Pick<OrchestrationV2ThreadShell, "id" | 
 }
 
 export function worktreeSettlementChain(
-  thread: OrchestrationV2ThreadShell,
-  byId: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>,
+  thread: ExecutionThreadShell,
+  byId: ReadonlyMap<ThreadId, ExecutionThreadShell>,
   now: number,
   settings: LimitRecoverySettings,
 ) {

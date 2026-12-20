@@ -28,8 +28,8 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type {
   ModelSelection,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ProviderTurn,
+  ExecutionDomainEvent,
+  ExecutionProviderTurn,
 } from "@exodus/contracts/execution";
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import {
@@ -80,7 +80,7 @@ const modelSelection = { instanceId, model: "test-model" };
 // Exercise the durable interval between committing the terminal turn and settling its run.
 const recordTurnBeforeRunSettlement = Effect.fn("recordTurnBeforeRunSettlement")(function* (
   threadId: ThreadId,
-  turn: OrchestrationV2ProviderTurn,
+  turn: ExecutionProviderTurn,
   status: "completed" | "interrupted" | "cancelled" | "failed",
 ) {
   const now = yield* DateTime.now;
@@ -228,7 +228,7 @@ it.effect.each(
       const projectionReads = yield* ProjectionStoreV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const threadId = ThreadId.make("thread:steering-completion");
-      const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
+      const watch = (predicate: (event: ExecutionDomainEvent) => boolean) =>
         liveCommittedEvents.pipe(
           Stream.filter(predicate),
           Stream.take(1),
@@ -1754,7 +1754,7 @@ it.effect("keeps a held commentary draft before the steer when turn end flushes 
             ? { type: "content.delta" as const, delta: text }
             : { type: "content.completed" as const }),
         }) satisfies RuntimeSessionEvent;
-      const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
+      const watch = (predicate: (event: ExecutionDomainEvent) => boolean) =>
         liveCommittedEvents.pipe(
           Stream.filter(predicate),
           Stream.take(1),
@@ -3051,7 +3051,7 @@ it.effect("a side chat that opens with /goal gets its context on the next questi
           createdBy: "user",
           creationSource: "web",
         });
-      const sideChatEvent = (matches: (event: OrchestrationV2DomainEvent) => boolean) =>
+      const sideChatEvent = (matches: (event: ExecutionDomainEvent) => boolean) =>
         liveCommittedEvents.pipe(
           Stream.filter((event) => event.threadId === sideChatId && matches(event)),
           Stream.take(1),

@@ -8,7 +8,7 @@ import {
   formatSubagentEffort,
 } from "@exodus/client-runtime/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
+import type { ExecutionSubagent } from "@exodus/contracts/execution";
 import { msg, T, useMessages, Var } from "gt-react-native";
 import type { ReactNode } from "react";
 import { View } from "react-native";
@@ -22,7 +22,7 @@ import { SUBAGENT_TONE_TEXT_CLASS, SubagentStatusDot } from "./SubagentStatusDot
 import { resolveSubagentRowPresentation } from "./threadAgentsPresentation";
 
 type SubagentRowSubagent = Pick<
-  OrchestrationV2Subagent,
+  ExecutionSubagent,
   | "threadId"
   | "childThreadId"
   | "model"

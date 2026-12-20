@@ -1,5 +1,5 @@
 import type { HostResourcesSnapshot } from "@exodus/contracts/host";
-import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import type { ExecutionAppThread } from "@exodus/contracts/execution";
 import type { ProviderSessionId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 
 export type SessionIdleClass = "interactive" | "background_worker" | "observation_rule";
@@ -42,7 +42,7 @@ export interface ResolvedIdleSessionPoolPolicy {
 export interface ThreadIdleClassificationInput {
   readonly thread?:
     | Pick<
-        OrchestrationV2AppThread,
+        ExecutionAppThread,
         "createdBy" | "creationSource" | "lineage" | "delegatedFrom" | "workflowRun"
       >
     | null

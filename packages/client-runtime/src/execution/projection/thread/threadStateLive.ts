@@ -1,10 +1,10 @@
 import {
-  type OrchestrationV2ThreadDetailSnapshot,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadStreamItem,
+  type ExecutionThreadDetailSnapshot,
+  type ExecutionThreadProjection,
+  type ExecutionThreadStreamItem,
 } from "@exodus/contracts/execution";
 import type { ThreadId as ThreadIdType } from "@exodus/contracts/protocol/identity";
-import { boundedSnapshotProjection } from "@exodus/shared/orchestrationV2BoundedSnapshot";
+import { boundedSnapshotProjection } from "@exodus/shared/executionBoundedSnapshot";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -86,11 +86,11 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
                 threadId,
                 error: error.message,
               }),
-              Effect.as(Option.none<OrchestrationV2ThreadDetailSnapshot>()),
+              Effect.as(Option.none<ExecutionThreadDetailSnapshot>()),
             ),
           ),
         )
-      : Option.none<OrchestrationV2ThreadDetailSnapshot>();
+      : Option.none<ExecutionThreadDetailSnapshot>();
   // Old bounded caches can omit a pending question's card; replay alone cannot restore it.
   const cached = Option.filter(
     loaded,
@@ -143,17 +143,17 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     };
     if (resumeCache?.owner === owner) resumeCache.snapshot = committed;
   });
-  const persistence = yield* Queue.sliding<OrchestrationV2ThreadDetailSnapshot>(1);
+  const persistence = yield* Queue.sliding<ExecutionThreadDetailSnapshot>(1);
   let queuedSnapshot = Option.getOrUndefined(cached);
   let savedSnapshot = queuedSnapshot;
-  const queuePersist = (snapshot: OrchestrationV2ThreadDetailSnapshot) =>
+  const queuePersist = (snapshot: ExecutionThreadDetailSnapshot) =>
     Effect.suspend(() => {
       queuedSnapshot = snapshot;
       return Queue.offer(persistence, snapshot);
     });
 
   const persist = Effect.fn("EnvironmentThreadState.persist")(function* (
-    snapshot: OrchestrationV2ThreadDetailSnapshot,
+    snapshot: ExecutionThreadDetailSnapshot,
   ) {
     if (resumeCache !== undefined && resumeCache.owner !== owner) return;
     if (committed.state.status === "deleted") return;
@@ -257,8 +257,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     );
 
   const setThread = Effect.fn("EnvironmentThreadState.setThread")(function* (
-    thread: OrchestrationV2ThreadProjection,
-    snapshot?: OrchestrationV2ThreadDetailSnapshot,
+    thread: ExecutionThreadProjection,
+    snapshot?: ExecutionThreadDetailSnapshot,
   ) {
     const waiting = yield* Ref.get(awaitingCompletion);
     // Atomic with concurrent history meta updates: never get-then-set the whole
@@ -321,10 +321,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     );
   });
 
-  type SequencedItem = Extract<
-    OrchestrationV2ThreadStreamItem,
-    { kind: "event" | "unknown-event" }
-  >;
+  type SequencedItem = Extract<ExecutionThreadStreamItem, { kind: "event" | "unknown-event" }>;
   // Per-batch streaming spans add trace volume without a useful timing boundary.
   const applyEventsLocked = Effect.fnUntraced(function* (
     items: ReadonlyArray<SequencedItem>,
@@ -367,10 +364,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       state,
       (
         current,
-      ): readonly [
-        "delete" | OrchestrationV2ThreadDetailSnapshot | null,
-        EnvironmentThreadState,
-      ] => {
+      ): readonly ["delete" | ExecutionThreadDetailSnapshot | null, EnvironmentThreadState] => {
         const { history } = current;
         const projection = Option.getOrNull(current.data);
         const initial = threadStreamWindow(projection, current.sequence, history);
@@ -422,7 +416,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
   const forceSnapshot = yield* Ref.make(false);
   const applyItemLocked = Effect.fn("EnvironmentThreadState.applyItemLocked")(function* (
-    item: Exclude<OrchestrationV2ThreadStreamItem, SequencedItem>,
+    item: Exclude<ExecutionThreadStreamItem, SequencedItem>,
   ) {
     if (item.kind === "synchronized") {
       yield* Ref.set(awaitingCompletion, false);
@@ -445,7 +439,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   // A new attempt drops the previous attempt's held and late items (unapplied, so its cursor
   // replays them). Both run under applyLock: each batch lands wholly before or after an attempt.
   const streamAttempt: { current: unknown } = { current: undefined };
-  let catchUp: OrchestrationV2ThreadStreamItem[] = [];
+  let catchUp: ExecutionThreadStreamItem[] = [];
   const startAttempt = applyLock.withPermits(1)(
     Effect.sync(() => {
       streamAttempt.current = undefined;
@@ -454,7 +448,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   );
   // Keep this per-batch streaming path untraced for the same reason as applyEventsLocked.
   const receiveItems = Effect.fnUntraced(function* (
-    received: ReadonlyArray<readonly [input: unknown, item: OrchestrationV2ThreadStreamItem]>,
+    received: ReadonlyArray<readonly [input: unknown, item: ExecutionThreadStreamItem]>,
   ) {
     yield* applyLock.withPermits(1)(
       Effect.gen(function* () {

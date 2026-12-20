@@ -5,10 +5,10 @@ import {
 } from "@exodus/contracts/protocol/projection";
 import { CommandId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  isKnownOrchestrationV2EventType,
-  OrchestrationV2DomainEventJson,
-  OrchestrationV2StoredEvent,
-  type OrchestrationV2DomainEvent,
+  isKnownExecutionEventType,
+  ExecutionDomainEventJson,
+  ExecutionStoredEvent,
+  type ExecutionDomainEvent,
 } from "@exodus/contracts/execution";
 import { StoredProjectIcon } from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
@@ -50,8 +50,8 @@ export class OrchestrationEventStore extends Context.Service<
     readonly appendAgentEvents: (input: {
       readonly actorKind?: "server" | "provider";
       readonly commandId?: CommandId;
-      readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
-    }) => Effect.Effect<ReadonlyArray<OrchestrationV2StoredEvent>, OrchestrationEventStoreError>;
+      readonly events: ReadonlyArray<ExecutionDomainEvent>;
+    }) => Effect.Effect<ReadonlyArray<ExecutionStoredEvent>, OrchestrationEventStoreError>;
 
     /** Unknown event types fail unless skipUnknownEventTypes logs and drops them; only client replay may opt in. */
     readonly readAgentEvents: (input?: {
@@ -59,10 +59,10 @@ export class OrchestrationEventStore extends Context.Service<
       readonly throughSequence?: number;
       readonly threadId?: ThreadId;
       readonly commandId?: CommandId;
-      readonly eventType?: OrchestrationV2DomainEvent["type"];
+      readonly eventType?: ExecutionDomainEvent["type"];
       readonly limit?: number;
       readonly skipUnknownEventTypes?: boolean;
-    }) => Stream.Stream<OrchestrationV2StoredEvent, OrchestrationEventStoreError>;
+    }) => Stream.Stream<ExecutionStoredEvent, OrchestrationEventStoreError>;
 
     readonly getAgentReplayStats: (input: {
       readonly threadId: ThreadId;
@@ -164,13 +164,13 @@ interface ApplicationEventRow {
   readonly correlation_id: string | null;
 }
 
-const decodeV2EventJson = Schema.decodeUnknownEffect(OrchestrationV2DomainEventJson);
-const encodeV2EventJson = Schema.encodeEffect(OrchestrationV2DomainEventJson);
-const decodeV2StoredEvent = Schema.decodeUnknownEffect(OrchestrationV2StoredEvent);
+const decodeV2EventJson = Schema.decodeUnknownEffect(ExecutionDomainEventJson);
+const encodeV2EventJson = Schema.encodeEffect(ExecutionDomainEventJson);
+const decodeV2StoredEvent = Schema.decodeUnknownEffect(ExecutionStoredEvent);
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
-function metadataForV2Event(event: OrchestrationV2DomainEvent): Record<string, unknown> {
+function metadataForV2Event(event: ExecutionDomainEvent): Record<string, unknown> {
   return {
     ...(event.runId === undefined ? {} : { runId: event.runId }),
     ...(event.nodeId === undefined ? {} : { nodeId: event.nodeId }),
@@ -239,7 +239,7 @@ const keepReplayRow = (row: ApplicationEventRow, skipUnknownEventTypes?: boolean
   skipUnknownEventTypes !== true ||
   (row.aggregate_kind === "project"
     ? isKnownProjectEventType(row.event_type)
-    : isKnownOrchestrationV2EventType(row.event_type))
+    : isKnownExecutionEventType(row.event_type))
     ? Effect.succeed(true)
     : Effect.logWarning("Skipping an application event row with an unknown event type", {
         aggregateKind: row.aggregate_kind,
@@ -345,7 +345,7 @@ const makeEventStore = Effect.gen(function* () {
     readonly throughSequence?: number;
     readonly threadId?: ThreadId;
     readonly commandId?: CommandId;
-    readonly eventType?: OrchestrationV2DomainEvent["type"];
+    readonly eventType?: ExecutionDomainEvent["type"];
     readonly onlyAgentEvents?: boolean;
     readonly limit: number;
   }) =>

@@ -7,10 +7,10 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationProjectShell } from "@exodus/contracts/workspace";
 import type {
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2ShellSnapshot,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadShell,
+  ExecutionProjectedTurnItem,
+  ExecutionShellSnapshot,
+  ExecutionThreadProjection,
+  ExecutionThreadShell,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
@@ -30,7 +30,7 @@ export const v2Project: OrchestrationProjectShell = {
   updatedAt: "2026-06-20T00:00:00.000Z",
 };
 
-export const v2ThreadShell: OrchestrationV2ThreadShell = {
+export const v2ThreadShell: ExecutionThreadShell = {
   id: v2ThreadId,
   projectId: v2ProjectId,
   title: "Thread",
@@ -62,7 +62,7 @@ export const v2ThreadShell: OrchestrationV2ThreadShell = {
   deletedAt: null,
 };
 
-export const v2Projection: OrchestrationV2ThreadProjection = {
+export const v2Projection: ExecutionThreadProjection = {
   thread: {
     id: v2ThreadShell.id,
     projectId: v2ThreadShell.projectId,
@@ -105,7 +105,7 @@ export const v2Projection: OrchestrationV2ThreadProjection = {
 };
 
 /** A completed user message row of `v2ThreadId`, identified by its text. */
-export function v2MessageRow(text: string, ordinal: number): OrchestrationV2ProjectedTurnItem {
+export function v2MessageRow(text: string, ordinal: number): ExecutionProjectedTurnItem {
   const itemId = TurnItemId.make(text);
   return {
     position: 0,
@@ -138,7 +138,7 @@ export function v2MessageRow(text: string, ordinal: number): OrchestrationV2Proj
   };
 }
 
-export const v2ShellSnapshot: OrchestrationV2ShellSnapshot = {
+export const v2ShellSnapshot: ExecutionShellSnapshot = {
   schemaVersion: 1,
   snapshotSequence: 0,
   projects: [v2Project],

@@ -1,7 +1,4 @@
-import type {
-  OrchestrationV2GetTurnItemInput,
-  OrchestrationV2TurnItem,
-} from "@exodus/contracts/execution";
+import type { ExecutionGetTurnItemInput, ExecutionTurnItem } from "@exodus/contracts/execution";
 import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 
 export type ToolTraceStatus = "running" | "done" | "error";
@@ -36,7 +33,7 @@ export interface ToolTraceStep {
   readonly monoOutput?: string;
   /** An empty array is a decoded result with no history entries. */
   readonly historyCitations?: readonly HistoryTraceCitation[] | undefined;
-  readonly detailRequest?: OrchestrationV2GetTurnItemInput;
+  readonly detailRequest?: ExecutionGetTurnItemInput;
   readonly onOpenHistoryLink?: ((target: HistoryLinkTarget) => void) | undefined;
   readonly status?: ToolTraceStatus;
   /** Preserve distinctions the coarse visibility state intentionally groups together. */
@@ -46,7 +43,7 @@ export interface ToolTraceStep {
 }
 
 export type ExecutionTraceTurnItem = Extract<
-  OrchestrationV2TurnItem,
+  ExecutionTurnItem,
   {
     readonly type:
       | "reasoning"
@@ -62,7 +59,7 @@ export type ExecutionTraceTurnItem = Extract<
 >;
 
 export interface TraceDiffTarget {
-  readonly item: OrchestrationV2TurnItem;
+  readonly item: ExecutionTurnItem;
   readonly path?: string | undefined;
 }
 

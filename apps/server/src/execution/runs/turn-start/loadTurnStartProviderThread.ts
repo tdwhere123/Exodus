@@ -1,6 +1,6 @@
 import {
   latestProviderTurnForAttempt,
-  type OrchestrationV2ProviderThread,
+  type ExecutionProviderThread,
 } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import { canForkBusySourceNatively } from "../../policy/CommandPolicy.ts";
@@ -85,7 +85,7 @@ type NativeForkFallback = {
 
 const loadFromProvider = Effect.fn("ProviderTurnStartService.loadFromProvider")(function* (
   ctx: TurnStartLoadArgs,
-  load: Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterV2Error>,
+  load: Effect.Effect<ExecutionProviderThread, ProviderAdapterV2Error>,
 ) {
   const loaded = yield* Effect.result(load);
   if (loaded._tag === "Success") return loaded.success;
@@ -318,7 +318,7 @@ const ensureFreshNativeThread = Effect.fnUntraced(function* (ctx: TurnStartLoadA
 
 type ResumeRecover = {
   readonly resumed:
-    | { readonly _tag: "Success"; readonly success: OrchestrationV2ProviderThread }
+    | { readonly _tag: "Success"; readonly success: ExecutionProviderThread }
     | { readonly _tag: "Failure"; readonly failure: ProviderAdapterV2Error };
   readonly uncertainDelivery: boolean;
   readonly nativeSessionLacksKeptTurns: boolean;
@@ -332,7 +332,7 @@ const tryResumeProviderThread = Effect.fnUntraced(function* (ctx: TurnStartLoadA
       handoff.delivery?.status === "pending",
   );
   // A fresh session would orphan background work still running on the native thread.
-  const hasPendingWork = (thread: OrchestrationV2ProviderThread) =>
+  const hasPendingWork = (thread: ExecutionProviderThread) =>
     ctx.session.hasPendingBackgroundWorkForThread?.(thread, { includeSubagents: true }) ??
     ctx.session.hasPendingBackgroundWork ??
     Effect.succeed(false);
@@ -492,7 +492,7 @@ const replaceBrokenNativeSession = Effect.fnUntraced(function* (
 
 const persistRecoveryHandoff = Effect.fnUntraced(function* (
   ctx: TurnStartLoadArgs,
-  replacement: OrchestrationV2ProviderThread,
+  replacement: ExecutionProviderThread,
 ) {
   const { handoff, transferId, createdAt } = yield* ctx.recoveryHandoff;
   const previousRun = ctx.projection.runs.findLast(

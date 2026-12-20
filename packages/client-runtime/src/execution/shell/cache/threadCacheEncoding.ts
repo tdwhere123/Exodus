@@ -1,8 +1,8 @@
-import { OrchestrationV2ThreadProjectionJson } from "@exodus/contracts/execution";
+import { ExecutionThreadProjectionJson } from "@exodus/contracts/execution";
 import {
   omitLocalVisibleTurnItems,
   restoreLocalVisibleTurnItems,
-} from "@exodus/shared/orchestrationV2BoundedSnapshot";
+} from "@exodus/shared/executionBoundedSnapshot";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -48,7 +48,7 @@ const decodeCompatible = Schema.decodeUnknownEffect(
 );
 
 const EncodedRows = Schema.Array(Schema.Unknown);
-const ProjectionWithEncodedRows = OrchestrationV2ThreadProjectionJson.mapFields((fields) => ({
+const ProjectionWithEncodedRows = ExecutionThreadProjectionJson.mapFields((fields) => ({
   ...fields,
   turnItems: EncodedRows,
   visibleTurnItems: EncodedRows,
@@ -75,11 +75,9 @@ const encodeCompactEnvelope = Schema.encodeEffect(
     })),
   ),
 );
-const encodeTurnItemChunk = Schema.encodeEffect(
-  OrchestrationV2ThreadProjectionJson.fields.turnItems,
-);
+const encodeTurnItemChunk = Schema.encodeEffect(ExecutionThreadProjectionJson.fields.turnItems);
 const encodeVisibleRowChunk = Schema.encodeEffect(
-  OrchestrationV2ThreadProjectionJson.fields.visibleTurnItems,
+  ExecutionThreadProjectionJson.fields.visibleTurnItems,
 );
 
 type StoredThread = Pick<

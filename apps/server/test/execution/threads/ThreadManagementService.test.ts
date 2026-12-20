@@ -19,10 +19,10 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2Command,
-  OrchestrationV2Run,
-  OrchestrationV2StoredEvent,
-  OrchestrationV2ThreadProjection,
+  ExecutionCommand,
+  ExecutionRun,
+  ExecutionStoredEvent,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import * as Deferred from "effect/Deferred";
 import * as DateTime from "effect/DateTime";
@@ -51,7 +51,7 @@ import {
 } from "../../../src/workspace/files/leases/restoreMissingWorktree.ts";
 
 it("stamps authoritative provenance on commands that create threads or messages", () => {
-  const command: OrchestrationV2Command = {
+  const command: ExecutionCommand = {
     type: "thread.create",
     createdBy: "agent",
     creationSource: "mcp",
@@ -133,7 +133,7 @@ it.effect(
             return {
               thread: { id, projectId, deletedAt: null },
               runs: [],
-            } as unknown as OrchestrationV2ThreadProjection;
+            } as unknown as ExecutionThreadProjection;
           }),
         getThreadShell: (id, options) =>
           Effect.sync(() => {
@@ -259,7 +259,7 @@ const layerDispatchChokepointTest =
                     model: "test",
                   },
                 },
-              } as unknown as OrchestrationV2ThreadProjection),
+              } as unknown as ExecutionThreadProjection),
           }),
         ),
       ),
@@ -425,7 +425,7 @@ it.effect.each([
                 : [],
               messages: [],
               turnItems: [],
-            } as unknown as OrchestrationV2ThreadProjection),
+            } as unknown as ExecutionThreadProjection),
         }),
       ),
     ),
@@ -466,15 +466,15 @@ it.effect("waitForThread follows a restart continuation instead of the cut run",
     const continuationId = RunId.make("run:thread-management:wait-restart:2");
     const subscribed = yield* Deferred.make<void>();
     let observedWatermark = false;
-    const events = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
+    const events = yield* Queue.unbounded<ExecutionStoredEvent>();
     let runs: Array<{
       id: RunId;
-      status: OrchestrationV2Run["status"];
+      status: ExecutionRun["status"];
       restartContinuationOfRunId?: RunId;
     }> = [{ id: runId, status: "cancelled" }];
     let pending = true;
     const stored = (sequence: number, event: object) =>
-      ({ sequence, event: { threadId, ...event } }) as unknown as OrchestrationV2StoredEvent;
+      ({ sequence, event: { threadId, ...event } }) as unknown as ExecutionStoredEvent;
     const layerTest = ThreadManagementService.layer.pipe(
       Layer.provide(
         Layer.merge(
@@ -508,7 +508,7 @@ it.effect("waitForThread follows a restart continuation instead of the cut run",
                   return {
                     thread: { id: threadId, projectId, deletedAt: null },
                     runs,
-                  } as unknown as OrchestrationV2ThreadProjection;
+                  } as unknown as ExecutionThreadProjection;
                 }),
             }),
           ),
@@ -569,7 +569,7 @@ it.effect("waitForDelegatedTask on the production layer returns when a stored ev
     const taskId = NodeId.make("node:thread-management:wait-delegated-task");
     const subscribed = yield* Deferred.make<void>();
     let observedWatermark = false;
-    const events = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
+    const events = yield* Queue.unbounded<ExecutionStoredEvent>();
     let task = {
       id: taskId,
       threadId: parentThreadId,
@@ -607,7 +607,7 @@ it.effect("waitForDelegatedTask on the production layer returns when a stored ev
                   return {
                     thread: { id: parentThreadId, projectId, deletedAt: null },
                     subagents: [task],
-                  } as unknown as OrchestrationV2ThreadProjection;
+                  } as unknown as ExecutionThreadProjection;
                 }),
             }),
           ),
@@ -652,7 +652,7 @@ it.effect("waitForDelegatedTask on the production layer returns when a stored ev
         threadId: parentThreadId,
         payload: { id: taskId, status: "completed" },
       },
-    } as unknown as OrchestrationV2StoredEvent);
+    } as unknown as ExecutionStoredEvent);
     const result = yield* Fiber.join(fiber);
     expect(result.timedOut).toBe(false);
     expect(result.view?.task.status).toBe("completed");
@@ -667,21 +667,21 @@ it.effect("waitForThread can wait past an ended run for the thread's delegated w
     const runId = RunId.make("run:thread-management:wait-delegated");
     const wakeRunId = RunId.make("run:thread-management:wait-delegated:wake");
     const subscribed = yield* Deferred.make<void>();
-    const events = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
+    const events = yield* Queue.unbounded<ExecutionStoredEvent>();
     const at = (seconds: number) => DateTime.makeUnsafe(seconds * 1_000);
-    const run = (id: RunId, ordinal: number, status: OrchestrationV2Run["status"], end: number) =>
+    const run = (id: RunId, ordinal: number, status: ExecutionRun["status"], end: number) =>
       ({
         id,
         ordinal,
         status,
         startedAt: at(end - 1),
         completedAt: status === "running" ? null : at(end),
-      }) as unknown as OrchestrationV2Run;
+      }) as unknown as ExecutionRun;
     // The run ended, but a task it delegated still runs and will wake the thread.
     let runs = [run(runId, 1, "completed", 1)];
     let subagents = [{ status: "running" }];
     const stored = (sequence: number, event: object) =>
-      ({ sequence, event: { threadId, ...event } }) as unknown as OrchestrationV2StoredEvent;
+      ({ sequence, event: { threadId, ...event } }) as unknown as ExecutionStoredEvent;
     const layerTest = ThreadManagementService.layer.pipe(
       Layer.provide(
         Layer.merge(
@@ -711,7 +711,7 @@ it.effect("waitForThread can wait past an ended run for the thread's delegated w
                       messages: [],
                       subagents,
                       providerThreads: [],
-                    }) as unknown as OrchestrationV2ThreadProjection,
+                    }) as unknown as ExecutionThreadProjection,
                 ),
             }),
           ),
@@ -775,15 +775,15 @@ it.effect(
       const runId = RunId.make("run:thread-management:owed");
       const wakeRunId = RunId.make("run:thread-management:owed:wake");
       const subscribed = yield* Deferred.make<void>();
-      const events = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
+      const events = yield* Queue.unbounded<ExecutionStoredEvent>();
       const outputSchema = { type: "object", required: ["head"] };
       const run = (id: RunId, ordinal: number, fields: object) =>
-        ({ id, ordinal, ...fields }) as unknown as OrchestrationV2Run;
+        ({ id, ordinal, ...fields }) as unknown as ExecutionRun;
       // The agent ended its turn to wait for something, without the result it was asked for.
       let runs = [run(runId, 1, { status: "completed", outputSchema })];
       const submitted: Array<unknown> = [];
       const stored = (sequence: number, event: object) =>
-        ({ sequence, event: { threadId, ...event } }) as unknown as OrchestrationV2StoredEvent;
+        ({ sequence, event: { threadId, ...event } }) as unknown as ExecutionStoredEvent;
       const layerTest = ThreadManagementService.layer.pipe(
         Layer.provide(
           Layer.merge(
@@ -813,7 +813,7 @@ it.effect(
                       ({
                         thread: { id: threadId, projectId, deletedAt: null },
                         runs,
-                      }) as unknown as OrchestrationV2ThreadProjection,
+                      }) as unknown as ExecutionThreadProjection,
                   ),
               }),
             ),
@@ -901,7 +901,7 @@ it.effect("waitForThread settles delegated work on a thread rolled back past its
       status: "rolled_back",
       startedAt: DateTime.makeUnsafe(0),
       completedAt: DateTime.makeUnsafe(1_000),
-    } as unknown as OrchestrationV2Run;
+    } as unknown as ExecutionRun;
     const layerTest = ThreadManagementService.layer.pipe(
       Layer.provide(
         Layer.merge(
@@ -929,7 +929,7 @@ it.effect("waitForThread settles delegated work on a thread rolled back past its
                   messages: [],
                   subagents: [],
                   providerThreads: [],
-                } as unknown as OrchestrationV2ThreadProjection),
+                } as unknown as ExecutionThreadProjection),
             }),
           ),
           Layer.mock(EventSink.EventSinkV2)({
@@ -996,7 +996,7 @@ it.effect("waitForThread waits for output only from a run that was asked for one
                     { id: askedRunId, status: "completed", outputSchema: { type: "object" } },
                     { id: plainRunId, status: "completed" },
                   ],
-                } as unknown as OrchestrationV2ThreadProjection),
+                } as unknown as ExecutionThreadProjection),
             }),
           ),
           Layer.mock(EventSink.EventSinkV2)({
@@ -1052,7 +1052,7 @@ it.effect.each([
     const runId = RunId.make("run:thread-management:settle-after-run");
     const followUpId = RunId.make(`${runId}:follow-up`);
     const subscribed = yield* Deferred.make<void>();
-    const events = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
+    const events = yield* Queue.unbounded<ExecutionStoredEvent>();
     const replayRejected = yield* Deferred.make<void>();
     let sequence = 0;
     let sequenceReads = 0;
@@ -1061,7 +1061,7 @@ it.effect.each([
     const nextRun = {
       id: followUpId,
       ordinal: 2,
-      status: "running" as OrchestrationV2Run["status"],
+      status: "running" as ExecutionRun["status"],
       userMessageId: MessageId.make("follow-up"),
       startedAt: followUp === "stopped-delegated" ? "2026-01-01T00:00:00.000Z" : null,
     };
@@ -1147,7 +1147,7 @@ it.effect.each([
                           (filter?.messageRoles === undefined ||
                             filter.messageRoles.includes(message.role)),
                       ),
-                    }) as unknown as OrchestrationV2ThreadProjection,
+                    }) as unknown as ExecutionThreadProjection,
                 ),
             }),
           ),
@@ -1188,7 +1188,7 @@ it.effect.each([
       yield* Queue.offer(events, {
         sequence: 1,
         event: { type: "run.updated", threadId, payload: nextRun },
-      } as unknown as OrchestrationV2StoredEvent);
+      } as unknown as ExecutionStoredEvent);
     }
     if (followUp === "replayed-notification") {
       yield* Deferred.await(replayRejected);
@@ -1197,7 +1197,7 @@ it.effect.each([
       yield* Queue.offer(events, {
         sequence,
         event: { type: "run.updated", threadId, payload: nextRun },
-      } as unknown as OrchestrationV2StoredEvent);
+      } as unknown as ExecutionStoredEvent);
     }
     yield* Fiber.join(fiber);
     expect(dispatched).toEqual(settles ? ["thread.settle"] : []);

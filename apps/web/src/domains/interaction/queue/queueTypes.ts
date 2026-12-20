@@ -1,6 +1,6 @@
 import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
 import type { MainHeldQueueDisposition } from "@exodus/contracts/conversation";
-import type { OrchestrationV2Command } from "@exodus/contracts/execution";
+import type { ExecutionCommand } from "@exodus/contracts/execution";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type {
   BotId,
@@ -57,7 +57,7 @@ export interface QueueReorderTarget {
 }
 
 export type OrchestrationQueueCommand = Extract<
-  OrchestrationV2Command,
+  ExecutionCommand,
   {
     readonly type: "queued-run.edit" | "queued-run.cancel" | "queued-message.promote-to-steer";
   }

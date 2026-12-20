@@ -1,9 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { ThreadTurnSubagents } from "@exodus/client-runtime/execution";
-import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2Subagent,
-} from "@exodus/contracts/execution";
+import { isExecutionWorkActive, type ExecutionSubagent } from "@exodus/contracts/execution";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { deriveSubagentElapsedMs } from "@exodus/shared/orchestrationTiming";
 import { formatDuration } from "@exodus/shared/orchestrationTimingCopy";
@@ -114,7 +111,7 @@ export function ThreadAgentsSheet({ route }: StaticScreenProps<AgentsTarget>) {
 
 function AgentRow(props: {
   readonly environmentId: EnvironmentId;
-  readonly subagent: OrchestrationV2Subagent;
+  readonly subagent: ExecutionSubagent;
   readonly tickSeconds: boolean;
   readonly onOpen: (child: SubagentThreadTarget, title: string | null) => void;
 }) {
@@ -174,7 +171,7 @@ function AgentRow(props: {
 }
 
 function AgentElapsed(props: {
-  readonly subagent: OrchestrationV2Subagent;
+  readonly subagent: ExecutionSubagent;
   readonly tickSeconds: boolean;
 }) {
   const elapsed = useSubagentElapsed(props.subagent, props.tickSeconds);
@@ -184,10 +181,10 @@ function AgentElapsed(props: {
 }
 
 function useSubagentElapsed(
-  subagent: Pick<OrchestrationV2Subagent, "status" | "startedAt" | "completedAt">,
+  subagent: Pick<ExecutionSubagent, "status" | "startedAt" | "completedAt">,
   tickSeconds: boolean,
 ): string | null {
-  const running = isOrchestrationV2WorkActive(subagent.status);
+  const running = isExecutionWorkActive(subagent.status);
   const nowMs = useVisibleSecondClock(tickSeconds && running);
   const messages = useMessages();
   const elapsedMs = deriveSubagentElapsedMs(

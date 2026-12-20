@@ -1,4 +1,4 @@
-import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -10,7 +10,7 @@ import {
 
 /** Supply an already-committed tail to reactor tests; SQLite contracts are covered by EventSink tests. */
 export const layerLiveDomainEventFixture = (
-  events: Stream.Stream<OrchestrationV2DomainEvent, EventSinkV2Error>,
+  events: Stream.Stream<ExecutionDomainEvent, EventSinkV2Error>,
 ) =>
   Layer.mock(EventSinkV2)({
     latestSequence: () => Effect.succeed(0),

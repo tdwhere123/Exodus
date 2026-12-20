@@ -8,7 +8,7 @@ globalThis.seedStaleThreadCommand = async function ({ environmentId, threadId, i
     const response = await fetch(
       `/api/orchestration/threads/${encodeURIComponent(threadId)}/${path}`,
       {
-        headers: { "x-t3-orchestration-protocol": "4" },
+        headers: { "x-t3-orchestration-protocol": "5" },
       },
     );
     if (!response.ok) throw new Error(`Thread fetch failed: ${response.status}`);

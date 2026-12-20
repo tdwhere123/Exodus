@@ -27,7 +27,7 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import { ExecutionThreadShell } from "@exodus/contracts/execution";
 import type { MenuAction } from "@react-native-menu/menu";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -52,7 +52,7 @@ import {
 } from "./threadListV2";
 
 const environmentId = EnvironmentId.make("environment-1");
-const decodeThreadShell = Schema.decodeUnknownSync(OrchestrationV2ThreadShell);
+const decodeThreadShell = Schema.decodeUnknownSync(ExecutionThreadShell);
 
 function makeThread(
   input: Partial<EnvironmentThreadShell> & Pick<EnvironmentThreadShell, "id" | "title">,

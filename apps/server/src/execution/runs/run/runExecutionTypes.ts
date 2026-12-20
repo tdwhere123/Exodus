@@ -1,13 +1,13 @@
 import type {
   ModelSelection,
-  OrchestrationV2AppThread,
-  OrchestrationV2CheckpointScope,
-  OrchestrationV2ContextHandoff,
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
-  OrchestrationV2TurnItem,
+  ExecutionAppThread,
+  ExecutionCheckpointScope,
+  ExecutionContextHandoff,
+  ExecutionNode,
+  ExecutionProviderThread,
+  ExecutionRun,
+  ExecutionRunAttempt,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import {
   CommandId,
@@ -65,17 +65,17 @@ export type RunExecutionServiceV2Error = typeof RunExecutionServiceV2Error.Type;
 
 export interface RunExecutionServiceV2StartRootRunInput {
   readonly commandId: CommandId;
-  readonly appThread: OrchestrationV2AppThread;
+  readonly appThread: ExecutionAppThread;
   readonly providerSessionId: ProviderSessionId;
   readonly session: Pick<
     ProviderAdapterV2SessionRuntime,
     "driver" | "events" | "subscribeEvents" | "interruptTurn" | "hasPendingBackgroundWorkForThread"
   >;
-  readonly run: OrchestrationV2Run;
-  readonly rootNode: OrchestrationV2ExecutionNode;
-  readonly checkpointScope: OrchestrationV2CheckpointScope;
-  readonly providerThread: OrchestrationV2ProviderThread;
-  readonly attempt: OrchestrationV2RunAttempt;
+  readonly run: ExecutionRun;
+  readonly rootNode: ExecutionNode;
+  readonly checkpointScope: ExecutionCheckpointScope;
+  readonly providerThread: ExecutionProviderThread;
+  readonly attempt: ExecutionRunAttempt;
   /** Waits for a baseline started with `forkBaseline`; without it the run captures one itself. */
   readonly baseline?: Effect.Effect<void>;
   readonly providerTurnOrdinal: number;
@@ -91,7 +91,7 @@ export interface RunExecutionServiceV2StartRootRunInput {
   readonly hasWorkspaceMoved?: () => Effect.Effect<boolean, never>;
   /** Restores inline context handoffs if the provider drops this turn's prompt before persisting it. */
   readonly loadDroppedInlineHandoffs?: () => Effect.Effect<
-    ReadonlyArray<OrchestrationV2ContextHandoff>,
+    ReadonlyArray<ExecutionContextHandoff>,
     never
   >;
   /**
@@ -101,7 +101,7 @@ export interface RunExecutionServiceV2StartRootRunInput {
   readonly loadUnsettledWork?: (
     threadId: ThreadId,
   ) => Effect.Effect<
-    { readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem> },
+    { readonly turnItems: ReadonlyArray<ExecutionTurnItem> },
     ProjectionStoreV2Error
   >;
   readonly message: ProviderAdapterV2TurnMessage;

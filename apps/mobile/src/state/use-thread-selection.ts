@@ -2,10 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useRoute, type RouteProp } from "@react-navigation/native";
 import { useState } from "react";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadShell,
-} from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection, ExecutionThreadShell } from "@exodus/contracts/execution";
 import type { ScopedProjectRef, ScopedThreadRef } from "@exodus/contracts/host";
 import {
   presentThreadShell,
@@ -41,8 +38,8 @@ function firstRouteParam(value: string | string[] | undefined): string | null {
 }
 
 function latestUserMessageAt(
-  projection: OrchestrationV2ThreadProjection,
-): OrchestrationV2ThreadShell["latestUserMessageAt"] {
+  projection: ExecutionThreadProjection,
+): ExecutionThreadShell["latestUserMessageAt"] {
   for (let index = projection.messages.length - 1; index >= 0; index -= 1) {
     const message = projection.messages[index];
     if (message?.role === "user") {
@@ -55,7 +52,7 @@ function latestUserMessageAt(
 
 function threadDetailToShell(
   environmentId: EnvironmentId,
-  projection: OrchestrationV2ThreadProjection,
+  projection: ExecutionThreadProjection,
 ): EnvironmentThreadShell {
   const thread = projection.thread;
   const latestRun = deriveLatestThreadRun(projection);

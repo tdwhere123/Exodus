@@ -2,15 +2,15 @@ import { NodeId, RunId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  createOrchestrationV2TurnItemVisibility,
-  isOrchestrationV2TurnItemVisible,
-} from "../../../src/orchestration/v2/orchestrationV2Timeline.ts";
+  createExecutionTurnItemVisibility,
+  isExecutionTurnItemVisible,
+} from "../../src/execution/executionTimeline.ts";
 
 const runId = RunId.make("run:timeline-visibility");
 const nodeId = NodeId.make("node:timeline-visibility");
 const otherRunId = RunId.make("run:timeline-visibility:other");
 const otherNodeId = NodeId.make("node:timeline-visibility:other");
-type VisibilityInput = Parameters<typeof createOrchestrationV2TurnItemVisibility>[0];
+type VisibilityInput = Parameters<typeof createExecutionTurnItemVisibility>[0];
 
 const ordinaryStatuses = [
   "preparing",
@@ -23,11 +23,11 @@ const ordinaryStatuses = [
 ] as const;
 
 describe.each([
-  ["point", isOrchestrationV2TurnItemVisible],
+  ["point", isExecutionTurnItemVisible],
   [
     "indexed",
-    (input: Parameters<typeof isOrchestrationV2TurnItemVisible>[0]) =>
-      createOrchestrationV2TurnItemVisibility(input)(input.item),
+    (input: Parameters<typeof isExecutionTurnItemVisible>[0]) =>
+      createExecutionTurnItemVisibility(input)(input.item),
   ],
 ] as const)("%s timeline visibility", (_, isVisible) => {
   it("hides unpaired interruption results from superseded attempts", () => {
@@ -246,7 +246,7 @@ describe("indexed timeline visibility", () => {
     ({ statuses, visible, ordinaryVisible }) => {
       const queued = { type: "user_message", inputIntent: "queued_turn", runId, nodeId } as const;
       const ordinary = { type: "assistant_message", runId, nodeId } as const;
-      const isVisible = createOrchestrationV2TurnItemVisibility({
+      const isVisible = createExecutionTurnItemVisibility({
         runs: statuses.map((status) => ({ id: runId, status })),
         attempts: [],
         items: [queued, ordinary],
@@ -271,16 +271,16 @@ describe("indexed timeline visibility", () => {
     const runs = Object.freeze([Object.freeze({ id: runId, status: "running" } as const)]);
     const input = Object.freeze({ runs, attempts, items });
     const before = structuredClone(input);
-    const visible = items.filter(createOrchestrationV2TurnItemVisibility(input));
+    const visible = items.filter(createExecutionTurnItemVisibility(input));
     expect(visible).toEqual([queued]);
     expect(visible[0]).toBe(queued);
     expect(input).toEqual(before);
-    expect(
-      items.filter(createOrchestrationV2TurnItemVisibility({ ...input, attempts: [] })),
-    ).toEqual(items);
+    expect(items.filter(createExecutionTurnItemVisibility({ ...input, attempts: [] }))).toEqual(
+      items,
+    );
     expect(
       items.filter(
-        createOrchestrationV2TurnItemVisibility({
+        createExecutionTurnItemVisibility({
           ...input,
           runs: [{ id: runId, status: "cancelled" }],
         }),
@@ -288,7 +288,7 @@ describe("indexed timeline visibility", () => {
     ).toEqual([]);
     expect(
       items.filter(
-        createOrchestrationV2TurnItemVisibility({
+        createExecutionTurnItemVisibility({
           ...input,
           items: [...items, { type: "run_interrupt_request", runId, nodeId: null }],
         }),

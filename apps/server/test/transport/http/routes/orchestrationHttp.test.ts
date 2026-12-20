@@ -13,10 +13,10 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
 } from "@exodus/contracts/host";
 import {
-  OrchestrationV2AppThread,
-  OrchestrationV2Run,
-  OrchestrationV2TurnItem,
-  OrchestrationV2ThreadTranscript,
+  ExecutionAppThread,
+  ExecutionRun,
+  ExecutionTurnItem,
+  ExecutionThreadTranscript,
 } from "@exodus/contracts/execution";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@exodus/contracts/content";
 import { expect, it } from "@effect/vitest";
@@ -54,14 +54,12 @@ import {
 class TranscriptTestApi extends HttpApi.make("environment").add(
   EnvironmentHttpApi.groups.orchestration,
 ) {}
-const decodeTranscript = Schema.decodeUnknownEffect(
-  Schema.toCodecJson(OrchestrationV2ThreadTranscript),
-);
+const decodeTranscript = Schema.decodeUnknownEffect(Schema.toCodecJson(ExecutionThreadTranscript));
 
 const now = DateTime.makeUnsafe("2026-09-29T00:00:00.000Z");
 const environmentId = EnvironmentId.make("source-بيئة");
 const output = "Full tool output. ".repeat(4_000);
-const thread = Schema.decodeSync(OrchestrationV2AppThread)({
+const thread = Schema.decodeSync(ExecutionAppThread)({
   id: "source-thread",
   projectId: "source-project",
   title: "Source 界\nconversation",
@@ -84,7 +82,7 @@ const thread = Schema.decodeSync(OrchestrationV2AppThread)({
   lastVisitedAt: null,
   deletedAt: null,
 });
-const items = Schema.decodeUnknownSync(Schema.Array(OrchestrationV2TurnItem))(
+const items = Schema.decodeUnknownSync(Schema.Array(ExecutionTurnItem))(
   Array.from({ length: 200 }, (_, position) => ({
     id: `item-${position}`,
     threadId: "source-thread",
@@ -106,7 +104,7 @@ const items = Schema.decodeUnknownSync(Schema.Array(OrchestrationV2TurnItem))(
   })),
 );
 
-const rolledBackRun = Schema.decodeSync(OrchestrationV2Run)({
+const rolledBackRun = Schema.decodeSync(ExecutionRun)({
   id: "run:rolled-back",
   threadId: "source-thread",
   ordinal: 1,

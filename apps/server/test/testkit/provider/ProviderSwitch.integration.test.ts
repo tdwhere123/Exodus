@@ -19,18 +19,18 @@ import {
 import type { ChatAttachment } from "@exodus/contracts/content";
 import type {
   ModelSelection,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ProviderCapabilities,
-  OrchestrationV2ProviderSession,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ThreadProjection,
+  ExecutionDomainEvent,
+  ExecutionProviderCapabilities,
+  ExecutionProviderSession,
+  ExecutionProviderThread,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import {
   PiProviderCapabilitiesV2,
   canReuseCodexContextUsage,
   AcpProviderCapabilitiesV2,
 } from "../execution/testProviderCapabilities.ts";
-import { derivePendingBackgroundWork } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+import { derivePendingBackgroundWork } from "@exodus/shared/executionPendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -90,7 +90,7 @@ function unimplemented(driver: ProviderDriverKind, detail: string) {
 function makeTestAdapter(input: {
   readonly instanceId: ProviderInstanceId;
   readonly driver: ProviderDriverKind;
-  readonly capabilities: OrchestrationV2ProviderCapabilities;
+  readonly capabilities: ExecutionProviderCapabilities;
   readonly modelSelection: ModelSelection;
   readonly responseByRunOrdinal: Readonly<Record<number, string>>;
   readonly responseByThreadId?: Readonly<Record<string, Readonly<Record<number, string>>>>;
@@ -101,7 +101,7 @@ function makeTestAdapter(input: {
   readonly nativeThreadGeneration?: Ref.Ref<number>;
   readonly failResume?: boolean;
   readonly failResumeOnce?: Ref.Ref<boolean>;
-  readonly initialContextUsage?: OrchestrationV2ProviderThread["contextUsage"];
+  readonly initialContextUsage?: ExecutionProviderThread["contextUsage"];
   readonly getModelContextWindow?: (selection: ModelSelection) => number | undefined;
   readonly canReuseContextUsage?: ProviderAdapterV2SessionRuntime["canReuseContextUsage"];
   readonly contextUsageByRunOrdinal?: Readonly<
@@ -156,7 +156,7 @@ function makeTestAdapter(input: {
           );
         }
         const now = yield* DateTime.now;
-        const providerSession: OrchestrationV2ProviderSession = {
+        const providerSession: ExecutionProviderSession = {
           id: sessionInput.providerSessionId,
           driver: input.driver,
           providerInstanceId: input.instanceId,
@@ -231,7 +231,7 @@ function makeTestAdapter(input: {
                 forkedFrom: null,
                 createdAt,
                 updatedAt: createdAt,
-              } satisfies OrchestrationV2ProviderThread;
+              } satisfies ExecutionProviderThread;
             }),
           resumeThread: ({ providerThread }) =>
             Effect.gen(function* () {
@@ -436,7 +436,7 @@ const waitForIdle = Effect.fn("ProviderSwitchTest.waitForIdle")(function* (
 ) {
   const projectionReads = yield* ProjectionStoreV2;
   const eventSink = yield* EventSink.EventSinkV2;
-  const isIdle = (projection: OrchestrationV2ThreadProjection) =>
+  const isIdle = (projection: ExecutionThreadProjection) =>
     projection.runs.every(
       (run) => !["queued", "starting", "running", "waiting"].includes(run.status),
     );
@@ -1538,7 +1538,7 @@ describe("orchestration v2 provider switching", () => {
       }),
     );
   // Replacement bookkeeping is a full-thread summary handoff plus a resume-fallback transfer.
-  const replacementRecordsFor = (projection: OrchestrationV2ThreadProjection, runId: string) => [
+  const replacementRecordsFor = (projection: ExecutionThreadProjection, runId: string) => [
     ...projection.contextHandoffs.filter(
       (handoff) => handoff.targetRunId === runId && handoff.strategy === "full_thread_summary",
     ),
@@ -2179,7 +2179,7 @@ describe("orchestration v2 provider switching", () => {
               assert.notInclude(delivered, withheld, "the session holds it or it was rewound");
             }
             if (scenario.name === "an ACP rollback that starts a fresh agent session") {
-              const recoveries = (projection: OrchestrationV2ThreadProjection) =>
+              const recoveries = (projection: ExecutionThreadProjection) =>
                 projection.contextHandoffs.filter(
                   (handoff) => handoff.strategy === "full_thread_summary",
                 ).length;
@@ -2446,7 +2446,7 @@ describe("orchestration v2 provider switching", () => {
         const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ProjectionStoreV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        const awaitEvent = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
+        const awaitEvent = (predicate: (event: ExecutionDomainEvent) => boolean) =>
           liveCommittedEvents.pipe(
             Stream.filter(predicate),
             Stream.take(1),

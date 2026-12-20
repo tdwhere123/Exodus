@@ -15,7 +15,7 @@ import {
   ScheduledTaskId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ExecutionRun } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -55,7 +55,7 @@ const waitForQueuedRunStart = Effect.fn("QueueLifecycleTest.waitForQueuedRunStar
   );
 });
 
-it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
+it.layer(layerTest)("ExecutionLayerLive lifecycle - run queue", (it) => {
   it.effect.each([false, true])(
     "promotes only one queued run after each terminal run (notification: %s)",
     (automatic) =>
@@ -443,7 +443,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         });
       const startedRunIds = yield* Queue.unbounded<RunId>();
       // Run updates in commit order; the run-update listener handles them in this order too.
-      const runUpdates: Array<OrchestrationV2Run> = [];
+      const runUpdates: Array<ExecutionRun> = [];
       yield* eventSink
         .stream({
           threadId,
@@ -477,7 +477,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         key: string,
         status: "completed" | "failed",
         revision = "",
-        patch: Partial<OrchestrationV2Run> = {},
+        patch: Partial<ExecutionRun> = {},
       ) =>
         Effect.gen(function* () {
           const run = yield* runFor(key);

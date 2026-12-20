@@ -1,9 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import type {
-  OrchestrationV2DomainEvent,
-  ProviderReplayTranscript,
-} from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent, ProviderReplayTranscript } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -68,7 +65,7 @@ function transcriptEntriesThroughLabel(
   };
 }
 
-function isStreamingAssistantEvent(event: OrchestrationV2DomainEvent): boolean {
+function isStreamingAssistantEvent(event: ExecutionDomainEvent): boolean {
   switch (event.type) {
     case "node.updated":
       return event.payload.kind === "assistant_message" && event.payload.status === "running";

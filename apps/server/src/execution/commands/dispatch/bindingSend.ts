@@ -6,7 +6,7 @@ import {
 } from "../../kernel/BindingExecution.ts";
 import { isProjectionStoreThreadNotFoundError } from "../../projection/errors.ts";
 import { StrictNativeForkRequested } from "../thread/contextTransferState.ts";
-import type { OrchestrationV2ServerCommand } from "@exodus/contracts/execution";
+import type { ExecutionServerCommand } from "@exodus/contracts/execution";
 import { resolveProjectProviderInstanceEnabled } from "@exodus/contracts/host";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -21,8 +21,8 @@ import {
   type OrchestratorV2Error,
 } from "../../kernel/commandErrors.ts";
 
-type SendMessage = Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>;
-export type OpenThread = Extract<OrchestrationV2ServerCommand, { type: "thread.create" }>;
+type SendMessage = Extract<ExecutionServerCommand, { type: "message.dispatch" }>;
+export type OpenThread = Extract<ExecutionServerCommand, { type: "thread.create" }>;
 
 export class BindingSend extends Context.Service<
   BindingSend,
@@ -53,7 +53,7 @@ export const makeBindingSend = (
 export const prepareBindingOpen = Effect.fn("BindingSend.prepareOpen")(function* (
   store: Pick<ProjectionStoreV2["Service"], "findThread">,
   settings: Pick<ServerSettingsService["Service"], "getSettings">,
-  command: OrchestrationV2ServerCommand,
+  command: ExecutionServerCommand,
   opening: OpenThread | null | undefined,
 ) {
   const reject = (cause: string) =>
@@ -108,7 +108,7 @@ export function bindingPorts(
       command:
         | Parameters<BindingExecution["Service"]["dispatchBindingControl"]>[0]
         | Parameters<BindingExecution["Service"]["stopExecution"]>[0]
-        | Extract<OrchestrationV2ServerCommand, { type: "thread.fork" | "thread.create" }>,
+        | Extract<ExecutionServerCommand, { type: "thread.fork" | "thread.create" }>,
     ) => Effect.Effect<unknown, OrchestratorV2Error>;
     readonly requestDelegatedTask: (
       ...input: Parameters<BindingExecution["Service"]["delegateWorker"]>

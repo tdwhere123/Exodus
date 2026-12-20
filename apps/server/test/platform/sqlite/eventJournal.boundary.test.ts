@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { BotId, EventId, ProviderSessionId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent } from "@exodus/contracts/execution";
 import type { DomainEvent } from "@exodus/contracts/protocol/projection";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -34,7 +34,7 @@ const exodusEvent = (id: string): DomainEvent => ({
   },
 });
 
-const detached = (id: string, threadId: ThreadId): OrchestrationV2DomainEvent => ({
+const detached = (id: string, threadId: ThreadId): ExecutionDomainEvent => ({
   id: EventId.make(id),
   type: "provider-session.detached",
   threadId,

@@ -2,10 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeWS from "@effect/platform-node/NodeWS";
-import {
-  ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2ThreadShell,
-} from "@exodus/contracts/execution";
+import { EXECUTION_WS_METHODS, type ExecutionThreadShell } from "@exodus/contracts/execution";
 import { WS_METHODS, WsRpcGroup } from "@exodus/contracts/protocol/rpc";
 import type { OrchestrationProjectShell } from "@exodus/contracts/workspace";
 import type { RelayAgentActivityState } from "@exodus/contracts/host/relay";
@@ -140,11 +137,11 @@ const main = Effect.gen(function* () {
     const sender = yield* FcmClient.FcmClient;
     const config = yield* rpc[WS_METHODS.serverGetConfig]({});
     const projects = new Map<string, OrchestrationProjectShell>();
-    const threads = new Map<string, OrchestrationV2ThreadShell>();
+    const threads = new Map<string, ExecutionThreadShell>();
     let states = new Map<string, RelayAgentActivityState>();
     let previouslyActive = false;
     yield* Effect.logInfo("Watching this paired environment for Android push verification.");
-    yield* rpc[ORCHESTRATION_V2_WS_METHODS.subscribeShell]({}).pipe(
+    yield* rpc[EXECUTION_WS_METHODS.subscribeShell]({}).pipe(
       Stream.runForEach(
         Effect.fnUntraced(function* (item) {
           switch (item.kind) {

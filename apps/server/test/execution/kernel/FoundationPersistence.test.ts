@@ -22,11 +22,11 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type {
   ModelSelection,
-  OrchestrationV2AppThread,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionAppThread,
+  ExecutionDomainEvent,
+  ExecutionRun,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import { CodexProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
@@ -132,7 +132,7 @@ const modelSelection = {
   model: "gpt-5.4",
 } satisfies ModelSelection;
 
-function makeThread(threadId: ThreadId, now: DateTime.Utc): OrchestrationV2AppThread {
+function makeThread(threadId: ThreadId, now: DateTime.Utc): ExecutionAppThread {
   return {
     createdBy: "user",
     creationSource: "web",
@@ -164,9 +164,9 @@ function makeThread(threadId: ThreadId, now: DateTime.Utc): OrchestrationV2AppTh
 
 function threadCreatedEvent(input: {
   readonly id: string;
-  readonly thread: OrchestrationV2AppThread;
+  readonly thread: ExecutionAppThread;
   readonly now: DateTime.Utc;
-}): OrchestrationV2DomainEvent {
+}): ExecutionDomainEvent {
   return {
     id: EventId.make(input.id),
     type: "thread.created",
@@ -337,7 +337,7 @@ it.effect(
       const now = yield* DateTime.now;
       const thread = makeThread(ThreadId.make("thread:single-stream-batch"), now);
       yield* sink.write({ events: [threadCreatedEvent({ id: "batch-created", thread, now })] });
-      const message = (id: string): OrchestrationV2DomainEvent => ({
+      const message = (id: string): ExecutionDomainEvent => ({
         id: EventId.make(id),
         type: "message.updated",
         threadId: thread.id,
@@ -416,7 +416,7 @@ it.effect(
     }).pipe(Effect.provide(Layer.fresh(layerTest))),
 );
 
-function nodeComparisonEvent(thread: OrchestrationV2AppThread, now: DateTime.Utc) {
+function nodeComparisonEvent(thread: ExecutionAppThread, now: DateTime.Utc) {
   const nodeId = NodeId.make(`node:${thread.id}`);
   return {
     id: EventId.make(`node-cache:${thread.id}`),
@@ -440,7 +440,7 @@ function nodeComparisonEvent(thread: OrchestrationV2AppThread, now: DateTime.Utc
       startedAt: now,
       completedAt: null,
     },
-  } satisfies OrchestrationV2DomainEvent;
+  } satisfies ExecutionDomainEvent;
 }
 
 it.effect(
@@ -549,7 +549,7 @@ it.effect.each([false, true])("groups shutdown commits with rollback=%s", (fail)
       lastError: null,
     };
     yield* sink.write({
-      events: threads.flatMap((threadId, i): OrchestrationV2DomainEvent[] => [
+      events: threads.flatMap((threadId, i): ExecutionDomainEvent[] => [
         threadCreatedEvent({ id: `shutdown-create:${i}`, thread: makeThread(threadId, now), now }),
         ...(i < 2
           ? [
@@ -678,7 +678,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       const output = {
         content: [{ type: "text", text: "first line\n" + "x".repeat(9 * 1024 * 1024) }],
       };
-      const tool: OrchestrationV2TurnItem = {
+      const tool: ExecutionTurnItem = {
         id: TurnItemId.make("tool:large-stream-body"),
         type: "dynamic_tool",
         threadId: thread.id,
@@ -856,7 +856,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       const threadStateEvent = (
         suffix: string,
         type: "thread.visited" | "thread.metadata-updated" | "thread.tags-updated",
-      ): OrchestrationV2DomainEvent => ({
+      ): ExecutionDomainEvent => ({
         id: EventId.make(`event:foundation-compact:${suffix}`),
         type,
         threadId,
@@ -864,7 +864,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
         occurredAt: now,
         payload: { ...thread, lastVisitedAt: now },
       });
-      const messageEvent = (suffix: string, text: string): OrchestrationV2DomainEvent => ({
+      const messageEvent = (suffix: string, text: string): ExecutionDomainEvent => ({
         id: EventId.make(`event:foundation-compact:${suffix}`),
         type: "message.updated",
         threadId,
@@ -888,7 +888,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       const nodeEvent = (
         suffix: string,
         status: "running" | "completed",
-      ): OrchestrationV2DomainEvent => ({
+      ): ExecutionDomainEvent => ({
         id: EventId.make(`event:foundation-compact:${suffix}`),
         type: "node.updated",
         threadId,
@@ -911,7 +911,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
           completedAt: status === "completed" ? now : null,
         },
       });
-      const itemEvent = (suffix: string, text: string): OrchestrationV2DomainEvent => ({
+      const itemEvent = (suffix: string, text: string): ExecutionDomainEvent => ({
         id: EventId.make(`event:foundation-compact:${suffix}`),
         type: "turn-item.updated",
         threadId,
@@ -1209,7 +1209,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
               threadId,
               occurredAt: now,
               payload: checkpoint(index),
-            }) satisfies OrchestrationV2DomainEvent,
+            }) satisfies ExecutionDomainEvent,
         );
 
         const exit = yield* Effect.exit(
@@ -1492,7 +1492,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       const runId = RunId.make("run:foundation-stale-provider-start");
       const attemptId = RunAttemptId.make("run-attempt:foundation-stale-provider-start");
       const thread = makeThread(threadId, now);
-      const startingRun: OrchestrationV2Run = {
+      const startingRun: ExecutionRun = {
         id: runId,
         threadId,
         ordinal: 1,
@@ -1659,7 +1659,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
           providerTurns: [{ providerThreadId, runAttemptId: attemptId, status: "running" }],
           runtimeRequests: [],
           turnItems: [],
-        } as unknown as OrchestrationV2ThreadProjection;
+        } as unknown as ExecutionThreadProjection;
         const recovery = yield* ProviderRuntimeRecovery.make.pipe(
           Effect.provide(
             Layer.mergeAll(
@@ -1809,7 +1809,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
           createdAt: now,
           updatedAt: now,
         },
-      } satisfies OrchestrationV2DomainEvent;
+      } satisfies ExecutionDomainEvent;
       const runEvent = {
         id: EventId.make("event:foundation-many-items:run"),
         type: "run.created" as const,
@@ -1835,7 +1835,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
           checkpointId: null,
           contextHandoffId: null,
         },
-      } satisfies OrchestrationV2DomainEvent;
+      } satisfies ExecutionDomainEvent;
       const items = Array.from({ length: 151 }, (_, index) => ({
         id: TurnItemId.make(`turn-item:foundation-many-items:${index}`),
         threadId,
@@ -1866,7 +1866,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
             providerInstanceId,
             occurredAt: now,
             payload: item,
-          }) satisfies OrchestrationV2DomainEvent,
+          }) satisfies ExecutionDomainEvent,
       );
 
       yield* eventSink.write({

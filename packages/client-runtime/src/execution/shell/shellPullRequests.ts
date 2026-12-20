@@ -1,11 +1,11 @@
-import { OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
+import { ExecutionShellSnapshot } from "@exodus/contracts/execution";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
-export interface DeferredShellSnapshot extends OrchestrationV2ShellSnapshot {
+export interface DeferredShellSnapshot extends ExecutionShellSnapshot {
   readonly loadPullRequests?: Effect.Effect<
     ReadonlyMap<ThreadId, ReadonlyArray<ThreadPullRequestLink>>
   >;
@@ -36,7 +36,7 @@ export function detachPullRequests(snapshot: unknown): ReadonlyArray<unknown> {
   });
 }
 
-export function deferPullRequests<S extends OrchestrationV2ShellSnapshot>(
+export function deferPullRequests<S extends ExecutionShellSnapshot>(
   snapshot: S,
   rawLinks: ReadonlyArray<unknown>,
 ): S & Required<Pick<DeferredShellSnapshot, "loadPullRequests">> {
@@ -70,7 +70,7 @@ export function deferPullRequests<S extends OrchestrationV2ShellSnapshot>(
 }
 
 const decodeShellSnapshotJson = Schema.decodeUnknownEffect(
-  Schema.toCodecJson(OrchestrationV2ShellSnapshot),
+  Schema.toCodecJson(ExecutionShellSnapshot),
 );
 
 export const decodeShellSnapshotDeferringPullRequests = Effect.fnUntraced(function* (

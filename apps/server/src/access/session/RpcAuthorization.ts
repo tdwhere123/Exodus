@@ -27,9 +27,9 @@ import {
 import { AssetCreateUrlInput } from "@exodus/contracts/content";
 import { ProviderInstanceMutation } from "@exodus/contracts/protocol/identity";
 import {
-  ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2Command,
-  type OrchestrationV2ThreadLaunchInput,
+  EXECUTION_WS_METHODS,
+  type ExecutionCommand,
+  type ExecutionThreadLaunchInput,
 } from "@exodus/contracts/execution";
 import { RpcScopeAuthorization, WS_METHODS, WsRpcGroup } from "@exodus/contracts/protocol/rpc";
 import * as Effect from "effect/Effect";
@@ -42,16 +42,16 @@ type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 
 export const RPC_REQUIRED_SCOPES = {
   ...CLIENT_GUARDED_RPC_SCOPES,
-  [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: AuthOrchestrationOperateScope,
-  [ORCHESTRATION_V2_WS_METHODS.getTurnDiff]: AuthOrchestrationReadScope,
-  [ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot]: AuthOrchestrationReadScope,
-  [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: AuthOrchestrationReadScope,
-  [ORCHESTRATION_V2_WS_METHODS.getOlderSettledThreads]: AuthOrchestrationReadScope,
-  [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: AuthOrchestrationReadScope,
-  [ORCHESTRATION_V2_WS_METHODS.launchThread]: AuthOrchestrationOperateScope,
-  [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: AuthOrchestrationReadScope,
-  [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: AuthOrchestrationReadScope,
-  [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: AuthOrchestrationReadScope,
+  [EXECUTION_WS_METHODS.dispatchCommand]: AuthOrchestrationOperateScope,
+  [EXECUTION_WS_METHODS.getTurnDiff]: AuthOrchestrationReadScope,
+  [EXECUTION_WS_METHODS.getArchivedShellSnapshot]: AuthOrchestrationReadScope,
+  [EXECUTION_WS_METHODS.getThreadFamily]: AuthOrchestrationReadScope,
+  [EXECUTION_WS_METHODS.getOlderSettledThreads]: AuthOrchestrationReadScope,
+  [EXECUTION_WS_METHODS.getTurnItem]: AuthOrchestrationReadScope,
+  [EXECUTION_WS_METHODS.launchThread]: AuthOrchestrationOperateScope,
+  [EXECUTION_WS_METHODS.subscribeShell]: AuthOrchestrationReadScope,
+  [EXECUTION_WS_METHODS.subscribeThread]: AuthOrchestrationReadScope,
+  [EXECUTION_WS_METHODS.subscribeCommandOutput]: AuthOrchestrationReadScope,
   [WS_METHODS.projectsMutate]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverProbe]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetConfig]: AuthOrchestrationReadScope,
@@ -247,12 +247,12 @@ const decodeProjectMutation = Schema.decodeUnknownSync(ProjectMutation);
 const decodeAssetCreateUrlInput = Schema.decodeUnknownSync(AssetCreateUrlInput);
 
 const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean => {
-  if (method === ORCHESTRATION_V2_WS_METHODS.launchThread) {
-    const message = (payload as OrchestrationV2ThreadLaunchInput).initialMessage;
+  if (method === EXECUTION_WS_METHODS.launchThread) {
+    const message = (payload as ExecutionThreadLaunchInput).initialMessage;
     return message !== undefined && isProviderSignOutPrompt(message);
   }
-  if (method !== ORCHESTRATION_V2_WS_METHODS.dispatchCommand) return false;
-  const command = payload as OrchestrationV2Command;
+  if (method !== EXECUTION_WS_METHODS.dispatchCommand) return false;
+  const command = payload as ExecutionCommand;
   switch (command.type) {
     case "message.dispatch":
       return isProviderSignOutPrompt(command);

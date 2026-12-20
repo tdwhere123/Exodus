@@ -8,17 +8,17 @@ import type { TerminalRunStatus } from "../../../protocol/command/rpcCommandPoli
 import type { WorkspaceThreadSnapshot } from "../../../workspace/project/store/workspaceThreadPorts.ts";
 import type {
   ModelSelection,
-  OrchestrationV2Actor,
-  OrchestrationV2Command,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2CreationSource,
-  OrchestrationV2LinkedSender,
-  OrchestrationV2Run,
-  OrchestrationV2ShellThreadStatus,
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadShell,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionActor,
+  ExecutionCommand,
+  ExecutionConversationMessage,
+  ExecutionCreationSource,
+  ExecutionLinkedSender,
+  ExecutionRun,
+  ExecutionShellThreadStatus,
+  ExecutionSubagent,
+  ExecutionThreadShell,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
   ProviderInteractionMode,
   RuntimeMode,
 } from "@exodus/contracts/execution";
@@ -50,14 +50,14 @@ import type * as CommandErrors from "../../kernel/commandErrors.ts";
 export type ThreadManagementSendMode = "auto" | "queue" | "steer" | "restart";
 
 export interface ThreadManagementProvenance {
-  readonly createdBy: OrchestrationV2Actor;
-  readonly creationSource: OrchestrationV2CreationSource;
+  readonly createdBy: ExecutionActor;
+  readonly creationSource: ExecutionCreationSource;
 }
 
 export function withCreationProvenance(
-  command: OrchestrationV2Command,
+  command: ExecutionCommand,
   provenance: ThreadManagementProvenance,
-): OrchestrationV2Command {
+): ExecutionCommand {
   switch (command.type) {
     case "thread.create": {
       // Only the server stamps a link's origin or folds in a first message, so a client cannot.
@@ -87,7 +87,7 @@ export interface ThreadManagementSendInput {
   readonly messageId: MessageId;
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly senderThreadId?: ThreadId;
-  readonly linkedSender?: OrchestrationV2LinkedSender;
+  readonly linkedSender?: ExecutionLinkedSender;
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly modelSelection?: ModelSelection;
@@ -96,19 +96,19 @@ export interface ThreadManagementSendInput {
   readonly freshContext?: boolean;
   /** Ask the run for a result as data matching this JSON Schema; it is queued, never steered. */
   readonly outputSchema?: Readonly<Record<string, Schema.Json>>;
-  readonly createdBy: OrchestrationV2Actor;
-  readonly creationSource: OrchestrationV2CreationSource;
+  readonly createdBy: ExecutionActor;
+  readonly creationSource: ExecutionCreationSource;
 }
 
 export interface ThreadManagementSendResult {
   readonly dispatch: OrchestratorV2DispatchResult;
   readonly projection: Pick<
-    OrchestrationV2ThreadProjection,
+    ExecutionThreadProjection,
     "thread" | "runs" | "messages" | "turnItems"
   >;
-  readonly message: OrchestrationV2ConversationMessage;
-  readonly run: OrchestrationV2Run;
-  readonly turnItem: Extract<OrchestrationV2TurnItem, { readonly type: "user_message" }> | null;
+  readonly message: ExecutionConversationMessage;
+  readonly run: ExecutionRun;
+  readonly turnItem: Extract<ExecutionTurnItem, { readonly type: "user_message" }> | null;
   readonly delivery: "started" | "queued" | "steered" | "restarted";
 }
 
@@ -134,10 +134,10 @@ export interface ThreadManagementWaitInput {
 
 export interface ThreadManagementWaitResult {
   readonly threadId: ThreadId;
-  readonly run: OrchestrationV2Run | null;
+  readonly run: ExecutionRun | null;
   readonly timedOut: boolean;
   /** With `untilDelegatedWorkSettled`, once settled: the run with the thread's final answer. */
-  readonly resultRun?: OrchestrationV2Run;
+  readonly resultRun?: ExecutionRun;
   readonly wakesCaller?: boolean;
   readonly output?: Schema.Json;
 }
@@ -153,13 +153,13 @@ export interface ThreadManagementInterruptInput {
 export type ThreadManagementInterruptResult =
   | {
       readonly type: "interrupt_requested";
-      readonly run: OrchestrationV2Run;
+      readonly run: ExecutionRun;
       readonly dispatch: OrchestratorV2DispatchResult;
     }
   | { readonly type: "no_active_run" }
   | {
       readonly type: "already_terminal";
-      readonly run: OrchestrationV2Run & { readonly status: TerminalRunStatus };
+      readonly run: ExecutionRun & { readonly status: TerminalRunStatus };
     };
 
 export interface ThreadManagementListPageInput<E = never> {
@@ -167,7 +167,7 @@ export interface ThreadManagementListPageInput<E = never> {
   readonly includeSubagents: boolean;
   /** Drop local subagent children only. Keeps delegatedFrom sessions and workflow steps. */
   readonly excludeLocalSubagents?: boolean;
-  readonly statuses?: ReadonlyArray<OrchestrationV2ShellThreadStatus> | undefined;
+  readonly statuses?: ReadonlyArray<ExecutionShellThreadStatus> | undefined;
   readonly titleContains?: string | undefined;
   readonly settled?: boolean | undefined;
   readonly snoozed?: boolean | undefined;
@@ -181,16 +181,16 @@ export interface ThreadManagementListPageInput<E = never> {
 }
 
 export interface ThreadManagementListPage {
-  readonly page: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly page: ReadonlyArray<ExecutionThreadShell>;
   readonly total: number;
   readonly cursor: number;
   readonly limit: number;
 }
 
 export interface ThreadManagementReadableThread {
-  readonly shell: OrchestrationV2ThreadShell;
+  readonly shell: ExecutionThreadShell;
   readonly target: Pick<
-    OrchestrationV2ThreadProjection,
+    ExecutionThreadProjection,
     "thread" | "runs" | "runtimeRequests" | "providerTurns" | "contextTransfers"
   >;
   readonly runCount: number;
@@ -207,7 +207,7 @@ export interface ThreadManagementCreateSiblingInput {
   readonly interactionMode: ProviderInteractionMode;
   readonly branch: string | null;
   readonly worktreePath: string | null;
-  readonly linkOrigin?: OrchestrationV2ThreadProjection["thread"]["linkOrigin"];
+  readonly linkOrigin?: ExecutionThreadProjection["thread"]["linkOrigin"];
   readonly initialMessage?: {
     readonly senderThreadId: ThreadId;
     readonly messageId: MessageId;
@@ -219,14 +219,14 @@ export interface ThreadManagementCreateSiblingInput {
   readonly parentThreadId: ThreadId;
   readonly parentRunId: RunId;
   readonly parentNodeId: NodeId;
-  readonly createdBy: OrchestrationV2Actor;
-  readonly creationSource: OrchestrationV2CreationSource;
+  readonly createdBy: ExecutionActor;
+  readonly creationSource: ExecutionCreationSource;
   readonly index: number;
 }
 
 export interface ThreadManagementCreateSiblingResult {
-  readonly thread: OrchestrationV2ThreadProjection["thread"];
-  readonly run: OrchestrationV2Run | undefined;
+  readonly thread: ExecutionThreadProjection["thread"];
+  readonly run: ExecutionRun | undefined;
   readonly modelSelection: ModelSelection;
 }
 
@@ -241,10 +241,10 @@ export interface ThreadManagementStopResult {
 }
 
 export interface ThreadManagementDelegatedTaskView {
-  readonly task: OrchestrationV2Subagent;
+  readonly task: ExecutionSubagent;
   readonly childThreadId: ThreadId | null;
   readonly childControls?: Pick<
-    OrchestrationV2ThreadProjection,
+    ExecutionThreadProjection,
     | "thread"
     | "runs"
     | "messages"
@@ -255,13 +255,13 @@ export interface ThreadManagementDelegatedTaskView {
     | "runtimeRequests"
     | "nodes"
   >;
-  readonly resultRecords?: Pick<OrchestrationV2ThreadProjection, "messages" | "turnItems">;
-  readonly childRun?: OrchestrationV2Run | undefined;
-  readonly taskResultRun?: OrchestrationV2Run | undefined;
+  readonly resultRecords?: Pick<ExecutionThreadProjection, "messages" | "turnItems">;
+  readonly childRun?: ExecutionRun | undefined;
+  readonly taskResultRun?: ExecutionRun | undefined;
   readonly taskWorkState?: "working" | "waiting_for_children" | "result_available";
   readonly heldForRestart?: boolean;
-  readonly terminalRun?: OrchestrationV2Run | undefined;
-  readonly reportRuns?: ReadonlyArray<OrchestrationV2Run>;
+  readonly terminalRun?: ExecutionRun | undefined;
+  readonly reportRuns?: ReadonlyArray<ExecutionRun>;
 }
 
 export interface ThreadManagementDelegatedTaskWaitResult {
@@ -504,7 +504,7 @@ export interface ThreadManagementServiceShape {
   readonly getThreadShell: (
     threadId: ThreadId,
     options?: Pick<ShellSnapshotOptions, "includeInheritedItems">,
-  ) => Effect.Effect<OrchestrationV2ThreadShell | null, CommandErrors.OrchestratorV2Error>;
+  ) => Effect.Effect<ExecutionThreadShell | null, CommandErrors.OrchestratorV2Error>;
   /** Omit `projectId` to list every project's threads. Side chats are never listed. */
   readonly listProjectThreads: (input: {
     readonly projectId?: ProjectId | undefined;
@@ -522,15 +522,15 @@ export interface ThreadManagementServiceShape {
   readonly getTimelineMessages: (input: {
     readonly projectId: ProjectId;
     readonly shellId: ThreadId;
-    readonly items: ReadonlyArray<OrchestrationV2ThreadProjection["visibleTurnItems"][number]>;
+    readonly items: ReadonlyArray<ExecutionThreadProjection["visibleTurnItems"][number]>;
     readonly sourceProjects: ReadonlyMap<ThreadId, ProjectId> | undefined;
   }) => Effect.Effect<
-    ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection["messages"]>,
+    ReadonlyMap<ThreadId, ExecutionThreadProjection["messages"]>,
     ThreadManagementError
   >;
   readonly workerRuntimeRequestSourceIds: (
-    target: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
-    rows: OrchestrationV2ThreadProjection["visibleTurnItems"],
+    target: Pick<ExecutionThreadProjection, "thread" | "runs">,
+    rows: ExecutionThreadProjection["visibleTurnItems"],
   ) => Effect.Effect<ReadonlySet<ThreadId>, ThreadManagementError>;
   readonly loadDelegatedTaskView: (input: {
     readonly parentThreadId: ThreadId;

@@ -4,10 +4,7 @@ import {
   subagentDetailPreview,
 } from "@exodus/client-runtime/execution";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
-import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2Subagent,
-} from "@exodus/contracts/execution";
+import { isExecutionWorkActive, type ExecutionSubagent } from "@exodus/contracts/execution";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -41,7 +38,7 @@ export interface SubagentThreadTarget {
  * says what to link again. Null when there is no thread.
  */
 export function subagentThreadTarget(
-  subagent: Pick<OrchestrationV2Subagent, "childThreadId" | "remoteChild">,
+  subagent: Pick<ExecutionSubagent, "childThreadId" | "remoteChild">,
   environmentId: EnvironmentId,
   ownConnection: (environmentId: EnvironmentId) => { readonly connected: boolean } | undefined,
   /** Whether `environmentId` still holds a link to the given environment. */
@@ -65,7 +62,7 @@ export function subagentThreadTarget(
 }
 
 function rowTitle(
-  subagent: Pick<OrchestrationV2Subagent, "title" | "prompt">,
+  subagent: Pick<ExecutionSubagent, "title" | "prompt">,
   resolve: MessageResolver,
 ): string {
   const title = subagent.title?.trim();
@@ -78,17 +75,14 @@ function rowTitle(
   return prompt.slice(0, end) + "...";
 }
 
-function rowTone(status: OrchestrationV2Subagent["status"]): SubagentRowTone {
-  if (isOrchestrationV2WorkActive(status)) return "working";
+function rowTone(status: ExecutionSubagent["status"]): SubagentRowTone {
+  if (isExecutionWorkActive(status)) return "working";
   if (status === "completed") return "completed";
   if (status === "failed") return "failed";
   return "stopped";
 }
 
-function rowStatusLabel(
-  status: OrchestrationV2Subagent["status"],
-  resolve: MessageResolver,
-): string {
+function rowStatusLabel(status: ExecutionSubagent["status"], resolve: MessageResolver): string {
   switch (status) {
     case "pending":
     case "running":
@@ -110,13 +104,13 @@ function rowStatusLabel(
 
 export function resolveSubagentRowPresentation(
   subagent: Pick<
-    OrchestrationV2Subagent,
+    ExecutionSubagent,
     "title" | "prompt" | "status" | "progress" | "result" | "childThreadId" | "remoteChild"
   >,
   canOpenRemote = false,
   resolve: MessageResolver = m,
 ): SubagentRowPresentation {
-  const live = isOrchestrationV2WorkActive(subagent.status);
+  const live = isExecutionWorkActive(subagent.status);
   return {
     title: rowTitle(subagent, resolve),
     detail: subagentDetailPreview(subagent),
@@ -130,12 +124,9 @@ export function resolveSubagentRowPresentation(
 }
 
 export function resolveSubagentStopTarget(
-  subagent: Pick<
-    OrchestrationV2Subagent,
-    "id" | "threadId" | "childThreadId" | "status" | "origin"
-  >,
+  subagent: Pick<ExecutionSubagent, "id" | "threadId" | "childThreadId" | "status" | "origin">,
 ) {
-  if (!isOrchestrationV2WorkActive(subagent.status)) return null;
+  if (!isExecutionWorkActive(subagent.status)) return null;
   if (subagent.origin === "app_owned" && subagent.childThreadId !== null) {
     return {
       kind: "subagent" as const,

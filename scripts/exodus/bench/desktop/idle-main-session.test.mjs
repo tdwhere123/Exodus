@@ -147,12 +147,12 @@ test("normal RPC stream waits for the exact new Main and its committed reply onc
   );
   let reads = 0;
   const client = {
-    "orchestration.subscribeShell": () =>
+    "execution.subscribeShell": () =>
       Stream.fromIterable([
         { kind: "snapshot", snapshot: { threads: [{ id: "another" }] } },
         { kind: "thread.updated", thread: { id: "ours" } },
       ]),
-    "orchestration.subscribeThread": ({ threadId }) => {
+    "execution.subscribeThread": ({ threadId }) => {
       reads++;
       const snapshot = {
         kind: "snapshot",
@@ -184,7 +184,7 @@ test("normal RPC stream waits for the exact new Main and its committed reply onc
     sequence: 6,
   });
   NodeAssert.equal(reads, 2);
-  client["orchestration.subscribeThread"] = () => {
+  client["execution.subscribeThread"] = () => {
     reads++;
     return Stream.fail(new Error("denied fixture"));
   };

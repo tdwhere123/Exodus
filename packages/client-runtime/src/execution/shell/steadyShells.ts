@@ -1,6 +1,6 @@
 // @effect-diagnostics globalTimers:off - The release timer runs in web and native clients, outside an Effect runtime.
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
+import type { ExecutionShellSnapshot } from "@exodus/contracts/execution";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import {
@@ -23,7 +23,7 @@ const STEADY_SHELL_RELEASE_WINDOW_MS = 2_000;
 
 export interface SteadyShellInput {
   readonly environmentId: EnvironmentId;
-  readonly snapshot: OrchestrationV2ShellSnapshot | null;
+  readonly snapshot: ExecutionShellSnapshot | null;
   /**
    * The snapshot's server sequence. It moves with new server data and with nothing else, and
    * it comes from the snapshot itself: a second atom could be one update behind the rows.
@@ -39,7 +39,7 @@ export interface SteadyShellInput {
 }
 
 interface SteadyShell {
-  readonly shown: OrchestrationV2ShellSnapshot | null;
+  readonly shown: ExecutionShellSnapshot | null;
   readonly shownSequence: number | null;
   readonly shownGeneration: number;
   /** The rows were shown while live, so each live change shows at once. */
@@ -151,9 +151,7 @@ export function stepSteadyShells(
  */
 export function createSteadyShellAtoms<E>(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
-  readonly snapshotAtom: (
-    environmentId: EnvironmentId,
-  ) => Atom.Atom<OrchestrationV2ShellSnapshot | null>;
+  readonly snapshotAtom: (environmentId: EnvironmentId) => Atom.Atom<ExecutionShellSnapshot | null>;
   readonly shellStateAtom: (environmentId: EnvironmentId) => Atom.Atom<EnvironmentShellState>;
   readonly rowActionsAtom: (environmentId: EnvironmentId) => Atom.Atom<number>;
   readonly connectionStateAtom: (
@@ -201,7 +199,7 @@ export function createSteadyShellAtoms<E>(input: {
 
   const snapshotAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make(
-      (get): OrchestrationV2ShellSnapshot | null =>
+      (get): ExecutionShellSnapshot | null =>
         get(stateAtom).shells.get(environmentId)?.shown ?? null,
     ).pipe(Atom.withLabel(`steady-shell-snapshot:${environmentId}`)),
   );

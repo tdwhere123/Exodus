@@ -6,7 +6,7 @@ import {
   ProviderThreadId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import { PiProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -38,7 +38,7 @@ const planNegotiatedModelSwitch: ProviderRuntimeEntry["planSelectionTransition"]
       : { type: "reject", reason: "The session does not support model switching." },
   );
 
-function projection(): OrchestrationV2ThreadProjection {
+function projection(): ExecutionThreadProjection {
   return {
     thread: {
       id: ThreadId.make("thread_switch_service"),
@@ -58,7 +58,7 @@ function projection(): OrchestrationV2ThreadProjection {
       },
     ],
     providerThreads: [],
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
 }
 
 function deadSessionRecord(
@@ -144,7 +144,7 @@ it.effect("creates a fresh session with handoff when every recorded session is d
 function deadNativeThreadProjection(
   status: "stopped" | "error",
   capabilities = capabilitiesWithoutModelSwitch,
-): OrchestrationV2ThreadProjection {
+): ExecutionThreadProjection {
   const thread = projection();
   return {
     ...thread,
@@ -176,7 +176,7 @@ function deadNativeThreadProjection(
         updatedAt: now,
       },
     ],
-  } as OrchestrationV2ThreadProjection;
+  } as ExecutionThreadProjection;
 }
 
 it.effect("falls back to the native provider thread when every recorded session is dead", () =>

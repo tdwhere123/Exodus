@@ -9,10 +9,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ThreadShell,
-} from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent, ExecutionThreadShell } from "@exodus/contracts/execution";
 import { assert, describe, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -54,8 +51,8 @@ function makeProject(): OrchestrationProjectShell {
 
 function makeThreadShell(
   id: string,
-  overrides: Partial<OrchestrationV2ThreadShell> = {},
-): OrchestrationV2ThreadShell {
+  overrides: Partial<ExecutionThreadShell> = {},
+): ExecutionThreadShell {
   const createdAt = DateTime.makeUnsafe(NOW);
   return {
     id: ThreadId.make(id),
@@ -108,11 +105,11 @@ function makeThreadShell(
 const makeIdleHarness = Effect.fn("makeThreadPullRequestIdleHarness")(function* (input: {
   readonly withScheduler: boolean;
   readonly opportunistic: boolean;
-  readonly initialThreads: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly initialThreads: ReadonlyArray<ExecutionThreadShell>;
 }) {
   const activation = yield* Deferred.make<void>();
   const threadsRef = yield* Ref.make(input.initialThreads);
-  const domainEvents = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+  const domainEvents = yield* Queue.unbounded<ExecutionDomainEvent>();
   const snapshotReads = yield* Ref.make(0);
   const branchLookups = yield* Ref.make(0);
 
@@ -255,7 +252,7 @@ describe("ThreadPullRequestService idle scheduling", () => {
               id: EventId.make("evt-checkpoint-1"),
               threadId: activeThread.id,
               occurredAt: DateTime.makeUnsafe(NOW),
-            } as unknown as OrchestrationV2DomainEvent);
+            } as unknown as ExecutionDomainEvent);
             yield* TestClock.adjust("1 millis");
             yield* service.drain;
 

@@ -1,4 +1,4 @@
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import { NonNegativeInt, RunId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import { useId, useState, type ContextType, type ReactNode } from "react";
@@ -27,7 +27,7 @@ const pattern = "*Clippings.txt";
 
 // Replay the same turn items through the shipping argument, output and timing projection.
 function readingTurn({ starts, locale, phase, workers }: Work) {
-  const items: OrchestrationV2TurnItem[] = [];
+  const items: ExecutionTurnItem[] = [];
   function event(id: string, start: number, end: number) {
     const done = phase >= end;
     const startedAt = DateTime.makeUnsafe(starts[start]!);

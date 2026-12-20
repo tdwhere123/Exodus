@@ -1,4 +1,4 @@
-import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import type { ExecutionAppThread } from "@exodus/contracts/execution";
 import { ThreadLinkedPullRequest, type ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -14,7 +14,7 @@ export const threadPullRequestLinksEqual = Schema.toEquivalence(
 );
 
 export function legacyPullRequestLink(
-  thread: OrchestrationV2AppThread,
+  thread: ExecutionAppThread,
   linked: ThreadLinkedPullRequest,
   now: DateTime.Utc,
 ): ThreadPullRequestLink {
@@ -36,10 +36,10 @@ export function legacyPullRequestLink(
 }
 
 export function withLegacyLinkedPullRequest(
-  thread: OrchestrationV2AppThread,
+  thread: ExecutionAppThread,
   linkedPullRequest: ThreadLinkedPullRequest | null,
   now: DateTime.Utc,
-): Pick<OrchestrationV2AppThread, "linkedPullRequest" | "pullRequests"> {
+): Pick<ExecutionAppThread, "linkedPullRequest" | "pullRequests"> {
   const matchesPrevious = (link: ThreadPullRequestLink) =>
     Boolean(
       thread.linkedPullRequest &&

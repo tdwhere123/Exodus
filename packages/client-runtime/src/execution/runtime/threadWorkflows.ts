@@ -2,8 +2,8 @@ import {
   isPlainTextQueuedMessage,
   isCompactionCommandMessage,
   queuedMessageForSteer,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2ProviderCapabilities,
+  type ExecutionProjectedTurnItem,
+  type ExecutionProviderCapabilities,
 } from "@exodus/contracts/execution";
 import type { ChatAttachment } from "@exodus/contracts/content";
 import type { DomainProjectionSnapshot } from "@exodus/contracts/protocol/projection";
@@ -252,8 +252,8 @@ export function deriveThreadQueueWorkflowState(
 }
 
 export function canForkProjectedAssistantItem(input: {
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
-  readonly capabilities?: OrchestrationV2ProviderCapabilities | undefined;
+  readonly projectedItem: ExecutionProjectedTurnItem;
+  readonly capabilities?: ExecutionProviderCapabilities | undefined;
 }): boolean {
   const item = input.projectedItem.item;
   if (item.type !== "assistant_message" || item.runId === null || item.status !== "completed") {

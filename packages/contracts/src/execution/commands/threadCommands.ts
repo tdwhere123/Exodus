@@ -31,20 +31,20 @@ import {
 import { ThreadTag } from "../threads/threadTags.ts";
 import { ThreadTitleRegenerationOutcome } from "../threads/threadTitle.ts";
 import {
-  OrchestrationV2CreationFields,
-  OrchestrationV2DelegatedFrom,
-  OrchestrationV2LimitRecoveryUpdate,
-  OrchestrationV2LinkOrigin,
-  OrchestrationV2ThreadForkSourcePoint,
-  OrchestrationV2ThreadLaunchWorkspaceStrategy,
-  OrchestrationV2WorkflowOrigin,
+  ExecutionCreationFields,
+  ExecutionDelegatedFrom,
+  ExecutionLimitRecoveryUpdate,
+  ExecutionLinkOrigin,
+  ExecutionThreadForkSourcePoint,
+  ExecutionThreadLaunchWorkspaceStrategy,
+  ExecutionWorkflowOrigin,
 } from "../records/primitives.ts";
-import { OrchestrationV2ProviderThreadNativeMetadata } from "../records/runs.ts";
+import { ExecutionProviderThreadNativeMetadata } from "../records/runs.ts";
 
-export const OrchestrationV2ThreadCommandMembers = [
+export const ExecutionThreadCommandMembers = [
   Schema.Struct({
     type: Schema.Literal("thread.create"),
-    ...OrchestrationV2CreationFields,
+    ...ExecutionCreationFields,
     commandId: CommandId,
     threadId: ThreadId,
     projectId: ProjectId,
@@ -56,11 +56,11 @@ export const OrchestrationV2ThreadCommandMembers = [
     branch: Schema.NullOr(TrimmedNonEmptyString),
     worktreePath: Schema.NullOr(TrimmedNonEmptyString),
     /** Only the server sets this; a client's thread.create never carries one. */
-    linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
+    linkOrigin: Schema.optional(ExecutionLinkOrigin),
     /** Only the server sets this, with `linkOrigin`, for a linked environment's delegated task. */
-    delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+    delegatedFrom: Schema.optional(ExecutionDelegatedFrom),
     /** Only the server sets this, for a thread that is a workflow run's agent step. */
-    workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
+    workflowRun: Schema.optional(ExecutionWorkflowOrigin),
     importedNativeThread: Schema.optional(
       Schema.Struct({
         ref: Schema.Struct({
@@ -68,7 +68,7 @@ export const OrchestrationV2ThreadCommandMembers = [
           nativeId: TrimmedNonEmptyString,
           strength: Schema.Literal("strong"),
         }),
-        metadata: Schema.optional(OrchestrationV2ProviderThreadNativeMetadata),
+        metadata: Schema.optional(ExecutionProviderThreadNativeMetadata),
       }),
     ),
     /**
@@ -85,7 +85,7 @@ export const OrchestrationV2ThreadCommandMembers = [
         scheduledTaskId: Schema.optional(ScheduledTaskId),
         senderThreadId: Schema.optional(ThreadId),
         outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
-        workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
+        workspaceStrategy: Schema.optional(ExecutionThreadLaunchWorkspaceStrategy),
       }),
     ),
   }),
@@ -206,7 +206,7 @@ export const OrchestrationV2ThreadCommandMembers = [
     continuation: Schema.optional(Schema.Struct({ messageId: MessageId, text: Schema.String })),
     /** Reject unless no message or run has landed on this thread. */
     expectedEmpty: Schema.optional(Schema.Boolean),
-    limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
+    limitRecovery: Schema.optional(Schema.NullOr(ExecutionLimitRecoveryUpdate)),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   }),
@@ -301,22 +301,22 @@ export const OrchestrationV2ThreadCommandMembers = [
   }),
   Schema.Struct({
     type: Schema.Literal("thread.fork"),
-    ...OrchestrationV2CreationFields,
+    ...ExecutionCreationFields,
     commandId: CommandId,
     sourceThreadId: ThreadId,
     targetThreadId: ThreadId,
-    sourcePoint: OrchestrationV2ThreadForkSourcePoint,
+    sourcePoint: ExecutionThreadForkSourcePoint,
     title: Schema.optional(TrimmedNonEmptyString),
     sideChat: Schema.optional(Schema.Boolean),
     createdAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.merge_back"),
-    ...OrchestrationV2CreationFields,
+    ...ExecutionCreationFields,
     commandId: CommandId,
     sourceThreadId: ThreadId,
     targetThreadId: ThreadId,
-    sourcePoint: OrchestrationV2ThreadForkSourcePoint,
+    sourcePoint: ExecutionThreadForkSourcePoint,
     createdAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({
@@ -327,7 +327,7 @@ export const OrchestrationV2ThreadCommandMembers = [
   }),
 ] as const;
 
-export const OrchestrationV2ThreadInternalCommandMembers = [
+export const ExecutionThreadInternalCommandMembers = [
   /** Moves a thread to a project rooted at the folder it already works in, so its cwd never changes. */
   Schema.Struct({
     type: Schema.Literal("thread.project.adopt-folder"),

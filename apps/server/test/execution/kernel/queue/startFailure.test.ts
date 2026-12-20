@@ -1,9 +1,6 @@
 import { TurnItemId, MessageId } from "@exodus/contracts/protocol/identity";
 import { assert, it } from "@effect/vitest";
-import type {
-  OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
-} from "@exodus/contracts/execution";
+import type { ExecutionRun, ExecutionThreadProjection } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import { runStartFailureEvents } from "../../../../src/execution/kernel/queue/startFailure.ts";
 
@@ -14,7 +11,7 @@ const run = {
   providerInstanceId: "pi",
   status: "queued",
   queuePosition: 2,
-} as OrchestrationV2Run;
+} as ExecutionRun;
 
 it("settles incomplete queued records and republishes their retained input", () => {
   const events = runStartFailureEvents({
@@ -68,8 +65,8 @@ it("settles preparation records and releases context before publishing run final
   const events = runStartFailureEvents({
     run: { ...run, status: "preparing" },
     now,
-    attempt: { id: "attempt:start" } as OrchestrationV2ThreadProjection["attempts"][number],
-    rootNode: { id: "node:start" } as OrchestrationV2ThreadProjection["nodes"][number],
+    attempt: { id: "attempt:start" } as ExecutionThreadProjection["attempts"][number],
+    rootNode: { id: "node:start" } as ExecutionThreadProjection["nodes"][number],
     providerThread: undefined,
     error: undefined,
     items: [],

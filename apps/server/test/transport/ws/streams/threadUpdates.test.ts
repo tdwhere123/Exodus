@@ -8,9 +8,9 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadStreamItem,
-  OrchestrationV2TurnItem,
+  ExecutionThreadProjection,
+  ExecutionThreadStreamItem,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import { it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -22,9 +22,9 @@ import {
   coalesceThreadLiveStream,
 } from "../../../../src/transport/ws/streams/threadUpdates.ts";
 
-import { applyOrchestrationV2ProjectionEvent } from "../../../../../../packages/client-runtime/src/execution/projection/threadReducer.ts";
+import { applyExecutionProjectionEvent } from "../../../../../../packages/client-runtime/src/execution/projection/threadReducer.ts";
 
-type ThreadEvent = Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "event" }>;
+type ThreadEvent = Extract<ExecutionThreadStreamItem, { readonly kind: "event" }>;
 const threadId = ThreadId.make("thread-coalescer-test");
 const runId = RunId.make("run-coalescer-test");
 const now = DateTime.makeUnsafe("2026-01-01T00:00:01.000Z");
@@ -129,7 +129,7 @@ function makeTextItem(
     readonly id?: string;
     readonly text?: string;
     readonly type?: "assistant_message" | "reasoning";
-    readonly status?: OrchestrationV2TurnItem["status"];
+    readonly status?: ExecutionTurnItem["status"];
     readonly streaming?: boolean;
   } = {},
 ): ThreadEvent {
@@ -320,12 +320,12 @@ describe("thread updates", () => {
           contextTransfers: [],
           visibleTurnItems: [],
           updatedAt: now,
-        } satisfies OrchestrationV2ThreadProjection;
+        } satisfies ExecutionThreadProjection;
         const apply = (inputs: ReadonlyArray<ThreadEvent>, partialTimeline: boolean) => {
-          let projection: OrchestrationV2ThreadProjection = emptyProjection;
+          let projection: ExecutionThreadProjection = emptyProjection;
           let latestLocalTurnOrdinal = 0;
           for (const { event } of inputs) {
-            const next = applyOrchestrationV2ProjectionEvent(projection, event, {
+            const next = applyExecutionProjectionEvent(projection, event, {
               partialTimeline,
               latestLocalTurnOrdinal,
             });

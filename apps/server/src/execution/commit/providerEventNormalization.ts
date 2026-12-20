@@ -9,11 +9,11 @@ import type {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
+  ExecutionDomainEvent,
+  ExecutionNode,
+  ExecutionProviderTurn,
+  ExecutionRun,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type * as DateTime from "effect/DateTime";
 import * as DateTimeModule from "effect/DateTime";
@@ -46,20 +46,20 @@ export function compactUndefined<T extends Record<string, unknown>>(record: T): 
   return Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined)) as T;
 }
 
-const CONVERSATION_RUN_STATUSES = new Set<OrchestrationV2Run["status"]>([
+const CONVERSATION_RUN_STATUSES = new Set<ExecutionRun["status"]>([
   "completed",
   "interrupted",
   "failed",
 ]);
 
 export function runsOffNativeBranch(input: {
-  readonly projection: Pick<OrchestrationV2ThreadProjection, "runs" | "attempts" | "providerTurns">;
+  readonly projection: Pick<ExecutionThreadProjection, "runs" | "attempts" | "providerTurns">;
   readonly providerThreadId: ProviderThreadId;
   readonly retainedNativeTurnIds: ReadonlySet<string>;
   readonly reportingRunId: RunId | undefined;
-}): ReadonlyArray<OrchestrationV2Run> {
+}): ReadonlyArray<ExecutionRun> {
   const { attempts, providerTurns, runs } = input.projection;
-  const nativeTurnId = (run: OrchestrationV2Run) => {
+  const nativeTurnId = (run: ExecutionRun) => {
     const attempt = attempts.find((candidate) => candidate.id === run.activeAttemptId);
     if (attempt === undefined) return null;
     const ref = providerTurns.find(
@@ -97,21 +97,21 @@ export interface NormalizationDeps {
   readonly makeDomainEvent: (
     input: ProviderEventIngestInput,
     payloadInput: {
-      readonly type: OrchestrationV2DomainEvent["type"];
-      readonly payload: OrchestrationV2DomainEvent["payload"];
+      readonly type: ExecutionDomainEvent["type"];
+      readonly payload: ExecutionDomainEvent["payload"];
       readonly threadId?: ThreadId;
       readonly runId?: RunId | null;
       readonly nodeId?: NodeId | null;
       readonly occurredAt?: DateTime.Utc;
     },
-  ) => Effect.Effect<OrchestrationV2DomainEvent, IdAllocator.IdAllocatorV2Error | SchemaError>;
+  ) => Effect.Effect<ExecutionDomainEvent, IdAllocator.IdAllocatorV2Error | SchemaError>;
   readonly dismissNativeUserInputs: (
     input: ProviderEventIngestInput,
     providerTurnId: ProviderTurnId,
     threadId?: ThreadId,
     retained?: ReadonlyArray<RuntimeRequestId>,
   ) => Effect.Effect<
-    ReadonlyArray<OrchestrationV2DomainEvent>,
+    ReadonlyArray<ExecutionDomainEvent>,
     ProjectionStoreV2Error | IdAllocator.IdAllocatorV2Error | SchemaError
   >;
   readonly rollBackRewoundRuns: (
@@ -122,7 +122,7 @@ export interface NormalizationDeps {
       readonly retainedNativeTurnIds: ReadonlySet<string>;
     },
   ) => Effect.Effect<
-    ReadonlyArray<OrchestrationV2DomainEvent>,
+    ReadonlyArray<ExecutionDomainEvent>,
     ProjectionStoreV2Error | IdAllocator.IdAllocatorV2Error
   >;
 }
@@ -334,11 +334,8 @@ const normalizeRuntimeContent = Effect.fn("ProviderEventIngestor.normalizeRuntim
       startedAt: event.startedAt,
       completedAt,
     };
-    const events: OrchestrationV2DomainEvent[] = [];
-    const append = (
-      type: OrchestrationV2DomainEvent["type"],
-      payload: OrchestrationV2DomainEvent["payload"],
-    ) =>
+    const events: ExecutionDomainEvent[] = [];
+    const append = (type: ExecutionDomainEvent["type"], payload: ExecutionDomainEvent["payload"]) =>
       deps.makeDomainEvent(input, {
         type,
         payload,
@@ -416,7 +413,7 @@ const normalizeRuntimeTool = Effect.fn("ProviderEventIngestor.normalizeRuntimeTo
     : "running";
   const completedAt = completed ? event.timestamp : null;
   const ids = runtimeToolIdentity(event);
-  const node: OrchestrationV2ExecutionNode = {
+  const node: ExecutionNode = {
     id: ids.nodeId,
     threadId: event.threadId,
     runId: event.runId,
@@ -444,10 +441,7 @@ const normalizeRuntimeTool = Effect.fn("ProviderEventIngestor.normalizeRuntimeTo
     completedAt,
     updatedAt: event.timestamp,
   });
-  const append = (
-    type: OrchestrationV2DomainEvent["type"],
-    payload: OrchestrationV2DomainEvent["payload"],
-  ) =>
+  const append = (type: ExecutionDomainEvent["type"], payload: ExecutionDomainEvent["payload"]) =>
     deps.makeDomainEvent(input, {
       type,
       payload,
@@ -491,7 +485,7 @@ export const normalizeProviderEvent = Effect.fnUntraced(function* (
   const { event } = input;
   switch (event.type) {
     case "turn.admitted": {
-      const providerTurn: OrchestrationV2ProviderTurn = {
+      const providerTurn: ExecutionProviderTurn = {
         ...turnIdentity(event),
         status: "running",
         completedAt: null,

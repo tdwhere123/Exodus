@@ -11,11 +11,11 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type {
   ModelSelection,
-  OrchestrationV2AppThread,
-  OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionAppThread,
+  ExecutionRun,
+  ExecutionRunAttempt,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -63,15 +63,15 @@ const traceSqlStatements = () => {
 };
 
 interface SeedThreadRecord {
-  readonly thread: OrchestrationV2AppThread;
-  readonly runs: ReadonlyArray<OrchestrationV2Run>;
-  readonly attempts: ReadonlyArray<OrchestrationV2RunAttempt>;
+  readonly thread: ExecutionAppThread;
+  readonly runs: ReadonlyArray<ExecutionRun>;
+  readonly attempts: ReadonlyArray<ExecutionRunAttempt>;
 }
 
 const seedTables = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
   records: ReadonlyArray<SeedThreadRecord>,
-  items: ReadonlyArray<OrchestrationV2TurnItem>,
+  items: ReadonlyArray<ExecutionTurnItem>,
   events: ReadonlyArray<{ readonly threadId: ThreadId; readonly sequence: number }> = [],
 ) {
   for (const record of records) {
@@ -130,7 +130,7 @@ function createHarness(
   const readThreadRecords = <K extends "runs" | "attempts">(
     threadId: ThreadId,
     fields: ReadonlyArray<K>,
-  ): Effect.Effect<Pick<OrchestrationV2ThreadProjection, "thread" | K>, ProjectionStoreV2Error> => {
+  ): Effect.Effect<Pick<ExecutionThreadProjection, "thread" | K>, ProjectionStoreV2Error> => {
     const record = recordsById.get(threadId);
     if (record === undefined) {
       return Effect.fail(new ProjectionStoreThreadNotFoundError({ threadId }));
@@ -139,7 +139,7 @@ function createHarness(
       thread: record.thread,
       ...(fields.includes("runs" as K) ? { runs: [...record.runs] } : {}),
       ...(fields.includes("attempts" as K) ? { attempts: [...record.attempts] } : {}),
-    } as Pick<OrchestrationV2ThreadProjection, "thread" | K>);
+    } as Pick<ExecutionThreadProjection, "thread" | K>);
   };
 
   const findThreadLineage = (threadId: ThreadId) => {
@@ -173,8 +173,8 @@ function createHarness(
 function makeThread(
   id: string,
   projectId = projectA,
-  overrides: Partial<OrchestrationV2AppThread> = {},
-): OrchestrationV2AppThread {
+  overrides: Partial<ExecutionAppThread> = {},
+): ExecutionAppThread {
   const threadId = ThreadId.make(id);
   return {
     createdBy: "user",
@@ -210,8 +210,8 @@ function makeRun(
   threadId: ThreadId,
   id: string,
   ordinal: number,
-  status: OrchestrationV2Run["status"] = "completed",
-): OrchestrationV2Run {
+  status: ExecutionRun["status"] = "completed",
+): ExecutionRun {
   return {
     id: RunId.make(id),
     threadId,
@@ -237,7 +237,7 @@ function makeMessageItem(
   runId: RunId | null,
   ordinal: number,
   inputIntent: "turn_start" | "queued_turn" = "turn_start",
-): Extract<OrchestrationV2TurnItem, { type: "user_message" }> {
+): Extract<ExecutionTurnItem, { type: "user_message" }> {
   return {
     id: TurnItemId.make(id),
     threadId,
@@ -269,7 +269,7 @@ describe("localTimeline and timelineIndex", () => {
       const sql = yield* SqlClient.SqlClient;
       const totalThreads = TIMELINE_INDEX_CACHE_LIMIT + 1;
       const records = new Map<ThreadId, SeedThreadRecord>();
-      const items: Array<OrchestrationV2TurnItem> = [];
+      const items: Array<ExecutionTurnItem> = [];
       const events: Array<{ readonly threadId: ThreadId; readonly sequence: number }> = [];
 
       const threadIds: Array<ThreadId> = [];

@@ -20,9 +20,9 @@ import {
   type OrchestratorMcpThreadTimelineItem,
 } from "@exodus/contracts/protocol/mcp";
 import type {
-  OrchestrationV2RemoteTaskChild,
-  OrchestrationV2StoredEvent,
-  OrchestrationV2Subagent,
+  ExecutionRemoteTaskChild,
+  ExecutionStoredEvent,
+  ExecutionSubagent,
 } from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -120,7 +120,7 @@ export class RemoteDelegation extends Context.Service<
      */
     readonly cancel: (
       scope: ThreadScope,
-      task: OrchestrationV2Subagent,
+      task: ExecutionSubagent,
       input: {
         readonly reason?: string | undefined;
         readonly clientRequestId?: string | undefined;
@@ -132,7 +132,7 @@ export class RemoteDelegation extends Context.Service<
      */
     readonly runStatus: (
       scope: ThreadScope,
-      task: OrchestrationV2Subagent,
+      task: ExecutionSubagent,
     ) => Effect.Effect<OrchestratorMcpThreadRun["status"] | null, OrchestratorMcpFailure>;
     /**
      * Follows every open remote task until it ends, including after a
@@ -273,8 +273,8 @@ const make = Effect.gen(function* () {
 
   const resolveRecordedTaskId = (
     parentThreadId: ThreadId,
-    recorded: { readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent> },
-    matchTask: (task: OrchestrationV2Subagent) => boolean,
+    recorded: { readonly storedEvents: ReadonlyArray<ExecutionStoredEvent> },
+    matchTask: (task: ExecutionSubagent) => boolean,
   ) => {
     const taskEvent = recorded.storedEvents.find((s) => s.event.type === "subagent.updated");
     if (taskEvent?.event.type === "subagent.updated") {
@@ -405,7 +405,7 @@ const make = Effect.gen(function* () {
       const commandId = CommandId.make(
         `command:mcp:${encodeURIComponent(scope.requestNamespace)}:remote-delegate:${encodeURIComponent(key)}`,
       );
-      const remoteChild: OrchestrationV2RemoteTaskChild = {
+      const remoteChild: ExecutionRemoteTaskChild = {
         environmentId: target.environmentId,
         threadId: launched.threadId,
         label: link?.label ?? target.environmentId,
@@ -474,7 +474,7 @@ const make = Effect.gen(function* () {
         })),
         Effect.orElseSucceed(() => undefined),
       );
-      const isThere = (task: OrchestrationV2Subagent) =>
+      const isThere = (task: ExecutionSubagent) =>
         task.remoteChild?.environmentId === environmentId &&
         task.remoteChild.threadId === sent.threadId;
       yield* assertRemoteWorkerSupported(
@@ -577,7 +577,7 @@ const make = Effect.gen(function* () {
    */
   const followScope = (
     parent: { readonly threadId: ThreadId; readonly providerInstanceId: ProviderInstanceId },
-    remote: OrchestrationV2RemoteTaskChild,
+    remote: ExecutionRemoteTaskChild,
   ): ThreadScope => ({
     environmentId: hereId,
     requestNamespace: `remote-task:${parent.threadId}`,
@@ -598,7 +598,7 @@ const make = Effect.gen(function* () {
    */
   const stopThere = (
     scope: ThreadScope,
-    remote: OrchestrationV2RemoteTaskChild,
+    remote: ExecutionRemoteTaskChild,
     key: string,
     reason?: string,
   ) =>
@@ -619,7 +619,7 @@ const make = Effect.gen(function* () {
    */
   const lastReply = Effect.fn("RemoteDelegation.lastReply")(function* (
     scope: ThreadScope,
-    remote: OrchestrationV2RemoteTaskChild,
+    remote: ExecutionRemoteTaskChild,
     runId: RunId | null,
     failed = false,
     probeSuccess = true,
@@ -1015,7 +1015,7 @@ const make = Effect.gen(function* () {
 
   const runStatus = Effect.fn("RemoteDelegation.runStatus")(function* (
     scope: ThreadScope,
-    task: OrchestrationV2Subagent,
+    task: ExecutionSubagent,
   ) {
     yield* PeerForwarding.assertForwardable(scope);
     const remote = task.remoteChild;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
 import {
@@ -28,7 +28,7 @@ describe("isJsonToolText", () => {
   });
 });
 
-function toolItem(output: unknown): OrchestrationV2TurnItem {
+function toolItem(output: unknown): ExecutionTurnItem {
   return {
     id: TurnItemId.make("images"),
     threadId: ThreadId.make("thread"),

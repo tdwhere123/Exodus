@@ -2,11 +2,11 @@ import {
   isCompactionCommandMessage,
   isListedThreadLineage,
   type ExecutionSnapshot,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import { isCompactionThresholdMet } from "@exodus/shared/contextCompaction";
 import { modelSelectionsEqual } from "@exodus/shared/model";
-import { derivePendingBackgroundWork } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+import { derivePendingBackgroundWork } from "@exodus/shared/executionPendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import { isActiveRun } from "../kernel/queue/queueOrder.ts";
 
@@ -15,7 +15,7 @@ import { isActiveRun } from "../kernel/queue/queueOrder.ts";
 const LEAD_MS = 2 * 60_000;
 
 export type IdleCompactionRecords = Pick<
-  OrchestrationV2ThreadProjection,
+  ExecutionThreadProjection,
   | "thread"
   | "runs"
   | "messages"

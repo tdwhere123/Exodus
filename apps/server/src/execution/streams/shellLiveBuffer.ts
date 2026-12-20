@@ -1,4 +1,4 @@
-import type { OrchestrationV2ShellStreamItem } from "@exodus/contracts/execution";
+import type { ExecutionShellStreamItem } from "@exodus/contracts/execution";
 import type * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -13,7 +13,7 @@ import {
 } from "../../platform/sqlite/BoundedLiveDelivery.ts";
 import type { LiveStreamBufferError } from "../../platform/sqlite/Errors.ts";
 
-export type ShellDelta = Extract<OrchestrationV2ShellStreamItem, { readonly sequence: number }>;
+export type ShellDelta = Extract<ExecutionShellStreamItem, { readonly sequence: number }>;
 
 /** Coalesce queued latest states per identity; delivered chunks stay charged until next pull ACK. */
 function bufferLatestLiveStream<A extends { readonly sequence: number }, E, R>(

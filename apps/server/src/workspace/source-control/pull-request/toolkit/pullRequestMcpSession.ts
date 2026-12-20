@@ -5,7 +5,7 @@ import type {
   PullRequestReviewThread,
   OrchestrationProjectShell,
 } from "@exodus/contracts/workspace";
-import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { ExecutionThreadShell } from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -97,7 +97,7 @@ export const makePullRequestMcpSession = Effect.gen(function* () {
   });
 
   const projectOf = (
-    thread: OrchestrationV2ThreadShell,
+    thread: ExecutionThreadShell,
     Failure:
       | typeof PullRequestLinkFailedError
       | typeof PullRequestUnlinkFailedError
@@ -493,7 +493,7 @@ export const makePullRequestMcpSession = Effect.gen(function* () {
   });
 
   const linkToThread = Effect.fn("PullRequestMcpService.linkToThread")(function* (
-    thread: OrchestrationV2ThreadShell,
+    thread: ExecutionThreadShell,
     target: ResolvedTarget,
   ) {
     if (

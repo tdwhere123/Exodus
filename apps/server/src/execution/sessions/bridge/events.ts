@@ -3,7 +3,7 @@
  * into server execution-engine ingestion events.
  */
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
-import type { OrchestrationV2ProviderThread } from "@exodus/contracts/execution";
+import type { ExecutionProviderThread } from "@exodus/contracts/execution";
 import {
   MessageId,
   PositiveInt,
@@ -29,7 +29,7 @@ import {
 const translateToolEvent = Effect.fn("AgentRuntimeBridge.translateToolEvent")(function* (
   driver: ProviderDriverKind,
   turn: BridgeTurnContext,
-  thread: OrchestrationV2ProviderThread,
+  thread: ExecutionProviderThread,
   event: Extract<AgentRuntimeEvent, { readonly type: "tool.started" | "tool.completed" }>,
   emit: EmitEvent,
 ) {
@@ -99,7 +99,7 @@ const translateCompactionEvent = Effect.fn("AgentRuntimeBridge.translateCompacti
   function* (
     driver: ProviderDriverKind,
     turn: BridgeTurnContext,
-    thread: OrchestrationV2ProviderThread,
+    thread: ExecutionProviderThread,
     event: Extract<
       AgentRuntimeEvent,
       { readonly type: "compaction.started" | "compaction.completed" }
@@ -135,7 +135,7 @@ const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled"
   state: BridgeMutableState,
   owner: TurnOwner,
   turn: BridgeTurnContext,
-  thread: OrchestrationV2ProviderThread,
+  thread: ExecutionProviderThread,
   event: Extract<AgentRuntimeEvent, { readonly type: "turn.settled" }>,
   emit: EmitEvent,
 ) {

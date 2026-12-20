@@ -1,9 +1,9 @@
 import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
+  ExecutionDomainEvent,
+  ExecutionNode,
+  ExecutionProviderThread,
+  ExecutionRun,
+  ExecutionRunAttempt,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -17,10 +17,10 @@ import type { prepareTurnStartPermit } from "./turnStartPermit.ts";
 import type { prepareTurnStartContext } from "./prepareTurnStartContext.ts";
 
 function startAttempt(
-  attempt: OrchestrationV2RunAttempt,
-  thread: OrchestrationV2ProviderThread,
+  attempt: ExecutionRunAttempt,
+  thread: ExecutionProviderThread,
   startedAt: DateTime.Utc,
-): OrchestrationV2RunAttempt {
+): ExecutionRunAttempt {
   const nativeThreadId = thread.nativeThreadRef?.nativeId;
   return {
     ...attempt,
@@ -121,7 +121,7 @@ export const commitTurnStart = Effect.fnUntraced(function* ({
     });
     return;
   }
-  let executionLocation: OrchestrationV2Run["executionLocation"];
+  let executionLocation: ExecutionRun["executionLocation"];
   if (sql !== undefined && snapshot !== undefined && frozenStart?._tag === "Success") {
     const observation = yield* recordProviderExecutionAdoption({
       runId,
@@ -141,7 +141,7 @@ export const commitTurnStart = Effect.fnUntraced(function* ({
     }
     if (snapshot.projectId !== null) executionLocation = observation.executionLocation;
   }
-  const runningProviderThread: OrchestrationV2ProviderThread = {
+  const runningProviderThread: ExecutionProviderThread = {
     ...loadedProviderThread,
     contextUsage: handoffUsage,
     id: providerThread.id,
@@ -161,19 +161,19 @@ export const commitTurnStart = Effect.fnUntraced(function* ({
     createdAt: providerThread.createdAt,
     updatedAt: now,
   };
-  const runningRun: OrchestrationV2Run = {
+  const runningRun: ExecutionRun = {
     ...run,
     ...(executionLocation ? { executionLocation } : {}),
     status: "running",
     startedAt: run.startedAt ?? now,
   };
   const runningAttempt = startAttempt(attempt, runningProviderThread, now);
-  const runningRootNode: OrchestrationV2ExecutionNode = {
+  const runningRootNode: ExecutionNode = {
     ...rootNode,
     status: "running",
     startedAt: now,
   };
-  const events: Array<OrchestrationV2DomainEvent> = [
+  const events: Array<ExecutionDomainEvent> = [
     {
       id: yield* idAllocator.allocate.event({
         threadId: projection.thread.id,

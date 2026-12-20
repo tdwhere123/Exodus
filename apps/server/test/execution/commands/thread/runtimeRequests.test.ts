@@ -17,13 +17,13 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2ProviderSession,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2Subagent,
-  OrchestrationV2TurnItem,
+  ExecutionAppThread,
+  ExecutionDomainEvent,
+  ExecutionNode,
+  ExecutionProviderSession,
+  ExecutionRuntimeRequest,
+  ExecutionSubagent,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -54,7 +54,7 @@ const nodeId = NodeId.make("node:req");
 const runId = RunId.make("run:req");
 const now = DateTime.makeUnsafe("2026-08-01T12:00:00.000Z");
 
-const baseThread: OrchestrationV2AppThread = {
+const baseThread: ExecutionAppThread = {
   createdBy: "user",
   creationSource: "web",
   id: threadId,
@@ -169,7 +169,7 @@ describe("commands/runtimeRequests", () => {
     "responds to live approval with feedback, unsnoozes live user input, and records delivery failures",
     () =>
       Effect.gen(function* () {
-        const request: OrchestrationV2RuntimeRequest = {
+        const request: ExecutionRuntimeRequest = {
           id: requestId,
           nodeId,
           providerTurnId: ProviderTurnId.make("turn:1"),
@@ -184,7 +184,7 @@ describe("commands/runtimeRequests", () => {
           createdAt: now,
           resolvedAt: null,
         };
-        const session: OrchestrationV2ProviderSession = {
+        const session: ExecutionProviderSession = {
           id: sessionId,
           driver,
           providerInstanceId: instanceId,
@@ -197,12 +197,12 @@ describe("commands/runtimeRequests", () => {
           createdAt: now,
           updatedAt: now,
         };
-        const node: OrchestrationV2ExecutionNode = {
+        const node: ExecutionNode = {
           id: nodeId,
           runId,
           providerThreadId: ProviderThreadId.make("pt:1"),
           providerTurnId: ProviderTurnId.make("turn:1"),
-        } as OrchestrationV2ExecutionNode;
+        } as ExecutionNode;
 
         const projectionStore = {
           getNextTurnItemOrdinal: () => Effect.succeed(5),
@@ -237,7 +237,7 @@ describe("commands/runtimeRequests", () => {
           recordSubagentFollowup: () => Effect.void,
         });
 
-        const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+        const events = yield* Ref.make<Array<ExecutionDomainEvent>>([]);
         const effects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
 
         yield* commands.dispatchRuntimeRequestRespond(
@@ -278,7 +278,7 @@ describe("commands/runtimeRequests", () => {
         assert.strictEqual(response?.payload.decision, "decline");
         assert.deepEqual(response?.payload.answeredBy, { kind: "user" });
         for (const actor of ["system", "agent"] as const) {
-          const nonhuman = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+          const nonhuman = yield* Ref.make<Array<ExecutionDomainEvent>>([]);
           yield* commands
             .dispatchRuntimeRequestRespond(
               {
@@ -323,7 +323,7 @@ describe("commands/runtimeRequests", () => {
     "dispatches message-backed user_input answers with active steering and supports dismissal",
     () =>
       Effect.gen(function* () {
-        const request: OrchestrationV2RuntimeRequest = {
+        const request: ExecutionRuntimeRequest = {
           id: requestId,
           nodeId,
           providerTurnId: null,
@@ -334,7 +334,7 @@ describe("commands/runtimeRequests", () => {
           createdAt: now,
           resolvedAt: null,
         };
-        const questionItem: OrchestrationV2TurnItem = {
+        const questionItem: ExecutionTurnItem = {
           id: TurnItemId.make("item:q"),
           threadId,
           runId,
@@ -408,7 +408,7 @@ describe("commands/runtimeRequests", () => {
             }),
         });
 
-        const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+        const events = yield* Ref.make<Array<ExecutionDomainEvent>>([]);
         const effects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
 
         yield* commands.dispatchRuntimeRequestRespond(
@@ -450,7 +450,7 @@ describe("commands/runtimeRequests", () => {
       Effect.gen(function* () {
         const parentThreadId = ThreadId.make("thread:runtime-req-parent");
         const workerTaskId = NodeId.make("node:worker-task");
-        const workerThread: OrchestrationV2AppThread = {
+        const workerThread: ExecutionAppThread = {
           ...baseThread,
           snoozedUntil: null,
           snoozedAt: null,
@@ -461,8 +461,8 @@ describe("commands/runtimeRequests", () => {
           },
           forkedFrom: { type: "node", nodeId: workerTaskId },
         };
-        let completionWake: OrchestrationV2Subagent["completionWake"] = "never";
-        let currentRequest: OrchestrationV2RuntimeRequest = {
+        let completionWake: ExecutionSubagent["completionWake"] = "never";
+        let currentRequest: ExecutionRuntimeRequest = {
           id: requestId,
           nodeId,
           providerTurnId: ProviderTurnId.make("turn:1"),
@@ -477,7 +477,7 @@ describe("commands/runtimeRequests", () => {
           createdAt: now,
           resolvedAt: null,
         };
-        let currentItem: OrchestrationV2TurnItem = {
+        let currentItem: ExecutionTurnItem = {
           id: TurnItemId.make("item:user-input"),
           threadId,
           runId,
@@ -505,7 +505,7 @@ describe("commands/runtimeRequests", () => {
             },
           ],
         };
-        const session: OrchestrationV2ProviderSession = {
+        const session: ExecutionProviderSession = {
           id: sessionId,
           driver,
           providerInstanceId: instanceId,
@@ -523,7 +523,7 @@ describe("commands/runtimeRequests", () => {
           runId,
           providerThreadId: ProviderThreadId.make("pt:1"),
           providerTurnId: ProviderTurnId.make("turn:1"),
-        } as OrchestrationV2ExecutionNode;
+        } as ExecutionNode;
 
         const projectionStore = {
           getNextTurnItemOrdinal: () => Effect.succeed(2),
@@ -572,7 +572,7 @@ describe("commands/runtimeRequests", () => {
 
         for (const rejectRun of [
           (
-            events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+            events: Ref.Ref<Array<ExecutionDomainEvent>>,
             effects: Ref.Ref<Array<PendingExecutionEffect>>,
           ) =>
             commands
@@ -583,7 +583,7 @@ describe("commands/runtimeRequests", () => {
               )
               .pipe(Effect.provideService(RuntimeRequestActor, "agent")),
           (
-            events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+            events: Ref.Ref<Array<ExecutionDomainEvent>>,
             effects: Ref.Ref<Array<PendingExecutionEffect>>,
           ) =>
             commands
@@ -599,7 +599,7 @@ describe("commands/runtimeRequests", () => {
                 }),
               ),
           (
-            events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+            events: Ref.Ref<Array<ExecutionDomainEvent>>,
             effects: Ref.Ref<Array<PendingExecutionEffect>>,
           ) =>
             commands.dispatchRuntimeRequestRespond(
@@ -612,7 +612,7 @@ describe("commands/runtimeRequests", () => {
               effects,
             ),
         ]) {
-          const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+          const events = yield* Ref.make<Array<ExecutionDomainEvent>>([]);
           const effects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
           const failed = yield* Effect.exit(rejectRun(events, effects));
           assert.isTrue(Exit.isFailure(failed));
@@ -621,7 +621,7 @@ describe("commands/runtimeRequests", () => {
         }
 
         // Human user response succeeds.
-        const humanEvents = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+        const humanEvents = yield* Ref.make<Array<ExecutionDomainEvent>>([]);
         const humanEffects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
         yield* commands.dispatchRuntimeRequestRespond(
           { ...baseResponse, commandId: CommandId.make("cmd:human-ok") },
@@ -644,7 +644,7 @@ describe("commands/runtimeRequests", () => {
         }
 
         // Identical human answer replay (new commandId, normalized answers) is idempotent.
-        const replayEvents = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+        const replayEvents = yield* Ref.make<Array<ExecutionDomainEvent>>([]);
         const replayEffects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
         yield* commands.dispatchRuntimeRequestRespond(
           {
@@ -661,7 +661,7 @@ describe("commands/runtimeRequests", () => {
         assert.deepEqual(yield* Ref.get(replayEffects), []);
 
         // Conflicting answer after resolution is rejected cleanly.
-        const conflictEvents = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+        const conflictEvents = yield* Ref.make<Array<ExecutionDomainEvent>>([]);
         const conflictEffects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
         const conflict = yield* Effect.exit(
           commands.dispatchRuntimeRequestRespond(
@@ -683,7 +683,7 @@ describe("commands/runtimeRequests", () => {
         // Control case: ordinary always-wake child allows agent actor answers when pending.
         completionWake = "always";
         currentRequest = { ...currentRequest, status: "pending", resolvedAt: null };
-        const controlEvents = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+        const controlEvents = yield* Ref.make<Array<ExecutionDomainEvent>>([]);
         const controlEffects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
         yield* commands
           .dispatchRuntimeRequestRespond(
@@ -720,7 +720,7 @@ describe("commands/runtimeRequests", () => {
             'valid', 1, '2026-08-01T12:00:00.000Z', '2026-08-01T12:00:00.000Z'
           )
         `;
-        const request: OrchestrationV2RuntimeRequest = {
+        const request: ExecutionRuntimeRequest = {
           id: requestId,
           nodeId,
           providerTurnId: ProviderTurnId.make("turn:1"),
@@ -735,7 +735,7 @@ describe("commands/runtimeRequests", () => {
           createdAt: now,
           resolvedAt: null,
         };
-        const session: OrchestrationV2ProviderSession = {
+        const session: ExecutionProviderSession = {
           id: sessionId,
           driver,
           providerInstanceId: instanceId,
@@ -753,7 +753,7 @@ describe("commands/runtimeRequests", () => {
           runId,
           providerThreadId: ProviderThreadId.make("pt:1"),
           providerTurnId: ProviderTurnId.make("turn:1"),
-        } as OrchestrationV2ExecutionNode;
+        } as ExecutionNode;
         const commands = makeRuntimeRequestCommands({
           projectionStore: {
             getNextTurnItemOrdinal: () => Effect.succeed(1),
@@ -774,7 +774,7 @@ describe("commands/runtimeRequests", () => {
           recordSubagentFollowup: () => Effect.void,
         });
 
-        const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+        const events = yield* Ref.make<Array<ExecutionDomainEvent>>([]);
         const effects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
         const agentRejected = yield* Effect.exit(
           commands

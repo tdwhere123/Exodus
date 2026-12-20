@@ -11,16 +11,13 @@ import {
   RunId,
   RuntimeRequestId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2RunStatus,
-  OrchestrationV2RuntimeRequest,
-} from "@exodus/contracts/execution";
+import type { ExecutionRunStatus, ExecutionRuntimeRequest } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import { createModelCapabilities, createModelSelection } from "@exodus/shared/model";
-import { usageLimitBlockedRun } from "@exodus/shared/orchestrationV2ThreadError";
+import { usageLimitBlockedRun } from "@exodus/shared/executionThreadError";
 import { describe, expect, it } from "vite-plus/test";
 
-import { v2Projection } from "../../testkit/orchestrationV2TestFixtures.ts";
+import { v2Projection } from "../../testkit/executionTestFixtures.ts";
 import {
   canResumeThread,
   deriveReportedModelSelection,
@@ -41,10 +38,7 @@ import {
 
 const now = DateTime.makeUnsafe("2026-07-28T10:00:00.000Z");
 
-function request(
-  id: string,
-  status: OrchestrationV2RuntimeRequest["status"],
-): OrchestrationV2RuntimeRequest {
+function request(id: string, status: ExecutionRuntimeRequest["status"]): ExecutionRuntimeRequest {
   return {
     id: RuntimeRequestId.make(id),
     nodeId: NodeId.make(`node-${id}`),
@@ -58,7 +52,7 @@ function request(
   };
 }
 
-function run(id: string, ordinal: number, status: OrchestrationV2RunStatus) {
+function run(id: string, ordinal: number, status: ExecutionRunStatus) {
   return {
     id: RunId.make(id),
     threadId: v2Projection.thread.id,

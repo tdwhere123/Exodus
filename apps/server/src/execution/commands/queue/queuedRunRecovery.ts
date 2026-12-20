@@ -3,18 +3,18 @@ import { restartContinuationEffectId } from "../../outbox/effectRequests.ts";
 import { makeSteerClear } from "../router/steerClear.ts";
 import { CommandId, type RunId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2CheckpointScope,
-  OrchestrationV2ContextHandoff,
-  OrchestrationV2ContextTransfer,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ProviderSession,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2Run,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionCheckpointScope,
+  ExecutionContextHandoff,
+  ExecutionContextTransfer,
+  ExecutionConversationMessage,
+  ExecutionDomainEvent,
+  ExecutionProviderSession,
+  ExecutionProviderThread,
+  ExecutionRun,
+  ExecutionServerCommand,
+  ExecutionSubagent,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { IdAllocatorV2, IdAllocatorV2Error } from "@exodus/provider-core/server/IdAllocator";
 import { notificationTurnItem } from "@exodus/provider-core/server/notification";
@@ -51,16 +51,16 @@ import {
 } from "../../kernel/queue/queuePolicy.ts";
 
 export type WriteQueueEvents = (
-  events: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">>,
+  events: ReadonlyArray<Omit<ExecutionDomainEvent, "id">>,
   effects?: ReadonlyArray<PendingExecutionEffect>,
 ) => Effect.Effect<void, IdAllocatorV2Error | EventSinkV2Error>;
 
 export interface QueuedRunClaim extends NonNullable<ReturnType<typeof readQueuedRunClaim>> {
-  readonly projection: OrchestrationV2ThreadProjection;
-  readonly queuedRun: OrchestrationV2Run;
-  readonly queuedProviderThread: OrchestrationV2ProviderThread;
-  readonly sessionsToDetach: ReadonlyArray<OrchestrationV2ProviderSession>;
-  readonly supersededForkTransfer: OrchestrationV2ContextTransfer | undefined;
+  readonly projection: ExecutionThreadProjection;
+  readonly queuedRun: ExecutionRun;
+  readonly queuedProviderThread: ExecutionProviderThread;
+  readonly sessionsToDetach: ReadonlyArray<ExecutionProviderSession>;
+  readonly supersededForkTransfer: ExecutionContextTransfer | undefined;
   readonly switchPlan: ProviderSwitchPlanV2 | null;
   readonly selectionChanged: boolean;
   readonly resumesAcrossInstances: boolean;
@@ -102,32 +102,32 @@ export function makeQueuedRunRecovery({
   readonly idAllocator: IdAllocatorV2["Service"];
   readonly prepareQueuedRunContext: (input: QueuedRunClaim) => Effect.Effect<
     {
-      readonly activeHandoff: OrchestrationV2ContextHandoff | null;
-      readonly coveredRuns: ReadonlyArray<OrchestrationV2Run>;
-      readonly providerThread: OrchestrationV2ProviderThread;
-      readonly checkpointScope: OrchestrationV2CheckpointScope;
+      readonly activeHandoff: ExecutionContextHandoff | null;
+      readonly coveredRuns: ReadonlyArray<ExecutionRun>;
+      readonly providerThread: ExecutionProviderThread;
+      readonly checkpointScope: ExecutionCheckpointScope;
       readonly refreshExecutionIdentity: boolean;
-      readonly contextEvents: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">>;
+      readonly contextEvents: ReadonlyArray<Omit<ExecutionDomainEvent, "id">>;
     },
     OrchestratorV2Error | CommandPolicyCapabilityUnsupportedError
   >;
   readonly wakeWorkStartedAt: (
-    projection: Pick<OrchestrationV2ThreadProjection, "runs" | "subagents">,
+    projection: Pick<ExecutionThreadProjection, "runs" | "subagents">,
     trigger: Pick<
-      OrchestrationV2ConversationMessage,
+      ExecutionConversationMessage,
       "createdBy" | "creationSource" | "senderThreadId" | "notification" | "delegatedCompletion"
     > &
-      Pick<OrchestrationV2Run, "restartContinuationOfRunId">,
+      Pick<ExecutionRun, "restartContinuationOfRunId">,
     delivery: "automatic-queue" | "explicit-queue",
-  ) => Pick<OrchestrationV2Run, "workStartedAt">;
+  ) => Pick<ExecutionRun, "workStartedAt">;
   readonly notificationTasks: (
     threadId: ThreadId,
-    message: Pick<OrchestrationV2ConversationMessage, "delegatedCompletion">,
-    loaded: ReadonlyArray<OrchestrationV2Subagent>,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2Subagent>, OrchestratorProjectionError>;
+    message: Pick<ExecutionConversationMessage, "delegatedCompletion">,
+    loaded: ReadonlyArray<ExecutionSubagent>,
+  ) => Effect.Effect<ReadonlyArray<ExecutionSubagent>, OrchestratorProjectionError>;
   readonly writeSystemEvents: WriteQueueEvents;
   readonly dispatchQueuedSteer: (
-    command: Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }>,
+    command: Extract<ExecutionServerCommand, { readonly type: "message.dispatch" }>,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
 }) {
   // The queue start operation owns the span and holds the thread lock through this claim.
@@ -173,7 +173,7 @@ export function makeQueuedRunRecovery({
         ))
         ? "explicit-queue"
         : "automatic-queue";
-    const startingRun: OrchestrationV2Run = {
+    const startingRun: ExecutionRun = {
       ...queuedRun,
       providerThreadId: queuedProviderThread.id,
       ordinal,
@@ -216,7 +216,7 @@ export function makeQueuedRunRecovery({
       completedAt: now,
       updatedAt: now,
     };
-    const userTurnItem: OrchestrationV2TurnItem = {
+    const userTurnItem: ExecutionTurnItem = {
       ...(queuedTurnItem ??
         userTurnItemForRun(
           queuedMessage,
@@ -236,7 +236,7 @@ export function makeQueuedRunRecovery({
       ...completedItem,
       ...(activeHandoff === null ? modelSwitchSince(projection, queuedRun.modelSelection) : {}),
     };
-    const handoffTurnItem: OrchestrationV2TurnItem | null =
+    const handoffTurnItem: ExecutionTurnItem | null =
       activeHandoff === null
         ? null
         : {
@@ -279,7 +279,7 @@ export function makeQueuedRunRecovery({
         resumesAcrossInstances: input.resumesAcrossInstances,
       },
     });
-    const events: Array<Omit<OrchestrationV2DomainEvent, "id">> = [];
+    const events: Array<Omit<ExecutionDomainEvent, "id">> = [];
     if (selectionChanged) {
       events.push({
         ...eventScope,
@@ -427,8 +427,8 @@ export function makeQueuedRunRecovery({
 
   const returnUnreadSteer = (
     threadId: ThreadId,
-    run: OrchestrationV2Run,
-    message: OrchestrationV2ConversationMessage,
+    run: ExecutionRun,
+    message: ExecutionConversationMessage,
     interruptCommandId?: CommandId,
   ) =>
     dispatchQueuedSteer({
@@ -466,7 +466,7 @@ export function makeQueuedRunRecovery({
     });
     if (hasUserStopHold(thread)) return;
     const unread = turnItems.filter(
-      (item): item is Extract<OrchestrationV2TurnItem, { type: "user_message" }> =>
+      (item): item is Extract<ExecutionTurnItem, { type: "user_message" }> =>
         item.type === "user_message" && pendingUnreadSteer(item),
     );
     if (unread.length === 0) return;

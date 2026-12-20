@@ -12,7 +12,7 @@ import {
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import type {
   ProviderInteractionMode,
-  OrchestrationV2LinkedSender,
+  ExecutionLinkedSender,
   RuntimeMode,
 } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
@@ -51,7 +51,7 @@ export interface McpClientCaller {
    */
   readonly narrowedTo?: ClientModes | undefined;
   /** A linked environment's thread this request is made for (`T3-Sender-Thread`). */
-  readonly senderThread?: OrchestrationV2LinkedSender | undefined;
+  readonly senderThread?: ExecutionLinkedSender | undefined;
   /** An outside client's thread links go through this hosted app, as Copy thread's do. */
   readonly hostedAppUrl?: string | undefined;
 }

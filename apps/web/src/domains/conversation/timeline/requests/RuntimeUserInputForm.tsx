@@ -7,7 +7,7 @@ import {
   type PendingUserInputDraftAnswer,
 } from "@exodus/client-runtime/execution";
 import type {
-  OrchestrationV2UserInputQuestion,
+  ExecutionUserInputQuestion,
   ProviderUserInputAnswers,
 } from "@exodus/contracts/execution";
 import { T, useGT } from "gt-react";
@@ -37,7 +37,7 @@ async function runUserInputSubmission(
 }
 
 function findNextUnansweredQuestionIndex(
-  questions: ReadonlyArray<OrchestrationV2UserInputQuestion>,
+  questions: ReadonlyArray<ExecutionUserInputQuestion>,
   currentIndex: number,
   drafts: Record<string, PendingUserInputDraftAnswer>,
 ): number | null {
@@ -59,7 +59,7 @@ export function RuntimeUserInputForm({
   requireNonBlankAnswer = false,
 }: {
   readonly item: {
-    readonly questions: ReadonlyArray<OrchestrationV2UserInputQuestion>;
+    readonly questions: ReadonlyArray<ExecutionUserInputQuestion>;
     readonly title: string | null;
   };
   readonly heading: string;
@@ -306,7 +306,7 @@ function QuestionFieldset({
   onChangeCustom,
 }: {
   readonly formId: string;
-  readonly question: OrchestrationV2UserInputQuestion;
+  readonly question: ExecutionUserInputQuestion;
   readonly heading: string;
   readonly draft: PendingUserInputDraftAnswer | undefined;
   readonly disabled: boolean;

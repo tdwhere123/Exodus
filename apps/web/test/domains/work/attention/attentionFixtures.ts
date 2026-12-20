@@ -1,7 +1,7 @@
 import { emptyObservationProjectionState } from "@exodus/client-runtime/observation";
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import { ProjectGrantRequest } from "@exodus/contracts/access";
-import { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
+import { ExecutionRuntimeRequest } from "@exodus/contracts/execution";
 import { ExecutionBindingProjection, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   WorkAttemptProjection,
@@ -19,7 +19,7 @@ export const timestamp = "2026-11-26T00:00:00.000Z";
 export const emptyObservation = emptyObservationProjectionState;
 const decodeBinding = Schema.decodeUnknownSync(ExecutionBindingProjection);
 const decodeWorkItem = Schema.decodeUnknownSync(WorkItemProjection);
-const decodeRuntimeRequest = Schema.decodeUnknownSync(OrchestrationV2RuntimeRequest);
+const decodeRuntimeRequest = Schema.decodeUnknownSync(ExecutionRuntimeRequest);
 
 export const grantRequest = Schema.decodeSync(ProjectGrantRequest)({
   requestId: "grant-request",
@@ -150,7 +150,7 @@ export const domainWithRunningAndPublishedWork = {
 };
 
 export function runtimeRequest(
-  kind: OrchestrationV2RuntimeRequest["kind"],
+  kind: ExecutionRuntimeRequest["kind"],
   values: Record<string, unknown> = {},
 ) {
   return decodeRuntimeRequest({
@@ -169,7 +169,7 @@ export function runtimeRequest(
 
 export function attentionThread(
   kind: ExecutionBindingProjection["kind"],
-  runtimeRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>,
+  runtimeRequests: ReadonlyArray<ExecutionRuntimeRequest>,
 ): AttentionThread {
   return {
     id: ThreadId.make(`thread:${kind}`),

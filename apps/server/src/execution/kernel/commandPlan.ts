@@ -9,10 +9,10 @@ import {
   metadataUpdateContinuation,
 } from "./commandScope.ts";
 import {
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Command,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ServerCommand,
+  type ExecutionAppThread,
+  type ExecutionCommand,
+  type ExecutionDomainEvent,
+  type ExecutionServerCommand,
   type ExecutionSnapshotId,
 } from "@exodus/contracts/execution";
 import type { RunId } from "@exodus/contracts/protocol/identity";
@@ -42,7 +42,7 @@ export interface CancelUnsettledEffectsSpec {
 }
 
 export interface CommandDispatchPlan {
-  readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
+  readonly events: ReadonlyArray<ExecutionDomainEvent>;
   readonly effects: ReadonlyArray<PendingExecutionEffect>;
   readonly idempotentNoop?: true;
   readonly cancelUnsettledEffects?: CancelUnsettledEffectsSpec;
@@ -50,13 +50,13 @@ export interface CommandDispatchPlan {
 }
 
 export interface CommandDispatchContext {
-  readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+  readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
   readonly effects: Ref.Ref<Array<PendingExecutionEffect>>;
 }
 
 /** Per-dispatch accumulator setup; the enclosing dispatch operation owns the span. */
 export const createCommandDispatchContext = Effect.fnUntraced(function* () {
-  const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+  const events = yield* Ref.make<Array<ExecutionDomainEvent>>([]);
   const effects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
   return { events, effects } satisfies CommandDispatchContext;
 });
@@ -87,8 +87,8 @@ export interface ExecutionDispatchAttachment {
 }
 
 export function delegationTargetScope(
-  parent: OrchestrationV2AppThread,
-  command: Extract<OrchestrationV2ServerCommand, { readonly type: "delegated_task.request" }>,
+  parent: ExecutionAppThread,
+  command: Extract<ExecutionServerCommand, { readonly type: "delegated_task.request" }>,
   worker: boolean,
 ) {
   const projectId = "projectId" in command ? command.projectId : parent.projectId;
@@ -104,19 +104,19 @@ export function delegationTargetScope(
   };
 }
 
-export function commandSpanAttributes(command: OrchestrationV2ServerCommand) {
+export function commandSpanAttributes(command: ExecutionServerCommand) {
   return {
-    "orchestration_v2.command_id": command.commandId,
-    "orchestration_v2.command_type": command.type,
-    "orchestration_v2.thread_id": commandThreadId(command),
+    "execution.command_id": command.commandId,
+    "execution.command_type": command.type,
+    "execution.thread_id": commandThreadId(command),
   } as const;
 }
 
 // A later command for the first message would leave the new thread committed with no run,
 // and every client would show it idle until that command landed.
 export function threadCreateInitialMessage(
-  command: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
-): Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> | undefined {
+  command: Extract<ExecutionCommand, { readonly type: "thread.create" }>,
+): Extract<ExecutionCommand, { readonly type: "message.dispatch" }> | undefined {
   if (command.initialMessage === undefined) return undefined;
   const { workspaceStrategy, ...message } = command.initialMessage;
   return {
@@ -134,7 +134,7 @@ export function threadCreateInitialMessage(
   };
 }
 
-function allowsEmptyCommandEvents(command: OrchestrationV2ServerCommand): boolean {
+function allowsEmptyCommandEvents(command: ExecutionServerCommand): boolean {
   return (
     isUnobservedAcknowledgement(command) ||
     (command.type === "message.dispatch" && command.usageLimitContinuationOfRunId !== undefined) ||
@@ -150,7 +150,7 @@ function allowsEmptyCommandEvents(command: OrchestrationV2ServerCommand): boolea
 }
 
 export function validateDispatchPlan(
-  command: OrchestrationV2ServerCommand,
+  command: ExecutionServerCommand,
   plan: CommandDispatchPlan,
   execution: Pick<ExecutionDispatchAttachment, "protectedSteer">,
 ): Effect.Effect<CommandDispatchPlan, OrchestratorDispatchError> {
@@ -218,7 +218,7 @@ function isRetryablePolicyLookup(cause: unknown): boolean {
 /** Persist only final planning rejections, in the caller's dispatch lock scope. */
 export const recordDispatchPlanRejection = Effect.fnUntraced(function* (
   eventSink: Pick<CommandJournal, "commitRejectedCommand">,
-  command: OrchestrationV2ServerCommand,
+  command: ExecutionServerCommand,
   cause: OrchestratorV2Error,
 ) {
   if (
@@ -249,7 +249,7 @@ export function isReceiptOnlyDispatchPlan(plan: CommandDispatchPlan): boolean {
 }
 
 export function validateThreadCommandReceipt(
-  command: OrchestrationV2ServerCommand,
+  command: ExecutionServerCommand,
   receipt: Pick<ThreadCommandReceipt, "status" | "error" | "threadId" | "commandType">,
 ): Effect.Effect<
   void,
@@ -290,8 +290,8 @@ export function validateThreadCommandReceipt(
 }
 
 export function resolveExecutionRunAttachment(
-  command: OrchestrationV2ServerCommand,
-  events: ReadonlyArray<OrchestrationV2DomainEvent>,
+  command: ExecutionServerCommand,
+  events: ReadonlyArray<ExecutionDomainEvent>,
   snapshotId: ExecutionSnapshotId | undefined,
 ): Effect.Effect<
   Parameters<CommandJournal["commitCommand"]>[0]["execution"] | undefined,
@@ -325,7 +325,7 @@ export function resolveExecutionRunAttachment(
           ? { threadId: command.threadId, messageId: runtimeResponseMessageId(command.requestId) }
           : undefined;
   const executionRun = events.find(
-    (event): event is Extract<OrchestrationV2DomainEvent, { readonly type: "run.created" }> =>
+    (event): event is Extract<ExecutionDomainEvent, { readonly type: "run.created" }> =>
       event.type === "run.created" &&
       event.threadId === target?.threadId &&
       event.payload.userMessageId === target.messageId,
@@ -347,7 +347,7 @@ export function resolveExecutionRunAttachment(
 }
 
 export function buildCommandCommitInput(input: {
-  readonly command: OrchestrationV2ServerCommand;
+  readonly command: ExecutionServerCommand;
   readonly plan: CommandDispatchPlan;
   readonly acceptedAt: DateTime.Utc;
   readonly execution: Parameters<CommandJournal["commitCommand"]>[0]["execution"] | undefined;
@@ -431,7 +431,7 @@ export function makeWritePlanner(handlers: WriteHandlers) {
 
   // The enclosing receipt owns the span and commits all pending events and effects together.
   return Effect.fnUntraced(function* (
-    input: OrchestrationV2ServerCommand,
+    input: ExecutionServerCommand,
     opening: Commands["thread.create"] | null,
     owner: WriteOwner,
   ): Effect.fn.Return<CommandDispatchPlan, OrchestratorV2Error> {

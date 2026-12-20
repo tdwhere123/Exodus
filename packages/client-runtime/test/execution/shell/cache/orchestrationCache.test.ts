@@ -16,9 +16,9 @@ import {
   v2Projection,
   v2ShellSnapshot,
   v2ThreadId,
-} from "../../../testkit/orchestrationV2TestFixtures.ts";
+} from "../../../testkit/executionTestFixtures.ts";
 
-import { applyOrchestrationV2ProjectionEvent } from "../../../../src/execution/projection/threadReducer.ts";
+import { applyExecutionProjectionEvent } from "../../../../src/execution/projection/threadReducer.ts";
 
 const environmentId = EnvironmentId.make("environment-cache-test");
 const StoredThreadSnapshotJson = Schema.fromJsonString(StoredOrchestrationThreadSnapshot);
@@ -54,7 +54,7 @@ describe("orchestration cache envelopes", () => {
       type: "system_notice" as const,
       message: "Safeguards flagged this message. Switched to Opus 4.8.",
     };
-    const projection = applyOrchestrationV2ProjectionEvent(v2Projection, {
+    const projection = applyExecutionProjectionEvent(v2Projection, {
       id: EventId.make("notice-cache-event"),
       type: "turn-item.updated",
       threadId: v2ThreadId,

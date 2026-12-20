@@ -15,7 +15,7 @@ import type { ServerProvider } from "@exodus/contracts/host";
 import type {
   ModelSelection,
   RuntimeMode,
-  OrchestrationV2ThreadShell,
+  ExecutionThreadShell,
 } from "@exodus/contracts/execution";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -135,7 +135,7 @@ const clientLaunchHarness = (input: {
                 projectId: launch.projectId,
                 modelSelection: launch.modelSelection,
                 deletedAt: null,
-              } as unknown as OrchestrationV2ThreadShell),
+              } as unknown as ExecutionThreadShell),
         );
       },
     }),

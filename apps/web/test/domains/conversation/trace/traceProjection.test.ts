@@ -1,4 +1,4 @@
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import {
   CheckpointId,
   CheckpointScopeId,
@@ -34,7 +34,7 @@ function baseFields(
   id: string,
   ordinal: number,
   overrides: Partial<{
-    readonly status: OrchestrationV2TurnItem["status"];
+    readonly status: ExecutionTurnItem["status"];
     readonly title: string | null;
     readonly startedAt: DateTime.Utc | null;
     readonly completedAt: DateTime.Utc | null;
@@ -69,7 +69,7 @@ function renderWithLocale(
 
 describe("traceProjection", () => {
   it("maps every execution item type and partitions consecutive execution runs across formal messages", () => {
-    const items: readonly OrchestrationV2TurnItem[] = [
+    const items: readonly ExecutionTurnItem[] = [
       {
         ...baseFields("user-1", 0),
         type: "user_message",
@@ -250,7 +250,7 @@ describe("traceProjection", () => {
 
   it("keeps original paths and alternate targets in the full arguments", () => {
     const path = "/work/exodus/src/sort.ts";
-    const item: OrchestrationV2TurnItem = {
+    const item: ExecutionTurnItem = {
       ...baseFields("read-targets", 0),
       type: "dynamic_tool",
       toolName: "read_file",
@@ -274,7 +274,7 @@ describe("traceProjection", () => {
   });
 
   it("never maps streaming or partial items (including missing completedAt) to done or completed copy", () => {
-    const partialStatuses: readonly OrchestrationV2TurnItem["status"][] = [
+    const partialStatuses: readonly ExecutionTurnItem["status"][] = [
       "idle",
       "pending",
       "running",
@@ -282,7 +282,7 @@ describe("traceProjection", () => {
     ];
 
     for (const status of partialStatuses) {
-      const cmd: OrchestrationV2TurnItem = {
+      const cmd: ExecutionTurnItem = {
         ...baseFields(`cmd-${status}`, 0, { status, completedAt: null }),
         type: "command_execution",
         input: "vp test",
@@ -295,7 +295,7 @@ describe("traceProjection", () => {
       expect(projected.steps[0]?.label.toLowerCase()).not.toContain("completed");
     }
 
-    const completedWithoutTimestamp: OrchestrationV2TurnItem = {
+    const completedWithoutTimestamp: ExecutionTurnItem = {
       ...baseFields("dyn-partial", 1, { status: "completed", completedAt: null }),
       type: "dynamic_tool",
       toolName: "read_file",
@@ -316,7 +316,7 @@ describe("traceProjection", () => {
     ])!;
     expect(readFailure.summary).toBe("read_file missing.md");
 
-    const streamingReasoning: OrchestrationV2TurnItem = {
+    const streamingReasoning: ExecutionTurnItem = {
       ...baseFields("reason-live", 2, { status: "completed", completedAt: END_DT }),
       type: "reasoning",
       text: "Working through constraints",
@@ -324,7 +324,7 @@ describe("traceProjection", () => {
     };
     expect(resolveTurnItemTraceStatus(streamingReasoning)).toBe("running");
 
-    const finalizedEdit: OrchestrationV2TurnItem = {
+    const finalizedEdit: ExecutionTurnItem = {
       ...baseFields("edit-done", 3, { status: "completed", completedAt: END_DT }),
       type: "file_change",
       fileName: "src/sort.ts",
@@ -337,7 +337,7 @@ describe("traceProjection", () => {
   it("preserves stable item.id across streaming updates and maps failed, cancelled, and interrupted to error", () => {
     const stepId = "cmd-stream-1";
     const liveUpdatedAt = DateTime.makeUnsafe("2026-11-30T10:00:01.000Z");
-    const liveItem: OrchestrationV2TurnItem = {
+    const liveItem: ExecutionTurnItem = {
       ...baseFields(stepId, 0, {
         status: "running",
         completedAt: null,
@@ -355,7 +355,7 @@ describe("traceProjection", () => {
     expect(liveGroup.steps[0]?.executionLocation).toBeUndefined();
     expect(liveGroup.durationLabel).toBe("1.5s");
 
-    const finalizedItem: OrchestrationV2TurnItem = {
+    const finalizedItem: ExecutionTurnItem = {
       ...liveItem,
       executionLocation: { host: "pi-test", cwd: "/workspace/subdirectory" },
       status: "completed",
@@ -374,18 +374,18 @@ describe("traceProjection", () => {
     });
     expect(doneGroup.status).toBe("done");
 
-    const failedItem: OrchestrationV2TurnItem = {
+    const failedItem: ExecutionTurnItem = {
       ...baseFields("cmd-failed", 1, { status: "failed", completedAt: END_DT }),
       type: "command_execution",
       input: "vp test",
       exitCode: 1,
     };
-    const cancelledItem: OrchestrationV2TurnItem = {
+    const cancelledItem: ExecutionTurnItem = {
       ...baseFields("cmd-cancelled", 2, { status: "cancelled", completedAt: null }),
       type: "command_execution",
       input: "vp build",
     };
-    const interruptedItem: OrchestrationV2TurnItem = {
+    const interruptedItem: ExecutionTurnItem = {
       ...baseFields("sub-interrupted", 3, { status: "interrupted", completedAt: END_DT }),
       type: "subagent",
       subagentId: "node-2" as never,
@@ -396,7 +396,7 @@ describe("traceProjection", () => {
       prompt: "Run audit",
       result: null,
     };
-    const mcpErrorItem: OrchestrationV2TurnItem = {
+    const mcpErrorItem: ExecutionTurnItem = {
       ...baseFields("mcp-err", 4, { status: "completed", completedAt: END_DT }),
       type: "dynamic_tool",
       toolName: "custom_check",
@@ -424,12 +424,12 @@ describe("traceProjection", () => {
     const onOpenFile = vi.fn();
     const onOpenDiff = vi.fn();
 
-    const streamingEdit: OrchestrationV2TurnItem = {
+    const streamingEdit: ExecutionTurnItem = {
       ...baseFields("edit-streaming", 0, { status: "running", completedAt: null }),
       type: "file_change",
       fileName: "src/sort.ts",
     };
-    const streamingCheckpoint: OrchestrationV2TurnItem = {
+    const streamingCheckpoint: ExecutionTurnItem = {
       ...baseFields("ckpt-partial", 1, { status: "completed", completedAt: null }),
       type: "checkpoint",
       checkpointId: CheckpointId.make("cp-partial"),
@@ -443,12 +443,12 @@ describe("traceProjection", () => {
     expect(streamingProjected.steps[0]?.onAction).toBeUndefined();
     expect(streamingProjected.steps[1]?.onAction).toBeUndefined();
 
-    const finalizedEdit: OrchestrationV2TurnItem = {
+    const finalizedEdit: ExecutionTurnItem = {
       ...streamingEdit,
       status: "completed",
       completedAt: END_DT,
     };
-    const finalizedCheckpoint: OrchestrationV2TurnItem = {
+    const finalizedCheckpoint: ExecutionTurnItem = {
       ...streamingCheckpoint,
       status: "completed",
       completedAt: END_DT,
@@ -478,7 +478,7 @@ describe("traceProjection", () => {
     const emptyHtml = renderWithLocale(createElement(TurnToolTraceGroup, { items: [] }));
     expect(emptyHtml).toBe("");
 
-    const items: readonly OrchestrationV2TurnItem[] = [
+    const items: readonly ExecutionTurnItem[] = [
       {
         ...baseFields("cmd-1", 0, { title: "bash" }),
         type: "command_execution",

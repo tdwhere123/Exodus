@@ -7,10 +7,7 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type { ChatAttachment } from "@exodus/contracts/content";
-import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2ConversationMessage,
-} from "@exodus/contracts/execution";
+import type { ExecutionAppThread, ExecutionConversationMessage } from "@exodus/contracts/execution";
 import type { ServerSettingsError } from "@exodus/contracts/host";
 import { TextGenerationError } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
@@ -135,10 +132,10 @@ const make = Effect.gen(function* () {
 
   // A fork starts with no messages of its own, so its subject lives in the history it inherited.
   const forkSource = Effect.fn("ThreadTitleRegenerationService.forkSource")(function* (
-    thread: OrchestrationV2AppThread,
+    thread: ExecutionAppThread,
   ) {
     let title: string | undefined;
-    const history: Array<ReadonlyArray<OrchestrationV2ConversationMessage>> = [];
+    const history: Array<ReadonlyArray<ExecutionConversationMessage>> = [];
     const seen = new Set([thread.id]);
     let current = thread;
     while (

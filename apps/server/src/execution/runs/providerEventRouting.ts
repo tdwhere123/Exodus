@@ -1,9 +1,9 @@
 import { runtimeToolIdentity } from "../provider/runtimeIdentity.ts";
 import { processBoundToolCallTypes } from "../policy/runtime/providerRuntimeEvents.ts";
 import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2Run,
-  type OrchestrationV2TurnItem,
+  isExecutionWorkActive,
+  type ExecutionRun,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type {
   NodeId,
@@ -18,28 +18,28 @@ import type { DeliveredRuntimeEvent } from "../policy/messages/assistantStreamin
 
 export interface ProviderEventRoutingState {
   readonly rootTurnEnded: boolean;
-  readonly inheritedBackgroundTurnItems: ReadonlyMap<TurnItemId, OrchestrationV2Run["id"]>;
+  readonly inheritedBackgroundTurnItems: ReadonlyMap<TurnItemId, ExecutionRun["id"]>;
   readonly rootProviderTurnId: ProviderTurnId | null;
 }
 
 export interface ProviderEventRouteIdentity {
   readonly rootNodeId: NodeId;
   readonly threadId: ThreadId;
-  readonly runId: OrchestrationV2Run["id"];
+  readonly runId: ExecutionRun["id"];
   readonly attemptId: RunAttemptId;
   readonly providerThreadId: ProviderThreadId;
 }
 
 export interface InheritedBackgroundTurnItemRoute {
   readonly id: TurnItemId;
-  readonly runId: OrchestrationV2Run["id"];
+  readonly runId: ExecutionRun["id"];
 }
 
-export function isSettledTurnItemStatus(status: OrchestrationV2TurnItem["status"]): boolean {
-  return !isOrchestrationV2WorkActive(status);
+export function isSettledTurnItemStatus(status: ExecutionTurnItem["status"]): boolean {
+  return !isExecutionWorkActive(status);
 }
 
-function isSettledRunEligibleForInheritedBackground(status: OrchestrationV2Run["status"]): boolean {
+function isSettledRunEligibleForInheritedBackground(status: ExecutionRun["status"]): boolean {
   return status === "interrupted" || status === "failed" || status === "cancelled";
 }
 
@@ -48,8 +48,8 @@ export function selectInheritedBackgroundTurnItems(input: {
   readonly threadId: ThreadId;
   readonly currentProviderThreadId: ProviderThreadId;
   readonly currentRunOrdinal: number;
-  readonly runs: ReadonlyArray<OrchestrationV2Run>;
-  readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly runs: ReadonlyArray<ExecutionRun>;
+  readonly turnItems: ReadonlyArray<ExecutionTurnItem>;
 }): ReadonlyArray<InheritedBackgroundTurnItemRoute> {
   const settledPriorRunIds = new Set(
     input.runs

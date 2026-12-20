@@ -8,7 +8,7 @@ import type {
   TimelineRulerResponse,
   TimelineWindowItem,
 } from "@exodus/contracts/conversation";
-import type { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
+import type { ExecutionRuntimeRequest } from "@exodus/contracts/execution";
 import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
 import type {
   BotId,
@@ -113,7 +113,7 @@ export type TimelineSource =
       readonly chapterAnchors?: readonly ChapterAnchorProjection[];
       readonly liveItems?: TimelineLiveItems;
       readonly runtimeRequestStatusById?:
-        | ReadonlyMap<RuntimeRequestId, OrchestrationV2RuntimeRequest["status"]>
+        | ReadonlyMap<RuntimeRequestId, ExecutionRuntimeRequest["status"]>
         | undefined;
       readonly hasActiveBinding?: boolean | undefined;
       readonly activeThreadState?: TimelineNativeThreadState | undefined;

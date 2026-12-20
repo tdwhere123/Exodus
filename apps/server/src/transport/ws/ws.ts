@@ -61,10 +61,7 @@ import { makeCollaborationHandlers } from "./handlers/collaborationHandlers.ts";
 import { makeExodusQueryHandlers } from "./handlers/exodusQueryHandlers.ts";
 import * as GoogleProfileAuth from "../../host/connection/auth/GoogleProfileAuth.ts";
 import { makeGitTerminalHandlers } from "./handlers/gitTerminalHandlers.ts";
-import {
-  makeExodusCommandHandlers,
-  makeLegacyOrchestrationHandlers,
-} from "./handlers/orchestrationHandlers.ts";
+import { makeExodusCommandHandlers, makeExecutionHandlers } from "./handlers/executionHandlers.ts";
 import { makeProjectWorkspaceHandlers } from "./handlers/projectWorkspaceHandlers.ts";
 import { makeSystemDevicePreviewHandlers } from "./handlers/systemDevicePreviewHandlers.ts";
 import { makeWorkspaceCollaborationHandlers } from "./handlers/workspaceCollaborationHandlers.ts";
@@ -73,7 +70,7 @@ import {
   ServerExodusCommandRpcGroup,
   ServerExodusQueryRpcGroup,
   ServerGitTerminalRpcGroup,
-  ServerOrchestrationRpcGroup,
+  ServerExecutionRpcGroup,
   ServerProjectWorkspaceRpcGroup,
   ServerSystemDevicePreviewRpcGroup,
   ServerWorkspaceCollaborationRpcGroup,
@@ -84,13 +81,13 @@ import {
   hasCompatibleOrchestrationProtocol,
   readSettingsClient,
 } from "./session/rpcSessionSetup.ts";
-import { subscribeOrchestrationV2Shell } from "./streams/shellStreams.ts";
-import { subscribeOrchestrationV2Thread } from "./streams/threadStreams.ts";
+import { subscribeExecutionShell } from "./streams/shellStreams.ts";
+import { subscribeExecutionThread } from "./streams/threadStreams.ts";
 
 export {
   resolveOpenDiscoveryForConfig,
-  subscribeOrchestrationV2Shell,
-  subscribeOrchestrationV2Thread,
+  subscribeExecutionShell,
+  subscribeExecutionThread,
   withLateConfigDiscovery,
 };
 
@@ -119,7 +116,7 @@ export const layerWsRpc = (
 
       const exodusCommandHandlers = yield* makeExodusCommandHandlers({ currentSession });
       const exodusQueryHandlers = yield* makeExodusQueryHandlers({ currentSession });
-      const orchestrationHandlers = yield* makeLegacyOrchestrationHandlers();
+      const executionHandlers = yield* makeExecutionHandlers();
       const projectWorkspaceHandlers = yield* makeProjectWorkspaceHandlers({
         currentSession,
         refreshGitStatus,
@@ -146,7 +143,7 @@ export const layerWsRpc = (
         bindWsRpcHandlers(ServerGitTerminalRpcGroup, gitTerminalHandlers),
         bindWsRpcHandlers(ServerSystemDevicePreviewRpcGroup, systemDevicePreviewHandlers),
         bindWsRpcHandlers(ServerAccountRpcGroup, yield* makeGoogleAccountHandlers()),
-        bindWsRpcHandlers(ServerOrchestrationRpcGroup, orchestrationHandlers),
+        bindWsRpcHandlers(ServerExecutionRpcGroup, executionHandlers),
         bindWsRpcHandlers(ServerExodusCommandRpcGroup, exodusCommandHandlers),
         bindWsRpcHandlers(ServerExodusQueryRpcGroup, exodusQueryHandlers),
       ]);

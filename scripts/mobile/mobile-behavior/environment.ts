@@ -22,8 +22,8 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
 } from "@exodus/contracts/host";
 import {
-  OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ThreadProjection,
+  ExecutionShellSnapshot,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import { WsRpcGroup } from "@exodus/contracts/protocol/rpc";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -203,7 +203,7 @@ export const startEnvironment = Effect.fn("environment.start")(function* (input:
   const shell = () =>
     http
       .get(`${origin}/api/orchestration/shell`)
-      .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(OrchestrationV2ShellSnapshot)));
+      .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(ExecutionShellSnapshot)));
   const createProject = Effect.fn("environment.createProject")(function* (
     title: string,
     workspaceRoot: string,
@@ -245,7 +245,7 @@ export const startEnvironment = Effect.fn("environment.start")(function* (input:
 
   const command = Effect.map(uuid, CommandId.make);
   const projections = (threadId: ThreadId) =>
-    client["orchestration.subscribeThread"]({ threadId }).pipe(threadProjections);
+    client["execution.subscribeThread"]({ threadId }).pipe(threadProjections);
 
   const create = Effect.fn("environment.create")(function* (
     title: string,
@@ -253,7 +253,7 @@ export const startEnvironment = Effect.fn("environment.start")(function* (input:
     project: ProjectId = projectId,
   ) {
     const threadId = ThreadId.make(yield* uuid);
-    yield* client["orchestration.launchThread"]({
+    yield* client["execution.launchThread"]({
       commandId: yield* command,
       threadId,
       projectId: project,
@@ -272,7 +272,7 @@ export const startEnvironment = Effect.fn("environment.start")(function* (input:
 
   const waitFor = Effect.fn("environment.waitFor")(function* <A>(
     threadId: ThreadId,
-    pick: (value: OrchestrationV2ThreadProjection) => A | undefined,
+    pick: (value: ExecutionThreadProjection) => A | undefined,
     timeout: "30 seconds" | "120 seconds",
     message: string,
   ) {
@@ -289,13 +289,13 @@ export const startEnvironment = Effect.fn("environment.start")(function* (input:
   const until = <A>(
     description: string,
     threadId: ThreadId,
-    pick: (value: OrchestrationV2ThreadProjection) => A | undefined,
+    pick: (value: ExecutionThreadProjection) => A | undefined,
   ) => waitFor(threadId, pick, "30 seconds", `Thread ${threadId} never had ${description}.`);
 
   const projection = (threadId: ThreadId) => until("a snapshot", threadId, (value) => value);
 
   const send = Effect.fn("environment.send")(function* (threadId: ThreadId, text: string) {
-    yield* client["orchestration.dispatchCommand"]({
+    yield* client["execution.dispatchCommand"]({
       type: "message.dispatch",
       commandId: yield* command,
       threadId,
@@ -308,7 +308,7 @@ export const startEnvironment = Effect.fn("environment.start")(function* (input:
     });
   });
 
-  const isSettled = (value: OrchestrationV2ThreadProjection) =>
+  const isSettled = (value: ExecutionThreadProjection) =>
     value.runs.length > 0 &&
     value.runs.every((run) =>
       ["completed", "failed", "interrupted", "cancelled"].includes(run.status),
@@ -359,7 +359,7 @@ export const startEnvironment = Effect.fn("environment.start")(function* (input:
     archiveAllExcept: Effect.fn("environment.archiveAllExcept")(function* (keep: ThreadId) {
       for (const thread of (yield* shell()).threads) {
         if (thread.id === keep) continue;
-        yield* client["orchestration.dispatchCommand"]({
+        yield* client["execution.dispatchCommand"]({
           type: "thread.archive",
           commandId: yield* command,
           threadId: thread.id,
@@ -372,7 +372,7 @@ export const startEnvironment = Effect.fn("environment.start")(function* (input:
       for (const thread of threads)
         for (const run of (yield* projection(thread.id)).runs) {
           if (["completed", "failed", "interrupted", "cancelled"].includes(run.status)) continue;
-          yield* client["orchestration.dispatchCommand"]({
+          yield* client["execution.dispatchCommand"]({
             type: "run.interrupt",
             commandId: yield* command,
             threadId: thread.id,
@@ -395,14 +395,14 @@ export const startEnvironment = Effect.fn("environment.start")(function* (input:
     archive: (threadId: ThreadId) =>
       command.pipe(
         Effect.flatMap((commandId) =>
-          client["orchestration.dispatchCommand"]({ type: "thread.archive", commandId, threadId }),
+          client["execution.dispatchCommand"]({ type: "thread.archive", commandId, threadId }),
         ),
         Effect.asVoid,
       ),
     unpin: (threadId: ThreadId) =>
       command.pipe(
         Effect.flatMap((commandId) =>
-          client["orchestration.dispatchCommand"]({ type: "thread.unpin", commandId, threadId }),
+          client["execution.dispatchCommand"]({ type: "thread.unpin", commandId, threadId }),
         ),
         Effect.asVoid,
       ),

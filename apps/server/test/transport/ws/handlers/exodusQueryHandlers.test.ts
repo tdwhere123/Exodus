@@ -113,7 +113,7 @@ import {
   VerifiedHostWsSession,
   makeExodusQueryHandlers,
 } from "../../../../src/transport/ws/handlers/exodusQueryHandlers.ts";
-import { makeExodusCommandHandlers } from "../../../../src/transport/ws/handlers/orchestrationHandlers.ts";
+import { makeExodusCommandHandlers } from "../../../../src/transport/ws/handlers/executionHandlers.ts";
 
 const now = "2026-11-26T00:00:00.000Z";
 const later = "2026-11-26T00:01:00.000Z";

@@ -3,10 +3,7 @@ import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import {
-  ExecutionSnapshotId,
-  type OrchestrationV2ServerCommand,
-} from "@exodus/contracts/execution";
+import { ExecutionSnapshotId, type ExecutionServerCommand } from "@exodus/contracts/execution";
 import {
   BindingId,
   BotId,
@@ -59,7 +56,7 @@ const originDispatchUnavailable = new ThreadManagementProviderInstanceDisabledEr
 
 const asOriginDispatch = (
   dispatch: (
-    command: OrchestrationV2ServerCommand,
+    command: ExecutionServerCommand,
   ) => Effect.Effect<void, ThreadManagementProviderInstanceDisabledError>,
 ): ThreadManagementService["Service"]["dispatch"] =>
   dispatch as ThreadManagementService["Service"]["dispatch"];

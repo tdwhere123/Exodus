@@ -5,7 +5,7 @@ import {
   ThreadId,
   type BotId,
 } from "@exodus/contracts/protocol/identity";
-import { OrchestrationV2Command, type OrchestrationV2Run } from "@exodus/contracts/execution";
+import { ExecutionCommand, type ExecutionRun } from "@exodus/contracts/execution";
 import { BotModelReadiness } from "@exodus/contracts/bot";
 import {
   CommandError,
@@ -214,10 +214,10 @@ function mapOrchestratorFailureToMainError(
 }
 
 function requireQueuedRun(
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: ReadonlyArray<ExecutionRun>,
   runId: RunId,
   expectedRevision: number,
-): Effect.Effect<OrchestrationV2Run, MainCommandError> {
+): Effect.Effect<ExecutionRun, MainCommandError> {
   const run = runs.find((candidate) => candidate.id === runId);
   if (run === undefined || run.status !== "queued") {
     return Effect.fail(mainError("invalid_queue_target", { _tag: "target_invalidated" }));
@@ -306,7 +306,7 @@ export const recordRejectedMainReceipt = Effect.fn("ExodusMainControl.recordReje
 );
 
 const ReservedMainControl = Schema.Struct({
-  command: OrchestrationV2Command,
+  command: ExecutionCommand,
   target: MainQueueMutationResult,
 });
 const decodeReservedMainControl = Schema.decodeUnknownEffect(ReservedMainControl);

@@ -3,8 +3,8 @@ import { assert, it } from "@effect/vitest";
 import {
   ExecutionSnapshotId,
   ModelSelection,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ServerCommand,
+  type ExecutionDomainEvent,
+  type ExecutionServerCommand,
 } from "@exodus/contracts/execution";
 import {
   BindingId,
@@ -74,7 +74,7 @@ const originDispatchUnavailable = new ThreadManagementProviderInstanceDisabledEr
 
 const asDispatch = (
   dispatch: (
-    command: OrchestrationV2ServerCommand,
+    command: ExecutionServerCommand,
   ) => Effect.Effect<void, ThreadManagementProviderInstanceDisabledError>,
 ): ThreadManagementService["Service"]["dispatch"] =>
   dispatch as ThreadManagementService["Service"]["dispatch"];
@@ -479,31 +479,29 @@ it.effect(
         const now = yield* DateTime.now;
         const instanceId = ProviderInstanceId.make("pi");
         const stored = yield* events.appendAgentEvents({
-          events: [stopping, finishing].map<OrchestrationV2DomainEvent>(
-            ({ runId, childThreadId }) => ({
-              id: EventId.make(`event:${runId}`),
-              type: "run.updated",
+          events: [stopping, finishing].map<ExecutionDomainEvent>(({ runId, childThreadId }) => ({
+            id: EventId.make(`event:${runId}`),
+            type: "run.updated",
+            threadId: childThreadId,
+            occurredAt: now,
+            payload: {
+              id: runId,
               threadId: childThreadId,
-              occurredAt: now,
-              payload: {
-                id: runId,
-                threadId: childThreadId,
-                ordinal: 1,
-                providerInstanceId: instanceId,
-                modelSelection: ModelSelection.make({ instanceId, model: "test" }),
-                providerThreadId: null,
-                userMessageId: MessageId.make(`msg:${runId}`),
-                rootNodeId: null,
-                activeAttemptId: null,
-                status: runId === stopping.runId ? "running" : "completed",
-                requestedAt: now,
-                startedAt: now,
-                completedAt: runId === stopping.runId ? null : now,
-                checkpointId: null,
-                contextHandoffId: null,
-              },
-            }),
-          ),
+              ordinal: 1,
+              providerInstanceId: instanceId,
+              modelSelection: ModelSelection.make({ instanceId, model: "test" }),
+              providerThreadId: null,
+              userMessageId: MessageId.make(`msg:${runId}`),
+              rootNodeId: null,
+              activeAttemptId: null,
+              status: runId === stopping.runId ? "running" : "completed",
+              requestedAt: now,
+              startedAt: now,
+              completedAt: runId === stopping.runId ? null : now,
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          })),
         });
         yield* events.publishCommitted(stored);
         yield* advanceSeconds(5);

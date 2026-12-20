@@ -15,7 +15,7 @@ import {
   ProviderThreadId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent } from "@exodus/contracts/execution";
 import { ClaudeProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { ProviderAdapterEnsureThreadError } from "../../../../src/execution/policy/runtime/providerRuntimeErrors.ts";
@@ -173,7 +173,7 @@ const runDelegation = (input: {
       const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-      const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
+      const watch = (predicate: (event: ExecutionDomainEvent) => boolean) =>
         liveCommittedEvents.pipe(
           Stream.filter(predicate),
           Stream.take(1),
@@ -434,7 +434,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
       const orchestrator = yield* InternalCommandWrites;
       const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-      const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
+      const watch = (predicate: (event: ExecutionDomainEvent) => boolean) =>
         liveCommittedEvents.pipe(
           Stream.filter(predicate),
           Stream.take(1),

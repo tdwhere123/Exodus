@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
+import { EXECUTION_WS_METHODS } from "@exodus/contracts/execution";
 import {
   TerminalAttachStreamEvent as TerminalAttachStreamEventSchema,
   type TerminalAttachStreamEvent,
@@ -40,8 +40,8 @@ describe("terminal output window", () => {
     { tag: WS_METHODS.terminalAttach, field: "message", size: 64 * 1024, limit: 1 },
     { tag: WS_METHODS.terminalAttach, field: "threadId", size: 64 * 1024, limit: 1 },
     { tag: WS_METHODS.subscribeServerConfig, field: "data", size: 1, limit: 8 },
-    { tag: ORCHESTRATION_V2_WS_METHODS.subscribeShell, field: "data", size: 1, limit: 8 },
-    { tag: ORCHESTRATION_V2_WS_METHODS.subscribeThread, field: "data", size: 64 * 1024, limit: 8 },
+    { tag: EXECUTION_WS_METHODS.subscribeShell, field: "data", size: 1, limit: 8 },
+    { tag: EXECUTION_WS_METHODS.subscribeThread, field: "data", size: 64 * 1024, limit: 8 },
     { tag: WS_METHODS.subscribeTerminalMetadata, field: "data", size: 1, limit: 1 },
   ] as const)(
     "limits $tag with $size-byte $field values to $limit pending chunks",

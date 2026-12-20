@@ -26,7 +26,7 @@ import {
   ConversationId,
   RoomId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent } from "@exodus/contracts/execution";
 import { WriterTakeoverStopError } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -206,11 +206,11 @@ it.effect.each([
         childState === "missing" ? ThreadId.make("thread:missing-child") : childThreadId;
       const now = yield* DateTime.now;
       let sequence = 0;
-      const apply = (event: Omit<OrchestrationV2DomainEvent, "id">) =>
+      const apply = (event: Omit<ExecutionDomainEvent, "id">) =>
         projections.apply({
           ...event,
           id: EventId.make(`event:orphan:${childState}:${sequence++}`),
-        } as OrchestrationV2DomainEvent);
+        } as ExecutionDomainEvent);
       yield* apply({
         type: "subagent.updated",
         threadId: parentThreadId,
@@ -1457,12 +1457,12 @@ it.effect("an unanswered Stop is flagged until background settlement confirms in
     const run = started.runs[0]!;
     const providerThreadId = run.providerThreadId!;
     const providerTurnId = ProviderTurnId.make("provider-turn:unresponsive-stop");
-    const apply = (event: Omit<OrchestrationV2DomainEvent, "id" | "threadId">) =>
+    const apply = (event: Omit<ExecutionDomainEvent, "id" | "threadId">) =>
       projections.apply({
         ...event,
         id: EventId.make(`event:unresponsive-stop:${event.type}`),
         threadId,
-      } as OrchestrationV2DomainEvent);
+      } as ExecutionDomainEvent);
     const attempt = started.attempts[0]!;
     const attemptId = attempt.id;
     yield* apply({
@@ -1579,12 +1579,12 @@ it.effect("Stop ends a running run whose provider turn already completed", () =>
     const attempt = started.attempts[0]!;
     const providerThreadId = run.providerThreadId!;
     const providerTurnId = ProviderTurnId.make("provider-turn:stop-completed-turn");
-    const apply = (event: Omit<OrchestrationV2DomainEvent, "id" | "threadId">) =>
+    const apply = (event: Omit<ExecutionDomainEvent, "id" | "threadId">) =>
       projections.apply({
         ...event,
         id: EventId.make(`event:stop-completed-turn:${event.type}`),
         threadId,
-      } as OrchestrationV2DomainEvent);
+      } as ExecutionDomainEvent);
     yield* apply({
       type: "run.updated",
       runId: run.id,

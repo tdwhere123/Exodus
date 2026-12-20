@@ -5,7 +5,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ServerCommand as OrchestrationCommand } from "@exodus/contracts/execution";
+import type { ExecutionServerCommand as OrchestrationCommand } from "@exodus/contracts/execution";
 import {
   PullRequestOperationError,
   SourceControlProviderKind,

@@ -5,7 +5,7 @@ import {
   type ThreadMetadataMcpUpdateInput,
   type ThreadMetadataMcpUpdateResult,
 } from "@exodus/contracts/protocol/mcp";
-import type { OrchestrationV2AppThread, OrchestrationV2Command } from "@exodus/contracts/execution";
+import type { ExecutionAppThread, ExecutionCommand } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -61,7 +61,7 @@ function metadataCommand(input: {
   readonly commandId: CommandId;
   readonly threadId: ThreadId;
   readonly update: ThreadMetadataMcpUpdateInput;
-}): Extract<OrchestrationV2Command, { readonly type: "thread.metadata.update" }> {
+}): Extract<ExecutionCommand, { readonly type: "thread.metadata.update" }> {
   switch (input.update.action) {
     case "rename":
       return {
@@ -85,7 +85,7 @@ function resultFromThread(input: {
   readonly commandId: CommandId;
   readonly sequence: number;
   readonly thread: Pick<
-    OrchestrationV2AppThread,
+    ExecutionAppThread,
     "id" | "title" | "titleRegeneration" | "linkedPullRequest" | "updatedAt"
   >;
 }): ThreadMetadataMcpUpdateResult {

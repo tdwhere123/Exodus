@@ -5,7 +5,7 @@ import {
   type ServerConfig,
 } from "@exodus/contracts/host";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
+import type { ExecutionShellSnapshot } from "@exodus/contracts/execution";
 import { describe, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -72,7 +72,7 @@ import { watchDiscoveredCompatibility } from "../../../../src/host/connection/su
 import * as RelayEnvironmentDiscovery from "../../../../src/host/connection/relay/discovery.ts";
 import type { RelayEnvironmentStatusResponse } from "@exodus/contracts/host/relay";
 import { runDesktopCommitWithReconnectObserver } from "../../../../src/host/settings/server/server.ts";
-import { v2ShellSnapshot } from "../../../testkit/orchestrationV2TestFixtures.ts";
+import { v2ShellSnapshot } from "../../../testkit/executionTestFixtures.ts";
 
 const TARGET = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("environment-1"),
@@ -139,7 +139,7 @@ const SSH_PROFILE = new SshConnectionProfile({
   target: SSH_TARGET,
 });
 
-const CACHED_SNAPSHOT: OrchestrationV2ShellSnapshot = {
+const CACHED_SNAPSHOT: ExecutionShellSnapshot = {
   ...v2ShellSnapshot,
   snapshotSequence: 1,
 };

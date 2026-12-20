@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { OrchestrationV2RunJson } from "../../execution/events/domainEvents.ts";
+import { ExecutionRunJson } from "../../execution/events/domainEvents.ts";
 
 import {
   EventId,
@@ -54,7 +54,7 @@ export const ProjectionCursor = Schema.Struct({
 export type ProjectionCursor = typeof ProjectionCursor.Type;
 
 const ExecutionRunProjection = Schema.Struct({
-  run: OrchestrationV2RunJson.mapFields((fields) => ({
+  run: ExecutionRunJson.mapFields((fields) => ({
     id: fields.id,
     threadId: fields.threadId,
     ordinal: fields.ordinal,

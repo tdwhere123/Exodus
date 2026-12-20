@@ -1,4 +1,4 @@
-import type { OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ExecutionRun } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -6,7 +6,7 @@ import { readExecutionSnapshot } from "../../binding/executionSnapshots.ts";
 import { executionDispatchSelection } from "../../binding/executionStart.ts";
 import * as ThreadForkService from "../../continuity/ThreadForkService.ts";
 import { isScheduledFreshRun } from "../../policy/messages/contextBoundary.ts";
-import { unsentManualContinuationSource } from "@exodus/shared/orchestrationV2ManualContinuation";
+import { unsentManualContinuationSource } from "@exodus/shared/executionManualContinuation";
 import { pendingTurnHandoffs } from "../turnHandoffContext.ts";
 import { ProviderTurnStartError } from "./turnStartTypes.ts";
 import type { captureTurnStartDependencies } from "./turnStartDependencies.ts";
@@ -24,7 +24,7 @@ export const freezeTurnStartInput = Effect.fnUntraced(function* ({
   "eventSink" | "sql" | "idAllocator" | "projectionStore"
 > & {
   readonly input: TurnStartInput;
-  readonly captureStartingRun: (run: OrchestrationV2Run) => void;
+  readonly captureStartingRun: (run: ExecutionRun) => void;
 }) {
   const { runId } = input;
   const projection = yield* projectionStore.getTurnStartContext(input.threadId, runId);

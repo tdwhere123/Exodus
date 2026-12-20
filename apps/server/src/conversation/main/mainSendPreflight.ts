@@ -2,9 +2,9 @@ import {
   isCompactionCommandMessage,
   ExecutionSnapshotId,
   ExplicitPiModelSelection,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionAppThread,
+  type ExecutionRun,
+  type ExecutionThreadProjection,
   type RuntimeMode,
   type ExecutionSnapshot,
   type SkillId,
@@ -131,7 +131,7 @@ function buildProspectiveMainThread(input: {
   readonly title: string;
   readonly modelSelection: ExplicitPiModelSelection;
   readonly now: DateTime.Utc;
-}): OrchestrationV2AppThread {
+}): ExecutionAppThread {
   return {
     createdBy: "user",
     creationSource: "web",
@@ -231,7 +231,7 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
 });
 
 const resolveSteerSnapshot = Effect.fn("ExodusMainPreflight.resolveSteerSnapshot")(function* (
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: ReadonlyArray<ExecutionRun>,
   sql: SqlClient.SqlClient,
   binding: MainBindingRow,
   steerTargetRunId: RunId,
@@ -262,7 +262,7 @@ const validatePauseAndSteer = Effect.fn("ExodusMainPreflight.validatePauseAndSte
   existingBinding: MainBindingRow | undefined,
   payload: MainSendPayload,
 ) {
-  let projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs"> | undefined;
+  let projection: Pick<ExecutionThreadProjection, "thread" | "runs"> | undefined;
   if (existingBinding !== undefined) {
     if (Option.isNone(services.bindingExecution)) {
       return yield* mainError("configuration_unavailable", { _tag: "configuration_unavailable" });
@@ -387,7 +387,7 @@ const resolveWorkspaceDetails = Effect.fn("ExodusMainPreflight.resolveWorkspace"
     readonly cwd: string;
     readonly botName: string;
     readonly modelSelection: ExplicitPiModelSelection;
-    readonly existingThread: OrchestrationV2AppThread | undefined;
+    readonly existingThread: ExecutionAppThread | undefined;
   },
 ) {
   const providerInstances = yield* Effect.fromOption(services.providerInstances).pipe(

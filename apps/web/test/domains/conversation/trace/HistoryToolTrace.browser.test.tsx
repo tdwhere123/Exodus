@@ -5,7 +5,7 @@ import {
   HistorySearchToolName,
   type BotHistoryEntry,
 } from "@exodus/contracts/conversation";
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import { NonNegativeInt, PositiveInt, TurnItemId } from "@exodus/contracts/protocol/identity";
 import { formatHistoryLinkHref } from "@exodus/shared/historyLinks";
 import * as DateTime from "effect/DateTime";
@@ -72,7 +72,7 @@ function toolItem(
   toolId: string,
   input: unknown,
   output: unknown,
-): Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }> {
+): Extract<ExecutionTurnItem, { type: "dynamic_tool" }> {
   const base = sampleForkReply.item;
   return {
     id: TurnItemId.make(toolId),

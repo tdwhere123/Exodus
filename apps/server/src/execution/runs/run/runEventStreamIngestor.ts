@@ -1,4 +1,4 @@
-import { type OrchestrationV2ProviderFailure } from "@exodus/contracts/execution";
+import { type ExecutionProviderFailure } from "@exodus/contracts/execution";
 import type { ProviderTurnId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -83,7 +83,7 @@ export const startRunEventStream = Effect.fnUntraced(function* ({
     readonly refreshAfterTurn: Effect.Effect<void>;
     readonly failedProviderTurnId: ProviderTurnId;
     readonly makeFailedTerminalEvent: (
-      failure: OrchestrationV2ProviderFailure,
+      failure: ExecutionProviderFailure,
       itemOrdinal: number,
     ) => ProviderSettledEvent;
   }) {

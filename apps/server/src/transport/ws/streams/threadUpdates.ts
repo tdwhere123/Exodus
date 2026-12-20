@@ -1,8 +1,8 @@
-import type { OrchestrationV2ThreadStreamItem } from "@exodus/contracts/execution";
+import type { ExecutionThreadStreamItem } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
-type ThreadLiveEvent = Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "event" }>;
+type ThreadLiveEvent = Extract<ExecutionThreadStreamItem, { readonly kind: "event" }>;
 
 function coalescibleUpdateKey(input: ThreadLiveEvent): string | null {
   const { event } = input;

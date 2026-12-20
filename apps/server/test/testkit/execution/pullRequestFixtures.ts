@@ -1,6 +1,6 @@
 import type {
   ModelSelection,
-  OrchestrationV2ThreadShell,
+  ExecutionThreadShell,
   RuntimeMode,
 } from "@exodus/contracts/execution";
 import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
@@ -13,22 +13,22 @@ export interface PullRequestTestThread {
   readonly title: string;
   readonly modelSelection: ModelSelection;
   readonly runtimeMode: RuntimeMode;
-  readonly interactionMode: OrchestrationV2ThreadShell["interactionMode"];
+  readonly interactionMode: ExecutionThreadShell["interactionMode"];
   readonly branch: string | null;
   readonly worktreePath: string | null;
   readonly pullRequests: ReadonlyArray<ThreadPullRequestLink>;
   readonly linkedPullRequest?: ThreadLinkedPullRequest | null;
   readonly branchPullRequest?: ThreadLinkedPullRequest | null;
   readonly latestUserMessageAt: string | null;
-  readonly lineage?: OrchestrationV2ThreadShell["lineage"];
+  readonly lineage?: ExecutionThreadShell["lineage"];
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly archivedAt: string | null;
-  readonly settledOverride: OrchestrationV2ThreadShell["settledOverride"];
+  readonly settledOverride: ExecutionThreadShell["settledOverride"];
   readonly settledAt: string | null;
 }
 
-export function v2PullRequestThread(thread: PullRequestTestThread): OrchestrationV2ThreadShell {
+export function v2PullRequestThread(thread: PullRequestTestThread): ExecutionThreadShell {
   return {
     id: thread.id,
     projectId: thread.projectId,

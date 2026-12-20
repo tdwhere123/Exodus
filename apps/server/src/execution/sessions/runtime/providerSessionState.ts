@@ -2,7 +2,7 @@ import type { ProviderSessionManagerV2LayerOptions } from "./providerSessionType
 import { AgentScope } from "@exodus/shared/AgentScope";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
-import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import type { ExecutionAppThread } from "@exodus/contracts/execution";
 import type { ProviderSessionId, ThreadId, RunId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
@@ -128,7 +128,7 @@ export const captureProviderSessionState = Effect.fnUntraced(function* ({
     function* (
       threadId: ThreadId,
       explicit?: Pool.SessionIdleClass,
-      knownThread?: OrchestrationV2AppThread,
+      knownThread?: ExecutionAppThread,
     ): Effect.fn.Return<Pool.SessionIdleClass> {
       if (explicit !== undefined) return explicit;
       const worker =

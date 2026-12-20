@@ -1,4 +1,4 @@
-import { OrchestrationV2RunJson } from "@exodus/contracts/execution";
+import { ExecutionRunJson } from "@exodus/contracts/execution";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import { PROVIDER_STOP_REASON_SIGNAL } from "@exodus/provider-core/server/subagentProjection";
 import { workerDelegationCommandId } from "../../protocol/command/DispatchEffect.ts";
@@ -27,7 +27,7 @@ import {
 } from "./workStore.ts";
 
 type Credential = Parameters<SourceAuthorization["Service"]["authorizeExecution"]>[0];
-const decodeRun = Schema.decodeUnknownEffect(Schema.fromJsonString(OrchestrationV2RunJson));
+const decodeRun = Schema.decodeUnknownEffect(Schema.fromJsonString(ExecutionRunJson));
 
 export const makeWorkerTaskQuery = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

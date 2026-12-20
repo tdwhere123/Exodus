@@ -1,10 +1,10 @@
-import type { OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { ExecutionRun } from "@exodus/contracts/execution";
 import type { WorktreeSetupSnapshot } from "@exodus/contracts/workspace";
 
 export function resolveVisibleWorktreeSetup(input: {
   live: WorktreeSetupSnapshot | null;
   recorded: WorktreeSetupSnapshot | null;
-  runs: ReadonlyArray<Pick<OrchestrationV2Run, "startedAt">>;
+  runs: ReadonlyArray<Pick<ExecutionRun, "startedAt">>;
   followUpSent: boolean;
 }): WorktreeSetupSnapshot | null {
   const snapshot =

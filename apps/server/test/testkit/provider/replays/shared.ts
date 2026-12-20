@@ -10,13 +10,13 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import {
   type ModelSelection,
-  type OrchestrationV2Command,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2HeldQueueDisposition,
-  type OrchestrationV2RunStatus,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
-  type OrchestrationV2UserMessageInputIntent,
+  type ExecutionCommand,
+  type ExecutionNode,
+  type ExecutionHeldQueueDisposition,
+  type ExecutionRunStatus,
+  type ExecutionThreadProjection,
+  type ExecutionTurnItem,
+  type ExecutionUserMessageInputIntent,
   type ProviderInteractionMode,
   type ProviderReplayTranscript,
   type ProviderUserInputAnswers,
@@ -56,7 +56,7 @@ export type OrchestratorFixtureInputStep =
       readonly type: "message";
       readonly text: string;
       readonly attachments?: ReadonlyArray<ChatAttachment>;
-      readonly heldQueueDisposition?: OrchestrationV2HeldQueueDisposition;
+      readonly heldQueueDisposition?: ExecutionHeldQueueDisposition;
     }
   | {
       /** Forks the thread at a run into a second thread, then sends `text` there. */
@@ -69,11 +69,11 @@ export type OrchestratorFixtureInputStep =
       readonly text: string;
       readonly attachments?: ReadonlyArray<ChatAttachment>;
       readonly createdBy?: Extract<
-        OrchestrationV2Command,
+        ExecutionCommand,
         { readonly type: "message.dispatch" }
       >["createdBy"];
       readonly creationSource?: Extract<
-        OrchestrationV2Command,
+        ExecutionCommand,
         { readonly type: "message.dispatch" }
       >["creationSource"];
     }
@@ -84,14 +84,14 @@ export type OrchestratorFixtureInputStep =
   | {
       readonly type: "await_run_status";
       readonly targetRunIndex: number;
-      readonly status: OrchestrationV2RunStatus;
-      readonly waitForTurnItemType?: OrchestrationV2TurnItem["type"];
+      readonly status: ExecutionRunStatus;
+      readonly waitForTurnItemType?: ExecutionTurnItem["type"];
     }
   | {
       /** Replay finishes background-held runs through the adapter's debounce receipt. */
       readonly type: "finish_held_run";
       readonly targetRunIndex: number;
-      readonly status: OrchestrationV2RunStatus;
+      readonly status: ExecutionRunStatus;
     }
   | {
       readonly type: "capture_shell_snapshot";
@@ -110,9 +110,9 @@ export type OrchestratorFixtureInputStep =
   | {
       readonly type: "interrupt";
       readonly targetRunIndex: number;
-      readonly waitForTurnItemType?: OrchestrationV2TurnItem["type"];
+      readonly waitForTurnItemType?: ExecutionTurnItem["type"];
       /** With waitForTurnItemType: wait until that item has this status. */
-      readonly waitForTurnItemStatus?: OrchestrationV2TurnItem["status"];
+      readonly waitForTurnItemStatus?: ExecutionTurnItem["status"];
       /** With waitForTurnItemType: wait for it in one of the run's subagent threads. */
       readonly inSubagentThread?: boolean;
     }
@@ -128,7 +128,7 @@ export type OrchestratorFixtureInputStep =
   | {
       readonly type: "approve_next_runtime_request";
       readonly decision?: Extract<
-        OrchestrationV2Command,
+        ExecutionCommand,
         { readonly type: "runtime-request.respond" }
       >["decision"];
       readonly shellSnapshotKeyWhilePending?: string;
@@ -184,7 +184,7 @@ export interface OrchestratorReplayFixture {
 }
 
 export interface MaterializedOrchestratorFixtureInput {
-  readonly commands: ReadonlyArray<OrchestrationV2Command>;
+  readonly commands: ReadonlyArray<ExecutionCommand>;
   readonly steps: ReadonlyArray<OrchestratorV2ScenarioStep>;
   readonly projectionThreadIds: ReadonlyArray<ThreadId>;
 }
@@ -211,7 +211,7 @@ function createThreadCommand(input: {
   readonly modelSelection: ModelSelection;
   readonly interactionMode?: ProviderInteractionMode;
   readonly runtimeMode?: RuntimeMode;
-}): OrchestrationV2Command {
+}): ExecutionCommand {
   return {
     type: "thread.create",
     createdBy: "user",
@@ -236,19 +236,19 @@ function dispatchMessageCommand(input: {
   readonly text: string;
   readonly attachments?: ReadonlyArray<ChatAttachment>;
   readonly createdBy?: Extract<
-    OrchestrationV2Command,
+    ExecutionCommand,
     { readonly type: "message.dispatch" }
   >["createdBy"];
   readonly creationSource?: Extract<
-    OrchestrationV2Command,
+    ExecutionCommand,
     { readonly type: "message.dispatch" }
   >["creationSource"];
   readonly dispatchMode?: Extract<
-    OrchestrationV2Command,
+    ExecutionCommand,
     { readonly type: "message.dispatch" }
   >["dispatchMode"];
-  readonly heldQueueDisposition?: OrchestrationV2HeldQueueDisposition;
-}): OrchestrationV2Command {
+  readonly heldQueueDisposition?: ExecutionHeldQueueDisposition;
+}): ExecutionCommand {
   return {
     type: "message.dispatch",
     createdBy: input.createdBy ?? "user",
@@ -284,7 +284,7 @@ export function materializeFixtureInput(input: {
       projectId,
     });
     const ids = { threadId, projectId } satisfies FixtureIds;
-    const commands: Array<OrchestrationV2Command> = [];
+    const commands: Array<ExecutionCommand> = [];
     const steps: Array<OrchestratorV2ScenarioStep> = [];
     let messageIndex = 0;
     let runIndex = 0;
@@ -297,7 +297,7 @@ export function materializeFixtureInput(input: {
     // A `set_model` step changes the selection every later message carries.
     let modelSelection = input.modelSelection;
     const pushDispatch = (
-      command: OrchestrationV2Command,
+      command: ExecutionCommand,
       options: {
         readonly await?: boolean;
         readonly key?: string;
@@ -730,7 +730,7 @@ export function materializeFixtureInput(input: {
 export function projectionFor(
   result: OrchestratorV2ScenarioResult,
   scenario: string,
-): OrchestrationV2ThreadProjection {
+): ExecutionThreadProjection {
   const projections = [...result.projections.values()].filter(
     (projection) => projection.thread.lineage.parentThreadId === null,
   );
@@ -746,7 +746,7 @@ export function assertBaseProjection(input: {
   readonly transcript: ProviderReplayTranscript;
   readonly runCount: number;
   readonly providerTurnCountAtLeast?: number;
-  readonly runStatuses?: ReadonlyArray<OrchestrationV2RunStatus>;
+  readonly runStatuses?: ReadonlyArray<ExecutionRunStatus>;
 }) {
   const projection = projectionFor(input.result, input.transcript.scenario);
 
@@ -780,7 +780,7 @@ export function assertBaseProjection(input: {
 }
 
 export function assertRunOrdinals(
-  projection: OrchestrationV2ThreadProjection,
+  projection: ExecutionThreadProjection,
   expectedOrdinals: ReadonlyArray<number>,
 ) {
   assert.deepEqual(
@@ -789,7 +789,7 @@ export function assertRunOrdinals(
   );
 }
 
-function assertRunsHaveRootNodes(projection: OrchestrationV2ThreadProjection) {
+function assertRunsHaveRootNodes(projection: ExecutionThreadProjection) {
   for (const run of projection.runs) {
     assert.isNotNull(run.rootNodeId, `run ${run.id} must have a root node`);
     assert.isTrue(
@@ -799,7 +799,7 @@ function assertRunsHaveRootNodes(projection: OrchestrationV2ThreadProjection) {
   }
 }
 
-function assertRootNodesCountForRuns(projection: OrchestrationV2ThreadProjection) {
+function assertRootNodesCountForRuns(projection: ExecutionThreadProjection) {
   const rootNodes = projection.nodes.filter((node) => node.kind === "root_turn");
   assert.isAtLeast(rootNodes.length, projection.runs.length);
   for (const node of rootNodes) {
@@ -807,7 +807,7 @@ function assertRootNodesCountForRuns(projection: OrchestrationV2ThreadProjection
   }
 }
 
-function assertProviderTurnsReferenceNodes(projection: OrchestrationV2ThreadProjection) {
+function assertProviderTurnsReferenceNodes(projection: ExecutionThreadProjection) {
   for (const providerTurn of projection.providerTurns) {
     assert.isTrue(
       projection.nodes.some((node) => node.id === providerTurn.nodeId),
@@ -820,7 +820,7 @@ function assertProviderTurnsReferenceNodes(projection: OrchestrationV2ThreadProj
   }
 }
 
-function assertTurnItemsAreOrdered(projection: OrchestrationV2ThreadProjection) {
+function assertTurnItemsAreOrdered(projection: ExecutionThreadProjection) {
   const ordinals = projection.turnItems.map((item) => item.ordinal);
   assert.deepEqual(
     ordinals,
@@ -828,7 +828,7 @@ function assertTurnItemsAreOrdered(projection: OrchestrationV2ThreadProjection) 
   );
 }
 
-function assertTurnItemsReferenceProjection(projection: OrchestrationV2ThreadProjection) {
+function assertTurnItemsReferenceProjection(projection: ExecutionThreadProjection) {
   for (const item of projection.turnItems) {
     if (item.runId !== null) {
       assert.isTrue(
@@ -851,9 +851,7 @@ function assertTurnItemsReferenceProjection(projection: OrchestrationV2ThreadPro
   }
 }
 
-export function assertVisibleTurnItemsMirrorLocalTurnItems(
-  projection: OrchestrationV2ThreadProjection,
-) {
+export function assertVisibleTurnItemsMirrorLocalTurnItems(projection: ExecutionThreadProjection) {
   assert.lengthOf(
     projection.visibleTurnItems,
     projection.turnItems.length,
@@ -871,7 +869,7 @@ export function assertVisibleTurnItemsMirrorLocalTurnItems(
   }
 }
 
-function assertMessagesReferenceProjection(projection: OrchestrationV2ThreadProjection) {
+function assertMessagesReferenceProjection(projection: ExecutionThreadProjection) {
   for (const message of projection.messages) {
     if (message.runId !== null) {
       assert.isTrue(
@@ -888,7 +886,7 @@ function assertMessagesReferenceProjection(projection: OrchestrationV2ThreadProj
   }
 }
 
-function assertRuntimeRequestsReferenceProjection(projection: OrchestrationV2ThreadProjection) {
+function assertRuntimeRequestsReferenceProjection(projection: ExecutionThreadProjection) {
   for (const request of projection.runtimeRequests) {
     const requestNode = projection.nodes.find((node) => node.id === request.nodeId);
     assert.isTrue(
@@ -914,7 +912,7 @@ function assertRuntimeRequestsReferenceProjection(projection: OrchestrationV2Thr
   }
 }
 
-export function assertSemanticProjectionIntegrity(projection: OrchestrationV2ThreadProjection) {
+export function assertSemanticProjectionIntegrity(projection: ExecutionThreadProjection) {
   assertRunsHaveRootNodes(projection);
   assertRootNodesCountForRuns(projection);
   assertProviderTurnsReferenceNodes(projection);
@@ -925,8 +923,8 @@ export function assertSemanticProjectionIntegrity(projection: OrchestrationV2Thr
 }
 
 export function assertExecutionNodeKinds(
-  projection: OrchestrationV2ThreadProjection,
-  expectedKinds: ReadonlyArray<OrchestrationV2ExecutionNode["kind"]>,
+  projection: ExecutionThreadProjection,
+  expectedKinds: ReadonlyArray<ExecutionNode["kind"]>,
 ) {
   const kinds = projection.nodes.map((node) => node.kind);
   for (const expectedKind of expectedKinds) {
@@ -935,8 +933,8 @@ export function assertExecutionNodeKinds(
 }
 
 export function assertTurnItemTypes(
-  projection: OrchestrationV2ThreadProjection,
-  expectedTypes: ReadonlyArray<OrchestrationV2TurnItem["type"]>,
+  projection: ExecutionThreadProjection,
+  expectedTypes: ReadonlyArray<ExecutionTurnItem["type"]>,
 ) {
   const actualTypes = projection.turnItems.map((item) => item.type);
   for (const expectedType of expectedTypes) {
@@ -945,8 +943,8 @@ export function assertTurnItemTypes(
 }
 
 export function assertTurnItemTypeSequence(
-  projection: OrchestrationV2ThreadProjection,
-  expectedTypes: ReadonlyArray<OrchestrationV2TurnItem["type"]>,
+  projection: ExecutionThreadProjection,
+  expectedTypes: ReadonlyArray<ExecutionTurnItem["type"]>,
 ) {
   assert.deepEqual(
     projection.turnItems.map((item) => item.type),
@@ -955,8 +953,8 @@ export function assertTurnItemTypeSequence(
 }
 
 export function assertVisibleTurnItemTypeSequence(
-  projection: OrchestrationV2ThreadProjection,
-  expectedTypes: ReadonlyArray<OrchestrationV2TurnItem["type"]>,
+  projection: ExecutionThreadProjection,
+  expectedTypes: ReadonlyArray<ExecutionTurnItem["type"]>,
 ) {
   assert.deepEqual(
     projection.visibleTurnItems.map((row) => row.item.type),
@@ -965,7 +963,7 @@ export function assertVisibleTurnItemTypeSequence(
 }
 
 export function assertAssistantTextIncludes(
-  projection: OrchestrationV2ThreadProjection,
+  projection: ExecutionThreadProjection,
   expectedText: string,
 ) {
   assert.isTrue(
@@ -977,7 +975,7 @@ export function assertAssistantTextIncludes(
 }
 
 export function assertRuntimeRequestCounts(
-  projection: OrchestrationV2ThreadProjection,
+  projection: ExecutionThreadProjection,
   expected: { readonly total: number; readonly resolved?: number },
 ) {
   assert.lengthOf(projection.runtimeRequests, expected.total);
@@ -990,7 +988,7 @@ export function assertRuntimeRequestCounts(
 }
 
 export function assertConversationMessageRoles(
-  projection: OrchestrationV2ThreadProjection,
+  projection: ExecutionThreadProjection,
   expectedRoles: ReadonlyArray<string>,
 ) {
   assert.deepEqual(
@@ -1000,7 +998,7 @@ export function assertConversationMessageRoles(
 }
 
 export function assertUserMessagesInclude(
-  projection: OrchestrationV2ThreadProjection,
+  projection: ExecutionThreadProjection,
   expectedTexts: ReadonlyArray<string>,
 ) {
   for (const expectedText of expectedTexts) {
@@ -1014,7 +1012,7 @@ export function assertUserMessagesInclude(
 }
 
 export function assertVisibleUserMessagesInclude(
-  projection: OrchestrationV2ThreadProjection,
+  projection: ExecutionThreadProjection,
   expectedTexts: ReadonlyArray<string>,
 ) {
   for (const expectedText of expectedTexts) {
@@ -1028,7 +1026,7 @@ export function assertVisibleUserMessagesInclude(
 }
 
 export function assertVisibleUserMessagesExclude(
-  projection: OrchestrationV2ThreadProjection,
+  projection: ExecutionThreadProjection,
   rejectedTexts: ReadonlyArray<string>,
 ) {
   for (const rejectedText of rejectedTexts) {
@@ -1042,8 +1040,8 @@ export function assertVisibleUserMessagesExclude(
 }
 
 export function assertUserMessageInputIntents(
-  projection: OrchestrationV2ThreadProjection,
-  expectedIntents: ReadonlyArray<OrchestrationV2UserMessageInputIntent>,
+  projection: ExecutionThreadProjection,
+  expectedIntents: ReadonlyArray<ExecutionUserMessageInputIntent>,
 ) {
   assert.deepEqual(
     projection.turnItems

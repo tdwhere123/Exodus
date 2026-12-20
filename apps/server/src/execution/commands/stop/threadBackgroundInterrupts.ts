@@ -1,10 +1,10 @@
 import type {
-  OrchestrationV2Command,
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2ThreadProjection,
+  ExecutionCommand,
+  ExecutionProviderTurn,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { ProviderThreadId } from "@exodus/contracts/protocol/identity";
-import { pendingBackgroundTurnItems } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+import { pendingBackgroundTurnItems } from "@exodus/shared/executionPendingBackgroundWork";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -13,9 +13,9 @@ import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionMan
 
 export const threadBackgroundInterrupts = Effect.fn("Orchestrator.threadBackgroundInterrupts")(
   function* (input: {
-    readonly command: Extract<OrchestrationV2Command, { type: "thread.stop" }>;
+    readonly command: Extract<ExecutionCommand, { type: "thread.stop" }>;
     readonly projection: Pick<
-      OrchestrationV2ThreadProjection,
+      ExecutionThreadProjection,
       "runs" | "providerTurns" | "providerThreads" | "turnItems"
     >;
     readonly targetProviderThreadId: ProviderThreadId | null;
@@ -24,10 +24,7 @@ export const threadBackgroundInterrupts = Effect.fn("Orchestrator.threadBackgrou
     const { command, projection, targetProviderThreadId, providerSessions } = input;
     const runOrdinals = new Map(projection.runs.map((run) => [run.id, run.ordinal]));
     const turns = new Map(projection.providerTurns.map((turn) => [turn.id, turn]));
-    const latest = new Map<
-      ProviderThreadId,
-      { turn: OrchestrationV2ProviderTurn; ordinal: number }
-    >();
+    const latest = new Map<ProviderThreadId, { turn: ExecutionProviderTurn; ordinal: number }>();
     for (const item of pendingBackgroundTurnItems(projection)) {
       if (item.providerTurnId == null) continue;
       const turn = turns.get(item.providerTurnId);

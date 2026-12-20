@@ -31,7 +31,7 @@ import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,
 } from "@exodus/client-runtime/execution";
-import type { OrchestrationV2Command } from "@exodus/contracts/execution";
+import type { ExecutionCommand } from "@exodus/contracts/execution";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
   CommandId,
@@ -108,7 +108,7 @@ export type AttentionCommand =
   | { readonly channel: "workflow"; readonly input: typeof WorkflowAnswerInput.Type }
   | {
       readonly channel: "orchestration";
-      readonly envelope: Extract<OrchestrationV2Command, { type: "runtime-request.respond" }>;
+      readonly envelope: Extract<ExecutionCommand, { type: "runtime-request.respond" }>;
     };
 
 export type DispatchAttentionCommand = (command: AttentionCommand) => Promise<boolean>;

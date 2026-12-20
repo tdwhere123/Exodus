@@ -8,8 +8,8 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import {
   ProviderSetupError,
-  type OrchestrationV2ProviderSession,
-  type OrchestrationV2ThreadShell,
+  type ExecutionProviderSession,
+  type ExecutionThreadShell,
   type ProviderAuthState,
 } from "@exodus/contracts/execution";
 import { AcpProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
@@ -84,24 +84,22 @@ const nowUtc = DateTime.makeUnsafe(now);
 function makeThread(
   thread: string,
   input: { readonly providerInstanceId?: ProviderInstanceId; readonly active?: boolean } = {},
-): OrchestrationV2ThreadShell {
-  const shell: Pick<
-    OrchestrationV2ThreadShell,
-    "id" | "providerInstanceId" | "activeProviderThreadId"
-  > = {
-    id: ThreadId.make(thread),
-    providerInstanceId: input.providerInstanceId ?? instanceId,
-    activeProviderThreadId:
-      input.active === false ? null : ProviderThreadId.make(`${thread}:native`),
-  };
-  return shell as unknown as OrchestrationV2ThreadShell;
+): ExecutionThreadShell {
+  const shell: Pick<ExecutionThreadShell, "id" | "providerInstanceId" | "activeProviderThreadId"> =
+    {
+      id: ThreadId.make(thread),
+      providerInstanceId: input.providerInstanceId ?? instanceId,
+      activeProviderThreadId:
+        input.active === false ? null : ProviderThreadId.make(`${thread}:native`),
+    };
+  return shell as unknown as ExecutionThreadShell;
 }
 
 function makeSession(
   session: string,
-  status: OrchestrationV2ProviderSession["status"] = "ready",
+  status: ExecutionProviderSession["status"] = "ready",
   providerInstanceId = instanceId,
-): OrchestrationV2ProviderSession {
+): ExecutionProviderSession {
   return {
     id: ProviderSessionId.make(session),
     driver: driverKind,
@@ -116,7 +114,7 @@ function makeSession(
   };
 }
 
-function sessionThreads(list: ReadonlyArray<OrchestrationV2ProviderSession>) {
+function sessionThreads(list: ReadonlyArray<ExecutionProviderSession>) {
   return {
     threads: list.map((session) => makeThread(session.id)),
     sessions: new Map(list.map((session) => [ThreadId.make(session.id), [session]])),
@@ -126,8 +124,8 @@ function sessionThreads(list: ReadonlyArray<OrchestrationV2ProviderSession>) {
 const makeHarness = Effect.fn("ProviderAuthService.test.makeHarness")(function* (
   input: {
     enabled?: boolean;
-    threads?: ReadonlyArray<OrchestrationV2ThreadShell>;
-    sessions?: ReadonlyMap<ThreadId, ReadonlyArray<OrchestrationV2ProviderSession>>;
+    threads?: ReadonlyArray<ExecutionThreadShell>;
+    sessions?: ReadonlyMap<ThreadId, ReadonlyArray<ExecutionProviderSession>>;
     shellError?: boolean;
     stopError?: boolean;
     logoutError?: ProviderSetupError;

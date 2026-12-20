@@ -1,8 +1,8 @@
 import {
-  OrchestrationV2AppThread,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2TurnItem,
-  type OrchestrationV2ThreadProjection,
+  ExecutionAppThread,
+  ExecutionConversationMessage,
+  ExecutionTurnItem,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import * as Option from "effect/Option";
@@ -53,9 +53,7 @@ import {
   selectThreadQueueRuns,
 } from "../../protocol/projection/projection.ts";
 
-const EMPTY_VISIBLE_TURN_ITEMS: OrchestrationV2ThreadProjection["visibleTurnItems"] = Object.freeze(
-  [],
-);
+const EMPTY_VISIBLE_TURN_ITEMS: ExecutionThreadProjection["visibleTurnItems"] = Object.freeze([]);
 const EMPTY_THREAD_STRUCTURE_TURN_ITEMS: ReadonlyArray<ThreadStructureVisibleTurnItem> =
   Object.freeze([]);
 const EMPTY_CHECKPOINT_SUMMARIES: ReadonlyArray<ThreadCheckpointSummary> = Object.freeze([]);
@@ -92,9 +90,9 @@ export function deriveWorkspaceMutationId(
     : JSON.stringify([itemId, latestCheckpointCompletedAt]);
 }
 
-type TurnItem = OrchestrationV2ThreadProjection["turnItems"][number];
-type VisibleTurnItem = OrchestrationV2ThreadProjection["visibleTurnItems"][number];
-type AppThread = OrchestrationV2ThreadProjection["thread"];
+type TurnItem = ExecutionThreadProjection["turnItems"][number];
+type VisibleTurnItem = ExecutionThreadProjection["visibleTurnItems"][number];
+type AppThread = ExecutionThreadProjection["thread"];
 
 // Items are stripped once each: unchanged items keep their identity across
 // structure changes, which the incremental timeline relies on.
@@ -152,7 +150,7 @@ function toThreadStructureThread(thread: AppThread): ThreadStructureThread {
   return structure;
 }
 
-function toThreadStructure(projection: OrchestrationV2ThreadProjection): ThreadStructure {
+function toThreadStructure(projection: ExecutionThreadProjection): ThreadStructure {
   const { updatedAt: _updatedAt, ...structure } = projection;
   return {
     ...structure,
@@ -162,9 +160,9 @@ function toThreadStructure(projection: OrchestrationV2ThreadProjection): ThreadS
   };
 }
 
-const sameTurnItem = Schema.toEquivalence(OrchestrationV2TurnItem);
-const sameAppThread = Schema.toEquivalence(OrchestrationV2AppThread);
-const sameMessage = Schema.toEquivalence(OrchestrationV2ConversationMessage);
+const sameTurnItem = Schema.toEquivalence(ExecutionTurnItem);
+const sameAppThread = Schema.toEquivalence(ExecutionAppThread);
+const sameMessage = Schema.toEquivalence(ExecutionConversationMessage);
 
 // Overlays previous's structure on next, so the fields the strip functions
 // remove are exactly the ones ignored here.
@@ -191,8 +189,8 @@ function sameTurnItemStructure(previous: TurnItem, next: TurnItem): boolean {
 
 // A streaming reply's text also lands on its message; readers of that text read the live thread.
 function sameMessageStructure(
-  previous: OrchestrationV2ConversationMessage,
-  next: OrchestrationV2ConversationMessage,
+  previous: ExecutionConversationMessage,
+  next: ExecutionConversationMessage,
 ): boolean {
   if (previous === next) return true;
   if (!previous.streaming || !next.streaming || previous.id !== next.id) return false;
@@ -229,8 +227,8 @@ function isStreamingAssistantMessage(visibleItem: VisibleTurnItem): boolean {
 
 /** Whether `next` only streams more text into assistant messages that were already streaming. */
 function sameApartFromStreamedAssistantText(
-  previous: OrchestrationV2ThreadProjection["visibleTurnItems"],
-  next: OrchestrationV2ThreadProjection["visibleTurnItems"],
+  previous: ExecutionThreadProjection["visibleTurnItems"],
+  next: ExecutionThreadProjection["visibleTurnItems"],
 ): boolean {
   return sameProjectionArray(
     previous,
@@ -250,11 +248,11 @@ function sameApartFromStreamedAssistantText(
  * field is unchanged.
  */
 export function sameThreadStructure(
-  previous: OrchestrationV2ThreadProjection,
-  next: OrchestrationV2ThreadProjection,
+  previous: ExecutionThreadProjection,
+  next: ExecutionThreadProjection,
 ): boolean {
   if (previous === next) return true;
-  for (const key of Object.keys(next) as Array<keyof OrchestrationV2ThreadProjection>) {
+  for (const key of Object.keys(next) as Array<keyof ExecutionThreadProjection>) {
     if (
       key === "thread" ||
       key === "messages" ||
@@ -309,7 +307,7 @@ export function createEnvironmentThreadDetailAtoms<E>(
 
   const threadAtomFamily = Atom.family((key: string) => {
     const ref = parseThreadKey(key);
-    let previousProjection: OrchestrationV2ThreadProjection | null = null;
+    let previousProjection: ExecutionThreadProjection | null = null;
     let previousValue: EnvironmentThread | null = null;
     return Atom.make((get) => {
       const projection = Option.getOrNull(get(threadStateValueAtomFamily(key)).data);
@@ -324,7 +322,7 @@ export function createEnvironmentThreadDetailAtoms<E>(
   // second. Readers of the thread's structure (runs, requests, which items
   // exist and their status) keep the previous value through those updates.
   const quietThreadAtomFamily = Atom.family((key: string) => {
-    let previousProjection: OrchestrationV2ThreadProjection | null = null;
+    let previousProjection: ExecutionThreadProjection | null = null;
     let previous: EnvironmentThreadStructure | null = null;
     return Atom.make((get) => {
       const next = get(threadAtomFamily(key));
@@ -363,10 +361,10 @@ export function createEnvironmentThreadDetailAtoms<E>(
   // Presentation only: the projection keeps every row for other readers.
   const visibleTurnItemsAtomFamily = Atom.family((key: string) => {
     const projectQuestionHistory = createQuestionHistoryProjector();
-    let previousRows: OrchestrationV2ThreadProjection["visibleTurnItems"] | null = null;
+    let previousRows: ExecutionThreadProjection["visibleTurnItems"] | null = null;
     let previousNotice: UsageLimitNoticeRows | null = null;
     let previous = EMPTY_VISIBLE_TURN_ITEMS;
-    return Atom.make((get): OrchestrationV2ThreadProjection["visibleTurnItems"] => {
+    return Atom.make((get): ExecutionThreadProjection["visibleTurnItems"] => {
       const projection = Option.getOrNull(get(threadStateValueAtomFamily(key)).data);
       if (projection === null) return EMPTY_VISIBLE_TURN_ITEMS;
       const rows = projectQuestionHistory(projection);
@@ -465,7 +463,7 @@ export function createEnvironmentThreadDetailAtoms<E>(
     }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-queue:${key}`));
   });
   const runStopAtomFamily = Atom.family((key: string) => {
-    let previous: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems"> | null = null;
+    let previous: Pick<ExecutionThreadProjection, "runs" | "turnItems"> | null = null;
     let stop: RunStopPresentation | null = null;
     return Atom.make((get) => {
       const projection = Option.getOrNull(get(threadStateValueAtomFamily(key)).data);
@@ -498,7 +496,7 @@ export function createEnvironmentThreadDetailAtoms<E>(
   );
 
   const turnSubagentsAtomFamily = Atom.family((key: string) => {
-    let previous: Pick<OrchestrationV2ThreadProjection, "runs" | "subagents"> | null = null;
+    let previous: Pick<ExecutionThreadProjection, "runs" | "subagents"> | null = null;
     let value: ThreadTurnSubagents | null = null;
     return Atom.make((get) => {
       const projection = Option.getOrNull(get(threadStateValueAtomFamily(key)).data);
@@ -519,7 +517,7 @@ export function createEnvironmentThreadDetailAtoms<E>(
 
   const checkpointSummariesAtomFamily = Atom.family((key: string) => {
     let previous: Pick<
-      OrchestrationV2ThreadProjection,
+      ExecutionThreadProjection,
       "checkpoints" | "checkpointScopes" | "messages"
     > | null = null;
     let value = EMPTY_CHECKPOINT_SUMMARIES;
@@ -568,8 +566,7 @@ export function createEnvironmentThreadDetailAtoms<E>(
     ).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-worktree:${key}`)),
   );
   const pendingRequestsAtomFamily = Atom.family((key: string) => {
-    let previous: Pick<OrchestrationV2ThreadProjection, "runtimeRequests" | "turnItems"> | null =
-      null;
+    let previous: Pick<ExecutionThreadProjection, "runtimeRequests" | "turnItems"> | null = null;
     let value: PendingThreadRequests | null = null;
     return Atom.make((get) => {
       const state = get(threadStateValueAtomFamily(key));

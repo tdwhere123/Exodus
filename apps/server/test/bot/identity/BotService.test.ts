@@ -18,7 +18,7 @@ import {
   SourceId,
 } from "@exodus/contracts/protocol/identity";
 import {
-  OrchestrationV2ConversationMessageJson,
+  ExecutionConversationMessageJson,
   PI_DRIVER_KIND,
   SkillId,
 } from "@exodus/contracts/execution";
@@ -271,9 +271,7 @@ const persistUserMessageSource = Effect.fn("BotTest.persistUserMessageSource")(f
       )
     )
   `;
-  const encodeMsg = Schema.encodeEffect(
-    Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
-  );
+  const encodeMsg = Schema.encodeEffect(Schema.fromJsonString(ExecutionConversationMessageJson));
   const msgJson = yield* encodeMsg({
     id: MessageId.make(input.messageId),
     threadId: input.threadId,

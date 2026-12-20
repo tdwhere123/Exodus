@@ -6,9 +6,9 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2Subagent,
+  ExecutionDomainEvent,
+  ExecutionRuntimeRequest,
+  ExecutionSubagent,
 } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -36,11 +36,11 @@ export class DelegatedTaskQuestionReactor extends Context.Service<
   DelegatedTaskQuestionReactor,
   {
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
-    readonly handle: (event: OrchestrationV2DomainEvent) => Effect.Effect<void>;
+    readonly handle: (event: ExecutionDomainEvent) => Effect.Effect<void>;
   }
 >()("@exodus/server/execution/reactions/DelegatedTaskQuestionReactor") {}
 
-const isPendingLiveQuestion = (request: OrchestrationV2RuntimeRequest) =>
+const isPendingLiveQuestion = (request: ExecutionRuntimeRequest) =>
   request.kind === "user_input" &&
   request.status === "pending" &&
   request.responseCapability.type === "live";
@@ -52,8 +52,8 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   const wakeParent = Effect.fnUntraced(function* (
-    task: Pick<OrchestrationV2Subagent, "id" | "threadId" | "childThreadId" | "title" | "prompt">,
-    request: OrchestrationV2RuntimeRequest,
+    task: Pick<ExecutionSubagent, "id" | "threadId" | "childThreadId" | "title" | "prompt">,
+    request: ExecutionRuntimeRequest,
   ) {
     if (task.childThreadId === null || request.escalatedToUserAt != null) {
       return;
@@ -122,8 +122,8 @@ const make = Effect.gen(function* () {
   });
 
   const findChildQuestionTask = (
-    subagents: ReadonlyArray<OrchestrationV2Subagent>,
-    taskId: OrchestrationV2Subagent["id"] | undefined,
+    subagents: ReadonlyArray<ExecutionSubagent>,
+    taskId: ExecutionSubagent["id"] | undefined,
   ) => subagents.find((candidate) => candidate.origin === "app_owned" && candidate.id === taskId);
 
   const reactToWorkerQuestions = Effect.fn("DelegatedTaskQuestionReactor.workerQuestions")(
@@ -151,7 +151,7 @@ const make = Effect.gen(function* () {
   );
 
   const onTaskUpdate = Effect.fn("DelegatedTaskQuestionReactor.onTaskUpdate")(function* (
-    task: OrchestrationV2Subagent,
+    task: ExecutionSubagent,
   ) {
     if (isWorkerDelegationId(task.id)) {
       if (task.childThreadId !== null) {
@@ -317,7 +317,7 @@ const make = Effect.gen(function* () {
   // Every wake and cancel goes to the parent, so keying by it keeps a question's wake ahead of
   // its task's cancel while a busy parent's lock delays only that parent's reactions.
   const parentOf = Effect.fn("DelegatedTaskQuestionReactor.parentOf")(function* (
-    event: OrchestrationV2DomainEvent,
+    event: ExecutionDomainEvent,
   ) {
     switch (event.type) {
       case "run.updated":

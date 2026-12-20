@@ -9,10 +9,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2TurnItem,
-} from "@exodus/contracts/execution";
+import type { ExecutionAppThread, ExecutionTurnItem } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -29,7 +26,7 @@ function historyItem(input: {
   readonly id: string;
   readonly text: string;
   readonly ordinal: number;
-}): OrchestrationV2TurnItem {
+}): ExecutionTurnItem {
   const now = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
   const base = {
     id: TurnItemId.make(`turn-item:${input.id}`),
@@ -167,7 +164,7 @@ it.effect("inherited history stops at a missing fork ancestor", () =>
   Effect.gen(function* () {
     const now = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
     const threadId = ThreadId.make("thread:fork-of-missing");
-    const thread: OrchestrationV2AppThread = {
+    const thread: ExecutionAppThread = {
       createdBy: "user",
       creationSource: "web",
       id: threadId,

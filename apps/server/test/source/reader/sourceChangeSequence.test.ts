@@ -14,7 +14,7 @@ import {
   ThreadId,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent } from "@exodus/contracts/execution";
 import { observationPayloadDigest } from "../../../src/observation/truth/observationStore.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -88,7 +88,7 @@ const messageEvent = (
       readonly sizeBytes: number;
     }>;
   } = {},
-): OrchestrationV2DomainEvent => ({
+): ExecutionDomainEvent => ({
   id: EventId.make(`message:${id}`),
   type: "message.updated",
   threadId,
@@ -208,7 +208,7 @@ it.effect(
         threadId,
         occurredAt: at,
         payload: { id: runId, status: "interrupted" },
-      } as OrchestrationV2DomainEvent);
+      } as ExecutionDomainEvent);
       const interrupted = yield* lookupFormalSource(mainReplySourceId(MessageId.make("msg-reply")));
       assert.equal(interrupted?.publicationStatus, "interrupted");
       const interruptedSeq = yield* sql<{ changeSeq: number }>`
@@ -488,7 +488,7 @@ it.effect("registers attachment metadata, reads every locator, and tombstones de
       threadId,
       occurredAt: at,
       payload: {},
-    } as OrchestrationV2DomainEvent);
+    } as ExecutionDomainEvent);
     assert.notEqual(
       (yield* lookupFormalSource(SourceId.make("source:thread-body")))?.deletedAt,
       null,

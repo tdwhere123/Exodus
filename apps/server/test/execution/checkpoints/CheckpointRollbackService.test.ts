@@ -17,10 +17,7 @@ import {
   ProviderThreadId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ProviderTurn,
-} from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent, ExecutionProviderTurn } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -53,7 +50,7 @@ import * as ProviderSessionManager from "../../../src/execution/sessions/Provide
 import * as RuntimePolicy from "../../../src/execution/binding/executionStart.ts";
 import { layerNoTaskFolders } from "../../testkit/execution/ProviderTurnStartService.testkit.ts";
 
-const isTerminalProviderTurn = (turn: OrchestrationV2ProviderTurn): boolean =>
+const isTerminalProviderTurn = (turn: ExecutionProviderTurn): boolean =>
   turn.nativeTurnRef !== null &&
   (turn.status === "completed" ||
     turn.status === "interrupted" ||
@@ -61,7 +58,7 @@ const isTerminalProviderTurn = (turn: OrchestrationV2ProviderTurn): boolean =>
     turn.status === "cancelled");
 
 const countTerminalTurnsAfterBoundary = (
-  providerTurns: ReadonlyArray<OrchestrationV2ProviderTurn>,
+  providerTurns: ReadonlyArray<ExecutionProviderTurn>,
   providerTurnId: ProviderTurnId,
 ): number | null => {
   const boundaryTurn = providerTurns.find((turn) => turn.id === providerTurnId);
@@ -613,7 +610,7 @@ const seedRollbackHistory = Effect.gen(function* () {
   const turnId = (ordinal: number) => ProviderTurnId.make(`rollback-history-turn-${ordinal}`);
   const checkpointId = (ordinal: number) =>
     CheckpointId.make(`rollback-history-checkpoint-${ordinal}`);
-  type EventInput<Event = OrchestrationV2DomainEvent> = Event extends OrchestrationV2DomainEvent
+  type EventInput<Event = ExecutionDomainEvent> = Event extends ExecutionDomainEvent
     ? Omit<Event, "id" | "occurredAt" | "threadId">
     : never;
   let sequence = 0;
@@ -623,7 +620,7 @@ const seedRollbackHistory = Effect.gen(function* () {
       id: EventId.make(`rollback-history-event-${sequence++}`),
       threadId,
       occurredAt: now,
-    } as OrchestrationV2DomainEvent);
+    } as ExecutionDomainEvent);
   yield* apply({
     type: "thread.created",
     payload: {
@@ -850,7 +847,7 @@ const seedRollbackHistory = Effect.gen(function* () {
   const restored: CheckpointId[] = [];
   const deletedRefs: CheckpointId[] = [];
   const discardedRepositoryOrdinals: number[] = [];
-  const committed: OrchestrationV2DomainEvent[] = [];
+  const committed: ExecutionDomainEvent[] = [];
   const serviceLayer = layerCheckpointRollbackService.pipe(
     Layer.provide(
       Layer.mergeAll(

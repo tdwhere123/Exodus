@@ -4,7 +4,7 @@ import {
 } from "../../../src/execution/sessions/runtime/providerSessionTypes.ts";
 import { runtimeToolIdentity } from "../../../src/execution/provider/runtimeIdentity.ts";
 import { assert, describe, it } from "@effect/vitest";
-import { type OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import { type ExecutionAppThread } from "@exodus/contracts/execution";
 import {
   BindingId,
   CheckpointId,
@@ -52,7 +52,7 @@ const attemptId = RunAttemptId.make("attempt-bridge-1");
 const providerSessionId = ProviderSessionId.make("prov-session-bridge-1");
 
 const nowUnsafe = DateTime.nowUnsafe();
-const appThread: OrchestrationV2AppThread = {
+const appThread: ExecutionAppThread = {
   id: threadId,
   projectId,
   title: "Bridge Test",

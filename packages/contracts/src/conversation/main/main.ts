@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 
 import { ChatAttachment } from "../../content/attachment/chatAttachment.ts";
 import { OrchestrationMessageContext } from "../../content/attachment/composerContext.ts";
-import { OrchestrationV2HeldQueueDisposition } from "../../execution/records/threads.ts";
+import { ExecutionHeldQueueDisposition } from "../../execution/records/threads.ts";
 import {
   MessageId as NativeMessageId,
   NonNegativeInt,
@@ -47,7 +47,7 @@ export const MainUserCommands = [
   MainUpdateModelCommand,
 ] as const;
 
-export const MainHeldQueueDisposition = OrchestrationV2HeldQueueDisposition;
+export const MainHeldQueueDisposition = ExecutionHeldQueueDisposition;
 export type MainHeldQueueDisposition = typeof MainHeldQueueDisposition.Type;
 
 export const MainSendPayload = strictCommandStruct({

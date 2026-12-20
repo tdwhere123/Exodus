@@ -1,5 +1,5 @@
 import { CommandId, type RunId, type ThreadId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import type * as EffectOutbox from "../../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
@@ -124,7 +124,7 @@ export const reconcileRecoveryQueue = Effect.fnUntraced(function* ({
         ),
       )
     : [];
-  const resentRuns: Array<OrchestrationV2ThreadProjection["runs"][number]> = [];
+  const resentRuns: Array<ExecutionThreadProjection["runs"][number]> = [];
   const resends: Array<EffectOutbox.PendingExecutionEffect> = [];
   for (const run of unattendedRuns) {
     if (

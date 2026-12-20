@@ -1,9 +1,9 @@
 import type {
-  OrchestrationV2Command,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2InternalCommand,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2TurnItem,
+  ExecutionCommand,
+  ExecutionDomainEvent,
+  ExecutionInternalCommand,
+  ExecutionServerCommand,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
@@ -24,8 +24,8 @@ import {
 } from "../../kernel/commandErrors.ts";
 
 function askedForLinkedMachine(
-  card: Extract<OrchestrationV2TurnItem, { readonly type: "link_request" }>,
-  linked: Extract<OrchestrationV2InternalCommand, { readonly type: "link_request.record" }>,
+  card: Extract<ExecutionTurnItem, { readonly type: "link_request" }>,
+  linked: Extract<ExecutionInternalCommand, { readonly type: "link_request.record" }>,
 ): boolean {
   if (card.requestedAccess !== linked.requestedAccess) return false;
   if (card.environmentId !== undefined) return card.environmentId === linked.linkedEnvironmentId;
@@ -39,8 +39,8 @@ export interface RecordCommandDeps {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly dispatchMessage: (
-    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: Extract<ExecutionCommand, { readonly type: "message.dispatch" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) => Effect.Effect<unknown, OrchestratorV2Error>;
 }
@@ -48,10 +48,10 @@ export interface RecordCommandDeps {
 export function makeRecordCommands(deps: RecordCommandDeps) {
   const { projectionStore, idAllocator, dispatchMessage } = deps;
 
-  const dispatchCreatedThreadRecord = Effect.fn("orchestrationV2.dispatch.createdThreadRecord")(
+  const dispatchCreatedThreadRecord = Effect.fn("execution.dispatch.createdThreadRecord")(
     function* (
-      command: Extract<OrchestrationV2Command, { readonly type: "thread.created.record" }>,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      command: Extract<ExecutionCommand, { readonly type: "thread.created.record" }>,
+      events: Ref.Ref<Array<ExecutionDomainEvent>>,
     ) {
       const parentProjection = yield* projectionStore
         .getThreadRecords(
@@ -105,7 +105,7 @@ export function makeRecordCommands(deps: RecordCommandDeps) {
 
       const now = yield* DateTime.now;
       const parentProviderTurn = providerTurnForRun(parentProjection, parentRun);
-      const turnItem: OrchestrationV2TurnItem = {
+      const turnItem: ExecutionTurnItem = {
         id: idAllocator.derive.createdThreadTurnItem({ commandId: command.commandId }),
         threadId: command.parentThreadId,
         runId: command.parentRunId,
@@ -143,10 +143,10 @@ export function makeRecordCommands(deps: RecordCommandDeps) {
     },
   );
 
-  const dispatchSecretRequestRecord = Effect.fn("orchestrationV2.dispatch.secretRequestRecord")(
+  const dispatchSecretRequestRecord = Effect.fn("execution.dispatch.secretRequestRecord")(
     function* (
-      command: Extract<OrchestrationV2InternalCommand, { readonly type: "secret_request.record" }>,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      command: Extract<ExecutionInternalCommand, { readonly type: "secret_request.record" }>,
+      events: Ref.Ref<Array<ExecutionDomainEvent>>,
     ) {
       const projection = yield* projectionStore
         .getRunCardRecords(command.threadId, command.runId, command.nodeId, "secret_request")
@@ -188,7 +188,7 @@ export function makeRecordCommands(deps: RecordCommandDeps) {
         existing !== undefined &&
         (existing.secretStatus !== "pending" || command.secretStatus === "pending");
       const pending = command.secretStatus === "pending";
-      const turnItem: OrchestrationV2TurnItem = unchanged
+      const turnItem: ExecutionTurnItem = unchanged
         ? existing
         : {
             id: command.turnItemId,
@@ -260,8 +260,8 @@ export function makeRecordCommands(deps: RecordCommandDeps) {
    */
   const dispatchLinkRequestRecord = Effect.fn("orchestrationV2.dispatch.linkRequestRecord")(
     function* (
-      command: Extract<OrchestrationV2InternalCommand, { readonly type: "link_request.record" }>,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      command: Extract<ExecutionInternalCommand, { readonly type: "link_request.record" }>,
+      events: Ref.Ref<Array<ExecutionDomainEvent>>,
       effects: Ref.Ref<Array<PendingExecutionEffect>>,
     ) {
       const projection = yield* projectionStore
@@ -327,7 +327,7 @@ export function makeRecordCommands(deps: RecordCommandDeps) {
         wake,
         ...fields
       } = command;
-      const turnItem: OrchestrationV2TurnItem = unchanged
+      const turnItem: ExecutionTurnItem = unchanged
         ? existing
         : {
             ...fields,
@@ -445,10 +445,10 @@ export function makeRecordCommands(deps: RecordCommandDeps) {
    * waiting long ago, so nobody is woken: stopping, settling or archiving the
    * thread means the user is done with it.
    */
-  const closePendingLinkRequests = Effect.fn("orchestrationV2.closePendingLinkRequests")(
+  const closePendingLinkRequests = Effect.fn("execution.closePendingLinkRequests")(
     function* (input: {
-      readonly command: OrchestrationV2ServerCommand;
-      readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+      readonly command: ExecutionServerCommand;
+      readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
       readonly threadId: ThreadId;
       readonly now: DateTime.Utc;
     }) {

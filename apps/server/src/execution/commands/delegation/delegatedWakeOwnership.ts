@@ -1,12 +1,12 @@
 import type { MessageId, RunId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2DelegatedCompletionDelivery,
-  OrchestrationV2Run,
-  OrchestrationV2Subagent,
+  ExecutionDelegatedCompletionDelivery,
+  ExecutionRun,
+  ExecutionSubagent,
 } from "@exodus/contracts/execution";
 
 export function completionCohortsForMessage(
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: ReadonlyArray<ExecutionRun>,
   messageId: MessageId,
 ) {
   return runs.flatMap((parentRun) => {
@@ -19,10 +19,10 @@ export function completionCohortsForMessage(
 }
 
 export function remainingWakeOwnership(
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: ReadonlyArray<ExecutionRun>,
   parentRunId: RunId,
-  delivery: OrchestrationV2DelegatedCompletionDelivery,
-  removedTaskId: OrchestrationV2Subagent["id"],
+  delivery: ExecutionDelegatedCompletionDelivery,
+  removedTaskId: ExecutionSubagent["id"],
   deliveryRunId: RunId | null | undefined,
 ) {
   const remainingTaskIds = delivery.taskIds.filter((taskId) => taskId !== removedTaskId);

@@ -1,4 +1,4 @@
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import { describe, expect, it } from "vite-plus/test";
 
 import { threadAllowsProviderSwitch } from "./thread-provider-switching";
@@ -23,7 +23,7 @@ function projectionWithSession(supportsProviderSwitchingViaHandoff: boolean) {
         capabilities: { sessions: { supportsProviderSwitchingViaHandoff } },
       },
     ],
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
 }
 
 describe("threadAllowsProviderSwitch", () => {
@@ -45,7 +45,7 @@ describe("threadAllowsProviderSwitch", () => {
           runs: [],
           providerThreads: [],
           providerSessions: [],
-        } as unknown as OrchestrationV2ThreadProjection,
+        } as unknown as ExecutionThreadProjection,
       }),
     ).toBe(true);
   });
@@ -59,7 +59,7 @@ describe("threadAllowsProviderSwitch", () => {
           runs: [{ status: "preparing", providerThreadId: "provider-thread" }],
           providerThreads: [],
           providerSessions: [],
-        } as unknown as OrchestrationV2ThreadProjection,
+        } as unknown as ExecutionThreadProjection,
       }),
     ).toBe(false);
   });

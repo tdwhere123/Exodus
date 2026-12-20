@@ -1,8 +1,8 @@
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2ThreadShell,
+  ExecutionAppThread,
+  ExecutionDomainEvent,
+  ExecutionServerCommand,
+  ExecutionThreadShell,
 } from "@exodus/contracts/execution";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
@@ -18,17 +18,17 @@ const linkKinds = [
   "thread.issue.link",
   "thread.issue.unlink",
   "thread.pull-request.sync",
-] as const satisfies ReadonlyArray<OrchestrationV2ServerCommand["type"]>;
+] as const satisfies ReadonlyArray<ExecutionServerCommand["type"]>;
 
 export type SourceControlThreadLinkCommand = Extract<
-  OrchestrationV2ServerCommand,
+  ExecutionServerCommand,
   { readonly type: (typeof linkKinds)[number] }
 >;
 
 export type SourceControlThreadError = Error & { readonly _tag: string };
 
 export type PullRequestThreadSnapshot = Pick<
-  OrchestrationV2AppThread,
+  ExecutionAppThread,
   | "id"
   | "projectId"
   | "lineage"
@@ -45,7 +45,7 @@ export type PullRequestThreadSnapshot = Pick<
 >;
 
 export type PullRequestThreadRecord = Pick<
-  OrchestrationV2AppThread,
+  ExecutionAppThread,
   "id" | "projectId" | "lineage" | "settledOverride" | "settledAt" | "pullRequests"
 >;
 
@@ -58,7 +58,7 @@ export class SourceControlThreadPort extends Context.Service<
     readonly getThreadShell: (
       threadId: ThreadId,
       options?: { readonly includeInheritedItems?: boolean },
-    ) => Effect.Effect<OrchestrationV2ThreadShell | null, SourceControlThreadError>;
+    ) => Effect.Effect<ExecutionThreadShell | null, SourceControlThreadError>;
     readonly getCheckpointContext: (
       threadId: ThreadId,
     ) => Effect.Effect<CheckpointThreadContext, SourceControlThreadError>;
@@ -82,7 +82,7 @@ export class SourceControlThreadPort extends Context.Service<
 export class SourceControlDomainEventPort extends Context.Service<
   SourceControlDomainEventPort,
   {
-    readonly liveDomainEvents: Stream.Stream<OrchestrationV2DomainEvent>;
+    readonly liveDomainEvents: Stream.Stream<ExecutionDomainEvent>;
     readonly awaitReady: Effect.Effect<void>;
   }
 >()(

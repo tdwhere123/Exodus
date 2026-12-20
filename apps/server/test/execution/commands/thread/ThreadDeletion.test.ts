@@ -14,10 +14,7 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
-} from "@exodus/contracts/execution";
+import type { ExecutionRun, ExecutionThreadProjection } from "@exodus/contracts/execution";
 import { CodexProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -42,7 +39,7 @@ const command = {
   threadId,
 };
 
-function makeProjection(): OrchestrationV2ThreadProjection {
+function makeProjection(): ExecutionThreadProjection {
   const base = emptyProjection({
     id: EventId.make("event:delete-plan-created"),
     type: "thread.created",
@@ -72,7 +69,7 @@ function makeProjection(): OrchestrationV2ThreadProjection {
       deletedAt: null,
     },
   });
-  const runs: Array<OrchestrationV2Run> = (
+  const runs: Array<ExecutionRun> = (
     ["preparing", "queued", "starting", "running", "waiting", "completed"] as const
   ).map((status, index) => ({
     id: RunId.make(`run:delete-plan:${status}`),
@@ -145,7 +142,7 @@ it.effect("cancels active work without reviving a run while disposing delegated 
     const parentRun = base.runs.find((run) => run.status === "running")!;
     const queuedRun = base.runs.find((run) => run.status === "queued")!;
     const taskId = NodeId.make("task:delete-plan");
-    const projection: OrchestrationV2ThreadProjection = {
+    const projection: ExecutionThreadProjection = {
       ...base,
       runs: base.runs.map((run) =>
         run.id === parentRun.id
@@ -232,7 +229,7 @@ it.effect("cancels active work without reviving a run while disposing delegated 
 it.effect("queues provider and resource cleanup and preserves an earlier deletion timestamp", () =>
   Effect.gen(function* () {
     const base = makeProjection();
-    const projection: OrchestrationV2ThreadProjection = {
+    const projection: ExecutionThreadProjection = {
       ...base,
       thread: { ...base.thread, deletedAt: createdAt },
       providerSessions: ["running", "stopped", "error"].map((status) => ({

@@ -1,4 +1,4 @@
-import { ModelSelection, OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import { ModelSelection, ExecutionThreadProjection } from "@exodus/contracts/execution";
 import { ProviderSessionId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { modelSelectionsEqual } from "@exodus/shared/model";
 import * as Context from "effect/Context";
@@ -32,7 +32,7 @@ export class ProviderSwitchPlanError extends Schema.TaggedError<ProviderSwitchPl
 export interface ProviderSwitchServiceV2Shape {
   readonly plan: (input: {
     readonly projection: Pick<
-      OrchestrationV2ThreadProjection,
+      ExecutionThreadProjection,
       "thread" | "providerSessions" | "providerThreads"
     >;
     readonly targetModelSelection: ModelSelection;
@@ -44,9 +44,8 @@ export class ProviderSwitchServiceV2 extends Context.Service<
   ProviderSwitchServiceV2Shape
 >()("@exodus/server/execution/sessions/ProviderSwitchService/ProviderSwitchServiceV2") {}
 
-const isLiveProviderSession = (
-  session: OrchestrationV2ThreadProjection["providerSessions"][number],
-) => session.status !== "stopped" && session.status !== "error";
+const isLiveProviderSession = (session: ExecutionThreadProjection["providerSessions"][number]) =>
+  session.status !== "stopped" && session.status !== "error";
 
 export const layer: Layer.Layer<
   ProviderSwitchServiceV2,

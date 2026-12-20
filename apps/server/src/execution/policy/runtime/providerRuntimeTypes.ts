@@ -17,12 +17,12 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import {
   ModelSelection,
-  OrchestrationV2AppThread,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2ProviderSession,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2RuntimeRequest,
+  ExecutionAppThread,
+  ExecutionConversationMessage,
+  ExecutionProviderSession,
+  ExecutionProviderThread,
+  ExecutionProviderTurn,
+  ExecutionRuntimeRequest,
   ProviderApprovalDecision,
   ProviderUserInputAnswers,
 } from "@exodus/contracts/execution";
@@ -42,11 +42,11 @@ export const ProviderAdapterV2TurnMessage = Schema.Struct({
   messageId: MessageId,
   text: Schema.String,
   attachments: Schema.Array(ChatAttachment),
-  createdBy: OrchestrationV2ConversationMessage.fields.createdBy,
-  creationSource: OrchestrationV2ConversationMessage.fields.creationSource,
-  scheduledTaskId: OrchestrationV2ConversationMessage.fields.scheduledTaskId,
-  senderThreadId: OrchestrationV2ConversationMessage.fields.senderThreadId,
-  linkedSender: OrchestrationV2ConversationMessage.fields.linkedSender,
+  createdBy: ExecutionConversationMessage.fields.createdBy,
+  creationSource: ExecutionConversationMessage.fields.creationSource,
+  scheduledTaskId: ExecutionConversationMessage.fields.scheduledTaskId,
+  senderThreadId: ExecutionConversationMessage.fields.senderThreadId,
+  linkedSender: ExecutionConversationMessage.fields.linkedSender,
 });
 export type ProviderAdapterV2TurnMessage = typeof ProviderAdapterV2TurnMessage.Type;
 
@@ -83,7 +83,7 @@ export interface ProviderAdapterV2EnsureThreadInput {
   readonly modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderRuntimePolicy;
   readonly providerSessionId?: ProviderSessionId;
-  readonly existingProviderThread?: OrchestrationV2ProviderThread;
+  readonly existingProviderThread?: ExecutionProviderThread;
   readonly forceNewNativeThread?: boolean;
 }
 
@@ -95,7 +95,7 @@ export interface ProviderAdapterV2AssembledContext {
 }
 
 export interface ProviderAdapterV2TurnInput {
-  readonly appThread: OrchestrationV2AppThread;
+  readonly appThread: ExecutionAppThread;
   readonly threadId: ThreadId;
   readonly runId: RunId;
   readonly runOrdinal: number;
@@ -104,7 +104,7 @@ export interface ProviderAdapterV2TurnInput {
   readonly resume?: true;
   readonly attemptId: RunAttemptId;
   readonly rootNodeId: NodeId;
-  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly providerThread: ExecutionProviderThread;
   readonly message: ProviderAdapterV2TurnMessage;
   /** Leading characters of `message.text` that are inline handoff context, not the user's words. */
   readonly inlineContextLength?: number;
@@ -117,7 +117,7 @@ export interface ProviderAdapterV2TurnInput {
 export interface ProviderAdapterV2SteerInput {
   readonly threadId: ThreadId;
   readonly runId: RunId;
-  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly providerThread: ExecutionProviderThread;
   readonly providerTurnId: ProviderTurnId;
   readonly message: ProviderAdapterV2TurnMessage;
   /** The selection sent with the message when it differs from the running turn's. */
@@ -126,7 +126,7 @@ export interface ProviderAdapterV2SteerInput {
 }
 
 export interface ProviderAdapterV2InterruptInput {
-  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly providerThread: ExecutionProviderThread;
   readonly providerTurnId: ProviderTurnId;
   readonly requestRuntimeRestart?: boolean;
   readonly interruptCommandId?: CommandId;
@@ -144,12 +144,12 @@ export interface ProviderAdapterV2RuntimeRequestResponseInput {
 }
 
 export interface ProviderAdapterV2ThreadSnapshot {
-  readonly providerThread: OrchestrationV2ProviderThread;
-  readonly providerTurns: ReadonlyArray<OrchestrationV2ProviderTurn>;
-  readonly messages: ReadonlyArray<OrchestrationV2ConversationMessage>;
+  readonly providerThread: ExecutionProviderThread;
+  readonly providerTurns: ReadonlyArray<ExecutionProviderTurn>;
+  readonly messages: ReadonlyArray<ExecutionConversationMessage>;
   /** Ids in `messages` that hold the agent's reasoning, not its reply. */
-  readonly reasoningMessageIds?: ReadonlyArray<OrchestrationV2ConversationMessage["id"]>;
-  readonly runtimeRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>;
+  readonly reasoningMessageIds?: ReadonlyArray<ExecutionConversationMessage["id"]>;
+  readonly runtimeRequests: ReadonlyArray<ExecutionRuntimeRequest>;
   readonly providerPayload?: unknown;
 }
 
@@ -163,22 +163,22 @@ export type ProviderAdapterV2RollbackTarget =
       readonly type: "provider_turn";
       readonly checkpointId: CheckpointId;
       readonly appRunOrdinal: number;
-      readonly providerTurn: OrchestrationV2ProviderTurn;
-      readonly message?: Pick<OrchestrationV2ConversationMessage, "role" | "text" | "attachments">;
+      readonly providerTurn: ExecutionProviderTurn;
+      readonly message?: Pick<ExecutionConversationMessage, "role" | "text" | "attachments">;
     };
 
 export interface ProviderAdapterV2RollbackThreadInput {
-  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly providerThread: ExecutionProviderThread;
   readonly target: ProviderAdapterV2RollbackTarget;
-  readonly providerThreadTurns: ReadonlyArray<OrchestrationV2ProviderTurn>;
+  readonly providerThreadTurns: ReadonlyArray<ExecutionProviderTurn>;
 }
 
 export interface ProviderAdapterV2ForkThreadInput {
-  readonly sourceProviderThread: OrchestrationV2ProviderThread;
-  readonly sourceProviderTurns?: ReadonlyArray<OrchestrationV2ProviderTurn>;
+  readonly sourceProviderThread: ExecutionProviderThread;
+  readonly sourceProviderTurns?: ReadonlyArray<ExecutionProviderTurn>;
   readonly providerTurnId?: ProviderTurnId;
   readonly targetThreadId: ThreadId;
-  readonly targetProviderThreadId: OrchestrationV2ProviderThread["id"];
+  readonly targetProviderThreadId: ExecutionProviderThread["id"];
   readonly ownerNodeId?: NodeId;
   readonly modelSelection?: ModelSelection;
   readonly runtimePolicy?: ProviderRuntimePolicy;
@@ -194,14 +194,14 @@ export interface ProviderAdapterV2SessionRuntime {
   readonly instanceId: ProviderInstanceId;
   readonly driver: ProviderDriverKind;
   readonly providerSessionId: ProviderSessionId;
-  readonly providerSession: OrchestrationV2ProviderSession;
+  readonly providerSession: ExecutionProviderSession;
   readonly events: Stream.Stream<RuntimeSessionEvent, ProviderAdapterV2Error>;
   /** Manager runtimes broadcast independent subscriptions; sessions may expose only one stream. */
   readonly subscribeEvents?: Effect.Effect<RuntimeSessionSubscription>;
   readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
   /** Root-subscription probe; replacement checks opt in to subagents owned by the live process. */
   readonly hasPendingBackgroundWorkForThread?: (
-    providerThread: OrchestrationV2ProviderThread,
+    providerThread: ExecutionProviderThread,
     options?: { readonly includeSubagents?: boolean },
   ) => Effect.Effect<boolean>;
   readonly getModelContextWindow?: (
@@ -211,13 +211,13 @@ export interface ProviderAdapterV2SessionRuntime {
   readonly canReuseContextUsage?: (previous: ModelSelection, next: ModelSelection) => boolean;
   readonly ensureThread: (
     input: ProviderAdapterV2EnsureThreadInput,
-  ) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterV2Error>;
+  ) => Effect.Effect<ExecutionProviderThread, ProviderAdapterV2Error>;
   readonly resumeThread: (input: {
-    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly providerThread: ExecutionProviderThread;
     readonly threadId?: ThreadId;
     readonly modelSelection?: ModelSelection;
     readonly runtimePolicy?: ProviderRuntimePolicy;
-  }) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterV2Error>;
+  }) => Effect.Effect<ExecutionProviderThread, ProviderAdapterV2Error>;
   readonly startTurn: (
     input: ProviderAdapterV2TurnInput,
   ) => Effect.Effect<void, ProviderAdapterV2Error>;
@@ -237,7 +237,7 @@ export interface ProviderAdapterV2SessionRuntime {
   ) => Effect.Effect<void, ProviderAdapterV2Error>;
   /** Applies a thread's new selection to its running process when supported. */
   readonly applyModelSelection?: (input: {
-    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly providerThread: ExecutionProviderThread;
     readonly modelSelection: ModelSelection;
   }) => Effect.Effect<void, ProviderAdapterV2Error>;
   readonly interruptTurn: (
@@ -251,5 +251,5 @@ export interface ProviderAdapterV2SessionRuntime {
   ) => Effect.Effect<ProviderAdapterV2ThreadSnapshot, ProviderAdapterV2Error>;
   readonly forkThread: (
     input: ProviderAdapterV2ForkThreadInput,
-  ) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterV2Error>;
+  ) => Effect.Effect<ExecutionProviderThread, ProviderAdapterV2Error>;
 }

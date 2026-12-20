@@ -17,10 +17,7 @@ import {
   type ProviderDriverKind,
 } from "@exodus/contracts/protocol/identity";
 import type { ApplicationProjectEvent } from "@exodus/contracts/protocol/projection";
-import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2TurnItem,
-} from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent, ExecutionTurnItem } from "@exodus/contracts/execution";
 import type { RepositoryIdentity } from "@exodus/contracts/host";
 import * as DateTime from "effect/DateTime";
 import {
@@ -32,7 +29,7 @@ import {
 } from "./fixtures/transferBudget.ts";
 
 export const THREAD_ID = ThreadId.make("transfer-budget-thread");
-type ThreadCreatedEvent = Extract<OrchestrationV2DomainEvent, { readonly type: "thread.created" }>;
+type ThreadCreatedEvent = Extract<ExecutionDomainEvent, { readonly type: "thread.created" }>;
 export function threadCreated(
   provider: ProviderDriverKind,
   threadId: ThreadId = THREAD_ID,
@@ -77,7 +74,7 @@ export function turnEvents(
   provider: ProviderDriverKind,
   index: number,
   measured: boolean,
-): ReadonlyArray<OrchestrationV2DomainEvent> {
+): ReadonlyArray<ExecutionDomainEvent> {
   const now = DateTime.makeUnsafe(`2026-06-01T00:${String(index + 1).padStart(2, "0")}:00Z`);
   const runId = RunId.make(`run-${index}`);
   const nodeId = NodeId.make(`node-${index}`);
@@ -111,7 +108,7 @@ export function turnEvents(
     providerInstanceId,
     occurredAt: now,
   };
-  const events: OrchestrationV2DomainEvent[] = [
+  const events: ExecutionDomainEvent[] = [
     { ...common, id: EventId.make(`run-${index}`), type: "run.created", payload: run },
   ];
   const answer =
@@ -243,7 +240,7 @@ export const LONG_TURN_WORK_ROWS = 900;
  */
 export function longTurnThreadBatches(
   provider: ProviderDriverKind,
-): ReadonlyArray<ReadonlyArray<OrchestrationV2DomainEvent>> {
+): ReadonlyArray<ReadonlyArray<ExecutionDomainEvent>> {
   const threadId = LONG_TURN_THREAD_ID;
   const providerInstanceId = ProviderInstanceId.make(provider);
   const modelSelection = {
@@ -254,7 +251,7 @@ export function longTurnThreadBatches(
   const text = (turn: number, row: number, targetBytes: number) =>
     diagnosticOutput({ provider, turnIndex: 100 + turn, toolIndex: row, targetBytes });
 
-  const turn = (index: number, workRows: number): OrchestrationV2DomainEvent[] => {
+  const turn = (index: number, workRows: number): ExecutionDomainEvent[] => {
     const now = DateTime.makeUnsafe(`2026-06-02T00:${String(index).padStart(2, "0")}:00Z`);
     const runId = RunId.make(`run:thread:${threadId}:ordinal:${index + 1}`);
     const nodeId = NodeId.make(`node:run:${encodeURIComponent(runId)}:root`);
@@ -313,7 +310,7 @@ export function longTurnThreadBatches(
         updatedAt: now,
       };
     };
-    const events: OrchestrationV2DomainEvent[] = [
+    const events: ExecutionDomainEvent[] = [
       { ...common, id: EventId.make(`long-turn-run-${index}`), type: "run.created", payload: run },
     ];
     const message = (role: "user" | "assistant", row: string, messageText: string) => {
@@ -365,7 +362,7 @@ export function longTurnThreadBatches(
         },
       );
     };
-    const workItem = (row: number): OrchestrationV2TurnItem => {
+    const workItem = (row: number): ExecutionTurnItem => {
       if (row % 100 === 50) {
         return {
           ...base(String(row), "Checkpoint"),
@@ -486,7 +483,7 @@ export const STALE_TODO_LIVE_RUN_ID = staleTodoRunId(STALE_TODO_SETTLED_RUNS);
  */
 export function staleTodoListThreadBatches(
   provider: ProviderDriverKind,
-): ReadonlyArray<ReadonlyArray<OrchestrationV2DomainEvent>> {
+): ReadonlyArray<ReadonlyArray<ExecutionDomainEvent>> {
   const threadId = STALE_TODO_THREAD_ID;
   const providerInstanceId = ProviderInstanceId.make(provider);
   const modelSelection = {
@@ -501,7 +498,7 @@ export function staleTodoListThreadBatches(
   const text = (run: number, row: number, targetBytes: number) =>
     diagnosticOutput({ provider, turnIndex: 200 + run, toolIndex: row, targetBytes });
 
-  const turn = (index: number, live: boolean): OrchestrationV2DomainEvent[] => {
+  const turn = (index: number, live: boolean): ExecutionDomainEvent[] => {
     const now = DateTime.makeUnsafe(Date.UTC(2026, 5, 4, 0, index));
     const runId = staleTodoRunId(index);
     const runKey = encodeURIComponent(runId);
@@ -560,7 +557,7 @@ export function staleTodoListThreadBatches(
         updatedAt: now,
       };
     };
-    const events: OrchestrationV2DomainEvent[] = [
+    const events: ExecutionDomainEvent[] = [
       { ...common, id: EventId.make(`stale-todo-run-${index}`), type: "run.created", payload: run },
     ];
     const node = (
@@ -885,7 +882,7 @@ export const SHELL_IDLE_SUBAGENTS = 40;
  */
 export function shellFleetEvents(
   provider: ProviderDriverKind,
-): ReadonlyArray<OrchestrationV2DomainEvent> {
+): ReadonlyArray<ExecutionDomainEvent> {
   return Array.from({ length: SHELL_SETTLED_THREADS }, (_, index) => {
     const threadId = ThreadId.make(`transfer-budget-settled-${index}`);
     const settledAt = DateTime.makeUnsafe(Date.UTC(2026, 5, 3, 0, index));

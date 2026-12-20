@@ -1,7 +1,7 @@
 import {
   ExecutionSnapshotId,
   ToolId,
-  type OrchestrationV2ServerCommand,
+  type ExecutionServerCommand,
 } from "@exodus/contracts/execution";
 import {
   MessageId,
@@ -27,7 +27,7 @@ import {
 import { workerRunLineage } from "./continuation/workerRunLineage.ts";
 import { checkWorkerWakeBudget, isWorkerDelegationId } from "./workerCausality.ts";
 
-type MessageDispatch = Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>;
+type MessageDispatch = Extract<ExecutionServerCommand, { type: "message.dispatch" }>;
 
 const questionWakePrefix = "message:delegated-task-question:";
 

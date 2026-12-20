@@ -17,9 +17,9 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
+  ExecutionAppThread,
+  ExecutionRun,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import { CodexProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
@@ -65,7 +65,7 @@ it.effect("expires orphaned runtime requests before command readiness", () => {
     providerThreads: [],
     runs: [],
     nodes: [],
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
   const layer = ProviderRuntimeRecovery.layer.pipe(
     Layer.provide(ServerSettings.layerTest()),
     Layer.provide(
@@ -116,7 +116,7 @@ it.effect("preserves async questions across startup and shutdown", () => {
     runs: [],
     nodes: [],
     turnItems: [],
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
   const commitCommand = vi.fn(() => Effect.die("an async question needs no process-loss write"));
   const layer = ProviderRuntimeRecovery.layer.pipe(
     Layer.provide(ServerSettings.layerTest()),
@@ -187,7 +187,7 @@ it.effect(
           status: "running",
         },
       ],
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
     const layer = ProviderRuntimeRecovery.layer.pipe(
       Layer.provide(ServerSettings.layerTest()),
       Layer.provide(
@@ -332,7 +332,7 @@ it.effect(
           status: "running",
         },
       ],
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
     const layer = ProviderRuntimeRecovery.layer.pipe(
       Layer.provide(ServerSettings.layerTest()),
       Layer.provide(
@@ -398,7 +398,7 @@ it.effect("cancels a stale waiting run when no checkpoint capture can finish it"
     subagents: [],
     messages: [],
     turnItems: [],
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
   const layer = ProviderRuntimeRecovery.layer.pipe(
     Layer.provide(ServerSettings.layerTest()),
     Layer.provide(
@@ -493,7 +493,7 @@ it.effect("recovery closes a secret card but leaves link cards and an unread ste
         messageId: "message:steer:recovery",
       },
     ],
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
   const layer = ProviderRuntimeRecovery.layer.pipe(
     Layer.provide(ServerSettings.layerTest()),
     Layer.provide(
@@ -704,7 +704,7 @@ it.effect.each([
             },
           ]
         : [],
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
   const layer = ProviderRuntimeRecovery.layer.pipe(
     Layer.provide(ServerSettings.layerTest()),
     Layer.provide(
@@ -893,7 +893,7 @@ it.effect(
           streaming: true,
         })),
       ],
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
     const layer = ProviderRuntimeRecovery.layer.pipe(
       Layer.provide(ServerSettings.layerTest()),
       Layer.provide(
@@ -1105,7 +1105,7 @@ it.effect(
           status: "running",
         },
       ],
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
     const layer = ProviderRuntimeRecovery.layer.pipe(
       Layer.provide(ServerSettings.layerTest()),
       Layer.provide(
@@ -1262,7 +1262,7 @@ it.effect(
           input: { persistent: true, command: "tail -f" },
         },
       ],
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
     const layer = ProviderRuntimeRecovery.layer.pipe(
       Layer.provide(ServerSettings.layerTest()),
       Layer.provide(
@@ -1397,7 +1397,7 @@ it.effect("leaves delegated tasks to their own child threads after process loss"
       subagentItem(settledTaskId, settledRunId),
       subagentItem(runningTaskId, runningRunId),
     ],
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
   const layer = ProviderRuntimeRecovery.layer.pipe(
     Layer.provide(ServerSettings.layerTest()),
     Layer.provide(
@@ -1531,7 +1531,7 @@ it.effect(
       ],
       messages: [],
       turnItems: [],
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
     const layer = ProviderRuntimeRecovery.layer.pipe(
       Layer.provide(ServerSettings.layerTest()),
       Layer.provide(
@@ -1640,7 +1640,7 @@ function makeProjection() {
     subagents: [],
     messages: [],
     turnItems: [],
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
 }
 
 const layerRecoveryTest = ProviderRuntimeRecovery.layer.pipe(
@@ -1664,12 +1664,12 @@ const modelSelection = { instanceId: providerInstanceId, model: "gpt-5.4" };
 
 const createThread = Effect.fn(function* (
   name: string,
-  overrides: Partial<OrchestrationV2AppThread> = {},
+  overrides: Partial<ExecutionAppThread> = {},
 ) {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const now = yield* DateTime.now;
   const threadId = ThreadId.make(`thread:recovery:${name}`);
-  const thread: OrchestrationV2AppThread = {
+  const thread: ExecutionAppThread = {
     createdBy: "user",
     creationSource: "web",
     id: threadId,
@@ -1705,8 +1705,8 @@ const createThread = Effect.fn(function* (
 
 const createRun = Effect.fn(function* (
   threadId: ThreadId,
-  status: OrchestrationV2Run["status"],
-  overrides: Partial<OrchestrationV2Run> = {},
+  status: ExecutionRun["status"],
+  overrides: Partial<ExecutionRun> = {},
 ) {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const now = yield* DateTime.now;
@@ -1822,7 +1822,7 @@ it.effect("lets a cut blocking delegate_task wake its parent like an async task"
         task("task:async", "always", "running"),
         task("task:finished", "settled_only", "completed"),
       ],
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
     let committed: Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0] | undefined;
     const recovery = yield* ProviderRuntimeRecovery.make.pipe(
       Effect.provide(
@@ -1896,7 +1896,7 @@ it.effect.each(["running", "waiting"])(
             nativeItemRef: { nativeId: "reused" },
           }),
         ],
-      } as unknown as OrchestrationV2ThreadProjection;
+      } as unknown as ExecutionThreadProjection;
       let committed: Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0] | undefined;
       const recovery = yield* ProviderRuntimeRecovery.make.pipe(
         Effect.provide(
@@ -1964,7 +1964,7 @@ it.effect("prepares no continuation for background work another provider thread 
           status: "running",
         },
       ],
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
     const writes: Parameters<EventSink.EventSinkV2["Service"]["writeWithEffects"]>[0][] = [];
     const recovery = yield* ProviderRuntimeRecovery.make.pipe(
       Effect.provide(
@@ -1992,7 +1992,7 @@ it.effect("prepares no continuation for background work another provider thread 
     const ownWork = {
       ...projection,
       turnItems: [{ ...projection.turnItems[0]!, providerThreadId }],
-    } as OrchestrationV2ThreadProjection;
+    } as ExecutionThreadProjection;
     const ownRecovery = yield* ProviderRuntimeRecovery.make.pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -2090,7 +2090,7 @@ it.effect.each([
         ],
         providerTurns: [{ ...base.providerTurns[0]!, status: "completed" }],
         turnItems: [background.turnItem],
-      } as unknown as OrchestrationV2ThreadProjection;
+      } as unknown as ExecutionThreadProjection;
       for (const trigger of ["startup", "shutdown"] as const) {
         const commits: Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0][] = [];
         const writes: Parameters<EventSink.EventSinkV2["Service"]["writeWithEffects"]>[0][] = [];
@@ -2286,7 +2286,7 @@ it.effect(
           {
             id: NodeId.make(
               "item_app_owned_worker",
-            ) as unknown as OrchestrationV2ThreadProjection["turnItems"][number]["id"],
+            ) as unknown as ExecutionThreadProjection["turnItems"][number]["id"],
             threadId,
             runId,
             nodeId: NodeId.make("node_app_owned_worker"),

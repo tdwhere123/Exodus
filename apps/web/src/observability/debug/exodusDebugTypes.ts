@@ -22,7 +22,7 @@ import type {
   RoomId,
   WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2RunStatus } from "@exodus/contracts/execution";
+import type { ExecutionRunStatus } from "@exodus/contracts/execution";
 import type { CommandReceipt } from "@exodus/contracts/protocol/command";
 import type { EvidenceQueryRequest, EvidenceQueryResponse } from "@exodus/contracts/source";
 import type {
@@ -97,7 +97,7 @@ export interface DebugRuntimeTelemetry {
   readonly workItems: ReadonlyArray<DebugWorkItemTelemetry>;
   readonly forks: ReadonlyArray<ForkProjection>;
   readonly activeThreadRunId: RunId | null;
-  readonly activeThreadRunStatus: OrchestrationV2RunStatus | "idle" | null;
+  readonly activeThreadRunStatus: ExecutionRunStatus | "idle" | null;
   readonly latestCompletedRunId: RunId | null;
   readonly roomDetail: DebugRoomTelemetry | null;
   readonly handoffCandidates: ReadonlyArray<DebugHandoffCandidate>;

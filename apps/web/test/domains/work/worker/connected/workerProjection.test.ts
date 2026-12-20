@@ -1,9 +1,6 @@
 import { RunId } from "@exodus/contracts/protocol/identity";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import type {
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2TurnItem,
-} from "@exodus/contracts/execution";
+import type { ExecutionRuntimeRequest, ExecutionTurnItem } from "@exodus/contracts/execution";
 import {
   ConversationId,
   EntityVersion,
@@ -85,7 +82,7 @@ describe("workerProjection", () => {
       },
     };
     const executionLocation = { host: "desk", cwd: "/worker-copy" };
-    const command: OrchestrationV2TurnItem = {
+    const command: ExecutionTurnItem = {
       type: "command_execution",
       id: TurnItemId.make("command"),
       threadId,
@@ -333,7 +330,7 @@ describe("workerProjection", () => {
       workDeliveries: { [`del-${workId}`]: makeWorkerDelivery(workId, { kind: "waiting_notice" }) },
     };
 
-    const runtimeRequest: OrchestrationV2RuntimeRequest = {
+    const runtimeRequest: ExecutionRuntimeRequest = {
       id: reqId,
       nodeId: NodeId.make("node-1"),
       providerTurnId: null,
@@ -346,7 +343,7 @@ describe("workerProjection", () => {
       answers: { q1: "Keep the existing empty state." },
       answeredBy: { kind: "bot", botId: BOT_LIN },
     };
-    const turnItem: OrchestrationV2TurnItem = {
+    const turnItem: ExecutionTurnItem = {
       id: TurnItemId.make("item-1"),
       threadId: ThreadId.make(`thread-${workId}`),
       nodeId: NodeId.make("node-1"),

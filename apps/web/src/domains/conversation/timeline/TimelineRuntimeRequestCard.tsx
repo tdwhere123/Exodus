@@ -1,6 +1,6 @@
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
 import type {
-  OrchestrationV2RuntimeRequest,
+  ExecutionRuntimeRequest,
   ProviderApprovalDecision,
   ProviderUserInputAnswers,
   UserInputAttachments,
@@ -52,7 +52,7 @@ export type TimelineRuntimeRequestRespondHandler = (
 
 export interface TimelineRuntimeRequestCardProps {
   readonly row: TimelineWindowItem;
-  readonly runtimeRequestStatus?: OrchestrationV2RuntimeRequest["status"] | undefined;
+  readonly runtimeRequestStatus?: ExecutionRuntimeRequest["status"] | undefined;
   readonly onRespondRuntimeRequest?: TimelineRuntimeRequestRespondHandler | undefined;
   readonly onRespondApproval?:
     | ((input: TimelineApprovalResponseInput) => Promise<boolean> | boolean | void)
@@ -63,7 +63,7 @@ export interface TimelineRuntimeRequestCardProps {
 }
 
 type SubmissionStatus = "idle" | "submitting" | "committed" | "error";
-type RuntimeRequestStatus = OrchestrationV2RuntimeRequest["status"];
+type RuntimeRequestStatus = ExecutionRuntimeRequest["status"];
 type UserInputTurnItem = Extract<
   TimelineWindowItem["item"],
   { readonly type: "user_input_request" }
@@ -385,7 +385,7 @@ function UserInputRequestCard({
   onRespondUserInput,
 }: {
   readonly row: TimelineWindowItem;
-  readonly runtimeRequestStatus: OrchestrationV2RuntimeRequest["status"] | undefined;
+  readonly runtimeRequestStatus: ExecutionRuntimeRequest["status"] | undefined;
   readonly onRespondUserInput: TimelineRuntimeRequestCardProps["onRespondUserInput"];
 }) {
   const gt = useGT();

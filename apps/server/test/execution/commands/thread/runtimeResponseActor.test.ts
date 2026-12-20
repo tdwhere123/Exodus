@@ -1,9 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
-import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2RuntimeRequest,
-} from "@exodus/contracts/execution";
+import type { ExecutionAppThread, ExecutionRuntimeRequest } from "@exodus/contracts/execution";
 import {
   BindingId,
   BotId,
@@ -45,11 +42,11 @@ const command = {
   answers: { q: "answer" },
 };
 // Product authority must not read parent subagents or require projected child lineage.
-const thread = { id: threadId, lineage: { parentThreadId: null } } as OrchestrationV2AppThread;
+const thread = { id: threadId, lineage: { parentThreadId: null } } as ExecutionAppThread;
 const request = {
   kind: "user_input",
   responseCapability: { type: "live" },
-} as OrchestrationV2RuntimeRequest;
+} as ExecutionRuntimeRequest;
 
 it.effect(
   "answers from the current frozen Worker run and denies stale, revoked and unrelated actors without a subagent projection",
@@ -187,7 +184,7 @@ it.effect("keeps non-waking delegates restricted to human responses", () =>
       ...thread,
       lineage: { parentThreadId: caller.threadId },
       forkedFrom: null,
-    } as OrchestrationV2AppThread;
+    } as ExecutionAppThread;
     const resolve = (completionWake: "never" | "always") =>
       resolveRuntimeResponseActor(
         {

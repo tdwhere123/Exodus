@@ -2,7 +2,7 @@ import {
   StartValidationFailure,
   type RuntimeMode,
   type ModelSelection,
-  type OrchestrationV2AppThread,
+  type ExecutionAppThread,
   type ExecutionSnapshot,
   type ExplicitPiModelSelection,
   type WorkspaceIdentity,
@@ -59,7 +59,7 @@ export type ResolvedRuntimePolicy = ProviderRuntimePolicy & {
 
 export interface ExecutionPolicyShape {
   readonly resolve: (input: {
-    readonly thread: OrchestrationV2AppThread;
+    readonly thread: ExecutionAppThread;
     readonly modelSelection: ModelSelection;
   }) => Effect.Effect<ResolvedRuntimePolicy, RuntimePolicyResolveError>;
 }
@@ -177,7 +177,7 @@ type ExecutionTarget = Pick<
 
 export const resolveExecutionWorkspace = Effect.fn("ExodusExecution.resolveWorkspace")(function* (
   target: ExecutionTarget,
-  thread: OrchestrationV2AppThread,
+  thread: ExecutionAppThread,
   isScratchProject?: ManagedProjectFolders["Service"]["isScratchProject"],
 ) {
   const { snapshotId, t3ThreadId, projectId } = target;
@@ -223,7 +223,7 @@ export const resolveExecutionWorkspace = Effect.fn("ExodusExecution.resolveWorks
 
 export const validateExecutionStart = Effect.fn("ExodusExecution.validateStart")(function* (
   snapshot: ExecutionSnapshot,
-  thread: OrchestrationV2AppThread,
+  thread: ExecutionAppThread,
   isScratchProject?: ManagedProjectFolders["Service"]["isScratchProject"],
 ) {
   const start = yield* resolveExecutionWorkspace(snapshot, thread, isScratchProject);

@@ -16,7 +16,7 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import { SourceControlProviderKind, type PullRequestListEntry } from "@exodus/contracts/workspace";
-import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import type { ExecutionAppThread } from "@exodus/contracts/execution";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
@@ -369,7 +369,7 @@ const startRealPiScenario = Effect.fn("ProgressiveExposure.start")(function* (in
       runtimePolicy,
     });
     const now = yield* DateTime.now;
-    const appThread: OrchestrationV2AppThread = {
+    const appThread: ExecutionAppThread = {
       id: turnInput.caller.threadId,
       projectId: turnInput.caller.projectId ?? scratchProjectId,
       title: "Progressive Exposure Scenario",

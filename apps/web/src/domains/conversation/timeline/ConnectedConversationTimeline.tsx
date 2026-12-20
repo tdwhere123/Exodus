@@ -12,7 +12,7 @@ import {
 } from "@exodus/client-runtime/conversation";
 import type { EnvironmentThreadState } from "@exodus/client-runtime/execution";
 import { threadKey } from "@exodus/client-runtime/protocol/identity";
-import type { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
+import type { ExecutionRuntimeRequest } from "@exodus/contracts/execution";
 import type {
   ConversationId,
   EnvironmentId,
@@ -165,7 +165,7 @@ export function ConnectedConversationTimeline({
   );
   const nativeThreadState = toTimelineNativeThreadState(activeBinding !== null, activeThreadState);
   const runtimeRequestStatusById:
-    | ReadonlyMap<RuntimeRequestId, OrchestrationV2RuntimeRequest["status"]>
+    | ReadonlyMap<RuntimeRequestId, ExecutionRuntimeRequest["status"]>
     | undefined = Option.isSome(activeThreadState.data)
     ? new Map(
         activeThreadState.data.value.runtimeRequests.map((request) => [request.id, request.status]),

@@ -1,4 +1,4 @@
-import type { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
+import type { ExecutionRuntimeRequest } from "@exodus/contracts/execution";
 import { RuntimeRequestId } from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -27,7 +27,7 @@ function makeQuestionRow(options: {
     readonly description: string;
     readonly value?: string;
   }[];
-  readonly runtimeRequestStatus?: OrchestrationV2RuntimeRequest["status"];
+  readonly runtimeRequestStatus?: ExecutionRuntimeRequest["status"];
   readonly questionAnswer?: {
     readonly requestId: RuntimeRequestId;
     readonly answers: Record<string, string | readonly string[]>;
@@ -64,7 +64,7 @@ function makeQuestionRow(options: {
 
 function renderCard(
   row: ReturnType<typeof makeQuestionRow>,
-  runtimeRequestStatus?: OrchestrationV2RuntimeRequest["status"],
+  runtimeRequestStatus?: ExecutionRuntimeRequest["status"],
 ) {
   return renderToStaticMarkup(
     <GTProvider locale="en" translations={{ en: {} }}>

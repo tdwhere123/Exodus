@@ -33,7 +33,7 @@ export const ServerGitTerminalRpcGroup = GitTerminalRpcGroup.middleware(RpcInstr
 export const ServerSystemDevicePreviewRpcGroup =
   SystemDevicePreviewRpcGroup.middleware(RpcInstrumentation);
 export const ServerAccountRpcGroup = AccountRpcGroup.middleware(RpcInstrumentation);
-export const ServerOrchestrationRpcGroup = OrchestrationRpcGroup.middleware(RpcInstrumentation);
+export const ServerExecutionRpcGroup = OrchestrationRpcGroup.middleware(RpcInstrumentation);
 export const ServerExodusCommandRpcGroup =
   AuthorizedExodusCommandRpcGroup.middleware(RpcInstrumentation);
 export const ServerExodusQueryRpcGroup =
@@ -46,7 +46,7 @@ export const SERVER_WS_DOMAIN_RPC_GROUPS = [
   ServerGitTerminalRpcGroup,
   ServerSystemDevicePreviewRpcGroup,
   ServerAccountRpcGroup,
-  ServerOrchestrationRpcGroup,
+  ServerExecutionRpcGroup,
   ServerExodusCommandRpcGroup,
   ServerExodusQueryRpcGroup,
 ] as const;

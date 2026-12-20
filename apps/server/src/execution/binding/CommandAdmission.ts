@@ -1,5 +1,5 @@
 import { EventId, ReceiptId, type WorkAttemptId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent } from "@exodus/contracts/execution";
 import type {
   CommandEnvelope,
   CommandError,
@@ -50,7 +50,7 @@ type AdmissionWriteFields<Value> = {
   readonly value: Value;
   readonly attemptId?: WorkAttemptId | null;
   readonly changes: ReadonlyArray<DomainProjectionChange>;
-  readonly agentEvents?: ReadonlyArray<OrchestrationV2DomainEvent>;
+  readonly agentEvents?: ReadonlyArray<ExecutionDomainEvent>;
   readonly effects: ReadonlyArray<
     | {
         readonly threadId: EffectOutbox.PendingExecutionEffect["threadId"];

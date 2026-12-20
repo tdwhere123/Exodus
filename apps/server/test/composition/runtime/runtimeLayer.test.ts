@@ -25,10 +25,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2Run,
-  OrchestrationV2RuntimeRequest,
-} from "@exodus/contracts/execution";
+import type { ExecutionRun, ExecutionRuntimeRequest } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -58,7 +55,7 @@ import * as ThreadCommandExecutor from "../../../src/execution/kernel/ThreadComm
 import * as DelegatedTaskQuestionReactor from "../../../src/execution/reactions/DelegatedTaskQuestionReactor.ts";
 import { driver, layerTest, modelSelection, seedProject } from "./runtimeLayer.testkit.ts";
 
-it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
+it.layer(layerTest)("ExecutionLayerLive", (it) => {
   const seedFailingRollbackThread = (name: string) =>
     Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
@@ -991,7 +988,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         });
         return run;
       });
-      const endRun = (run: OrchestrationV2Run) =>
+      const endRun = (run: ExecutionRun) =>
         eventSink.write({
           commandId: CommandId.make(`${run.threadId}:completed`),
           events: [
@@ -1194,7 +1191,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
   const seedPendingQuestion = Effect.fnUntraced(function* (
     threadId: ThreadId,
     runId: RunId | null,
-    responseCapability: OrchestrationV2RuntimeRequest["responseCapability"],
+    responseCapability: ExecutionRuntimeRequest["responseCapability"],
   ) {
     const eventSink = yield* EventSink.EventSinkV2;
     const now = yield* DateTime.now;

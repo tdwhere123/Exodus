@@ -6,11 +6,11 @@ import { presentThreadShell, type EnvironmentThreadShell } from "@exodus/client-
 import { threadKey } from "@exodus/client-runtime/protocol/identity";
 import {
   isOlderSettledThreadShell,
-  type OrchestrationV2ArchivedShellSnapshot,
-  type OrchestrationV2OlderSettledCursor,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ThreadFamily,
-  type OrchestrationV2ThreadShell,
+  type ExecutionArchivedShellSnapshot,
+  type ExecutionOlderSettledCursor,
+  type ExecutionShellSnapshot,
+  type ExecutionThreadFamily,
+  type ExecutionThreadShell,
 } from "@exodus/contracts/execution";
 import type { ScopedProjectRef, ScopedThreadRef } from "@exodus/contracts/host";
 import type { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
@@ -18,7 +18,7 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-const EMPTY_THREADS: ReadonlyArray<OrchestrationV2ThreadShell> = Object.freeze([]);
+const EMPTY_THREADS: ReadonlyArray<ExecutionThreadShell> = Object.freeze([]);
 const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = Object.freeze([]);
 const EMPTY_THREAD_REFS_BY_PROJECT: ReadonlyMap<
   ProjectId,
@@ -27,7 +27,7 @@ const EMPTY_THREAD_REFS_BY_PROJECT: ReadonlyMap<
 
 export interface ArchivedSnapshotEntry {
   readonly environmentId: EnvironmentId;
-  readonly snapshot: OrchestrationV2ArchivedShellSnapshot;
+  readonly snapshot: ExecutionArchivedShellSnapshot;
 }
 
 export function makeArchivedThreadsEnvironmentKey(
@@ -39,7 +39,7 @@ export function makeArchivedThreadsEnvironmentKey(
 export function createArchivedThreadSnapshotsAtomFamily<E>(_options: {
   readonly getSnapshotAtom: (
     environmentId: EnvironmentId,
-  ) => Atom.Atom<AsyncResult.AsyncResult<OrchestrationV2ArchivedShellSnapshot, E>>;
+  ) => Atom.Atom<AsyncResult.AsyncResult<ExecutionArchivedShellSnapshot, E>>;
   readonly hiddenThreadTagsAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<ReadonlyArray<string> | null>;
@@ -69,11 +69,11 @@ export interface OlderSettledScope {
 }
 
 export interface OlderSettledPages {
-  readonly threads?: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly threads?: ReadonlyArray<ExecutionThreadShell>;
   readonly reads?: ReadonlyArray<unknown>;
   readonly hasMore?: boolean;
   readonly status: "idle" | "pending" | "loading" | "ready" | "failed";
-  readonly frontier: OrchestrationV2OlderSettledCursor | null;
+  readonly frontier: ExecutionOlderSettledCursor | null;
   readonly error?: string | null;
 }
 
@@ -90,8 +90,8 @@ export function sortOlderSettledScopes(
 
 export function settledShelfFrontier(
   environments: ReadonlyArray<OlderSettledShelfEnvironment>,
-): OrchestrationV2OlderSettledCursor | null {
-  let highest: OrchestrationV2OlderSettledCursor | null = null;
+): ExecutionOlderSettledCursor | null {
+  let highest: ExecutionOlderSettledCursor | null = null;
   for (const { older, pages } of environments) {
     if (older === null || pages.frontier === null || pages.status === "failed") continue;
     const frontier = pages.frontier;
@@ -109,8 +109,8 @@ export function settledShelfFrontier(
 }
 
 export function isListedSettledThread(
-  thread: Pick<OrchestrationV2ThreadShell, "id" | "settledAt">,
-  frontier: OrchestrationV2OlderSettledCursor | null,
+  thread: Pick<ExecutionThreadShell, "id" | "settledAt">,
+  frontier: ExecutionOlderSettledCursor | null,
 ): boolean {
   if (frontier === null || thread.settledAt === null) return true;
   const settledAt = DateTime.formatIso(thread.settledAt);
@@ -128,7 +128,7 @@ export function unloadedOlderSettledCount(input: {
   readonly threads: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly source: Pick<
-      OrchestrationV2ThreadShell,
+      ExecutionThreadShell,
       "id" | "projectId" | "lineage" | "settledOverride" | "settledAt"
     >;
   }>;
@@ -182,7 +182,7 @@ export function wantedOlderSettledPages(input: {
 export type ThreadFamilyRead = "pending" | "failed" | "settled";
 
 export function threadFamilyRead(
-  result: AsyncResult.AsyncResult<OrchestrationV2ThreadFamily, unknown>,
+  result: AsyncResult.AsyncResult<ExecutionThreadFamily, unknown>,
 ): ThreadFamilyRead {
   if (AsyncResult.isFailure(result)) return "failed";
   if (result._tag === "Initial" || result.waiting) return "pending";
@@ -193,15 +193,15 @@ export function createThreadFamilyAtoms<R, ER, E>(
   _runtime: Atom.AtomRuntime<R, ER>,
   shellStateAtom: (environmentId: EnvironmentId) => Atom.Atom<AsyncResult.AsyncResult<unknown, E>>,
 ) {
-  const emptyFamilyAtom = Atom.make(AsyncResult.initial<OrchestrationV2ThreadFamily, unknown>());
-  const emptyRowsAtom = Atom.make<ReadonlyArray<OrchestrationV2ThreadFamily>>([]);
+  const emptyFamilyAtom = Atom.make(AsyncResult.initial<ExecutionThreadFamily, unknown>());
+  const emptyRowsAtom = Atom.make<ReadonlyArray<ExecutionThreadFamily>>([]);
   return {
     snapshotAtom: Atom.family((_environmentId: EnvironmentId) =>
       Atom.make((get) => {
         const result = get(shellStateAtom(_environmentId));
         const state = AsyncResult.isSuccess(result)
           ? (result.value as {
-              readonly snapshot?: Option.Option<OrchestrationV2ShellSnapshot>;
+              readonly snapshot?: Option.Option<ExecutionShellSnapshot>;
             })
           : null;
         return state?.snapshot ? Option.getOrNull(state.snapshot) : null;
@@ -236,7 +236,7 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
     frontier: null,
     error: null,
   });
-  const emptyPageRows = Atom.make<ReadonlyArray<OrchestrationV2ThreadFamily>>([]);
+  const emptyPageRows = Atom.make<ReadonlyArray<ExecutionThreadFamily>>([]);
   return {
     olderSettledAtom: (_environmentId: EnvironmentId) => emptyOlderAtom,
     shelfAtom: (
@@ -251,22 +251,20 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
 
 export function createEnvironmentThreadShellAtoms(input: {
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
-  readonly snapshotAtom: (
-    environmentId: EnvironmentId,
-  ) => Atom.Atom<OrchestrationV2ShellSnapshot | null>;
+  readonly snapshotAtom: (environmentId: EnvironmentId) => Atom.Atom<ExecutionShellSnapshot | null>;
   readonly hiddenThreadTagsAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<ReadonlyArray<string> | null>;
 }) {
   const environmentThreadsAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make(
-      (get): ReadonlyArray<OrchestrationV2ThreadShell> =>
+      (get): ReadonlyArray<ExecutionThreadShell> =>
         get(input.snapshotAtom(environmentId))?.threads ?? EMPTY_THREADS,
     ),
   );
   const environmentThreadIndexAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make(
-      (get): ReadonlyMap<ThreadId, OrchestrationV2ThreadShell> =>
+      (get): ReadonlyMap<ThreadId, ExecutionThreadShell> =>
         new Map(get(environmentThreadsAtom(environmentId)).map((t) => [t.id, t] as const)),
     ),
   );

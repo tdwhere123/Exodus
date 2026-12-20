@@ -9,10 +9,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2ShellSnapshot,
-  OrchestrationV2ThreadShell,
-} from "@exodus/contracts/execution";
+import type { ExecutionShellSnapshot, ExecutionThreadShell } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { Atom, AtomRegistry } from "effect/reactivity";
@@ -26,8 +23,8 @@ const REMOTE = EnvironmentId.make("remote");
 function wireThreadShell(
   id: string,
   projectId: string,
-  overrides: Partial<OrchestrationV2ThreadShell> = {},
-): OrchestrationV2ThreadShell {
+  overrides: Partial<ExecutionThreadShell> = {},
+): ExecutionThreadShell {
   const now = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
   const threadId = ThreadId.make(id);
   const providerInstanceId = ProviderInstanceId.make("codex");
@@ -93,7 +90,7 @@ describe("createThreadShellAtoms", () => {
     const registry = AtomRegistry.make();
     const catalog = Atom.make(makeCatalog([LOCAL])).pipe(Atom.keepAlive);
     const snapshots = Atom.family((_envId: EnvironmentId) =>
-      Atom.make<OrchestrationV2ShellSnapshot | null>(null).pipe(Atom.keepAlive),
+      Atom.make<ExecutionShellSnapshot | null>(null).pipe(Atom.keepAlive),
     );
     const shells = createThreadShellAtoms({ catalogValueAtom: catalog, snapshotAtom: snapshots });
     const quiet = shells.quietThreadShellsAtom;
@@ -164,7 +161,7 @@ describe("createThreadShellAtoms", () => {
     const registry = AtomRegistry.make();
     const catalog = Atom.make(makeCatalog([LOCAL, REMOTE])).pipe(Atom.keepAlive);
     const snapshots = Atom.family((_envId: EnvironmentId) =>
-      Atom.make<OrchestrationV2ShellSnapshot | null>(null).pipe(Atom.keepAlive),
+      Atom.make<ExecutionShellSnapshot | null>(null).pipe(Atom.keepAlive),
     );
     const shells = createThreadShellAtoms({ catalogValueAtom: catalog, snapshotAtom: snapshots });
     registry.set(snapshots(LOCAL), {

@@ -6,10 +6,10 @@ import {
 } from "../../kernel/queue/queueOrder.ts";
 import {
   latestProviderTurnForAttempt,
-  type OrchestrationV2Command,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2RunAttempt,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionCommand,
+  type ExecutionConversationMessage,
+  type ExecutionRunAttempt,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { RunId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
@@ -26,18 +26,18 @@ import {
 } from "../../kernel/queue/queuePolicy.ts";
 
 export type MessageDispatchCommand = Extract<
-  OrchestrationV2Command,
+  ExecutionCommand,
   { readonly type: "message.dispatch" }
 >;
 
 export function isManualContinuationCurrent(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "attempts">,
+  projection: Pick<ExecutionThreadProjection, "runs" | "attempts">,
   sourceRunId: RunId,
 ): boolean {
   const source = projection.runs.find((run) => run.id === sourceRunId);
   const latestAttempt = projection.attempts
     .filter((attempt) => attempt.runId === source?.id)
-    .reduce<OrchestrationV2RunAttempt | undefined>(
+    .reduce<ExecutionRunAttempt | undefined>(
       (latest, attempt) =>
         latest === undefined || attempt.attemptOrdinal > latest.attemptOrdinal ? attempt : latest,
       undefined,
@@ -46,7 +46,7 @@ export function isManualContinuationCurrent(
 }
 
 export function resolveInitialMessageDispatchMode(
-  projection: OrchestrationV2ThreadProjection,
+  projection: ExecutionThreadProjection,
   command: MessageDispatchCommand,
   nativeGoal: boolean,
 ): MessageDispatchCommand["dispatchMode"] {
@@ -95,12 +95,12 @@ export function planMessageQueue({
   now,
 }: {
   readonly projection: Pick<
-    OrchestrationV2ThreadProjection,
+    ExecutionThreadProjection,
     "thread" | "runs" | "messages" | "turnItems" | "providerSessions"
   >;
   readonly command: MessageDispatchCommand;
   readonly dispatchMode: MessageDispatchCommand["dispatchMode"];
-  readonly delegatedCompletion: OrchestrationV2ConversationMessage["delegatedCompletion"];
+  readonly delegatedCompletion: ExecutionConversationMessage["delegatedCompletion"];
   readonly steerWhenReadyRunId: RunId | undefined;
   readonly stopsActiveRun: boolean;
   readonly now: DateTime.Utc;

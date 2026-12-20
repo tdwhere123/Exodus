@@ -1,9 +1,9 @@
 import {
-  isOrchestrationV2WorkActive,
-  OrchestrationV2CommandOutputError,
-  type OrchestrationV2CommandOutputFrame,
-  type OrchestrationV2SubscribeCommandOutputInput,
-  type OrchestrationV2TurnItem,
+  isExecutionWorkActive,
+  ExecutionCommandOutputError,
+  type ExecutionCommandOutputFrame,
+  type ExecutionSubscribeCommandOutputInput,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import {
   appendTerminalOutput,
@@ -48,7 +48,7 @@ interface Subscriber {
   readonly wake: Queue.Queue<void>;
 }
 
-export type CommandOutputTarget = OrchestrationV2SubscribeCommandOutputInput;
+export type CommandOutputTarget = ExecutionSubscribeCommandOutputInput;
 
 export interface CommandOutputHubShape {
   readonly append: (
@@ -59,14 +59,14 @@ export interface CommandOutputHubShape {
   readonly finish: (input: CommandOutputTarget) => Effect.Effect<void>;
   readonly subscribe: (
     input: CommandOutputTarget,
-  ) => Stream.Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
+  ) => Stream.Stream<ExecutionCommandOutputFrame, ExecutionCommandOutputError>;
 }
 
 export class CommandOutputHub extends Context.Service<CommandOutputHub, CommandOutputHubShape>()(
   "@exodus/server/execution/sessions/CommandOutputHub",
 ) {}
 
-const isCommandOutputError = Schema.is(OrchestrationV2CommandOutputError);
+const isCommandOutputError = Schema.is(ExecutionCommandOutputError);
 
 function commandKey(target: CommandOutputTarget): string {
   return `${target.threadId}\u0000${target.itemId}`;
@@ -181,11 +181,11 @@ export const make = Effect.gen(function* () {
         // Persisted items provide settlement and final output; snapshot-only providers (ACP, Pi) also stream here.
         let snapshotOutput: string | undefined;
         let lost: Cause.Cause<unknown> | undefined;
-        let settled: Extract<OrchestrationV2TurnItem, { type: "command_execution" }> | undefined;
-        const observe = (item: OrchestrationV2TurnItem | undefined) =>
+        let settled: Extract<ExecutionTurnItem, { type: "command_execution" }> | undefined;
+        const observe = (item: ExecutionTurnItem | undefined) =>
           Effect.suspend(() => {
             if (item === undefined || item.type !== "command_execution") return Effect.void;
-            if (!isOrchestrationV2WorkActive(item.status)) {
+            if (!isExecutionWorkActive(item.status)) {
               settled = item;
             } else if (item.output !== undefined && item.output !== snapshotOutput) {
               snapshotOutput = item.output;
@@ -219,7 +219,7 @@ export const make = Effect.gen(function* () {
         const item = yield* projections.getTurnItem(target);
         // Non-command rows would hold output subscriptions open forever.
         if (item === null || item.type !== "command_execution") {
-          return yield* new OrchestrationV2CommandOutputError({
+          return yield* new ExecutionCommandOutputError({
             threadId: target.threadId,
             message: "No such command.",
           });
@@ -230,12 +230,12 @@ export const make = Effect.gen(function* () {
         let lastFrameAt: number | undefined;
         let throttle = COMMAND_OUTPUT_FRAME_INTERVAL_MS;
         const nextFrame = Effect.gen(function* (): Effect.fn.Return<
-          OrchestrationV2CommandOutputFrame,
-          OrchestrationV2CommandOutputError
+          ExecutionCommandOutputFrame,
+          ExecutionCommandOutputError
         > {
           yield* Queue.take(wake);
           if (lost !== undefined) {
-            return yield* new OrchestrationV2CommandOutputError({
+            return yield* new ExecutionCommandOutputError({
               threadId: target.threadId,
               message: "Lost the thread's event stream.",
               cause: Cause.squash(lost),
@@ -291,7 +291,7 @@ export const make = Effect.gen(function* () {
         Effect.mapError((cause) =>
           isCommandOutputError(cause)
             ? cause
-            : new OrchestrationV2CommandOutputError({
+            : new ExecutionCommandOutputError({
                 threadId: target.threadId,
                 message: "Failed to read command output.",
                 cause,

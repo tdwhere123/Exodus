@@ -1,14 +1,14 @@
 import { prepareDispatchSession } from "../../kernel/queue/providerStart.ts";
 import type {
   ModelSelection,
-  OrchestrationV2AppThread,
-  OrchestrationV2ContextHandoff,
-  OrchestrationV2ContextTransfer,
-  OrchestrationV2ContextTransferResolution,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionAppThread,
+  ExecutionContextHandoff,
+  ExecutionContextTransfer,
+  ExecutionContextTransferResolution,
+  ExecutionProviderThread,
+  ExecutionRun,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
@@ -67,15 +67,15 @@ export function makeMessageHandoffStart({
     "ensureContextHandoff" | "decideForkExecution" | "ensureNativeFork" | "readForkBindings"
   >;
   readonly readInheritedItems: (
-    thread: OrchestrationV2AppThread,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2TurnItem>, OrchestratorProjectionError>;
+    thread: ExecutionAppThread,
+  ) => Effect.Effect<ReadonlyArray<ExecutionTurnItem>, OrchestratorProjectionError>;
 
   readonly readHandoffItems: (
     threadId: ThreadId,
     runIds?: ReadonlyArray<RunId | null>,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2TurnItem>, OrchestratorProjectionError>;
+  ) => Effect.Effect<ReadonlyArray<ExecutionTurnItem>, OrchestratorProjectionError>;
 }) {
-  const readTransferSource = (transfer: OrchestrationV2ContextTransfer) =>
+  const readTransferSource = (transfer: ExecutionContextTransfer) =>
     projectionStore
       .getThreadRecords(transfer.sourceThreadId, [
         "runs",
@@ -110,17 +110,17 @@ export function makeMessageHandoffStart({
     canResumeAcrossInstances,
   }: Pick<CommandDispatchContext, "events"> & {
     readonly command: MessageDispatchCommand;
-    readonly projection: OrchestrationV2ThreadProjection;
+    readonly projection: ExecutionThreadProjection;
     readonly modelSelection: ModelSelection;
     readonly now: DateTime.Utc;
     readonly ordinal: number;
     readonly runId: RunId;
     readonly contextBoundary: number;
-    readonly activeProviderThread: OrchestrationV2ProviderThread | undefined;
-    readonly pendingForkTransfer: OrchestrationV2ContextTransfer | undefined;
-    readonly pendingMergeBackTransfer: OrchestrationV2ContextTransfer | undefined;
-    readonly supersededMergeBackTransfers: ReadonlyArray<OrchestrationV2ContextTransfer>;
-    readonly latestHandoffRun: OrchestrationV2Run | undefined;
+    readonly activeProviderThread: ExecutionProviderThread | undefined;
+    readonly pendingForkTransfer: ExecutionContextTransfer | undefined;
+    readonly pendingMergeBackTransfer: ExecutionContextTransfer | undefined;
+    readonly supersededMergeBackTransfers: ReadonlyArray<ExecutionContextTransfer>;
+    readonly latestHandoffRun: ExecutionRun | undefined;
     readonly isProviderSwitch: boolean;
     readonly canResumeAcrossInstances: boolean;
   }) {
@@ -225,7 +225,7 @@ export function makeMessageHandoffStart({
       );
     }
 
-    const ensuredProviderThread: OrchestrationV2ProviderThread =
+    const ensuredProviderThread: ExecutionProviderThread =
       targetProviderThread === undefined &&
       canResolveForkNatively &&
       sourceProviderThread !== undefined
@@ -388,7 +388,7 @@ export function makeMessageHandoffStart({
               createdAt: now,
             })
             .pipe(mapDispatchError(command));
-    const providerThread: OrchestrationV2ProviderThread = {
+    const providerThread: ExecutionProviderThread = {
       ...ensuredProviderThread,
       status: ensuredProviderThread.status === "error" ? "error" : "active",
       firstRunOrdinal: ensuredProviderThread.firstRunOrdinal ?? ordinal,
@@ -425,7 +425,7 @@ export function makeMessageHandoffStart({
             ? []
             : [mergeBackSourceRun]
           : providerSwitchCoveredRuns;
-    const nativeForkResolution: OrchestrationV2ContextTransferResolution | null =
+    const nativeForkResolution: ExecutionContextTransferResolution | null =
       strict || !canResolveForkNatively || providerThread.nativeThreadRef === null
         ? null
         : {
@@ -434,7 +434,7 @@ export function makeMessageHandoffStart({
           };
     const portableForkContext =
       portableForkHandoff ?? (sideChatWithoutSource ? sideChatContextHandoff : null);
-    const portableForkResolution: OrchestrationV2ContextTransferResolution | null =
+    const portableForkResolution: ExecutionContextTransferResolution | null =
       pendingForkTransfer === undefined || portableForkContext === null
         ? null
         : {
@@ -448,9 +448,9 @@ export function makeMessageHandoffStart({
       providerInstanceId: modelSelection.instanceId,
       occurredAt: now,
     };
-    const publishHandoff = (payload: OrchestrationV2ContextHandoff) =>
+    const publishHandoff = (payload: ExecutionContextHandoff) =>
       emitEvent({ type: "context-handoff.updated", ...transferEvent, payload });
-    const updateTransfer = (payload: OrchestrationV2ContextTransfer) =>
+    const updateTransfer = (payload: ExecutionContextTransfer) =>
       emitEvent({ type: "context-transfer.updated", ...transferEvent, payload });
 
     // Resolve transfers before publishing the run, then consume the fork after its prompt.
@@ -494,7 +494,7 @@ export function makeMessageHandoffStart({
         providerSwitchHandoff !== null &&
         latestHandoffRun !== undefined
       ) {
-        const transfer: OrchestrationV2ContextTransfer = {
+        const transfer: ExecutionContextTransfer = {
           id: providerSwitchTransferId,
           type: "provider_handoff",
           sourceThreadId: command.threadId,

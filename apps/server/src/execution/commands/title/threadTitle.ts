@@ -1,7 +1,4 @@
-import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2DomainEvent,
-} from "@exodus/contracts/execution";
+import type { ExecutionAppThread, ExecutionDomainEvent } from "@exodus/contracts/execution";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -28,10 +25,10 @@ export class ThreadTitleWrites extends Context.Service<
 >()("@exodus/server/execution/commands/title/threadTitle/ThreadTitleWrites") {}
 
 function completeTitle(
-  thread: OrchestrationV2AppThread,
+  thread: ExecutionAppThread,
   command: CompleteThreadTitleCommand,
   now: DateTime.Utc,
-): OrchestrationV2AppThread {
+): ExecutionAppThread {
   // A rename or newer generation can supersede the job while its model call is in flight.
   if (thread.titleRegeneration?.requestId !== command.requestId) return thread;
   return {
@@ -80,7 +77,7 @@ export function makeThreadTitleWrites({
     const updated = completeTitle(thread, command, now);
     // A superseded completion keeps its existing metadata event and sequence, but no rename.
     const event = yield* makeCommandEvent<
-      Extract<OrchestrationV2DomainEvent, { readonly payload: OrchestrationV2AppThread }>
+      Extract<ExecutionDomainEvent, { readonly payload: ExecutionAppThread }>
     >(idAllocator, command, {
       type: "thread.metadata-updated",
       threadId: command.threadId,

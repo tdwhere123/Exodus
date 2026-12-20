@@ -9,7 +9,7 @@ import {
 import {
   latestProviderTurnForAttempt,
   repositoryRewindCheckpoint,
-  type OrchestrationV2DomainEvent,
+  type ExecutionDomainEvent,
 } from "@exodus/contracts/execution";
 import { VcsProcessExitError } from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
@@ -539,7 +539,7 @@ export const layer: Layer.Layer<
         input.threadId,
         Effect.gen(function* () {
           const now = yield* DateTime.now;
-          const makeEvent = <Event extends OrchestrationV2DomainEvent>(event: Omit<Event, "id">) =>
+          const makeEvent = <Event extends ExecutionDomainEvent>(event: Omit<Event, "id">) =>
             Effect.map(
               ids.allocate.event({ threadId: event.threadId }),
               (id) =>
@@ -548,7 +548,7 @@ export const layer: Layer.Layer<
                   id,
                 }) as Event,
             );
-          const events: Array<OrchestrationV2DomainEvent> = [];
+          const events: Array<ExecutionDomainEvent> = [];
           // First, so a client that sees the runs rolled back already knows what was left.
           if (input.requestId !== undefined && unrestorable.length > 0) {
             const thread = yield* projections.getThread(input.threadId);

@@ -1,13 +1,13 @@
 import type {
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2Notification,
-  OrchestrationV2NotificationSource,
-  OrchestrationV2Subagent,
-  OrchestrationV2TurnItem,
+  ExecutionConversationMessage,
+  ExecutionNotification,
+  ExecutionNotificationSource,
+  ExecutionSubagent,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 
-type NotificationOutcome = OrchestrationV2Notification["outcome"];
+type NotificationOutcome = ExecutionNotification["outcome"];
 
 export type BackgroundWork = {
   readonly label?: string | undefined;
@@ -138,7 +138,7 @@ function reportsSummary(
 
 function reportsSource(
   reports: readonly [BackgroundWorkReport, ...ReadonlyArray<BackgroundWorkReport>],
-): OrchestrationV2NotificationSource {
+): ExecutionNotificationSource {
   const [first, ...rest] = reports;
   if (rest.some((report) => report.kind !== first.kind)) return { kind: "background_task" };
   switch (first.kind) {
@@ -155,13 +155,13 @@ function reportsSource(
 
 export function backgroundWorkNotification(
   reports: readonly [BackgroundWorkReport, ...ReadonlyArray<BackgroundWorkReport>],
-): OrchestrationV2Notification;
+): ExecutionNotification;
 export function backgroundWorkNotification(
   reports: ReadonlyArray<BackgroundWorkReport>,
-): OrchestrationV2Notification | null;
+): ExecutionNotification | null;
 export function backgroundWorkNotification(
   reports: ReadonlyArray<BackgroundWorkReport>,
-): OrchestrationV2Notification | null {
+): ExecutionNotification | null {
   const [first, ...rest] = reports;
   if (first === undefined) return null;
   const outcome = combinedOutcome(reports.map((report) => report.outcome));
@@ -173,7 +173,7 @@ export function backgroundWorkNotification(
 }
 
 function delegatedTaskReport(
-  task: OrchestrationV2Subagent | undefined,
+  task: ExecutionSubagent | undefined,
 ): Extract<BackgroundWorkReport, { readonly kind: "subagent" }> {
   const outcome: NotificationOutcome =
     task?.status === "failed"
@@ -192,9 +192,9 @@ function delegatedTaskReport(
 }
 
 function delegatedCompletionNotification(
-  completion: NonNullable<OrchestrationV2ConversationMessage["delegatedCompletion"]>,
-  tasks: ReadonlyArray<OrchestrationV2Subagent>,
-): OrchestrationV2Notification {
+  completion: NonNullable<ExecutionConversationMessage["delegatedCompletion"]>,
+  tasks: ReadonlyArray<ExecutionSubagent>,
+): ExecutionNotification {
   const taskIds = completion.taskIds;
   const reports = taskIds.map((taskId) =>
     delegatedTaskReport(tasks.find((task) => task.id === taskId)),
@@ -230,10 +230,10 @@ function delegatedCompletionNotification(
 }
 
 export function notificationTurnItem(
-  item: OrchestrationV2TurnItem,
-  message: Pick<OrchestrationV2ConversationMessage, "notification" | "delegatedCompletion">,
-  tasks: ReadonlyArray<OrchestrationV2Subagent>,
-): OrchestrationV2TurnItem {
+  item: ExecutionTurnItem,
+  message: Pick<ExecutionConversationMessage, "notification" | "delegatedCompletion">,
+  tasks: ReadonlyArray<ExecutionSubagent>,
+): ExecutionTurnItem {
   if (item.type !== "user_message") return item;
   const notification =
     message.delegatedCompletion === undefined

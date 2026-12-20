@@ -13,7 +13,7 @@ import {
   ConversationMarkReadCommand,
   type ConversationReadAnchor,
 } from "@exodus/contracts/conversation";
-import { OrchestrationV2RunJson } from "@exodus/contracts/execution";
+import { ExecutionRunJson } from "@exodus/contracts/execution";
 import {
   BindingId,
   BotId,
@@ -174,7 +174,7 @@ const readOnlyPrincipal = requireHumanPrincipal(
   }),
 );
 
-const encodeRunPayloadJson = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2RunJson));
+const encodeRunPayloadJson = Schema.encodeEffect(Schema.fromJsonString(ExecutionRunJson));
 
 const seedTimelineItem = Effect.fn("ReadCursorTest.seedTimelineItem")(function* (input: {
   readonly threadId: ThreadId;

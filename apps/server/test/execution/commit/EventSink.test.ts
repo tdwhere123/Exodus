@@ -15,9 +15,9 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import {
   ExecutionSnapshotId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
+  type ExecutionAppThread,
+  type ExecutionDomainEvent,
+  type ExecutionRun,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -39,7 +39,7 @@ const layer = EventSink.layer.pipe(
   Layer.provide(Sqlite.layerMemory),
 );
 
-function makeThread(sourceId: ThreadId, now: DateTime.Utc): OrchestrationV2AppThread {
+function makeThread(sourceId: ThreadId, now: DateTime.Utc): ExecutionAppThread {
   const providerInstanceId = ProviderInstanceId.make("codex");
   return {
     id: sourceId,
@@ -76,9 +76,9 @@ const modelSelection = {
 
 function threadCreatedEvent(input: {
   readonly id: string;
-  readonly thread: OrchestrationV2AppThread;
+  readonly thread: ExecutionAppThread;
   readonly now: DateTime.Utc;
-}): OrchestrationV2DomainEvent {
+}): ExecutionDomainEvent {
   return {
     id: EventId.make(input.id),
     type: "thread.created",
@@ -500,7 +500,7 @@ it.effect("refuses a run-current write once an unpaired interrupt request is sto
     const attemptId = RunAttemptId.make("run-attempt:foundation-interrupt-guard");
     const requestId = TurnItemId.make("turn-item:foundation-interrupt-guard:request");
     const resultId = TurnItemId.make("turn-item:foundation-interrupt-guard:result");
-    const run: OrchestrationV2Run = {
+    const run: ExecutionRun = {
       id: runId,
       threadId,
       ordinal: 1,
@@ -561,7 +561,7 @@ it.effect("refuses a run-current write once an unpaired interrupt request is sto
           type,
           message: "Stopped",
         },
-      }) as OrchestrationV2DomainEvent;
+      }) as ExecutionDomainEvent;
     const completeRun = (suffix: string) =>
       eventSink.writeIfRunCurrent({
         threadId,

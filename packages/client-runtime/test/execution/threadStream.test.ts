@@ -1,21 +1,21 @@
 import { expect, it } from "@effect/vitest";
-import type { OrchestrationV2ThreadStreamItem } from "@exodus/contracts/execution";
+import type { ExecutionThreadStreamItem } from "@exodus/contracts/execution";
 import { EventId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { threadProjections } from "../../src/execution/threadStream.ts";
-import { v2Now, v2Projection } from "../testkit/orchestrationV2TestFixtures.ts";
+import { v2Now, v2Projection } from "../testkit/executionTestFixtures.ts";
 
 it.effect(
   "follows a snapshot through live changes and closes the subscription at the requested result",
   () =>
     Effect.gen(function* () {
-      const snapshot: OrchestrationV2ThreadStreamItem = {
+      const snapshot: ExecutionThreadStreamItem = {
         kind: "snapshot",
         snapshotSequence: 4,
         projection: v2Projection,
       };
-      const retitle = (sequence: number, title: string): OrchestrationV2ThreadStreamItem => ({
+      const retitle = (sequence: number, title: string): ExecutionThreadStreamItem => ({
         kind: "event",
         sequence,
         event: {
@@ -27,7 +27,7 @@ it.effect(
         },
       });
       let closed = false;
-      const frames: OrchestrationV2ThreadStreamItem[] = [
+      const frames: ExecutionThreadStreamItem[] = [
         snapshot,
         { kind: "synchronized" },
         { kind: "unknown-event", sequence: 5, eventType: "future.record" },

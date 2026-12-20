@@ -1,8 +1,8 @@
 import { planSessionRelease } from "../../kernel/queue/sessionRelease.ts";
 import type {
-  OrchestrationV2Command,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ThreadProjection,
+  ExecutionCommand,
+  ExecutionDomainEvent,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import { CommandId, type ProjectId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
@@ -15,14 +15,14 @@ import type { PendingExecutionEffect } from "../../outbox/EffectOutbox.ts";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 
 export interface ThreadDeletionPlan {
-  readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
+  readonly events: ReadonlyArray<ExecutionDomainEvent>;
   readonly effects: ReadonlyArray<PendingExecutionEffect>;
 }
 
 export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")(function* (input: {
-  readonly command: Extract<OrchestrationV2Command, { readonly type: "thread.delete" }>;
+  readonly command: Extract<ExecutionCommand, { readonly type: "thread.delete" }>;
   readonly projection: Pick<
-    OrchestrationV2ThreadProjection,
+    ExecutionThreadProjection,
     "thread" | "runs" | "attempts" | "nodes" | "runtimeRequests" | "subagents" | "providerSessions"
   >;
   readonly attachmentIds: ReadonlyArray<string>;
@@ -30,11 +30,11 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
 }): Effect.fn.Return<ThreadDeletionPlan, IdAllocator.IdAllocatorV2Error> {
   const { command, projection, now, idAllocator } = input;
-  const events: Array<OrchestrationV2DomainEvent> = [];
+  const events: Array<ExecutionDomainEvent> = [];
   const effects: Array<PendingExecutionEffect> = [];
   let current = projection;
   const emitEvent = Effect.fn("ThreadDeletion.emitEvent")(function* <
-    Event extends OrchestrationV2DomainEvent,
+    Event extends ExecutionDomainEvent,
   >(event: Omit<Event, "id">) {
     const id = yield* idAllocator.allocate.event({
       threadId: event.threadId,

@@ -1,5 +1,5 @@
 import type { EnvironmentThreadState } from "@exodus/client-runtime/execution";
-import type { OrchestrationV2QueuePause } from "@exodus/contracts/execution";
+import type { ExecutionQueuePause } from "@exodus/contracts/execution";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type {
   BindingId,
@@ -71,7 +71,7 @@ export function runStopMatchesPlayback(active: VoiceRunStop, stop: VoiceRunStop)
 export function readLiveVoiceRunPause(
   scope: VoiceRunScope | null,
   state: EnvironmentThreadState,
-): OrchestrationV2QueuePause | null {
+): ExecutionQueuePause | null {
   return scope !== null &&
     state.status === "live" &&
     state.error._tag === "None" &&
@@ -134,10 +134,7 @@ export function createVoiceRunStopObserver() {
       selectScope(stop.scope);
       locallyStoppedRun = stop.runId;
     },
-    observe(
-      scope: VoiceRunScope | null,
-      pause: OrchestrationV2QueuePause | null,
-    ): VoiceRunStop | null {
+    observe(scope: VoiceRunScope | null, pause: ExecutionQueuePause | null): VoiceRunStop | null {
       selectScope(scope);
       if (scope === null || pause === null) return null;
       if (version === null) {

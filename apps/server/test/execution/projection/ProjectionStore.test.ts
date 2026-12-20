@@ -31,9 +31,9 @@ import {
   isLiveSubagentShell,
   isListedThreadLineage,
   type ModelSelection,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2TurnItem,
-  type OrchestrationV2ThreadHistoryPage,
+  type ExecutionProviderThread,
+  type ExecutionTurnItem,
+  type ExecutionThreadHistoryPage,
 } from "@exodus/contracts/execution";
 import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
@@ -1731,7 +1731,7 @@ it.effect("SQL shells flag only an active turn blocked solely on T3 thread waits
       payload: run,
     });
     let sequence = 0;
-    const updateItem = (payload: OrchestrationV2TurnItem) =>
+    const updateItem = (payload: ExecutionTurnItem) =>
       store.apply({
         id: EventId.make(`event:thread-wait:item:${sequence++}`),
         type: "turn-item.updated",
@@ -3419,7 +3419,7 @@ it.effect("SQL snapshot windows keep cards for requests still pending", () =>
           contextHandoffId: null,
         },
       });
-      const items: Array<OrchestrationV2TurnItem> = [
+      const items: Array<ExecutionTurnItem> = [
         {
           ...itemBase(runId, nodeId, `message:${turn}`),
           type: "user_message",
@@ -4835,7 +4835,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       let workCursor: string | null = anchor.item.deferredWork!.cursor;
       for (let pages = 0; workCursor !== null; pages += 1) {
         assert.isBelow(pages, 20);
-        const page: OrchestrationV2ThreadHistoryPage = yield* historyPage(
+        const page: ExecutionThreadHistoryPage = yield* historyPage(
           threadId,
           workCursor,
           anchor.sourceItemId,
@@ -4864,7 +4864,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         completedAt: now,
         updatedAt: now,
       };
-      const writeSecondItem = (item: OrchestrationV2TurnItem) =>
+      const writeSecondItem = (item: ExecutionTurnItem) =>
         projectionStore.apply({
           id: EventId.make(`event:bounded-sql-history:item-2:${item.type}`),
           type: "turn-item.updated",
@@ -5066,7 +5066,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         const loaded = new Set<TurnItemId>();
         for (let pages = 0; cursor !== null; pages += 1) {
           assert.isBelow(pages, 20);
-          const page: OrchestrationV2ThreadHistoryPage = yield* historyPage(
+          const page: ExecutionThreadHistoryPage = yield* historyPage(
             threadId,
             cursor,
             oldWork!.sourceItemId,
@@ -6104,7 +6104,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       const historyIds: Array<string> = [];
       let historyPages = 0;
       while (cursor !== null) {
-        const page: OrchestrationV2ThreadHistoryPage = yield* projectionStore
+        const page: ExecutionThreadHistoryPage = yield* projectionStore
           .getThreadHistoryPage(threadId, cursor)
           .pipe(Effect.withTracer(history.tracer));
         historyIds.push(...page.items.map((row) => String(row.sourceItemId)));
@@ -6279,7 +6279,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       let earlier = bounded.hasMoreHistory ? bounded.historyCursor : null;
       while (earlier !== null) {
         assert.isBelow(loaded.length, 20);
-        const page: OrchestrationV2ThreadHistoryPage = yield* projectionStore.getThreadHistoryPage(
+        const page: ExecutionThreadHistoryPage = yield* projectionStore.getThreadHistoryPage(
           threadId,
           earlier,
           undefined,
@@ -6636,7 +6636,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           [true, undefined],
         ] as const) {
           for (let cursor: string | null = firstCursor; cursor !== null;) {
-            const page: OrchestrationV2ThreadHistoryPage = yield* windowed(
+            const page: ExecutionThreadHistoryPage = yield* windowed(
               history(cursor, undefined, conversationOnly, workMode),
             );
             for (const { item } of page.items)
@@ -6905,7 +6905,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       });
       const applyProviderThread = (
         suffix: string,
-        goal: OrchestrationV2ProviderThread["goal"],
+        goal: ExecutionProviderThread["goal"],
         seconds: number,
       ) =>
         projectionStore.apply({
@@ -11590,7 +11590,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         payload: threadPayload({ id: targetThreadId, forkedFrom, createdAt: forkedAt }),
       });
 
-      const visibleTexts = (rows: ReadonlyArray<{ readonly item: OrchestrationV2TurnItem }>) =>
+      const visibleTexts = (rows: ReadonlyArray<{ readonly item: ExecutionTurnItem }>) =>
         rows.map((row) =>
           row.item.type === "user_message" || row.item.type === "assistant_message"
             ? row.item.text

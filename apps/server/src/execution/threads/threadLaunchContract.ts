@@ -10,15 +10,15 @@ import {
 import type { ChatAttachment } from "@exodus/contracts/content";
 import type {
   ModelSelection,
-  OrchestrationV2Actor,
-  OrchestrationV2CreationSource,
-  OrchestrationV2DelegatedFrom,
-  OrchestrationV2WorkflowOrigin,
-  OrchestrationV2LinkOrigin,
-  OrchestrationV2ProviderThreadNativeMetadata,
-  OrchestrationV2Run,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2AppThread,
+  ExecutionActor,
+  ExecutionCreationSource,
+  ExecutionDelegatedFrom,
+  ExecutionWorkflowOrigin,
+  ExecutionLinkOrigin,
+  ExecutionProviderThreadNativeMetadata,
+  ExecutionRun,
+  ExecutionConversationMessage,
+  ExecutionAppThread,
   ProviderInteractionMode,
   RuntimeMode,
 } from "@exodus/contracts/execution";
@@ -76,16 +76,16 @@ export interface ThreadLaunchInput {
       readonly nativeId: string;
       readonly strength: "strong";
     };
-    readonly metadata?: OrchestrationV2ProviderThreadNativeMetadata;
+    readonly metadata?: ExecutionProviderThreadNativeMetadata;
   };
-  readonly createdBy: OrchestrationV2Actor;
-  readonly creationSource: OrchestrationV2CreationSource;
+  readonly createdBy: ExecutionActor;
+  readonly creationSource: ExecutionCreationSource;
   /** The linked environment this launch is for, if one asked for it. */
-  readonly linkOrigin?: OrchestrationV2LinkOrigin;
+  readonly linkOrigin?: ExecutionLinkOrigin;
   /** The parent there, when that environment's agent delegated this as a task. */
-  readonly delegatedFrom?: OrchestrationV2DelegatedFrom;
+  readonly delegatedFrom?: ExecutionDelegatedFrom;
   /** The workflow run this thread is an agent step of. */
-  readonly workflowRun?: OrchestrationV2WorkflowOrigin;
+  readonly workflowRun?: ExecutionWorkflowOrigin;
 }
 
 export type PreparationInput = Pick<
@@ -103,9 +103,9 @@ export interface ThreadLaunchPreparationInput {
 
 export interface ThreadLaunchResult {
   readonly threadId: ThreadId;
-  readonly thread: OrchestrationV2AppThread;
-  readonly initialRun: OrchestrationV2Run | null;
-  readonly initialMessage: OrchestrationV2ConversationMessage | null;
+  readonly thread: ExecutionAppThread;
+  readonly initialRun: ExecutionRun | null;
+  readonly initialMessage: ExecutionConversationMessage | null;
   /** The launch's last write (the initial message, else the thread claim) was accepted before this call. */
   readonly resumed: boolean;
   readonly sequence?: number;

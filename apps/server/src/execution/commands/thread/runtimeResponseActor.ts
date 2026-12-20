@@ -1,7 +1,7 @@
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2Command,
-  OrchestrationV2RuntimeRequest,
+  ExecutionAppThread,
+  ExecutionCommand,
+  ExecutionRuntimeRequest,
   RuntimeRequestAnswerActor,
 } from "@exodus/contracts/execution";
 import type { RunId } from "@exodus/contracts/protocol/identity";
@@ -24,15 +24,15 @@ import {
   type OrchestratorV2Error,
 } from "../../kernel/commandErrors.ts";
 
-type RuntimeResponse = Extract<OrchestrationV2Command, { type: "runtime-request.respond" }>;
+type RuntimeResponse = Extract<ExecutionCommand, { type: "runtime-request.respond" }>;
 
 export const resolveRuntimeResponseActor = Effect.fn("Orchestrator.resolveRuntimeResponseActor")(
   function* (
     projectionStore: ProjectionStoreV2["Service"],
-    thread: OrchestrationV2AppThread,
+    thread: ExecutionAppThread,
     nodeRunId: RunId | null | undefined,
     command: RuntimeResponse,
-    request: OrchestrationV2RuntimeRequest,
+    request: ExecutionRuntimeRequest,
   ): Effect.fn.Return<RuntimeRequestAnswerActor | undefined, OrchestratorV2Error> {
     const productWorker = yield* hasEphemeralWorkerExecutionBinding(thread.id).pipe(
       mapProjectionError(thread.id),

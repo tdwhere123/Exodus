@@ -4,7 +4,7 @@ import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { OrchestratorMcpRequestSecretInput } from "@exodus/contracts/protocol/mcp";
 import { ProjectId, SecretRef, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ServerCommand } from "@exodus/contracts/execution";
+import type { ExecutionServerCommand } from "@exodus/contracts/execution";
 import { SecretProviderId } from "@exodus/contracts/access";
 import { SecretProviderKind } from "@exodus/contracts/host";
 import { defineSecretProviderDriver } from "@exodus/secret-provider-core/server/driver";
@@ -70,7 +70,7 @@ const withService = <A, E>(
   body: (input: {
     readonly service: SecretRequests.SecretRequests["Service"];
     readonly stored: Map<string, Uint8Array>;
-    readonly dispatched: Array<OrchestrationV2ServerCommand>;
+    readonly dispatched: Array<ExecutionServerCommand>;
   }) => Effect.Effect<A, E>,
   options: {
     readonly threadId?: ThreadId;
@@ -88,7 +88,7 @@ const withService = <A, E>(
 ) =>
   Effect.gen(function* () {
     const stored = new Map<string, Uint8Array>();
-    const dispatched: Array<OrchestrationV2ServerCommand> = [];
+    const dispatched: Array<ExecutionServerCommand> = [];
     let secretStatus = "pending";
     let failedRecords = options.failedRecords ?? 0;
     const requestThreadId = options.threadId ?? threadId;

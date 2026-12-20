@@ -1,9 +1,9 @@
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ExecutionEnvironmentDescriptor } from "@exodus/contracts/host";
 import {
-  ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ShellStreamItem,
+  EXECUTION_WS_METHODS,
+  type ExecutionShellSnapshot,
+  type ExecutionShellStreamItem,
 } from "@exodus/contracts/execution";
 import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "@effect/vitest";
@@ -34,11 +34,7 @@ import {
   makeEnvironmentShellState,
 } from "../../../src/execution/shell/shell.ts";
 import * as ShellSnapshotLoader from "../../../src/execution/shell/shellSnapshotHttp.ts";
-import {
-  v2Project,
-  v2ShellSnapshot,
-  v2ThreadShell,
-} from "../../testkit/orchestrationV2TestFixtures.ts";
+import { v2Project, v2ShellSnapshot, v2ThreadShell } from "../../testkit/executionTestFixtures.ts";
 
 const TARGET = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("environment-1"),
@@ -56,7 +52,7 @@ const PREPARED: PreparedConnection = {
   target: TARGET,
 };
 
-const LIVE_SHELL_SNAPSHOT: OrchestrationV2ShellSnapshot = {
+const LIVE_SHELL_SNAPSHOT: ExecutionShellSnapshot = {
   ...v2ShellSnapshot,
   snapshotSequence: 1,
 };
@@ -79,9 +75,9 @@ function session(client: WsRpcProtocolClient): RpcSession.RpcSession {
 const makePersistenceHarness = Effect.fn("test.makeShellPersistenceHarness")(function* (
   saveShell: Persistence.EnvironmentCacheStore["Service"]["saveShell"],
 ) {
-  const events = yield* Queue.unbounded<OrchestrationV2ShellStreamItem>();
+  const events = yield* Queue.unbounded<ExecutionShellStreamItem>();
   const client = {
-    [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () => Stream.fromQueue(events),
+    [EXECUTION_WS_METHODS.subscribeShell]: () => Stream.fromQueue(events),
   } as unknown as WsRpcProtocolClient;
   const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
     target: TARGET,
@@ -114,8 +110,8 @@ const makePersistenceHarness = Effect.fn("test.makeShellPersistenceHarness")(fun
     }),
   );
   const send = Effect.fn("test.sendShellItem")(function* (
-    item: OrchestrationV2ShellStreamItem,
-    ready: (snapshot: OrchestrationV2ShellSnapshot) => boolean,
+    item: ExecutionShellStreamItem,
+    ready: (snapshot: ExecutionShellSnapshot) => boolean,
   ) {
     const previous = yield* SubscriptionRef.get(state);
     yield* Queue.offer(events, item);
@@ -143,7 +139,7 @@ describe("environment shell synchronization", () => {
   ])("batches $bufferSize events (existing: $existingRows)", (input) =>
     Effect.gen(function* () {
       const { bufferSize, expectedSequences, existingRows } = input;
-      const events = yield* Queue.bounded<OrchestrationV2ShellStreamItem>(bufferSize);
+      const events = yield* Queue.bounded<ExecutionShellStreamItem>(bufferSize);
       let rowVisits = 0;
       const rows = Array.from({ length: 50 }, (_, index) => ({
         ...v2ThreadShell,
@@ -154,7 +150,7 @@ describe("environment shell synchronization", () => {
       }));
       const batchSnapshot = { ...LIVE_SHELL_SNAPSHOT, threads: existingRows ? rows : [] };
       const client = {
-        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () => Stream.fromQueue(events),
+        [EXECUTION_WS_METHODS.subscribeShell]: () => Stream.fromQueue(events),
       } as unknown as WsRpcProtocolClient;
       const supervisorState = yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE);
       const activeSession = yield* SubscriptionRef.make<Option.Option<RpcSession.RpcSession>>(
@@ -321,7 +317,7 @@ describe("environment shell synchronization", () => {
 
   it.effect("skips unchanged shell writes, persists resets and flushes changed rows", () =>
     Effect.gen(function* () {
-      const saved = yield* SubscriptionRef.make<ReadonlyArray<OrchestrationV2ShellSnapshot>>([]);
+      const saved = yield* SubscriptionRef.make<ReadonlyArray<ExecutionShellSnapshot>>([]);
       yield* Effect.scoped(
         Effect.gen(function* () {
           const h = yield* makePersistenceHarness((_id, snapshot) =>
@@ -417,12 +413,12 @@ describe("environment shell synchronization", () => {
 
   it.effect("flushes the latest live snapshot without blocking connection state updates", () =>
     Effect.gen(function* () {
-      const events = yield* Queue.unbounded<OrchestrationV2ShellStreamItem>();
-      const saved = yield* SubscriptionRef.make<ReadonlyArray<OrchestrationV2ShellSnapshot>>([]);
+      const events = yield* Queue.unbounded<ExecutionShellStreamItem>();
+      const saved = yield* SubscriptionRef.make<ReadonlyArray<ExecutionShellSnapshot>>([]);
       const saveStarted = yield* Deferred.make<void>();
       const releaseSave = yield* Deferred.make<void>();
       const client = {
-        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () => Stream.fromQueue(events),
+        [EXECUTION_WS_METHODS.subscribeShell]: () => Stream.fromQueue(events),
       } as unknown as WsRpcProtocolClient;
       const supervisorState = yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE);
       const activeSession = yield* SubscriptionRef.make<Option.Option<RpcSession.RpcSession>>(
@@ -549,23 +545,23 @@ describe("environment shell synchronization", () => {
           remoteUrl: "https://github.com/example/repo.git",
         },
       };
-      const unenrichedSnapshot: OrchestrationV2ShellSnapshot = {
+      const unenrichedSnapshot: ExecutionShellSnapshot = {
         ...LIVE_SHELL_SNAPSHOT,
         snapshotSequence: 1,
         projects: [{ ...v2Project, repositoryIdentity: null }],
       };
-      const enrichedSnapshot: OrchestrationV2ShellSnapshot = {
+      const enrichedSnapshot: ExecutionShellSnapshot = {
         ...LIVE_SHELL_SNAPSHOT,
         snapshotSequence: 1,
         projects: [{ ...v2Project, repositoryIdentity }],
       };
 
-      const events = yield* Queue.unbounded<OrchestrationV2ShellStreamItem>();
-      const saved = yield* SubscriptionRef.make<ReadonlyArray<OrchestrationV2ShellSnapshot>>([]);
+      const events = yield* Queue.unbounded<ExecutionShellStreamItem>();
+      const saved = yield* SubscriptionRef.make<ReadonlyArray<ExecutionShellSnapshot>>([]);
       const unenrichedSaveStarted = yield* Deferred.make<void>();
       const releaseUnenrichedSave = yield* Deferred.make<void>();
       const client = {
-        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () => Stream.fromQueue(events),
+        [EXECUTION_WS_METHODS.subscribeShell]: () => Stream.fromQueue(events),
       } as unknown as WsRpcProtocolClient;
       const supervisorState = yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE);
       const activeSession = yield* SubscriptionRef.make<Option.Option<RpcSession.RpcSession>>(
@@ -674,17 +670,17 @@ describe("environment shell synchronization", () => {
 
   it.effect("scope teardown flush stays stable while a save is blocked", () =>
     Effect.gen(function* () {
-      const lateSnapshot: OrchestrationV2ShellSnapshot = {
+      const lateSnapshot: ExecutionShellSnapshot = {
         ...LIVE_SHELL_SNAPSHOT,
         snapshotSequence: 2,
         projects: [{ ...v2Project, title: "Late stream event" }],
       };
-      const events = yield* Queue.unbounded<OrchestrationV2ShellStreamItem>();
-      const saved = yield* SubscriptionRef.make<ReadonlyArray<OrchestrationV2ShellSnapshot>>([]);
+      const events = yield* Queue.unbounded<ExecutionShellStreamItem>();
+      const saved = yield* SubscriptionRef.make<ReadonlyArray<ExecutionShellSnapshot>>([]);
       const saveStarted = yield* Deferred.make<void>();
       const releaseSave = yield* Deferred.make<void>();
       const client = {
-        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () => Stream.fromQueue(events),
+        [EXECUTION_WS_METHODS.subscribeShell]: () => Stream.fromQueue(events),
       } as unknown as WsRpcProtocolClient;
       const supervisorState = yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE);
       const activeSession = yield* SubscriptionRef.make<Option.Option<RpcSession.RpcSession>>(
@@ -773,19 +769,19 @@ describe("environment shell synchronization", () => {
 
   it.effect("applies authoritative lower-sequence HTTP resets over client-ahead cache", () =>
     Effect.gen(function* () {
-      const cachedSnapshot: OrchestrationV2ShellSnapshot = {
+      const cachedSnapshot: ExecutionShellSnapshot = {
         ...v2ShellSnapshot,
         snapshotSequence: 20,
         projects: [{ ...v2Project, title: "Client ahead" }],
       };
-      const httpSnapshot: OrchestrationV2ShellSnapshot = {
+      const httpSnapshot: ExecutionShellSnapshot = {
         ...v2ShellSnapshot,
         snapshotSequence: 4,
         projects: [{ ...v2Project, title: "Server reset" }],
       };
-      const events = yield* Queue.unbounded<OrchestrationV2ShellStreamItem>();
+      const events = yield* Queue.unbounded<ExecutionShellStreamItem>();
       const client = {
-        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () => Stream.fromQueue(events),
+        [EXECUTION_WS_METHODS.subscribeShell]: () => Stream.fromQueue(events),
       } as unknown as WsRpcProtocolClient;
       const supervisorState = yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE);
       const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
@@ -835,11 +831,11 @@ describe("environment shell synchronization", () => {
 
   it.effect("opts in to shell omissions and counts authoritative snapshots and removals", () =>
     Effect.gen(function* () {
-      const events = yield* Queue.unbounded<OrchestrationV2ShellStreamItem>();
+      const events = yield* Queue.unbounded<ExecutionShellStreamItem>();
       const subscribeInputs = yield* Queue.unbounded<unknown>();
       const loadOptions = yield* Ref.make<ReadonlyArray<unknown>>([]);
       const client = {
-        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: (input: unknown) =>
+        [EXECUTION_WS_METHODS.subscribeShell]: (input: unknown) =>
           Stream.unwrap(
             Queue.offer(subscribeInputs, input).pipe(Effect.as(Stream.fromQueue(events))),
           ),
@@ -969,15 +965,15 @@ describe("environment shell synchronization", () => {
         stack: null,
       });
       const otherThreadId = ThreadId.make("thread-other");
-      const cachedSnapshot: OrchestrationV2ShellSnapshot = {
+      const cachedSnapshot: ExecutionShellSnapshot = {
         ...v2ShellSnapshot,
         snapshotSequence: 5,
         threads: [v2ThreadShell, { ...v2ThreadShell, id: otherThreadId }],
       };
       const linksReady = yield* Deferred.make<void>();
-      const events = yield* Queue.unbounded<OrchestrationV2ShellStreamItem>();
+      const events = yield* Queue.unbounded<ExecutionShellStreamItem>();
       const client = {
-        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () => Stream.fromQueue(events),
+        [EXECUTION_WS_METHODS.subscribeShell]: () => Stream.fromQueue(events),
       } as unknown as WsRpcProtocolClient;
       const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
         target: TARGET,
@@ -1022,9 +1018,8 @@ describe("environment shell synchronization", () => {
         Effect.provideService(ShellSnapshotLoader.ShellSnapshotLoader, snapshotLoader),
       );
 
-      const threadsOf = (state: {
-        readonly snapshot: Option.Option<OrchestrationV2ShellSnapshot>;
-      }) => Option.getOrThrow(state.snapshot).threads;
+      const threadsOf = (state: { readonly snapshot: Option.Option<ExecutionShellSnapshot> }) =>
+        Option.getOrThrow(state.snapshot).threads;
       expect(threadsOf(yield* SubscriptionRef.get(shellState))).toEqual(cachedSnapshot.threads);
 
       const serverRow = { ...v2ThreadShell, title: "From server", pullRequests: [link(9)] };
@@ -1069,7 +1064,7 @@ describe("environment shell synchronization", () => {
       const loads = yield* Ref.make(0);
       const subscriptions = yield* Ref.make(0);
       const client = {
-        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () =>
+        [EXECUTION_WS_METHODS.subscribeShell]: () =>
           Stream.unwrap(Ref.update(subscriptions, (n) => n + 1).pipe(Effect.as(Stream.never))),
       } as unknown as WsRpcProtocolClient;
       const activeSession = yield* SubscriptionRef.make<Option.Option<RpcSession.RpcSession>>(
@@ -1192,10 +1187,10 @@ describe("environment shell cold start", () => {
     yield* TestClock.setTime(NOW);
     const subscriptions = yield* Queue.unbounded<{
       readonly input: unknown;
-      readonly events: Queue.Queue<OrchestrationV2ShellStreamItem>;
+      readonly events: Queue.Queue<ExecutionShellStreamItem>;
     }>();
     const saved = yield* Queue.unbounded<{
-      readonly snapshot: OrchestrationV2ShellSnapshot;
+      readonly snapshot: ExecutionShellSnapshot;
       readonly origin: Persistence.ShellCacheOrigin | undefined;
     }>();
     const httpLoads = yield* Ref.make(0);
@@ -1212,10 +1207,10 @@ describe("environment shell cold start", () => {
           ? Queue.take(releases)
           : Effect.void;
     const client = {
-      [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: (input: unknown) =>
+      [EXECUTION_WS_METHODS.subscribeShell]: (input: unknown) =>
         Stream.unwrap(
           Effect.gen(function* () {
-            const events = yield* Queue.unbounded<OrchestrationV2ShellStreamItem>();
+            const events = yield* Queue.unbounded<ExecutionShellStreamItem>();
             yield* Queue.offer(subscriptions, { input, events });
             return Stream.fromQueue(events);
           }),

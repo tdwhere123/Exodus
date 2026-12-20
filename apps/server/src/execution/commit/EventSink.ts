@@ -6,12 +6,12 @@ import {
   type ProjectId,
 } from "@exodus/contracts/protocol/identity";
 import {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2StoredEvent,
-  type OrchestrationV2Run,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2TurnItem,
+  ExecutionDomainEvent,
+  ExecutionRuntimeRequest,
+  ExecutionStoredEvent,
+  type ExecutionRun,
+  type ExecutionProviderThread,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -51,7 +51,7 @@ import { tombstoneLiveFormalSources } from "../../source/reader/sourceStore.ts";
 import * as TurnItemPositionStore from "../kernel/TurnItemPositionStore.ts";
 
 const sameInteraction = Schema.toEquivalence(
-  OrchestrationV2RuntimeRequest.mapFields(
+  ExecutionRuntimeRequest.mapFields(
     Struct.pick([
       "id",
       "nodeId",
@@ -73,13 +73,13 @@ export interface EventSinkV2Shape extends CommandJournal {
   readonly write: (input: {
     /** Return no events if another thread owns this native session at commit time. */
     readonly unlessNativeThreadOwned?: Pick<
-      OrchestrationV2ProviderThread,
+      ExecutionProviderThread,
       "driver" | "providerInstanceId" | "appThreadId" | "nativeThreadRef"
     >;
     readonly runtimeActor?: "provider" | "server";
     readonly commandId?: CommandId;
-    readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
-  }) => Effect.Effect<ReadonlyArray<OrchestrationV2StoredEvent>, EventSinkV2Error>;
+    readonly events: ReadonlyArray<ExecutionDomainEvent>;
+  }) => Effect.Effect<ReadonlyArray<ExecutionStoredEvent>, EventSinkV2Error>;
   readonly writeWithEffects: (input: {
     /**
      * Rebuilds each run.updated from the stored row with only its delegatedCompletion replaced.
@@ -87,54 +87,54 @@ export interface EventSinkV2Shape extends CommandJournal {
      */
     readonly updateDelegatedCompletionOnly?: boolean;
     readonly unlessNativeThreadOwned?: Pick<
-      OrchestrationV2ProviderThread,
+      ExecutionProviderThread,
       "driver" | "providerInstanceId" | "appThreadId" | "nativeThreadRef"
     >;
     readonly runtimeActor?: "provider" | "server";
     readonly commandId?: CommandId;
-    readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
+    readonly events: ReadonlyArray<ExecutionDomainEvent>;
     readonly effects: ReadonlyArray<EffectOutbox.PendingExecutionEffect>;
-  }) => Effect.Effect<ReadonlyArray<OrchestrationV2StoredEvent>, EventSinkV2Error>;
+  }) => Effect.Effect<ReadonlyArray<ExecutionStoredEvent>, EventSinkV2Error>;
   readonly writeIfRunCurrent: (input: {
     readonly runtimeActor?: "provider" | "server";
     readonly commandId?: CommandId;
     readonly threadId: ThreadId;
     readonly runId: RunId;
     readonly activeAttemptId: RunAttemptId;
-    readonly expectedStatus: OrchestrationV2Run["status"];
+    readonly expectedStatus: ExecutionRun["status"];
     /** Also refuse while this run interrupt request is stored without its result. */
     readonly unlessInterruptRequested?: {
-      readonly requestId: OrchestrationV2TurnItem["id"];
-      readonly resultId: OrchestrationV2TurnItem["id"];
+      readonly requestId: ExecutionTurnItem["id"];
+      readonly resultId: ExecutionTurnItem["id"];
     };
-    readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
+    readonly events: ReadonlyArray<ExecutionDomainEvent>;
     readonly effects?: ReadonlyArray<EffectOutbox.PendingExecutionEffect>;
   }) => Effect.Effect<
     {
       readonly committed: boolean;
-      readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
+      readonly storedEvents: ReadonlyArray<ExecutionStoredEvent>;
     },
     EventSinkV2Error
   >;
   /** Commits only if the full provider row equals expected; some writers do not advance updatedAt. */
   readonly writeIfProviderThreadUnchanged: (input: {
-    readonly expected: OrchestrationV2ProviderThread;
-    readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
+    readonly expected: ExecutionProviderThread;
+    readonly events: ReadonlyArray<ExecutionDomainEvent>;
   }) => Effect.Effect<
     {
       readonly committed: boolean;
-      readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
+      readonly storedEvents: ReadonlyArray<ExecutionStoredEvent>;
     },
     EventSinkV2Error
   >;
   /** Commits only if the stored turn item still equals expected. */
   readonly writeIfTurnItemUnchanged: (input: {
-    readonly expected: OrchestrationV2TurnItem;
-    readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
+    readonly expected: ExecutionTurnItem;
+    readonly events: ReadonlyArray<ExecutionDomainEvent>;
   }) => Effect.Effect<
     {
       readonly committed: boolean;
-      readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;
+      readonly storedEvents: ReadonlyArray<ExecutionStoredEvent>;
     },
     EventSinkV2Error
   >;
@@ -158,10 +158,10 @@ export interface EventSinkV2Shape extends CommandJournal {
   readonly stream: (input?: {
     readonly threadId?: ThreadId;
     readonly afterSequence?: number;
-    readonly eventType?: OrchestrationV2DomainEvent["type"];
+    readonly eventType?: ExecutionDomainEvent["type"];
     /** RPC overflow fails; workers omit this and resync from last delivered sequence. */
     readonly bounded?: boolean;
-  }) => Stream.Stream<OrchestrationV2StoredEvent, EventSinkV2Error>;
+  }) => Stream.Stream<ExecutionStoredEvent, EventSinkV2Error>;
 }
 
 export class EventSinkV2 extends Context.Service<EventSinkV2, EventSinkV2Shape>()(
@@ -201,7 +201,7 @@ const layerBase: Layer.Layer<
     const { publishLiveEvents, stream } = yield* makeEventSinkLive({ eventStore });
     // Recorded before publication, so an interrupted publish cannot lose a committed outcome.
     const publishStoredEvents = (
-      events: ReadonlyArray<OrchestrationV2StoredEvent>,
+      events: ReadonlyArray<ExecutionStoredEvent>,
       outcomes: ReadonlyArray<RunOutcome>,
     ) =>
       (events.some(({ event }) => event.type === "run.created" || event.type === "run.updated")
@@ -215,7 +215,7 @@ const layerBase: Layer.Layer<
 
     const recordProjectedSequence = projectionWriter(
       sql,
-      ProjectionStore.ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
+      ProjectionStore.EXECUTION_PROJECTION_SCHEMA_VERSION,
     );
 
     const { commitThenPublish, withProviderBatch } = yield* makeEventSinkProviderBatch({
@@ -321,9 +321,7 @@ const layerBase: Layer.Layer<
               .readAgentEvents({ commandId: input.commandId })
               .pipe(
                 Stream.runCollect,
-                Effect.map((events): ReadonlyArray<OrchestrationV2StoredEvent> =>
-                  Array.from(events),
-                ),
+                Effect.map((events): ReadonlyArray<ExecutionStoredEvent> => Array.from(events)),
               );
             return {
               receipt: existing,
@@ -441,31 +439,31 @@ const layerBase: Layer.Layer<
       };
     });
 
-    const commitRejectedCommandEffect = Effect.fn(
-      "orchestrationV2.EventSink.commitRejectedCommand",
-    )(function* (input: Parameters<EventSinkV2Shape["commitRejectedCommand"]>[0]) {
-      return yield* sql.withTransaction(
-        Effect.gen(function* () {
-          const sequence = yield* eventStore.latestAgentSequence(input.threadId);
-          const receipt: CommandReceiptStore.ThreadCommandReceipt = {
-            commandId: input.commandId,
-            threadId: input.threadId,
-            commandType: input.commandType,
-            acceptedAt: input.rejectedAt,
-            resultSequence: sequence,
-            status: "rejected",
-            error: input.error,
-            resultProof: null,
-          };
-          const inserted = yield* commandReceipts.insertIfAbsent(receipt);
-          if (inserted) {
-            return receipt;
-          }
-          const existing = yield* commandReceipts.getByCommandId(input.commandId);
-          return Option.getOrElse(existing, () => receipt);
-        }),
-      );
-    });
+    const commitRejectedCommandEffect = Effect.fn("execution.EventSink.commitRejectedCommand")(
+      function* (input: Parameters<EventSinkV2Shape["commitRejectedCommand"]>[0]) {
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const sequence = yield* eventStore.latestAgentSequence(input.threadId);
+            const receipt: CommandReceiptStore.ThreadCommandReceipt = {
+              commandId: input.commandId,
+              threadId: input.threadId,
+              commandType: input.commandType,
+              acceptedAt: input.rejectedAt,
+              resultSequence: sequence,
+              status: "rejected",
+              error: input.error,
+              resultProof: null,
+            };
+            const inserted = yield* commandReceipts.insertIfAbsent(receipt);
+            if (inserted) {
+              return receipt;
+            }
+            const existing = yield* commandReceipts.getByCommandId(input.commandId);
+            return Option.getOrElse(existing, () => receipt);
+          }),
+        );
+      },
+    );
 
     const existingProjectReceipt = (commandId: CommandId) =>
       commandReceipts.getProjectByCommandId(commandId).pipe(
@@ -478,7 +476,7 @@ const layerBase: Layer.Layer<
         ),
       );
 
-    const commitProjectCommandEffect = Effect.fn("orchestrationV2.EventSink.commitProjectCommand")(
+    const commitProjectCommandEffect = Effect.fn("execution.EventSink.commitProjectCommand")(
       function* (input: Parameters<EventSinkV2Shape["commitProjectCommand"]>[0]) {
         const result = yield* commitThenPublish(
           Effect.gen(function* () {
@@ -519,7 +517,7 @@ const layerBase: Layer.Layer<
     );
 
     const commitRejectedProjectCommandEffect = Effect.fn(
-      "orchestrationV2.EventSink.commitRejectedProjectCommand",
+      "execution.EventSink.commitRejectedProjectCommand",
     )(function* (input: Parameters<EventSinkV2Shape["commitRejectedProjectCommand"]>[0]) {
       return yield* sql.withTransaction(
         Effect.gen(function* () {

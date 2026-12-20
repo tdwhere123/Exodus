@@ -1,4 +1,4 @@
-import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent } from "@exodus/contracts/execution";
 import { associateExecutionRun } from "../../execution/binding/executionSnapshots.ts";
 import { invalidatePromotedScratchBindings } from "../../access/project-grants/scratchBindingPromotion.ts";
 import { EventSinkTransactionParticipants } from "../../execution/commit/EventSinkParticipants.ts";
@@ -41,7 +41,7 @@ export const recordFormalSource = (source: Omit<SourceRef, "deletedAt">) =>
 /** Keep message sources and their managed attachments in the event transaction. */
 export const retainFormalSources = Effect.fn("FormalSourceRetention.retain")(function* (
   sql: SqlClient.SqlClient,
-  event: OrchestrationV2DomainEvent,
+  event: ExecutionDomainEvent,
 ) {
   yield* updateMainUserMessageSource(sql, event);
   const plans = yield* attachmentRetentionPlans(event).pipe(

@@ -3,97 +3,115 @@ import * as Schema from "effect/Schema";
 
 import { EnvironmentAuthorizationError } from "../../access/session/auth.ts";
 import {
-  ORCHESTRATION_V2_WS_METHODS,
-  OrchestrationV2CommandOutputError,
-  OrchestrationV2GetShellSnapshotError,
-  OrchestrationV2GetThreadProjectionError,
-  OrchestrationV2RpcSchemas,
-  OrchestrationV2ThreadLaunchError,
+  EXECUTION_WS_METHODS,
+  ExecutionCommand,
+  ExecutionSubscribeShellInput,
+  ExecutionSubscribeThreadInput,
+  ExecutionSubscribeCommandOutputInput,
+  ExecutionCommandOutputFrame,
+  ExecutionGetThreadFamilyInput,
+  ExecutionGetOlderSettledThreadsInput,
+  ExecutionGetTurnItemInput,
+  ExecutionGetTurnItemResult,
+  ExecutionThreadLaunchInput,
+  ExecutionCommandOutputError,
+  ExecutionGetShellSnapshotError,
+  ExecutionGetThreadProjectionError,
+  ExecutionThreadLaunchError,
 } from "../../execution/commands/executionRpc.ts";
-import { OrchestrationV2DispatchCommandError } from "../../execution/commands/runCommands.ts";
-import { OrchestrationGetTurnDiffError } from "../../workspace/source-control/git/checkpointDiff.ts";
+import {
+  ExecutionArchivedShellSnapshot,
+  ExecutionOlderSettledThreadsPage,
+  ExecutionShellStreamItem,
+  ExecutionThreadFamily,
+  ExecutionThreadLaunchResult,
+  ExecutionThreadStreamItem,
+} from "../../execution/projection/threadProjection.ts";
+import {
+  ExecutionDispatchCommandError,
+  ExecutionDispatchCommandResult,
+} from "../../execution/commands/runCommands.ts";
+import {
+  OrchestrationGetTurnDiffError,
+  OrchestrationGetTurnDiffInput,
+  OrchestrationGetTurnDiffResult,
+} from "../../workspace/source-control/git/checkpointDiff.ts";
 
-const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
-  payload: OrchestrationV2RpcSchemas.dispatchCommand.input,
-  success: OrchestrationV2RpcSchemas.dispatchCommand.output,
-  error: Schema.Union([OrchestrationV2DispatchCommandError, EnvironmentAuthorizationError]),
+const WsExecutionDispatchCommandRpc = Rpc.make(EXECUTION_WS_METHODS.dispatchCommand, {
+  payload: ExecutionCommand,
+  success: ExecutionDispatchCommandResult,
+  error: Schema.Union([ExecutionDispatchCommandError, EnvironmentAuthorizationError]),
 });
 
-const WsOrchestrationV2GetTurnDiffRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.getTurnDiff, {
-  payload: OrchestrationV2RpcSchemas.getTurnDiff.input,
-  success: OrchestrationV2RpcSchemas.getTurnDiff.output,
+const WsExecutionGetTurnDiffRpc = Rpc.make(EXECUTION_WS_METHODS.getTurnDiff, {
+  payload: OrchestrationGetTurnDiffInput,
+  success: OrchestrationGetTurnDiffResult,
   error: Schema.Union([OrchestrationGetTurnDiffError, EnvironmentAuthorizationError]),
 });
 
-const WsOrchestrationV2GetArchivedShellSnapshotRpc = Rpc.make(
-  ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot,
+const WsExecutionGetArchivedShellSnapshotRpc = Rpc.make(
+  EXECUTION_WS_METHODS.getArchivedShellSnapshot,
   {
-    payload: OrchestrationV2RpcSchemas.getArchivedShellSnapshot.input,
-    success: OrchestrationV2RpcSchemas.getArchivedShellSnapshot.output,
-    error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
+    payload: Schema.Struct({}),
+    success: ExecutionArchivedShellSnapshot,
+    error: Schema.Union([ExecutionGetShellSnapshotError, EnvironmentAuthorizationError]),
   },
 );
 
-const WsOrchestrationV2GetThreadFamilyRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.getThreadFamily, {
-  payload: OrchestrationV2RpcSchemas.getThreadFamily.input,
-  success: OrchestrationV2RpcSchemas.getThreadFamily.output,
-  error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
+const WsExecutionGetThreadFamilyRpc = Rpc.make(EXECUTION_WS_METHODS.getThreadFamily, {
+  payload: ExecutionGetThreadFamilyInput,
+  success: ExecutionThreadFamily,
+  error: Schema.Union([ExecutionGetShellSnapshotError, EnvironmentAuthorizationError]),
 });
 
-const WsOrchestrationV2GetOlderSettledThreadsRpc = Rpc.make(
-  ORCHESTRATION_V2_WS_METHODS.getOlderSettledThreads,
-  {
-    payload: OrchestrationV2RpcSchemas.getOlderSettledThreads.input,
-    success: OrchestrationV2RpcSchemas.getOlderSettledThreads.output,
-    error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
-  },
-);
-
-const WsOrchestrationV2GetTurnItemRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.getTurnItem, {
-  payload: OrchestrationV2RpcSchemas.getTurnItem.input,
-  success: OrchestrationV2RpcSchemas.getTurnItem.output,
-  error: Schema.Union([OrchestrationV2GetThreadProjectionError, EnvironmentAuthorizationError]),
+const WsExecutionGetOlderSettledThreadsRpc = Rpc.make(EXECUTION_WS_METHODS.getOlderSettledThreads, {
+  payload: ExecutionGetOlderSettledThreadsInput,
+  success: ExecutionOlderSettledThreadsPage,
+  error: Schema.Union([ExecutionGetShellSnapshotError, EnvironmentAuthorizationError]),
 });
 
-const WsOrchestrationV2LaunchThreadRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.launchThread, {
-  payload: OrchestrationV2RpcSchemas.launchThread.input,
-  success: OrchestrationV2RpcSchemas.launchThread.output,
-  error: Schema.Union([OrchestrationV2ThreadLaunchError, EnvironmentAuthorizationError]),
+const WsExecutionGetTurnItemRpc = Rpc.make(EXECUTION_WS_METHODS.getTurnItem, {
+  payload: ExecutionGetTurnItemInput,
+  success: ExecutionGetTurnItemResult,
+  error: Schema.Union([ExecutionGetThreadProjectionError, EnvironmentAuthorizationError]),
 });
 
-const WsOrchestrationV2SubscribeShellRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.subscribeShell, {
-  payload: OrchestrationV2RpcSchemas.subscribeShell.input,
-  success: OrchestrationV2RpcSchemas.subscribeShell.output,
-  error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
+const WsExecutionLaunchThreadRpc = Rpc.make(EXECUTION_WS_METHODS.launchThread, {
+  payload: ExecutionThreadLaunchInput,
+  success: ExecutionThreadLaunchResult,
+  error: Schema.Union([ExecutionThreadLaunchError, EnvironmentAuthorizationError]),
+});
+
+const WsExecutionSubscribeShellRpc = Rpc.make(EXECUTION_WS_METHODS.subscribeShell, {
+  payload: ExecutionSubscribeShellInput,
+  success: ExecutionShellStreamItem,
+  error: Schema.Union([ExecutionGetShellSnapshotError, EnvironmentAuthorizationError]),
   stream: true,
 });
 
-const WsOrchestrationV2SubscribeThreadRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.subscribeThread, {
-  payload: OrchestrationV2RpcSchemas.subscribeThread.input,
-  success: OrchestrationV2RpcSchemas.subscribeThread.output,
-  error: Schema.Union([OrchestrationV2GetThreadProjectionError, EnvironmentAuthorizationError]),
+const WsExecutionSubscribeThreadRpc = Rpc.make(EXECUTION_WS_METHODS.subscribeThread, {
+  payload: ExecutionSubscribeThreadInput,
+  success: ExecutionThreadStreamItem,
+  error: Schema.Union([ExecutionGetThreadProjectionError, EnvironmentAuthorizationError]),
   stream: true,
 });
 
-const WsOrchestrationV2SubscribeCommandOutputRpc = Rpc.make(
-  ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput,
-  {
-    payload: OrchestrationV2RpcSchemas.subscribeCommandOutput.input,
-    success: OrchestrationV2RpcSchemas.subscribeCommandOutput.output,
-    error: Schema.Union([OrchestrationV2CommandOutputError, EnvironmentAuthorizationError]),
-    stream: true,
-  },
-);
+const WsExecutionSubscribeCommandOutputRpc = Rpc.make(EXECUTION_WS_METHODS.subscribeCommandOutput, {
+  payload: ExecutionSubscribeCommandOutputInput,
+  success: ExecutionCommandOutputFrame,
+  error: Schema.Union([ExecutionCommandOutputError, EnvironmentAuthorizationError]),
+  stream: true,
+});
 
 export const executionRpcs = [
-  WsOrchestrationV2DispatchCommandRpc,
-  WsOrchestrationV2GetTurnItemRpc,
-  WsOrchestrationV2GetTurnDiffRpc,
-  WsOrchestrationV2GetArchivedShellSnapshotRpc,
-  WsOrchestrationV2GetThreadFamilyRpc,
-  WsOrchestrationV2GetOlderSettledThreadsRpc,
-  WsOrchestrationV2LaunchThreadRpc,
-  WsOrchestrationV2SubscribeShellRpc,
-  WsOrchestrationV2SubscribeThreadRpc,
-  WsOrchestrationV2SubscribeCommandOutputRpc,
+  WsExecutionDispatchCommandRpc,
+  WsExecutionGetTurnItemRpc,
+  WsExecutionGetTurnDiffRpc,
+  WsExecutionGetArchivedShellSnapshotRpc,
+  WsExecutionGetThreadFamilyRpc,
+  WsExecutionGetOlderSettledThreadsRpc,
+  WsExecutionLaunchThreadRpc,
+  WsExecutionSubscribeShellRpc,
+  WsExecutionSubscribeThreadRpc,
+  WsExecutionSubscribeCommandOutputRpc,
 ] as const;

@@ -1,5 +1,5 @@
 import { EventId, NodeId, RuntimeRequestId, BotId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
+import type { ExecutionRuntimeRequest } from "@exodus/contracts/execution";
 import {
   ProjectionCursor,
   type DomainProjectionSnapshot,
@@ -54,7 +54,7 @@ it("replaces projection state and rejects deltas at or before the snapshot curso
 });
 
 it("selects expired approvals from the authoritative request statuses", () => {
-  const expired: OrchestrationV2RuntimeRequest = {
+  const expired: ExecutionRuntimeRequest = {
     id: RuntimeRequestId.make("request:lost"),
     nodeId: NodeId.make("node:lost"),
     providerTurnId: null,

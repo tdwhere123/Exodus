@@ -14,7 +14,7 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
@@ -87,7 +87,7 @@ it("keeps an unready domain queue unknown despite a cached thread", () => {
     target: MAIN_TARGET,
     thread: {
       thread: { id: ThreadId.make("old-thread") },
-    } as unknown as OrchestrationV2ThreadProjection,
+    } as unknown as ExecutionThreadProjection,
     queueRuns: null,
     resourceWait: null,
   });
@@ -141,7 +141,7 @@ describe("Composer text entry and projected queue state", () => {
         ],
         providerTurns: [],
         visibleTurnItems: [],
-      } as unknown as OrchestrationV2ThreadProjection),
+      } as unknown as ExecutionThreadProjection),
     };
     expect(deriveComposerContextUsage(id, state)).toEqual({ usedTokens: 0, limitTokens: 1000 });
     expect(deriveComposerContextUsage(ThreadId.make("different"), state)).toBeNull();
@@ -168,7 +168,7 @@ describe("Composer text entry and projected queue state", () => {
               },
             },
           ],
-        } as unknown as OrchestrationV2ThreadProjection),
+        } as unknown as ExecutionThreadProjection),
       });
     expect(compacted(125)).toEqual({ usedTokens: 125, limitTokens: 1000 });
     expect(compacted()).toEqual({ usedTokens: null, limitTokens: 1000 });
@@ -367,7 +367,7 @@ describe("Composer text entry and projected queue state", () => {
       providerThreads: [],
       providerSessions: [],
       runtimeRequests: [{ status: "pending", kind: "user_input" }],
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
 
     const live = {
       ...EMPTY_ENVIRONMENT_THREAD_STATE,
@@ -401,7 +401,7 @@ describe("Composer text entry and projected queue state", () => {
       thread: {
         ...fakeThread,
         messages: [{ id: MessageId.make("msg-r1"), role: "user", text: "/compact" }],
-      } as unknown as OrchestrationV2ThreadProjection,
+      } as unknown as ExecutionThreadProjection,
       resourceWait: null,
     });
     expect(compacting.queueState.activeRun?.canSteer).toBe(false);
@@ -455,7 +455,7 @@ describe("Composer text entry and projected queue state", () => {
           providerThreads: [],
           providerSessions: [],
           runtimeRequests: [],
-        } as unknown as OrchestrationV2ThreadProjection,
+        } as unknown as ExecutionThreadProjection,
         resourceWait: null,
       });
 
@@ -625,7 +625,7 @@ describe("Composer text entry and projected queue state", () => {
         providerThreads: [],
         providerSessions: [],
         runtimeRequests: [],
-      } as unknown as OrchestrationV2ThreadProjection;
+      } as unknown as ExecutionThreadProjection;
       const { queueState } = deriveConversationQueueStateFromThread({
         target,
         thread,
@@ -665,7 +665,7 @@ describe("Composer text entry and projected queue state", () => {
       providerThreads: [],
       providerSessions: [],
       runtimeRequests: [],
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
     const input = { target: ROOM_TARGET, threadId, resourceWait: null };
     const unknown = projectConversationQueue({ ...input, thread: queued, queueRuns: null });
     expect(unknown.threadLoadState.status).toBe("loading");

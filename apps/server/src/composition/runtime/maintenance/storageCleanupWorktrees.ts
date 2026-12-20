@@ -1,8 +1,8 @@
 import { GitCommandError, type TerminalSummary } from "@exodus/contracts/workspace";
 import {
-  OrchestrationV2AppThreadJson,
-  OrchestrationV2ProviderSessionJson,
-  type OrchestrationV2ThreadShell,
+  ExecutionAppThreadJson,
+  ExecutionProviderSessionJson,
+  type ExecutionThreadShell,
 } from "@exodus/contracts/execution";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -52,10 +52,10 @@ import {
 import type { makeStorageCleanupWorktreeInspect } from "./storageCleanupWorktreeInspect.ts";
 
 const decodeCleanupThread = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2AppThreadJson),
+  Schema.fromJsonString(ExecutionAppThreadJson),
 );
 const decodeCleanupSession = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2ProviderSessionJson),
+  Schema.fromJsonString(ExecutionProviderSessionJson),
 );
 type ProjectRoot = { readonly workspaceRoot: string };
 type Inspect = ReturnType<typeof makeStorageCleanupWorktreeInspect<never>>;
@@ -81,7 +81,7 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
   readonly readThreads: () => Effect.Effect<
     {
       readonly projects: ReadonlyArray<{ readonly id: string } & ProjectRoot>;
-      readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
+      readonly threads: ReadonlyArray<ExecutionThreadShell>;
     },
     ReadE
   >;

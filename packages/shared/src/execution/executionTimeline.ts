@@ -1,18 +1,18 @@
 import type {
-  OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
-  OrchestrationV2UserMessageInputIntent,
+  ExecutionRun,
+  ExecutionRunAttempt,
+  ExecutionSubagent,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
+  ExecutionUserMessageInputIntent,
 } from "@exodus/contracts/execution";
 import * as Equal from "effect/Equal";
 
 /** A task owns its lifecycle. Only patch existing local rows, never create an
  * unloaded history item or change an inherited copy in a different thread. */
 export function projectDelegatedTask(
-  projection: Pick<OrchestrationV2ThreadProjection, "nodes" | "turnItems" | "visibleTurnItems">,
-  task: OrchestrationV2Subagent,
+  projection: Pick<ExecutionThreadProjection, "nodes" | "turnItems" | "visibleTurnItems">,
+  task: ExecutionSubagent,
 ) {
   let { nodes, turnItems, visibleTurnItems } = projection;
   const { status, completedAt, result, updatedAt } = task;
@@ -57,13 +57,13 @@ export function projectDelegatedTask(
   return { nodes, turnItems, visibleTurnItems };
 }
 
-type TimelineRun = Pick<OrchestrationV2Run, "id" | "status">;
-type TimelineRunAttempt = Pick<OrchestrationV2RunAttempt, "runId" | "rootNodeId" | "status">;
-type TimelineTurnItem = Pick<OrchestrationV2TurnItem, "type" | "runId" | "nodeId"> & {
-  readonly inputIntent?: OrchestrationV2UserMessageInputIntent;
+type TimelineRun = Pick<ExecutionRun, "id" | "status">;
+type TimelineRunAttempt = Pick<ExecutionRunAttempt, "runId" | "rootNodeId" | "status">;
+type TimelineTurnItem = Pick<ExecutionTurnItem, "type" | "runId" | "nodeId"> & {
+  readonly inputIntent?: ExecutionUserMessageInputIntent;
 };
 
-function isOrchestrationV2SupersededInterrupt(input: {
+function isExecutionSupersededInterrupt(input: {
   readonly item: TimelineTurnItem;
   readonly attempts: ReadonlyArray<TimelineRunAttempt>;
   readonly items: ReadonlyArray<TimelineTurnItem>;
@@ -90,7 +90,7 @@ function isOrchestrationV2SupersededInterrupt(input: {
   return !hasMatchingRequest;
 }
 
-export function isOrchestrationV2TurnItemVisible(input: {
+export function isExecutionTurnItemVisible(input: {
   readonly item: TimelineTurnItem;
   readonly runs: ReadonlyArray<TimelineRun>;
   readonly attempts: ReadonlyArray<TimelineRunAttempt>;
@@ -117,14 +117,14 @@ export function isOrchestrationV2TurnItemVisible(input: {
     return false;
   }
 
-  return !isOrchestrationV2SupersededInterrupt({
+  return !isExecutionSupersededInterrupt({
     item,
     attempts: input.attempts,
     items: input.items,
   });
 }
 
-export function createOrchestrationV2TurnItemVisibility(input: {
+export function createExecutionTurnItemVisibility(input: {
   readonly runs: ReadonlyArray<TimelineRun>;
   readonly attempts: ReadonlyArray<TimelineRunAttempt>;
   readonly items: ReadonlyArray<TimelineTurnItem>;

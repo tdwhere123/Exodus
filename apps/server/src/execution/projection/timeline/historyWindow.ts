@@ -1,7 +1,7 @@
 import type { MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2ThreadHistoryPage,
+  ExecutionConversationMessage,
+  ExecutionThreadHistoryPage,
 } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
@@ -291,7 +291,7 @@ ON item.thread_id = json_extract(wanted.value, '$.threadId')
     throughEntryId?: string,
     conversationOnly?: boolean,
     workMode?: "deferred" | "work",
-  ): Effect.Effect<OrchestrationV2ThreadHistoryPage, ProjectionStoreV2Error> =>
+  ): Effect.Effect<ExecutionThreadHistoryPage, ProjectionStoreV2Error> =>
     sql
       .withTransaction(
         Effect.gen(function* () {
@@ -495,7 +495,7 @@ ON item.thread_id = json_extract(wanted.value, '$.threadId')
 
   const getMessagesById = Effect.fn("ProjectionStore.getMessagesById")(
     function* (threadId: ThreadId, messageIds: ReadonlyArray<MessageId>) {
-      if (messageIds.length === 0) return new Map<MessageId, OrchestrationV2ConversationMessage>();
+      if (messageIds.length === 0) return new Map<MessageId, ExecutionConversationMessage>();
       const rows = yield* sql<PayloadRow>`
         SELECT message.payload_json
         FROM json_each(${encodeIdList([...new Set(messageIds)])}) AS requested

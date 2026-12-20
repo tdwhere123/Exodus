@@ -10,8 +10,8 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ProviderCapabilities,
-  OrchestrationV2ThreadProjection,
+  ExecutionProviderCapabilities,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 
@@ -32,17 +32,17 @@ const userMessageId = MessageId.make("command-policy-user-message");
 const activeInstanceId = ProviderInstanceId.make("command-policy-instance");
 const otherInstanceId = ProviderInstanceId.make("command-policy-other-instance");
 
-const baseCapabilities: OrchestrationV2ProviderCapabilities = CodexProviderCapabilitiesV2;
+const baseCapabilities: ExecutionProviderCapabilities = CodexProviderCapabilitiesV2;
 
 function capabilities(
-  override: (current: OrchestrationV2ProviderCapabilities) => OrchestrationV2ProviderCapabilities,
-): OrchestrationV2ProviderCapabilities {
+  override: (current: ExecutionProviderCapabilities) => ExecutionProviderCapabilities,
+): ExecutionProviderCapabilities {
   return override(baseCapabilities);
 }
 
 function dispatchProjection(
-  sessionCapabilities?: OrchestrationV2ProviderCapabilities,
-): OrchestrationV2ThreadProjection {
+  sessionCapabilities?: ExecutionProviderCapabilities,
+): ExecutionThreadProjection {
   const providerThreadId = ProviderThreadId.make("command-policy-provider-thread");
   const providerSessionId = ProviderSessionId.make("command-policy-provider-session");
   return {
@@ -70,7 +70,7 @@ function dispatchProjection(
       sessionCapabilities === undefined
         ? []
         : [{ runAttemptId: activeAttemptId, status: "running" }],
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
 }
 
 it("resolves automatic message delivery from authoritative provider capabilities", () => {
@@ -153,7 +153,7 @@ it.each([
   const projection = {
     ...dispatchProjection(baseCapabilities),
     providerTurns,
-  } as unknown as OrchestrationV2ThreadProjection;
+  } as unknown as ExecutionThreadProjection;
   assert.deepEqual(
     CommandPolicy.resolveMessageDispatchIntent(projection, { type: "start_immediately" }, "auto"),
     { type: "queue_after_active" },
@@ -329,7 +329,7 @@ it.each(["/compact", " /compact keep details", " /LOGOUT "])(
     const maintenance = {
       ...projection,
       messages: [{ id: userMessageId, text, attachments: [] }],
-    } as unknown as OrchestrationV2ThreadProjection;
+    } as unknown as ExecutionThreadProjection;
     for (const deliveryIntent of ["auto", "steer"] as const) {
       assert.deepEqual(
         CommandPolicy.resolveMessageDispatchIntent(
@@ -450,7 +450,7 @@ layer("CommandPolicyV2", (it) => {
     },
   ] satisfies ReadonlyArray<{
     provider: string;
-    capabilities: OrchestrationV2ProviderCapabilities;
+    capabilities: ExecutionProviderCapabilities;
     hasNativeTurnBoundary: boolean;
     busyStrategy: CommandPolicy.ForkExecutionPolicyV2;
   }>)(

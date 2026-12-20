@@ -13,10 +13,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ThreadProjection,
-} from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent, ExecutionThreadProjection } from "@exodus/contracts/execution";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -45,7 +42,7 @@ const instanceId = ProviderInstanceId.make("pi");
 const providerThreadId = ProviderThreadId.make("provider-thread");
 const modelSelection = { instanceId, model: "pi-default" };
 
-const eventLayer = (events: Stream.Stream<OrchestrationV2DomainEvent>) =>
+const eventLayer = (events: Stream.Stream<ExecutionDomainEvent>) =>
   Layer.mock(EventSink.EventSinkV2)({
     latestSequence: () => Effect.succeed(0),
     stream: () => events.pipe(Stream.map((event) => ({ sequence: 1, commandId: null, event }))),
@@ -214,7 +211,7 @@ describe("IdleCompactionService", () => {
         const selectedInstance = ProviderInstanceId.make("instance" in test ? test.instance : "pi");
         const driver = ProviderDriverKind.make("driver" in test ? test.driver : "pi");
         const base = records({ cacheExpiresInMs: 2 * MINUTE_MS });
-        const data: OrchestrationV2ThreadProjection = {
+        const data: ExecutionThreadProjection = {
           ...base,
           thread: {
             ...base.thread,
@@ -317,7 +314,7 @@ describe("IdleCompactionService", () => {
       Effect.gen(function* () {
         yield* TestClock.setTime(NOW_MS);
         const base = records({ promptCacheTtlMs: null, cacheExpiresInMs: 2 * MINUTE_MS });
-        const data: OrchestrationV2ThreadProjection = {
+        const data: ExecutionThreadProjection = {
           ...base,
           attempts: [],
           nodes: [],
@@ -402,7 +399,7 @@ describe("IdleCompactionService", () => {
         status: "cancelled" as const,
         startedAt: null,
       };
-      const data: OrchestrationV2ThreadProjection = {
+      const data: ExecutionThreadProjection = {
         ...base,
         runs: [earlierRun, laterRun, cancelledRun],
         messages: [
@@ -480,7 +477,7 @@ describe("IdleCompactionService", () => {
       contextHandoffs: [],
       visibleTurnItems: [],
       updatedAt: at(),
-    }) as OrchestrationV2ThreadProjection;
+    }) as ExecutionThreadProjection;
 
   const splitWallClock = (baseClock: Clock.Clock, wallOffsetMs: { current: number }) =>
     Clock.Clock.of({
@@ -499,7 +496,7 @@ describe("IdleCompactionService", () => {
     });
 
   const compactOnDue = (
-    box: { current: OrchestrationV2ThreadProjection },
+    box: { current: ExecutionThreadProjection },
     compact: (run: RunId) => void,
     wallOffsetMs: { current: number },
   ) =>

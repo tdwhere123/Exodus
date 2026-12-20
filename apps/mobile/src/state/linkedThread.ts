@@ -4,7 +4,7 @@ import {
   type LinkedThreadTarget,
 } from "@exodus/client-runtime/host/connection";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
+import type { ExecutionSubagent } from "@exodus/contracts/execution";
 import { useState } from "react";
 
 import { connectPairingUrl, reachesEnvironment } from "../connection/onboarding";
@@ -21,7 +21,7 @@ import { useAtomCommand } from "./use-atom-command";
  */
 export function useLinkedThreadReach(
   environmentId: EnvironmentId,
-  subagents: ReadonlyArray<Pick<OrchestrationV2Subagent, "childThreadId" | "remoteChild">>,
+  subagents: ReadonlyArray<Pick<ExecutionSubagent, "childThreadId" | "remoteChild">>,
 ) {
   const { presentationById } = useEnvironments();
   const ownConnection = (id: EnvironmentId) => {

@@ -1,11 +1,11 @@
 import type { MessageId, ThreadId, NodeId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2DelegatedCompletionCohort,
-  OrchestrationV2DelegatedCompletionDelivery,
-  OrchestrationV2Run,
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadProjection,
+  ExecutionConversationMessage,
+  ExecutionDelegatedCompletionCohort,
+  ExecutionDelegatedCompletionDelivery,
+  ExecutionRun,
+  ExecutionSubagent,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import type * as DateTime from "effect/DateTime";
@@ -22,12 +22,12 @@ import { completionCohortsForMessage } from "./delegatedWakeOwnership.ts";
 
 const DELEGATED_RESULT_INLINE_BYTES = 16_000;
 
-export const runHasLiveTurn = (run: OrchestrationV2Run): boolean =>
+export const runHasLiveTurn = (run: ExecutionRun): boolean =>
   run.status !== "waiting" && isActiveRun(run);
 
 export function delegatedCompletionWakeDetail(
   taskIds: ReadonlyArray<string>,
-  tasks: ReadonlyArray<OrchestrationV2Subagent>,
+  tasks: ReadonlyArray<ExecutionSubagent>,
 ): string {
   let remainingBytes = DELEGATED_RESULT_INLINE_BYTES;
   return taskIds
@@ -52,30 +52,30 @@ export function delegatedCompletionWakeDetail(
     .join("\n\n");
 }
 
-export function isSettledCompletionDelivery(task: OrchestrationV2Subagent): boolean {
+export function isSettledCompletionDelivery(task: ExecutionSubagent): boolean {
   const state = task.completionDelivery?.state;
   return state === "acknowledged" || state === "delivered" || state === "disposed";
 }
 
-function skipCompletionDelivery(task: OrchestrationV2Subagent) {
+function skipCompletionDelivery(task: ExecutionSubagent) {
   return { task, parentRun: undefined, message: undefined, offer: false };
 }
 
 export function withCompletionState(
-  task: OrchestrationV2Subagent,
+  task: ExecutionSubagent,
   state: "pending" | "claimed" | "delivered" | "disposed",
   updatedAt = task.updatedAt,
-): OrchestrationV2Subagent {
+): ExecutionSubagent {
   return { ...task, completionDelivery: { state, observedByRunId: null }, updatedAt };
 }
 
-function discardCompletion(task: OrchestrationV2Subagent) {
+function discardCompletion(task: ExecutionSubagent) {
   return skipCompletionDelivery(withCompletionState(task, "disposed"));
 }
 
 export function deliveryTargets(
-  projection: Pick<OrchestrationV2ThreadProjection, "messages" | "runs">,
-  delivery: OrchestrationV2DelegatedCompletionDelivery | null | undefined,
+  projection: Pick<ExecutionThreadProjection, "messages" | "runs">,
+  delivery: ExecutionDelegatedCompletionDelivery | null | undefined,
 ) {
   if (delivery == null) return { message: undefined, run: undefined };
   const message = projection.messages.find((candidate) => candidate.id === delivery.messageId);
@@ -86,11 +86,11 @@ export function deliveryTargets(
 }
 
 export function updatedWakeMessage(
-  message: OrchestrationV2ConversationMessage,
-  delegatedCompletion: NonNullable<OrchestrationV2ConversationMessage["delegatedCompletion"]>,
-  tasks: ReadonlyArray<OrchestrationV2Subagent>,
+  message: ExecutionConversationMessage,
+  delegatedCompletion: NonNullable<ExecutionConversationMessage["delegatedCompletion"]>,
+  tasks: ReadonlyArray<ExecutionSubagent>,
   updatedAt: DateTime.Utc,
-): OrchestrationV2ConversationMessage {
+): ExecutionConversationMessage {
   return {
     ...message,
     text: delegatedCompletionWakeDetail(delegatedCompletion.taskIds, tasks),
@@ -102,10 +102,10 @@ export function updatedWakeMessage(
 // Losing access to one target must not discard siblings or replay the denied
 // task on restart. Only closure of the origin retires the whole cohort.
 export function dismissWorkerCompletion(
-  cohort: OrchestrationV2DelegatedCompletionCohort | undefined,
+  cohort: ExecutionDelegatedCompletionCohort | undefined,
   taskId: NodeId,
   closed: boolean,
-): OrchestrationV2DelegatedCompletionCohort {
+): ExecutionDelegatedCompletionCohort {
   return {
     disposition: closed ? "disposed" : "open",
     nextGeneration: cohort?.nextGeneration ?? 1,
@@ -115,7 +115,7 @@ export function dismissWorkerCompletion(
 }
 
 export function shareableWorkerDelivery(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
+  projection: Pick<ExecutionThreadProjection, "runs" | "messages">,
 ) {
   return projection.runs.find((run) => {
     const delivery = run.delegatedCompletion?.delivery;
@@ -147,10 +147,10 @@ export function allocateDeliveryMessage(
 }
 
 export function contributingTaskIds(
-  runs: ReadonlyArray<OrchestrationV2Run>,
+  runs: ReadonlyArray<ExecutionRun>,
   messageId: MessageId,
-  taskIds: OrchestrationV2DelegatedCompletionDelivery["taskIds"],
-): OrchestrationV2DelegatedCompletionDelivery["taskIds"] {
+  taskIds: ExecutionDelegatedCompletionDelivery["taskIds"],
+): ExecutionDelegatedCompletionDelivery["taskIds"] {
   return [
     ...new Set([
       ...completionCohortsForMessage(runs, messageId).flatMap((owner) => owner.delivery.taskIds),
@@ -159,7 +159,7 @@ export function contributingTaskIds(
   ];
 }
 
-function selectCompletionDelivery(cohort: OrchestrationV2DelegatedCompletionCohort | undefined) {
+function selectCompletionDelivery(cohort: ExecutionDelegatedCompletionCohort | undefined) {
   const owned = cohort?.delivery ?? null;
   const generation = owned?.generation ?? cohort?.nextGeneration ?? 1;
   return { owned, generation, delivery: owned };
@@ -169,14 +169,14 @@ export const makeCompletionWakePlan = (
   idAllocator: IdAllocatorV2["Service"],
   projectionStore: ProjectionStoreV2["Service"],
 ) =>
-  Effect.fn("orchestrationV2.planDelegatedCompletionDelivery")(function* (input: {
+  Effect.fn("execution.planDelegatedCompletionDelivery")(function* (input: {
     readonly parentProjection: Pick<
-      OrchestrationV2ThreadProjection,
+      ExecutionThreadProjection,
       "thread" | "messages" | "runs" | "subagents"
     >;
-    readonly parentRun: OrchestrationV2Run | undefined;
-    readonly task: OrchestrationV2Subagent;
-    readonly updatedTask: OrchestrationV2Subagent;
+    readonly parentRun: ExecutionRun | undefined;
+    readonly task: ExecutionSubagent;
+    readonly updatedTask: ExecutionSubagent;
     readonly now: DateTime.Utc;
   }) {
     // Product Worker completion is owned by WorkAttempt and the persistent Run cohort.
@@ -200,8 +200,8 @@ export const makeCompletionWakePlan = (
       return skipCompletionDelivery(input.updatedTask);
 
     const claimed = (
-      nextCohort: OrchestrationV2DelegatedCompletionCohort,
-      message: OrchestrationV2ConversationMessage | undefined,
+      nextCohort: ExecutionDelegatedCompletionCohort,
+      message: ExecutionConversationMessage | undefined,
       offer: boolean,
     ) => ({
       task: withCompletionState(input.updatedTask, "claimed"),

@@ -17,10 +17,10 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type {
   ModelSelection,
-  OrchestrationV2ProviderCapabilities,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ProviderSession,
-  OrchestrationV2ProviderThread,
+  ExecutionProviderCapabilities,
+  ExecutionThreadProjection,
+  ExecutionProviderSession,
+  ExecutionProviderThread,
 } from "@exodus/contracts/execution";
 import {
   CodexProviderCapabilitiesV2,
@@ -58,11 +58,11 @@ const seedSelection = {
   instanceId: providerInstanceId,
   model: "seed-model",
 } satisfies ModelSelection;
-const modelSwitches = (projection: OrchestrationV2ThreadProjection) =>
+const modelSwitches = (projection: ExecutionThreadProjection) =>
   projection.turnItems.flatMap((item) =>
     item.type === "user_message" && item.modelSwitch !== undefined ? [item.modelSwitch] : [],
   );
-const exclusiveCapabilities: OrchestrationV2ProviderCapabilities = {
+const exclusiveCapabilities: ExecutionProviderCapabilities = {
   ...CodexProviderCapabilitiesV2,
   sessions: {
     ...CodexProviderCapabilitiesV2.sessions,
@@ -87,7 +87,7 @@ interface RestartAdapterState {
 
 function makeRestartAdapter(
   state: Ref.Ref<RestartAdapterState>,
-  sessionCapabilities: OrchestrationV2ProviderCapabilities = CodexProviderCapabilitiesV2,
+  sessionCapabilities: ExecutionProviderCapabilities = CodexProviderCapabilitiesV2,
   providerInstanceId = initialSelection.instanceId,
   handoffCallId?: string,
 ): ProviderRuntimeEntry {
@@ -134,7 +134,7 @@ function makeRestartAdapter(
 
         const events = yield* Queue.unbounded<RuntimeSessionEvent>();
         const now = yield* DateTime.now;
-        const providerSession: OrchestrationV2ProviderSession = {
+        const providerSession: ExecutionProviderSession = {
           id: sessionInput.providerSessionId,
           driver,
           providerInstanceId,
@@ -182,7 +182,7 @@ function makeRestartAdapter(
                 forkedFrom: null,
                 createdAt,
                 updatedAt: createdAt,
-              } satisfies OrchestrationV2ProviderThread;
+              } satisfies ExecutionProviderThread;
             }),
           resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
           startTurn: (input) =>
@@ -687,7 +687,7 @@ it.live(
         assert.isDefined(liveSession);
 
         const deadAt = yield* DateTime.now;
-        const deadSession: OrchestrationV2ProviderSession = {
+        const deadSession: ExecutionProviderSession = {
           id: ProviderSessionId.make(`session:${name}:dead`),
           driver,
           providerInstanceId,

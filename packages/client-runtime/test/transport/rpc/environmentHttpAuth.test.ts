@@ -6,11 +6,11 @@ import {
 } from "@exodus/contracts/host";
 import type { AuthSessionState } from "@exodus/contracts/access";
 import {
-  OrchestrationV2ThreadDetailSnapshot,
-  OrchestrationV2ThreadBoundedSnapshot,
-  OrchestrationV2ThreadTranscript,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ThreadHistoryPage,
+  ExecutionThreadDetailSnapshot,
+  ExecutionThreadBoundedSnapshot,
+  ExecutionThreadTranscript,
+  type ExecutionShellSnapshot,
+  type ExecutionThreadHistoryPage,
 } from "@exodus/contracts/execution";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -45,10 +45,10 @@ import { fetchEnvironmentThreadTranscript } from "../../../src/execution/project
 import { fetchEnvironmentBoundedThreadSnapshot } from "../../../src/execution/projection/thread/boundedThreadSnapshotHttp.ts";
 import * as BoundedThreadSnapshotHttp from "../../../src/execution/projection/thread/boundedThreadSnapshotHttp.ts";
 import { fetchEnvironmentThreadHistoryPage } from "../../../src/execution/projection/threadHistoryHttp.ts";
-import { v2Projection } from "../../testkit/orchestrationV2TestFixtures.ts";
+import { v2Projection } from "../../testkit/executionTestFixtures.ts";
 
-const encodeBoundedSnapshot = Schema.encodeSync(OrchestrationV2ThreadBoundedSnapshot);
-const encodeThreadTranscript = Schema.encodeSync(OrchestrationV2ThreadTranscript);
+const encodeBoundedSnapshot = Schema.encodeSync(ExecutionThreadBoundedSnapshot);
+const encodeThreadTranscript = Schema.encodeSync(ExecutionThreadTranscript);
 
 const TARGET = new RelayConnectionTarget({
   environmentId: EnvironmentId.make("environment-1"),
@@ -88,29 +88,29 @@ const SHELL = {
   snapshotSequence: 1,
   projects: [],
   threads: [],
-} satisfies OrchestrationV2ShellSnapshot;
+} satisfies ExecutionShellSnapshot;
 const THREAD = {
   snapshotSequence: 2,
   projection: v2Projection,
-} satisfies OrchestrationV2ThreadDetailSnapshot;
+} satisfies ExecutionThreadDetailSnapshot;
 const TRANSCRIPT = {
   threadId: v2Projection.thread.id,
   title: v2Projection.thread.title,
   updatedAt: v2Projection.updatedAt,
   items: v2Projection.visibleTurnItems,
-} satisfies OrchestrationV2ThreadTranscript;
+} satisfies ExecutionThreadTranscript;
 const BOUNDED_THREAD = {
   ...THREAD,
   historyCursor: "older-page",
   hasMoreHistory: true,
   latestLocalTurnOrdinal: 3,
-} satisfies OrchestrationV2ThreadBoundedSnapshot;
+} satisfies ExecutionThreadBoundedSnapshot;
 const THREAD_HISTORY = {
   snapshotSequence: 2,
   items: [],
   nextCursor: null,
   hasMoreHistory: false,
-} satisfies OrchestrationV2ThreadHistoryPage;
+} satisfies ExecutionThreadHistoryPage;
 
 function credentialRejectedResponse(reason = "invalid_credential") {
   return Response.json(

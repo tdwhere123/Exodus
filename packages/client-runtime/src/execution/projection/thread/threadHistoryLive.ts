@@ -1,14 +1,14 @@
 import {
-  isOrchestrationV2WorkActive,
-  ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2ThreadDetailSnapshot,
-  type OrchestrationV2ThreadProjection,
+  isExecutionWorkActive,
+  EXECUTION_WS_METHODS,
+  type ExecutionThreadDetailSnapshot,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type {
   EnvironmentId as EnvironmentIdType,
   ThreadId as ThreadIdType,
 } from "@exodus/contracts/protocol/identity";
-import { pendingBackgroundTurnItems } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+import { pendingBackgroundTurnItems } from "@exodus/shared/executionPendingBackgroundWork";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -61,9 +61,9 @@ export interface ThreadHistoryLiveContext {
   readonly patchHistoryMeta: (
     patch: (history: ThreadHistoryMeta) => ThreadHistoryMeta,
   ) => Effect.Effect<void>;
-  readonly setThread: (thread: OrchestrationV2ThreadProjection) => Effect.Effect<unknown>;
-  readonly queuePersist: (snapshot: OrchestrationV2ThreadDetailSnapshot) => Effect.Effect<unknown>;
-  readonly getQueuedSnapshot: () => OrchestrationV2ThreadDetailSnapshot | undefined;
+  readonly setThread: (thread: ExecutionThreadProjection) => Effect.Effect<unknown>;
+  readonly queuePersist: (snapshot: ExecutionThreadDetailSnapshot) => Effect.Effect<unknown>;
+  readonly getQueuedSnapshot: () => ExecutionThreadDetailSnapshot | undefined;
 }
 
 export function makeThreadHistoryLoaders(ctx: ThreadHistoryLiveContext) {
@@ -254,7 +254,7 @@ export function makeThreadHistoryLoaders(ctx: ThreadHistoryLiveContext) {
       const fetched = yield* Effect.forEach(
         pending,
         (item) =>
-          request(ORCHESTRATION_V2_WS_METHODS.getTurnItem, { threadId, itemId: item.id }).pipe(
+          request(EXECUTION_WS_METHODS.getTurnItem, { threadId, itemId: item.id }).pipe(
             Effect.timeout("10 seconds"),
             Effect.map((result) => result.item),
             Effect.orElseSucceed(() => null),
@@ -263,7 +263,7 @@ export function makeThreadHistoryLoaders(ctx: ThreadHistoryLiveContext) {
       );
       const settled = new Map(
         fetched.flatMap((item) =>
-          item === null || isOrchestrationV2WorkActive(item.status) ? [] : [[item.id, item]],
+          item === null || isExecutionWorkActive(item.status) ? [] : [[item.id, item]],
         ),
       );
       yield* applyLock.withPermits(1)(
@@ -283,7 +283,7 @@ export function makeThreadHistoryLoaders(ctx: ThreadHistoryLiveContext) {
           // expanded live state never saves it, whatever the lookup returned.
           const latestItems = new Map(settled);
           for (const item of thread.turnItems) {
-            if (queried.has(item.id) && !isOrchestrationV2WorkActive(item.status)) {
+            if (queried.has(item.id) && !isExecutionWorkActive(item.status)) {
               latestItems.set(item.id, item);
             }
           }

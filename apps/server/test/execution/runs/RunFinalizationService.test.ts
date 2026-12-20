@@ -13,7 +13,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import type { ExecutionThreadShell } from "@exodus/contracts/execution";
 import type { Project } from "@exodus/contracts/workspace";
 import type { RepositoryIdentity } from "@exodus/contracts/host";
 import * as Deferred from "effect/Deferred";
@@ -225,7 +225,7 @@ it.effect.each(
               id: threadId,
               branch: scenario.branch,
               activeRunId: scenario.activeRun === null ? null : RunId.make(scenario.activeRun),
-            } as OrchestrationV2ThreadShell),
+            } as ExecutionThreadShell),
         }),
       ),
     ),
@@ -267,7 +267,7 @@ it.effect("returns from the post-turn refresh without waiting for the PR lookup"
               id: threadId,
               branch: "feature",
               activeRunId: null,
-            } as OrchestrationV2ThreadShell),
+            } as ExecutionThreadShell),
         }),
       ),
     ),
@@ -323,7 +323,7 @@ it.effect("replaces a still-running PR lookup when a newer turn finishes", () =>
               id: threadId,
               branch: "feature",
               activeRunId: null,
-            } as OrchestrationV2ThreadShell),
+            } as ExecutionThreadShell),
         }),
       ),
     ),
@@ -380,7 +380,7 @@ const layerIdentityRefresh = <R>(
               projectId: identityProjectId,
               branch: "main",
               activeRunId: null,
-            } as OrchestrationV2ThreadShell),
+            } as ExecutionThreadShell),
         }),
         Layer.mock(ProjectService.ProjectService)({
           getById: () => Effect.succeedSome({ id: identityProjectId, workspaceRoot } as Project),
@@ -533,7 +533,7 @@ it.effect(
                   projectId: scratchProjectId,
                   branch: "feature",
                   activeRunId: null,
-                } as OrchestrationV2ThreadShell),
+                } as ExecutionThreadShell),
             }),
           ),
         ),

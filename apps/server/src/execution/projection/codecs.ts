@@ -1,19 +1,19 @@
 import {
-  OrchestrationV2AppThreadJson as OrchestrationV2AppThreadJsonSchema,
-  OrchestrationV2CheckpointJson as OrchestrationV2CheckpointJsonSchema,
-  OrchestrationV2CheckpointScopeJson as OrchestrationV2CheckpointScopeJsonSchema,
-  OrchestrationV2ContextHandoffJson as OrchestrationV2ContextHandoffJsonSchema,
-  OrchestrationV2ContextTransferJson as OrchestrationV2ContextTransferJsonSchema,
-  OrchestrationV2ConversationMessageJson as OrchestrationV2ConversationMessageJsonSchema,
-  OrchestrationV2ExecutionNodeJson as OrchestrationV2ExecutionNodeJsonSchema,
-  OrchestrationV2ProviderSessionJson as OrchestrationV2ProviderSessionJsonSchema,
-  OrchestrationV2ProviderThreadJson as OrchestrationV2ProviderThreadJsonSchema,
-  OrchestrationV2ProviderTurnJson as OrchestrationV2ProviderTurnJsonSchema,
-  OrchestrationV2RunAttemptJson as OrchestrationV2RunAttemptJsonSchema,
-  OrchestrationV2RunJson as OrchestrationV2RunJsonSchema,
-  OrchestrationV2RuntimeRequestJson as OrchestrationV2RuntimeRequestJsonSchema,
-  OrchestrationV2SubagentJson as OrchestrationV2SubagentJsonSchema,
-  OrchestrationV2TurnItemJson as OrchestrationV2TurnItemJsonSchema,
+  ExecutionAppThreadJson as ExecutionAppThreadJsonSchema,
+  ExecutionCheckpointJson as ExecutionCheckpointJsonSchema,
+  ExecutionCheckpointScopeJson as ExecutionCheckpointScopeJsonSchema,
+  ExecutionContextHandoffJson as ExecutionContextHandoffJsonSchema,
+  ExecutionContextTransferJson as ExecutionContextTransferJsonSchema,
+  ExecutionConversationMessageJson as ExecutionConversationMessageJsonSchema,
+  ExecutionNodeJson as ExecutionNodeJsonSchema,
+  ExecutionProviderSessionJson as ExecutionProviderSessionJsonSchema,
+  ExecutionProviderThreadJson as ExecutionProviderThreadJsonSchema,
+  ExecutionProviderTurnJson as ExecutionProviderTurnJsonSchema,
+  ExecutionRunAttemptJson as ExecutionRunAttemptJsonSchema,
+  ExecutionRunJson as ExecutionRunJsonSchema,
+  ExecutionRuntimeRequestJson as ExecutionRuntimeRequestJsonSchema,
+  ExecutionSubagentJson as ExecutionSubagentJsonSchema,
+  ExecutionTurnItemJson as ExecutionTurnItemJsonSchema,
 } from "@exodus/contracts/execution";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
@@ -28,10 +28,10 @@ export type PayloadRow = {
 
 const ProjectionCheckpointContext = Schema.Struct({
   runs: Schema.Array(
-    OrchestrationV2RunJsonSchema.mapFields(({ id, ordinal, status }) => ({ id, ordinal, status })),
+    ExecutionRunJsonSchema.mapFields(({ id, ordinal, status }) => ({ id, ordinal, status })),
   ),
   checkpointScopes: Schema.Array(
-    OrchestrationV2CheckpointScopeJsonSchema.mapFields(({ id, runId, kind, cwd }) => ({
+    ExecutionCheckpointScopeJsonSchema.mapFields(({ id, runId, kind, cwd }) => ({
       id,
       runId,
       kind,
@@ -42,7 +42,7 @@ const ProjectionCheckpointContext = Schema.Struct({
     })),
   ),
   checkpoints: Schema.Array(
-    OrchestrationV2CheckpointJsonSchema.mapFields(
+    ExecutionCheckpointJsonSchema.mapFields(
       ({ id, scopeId, runId, ordinalWithinScope, appRunOrdinal, status, ref }) => ({
         id: Schema.optionalKey(id),
         scopeId,
@@ -59,7 +59,7 @@ export type ProjectionCheckpointContext = typeof ProjectionCheckpointContext.Typ
 export const decodeCheckpointContext = Schema.decodeUnknownEffect(ProjectionCheckpointContext);
 
 const RollbackTargetAttempts = Schema.Array(
-  OrchestrationV2RunAttemptJsonSchema.mapFields(({ id, providerTurnId }) => ({
+  ExecutionRunAttemptJsonSchema.mapFields(({ id, providerTurnId }) => ({
     id,
     providerTurnId,
   })),
@@ -67,7 +67,7 @@ const RollbackTargetAttempts = Schema.Array(
 export type RollbackTargetAttempt = (typeof RollbackTargetAttempts.Type)[number];
 export const decodeRollbackTargetAttempts = Schema.decodeUnknownEffect(RollbackTargetAttempts);
 
-const PullRequestThread = OrchestrationV2AppThreadJsonSchema.mapFields(
+const PullRequestThread = ExecutionAppThreadJsonSchema.mapFields(
   ({
     id,
     projectId,
@@ -112,90 +112,90 @@ export const encodeTimelineSources = Schema.encodeEffect(
 export const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 export const encodeThreadPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2AppThreadJsonSchema),
+  Schema.fromJsonString(ExecutionAppThreadJsonSchema),
 );
 export const encodeThreadUpdatedAt = Schema.encodeEffect(
-  OrchestrationV2AppThreadJsonSchema.fields.updatedAt,
+  ExecutionAppThreadJsonSchema.fields.updatedAt,
 );
 export const encodeRunAttemptPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2RunAttemptJsonSchema),
+  Schema.fromJsonString(ExecutionRunAttemptJsonSchema),
 );
 export const encodeNodePayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2ExecutionNodeJsonSchema),
+  Schema.fromJsonString(ExecutionNodeJsonSchema),
 );
 export const encodeSubagentPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2SubagentJsonSchema),
+  Schema.fromJsonString(ExecutionSubagentJsonSchema),
 );
 export const encodeProviderSessionPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2ProviderSessionJsonSchema),
+  Schema.fromJsonString(ExecutionProviderSessionJsonSchema),
 );
 export const encodeProviderThreadPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2ProviderThreadJsonSchema),
+  Schema.fromJsonString(ExecutionProviderThreadJsonSchema),
 );
 export const encodeProviderTurnPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2ProviderTurnJsonSchema),
+  Schema.fromJsonString(ExecutionProviderTurnJsonSchema),
 );
 export const encodeTurnItemPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2TurnItemJsonSchema),
+  Schema.fromJsonString(ExecutionTurnItemJsonSchema),
 );
 // The codec every *Json payload schema uses for timestamps, so index columns match payload_json.
 export const encodeCheckpointScopePayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2CheckpointScopeJsonSchema),
+  Schema.fromJsonString(ExecutionCheckpointScopeJsonSchema),
 );
 export const encodeCheckpointPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2CheckpointJsonSchema),
+  Schema.fromJsonString(ExecutionCheckpointJsonSchema),
 );
 export const encodeContextHandoffPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2ContextHandoffJsonSchema),
+  Schema.fromJsonString(ExecutionContextHandoffJsonSchema),
 );
 export const encodeContextTransferPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2ContextTransferJsonSchema),
+  Schema.fromJsonString(ExecutionContextTransferJsonSchema),
 );
 
 export const decodeThreadPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2AppThreadJsonSchema),
+  Schema.fromJsonString(ExecutionAppThreadJsonSchema),
 );
 export const decodeRunPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2RunJsonSchema),
+  Schema.fromJsonString(ExecutionRunJsonSchema),
 );
 export const decodeRunAttemptPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2RunAttemptJsonSchema),
+  Schema.fromJsonString(ExecutionRunAttemptJsonSchema),
 );
 export const decodeNodePayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2ExecutionNodeJsonSchema),
+  Schema.fromJsonString(ExecutionNodeJsonSchema),
 );
 export const decodeSubagentPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2SubagentJsonSchema),
+  Schema.fromJsonString(ExecutionSubagentJsonSchema),
 );
 export const decodeProviderSessionPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2ProviderSessionJsonSchema),
+  Schema.fromJsonString(ExecutionProviderSessionJsonSchema),
 );
 export const decodeProviderThreadPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2ProviderThreadJsonSchema),
+  Schema.fromJsonString(ExecutionProviderThreadJsonSchema),
 );
 export const decodeProviderTurnPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2ProviderTurnJsonSchema),
+  Schema.fromJsonString(ExecutionProviderTurnJsonSchema),
 );
 export const decodeRuntimeRequestPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2RuntimeRequestJsonSchema),
+  Schema.fromJsonString(ExecutionRuntimeRequestJsonSchema),
 );
 export const decodeMessagePayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2ConversationMessageJsonSchema),
+  Schema.fromJsonString(ExecutionConversationMessageJsonSchema),
 );
 export const decodeTurnItemPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2TurnItemJsonSchema),
+  Schema.fromJsonString(ExecutionTurnItemJsonSchema),
 );
 export const decodeCheckpointScopePayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2CheckpointScopeJsonSchema),
+  Schema.fromJsonString(ExecutionCheckpointScopeJsonSchema),
 );
 export const decodeCheckpointPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2CheckpointJsonSchema),
+  Schema.fromJsonString(ExecutionCheckpointJsonSchema),
 );
 export const decodeContextHandoffPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2ContextHandoffJsonSchema),
+  Schema.fromJsonString(ExecutionContextHandoffJsonSchema),
 );
 export const decodeContextTransferPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2ContextTransferJsonSchema),
+  Schema.fromJsonString(ExecutionContextTransferJsonSchema),
 );
 
 export function parseEncodedPayload(json: string): Record<string, unknown> {

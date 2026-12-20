@@ -2,21 +2,21 @@ import {
   isDeliveredProviderTurn,
   latestProviderTurnForAttempt,
   type ModelSelection,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Command,
-  type OrchestrationV2ContextHandoff,
-  type OrchestrationV2ContextSourcePoint,
-  type OrchestrationV2ContextTransfer,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionAppThread,
+  type ExecutionCommand,
+  type ExecutionContextHandoff,
+  type ExecutionContextSourcePoint,
+  type ExecutionContextTransfer,
+  type ExecutionConversationMessage,
+  type ExecutionDomainEvent,
+  type ExecutionProviderThread,
+  type ExecutionProviderTurn,
+  type ExecutionRun,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { ProviderInstanceId, RunId } from "@exodus/contracts/protocol/identity";
 import { monitorUpdateRunIds } from "@exodus/provider-core/server/subagentProjection";
-import { runRanAfter } from "@exodus/shared/orchestrationV2ThreadError";
+import { runRanAfter } from "@exodus/shared/executionThreadError";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -41,8 +41,8 @@ export class StrictNativeForkRequested extends Context.Reference<boolean>(
 ) {}
 
 export function latestStableRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs">,
-): OrchestrationV2Run | null {
+  projection: Pick<ExecutionThreadProjection, "runs">,
+): ExecutionRun | null {
   return (
     projection.runs
       .filter((run) => run.status === "completed" && run.checkpointId !== null)
@@ -51,12 +51,12 @@ export function latestStableRun(
 }
 
 export function runForSourcePoint(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "checkpoints">,
+  projection: Pick<ExecutionThreadProjection, "runs" | "checkpoints">,
   sourcePoint: Extract<
-    OrchestrationV2Command,
+    ExecutionCommand,
     { readonly type: "thread.fork" | "thread.merge_back" }
   >["sourcePoint"],
-): OrchestrationV2Run | null {
+): ExecutionRun | null {
   switch (sourcePoint.type) {
     case "latest_stable":
       return latestStableRun(projection);
@@ -77,18 +77,18 @@ export type DelegatedChildControls = ProjectionRecords<
   "runs" | "messages" | "subagents" | "providerThreads"
 > & {
   /** Set when `runs` holds only what ran since this run, plus older unfinished and task runs. */
-  readonly runsFloor?: OrchestrationV2Run | undefined;
+  readonly runsFloor?: ExecutionRun | undefined;
 };
 
-export function ranSince(run: OrchestrationV2Run, floor: OrchestrationV2Run): boolean {
+export function ranSince(run: ExecutionRun, floor: ExecutionRun): boolean {
   return run.id === floor.id || runRanAfter(run, floor);
 }
 
 /** The walk back to a report is exact when it stops at a run that ran since the floor. */
 export function reportRunsRead(
   controls: DelegatedChildControls,
-  run: OrchestrationV2Run,
-  reportRuns: ReadonlyArray<OrchestrationV2Run>,
+  run: ExecutionRun,
+  reportRuns: ReadonlyArray<ExecutionRun>,
 ): boolean {
   const floor = controls.runsFloor;
   if (floor === undefined || run.status !== "completed") return true;
@@ -107,18 +107,18 @@ export function reportRunsRead(
 }
 
 export function providerThreadForRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "providerThreads">,
-  run: OrchestrationV2Run,
-): OrchestrationV2ProviderThread | undefined {
+  projection: Pick<ExecutionThreadProjection, "providerThreads">,
+  run: ExecutionRun,
+): ExecutionProviderThread | undefined {
   return run.providerThreadId === null
     ? undefined
     : projection.providerThreads.find((candidate) => candidate.id === run.providerThreadId);
 }
 
 export function providerTurnForRun(
-  projection: Pick<OrchestrationV2ThreadProjection, "providerTurns" | "attempts">,
-  run: OrchestrationV2Run,
-): OrchestrationV2ProviderTurn | undefined {
+  projection: Pick<ExecutionThreadProjection, "providerTurns" | "attempts">,
+  run: ExecutionRun,
+): ExecutionProviderTurn | undefined {
   if (run.activeAttemptId === null) {
     return undefined;
   }
@@ -136,11 +136,11 @@ export function providerTurnForRun(
 
 export function contextSourcePointForRun(
   projection: Pick<
-    OrchestrationV2ThreadProjection,
+    ExecutionThreadProjection,
     "thread" | "providerThreads" | "providerTurns" | "attempts"
   >,
-  run: OrchestrationV2Run,
-): OrchestrationV2ContextSourcePoint {
+  run: ExecutionRun,
+): ExecutionContextSourcePoint {
   const providerThread = providerThreadForRun(projection, run);
   const providerTurn = providerTurnForRun(projection, run);
   return {
@@ -157,8 +157,8 @@ export function contextSourcePointForRun(
 }
 
 export function pendingForkTransferForThread(
-  projection: Pick<OrchestrationV2ThreadProjection, "contextTransfers" | "thread">,
-): OrchestrationV2ContextTransfer | undefined {
+  projection: Pick<ExecutionThreadProjection, "contextTransfers" | "thread">,
+): ExecutionContextTransfer | undefined {
   return projection.contextTransfers.find(
     (transfer) =>
       transfer.type === "fork" &&
@@ -169,14 +169,14 @@ export function pendingForkTransferForThread(
 
 export const isStrictForkDispatch = Effect.fn("Orchestrator.isStrictForkDispatch")(function* (
   command: Pick<
-    Extract<OrchestrationV2Command, { type: "message.dispatch" }>,
+    Extract<ExecutionCommand, { type: "message.dispatch" }>,
     "commandId" | "type" | "threadId"
   >,
-  thread: OrchestrationV2AppThread,
-  pendingForkTransfer: OrchestrationV2ContextTransfer | undefined,
-  sourceProjection: Pick<OrchestrationV2ThreadProjection, "thread"> | null,
-  sourceRun: OrchestrationV2Run | null,
-  sourceProviderThread: OrchestrationV2ProviderThread | undefined,
+  thread: ExecutionAppThread,
+  pendingForkTransfer: ExecutionContextTransfer | undefined,
+  sourceProjection: Pick<ExecutionThreadProjection, "thread"> | null,
+  sourceRun: ExecutionRun | null,
+  sourceProviderThread: ExecutionProviderThread | undefined,
   commandPolicy: Pick<CommandPolicyV2["Service"], "readForkBindings">,
 ) {
   const bindings =
@@ -218,10 +218,10 @@ export const isStrictForkDispatch = Effect.fn("Orchestrator.isStrictForkDispatch
 
 export function forkSourceForTransfer(
   source: Pick<
-    OrchestrationV2ThreadProjection,
+    ExecutionThreadProjection,
     "runs" | "attempts" | "providerTurns" | "providerThreads"
   > | null,
-  transfer: OrchestrationV2ContextTransfer | undefined,
+  transfer: ExecutionContextTransfer | undefined,
 ) {
   const runId = transfer?.sourcePoint.runId;
   const sourceRun =
@@ -245,11 +245,11 @@ export function forkSourceForTransfer(
 
 /** A fork transfer still pending when a fresh run starts would bring the parent's context back. */
 export function forkTransferSupersededEvent(
-  transfer: OrchestrationV2ContextTransfer,
+  transfer: ExecutionContextTransfer,
   runId: RunId,
   providerInstanceId: ProviderInstanceId,
   now: DateTime.Utc,
-): Omit<OrchestrationV2DomainEvent, "id"> {
+): Omit<ExecutionDomainEvent, "id"> {
   return {
     type: "context-transfer.updated",
     threadId: transfer.targetThreadId,
@@ -265,13 +265,13 @@ export function forkTransferSupersededEvent(
   };
 }
 
-export const mergeBackReservationHeld = (status: OrchestrationV2Run["status"]) =>
+export const mergeBackReservationHeld = (status: ExecutionRun["status"]) =>
   status === "queued" || status === "starting" || status === "preparing";
 
 export function pendingMergeBackTransfersForThread(
-  projection: Pick<OrchestrationV2ThreadProjection, "contextTransfers" | "thread"> &
-    Partial<Pick<OrchestrationV2ThreadProjection, "runs">>,
-): ReadonlyArray<OrchestrationV2ContextTransfer> {
+  projection: Pick<ExecutionThreadProjection, "contextTransfers" | "thread"> &
+    Partial<Pick<ExecutionThreadProjection, "runs">>,
+): ReadonlyArray<ExecutionContextTransfer> {
   return projection.contextTransfers.filter((transfer) => {
     if (
       transfer.type !== "merge_back" ||
@@ -287,15 +287,15 @@ export function pendingMergeBackTransfersForThread(
 }
 
 export function mergeBackSourceThreadIds(
-  transfers: ReadonlyArray<OrchestrationV2ContextTransfer>,
-): ReadonlySet<OrchestrationV2ContextTransfer["sourceThreadId"]> {
+  transfers: ReadonlyArray<ExecutionContextTransfer>,
+): ReadonlySet<ExecutionContextTransfer["sourceThreadId"]> {
   return new Set(transfers.map((transfer) => transfer.sourceThreadId));
 }
 
 export function latestContextTransfer(
-  transfers: ReadonlyArray<OrchestrationV2ContextTransfer>,
-): OrchestrationV2ContextTransfer | undefined {
-  return transfers.reduce<OrchestrationV2ContextTransfer | undefined>((latest, transfer) => {
+  transfers: ReadonlyArray<ExecutionContextTransfer>,
+): ExecutionContextTransfer | undefined {
+  return transfers.reduce<ExecutionContextTransfer | undefined>((latest, transfer) => {
     if (latest === undefined) {
       return transfer;
     }
@@ -306,20 +306,17 @@ export function latestContextTransfer(
 }
 
 export function appendContextHandoffId(
-  handoffIds: OrchestrationV2ProviderThread["handoffIds"],
-  handoffId: OrchestrationV2ContextHandoff["id"] | null,
-): OrchestrationV2ProviderThread["handoffIds"] {
+  handoffIds: ExecutionProviderThread["handoffIds"],
+  handoffId: ExecutionContextHandoff["id"] | null,
+): ExecutionProviderThread["handoffIds"] {
   return handoffId === null ? handoffIds : Array.from(new Set([...handoffIds, handoffId]));
 }
 
 /** The provider thread a message continues: the active one, unless a fresh-session schedule run started it or it predates the latest fresh start. */
 export function conversationProviderThread(
-  projection: Pick<
-    OrchestrationV2ThreadProjection,
-    "thread" | "providerThreads" | "runs" | "turnItems"
-  >,
-): OrchestrationV2ProviderThread | undefined {
-  const startedByScheduledFreshRun = (providerThread: OrchestrationV2ProviderThread) =>
+  projection: Pick<ExecutionThreadProjection, "thread" | "providerThreads" | "runs" | "turnItems">,
+): ExecutionProviderThread | undefined {
+  const startedByScheduledFreshRun = (providerThread: ExecutionProviderThread) =>
     projection.runs.some(
       (run) =>
         run.ordinal === providerThread.firstRunOrdinal &&
@@ -351,13 +348,10 @@ export function conversationProviderThread(
 
 /** Wakes and fresh starts act on the active session; a message continues the conversation. */
 export function dispatchProviderThread(
-  projection: Pick<
-    OrchestrationV2ThreadProjection,
-    "thread" | "providerThreads" | "runs" | "turnItems"
-  >,
-  message: Pick<OrchestrationV2ConversationMessage, "notification" | "delegatedCompletion">,
+  projection: Pick<ExecutionThreadProjection, "thread" | "providerThreads" | "runs" | "turnItems">,
+  message: Pick<ExecutionConversationMessage, "notification" | "delegatedCompletion">,
   freshContext: boolean,
-): OrchestrationV2ProviderThread | undefined {
+): ExecutionProviderThread | undefined {
   return freshContext ||
     message.notification !== undefined ||
     message.delegatedCompletion !== undefined
@@ -369,7 +363,7 @@ export function dispatchProviderThread(
 
 /** Threads with no started run (imported, or reserved by another queued run) never cross it. */
 export function providerThreadPredatesBoundary(
-  providerThread: Pick<OrchestrationV2ProviderThread, "firstRunOrdinal">,
+  providerThread: Pick<ExecutionProviderThread, "firstRunOrdinal">,
   boundary: number,
 ): boolean {
   return (
@@ -379,12 +373,9 @@ export function providerThreadPredatesBoundary(
 }
 
 export function rootProviderThreadsForProvider(
-  projection: Pick<
-    OrchestrationV2ThreadProjection,
-    "providerThreads" | "thread" | "runs" | "turnItems"
-  >,
+  projection: Pick<ExecutionThreadProjection, "providerThreads" | "thread" | "runs" | "turnItems">,
   providerInstanceId: ModelSelection["instanceId"],
-): ReadonlyArray<OrchestrationV2ProviderThread> {
+): ReadonlyArray<ExecutionProviderThread> {
   const boundary = contextBoundaryOrdinal(projection);
   return projection.providerThreads
     .filter(
@@ -401,7 +392,7 @@ export function rootProviderThreadsForProvider(
     );
 }
 
-export function isHandoffSourceRun(run: OrchestrationV2Run): boolean {
+export function isHandoffSourceRun(run: ExecutionRun): boolean {
   return (
     run.status === "completed" ||
     run.status === "failed" ||
@@ -412,9 +403,9 @@ export function isHandoffSourceRun(run: OrchestrationV2Run): boolean {
 }
 
 export function lastDeliveredRunForProviderThread(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "providerTurns">,
-  providerThreadId: OrchestrationV2ProviderThread["id"],
-): OrchestrationV2Run | undefined {
+  projection: Pick<ExecutionThreadProjection, "runs" | "providerTurns">,
+  providerThreadId: ExecutionProviderThread["id"],
+): ExecutionRun | undefined {
   return projection.runs.findLast(
     (run) =>
       isHandoffSourceRun(run) &&

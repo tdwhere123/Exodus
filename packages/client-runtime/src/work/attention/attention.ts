@@ -1,10 +1,7 @@
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import * as DateTime from "effect/DateTime";
-import type {
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2ThreadShell,
-} from "@exodus/contracts/execution";
+import type { ExecutionRuntimeRequest, ExecutionThreadShell } from "@exodus/contracts/execution";
 import type {
   ProjectId,
   ThreadId,
@@ -47,8 +44,8 @@ import type { DomainProjectionState } from "../../protocol/projection/projection
 export interface ThreadAttentionInput {
   readonly id: ThreadId;
   readonly title?: string;
-  readonly source?: Partial<Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest">>;
-  readonly runtimeRequests?: ReadonlyArray<OrchestrationV2RuntimeRequest>;
+  readonly source?: Partial<Pick<ExecutionThreadShell, "pendingRuntimeRequest">>;
+  readonly runtimeRequests?: ReadonlyArray<ExecutionRuntimeRequest>;
   readonly updatedAt: string;
   readonly runtime?: {
     readonly status: string;

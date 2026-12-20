@@ -10,7 +10,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ProviderThread } from "@exodus/contracts/execution";
+import type { ExecutionProviderThread } from "@exodus/contracts/execution";
 import type { MaintenanceCompactionOutcome } from "@exodus/provider-core/server/maintenanceCompaction";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as DateTime from "effect/DateTime";
@@ -33,7 +33,7 @@ const runId = RunId.make("idle-session-run");
 const providerSessionId = ProviderSessionId.make("idle-session");
 const instanceId = ProviderInstanceId.make("pi");
 
-const providerThread: OrchestrationV2ProviderThread = {
+const providerThread: ExecutionProviderThread = {
   id: ProviderThreadId.make("idle-session-provider-thread"),
   driver: ProviderDriverKind.make("pi"),
   providerInstanceId: instanceId,

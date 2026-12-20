@@ -10,12 +10,12 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ProviderSession,
-  OrchestrationV2Run,
-  OrchestrationV2Subagent,
-  OrchestrationV2TurnItem,
+  ExecutionAppThread,
+  ExecutionDomainEvent,
+  ExecutionProviderSession,
+  ExecutionRun,
+  ExecutionSubagent,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -47,7 +47,7 @@ const instanceId = ProviderInstanceId.make("pi");
 const driver = ProviderDriverKind.make("pi");
 const now = DateTime.makeUnsafe("2026-08-01T12:00:00.000Z");
 
-const baseThread: OrchestrationV2AppThread = {
+const baseThread: ExecutionAppThread = {
   createdBy: "user",
   creationSource: "web",
   id: threadId,
@@ -116,7 +116,7 @@ describe("commands/threadLifecycle, threadOrganization & threadMetadata", () => 
       origin: "app_owned",
       childThreadId: ThreadId.make("thread:child"),
       status: "running",
-    } as OrchestrationV2Subagent;
+    } as ExecutionSubagent;
     assert.isTrue(hasRunningDelegatedTasks([activeTask]));
     assert.isFalse(hasRunningDelegatedTasks([{ ...activeTask, status: "completed" }]));
 
@@ -136,8 +136,8 @@ describe("commands/threadLifecycle, threadOrganization & threadMetadata", () => 
       completedAt: DateTime.subtract(now, { minutes: 4 }),
       checkpointId: null,
       contextHandoffId: null,
-    } as OrchestrationV2Run;
-    const errorItem: OrchestrationV2TurnItem = {
+    } as ExecutionRun;
+    const errorItem: ExecutionTurnItem = {
       id: TurnItemId.make("item:err"),
       threadId,
       runId: failedRun.id,
@@ -180,7 +180,7 @@ describe("commands/threadLifecycle, threadOrganization & threadMetadata", () => 
   it.effect("handles thread visit, provider session detach, create, and project adopt-folder", () =>
     Effect.gen(function* () {
       const sessionId = ProviderSessionId.make("session:1");
-      const session: OrchestrationV2ProviderSession = {
+      const session: ExecutionProviderSession = {
         id: sessionId,
         driver,
         providerInstanceId: instanceId,
@@ -240,7 +240,7 @@ describe("commands/threadLifecycle, threadOrganization & threadMetadata", () => 
         dispatchThreadMetadataMutation: metadata.dispatchThreadMetadataMutation,
       });
 
-      const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+      const events = yield* Ref.make<Array<ExecutionDomainEvent>>([]);
       const effects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
 
       const duplicateCreate = yield* Effect.exit(

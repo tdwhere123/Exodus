@@ -1,9 +1,8 @@
 import { EventId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import {
-  OrchestrationV2RpcSchemas,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ThreadStreamItem,
-  type OrchestrationV2TurnItem,
+  type ExecutionDomainEvent,
+  ExecutionThreadStreamItem,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -19,15 +18,13 @@ const THREAD_ID = ThreadId.make("thread-perf");
 const PRE_OMISSION_COMMAND_EVENT_RPC_JSON_BYTES = 8_790;
 const MAX_PROJECTED_COMMAND_EVENT_RPC_JSON_BYTES = 1_024;
 
-const encodeThreadStreamItem = Schema.encodeSync(
-  Schema.toCodecJson(OrchestrationV2RpcSchemas.subscribeThread.output),
-);
+const encodeThreadStreamItem = Schema.encodeSync(Schema.toCodecJson(ExecutionThreadStreamItem));
 
 function encodedBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), "utf8");
 }
 
-function encodedThreadStreamChunkBytes(value: OrchestrationV2ThreadStreamItem): number {
+function encodedThreadStreamChunkBytes(value: ExecutionThreadStreamItem): number {
   const response = {
     _tag: "Chunk",
     requestId: 0,
@@ -36,7 +33,7 @@ function encodedThreadStreamChunkBytes(value: OrchestrationV2ThreadStreamItem): 
   return encodedBytes(response);
 }
 
-function makeCommandItem(index: number): OrchestrationV2TurnItem {
+function makeCommandItem(index: number): ExecutionTurnItem {
   return {
     id: TurnItemId.make(`item-${index}`),
     type: "command_execution",
@@ -59,7 +56,7 @@ function makeCommandItem(index: number): OrchestrationV2TurnItem {
   };
 }
 
-function makeTurnItemEvent(item: OrchestrationV2TurnItem): OrchestrationV2DomainEvent {
+function makeTurnItemEvent(item: ExecutionTurnItem): ExecutionDomainEvent {
   return {
     id: EventId.make(`event-${item.id}`),
     type: "turn-item.updated",
@@ -74,12 +71,12 @@ describe("thread transport payload budget", () => {
     const sourceItem = makeCommandItem(0);
     const sourceEvent = makeTurnItemEvent(sourceItem);
     const projectedEvent = projectDomainEventForWire(sourceEvent);
-    const preOmissionStreamItem: OrchestrationV2ThreadStreamItem = {
+    const preOmissionStreamItem: ExecutionThreadStreamItem = {
       kind: "event",
       sequence: 1,
       event: sourceEvent,
     };
-    const projectedStreamItem: OrchestrationV2ThreadStreamItem = {
+    const projectedStreamItem: ExecutionThreadStreamItem = {
       kind: "event",
       sequence: 1,
       event: projectedEvent,

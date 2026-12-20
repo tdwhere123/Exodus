@@ -1,10 +1,10 @@
 import type {
   ModelSelection,
-  OrchestrationV2ContextHandoff,
-  OrchestrationV2ContextTransfer,
-  OrchestrationV2ProviderCapabilities,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2TurnItem,
+  ExecutionContextHandoff,
+  ExecutionContextTransfer,
+  ExecutionProviderCapabilities,
+  ExecutionProviderThread,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
@@ -33,7 +33,7 @@ import type { MessageDispatchCommand } from "./messageDispatchPlanning.ts";
 
 export function refuseMultipleMergeBackSources(
   command: MessageDispatchCommand,
-  pendingMergeBackTransfers: ReadonlyArray<OrchestrationV2ContextTransfer>,
+  pendingMergeBackTransfers: ReadonlyArray<ExecutionContextTransfer>,
 ): Effect.Effect<void, OrchestratorDispatchError> {
   if (mergeBackSourceThreadIds(pendingMergeBackTransfers).size <= 1) {
     return Effect.void;
@@ -46,10 +46,10 @@ export function refuseMultipleMergeBackSources(
 }
 
 export function selectedMergeBackTransfers(
-  pendingMergeBackTransfers: ReadonlyArray<OrchestrationV2ContextTransfer>,
+  pendingMergeBackTransfers: ReadonlyArray<ExecutionContextTransfer>,
 ): {
-  readonly pendingMergeBackTransfer: OrchestrationV2ContextTransfer | undefined;
-  readonly supersededMergeBackTransfers: ReadonlyArray<OrchestrationV2ContextTransfer>;
+  readonly pendingMergeBackTransfer: ExecutionContextTransfer | undefined;
+  readonly supersededMergeBackTransfers: ReadonlyArray<ExecutionContextTransfer>;
 } {
   const pendingMergeBackTransfer = latestContextTransfer(pendingMergeBackTransfers);
   return {
@@ -74,13 +74,13 @@ export const admitQueuedMergeBack = (
     capabilities,
   }: {
     readonly command: MessageDispatchCommand;
-    readonly pendingMergeBackTransfers: ReadonlyArray<OrchestrationV2ContextTransfer>;
+    readonly pendingMergeBackTransfers: ReadonlyArray<ExecutionContextTransfer>;
     readonly freshContext: boolean | undefined;
     readonly modelSelection: ModelSelection;
     readonly now: DateTime.Utc;
     readonly runId: RunId;
-    readonly toProviderThreadId: OrchestrationV2ProviderThread["id"];
-    readonly capabilities: OrchestrationV2ProviderCapabilities;
+    readonly toProviderThreadId: ExecutionProviderThread["id"];
+    readonly capabilities: ExecutionProviderCapabilities;
   }) {
     yield* refuseMultipleMergeBackSources(command, pendingMergeBackTransfers);
     if (pendingMergeBackTransfers.length > 0 && freshContext) {
@@ -115,9 +115,9 @@ export function makePrepareMergeBackHandoff({
   readonly readHandoffItems: (
     threadId: ThreadId,
     runIds?: ReadonlyArray<RunId | null>,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2TurnItem>, OrchestratorProjectionError>;
+  ) => Effect.Effect<ReadonlyArray<ExecutionTurnItem>, OrchestratorProjectionError>;
 }) {
-  const readTransferSource = (transfer: OrchestrationV2ContextTransfer) =>
+  const readTransferSource = (transfer: ExecutionContextTransfer) =>
     projectionStore
       .getThreadRecords(transfer.sourceThreadId, [
         "runs",
@@ -137,12 +137,12 @@ export function makePrepareMergeBackHandoff({
     capabilities,
   }: {
     readonly command: MessageDispatchCommand;
-    readonly pendingMergeBackTransfer: OrchestrationV2ContextTransfer | undefined;
+    readonly pendingMergeBackTransfer: ExecutionContextTransfer | undefined;
     readonly modelSelection: ModelSelection;
     readonly now: DateTime.Utc;
     readonly runId: RunId;
-    readonly toProviderThreadId: OrchestrationV2ProviderThread["id"];
-    readonly capabilities: OrchestrationV2ProviderCapabilities;
+    readonly toProviderThreadId: ExecutionProviderThread["id"];
+    readonly capabilities: ExecutionProviderCapabilities;
   }) {
     const mergeBackSourceProjection =
       pendingMergeBackTransfer === undefined
@@ -241,9 +241,9 @@ export const emitMergeBackConsumption = Effect.fnUntraced(function* ({
   readonly modelSelection: ModelSelection;
   readonly now: DateTime.Utc;
   readonly runId: RunId;
-  readonly pendingMergeBackTransfer: OrchestrationV2ContextTransfer | undefined;
-  readonly supersededMergeBackTransfers: ReadonlyArray<OrchestrationV2ContextTransfer>;
-  readonly mergeBackHandoff: OrchestrationV2ContextHandoff | null;
+  readonly pendingMergeBackTransfer: ExecutionContextTransfer | undefined;
+  readonly supersededMergeBackTransfers: ReadonlyArray<ExecutionContextTransfer>;
+  readonly mergeBackHandoff: ExecutionContextHandoff | null;
   readonly consume?: boolean;
 }) {
   const emitEvent = emitCommandEvent(idAllocator, events, command);

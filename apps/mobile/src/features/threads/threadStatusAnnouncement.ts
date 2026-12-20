@@ -1,6 +1,6 @@
 import type { ThreadActivitySnapshot } from "../../legacy-ade/threadControls";
 import type { RunId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2RunStatus } from "@exodus/contracts/execution";
+import type { ExecutionRunStatus } from "@exodus/contracts/execution";
 
 export interface ThreadActivityInput {
   readonly approvalRequestId: string | null;
@@ -9,7 +9,7 @@ export interface ThreadActivityInput {
   readonly shellRequestId: string | null;
   readonly shellPendingUserInput: boolean;
   readonly working: boolean;
-  readonly run: { readonly runId: RunId; readonly status: OrchestrationV2RunStatus } | null;
+  readonly run: { readonly runId: RunId; readonly status: ExecutionRunStatus } | null;
 }
 
 export interface ThreadActivityMemory {

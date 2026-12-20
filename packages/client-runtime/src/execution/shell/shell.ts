@@ -1,10 +1,10 @@
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import {
-  ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ShellStreamItem,
-  type OrchestrationV2ThreadShell,
+  EXECUTION_WS_METHODS,
+  type ExecutionShellSnapshot,
+  type ExecutionShellStreamItem,
+  type ExecutionThreadShell,
 } from "@exodus/contracts/execution";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ExecutionEnvironmentDescriptor } from "@exodus/contracts/host";
@@ -61,12 +61,12 @@ const EMPTY_REMOVALS: ReadonlyMap<ThreadId, number> = new Map();
 let lastShellGeneration = 0;
 
 function shellStatusForSnapshot(
-  snapshot: Option.Option<OrchestrationV2ShellSnapshot>,
+  snapshot: Option.Option<ExecutionShellSnapshot>,
 ): EnvironmentShellStatus {
   return Option.isSome(snapshot) ? "cached" : "empty";
 }
 
-function withoutDeferredPullRequests(value: DeferredShellSnapshot): OrchestrationV2ShellSnapshot {
+function withoutDeferredPullRequests(value: DeferredShellSnapshot): ExecutionShellSnapshot {
   if (value.loadPullRequests === undefined) return value;
   const { loadPullRequests: _deferred, ...snapshot } = value;
   return snapshot;
@@ -159,7 +159,7 @@ interface EarlyShellLoad {
 }
 
 interface LiveShell {
-  readonly snapshot: OrchestrationV2ShellSnapshot;
+  readonly snapshot: ExecutionShellSnapshot;
   // Read together with the rows, so a save never pairs them with another snapshot's origin.
   readonly origin: Persistence.ShellCacheOrigin | undefined;
 }
@@ -198,13 +198,13 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   const reloadRequests = yield* Queue.unbounded<void>();
   let defectRetries = 0;
   const latestLive = yield* Ref.make<Option.Option<LiveShell>>(Option.none());
-  const persistence = yield* Queue.sliding<OrchestrationV2ShellSnapshot>(1);
+  const persistence = yield* Queue.sliding<ExecutionShellSnapshot>(1);
 
   const persistenceLock = yield* Semaphore.make(1);
   let lastPersisted: LiveShell | undefined;
   // Rows still waiting for their deferred pull request links, which must not be saved:
   // the cache would keep them without links until the next server refresh.
-  let pendingLinkRows: ReadonlySet<OrchestrationV2ThreadShell> = new Set();
+  let pendingLinkRows: ReadonlySet<ExecutionThreadShell> = new Set();
   const persistLatest = Effect.fn("EnvironmentShellState.persistLatest")(function* (
     flush: boolean,
   ) {
@@ -294,7 +294,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   const snapshotWriteLock = yield* Semaphore.make(1);
 
   const applyLocked = Effect.fnUntraced(function* (
-    items: ReadonlyArray<OrchestrationV2ShellStreamItem>,
+    items: ReadonlyArray<ExecutionShellStreamItem>,
     /** What an authoritative snapshot among the items descends from. */
     identity: ShellOriginIdentity | null,
     /** Set for an HTTP snapshot: the rows that still wait for their pull request links. */
@@ -424,7 +424,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   });
 
   const applyItems = Effect.fn("EnvironmentShellState.applyItems")(function* (
-    entries: ReadonlyArray<readonly [RpcSession, OrchestrationV2ShellStreamItem]>,
+    entries: ReadonlyArray<readonly [RpcSession, ExecutionShellStreamItem]>,
   ) {
     // Read under the lock: items buffered across a session change must not land on the
     // rows the next session loaded.
@@ -447,7 +447,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   });
   const fillDeferredPullRequests = Effect.fnUntraced(function* (
     source: DeferredShellSnapshot,
-    applied: OrchestrationV2ShellSnapshot,
+    applied: ExecutionShellSnapshot,
   ) {
     yield* cancelActiveFill;
     if (source.loadPullRequests === undefined) return;
@@ -464,12 +464,12 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   const writeFilledLinks = Effect.fnUntraced(
     function* (
       linksByThreadId: ReadonlyMap<ThreadId, ReadonlyArray<ThreadPullRequestLink>>,
-      arrivedRows: ReadonlySet<OrchestrationV2ThreadShell>,
+      arrivedRows: ReadonlySet<ExecutionThreadShell>,
       arrivedIds: ReadonlySet<ThreadId>,
     ) {
       const filled = yield* SubscriptionRef.modify(
         state,
-        (current): [Option.Option<OrchestrationV2ShellSnapshot>, EnvironmentShellState] => {
+        (current): [Option.Option<ExecutionShellSnapshot>, EnvironmentShellState] => {
           if (Option.isNone(current.snapshot)) return [Option.none(), current];
           const snapshot = current.snapshot.value;
           let changed = false;
@@ -628,7 +628,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   yield* setSynchronizing;
   yield* Effect.forkScoped(
     subscribeDynamicWithSession(
-      ORCHESTRATION_V2_WS_METHODS.subscribeShell,
+      EXECUTION_WS_METHODS.subscribeShell,
       Effect.fn("EnvironmentShellState.makeSubscribeInput")(function* (session) {
         const identity = yield* session.initialConfig.pipe(
           Effect.map((config) => shellIdentity(config.environment, config)),

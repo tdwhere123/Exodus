@@ -17,9 +17,9 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2Command,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2StoredEvent,
+  ExecutionCommand,
+  ExecutionServerCommand,
+  ExecutionStoredEvent,
   UserInputAttachments,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
@@ -55,7 +55,7 @@ const layerIntakeTest = ServerConfig.layerTest(process.cwd(), {
 );
 
 const layerFailingDispatchHandler =
-  (captured: OrchestrationV2ServerCommand[]) => (command: OrchestrationV2ServerCommand) => {
+  (captured: ExecutionServerCommand[]) => (command: ExecutionServerCommand) => {
     captured.push(command);
     return Effect.fail(
       new OrchestratorDispatchError({
@@ -66,7 +66,7 @@ const layerFailingDispatchHandler =
     );
   };
 
-const layerFailingDispatch = (captured: OrchestrationV2ServerCommand[]) =>
+const layerFailingDispatch = (captured: ExecutionServerCommand[]) =>
   Layer.mock(ThreadManagementService.ThreadManagementService)({
     dispatch: layerFailingDispatchHandler(captured),
   });
@@ -77,7 +77,7 @@ const answeredRespondEvents = (input: {
   readonly threadId: ThreadId;
   readonly requestId: string;
   readonly attachmentsByQuestionId: UserInputAttachments;
-}): OrchestrationV2StoredEvent[] => [
+}): ExecutionStoredEvent[] => [
   {
     sequence: 1,
     commandId: null,
@@ -175,7 +175,7 @@ it.effect("claims question uploads and passes readable paths through the V2 requ
       NodePath.join(config.attachmentsDir, `${id}.png`),
       new Uint8Array([1, 2, 3]),
     );
-    const captured: OrchestrationV2ServerCommand[] = [];
+    const captured: ExecutionServerCommand[] = [];
     yield* dispatchCommand({
       type: "runtime-request.respond",
       commandId: CommandId.make("answer-1"),
@@ -213,7 +213,7 @@ it.effect("retains claimed copies when dispatch failure may have been accepted",
       NodePath.join(config.attachmentsDir, `${pendingId}.png`),
       new Uint8Array([1, 2, 3]),
     );
-    const captured: OrchestrationV2ServerCommand[] = [];
+    const captured: ExecutionServerCommand[] = [];
     const result = yield* dispatchCommand({
       type: "runtime-request.respond",
       commandId: CommandId.make("answer-ambiguous"),
@@ -365,7 +365,7 @@ it.effect("a retried response re-claims the preserved pending uploads", () =>
       NodePath.join(config.attachmentsDir, `${pendingId}.png`),
       new Uint8Array([1, 2, 3]),
     );
-    const command: OrchestrationV2Command = {
+    const command: ExecutionCommand = {
       type: "runtime-request.respond",
       commandId: CommandId.make("answer-retry"),
       threadId,
@@ -392,7 +392,7 @@ it.effect("a retried response re-claims the preserved pending uploads", () =>
         ],
       },
     };
-    const captured: OrchestrationV2ServerCommand[] = [];
+    const captured: ExecutionServerCommand[] = [];
     const first = yield* dispatchCommand(command).pipe(
       Effect.provide(layerFailingDispatch(captured)),
       Effect.result,

@@ -1,5 +1,5 @@
 import { CommandId, type RunAttemptId, type ThreadId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2Run, OrchestrationV2StoredEvent } from "@exodus/contracts/execution";
+import type { ExecutionRun, ExecutionStoredEvent } from "@exodus/contracts/execution";
 import type { KeyedLock, KeyedRunner } from "@exodus/shared/KeyedLock";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -24,10 +24,8 @@ export const startDeferredSteerWake = Effect.fn("BindingQueue.startDeferredSteer
   threadReactions,
   commitSteer,
 }: {
-  readonly readRuns: (
-    threadId: ThreadId,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2Run>, ReadError>;
-  readonly events: Stream.Stream<OrchestrationV2StoredEvent, StreamError>;
+  readonly readRuns: (threadId: ThreadId) => Effect.Effect<ReadonlyArray<ExecutionRun>, ReadError>;
+  readonly events: Stream.Stream<ExecutionStoredEvent, StreamError>;
   readonly locks: Pick<KeyedLock<ThreadId>, "withLock">;
   readonly threadReactions: KeyedRunner<ThreadId>;
   // Commits a queue revision and its receipt without reacquiring the thread lock.

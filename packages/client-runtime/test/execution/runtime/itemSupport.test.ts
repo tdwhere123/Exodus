@@ -10,11 +10,11 @@ import {
   RuntimeRequestId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { v2Projection, v2ThreadId } from "../../testkit/orchestrationV2TestFixtures.ts";
+import { v2Projection, v2ThreadId } from "../../testkit/executionTestFixtures.ts";
 import { resolveV2ItemSupport } from "../../../src/execution/runtime/itemSupport.ts";
 
 const now = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
@@ -26,7 +26,7 @@ const providerInstanceId = ProviderInstanceId.make("codex");
 const providerThreadId = ProviderThreadId.make("provider-thread-1");
 const providerTurnId = ProviderTurnId.make("provider-turn-1");
 
-const commandItem: OrchestrationV2TurnItem = {
+const commandItem: ExecutionTurnItem = {
   id: itemId,
   threadId: v2ThreadId,
   runId,

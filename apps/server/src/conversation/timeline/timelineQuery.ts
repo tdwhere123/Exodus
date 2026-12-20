@@ -16,7 +16,7 @@ import {
   type TimelineWindowAroundResponse,
   type TimelineWindowItem,
 } from "@exodus/contracts/conversation";
-import { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
+import { ExecutionRuntimeRequest } from "@exodus/contracts/execution";
 import { EXODUS_TIMELINE_QUERY_METHODS } from "@exodus/contracts/protocol/rpc";
 import type { InternalFault } from "@exodus/contracts/protocol/command";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
@@ -81,7 +81,7 @@ interface RuntimeRequestStatusRow {
 }
 
 const decodeRuntimeRequestStatus = Schema.decodeUnknownOption(
-  OrchestrationV2RuntimeRequest.fields.status,
+  ExecutionRuntimeRequest.fields.status,
 );
 
 interface SnapshotVersionRow {
@@ -424,7 +424,7 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
       runtimeRequestIds.add(decoded.requestId);
     }
   }
-  const runtimeRequestStatusById = new Map<string, OrchestrationV2RuntimeRequest["status"]>();
+  const runtimeRequestStatusById = new Map<string, ExecutionRuntimeRequest["status"]>();
   if (runtimeRequestIds.size > 0) {
     const encodedRequestIds = encodeIdList([...runtimeRequestIds]);
     const statusRows = yield* sql<RuntimeRequestStatusRow>`

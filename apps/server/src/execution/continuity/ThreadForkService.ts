@@ -1,19 +1,19 @@
 import { type ContextTransferId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  type OrchestrationV2Actor,
+  type ExecutionActor,
   PI_DRIVER_KIND,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ContextSourcePoint,
-  type OrchestrationV2ContextTransfer,
-  type OrchestrationV2CreationSource,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ProviderTurnTokenUsage,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
+  type ExecutionAppThread,
+  type ExecutionContextSourcePoint,
+  type ExecutionContextTransfer,
+  type ExecutionCreationSource,
+  type ExecutionProviderThread,
+  type ExecutionProviderTurnTokenUsage,
+  type ExecutionRun,
+  type ExecutionThreadProjection,
   latestProviderTurnForAttempt,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2TurnItem,
-  type OrchestrationV2ProviderTurn,
+  type ExecutionNode,
+  type ExecutionTurnItem,
+  type ExecutionProviderTurn,
 } from "@exodus/contracts/execution";
 import type { ProviderAdapterV2SessionRuntime } from "../policy/runtime/providerRuntimeTypes.ts";
 import type { ProviderRuntimePolicy } from "../provider/providerRuntimePolicy.ts";
@@ -42,8 +42,8 @@ import {
 } from "./ContextHandoffService.ts";
 
 export interface ThreadForkPlanV2 {
-  readonly targetThread: OrchestrationV2AppThread;
-  readonly transfer: OrchestrationV2ContextTransfer;
+  readonly targetThread: ExecutionAppThread;
+  readonly transfer: ExecutionContextTransfer;
 }
 
 export class ThreadForkPlanError extends Schema.TaggedError<ThreadForkPlanError>()(
@@ -56,7 +56,7 @@ export class ThreadForkPlanError extends Schema.TaggedError<ThreadForkPlanError>
 ) {}
 
 /** waiting means provider-finished with checkpoint capture pending. */
-function isForkableSourceRunStatus(status: OrchestrationV2Run["status"]): boolean {
+function isForkableSourceRunStatus(status: ExecutionRun["status"]): boolean {
   return (
     status === "completed" ||
     status === "waiting" ||
@@ -66,28 +66,28 @@ function isForkableSourceRunStatus(status: OrchestrationV2Run["status"]): boolea
   );
 }
 
-function forkableSourceRunStatusError(run: Pick<OrchestrationV2Run, "id" | "status">): string {
+function forkableSourceRunStatusError(run: Pick<ExecutionRun, "id" | "status">): string {
   return `Fork source run ${run.id} is ${run.status}; in-progress and rolled-back runs cannot be forked.`;
 }
 
 export interface ThreadForkServiceV2Shape {
   readonly plan: (input: {
-    readonly sourceProjection: Pick<OrchestrationV2ThreadProjection, "thread">;
+    readonly sourceProjection: Pick<ExecutionThreadProjection, "thread">;
     /** Null only for a side chat whose parent has no stable run yet. */
-    readonly sourceRun: OrchestrationV2Run | null;
+    readonly sourceRun: ExecutionRun | null;
     readonly sourcePointType?: "latest_stable" | "run" | "checkpoint";
-    readonly sourceProviderThread: OrchestrationV2ProviderThread | undefined;
-    readonly sourceProviderTurn?: OrchestrationV2ProviderTurn | undefined;
-    readonly sourceProviderTurns?: ReadonlyArray<OrchestrationV2ProviderTurn>;
-    readonly sourceTokenUsage?: OrchestrationV2ProviderTurnTokenUsage | undefined;
-    readonly canonicalSourcePoint: OrchestrationV2ContextSourcePoint;
+    readonly sourceProviderThread: ExecutionProviderThread | undefined;
+    readonly sourceProviderTurn?: ExecutionProviderTurn | undefined;
+    readonly sourceProviderTurns?: ReadonlyArray<ExecutionProviderTurn>;
+    readonly sourceTokenUsage?: ExecutionProviderTurnTokenUsage | undefined;
+    readonly canonicalSourcePoint: ExecutionContextSourcePoint;
     readonly transferId: ContextTransferId;
     readonly targetThreadId: ThreadId;
     readonly title?: string;
     readonly sideChat?: boolean;
     readonly strictNativeFork?: boolean;
-    readonly createdBy: OrchestrationV2Actor;
-    readonly creationSource: OrchestrationV2CreationSource;
+    readonly createdBy: ExecutionActor;
+    readonly creationSource: ExecutionCreationSource;
     readonly createdAt: DateTime.Utc;
   }) => Effect.Effect<ThreadForkPlanV2, ThreadForkPlanError | StrictNativeForkUnavailableError>;
 }
@@ -97,7 +97,7 @@ export class ThreadForkServiceV2 extends Context.Service<
   ThreadForkServiceV2Shape
 >()("@exodus/server/execution/continuity/ThreadForkService/ThreadForkServiceV2") {}
 
-export function strictForkCutForTransfer(transfer: OrchestrationV2ContextTransfer) {
+export function strictForkCutForTransfer(transfer: ExecutionContextTransfer) {
   if (transfer.type !== "fork" || transfer.basePoint === null) return undefined;
   const sessionFile = transfer.basePoint.providerThreadRef?.nativeId;
   const entryId = transfer.basePoint.providerTurnRef?.nativeId;
@@ -105,8 +105,8 @@ export function strictForkCutForTransfer(transfer: OrchestrationV2ContextTransfe
 }
 
 export function pendingNativeForkForRun(
-  transfer: OrchestrationV2ContextTransfer | undefined,
-  runId: OrchestrationV2Run["id"],
+  transfer: ExecutionContextTransfer | undefined,
+  runId: ExecutionRun["id"],
 ) {
   return transfer?.targetRunId === runId &&
     transfer.status === "pending" &&
@@ -116,7 +116,7 @@ export function pendingNativeForkForRun(
 }
 
 export function forkProviderTurns(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "attempts" | "providerTurns">,
+  projection: Pick<ExecutionThreadProjection, "runs" | "attempts" | "providerTurns">,
 ) {
   const rolledBackRuns = new Set(
     projection.runs.filter((run) => run.status === "rolled_back").map((run) => run.id),
@@ -147,13 +147,13 @@ export const prepareLegacyForkHandoff = Effect.fn("ThreadForkService.prepareLega
       "prepareProviderHandoff"
     >;
     readonly projectionStore: Parameters<typeof readForkHistoryItems>[0];
-    readonly transfer: OrchestrationV2ContextTransfer;
+    readonly transfer: ExecutionContextTransfer;
     readonly sourceProjection: Parameters<typeof readForkHistoryItems>[1] &
-      Pick<OrchestrationV2ThreadProjection, "runs">;
-    readonly sourceRun: OrchestrationV2Run;
-    readonly sourceProviderThread: OrchestrationV2ProviderThread;
-    readonly providerThread: OrchestrationV2ProviderThread;
-    readonly run: OrchestrationV2Run;
+      Pick<ExecutionThreadProjection, "runs">;
+    readonly sourceRun: ExecutionRun;
+    readonly sourceProviderThread: ExecutionProviderThread;
+    readonly providerThread: ExecutionProviderThread;
+    readonly run: ExecutionRun;
   }) {
     const sourceItems = yield* readForkHistoryItems(projectionStore, sourceProjection, sourceRun);
     const createdAt = yield* DateTime.now;
@@ -184,14 +184,14 @@ export function legacyForkFallbackNotice({
   turnItems,
   nativeForkFailure,
 }: {
-  readonly id: OrchestrationV2TurnItem["id"];
-  readonly run: OrchestrationV2Run;
-  readonly rootNode: OrchestrationV2ExecutionNode;
-  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly id: ExecutionTurnItem["id"];
+  readonly run: ExecutionRun;
+  readonly rootNode: ExecutionNode;
+  readonly providerThread: ExecutionProviderThread;
   readonly createdAt: DateTime.Utc;
-  readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly turnItems: ReadonlyArray<ExecutionTurnItem>;
   readonly nativeForkFailure: string;
-}): Extract<OrchestrationV2TurnItem, { type: "system_notice" }> {
+}): Extract<ExecutionTurnItem, { type: "system_notice" }> {
   return {
     id,
     threadId: run.threadId,
@@ -217,10 +217,10 @@ export function legacyForkFallbackNotice({
 }
 
 interface StrictForkStart {
-  readonly targetProviderThreadId: OrchestrationV2ProviderThread["id"];
-  readonly transfer: OrchestrationV2ContextTransfer;
-  readonly thread: OrchestrationV2AppThread;
-  readonly run: OrchestrationV2Run;
+  readonly targetProviderThreadId: ExecutionProviderThread["id"];
+  readonly transfer: ExecutionContextTransfer;
+  readonly thread: ExecutionAppThread;
+  readonly run: ExecutionRun;
   readonly session: Pick<
     ProviderAdapterV2SessionRuntime,
     "driver" | "forkThread" | "providerSession"
@@ -411,7 +411,7 @@ function createForkThread(
   input: Parameters<ThreadForkServiceV2Shape["plan"]>[0],
   strict: boolean,
   sideChat: boolean,
-): OrchestrationV2AppThread {
+): ExecutionAppThread {
   const { sourceRun } = input;
   // The remote parent delegated the source thread, not its forks.
   // Nor is a fork a step of the run its source was one of.
@@ -528,7 +528,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.effect(
           cut = yield* planStrictForkCut(input, fileSystem, strictForkCutProvider);
         }
         const targetThread = createForkThread(input, strict, sideChat);
-        const transfer: OrchestrationV2ContextTransfer = {
+        const transfer: ExecutionContextTransfer = {
           id: input.transferId,
           type: "fork",
           sourceThreadId: input.sourceProjection.thread.id,

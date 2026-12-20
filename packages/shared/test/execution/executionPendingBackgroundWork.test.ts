@@ -4,7 +4,7 @@ import {
   backgroundWorkHoldsCompletion,
   derivePendingBackgroundWork,
   monitorHoldsWakeCompletion,
-} from "../../../src/orchestration/v2/orchestrationV2PendingBackgroundWork.ts";
+} from "../../src/execution/executionPendingBackgroundWork.ts";
 
 describe("backgroundWorkHoldsCompletion", () => {
   it.each([

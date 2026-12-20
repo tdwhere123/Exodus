@@ -6,7 +6,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2Subagent, OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionSubagent, ExecutionTurnItem } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
 import {
@@ -104,7 +104,7 @@ describe("notificationTurnItem", () => {
   const now = DateTime.makeUnsafe("2026-09-27T00:00:00.000Z");
   const threadId = ThreadId.make("thread:parent");
   const parentRunId = RunId.make("run:parent");
-  const userMessage: OrchestrationV2TurnItem = {
+  const userMessage: ExecutionTurnItem = {
     id: TurnItemId.make("item:delivery"),
     threadId,
     runId: RunId.make("run:delivery"),
@@ -127,7 +127,7 @@ describe("notificationTurnItem", () => {
     createdBy: "agent",
     creationSource: "server",
   };
-  const task = (id: string, title: string, status: OrchestrationV2Subagent["status"]) =>
+  const task = (id: string, title: string, status: ExecutionSubagent["status"]) =>
     ({
       id: NodeId.make(id),
       runId: parentRunId,
@@ -136,7 +136,7 @@ describe("notificationTurnItem", () => {
       prompt: `${title} prompt`,
       status,
       childThreadId: ThreadId.make(`thread:${id}`),
-    }) as OrchestrationV2Subagent;
+    }) as ExecutionSubagent;
   const delivery = (taskIds: ReadonlyArray<string>) => ({
     delegatedCompletion: {
       parentRunId,

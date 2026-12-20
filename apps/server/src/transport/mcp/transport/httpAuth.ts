@@ -20,7 +20,7 @@ import {
 } from "effect/http";
 import { AuthSessionId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
-  OrchestrationV2LinkedSender,
+  ExecutionLinkedSender,
   ProviderInteractionMode,
   RuntimeMode,
 } from "@exodus/contracts/execution";
@@ -181,7 +181,7 @@ const withModeLimit = (
     : { ...invocation, client: { ...invocation.client, narrowedTo: limit.value } };
 };
 
-const decodeSenderThread = Schema.decodeUnknownOption(OrchestrationV2LinkedSender);
+const decodeSenderThread = Schema.decodeUnknownOption(ExecutionLinkedSender);
 
 /** Records the thread a linked environment calls for; a malformed header only loses the name. */
 const withSenderThread = (
@@ -194,7 +194,7 @@ const withSenderThread = (
   if (environmentId === undefined || threadId === undefined || title === undefined)
     return invocation;
   if (rest.length > 0) return invocation;
-  let decoded: Option.Option<OrchestrationV2LinkedSender>;
+  let decoded: Option.Option<ExecutionLinkedSender>;
   try {
     decoded = decodeSenderThread({
       environmentId: decodeURIComponent(environmentId),

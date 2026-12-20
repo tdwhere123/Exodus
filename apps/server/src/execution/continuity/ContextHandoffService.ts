@@ -1,9 +1,9 @@
 import {
-  OrchestrationV2ContextHandoff,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2TurnItem,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
+  ExecutionContextHandoff,
+  type ExecutionAppThread,
+  type ExecutionTurnItem,
+  type ExecutionRun,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import {
   ProviderThreadId,
@@ -26,7 +26,7 @@ import {
   selectHistory,
 } from "@exodus/provider-core/server/handoffBudget";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import { createOrchestrationV2TurnItemVisibility } from "@exodus/shared/orchestrationV2Timeline";
+import { createExecutionTurnItemVisibility } from "@exodus/shared/executionTimeline";
 import type { ProjectionStoreV2Shape } from "../projection/ProjectionStore.ts";
 
 export class ContextHandoffPrepareError extends Schema.TaggedError<ContextHandoffPrepareError>()(
@@ -52,47 +52,47 @@ export interface ContextHandoffServiceV2Shape {
     readonly sourceThreadId: ThreadId;
     readonly targetThreadId: ThreadId;
     readonly targetRunId: RunId;
-    readonly transferId: OrchestrationV2ContextHandoff["transferId"];
+    readonly transferId: ExecutionContextHandoff["transferId"];
     readonly fromProviderThreadIds: ReadonlyArray<ProviderThreadId>;
     readonly toProviderThreadId: ProviderThreadId;
     readonly fromProviderInstanceId: ProviderInstanceId;
     readonly toProviderInstanceId: ProviderInstanceId;
-    readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
-    readonly deltaItems: ReadonlyArray<OrchestrationV2TurnItem>;
+    readonly coveredRunOrdinals: ExecutionContextHandoff["coveredRunOrdinals"];
+    readonly deltaItems: ReadonlyArray<ExecutionTurnItem>;
     readonly createdAt: DateTime.Utc;
-  }) => Effect.Effect<OrchestrationV2ContextHandoff, ContextHandoffServiceV2Error>;
+  }) => Effect.Effect<ExecutionContextHandoff, ContextHandoffServiceV2Error>;
   readonly prepareProviderHandoff: (input: {
     readonly threadId: ThreadId;
     /** Thread the items came from, when it is not `threadId` (a fork's source). */
     readonly sourceThreadId?: ThreadId;
     readonly targetRunId: RunId;
-    readonly transferId: OrchestrationV2ContextHandoff["transferId"];
+    readonly transferId: ExecutionContextHandoff["transferId"];
     readonly fromProviderThreadIds: ReadonlyArray<ProviderThreadId>;
     readonly toProviderThreadId: ProviderThreadId;
     readonly fromProviderInstanceId: ProviderInstanceId;
     readonly toProviderInstanceId: ProviderInstanceId;
-    readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
-    readonly runs?: ReadonlyArray<OrchestrationV2Run>;
+    readonly coveredRunOrdinals: ExecutionContextHandoff["coveredRunOrdinals"];
+    readonly runs?: ReadonlyArray<ExecutionRun>;
     readonly strategy: Extract<
-      OrchestrationV2ContextHandoff["strategy"],
+      ExecutionContextHandoff["strategy"],
       "delta_since_target_last_seen" | "full_thread_summary"
     >;
-    readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+    readonly items: ReadonlyArray<ExecutionTurnItem>;
     readonly createdAt: DateTime.Utc;
-  }) => Effect.Effect<OrchestrationV2ContextHandoff, ContextHandoffServiceV2Error>;
+  }) => Effect.Effect<ExecutionContextHandoff, ContextHandoffServiceV2Error>;
   /** Parent activity after the fork point, prepended to a side chat's first provider turn. */
   readonly prepareSideChatContext: (input: {
     readonly threadId: ThreadId;
     readonly parentThreadId: ThreadId;
     readonly targetRunId: RunId;
-    readonly transferId: NonNullable<OrchestrationV2ContextHandoff["transferId"]>;
+    readonly transferId: NonNullable<ExecutionContextHandoff["transferId"]>;
     readonly toProviderThreadId: ProviderThreadId;
     readonly fromProviderInstanceId: ProviderInstanceId;
     readonly toProviderInstanceId: ProviderInstanceId;
-    readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
-    readonly parentItems: ReadonlyArray<OrchestrationV2TurnItem>;
+    readonly coveredRunOrdinals: ExecutionContextHandoff["coveredRunOrdinals"];
+    readonly parentItems: ReadonlyArray<ExecutionTurnItem>;
     readonly createdAt: DateTime.Utc;
-  }) => Effect.Effect<OrchestrationV2ContextHandoff, ContextHandoffServiceV2Error>;
+  }) => Effect.Effect<ExecutionContextHandoff, ContextHandoffServiceV2Error>;
 }
 
 export class ContextHandoffServiceV2 extends Context.Service<
@@ -111,9 +111,9 @@ function compactText(text: string, maxLength = 240): string {
 }
 
 export function visibleDeltaRunOrdinals(
-  projection: { readonly runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "ordinal">> },
-  items: ReadonlyArray<Pick<OrchestrationV2TurnItem, "runId">>,
-): OrchestrationV2ContextHandoff["coveredRunOrdinals"] {
+  projection: { readonly runs: ReadonlyArray<Pick<ExecutionRun, "id" | "ordinal">> },
+  items: ReadonlyArray<Pick<ExecutionTurnItem, "runId">>,
+): ExecutionContextHandoff["coveredRunOrdinals"] {
   const ordinalByRunId = new Map(projection.runs.map((run) => [run.id, run.ordinal]));
   let from = Infinity;
   let to = -Infinity;
@@ -128,10 +128,10 @@ export function visibleDeltaRunOrdinals(
 
 /** Drops rolled-back runs and cancelled queued messages, which are not part of the conversation. */
 export function visibleConversationItems(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "attempts">,
-  items: ReadonlyArray<OrchestrationV2TurnItem>,
-): ReadonlyArray<OrchestrationV2TurnItem> {
-  const visible = createOrchestrationV2TurnItemVisibility({
+  projection: Pick<ExecutionThreadProjection, "runs" | "attempts">,
+  items: ReadonlyArray<ExecutionTurnItem>,
+): ReadonlyArray<ExecutionTurnItem> {
+  const visible = createExecutionTurnItemVisibility({
     runs: projection.runs,
     attempts: projection.attempts,
     items,
@@ -139,14 +139,14 @@ export function visibleConversationItems(
   return items.filter(visible);
 }
 
-type ForkHistorySource = Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "attempts">;
+type ForkHistorySource = Pick<ExecutionThreadProjection, "thread" | "runs" | "attempts">;
 
 /** Visible rows of `source`'s own runs through `throughRun`. */
-export const readOwnHistoryItems = Effect.fn("orchestrationV2.contextHandoff.readOwnHistoryItems")(
+export const readOwnHistoryItems = Effect.fn("execution.contextHandoff.readOwnHistoryItems")(
   function* (
     projectionStore: Pick<ProjectionStoreV2Shape, "getThreadRecords">,
     source: ForkHistorySource,
-    throughRun: Pick<OrchestrationV2Run, "ordinal">,
+    throughRun: Pick<ExecutionRun, "ordinal">,
   ) {
     const { turnItems } = yield* projectionStore.getThreadRecords(source.thread.id, ["turnItems"], {
       turnItemRunIds: source.runs
@@ -159,12 +159,12 @@ export const readOwnHistoryItems = Effect.fn("orchestrationV2.contextHandoff.rea
 
 /** History `thread` shows from its fork ancestors, oldest first. Side chats inherit no rows. */
 export const readInheritedHandoffItems = Effect.fn(
-  "orchestrationV2.contextHandoff.readInheritedHandoffItems",
+  "execution.contextHandoff.readInheritedHandoffItems",
 )(function* (
   projectionStore: Pick<ProjectionStoreV2Shape, "getThreadRecords">,
-  thread: OrchestrationV2AppThread,
+  thread: ExecutionAppThread,
 ) {
-  const segments: Array<ReadonlyArray<OrchestrationV2TurnItem>> = [];
+  const segments: Array<ReadonlyArray<ExecutionTurnItem>> = [];
   const seen = new Set([thread.id]);
   let current = thread;
   while (
@@ -186,20 +186,20 @@ export const readInheritedHandoffItems = Effect.fn(
 });
 
 /** What a portable fork from `throughRun` of `source` carries: inherited rows, then its own. */
-export const readForkHistoryItems = Effect.fn(
-  "orchestrationV2.contextHandoff.readForkHistoryItems",
-)(function* (
-  projectionStore: Pick<ProjectionStoreV2Shape, "getThreadRecords">,
-  source: ForkHistorySource,
-  throughRun: Pick<OrchestrationV2Run, "ordinal">,
-) {
-  return [
-    ...(yield* readInheritedHandoffItems(projectionStore, source.thread)),
-    ...(yield* readOwnHistoryItems(projectionStore, source, throughRun)),
-  ];
-});
+export const readForkHistoryItems = Effect.fn("execution.contextHandoff.readForkHistoryItems")(
+  function* (
+    projectionStore: Pick<ProjectionStoreV2Shape, "getThreadRecords">,
+    source: ForkHistorySource,
+    throughRun: Pick<ExecutionRun, "ordinal">,
+  ) {
+    return [
+      ...(yield* readInheritedHandoffItems(projectionStore, source.thread)),
+      ...(yield* readOwnHistoryItems(projectionStore, source, throughRun)),
+    ];
+  },
+);
 
-function summarizeDeltaItem(item: OrchestrationV2TurnItem): string | null {
+function summarizeDeltaItem(item: ExecutionTurnItem): string | null {
   switch (item.type) {
     case "user_message":
       return `- User: ${compactText(item.text)}`;
@@ -221,8 +221,8 @@ function summarizeDeltaItem(item: OrchestrationV2TurnItem): string | null {
 function makeForkDeltaSummary(input: {
   readonly sourceThreadId: ThreadId;
   readonly targetThreadId: ThreadId;
-  readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
-  readonly deltaItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly coveredRunOrdinals: ExecutionContextHandoff["coveredRunOrdinals"];
+  readonly deltaItems: ReadonlyArray<ExecutionTurnItem>;
 }): string {
   const itemLines = input.deltaItems.flatMap((item) => {
     const line = summarizeDeltaItem(item);
@@ -244,7 +244,7 @@ const SIDE_CHAT_CONTEXT_MAX_CHARS = 8_000;
 /** Oldest first; raw parent items are summarized only until the context cap is reached. */
 export function makeSideChatContext(input: {
   readonly parentThreadId: ThreadId;
-  readonly digest: ReadonlyArray<string | OrchestrationV2TurnItem>;
+  readonly digest: ReadonlyArray<string | ExecutionTurnItem>;
 }): string {
   const framing =
     "You are in a side chat beside the main thread. The main thread may still be running in the same worktree. Answer the user's questions; do not continue or redo the main thread's task.";
@@ -276,7 +276,7 @@ export function makeSideChatContext(input: {
 }
 
 /** Side chat context is prepended to the provider prompt, never replayed as budgeted history. */
-export const isSideChatContextHandoff = (handoff: OrchestrationV2ContextHandoff): boolean =>
+export const isSideChatContextHandoff = (handoff: ExecutionContextHandoff): boolean =>
   handoff.strategy === "manual_context" && handoff.transferId != null;
 
 const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffService.layer")(
@@ -286,18 +286,18 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
       Effect.orElseSucceed(() => DEFAULT_HANDOFF_TOKEN_CAP),
     );
 
-    const prepareForkDelta = Effect.fn("orchestrationV2.contextHandoff.prepareForkDelta")(
+    const prepareForkDelta = Effect.fn("execution.contextHandoff.prepareForkDelta")(
       function* (input: {
         readonly sourceThreadId: ThreadId;
         readonly targetThreadId: ThreadId;
         readonly targetRunId: RunId;
-        readonly transferId: OrchestrationV2ContextHandoff["transferId"];
+        readonly transferId: ExecutionContextHandoff["transferId"];
         readonly fromProviderThreadIds: ReadonlyArray<ProviderThreadId>;
         readonly toProviderThreadId: ProviderThreadId;
         readonly fromProviderInstanceId: ProviderInstanceId;
         readonly toProviderInstanceId: ProviderInstanceId;
-        readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
-        readonly deltaItems: ReadonlyArray<OrchestrationV2TurnItem>;
+        readonly coveredRunOrdinals: ExecutionContextHandoff["coveredRunOrdinals"];
+        readonly deltaItems: ReadonlyArray<ExecutionTurnItem>;
         readonly createdAt: DateTime.Utc;
       }) {
         const handoffId = yield* idAllocator.allocate
@@ -352,133 +352,133 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
           createdByProviderInstanceId: null,
           createdAt: input.createdAt,
           updatedAt: input.createdAt,
-        } satisfies OrchestrationV2ContextHandoff;
+        } satisfies ExecutionContextHandoff;
       },
     );
 
-    const prepareProviderHandoff = Effect.fn(
-      "orchestrationV2.contextHandoff.prepareProviderHandoff",
-    )(function* (input: {
-      readonly threadId: ThreadId;
-      readonly sourceThreadId?: ThreadId;
-      readonly targetRunId: RunId;
-      readonly transferId: OrchestrationV2ContextHandoff["transferId"];
-      readonly fromProviderThreadIds: ReadonlyArray<ProviderThreadId>;
-      readonly toProviderThreadId: ProviderThreadId;
-      readonly fromProviderInstanceId: ProviderInstanceId;
-      readonly toProviderInstanceId: ProviderInstanceId;
-      readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
-      readonly runs?: ReadonlyArray<OrchestrationV2Run>;
-      readonly strategy: Extract<
-        OrchestrationV2ContextHandoff["strategy"],
-        "delta_since_target_last_seen" | "full_thread_summary"
-      >;
-      readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
-      readonly createdAt: DateTime.Utc;
-    }) {
-      const handoffId = yield* idAllocator.allocate
-        .contextHandoff({
-          threadId: input.threadId,
-          fromProviderInstanceId: input.fromProviderInstanceId,
-          toProviderInstanceId: input.toProviderInstanceId,
-        })
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new ContextHandoffPrepareError({
-                threadId: input.threadId,
-                targetRunId: input.targetRunId,
-                fromProviderThreadIds: Array.from(input.fromProviderThreadIds),
-                toProviderThreadId: input.toProviderThreadId,
-                cause,
-              }),
-          ),
-        );
-      const runStatuses = new Map(input.runs?.map((run) => [run.id, run.status]));
-      const coverage = handoffCoverage({
-        ...input,
-        threadId: input.sourceThreadId ?? input.threadId,
-      });
-      const selected = selectHistory({
-        messages: input.items.flatMap((item) => {
-          const message = historicalMessage(item);
-          return message === null
-            ? []
-            : [
-                {
-                  ...message,
-                  ...(item.runId === null ? {} : { runStatus: runStatuses.get(item.runId) }),
-                },
-              ];
-        }),
-        coverage,
-        budget: tokenCap,
-      });
-      return {
-        id: handoffId,
-        transferId: input.transferId,
-        threadId: input.threadId,
-        targetRunId: input.targetRunId,
-        fromProviderThreadIds: Array.from(input.fromProviderThreadIds),
-        toProviderThreadId: input.toProviderThreadId,
-        coveredRunOrdinals: input.coveredRunOrdinals,
-        strategy: input.strategy,
-        status: "ready",
-        summaryMessageId: null,
-        summaryText: renderHistory(selected.messages, selected.context),
-        history: {
-          messages: selected.messages,
+    const prepareProviderHandoff = Effect.fn("execution.contextHandoff.prepareProviderHandoff")(
+      function* (input: {
+        readonly threadId: ThreadId;
+        readonly sourceThreadId?: ThreadId;
+        readonly targetRunId: RunId;
+        readonly transferId: ExecutionContextHandoff["transferId"];
+        readonly fromProviderThreadIds: ReadonlyArray<ProviderThreadId>;
+        readonly toProviderThreadId: ProviderThreadId;
+        readonly fromProviderInstanceId: ProviderInstanceId;
+        readonly toProviderInstanceId: ProviderInstanceId;
+        readonly coveredRunOrdinals: ExecutionContextHandoff["coveredRunOrdinals"];
+        readonly runs?: ReadonlyArray<ExecutionRun>;
+        readonly strategy: Extract<
+          ExecutionContextHandoff["strategy"],
+          "delta_since_target_last_seen" | "full_thread_summary"
+        >;
+        readonly items: ReadonlyArray<ExecutionTurnItem>;
+        readonly createdAt: DateTime.Utc;
+      }) {
+        const handoffId = yield* idAllocator.allocate
+          .contextHandoff({
+            threadId: input.threadId,
+            fromProviderInstanceId: input.fromProviderInstanceId,
+            toProviderInstanceId: input.toProviderInstanceId,
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new ContextHandoffPrepareError({
+                  threadId: input.threadId,
+                  targetRunId: input.targetRunId,
+                  fromProviderThreadIds: Array.from(input.fromProviderThreadIds),
+                  toProviderThreadId: input.toProviderThreadId,
+                  cause,
+                }),
+            ),
+          );
+        const runStatuses = new Map(input.runs?.map((run) => [run.id, run.status]));
+        const coverage = handoffCoverage({
+          ...input,
+          threadId: input.sourceThreadId ?? input.threadId,
+        });
+        const selected = selectHistory({
+          messages: input.items.flatMap((item) => {
+            const message = historicalMessage(item);
+            return message === null
+              ? []
+              : [
+                  {
+                    ...message,
+                    ...(item.runId === null ? {} : { runStatus: runStatuses.get(item.runId) }),
+                  },
+                ];
+          }),
           coverage,
-          omittedItems: selected.omittedItems,
-          omittedItemIds: selected.omittedItemIds,
-        },
-        createdByProviderInstanceId: null,
-        createdAt: input.createdAt,
-        updatedAt: input.createdAt,
-      } satisfies OrchestrationV2ContextHandoff;
-    });
-
-    const prepareSideChatContext = Effect.fn(
-      "orchestrationV2.contextHandoff.prepareSideChatContext",
-    )(function* (input: Parameters<ContextHandoffServiceV2Shape["prepareSideChatContext"]>[0]) {
-      const handoffId = yield* idAllocator.allocate
-        .contextHandoff({
+          budget: tokenCap,
+        });
+        return {
+          id: handoffId,
+          transferId: input.transferId,
           threadId: input.threadId,
-          fromProviderInstanceId: input.fromProviderInstanceId,
-          toProviderInstanceId: input.toProviderInstanceId,
-        })
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new ContextHandoffPrepareError({
-                threadId: input.threadId,
-                targetRunId: input.targetRunId,
-                fromProviderThreadIds: [],
-                toProviderThreadId: input.toProviderThreadId,
-                cause,
-              }),
-          ),
-        );
-      return {
-        id: handoffId,
-        transferId: input.transferId,
-        threadId: input.threadId,
-        targetRunId: input.targetRunId,
-        fromProviderThreadIds: [],
-        toProviderThreadId: input.toProviderThreadId,
-        coveredRunOrdinals: input.coveredRunOrdinals,
-        strategy: "manual_context",
-        status: "ready",
-        summaryMessageId: null,
-        summaryText: makeSideChatContext({
-          parentThreadId: input.parentThreadId,
-          digest: input.parentItems,
-        }),
-        createdByProviderInstanceId: null,
-        createdAt: input.createdAt,
-        updatedAt: input.createdAt,
-      } satisfies OrchestrationV2ContextHandoff;
-    });
+          targetRunId: input.targetRunId,
+          fromProviderThreadIds: Array.from(input.fromProviderThreadIds),
+          toProviderThreadId: input.toProviderThreadId,
+          coveredRunOrdinals: input.coveredRunOrdinals,
+          strategy: input.strategy,
+          status: "ready",
+          summaryMessageId: null,
+          summaryText: renderHistory(selected.messages, selected.context),
+          history: {
+            messages: selected.messages,
+            coverage,
+            omittedItems: selected.omittedItems,
+            omittedItemIds: selected.omittedItemIds,
+          },
+          createdByProviderInstanceId: null,
+          createdAt: input.createdAt,
+          updatedAt: input.createdAt,
+        } satisfies ExecutionContextHandoff;
+      },
+    );
+
+    const prepareSideChatContext = Effect.fn("execution.contextHandoff.prepareSideChatContext")(
+      function* (input: Parameters<ContextHandoffServiceV2Shape["prepareSideChatContext"]>[0]) {
+        const handoffId = yield* idAllocator.allocate
+          .contextHandoff({
+            threadId: input.threadId,
+            fromProviderInstanceId: input.fromProviderInstanceId,
+            toProviderInstanceId: input.toProviderInstanceId,
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new ContextHandoffPrepareError({
+                  threadId: input.threadId,
+                  targetRunId: input.targetRunId,
+                  fromProviderThreadIds: [],
+                  toProviderThreadId: input.toProviderThreadId,
+                  cause,
+                }),
+            ),
+          );
+        return {
+          id: handoffId,
+          transferId: input.transferId,
+          threadId: input.threadId,
+          targetRunId: input.targetRunId,
+          fromProviderThreadIds: [],
+          toProviderThreadId: input.toProviderThreadId,
+          coveredRunOrdinals: input.coveredRunOrdinals,
+          strategy: "manual_context",
+          status: "ready",
+          summaryMessageId: null,
+          summaryText: makeSideChatContext({
+            parentThreadId: input.parentThreadId,
+            digest: input.parentItems,
+          }),
+          createdByProviderInstanceId: null,
+          createdAt: input.createdAt,
+          updatedAt: input.createdAt,
+        } satisfies ExecutionContextHandoff;
+      },
+    );
 
     return ContextHandoffServiceV2.of({
       prepareForkDelta,

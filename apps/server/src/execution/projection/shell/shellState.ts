@@ -1,14 +1,14 @@
 import type { ProjectThreadAwarenessV2Input } from "@exodus/shared/agentAwareness";
 import {
   idleCompactionOf,
-  orchestrationV2RunWorkStartedAt,
-  type OrchestrationV2OlderSettledCount,
-  type OrchestrationV2OlderSettledCursor,
-  type OrchestrationV2PendingRuntimeRequestSummary,
-  type OrchestrationV2ShellThreadStatus,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2TurnItem,
+  executionRunWorkStartedAt,
+  type ExecutionOlderSettledCount,
+  type ExecutionOlderSettledCursor,
+  type ExecutionPendingRuntimeRequestSummary,
+  type ExecutionShellThreadStatus,
+  type ExecutionThreadProjection,
+  type ExecutionThreadShell,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import {
   RuntimeRequestId,
@@ -20,13 +20,13 @@ import {
 import {
   deriveBlockedOnThreadWait,
   derivePendingBackgroundWork,
-} from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+} from "@exodus/shared/executionPendingBackgroundWork";
 import {
   latestRootProviderFailure,
   latestUnheldRun,
   threadErrorSummary,
   usageLimitRunPresentedAsLatest,
-} from "@exodus/shared/orchestrationV2ThreadError";
+} from "@exodus/shared/executionThreadError";
 import * as DateTime from "effect/DateTime";
 
 import { threadPullRequestsOf } from "../../../workspace/source-control/forge/threadPullRequests.ts";
@@ -52,7 +52,7 @@ export interface ShellSnapshotOptions {
 
 /** What a shell subscriber's trims read from an active thread, without building its shell. */
 export interface ActiveShellIndexEntry extends Pick<
-  OrchestrationV2ThreadShell,
+  ExecutionThreadShell,
   | "id"
   | "projectId"
   | "lineage"
@@ -70,7 +70,7 @@ export interface ActiveShellIndexEntry extends Pick<
 
 /** What thread listings filter and order an active thread by, without building its shell. */
 export type ActiveThreadListEntry = Pick<
-  OrchestrationV2ThreadShell,
+  ExecutionThreadShell,
   | "id"
   | "projectId"
   | "title"
@@ -83,7 +83,7 @@ export type ActiveThreadListEntry = Pick<
 >;
 
 export interface OlderSettledThreadsQuery {
-  readonly before: OrchestrationV2OlderSettledCursor;
+  readonly before: ExecutionOlderSettledCursor;
   readonly projectIds?: ReadonlyArray<ProjectId> | undefined;
   readonly limit: number;
 }
@@ -91,12 +91,12 @@ export interface OlderSettledThreadsQuery {
 export interface OlderSettledThreadsListing {
   readonly threadIds: ReadonlyArray<ThreadId>;
   /** Only for `limit: 0`. */
-  readonly counts: ReadonlyArray<OrchestrationV2OlderSettledCount>;
+  readonly counts: ReadonlyArray<ExecutionOlderSettledCount>;
 }
 
 export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
   Pick<
-    OrchestrationV2ThreadShell,
+    ExecutionThreadShell,
     | "projectId"
     | "creationSource"
     | "latestRunCompletedAt"
@@ -115,10 +115,10 @@ export type ShellRun = {
 export type ShellActivityRunStatus = "preparing" | "running" | "starting" | "waiting";
 
 export type ShellThreadState = {
-  readonly thread: OrchestrationV2ThreadProjection["thread"];
+  readonly thread: ExecutionThreadProjection["thread"];
   readonly pausedQueuedCount?: number;
   readonly latestRunId: RunId | null;
-  readonly latestRunStatus: OrchestrationV2ShellThreadStatus;
+  readonly latestRunStatus: ExecutionShellThreadStatus;
   readonly latestRunRequestedAt: DateTime.Utc | null;
   readonly latestRunStartedAt: DateTime.Utc | null;
   readonly latestRunCompletedAt: DateTime.Utc | null;
@@ -129,18 +129,18 @@ export type ShellThreadState = {
   readonly activityRunStatus: ShellActivityRunStatus | null;
   readonly activityRunStartedAt: DateTime.Utc | null;
   readonly lastError: string | null;
-  readonly lastErrorClass: OrchestrationV2ThreadShell["lastErrorClass"];
-  readonly lastErrorCode: OrchestrationV2ThreadShell["lastErrorCode"];
-  readonly usageLimitResetAt: OrchestrationV2ThreadShell["usageLimitResetAt"];
-  readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
+  readonly lastErrorClass: ExecutionThreadShell["lastErrorClass"];
+  readonly lastErrorCode: ExecutionThreadShell["lastErrorCode"];
+  readonly usageLimitResetAt: ExecutionThreadShell["usageLimitResetAt"];
+  readonly pendingRuntimeRequest: ExecutionPendingRuntimeRequestSummary | null;
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
-  readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
-  readonly providerInstanceHistory: OrchestrationV2ThreadShell["providerInstanceHistory"];
-  readonly goal: OrchestrationV2ThreadShell["goal"];
+  readonly pendingBackgroundTasks: ExecutionThreadShell["pendingBackgroundTasks"];
+  readonly providerInstanceHistory: ExecutionThreadShell["providerInstanceHistory"];
+  readonly goal: ExecutionThreadShell["goal"];
   readonly itemCount: number;
   readonly runlessItemCount: number;
-  readonly updatedAt: OrchestrationV2ThreadProjection["updatedAt"];
+  readonly updatedAt: ExecutionThreadProjection["updatedAt"];
   readonly runsById: ReadonlyMap<RunId, ShellRun>;
   readonly itemCountByRunId: ReadonlyMap<RunId, number>;
 };
@@ -150,7 +150,7 @@ export const shellIndexLineage = (row: {
   readonly parent_thread_id: string | null;
   readonly root_thread_id: string;
   readonly side_chat: number | null;
-}): OrchestrationV2ThreadShell["lineage"] => ({
+}): ExecutionThreadShell["lineage"] => ({
   parentThreadId: row.parent_thread_id === null ? null : ThreadId.make(row.parent_thread_id),
   relationshipToParent:
     row.relationship_to_parent === "fork" || row.relationship_to_parent === "subagent"
@@ -161,8 +161,8 @@ export const shellIndexLineage = (row: {
 });
 
 export function pendingRuntimeRequestSummary(
-  request: OrchestrationV2ThreadProjection["runtimeRequests"][number] | null,
-): OrchestrationV2PendingRuntimeRequestSummary | null {
+  request: ExecutionThreadProjection["runtimeRequests"][number] | null,
+): ExecutionPendingRuntimeRequestSummary | null {
   if (request === null) return null;
   return {
     id: request.id,
@@ -173,8 +173,8 @@ export function pendingRuntimeRequestSummary(
 }
 
 function secretRequestAsPendingInput(
-  item: OrchestrationV2TurnItem | null,
-): OrchestrationV2PendingRuntimeRequestSummary | null {
+  item: ExecutionTurnItem | null,
+): ExecutionPendingRuntimeRequestSummary | null {
   if ((item?.type !== "secret_request" && item?.type !== "link_request") || item.nodeId === null)
     return null;
   return {
@@ -187,7 +187,7 @@ function secretRequestAsPendingInput(
 }
 
 export const linkCardStillAsks = (
-  item: OrchestrationV2TurnItem,
+  item: ExecutionTurnItem,
   latestUserAuthoredMessageAt: DateTime.Utc | null,
 ) =>
   latestUserAuthoredMessageAt === null ||
@@ -199,7 +199,7 @@ export const linkCardStillAsks = (
  * until the user writes in the thread again and so has moved past it.
  */
 const waitsOnUser = (
-  item: OrchestrationV2TurnItem,
+  item: ExecutionTurnItem,
   liveRunIds: ReadonlySet<RunId>,
   latestUserAuthoredMessageAt: DateTime.Utc | null,
 ) =>
@@ -207,9 +207,9 @@ const waitsOnUser = (
   (item.type === "secret_request" && item.runId !== null && liveRunIds.has(item.runId));
 
 export function mergeWaitingCardPendingInput(
-  pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null,
-  waitingCards: ReadonlyArray<OrchestrationV2TurnItem>,
-): OrchestrationV2PendingRuntimeRequestSummary | null {
+  pendingRuntimeRequest: ExecutionPendingRuntimeRequestSummary | null,
+  waitingCards: ReadonlyArray<ExecutionTurnItem>,
+): ExecutionPendingRuntimeRequestSummary | null {
   if (
     (pendingRuntimeRequest !== null && pendingRuntimeRequest.kind !== "user_input") ||
     waitingCards.length === 0
@@ -235,9 +235,7 @@ export function mergeWaitingCardPendingInput(
 
 export function providerInstanceHistoryForShell(input: {
   readonly threadId: ThreadId;
-  readonly providerThreads: ReadonlyArray<
-    OrchestrationV2ThreadProjection["providerThreads"][number]
-  >;
+  readonly providerThreads: ReadonlyArray<ExecutionThreadProjection["providerThreads"][number]>;
 }): ReadonlyArray<ProviderInstanceId> {
   const history: Array<ProviderInstanceId> = [];
   for (const providerThread of input.providerThreads
@@ -255,15 +253,15 @@ export function providerInstanceHistoryForShell(input: {
 }
 
 export function activeProviderGoalForShell(
-  providerThreads: ReadonlyArray<OrchestrationV2ThreadProjection["providerThreads"][number]>,
-  activeProviderThreadId: OrchestrationV2ThreadProjection["thread"]["activeProviderThreadId"],
-): OrchestrationV2ThreadShell["goal"] {
+  providerThreads: ReadonlyArray<ExecutionThreadProjection["providerThreads"][number]>,
+  activeProviderThreadId: ExecutionThreadProjection["thread"]["activeProviderThreadId"],
+): ExecutionThreadShell["goal"] {
   return providerThreads.find((thread) => thread.id === activeProviderThreadId)?.goal ?? null;
 }
 
 function isSilentRunForShell(
-  run: OrchestrationV2ThreadProjection["runs"][number],
-  projection: Pick<OrchestrationV2ThreadProjection, "messages" | "turnItems">,
+  run: ExecutionThreadProjection["runs"][number],
+  projection: Pick<ExecutionThreadProjection, "messages" | "turnItems">,
 ): boolean {
   return (
     run.status !== "failed" &&
@@ -279,8 +277,8 @@ function isSilentRunForShell(
 const BACKGROUND_WAKE_SOURCE_KINDS = new Set(["background_task", "command", "monitor"]);
 
 function isBackgroundWakeRunForShell(
-  run: OrchestrationV2ThreadProjection["runs"][number],
-  projection: Pick<OrchestrationV2ThreadProjection, "messages">,
+  run: ExecutionThreadProjection["runs"][number],
+  projection: Pick<ExecutionThreadProjection, "messages">,
 ): boolean {
   const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
   return (
@@ -295,21 +293,19 @@ function isBackgroundWakeRunForShell(
   );
 }
 
-function isInterruptibleRunForShell(run: OrchestrationV2ThreadProjection["runs"][number]): boolean {
+function isInterruptibleRunForShell(run: ExecutionThreadProjection["runs"][number]): boolean {
   return run.status === "preparing" || run.status === "starting" || run.status === "running";
 }
 
 function isActivityRunForShell(
-  run: OrchestrationV2ThreadProjection["runs"][number],
-): run is OrchestrationV2ThreadProjection["runs"][number] & {
+  run: ExecutionThreadProjection["runs"][number],
+): run is ExecutionThreadProjection["runs"][number] & {
   readonly status: ShellActivityRunStatus;
 } {
   return isInterruptibleRunForShell(run) || run.status === "waiting";
 }
 
-export function shellStatusFromStoredRunStatus(
-  status: string | null,
-): OrchestrationV2ShellThreadStatus {
+export function shellStatusFromStoredRunStatus(status: string | null): ExecutionShellThreadStatus {
   switch (status) {
     case null:
       return "idle";
@@ -416,7 +412,7 @@ export function visibleItemCountForShell(input: {
 export function shellFromState(input: {
   readonly state: Omit<ShellThreadState, "runlessItemCount" | "runsById" | "itemCountByRunId">;
   readonly visibleItemCount: number;
-}): OrchestrationV2ThreadShell {
+}): ExecutionThreadShell {
   return {
     createdBy: input.state.thread.createdBy,
     creationSource: input.state.thread.creationSource,
@@ -532,8 +528,8 @@ export function agentAwarenessThreadFromState(state: ShellThreadState): AgentAwa
 }
 
 export function threadShellFromProjection(
-  projection: OrchestrationV2ThreadProjection,
-): OrchestrationV2ThreadShell {
+  projection: ExecutionThreadProjection,
+): ExecutionThreadShell {
   const providerSession =
     projection.providerSessions
       .filter((session) => session.providerInstanceId === projection.thread.providerInstanceId)
@@ -616,8 +612,7 @@ export function threadShellFromProjection(
         turnItems: projection.turnItems,
       }),
       activityRunStatus: activityRun?.status ?? null,
-      activityRunStartedAt:
-        activityRun === null ? null : orchestrationV2RunWorkStartedAt(activityRun),
+      activityRunStartedAt: activityRun === null ? null : executionRunWorkStartedAt(activityRun),
       latestRunStatus: latestRun?.status ?? "idle",
       ...threadErrorSummary(
         latestRootProviderFailure(latestRun, projection.turnItems),

@@ -15,7 +15,7 @@ import {
 import {
   ExecutionSnapshot,
   ExecutionSnapshotId,
-  type OrchestrationV2Run,
+  type ExecutionRun,
 } from "@exodus/contracts/execution";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as Context from "effect/Context";
@@ -214,11 +214,7 @@ const admitFrozen = Effect.fn("ExecutionDispatchFixture.admitFrozen")(function* 
   return run.id;
 });
 
-const waitForRun = (
-  { threads, events }: Fixture,
-  runId: RunId,
-  status: OrchestrationV2Run["status"],
-) =>
+const waitForRun = ({ threads, events }: Fixture, runId: RunId, status: ExecutionRun["status"]) =>
   events.stream({ bounded: true, threadId, afterSequence: 0, eventType: "run.updated" }).pipe(
     Stream.filter(
       ({ event }) =>

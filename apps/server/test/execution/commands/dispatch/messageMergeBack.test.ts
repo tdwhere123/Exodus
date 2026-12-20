@@ -6,7 +6,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ContextTransfer } from "@exodus/contracts/execution";
+import type { ExecutionContextTransfer } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -38,7 +38,7 @@ const transfer = (
   id: string,
   sourceThreadId: ThreadId,
   updatedAt: DateTime.Utc,
-): OrchestrationV2ContextTransfer => ({
+): ExecutionContextTransfer => ({
   id: ContextTransferId.make(id),
   type: "merge_back",
   sourceThreadId,

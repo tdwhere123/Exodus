@@ -1,8 +1,8 @@
 import { IsoDateTime, MessageId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   OrchestrationThreadSearchSource,
-  OrchestrationV2AppThreadJson,
-  OrchestrationV2ThreadOpens,
+  ExecutionAppThreadJson,
+  ExecutionThreadOpens,
   type OrchestrationSearchThreadsInput,
   type OrchestrationSearchThreadsResult,
 } from "@exodus/contracts/execution";
@@ -80,9 +80,7 @@ const ThreadOpensRow = Schema.Struct({
   opens: Schema.NullOr(Schema.String),
   latestUserMessageAt: Schema.NullOr(IsoDateTime),
 });
-const decodeThreadOpens = Schema.decodeUnknownOption(
-  Schema.fromJsonString(OrchestrationV2ThreadOpens),
-);
+const decodeThreadOpens = Schema.decodeUnknownOption(Schema.fromJsonString(ExecutionThreadOpens));
 
 const SNIPPET_LENGTH = 240;
 // The newest hits read per query. A common word stops here instead of reading
@@ -311,7 +309,7 @@ export const messageHitsQuery = (
   `;
 
 const TitleCandidateRow = Schema.Struct({
-  thread: Schema.fromJsonString(OrchestrationV2AppThreadJson),
+  thread: Schema.fromJsonString(ExecutionAppThreadJson),
   projectTitle: Schema.String,
   latestUserMessageAt: Schema.NullOr(IsoDateTime),
 });

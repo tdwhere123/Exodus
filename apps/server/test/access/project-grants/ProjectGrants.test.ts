@@ -4,7 +4,7 @@ import { layer as personaLayer } from "../../testkit/persona/personaRuntime.test
 import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { seedExecutionRun } from "../../testkit/access/executionHttpTestkit.ts";
 import { assert, it } from "@effect/vitest";
-import { ToolId, type OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import { ToolId, type ExecutionAppThread } from "@exodus/contracts/execution";
 import { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
   EventId,
@@ -168,7 +168,7 @@ function makeThreadPayload(
   projectId: ProjectId,
   id: ThreadId,
   archivedAt: DateTime.Utc | null,
-): OrchestrationV2AppThread {
+): ExecutionAppThread {
   const createdAt = DateTime.makeUnsafe("2026-11-20T00:00:00.000Z");
   const providerInstanceId = ProviderInstanceId.make("pi");
   return {

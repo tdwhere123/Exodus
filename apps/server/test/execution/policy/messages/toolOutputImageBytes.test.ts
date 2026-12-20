@@ -1,5 +1,5 @@
 import { NodeId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import {
   MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
   MAX_TOOL_OUTPUT_IMAGES,
@@ -33,7 +33,7 @@ const itemBase = {
   updatedAt: now,
 } as const;
 
-function toolItem(output: unknown, toolName = "Read"): OrchestrationV2TurnItem {
+function toolItem(output: unknown, toolName = "Read"): ExecutionTurnItem {
   return {
     ...itemBase,
     type: "dynamic_tool",
@@ -43,7 +43,7 @@ function toolItem(output: unknown, toolName = "Read"): OrchestrationV2TurnItem {
   };
 }
 
-function outputOf(item: OrchestrationV2TurnItem): unknown {
+function outputOf(item: ExecutionTurnItem): unknown {
   return item.type === "dynamic_tool" ? item.output : undefined;
 }
 

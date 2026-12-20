@@ -13,9 +13,9 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2Run,
-  OrchestrationV2RuntimeRequest,
+  ExecutionAppThread,
+  ExecutionRun,
+  ExecutionRuntimeRequest,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -37,11 +37,11 @@ const modelSelection = { instanceId: providerInstanceId, model: "test-model" };
 
 const createThread = Effect.fn(function* (
   name: string,
-  overrides: Partial<OrchestrationV2AppThread> = {},
+  overrides: Partial<ExecutionAppThread> = {},
 ) {
   const store = yield* ProjectionStore.ProjectionStoreV2;
   const threadId = ThreadId.make(`thread:settlement:${name}`);
-  const thread: OrchestrationV2AppThread = {
+  const thread: ExecutionAppThread = {
     createdBy: "user",
     creationSource: "web",
     id: threadId,
@@ -77,7 +77,7 @@ const createThread = Effect.fn(function* (
 
 const createRun = Effect.fn(function* (
   threadId: ThreadId,
-  status: OrchestrationV2Run["status"] = "completed",
+  status: ExecutionRun["status"] = "completed",
   ordinal = 1,
 ) {
   const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -152,7 +152,7 @@ it.effect.each([["sql", layerSql]] as const)(
         snoozedAt: now,
         snoozedUntil: DateTime.add(now, { days: 1 }),
       });
-      const question: OrchestrationV2RuntimeRequest = {
+      const question: ExecutionRuntimeRequest = {
         id: RuntimeRequestId.make("question"),
         nodeId: NodeId.make("node:question"),
         providerTurnId: null,
@@ -163,7 +163,7 @@ it.effect.each([["sql", layerSql]] as const)(
         createdAt: DateTime.subtract(now, { hours: 1 }),
         resolvedAt: null,
       };
-      const approval: OrchestrationV2RuntimeRequest = {
+      const approval: ExecutionRuntimeRequest = {
         ...question,
         id: RuntimeRequestId.make("approval"),
         kind: "command",
@@ -174,7 +174,7 @@ it.effect.each([["sql", layerSql]] as const)(
         id: RuntimeRequestId.make("newer-approval"),
         createdAt: DateTime.add(old, { hours: 1 }),
       };
-      const setRequest = (request: OrchestrationV2RuntimeRequest) =>
+      const setRequest = (request: ExecutionRuntimeRequest) =>
         store.apply({
           id: EventId.make(`event:${request.id}:${request.status}`),
           type: "runtime-request.updated",
@@ -227,7 +227,7 @@ it.effect(
         ["unsettled", { settledOverride: "active" }],
         ["pinned", { pinnedAt: old }],
         ["auto-settle-disabled", { autoSettleDisabledAt: old }],
-      ] satisfies ReadonlyArray<readonly [string, Partial<OrchestrationV2AppThread>]>) {
+      ] satisfies ReadonlyArray<readonly [string, Partial<ExecutionAppThread>]>) {
         yield* createRun(yield* createThread(name, overrides));
       }
       for (const status of ["preparing", "starting", "running", "waiting"] as const) {
@@ -506,7 +506,7 @@ it.effect("sql: a subagent thread becomes a candidate once its parent is done", 
     ] satisfies ReadonlyArray<
       readonly [
         "thread.settled" | "thread.archived" | "thread.deleted",
-        Partial<OrchestrationV2AppThread>,
+        Partial<ExecutionAppThread>,
       ]
     >) {
       yield* store.apply({

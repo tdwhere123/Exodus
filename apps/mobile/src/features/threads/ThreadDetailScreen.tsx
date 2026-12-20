@@ -52,7 +52,7 @@ import type { ScopedThreadRef, ServerConfig as T3ServerConfig } from "@exodus/co
 import {
   isProviderNativeSubagentThread,
   type UsageLimitsReport,
-  type OrchestrationV2ProviderSession,
+  type ExecutionProviderSession,
 } from "@exodus/contracts/execution";
 import {
   appendCodexArtifactTemplateUsePrompt,
@@ -247,7 +247,7 @@ export interface ThreadDetailScreenProps {
   readonly pendingHandoff?: HandoffEndpoints | null;
   readonly activityRun: ThreadFeedLatestRun | null;
   readonly activeWorkStartedAt: string | null;
-  readonly extensionStatuses?: NonNullable<OrchestrationV2ProviderSession["extensionStatuses"]>;
+  readonly extensionStatuses?: NonNullable<ExecutionProviderSession["extensionStatuses"]>;
   readonly isCompacting: boolean;
   /** Set while the next send compacts the thread first. */
   readonly compactBeforeSend?: ThreadComposerProps["compactBeforeSend"];

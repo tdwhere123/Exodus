@@ -1,4 +1,4 @@
-import type { OrchestrationV2ContextTransfer } from "@exodus/contracts/execution";
+import type { ExecutionContextTransfer } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
@@ -24,7 +24,7 @@ export const makeTurnStartSettlement = ({
       readonly title: string;
       readonly error: Error;
       readonly message?: string;
-      readonly forkTransfer?: OrchestrationV2ContextTransfer;
+      readonly forkTransfer?: ExecutionContextTransfer;
     }) {
       const now = yield* DateTime.now;
       yield* settleRunBeforeStart({

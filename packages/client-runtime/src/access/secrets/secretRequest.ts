@@ -5,7 +5,7 @@ import {
   type SecretProviderId,
   type SecretRequestAnswerInput,
 } from "@exodus/contracts/access";
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import type { ServerConfig, ServerSettings } from "@exodus/contracts/host";
 import { ONE_PASSWORD_INVALID_REFERENCE_MESSAGE } from "@exodus/secret-provider-definitions/onepassword";
 import { builtInSecretProviderDefinitions } from "@exodus/secret-provider-definitions/registry";
@@ -14,10 +14,7 @@ import * as Schema from "effect/Schema";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
-export type SecretRequestItem = Extract<
-  OrchestrationV2TurnItem,
-  { readonly type: "secret_request" }
->;
+export type SecretRequestItem = Extract<ExecutionTurnItem, { readonly type: "secret_request" }>;
 
 /** A `file` request lets the agent's commands read the value, so its card must not promise more. */
 export const secretRequestPrivacyNote = (

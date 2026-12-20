@@ -10,7 +10,7 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import type { ServerProvider } from "@exodus/contracts/host";
 import type { BotModelReadiness } from "@exodus/contracts/bot";
-import type { OrchestrationV2Run, OrchestrationV2QueuePause } from "@exodus/contracts/execution";
+import type { ExecutionRun, ExecutionQueuePause } from "@exodus/contracts/execution";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type { PhysicalResourceAdmissionProjectionSnapshotSchema } from "@exodus/contracts/protocol/rpc";
 import type { WorkItemProjection } from "@exodus/contracts/work";
@@ -165,8 +165,8 @@ export interface BotPresenceThreadInput extends ThreadAttentionInput {
   readonly hasPendingApprovals: boolean;
   readonly hasPendingUserInput: boolean;
   readonly pendingSubagentRequest?: unknown | null;
-  readonly queuePause?: OrchestrationV2QueuePause;
-  readonly runs?: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "status">>;
+  readonly queuePause?: ExecutionQueuePause;
+  readonly runs?: ReadonlyArray<Pick<ExecutionRun, "id" | "status">>;
   readonly latestRun?:
     | (NonNullable<ThreadAttentionInput["latestRun"]> & {
         readonly runId?: string;

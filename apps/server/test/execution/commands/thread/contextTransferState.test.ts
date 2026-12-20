@@ -16,15 +16,15 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2ContextTransfer,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
+  ExecutionAppThread,
+  ExecutionContextTransfer,
+  ExecutionConversationMessage,
+  ExecutionProviderThread,
+  ExecutionProviderTurn,
+  ExecutionRun,
+  ExecutionRunAttempt,
+  ExecutionThreadProjection,
+  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
@@ -61,13 +61,9 @@ const baseThread = {
   providerInstanceId: instanceId,
   modelSelection: { instanceId, model: "gpt-5" },
   activeProviderThreadId: null,
-} as unknown as OrchestrationV2AppThread;
+} as unknown as ExecutionAppThread;
 
-function makeRun(
-  id: string,
-  ordinal: number,
-  overrides: Partial<OrchestrationV2Run> = {},
-): OrchestrationV2Run {
+function makeRun(id: string, ordinal: number, overrides: Partial<ExecutionRun> = {}): ExecutionRun {
   return {
     id: RunId.make(id),
     threadId,
@@ -90,8 +86,8 @@ function makeRun(
 
 function makeProviderThread(
   id: string,
-  overrides: Partial<OrchestrationV2ProviderThread> = {},
-): OrchestrationV2ProviderThread {
+  overrides: Partial<ExecutionProviderThread> = {},
+): ExecutionProviderThread {
   return {
     id: ProviderThreadId.make(id),
     driver,
@@ -121,7 +117,7 @@ describe("commands/contextTransferState", () => {
     const checkpoint = {
       id: checkpointId,
       runId: run2.id,
-    } as OrchestrationV2ThreadProjection["checkpoints"][number];
+    } as ExecutionThreadProjection["checkpoints"][number];
 
     assert.equal(latestStableRun({ runs: [run1, run2, run3] })?.id, run2.id);
     assert.equal(
@@ -149,7 +145,7 @@ describe("commands/contextTransferState", () => {
       id: MessageId.make("msg:mon"),
       runId: run2.id,
       notification: { source: { kind: "monitor" }, outcome: "updated", summary: "poll" },
-    } as unknown as OrchestrationV2ConversationMessage;
+    } as unknown as ExecutionConversationMessage;
     assert.isTrue(
       reportRunsRead(
         {
@@ -184,7 +180,7 @@ describe("commands/contextTransferState", () => {
     const pt = makeProviderThread("pt:1");
     const attemptId = RunAttemptId.make("attempt:1");
     const turnId = ProviderTurnId.make("turn:1");
-    const turn: OrchestrationV2ProviderTurn = {
+    const turn: ExecutionProviderTurn = {
       id: turnId,
       providerThreadId: pt.id,
       nodeId: NodeId.make("node:1"),
@@ -198,7 +194,7 @@ describe("commands/contextTransferState", () => {
     const attempt = {
       id: attemptId,
       providerTurnId: turnId,
-    } as OrchestrationV2RunAttempt;
+    } as ExecutionRunAttempt;
     const checkpointId = CheckpointId.make("cp:pt");
     const run = makeRun("run:pt", 1, {
       providerThreadId: pt.id,
@@ -242,7 +238,7 @@ describe("commands/contextTransferState", () => {
   });
 
   it("inspects pending fork/merge-back transfers, supersession, and legacy handoffs", () => {
-    const forkTransfer: OrchestrationV2ContextTransfer = {
+    const forkTransfer: ExecutionContextTransfer = {
       id: ContextTransferId.make("transfer:fork"),
       type: "fork",
       sourceThreadId,
@@ -260,13 +256,13 @@ describe("commands/contextTransferState", () => {
       updatedAt: now,
       consumedAt: null,
     };
-    const mergeOlder: OrchestrationV2ContextTransfer = {
+    const mergeOlder: ExecutionContextTransfer = {
       ...forkTransfer,
       id: ContextTransferId.make("transfer:mb-1"),
       type: "merge_back",
       updatedAt: now,
     };
-    const mergeNewer: OrchestrationV2ContextTransfer = {
+    const mergeNewer: ExecutionContextTransfer = {
       ...mergeOlder,
       id: ContextTransferId.make("transfer:mb-2"),
       updatedAt: DateTime.add(now, { seconds: 10 }),
@@ -296,7 +292,7 @@ describe("commands/contextTransferState", () => {
     assert.deepEqual([...mergeBackSourceThreadIds(pendingMergeBacks)], [sourceThreadId]);
 
     const reservedRun = makeRun("run:queued-mb", 4, { status: "queued" });
-    const reservedTransfer: OrchestrationV2ContextTransfer = {
+    const reservedTransfer: ExecutionContextTransfer = {
       ...mergeNewer,
       id: ContextTransferId.make("transfer:mb-reserved"),
       targetRunId: reservedRun.id,
@@ -342,7 +338,7 @@ describe("commands/contextTransferState", () => {
       type: "user_message",
       messageId: scheduledRun.userMessageId,
       scheduledTaskId: "sched:1",
-    } as unknown as OrchestrationV2TurnItem;
+    } as unknown as ExecutionTurnItem;
 
     const projection = {
       thread: { ...baseThread, activeProviderThreadId: ptScheduled.id },

@@ -1,25 +1,25 @@
 import {
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2PendingBackgroundTask,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2TurnItem,
+  isExecutionWorkActive,
+  type ExecutionPendingBackgroundTask,
+  type ExecutionProviderThread,
+  type ExecutionRun,
+  type ExecutionThreadShell,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import * as Predicate from "effect/Predicate";
 
-import { resolveExodusMcpToolId } from "../tools/exodusMcpToolPresentation.ts";
+import { resolveExodusMcpToolId } from "../orchestration/tools/exodusMcpToolPresentation.ts";
 
-const BACKGROUND_TURN_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"]>([
+const BACKGROUND_TURN_ITEM_TYPES = new Set<ExecutionTurnItem["type"]>([
   "command_execution",
   "dynamic_tool",
   "subagent",
 ]);
 
 // Plans and text streams can stay open across tool calls without executing work.
-const EXECUTION_TURN_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"]>([
+const EXECUTION_TURN_ITEM_TYPES = new Set<ExecutionTurnItem["type"]>([
   ...BACKGROUND_TURN_ITEM_TYPES,
   "file_change",
   "file_search",
@@ -27,7 +27,7 @@ const EXECUTION_TURN_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"]>([
   "compaction",
 ]);
 
-const TERMINAL_RUN_STATUSES = new Set<OrchestrationV2Run["status"]>([
+const TERMINAL_RUN_STATUSES = new Set<ExecutionRun["status"]>([
   "cancelled",
   "completed",
   "failed",
@@ -36,7 +36,7 @@ const TERMINAL_RUN_STATUSES = new Set<OrchestrationV2Run["status"]>([
 ]);
 
 // waiting is completed work awaiting checkpoints; exclude rolled_back entirely because provider threads are not run-tied.
-const SETTLED_FOR_BACKGROUND_WAIT_RUN_STATUSES = new Set<OrchestrationV2Run["status"]>([
+const SETTLED_FOR_BACKGROUND_WAIT_RUN_STATUSES = new Set<ExecutionRun["status"]>([
   "cancelled",
   "completed",
   "failed",
@@ -46,17 +46,17 @@ const SETTLED_FOR_BACKGROUND_WAIT_RUN_STATUSES = new Set<OrchestrationV2Run["sta
 
 void TERMINAL_RUN_STATUSES;
 
-export type PendingBackgroundWorkTask = OrchestrationV2PendingBackgroundTask;
+export type PendingBackgroundWorkTask = ExecutionPendingBackgroundTask;
 
 export function turnItemUpdateCanEndBackgroundWork(
-  item: Pick<OrchestrationV2TurnItem, "type" | "status">,
+  item: Pick<ExecutionTurnItem, "type" | "status">,
 ): boolean {
-  return BACKGROUND_TURN_ITEM_TYPES.has(item.type) && !isOrchestrationV2WorkActive(item.status);
+  return BACKGROUND_TURN_ITEM_TYPES.has(item.type) && !isExecutionWorkActive(item.status);
 }
 
 export function deriveBlockedOnThreadWait(input: {
-  readonly activeRun: Pick<OrchestrationV2Run, "id" | "status"> | null;
-  readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly activeRun: Pick<ExecutionRun, "id" | "status"> | null;
+  readonly turnItems: ReadonlyArray<ExecutionTurnItem>;
 }): boolean {
   if (input.activeRun?.status !== "running") return false;
   let hasWait = false;
@@ -90,7 +90,7 @@ export function deriveBlockedOnThreadWait(input: {
 /** A provider instance's background subagent outlives its run and still calls tools. */
 export function hasPendingBackgroundSubagent(
   tasks: ReadonlyArray<PendingBackgroundWorkTask> | undefined,
-  providerInstanceId: OrchestrationV2ProviderThread["providerInstanceId"] | undefined,
+  providerInstanceId: ExecutionProviderThread["providerInstanceId"] | undefined,
 ): boolean {
   return (
     tasks?.some(
@@ -125,7 +125,7 @@ function backgroundWorkKindHoldsCompletion(kind: PendingBackgroundWorkTask["kind
  * monitor to end.
  */
 export function monitorHoldsWakeCompletion(
-  thread: Pick<OrchestrationV2ThreadShell, "latestRunBackgroundWake" | "pendingBackgroundTasks">,
+  thread: Pick<ExecutionThreadShell, "latestRunBackgroundWake" | "pendingBackgroundTasks">,
 ): boolean {
   return (
     thread.latestRunBackgroundWake === true &&
@@ -133,7 +133,7 @@ export function monitorHoldsWakeCompletion(
   );
 }
 
-type PendingBackgroundWorkRun = Pick<OrchestrationV2Run, "id" | "ordinal" | "status">;
+type PendingBackgroundWorkRun = Pick<ExecutionRun, "id" | "ordinal" | "status">;
 
 type PendingBackgroundWorkPullRequest = Pick<
   ThreadPullRequestLink,
@@ -143,18 +143,18 @@ type PendingBackgroundWorkPullRequest = Pick<
 };
 
 type PendingBackgroundWorkProviderThread = Pick<
-  OrchestrationV2ProviderThread,
+  ExecutionProviderThread,
   "id" | "pendingBackgroundTasks"
-> & { readonly providerInstanceId?: OrchestrationV2ProviderThread["providerInstanceId"] };
+> & { readonly providerInstanceId?: ExecutionProviderThread["providerInstanceId"] };
 
 type PendingBackgroundWorkTurnItem = {
-  readonly id: OrchestrationV2TurnItem["id"] | string;
-  readonly type: OrchestrationV2TurnItem["type"];
-  readonly status: OrchestrationV2TurnItem["status"];
+  readonly id: ExecutionTurnItem["id"] | string;
+  readonly type: ExecutionTurnItem["type"];
+  readonly status: ExecutionTurnItem["status"];
   readonly title: string | null;
   /** Shell readers join the owner, even when its provider thread belongs to a child app thread. */
-  readonly owningProviderInstanceId?: OrchestrationV2ProviderThread["providerInstanceId"];
-  readonly runId?: OrchestrationV2Run["id"] | string | null;
+  readonly owningProviderInstanceId?: ExecutionProviderThread["providerInstanceId"];
+  readonly runId?: ExecutionRun["id"] | string | null;
   readonly nativeItemRef?: {
     readonly nativeId: string | null;
   } | null;
@@ -245,7 +245,7 @@ export function pendingBackgroundTurnItems<Item extends PendingBackgroundWorkTur
   return input.turnItems.filter(
     (item) =>
       BACKGROUND_TURN_ITEM_TYPES.has(item.type) &&
-      isOrchestrationV2WorkActive(item.status) &&
+      isExecutionWorkActive(item.status) &&
       !(item.type === "dynamic_tool" && isPersistentDynamicToolInput(item.input)) &&
       (item.runId === undefined ||
         item.runId === null ||

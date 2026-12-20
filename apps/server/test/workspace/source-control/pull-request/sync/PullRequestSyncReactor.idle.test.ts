@@ -15,7 +15,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent } from "@exodus/contracts/execution";
 import { assert, describe, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -106,7 +106,7 @@ const makeIdleHarness = Effect.fn("makePullRequestSyncIdleHarness")(function* (i
 }) {
   const activation = yield* Deferred.make<void>();
   const threadsRef = yield* Ref.make(input.initialThreads);
-  const domainEvents = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+  const domainEvents = yield* Queue.unbounded<ExecutionDomainEvent>();
   const stateChanges = yield* Queue.unbounded<ThreadPullRequestKey>();
   const snapshotReads = yield* Ref.make(0);
   const summaryCalls = yield* Ref.make<Array<PullRequestRef>>([]);
@@ -293,7 +293,7 @@ describe("PullRequestSyncReactor idle scheduling", () => {
               messageId: MessageId.make("msg-link-42"),
               occurredAt: DateTime.makeUnsafe(NOW),
               payload: unsynced,
-            } as unknown as OrchestrationV2DomainEvent);
+            } as unknown as ExecutionDomainEvent);
             yield* TestClock.adjust("1 millis");
             yield* reactor.drain;
             assert.strictEqual((yield* Ref.get(harness.summaryCalls)).length, 1);

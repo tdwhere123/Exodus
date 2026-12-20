@@ -1,4 +1,4 @@
-import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import {
   MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
   readToolOutputImage,
@@ -103,9 +103,7 @@ function strip(
 
 /** Image bytes are stored twice; retain only size-limited toolOutputImageBlocks that are served.
  * Read-file previews use viewedImagePath, and context handoffs skip tools. */
-export function stripUnservedToolOutputImageBytes(
-  item: OrchestrationV2TurnItem,
-): OrchestrationV2TurnItem {
+export function stripUnservedToolOutputImageBytes(item: ExecutionTurnItem): ExecutionTurnItem {
   if (item.type !== "dynamic_tool" || typeof item.output !== "object" || item.output === null) {
     return item;
   }

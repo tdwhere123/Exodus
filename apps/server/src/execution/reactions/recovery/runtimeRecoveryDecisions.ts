@@ -1,4 +1,4 @@
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import type * as DateTime from "effect/DateTime";
 import type * as ProjectionStore from "../../projection/ProjectionStore.ts";
 
@@ -20,15 +20,15 @@ export function isNonterminalTurnItemStatus(status: string): boolean {
 }
 
 export function providerThreadHasPendingBackgroundTasks(
-  providerThread: OrchestrationV2ThreadProjection["providerThreads"][number],
+  providerThread: ExecutionThreadProjection["providerThreads"][number],
 ): boolean {
   return (providerThread.pendingBackgroundTasks?.length ?? 0) > 0;
 }
 
 export function resolveStaleBackgroundItemProviderInstanceId(
-  item: OrchestrationV2ThreadProjection["turnItems"][number],
+  item: ExecutionThreadProjection["turnItems"][number],
   projection: ProjectionStore.ProjectionRuntimeRecoveryState,
-): OrchestrationV2ThreadProjection["thread"]["providerInstanceId"] {
+): ExecutionThreadProjection["thread"]["providerInstanceId"] {
   if (item.runId !== null) {
     const run = projection.runs.find((candidate) => candidate.id === item.runId);
     if (run !== undefined) {
@@ -47,9 +47,9 @@ export function resolveStaleBackgroundItemProviderInstanceId(
 }
 
 export const cancelledItem = (
-  item: OrchestrationV2ThreadProjection["turnItems"][number],
+  item: ExecutionThreadProjection["turnItems"][number],
   now: DateTime.Utc,
-): OrchestrationV2ThreadProjection["turnItems"][number] =>
+): ExecutionThreadProjection["turnItems"][number] =>
   item.type === "secret_request" && item.secretStatus === "pending"
     ? { ...item, status: "cancelled", secretStatus: "cancelled", completedAt: now, updatedAt: now }
     : {

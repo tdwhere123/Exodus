@@ -1,16 +1,16 @@
 import { planSessionRelease } from "../../kernel/queue/sessionRelease.ts";
 import type { CommandId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2Command,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2ThreadProjection,
+  ExecutionAppThread,
+  ExecutionCommand,
+  ExecutionDomainEvent,
+  ExecutionServerCommand,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import {
   latestRootProviderFailure,
   usageLimitBlockedRun,
-} from "@exodus/shared/orchestrationV2ThreadError";
+} from "@exodus/shared/executionThreadError";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -38,7 +38,7 @@ import {
 import { withLegacyLinkedPullRequest } from "./pullRequestLinks.ts";
 
 export type ThreadMetadataMutationCommand = Extract<
-  OrchestrationV2ServerCommand,
+  ExecutionServerCommand,
   {
     readonly type:
       | "thread.metadata.update"
@@ -50,7 +50,7 @@ export type ThreadMetadataMutationCommand = Extract<
 >;
 
 const rejectDispatch = (
-  command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
+  command: Pick<ExecutionServerCommand, "commandId" | "type">,
   cause: string,
 ) =>
   new OrchestratorDispatchError({
@@ -79,8 +79,8 @@ export function pendingThreadTitleGenerationEffect(
 export const sessionHasBackgroundWork = Effect.fn("Orchestrator.sessionHasBackgroundWork")(
   function* (
     providerSessions: ProviderSessionManagerV2["Service"],
-    detaching: OrchestrationV2ThreadProjection["providerSessions"][number],
-    providerThreads: OrchestrationV2ThreadProjection["providerThreads"],
+    detaching: ExecutionThreadProjection["providerSessions"][number],
+    providerThreads: ExecutionThreadProjection["providerThreads"],
   ) {
     const session = yield* providerSessions
       .get(detaching.id)
@@ -107,11 +107,11 @@ export const sessionHasBackgroundWork = Effect.fn("Orchestrator.sessionHasBackgr
 // The enclosing thread command owns the transaction and span.
 export const emitProviderSessionDetaches = Effect.fnUntraced(function* (input: {
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-  readonly command: OrchestrationV2ServerCommand;
-  readonly liveSessions: OrchestrationV2ThreadProjection["providerSessions"];
+  readonly command: ExecutionServerCommand;
+  readonly liveSessions: ExecutionThreadProjection["providerSessions"];
   readonly reason?: string | undefined;
   readonly now: DateTime.Utc;
-  readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+  readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
   readonly effects: Ref.Ref<Array<PendingExecutionEffect>>;
 }) {
   const { idAllocator, command, liveSessions, reason, now, events, effects } = input;
@@ -129,7 +129,7 @@ export const emitProviderSessionDetaches = Effect.fnUntraced(function* (input: {
 });
 
 export function liveProviderSessionsForIds(
-  providerSessions: OrchestrationV2ThreadProjection["providerSessions"],
+  providerSessions: ExecutionThreadProjection["providerSessions"],
   detachSessionIds: ReadonlySet<string>,
 ) {
   return providerSessions.filter(
@@ -141,10 +141,10 @@ export function liveProviderSessionsForIds(
 }
 
 function applyMetadataUpdate(
-  thread: OrchestrationV2AppThread,
+  thread: ExecutionAppThread,
   command: Extract<ThreadMetadataMutationCommand, { readonly type: "thread.metadata.update" }>,
   now: DateTime.Utc,
-): OrchestrationV2AppThread {
+): ExecutionAppThread {
   const previousRecovery =
     thread.limitRecovery?.runId === command.limitRecovery?.runId &&
     thread.limitRecovery?.resetAt === command.limitRecovery?.resetAt
@@ -194,10 +194,10 @@ function applyMetadataUpdate(
 }
 
 function applyMetadataMutation(
-  thread: OrchestrationV2AppThread,
+  thread: ExecutionAppThread,
   command: ThreadMetadataMutationCommand,
   now: DateTime.Utc,
-): OrchestrationV2AppThread {
+): ExecutionAppThread {
   switch (command.type) {
     case "thread.metadata.update":
       return applyMetadataUpdate(thread, command, now);
@@ -218,7 +218,7 @@ function applyMetadataMutation(
 
 function threadMetadataEventType(
   command: ThreadMetadataMutationCommand,
-  thread: OrchestrationV2AppThread,
+  thread: ExecutionAppThread,
 ) {
   switch (command.type) {
     case "thread.metadata.update":
@@ -264,10 +264,10 @@ export function makeThreadMetadataCommands(deps: ThreadMetadataCommandDeps) {
     providerSwitchService,
   } = deps;
 
-  const dispatchProviderSessionDetach = Effect.fn("orchestrationV2.dispatch.providerSessionDetach")(
+  const dispatchProviderSessionDetach = Effect.fn("execution.dispatch.providerSessionDetach")(
     function* (
-      command: Extract<OrchestrationV2Command, { readonly type: "provider-session.detach" }>,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      command: Extract<ExecutionCommand, { readonly type: "provider-session.detach" }>,
+      events: Ref.Ref<Array<ExecutionDomainEvent>>,
       effects: Ref.Ref<Array<PendingExecutionEffect>>,
     ) {
       const projection = yield* projectionStore
@@ -300,7 +300,7 @@ export function makeThreadMetadataCommands(deps: ThreadMetadataCommandDeps) {
 
   const validateMetadataPreconditions = Effect.fnUntraced(function* (
     command: Extract<ThreadMetadataMutationCommand, { readonly type: "thread.metadata.update" }>,
-    thread: OrchestrationV2AppThread,
+    thread: ExecutionAppThread,
   ) {
     if (
       command.expectedWorktreePath !== undefined &&
@@ -332,7 +332,7 @@ export function makeThreadMetadataCommands(deps: ThreadMetadataCommandDeps) {
 
   const validateLimitRecoveryUpdate = Effect.fnUntraced(function* (
     command: Extract<ThreadMetadataMutationCommand, { readonly type: "thread.metadata.update" }>,
-    thread: OrchestrationV2AppThread,
+    thread: ExecutionAppThread,
     now: DateTime.Utc,
   ) {
     if (command.limitRecovery == null) return;
@@ -375,7 +375,7 @@ export function makeThreadMetadataCommands(deps: ThreadMetadataCommandDeps) {
 
   const resolveDetachPlan = Effect.fnUntraced(function* (
     command: ThreadMetadataMutationCommand,
-    thread: OrchestrationV2AppThread,
+    thread: ExecutionAppThread,
   ) {
     const needsProviderState =
       command.type === "thread.runtime-mode.set" ||
@@ -387,7 +387,7 @@ export function makeThreadMetadataCommands(deps: ThreadMetadataCommandDeps) {
     if (!needsProviderState) {
       return {
         providerSwitchPlan: null as ProviderSwitchPlanV2 | null,
-        liveSessions: [] as OrchestrationV2ThreadProjection["providerSessions"],
+        liveSessions: [] as ExecutionThreadProjection["providerSessions"],
       };
     }
     const providerContext = yield* projectionStore
@@ -497,8 +497,8 @@ export function makeThreadMetadataCommands(deps: ThreadMetadataCommandDeps) {
 
   const dispatchThreadMetadataMutation = Effect.fnUntraced(function* (
     command: ThreadMetadataMutationCommand,
-    thread: OrchestrationV2AppThread,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    thread: ExecutionAppThread,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
     if (command.type === "thread.metadata.update") {

@@ -10,7 +10,7 @@ import {
   ExecutionSnapshotId,
   ExplicitPiModelSelection,
   type ToolId,
-  type OrchestrationV2HeldQueueDisposition,
+  type ExecutionHeldQueueDisposition,
   type SkillId,
 } from "@exodus/contracts/execution";
 import type { ForkProjection } from "@exodus/contracts/conversation";
@@ -209,7 +209,7 @@ export function buildForkSendDispatch(input: {
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly composerContext: OrchestrationMessageContext | undefined;
   readonly explicitSources: ReadonlyArray<SourceRevisionRef>;
-  readonly heldQueueDisposition: OrchestrationV2HeldQueueDisposition | undefined;
+  readonly heldQueueDisposition: ExecutionHeldQueueDisposition | undefined;
   readonly context: {
     readonly modelSelection: ExplicitPiModelSelection;
     readonly allowedSkillIds: ReadonlyArray<SkillId>;

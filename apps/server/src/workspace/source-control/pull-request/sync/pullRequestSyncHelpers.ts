@@ -6,7 +6,7 @@ import type {
 } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 
-import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import type { ExecutionAppThread } from "@exodus/contracts/execution";
 
 import { sourceControlDefinitions } from "../../forge/sourceControlDefinitions.ts";
 import {
@@ -16,7 +16,7 @@ import {
 import type { SnapshotFields } from "../observation/PullRequestSnapshotEquality.ts";
 
 export type PullRequestThreadRecord = Pick<
-  OrchestrationV2AppThread,
+  ExecutionAppThread,
   "id" | "projectId" | "lineage" | "settledOverride" | "settledAt" | "pullRequests"
 >;
 

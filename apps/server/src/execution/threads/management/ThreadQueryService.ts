@@ -3,7 +3,7 @@ import {
   isDelegatedAppThread,
   isListedThreadLineage,
   ProviderRequestKind,
-  type OrchestrationV2ThreadShell,
+  type ExecutionThreadShell,
 } from "@exodus/contracts/execution";
 import type {
   MessageId,
@@ -269,7 +269,7 @@ type ThreadReadQueryDeps = {
     readonly getThreadShell: (
       threadId: ThreadId,
       options?: { readonly includeInheritedItems?: boolean },
-    ) => Effect.Effect<OrchestrationV2ThreadShell | null, ThreadReadError>;
+    ) => Effect.Effect<ExecutionThreadShell | null, ThreadReadError>;
     readonly getRunCount: (threadId: ThreadId) => Effect.Effect<number, ThreadReadError>;
     readonly getThreadRecords: ThreadRecordLookup;
     readonly delegatedTaskResultPending: (

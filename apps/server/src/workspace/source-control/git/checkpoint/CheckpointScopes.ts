@@ -8,10 +8,7 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2Checkpoint,
-  OrchestrationV2CheckpointScope,
-} from "@exodus/contracts/execution";
+import type { ExecutionCheckpoint, ExecutionCheckpointScope } from "@exodus/contracts/execution";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -57,22 +54,22 @@ export const prepareRootRunScope = Effect.fn("CheckpointScopes.prepareRootRunSco
     advancesAppRunCount: true,
     cwd: input.cwd,
     createdAt: input.createdAt,
-  } satisfies OrchestrationV2CheckpointScope;
+  } satisfies ExecutionCheckpointScope;
 });
 
 export function makeCheckpointRecord(input: {
   readonly id: CheckpointId;
-  readonly scope: OrchestrationV2CheckpointScope;
+  readonly scope: ExecutionCheckpointScope;
   readonly runId: RunId | null;
   readonly nodeId: NodeId;
   readonly parentCheckpointId: CheckpointId | null;
   readonly ordinalWithinScope: number;
   readonly appRunOrdinal: number | null;
   readonly ref: CheckpointRef;
-  readonly status: OrchestrationV2Checkpoint["status"];
-  readonly files: OrchestrationV2Checkpoint["files"];
+  readonly status: ExecutionCheckpoint["status"];
+  readonly files: ExecutionCheckpoint["files"];
   readonly capturedAt: DateTime.Utc;
-}): OrchestrationV2Checkpoint {
+}): ExecutionCheckpoint {
   return {
     id: input.id,
     threadId: input.scope.threadId,
@@ -93,7 +90,7 @@ export const repositoryScopesIfReadable = Effect.fn("CheckpointScopes.repository
   function* (input: {
     readonly workspaceFolders: WorkspaceFolders.WorkspaceFolders["Service"];
     readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-    readonly rootScope: OrchestrationV2CheckpointScope;
+    readonly rootScope: ExecutionCheckpointScope;
     readonly projectId: ProjectId;
     readonly worktreePath: string | null;
   }) {
@@ -131,7 +128,7 @@ export const repositoryScopesIfReadable = Effect.fn("CheckpointScopes.repository
                   label: folder.name,
                   repositoryPath: folder.repositoryPath ?? folder.path,
                   createdAt: input.rootScope.createdAt,
-                }) satisfies OrchestrationV2CheckpointScope,
+                }) satisfies ExecutionCheckpointScope,
             ),
           ),
     );
@@ -149,5 +146,5 @@ export const repositoryScopesIfReadable = Effect.fn("CheckpointScopes.repository
 
 export const repositoryScopes = (
   input: Parameters<typeof repositoryScopesIfReadable>[0],
-): Effect.Effect<ReadonlyArray<OrchestrationV2CheckpointScope>> =>
+): Effect.Effect<ReadonlyArray<ExecutionCheckpointScope>> =>
   repositoryScopesIfReadable(input).pipe(Effect.map((scopes) => scopes ?? []));

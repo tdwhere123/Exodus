@@ -13,7 +13,7 @@ import type {
   WorkerDispatchAnchorL1,
 } from "@exodus/contracts/conversation";
 import type {
-  OrchestrationV2RuntimeRequest,
+  ExecutionRuntimeRequest,
   ProviderApprovalDecision,
   ProviderUserInputAnswers,
   UserInputAttachments,
@@ -86,7 +86,7 @@ export interface L1RichCardPayloadMap {
 export interface RichL1CardContext {
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly onAction?: ((action: unknown) => void) | undefined;
-  readonly runtimeRequestStatus?: OrchestrationV2RuntimeRequest["status"] | undefined;
+  readonly runtimeRequestStatus?: ExecutionRuntimeRequest["status"] | undefined;
   readonly onRespondRuntimeRequest?:
     | ((input: {
         readonly item: TimelineWindowItem;

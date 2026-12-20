@@ -1,9 +1,9 @@
 import { commandThreadId } from "../../kernel/commandScope.ts";
 import type {
-  OrchestrationV2Command,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2ThreadProjection,
+  ExecutionCommand,
+  ExecutionDomainEvent,
+  ExecutionServerCommand,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
@@ -25,9 +25,9 @@ import {
 
 export const makeCommandEvent =
   /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
-  Effect.fnUntraced(function* <Event extends OrchestrationV2DomainEvent>(
+  Effect.fnUntraced(function* <Event extends ExecutionDomainEvent>(
     idAllocator: IdAllocator.IdAllocatorV2["Service"],
-    command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
+    command: Pick<ExecutionServerCommand, "commandId" | "type">,
     event: Omit<Event, "id">,
   ) {
     const eventId = yield* mapDispatchError(command)(
@@ -44,11 +44,11 @@ export const makeCommandEvent =
 
 export const emitCommandEvent = (
   idAllocator: IdAllocator.IdAllocatorV2["Service"],
-  events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-  command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
+  events: Ref.Ref<Array<ExecutionDomainEvent>>,
+  command: Pick<ExecutionServerCommand, "commandId" | "type">,
 ) =>
   /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
-  Effect.fnUntraced(function* <Event extends OrchestrationV2DomainEvent>(event: Omit<Event, "id">) {
+  Effect.fnUntraced(function* <Event extends ExecutionDomainEvent>(event: Omit<Event, "id">) {
     const withId = yield* makeCommandEvent(idAllocator, command, event);
     yield* Ref.update(events, (existing) => [...existing, withId]);
     return withId;
@@ -56,8 +56,8 @@ export const emitCommandEvent = (
 
 export const nextTurnItemOrdinalForProjection = (
   projectionStore: ProjectionStoreV2["Service"],
-  projection: Pick<OrchestrationV2ThreadProjection, "thread"> &
-    Partial<Pick<OrchestrationV2ThreadProjection, "turnItems">>,
+  projection: Pick<ExecutionThreadProjection, "thread"> &
+    Partial<Pick<ExecutionThreadProjection, "turnItems">>,
 ): Effect.Effect<number, OrchestratorProjectionError> =>
   projectionStore.getNextTurnItemOrdinal(projection.thread.id).pipe(
     mapProjectionError(projection.thread.id),
@@ -74,7 +74,7 @@ export const readCommandProjectionRecords = (
   projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
   threadId: ThreadId,
   recent?: ProjectionRecordFilter["sinceLastCompaction"],
-): Effect.Effect<OrchestrationV2ThreadProjection, OrchestratorProjectionError> =>
+): Effect.Effect<ExecutionThreadProjection, OrchestratorProjectionError> =>
   projectionStore
     .getThreadRecords(
       threadId,
@@ -107,7 +107,7 @@ export const readCommandProjectionRecords = (
       },
     )
     .pipe(
-      Effect.map((records): OrchestrationV2ThreadProjection => {
+      Effect.map((records): ExecutionThreadProjection => {
         return {
           ...records,
           checkpoints: [],
@@ -121,7 +121,7 @@ export const readCommandProjectionRecords = (
 
 export const loadCommandProjection = <K extends ProjectionRecordField>(
   projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
-  command: OrchestrationV2Command,
+  command: ExecutionCommand,
   fields: ReadonlyArray<K>,
   filter?: ProjectionRecordFilter,
 ) => {
@@ -136,16 +136,16 @@ export const getProjectionWithPendingCommandEvents =
   Effect.fnUntraced(function* (
     projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
     threadId: ThreadId,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
     recent?: ProjectionRecordFilter["sinceLastCompaction"],
   ) {
     const pending = (yield* Ref.get(events)).filter((event) => event.threadId === threadId);
     const created = pending.find(
-      (event): event is Extract<OrchestrationV2DomainEvent, { readonly type: "thread.created" }> =>
+      (event): event is Extract<ExecutionDomainEvent, { readonly type: "thread.created" }> =>
         event.type === "thread.created",
     );
     // A thread created here has no stored row: create and fork refuse used ids, delegation derives a fresh one.
-    let projection: OrchestrationV2ThreadProjection;
+    let projection: ExecutionThreadProjection;
     if (created === undefined) {
       projection = yield* readCommandProjectionRecords(projectionStore, threadId, recent);
     } else {

@@ -1,8 +1,5 @@
 import { CommandId, type MessageId, type ThreadId } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadProjection,
-} from "@exodus/contracts/execution";
+import type { ExecutionSubagent, ExecutionThreadProjection } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -25,8 +22,8 @@ function delegatedCompletionText(taskIds: ReadonlyArray<string>): string {
 }
 
 function currentDelegatedCompletionDelivery(
-  projection: Pick<OrchestrationV2ThreadProjection, "messages" | "runs" | "providerTurns"> & {
-    readonly subagents?: ReadonlyArray<Pick<OrchestrationV2Subagent, "id" | "completionWake">>;
+  projection: Pick<ExecutionThreadProjection, "messages" | "runs" | "providerTurns"> & {
+    readonly subagents?: ReadonlyArray<Pick<ExecutionSubagent, "id" | "completionWake">>;
   },
   completion: ProviderContinuationRequest["delegatedCompletion"],
 ) {
@@ -64,7 +61,7 @@ export function delegatedCompletionCommandId(request: ProviderContinuationReques
 // A new intake is allowed only after the mailbox proves this earlier steer was not accepted.
 function reconciledCommandId(
   request: ProviderContinuationRequest,
-  projection: Pick<OrchestrationV2ThreadProjection, "messages" | "runs" | "providerTurns">,
+  projection: Pick<ExecutionThreadProjection, "messages" | "runs" | "providerTurns">,
 ) {
   const base = delegatedCompletionCommandId(request);
   if (!isUndeliveredMailboxSteer(projection, request.delegatedCompletion.messageId)) return base;
@@ -82,7 +79,7 @@ export const dispatchDelegatedCompletion = Effect.fn("ProviderContinuationServic
   function* (request: ProviderContinuationRequest) {
     const threads = yield* ThreadManagementService.ThreadManagementService;
     const disposeUnavailableWake = Effect.fn("ProviderContinuationService.disposeUnavailableWake")(
-      function* (threadId: ThreadId, messageId: MessageId, taskId: OrchestrationV2Subagent["id"]) {
+      function* (threadId: ThreadId, messageId: MessageId, taskId: ExecutionSubagent["id"]) {
         const commandId = CommandId.make(`command:delegated-completion:dispose:${messageId}`);
         yield* threads
           .dispatch({

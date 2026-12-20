@@ -1,7 +1,7 @@
 import {
-  ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
-  type OrchestrationV2Run,
-  type OrchestrationV2TurnItem,
+  EXECUTION_WORKSPACE_PREPARATION_FAILURE_CODE,
+  type ExecutionRun,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import { RunId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
@@ -12,7 +12,7 @@ import {
   workspacePreparationRetryRunIds,
 } from "../../../src/execution/runtime/turnItemPresentation.ts";
 
-function command(input: string): OrchestrationV2TurnItem {
+function command(input: string): ExecutionTurnItem {
   const now = DateTime.makeUnsafe("2026-08-03T00:00:00.000Z");
   return {
     id: TurnItemId.make("item-command"),
@@ -37,15 +37,15 @@ function command(input: string): OrchestrationV2TurnItem {
 }
 
 function preparationFailure(
-  status: OrchestrationV2TurnItem["status"],
-  code: string | null = ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
-): OrchestrationV2TurnItem {
+  status: ExecutionTurnItem["status"],
+  code: string | null = EXECUTION_WORKSPACE_PREPARATION_FAILURE_CODE,
+): ExecutionTurnItem {
   const {
     input: _input,
     output: _output,
     exitCode: _exitCode,
     ...base
-  } = command("") as Extract<OrchestrationV2TurnItem, { type: "command_execution" }>;
+  } = command("") as Extract<ExecutionTurnItem, { type: "command_execution" }>;
   return {
     ...base,
     id: TurnItemId.make("item-error"),
@@ -58,9 +58,9 @@ function preparationFailure(
 
 const worktree = { type: "worktree", baseRef: "main" } as const;
 function run(
-  status: OrchestrationV2Run["status"],
+  status: ExecutionRun["status"],
   workspacePreparation?: typeof worktree,
-): Pick<OrchestrationV2Run, "id" | "status" | "workspacePreparation"> {
+): Pick<ExecutionRun, "id" | "status" | "workspacePreparation"> {
   return {
     id: RunId.make("run-1"),
     status,

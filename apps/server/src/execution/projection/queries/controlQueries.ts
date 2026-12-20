@@ -9,10 +9,7 @@ import {
   type RunId,
   type TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2Run,
-  OrchestrationV2ThreadProjection,
-} from "@exodus/contracts/execution";
+import type { ExecutionRun, ExecutionThreadProjection } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -48,7 +45,7 @@ export interface ProjectionProviderControlTarget {
 }
 
 export type ProjectionRuntimeRecoveryState = Pick<
-  OrchestrationV2ThreadProjection,
+  ExecutionThreadProjection,
   | "thread"
   | "runs"
   | "attempts"
@@ -544,7 +541,7 @@ export function makeControlQueries(deps: {
             messageRows[0] === undefined
               ? undefined
               : yield* decodeMessagePayload(messageRows[0].payload_json);
-          let run: OrchestrationV2Run | undefined;
+          let run: ExecutionRun | undefined;
           if (target.messageId !== undefined && providerTurn !== undefined) {
             const rows = yield* sql<PayloadRow>`SELECT payload_json FROM exodus_runs
             WHERE thread_id = ${threadId} AND json_extract(payload_json, '$.activeAttemptId') IS ${providerTurn.runAttemptId}

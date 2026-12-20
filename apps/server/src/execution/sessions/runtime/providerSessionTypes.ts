@@ -1,10 +1,10 @@
 import {
-  isOrchestrationV2WorkActive,
+  isExecutionWorkActive,
   type ModelSelection,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
+  type ExecutionAppThread,
+  type ExecutionProviderThread,
+  type ExecutionRun,
+  type ExecutionSubagent,
 } from "@exodus/contracts/execution";
 import {
   ProviderInstanceId,
@@ -36,10 +36,10 @@ export const busyTurnKey = (providerThreadId: ProviderThreadId, runOrdinal: numb
   `${providerThreadId}#${runOrdinal}`;
 /** Matches planDelegatedCompletionDelivery: true while a delegated task's result still wakes the thread. */
 export const delegatedTaskWillWake = (records: {
-  readonly thread: Pick<OrchestrationV2AppThread, "archivedAt" | "deletedAt">;
-  readonly runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "delegatedCompletion">>;
+  readonly thread: Pick<ExecutionAppThread, "archivedAt" | "deletedAt">;
+  readonly runs: ReadonlyArray<Pick<ExecutionRun, "id" | "delegatedCompletion">>;
   readonly subagents: ReadonlyArray<
-    Pick<OrchestrationV2Subagent, "origin" | "status" | "runId" | "completionDelivery">
+    Pick<ExecutionSubagent, "origin" | "status" | "runId" | "completionDelivery">
   >;
 }): boolean =>
   records.thread.archivedAt === null &&
@@ -49,7 +49,7 @@ export const delegatedTaskWillWake = (records: {
     const delivery = task.completionDelivery?.state;
     return (
       task.origin === "app_owned" &&
-      isOrchestrationV2WorkActive(task.status) &&
+      isExecutionWorkActive(task.status) &&
       run !== undefined &&
       (run.delegatedCompletion?.disposition ?? "open") === "open" &&
       delivery !== "acknowledged" &&
@@ -181,7 +181,7 @@ export interface ProviderSessionManagerV2Shape {
   readonly forgetLoadedProviderThread: (input: {
     readonly providerSessionId: ProviderSessionId;
     readonly threadId: ThreadId;
-    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly providerThread: ExecutionProviderThread;
     readonly modelSelection: ModelSelection;
     readonly runtimePolicy: ProviderRuntimePolicy;
   }) => Effect.Effect<void>;

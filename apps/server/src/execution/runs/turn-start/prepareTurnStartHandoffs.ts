@@ -1,8 +1,8 @@
 import {
-  type OrchestrationV2ContextHandoff,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
+  type ExecutionContextHandoff,
+  type ExecutionRun,
+  type ExecutionThreadProjection,
+  type ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
@@ -16,9 +16,9 @@ import type { captureTurnStartDependencies } from "./turnStartDependencies.ts";
 import type { freezeTurnStartInput } from "./freezeTurnStartInput.ts";
 
 export const withRecoveryHandoff = (
-  effectiveHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff>,
+  effectiveHandoffs: ReadonlyArray<ExecutionContextHandoff>,
   runId: RunId,
-  handoff: OrchestrationV2ContextHandoff,
+  handoff: ExecutionContextHandoff,
 ) => {
   // Delivery ranks later handoffs as newer history. Pending handoffs from
   // earlier runs predate this summary; handoffs for this run (provider-switch
@@ -119,8 +119,8 @@ export const makePrepareRecoveryHandoff = ({
   Effect.Success<ReturnType<typeof captureTurnStartDependencies>>,
   "idAllocator" | "projectionStore" | "contextHandoffService"
 > & {
-  readonly projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">;
-  readonly run: Pick<OrchestrationV2Run, "id" | "ordinal" | "providerInstanceId">;
+  readonly projection: Pick<ExecutionThreadProjection, "thread" | "runs">;
+  readonly run: Pick<ExecutionRun, "id" | "ordinal" | "providerInstanceId">;
   readonly providerThread: NonNullable<
     Effect.Success<ReturnType<typeof freezeTurnStartInput>>
   >["providerThread"];
@@ -172,12 +172,12 @@ export const makePrepareRecoveryHandoff = ({
   });
 
 export type TurnStartLoadState = {
-  effectiveHandoffs: OrchestrationV2ContextHandoff[];
+  effectiveHandoffs: ExecutionContextHandoff[];
   resumeFellBack: boolean;
   resumedRetryHandoff:
     | Effect.Success<ReturnType<ReturnType<typeof makePrepareRetryHandoff>>>
     | undefined;
   resumedHandoffContext: ReturnType<ReturnType<typeof makeHandoffContextForThread>> | undefined;
-  portableForkFallback: OrchestrationV2ContextHandoff | undefined;
-  recoveryTurnItem: OrchestrationV2TurnItem | undefined;
+  portableForkFallback: ExecutionContextHandoff | undefined;
+  recoveryTurnItem: ExecutionTurnItem | undefined;
 };

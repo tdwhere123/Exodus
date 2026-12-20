@@ -1,32 +1,31 @@
 import { describe, expect, it } from "vite-plus/test";
 import type {
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2Run,
-  OrchestrationV2RunAttempt,
-  OrchestrationV2ThreadProjection,
+  ExecutionProviderTurn,
+  ExecutionRun,
+  ExecutionRunAttempt,
+  ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type { RunAttemptId, RunId } from "@exodus/contracts/protocol/identity";
 
-import { unsentManualContinuationSource } from "../../../src/orchestration/v2/orchestrationV2ManualContinuation.ts";
+import { unsentManualContinuationSource } from "../../src/execution/executionManualContinuation.ts";
 
 // The source only reads id/manualContinuationOfRunId on runs, runId+id
 // on attempts, and runAttemptId on turns, so the fixtures carry just those fields.
 const run = (id: string, manualContinuationOfRunId?: string) =>
-  ({ id, manualContinuationOfRunId }) as unknown as OrchestrationV2Run;
+  ({ id, manualContinuationOfRunId }) as unknown as ExecutionRun;
 
-const attempt = (id: string, runId: string) =>
-  ({ id, runId }) as unknown as OrchestrationV2RunAttempt;
+const attempt = (id: string, runId: string) => ({ id, runId }) as unknown as ExecutionRunAttempt;
 
 const turn = (runAttemptId: string | null) =>
-  ({ runAttemptId: runAttemptId as RunAttemptId | null }) as OrchestrationV2ProviderTurn;
+  ({ runAttemptId: runAttemptId as RunAttemptId | null }) as ExecutionProviderTurn;
 
 const projection = (
-  runs: OrchestrationV2Run[],
-  attempts: OrchestrationV2RunAttempt[],
-  providerTurns: OrchestrationV2ProviderTurn[],
+  runs: ExecutionRun[],
+  attempts: ExecutionRunAttempt[],
+  providerTurns: ExecutionProviderTurn[],
 ) =>
   ({ runs, attempts, providerTurns }) as Pick<
-    OrchestrationV2ThreadProjection,
+    ExecutionThreadProjection,
     "runs" | "attempts" | "providerTurns"
   >;
 

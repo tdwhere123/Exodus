@@ -15,8 +15,8 @@ import {
 import type { EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import type {
   ModelSelection,
-  OrchestrationV2ModelSwitch,
-  OrchestrationV2ProjectedTurnItem,
+  ExecutionModelSwitch,
+  ExecutionProjectedTurnItem,
 } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import { Atom } from "effect/reactivity";
@@ -36,7 +36,7 @@ type HandoffProvider = ServerProvider & {
 
 function handoffEndpointsAtom(
   environmentId: EnvironmentId,
-  { item, sourceThreadId }: OrchestrationV2ProjectedTurnItem,
+  { item, sourceThreadId }: ExecutionProjectedTurnItem,
 ) {
   let previous: ReturnType<typeof resolveHandoffEndpoints> | null = null;
   const ref = scopeThreadRef(environmentId, sourceThreadId);
@@ -53,7 +53,7 @@ function handoffEndpointsAtom(
 /** A same-harness model or effort change. Shows only what changed. */
 export function ThreadModelSwitchDivider(props: {
   environmentId: EnvironmentId;
-  modelSwitch: OrchestrationV2ModelSwitch;
+  modelSwitch: ExecutionModelSwitch;
   iconColor: ColorValue;
 }) {
   const providers = useAtomValue(serverEnvironment.providersValueAtom(props.environmentId)) ?? [];
@@ -79,7 +79,7 @@ export function ThreadModelSwitchDivider(props: {
 
 export function ThreadHandoffRow(props: {
   environmentId: EnvironmentId;
-  projectedItem: OrchestrationV2ProjectedTurnItem;
+  projectedItem: ExecutionProjectedTurnItem;
   iconColor: ColorValue;
   surfaceColor: string;
 }) {

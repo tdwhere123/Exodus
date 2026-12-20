@@ -9,7 +9,7 @@ import {
   isListedThreadLineage,
   isProviderNativeSubagentThread,
   type OrchestrationThreadSearchMatch,
-  type OrchestrationV2ThreadShell,
+  type ExecutionThreadShell,
 } from "@exodus/contracts/execution";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
@@ -275,7 +275,7 @@ export function childThreadInputsTitle(
 
 export function isShownUnderParent(
   ref: ScopedThreadRef,
-  lineage: OrchestrationV2ThreadShell["lineage"],
+  lineage: ExecutionThreadShell["lineage"],
   delegatedUnderParent: ReadonlySet<string>,
 ): boolean {
   return !isListedThreadLineage(lineage) || delegatedUnderParent.has(threadKey(ref));

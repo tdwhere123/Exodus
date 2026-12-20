@@ -1,8 +1,5 @@
 import { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2DomainEvent,
-} from "@exodus/contracts/execution";
+import type { ExecutionAppThread, ExecutionDomainEvent } from "@exodus/contracts/execution";
 import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import { assert, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -238,11 +235,9 @@ it("signals linked-thread changes only when a linked answer could change", () =>
     settledAt: null,
     deletedAt: null,
     updatedAt: now,
-  } as unknown as OrchestrationV2AppThread;
-  const event = (
-    type: OrchestrationV2DomainEvent["type"],
-    payload: Partial<OrchestrationV2AppThread>,
-  ) => ({ type, threadId, payload: { ...base, ...payload } }) as OrchestrationV2DomainEvent;
+  } as unknown as ExecutionAppThread;
+  const event = (type: ExecutionDomainEvent["type"], payload: Partial<ExecutionAppThread>) =>
+    ({ type, threadId, payload: { ...base, ...payload } }) as ExecutionDomainEvent;
   const changed = makeLinkedThreadsChangeDetector();
 
   expect(
@@ -322,20 +317,20 @@ it("signals when activity reorders the threads linked to a pull request", () => 
         deletedAt: null,
         updatedAt: at(second),
       },
-    }) as unknown as OrchestrationV2DomainEvent;
+    }) as unknown as ExecutionDomainEvent;
   const activity = (id: string, second: number) =>
     ({
       type: "message.updated",
       threadId: ThreadId.make(id),
       occurredAt: at(second),
-    }) as unknown as OrchestrationV2DomainEvent;
+    }) as unknown as ExecutionDomainEvent;
   const changed = makeLinkedThreadsChangeDetector();
   changed(thread("a", 1));
   changed(thread("b", 2));
 
   expect(
     [
-      { ...thread("a", 3), type: "thread.pinned" } as OrchestrationV2DomainEvent,
+      { ...thread("a", 3), type: "thread.pinned" } as ExecutionDomainEvent,
       activity("a", 4),
       activity("b", 5),
       activity("b", 5),
@@ -350,7 +345,7 @@ it("signals when activity reorders the threads linked to a pull request", () => 
   // Other threads linked to the pull request may have had no event since the restart.
   const afterRestart = makeLinkedThreadsChangeDetector();
   afterRestart(thread("a", 2));
-  expect(
-    afterRestart({ ...thread("a", 6), type: "thread.pinned" } as OrchestrationV2DomainEvent),
-  ).toBe("reordered");
+  expect(afterRestart({ ...thread("a", 6), type: "thread.pinned" } as ExecutionDomainEvent)).toBe(
+    "reordered",
+  );
 });
