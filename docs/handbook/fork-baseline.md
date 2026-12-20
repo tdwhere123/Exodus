@@ -33,6 +33,18 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Provider session ownership and release
+
+The kernel reserves sessions for direct, deferred, handoff and queued starts.
+An account switch can carry native history across instances. It cannot carry
+the live session. Deferred starts wait for checkout preparation before
+resolving the workspace and allocating a checkpoint.
+
+The same plan now produces each detach event and its outbox request. Archive
+and deletion release bound errored runtimes as well as live ones, skip stopped
+sessions and request MCP credential cleanup. Temporary switches preserve
+credentials for reattachment.
+
 ### Tool ownership across native turns
 
 Live output, background routing and SQLite use the originating provider turn

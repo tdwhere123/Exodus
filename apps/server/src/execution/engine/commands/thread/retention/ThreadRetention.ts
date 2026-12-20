@@ -42,7 +42,7 @@ import {
 import { planThreadDeletion } from "../ThreadDeletion.ts";
 import { mergeBackReleaseEvents } from "../contextTransferState.ts";
 import { hasRunningDelegatedTasks, WORKSPACE_PREPARATION_INPUT } from "../threadLifecycle.ts";
-import { emitProviderSessionDetaches, liveProviderSessionsForIds } from "../threadMetadata.ts";
+import { emitProviderSessionDetaches } from "../threadMetadata.ts";
 
 export type ThreadRetentionCommand = WriteFor<"retention">;
 type ThreadLifecycleMutationCommand = Exclude<
@@ -298,10 +298,7 @@ const dispatchArchiveMutation = Effect.fnUntraced(function* (
   const providerContext = yield* projectionStore
     .getThreadProviderContext(command.threadId, undefined)
     .pipe(mapDispatchError(command));
-  const liveSessions = liveProviderSessionsForIds(
-    providerContext.providerSessions,
-    new Set(providerContext.providerSessions.map((session) => session.id)),
-  );
+  const liveSessions = providerContext.providerSessions;
 
   const now = yield* DateTime.now;
   const updatedThread: OrchestrationV2AppThread = {
@@ -328,8 +325,6 @@ const dispatchArchiveMutation = Effect.fnUntraced(function* (
       idAllocator,
       command,
       liveSessions,
-      reason: "Thread archived.",
-      revokeMcpCredential: true,
       now,
       events,
       effects,

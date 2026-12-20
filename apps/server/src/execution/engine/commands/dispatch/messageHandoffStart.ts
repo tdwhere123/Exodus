@@ -1,4 +1,4 @@
-import { pendingProviderThread } from "../../../provider/providerThread.ts";
+import { prepareDispatchSession } from "../../../kernel/queue/providerStart.ts";
 import type {
   ModelSelection,
   OrchestrationV2AppThread,
@@ -32,7 +32,6 @@ import {
   mapProjectionError,
   OrchestratorDispatchError,
   type OrchestratorProjectionError,
-  OrchestratorProviderAdapterError,
 } from "../../../kernel/commandErrors.ts";
 import {
   contextSourcePointForRun,
@@ -160,36 +159,30 @@ export function makeMessageHandoffStart({
       }
     }
 
-    const mapAdapterError = Effect.mapError(
-      (cause: unknown) =>
-        new OrchestratorProviderAdapterError({
-          commandId: command.commandId,
-          providerInstanceId: modelSelection.instanceId,
-          cause,
-        }),
-    );
-    const adapter = yield* providerAdapters.get(modelSelection.instanceId).pipe(mapAdapterError);
     const targetProviderThread = strict
       ? undefined
       : isProviderSwitch && !canResumeAcrossInstances
         ? rootProviderThreadsForProvider(projection, modelSelection.instanceId)[0]
         : activeProviderThread;
-    const providerSessionId =
-      (canResumeAcrossInstances ? undefined : targetProviderThread?.providerSessionId) ??
-      (yield* mapDispatchError(command)(
-        idAllocator.allocate.providerSession({
-          providerInstanceId: modelSelection.instanceId,
-          threadId: command.threadId,
-        }),
-      ));
-    const existingProviderSession = projection.providerSessions.find(
-      (candidate) => candidate.id === providerSessionId,
+    const {
+      providerThread: reserved,
+      checkpointCwd,
+      adapter,
+      adapterError,
+    } = yield* prepareDispatchSession(
+      { idAllocator, providerAdapters, runtimePolicy },
+      {
+        command,
+        projection,
+        modelSelection,
+        now,
+        ordinal,
+        runId,
+        target: targetProviderThread,
+        mode: "handoff",
+      },
     );
-    const resolvedRuntimePolicy = yield* runtimePolicy
-      .resolve({ thread: projection.thread, modelSelection })
-      .pipe(mapDispatchError(command));
-
-    const capabilities = yield* adapter.getCapabilities().pipe(mapAdapterError);
+    const capabilities = yield* adapter.getCapabilities().pipe(adapterError);
     const sourceRunsAfterFork =
       sourceProjection === null
         ? []
@@ -233,31 +226,19 @@ export function makeMessageHandoffStart({
     }
 
     const ensuredProviderThread: OrchestrationV2ProviderThread =
-      targetProviderThread === undefined
-        ? pendingProviderThread(idAllocator, {
-            driver: adapter.driver,
-            providerInstanceId: modelSelection.instanceId,
-            providerSessionId,
-            threadId: command.threadId,
-            runId,
-            ordinal,
-            now,
-            forkedFrom:
-              canResolveForkNatively && sourceProviderThread !== undefined
-                ? {
-                    providerThreadId: sourceProviderThread.id,
-                    ...(sourceProviderTurnId === undefined
-                      ? {}
-                      : { providerTurnId: sourceProviderTurnId }),
-                  }
-                : null,
-          })
-        : {
-            ...targetProviderThread,
-            providerInstanceId: modelSelection.instanceId,
-            providerSessionId,
-            updatedAt: now,
-          };
+      targetProviderThread === undefined &&
+      canResolveForkNatively &&
+      sourceProviderThread !== undefined
+        ? {
+            ...reserved,
+            forkedFrom: {
+              providerThreadId: sourceProviderThread.id,
+              ...(sourceProviderTurnId === undefined
+                ? {}
+                : { providerTurnId: sourceProviderTurnId }),
+            },
+          }
+        : reserved;
     const portableForkItems =
       !requiresPortableFork || sourceProjection === null || sourceRun === null
         ? []
@@ -576,11 +557,7 @@ export function makeMessageHandoffStart({
     });
     return {
       providerThread,
-      checkpointCwd:
-        resolvedRuntimePolicy.cwd ??
-        existingProviderSession?.cwd ??
-        projection.thread.worktreePath ??
-        process.cwd(),
+      checkpointCwd,
       contextHandoffId:
         portableForkHandoff?.id ?? providerSwitchHandoff?.id ?? mergeBackHandoff?.id ?? null,
       sourceModelSelection: sideChatFork ? undefined : sourceRun?.modelSelection,

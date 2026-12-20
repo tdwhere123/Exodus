@@ -948,6 +948,76 @@ it.effect(
     }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("archive releases a bound errored session once and skips stopped runtimes", () =>
+  Effect.gen(function* () {
+    const threadId = ThreadId.make("thread:archive-sessions");
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const archive = yield* ThreadRetentionWrites;
+    const outbox = yield* EffectOutbox.ExecutionOutbox;
+    const now = yield* DateTime.now;
+    yield* (yield* InternalCommandWrites)({
+      type: "thread.create",
+      commandId: CommandId.make("create-archive-sessions"),
+      threadId,
+      projectId: ProjectId.make("project:archive-sessions"),
+      title: "Archive sessions",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    for (const status of ["error", "stopped"] as const) {
+      yield* projections.apply({
+        id: EventId.make(`archive-session:${status}`),
+        type: "provider-session.attached",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: ProviderSessionId.make(`session:${status}`),
+          driver: adapter.driver,
+          providerInstanceId: instanceId,
+          status,
+          cwd: "/repo",
+          model: modelSelection.model,
+          capabilities: CodexProviderCapabilitiesV2,
+          createdAt: now,
+          updatedAt: now,
+          lastError: status === "error" ? "Turn failed" : null,
+        },
+      });
+    }
+    const command = {
+      type: "thread.archive",
+      commandId: CommandId.make("archive-sessions"),
+      threadId,
+    } as const;
+    const result = yield* archive(command);
+    assert.deepEqual((yield* archive(command)).storedEvents, result.storedEvents);
+    const remaining = yield* projections.getThreadProviderContext(threadId, undefined);
+    assert.deepEqual(
+      remaining.providerSessions.map((session) => session.id),
+      ["session:stopped"],
+    );
+    const effects = yield* outbox.listByCommandId(command.commandId);
+    assert.deepEqual(
+      effects
+        .map((effect) => effect.request)
+        .filter((request) => request.type === "provider-session.detach"),
+      [
+        {
+          type: "provider-session.detach",
+          providerSessionId: ProviderSessionId.make("session:error"),
+          detail: "Thread archived.",
+          revokeMcpCredential: true,
+        },
+      ],
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("keeps the store's read failure as the cause when a command projection fails", () =>
   Effect.gen(function* () {
     const orchestrator = yield* InternalCommandWrites;

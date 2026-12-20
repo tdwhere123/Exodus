@@ -1,3 +1,4 @@
+import { planSessionRelease } from "../../../kernel/queue/sessionRelease.ts";
 import { reserveRunIdentity, initialRunEvents } from "../../../kernel/queue/runAdmission.ts";
 import type {
   ModelSelection,
@@ -43,9 +44,8 @@ import type { MessageDispatchCommand } from "../dispatch/messageDispatchPlanning
 
 import type { AdmittedMessage } from "../dispatch/messageAdmission.ts";
 import { makeMessageHandoffStart } from "../dispatch/messageHandoffStart.ts";
-import { makeMessageDirectStart } from "./messageDirectStart.ts";
 import { userTurnItemForRun } from "../../../kernel/queue/queueClaim.ts";
-import { makeProviderStart } from "../../../kernel/queue/providerStart.ts";
+import { makeProviderStart, prepareDispatchSession } from "../../../kernel/queue/providerStart.ts";
 
 export function makeMessageRunStart(
   dependencies: Parameters<typeof makeMessageHandoffStart>[0] & {
@@ -66,7 +66,6 @@ export function makeMessageRunStart(
       projection: Pick<OrchestrationV2ThreadProjection, "runs" | "subagents">,
       command: MessageDispatchCommand,
     ) => Pick<OrchestrationV2Run, "workStartedAt">;
-    readonly freshContextDetachReason: string;
   },
 ) {
   const {
@@ -76,14 +75,12 @@ export function makeMessageRunStart(
     nextTurnItemOrdinal,
     notificationTasks,
     wakeWorkStartedAt,
-    freshContextDetachReason,
   } = dependencies;
   const planProviderStart = makeProviderStart({
     plan: (input) => providerSwitchService.plan(input),
     sessionHasBackgroundWork,
   });
   const prepareHandoffStart = makeMessageHandoffStart(dependencies);
-  const prepareDirectStart = makeMessageDirectStart(dependencies);
 
   return Effect.fnUntraced(function* ({
     command,
@@ -185,7 +182,11 @@ export function makeMessageRunStart(
     const start = direct
       ? {
           kind: "direct" as const,
-          ...(yield* prepareDirectStart({ ...startInput, rootNodeId, freshContext, deferred })),
+          ...(yield* prepareDispatchSession(dependencies, {
+            ...startInput,
+            target: freshContext ? undefined : activeProviderThread,
+            mode: deferred ? "deferred" : "direct",
+          })),
         }
       : {
           kind: "handoff" as const,
@@ -204,8 +205,8 @@ export function makeMessageRunStart(
     const { providerThread } = start;
     const providerThreadId = providerThread.id;
     const checkpointScope =
-      start.kind === "direct"
-        ? start.checkpointScope
+      start.checkpointCwd === null
+        ? null
         : yield* prepareRootRunScope(idAllocator, {
             threadId: command.threadId,
             runId,
@@ -279,7 +280,7 @@ export function makeMessageRunStart(
       start.kind === "direct" && deferred
         ? {
             id: idAllocator.derive.turnItemFromProviderItem({
-              driver: start.driver,
+              driver: start.adapter.driver,
               nativeItemId: `workspace-preparation:${runId}`,
             }),
             threadId: command.threadId,
@@ -306,7 +307,7 @@ export function makeMessageRunStart(
       yield* emitEvent({
         type: "provider-thread.updated",
         threadId: command.threadId,
-        driver: start.driver,
+        driver: start.adapter.driver,
         providerInstanceId: modelSelection.instanceId,
         occurredAt: now,
         payload: providerThread,
@@ -329,39 +330,23 @@ export function makeMessageRunStart(
       yield* start.consumeFork();
     }
 
-    const detachDetail =
-      start.kind === "direct"
-        ? freshContextDetachReason
-        : canResumeAcrossInstances
-          ? "Provider account changed; continuing the native thread."
-          : "Provider or model selection changed.";
-    for (const session of sessionsToDetach) {
-      if (start.kind === "direct" && session.id === start.providerSessionId) continue;
-      yield* emitEvent({
-        type: "provider-session.detached",
-        threadId: command.threadId,
-        driver: session.driver,
-        providerInstanceId: session.providerInstanceId,
-        occurredAt: now,
-        payload: {
-          providerSessionId: session.id,
-          detachedAt: now,
-          reason: detachDetail,
-        },
-      });
-      yield* Ref.update(effects, (existing) => [
-        ...existing,
-        {
-          id: `effect:${command.commandId}:provider-session.detach:${session.id}`,
-          commandId: command.commandId,
-          threadId: command.threadId,
-          request: {
-            type: "provider-session.detach",
-            providerSessionId: session.id,
-            detail: detachDetail,
-          },
-        } satisfies PendingExecutionEffect,
-      ]);
+    const release = planSessionRelease({
+      commandId: command.commandId,
+      threadId: command.threadId,
+      sessions:
+        start.kind === "direct"
+          ? sessionsToDetach.filter((session) => session.id !== start.providerSessionId)
+          : sessionsToDetach,
+      now,
+      release: {
+        kind: "run.start",
+        freshContext,
+        resumesAcrossInstances: canResumeAcrossInstances,
+      },
+    });
+    for (const event of release.events) yield* emitEvent(event);
+    if (release.effects.length > 0) {
+      yield* Ref.update(effects, (existing) => [...existing, ...release.effects]);
     }
     const pendingEffect = {
       id: `effect:${command.commandId}:provider-turn.start:${runId}`,

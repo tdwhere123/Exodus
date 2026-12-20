@@ -1,9 +1,11 @@
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import { assert, it } from "@effect/vitest";
 import { emptyProjection } from "../../../../src/execution/engine/projection/apply/inMemoryApplier.ts";
 import {
   CommandId,
+  RunId,
   EventId,
   ProjectId,
   ThreadId,
@@ -13,7 +15,11 @@ import {
   ProviderSessionId,
 } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
-import { makeProviderStart } from "../../../../src/execution/kernel/queue/providerStart.ts";
+import {
+  makeProviderStart,
+  prepareDispatchSession,
+  reserveProviderSession,
+} from "../../../../src/execution/kernel/queue/providerStart.ts";
 
 const previous = ProviderInstanceId.make("pi-previous");
 const target = ProviderInstanceId.make("pi-target");
@@ -198,4 +204,54 @@ it.effect("a pinned queued conversation does not switch from the current native 
     assert.equal(result.blocked, false);
     assert.deepEqual(h.plannedFrom, []);
   }),
+);
+
+it.effect("defers workspace lookup and checkpoint creation until the checkout is ready", () =>
+  Effect.gen(function* () {
+    const { input } = harness();
+    const { projection, commandId, modelSelection, activeProviderThread } = input;
+    const started = yield* prepareDispatchSession(
+      {
+        idAllocator: yield* IdAllocator.IdAllocatorV2,
+        providerAdapters: { get: () => Effect.succeed({ driver: activeProviderThread.driver }) },
+        runtimePolicy: { resolve: () => Effect.die("workspace is not prepared yet") },
+      },
+      {
+        command: { commandId, threadId: projection.thread.id, type: "message.dispatch" },
+        projection,
+        modelSelection,
+        now: yield* DateTime.now,
+        ordinal: 1,
+        runId: RunId.make("deferred"),
+        target: undefined,
+        mode: "deferred",
+      },
+    );
+    assert.isNull(started.checkpointCwd);
+    assert.equal(started.providerThread.providerSessionId, started.providerSessionId);
+    assert.equal(started.providerThread.providerInstanceId, modelSelection.instanceId);
+  }).pipe(Effect.provide(IdAllocator.layer)),
+);
+
+it.effect(
+  "reuses only the session still owned by the selected account and outside the release plan",
+  () =>
+    Effect.gen(function* () {
+      const { input } = harness();
+      const allocator = yield* IdAllocator.IdAllocatorV2;
+      const request = {
+        threadId: input.projection.thread.id,
+        target: input.activeProviderThread,
+        providerInstanceId: previous,
+      };
+      assert.equal(yield* reserveProviderSession(allocator, request), sessionId);
+      assert.notEqual(
+        yield* reserveProviderSession(allocator, { ...request, releasing: [sessionId] }),
+        sessionId,
+      );
+      assert.notEqual(
+        yield* reserveProviderSession(allocator, { ...request, providerInstanceId: target }),
+        sessionId,
+      );
+    }).pipe(Effect.provide(IdAllocator.layer)),
 );

@@ -1,3 +1,4 @@
+import { planSessionRelease } from "../../../kernel/queue/sessionRelease.ts";
 import { restartContinuationEffectId } from "../../../outbox/effectRequests.ts";
 import { makeSteerClear } from "../router/steerClear.ts";
 import { CommandId, type RunId, type ThreadId } from "@exodus/contracts/protocol/identity";
@@ -89,7 +90,6 @@ export function makeQueuedRunRecovery({
   prepareQueuedRunContext,
   wakeWorkStartedAt,
   notificationTasks,
-  freshContextDetachReason,
   writeSystemEvents,
   dispatchQueuedSteer,
 }: {
@@ -124,7 +124,6 @@ export function makeQueuedRunRecovery({
     message: Pick<OrchestrationV2ConversationMessage, "delegatedCompletion">,
     loaded: ReadonlyArray<OrchestrationV2Subagent>,
   ) => Effect.Effect<ReadonlyArray<OrchestrationV2Subagent>, OrchestratorProjectionError>;
-  readonly freshContextDetachReason: string;
   readonly writeSystemEvents: WriteQueueEvents;
   readonly dispatchQueuedSteer: (
     command: Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }>,
@@ -268,9 +267,17 @@ export function makeQueuedRunRecovery({
             strategy: activeHandoff.strategy,
             summary: activeHandoff.summaryText,
           };
-    const detachReason = freshContext
-      ? freshContextDetachReason
-      : "Provider or model selection changed.";
+    const release = planSessionRelease({
+      commandId,
+      threadId,
+      sessions: sessionsToDetach,
+      now,
+      release: {
+        kind: "run.start",
+        freshContext,
+        resumesAcrossInstances: input.resumesAcrossInstances,
+      },
+    });
     const events: Array<Omit<OrchestrationV2DomainEvent, "id">> = [];
     if (selectionChanged) {
       events.push({
@@ -301,16 +308,7 @@ export function makeQueuedRunRecovery({
     if (handoffTurnItem !== null) {
       events.push({ ...rootScope, type: "turn-item.updated", payload: handoffTurnItem });
     }
-    events.push(
-      ...sessionsToDetach.map((session) => ({
-        type: "provider-session.detached" as const,
-        threadId,
-        driver: session.driver,
-        providerInstanceId: session.providerInstanceId,
-        occurredAt: now,
-        payload: { providerSessionId: session.id, detachedAt: now, reason: detachReason },
-      })),
-    );
+    events.push(...release.events);
     if (refreshExecutionIdentity) {
       events.push(
         {
@@ -349,16 +347,7 @@ export function makeQueuedRunRecovery({
       { ...rootScope, type: "run.updated", payload: startingRun },
     );
     yield* writeSystemEvents(events, [
-      ...sessionsToDetach.map((session) => ({
-        id: `effect:${commandId}:provider-session.detach:${session.id}`,
-        commandId,
-        threadId,
-        request: {
-          type: "provider-session.detach" as const,
-          providerSessionId: session.id,
-          detail: detachReason,
-        },
-      })),
+      ...release.effects,
       {
         // A restart can return this run to the queue after its previous start effect was cancelled.
         id: `effect:${commandId}:provider-turn.start:${queuedRun.id}:${yield* idAllocator.allocate.event({ threadId, commandId })}`,

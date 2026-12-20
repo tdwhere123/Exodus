@@ -88,7 +88,7 @@ import {
   type SubagentFinalizationDeps,
 } from "../delegation/subagentFinalization.ts";
 import { makeMessageDispatchCommands } from "../dispatch/messageDispatch.ts";
-import { FRESH_CONTEXT_DETACH_REASON, makeQueuedRunContext } from "../queue/queuedRunContext.ts";
+import { makeQueuedRunContext } from "../queue/queuedRunContext.ts";
 import { makeQueuedRunRecovery } from "../queue/queuedRunRecovery.ts";
 import { makeQueuedRunStart } from "../queue/queuedRunStart.ts";
 import { makeSteerDispatch } from "../dispatch/steerDispatch.ts";
@@ -235,7 +235,6 @@ const makeRunLifecycle = Effect.fn("Execution.runLifecycle")(function* ({
     prepareQueuedRunContext: context.prepareQueuedRunContext,
     wakeWorkStartedAt: context.wakeWorkStartedAt,
     notificationTasks: context.notificationTasks,
-    freshContextDetachReason: FRESH_CONTEXT_DETACH_REASON,
     writeSystemEvents,
     dispatchQueuedSteer: dispatchWithReceiptEffect,
   });
@@ -363,7 +362,6 @@ const makeRunWrites = Effect.fn("Execution.runWrites")(function* ({
     readInheritedItems,
     notificationTasks,
     wakeWorkStartedAt,
-    freshContextDetachReason: FRESH_CONTEXT_DETACH_REASON,
   });
   const records = makeRecordCommands({ projectionStore, idAllocator, dispatchMessage });
   const prepared = makePreparedRunCommands({ projectionStore, idAllocator, runtimePolicy });

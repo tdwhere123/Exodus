@@ -1,13 +1,27 @@
+import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
+import type * as DateTime from "effect/DateTime";
+import type { ExecutionPolicyShape } from "../../binding/executionStart.ts";
+import { pendingProviderThread } from "../../provider/providerThread.ts";
 import type {
   ModelSelection,
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
   OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
-import type { CommandId, ProviderSessionId } from "@exodus/contracts/protocol/identity";
+import type {
+  CommandId,
+  ProviderInstanceId,
+  ProviderSessionId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import { modelSelectionsEqual } from "@exodus/shared/model";
 import * as Effect from "effect/Effect";
-import { mapDispatchError, OrchestratorDispatchError } from "../commandErrors.ts";
+import {
+  mapDispatchError,
+  OrchestratorDispatchError,
+  OrchestratorProviderAdapterError,
+} from "../commandErrors.ts";
 
 interface ProviderStartPlan {
   readonly instanceChanged: boolean;
@@ -107,3 +121,102 @@ export function makeProviderStart<S extends ProviderStartPlan, E>(ports: {
     };
   });
 }
+
+// A native thread may cross accounts. A live session belongs to one instance
+// and cannot be claimed by the run scheduled to detach it.
+export const reserveProviderSession = Effect.fn("ExecutionKernel.reserveProviderSession")(
+  function* (
+    allocator: IdAllocatorV2["Service"],
+    input: {
+      readonly threadId: ThreadId;
+      readonly providerInstanceId: ProviderInstanceId;
+      readonly target: OrchestrationV2ProviderThread | undefined;
+      readonly releasing?: ReadonlyArray<ProviderSessionId> | undefined;
+    },
+  ) {
+    const { threadId, providerInstanceId, target, releasing } = input;
+    if (
+      target?.providerSessionId != null &&
+      target.providerInstanceId === providerInstanceId &&
+      !releasing?.includes(target.providerSessionId)
+    )
+      return target.providerSessionId;
+    return yield* allocator.allocate.providerSession({ providerInstanceId, threadId });
+  },
+);
+
+export const prepareDispatchSession = Effect.fn("ExecutionKernel.prepareDispatchSession")(
+  function* <Adapter extends { readonly driver: OrchestrationV2ProviderThread["driver"] }, E>(
+    ports: {
+      readonly idAllocator: IdAllocatorV2["Service"];
+      readonly providerAdapters: {
+        readonly get: (instanceId: ProviderInstanceId) => Effect.Effect<Adapter, E>;
+      };
+      readonly runtimePolicy: ExecutionPolicyShape;
+    },
+    input: {
+      readonly command: {
+        readonly commandId: CommandId;
+        readonly threadId: ThreadId;
+        readonly type: "message.dispatch";
+      };
+      readonly projection: Pick<OrchestrationV2ThreadProjection, "thread" | "providerSessions">;
+      readonly modelSelection: ModelSelection;
+      readonly now: DateTime.Utc;
+      readonly ordinal: number;
+      readonly runId: RunId;
+      readonly target: OrchestrationV2ProviderThread | undefined;
+      readonly mode: "deferred" | "direct" | "handoff";
+    },
+  ) {
+    const { command, projection, modelSelection, target, now, ordinal, runId, mode } = input;
+    const providerInstanceId = modelSelection.instanceId;
+    const threadId = command.threadId;
+    const adapterError = Effect.mapError(
+      (cause: unknown) =>
+        new OrchestratorProviderAdapterError({
+          commandId: command.commandId,
+          providerInstanceId,
+          cause,
+        }),
+    );
+    const adapter = yield* ports.providerAdapters.get(providerInstanceId).pipe(adapterError);
+    const providerSessionId = yield* reserveProviderSession(ports.idAllocator, {
+      threadId,
+      providerInstanceId,
+      target,
+    }).pipe(mapDispatchError(command));
+    const providerThread =
+      target === undefined
+        ? pendingProviderThread(ports.idAllocator, {
+            driver: adapter.driver,
+            providerInstanceId,
+            providerSessionId,
+            threadId,
+            runId,
+            ordinal,
+            now,
+          })
+        : {
+            ...target,
+            providerInstanceId,
+            providerSessionId,
+            lastRunOrdinal: ordinal,
+            updatedAt: now,
+          };
+    // A deferred launch may still be preparing its checkout. Resolve the
+    // workspace and create the checkpoint only at prepared-run.release.
+    const checkpointCwd =
+      mode === "deferred"
+        ? null
+        : ((yield* ports.runtimePolicy
+            .resolve({ thread: projection.thread, modelSelection })
+            .pipe(mapDispatchError(command))).cwd ??
+          (mode === "handoff"
+            ? projection.providerSessions.find((session) => session.id === providerSessionId)?.cwd
+            : undefined) ??
+          projection.thread.worktreePath ??
+          process.cwd());
+    return { providerThread, providerSessionId, adapter, adapterError, checkpointCwd };
+  },
+);

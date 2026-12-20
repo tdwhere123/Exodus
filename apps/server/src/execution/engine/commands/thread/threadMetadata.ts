@@ -1,3 +1,4 @@
+import { planSessionRelease } from "../../../kernel/queue/sessionRelease.ts";
 import type { CommandId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2AppThread,
@@ -103,51 +104,28 @@ export const sessionHasBackgroundWork = Effect.fn("Orchestrator.sessionHasBackgr
   },
 );
 
+// The enclosing thread command owns the transaction and span.
 export const emitProviderSessionDetaches = Effect.fnUntraced(function* (input: {
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly command: OrchestrationV2ServerCommand;
-  readonly liveSessions: ReadonlyArray<OrchestrationV2ThreadProjection["providerSessions"][number]>;
-  readonly reason: string;
-  readonly revokeMcpCredential?: boolean;
+  readonly liveSessions: OrchestrationV2ThreadProjection["providerSessions"];
+  readonly reason?: string | undefined;
   readonly now: DateTime.Utc;
   readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
   readonly effects: Ref.Ref<Array<PendingExecutionEffect>>;
 }) {
-  const { idAllocator, command, liveSessions, reason, revokeMcpCredential, now, events, effects } =
-    input;
-  const threadId = commandThreadId(command);
-  yield* Effect.forEach(
-    liveSessions,
-    (session) =>
-      Effect.gen(function* () {
-        yield* emitCommandEvent(
-          idAllocator,
-          events,
-          command,
-        )({
-          type: "provider-session.detached",
-          threadId,
-          driver: session.driver,
-          providerInstanceId: session.providerInstanceId,
-          occurredAt: now,
-          payload: { providerSessionId: session.id, detachedAt: now, reason },
-        });
-        const pendingEffect = {
-          id: `effect:${command.commandId}:provider-session.detach:${session.id}`,
-          commandId: command.commandId,
-          threadId,
-          request: {
-            type: "provider-session.detach",
-            providerSessionId: session.id,
-            detail: reason,
-            // Terminal detaches revoke MCP credentials; reattachments need other detach reasons to preserve them.
-            ...(revokeMcpCredential ? { revokeMcpCredential: true } : {}),
-          },
-        } satisfies PendingExecutionEffect;
-        yield* Ref.update(effects, (existing) => [...existing, pendingEffect]);
-      }),
-    { concurrency: 1, discard: true },
-  );
+  const { idAllocator, command, liveSessions, reason, now, events, effects } = input;
+  const plan = planSessionRelease({
+    commandId: command.commandId,
+    threadId: commandThreadId(command),
+    sessions: liveSessions,
+    now,
+    release:
+      command.type === "thread.archive" ? { kind: command.type } : { kind: "detach", reason },
+  });
+  const emit = emitCommandEvent(idAllocator, events, command);
+  for (const event of plan.events) yield* emit(event);
+  yield* Ref.update(effects, (existing) => [...existing, ...plan.effects]);
 });
 
 export function liveProviderSessionsForIds(
@@ -308,34 +286,15 @@ export function makeThreadMetadataCommands(deps: ThreadMetadataCommandDeps) {
           `Provider session ${command.providerSessionId} does not belong to thread ${command.threadId}.`,
         );
       }
-      const now = yield* DateTime.now;
-      yield* emitCommandEvent(
+      yield* emitProviderSessionDetaches({
         idAllocator,
-        events,
         command,
-      )({
-        type: "provider-session.detached",
-        threadId: command.threadId,
-        driver: session.driver,
-        providerInstanceId: session.providerInstanceId,
-        occurredAt: now,
-        payload: {
-          providerSessionId: session.id,
-          detachedAt: now,
-          ...(command.reason === undefined ? {} : { reason: command.reason }),
-        },
+        liveSessions: [session],
+        reason: command.reason,
+        now: yield* DateTime.now,
+        events,
+        effects,
       });
-      const pendingEffect = {
-        id: `effect:${command.commandId}:provider-session.detach:${command.providerSessionId}`,
-        commandId: command.commandId,
-        threadId: command.threadId,
-        request: {
-          type: "provider-session.detach",
-          providerSessionId: command.providerSessionId,
-          ...(command.reason === undefined ? {} : { detail: command.reason }),
-        },
-      } satisfies PendingExecutionEffect;
-      yield* Ref.update(effects, (existing) => [...existing, pendingEffect]);
     },
   );
 

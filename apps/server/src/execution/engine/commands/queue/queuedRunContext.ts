@@ -1,3 +1,4 @@
+import { reserveProviderSession } from "../../../kernel/queue/providerStart.ts";
 import {
   orchestrationV2RunWorkStartedAt,
   type OrchestrationV2AppThread,
@@ -31,8 +32,6 @@ import {
 } from "../thread/contextTransferState.ts";
 import { mapDispatchError, OrchestratorProjectionError } from "../../../kernel/commandErrors.ts";
 import type { QueuedRunClaim } from "./queuedRunRecovery.ts";
-
-export const FRESH_CONTEXT_DETACH_REASON = "Started a fresh session.";
 
 /**
  * Stamp at wake start; queued prompts lack start times and delegated results jump the queue.
@@ -272,14 +271,12 @@ export function makeQueuedRunContext({
         cwd: executionCwd,
         createdAt: now,
       }).pipe(mapStartError));
-    const providerSessionId =
-      (queuedProviderThread.providerSessionId !== null &&
-      !switchPlan?.releaseProviderSessionIds.includes(queuedProviderThread.providerSessionId)
-        ? queuedProviderThread.providerSessionId
-        : null) ??
-      (yield* idAllocator.allocate
-        .providerSession({ providerInstanceId: queuedRun.providerInstanceId, threadId })
-        .pipe(mapStartError));
+    const providerSessionId = yield* reserveProviderSession(idAllocator, {
+      providerInstanceId: queuedRun.providerInstanceId,
+      threadId,
+      target: queuedProviderThread,
+      releasing: switchPlan?.releaseProviderSessionIds,
+    }).pipe(mapStartError);
     const { handoffIds } = queuedProviderThread;
     const providerThread: OrchestrationV2ProviderThread = {
       ...queuedProviderThread,

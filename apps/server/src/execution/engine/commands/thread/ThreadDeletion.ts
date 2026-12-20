@@ -1,3 +1,4 @@
+import { planSessionRelease } from "../../../kernel/queue/sessionRelease.ts";
 import type {
   OrchestrationV2Command,
   OrchestrationV2DomainEvent,
@@ -186,33 +187,15 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
     }
   }
 
-  for (const session of projection.providerSessions) {
-    // An errored session can still own a reusable live runtime.
-    if (session.status === "stopped") continue;
-    yield* emitEvent({
-      type: "provider-session.detached",
-      threadId: command.threadId,
-      driver: session.driver,
-      providerInstanceId: session.providerInstanceId,
-      occurredAt: now,
-      payload: {
-        providerSessionId: session.id,
-        detachedAt: now,
-        reason: "Thread deleted.",
-      },
-    });
-    effects.push({
-      id: `effect:${command.commandId}:provider-session.detach:${session.id}`,
-      commandId: command.commandId,
-      threadId: command.threadId,
-      request: {
-        type: "provider-session.detach",
-        providerSessionId: session.id,
-        detail: "Thread deleted.",
-        revokeMcpCredential: true,
-      },
-    });
-  }
+  const release = planSessionRelease({
+    commandId: command.commandId,
+    threadId: command.threadId,
+    sessions: projection.providerSessions,
+    now,
+    release: { kind: command.type },
+  });
+  for (const event of release.events) yield* emitEvent(event);
+  effects.push(...release.effects);
   effects.push({
     id: `effect:${command.commandId}:scheduled-tasks.cleanup`,
     commandId: command.commandId,
