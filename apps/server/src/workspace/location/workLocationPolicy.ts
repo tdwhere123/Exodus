@@ -124,9 +124,22 @@ export function shellOperation(runId: string, toolCallId: string, command: strin
   };
 }
 
-// Only the managed launcher supplies these phases. The child waits for confirm before running.
-type ShellAdmission = {
-  readonly phase: "reserve" | "launch" | "confirm" | "renew";
+export function fileOperation(
+  runId: string,
+  toolCallId: string,
+  tool: "write" | "edit",
+  inputSha256: string,
+) {
+  return {
+    operationId: JSON.stringify([runId, toolCallId]),
+    operation: JSON.stringify([tool, inputSha256]),
+  };
+}
+
+// The launcher confirms before releasing the process. The file adapter consumes
+// before O_CREAT and checks that same open again before truncation.
+type ManagedAdmission = {
+  readonly phase: "reserve" | "launch" | "confirm" | "renew" | "preview" | "open" | "verify";
   readonly resourceId: string;
 };
 
@@ -136,7 +149,7 @@ export const checkWorkLocationOperationInTx = Effect.fn("WorkLocationPolicy.chec
   function* (
     conversationId: ConversationId,
     target: WorkLocationTarget,
-    approval?: string | ShellAdmission,
+    approval?: string | ManagedAdmission,
   ) {
     const policy = yield* readWorkLocationPolicyInTx(conversationId);
     const resolved = yield* inspectWorkLocationTargetInTx(conversationId, target);
@@ -150,18 +163,21 @@ export const checkWorkLocationOperationInTx = Effect.fn("WorkLocationPolicy.chec
       return;
     if (approval === undefined) return yield* Effect.fail(denied);
     const sql = yield* SqlClient.SqlClient;
-    const shell = typeof approval === "string" ? undefined : approval;
-    if (shell && target.action !== "execute") return yield* Effect.fail(denied);
+    const managed = typeof approval === "string" ? undefined : approval;
+    if (managed) {
+      const file = ["preview", "open", "verify"].includes(managed.phase);
+      if (target.action !== (file ? "write" : "execute")) return yield* Effect.fail(denied);
+    }
     const scope = sql`conversation_id = ${conversationId}
       AND lock_version = ${policy.version} AND binding_id = ${target.bindingId}
       AND binding_version = ${target.bindingVersion} AND grant_revision IS ${resolved.grantRevision}
       AND environment_id = ${target.environmentId} AND canonical_cwd = ${resolved.canonicalCwd}
       AND action = ${target.action} AND operation_id = ${target.operationId}
       AND operation = ${target.operation}`;
-    if (shell?.phase === "renew") {
-      // Expiry bounds admission. An already admitted process only retains its own lease.
+    if (managed?.phase === "renew" || managed?.phase === "verify") {
+      // Expiry bounds admission. No other process or file handle can use the receipt.
       const [running] = yield* sql`SELECT 1 FROM exodus_work_location_confirmations
-        WHERE ${scope} AND consumed_at IS NOT NULL AND resource_id = ${shell.resourceId}`;
+        WHERE ${scope} AND consumed_at IS NOT NULL AND resource_id = ${managed.resourceId}`;
       if (!running) return yield* Effect.fail(denied);
       return;
     }
@@ -171,10 +187,10 @@ export const checkWorkLocationOperationInTx = Effect.fn("WorkLocationPolicy.chec
       AND consumed_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')
       ORDER BY rowid LIMIT 1`;
     if (!match) return yield* Effect.fail(denied);
-    if (shell && shell.phase !== "confirm") return;
+    if (managed && managed.phase !== "confirm" && managed.phase !== "open") return;
     const [consumed] = yield* sql`
       UPDATE exodus_work_location_confirmations
-      SET consumed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), resource_id = ${shell?.resourceId ?? null}
+      SET consumed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), resource_id = ${managed?.resourceId ?? null}
       WHERE confirmation_id = ${match.id} AND consumed_at IS NULL
         AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')
       RETURNING confirmation_id`;

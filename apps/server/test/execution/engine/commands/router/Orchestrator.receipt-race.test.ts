@@ -1,6 +1,8 @@
 import {
+  AccessRequestWrites,
   DelegatedTaskRequests,
   InternalCommandWrites,
+  RemoteTaskWrites,
 } from "../../../../../src/execution/engine/commands/router/commandWrites.ts";
 import { BindingExecution } from "../../../../../src/execution/kernel/BindingExecution.ts";
 import { ThreadOrganizationWrites } from "../../../../../src/execution/engine/commands/thread/threadOrganization.ts";
@@ -156,6 +158,39 @@ const makeQueueThread = Effect.fn("ReceiptRaceTest.makeQueueThread")(function* (
   });
   return { threadId, orchestrator, projections, send, readRuns, readRun, completeRun };
 });
+
+it.effect("record writers reject thread mutations and replay the rejection under the same id", () =>
+  Effect.gen(function* () {
+    const { threadId, orchestrator, projections } = yield* makeQueueThread();
+    const access = yield* AccessRequestWrites;
+    const remote = yield* RemoteTaskWrites;
+    const writers = [
+      ["access", access],
+      ["remote", remote],
+    ] as const;
+    for (const [owner, write] of writers) {
+      const rename = {
+        type: "thread.metadata.update",
+        commandId: CommandId.make(`rename:${owner}`),
+        threadId,
+        title: "Unauthorized rename",
+      } as const;
+      // @ts-expect-error Exercise the runtime boundary with a command from another writer.
+      const denied = yield* write(rename).pipe(Effect.flip);
+      assert.equal(denied._tag, "OrchestratorDispatchError");
+      const replay = yield* orchestrator(rename).pipe(Effect.flip);
+      assert.equal(replay._tag, "OrchestratorCommandPreviouslyRejectedError");
+    }
+    assert.equal((yield* projections.getThread(threadId)).title, "Queue receipt replay");
+    yield* orchestrator({
+      type: "thread.metadata.update",
+      commandId: CommandId.make("rename:internal"),
+      threadId,
+      title: "Authorized rename",
+    });
+    assert.equal((yield* projections.getThread(threadId)).title, "Authorized rename");
+  }).pipe(Effect.provide(layerTest)),
+);
 
 const makeHeldQueue = Effect.fn("ReceiptRaceTest.makeHeldQueue")(function* () {
   const fixture = yield* makeQueueThread();

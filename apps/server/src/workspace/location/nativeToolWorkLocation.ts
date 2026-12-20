@@ -5,6 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   checkWorkLocationOperationInTx,
+  fileOperation,
   readWorkLocationPolicyInTx,
   shellOperation,
 } from "./workLocationPolicy.ts";
@@ -16,6 +17,12 @@ export const checkNativeToolWorkLocation = Effect.fn("NativeToolWorkLocation.che
   operation: {
     readonly tool: string;
     readonly path?: string;
+    readonly file?: {
+      readonly phase: "preview" | "open" | "verify";
+      readonly resourceId: string;
+      readonly toolCallId: string;
+      readonly inputSha256: string;
+    };
     readonly shell?: {
       readonly phase: "reserve" | "launch" | "confirm" | "renew";
       readonly resourceId: string;
@@ -43,9 +50,9 @@ export const checkNativeToolWorkLocation = Effect.fn("NativeToolWorkLocation.che
       const policy = yield* readWorkLocationPolicyInTx(binding.conversationId);
       if (policy.locked === 0) return;
       const shell = operation.tool === "bash" ? operation.shell : undefined;
-      const file =
-        operation.tool === "write" || operation.tool === "edit" ? operation.path : undefined;
-      const cwd = shell?.cwd ?? file;
+      const fileTool =
+        operation.tool === "write" || operation.tool === "edit" ? operation.tool : undefined;
+      const cwd = shell?.cwd ?? (fileTool ? operation.path : undefined);
       if (!cwd) return yield* Effect.fail({ _tag: "permission_denied" } as const);
       yield* checkWorkLocationOperationInTx(
         binding.conversationId,
@@ -57,12 +64,19 @@ export const checkNativeToolWorkLocation = Effect.fn("NativeToolWorkLocation.che
           action: shell ? "execute" : "write",
           ...(shell
             ? shellOperation(execution.runId, shell.toolCallId, shell.command)
-            : {
-                operationId: `${execution.runId}:native:${operation.tool}`,
-                operation: operation.tool,
-              }),
+            : fileTool && operation.file
+              ? fileOperation(
+                  execution.runId,
+                  operation.file.toolCallId,
+                  fileTool,
+                  operation.file.inputSha256,
+                )
+              : {
+                  operationId: `${execution.runId}:native:${operation.tool}`,
+                  operation: operation.tool,
+                }),
         },
-        shell,
+        shell ?? (fileTool ? operation.file : undefined),
       );
     }),
   );

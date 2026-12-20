@@ -15,6 +15,7 @@ import {
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import {
   canonicalLocalWorkLocation,
+  fileOperation,
   inspectWorkLocationTargetInTx,
   readWorkLocationPolicyInTx,
   shellOperation,
@@ -71,13 +72,18 @@ export const makeWorkLocationCommands = Effect.fn("WorkLocationCommands.make")(f
       request.conversationId,
       input.action === "execute"
         ? { ...input, ...shellOperation(input.runId, input.toolCallId, input.command) }
-        : input,
+        : input.action === "write"
+          ? {
+              ...input,
+              ...fileOperation(input.runId, input.toolCallId, input.tool, input.inputSha256),
+            }
+          : input,
     );
-    if (input.action === "execute") {
+    if (input.action !== "worker") {
       if (Buffer.byteLength(target.operation) > 16384) return yield* Effect.fail(invalid);
       const [prior] = yield* sql`SELECT 1 FROM exodus_work_location_confirmations
         WHERE conversation_id = ${request.conversationId} AND lock_version = ${policy.version}
-          AND action = 'execute' AND operation_id = ${target.operationId}
+          AND action = ${input.action} AND operation_id = ${target.operationId}
           AND (consumed_at IS NOT NULL OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))`;
       if (prior) return yield* Effect.fail(invalid);
     }

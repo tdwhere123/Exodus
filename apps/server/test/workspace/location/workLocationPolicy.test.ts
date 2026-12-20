@@ -90,9 +90,9 @@ const seed = Effect.fn("WorkLocationTest.seed")(function* (root: string) {
     bindingVersion: b.version,
     environmentId: "local",
     cwd: b.cwd,
-    action: "write",
-    operationId: "create-report",
-    operation: "create report with reviewed contents",
+    action: "worker",
+    operationId: "report-worker",
+    operation: "dispatch report preparation",
   };
   const approve = (id: string, value = target, expectedVersion = EntityVersion.make(2)) =>
     commands(
@@ -158,7 +158,7 @@ it.effect(
 );
 
 it.effect(
-  "allows a scoped write, requires an exact one-time approval outside it and rolls consumption back with admission",
+  "allows a scoped write, requires an exact Worker approval and rolls consumption back with admission",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -168,6 +168,7 @@ it.effect(
         const { a, commands, lock, target, approve } = yield* seed(root);
         yield* checkWorkLocationOperationInTx(conversationId, {
           ...target,
+          action: "write",
           bindingId: a.bindingId,
           cwd: `${a.cwd}/new-file`,
         });
@@ -352,6 +353,75 @@ it.effect(
             ),
           ),
         );
+      }).pipe(Effect.provide(database(`${root}/state.sqlite`)));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "binds a locked file approval to one native invocation through open and verification",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped();
+      yield* Effect.gen(function* () {
+        const { b, commands } = yield* seed(root);
+        const runId = RunId.make("run:approved-file");
+        const execution = { runId, bindingId: b.bindingId, bindingGeneration: b.generation };
+        const path = `${b.cwd}/reviewed.txt`;
+        const file = { toolCallId: "write-1", inputSha256: "e".repeat(64), resourceId: "handle-1" };
+        const target = {
+          action: "write",
+          tool: "write",
+          runId,
+          toolCallId: file.toolCallId,
+          inputSha256: file.inputSha256,
+          bindingId: b.bindingId,
+          bindingVersion: b.version,
+          environmentId: "local",
+          cwd: path,
+        };
+        const approve = (id: string) =>
+          commands(
+            {
+              action: "confirm",
+              requestId: RequestId.make(id),
+              conversationId,
+              expectedVersion: 2,
+              target,
+            },
+            operatorPrincipal,
+          );
+        const check = (
+          phase: "preview" | "open" | "verify",
+          overrides: Partial<typeof file> = {},
+          tool = "write",
+          actual = path,
+        ) =>
+          checkNativeToolWorkLocation(execution, {
+            tool,
+            path: actual,
+            file: { ...file, ...overrides, phase },
+          });
+        assert(Result.isFailure(yield* Effect.result(check("open"))));
+        const reply = yield* approve("file-confirm");
+        assert("outcome" in reply && reply.outcome.kind === "success");
+        yield* check("preview", { resourceId: "preview" });
+        assert(Result.isFailure(yield* Effect.result(check("verify"))));
+        assert(
+          Result.isFailure(yield* Effect.result(check("open", { inputSha256: "a".repeat(64) }))),
+        );
+        assert(Result.isFailure(yield* Effect.result(check("open", { toolCallId: "write-2" }))));
+        assert(Result.isFailure(yield* Effect.result(check("open", {}, "edit"))));
+        assert(Result.isFailure(yield* Effect.result(check("open", {}, "write", path + ".other"))));
+        yield* check("open");
+        yield* check("verify");
+        assert(Result.isFailure(yield* Effect.result(check("open"))));
+        assert(Result.isFailure(yield* Effect.result(check("verify", { resourceId: "handle-2" }))));
+        const duplicate = yield* approve("duplicate-file-confirm");
+        assert("outcome" in duplicate && duplicate.outcome.kind === "error");
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE exodus_bot_project_grants SET status = 'revoked' WHERE project_id = ${projectB}`;
+        assert(Result.isFailure(yield* Effect.result(check("verify"))));
       }).pipe(Effect.provide(database(`${root}/state.sqlite`)));
     }).pipe(Effect.provide(NodeServices.layer)),
 );

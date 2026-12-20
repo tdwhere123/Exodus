@@ -401,7 +401,7 @@ export function makeCommandRouter({
     dispatchThreadAvailabilityMutation,
     dispatchThreadMetadataMutation,
   });
-  const { plan, planRecord } = makeWritePlanner({
+  const plan = makeWritePlanner({
     checkRecipient: (command) => refuseNativeSubagentMessage(projectionStore, command),
     recordFollowup: (message, events, command) =>
       recordSubagentFollowup(message, events).pipe(mapDispatchError(command)),
@@ -459,7 +459,6 @@ export function makeCommandRouter({
   });
 
   return {
-    planRecord,
     retentionParticipants: {
       closePendingLinkRequests,
       disposeAllDelegatedCompletionCohorts: completions.disposeAllDelegatedCompletionCohorts,

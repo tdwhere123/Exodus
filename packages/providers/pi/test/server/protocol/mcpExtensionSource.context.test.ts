@@ -49,7 +49,7 @@ type AgentStartHook = (
 ) => Promise<{ systemPrompt: string } | undefined>;
 
 type ToolCallHook = (
-  event: { toolName: string; input: object },
+  event: { toolName: string; toolCallId?: string; input: object },
   ctx: { cwd?: string; ui: { confirm: (title: string, detail?: string) => Promise<boolean> } },
 ) => Promise<{ block: true; reason: string } | undefined>;
 
@@ -188,6 +188,75 @@ const allowFixtureFilesystem = ({ action }: { action: string }) => {
 };
 
 describe("protected Pi filesystem paths", () => {
+  it("binds simultaneous file opens to the actual ordered inputs and rechecks before mutation", async () => {
+    const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-file-intent-"));
+    try {
+      const cwd = await NodeFSP.realpath(temp);
+      const editPath = NodePath.join(cwd, "edit.txt");
+      await NodeFSP.writeFile(editPath, "before");
+      const requests: Array<{
+        tool?: string;
+        path?: string;
+        file?: {
+          phase: string;
+          resourceId: string;
+          toolCallId: string;
+          inputSha256: string;
+        };
+      }> = [];
+      const { handlers, nativeTools } = await loadExtension(
+        {
+          [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+          [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access",
+        },
+        {
+          cwd,
+          mcp: true,
+          context: () => new Response(null, { status: 204 }),
+          resource: async (request) => {
+            requests.push(request);
+          },
+        },
+      );
+      const hook = handlers.get("tool_call") as ToolCallHook;
+      await Promise.all(
+        [
+          {
+            toolName: "write",
+            toolCallId: "create",
+            input: { path: "write.txt", content: "first\n" },
+            value: "first\n",
+          },
+          {
+            toolName: "edit",
+            toolCallId: "patch",
+            input: { path: "edit.txt", edits: [{ oldText: "before", newText: "after" }] },
+            value: [["before", "after"]],
+          },
+        ].map(async ({ toolName, toolCallId, input, value }) => {
+          expect(
+            await hook({ toolName, toolCallId, input }, { cwd, ui: { confirm: async () => true } }),
+          ).toBeUndefined();
+          await nativeTools.get(toolName)!(toolCallId, input);
+          const events = requests.filter((row) => row.tool === toolName);
+          expect(events.map((row) => row.file?.phase)).toEqual(["preview", "open", "verify"]);
+          for (const event of events) {
+            expect(event.path).toBe(NodePath.join(cwd, input.path));
+            expect(event.file?.toolCallId).toBe(toolCallId);
+            expect(event.file?.inputSha256).toBe(
+              NodeCrypto.createHash("sha256").update(JSON.stringify(value)).digest("hex"),
+            );
+          }
+          expect(events[1]?.file?.resourceId).toBe(events[2]?.file?.resourceId);
+        }),
+      );
+      expect(await NodeFSP.readFile(editPath, "utf8")).toBe("after");
+      expect(await NodeFSP.readFile(NodePath.join(cwd, "write.txt"), "utf8")).toBe("first\n");
+    } finally {
+      await NodeFSP.rm(temp, { recursive: true, force: true });
+    }
+  });
+
   it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
     "rechecks actual native write targets after hook approval and retains read access when locked",
     async () => {

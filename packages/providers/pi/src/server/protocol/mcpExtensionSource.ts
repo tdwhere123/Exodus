@@ -283,8 +283,8 @@ export default async function exodusMcpExtension(pi: ExtensionAPI) {
   const allows = (name: string) => (!bridgeOnly || (allowedToolIds !== undefined && HOST_CONVERSATION_TOOLS.has(name))) &&
     (allowedToolIds === undefined || isToolAllowed(allowedToolIds, name));
 ${MANAGED_BASH_EXTENSION_SOURCE}
-  if (requiresGuard && !bridgeOnly) registerManagedFilesystemTools(pi, allows, async (path, tool) => {
-    await guard!.resource({ action: "filesystem", tool, path });
+  if (requiresGuard && !bridgeOnly) registerManagedFilesystemTools(pi, allows, async (path, tool, file) => {
+    await guard!.resource({ action: "filesystem", tool, path, file });
   });
   pi.on("cache_warming_decision", async (event, ctx) => {
     if (
@@ -500,11 +500,13 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
           isRegisteredBridgeTool(event.toolName, registeredBridgeTools) ||
           (event.toolName === "tool_search" && hasTrustedToolSearch())) return;
       try {
-        const input = event.input as { path?: unknown };
+        const input = event.input as { path?: unknown; content?: unknown; edits?: unknown };
         const path = FILE_CHANGE_TOOLS.has(event.toolName) && typeof input.path === "string"
           ? assertNotProtectedHostPath(resolveNativeInput(input.path, ctx.cwd || process.cwd()),
               ctx.cwd || process.cwd(), event.toolName) : undefined;
+        const intent = path && fileIntent(event.toolCallId, event.toolName, input);
         await guard!.resource({ action: "filesystem", tool: event.toolName,
+          ...(intent ? { file: { ...intent, phase: "preview" } } : {}),
           ...(path === undefined ? {} : { path }) }, ctx.signal);
       } catch {
         return checkNativePath() ?? { block: true, reason: "Project file access was denied by Exodus." };

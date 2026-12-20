@@ -1,4 +1,5 @@
 import type {
+  OrchestrationV2AppThread,
   ExecutionSnapshotId,
   OrchestrationV2ServerCommand,
   OrchestrationV2StoredEvent,
@@ -6,8 +7,15 @@ import type {
 import * as DateTime from "effect/DateTime";
 import * as Stream from "effect/Stream";
 import type { CommandJournal } from "./commandJournal.ts";
+import type { ThreadCommandExecutor } from "./ThreadCommandExecutor.ts";
+import { DispatchExecutionSnapshot } from "../binding/executionSnapshots.ts";
 import type { CommandReceipts, ThreadCommandReceipt } from "./CommandReceiptStore.ts";
-import { commandThreadId, isUnobservedAcknowledgement } from "./commandScope.ts";
+import {
+  commandThreadId,
+  isUnobservedAcknowledgement,
+  resolveCommandDispatchLockStrategy,
+  shouldSkipForkSourceLock,
+} from "./commandScope.ts";
 import {
   mapDispatchError,
   OrchestratorDispatchError,
@@ -21,6 +29,8 @@ import {
   validateDispatchPlan,
   validateThreadCommandReceipt,
   type CommandDispatchPlan,
+  type WriteFor,
+  type WriteOwner,
   type OrchestratorV2DispatchResult,
 } from "./commandPlan.ts";
 import { queueResultProof } from "./queue/queueReceipts.ts";
@@ -238,3 +248,59 @@ export const executeCommand = Effect.fn("ExecutionKernel.executeCommand")(functi
   }
   return { sequence: committed.receipt.resultSequence, storedEvents: committed.storedEvents };
 });
+type OpenThread = Extract<OrchestrationV2ServerCommand, { type: "thread.create" }>;
+
+export function makeCommandWriter<A, E>(
+  locks: ThreadCommandExecutor["Service"],
+  findThread: (id: ThreadId) => Effect.Effect<Pick<OrchestrationV2AppThread, "lineage"> | null, E>,
+  parent: (id: ThreadId) => Effect.Effect<ThreadId | undefined, E>,
+  commitCommand: (
+    command: OrchestrationV2ServerCommand,
+    owner: WriteOwner,
+    opening?: OpenThread | null,
+  ) => Effect.Effect<A, E>,
+) {
+  // Both binding and direct commands hold intake through lineage lookup and commit.
+  const run = Effect.fn("ExecutionKernel.write")(function* (
+    command: OrchestrationV2ServerCommand,
+    owner: WriteOwner,
+    opening?: OpenThread | null,
+  ) {
+    const write = commitCommand(command, owner, opening);
+    const scope = resolveCommandDispatchLockStrategy(command);
+    switch (scope.kind) {
+      case "fork": {
+        // A parent must precede its side chats. Invalid forks are rejected under
+        // the target lock alone to avoid reversing that order on an existing id.
+        const source = yield* findThread(scope.sourceThreadId);
+        const target = yield* findThread(scope.targetThreadId);
+        const commit = locks.withLock(scope.targetThreadId, write);
+        return yield* shouldSkipForkSourceLock(scope, source, target)
+          ? commit
+          : locks.withLock(scope.sourceThreadId, commit);
+      }
+      case "message_intake":
+        return yield* locks.withMessageLock(
+          scope.threadId,
+          opening == null && scope.checkParentLock ? parent(scope.threadId) : Effect.undefined,
+          write,
+        );
+      case "thread":
+        return yield* scope.checkParentLock
+          ? locks.withParentLock(scope.threadId, parent(scope.threadId), write)
+          : locks.withLock(scope.threadId, write);
+    }
+  });
+  return {
+    dispatch: (command: OrchestrationV2ServerCommand) => run(command, "internal"),
+    mutateRemoteTask: (command: WriteFor<"remote">) => run(command, "remote"),
+    recordAccessRequest: (command: WriteFor<"access">) => run(command, "access"),
+    reconcileSteerClear: (command: WriteFor<"steerClear">) => run(command, "steerClear"),
+    sendMessage: (
+      message: Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>,
+      opening: OpenThread | null,
+    ) => run(message, "internal", opening),
+    requestDelegatedTask: (command: WriteFor<"delegation">, snapshotId?: ExecutionSnapshotId) =>
+      run(command, "delegation").pipe(Effect.provideService(DispatchExecutionSnapshot, snapshotId)),
+  };
+}

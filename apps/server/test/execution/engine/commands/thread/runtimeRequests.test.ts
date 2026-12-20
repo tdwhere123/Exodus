@@ -158,7 +158,7 @@ describe("commands/runtimeRequests", () => {
         Effect.provide(
           layerWithRegistry(
             { name: "native-runtime-answer" },
-            Layer.mock(ProviderAdapterRegistryV2)({}),
+            Layer.mock(ProviderAdapterRegistryV2)({ list: () => Effect.succeed([instanceId]) }),
             { runEffectWorker: false },
           ),
         ),

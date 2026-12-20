@@ -7,6 +7,7 @@ import {
   type CommandDispatchContext,
   type CommandDispatchPlan,
   type PlannedWriteCommand,
+  type WriteOwner,
   createCommandDispatchContext,
   finalizeCommandDispatchPlan,
   threadCreateInitialMessage,
@@ -14,21 +15,7 @@ import {
 } from "./commandPlan.ts";
 import { metadataUpdateContinuation } from "./commandScope.ts";
 
-export type RemoteTaskMutationCommand = Extract<
-  OrchestrationV2ServerCommand,
-  {
-    type:
-      | "delegated_task.remote.request"
-      | "delegated_task.remote.complete"
-      | "delegated_task.remote.stop";
-  }
->;
-export type AccessRequestRecordCommand = Extract<
-  OrchestrationV2ServerCommand,
-  { type: "secret_request.record" | "link_request.record" }
->;
-type DedicatedRecord = RemoteTaskMutationCommand | AccessRequestRecordCommand;
-type Commands = { [C in PlannedWriteCommand | DedicatedRecord as C["type"]]: C };
+type Commands = { [C in PlannedWriteCommand as C["type"]]: C };
 type Handler<K extends keyof Commands, A = void> = (
   command: Commands[K],
   events: CommandDispatchContext["events"],
@@ -88,10 +75,12 @@ export function makeWritePlanner(handlers: WriteHandlers) {
   }
 
   // The enclosing receipt owns the span and commits all pending events and effects together.
-  const prepare = Effect.fnUntraced(function* (
-    command: PlannedWriteCommand | DedicatedRecord,
+  return Effect.fnUntraced(function* (
+    input: OrchestrationV2ServerCommand,
     opening: Commands["thread.create"] | null,
+    owner: WriteOwner,
   ): Effect.fn.Return<CommandDispatchPlan, OrchestratorV2Error> {
+    const command = yield* validatePlannedWriteCommand(input, owner);
     if (command.type === "delegated_task.request")
       return yield* handlers.planDelegatedTaskRequest(command);
     const context = yield* createCommandDispatchContext();
@@ -165,14 +154,4 @@ export function makeWritePlanner(handlers: WriteHandlers) {
       updateDelegatedCompletionOnlyRunId,
     });
   });
-
-  // The general writer cannot record an access decision or act as a remote peer.
-  // Only dedicated services enter with those types, after locking their owning thread.
-  return {
-    plan: (input: OrchestrationV2ServerCommand, opening: Commands["thread.create"] | null) =>
-      validatePlannedWriteCommand(input).pipe(
-        Effect.flatMap((command) => prepare(command, opening)),
-      ),
-    planRecord: (command: DedicatedRecord) => prepare(command, null),
-  };
 }

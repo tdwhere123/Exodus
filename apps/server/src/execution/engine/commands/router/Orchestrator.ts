@@ -5,10 +5,10 @@ import {
   AccessRequestWrites,
   QueueRecoveryWrites,
 } from "./commandWrites.ts";
-import { commandThreadId, makeCommandWriter } from "../../../kernel/commandScope.ts";
+import { commandThreadId } from "../../../kernel/commandScope.ts";
 import type { CommandJournal } from "../../../kernel/commandJournal.ts";
 import type { BindingExecution, WorkOriginNoticeWrites } from "../../../kernel/BindingExecution.ts";
-import { executeCommand } from "../../../kernel/commandWrite.ts";
+import { executeCommand, makeCommandWriter } from "../../../kernel/commandWrite.ts";
 import { makeAcceptedQueueStart } from "../../../kernel/queue/queueReceipts.ts";
 import { CommandId } from "@exodus/contracts/protocol/identity";
 import type {
@@ -72,6 +72,7 @@ import { makeDelegationRecovery } from "../delegation/delegationRecovery.ts";
 import {
   commandSpanAttributes,
   type CommandDispatchPlan,
+  type WriteOwner,
   type OrchestratorV2DispatchResult,
 } from "../../../kernel/commandPlan.ts";
 import {
@@ -223,7 +224,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const commitWithReceipt = Effect.fn("orchestrationV2.dispatch.withReceipt")(function* (
     command: OrchestrationV2ServerCommand,
-    preparePlan: typeof router.plan,
+    source: WriteOwner | Effect.Effect<CommandDispatchPlan, OrchestratorV2Error>,
     bindingOpen?: OpenThread | null,
   ): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error> {
     yield* Effect.annotateCurrentSpan(commandSpanAttributes(command));
@@ -252,7 +253,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           opening: opening !== null,
           snapshotId: execution.snapshotId,
           ...("protectedSteer" in execution ? { protectedSteer: execution.protectedSteer } : {}),
-          plan: preparePlan(command, opening).pipe(
+          plan: (typeof source === "string" ? router.plan(command, opening, source) : source).pipe(
             provideDispatchContext(command, executionSql, execution.snapshotId),
           ),
           beforeCommit: Effect.fn("Execution.compactBeforeCommit")(function* (
@@ -281,17 +282,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
   }, withCommandMetrics);
 
-  const dispatchWithReceiptEffect = (
-    command: OrchestrationV2ServerCommand,
-    bindingOpen?: OpenThread | null,
-  ) => commitWithReceipt(command, router.plan, bindingOpen);
+  const dispatchWithReceiptEffect = (command: OrchestrationV2ServerCommand) =>
+    commitWithReceipt(command, "internal");
 
   const writer = makeCommandWriter(
     threadDispatch,
     findThread,
     (threadId) =>
       appOwnedSubagentParentThreadId(projectionStore, threadId).pipe(mapProjectionError(threadId)),
-    dispatchWithReceiptEffect,
+    commitWithReceipt,
   );
 
   yield* startBindingQueueLifecycle({
@@ -319,17 +318,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     threadDispatch,
     router,
   });
-  const commitRecord = (command: Parameters<typeof router.planRecord>[0]) =>
-    threadDispatch.withLock(
-      commandThreadId(command),
-      commitWithReceipt(command, () => router.planRecord(command)),
-    );
-  const mutateRemoteTask: RemoteTaskWrites["Service"] =
-    Effect.fn("RemoteTaskWrites.mutate")(commitRecord);
-  const recordAccessRequest: AccessRequestWrites["Service"] = commitRecord;
   const queueRecovery = QueueRecoveryWrites.of({
     reconcileSteerClear: Effect.fn("QueueRecovery.reconcileSteerClear")((input) =>
-      writer.dispatch({
+      writer.reconcileSteerClear({
         type: "queue.reconcile-steer-clear",
         commandId: CommandId.make(`command:steer-clear:${input.interruptCommandId}`),
         ...input,
@@ -366,8 +357,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
   return Context.make(InternalCommandWrites, writer.dispatch).pipe(
     Context.add(DelegatedTaskRequests, writer.requestDelegatedTask),
-    Context.add(RemoteTaskWrites, mutateRemoteTask),
-    Context.add(AccessRequestWrites, recordAccessRequest),
+    Context.add(RemoteTaskWrites, writer.mutateRemoteTask),
+    Context.add(AccessRequestWrites, writer.recordAccessRequest),
     Context.add(QueueRecoveryWrites, queueRecovery),
     Context.add(DelegationRecovery, recovery),
     Context.merge(bindingPorts(projectionStore, writer, reconcileWorkerCompletion)),
@@ -378,7 +369,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       idAllocator,
       eventSink,
       retention: router.retentionParticipants,
-      commit: (command, plan) => commitWithReceipt(command, () => plan),
+      commit: commitWithReceipt,
     }),
   );
 });

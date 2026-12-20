@@ -2,50 +2,42 @@ import type { CommandId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   ExecutionSnapshotId,
   OrchestrationV2LimitRecoveryUpdate,
-  OrchestrationV2ServerCommand,
 } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type {
-  InternalWriteCommand,
   OrchestratorV2DispatchResult,
+  WriteFor,
+  WriteOwner,
 } from "../../../kernel/commandPlan.ts";
 import type { OrchestratorV2Error } from "../../../kernel/commandErrors.ts";
-import type {
-  RemoteTaskMutationCommand,
-  AccessRequestRecordCommand,
-} from "../../../kernel/commandPlanning.ts";
+
+type Writer<Owner extends WriteOwner> = (
+  command: WriteFor<Owner>,
+) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
 
 // Internal commands still pass binding grants, mode checks, receipts and the kernel lock.
 // Dedicated writers below keep their own command families out of this capability.
 export class InternalCommandWrites extends Context.Service<
   InternalCommandWrites,
-  (
-    command: InternalWriteCommand,
-  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>
+  Writer<"internal">
 >()("@exodus/server/execution/engine/commands/router/commandWrites/InternalCommandWrites") {}
 
 export class DelegatedTaskRequests extends Context.Service<
   DelegatedTaskRequests,
   (
-    command: Extract<OrchestrationV2ServerCommand, { type: "delegated_task.request" }>,
+    command: WriteFor<"delegation">,
     snapshotId?: ExecutionSnapshotId,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>
 >()("@exodus/server/execution/engine/commands/router/commandWrites/DelegatedTaskRequests") {}
 
-export class RemoteTaskWrites extends Context.Service<
-  RemoteTaskWrites,
-  (
-    command: RemoteTaskMutationCommand,
-  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>
->()("@exodus/server/execution/engine/commands/router/commandWrites/RemoteTaskWrites") {}
+export class RemoteTaskWrites extends Context.Service<RemoteTaskWrites, Writer<"remote">>()(
+  "@exodus/server/execution/engine/commands/router/commandWrites/RemoteTaskWrites",
+) {}
 
-export class AccessRequestWrites extends Context.Service<
-  AccessRequestWrites,
-  (
-    command: AccessRequestRecordCommand,
-  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>
->()("@exodus/server/execution/engine/commands/router/commandWrites/AccessRequestWrites") {}
+export class AccessRequestWrites extends Context.Service<AccessRequestWrites, Writer<"access">>()(
+  "@exodus/server/execution/engine/commands/router/commandWrites/AccessRequestWrites",
+) {}
 
 export class QueueRecoveryWrites extends Context.Service<
   QueueRecoveryWrites,
@@ -54,10 +46,7 @@ export class QueueRecoveryWrites extends Context.Service<
     readonly reconcileSteerClear: (input: {
       readonly threadId: ThreadId;
       readonly interruptCommandId: CommandId;
-      readonly outcome: Extract<
-        OrchestrationV2ServerCommand,
-        { readonly type: "queue.reconcile-steer-clear" }
-      >["outcome"];
+      readonly outcome: WriteFor<"steerClear">["outcome"];
     }) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
     readonly autoArmLimitRecovery: (input: {
       readonly commandId: CommandId;

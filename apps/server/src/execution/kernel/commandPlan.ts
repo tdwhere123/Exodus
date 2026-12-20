@@ -27,89 +27,86 @@ import {
   type OrchestratorV2Error,
 } from "./commandErrors.ts";
 
-const runControlTags = [
-  "run.interrupt",
-  "thread.stop",
-  "queued-run.start",
-  "queue.reconcile-steer-clear",
-  "queue.resume",
-  "queue.clear",
-  "queued-run.edit",
-  "queued-run.cancel",
-  "queued-message.promote-to-steer",
-] as const satisfies readonly OrchestrationV2ServerCommand["type"][];
-const runtimeRequestTags = [
-  "runtime-request.respond",
-  "thread.user-input.dismiss",
-  "runtime-request.delivery.fail",
-] as const satisfies readonly OrchestrationV2ServerCommand["type"][];
-// Only these commands use the shared planner. Dedicated writers supply their own plans
-// to the same kernel receipt transaction, without entering this command family.
-const plannedWriteTags = [
-  ...runControlTags,
-  ...runtimeRequestTags,
-  "message.dispatch",
-  "delegated_task.request",
-  "thread.create",
-  "thread.auto-settle",
-  "thread.settle",
-  "thread.unsettle",
-  "thread.snooze",
-  "thread.unsnooze",
-  "thread.auto-settle.set",
-  "thread.runtime-mode.set",
-  "thread.interaction-mode.set",
-  "thread.model-selection.set",
-  "provider.switch",
-  "thread.metadata.update",
-  "provider-session.detach",
-  "thread.project.adopt-folder",
-  "notification.delivery.accept",
-  "prepared-run.release",
-  "prepared-run.progress",
-  "prepared-run.fail",
-  "prepared-run.retry",
-  "subagent.stop",
-  "run.output.submit",
-  "checkpoint.rollback",
-  "checkpoint.rollback.fail",
-  "thread.background-work.settle",
-  "thread.interrupt.unresponsive",
-  "thread.fork",
-  "thread.merge_back",
-  "delegated_task.wake-policy",
-  "delegated_task.completion-delivery.acknowledge",
-  "delegated_task.completion-delivery.dispose",
-  "thread.created.record",
-] as const satisfies readonly OrchestrationV2ServerCommand["type"][];
-const plannedWriteTagSet: ReadonlySet<string> = new Set(plannedWriteTags);
+// This table owns both the service input types and runtime admission. Thread writers
+// that supply their own plans never enter the shared planner.
+const writeOwners = {
+  "run.interrupt": "internal",
+  "thread.stop": "internal",
+  "queued-run.start": "internal",
+  "queue.reconcile-steer-clear": "steerClear",
+  "queue.resume": "internal",
+  "queue.clear": "internal",
+  "queued-run.edit": "internal",
+  "queued-run.cancel": "internal",
+  "queued-message.promote-to-steer": "internal",
+  "runtime-request.respond": "internal",
+  "thread.user-input.dismiss": "internal",
+  "runtime-request.delivery.fail": "internal",
+  "message.dispatch": "internal",
+  "delegated_task.request": "delegation",
+  "thread.create": "internal",
+  "thread.auto-settle": "internal",
+  "thread.settle": "internal",
+  "thread.unsettle": "internal",
+  "thread.snooze": "internal",
+  "thread.unsnooze": "internal",
+  "thread.auto-settle.set": "internal",
+  "thread.runtime-mode.set": "internal",
+  "thread.interaction-mode.set": "internal",
+  "thread.model-selection.set": "internal",
+  "provider.switch": "internal",
+  "thread.metadata.update": "internal",
+  "provider-session.detach": "internal",
+  "thread.project.adopt-folder": "internal",
+  "notification.delivery.accept": "internal",
+  "prepared-run.release": "internal",
+  "prepared-run.progress": "internal",
+  "prepared-run.fail": "internal",
+  "prepared-run.retry": "internal",
+  "subagent.stop": "internal",
+  "run.output.submit": "internal",
+  "checkpoint.rollback": "internal",
+  "checkpoint.rollback.fail": "internal",
+  "thread.background-work.settle": "internal",
+  "thread.interrupt.unresponsive": "internal",
+  "thread.fork": "internal",
+  "thread.merge_back": "internal",
+  "delegated_task.wake-policy": "internal",
+  "delegated_task.completion-delivery.acknowledge": "internal",
+  "delegated_task.completion-delivery.dispose": "internal",
+  "thread.created.record": "internal",
+  "delegated_task.remote.request": "remote",
+  "delegated_task.remote.complete": "remote",
+  "delegated_task.remote.stop": "remote",
+  "secret_request.record": "access",
+  "link_request.record": "access",
+} as const satisfies Partial<Record<OrchestrationV2ServerCommand["type"], string>>;
 
-export type PlannedWriteCommand = Extract<
-  OrchestrationV2ServerCommand,
-  { type: (typeof plannedWriteTags)[number] }
->;
-
-export type InternalWriteCommand = Exclude<
+type Owners = typeof writeOwners;
+export type WriteOwner = Owners[keyof Owners];
+export type PlannedWriteCommand = Extract<OrchestrationV2ServerCommand, { type: keyof Owners }>;
+export type WriteFor<Owner extends WriteOwner> = Extract<
   PlannedWriteCommand,
-  { type: "delegated_task.request" | "queue.reconcile-steer-clear" }
+  { type: { [K in keyof Owners]: Owners[K] extends Owner ? K : never }[keyof Owners] }
 >;
 
 function isPlannedWriteCommand(
   command: OrchestrationV2ServerCommand,
 ): command is PlannedWriteCommand {
-  return plannedWriteTagSet.has(command.type);
+  return Object.hasOwn(writeOwners, command.type);
 }
 
 export function validatePlannedWriteCommand(
   command: OrchestrationV2ServerCommand,
+  owner: WriteOwner,
 ): Effect.Effect<PlannedWriteCommand, OrchestratorDispatchError> {
-  return isPlannedWriteCommand(command)
+  return isPlannedWriteCommand(command) && writeOwners[command.type] === owner
     ? Effect.succeed(command)
     : Effect.fail(
         new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: "Command does not belong to the shared write planner.",
+          cause: "Command does not belong to this writer.",
         }),
       );
 }

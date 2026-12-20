@@ -2,7 +2,22 @@
 export const MANAGED_FILESYSTEM_EXTENSION_SOURCE = String.raw`
 type NativeFileHandle = Awaited<ReturnType<typeof NodeFSP.open>>;
 
-function managedFilesystemOperations(cwd: string, authorizeWrite: (path: string, tool: "write" | "edit") => Promise<void>) {
+type FileIntent = { toolCallId: string; inputSha256: string; resourceId: string };
+type AuthorizeWrite = (path: string, tool: "write" | "edit",
+  file?: FileIntent & { phase: "open" | "verify" }) => Promise<void>;
+
+// Hash only the ordered effect. The host canonicalizes and checks the actual path separately.
+function fileIntent(toolCallId: string, tool: string, input: { content?: unknown; edits?: unknown }) {
+  if (!toolCallId || toolCallId.length > 512) return;
+  const value = tool === "write" && typeof input.content === "string" ? input.content :
+    tool === "edit" && Array.isArray(input.edits) ?
+      input.edits.map(({ oldText, newText }) => [oldText, newText]) : undefined;
+  if (value === undefined) return;
+  return { toolCallId, resourceId: NodeCrypto.randomUUID(),
+    inputSha256: NodeCrypto.createHash("sha256").update(JSON.stringify(value)).digest("hex") };
+}
+
+function managedFilesystemOperations(cwd: string, authorizeWrite: AuthorizeWrite) {
   const { O_RDONLY, O_WRONLY, O_CREAT, O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK } = NodeFS.constants;
   const linux = process.platform === "linux";
   const checked = (path: string, tool: string) => assertNotProtectedHostPath(path, cwd, tool);
@@ -51,16 +66,16 @@ function managedFilesystemOperations(cwd: string, authorizeWrite: (path: string,
     return withVerifiedHandle(checked(path, tool), tool, O_RDONLY, use);
   }
 
-  async function writeFile(path: string, content: string, tool: "write" | "edit") {
+  async function writeFile(path: string, content: string, tool: "write" | "edit", intent?: FileIntent) {
     const canonical = checked(path, tool);
-    await authorizeWrite(canonical, tool);
+    await authorizeWrite(canonical, tool, intent && { ...intent, phase: "open" });
     await withVerifiedHandle(NodePath.dirname(canonical), tool, O_RDONLY | (O_DIRECTORY ?? 0),
       async (_parent, anchor) => {
         const target = NodePath.join(anchor, NodePath.basename(canonical));
         if (checked(target, tool) !== canonical) throw new Error("Pi could not verify the write path.");
         await withVerifiedHandle(target, tool, O_WRONLY | (tool === "write" ? O_CREAT : 0), async (file, fileAnchor) => {
           // Recheck after opening the verified target, before truncation or content mutation.
-          await authorizeWrite(canonical, tool);
+          await authorizeWrite(canonical, tool, intent && { ...intent, phase: "verify" });
           if (checked(fileAnchor, tool) !== canonical || checked(target, tool) !== canonical)
             throw new Error("Pi could not verify the admitted write path.");
           await file.truncate(0);
@@ -95,7 +110,7 @@ function managedFilesystemOperations(cwd: string, authorizeWrite: (path: string,
 }
 
 function registerManagedFilesystemTools(pi: ExtensionAPI, allows: (name: string) => boolean,
-  authorizeWrite: (path: string, tool: "write" | "edit") => Promise<void>) {
+  authorizeWrite: AuthorizeWrite) {
   const cwd = process.cwd();
   const { O_RDONLY, O_DIRECTORY } = NodeFS.constants;
   const operations = managedFilesystemOperations(cwd, authorizeWrite);
@@ -121,16 +136,29 @@ function registerManagedFilesystemTools(pi: ExtensionAPI, allows: (name: string)
       },
     },
   }));
-  if (allows("write")) pi.registerTool(createWriteToolDefinition(cwd, {
-    operations: { mkdir, writeFile: (path, content) => writeFile(path, content, "write") },
-  }));
-  if (allows("edit")) pi.registerTool(createEditToolDefinition(cwd, {
+  // Each invocation captures its own approved arguments, even when Pi runs tools concurrently.
+  const writer = (intent?: FileIntent) => createWriteToolDefinition(cwd, {
+    operations: { mkdir, writeFile: (path, content) => writeFile(path, content, "write", intent) },
+  });
+  const editor = (intent?: FileIntent) => createEditToolDefinition(cwd, {
     operations: {
       access: (path) => NodeFSP.access(checked(path, "edit"), NodeFS.constants.R_OK | NodeFS.constants.W_OK),
       readFile: (path) => withReadableFile(path, "edit", (file) => file.readFile()),
-      writeFile: (path, content) => writeFile(path, content, "edit"),
+      writeFile: (path, content) => writeFile(path, content, "edit", intent),
     },
-  }));
+  });
+  if (allows("write")) pi.registerTool({
+    ...writer(),
+    execute(...args: Parameters<ReturnType<typeof writer>["execute"]>) {
+      return writer(fileIntent(args[0], "write", args[1])).execute(...args);
+    },
+  });
+  if (allows("edit")) pi.registerTool({
+    ...editor(),
+    execute(...args: Parameters<ReturnType<typeof editor>["execute"]>) {
+      return editor(fileIntent(args[0], "edit", args[1])).execute(...args);
+    },
+  });
   if (allows("ls")) pi.registerTool(createLsToolDefinition(cwd, {
     operations: {
       exists: (path) => NodeFS.existsSync(checked(path, "ls")),

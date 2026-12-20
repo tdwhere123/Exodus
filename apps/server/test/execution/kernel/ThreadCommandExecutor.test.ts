@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Ref from "effect/Ref";
 import * as Executor from "../../../src/execution/kernel/ThreadCommandExecutor.ts";
-import { makeCommandWriter } from "../../../src/execution/kernel/commandScope.ts";
+import { makeCommandWriter } from "../../../src/execution/kernel/commandWrite.ts";
 
 it.effect(
   "a binding send holds intake across lineage lookup before a direct metadata continuation",

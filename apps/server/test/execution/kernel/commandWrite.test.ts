@@ -70,7 +70,7 @@ it.effect("rejects a dedicated writer command in shared planning and replays its
         command: visit,
         opening: false,
         snapshotId: undefined,
-        plan: validatePlannedWriteCommand(visit).pipe(
+        plan: validatePlannedWriteCommand(visit, "internal").pipe(
           Effect.flatMap(() => Effect.die("dedicated writes cannot reach shared planning")),
         ),
         beforeCommit: () => Effect.die("a rejected plan cannot commit"),

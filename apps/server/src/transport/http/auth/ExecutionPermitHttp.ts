@@ -77,6 +77,14 @@ const permitBody = Schema.Union([
     action: Schema.Literal("filesystem"),
     tool: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
     path: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096))),
+    file: Schema.optionalKey(
+      Schema.Struct({
+        phase: Schema.Literals(["preview", "open", "verify"]),
+        toolCallId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
+        resourceId: Schema.String.check(Schema.isUUID(4)),
+        inputSha256: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+      }),
+    ),
   }),
   Schema.Struct({ phase: Schema.Literal("authorize") }),
   Schema.Struct({
@@ -340,6 +348,7 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
             }
           : {}),
         ...(body.action === "filesystem" && body.path !== undefined ? { path: body.path } : {}),
+        ...(body.action === "filesystem" && body.file ? { file: body.file } : {}),
       }).pipe(
         Effect.as(true),
         Effect.orElseSucceed(() => false),

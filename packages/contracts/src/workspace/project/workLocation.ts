@@ -43,7 +43,17 @@ export const WorkLocationRequest = Schema.Union([
     conversationId: ConversationId,
     expectedVersion: EntityVersion,
     target: Schema.Union([
-      Schema.Struct({ ...WorkLocationTarget.fields, action: Schema.Literals(["write", "worker"]) }),
+      Schema.Struct({ ...WorkLocationTarget.fields, action: Schema.Literal("worker") }),
+      Schema.Struct({
+        ...location,
+        action: Schema.Literal("write"),
+        runId: RunId,
+        toolCallId: TrimmedNonEmptyString.check(Schema.isMaxLength(512)),
+        tool: Schema.Literals(["write", "edit"]),
+        // Digest of the proposed content or ordered replacements. The adapter derives
+        // this independently from the arguments it actually executes.
+        inputSha256: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+      }),
       Schema.Struct({
         ...location,
         action: Schema.Literal("execute"),

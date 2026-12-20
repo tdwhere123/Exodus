@@ -237,6 +237,21 @@ export async function exerciseWorkerProject({
   withTimeout,
 }) {
   let { page } = app;
+  // Opening a segment or returning from a Worker can restore a scrolled viewport.
+  // Only follow once the requested item is durable, then require the actual UI item.
+  async function revealTimelineItem(item, stage) {
+    const latest = button(page, "Return to latest").and(page.locator("button:enabled"));
+    await item.or(latest).first().waitFor();
+    if (!(await item.isVisible())) {
+      markStage(stage);
+      try {
+        await latest.click({ timeout: 3_000 });
+      } catch (error) {
+        if (!(await item.isVisible())) throw error;
+      }
+    }
+    await item.waitFor();
+  }
   const { workspace } = endpoint;
   NodeFS.mkdirSync(workspace, { mode: 0o700 });
   NodeFS.writeFileSync(NodePath.join(workspace, "seed.txt"), endpoint.seed, {
@@ -319,7 +334,14 @@ export async function exerciseWorkerProject({
     markStage(`worker-project-${job.phase}-dispatch`);
     await page.locator('[data-slot="composer-input"]:visible').fill(job.prompt);
     await page.locator('[data-slot="composer-send-button"]:visible').click();
-    await button(page, `Open Worker: ${job.title}`).click();
+    markStage(`worker-project-${job.phase}-admission`);
+    await waitForProjection(() =>
+      workerRows(databasePath, bot).some((row) => row.title === job.title),
+    );
+    markStage(`worker-project-${job.phase}-card`);
+    const card = button(page, `Open Worker: ${job.title}`);
+    await revealTimelineItem(card, `worker-project-${job.phase}-latest-card`);
+    await card.click();
     const view = page.locator('[data-slot="worker-view"]:visible');
     if (index === 2) {
       markStage("worker-project-live-downgrade");
@@ -365,19 +387,7 @@ export async function exerciseWorkerProject({
     const response = page
       .locator('[data-slot="conversation-timeline-message"]')
       .getByText(job.returned, { exact: true });
-    // A restored viewport can finish following the reply while the button is animating out.
-    const latest = button(page, "Return to latest").and(page.locator("button:enabled"));
-    await response.or(latest).first().waitFor();
-    if (!(await response.isVisible())) {
-      markStage(`worker-project-${job.phase}-return-to-latest`);
-      try {
-        await latest.click({ timeout: 3_000 });
-        markStage(`worker-project-${job.phase}-latest-reply`);
-      } catch (error) {
-        if (!(await response.isVisible())) throw error;
-      }
-    }
-    await response.waitFor();
+    await revealTimelineItem(response, `worker-project-${job.phase}-return-to-latest`);
     markStage(`worker-project-${job.phase}-evidence`);
     NodeAssert.equal(job.toolRequests.length, 2);
     const [initial, followup] = job.toolRequests;

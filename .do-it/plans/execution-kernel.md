@@ -33,13 +33,17 @@
 
 ## 工作卡
 
-**主区 `26f2819a3`。** 相对 `a34865b9b`，两个引擎源码目录合计 +1015/−3813 行，全仓 `src/` 内非测试源码 +1838/−3931 行，测试 +5971/−4757 行。未删除的引擎文件为服务端 223 个、客户端 42 个、契约 16 个。执行 `pnpm check:changed 5194c6877 --concurrency 1 --timeout 1800`，36 包类型检查、格式、lint、两项 Knip、结构和 26 项变更测试通过。结构检查 0 错误、0 失效例外、888 警告。应用构建 6/6 通过。
+**协议 4 · `a23f7caa6`。** 相对 `97fc44b44`，服务端、客户端和契约的引擎源码合计 +854/−2287 行，仍分别有 223、42、16 个文件。K4 由内核统一计划构造。K5 以当前 Worker 尝试和获准来源确定可读结果。K6 删除同一 Pi 实例挂接多个应用线程、闲置线程卸载和原生标题同步，迁移只清除废弃的标题通知。K7 删除不限量快照与协商开关，服务端和各客户端同步使用限窗历史。Worker 只读详情按锚点补回折叠轨迹。
+
+固定工具链执行 `pnpm check:changed 97fc44b44 --concurrency 1 --timeout 1800`，36 包类型检查、格式、lint、两项 Knip、结构、54 文件 913 项测试及 React Compiler 检查通过。结构检查 0 错误、0 失效例外、887 警告。`pnpm test:perf:v2-wire --maxWorkers 2` 通过 14 文件 295 项。构建和受影响旅程见[验收记录](acceptance.md#本地正式-web-复跑)。
+
+**早期基线 `26f2819a3`。** 相对 `a34865b9b`，两个引擎源码目录合计 +1015/−3813 行，全仓 `src/` 内非测试源码 +1838/−3931 行，测试 +5971/−4757 行。未删除的引擎文件为服务端 223 个、客户端 42 个、契约 16 个。执行 `pnpm check:changed 5194c6877 --concurrency 1 --timeout 1800`，36 包类型检查、格式、lint、两项 Knip、结构和 26 项变更测试通过。结构检查 0 错误、0 失效例外、888 警告。应用构建 6/6 通过。
 
 **K4 回执竞争与排队实例。** `5194c6877` 统一了规划前和事务内两次命中回执的处理。用真实 SQLite 在规划后写入获胜回执，原实现额外推进一次插话队列。修复后序号和事件与再次重放一致，不触发新推进。原有的队列恢复仍核对持久化证明。`pnpm --dir apps/server exec vp test run --maxWorkers 2 test/execution/kernel/ test/execution/engine/commands/delegation/DelegatedCompletionDelivery.test.ts SteeringCompletion.integration.test.ts RunFinalizationQueue.test.ts runtimeLayer.lifecycleQueue.test.ts` 通过 12 文件 230 项。
 
 排队实例原先在设置缺项时一律按启用处理。入队后移除自定义 Pi 实例会将任务误记为失败。现在准入和恢复共用 `resolveProjectProviderInstanceEnabled`。项目禁用或已删除的实例保留排队状态并暂停，内置 Pi 仍可按默认配置运行。`pnpm --dir apps/server exec vp test run --maxWorkers 2 runtimeLayer.queueRecovery.test.ts runtimeLayer.lifecycleQueue.test.ts test/execution/kernel/queueProgress.test.ts` 通过 3 文件 60 项。
 
-**剩余生产调用。** `BindingExecution` 已有独立写入口，`commandRouter` 仍组装发送、停止和入队计划，`queuedRunStart` 仍负责启动、切换与启动失败。普通委派和远端同伴仍消费父子任务状态。Pi 工具与终态仍写入旧模型的条目与节点。WebSocket 的 `threadStateLive` 仅在历史控制器及 HTTP 客户端都存在时请求限窗快照。移除完整快照前要处理缺少这两项的订阅者，保留冷启动及历史恢复能力。
+**剩余生产调用。** `commandRouter` 仍组装领域处理器，`queuedRunStart` 仍负责启动、切换与启动失败。普通委派和远端同伴仍消费父子任务投影。Pi 工具与终态仍写入旧模型的条目与节点。限窗读取已取代完整快照，消息、审批与委派的领域投影仍待替换。K9 暂不能删目录。
 
 **退役旧后台脚本（`f7c9a7644`）。** 删除依赖 Claude 原生后台命令和 `delegate_task` 的核验脚本及 Knip 登记。Pi 会话不再引导模型调用宿主没有注册的委派与取消工具。产品 Worker 由工作项服务派发，结果仍经 `task_status` 查询。工具指引、策略与上下文预算 5 文件 63 项通过。
 
