@@ -33,6 +33,38 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Admission, replay and history
+
+Queued runs now use the same project-level Pi instance selection rule as
+admission. Removing a custom instance after enqueue holds the affected run.
+The built-in Pi instance retains its default behavior.
+
+The kernel now replays an existing receipt through the same path whether it
+finds it before planning or in the commit transaction. Only the winning
+writer initiates new delivery and steering follow-ups. Replayed queue starts
+remain subject to the stored receipt proof.
+
+The inherited live background verifier depended on Claude background commands
+and delegation tools absent from the Pi host. It was removed together with
+its Knip entry. Session instructions now describe the available task lookup.
+The Pi integration harness supplies the same Worker query service as the host.
+
+The kernel now owns the live queue cursor, terminal advancement and deferred
+steering. Child settlement finishes under the child lock before the parent
+task is updated outside it. The full thread HTTP route was removed. The stale
+cache fixture follows older cursors. Socket subscribers without pagination
+still have a complete history read.
+
+The kernel builds a user timeline item once for direct and queued admission.
+Returning a steer to the queue and resuming after restart preserve the original
+item and ordinal. Session startup uses the native thread and its continuation
+data. The test-only `nativeThreadHasTurns` flag was removed.
+
+Live and replayed delegated task details share the same UTF-8 safe 32 KiB
+limit. The task retains its complete result. Transcript exports and Git history
+now read the same timeline, including inherited rows, without decoding unrelated
+records. The export still checks both the byte floor and the encoded transcript.
+
 ### Delegated task progress and Room admission
 
 The parent task event now carries progress, cancellation and local or remote
