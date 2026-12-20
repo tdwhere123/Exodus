@@ -1,3 +1,4 @@
+import { pendingProviderThread } from "../../../provider/providerThread.ts";
 import type {
   ModelSelection,
   OrchestrationV2ProviderThread,
@@ -10,42 +11,6 @@ import { prepareRootRunScope } from "../../../../workspace/source-control/git/ch
 import { mapDispatchError, OrchestratorProviderAdapterError } from "../router/errors.ts";
 import type { MessageDispatchCommand } from "../dispatch/messageDispatchPlanning.ts";
 import type { makeMessageHandoffStart } from "../dispatch/messageHandoffStart.ts";
-
-function buildProviderThreadRecord(input: {
-  readonly reusableProviderThread: OrchestrationV2ProviderThread | undefined;
-  readonly providerThreadId: OrchestrationV2ProviderThread["id"];
-  readonly driver: OrchestrationV2ProviderThread["driver"];
-  readonly providerInstanceId: ModelSelection["instanceId"];
-  readonly providerSessionId: OrchestrationV2ProviderThread["providerSessionId"];
-  readonly threadId: OrchestrationV2ThreadProjection["thread"]["id"];
-  readonly ordinal: number;
-  readonly now: DateTime.Utc;
-}): OrchestrationV2ProviderThread {
-  return input.reusableProviderThread === undefined
-    ? {
-        id: input.providerThreadId,
-        driver: input.driver,
-        providerInstanceId: input.providerInstanceId,
-        providerSessionId: input.providerSessionId,
-        appThreadId: input.threadId,
-        ownerNodeId: null,
-        nativeThreadRef: null,
-        nativeConversationHeadRef: null,
-        status: "not_loaded",
-        firstRunOrdinal: input.ordinal,
-        lastRunOrdinal: input.ordinal,
-        handoffIds: [],
-        forkedFrom: null,
-        createdAt: input.now,
-        updatedAt: input.now,
-      }
-    : {
-        ...input.reusableProviderThread,
-        providerSessionId: input.providerSessionId,
-        lastRunOrdinal: input.ordinal,
-        updatedAt: input.now,
-      };
-}
 
 export const makeMessageDirectStart = (
   dependencies: Pick<
@@ -106,22 +71,19 @@ export const makeMessageDirectStart = (
           threadId: command.threadId,
         }),
       ));
-    const providerThreadId =
-      reusableProviderThread?.id ??
-      idAllocator.derive.providerThread({
-        driver: adapter.driver,
-        nativeThreadId: `pending:${runId}`,
-      });
-    const providerThread = buildProviderThreadRecord({
-      reusableProviderThread,
-      providerThreadId,
-      driver: adapter.driver,
-      providerInstanceId: modelSelection.instanceId,
-      providerSessionId,
-      threadId: command.threadId,
-      ordinal,
-      now,
-    });
+    const providerThread =
+      reusableProviderThread === undefined
+        ? pendingProviderThread(idAllocator, {
+            driver: adapter.driver,
+            providerInstanceId: modelSelection.instanceId,
+            providerSessionId,
+            threadId: command.threadId,
+            runId,
+            ordinal,
+            now,
+          })
+        : { ...reusableProviderThread, providerSessionId, lastRunOrdinal: ordinal, updatedAt: now };
+    const providerThreadId = providerThread.id;
     const attemptId = idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 });
     const rootNodeId = idAllocator.derive.rootNode({ runId });
     const checkpointScope = deferred

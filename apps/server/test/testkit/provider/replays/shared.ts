@@ -109,12 +109,6 @@ export type OrchestratorFixtureInputStep =
       readonly targetRunIndex: number;
     }
   | {
-      readonly type: "restart";
-      readonly text: string;
-      readonly attachments?: ReadonlyArray<ChatAttachment>;
-      readonly targetRunIndex: number;
-    }
-  | {
       readonly type: "interrupt";
       readonly targetRunIndex: number;
       readonly waitForTurnItemType?: OrchestrationV2TurnItem["type"];
@@ -357,7 +351,6 @@ export function materializeFixtureInput(input: {
               (nextStep !== undefined &&
                 ((nextStep.type === "interrupt" && nextStep.targetRunIndex === runIndex) ||
                   nextStep.type === "queue_message" ||
-                  (nextStep.type === "restart" && nextStep.targetRunIndex === runIndex) ||
                   (nextStep.type === "release_replay_gate_after_waiting" &&
                     nextStep.targetRunIndex === runIndex) ||
                   // Continuations start while busy; waiting for idle would deadlock.
@@ -392,7 +385,7 @@ export function materializeFixtureInput(input: {
             } else if (
               !(
                 nextStep !== undefined &&
-                (nextStep.type === "steer" || nextStep.type === "restart") &&
+                nextStep.type === "steer" &&
                 nextStep.targetRunIndex === runIndex
               )
             ) {
@@ -559,46 +552,6 @@ export function materializeFixtureInput(input: {
               ...(step.attachments === undefined ? {} : { attachments: step.attachments }),
               dispatchMode: {
                 type: "steer_active",
-                targetRunId: runIdFor(step.targetRunIndex),
-              },
-            }),
-          );
-          {
-            const nextStepType = input.fixtureInput.steps[stepIndex + 1]?.type;
-            if (
-              nextStepType !== "approve_next_runtime_request" &&
-              nextStepType !== "answer_next_user_input_request"
-            ) {
-              if (activeRunDispatchKeys.delete(`run:${step.targetRunIndex}`)) {
-                steps.push({ type: "await", key: `run:${step.targetRunIndex}` });
-              }
-              steps.push({ type: "await_thread_idle", threadId: ids.threadId });
-            }
-          }
-          break;
-        case "restart":
-          messageIndex += 1;
-          steps.push({
-            type: "await_run_steerable",
-            threadId: ids.threadId,
-            runId: runIdFor(step.targetRunIndex),
-          });
-          pushDispatch(
-            dispatchMessageCommand({
-              commandId: yield* idAllocator.allocate.command({
-                fixtureName: input.scenario,
-                commandName: `restart-${messageIndex}`,
-              }),
-              ids,
-              modelSelection,
-              messageId: yield* idAllocator.allocate.message({
-                threadId: ids.threadId,
-                ordinal: messageIndex,
-              }),
-              text: step.text,
-              ...(step.attachments === undefined ? {} : { attachments: step.attachments }),
-              dispatchMode: {
-                type: "restart_active",
                 targetRunId: runIdFor(step.targetRunIndex),
               },
             }),

@@ -76,7 +76,7 @@ function resolveDispatchOutputSchema(
   );
 }
 
-function mailboxSteeringRecords(
+function activeTurnRecords(
   projection: Pick<
     OrchestrationV2ThreadProjection,
     "runs" | "providerThreads" | "providerTurns" | "messages"
@@ -111,7 +111,7 @@ export function makeMessageAdmission({
   readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getMessagesById">;
   readonly providerAdapters: Pick<ProviderAdapterRegistryV2["Service"], "get">;
   readonly providerSessions: Pick<ProviderSessionManagerV2["Service"], "get">;
-  readonly commandPolicy: Pick<CommandPolicyV2["Service"], "decideSteeringExecution">;
+  readonly commandPolicy: Pick<CommandPolicyV2["Service"], "ensureNativeSteering">;
   readonly dispatchSteerIntoRun: ReturnType<typeof makeSteerDispatch>;
   readonly goalDriverFor: (
     command: MessageDispatchCommand,
@@ -485,33 +485,30 @@ export function makeMessageAdmission({
         ],
       };
     }
-    // A provider that can stop a turn but not restart it with new input runs a
-    // restart as the next turn: first in the queue, with the running turn stopped.
-    if (dispatchMode.type === "restart_active" && !isNativeMaintenanceCommand(command)) {
-      const targetRunId = dispatchMode.targetRunId;
-      const target = projection.runs.find((run) => run.id === targetRunId);
-      const providerSessionId = projection.providerThreads.find(
-        (candidate) => candidate.id === target?.providerThreadId,
-      )?.providerSessionId;
-      const turns = projection.providerSessions.find((session) => session.id === providerSessionId)
-        ?.capabilities.turns;
-      const targetMessage = projection.messages.find(
-        (message) => message.id === target?.userMessageId,
-      );
+    // Only an explicit restart can request Stop and put a new message first in the queue.
+    if (dispatchMode.type === "restart_active") {
+      yield* ensureSteeringMessage(command, command);
+      const { active: target, providerThread, activeMessage } = activeTurnRecords(projection);
+      const turns = projection.providerSessions.find(
+        (session) => session.id === providerThread?.providerSessionId,
+      )?.capabilities.turns;
       if (
-        target?.status === "running" &&
-        turns !== undefined &&
-        turns.supportsInterrupt &&
+        target?.id === dispatchMode.targetRunId &&
+        turns?.supportsInterrupt &&
         turns.supportsQueuedMessages &&
-        !turns.supportsSteeringByInterruptRestart &&
-        (targetMessage === undefined || !isNativeMaintenanceCommand(targetMessage)) &&
-        !(yield* stopReachedRun(command, command.threadId, target.id))
+        (activeMessage === undefined || !isNativeMaintenanceCommand(activeMessage))
       ) {
         queuedRunStop = {
           runId: target.id,
           reason: "Stopped to send a new message",
         };
         dispatchMode = { type: "queue_after_active" };
+      } else {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Restart requires stopping the active turn and queueing the new message.",
+        });
       }
     }
     // Steer mailbox deliveries, delegated task questions, and command notices
@@ -535,8 +532,7 @@ export function makeMessageAdmission({
           )
         : noticeKind === "delegated_task" || commandNotice)
     ) {
-      const { active, providerThread, activeTurn, activeMessage } =
-        mailboxSteeringRecords(projection);
+      const { active, providerThread, activeTurn, activeMessage } = activeTurnRecords(projection);
       if (
         active !== undefined &&
         activeTurn !== undefined &&
@@ -589,11 +585,12 @@ export function makeMessageAdmission({
           .pipe(mapDispatchError(command));
         const capabilities = yield* adapter.getCapabilities().pipe(mapDispatchError(command));
         yield* commandPolicy
-          .decideSteeringExecution({
+          .ensureNativeSteering({
             commandId: command.commandId,
             threadId: command.threadId,
             providerInstanceId: target.providerInstanceId,
             capabilities,
+            hasAttachments: command.attachments.length > 0,
           })
           .pipe(mapDispatchError(command));
         yield* ensureSteeringMessage(command, command);
@@ -601,7 +598,7 @@ export function makeMessageAdmission({
         dispatchMode = { type: "queue_after_active" };
       }
     }
-    if (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active") {
+    if (dispatchMode.type === "steer_active") {
       yield* dispatchSteerIntoRun({
         command,
         events,
@@ -627,7 +624,6 @@ export function makeMessageAdmission({
         ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
         ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
         ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),
-        forceRestart: dispatchMode.type === "restart_active",
       });
       return;
     }

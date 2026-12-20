@@ -186,7 +186,7 @@ export function makeQueuedRunContext({
     storedCheckpointScope,
     queuedProviderThread,
     switchPlan,
-    resumedProviderThread,
+    resumesAcrossInstances,
     contextBoundary,
     freshContext,
     ordinal,
@@ -204,7 +204,7 @@ export function makeQueuedRunContext({
     );
     const coveredRuns =
       freshContext ||
-      resumedProviderThread !== undefined ||
+      resumesAcrossInstances ||
       latestHandoffRun === undefined ||
       latestHandoffRun.providerInstanceId === queuedRun.providerInstanceId
         ? []
@@ -215,17 +215,7 @@ export function makeQueuedRunContext({
               run.ordinal > (targetLastCompletedRun?.ordinal ?? 0) &&
               run.ordinal <= latestHandoffRun.ordinal,
           );
-    const deliveryProviderThread =
-      resumedProviderThread === undefined
-        ? queuedProviderThread
-        : {
-            ...queuedProviderThread,
-            status: resumedProviderThread.status,
-            nativeThreadRef: resumedProviderThread.nativeThreadRef,
-            nativeConversationHeadRef: resumedProviderThread.nativeConversationHeadRef,
-            nativeMetadata: resumedProviderThread.nativeMetadata,
-          };
-    const needsFullContext = deliveryProviderThread.nativeThreadRef === null;
+    const needsFullContext = queuedProviderThread.nativeThreadRef === null;
     const handoffStrategy = needsFullContext
       ? "full_thread_summary"
       : "delta_since_target_last_seen";
@@ -310,8 +300,7 @@ export function makeQueuedRunContext({
         createdAt: now,
       }).pipe(mapStartError));
     const providerSessionId =
-      (resumedProviderThread === undefined &&
-      queuedProviderThread.providerSessionId !== null &&
+      (queuedProviderThread.providerSessionId !== null &&
       !switchPlan?.releaseProviderSessionIds.includes(queuedProviderThread.providerSessionId)
         ? queuedProviderThread.providerSessionId
         : null) ??
@@ -327,9 +316,9 @@ export function makeQueuedRunContext({
       ));
     const { handoffIds } = queuedProviderThread;
     const providerThread: OrchestrationV2ProviderThread = {
-      ...deliveryProviderThread,
+      ...queuedProviderThread,
       providerSessionId,
-      status: deliveryProviderThread.status === "error" ? "error" : "not_loaded",
+      status: queuedProviderThread.status === "error" ? "error" : "not_loaded",
       firstRunOrdinal: queuedProviderThread.firstRunOrdinal ?? ordinal,
       lastRunOrdinal: ordinal,
       handoffIds: appendContextHandoffId(handoffIds, handoff?.id ?? queuedRun.contextHandoffId),

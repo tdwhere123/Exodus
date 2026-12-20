@@ -341,7 +341,6 @@ function makeLocalCommandHarness(input: {
   readonly text: string;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
-  readonly steeringRestart?: boolean;
   readonly nativeGoals?: boolean;
   readonly canForkWhileSourceRunning?: boolean;
   readonly exposesNativeTurnId?: boolean;
@@ -373,7 +372,7 @@ function makeLocalCommandHarness(input: {
     readonly liveSession?: boolean;
     readonly interruptFailure?: boolean;
     readonly interruptCurrentRun?: boolean;
-    /** Puts the running turn on an attempt a steering restart superseded. */
+    /** Puts the running turn on an attempt a retry superseded. */
     readonly supersededTurn?: boolean;
   };
   /**
@@ -386,7 +385,7 @@ function makeLocalCommandHarness(input: {
     readonly unsentResume?: boolean;
     readonly repeatedResume?: boolean;
     readonly acceptedResume?: boolean;
-    readonly restartedResume?: boolean;
+    readonly retriedResume?: boolean;
     readonly nativeForkFrom?: "idle" | "busy";
     readonly sourceBoundary?: "native" | "synthetic";
     readonly sourceRolledBack?: boolean;
@@ -491,7 +490,7 @@ function makeLocalCommandHarness(input: {
         providerInstanceId: newInstanceId,
         providerThreadId,
         providerTurnId: null,
-        reason: input.steeringRestart ? "steering_restart" : "initial",
+        reason: "initial",
         status: "pending",
         startedAt: null,
         completedAt: null,
@@ -795,14 +794,14 @@ function makeLocalCommandHarness(input: {
           providerThreadId: oldProviderThreadId,
           status: "interrupted",
         },
-        ...(input.sideChat.restartedResume
+        ...(input.sideChat.retriedResume
           ? [
               {
                 ...projection.attempts[0]!,
                 id: RunAttemptId.make("unaccepted-replacement"),
                 runId: RunId.make("stopped-run"),
                 attemptOrdinal: 2,
-                reason: "steering_restart" as const,
+                reason: "retry" as const,
                 status: "interrupted" as const,
               },
             ]
@@ -871,7 +870,7 @@ function makeLocalCommandHarness(input: {
                 providerInstanceId: newInstanceId,
                 providerThreadId: previousProviderThreadId,
                 providerTurnId: null,
-                reason: "steering_restart" as const,
+                reason: "retry" as const,
                 status: "interrupted" as const,
                 startedAt: null,
                 completedAt: now,
@@ -1386,7 +1385,7 @@ effectIt.effect(
       ...projection,
       attempts: [
         previousAttempt,
-        { ...projection.attempts[0]!, attemptOrdinal: 2, reason: "steering_restart" },
+        { ...projection.attempts[0]!, attemptOrdinal: 2, reason: "retry" },
       ],
       providerTurns: [externalTurn],
     });
@@ -1455,60 +1454,6 @@ effectIt.effect("retries a failed settlement past the start budget until it is p
     expect(harness.projection().turnItems).toHaveLength(1);
   }).pipe(Effect.provide(layerStartEffectWorker(harness)));
 });
-
-effectIt.effect.each(["interrupt", "start"] as const)(
-  "keeps a failed restart %s separate from starting-run settlement",
-  (stage) => {
-    const harness = makeLocalCommandHarness({ text: "Continue", missingProviderSession: true });
-    const projection = harness.projection();
-    const run = projection.runs.at(-1)!;
-    const providerTurnId = ProviderTurnId.make("restart-interrupted-turn");
-    return Effect.gen(function* () {
-      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-      const { storedEffect } = yield* enqueueStart(projection, {
-        type: "provider-turn.restart",
-        runId: run.id,
-        providerSessionId: ProviderSessionId.make("restart-interrupted-session"),
-        providerThreadId: projection.providerThreads[0]!.id,
-        providerTurnId,
-        interruptedAttemptId: RunAttemptId.make("restart-interrupted-attempt"),
-      });
-      yield* worker.drain();
-      yield* TestClock.adjust("100 millis");
-      expect(yield* worker.drain()).toBe(1);
-      if (stage === "interrupt") {
-        yield* TestClock.adjust("200 millis");
-        expect(yield* worker.drain()).toBe(1);
-        expect(yield* storedEffect).toMatchObject({ status: "pending", attemptCount: 3 });
-        expect(harness.projection().runs.at(-1)?.status).toBe("starting");
-        expect(harness.events).toEqual([]);
-        expect(harness.writeIfRunCurrent).not.toHaveBeenCalled();
-      } else {
-        expect(yield* storedEffect).toMatchObject({ status: "succeeded", attemptCount: 2 });
-        expect(harness.projection().runs.at(-1)?.status).toBe("failed");
-        expect(harness.projection().turnItems).toMatchObject([
-          { type: "error", title: "Turn failed to start" },
-        ]);
-      }
-    }).pipe(
-      Effect.provide(
-        layerStartEffectWorker(harness, {
-          interruptAndAwaitTerminal: () =>
-            stage === "interrupt"
-              ? Effect.fail(
-                  new ProviderTurnControlService.ProviderTurnControlError({
-                    threadId: run.threadId,
-                    operation: "restart",
-                    providerTurnId,
-                    cause: "provider interrupt failed",
-                  }),
-                )
-              : Effect.void,
-        }),
-      ),
-    );
-  },
-);
 
 effectIt.effect.each(["Stop", "a replacement attempt"] as const)(
   "does not overwrite %s committed during the final start failure write",
@@ -1689,7 +1634,7 @@ effectIt.effect("preserves a replacement committed before exhausted start settle
                 yield* Deferred.await(turnIngested);
                 const current = harness.projection();
                 expect(current.runs[0]?.status).toBe("running");
-                // Steering commits a new attempt while the original start still owns the lane.
+                // A retry commits a new attempt while the original start still owns the lane.
                 harness.setProjection({
                   ...current,
                   runs: [
@@ -1711,7 +1656,7 @@ effectIt.effect("preserves a replacement committed before exhausted start settle
                       id: replacementAttemptId,
                       rootNodeId: replacementRootId,
                       attemptOrdinal: 2,
-                      reason: "steering_restart",
+                      reason: "retry",
                     },
                   ],
                   nodes: [
@@ -1731,16 +1676,12 @@ effectIt.effect("preserves a replacement committed before exhausted start settle
                 yield* outbox
                   .enqueue([
                     {
-                      id: "effect:replacement-restart",
-                      commandId: CommandId.make("command:replacement-restart"),
+                      id: "effect:replacement-start",
+                      commandId: CommandId.make("command:replacement-start"),
                       threadId: run.threadId,
                       request: {
-                        type: "provider-turn.restart",
+                        type: "provider-turn.start",
                         runId: run.id,
-                        providerSessionId: input.providerSessionId,
-                        providerThreadId: run.providerThreadId!,
-                        providerTurnId: providerTurn.id,
-                        interruptedAttemptId: input.attempt.id,
                       },
                     },
                   ])
@@ -1768,7 +1709,7 @@ effectIt.effect("preserves a replacement committed before exhausted start settle
       yield* TestClock.adjust("100 millis");
       expect(yield* worker.drain(1)).toBe(1);
       expect(escapedStartError).toMatchObject({ cause: { write: storageFailure } });
-      expect(yield* outbox.get("effect:replacement-restart")).toMatchObject({
+      expect(yield* outbox.get("effect:replacement-start")).toMatchObject({
         value: { status: "pending", attemptCount: 0 },
       });
       expect(yield* storedEffect).toMatchObject({ status: "succeeded", attemptCount: 2 });
@@ -2076,7 +2017,7 @@ it("finds abandoned turns in a long history reading each record a bounded number
   const attempts = [];
   const providerTurns = [];
   for (let index = 0; index < 2_000; index += 1) {
-    // Every tenth run ended without completing, after a steering restart.
+    // Every tenth run ended without completing, after a retry.
     const status = index % 10 === 0 ? endings[(index / 10) % endings.length]! : "completed";
     const attemptIds = status === "completed" ? [`a${index}`] : [`a${index}-steered`, `a${index}`];
     runs.push({
@@ -2116,21 +2057,6 @@ it("finds abandoned turns in a long history reading each record a bounded number
   const records = runs.length + attempts.length + providerTurns.length;
   expect(reads).toBeLessThanOrEqual(4 * records);
 });
-
-effectIt.effect("sends new steering text when restarting a manual continuation", () =>
-  Effect.gen(function* () {
-    const harness = makeLocalCommandHarness({
-      text: "New steering instruction",
-      manualContinuation: true,
-      steeringRestart: true,
-      nativeResumeUnsupported: true,
-      sideChat: { contextRun: "delivered" },
-    });
-    yield* harness.start;
-    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe("New steering instruction");
-    expect(harness.startRootRun.mock.calls[0]?.[0].resume).toBe(false);
-  }),
-);
 
 effectIt.effect("keeps the original slash command's sender on a manual resume", () =>
   Effect.gen(function* () {
@@ -2249,7 +2175,7 @@ effectIt.effect.each([
     context: "",
     unsentResume: true,
     acceptedResume: true,
-    restartedResume: true,
+    retriedResume: true,
   },
   {
     contextRun: "current",
@@ -2272,9 +2198,7 @@ effectIt.effect.each([
       expect(harness.open).toHaveBeenCalledWith(
         expect.objectContaining({ runtimePolicy: expect.objectContaining({ runtimeMode }) }),
       );
-      const resendsOriginal =
-        "unsentResume" in sideChat &&
-        (!("acceptedResume" in sideChat) || "restartedResume" in sideChat);
+      const resendsOriginal = "unsentResume" in sideChat && !("acceptedResume" in sideChat);
       const texts = harness.startTurn.mock.calls.map(([turn]) => turn.message.text);
       expect(texts).toHaveLength(1);
       if (resendsOriginal || context === "") {

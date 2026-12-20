@@ -62,8 +62,7 @@ const mapEffectFailure = (effect: EffectOutbox.ExecutionEffect) => (cause: unkno
     failureClass: isRejected(cause)
       ? "denied"
       : EFFECT_RECOVERY_CLASS[effect.request.type] === "replay_safe" ||
-          effect.request.type === "provider-turn.start" ||
-          effect.request.type === "provider-turn.restart"
+          effect.request.type === "provider-turn.start"
         ? "retryable"
         : "unknown",
     cause,
@@ -396,43 +395,6 @@ export const layerExecutor = Layer.effect(
                         }),
                       );
                   }),
-                ),
-                Effect.mapError(mapEffectFailure(effect)),
-              );
-          case "provider-turn.restart":
-            return providerTurnControl
-              .interruptAndAwaitTerminal({
-                threadId: effect.threadId,
-                providerSessionId: effect.request.providerSessionId,
-                providerThreadId: effect.request.providerThreadId,
-                providerTurnId: effect.request.providerTurnId,
-                interruptedAttemptId: effect.request.interruptedAttemptId,
-                ...(effect.request.sessionTransition?.type === "replace"
-                  ? {
-                      replacementProviderSessionId:
-                        effect.request.sessionTransition.replacementProviderSessionId,
-                    }
-                  : {}),
-              })
-              .pipe(
-                Effect.andThen(
-                  effect.request.sessionTransition?.type === "replace"
-                    ? providerSessions.detach({
-                        providerSessionId: effect.request.providerSessionId,
-                        threadId: effect.threadId,
-                        detail: "Selection change requires a provider session restart.",
-                      })
-                    : effect.request.sessionTransition?.type === "detach"
-                      ? providerSessions.detach({
-                          providerSessionId: effect.request.providerSessionId,
-                          threadId: effect.threadId,
-                          detail: "Provider thread handoff replaced this session binding.",
-                        })
-                      : Effect.void,
-                ),
-                Effect.andThen(
-                  // Failed interruption or detach must not report the old process stopped.
-                  startRun(effect, effect.request.runId, willRetry),
                 ),
                 Effect.mapError(mapEffectFailure(effect)),
               );

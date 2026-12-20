@@ -57,7 +57,6 @@ import { OrchestrationSearchThreadsInput } from "./threads/threadSearch.ts";
 export {
   OrchestrationV2Actor,
   OrchestrationV2AppThreadLineage,
-  OrchestrationV2ApprovalCapabilities,
   OrchestrationV2CheckpointCapabilities,
   OrchestrationV2ContextCapabilities,
   OrchestrationV2ContextSourcePoint,
@@ -82,8 +81,6 @@ export {
   OrchestrationV2RunStatus,
   OrchestrationV2RuntimePolicyCapabilities,
   OrchestrationV2SessionCapabilities,
-  OrchestrationV2StreamingCapabilities,
-  OrchestrationV2SubagentCapabilities,
   OrchestrationV2ThreadCapabilities,
   OrchestrationV2ThreadForkSourcePoint,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,

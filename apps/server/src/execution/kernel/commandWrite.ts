@@ -47,16 +47,7 @@ export function planPostCommitFollowUps(
   storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>,
 ): PostCommitFollowUpPlan {
   const offerDelegatedDeliveriesThreadId =
-    command.type === "notification.delivery.accept" ||
-    // A steer restart that settled a wake can reserve the next one for its siblings.
-    ((command.type === "message.dispatch" || command.type === "queued-message.promote-to-steer") &&
-      storedEvents.some(
-        ({ event }) =>
-          event.type === "subagent.updated" &&
-          event.payload.completionDelivery?.state === "claimed",
-      ))
-      ? command.threadId
-      : undefined;
+    command.type === "notification.delivery.accept" ? command.threadId : undefined;
   const offerParentDelegatedDeliveriesThreadId =
     command.type === "delegated_task.wake-policy" ||
     command.type === "delegated_task.remote.complete" ||

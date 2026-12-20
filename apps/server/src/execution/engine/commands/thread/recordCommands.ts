@@ -202,8 +202,7 @@ export function makeRecordCommands(deps: RecordCommandDeps) {
         });
       }
       const existing = projection.turnItems.find((item) => item.id === command.turnItemId);
-      // Only a new card needs its run's current root. A steer restarts the run
-      // under a new root, and the card asked before it must still close.
+      // Earlier attempts can still own an open card after the current root changes.
       if (existing === undefined && run.rootNodeId !== command.nodeId) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
@@ -333,9 +332,7 @@ export function makeRecordCommands(deps: RecordCommandDeps) {
           cause: `Link request ${command.turnItemId} belongs to another run.`,
         });
       }
-      // Only a new card needs its run's current root and a live run. An answer
-      // may land long after a steer restarted the run or the run ended, and the
-      // link it reports is already made.
+      // An answer can arrive after its original attempt or run ends.
       if (existing === undefined && run.rootNodeId !== command.nodeId) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,

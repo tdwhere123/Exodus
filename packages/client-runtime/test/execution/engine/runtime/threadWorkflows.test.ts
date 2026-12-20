@@ -13,7 +13,6 @@ import {
 const capabilities = (input?: {
   readonly queued?: boolean;
   readonly steer?: boolean;
-  readonly restartSteer?: boolean;
   readonly interrupt?: boolean;
   readonly nativeFork?: boolean;
   readonly portableFork?: boolean;
@@ -22,7 +21,6 @@ const capabilities = (input?: {
     turns: {
       supportsQueuedMessages: input?.queued ?? false,
       supportsActiveSteering: input?.steer ?? false,
-      supportsSteeringByInterruptRestart: input?.restartSteer ?? false,
       supportsInterrupt: input?.interrupt ?? false,
     },
     threads: {
@@ -38,8 +36,7 @@ describe("thread workflows", () => {
     ["queue only", { queued: true }, false, false],
     ["session still attaching", undefined, false, true],
     ["native steering", { steer: true }, false, true],
-    ["interrupt and restart", { interrupt: true, restartSteer: true }, false, true],
-    ["restart without interrupt", { restartSteer: true }, false, false],
+    ["interrupt without native steer", { interrupt: true }, false, false],
     ["explicit compaction", { steer: true }, true, false],
   ] as const)("gates composer steering for %s", (_, turns, compactCommandIsActive, expected) => {
     const projection = {
@@ -174,7 +171,7 @@ describe("thread workflows", () => {
         {
           id: "provider-session",
           status: "running",
-          capabilities: capabilities({ queued: true, interrupt: true, restartSteer: true }),
+          capabilities: capabilities({ queued: true, steer: true }),
         },
       ],
     } as never);

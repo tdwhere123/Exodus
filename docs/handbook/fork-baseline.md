@@ -35,6 +35,12 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ### Execution admission, settlement and delivery
 
+Pi steers a running turn directly. Explicit restart stops that turn and queues
+a new Run. The synthetic restart effect, its second attempt and its waiting
+protocol are gone. Queued and immediate account changes preserve one native
+thread identity for compatible accounts. A delivered prompt stays delivered
+across retries. Clients no longer maintain an unused failure source.
+
 The legacy force-stop RPC, mobile action and per-thread process kill are gone.
 A Stop timeout reports missing confirmation. Normal settlement, binding queue
 control, process cleanup after exit and OOM diagnostics remain in place.

@@ -370,7 +370,7 @@ const endRun = (a: Laptop) =>
     });
   });
 
-/** A steer restarts the agent's turn: its run gets a new root node. */
+/** A retry gives the run a new root node. */
 const restartRun = (a: Laptop) =>
   Effect.gen(function* () {
     const projection = yield* a.projections.getThreadProjection(threadId);

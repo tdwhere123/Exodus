@@ -65,11 +65,11 @@ const staleCardId = TurnItemId.make("turn-item:secret-request:secret-request-rec
 const now = DateTime.makeUnsafe("2026-11-11T20:00:00.000Z");
 
 /**
- * A pending secret card must stay closable after a steering restart replaces the
+ * A pending secret card must stay closable after a retry replaces the
  * run's root node: the call that opened it only ever carries the card's own node,
  * so rejecting that node wedges the card open forever.
  */
-it.effect("closes a secret card recorded under an earlier root after a steering restart", () =>
+it.effect("closes a secret card recorded under an earlier root after a retry", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -261,7 +261,7 @@ it.effect("closes a secret card recorded under an earlier root after a steering 
         providerInstanceId: instanceId,
         providerThreadId,
         providerTurnId: null,
-        reason: "steering_restart",
+        reason: "retry",
         status: "pending",
         startedAt: null,
         completedAt: null,

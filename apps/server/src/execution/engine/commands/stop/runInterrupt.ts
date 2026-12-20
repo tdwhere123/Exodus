@@ -625,7 +625,7 @@ export function makeRunInterruptCommands({
         ]);
       }
       return {
-        effectTypes: ["provider-turn.start", "provider-turn.restart"],
+        effectTypes: ["provider-turn.start"],
         runId: run.id,
         reason: `Run ${run.id} was interrupted before its provider turn started.`,
       } satisfies {

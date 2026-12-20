@@ -1,3 +1,4 @@
+import { pendingProviderThread } from "../../../provider/providerThread.ts";
 import type {
   ModelSelection,
   OrchestrationV2AppThread,
@@ -248,22 +249,14 @@ export function makeMessageHandoffStart({
 
     const ensuredProviderThread: OrchestrationV2ProviderThread =
       targetProviderThread === undefined
-        ? {
-            id: idAllocator.derive.providerThread({
-              driver: adapter.driver,
-              nativeThreadId: `pending:${runId}`,
-            }),
+        ? pendingProviderThread(idAllocator, {
             driver: adapter.driver,
             providerInstanceId: modelSelection.instanceId,
             providerSessionId,
-            appThreadId: command.threadId,
-            ownerNodeId: null,
-            nativeThreadRef: null,
-            nativeConversationHeadRef: null,
-            status: "not_loaded",
-            firstRunOrdinal: ordinal,
-            lastRunOrdinal: ordinal,
-            handoffIds: [],
+            threadId: command.threadId,
+            runId,
+            ordinal,
+            now,
             forkedFrom:
               canResolveForkNatively && sourceProviderThread !== undefined
                 ? {
@@ -273,9 +266,7 @@ export function makeMessageHandoffStart({
                       : { providerTurnId: sourceProviderTurnId }),
                   }
                 : null,
-            createdAt: now,
-            updatedAt: now,
-          }
+          })
         : {
             ...targetProviderThread,
             providerInstanceId: modelSelection.instanceId,

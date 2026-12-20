@@ -14,26 +14,17 @@ export function unsentManualContinuationSource(
   const acceptedAttempts = new Set(
     projection.providerTurns.filter(isDeliveredProviderTurn).map((turn) => turn.runAttemptId),
   );
-  const latestAttempt = (
-    runId: OrchestrationV2Run["id"],
-    matches: (attempt: (typeof projection.attempts)[number]) => boolean,
-  ) =>
-    Math.max(
-      0,
-      ...projection.attempts
-        .filter((attempt) => attempt.runId === runId && matches(attempt))
-        .map((attempt) => attempt.attemptOrdinal),
-    );
+  const deliveredRuns = new Set(
+    projection.attempts
+      .filter((attempt) => acceptedAttempts.has(attempt.id))
+      .map((attempt) => attempt.runId),
+  );
   const visited = new Set<OrchestrationV2Run["id"]>();
   while (sourceId !== undefined && !visited.has(sourceId)) {
     visited.add(sourceId);
     const source = runs.get(sourceId);
     if (source === undefined) return undefined;
-    const accepted = latestAttempt(sourceId, (attempt) => acceptedAttempts.has(attempt.id));
-    // An accepted attempt delivered everything before it; only a later steering restart's message is unsent.
-    const restarted = latestAttempt(sourceId, (attempt) => attempt.reason === "steering_restart");
-    if (restarted > accepted) return source;
-    if (accepted > 0) return undefined;
+    if (deliveredRuns.has(source.id)) return undefined;
     if (source.manualContinuationOfRunId === undefined) return source;
     sourceId = source.manualContinuationOfRunId;
   }

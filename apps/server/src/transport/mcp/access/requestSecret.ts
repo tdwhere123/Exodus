@@ -84,7 +84,7 @@ const awaitSecretRequestCard = Effect.fnUntraced(function* (
         return item.secretStatus;
       }
       const current = projection.runs.find((candidate) => candidate.id === runId);
-      // Stop waiting when the run finishes or a steering restart replaces its root node.
+      // Stop waiting when the run finishes or its root node changes.
       if (
         current === undefined ||
         isTerminalRunStatus(current.status) ||

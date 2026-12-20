@@ -20,9 +20,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { isActiveRun } from "../../kernel/queueOrder.ts";
 
-export const SteeringExecutionPolicyV2 = Schema.Literals(["active_steering", "interrupt_restart"]);
-export type SteeringExecutionPolicyV2 = typeof SteeringExecutionPolicyV2.Type;
-
 export const ForkExecutionPolicyV2 = Schema.Literals(["native_fork", "portable_context"]);
 export type ForkExecutionPolicyV2 = typeof ForkExecutionPolicyV2.Type;
 
@@ -30,7 +27,6 @@ export const CommandPolicyCapability = Schema.Literals([
   "queued_messages",
   "active_steering",
   "interrupt",
-  "interrupt_restart_steering",
   "native_fork",
   "fork_from_turn",
   "rollback",
@@ -209,12 +205,12 @@ export function resolveMessageDispatchIntent(
   if (targetMessage !== undefined && isNativeMaintenanceCommand(targetMessage)) {
     return { type: "queue_after_active" };
   }
-  // A provider that can neither steer nor restart its turn takes the message after the turn.
+  // A provider without native steering takes the message after the turn.
   const turns =
     target === undefined || !isActiveRun(target)
       ? undefined
       : providerTurnCapabilities(projection, target);
-  return turns !== undefined && !turns.supportsActiveSteering && providerSwitchWaitsForTurn(turns)
+  return turns !== undefined && !turns.supportsActiveSteering && turns.supportsQueuedMessages
     ? { type: "queue_after_active" }
     : mode;
 }
@@ -239,14 +235,6 @@ export function followUpOwnerRun(
 ): OrchestrationV2Run | null {
   return (
     runs.filter(isActiveRun).toSorted((a, b) => b.ordinal - a.ordinal)[0] ?? latestExecutedRun(runs)
-  );
-}
-
-/** A provider that cannot restart its turn for new input runs a provider switch after the turn. */
-function providerSwitchWaitsForTurn(turns: OrchestrationV2ProviderCapabilities["turns"]): boolean {
-  return (
-    turns.supportsQueuedMessages &&
-    !(turns.supportsInterrupt && turns.supportsSteeringByInterruptRestart)
   );
 }
 
@@ -300,12 +288,6 @@ function resolveDeliveryIntent(
   if (capabilities?.supportsActiveSteering === true) {
     return { type: "steer_active", targetRunId: activeRun.id };
   }
-  if (capabilities?.supportsQueuedMessages === true) {
-    return { type: "queue_after_active" };
-  }
-  if (capabilities?.supportsSteeringByInterruptRestart === true) {
-    return { type: "restart_active", targetRunId: activeRun.id };
-  }
   return { type: "queue_after_active" };
 }
 
@@ -320,11 +302,11 @@ export interface CommandPolicyV2Shape {
   readonly ensureQueuedMessages: (
     input: CapabilityCheckInput,
   ) => Effect.Effect<void, CommandPolicyV2Error>;
-  readonly decideSteeringExecution: (
+  readonly ensureNativeSteering: (
     input: CapabilityCheckInput & {
-      readonly forceRestart?: boolean;
+      readonly hasAttachments: boolean;
     },
-  ) => Effect.Effect<SteeringExecutionPolicyV2, CommandPolicyV2Error>;
+  ) => Effect.Effect<void, CommandPolicyV2Error>;
   readonly ensureInterrupt: (
     input: CapabilityCheckInput,
   ) => Effect.Effect<void, CommandPolicyV2Error>;
@@ -391,25 +373,18 @@ const ensureQueuedMessages: CommandPolicyV2Shape["ensureQueuedMessages"] = (inpu
         ),
       );
 
-const decideSteeringExecution: CommandPolicyV2Shape["decideSteeringExecution"] = (input) => {
-  if (!input.forceRestart && input.capabilities.turns.supportsActiveSteering) {
-    return Effect.succeed("active_steering");
-  }
+const ensureNativeSteering: CommandPolicyV2Shape["ensureNativeSteering"] = (input) => {
   if (
-    input.capabilities.turns.supportsInterrupt &&
-    input.capabilities.turns.supportsSteeringByInterruptRestart
+    input.capabilities.turns.supportsActiveSteering &&
+    (!input.hasAttachments || input.capabilities.turns.activeSteeringAcceptsAttachments !== false)
   ) {
-    return Effect.succeed("interrupt_restart");
+    return Effect.void;
   }
   return Effect.fail(
     unsupported(
       input,
-      input.forceRestart || input.capabilities.turns.supportsInterrupt
-        ? "interrupt_restart_steering"
-        : "active_steering",
-      input.forceRestart
-        ? "providerInstanceId cannot satisfy a required interrupt-and-restart"
-        : "providerInstanceId cannot steer active turns directly or by interrupt-and-restart",
+      "active_steering",
+      "providerInstanceId cannot steer this input into an active turn",
     ),
   );
 };
@@ -561,7 +536,7 @@ export const layer: Layer.Layer<CommandPolicyV2> = Layer.effect(
     const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
     return {
       ensureQueuedMessages,
-      decideSteeringExecution,
+      ensureNativeSteering,
       ensureInterrupt,
       ensureNativeFork,
       decideForkExecution,

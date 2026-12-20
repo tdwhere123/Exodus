@@ -33,6 +33,12 @@
 
 ## 工作卡
 
+**K4、K6、K7 原生插话（接续 `767ec9dad`）。** 移除旧 `provider-turn.restart`、模拟插话中断、替代 Attempt、等待旧终态和相关交付分支。Pi 直接插话，不能接收的附件在写入前拒绝。用户主动重启按 Stop 和队首新 Run 处理。已交付的提示词即使后来重试也不再补发。直接启动、交接、排队和认领使用同一个待绑定线程构造函数。兼容账号在队列接续时沿用原生线程 ID，不兼容账号仍走交接。删除未消费的运行时能力、客户端错误来源字段及重复扫描。源码 +232/−1343，测试 +323/−1401。
+
+- 服务端执行 `pnpm --dir apps/server exec vp test run --maxWorkers 2 SelectionRestart.integration SteeringCompletion.integration SecretRequestRecord.test ProviderTurnControlService.test ProviderTurnStartService.test RunTerminalAuthority.test CommandPolicy.test EffectWorker.test ProviderRuntimeRecoveryService.test ThreadLaunchService.test dispatchPlan.test --testTimeout 20000` 初跑 337/340。修正重复线程身份、独占会话测试与续跑断言后追加 `ThreadManagementService.test QueuedRunStart ThreadStop.test ProviderSwitch.integration DelegatedCompletionDelivery.test ProjectionStore.test RestartBackgroundNote.test PeerLinkRequests.test OrchestratorMcpService.activity.test`，实际匹配 19 文件，681 项通过。合并待绑定线程构造后同参数跑 `messageDirectStart.test dispatchPlan.test SelectionRestart.integration messageMergeBack.test SteeringCompletion.integration QueuedRunOrder.test QueuedRunExecutability.test DelegatedCompletionDelivery.test`，161 项通过。
+- 按 `pnpm --dir <包> exec vp test run --maxWorkers <并发> <筛选>` 运行 `packages/shared` 1 `orchestrationV2ManualContinuation.test` 7 项、`packages/contracts` 1 `orchestrationV2.test` 40 项、`packages/client-runtime` 2 `itemSupport.test threadWorkflows.test threadExecution.test threadRunPresentation.test` 73 项。清理客户端后同包 2 `threadExecution.test models.test threadDetail.test threadWorkflows.test` 96 项通过。各组有重叠。
+- 服务端 `pnpm --dir apps/server exec vp test run --maxWorkers 2 piSteerReturn.integration piProductionDriver.integration piIdleCompaction.integration executionPermit.integration workerCompletionWake.integration` 5 文件 48 项通过。Node 26.13.1，pnpm 12.14.0。集成中 `pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 37/37，`pnpm lint` 16 警告。此处未覆盖全部验收场景、原生桌面与移动端。外部旧库不作兼容。
+
 **K7 旧计划投影与订阅（接续 `1921b6d58`）。** 删除不再有生产创建者的 `orchestration_v2_projection_plans` 表及索引、`plan.updated`、`sourcePlanRef`、完成回调和活动列表标志。保留历史条目正文、工作流、事项计划、提问及 plan 模式权限限制。初始化清单更新为 `1_ExodusV010ExecutionRecords`。工作流直接发布里程碑，删除引擎的独立里程碑服务及四条导入例外。旧目录还剩服务端 232 文件、客户端 44 文件、旧投影表 11 张。源码 +239/−637、测试目录 +72/−285、传输集成 +11/−36。
 
 - 在这一版正式构建运行 `node .github/scripts/verify-conversation-journey.mjs . --browser <入口>`，`main-stop main-reconnect worker-project approval approval-allow room-handoff main worker room-reconnect project-access` 十条通过。

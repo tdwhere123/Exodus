@@ -10,7 +10,6 @@ import {
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
-  RunAttemptId,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -47,35 +46,23 @@ import * as ThreadManagementService from "../../../../src/execution/engine/threa
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import { ReturnUnreadSteer } from "../../../../src/execution/binding/executionDispatch.ts";
 
-const threadId = ThreadId.make("thread:effect-worker-restart");
-const oldSessionId = ProviderSessionId.make("provider-session:effect-worker-restart:old");
-const providerThreadId = ProviderThreadId.make("provider-thread:effect-worker-restart");
-const providerTurnId = ProviderTurnId.make("provider-turn:effect-worker-restart");
-const attemptId = RunAttemptId.make("run-attempt:effect-worker-restart");
-const runId = RunId.make("run:effect-worker-restart");
+const threadId = ThreadId.make("thread:effect-worker");
+const oldSessionId = ProviderSessionId.make("provider-session:effect-worker:old");
+const providerThreadId = ProviderThreadId.make("provider-thread:effect-worker");
+const providerTurnId = ProviderTurnId.make("provider-turn:effect-worker");
+const runId = RunId.make("run:effect-worker");
 
-function restartEffect(
-  now: DateTime.Utc,
-  sessionTransition: NonNullable<
-    Extract<
-      EffectOutbox.ExecutionEffect["request"],
-      { readonly type: "provider-turn.restart" }
-    >["sessionTransition"]
-  >,
-): EffectOutbox.ExecutionEffect {
+function interruptEffect(now: DateTime.Utc): EffectOutbox.ExecutionEffect {
   const timestamp = DateTime.formatIso(now);
   return {
-    id: `effect:restart:${sessionTransition.type}`,
-    commandId: CommandId.make(`command:restart:${sessionTransition.type}`),
+    id: "effect:interrupt",
+    commandId: CommandId.make("command:interrupt"),
     threadId,
     request: {
-      type: "provider-turn.restart",
+      type: "provider-turn.interrupt",
       providerSessionId: oldSessionId,
       providerThreadId,
       providerTurnId,
-      interruptedAttemptId: attemptId,
-      runId,
-      sessionTransition,
     },
     status: "running",
     attemptCount: 1,
@@ -91,7 +78,6 @@ function restartEffect(
 
 function layerExecutorFor(input: {
   readonly events: Ref.Ref<ReadonlyArray<string>>;
-  readonly failFirstStart?: Ref.Ref<boolean>;
   readonly threads?: Partial<ThreadManagementService.ThreadManagementService["Service"]>;
   readonly continueAfterRestart?: boolean;
   readonly interrupt?: ProviderTurnControlService.ProviderTurnControlServiceV2Shape["interrupt"];
@@ -108,12 +94,6 @@ function layerExecutorFor(input: {
         steer: input.steer ?? (() => Effect.void),
         applyModelSelection: () => Effect.void,
         applyThreadTitle: () => Effect.void,
-        interruptAndAwaitTerminal: (request) =>
-          record(
-            request.replacementProviderSessionId === undefined
-              ? "interrupt"
-              : `interrupt:${request.replacementProviderSessionId}`,
-          ),
       }),
     ),
     Layer.succeed(
@@ -134,19 +114,7 @@ function layerExecutorFor(input: {
       ProviderTurnStartService.ProviderTurnStartServiceV2,
       ProviderTurnStartService.ProviderTurnStartServiceV2.of({
         failStartingRun: () => Effect.void,
-        start: () =>
-          Effect.gen(function* () {
-            yield* record("start");
-            if (
-              input.failFirstStart !== undefined &&
-              (yield* Ref.getAndSet(input.failFirstStart, false))
-            ) {
-              return yield* new ProviderTurnStartService.ProviderTurnStartError({
-                runId,
-                cause: "simulated first start failure",
-              });
-            }
-          }),
+        start: () => record("start"),
       }),
     ),
     Layer.succeed(
@@ -212,7 +180,7 @@ it.effect.each([
 ])("$name", ({ unresponsive, unknownClear, dispatched }) =>
   Effect.gen(function* () {
     const now = yield* DateTime.now;
-    const effect = restartEffect(now, { type: "detach" });
+    const effect = interruptEffect(now);
     const events = yield* Ref.make<ReadonlyArray<string>>([]);
     const layer = layerExecutorFor({
       events,
@@ -236,15 +204,7 @@ it.effect.each([
     });
     yield* Effect.gen(function* () {
       const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
-      yield* executor.execute({
-        ...effect,
-        request: {
-          type: "provider-turn.interrupt",
-          providerSessionId: oldSessionId,
-          providerThreadId,
-          providerTurnId,
-        },
-      });
+      yield* executor.execute(effect);
     }).pipe(Effect.provide(layer));
     assert.deepEqual(yield* Ref.get(events), dispatched);
   }),
@@ -302,7 +262,7 @@ it.effect.each([
     yield* Effect.gen(function* () {
       const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
       const rollback: EffectOutbox.ExecutionEffect = {
-        ...restartEffect(now, { type: "detach" }),
+        ...interruptEffect(now),
         request: {
           type: "provider-thread.rollback",
           providerThreadId,
@@ -338,7 +298,7 @@ it.effect("does not report an answer whose last delivery attempt is interrupted"
       return yield* Effect.exit(
         executor.execute(
           {
-            ...restartEffect(now, { type: "detach" }),
+            ...interruptEffect(now),
             request: {
               type: "runtime-request.respond",
               providerSessionId: oldSessionId,
@@ -510,7 +470,7 @@ it.effect.each([
 ] as const)("interrupts $name settlement retries when the worker shuts down", ({ request }) =>
   Effect.gen(function* () {
     const claimedEffect: EffectOutbox.ExecutionEffect = {
-      ...restartEffect(yield* DateTime.now, { type: "detach" }),
+      ...interruptEffect(yield* DateTime.now),
       request,
     };
     const settlementStarted = yield* Deferred.make<void>();
@@ -789,7 +749,7 @@ it.effect.each(["confirmed", "unconfirmed", "failed"] as const)(
       const execution = yield* Effect.gen(function* () {
         const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
         yield* executor.execute({
-          ...restartEffect(now, { type: "detach" }),
+          ...interruptEffect(now),
           request: {
             type: "provider-turn.interrupt",
             providerSessionId: oldSessionId,
@@ -853,7 +813,7 @@ it.effect.each([3, 4])(
       yield* Effect.gen(function* () {
         const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
         yield* executor.execute({
-          ...restartEffect(now, { type: "detach" }),
+          ...interruptEffect(now),
           request: { type: "provider-runtime.continue", sourceRunId: runId, processLossCount },
         });
       }).pipe(Effect.provide(layer));
@@ -936,7 +896,7 @@ it.effect.each(["turnCompleted", "steerDeclined"] as const)(
       yield* Effect.gen(function* () {
         const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
         yield* executor.execute({
-          ...restartEffect(now, { type: "detach" }),
+          ...interruptEffect(now),
           id: `effect:steer:${failureKind}`,
           request: {
             type: "provider-turn.steer",

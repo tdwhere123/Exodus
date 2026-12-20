@@ -1,3 +1,4 @@
+import { pendingProviderThread } from "../../../provider/providerThread.ts";
 import { ReturnUnreadSteer } from "../../../binding/executionDispatch.ts";
 import { isServerDelegatedWake } from "../../../binding/systemWakeSnapshot.ts";
 import type { makeQueueMutationCommands } from "../queue/queueMutations.ts";
@@ -488,26 +489,15 @@ export function makeMessageDispatchCommands(
         capabilities: queuedCapabilities,
       }),
     );
-    const reservedProviderThread: OrchestrationV2ProviderThread = targetProviderThread ?? {
-      id: idAllocator.derive.providerThread({
+    const reservedProviderThread =
+      targetProviderThread ??
+      pendingProviderThread(idAllocator, {
         driver: queuedAdapter.driver,
-        nativeThreadId: `pending:${runId}`,
-      }),
-      driver: queuedAdapter.driver,
-      providerInstanceId: modelSelection.instanceId,
-      providerSessionId: null,
-      appThreadId: command.threadId,
-      ownerNodeId: null,
-      nativeThreadRef: null,
-      nativeConversationHeadRef: null,
-      status: "not_loaded",
-      firstRunOrdinal: null,
-      lastRunOrdinal: null,
-      handoffIds: [],
-      forkedFrom: null,
-      createdAt: now,
-      updatedAt: now,
-    };
+        providerInstanceId: modelSelection.instanceId,
+        threadId: command.threadId,
+        runId,
+        now,
+      });
     const { pendingMergeBackTransfer, supersededMergeBackTransfers, mergeBackHandoff } =
       yield* admitQueuedMergeBackForDispatch({
         command,

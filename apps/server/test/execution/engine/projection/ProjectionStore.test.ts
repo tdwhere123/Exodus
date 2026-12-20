@@ -5041,7 +5041,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           providerInstanceId,
           providerThreadId: "provider-thread:bounded-sql-history",
           providerTurnId: null,
-          reason: ordinal === 1 ? "initial" : "steering_restart",
+          reason: ordinal === 1 ? "initial" : "retry",
           status,
           startedAt: nowIso,
           completedAt: status === "superseded" ? nowIso : null,

@@ -1,7 +1,6 @@
 import {
   latestExecutedRun,
   latestRootProviderFailure,
-  latestRootProviderFailureItem,
   latestUnheldRun,
   threadErrorSummary,
   usageLimitRunPresentedAsLatest,
@@ -148,23 +147,26 @@ function summarizeThreadRun(
   };
 }
 
-function presentedUsageLimitRun(
-  projection: ThreadStructure,
-): OrchestrationV2ThreadProjection["runs"][number] | null {
+function selectLatestRun(projection: ThreadStructure) {
   const providerSession = projection.providerSessions.findLast(
     (session) => session.providerInstanceId === projection.thread.providerInstanceId,
   );
-  return usageLimitRunPresentedAsLatest(
+  const usageLimitedRun = usageLimitRunPresentedAsLatest(
     projection.runs,
     projection.turnItems,
     providerSession?.lastError ?? null,
   );
+  return {
+    providerSession,
+    usageLimited: usageLimitedRun !== null,
+    latestRun: usageLimitedRun ?? latestUnheldRun(projection.runs),
+  };
 }
 
 export function presentedLatestRun(
   projection: ThreadStructure,
 ): OrchestrationV2ThreadProjection["runs"][number] | null {
-  return presentedUsageLimitRun(projection) ?? latestUnheldRun(projection.runs);
+  return selectLatestRun(projection).latestRun;
 }
 
 export function deriveLatestThreadRun(projection: ThreadStructure): ThreadRunSummary | null {
@@ -389,19 +391,10 @@ export function deriveThreadRuntime(
 export function deriveThreadStructureRuntime(
   projection: ThreadStructure,
 ): ThreadStructureRuntime | null {
-  const latestRun = deriveLatestThreadRun(projection);
-  const providerSession = projection.providerSessions.findLast(
-    (session) => session.providerInstanceId === projection.thread.providerInstanceId,
-  );
-  const usageLimitedRun = presentedUsageLimitRun(projection);
-  const latestRunProjection = presentedLatestRun(projection);
-  const activityRun = deriveThreadActivityRun(projection);
-  const liveActivityRun = latestMatchingRun(projection, (run) =>
-    ACTIVITY_RUN_STATUSES.has(run.status),
-  );
+  const { latestRun, providerSession, usageLimited } = selectLatestRun(projection);
   const backgroundWorkHoldsRun = backgroundWorkHoldsCompletion(
     derivePendingBackgroundWork({
-      latestRun: latestRunProjection,
+      latestRun,
       providerThreads: projection.providerThreads,
       turnItems: projection.turnItems,
       activeProviderThreadId: projection.thread.activeProviderThreadId,
@@ -411,16 +404,18 @@ export function deriveThreadStructureRuntime(
   );
   // A pull request watch can hold a thread that never ran.
   if (latestRun === null && !backgroundWorkHoldsRun) return null;
+  const liveActivityRun = latestMatchingRun(projection, (run) =>
+    ACTIVITY_RUN_STATUSES.has(run.status),
+  );
   const activeRunId =
     latestMatchingRun(projection, (run) => INTERRUPTIBLE_RUN_STATUSES.has(run.status))?.id ?? null;
-  const failureItem = latestRootProviderFailureItem(latestRunProjection, projection.turnItems);
-  const sessionError = providerSession?.lastError ?? null;
+  const failure = latestRootProviderFailure(latestRun, projection.turnItems);
   return {
-    status: usageLimitedRun
+    status: usageLimited
       ? "failed"
-      : backgroundWorkHoldsRun && latestRunProjection?.status !== "failed"
+      : backgroundWorkHoldsRun && latestRun?.status !== "failed"
         ? "idle"
-        : (activityRun?.status ?? "idle"),
+        : (liveActivityRun?.status ?? latestRun?.status ?? "idle"),
     activeRunId,
     activityStartedAt:
       liveActivityRun === null
@@ -428,42 +423,6 @@ export function deriveThreadStructureRuntime(
         : DateTime.formatIso(orchestrationV2RunWorkStartedAt(liveActivityRun)),
     providerInstanceId: projection.thread.providerInstanceId,
     providerName: providerSession?.driver ?? null,
-    ...threadErrorSummary(failureItem?.failure ?? null, sessionError),
-    lastErrorSource: threadErrorSource(failureItem, sessionError, projection),
+    ...threadErrorSummary(failure, providerSession?.lastError ?? null),
   };
-}
-
-const isoOrEmpty = (at: DateTime.Utc | null) => (at === null ? "" : DateTime.formatIso(at));
-
-/**
- * A session error belongs to the latest ended run, as that run's failure when the text matches.
- * Session timestamps are not used: providers rewrite them on unrelated updates.
- */
-function threadErrorSource(
-  failureItem: ReturnType<typeof latestRootProviderFailureItem>,
-  sessionError: string | null,
-  projection: Pick<ThreadStructure, "runs" | "turnItems">,
-): string | null {
-  const itemSource = (item: NonNullable<typeof failureItem>) =>
-    `${item.id}@${isoOrEmpty(item.completedAt)}`;
-  if (
-    failureItem !== null &&
-    (sessionError === null || sessionError === failureItem.failure.message)
-  ) {
-    return itemSource(failureItem);
-  }
-  if (sessionError === null) return null;
-  let ended: ThreadStructure["runs"][number] | null = null;
-  for (const run of projection.runs) {
-    if (run.status !== "failed" && run.status !== "completed") continue;
-    if (ended === null || run.ordinal > ended.ordinal) ended = run;
-  }
-  if (ended === null) return null;
-  const endedFailure =
-    failureItem?.runId === ended.id
-      ? failureItem
-      : latestRootProviderFailureItem(ended, projection.turnItems);
-  return endedFailure?.failure.message === sessionError
-    ? itemSource(endedFailure)
-    : `${ended.id}@${isoOrEmpty(ended.completedAt)}`;
 }

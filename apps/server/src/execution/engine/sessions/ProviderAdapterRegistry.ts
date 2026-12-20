@@ -22,7 +22,7 @@ import {
   type ProviderSelectionTransitionInput,
   type ProviderSelectionTransitionPlan,
   turnScopedSelectionTransition,
-} from "../policy/runtime/piCapabilities.ts";
+} from "../../provider/piCapabilities.ts";
 import {
   type ProviderAdapterV2Error,
   ProviderAdapterOpenSessionError,

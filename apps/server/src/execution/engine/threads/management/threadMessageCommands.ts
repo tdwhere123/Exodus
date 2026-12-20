@@ -148,8 +148,8 @@ export const makeThreadMessageCommands = ({
         messageId: input.messageId,
       });
     }
-    // A provider without interrupt-and-restart stops the turn and runs the
-    // restart as the next turn. Read from this command's own events, so a replay agrees.
+    // An explicit restart requests Stop and queues the next turn. Only this command’s
+    // own interrupt record proves it requested Stop, including on receipt replay.
     const restartedAsNextTurn =
       mode === "restart" &&
       dispatched.storedEvents.some(
@@ -164,9 +164,7 @@ export const makeThreadMessageCommands = ({
         ? "queued"
         : turnItem.inputIntent === "turn_start"
           ? "started"
-          : mode === "restart"
-            ? "restarted"
-            : "steered";
+          : "steered";
     return { dispatch: dispatched, projection, message, run, turnItem, delivery };
   });
 

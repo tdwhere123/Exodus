@@ -374,17 +374,10 @@ export function makeCommandRouter({
   const dispatchSteerIntoRun = makeSteerDispatch({
     idAllocator,
     providerSessions,
-    providerAdapters,
-    providerSwitchService,
     commandPolicy,
-    contextHandoffService,
-    runtimePolicy,
     nextTurnItemOrdinal,
     stopReachedRun,
     notificationTasks,
-    readHandoffItems,
-    providerSessionIdFor,
-    acceptDelegatedCompletionDelivery: completions.acceptDelegatedCompletionDelivery,
   });
   const {
     releaseUserStopPause,
@@ -432,7 +425,6 @@ export function makeCommandRouter({
         ...(queuedMessage.idleCompaction === undefined
           ? {}
           : { idleCompaction: queuedMessage.idleCompaction }),
-        forceRestart: false,
       }),
     disposeDelegatedCompletionCohort: completions.disposeDelegatedCompletionCohort,
     emitQueuedRunCancellation,

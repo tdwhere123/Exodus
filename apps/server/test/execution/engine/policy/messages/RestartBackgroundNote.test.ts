@@ -191,7 +191,7 @@ it("keeps separate cancelled tasks that share a kind and label", () => {
   assert.lengthOf(mergeRestartCancelledBackgroundWork([legacy], [legacy]), 1);
 });
 
-it("does not repeat the note when a steer restarts the run on a new attempt", () => {
+it("does not repeat the note when the run retries on a new attempt", () => {
   const root = run(1, firstSession, { restartCancelledBackgroundWork: lost });
   const steered = run(2, firstSession, {
     activeAttemptId: RunAttemptId.make("attempt:2b"),

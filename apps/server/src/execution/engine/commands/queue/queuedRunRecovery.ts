@@ -69,7 +69,7 @@ export interface QueuedRunClaim {
   readonly supersededForkTransfer: OrchestrationV2ContextTransfer | undefined;
   readonly switchPlan: ProviderSwitchPlanV2 | null;
   readonly selectionChanged: boolean;
-  readonly resumedProviderThread: OrchestrationV2ProviderThread | undefined;
+  readonly resumesAcrossInstances: boolean;
   readonly freshContext: boolean;
   readonly contextBoundary: number;
   readonly endedRunId: RunId | undefined;

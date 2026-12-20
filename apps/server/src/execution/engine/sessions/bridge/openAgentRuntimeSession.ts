@@ -29,7 +29,7 @@ import type {
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import type * as Cause from "effect/Cause";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import { PI_PROVIDER_CAPABILITIES } from "../../policy/runtime/piCapabilities.ts";
+import { PI_PROVIDER_CAPABILITIES } from "../../../provider/piCapabilities.ts";
 import {
   type ProviderAdapterV2Error,
   ProviderAdapterOpenSessionError,

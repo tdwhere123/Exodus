@@ -123,7 +123,7 @@ export const OrchestrationV2RunAttempt = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   providerThreadId: ProviderThreadId,
   providerTurnId: Schema.NullOr(ProviderTurnId),
-  reason: Schema.Literals(["initial", "steering_restart", "retry", "provider_recovery"]),
+  reason: Schema.Literals(["initial", "retry", "provider_recovery"]),
   status: Schema.Literals([
     "pending",
     "running",

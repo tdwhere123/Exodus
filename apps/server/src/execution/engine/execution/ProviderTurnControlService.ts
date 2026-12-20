@@ -7,7 +7,6 @@ import {
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
-  RunAttemptId,
   ThreadId,
   type CommandId,
   type NodeId,
@@ -30,22 +29,11 @@ import * as EventSink from "../commit/EventSink.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 
-const yieldToRuntime = Effect.yieldNow.pipe(
-  Effect.andThen(
-    Effect.promise(
-      () =>
-        new Promise<void>((resolve) => {
-          setImmediate(resolve);
-        }),
-    ),
-  ),
-);
-
 export class ProviderTurnControlError extends Schema.TaggedError<ProviderTurnControlError>()(
   "ProviderTurnControlError",
   {
     threadId: ThreadId,
-    operation: Schema.Literals(["interrupt", "restart", "steer"]),
+    operation: Schema.Literals(["interrupt", "steer"]),
     providerTurnId: ProviderTurnId,
     turnCompleted: Schema.optional(Schema.Boolean),
     steerDeclined: Schema.optional(Schema.Boolean),
@@ -103,14 +91,6 @@ export interface ProviderTurnControlServiceV2Shape {
     | ProviderSessionManager.ProviderSessionManagerV2Error
     | ProviderAdapterV2Error
   >;
-  readonly interruptAndAwaitTerminal: (input: {
-    readonly threadId: ThreadId;
-    readonly providerSessionId: ProviderSessionId;
-    readonly replacementProviderSessionId?: ProviderSessionId;
-    readonly providerThreadId: ProviderThreadId;
-    readonly providerTurnId: ProviderTurnId;
-    readonly interruptedAttemptId: RunAttemptId;
-  }) => Effect.Effect<void, ProviderTurnControlError>;
 }
 
 export class ProviderTurnControlServiceV2 extends Context.Service<
@@ -137,23 +117,18 @@ export const layer: Layer.Layer<
     const load = Effect.fn("ProviderTurnControlService.load")(function* (input: {
       readonly threadId: ThreadId;
       readonly providerSessionId: ProviderSessionId;
-      readonly replacementProviderSessionId?: ProviderSessionId;
       readonly providerThreadId: ProviderThreadId;
       readonly providerTurnId: ProviderTurnId;
-      readonly operation: "interrupt" | "restart" | "steer";
+      readonly operation: "interrupt" | "steer";
       readonly messageId?: MessageId;
     }) {
       const context = yield* projections.getProviderControlContext(input.threadId, input);
       const { providerThread, providerTurn } = context;
       const targetsRecordedSession = providerThread?.providerSessionId === input.providerSessionId;
-      const targetsCommittedReplacement =
-        input.operation === "restart" &&
-        input.replacementProviderSessionId !== undefined &&
-        providerThread?.providerSessionId === input.replacementProviderSessionId;
       if (
         providerThread === undefined ||
         providerTurn === undefined ||
-        (!targetsRecordedSession && !targetsCommittedReplacement) ||
+        !targetsRecordedSession ||
         providerTurn.providerThreadId !== providerThread.id
       ) {
         return yield* new ProviderTurnControlError({
@@ -163,13 +138,6 @@ export const layer: Layer.Layer<
           cause: "The recorded provider execution target is no longer valid.",
         });
       }
-      // A restart-session command commits the replacement binding before its
-      // process-bound effect runs. The old live runtime must still receive
-      // the interrupt, but only when the projection matches the exact
-      // replacement captured by that same durable effect.
-      const interruptProviderThread = targetsRecordedSession
-        ? providerThread
-        : { ...providerThread, providerSessionId: input.providerSessionId };
       const continuingRun =
         input.operation === "steer" &&
         context.run?.status === "running" &&
@@ -186,20 +154,20 @@ export const layer: Layer.Layer<
         }
         return {
           context,
-          providerThread: interruptProviderThread,
+          providerThread,
           providerTurn,
           session: Option.none(),
         };
       }
       const session = yield* sessions.get(input.providerSessionId);
       if (Option.isNone(session)) {
-        // Interrupt/restart against a already-released session must not fail
+        // An interrupt against an already-released session must not fail
         // the durable effect (and retry 5x). The turn may still look running
         // in projection until recovery/finalization; there is no live adapter
         // to interrupt.
-        if (input.operation === "interrupt" || input.operation === "restart") {
+        if (input.operation === "interrupt") {
           yield* Effect.logWarning(
-            "Provider interrupt/restart found no live session; treating as already stopped",
+            "Provider interrupt found no live session; treating as already stopped",
             {
               threadId: input.threadId,
               operation: input.operation,
@@ -210,7 +178,7 @@ export const layer: Layer.Layer<
           );
           return {
             context,
-            providerThread: interruptProviderThread,
+            providerThread,
             providerTurn,
             session: Option.none(),
           };
@@ -222,7 +190,7 @@ export const layer: Layer.Layer<
           cause: `Provider session ${input.providerSessionId} is not active.`,
         });
       }
-      return { context, providerThread: interruptProviderThread, providerTurn, session };
+      return { context, providerThread, providerTurn, session };
     });
 
     const awaitSettled = Effect.fn("ProviderTurnControlService.awaitSettled")(function* (
@@ -360,70 +328,6 @@ export const layer: Layer.Layer<
                 : new ProviderTurnControlError({
                     threadId: input.threadId,
                     operation: "interrupt",
-                    providerTurnId: input.providerTurnId,
-                    cause,
-                  }),
-            ),
-          ),
-      ),
-      interruptAndAwaitTerminal: Effect.fn("ProviderTurnControlService.interruptAndAwaitTerminal")(
-        function* (input) {
-          const loaded = yield* load({ ...input, operation: "restart" });
-          if (Option.isNone(loaded.session)) {
-            // Without a live adapter, no terminal event can arrive; proceed to detach/start without polling.
-            if (loaded.providerTurn.status === "running") {
-              yield* Effect.logWarning(
-                "Provider restart interrupt skipped; no live session for a still-projected running turn",
-                {
-                  threadId: input.threadId,
-                  providerSessionId: input.providerSessionId,
-                  providerTurnId: input.providerTurnId,
-                },
-              );
-            }
-            return;
-          }
-
-          yield* loaded.session.value.interruptTurn({
-            providerThread: loaded.providerThread,
-            providerTurnId: loaded.providerTurn.id,
-          });
-
-          for (let remaining = 1_000; remaining > 0; remaining -= 1) {
-            const { providerTurn, attempt } = yield* projections.getProviderControlContext(
-              input.threadId,
-              {
-                providerThreadId: input.providerThreadId,
-                providerTurnId: input.providerTurnId,
-                attemptId: input.interruptedAttemptId,
-              },
-            );
-            if (
-              providerTurn !== undefined &&
-              providerTurn.status !== "running" &&
-              attempt !== undefined &&
-              attempt.status !== "running"
-            ) {
-              return;
-            }
-            // Yield through Node's event loop; detached ingestion cannot advance a deterministic Effect clock.
-            yield* yieldToRuntime;
-          }
-          return yield* new ProviderTurnControlError({
-            threadId: input.threadId,
-            operation: "restart",
-            providerTurnId: input.providerTurnId,
-            cause: `Provider turn ${input.providerTurnId} did not terminalize before restart.`,
-          });
-        },
-        (effect, input) =>
-          effect.pipe(
-            Effect.mapError((cause) =>
-              isProviderTurnControlError(cause)
-                ? cause
-                : new ProviderTurnControlError({
-                    threadId: input.threadId,
-                    operation: "restart",
                     providerTurnId: input.providerTurnId,
                     cause,
                   }),

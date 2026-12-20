@@ -931,7 +931,6 @@ it.effect(
         "provider-turn.start",
         "provider-turn.interrupt",
         "provider-turn.steer",
-        "provider-turn.restart",
         "runtime-request.respond",
       ]);
       const events = committedInput?.events ?? [];

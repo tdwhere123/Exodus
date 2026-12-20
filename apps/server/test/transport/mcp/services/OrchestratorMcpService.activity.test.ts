@@ -1348,7 +1348,7 @@ it("requestSecret returns the unsaved note for a declined, cancelled or timed-ou
   ]);
 });
 
-it("requestSecret cancels its card when a steering restart supersedes the request", async () => {
+it("requestSecret cancels its card when a new attempt supersedes the request", async () => {
   const originalRoot = NodeId.make("node-mcp-secret-root-original");
   const steeredRoot = NodeId.make("node-mcp-secret-root-steered");
   const dispatched: Array<{

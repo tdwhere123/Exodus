@@ -16,7 +16,6 @@ import {
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
   ProviderInstanceId,
   RunId,
   ThreadId,
@@ -25,7 +24,6 @@ import {
   ExecutionSnapshotId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ServerCommand,
-  type OrchestrationV2StoredEvent,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -53,7 +51,6 @@ const parentThreadId = ThreadId.make("thread:parent-plan-test");
 const messageId = MessageId.make("msg:plan-test");
 const runId = RunId.make("run:plan-test");
 const providerInstanceId = ProviderInstanceId.make("pi");
-const driver = ProviderDriverKind.make("pi");
 const now = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
 
 const baseMessageCommand: Extract<
@@ -425,43 +422,11 @@ describe("commands/dispatchPlan", () => {
       );
       assert.equal(normalized._tag, "OrchestratorCommandRejectedError");
 
-      const claimedSubagentEvent: OrchestrationV2StoredEvent = {
-        sequence: 1,
-        commandId,
-        event: {
-          id: EventId.make("evt:subagent"),
-          type: "subagent.updated",
-          threadId,
-          runId,
-          nodeId: NodeId.make("task:1"),
-          driver,
-          providerInstanceId,
-          occurredAt: now,
-          payload: {
-            id: NodeId.make("task:1"),
-            threadId,
-            runId,
-            driver,
-            providerInstanceId,
-            origin: "app_owned",
-            childThreadId: parentThreadId,
-            title: "Child",
-            prompt: "work",
-            status: "completed",
-            result: "done",
-            error: null,
-            completionDelivery: { state: "claimed", observedByRunId: null },
-            createdAt: now,
-            updatedAt: now,
-            completedAt: now,
-          } as never,
-        },
-      };
       const followUps = planPostCommitFollowUps(
         { ...baseMessageCommand, steerFollowUpOfRunId: runId },
-        [claimedSubagentEvent],
+        [],
       );
-      assert.equal(followUps.offerDelegatedDeliveriesThreadId, threadId);
+      assert.isUndefined(followUps.offerDelegatedDeliveriesThreadId);
       assert.equal(followUps.advanceQueueAfterSteerFollowUpThreadId, threadId);
     }),
   );

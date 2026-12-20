@@ -19,6 +19,7 @@ import {
   ClaudeProviderCapabilitiesV2,
   CodexProviderCapabilitiesV2,
   CursorProviderCapabilitiesV2,
+  PiProviderCapabilitiesV2,
   GrokProviderCapabilitiesV2,
 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import * as CommandPolicy from "../../../../src/execution/engine/policy/CommandPolicy.ts";
@@ -98,7 +99,6 @@ it("resolves automatic message delivery from authoritative provider capabilities
             ...current.turns,
             supportsActiveSteering: false,
             supportsQueuedMessages: true,
-            supportsSteeringByInterruptRestart: true,
           },
         })),
       ),
@@ -116,14 +116,13 @@ it("resolves automatic message delivery from authoritative provider capabilities
             ...current.turns,
             supportsActiveSteering: false,
             supportsQueuedMessages: false,
-            supportsSteeringByInterruptRestart: true,
           },
         })),
       ),
       { type: "start_immediately" },
       "auto",
     ),
-    { type: "restart_active", targetRunId: activeRunId },
+    { type: "queue_after_active" },
   );
 });
 
@@ -173,15 +172,13 @@ it.each([
   );
 });
 
-// regression: #26695 an interrupt-restart steer cancels Copilot's background agents
-it("queues a steer for a provider that cannot steer either way", () => {
+it("queues a steer for a provider without native steering", () => {
   const projection = dispatchProjection(
     capabilities((current) => ({
       ...current,
       turns: {
         ...current.turns,
         supportsActiveSteering: false,
-        supportsSteeringByInterruptRestart: false,
         supportsQueuedMessages: true,
       },
     })),
@@ -364,17 +361,42 @@ it.each(["/compact", " /compact keep details", " /LOGOUT "])(
 const layer = it.layer(CommandPolicy.layer);
 
 layer("CommandPolicyV2", (it) => {
-  it.effect("steers a live Cursor turn in place", () =>
+  it.effect("steers a live Pi turn in place", () =>
     Effect.gen(function* () {
       const policy = yield* CommandPolicy.CommandPolicyV2;
-      const result = yield* policy.decideSteeringExecution({
+      yield* policy.ensureNativeSteering({
         commandId,
         threadId,
-        providerInstanceId: ProviderInstanceId.make("cursor"),
-        capabilities: CursorProviderCapabilitiesV2,
+        providerInstanceId: ProviderInstanceId.make("pi"),
+        capabilities: PiProviderCapabilitiesV2,
+        hasAttachments: false,
       });
-      assert.equal(result, "active_steering");
     }),
+  );
+
+  it.effect.each([false, true])(
+    "rejects unsupported native steering (attachments: %s)",
+    (hasAttachments) =>
+      Effect.gen(function* () {
+        const policy = yield* CommandPolicy.CommandPolicyV2;
+        const result = yield* policy
+          .ensureNativeSteering({
+            commandId,
+            threadId,
+            providerInstanceId: activeInstanceId,
+            capabilities: capabilities((current) => ({
+              ...current,
+              turns: {
+                ...current.turns,
+                supportsActiveSteering: hasAttachments,
+                activeSteeringAcceptsAttachments: false,
+              },
+            })),
+            hasAttachments,
+          })
+          .pipe(Effect.flip);
+        assert.equal(result._tag, "CommandPolicyCapabilityUnsupportedError");
+      }),
   );
 
   it.effect("falls back to portable context when Cursor cannot fork natively", () =>

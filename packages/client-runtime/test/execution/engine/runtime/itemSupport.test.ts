@@ -86,7 +86,7 @@ describe("resolveV2ItemSupport", () => {
         providerInstanceId,
         providerThreadId,
         providerTurnId,
-        reason: "steering_restart" as const,
+        reason: "retry" as const,
         status: "running" as const,
         startedAt: now,
         completedAt: null,

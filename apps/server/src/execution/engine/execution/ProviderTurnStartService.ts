@@ -154,7 +154,7 @@ export const layer: Layer.Layer<
               );
           if (providerTurn !== undefined) {
             // Run execution owns finalization after the running write. A later
-            // failure must not settle a replacement attempt committed by steering.
+            // failure must not settle a replacement attempt committed by a retry.
             yield* providerTurn.pipe(
               Effect.catchCauseIf(
                 (cause) => !Cause.hasInterruptsOnly(cause),

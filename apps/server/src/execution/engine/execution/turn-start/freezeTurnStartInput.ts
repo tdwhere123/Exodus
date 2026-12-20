@@ -105,8 +105,7 @@ export const freezeTurnStartInput = Effect.fnUntraced(function* ({
     });
     if (!retired.committed) return;
   }
-  const manualResume =
-    run.manualContinuationOfRunId !== undefined && attempt.reason !== "steering_restart";
+  const manualResume = run.manualContinuationOfRunId !== undefined;
   const resumeSource = manualResume ? unsentManualContinuationSource(run, projection) : undefined;
   const unsentResumeMessage =
     resumeSource !== undefined

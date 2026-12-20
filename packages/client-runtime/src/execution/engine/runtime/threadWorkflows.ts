@@ -115,13 +115,6 @@ export function threadSteersDuringCompaction(projection: Projection | null | und
   );
 }
 
-function supportsSteering(turns: OrchestrationV2ProviderCapabilities["turns"]): boolean {
-  return (
-    turns.supportsActiveSteering ||
-    (turns.supportsInterrupt && turns.supportsSteeringByInterruptRestart)
-  );
-}
-
 export function threadCanSteer(
   projection: Projection | null,
   input: {
@@ -132,7 +125,7 @@ export function threadCanSteer(
 ): boolean {
   const turns = projection && resolveThreadProviderSession(projection)?.capabilities.turns;
   // A steer submitted before the session attaches can wait for its provider turn.
-  if (turns && !supportsSteering(turns)) return false;
+  if (turns && !turns.supportsActiveSteering) return false;
   return !compactionBlocksSteering({
     compactCommandIsActive: input.compactCommandIsActive,
     compactionRunning: input.compactionRunning,
@@ -220,7 +213,7 @@ export function deriveThreadQueue(projection: QueueProjection): ThreadQueue {
       activeRun?.status === "running" &&
       activeRun.activeAttemptId !== null &&
       !(activeMessage !== undefined && isCompactionCommandMessage(activeMessage)) &&
-      (turns === undefined || supportsSteering(turns)),
+      (turns === undefined || turns.supportsActiveSteering),
     entries,
     userPaused: projection.thread.queuePause?.hold != null,
   };

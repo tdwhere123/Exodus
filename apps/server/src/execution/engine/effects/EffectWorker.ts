@@ -32,10 +32,6 @@ export {
   layerExecutor,
 } from "./EffectExecutor.ts";
 
-// Keep an owner for starting runs when persistence or restart cleanup fails.
-const ownsStartingRun = (effectType: EffectOutbox.ExecutionEffect["request"]["type"]) =>
-  effectType === "provider-turn.start" || effectType === "provider-turn.restart";
-
 const cannotSettleRun = (cause: Cause.Cause<unknown>) =>
   Cause.findErrorOption(cause).pipe(
     Option.exists(
@@ -301,12 +297,12 @@ export const layerWithOptions = (
                   .pipe(Effect.onError((cause) => holdUnsettledClaim(effect, cause)))
               : failureClass === "unknown" &&
                   EFFECT_RECOVERY_CLASS[effect.request.type] !== "replay_safe" &&
-                  !ownsStartingRun(effect.request.type)
+                  effect.request.type !== "provider-turn.start"
                 ? yield* outbox
                     .holdUnknown({ effectId: effect.id, workerId, error })
                     .pipe(retryWhileLocked)
                 : effect.attemptCount >= maxAttempts &&
-                    (!ownsStartingRun(effect.request.type) || cannotSettleRun(exit.cause))
+                    (effect.request.type !== "provider-turn.start" || cannotSettleRun(exit.cause))
                   ? yield* outbox
                       .fail({ effectId: effect.id, workerId, error })
                       .pipe(Effect.onError((cause) => holdUnsettledClaim(effect, cause)))

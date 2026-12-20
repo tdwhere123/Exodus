@@ -21,7 +21,10 @@ import type {
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
 } from "@exodus/contracts/execution";
-import { CodexProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
+import {
+  CodexProviderCapabilitiesV2,
+  PiProviderCapabilitiesV2,
+} from "../../../testkit/execution/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -296,7 +299,7 @@ function makeRestartAdapter(
   };
 }
 
-it.live("retries a failed selection restart session open before completing", () =>
+it.live("stops the active run and retries the queued model's failed session open", () =>
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace("selection-restart-lifecycle");
     const threadId = ThreadId.make("thread:selection-restart-lifecycle");
@@ -307,7 +310,24 @@ it.live("retries a failed selection restart session open before completing", () 
       closedSessionCount: 0,
       failedReplacementOpen: false,
     });
-    const layerRegistry = ProviderAdapterRegistry.layerSingle(makeRestartAdapter(state));
+    const interrupts: ProviderAdapterV2InterruptInput[] = [];
+    const base = makeRestartAdapter(state, {
+      ...exclusiveCapabilities,
+      turns: PiProviderCapabilitiesV2.turns,
+    });
+    const layerRegistry = ProviderAdapterRegistry.layerSingle({
+      ...base,
+      openSession: (input) =>
+        base.openSession(input).pipe(
+          Effect.map((session) => ({
+            ...session,
+            interruptTurn: (interrupt: ProviderAdapterV2InterruptInput) => {
+              interrupts.push(interrupt);
+              return session.interruptTurn(interrupt);
+            },
+          })),
+        ),
+    });
 
     const result = yield* Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -364,18 +384,19 @@ it.live("retries a failed selection restart session open before completing", () 
         return yield* Effect.die("active restart test run is missing");
       }
 
-      const completed = yield* eventSink
+      const createdBeforeCompletion = yield* eventSink
         .stream({
           threadId,
           afterSequence: yield* eventSink.latestSequence({ threadId }),
         })
         .pipe(
           Stream.map((stored) => stored.event),
-          Stream.filter(
+          Stream.takeUntil(
             (event) => event.type === "run.updated" && event.payload.status === "completed",
           ),
-          Stream.take(1),
-          Stream.runDrain,
+          Stream.filter((event) => event.type === "run.created"),
+          Stream.map((event) => [event.payload.id, event.payload.status]),
+          Stream.runCollect,
           Effect.forkScoped,
         );
       yield* orchestrator.dispatch({
@@ -390,9 +411,11 @@ it.live("retries a failed selection restart session open before completing", () 
         modelSelection: replacementSelection,
         dispatchMode: { type: "restart_active", targetRunId: activeRunId },
       });
-      yield* Fiber.join(completed);
+      const createdRuns = yield* Fiber.join(createdBeforeCompletion);
       yield* worker.drain();
       return {
+        createdRuns,
+        activeProjection,
         projection: yield* projectionReads.getThreadProjection(threadId),
         captured: yield* Ref.get(state),
       };
@@ -404,31 +427,51 @@ it.live("retries a failed selection restart session open before completing", () 
         ),
       ),
     );
-    const { projection, captured } = result;
+    const { activeProjection, projection, captured } = result;
 
-    assert.lengthOf(projection.runs, 1);
-    assert.lengthOf(projection.attempts, 2);
     assert.deepEqual(
-      projection.attempts.map((attempt) => attempt.status),
-      ["superseded", "completed"],
+      projection.runs.map((run) => [run.userMessageId, run.status, run.modelSelection]),
+      [
+        ["message:selection-restart:first", "interrupted", initialSelection],
+        ["message:selection-restart:second", "completed", replacementSelection],
+      ],
+    );
+    const [first, second] = projection.runs;
+    assert.equal(first!.id, activeProjection.runs[0]!.id);
+    assert.notEqual(first!.id, second!.id);
+    assert.deepEqual(result.createdRuns, [[second!.id, "queued"]]);
+    assert.deepEqual(
+      projection.attempts.map((attempt) => [attempt.runId, attempt.status]),
+      [
+        [first!.id, "interrupted"],
+        [second!.id, "completed"],
+      ],
     );
     assert.deepEqual(
       projection.providerTurns.map((turn) => turn.status),
       ["interrupted", "completed"],
     );
-    assert.isFalse(
-      projection.turnItems.some(
-        (item) => item.type === "run_interrupt_request" || item.type === "run_interrupt_result",
-      ),
-      "selection restart supersede must not project hard-Stop interrupt items",
+    assert.deepEqual(
+      interrupts.map((input) => [input.providerTurnId, input.requestRuntimeRestart]),
+      [[activeProjection.providerTurns[0]!.id, true]],
     );
-    assert.equal(projection.runs.at(-1)?.modelSelection.model, replacementSelection.model);
+    assert.isNull(captured.activeTurn);
+    assert.deepEqual(
+      projection.turnItems.flatMap((item) =>
+        item.type === "run_interrupt_request" || item.type === "run_interrupt_result"
+          ? [[item.type, item.runId]]
+          : [],
+      ),
+      [
+        ["run_interrupt_request", first!.id],
+        ["run_interrupt_result", first!.id],
+      ],
+    );
     assert.deepEqual(modelSwitches(projection), [
       { from: initialSelection, to: replacementSelection },
     ]);
-    assert.equal(projection.runs.at(-1)?.status, "completed");
     assert.isTrue(captured.failedReplacementOpen);
-    assert.equal(captured.closedSessionCount, 0);
+    assert.equal(captured.closedSessionCount, 1);
     assert.deepEqual(
       captured.opened.map((open) => [open.model, open.cwd]),
       [
@@ -445,7 +488,7 @@ it.live("retries a failed selection restart session open before completing", () 
       ],
     );
     assert.notEqual(
-      projection.providerSessions[0]?.id,
+      activeProjection.providerSessions[0]!.id,
       projection.providerThreads[0]?.providerSessionId,
     );
     assert.equal(
@@ -662,117 +705,6 @@ it.live.each(["pooled", "exclusive"] as const)(
         [cwd, handoffCwd],
       );
     }),
-);
-
-it.live("Stop during a restart interrupts the turn the restart could not stop", () =>
-  Effect.gen(function* () {
-    const cwd = yield* checkpointWorkspace("selection-restart-stop");
-    const threadId = ThreadId.make("thread:selection-restart-stop");
-    const state = yield* Ref.make<RestartAdapterState>({
-      activeTurn: null,
-      opened: [],
-      started: [],
-      closedSessionCount: 0,
-      failedReplacementOpen: false,
-    });
-    const base = makeRestartAdapter(state);
-    // A wedged provider ignores the restart's soft cancel; only Stop ends its turn.
-    const adapter: ProviderRuntimeEntry = {
-      ...base,
-      openSession: (input) =>
-        base.openSession(input).pipe(
-          Effect.map((session) => ({
-            ...session,
-            interruptTurn: (interrupt: ProviderAdapterV2InterruptInput) =>
-              interrupt.requestRuntimeRestart === true
-                ? session.interruptTurn(interrupt)
-                : Effect.never,
-          })),
-        ),
-    };
-
-    const result = yield* Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const projectionReads = yield* ProjectionStoreV2;
-      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-      const running = yield* liveCommittedEvents.pipe(
-        Stream.filter(
-          (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
-        ),
-        Stream.take(1),
-        Stream.runDrain,
-        Effect.forkScoped({ startImmediately: true }),
-      );
-      yield* orchestrator.dispatch({
-        type: "thread.create",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make("command:selection-restart-stop:create"),
-        threadId,
-        projectId: ProjectId.make("project:selection-restart-stop"),
-        title: "Stop during restart",
-        modelSelection: initialSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: cwd,
-      });
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make("command:selection-restart-stop:first"),
-        threadId,
-        messageId: MessageId.make("message:selection-restart-stop:first"),
-        text: "first",
-        attachments: [],
-        modelSelection: initialSelection,
-        dispatchMode: { type: "start_immediately" },
-      });
-      yield* worker.drain();
-      yield* Fiber.join(running);
-      const runId = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!.id;
-
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make("command:selection-restart-stop:steer"),
-        threadId,
-        messageId: MessageId.make("message:selection-restart-stop:steer"),
-        text: "Are you still going?",
-        attachments: [],
-        modelSelection: initialSelection,
-        dispatchMode: { type: "restart_active", targetRunId: runId },
-      });
-      yield* orchestrator.dispatch({
-        type: "run.interrupt",
-        commandId: CommandId.make("command:selection-restart-stop:stop"),
-        threadId,
-        runId,
-      });
-      yield* worker.drain();
-      return {
-        projection: yield* projectionReads.getThreadProjection(threadId),
-        captured: yield* Ref.get(state),
-      };
-    }).pipe(
-      Effect.provide(
-        ProviderReplayHarness.layerWithRegistry(
-          { name: "selection-restart-stop" },
-          ProviderAdapterRegistry.layerSingle(adapter),
-        ),
-      ),
-    );
-
-    assert.isNull(result.captured.activeTurn);
-    assert.lengthOf(result.captured.started, 1);
-    assert.equal(result.projection.runs[0]?.status, "interrupted");
-    assert.deepEqual(
-      result.projection.providerTurns.map((turn) => turn.status),
-      ["interrupted"],
-    );
-  }),
 );
 
 it.live(
@@ -1098,6 +1030,13 @@ it.live.each(accountSwitchModes)(
           assert.notEqual(messages[1], "second");
           return;
         }
+        assert.lengthOf(
+          second.providerThreads.filter(
+            (thread) =>
+              thread.nativeThreadRef?.nativeId === originalThread.nativeThreadRef?.nativeId,
+          ),
+          1,
+        );
         assert.equal(targetThread.id, originalThread.id);
         assert.deepEqual(targetThread.nativeThreadRef, originalThread.nativeThreadRef);
         assert.equal(targetThread.providerInstanceId, targetId);

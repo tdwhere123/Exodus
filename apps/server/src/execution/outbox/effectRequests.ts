@@ -7,7 +7,6 @@ import {
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
-  RunAttemptId,
   RunId,
   RuntimeRequestId,
 } from "@exodus/contracts/protocol/identity";
@@ -84,23 +83,6 @@ export const ExecutionEffectRequest = Schema.Union([
     messageId: MessageId,
   }),
   Schema.Struct({
-    type: Schema.Literal("provider-turn.restart"),
-    providerSessionId: ProviderSessionId,
-    providerThreadId: ProviderThreadId,
-    providerTurnId: ProviderTurnId,
-    interruptedAttemptId: RunAttemptId,
-    runId: RunId,
-    sessionTransition: Schema.optional(
-      Schema.Union([
-        Schema.Struct({
-          type: Schema.Literal("replace"),
-          replacementProviderSessionId: ProviderSessionId,
-        }),
-        Schema.Struct({ type: Schema.Literal("detach") }),
-      ]),
-    ),
-  }),
-  Schema.Struct({
     type: Schema.Literal("runtime-request.respond"),
     providerSessionId: ProviderSessionId,
     requestId: RuntimeRequestId,
@@ -162,7 +144,6 @@ export const EFFECT_RECOVERY_CLASS = {
   "provider-turn.start": "process_bound",
   "provider-turn.interrupt": "process_bound",
   "provider-turn.steer": "process_bound",
-  "provider-turn.restart": "process_bound",
   "runtime-request.respond": "process_bound",
   "provider-thread.rollback": "replay_safe",
   "checkpoint.capture": "replay_safe",

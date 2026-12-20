@@ -9,13 +9,13 @@ import type { RunAttemptId, RunId } from "@exodus/contracts/protocol/identity";
 
 import { unsentManualContinuationSource } from "../../../src/orchestration/v2/orchestrationV2ManualContinuation.ts";
 
-// The source only reads id/manualContinuationOfRunId on runs, runId+attemptOrdinal+reason+id
+// The source only reads id/manualContinuationOfRunId on runs, runId+id
 // on attempts, and runAttemptId on turns, so the fixtures carry just those fields.
 const run = (id: string, manualContinuationOfRunId?: string) =>
   ({ id, manualContinuationOfRunId }) as unknown as OrchestrationV2Run;
 
-const attempt = (id: string, runId: string, ordinal: number, reason = "initial") =>
-  ({ id, runId, attemptOrdinal: ordinal, reason }) as unknown as OrchestrationV2RunAttempt;
+const attempt = (id: string, runId: string) =>
+  ({ id, runId }) as unknown as OrchestrationV2RunAttempt;
 
 const turn = (runAttemptId: string | null) =>
   ({ runAttemptId: runAttemptId as RunAttemptId | null }) as OrchestrationV2ProviderTurn;
@@ -45,34 +45,11 @@ describe("unsentManualContinuationSource", () => {
   });
 
   it("returns undefined once the source attempt was accepted", () => {
-    const a1 = attempt("a1", "src", 1);
+    const a1 = attempt("a1", "src");
     expect(
       unsentManualContinuationSource(
         run("r2", "src" as RunId),
         projection([run("src")], [a1], [turn("a1")]),
-      ),
-    ).toBeUndefined();
-  });
-
-  it("returns the source when a steering restart ran after the accepted attempt", () => {
-    const source = run("src");
-    const a1 = attempt("a1", "src", 1);
-    const a2 = attempt("a2", "src", 2, "steering_restart");
-    expect(
-      unsentManualContinuationSource(
-        run("r2", "src" as RunId),
-        projection([source], [a1, a2], [turn("a1")]),
-      ),
-    ).toBe(source);
-  });
-
-  it("ignores a steering restart that predates the accepted attempt", () => {
-    const a1 = attempt("a1", "src", 1, "steering_restart");
-    const a2 = attempt("a2", "src", 2);
-    expect(
-      unsentManualContinuationSource(
-        run("r2", "src" as RunId),
-        projection([run("src")], [a1, a2], [turn("a2")]),
       ),
     ).toBeUndefined();
   });
@@ -88,14 +65,12 @@ describe("unsentManualContinuationSource", () => {
   it("stops the chain at a source whose attempt was accepted", () => {
     const root = run("root");
     const mid = run("mid", "root" as RunId);
-    const midAccepted = attempt("a-mid", "mid", 1);
-    const rootRestart = attempt("a-root", "root", 1, "steering_restart");
-    // mid's accepted attempt already delivered the forwarded message, so
-    // root's older steering restart is not still pending.
+    const midAccepted = attempt("a-mid", "mid");
+    const rootAttempt = attempt("a-root", "root");
     expect(
       unsentManualContinuationSource(
         run("r3", "mid" as RunId),
-        projection([root, mid], [midAccepted, rootRestart], [turn("a-mid")]),
+        projection([root, mid], [midAccepted, rootAttempt], [turn("a-mid")]),
       ),
     ).toBeUndefined();
   });
@@ -110,7 +85,7 @@ describe("unsentManualContinuationSource", () => {
 
   it("treats a turn with promptDropped as unsent", () => {
     const source = run("src");
-    const a1 = attempt("a1", "src", 1);
+    const a1 = attempt("a1", "src");
     const dropped = { ...turn("a1"), promptDropped: true as const };
     expect(
       unsentManualContinuationSource(

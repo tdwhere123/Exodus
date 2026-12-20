@@ -1,3 +1,4 @@
+import { pendingProviderThread } from "../../../provider/providerThread.ts";
 import { makeBindingQueue } from "../../../kernel/queueProgress.ts";
 import type { readQueuedRunClaim } from "../../../kernel/queueClaim.ts";
 import {
@@ -373,27 +374,16 @@ export function makeQueuedRunStart({
             storedProviderThread.nativeThreadRef !== null)
         ? undefined
         : storedProviderThread;
-    const queuedProviderThread: OrchestrationV2ProviderThread = targetProviderThread ?? {
-      id: idAllocator.derive.providerThread({
+    const queuedProviderThread =
+      targetProviderThread ??
+      pendingProviderThread(idAllocator, {
         driver: targetAdapter.driver,
-        // The queue reserved `pending:<run>` for this run; another run may have taken it.
-        nativeThreadId: freshContext ? `pending:${queuedRun.id}:fresh` : `pending:${queuedRun.id}`,
-      }),
-      driver: targetAdapter.driver,
-      providerInstanceId: queuedRun.providerInstanceId,
-      providerSessionId: null,
-      appThreadId: threadId,
-      ownerNodeId: null,
-      nativeThreadRef: null,
-      nativeConversationHeadRef: null,
-      status: "not_loaded",
-      firstRunOrdinal: null,
-      lastRunOrdinal: null,
-      handoffIds: [],
-      forkedFrom: null,
-      createdAt: now,
-      updatedAt: now,
-    };
+        providerInstanceId: queuedRun.providerInstanceId,
+        threadId,
+        runId: queuedRun.id,
+        now,
+        freshReservation: freshContext,
+      });
     const { selectionChanged, switchPlan } = yield* planQueuedProviderSwitch(
       projection,
       queuedRun.modelSelection,
@@ -437,13 +427,20 @@ export function makeQueuedRunStart({
         : undefined;
     return {
       targetAdapter,
-      queuedProviderThread,
+      queuedProviderThread:
+        resumedProviderThread === undefined
+          ? queuedProviderThread
+          : {
+              ...resumedProviderThread,
+              providerInstanceId: queuedRun.providerInstanceId,
+              providerSessionId: null,
+            },
       switchPlan,
       selectionChanged,
       freshContext,
       supersededForkTransfer,
       contextBoundary,
-      resumedProviderThread,
+      resumesAcrossInstances: resumedProviderThread !== undefined,
       sessionsToDetach: releasableSessions.filter((session) => !busySessionIds.has(session.id)),
     };
   });

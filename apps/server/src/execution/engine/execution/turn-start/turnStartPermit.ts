@@ -302,8 +302,8 @@ export const prepareTurnStartPermit = Effect.fnUntraced(function* ({
   );
   // A run that ended without completing can leave its provider turn projected as
   // running when the agent ignored Stop or an interrupt timed out. Every attempt
-  // of such a run owns a possible abandoned turn, including attempts a steering
-  // restart superseded, and the session cannot be reused until those turns stop.
+  // of such a run owns a possible abandoned turn, including superseded attempts,
+  // and the session cannot be reused until those turns stop.
   const abandonedTurns = abandonedProviderTurns(projection, run, providerThread.id);
   const abandonedTurn = abandonedTurns.at(-1)?.turn;
   if (abandonedTurn !== undefined) {

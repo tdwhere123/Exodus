@@ -136,7 +136,7 @@ it.effect("settles only the persisted active attempt and enqueues its checkpoint
       id: RunAttemptId.make("attempt:authority:replacement"),
       rootNodeId: replacementRootId,
       attemptOrdinal: 2,
-      reason: "steering_restart",
+      reason: "retry",
     } as const;
     const replacementRoot = { ...oldRoot, id: replacementRootId, rootNodeId: replacementRootId };
     const replacementRun = {
