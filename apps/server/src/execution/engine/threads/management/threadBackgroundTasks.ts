@@ -1,5 +1,6 @@
 import { CommandId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
+import type { RemoteTaskWrites } from "../../../kernel/writeAuthority.ts";
 import type * as CommandErrors from "../../../kernel/commandErrors.ts";
 import type {
   ThreadManagementProviderInstanceDisabledError,
@@ -10,7 +11,7 @@ import type { makeThreadDispatch } from "./threadDispatch.ts";
 
 type StopDelegatedTasksDependencies = Pick<ReturnType<typeof makeThreadDispatch>, "dispatch"> & {
   readonly getThreadRecords: ThreadManagementServiceShape["getThreadRecords"];
-  readonly mutateRemoteTask: ThreadManagementServiceShape["mutateRemoteTask"];
+  readonly mutateRemoteTask: RemoteTaskWrites["Service"];
 };
 
 export const makeStopDelegatedTasks = ({

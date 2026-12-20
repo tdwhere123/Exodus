@@ -76,13 +76,14 @@ export function prepareProviderPrompt(
 }
 
 export const submitNativeProviderTurn = Effect.fn("submitNativeProviderTurn")(function (
-  session: Pick<ProviderAdapterV2SessionRuntime, "driver" | "startTurn" | "compactThread">,
+  session: Pick<ProviderAdapterV2SessionRuntime, "driver" | "startTurn">,
   turn: ProviderAdapterV2TurnInput,
   operation: ProviderTurnOperation,
 ) {
-  if (operation === "prompt") return session.startTurn(turn);
-  if (operation === "compact" && session.compactThread !== undefined)
-    return session.compactThread(turn);
+  // Pi owns /compact dispatch. It uses the same admission, authorization and
+  // busy-turn lifecycle as a prompt; bare resume remains a separate operation.
+  if (operation === "prompt" || (operation === "compact" && session.driver === "pi"))
+    return session.startTurn(turn);
 
   const { driver } = session;
   const providerThreadId = turn.providerThread.id;

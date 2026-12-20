@@ -12,6 +12,7 @@ import {
   ConversationId,
   EventId,
   MessageId,
+  NodeId,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -53,6 +54,7 @@ import {
 } from "../../../src/work/attempt/attemptSettlement.ts";
 import { recordConfirmedOriginObligationInTx } from "../../../src/work/attempt/originConfirmation.ts";
 import { localWorkerResultPending } from "../../../src/execution/engine/commands/delegation/workerCompletionEvidence.ts";
+import { workerPromptMessageId } from "../../../src/work/result/workCompletion.ts";
 
 const t1 = "2026-11-26T00:00:00.000Z";
 const botId = BotId.make("bot-idle-reconciler");
@@ -189,7 +191,7 @@ it.effect("executes zero polling wakeups when idle over 65 seconds with Schedule
   runIdleWindowCheck(true),
 );
 
-const seedRunningWorker = Effect.fn("seedRunningWorker")(function* (key: string) {
+const seedRunningWorker = Effect.fn("seedRunningWorker")(function* (key: string, taskId?: NodeId) {
   const sql = yield* SqlClient.SqlClient;
   const childBindingId = BindingId.make(`bind-child-${key}`);
   const childThreadId = ThreadId.make(`thread-child-${key}`);
@@ -219,9 +221,9 @@ const seedRunningWorker = Effect.fn("seedRunningWorker")(function* (key: string)
     attemptId: WorkAttemptId.make(`attempt-${key}`),
     bindingId: childBindingId,
     childThreadId,
-    launchMode: "idle_standalone",
-    parentRunId: null,
-    delegatedTaskId: null,
+    launchMode: taskId ? "parent_run_delegation" : "idle_standalone",
+    parentRunId: taskId ? RunId.make("parent-run") : null,
+    delegatedTaskId: taskId ?? null,
     executionSnapshotId: snapshotId,
     now: t1,
   });
@@ -229,7 +231,7 @@ const seedRunningWorker = Effect.fn("seedRunningWorker")(function* (key: string)
   yield* sql`
     INSERT INTO exodus_runs (
       run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
-    ) VALUES (${runId}, ${childThreadId}, 1, 'pi', 'running', ${t1}, ${JSON.stringify({ userMessageId: `worker-prompt-${created.attempt.attemptId}` })}, 'pi')
+    ) VALUES (${runId}, ${childThreadId}, 1, 'pi', 'running', ${t1}, ${JSON.stringify({ userMessageId: workerPromptMessageId(created.attempt.attemptId, created.attempt.launchMode, snapshotId) })}, 'pi')
   `;
   return {
     childThreadId,
@@ -620,6 +622,30 @@ it.effect(
       assert.equal(settled.phase, "result_committed");
       assert.equal(settled.terminalOutcome, "failed");
       assert.equal(settled.runId, worker.runId);
+      yield* reconcileWorkOnStartup();
+      assert.deepEqual(yield* readWorkAttemptInTx(worker.attemptId), settled);
+    }).pipe(Effect.provide(makeCountingDatabaseLayer({ workPollQueries: 0 }))),
+);
+
+it.effect(
+  "preserves the admitted delegation identity through settlement and startup recovery",
+  () =>
+    Effect.gen(function* () {
+      yield* seedPlatform;
+      const taskId = NodeId.make("node:admitted-worker-task");
+      const worker = yield* seedRunningWorker("frozen-delegation", taskId);
+      const sql = yield* SqlClient.SqlClient;
+      const attempt = (yield* readWorkAttemptInTx(worker.attemptId))!;
+      yield* sql`UPDATE exodus_runs SET status = 'failed' WHERE run_id = ${worker.runId}`;
+      yield* settleAttemptInTx(attempt, t1);
+      const settled = (yield* readWorkAttemptInTx(worker.attemptId))!;
+      assert.equal(settled.delegatedTaskId, taskId);
+      assert.equal(settled.runId, worker.runId);
+      assert.equal(settled.terminalOutcome, "failed");
+      assert.isFalse(yield* localWorkerResultPending(sql, worker.childThreadId, taskId));
+      assert.isTrue(
+        yield* localWorkerResultPending(sql, worker.childThreadId, NodeId.make("node:other-task")),
+      );
       yield* reconcileWorkOnStartup();
       assert.deepEqual(yield* readWorkAttemptInTx(worker.attemptId), settled);
     }).pipe(Effect.provide(makeCountingDatabaseLayer({ workPollQueries: 0 }))),

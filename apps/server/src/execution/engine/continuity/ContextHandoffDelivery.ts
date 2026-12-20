@@ -77,9 +77,6 @@ export function protectedSegmentDelivery(
     return {
       ...session,
       startTurn: guard(session.startTurn),
-      ...(session.compactThread === undefined
-        ? {}
-        : { compactThread: guard(session.compactThread) }),
     };
   };
   const accepted = delivery.settle.pipe(

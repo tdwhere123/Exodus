@@ -287,13 +287,6 @@ export const makeProviderSessionRuntime = ({
                 input.providerThread.appThreadId ?? undefined,
               ),
           }),
-      ...(runtime.compactThread === undefined
-        ? {}
-        : {
-            compactThread: (
-              input: Parameters<NonNullable<ProviderAdapterV2SessionRuntime["compactThread"]>>[0],
-            ) => touchAndRun(runtime.compactThread!(input), input.threadId),
-          }),
       ...(runtime.compactIdle === undefined
         ? {}
         : {

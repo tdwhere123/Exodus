@@ -23,15 +23,14 @@ import * as ManagedRelay from "../../../../host/connection/relay/managedRelay.ts
 import * as Persistence from "../../../../host/connection/storage/persistence.ts";
 import * as EnvironmentSupervisor from "../../../../host/connection/supervisor/supervisor.ts";
 import { request } from "../../../../transport/rpc/client.ts";
+import { applyThreadHistoryPage, threadStreamWindow } from "../../../threadStream.ts";
 import { fetchEnvironmentThreadHistoryPage } from "../threadHistoryHttp.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
 import {
-  applyHistoryPageMeta,
   clearActiveHistoryLoading,
+  deferredWorkCursor,
   EMPTY_THREAD_HISTORY_META,
   isActiveHistoryRequestCursor,
-  mergeOlderHistoryIntoProjection,
-  mergeOlderSubagentsIntoProjection,
   type ThreadHistoryMeta,
 } from "./threadHistoryMerge.ts";
 import { type EnvironmentThreadState } from "../threadState.ts";
@@ -90,13 +89,13 @@ export function makeThreadHistoryLoaders(ctx: ThreadHistoryLiveContext) {
     throughEntryId?: string,
     workAnchorId?: string,
   ): Effect.fn.Return<ThreadHistoryController.ThreadHistoryLoadEarlierResult> {
-    const workCursor = (latest: EnvironmentThreadState) =>
-      Option.getOrNull(latest.data)?.visibleTurnItems.find(
-        (row) => row.sourceItemId === workAnchorId,
-      )?.item.deferredWork?.cursor ?? null;
+    const workCursor = (latest: EnvironmentThreadState, anchorId: string) =>
+      deferredWorkCursor(Option.getOrNull(latest.data), anchorId);
     const current = yield* SubscriptionRef.get(state);
     const initialCursor =
-      workAnchorId === undefined ? current.history.historyCursor : workCursor(current);
+      workAnchorId === undefined
+        ? current.history.historyCursor
+        : workCursor(current, workAnchorId);
     if (
       current.status === "deleted" ||
       Option.isNone(current.data) ||
@@ -109,11 +108,11 @@ export function makeThreadHistoryLoaders(ctx: ThreadHistoryLiveContext) {
     const isCurrent = (latest: EnvironmentThreadState) =>
       workAnchorId === undefined
         ? isActiveHistoryRequestCursor(requestCursor, latest.history)
-        : workCursor(latest) === requestCursor;
+        : workCursor(latest, workAnchorId) === requestCursor;
     const staleResult = (
       latest: EnvironmentThreadState,
     ): ThreadHistoryController.ThreadHistoryLoadEarlierResult =>
-      workAnchorId !== undefined && workCursor(latest) !== null
+      workAnchorId !== undefined && workCursor(latest, workAnchorId) !== null
         ? { _tag: "error", message: WORK_HISTORY_CHANGED_ERROR }
         : { _tag: "noop" };
     if (workAnchorId === undefined)
@@ -151,7 +150,7 @@ export function makeThreadHistoryLoaders(ctx: ThreadHistoryLiveContext) {
         if (Option.isNone(preparedOption)) return yield* failLoad("Environment is not connected.");
         const views =
           workAnchorId !== undefined
-            ? ["work" as const]
+            ? [{ anchorId: workAnchorId }]
             : throughEntryId === undefined
               ? [undefined]
               : ["conversation" as const, undefined];
@@ -162,7 +161,7 @@ export function makeThreadHistoryLoaders(ctx: ThreadHistoryLiveContext) {
             threadId,
             cursor: requestCursor,
             throughEntryId: workAnchorId ?? throughEntryId,
-            view,
+            view: typeof view === "object" ? "work" : view,
             signer: dpopSigner,
             remoteAuthorization,
           }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient), Effect.result);
@@ -193,33 +192,35 @@ export function makeThreadHistoryLoaders(ctx: ThreadHistoryLiveContext) {
                 ThreadHistoryController.ThreadHistoryLoadEarlierResult,
                 EnvironmentThreadState,
               ] => {
-                if (!isCurrent(latest)) return [staleResult(latest), latest];
-                if (Option.isNone(latest.data) || latest.status === "deleted")
+                if (Option.isNone(latest.data) || latest.status === "deleted") {
+                  if (!isCurrent(latest)) return [staleResult(latest), latest];
                   return [{ _tag: "noop" }, { ...latest, history: EMPTY_THREAD_HISTORY_META }];
+                }
+                const window = threadStreamWindow(
+                  latest.data.value,
+                  latest.sequence,
+                  latest.history,
+                );
+                const next = applyThreadHistoryPage(window, requestCursor, page, view);
+                if (next === window || next.projection === null)
+                  return [staleResult(latest), latest];
+                const advancesHistory = view === undefined;
                 return [
                   { _tag: "loaded" },
                   {
                     ...latest,
-                    data: Option.some(
-                      mergeOlderSubagentsIntoProjection(
-                        mergeOlderHistoryIntoProjection(
-                          latest.data.value,
-                          page.items,
-                          workAnchorId === undefined
-                            ? undefined
-                            : { anchorId: workAnchorId, nextCursor: page.nextCursor },
-                        ),
-                        page.subagents,
-                      ),
-                    ),
-                    status:
-                      workAnchorId === undefined && complete && waiting
-                        ? "synchronizing"
-                        : latest.status,
-                    history:
-                      workAnchorId === undefined && complete
-                        ? { ...applyHistoryPageMeta(latest.history, page), loading: keepPaging }
-                        : { ...latest.history, expanded: true },
+                    data: Option.some(next.projection),
+                    status: advancesHistory && waiting ? "synchronizing" : latest.status,
+                    history: advancesHistory
+                      ? {
+                          ...latest.history,
+                          historyCursor: next.historyCursor,
+                          hasMoreHistory: page.hasMoreHistory,
+                          loading: keepPaging,
+                          error: null,
+                          expanded: true,
+                        }
+                      : { ...latest.history, expanded: true },
                   },
                 ];
               },

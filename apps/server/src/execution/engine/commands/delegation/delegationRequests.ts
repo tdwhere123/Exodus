@@ -461,26 +461,27 @@ export function makeDelegationRequestCommands({
         command.senderThreadId !== parentThreadId)
     )
       return;
-    const run =
-      pending
-        .flatMap((event) =>
-          (event.type === "run.created" || event.type === "run.updated") &&
-          event.payload.id === runId
-            ? [event.payload]
-            : [],
-        )
-        .at(-1) ??
-      (yield* projectionStore.getThreadRecords(command.threadId, ["runs"])).runs.find(
-        (row) => row.id === runId,
-      );
+    const pendingRun = pending
+      .flatMap((event) =>
+        (event.type === "run.created" || event.type === "run.updated") && event.payload.id === runId
+          ? [event.payload]
+          : [],
+      )
+      .at(-1);
+    if (pendingRun?.delegatedTaskId !== undefined) return;
+    const childRuns =
+      pendingRun === undefined || command.notification !== undefined
+        ? (yield* projectionStore
+            .getThreadRecords(command.threadId, ["runs"])
+            .pipe(mapDispatchError(command))).runs
+        : [];
+    const run = pendingRun ?? childRuns.find((row) => row.id === runId);
     if (run === undefined || run.delegatedTaskId !== undefined) return;
     // A wake continues the latest follow-up while it is open, as it continues the original task.
     const latestFollowupId =
       command.notification === undefined
         ? undefined
-        : (yield* projectionStore
-            .getThreadRecords(command.threadId, ["runs"])
-            .pipe(mapDispatchError(command))).runs
+        : childRuns
             .filter((row) => row.id !== run.id && row.delegatedTaskId !== undefined)
             .toSorted((a, b) => b.ordinal - a.ordinal)[0]?.delegatedTaskId;
     const parent = yield* projectionStore

@@ -244,7 +244,6 @@ function makeTestAdapter(input: {
                 return yield* unimplemented(input.driver, "simulated native resume failure");
               return providerThread;
             }),
-          compactThread: (turnInput) => runtime.startTurn(turnInput),
           startTurn: (turnInput) =>
             Effect.gen(function* () {
               if (

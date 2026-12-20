@@ -153,7 +153,6 @@ const make = Effect.gen(function* () {
   );
   return ThreadManagementService.of({
     dispatch,
-    mutateRemoteTask,
     writeThreadOrganization,
     writeThreadRetention,
     recordAccessRequest,

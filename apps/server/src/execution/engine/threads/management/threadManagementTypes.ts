@@ -467,7 +467,6 @@ export interface ThreadManagementServiceShape {
     OrchestratorV2DispatchResult,
     CommandErrors.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
-  readonly mutateRemoteTask: RemoteTaskWrites["Service"];
   readonly writeThreadRetention: ThreadRetentionWrites["Service"];
   readonly writeThreadOrganization: ThreadOrganizationWrites["Service"];
   readonly recordAccessRequest: AccessRequestWrites["Service"];

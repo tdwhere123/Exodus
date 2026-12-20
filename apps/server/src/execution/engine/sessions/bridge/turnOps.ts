@@ -2,7 +2,6 @@
  * Turn operation builders adapting `AgentRuntimeSession` into the
  * server execution-engine session runtime.
  */
-import { isCompactionCommandMessage } from "@exodus/contracts/execution";
 import {
   MessageId,
   PositiveInt,
@@ -292,23 +291,6 @@ const makeRespondToRuntimeRequestOp = ({ driver, state }: BridgeTurnOpsCtx) =>
       );
   });
 
-const normalizeCompactTurnInput = (c: ProviderAdapterV2TurnInput): ProviderAdapterV2TurnInput => {
-  const trimmed = c.message.text.trim();
-  if (isCompactionCommandMessage({ role: "user", ...c.message })) return c;
-  return {
-    ...c,
-    message: {
-      ...c.message,
-      text: trimmed.length > 0 ? `/compact ${trimmed}` : "/compact",
-    },
-  };
-};
-
-const makeCompactThreadOp = (startTurn: ReturnType<typeof makeStartTurnOp>) =>
-  Effect.fn("AgentRuntimeBridge.compactThread")(function* (c: ProviderAdapterV2TurnInput) {
-    return yield* startTurn(normalizeCompactTurnInput(c));
-  });
-
 const makeObserveAndIdleCompactOps = ({ driver, openInput, state }: BridgeTurnOpsCtx) => ({
   ...(openInput.execution !== undefined
     ? {
@@ -364,12 +346,10 @@ const makeObserveAndIdleCompactOps = ({ driver, openInput, state }: BridgeTurnOp
 });
 
 export function makeBridgeTurnOps(ctx: BridgeTurnOpsCtx) {
-  const startTurn = makeStartTurnOp(ctx);
   return {
-    startTurn,
+    startTurn: makeStartTurnOp(ctx),
     ...makeSteerAndInterruptOps(ctx),
     respondToRuntimeRequest: makeRespondToRuntimeRequestOp(ctx),
-    compactThread: makeCompactThreadOp(startTurn),
     ...makeObserveAndIdleCompactOps(ctx),
   };
 }

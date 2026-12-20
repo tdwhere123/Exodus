@@ -71,6 +71,7 @@ import type { RuntimeSessionEvent } from "../../../../src/execution/engine/polic
 import type {
   ProviderAdapterV2InterruptInput,
   ProviderAdapterV2SessionRuntime,
+  ProviderAdapterV2TurnInput,
 } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import { ProviderMcpCredentialPort } from "@exodus/provider-core/server/ProviderMcpCredentialPort";
 import { McpSessionRegistry } from "../../../../src/transport/mcp/server/McpSessionRegistry.ts";
@@ -715,88 +716,84 @@ it.effect("fails the run when its ownership check cannot be read before calling 
   }),
 );
 
-it.effect(
-  "dispatches only attachment-free compact commands through the native compaction path",
-  () =>
-    Effect.gen(function* () {
-      const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
-      const calls: Array<string> = [];
-      const attachment = ChatFileAttachment.make({
-        type: "file",
-        id: ChatAttachmentId.make("compact-file-12345678-1234-1234-1234-123456789abc"),
-        name: "notes.txt",
-        mimeType: "text/plain",
-        sizeBytes: 1,
+it.effect("submits compact commands and attached prompts through the same turn admission", () =>
+  Effect.gen(function* () {
+    const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
+    const calls: Array<{ readonly text: string; readonly attachments: ReadonlyArray<unknown> }> =
+      [];
+    const attachment = ChatFileAttachment.make({
+      type: "file",
+      id: ChatAttachmentId.make("compact-file-12345678-1234-1234-1234-123456789abc"),
+      name: "notes.txt",
+      mimeType: "text/plain",
+      sizeBytes: 1,
+    });
+    const cases = [
+      { text: " /compact ", attachments: [] },
+      { text: "  /COMPACT keep details", attachments: [] },
+      { text: "/compacted", attachments: [] },
+      { text: "/compact", attachments: [attachment] },
+      { text: "Continue the work", attachments: [] },
+    ];
+    for (const [index, testCase] of cases.entries()) {
+      const threadId = ThreadId.make(`thread:compact-routing:${index}`);
+      const attemptId = RunAttemptId.make(`attempt:compact-routing:${index}`);
+      yield* startFixtureRun(runExecution, {
+        commandId: CommandId.make(`command:compact-routing:${index}`),
+        appThread: rootAppThread(threadId),
+        providerSessionId: ProviderSessionId.make(`session:compact-routing:${index}`),
+        session: {
+          events: Stream.never,
+          driver: ProviderDriverKind.make("pi"),
+          startTurn: (turn: ProviderAdapterV2TurnInput) =>
+            Effect.sync(() => {
+              calls.push({ text: turn.message.text, attachments: turn.message.attachments });
+            }),
+        } as unknown as ProviderAdapterV2SessionRuntime,
+        run: {
+          id: RunId.make(`run:compact-routing:${index}`),
+          threadId,
+          ordinal: 1,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        } as OrchestrationV2Run,
+        rootNode: {
+          id: NodeId.make(`node:compact-routing:${index}`),
+        } as OrchestrationV2ExecutionNode,
+        checkpointScope: {
+          id: CheckpointScopeId.make(`checkpoint:compact-routing:${index}`),
+        } as OrchestrationV2CheckpointScope,
+        providerThread: {
+          id: ProviderThreadId.make(`provider-thread:compact-routing:${index}`),
+          driver,
+        } as OrchestrationV2ProviderThread,
+        attempt: { id: attemptId, providerTurnId: null } as OrchestrationV2RunAttempt,
+        providerTurnOrdinal: 1,
+        message: {
+          messageId: MessageId.make(`message:compact-routing:${index}`),
+          text: testCase.text,
+          attachments: testCase.attachments,
+          createdBy: "user",
+          creationSource: "web",
+        },
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        runtimePolicy: {
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+          approvalPolicy: "never",
+          sandboxPolicy: {
+            type: "readOnly",
+            access: { type: "fullAccess" },
+            networkAccess: false,
+          },
+        },
       });
-      const cases = [
-        { text: " /compact ", attachments: [], expected: "compact" },
-        { text: "  /COMPACT keep details", attachments: [], expected: "compact" },
-        { text: "/compacted", attachments: [], expected: "prompt" },
-        { text: "/compact", attachments: [attachment], expected: "prompt" },
-        { text: "Continue the work", attachments: [], expected: "prompt" },
-      ];
-      for (const [index, testCase] of cases.entries()) {
-        const threadId = ThreadId.make(`thread:compact-routing:${index}`);
-        const attemptId = RunAttemptId.make(`attempt:compact-routing:${index}`);
-        yield* startFixtureRun(runExecution, {
-          commandId: CommandId.make(`command:compact-routing:${index}`),
-          appThread: rootAppThread(threadId),
-          providerSessionId: ProviderSessionId.make(`session:compact-routing:${index}`),
-          session: {
-            events: Stream.never,
-            startTurn: () =>
-              Effect.sync(() => {
-                calls.push("prompt");
-              }),
-            compactThread: () =>
-              Effect.sync(() => {
-                calls.push("compact");
-              }),
-          } as unknown as ProviderAdapterV2SessionRuntime,
-          run: {
-            id: RunId.make(`run:compact-routing:${index}`),
-            threadId,
-            ordinal: 1,
-            providerInstanceId: ProviderInstanceId.make("codex"),
-          } as OrchestrationV2Run,
-          rootNode: {
-            id: NodeId.make(`node:compact-routing:${index}`),
-          } as OrchestrationV2ExecutionNode,
-          checkpointScope: {
-            id: CheckpointScopeId.make(`checkpoint:compact-routing:${index}`),
-          } as OrchestrationV2CheckpointScope,
-          providerThread: {
-            id: ProviderThreadId.make(`provider-thread:compact-routing:${index}`),
-            driver,
-          } as OrchestrationV2ProviderThread,
-          attempt: { id: attemptId, providerTurnId: null } as OrchestrationV2RunAttempt,
-          providerTurnOrdinal: 1,
-          message: {
-            messageId: MessageId.make(`message:compact-routing:${index}`),
-            text: testCase.text,
-            attachments: testCase.attachments,
-            createdBy: "user",
-            creationSource: "web",
-          },
-          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
-          runtimePolicy: {
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            cwd: process.cwd(),
-            approvalPolicy: "never",
-            sandboxPolicy: {
-              type: "readOnly",
-              access: { type: "fullAccess" },
-              networkAccess: false,
-            },
-          },
-        });
-      }
-      assert.deepEqual(
-        calls,
-        cases.map((testCase) => testCase.expected),
-      );
-    }).pipe(Effect.provide(layerRunExecutionTest)),
+    }
+    assert.deepEqual(
+      calls,
+      cases.map(({ text, attachments }) => ({ text, attachments })),
+    );
+  }).pipe(Effect.provide(layerRunExecutionTest)),
 );
 
 it.effect("starts the provider when checkpoint baseline capture fails", () =>

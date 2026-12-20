@@ -623,7 +623,6 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
             }),
           resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
           startTurn,
-          compactThread: startTurn,
           steerTurn: (turn) =>
             Effect.sync(() => {
               steered.push(turn.message.text);

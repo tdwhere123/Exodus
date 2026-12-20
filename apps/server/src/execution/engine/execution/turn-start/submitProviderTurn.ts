@@ -258,7 +258,7 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
     const requested = requestedProviderTurn(turn);
     if (
       (!carriesPendingContext && snapshot === undefined) ||
-      (requested === "compact" && session.compactThread === undefined)
+      (requested === "compact" && session.driver !== "pi")
     )
       return submitNativeProviderTurn(session, turn, requested);
     return startWithHandoffs(

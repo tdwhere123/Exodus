@@ -22,6 +22,10 @@ import {
   requestedProviderTurn,
   submitNativeProviderTurn,
 } from "../../../../src/execution/engine/execution/turn-start/providerTurnSubmission.ts";
+import {
+  ProviderCompactionUnsupportedError,
+  ProviderResumeUnsupportedError,
+} from "../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
 
 const threadId = ThreadId.make("turn-submission");
 const providerThreadId = ProviderThreadId.make("turn-submission:provider");
@@ -97,7 +101,7 @@ const input: ProviderAdapterV2TurnInput = {
   runtimePolicy,
 };
 
-it.effect("submits exactly the requested provider operation, without falling through", () =>
+it.effect("submits Pi compaction through turn admission and refuses unsupported operations", () =>
   Effect.gen(function* () {
     const called: Array<string> = [];
     const session = {
@@ -107,20 +111,15 @@ it.effect("submits exactly the requested provider operation, without falling thr
           assert.equal(turn, input);
           called.push("prompt");
         }),
-      compactThread: (turn) =>
-        Effect.sync(() => {
-          assert.equal(turn, input);
-          called.push("compact");
-        }),
-    } satisfies Pick<ProviderAdapterV2SessionRuntime, "driver" | "startTurn" | "compactThread">;
+    } satisfies Pick<ProviderAdapterV2SessionRuntime, "driver" | "startTurn">;
     assert.equal(requestedProviderTurn(input), "compact");
     const resume = { ...input, resume: true } as const;
     assert.equal(requestedProviderTurn(resume), "resume");
     yield* submitNativeProviderTurn(session, input, "prompt");
     yield* submitNativeProviderTurn(session, input, "compact");
-    assert.deepEqual(called, ["prompt", "compact"]);
+    assert.deepEqual(called, ["prompt", "prompt"]);
 
-    const bare = { driver: session.driver, startTurn: session.startTurn };
+    const bare = { driver: ProviderDriverKind.make("unsupported"), startTurn: session.startTurn };
     for (const operation of ["resume", "compact"] as const) {
       const unavailable = yield* submitNativeProviderTurn(
         bare,
@@ -128,10 +127,15 @@ it.effect("submits exactly the requested provider operation, without falling thr
         operation,
       ).pipe(Effect.flip);
       assert.equal(unavailable._tag, "ProviderAdapterTurnStartError");
+      if (operation === "resume")
+        assert.instanceOf(unavailable.cause, ProviderResumeUnsupportedError);
+      else assert.instanceOf(unavailable.cause, ProviderCompactionUnsupportedError);
     }
+    const piResume = yield* submitNativeProviderTurn(session, resume, "resume").pipe(Effect.flip);
+    assert.equal(piResume._tag, "ProviderAdapterTurnStartError");
     assert.deepEqual(
       called,
-      ["prompt", "compact"],
+      ["prompt", "prompt"],
       "unsupported operations never submit a raw prompt",
     );
   }),

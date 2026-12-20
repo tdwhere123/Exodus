@@ -1,11 +1,9 @@
 import type { OrchestrationV2Run } from "@exodus/contracts/execution";
 import type { RunId } from "@exodus/contracts/protocol/identity";
 import type { WorkAttempt } from "@exodus/contracts/work";
-import { derive } from "@exodus/provider-core/server/IdAllocator";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { workerDelegationCommandId } from "../../protocol/command/DispatchEffect.ts";
 import { readAttemptDispatchInTx } from "../item/attemptDispatch.ts";
 import { workerRunLineage } from "../../execution/binding/continuation/workerRunLineage.ts";
 import { workerPromptMessageId } from "../result/workCompletion.ts";
@@ -61,17 +59,11 @@ export const settleAttemptInTx = Effect.fn("WorkAttempt.settle")(function* (
     return { confirmed: admission.confirmed, stop: undefined, changes: [] };
   }
   const sql = yield* SqlClient.SqlClient;
-  const delegatedTaskId =
-    attempt.parentRunId === null
-      ? undefined
-      : derive.delegatedTaskNode({
-          commandId: workerDelegationCommandId(attempt.executionSnapshotId),
-        });
+  // Admission already froze the delegation identity on the Attempt.
   const attached = yield* attachAttemptRunIdInTx({
     attemptId: attempt.attemptId,
     runId: admission.runId,
     now,
-    ...(delegatedTaskId === undefined ? {} : { delegatedTaskId }),
   });
   const [run] = yield* sql<{
     id: RunId;

@@ -15,6 +15,7 @@ import { authorizeObservationRuleTarget } from "../../automation/delivery/observ
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
 import { EventSinkV2, liveDomainEvents } from "../../execution/engine/commit/EventSink.ts";
+import { RemoteTaskWrites } from "../../execution/kernel/writeAuthority.ts";
 import {
   mapProjectionError,
   OrchestratorDomainEventStreamError,
@@ -201,7 +202,7 @@ export const layerPeerLinkThreadPort = Layer.effect(
 export const layerRemoteDelegationRuntimePort = Layer.effect(
   PeerRuntimePorts.RemoteDelegationRuntimePort,
   Effect.gen(function* () {
-    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const mutateRemoteTask = yield* RemoteTaskWrites;
     const events = yield* EventSinkV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const projects = yield* ProjectService.ProjectService;
@@ -214,13 +215,13 @@ export const layerRemoteDelegationRuntimePort = Layer.effect(
 
     return PeerRuntimePorts.RemoteDelegationRuntimePort.of({
       getThreadAndRuns: Effect.fn("accessHostPorts.getThreadAndRuns")(function* (threadId) {
-        return yield* threads.getThreadRecords(threadId, ["runs"]).pipe(
+        return yield* projections.getThreadRecords(threadId, ["runs"]).pipe(
           Effect.map((records) => ({ thread: records.thread, runs: records.runs })),
           Effect.mapError(
             (cause) =>
               new PeerRuntimePorts.RemoteDelegationPortError({
                 reason:
-                  cause._tag === "OrchestratorProjectionError"
+                  cause._tag === "ProjectionStoreThreadNotFoundError"
                     ? "thread_not_found"
                     : "operation_failed",
                 cause,
@@ -229,7 +230,7 @@ export const layerRemoteDelegationRuntimePort = Layer.effect(
         );
       }),
       getTask: Effect.fn("accessHostPorts.getTask")(function* (parentThreadId, taskId) {
-        return yield* threads
+        return yield* projections
           .getThreadRecords(parentThreadId, ["subagents"], { subagentIds: [taskId] })
           .pipe(
             Effect.map(({ thread, subagents }) => ({ thread, task: subagents[0] })),
@@ -237,23 +238,21 @@ export const layerRemoteDelegationRuntimePort = Layer.effect(
           );
       }),
       listTasks: Effect.fn("accessHostPorts.listTasks")(function* (parentThreadId) {
-        return yield* threads.getThreadRecords(parentThreadId, ["subagents"]).pipe(
+        return yield* projections.getThreadRecords(parentThreadId, ["subagents"]).pipe(
           Effect.map(({ subagents }) => subagents),
           Effect.mapError(operationError),
         );
       }),
       recordRemoteTask: Effect.fn("accessHostPorts.recordRemoteTask")(function* (request) {
-        return yield* threads
-          .mutateRemoteTask({ ...request, type: "delegated_task.remote.request" })
-          .pipe(
-            Effect.map(({ storedEvents }) => ({ storedEvents })),
-            Effect.mapError(operationError),
-          );
+        return yield* mutateRemoteTask({ ...request, type: "delegated_task.remote.request" }).pipe(
+          Effect.map(({ storedEvents }) => ({ storedEvents })),
+          Effect.mapError(operationError),
+        );
       }),
       settleRemoteTask: Effect.fn("accessHostPorts.settleRemoteTask")(function* (result) {
-        yield* threads
-          .mutateRemoteTask({ ...result, type: "delegated_task.remote.complete" })
-          .pipe(Effect.mapError(operationError));
+        yield* mutateRemoteTask({ ...result, type: "delegated_task.remote.complete" }).pipe(
+          Effect.mapError(operationError),
+        );
       }),
       getThreadEventSequence: Effect.fn("accessHostPorts.getThreadEventSequence")(
         function* (threadId) {

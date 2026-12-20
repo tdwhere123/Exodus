@@ -75,16 +75,26 @@ function latestBodies(projection: OrchestrationV2ThreadProjection): DedupedBodyS
   };
 }
 
+// Inherited history can contain the same item id as a local stream update.
+function visibleItemIndex(
+  rows: OrchestrationV2ThreadProjection["visibleTurnItems"],
+  item: OrchestrationV2TurnItem,
+): number {
+  return rows.findLastIndex(
+    (row) => row.sourceThreadId === item.threadId && row.sourceItemId === item.id,
+  );
+}
+
 function removeVisibleItem(
   rows: OrchestrationV2ThreadProjection["visibleTurnItems"],
-  sourceItemId: OrchestrationV2TurnItem["id"],
+  item: OrchestrationV2TurnItem,
 ): OrchestrationV2ThreadProjection["visibleTurnItems"] {
-  const index = rows.findIndex((row) => row.sourceItemId === sourceItemId);
+  const index = visibleItemIndex(rows, item);
   if (index === -1) return rows;
   return renumberVisibleItems([...rows.slice(0, index), ...rows.slice(index + 1)]);
 }
 
-function renumberVisibleItems(
+export function renumberVisibleItems(
   rows: OrchestrationV2ThreadProjection["visibleTurnItems"],
 ): OrchestrationV2ThreadProjection["visibleTurnItems"] {
   return rows.map((row, position) => (row.position === position ? row : { ...row, position }));
@@ -150,7 +160,7 @@ function shouldDropMissingPartialTurnItem(
   item: OrchestrationV2TurnItem,
   latestLocalTurnOrdinal: number | null | undefined,
 ): boolean {
-  if (projection.visibleTurnItems.some((row) => row.sourceItemId === item.id)) {
+  if (visibleItemIndex(projection.visibleTurnItems, item) !== -1) {
     return false;
   }
   if (item.runId === null) {
@@ -201,10 +211,7 @@ function upsertVisibleTurnItem(
   latestLocalTurnOrdinal: number | null | undefined,
 ): OrchestrationV2ThreadProjection["visibleTurnItems"] {
   const rows = projection.visibleTurnItems;
-  // Streamed updates land on the newest rows. Item ids are unique, so the
-  // search can start there.
-  let index = rows.length - 1;
-  while (index >= 0 && rows[index]!.sourceItemId !== item.id) index -= 1;
+  const index = visibleItemIndex(rows, item);
   const next = {
     position: 0,
     visibility: "local" as const,
@@ -213,11 +220,7 @@ function upsertVisibleTurnItem(
     item,
   };
   const previous = index === -1 ? undefined : rows[index]!;
-  if (
-    previous !== undefined &&
-    previous.visibility === next.visibility &&
-    previous.sourceThreadId === next.sourceThreadId
-  ) {
+  if (previous?.visibility === next.visibility) {
     if (previous.item === item) return rows;
     if (previous.item.ordinal === item.ordinal) {
       return replaceProjectionArrayItem(rows, index, { ...next, position: previous.position });
@@ -468,8 +471,13 @@ export function applyOrchestrationV2ProjectionEvent(
       return {
         ...next,
         visibleTurnItems: shouldShowLocalTurnItem(next, payload)
-          ? upsertVisibleTurnItem(visible, payload, partialTimeline, latestLocalTurnOrdinal)
-          : removeVisibleItem(visible.visibleTurnItems, payload.id),
+          ? upsertVisibleTurnItem(
+              visible,
+              payload,
+              partialTimeline && itemIndex !== -1,
+              latestLocalTurnOrdinal,
+            )
+          : removeVisibleItem(visible.visibleTurnItems, payload),
       };
     }
     case "checkpoint-scope.created":

@@ -1,9 +1,11 @@
 import type {
   OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2Subagent,
+  OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
 import { isOrchestrationV2TurnItemVisible } from "@exodus/shared/orchestrationV2Timeline";
+
+import { renumberVisibleItems } from "../orchestrationV2Projection.ts";
 
 export type ThreadHistoryMeta = {
   readonly historyCursor: string | null;
@@ -23,6 +25,14 @@ export const EMPTY_THREAD_HISTORY_META: ThreadHistoryMeta = {
   latestLocalTurnOrdinal: null,
 };
 
+export function deferredWorkCursor(
+  projection: OrchestrationV2ThreadProjection | null,
+  anchorId: string,
+): string | null {
+  const anchor = projection?.visibleTurnItems.find((row) => row.sourceItemId === anchorId);
+  return anchor?.item.deferredWork?.cursor ?? null;
+}
+
 export function isActiveHistoryRequestCursor(
   requestCursor: string,
   history: { readonly historyCursor: string | null },
@@ -41,13 +51,7 @@ export function clearActiveHistoryLoading(
 }
 
 function projectedItemKey(row: OrchestrationV2ProjectedTurnItem): string {
-  return `${row.sourceThreadId}:${row.sourceItemId}`;
-}
-
-function renumberVisible(
-  rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
-): OrchestrationV2ProjectedTurnItem[] {
-  return rows.map((row, position) => (row.position === position ? row : { ...row, position }));
+  return JSON.stringify([row.sourceThreadId, row.sourceItemId]);
 }
 
 // A page is a contiguous history range, so current rows before its first
@@ -200,34 +204,19 @@ export function mergeOlderHistoryIntoProjection(
   return {
     ...projection,
     turnItems: [...turnItemById.values()],
-    visibleTurnItems: renumberVisible(visible),
+    visibleTurnItems: renumberVisibleItems(visible),
   };
 }
 
-/** Adds the records of older subagents; a record already held is newer and stays. */
-export function mergeOlderSubagentsIntoProjection(
+/** Merge rows and their subagents together. A live record always wins over history. */
+export function mergeThreadHistoryPage(
   projection: OrchestrationV2ThreadProjection,
-  olderSubagents: ReadonlyArray<OrchestrationV2Subagent> | undefined,
+  page: Pick<OrchestrationV2ThreadHistoryPage, "items" | "subagents">,
+  work?: { readonly anchorId: string; readonly nextCursor: string | null },
 ): OrchestrationV2ThreadProjection {
-  const held = new Set(projection.subagents.map((agent) => agent.id));
-  const added = olderSubagents?.filter((agent) => !held.has(agent.id)) ?? [];
-  if (added.length === 0) return projection;
-  return { ...projection, subagents: [...added, ...projection.subagents] };
-}
-
-export function applyHistoryPageMeta(
-  current: ThreadHistoryMeta,
-  page: {
-    readonly nextCursor: string | null;
-    readonly hasMoreHistory: boolean;
-  },
-): ThreadHistoryMeta {
-  return {
-    historyCursor: page.nextCursor,
-    hasMoreHistory: page.hasMoreHistory,
-    loading: false,
-    error: null,
-    expanded: true,
-    latestLocalTurnOrdinal: current.latestLocalTurnOrdinal,
-  };
+  const merged = mergeOlderHistoryIntoProjection(projection, page.items, work);
+  if (!page.subagents?.length) return merged;
+  const held = new Set(merged.subagents.map((agent) => agent.id));
+  const added = page.subagents.filter((agent) => !held.has(agent.id));
+  return added.length === 0 ? merged : { ...merged, subagents: [...added, ...merged.subagents] };
 }

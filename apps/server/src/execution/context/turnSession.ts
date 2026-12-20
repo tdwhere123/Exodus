@@ -273,6 +273,5 @@ export const bindExodusTurnSession = (
   return {
     ...session,
     startTurn: wrap(session.startTurn),
-    ...(session.compactThread === undefined ? {} : { compactThread: wrap(session.compactThread) }),
   };
 };

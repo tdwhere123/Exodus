@@ -1,4 +1,5 @@
 import type {
+  OrchestrationV2ThreadDetailSnapshot,
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
@@ -8,8 +9,8 @@ import * as Stream from "effect/Stream";
 
 import { applyOrchestrationV2ProjectionEvent } from "./engine/projection/orchestrationV2Projection.ts";
 import {
-  mergeOlderHistoryIntoProjection,
-  mergeOlderSubagentsIntoProjection,
+  deferredWorkCursor,
+  mergeThreadHistoryPage,
 } from "./engine/projection/thread/threadHistoryMerge.ts";
 
 /**
@@ -33,6 +34,26 @@ export const initialThreadStreamState: ThreadStreamState = {
   historyCursor: null,
 };
 
+/** Resume a local window or install the window from a linked thread snapshot. */
+export function threadStreamWindow(
+  projection: OrchestrationV2ThreadProjection | null,
+  sequence: number,
+  history: Pick<
+    OrchestrationV2ThreadDetailSnapshot,
+    "hasMoreHistory" | "historyCursor" | "latestLocalTurnOrdinal"
+  >,
+): ThreadStreamState {
+  return {
+    projection,
+    sequence,
+    partial:
+      history.hasMoreHistory === true || (history.historyCursor ?? null) !== null
+        ? { latestLocalTurnOrdinal: history.latestLocalTurnOrdinal ?? null }
+        : null,
+    historyCursor: history.hasMoreHistory === true ? (history.historyCursor ?? null) : null,
+  };
+}
+
 /**
  * Applies the owner's thread stream the way the owner's client does (see EnvironmentThreadState):
  * a snapshot replaces the thread, and later events pass through the same projection reducer, once
@@ -43,15 +64,7 @@ export function applyThreadStreamItem(
   item: OrchestrationV2ThreadStreamItem,
 ): ThreadStreamState {
   if (item.kind === "snapshot") {
-    return {
-      projection: boundedSnapshotProjection(item),
-      sequence: item.snapshotSequence,
-      partial:
-        item.hasMoreHistory === true || (item.historyCursor ?? null) !== null
-          ? { latestLocalTurnOrdinal: item.latestLocalTurnOrdinal ?? null }
-          : null,
-      historyCursor: item.hasMoreHistory === true ? (item.historyCursor ?? null) : null,
-    };
+    return threadStreamWindow(boundedSnapshotProjection(item), item.snapshotSequence, item);
   }
   if (item.kind === "synchronized" || item.sequence <= state.sequence) return state;
   if (item.kind === "unknown-event") return { ...state, sequence: item.sequence };
@@ -96,9 +109,26 @@ export function applyThreadHistoryPage(
   state: ThreadStreamState,
   cursor: string,
   page: OrchestrationV2ThreadHistoryPage,
+  view?: "conversation" | { readonly anchorId: string },
 ): ThreadStreamState {
-  // A snapshot since the request replaced the thread and its cursor.
-  if (state.historyCursor !== cursor) return state;
+  // Work has a separate cursor on its anchor. Neither work nor a conversation
+  // preview consumes the timeline cursor.
+  if (state.projection === null) return state;
+  const work = typeof view === "object" ? view : undefined;
+  const currentCursor = work
+    ? deferredWorkCursor(state.projection, work.anchorId)
+    : state.historyCursor;
+  if (currentCursor !== cursor) return state;
+  if (view !== undefined) {
+    return {
+      ...state,
+      projection: mergeThreadHistoryPage(
+        state.projection,
+        page,
+        work && { anchorId: work.anchorId, nextCursor: page.nextCursor },
+      ),
+    };
+  }
   return prependThreadHistory(state, page, page.hasMoreHistory ? page.nextCursor : null);
 }
 
@@ -111,10 +141,7 @@ export function prependThreadHistory(
   if (state.projection === null) return state;
   return {
     ...state,
-    projection: mergeOlderSubagentsIntoProjection(
-      mergeOlderHistoryIntoProjection(state.projection, history.items),
-      history.subagents,
-    ),
+    projection: mergeThreadHistoryPage(state.projection, history),
     historyCursor: nextCursor,
     partial: nextCursor === null ? null : state.partial,
   };

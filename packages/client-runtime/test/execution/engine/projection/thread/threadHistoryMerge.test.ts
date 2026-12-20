@@ -5,10 +5,16 @@ import type {
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 
+import {
+  applyThreadHistoryPage,
+  applyThreadStreamItem,
+  initialThreadStreamState,
+  threadStreamWindow,
+} from "../../../../../src/execution/threadStream.ts";
 import { v2Projection, v2ThreadId } from "../../../../testkit/orchestrationV2TestFixtures.ts";
 import {
   mergeOlderHistoryIntoProjection,
-  mergeOlderSubagentsIntoProjection,
+  mergeThreadHistoryPage,
 } from "../../../../../src/execution/engine/projection/thread/threadHistoryMerge.ts";
 import { applyOrchestrationV2ProjectionEvent } from "../../../../../src/execution/engine/projection/orchestrationV2Projection.ts";
 import { derivePendingThreadRequests } from "../../../../../src/execution/engine/runtime/threadRequests.ts";
@@ -82,10 +88,23 @@ describe("threadHistoryMerge", () => {
         entry.item.id === anchorItem.id ? { ...entry, item: anchorItem } : entry,
       ),
     };
-    const loadedWork = mergeOlderHistoryIntoProjection(deferred, [row(1), row(2), row(3)], {
-      anchorId: anchorItem.id,
-      nextCursor: null,
+    const window = threadStreamWindow(deferred, 4, {
+      historyCursor: "older",
+      hasMoreHistory: true,
+      latestLocalTurnOrdinal: 5,
     });
+    const workPage = {
+      snapshotSequence: 4,
+      items: [row(1), row(2), row(3)],
+      nextCursor: null,
+      hasMoreHistory: false,
+    };
+    const work = { anchorId: anchorItem.id };
+    expect(applyThreadHistoryPage(window, "older", workPage, work)).toBe(window);
+    const filled = applyThreadHistoryPage(window, "work", workPage, work);
+    expect(filled.historyCursor).toBe("older");
+    expect(filled.partial).toBe(window.partial);
+    const loadedWork = filled.projection!;
     expect(loadedWork.visibleTurnItems.map((entry) => entry.sourceItemId)).toEqual([
       "item-1",
       "item-2",
@@ -143,15 +162,18 @@ describe("threadHistoryMerge", () => {
       ({ id, model, status: "completed" }) as unknown as OrchestrationV2Subagent;
     const live = subagent("agent-live", "claude-sonnet-live");
     const projection = { ...v2Projection, subagents: [live] };
-    const merged = mergeOlderSubagentsIntoProjection(projection, [
-      subagent("agent-old", "claude-haiku-4-5-20251001"),
-      subagent("agent-live", "claude-sonnet-stale"),
-    ]);
+    const merged = mergeThreadHistoryPage(projection, {
+      items: [],
+      subagents: [
+        subagent("agent-old", "claude-haiku-4-5-20251001"),
+        subagent("agent-live", "claude-sonnet-stale"),
+      ],
+    });
     expect(merged.subagents.map((agent) => [agent.id, agent.model])).toEqual([
       ["agent-old", "claude-haiku-4-5-20251001"],
       ["agent-live", "claude-sonnet-live"],
     ]);
-    expect(mergeOlderSubagentsIntoProjection(projection, undefined)).toBe(projection);
+    expect(mergeThreadHistoryPage(projection, { items: [] })).toBe(projection);
   });
 
   it("fills inherited activity without confusing identical item IDs from different source threads", () => {
@@ -178,6 +200,56 @@ describe("threadHistoryMerge", () => {
     expect(merged.visibleTurnItems[1]?.item).toBe(preview.item);
     expect(merged.turnItems).toEqual([local.item]);
     expect(mergeOlderHistoryIntoProjection(merged, [inherited(0), inherited(1)])).toBe(merged);
+  });
+
+  it("keeps inherited history distinct from a same-id live item on local and linked streams", () => {
+    const inherited = {
+      ...row(0),
+      visibility: "inherited" as const,
+      sourceThreadId: "parent" as never,
+      item: { ...row(0).item, threadId: "parent" as never },
+    };
+    const snapshot = {
+      kind: "snapshot" as const,
+      snapshotSequence: 4,
+      projection: { ...v2Projection, turnItems: [], visibleTurnItems: [] },
+      historyCursor: "older",
+      hasMoreHistory: true,
+      latestLocalTurnOrdinal: 0,
+    };
+    const local = threadStreamWindow(snapshot.projection, snapshot.snapshotSequence, snapshot);
+    const linked = applyThreadStreamItem(initialThreadStreamState, snapshot);
+    for (const state of [local, linked]) {
+      const page = {
+        snapshotSequence: 4,
+        items: [inherited],
+        hasMoreHistory: false,
+        nextCursor: null,
+      };
+      expect(applyThreadHistoryPage(state, "stale", page)).toBe(state);
+      const preview = applyThreadHistoryPage(state, "older", page, "conversation");
+      expect(preview.historyCursor).toBe("older");
+      expect(preview.partial).toBe(state.partial);
+      const loaded = applyThreadHistoryPage(preview, "older", page);
+      expect(loaded.partial).toBeNull();
+      expect(loaded.historyCursor).toBeNull();
+      const live = applyThreadStreamItem(loaded, {
+        kind: "event",
+        sequence: 5,
+        event: {
+          id: "event-local" as never,
+          type: "turn-item.updated",
+          threadId: v2ThreadId,
+          occurredAt: NOW,
+          payload: row(0).item,
+        },
+      });
+      expect(live.projection?.visibleTurnItems.map((entry) => entry.sourceThreadId)).toEqual([
+        inherited.sourceThreadId,
+        v2ThreadId,
+      ]);
+      expect(live.projection?.turnItems).toEqual([row(0).item]);
+    }
   });
 
   it("retains live rows that arrived after the older page was fetched", () => {

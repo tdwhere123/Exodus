@@ -231,9 +231,6 @@ export interface ProviderAdapterV2SessionRuntime {
     },
     ProviderAdapterV2Error
   >;
-  readonly compactThread?: (
-    input: ProviderAdapterV2TurnInput,
-  ) => Effect.Effect<void, ProviderAdapterV2Error>;
   readonly compactIdle?: CompactIdle;
   readonly steerTurn: (
     input: ProviderAdapterV2SteerInput,

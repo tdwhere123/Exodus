@@ -26,7 +26,11 @@ import * as ConnectionWakeups from "../../../../host/connection/supervisor/wakeu
 import * as Persistence from "../../../../host/connection/storage/persistence.ts";
 import { runCachePersistence } from "../../shell/cache/cachePersistence.ts";
 import * as ManagedRelay from "../../../../host/connection/relay/managedRelay.ts";
-import { applyThreadStreamItem, type ThreadStreamState } from "../../../threadStream.ts";
+import {
+  applyThreadStreamItem,
+  threadStreamWindow,
+  type ThreadStreamState,
+} from "../../../threadStream.ts";
 import { EMPTY_THREAD_HISTORY_META, type ThreadHistoryMeta } from "./threadHistoryMerge.ts";
 import * as ThreadSnapshotLoader from "../threadSnapshotHttp.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
@@ -369,15 +373,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       ] => {
         const { history } = current;
         const projection = Option.getOrNull(current.data);
-        const initial: ThreadStreamState = {
-          projection,
-          sequence: current.sequence,
-          historyCursor: history.historyCursor,
-          partial:
-            history.hasMoreHistory || history.historyCursor !== null
-              ? { latestLocalTurnOrdinal: history.latestLocalTurnOrdinal }
-              : null,
-        };
+        const initial = threadStreamWindow(projection, current.sequence, history);
         const next = fresh.reduce<ThreadStreamState>(applyThreadStreamItem, initial);
         const advanced = { ...current, sequence: next.sequence };
         if (
