@@ -256,16 +256,12 @@ export const ProviderAdapterV2Event = Schema.Union([
     ...RuntimeContentOwner,
     type: Schema.Literal("content.completed"),
   }),
-  // Run-owned cumulative delivery; compatibility rows are materialized only at commit.
   Schema.Struct({
-    ...RuntimeContentOwner,
-    type: Schema.Literal("content.snapshot"),
-    streaming: Schema.Boolean,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("provider_session.updated"),
-    driver: ProviderDriverKind,
-    providerSession: OrchestrationV2ProviderSession,
+    type: Schema.Literal("session.status"),
+    status: OrchestrationV2ProviderSession.fields.status,
+    extensionStatuses: OrchestrationV2ProviderSession.fields.extensionStatuses,
+    updatedAt: OrchestrationV2ProviderSession.fields.updatedAt,
+    lastError: OrchestrationV2ProviderSession.fields.lastError,
   }),
   /** A steer queued stays `pending` until the agent reads it; `cancelled` if dropped unread. */
   Schema.Struct({
@@ -278,6 +274,35 @@ export const ProviderAdapterV2Event = Schema.Union([
   }),
 ]);
 export type ProviderAdapterV2Event = typeof ProviderAdapterV2Event.Type;
+export type RuntimeRunEvent = Exclude<ProviderAdapterV2Event, { type: "session.status" }>;
+
+// Identity and capabilities belong to the opened session, never to an update.
+export function sessionStatusEvent({
+  status,
+  extensionStatuses,
+  updatedAt,
+  lastError,
+}: OrchestrationV2ProviderSession) {
+  return {
+    type: "session.status",
+    status,
+    extensionStatuses,
+    updatedAt,
+    lastError,
+  } as const satisfies ProviderAdapterV2Event;
+}
+
+export function applySessionStatus(
+  session: OrchestrationV2ProviderSession,
+  {
+    status,
+    extensionStatuses,
+    updatedAt,
+    lastError,
+  }: Extract<ProviderAdapterV2Event, { type: "session.status" }>,
+): OrchestrationV2ProviderSession {
+  return { ...session, status, extensionStatuses, updatedAt, lastError };
+}
 
 // Only these tools are interrupted when their provider process exits.
 export const processBoundToolCallTypes: ReadonlyArray<OrchestrationV2TurnItem["type"]> = [

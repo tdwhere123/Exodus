@@ -35,6 +35,14 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ### Execution admission, settlement and delivery
 
+The run accepts text only for its active provider thread, turn and root.
+Paragraph delivery strips the raw delta and full input before handing
+the visible text to storage. Idle flushes recheck ownership. The adapter
+can no longer supply a preassembled content snapshot.
+Session status events carry only mutable fields. The session manager
+retains the identity, working directory and capabilities from open and
+commits each update once, outside the run stream.
+
 Pi content and tool events now enter the run stream in order. The host
 derives nodes, messages and timeline items at commit. Removing the old
 adapter snapshots also retires their scheduling queue, viewer priority and

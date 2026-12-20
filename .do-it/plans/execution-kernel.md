@@ -33,6 +33,11 @@
 
 ## 工作卡
 
+**K6 内容与会话归属（接续 `16a4c78a0`）。** 删除 `content.snapshot` 和 `provider_session.updated` 适配器入口。正文和压缩事件必须属于已接纳且未结束的提供方线程、回合和根节点。段落缓冲在提交前移除未显示的尾段，空闲刷新复核归属。会话管理器只持久化状态、扩展提示、错误和更新时间，既有会话提供身份、目录与能力。删去第二份会话引用和 Run 对会话快照的写入分支。收紧事件路由函数长度豁免。源码 +143/−140，测试 +165/−153。
+
+- 本地 Node 26.13.1 与 pnpm 12.14.0。`pnpm --dir apps/server exec effect-tsgo tsrs --noEmit --pretty false` 通过。`pnpm --dir apps/server exec vp test run --maxWorkers 2 --testTimeout 30000 ProviderSessionManager.test agentRuntimeBridge.test RunExecutionService.test runContentStream.test assistantStreaming.test ProviderEventIngestor.test` 通过 191 项。`VITEST_MAX_WORKERS=2 pnpm check:changed accb1671f --concurrency 1` 通过全部八项检查，54 文件 1,276 项测试通过。
+- `pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 完成 6/6。`pnpm --dir apps/server exec vp test run --maxWorkers 2 piProductionDriver.integration piSteerReturn.integration executionPermit.integration workerCompletionWake.integration --testTimeout 60000` 通过 4 文件 40 项。整包桌面、原生移动和跨机未验。
+
 **K6 适配器快照（接续 `5c184388b`）。** 删除适配器的节点、消息和时间线条目三类输入，保留提交后生成的领域事件。运行服务串行消费 Pi 内容、工具和交互，后台工具状态来自成功提交的条目。删除仅为旧快照排队的 `ProviderCommitBatch`、订阅者优先级计数和写入屏障。命令和 Fork 仍使用共享事务、保存点及提交后发布。源码 +255/−1057，测试 +506/−2003。
 
 - 扩大到 `accb1671f` 之后的关联测试时，首轮 1,138 项中 5 项失败。会话未挂接、确认没有调用提供方时允许原队列重试。调用结果未知仍保留待对账。重启用例改以实际动态工具模拟丢失的后台工作。精简说明后工具目录由 68,573 字节降至 68,528 字节，低于原上限 68,543。未用付费模型评估措辞。

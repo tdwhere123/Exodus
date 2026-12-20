@@ -44,7 +44,6 @@ interface BridgeTurnOpsCtx {
 }
 
 const finishStoppedRuntime = Effect.fn("AgentRuntimeBridge.finishStoppedRuntime")(function* (
-  driver: ProviderDriverKind,
   state: BridgeMutableState,
   emit: EmitEvent,
   runtime: NonNullable<BridgeMutableState["currentRuntime"]>,
@@ -57,7 +56,7 @@ const finishStoppedRuntime = Effect.fn("AgentRuntimeBridge.finishStoppedRuntime"
   )
     return;
   const ts = yield* DateTime.now;
-  yield* publishSessionStatus(driver, state, emit, (current) => ({
+  yield* publishSessionStatus(state, emit, (current) => ({
     ...current,
     extensionStatuses: [],
     status: "stopped",
@@ -152,7 +151,7 @@ const makeStartTurnOp = ({ driver, idAllocator, emit, state }: BridgeTurnOpsCtx)
       }),
       Effect.onError(() => {
         runtime.owner.release(turn);
-        return finishStoppedRuntime(driver, state, emit, runtime);
+        return finishStoppedRuntime(state, emit, runtime);
       }),
       Effect.mapError(
         (cause) =>
@@ -231,7 +230,7 @@ const makeSteerAndInterruptOps = ({ driver, emit, state }: BridgeTurnOpsCtx) => 
         reason: i.requestRuntimeRestart ? "shutdown" : "interrupt",
         ...(i.interruptCommandId ? { commandId: i.interruptCommandId } : {}),
       });
-      yield* finishStoppedRuntime(driver, state, emit, runtime);
+      yield* finishStoppedRuntime(state, emit, runtime);
       return res && res.status === "cleared"
         ? ({
             status: "cleared",

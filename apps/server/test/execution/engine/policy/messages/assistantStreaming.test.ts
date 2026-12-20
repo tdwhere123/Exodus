@@ -6,15 +6,16 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { ProviderAdapterV2Event } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
+import type { RuntimeRunEvent } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
 import * as DateTime from "effect/DateTime";
 import { assert, describe, expect, it, vi } from "vite-plus/test";
 import {
+  type DeliveredRuntimeEvent,
   makeAssistantStreamingFilter,
   splitBufferedAssistantText,
 } from "../../../../../src/execution/engine/policy/messages/assistantStreaming.ts";
 
-describe("V2 assistant streaming", () => {
+describe("Run assistant streaming", () => {
   it("keeps code fences intact", () => {
     expect(splitBufferedAssistantText("Intro\n\n```ts\nx()\n\n")).toEqual({
       ready: "Intro\n\n",
@@ -67,22 +68,24 @@ const content = (id: string, text: string) =>
     startedAt: createdAt,
     timestamp: createdAt,
   }) as const;
-const snapshot = (id: string, text: string, streaming: boolean) =>
-  ({ ...content(id, text), type: "content.snapshot", streaming }) satisfies ProviderAdapterV2Event;
-const shown = (event: ProviderAdapterV2Event | null) =>
-  event?.type === "content.snapshot" ? event.text : null;
+const contentEvent = (id: string, text: string, streaming: boolean): RuntimeRunEvent =>
+  streaming
+    ? { ...content(id, text), type: "content.delta", delta: text }
+    : { ...content(id, text), type: "content.completed" };
+const shown = (event: DeliveredRuntimeEvent | null) =>
+  event && "publishedText" in event ? event.publishedText : null;
 
 it("completing one content block leaves the other block due for idle delivery", () => {
   const filter = makeAssistantStreamingFilter("paragraph", 800);
   const first = content("turn", "draft");
+  const { text: _draft, ...owner } = first;
   const second = { ...content("turn", "next"), contentIndex: 1, ordinal: 2 };
   assert.isNull(filter.filter({ ...first, type: "content.delta", delta: "draft" }, 0));
   assert.isNull(filter.filter({ ...second, type: "content.delta", delta: "next" }, 10));
   assert.deepEqual(filter.filter({ ...first, type: "content.completed", text: "done" }, 800), {
-    ...first,
-    type: "content.snapshot",
-    text: "done",
-    streaming: false,
+    ...owner,
+    type: "content.completed",
+    publishedText: "done",
   });
   assert.deepEqual(filter.takeIdleFlushes(810).map(shown), ["next"]);
 });
@@ -219,10 +222,10 @@ it.each<{ readonly name: string; readonly mode?: "turn"; readonly steps: Readonl
     else if ("idle" in step)
       assert.deepEqual(filter.takeIdleFlushes(step.idle).map(shown), [...step.shows]);
     else if ("final" in step)
-      assert.equal(shown(filter.filter(snapshot("m", step.final, false), step.at)), step.final);
+      assert.equal(shown(filter.filter(contentEvent("m", step.final, false), step.at)), step.final);
     else
       assert.equal(
-        shown(filter.filter(snapshot("id" in step ? step.id : "m", step.text, true), step.at)),
+        shown(filter.filter(contentEvent("id" in step ? step.id : "m", step.text, true), step.at)),
         step.shows,
       );
   }
@@ -236,7 +239,7 @@ it("scans each streamed line once while a long code fence is still open", () => 
   try {
     for (let line = 0; line < lineCount; line++) {
       text += `const value${line} = ${line};\n`;
-      filter.filter(snapshot("m", text, true), line * 400);
+      filter.filter(contentEvent("m", text, true), line * 400);
     }
     const newlineSearches = indexOf.mock.calls.filter(([search]) => search === "\n").length;
     expect(newlineSearches).toBeLessThan(lineCount * 4);
@@ -244,5 +247,5 @@ it("scans each streamed line once while a long code fence is still open", () => 
     indexOf.mockRestore();
   }
   text += "```\n";
-  assert.equal(shown(filter.filter(snapshot("m", text, true), lineCount * 400)), text);
+  assert.equal(shown(filter.filter(contentEvent("m", text, true), lineCount * 400)), text);
 });

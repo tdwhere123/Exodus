@@ -136,12 +136,14 @@ it.effect("routes shared-runtime events only to their owning root run", () =>
   Effect.gen(function* () {
     const now = yield* DateTime.now;
     const first: RunExecutionService.ProviderEventRouteIdentity = {
+      rootNodeId: NodeId.make("node:shared-runtime:first"),
       threadId: ThreadId.make("thread:shared-runtime:first"),
       runId: RunId.make("run:shared-runtime:first"),
       attemptId: RunAttemptId.make("attempt:shared-runtime:first"),
       providerThreadId: ProviderThreadId.make("provider-thread:shared-runtime:first"),
     };
     const second: RunExecutionService.ProviderEventRouteIdentity = {
+      rootNodeId: NodeId.make("node:shared-runtime:second"),
       threadId: ThreadId.make("thread:shared-runtime:second"),
       runId: RunId.make("run:shared-runtime:second"),
       attemptId: RunAttemptId.make("attempt:shared-runtime:second"),
@@ -235,6 +237,13 @@ it.effect("routes shared-runtime events only to their owning root run", () =>
       RunExecutionService.routeProviderEvent(messageEvent, second, secondAfterTurn)[0],
     );
     const settled = RunExecutionService.routeProviderEvent(terminalEvent, first, firstAfterTurn)[1];
+    for (const state of [firstInitial, settled])
+      assert.isFalse(RunExecutionService.routeProviderEvent(messageEvent, first, state)[0]);
+    for (const stale of [
+      { ...messageEvent, providerTurnId: ProviderTurnId.make("other-attempt") },
+      { ...messageEvent, providerThreadId: second.providerThreadId },
+    ])
+      assert.isFalse(RunExecutionService.routeProviderEvent(stale, first, firstAfterTurn)[0]);
     assert.isFalse(RunExecutionService.routeProviderEvent(terminalEvent, first, settled)[0]);
     assert.isFalse(
       RunExecutionService.routeProviderEvent(
@@ -254,6 +263,7 @@ it("does not route a superseded attempt through a reused provider thread", () =>
   const threadId = ThreadId.make("thread:shared-runtime:restart");
   const providerThreadId = ProviderThreadId.make("provider-thread:shared-runtime:restart");
   const oldAttempt: RunExecutionService.ProviderEventRouteIdentity = {
+    rootNodeId: NodeId.make("node:shared-runtime:restart:old"),
     threadId,
     runId: RunId.make("run:shared-runtime:restart"),
     attemptId: RunAttemptId.make("attempt:shared-runtime:restart:old"),
@@ -292,6 +302,7 @@ it("routes only exact same-thread background items inherited from settled runs",
   const currentRunId = RunId.make("run:inherited-background-routing:current");
   const itemId = TurnItemId.make("turn-item:inherited-background-routing");
   const identity: RunExecutionService.ProviderEventRouteIdentity = {
+    rootNodeId: NodeId.make("node:inherited-background-routing:current"),
     threadId,
     runId: currentRunId,
     attemptId: RunAttemptId.make("attempt:inherited-background-routing:current"),
@@ -2463,7 +2474,7 @@ function backgroundTurnItemEvent(
 }
 
 function committedToolEvents(
-  event: ProviderAdapterV2Event,
+  event: ProviderEventIngestor.ProviderEventIngestInput["event"],
 ): ReadonlyArray<OrchestrationV2StoredEvent> {
   if (event.type !== "tool.started" && event.type !== "tool.completed") return [];
   const completed = event.type === "tool.completed";
@@ -2607,7 +2618,9 @@ function runBackgroundItemScenario(
     ids: BackgroundScenarioIds,
   ) => ReadonlyArray<ProviderAdapterV2Event> | Stream.Stream<ProviderAdapterV2Event>,
   options?: {
-    readonly onIngest?: (event: ProviderAdapterV2Event) => Effect.Effect<void>;
+    readonly onIngest?: (
+      event: ProviderEventIngestor.ProviderEventIngestInput["event"],
+    ) => Effect.Effect<void>;
     readonly onReserve?: (itemId: TurnItemId) => Effect.Effect<void>;
     readonly keepEventStreamOpen?: boolean;
     readonly hasPendingBackgroundWorkForThread?: (
@@ -2809,14 +2822,14 @@ it.effect.each([
           ? Deferred.succeed(blockerStarted, undefined).pipe(
               Effect.andThen(Deferred.await(releaseBlocker)),
             )
-          : event.type === "content.snapshot"
+          : "publishedText" in event
             ? Effect.gen(function* () {
                 yield* Ref.update(delivered, (current) => [
                   ...current,
-                  `content.snapshot:${event.streaming ? "streaming" : "final"}:${JSON.stringify(event.text)}`,
+                  `${event.type}:${JSON.stringify(event.publishedText)}`,
                 ]);
                 yield* Deferred.succeed(paragraphDelivered, undefined);
-                if (event.text === "First.\n\nWaiting on the build.\n\n")
+                if (event.publishedText === "First.\n\nWaiting on the build.\n\n")
                   yield* Deferred.succeed(nextParagraphDelivered, undefined);
               })
             : Effect.void,
@@ -2835,10 +2848,7 @@ it.effect.each([
     yield* Deferred.await(paragraphDelivered);
     // The provider keeps its prompt open while a backgrounded command runs.
     yield* TestClock.adjust("2 seconds");
-    assert.strictEqual(
-      yield* lastShown,
-      'content.snapshot:streaming:"First.\\n\\nWaiting on the build"',
-    );
+    assert.strictEqual(yield* lastShown, 'content.delta:"First.\\n\\nWaiting on the build"');
     // The next paragraph's tail still flushes on a later pause.
     yield* Queue.offerAll(
       providerEvents,
@@ -2848,7 +2858,7 @@ it.effect.each([
     yield* TestClock.adjust("1 second");
     assert.strictEqual(
       yield* lastShown,
-      'content.snapshot:streaming:"First.\\n\\nWaiting on the build.\\n\\nRunning"',
+      'content.delta:"First.\\n\\nWaiting on the build.\\n\\nRunning"',
     );
     yield* Queue.offerAll(providerEvents, [
       ...assistantText("First.\n\nWaiting on the build.\n\nRunning tests", true),
@@ -2865,11 +2875,11 @@ it.effect.each([
     // Raw deltas are ordering barriers: they must all reach the Run accumulator.
     // The final completion clears the idle tail even if its wake is already queued.
     assert.deepEqual(yield* Ref.get(delivered), [
-      'content.snapshot:streaming:"First.\\n\\n"',
-      'content.snapshot:streaming:"First.\\n\\nWaiting on the build"',
-      'content.snapshot:streaming:"First.\\n\\nWaiting on the build.\\n\\n"',
-      'content.snapshot:streaming:"First.\\n\\nWaiting on the build.\\n\\nRunning"',
-      'content.snapshot:final:"First.\\n\\nWaiting on the build.\\n\\nRunning tests passed."',
+      'content.delta:"First.\\n\\n"',
+      'content.delta:"First.\\n\\nWaiting on the build"',
+      'content.delta:"First.\\n\\nWaiting on the build.\\n\\n"',
+      'content.delta:"First.\\n\\nWaiting on the build.\\n\\nRunning"',
+      'content.completed:"First.\\n\\nWaiting on the build.\\n\\nRunning tests passed."',
     ]);
   }),
 );
@@ -2904,6 +2914,19 @@ it.effect(
               delta: "Rejected",
               text: "Rejected",
             },
+            {
+              ...content,
+              type: "content.completed",
+              rootNodeId: NodeId.make("previous-root"),
+              text: "Wrong root",
+            },
+            {
+              ...content,
+              type: "content.delta",
+              providerTurnId: ProviderTurnId.make("previous-turn"),
+              delta: "Previous attempt",
+              text: "Previous attempt",
+            },
             { ...content, type: "content.delta", delta: "Held", text: "Held" },
             { ...content, type: "content.delta", delta: " text", text: "Held text" },
             backgroundTurnItemEvent(ids, "command_execution", "completed", 2),
@@ -2919,7 +2942,7 @@ it.effect(
           onIngest: (event) =>
             Effect.sync(() => {
               if (event.type === "tool.completed") order.push("tool");
-              if (event.type === "content.snapshot") order.push(event.text);
+              if ("publishedText" in event) order.push(event.publishedText);
             }),
         },
       );

@@ -28,6 +28,7 @@ import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { runtimeActivityRecords, buildSettledTokenUsage } from "./runtimeActivity.ts";
 import { buildToolTurnItem } from "./runtimeToolItem.ts";
 import type { ProviderAdapterV2Event } from "../policy/runtime/providerRuntimeEvents.ts";
+import type { DeliveredRuntimeEvent } from "../policy/messages/assistantStreaming.ts";
 import { stripUnservedToolOutputImageBytes } from "../policy/messages/toolOutputImageBytes.ts";
 import { boundFileChangeForStorage } from "../history/WireProjection.ts";
 import type { ProjectionStoreV2Error } from "../projection/errors.ts";
@@ -41,7 +42,7 @@ export interface ProviderEventIngestInput {
   readonly runId?: RunId;
   readonly nodeId?: NodeId;
   readonly rawEventId?: RawEventId;
-  readonly event: ProviderAdapterV2Event;
+  readonly event: DeliveredRuntimeEvent;
 }
 
 export function compactUndefined<T extends Record<string, unknown>>(record: T): T {
@@ -305,9 +306,9 @@ const normalizeRuntimeTurnSettled = Effect.fn("ProviderEventIngestor.normalizeRu
 
 export function runtimeContentIdentity(
   idAllocator: IdAllocator.IdAllocatorV2["Service"],
-  event: Extract<
-    ProviderAdapterV2Event,
-    { type: "content.delta" | "content.completed" | "content.snapshot" }
+  event: Pick<
+    Extract<ProviderAdapterV2Event, { type: "content.delta" }>,
+    "driver" | "providerTurnId" | "contentIndex"
   >,
 ) {
   const nativeItemId = `${event.providerTurnId}:content:${event.contentIndex}`;
@@ -322,15 +323,16 @@ export function runtimeContentIdentity(
 
 // Existing message/timeline readers still require these rows. One content delivery commits
 // them together; the session and Run never manufacture V2 message or turn-item snapshots.
-const normalizeContentSnapshot = Effect.fn("ProviderEventIngestor.normalizeContentSnapshot")(
+const normalizeRuntimeContent = Effect.fn("ProviderEventIngestor.normalizeRuntimeContent")(
   function* (
     deps: NormalizationDeps,
     input: ProviderEventIngestInput,
-    event: Extract<ProviderAdapterV2Event, { type: "content.snapshot" }>,
+    event: Extract<DeliveredRuntimeEvent, { type: "content.delta" | "content.completed" }>,
   ) {
     const ids = runtimeContentIdentity(deps.idAllocator, event);
-    const status = event.streaming ? ("running" as const) : ("completed" as const);
-    const completedAt = event.streaming ? null : event.timestamp;
+    const streaming = event.type === "content.delta";
+    const status = streaming ? ("running" as const) : ("completed" as const);
+    const completedAt = streaming ? null : event.timestamp;
     const node = {
       id: ids.nodeId,
       threadId: event.threadId,
@@ -375,9 +377,9 @@ const normalizeContentSnapshot = Effect.fn("ProviderEventIngestor.normalizeConte
           runId: event.runId,
           nodeId: ids.nodeId,
           role: "assistant",
-          text: event.text,
+          text: event.publishedText,
           attachments: [],
-          streaming: event.streaming,
+          streaming,
           createdBy: "agent",
           creationSource: "provider",
           createdAt: event.startedAt,
@@ -404,8 +406,8 @@ const normalizeContentSnapshot = Effect.fn("ProviderEventIngestor.normalizeConte
       startedAt: event.startedAt,
       completedAt,
       updatedAt: event.timestamp,
-      text: event.text,
-      streaming: event.streaming,
+      text: event.publishedText,
+      streaming,
     };
     events.push(
       yield* append(
@@ -535,20 +537,9 @@ export const normalizeProviderEvent = Effect.fnUntraced(function* (
     case "tool.started":
     case "tool.completed":
       return yield* normalizeRuntimeTool(deps, input, event);
-    case "content.snapshot":
-      return yield* normalizeContentSnapshot(deps, input, event);
     case "content.delta":
     case "content.completed":
-      return yield* Effect.die(
-        new Error("Runtime content must pass through its Run before commit"),
-      );
-    case "provider_session.updated":
-      return [
-        yield* deps.makeDomainEvent(input, {
-          type: "provider-session.updated",
-          payload: event.providerSession,
-        }),
-      ];
+      return yield* normalizeRuntimeContent(deps, input, event);
     case "steer.updated":
       return yield* normalizeSteerUpdated(deps, input, event);
     case "turn.settled":

@@ -19,7 +19,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
-import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
@@ -89,7 +88,7 @@ const makeOpenUnderlyingSession = (input: UnderlyingSessionInput) => {
       yield* Fiber.interrupt(previous.forwarder);
       yield* Scope.close(previous.scope, Exit.void);
       const ts = yield* DateTime.now;
-      yield* publishSessionStatus(driver, state, emit, (cur) => ({
+      yield* publishSessionStatus(state, emit, (cur) => ({
         ...cur,
         extensionStatuses: [],
         status: "ready",
@@ -156,7 +155,7 @@ const makeOpenUnderlyingSession = (input: UnderlyingSessionInput) => {
         if (state.currentRuntime?.owner !== owner) return Effect.void;
         return DateTime.now.pipe(
           Effect.flatMap((ts) =>
-            publishSessionStatus(driver, state, emit, (c) => ({
+            publishSessionStatus(state, emit, (c) => ({
               ...c,
               extensionStatuses: [],
               status: "error",
@@ -274,7 +273,6 @@ const createBridgeSessionRuntime = Effect.fn("AgentRuntimeBridge.createSessionRu
     readonly events: Queue.Queue<ProviderAdapterV2Event, ProviderAdapterV2Error | Cause.Done>;
     readonly emit: EmitEvent;
     readonly initialSessionEntity: OrchestrationV2ProviderSession;
-    readonly sessionEntityRef: Ref.Ref<OrchestrationV2ProviderSession>;
     readonly outerScope: Scope.Scope;
     readonly getModelContextWindow?:
       | ProviderAdapterV2SessionRuntime["getModelContextWindow"]
@@ -289,7 +287,6 @@ const createBridgeSessionRuntime = Effect.fn("AgentRuntimeBridge.createSessionRu
       stopRequested: false,
       endEvents: () => Queue.end(events).pipe(Effect.asVoid, Effect.ignore),
       sessionEntity: input.initialSessionEntity,
-      sessionEntityRef: input.sessionEntityRef,
       currentRuntime: null,
     };
     const openUnderlying = makeOpenUnderlyingSession({ ...input, state });
@@ -298,7 +295,7 @@ const createBridgeSessionRuntime = Effect.fn("AgentRuntimeBridge.createSessionRu
       outerScope,
       DateTime.now.pipe(
         Effect.flatMap((ts) =>
-          publishSessionStatus(driver, state, emit, (c) => ({
+          publishSessionStatus(state, emit, (c) => ({
             ...c,
             extensionStatuses: [],
             status: "stopped",
@@ -375,7 +372,6 @@ export const openAgentRuntimeSession = Effect.fn("AgentRuntimeBridge.openSession
       updatedAt: now,
       lastError: null,
     };
-    const sessionEntityRef = yield* Ref.make(initial);
     yield* Effect.addFinalizer(() => Queue.shutdown(events).pipe(Effect.ignore));
     return yield* createBridgeSessionRuntime({
       driver: input.driver,
@@ -386,7 +382,6 @@ export const openAgentRuntimeSession = Effect.fn("AgentRuntimeBridge.openSession
       events,
       emit,
       initialSessionEntity: initial,
-      sessionEntityRef,
       outerScope,
       getModelContextWindow: input.getModelContextWindow,
       normalizeThreadLoadModelSelection: input.normalizeThreadLoadModelSelection,

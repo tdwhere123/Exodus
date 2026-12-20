@@ -718,7 +718,7 @@ layer("ProviderEventIngestorV2", (it) => {
         providerInstanceId: modelSelection.instanceId,
         threadId,
         event: {
-          type: "content.snapshot" as const,
+          type: "content.delta" as const,
           driver: ProviderDriverKind.make("pi"),
           threadId,
           runId: RunId.make("content-node-run"),
@@ -728,8 +728,7 @@ layer("ProviderEventIngestorV2", (it) => {
           contentIndex: 0,
           ordinal: PositiveInt.make(1),
           kind: "text" as const,
-          text: "Partial",
-          streaming: true,
+          publishedText: "Partial",
           startedAt: now,
           timestamp: now,
         },
@@ -1544,6 +1543,7 @@ layer("ProviderEventIngestorV2", (it) => {
         failureItemOrdinal: 2,
       };
       const identity = {
+        rootNodeId: native.rootNodeId,
         threadId: threadEvent.threadId,
         runId: RunId.make("native-failed-run"),
         attemptId: RunAttemptId.make("native-failed-attempt"),
@@ -1553,6 +1553,7 @@ layer("ProviderEventIngestorV2", (it) => {
       assert.isTrue(routeProviderEvent(native, identity, routing)[0]);
       for (const stale of [
         { ...native, attemptId: RunAttemptId.make("earlier-attempt") },
+        { ...native, rootNodeId: NodeId.make("other-root") },
         { ...native, turnId: "other-native-turn" },
         {
           ...native,
@@ -1785,25 +1786,23 @@ layer("ProviderEventIngestorV2", (it) => {
         attachments: [],
       };
       yield* eventSink.write({ events: [threadEvent] });
-      const ingest = (event: ProviderRuntimeEvents.ProviderAdapterV2Event) =>
-        ingestor.ingestNormalized({
-          providerSessionId,
-          providerInstanceId: modelSelection.instanceId,
-          threadId: threadEvent.threadId,
-          event,
-        });
       const projected = projectionStore.getTurnItem({
         threadId: threadEvent.threadId,
         itemId: steer.id,
       });
       const steerUpdated = (status: "pending" | "completed") =>
-        ingest({
-          type: "steer.updated",
-          driver: CODEX_DRIVER,
+        ingestor.ingestNormalized({
+          providerSessionId,
+          providerInstanceId: modelSelection.instanceId,
           threadId: threadEvent.threadId,
-          runId,
-          messageId,
-          status,
+          event: {
+            type: "steer.updated",
+            driver: CODEX_DRIVER,
+            threadId: threadEvent.threadId,
+            runId,
+            messageId,
+            status,
+          },
         });
 
       yield* eventSink.write({
@@ -1963,7 +1962,7 @@ layer("ProviderEventIngestorV2", (it) => {
         providerInstanceId: modelSelection.instanceId,
         threadId: rootEvent.threadId,
         event: {
-          type: "content.snapshot",
+          type: "content.completed",
           driver: ProviderDriverKind.make("pi"),
           threadId: childThreadId,
           runId: RunId.make("child-content-run"),
@@ -1973,8 +1972,7 @@ layer("ProviderEventIngestorV2", (it) => {
           contentIndex: 0,
           ordinal: PositiveInt.make(1),
           kind: "text",
-          text: "Subagent result",
-          streaming: false,
+          publishedText: "Subagent result",
           startedAt: now,
           timestamp: now,
         },
@@ -2092,7 +2090,7 @@ it.effect(
         providerSessionId: ProviderSessionId.make("native-content-session"),
         providerInstanceId: modelSelection.instanceId,
         threadId: thread.threadId,
-        event: { ...owner, type: "content.snapshot" as const, text: "Partial", streaming: true },
+        event: { ...owner, type: "content.delta" as const, publishedText: "Partial" },
       };
       const failed = yield* Effect.exit(ingestor.ingestNormalized(input));
       assert.isTrue(Exit.isFailure(failed));
@@ -2108,7 +2106,7 @@ it.effect(
       const first = yield* projections.getThreadProjection(thread.threadId);
       yield* ingestor.ingestNormalized({
         ...input,
-        event: { ...input.event, text: "Final", streaming: false },
+        event: { ...input.event, type: "content.completed", publishedText: "Final" },
       });
       yield* ingestor.ingestNormalized({
         ...input,
@@ -2117,8 +2115,8 @@ it.effect(
           kind: "reasoning",
           contentIndex: 1,
           ordinal: PositiveInt.make(2),
-          text: "Thought",
-          streaming: false,
+          type: "content.completed",
+          publishedText: "Thought",
         },
       });
       const restored = yield* projections.getThreadProjection(thread.threadId);
@@ -2193,6 +2191,7 @@ it.effect(
         ["node.updated", "turn-item.updated"],
       );
       const identity = {
+        rootNodeId: NodeId.make("native-tool-successor-root"),
         threadId: thread.threadId,
         runId: RunId.make("native-tool-successor"),
         attemptId: RunAttemptId.make("native-tool-successor-attempt"),
@@ -2450,6 +2449,7 @@ it.effect(
         ["pending", "resolved", "pending", "cancelled", "pending", "expired"],
       );
       const identity = {
+        rootNodeId: requested.rootNodeId,
         threadId: thread.threadId,
         runId: requested.runId,
         attemptId: RunAttemptId.make("native-interaction-attempt"),

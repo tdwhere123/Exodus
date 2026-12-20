@@ -180,7 +180,7 @@ const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled"
       timestamp: event.timestamp,
     });
   }
-  yield* publishSessionStatus(driver, state, emit, (cur) => ({
+  yield* publishSessionStatus(state, emit, (cur) => ({
     ...cur,
     status: state.stopRequested ? "stopped" : outcome === "failed" ? "error" : "ready",
     lastError: outcome === "failed" ? (event.errorMessage ?? "Turn failed") : null,
@@ -249,7 +249,7 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
     if (event.turnId !== undefined && !turn) return;
     if (event.type === "interaction.requested" && !event.requiresResponse) {
       if (event.statusKey === undefined) return;
-      return yield* publishSessionStatus(driver, state, emit, (cur) => {
+      return yield* publishSessionStatus(state, emit, (cur) => {
         const nextList = applyBridgeExtensionStatus(
           cur.extensionStatuses ?? [],
           event.statusKey!,

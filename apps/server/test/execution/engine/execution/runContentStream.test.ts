@@ -10,7 +10,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import { makeAssistantStreamingFilter } from "../../../../src/execution/engine/policy/messages/assistantStreaming.ts";
-import type { ProviderAdapterV2Event } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
+import type { RuntimeRunEvent } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
 
 const owner = {
   driver: ProviderDriverKind.make("pi"),
@@ -25,7 +25,7 @@ const owner = {
   timestamp: DateTime.makeUnsafe(0),
   startedAt: DateTime.makeUnsafe(0),
 };
-const delta = (text: string, prefix = ""): ProviderAdapterV2Event => ({
+const delta = (text: string, prefix = ""): RuntimeRunEvent => ({
   ...owner,
   type: "content.delta",
   delta: text,
@@ -35,22 +35,23 @@ const delta = (text: string, prefix = ""): ProviderAdapterV2Event => ({
 it("throttles paragraphs and delivers the complete idle tail", () => {
   const content = makeAssistantStreamingFilter("paragraph");
   assert.isNull(content.filter(delta("First"), 0));
-  assert.deepInclude(content.filter(delta(".\n\nTail", "First"), 1), {
-    type: "content.snapshot",
-    text: "First.\n\n",
+  assert.deepEqual(content.filter(delta(".\n\nTail", "First"), 1), {
+    ...owner,
+    type: "content.delta",
+    publishedText: "First.\n\n",
   });
   assert.isNull(content.filter(delta(" continues", "First.\n\nTail"), 2));
   assert.isEmpty(content.takeIdleFlushes(801));
   assert.deepInclude(content.takeIdleFlushes(802)[0], {
-    text: "First.\n\nTail continues",
-    streaming: true,
+    publishedText: "First.\n\nTail continues",
+    type: "content.delta",
   });
   assert.isNull(content.nextIdleFlushAt());
   assert.deepInclude(
     content.filter({ ...owner, type: "content.completed", text: "Revised final" }, 900),
     {
-      text: "Revised final",
-      streaming: false,
+      publishedText: "Revised final",
+      type: "content.completed",
     },
   );
   assert.isEmpty(content.takeIdleFlushes(2000));
@@ -73,8 +74,8 @@ it("buffers reasoning until completion in turn mode and isolates the next turn's
     ),
     {
       kind: "reasoning",
-      text: "Thought",
-      streaming: false,
+      publishedText: "Thought",
+      type: "content.completed",
     },
   );
   const next = { ...owner, providerTurnId: ProviderTurnId.make("next") };
@@ -85,7 +86,7 @@ it("buffers reasoning until completion in turn mode and isolates the next turn's
     content.filter({ ...next, type: "content.completed", text: "New final" }, 2003),
     {
       providerTurnId: next.providerTurnId,
-      text: "New final",
+      publishedText: "New final",
     },
   );
 });
@@ -106,10 +107,10 @@ it("keeps fenced code together and delivers reasoning and text independently", (
       },
       1,
     ),
-    { text: "Reason.\n\n" },
+    { publishedText: "Reason.\n\n" },
   );
   assert.deepInclude(content.filter(delta("```\nTail", "```ts\nconst x = 1;\n\n"), 2), {
-    text: "```ts\nconst x = 1;\n\n```\n",
+    publishedText: "```ts\nconst x = 1;\n\n```\n",
   });
   assert.lengthOf(content.takeIdleFlushes(802), 2);
 });
@@ -117,12 +118,12 @@ it("keeps fenced code together and delivers reasoning and text independently", (
 it("keeps a child's pre-handoff prefix when its new Run flushes before interruption", () => {
   const first = makeAssistantStreamingFilter("paragraph");
   first.filter(delta("First"), 0);
-  assert.deepInclude(first.takeIdleFlushes(800)[0], { text: "First" });
+  assert.deepInclude(first.takeIdleFlushes(800)[0], { publishedText: "First" });
   const successor = makeAssistantStreamingFilter("paragraph");
   assert.isNull(successor.filter(delta(" second", "First"), 900));
   assert.deepInclude(successor.takeIdleFlushes(1700)[0], {
-    text: "First second",
-    streaming: true,
+    publishedText: "First second",
+    type: "content.delta",
     startedAt: owner.startedAt,
   });
 });

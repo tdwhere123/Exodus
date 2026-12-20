@@ -9,7 +9,6 @@ import type {
 import type {
   NodeId,
   ProviderTurnId,
-  ProviderDriverKind,
   RunAttemptId,
   RunId,
   ThreadId,
@@ -19,7 +18,6 @@ import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import type * as Fiber from "effect/Fiber";
-import * as Ref from "effect/Ref";
 import type * as Scope from "effect/Scope";
 
 import type {
@@ -28,7 +26,10 @@ import type {
   AgentRuntimeSessionError,
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import type { RuntimeTurnOwner } from "../../../binding/RuntimeTurnOwner.ts";
-import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
+import {
+  sessionStatusEvent,
+  type ProviderAdapterV2Event,
+} from "../../policy/runtime/providerRuntimeEvents.ts";
 
 export interface TrackedTool {
   readonly parentToolCallId?: string | undefined;
@@ -80,7 +81,6 @@ export interface BridgeMutableState {
   stopRequested: boolean;
   readonly endEvents?: (() => Effect.Effect<void>) | undefined;
   sessionEntity: OrchestrationV2ProviderSession;
-  readonly sessionEntityRef: Ref.Ref<OrchestrationV2ProviderSession>;
   currentRuntime: {
     readonly owner: TurnOwner;
     session: AgentRuntimeSession;
@@ -94,19 +94,14 @@ export type EmitEvent = (ev: ProviderAdapterV2Event) => Effect.Effect<void>;
 export type TurnOwner = RuntimeTurnOwner<BridgeTurnContext, TrackedRequest>;
 
 export const publishSessionStatus = Effect.fn("AgentRuntimeBridge.publishSessionStatus")(function* (
-  driver: ProviderDriverKind,
   state: BridgeMutableState,
   emit: EmitEvent,
   patch: (cur: OrchestrationV2ProviderSession) => OrchestrationV2ProviderSession,
 ) {
-  const updated = yield* Ref.modify(state.sessionEntityRef, (cur) => {
-    const next = patch(cur);
-    if (Equal.equals(cur, next)) return [null, cur] as const;
-    state.sessionEntity = next;
-    return [next, next] as const;
-  });
-  if (updated !== null)
-    yield* emit({ type: "provider_session.updated", driver, providerSession: updated });
+  const updated = patch(state.sessionEntity);
+  if (Equal.equals(state.sessionEntity, updated)) return;
+  state.sessionEntity = updated;
+  yield* emit(sessionStatusEvent(updated));
 });
 
 export const applyBridgeExtensionStatus = (

@@ -240,14 +240,16 @@ export function finishedCommandOutput(event: ProviderAdapterV2Event) {
   return undefined;
 }
 
-export function sessionScopedArtifactThreadId(event: ProviderAdapterV2Event): ThreadId | undefined {
-  switch (event.type) {
-    case "interaction.requested":
-    case "interaction.resolved":
-      return event.providerTurnId === null ? event.threadId : undefined;
-    default:
-      return undefined;
-  }
+export function isSessionInteraction(
+  event: ProviderAdapterV2Event,
+): event is Extract<
+  ProviderAdapterV2Event,
+  { type: "interaction.requested" | "interaction.resolved" }
+> & { readonly providerTurnId: null } {
+  return (
+    (event.type === "interaction.requested" || event.type === "interaction.resolved") &&
+    event.providerTurnId === null
+  );
 }
 
 export interface PreparedMcpCredential {

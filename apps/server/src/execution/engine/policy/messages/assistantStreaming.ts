@@ -1,5 +1,5 @@
 import type { ResponseStreamingMode } from "@exodus/contracts/host";
-import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
+import type { RuntimeRunEvent } from "../runtime/providerRuntimeEvents.ts";
 
 // List fences can open at any indentation; closers may be at most three spaces deeper.
 // A backtick fence's info string cannot contain a backtick, so "```npm test``` runs" is inline code.
@@ -117,13 +117,17 @@ interface StreamTrack {
   readonly text: string;
   readonly at: number;
   // Latest snapshot whose text has not all been delivered yet.
-  readonly held: ContentSnapshot | null;
+  readonly held: PublishedContent | null;
   readonly dueAt: number;
   readonly scan: AssistantTextScan;
 }
 
-type ContentSnapshot = Extract<ProviderAdapterV2Event, { type: "content.snapshot" }>;
-const contentKey = (event: Pick<ContentSnapshot, "providerTurnId" | "contentIndex">) =>
+type RuntimeContent = Extract<RuntimeRunEvent, { type: "content.delta" | "content.completed" }>;
+// The provider's delta can contain text beyond the current Markdown boundary.
+// Only the Run chooses the cumulative text that may enter the transaction.
+type PublishedContent = Omit<RuntimeContent, "text" | "delta"> & { readonly publishedText: string };
+export type DeliveredRuntimeEvent = Exclude<RuntimeRunEvent, RuntimeContent> | PublishedContent;
+const contentKey = (event: Pick<RuntimeContent, "providerTurnId" | "contentIndex">) =>
   `${event.providerTurnId}:${event.contentIndex}`;
 
 /**
@@ -145,54 +149,48 @@ export function makeAssistantStreamingFilter(
       nextDueAt = value.dueAt;
   };
   return {
-    filter(event: ProviderAdapterV2Event, now: number): ProviderAdapterV2Event | null {
-      if (event.type === "content.delta" || event.type === "content.completed") {
-        event = {
-          ...event,
-          type: "content.snapshot",
-          streaming: event.type === "content.delta",
-        };
-      }
-      if (event.type !== "content.snapshot") return event;
+    filter(event: RuntimeRunEvent, now: number): DeliveredRuntimeEvent | null {
+      if (event.type !== "content.delta" && event.type !== "content.completed") return event;
       const key = contentKey(event);
-      const message = event;
-      if (!message.streaming) {
+      if (event.type === "content.completed") {
         tracks.delete(key);
-        return event;
+        const { text, ...owner } = event;
+        return { ...owner, publishedText: text };
       }
       if (mode === "turn") return null;
+      const { text, delta: _delta, ...owner } = event;
       const previous = tracks.get(key);
       const delivered = previous?.text ?? "";
       const hold = (scan = previous?.scan ?? EMPTY_SCAN) => {
         track(key, {
           text: delivered,
           at: previous?.at ?? Number.NEGATIVE_INFINITY,
-          held: message.text !== delivered ? message : null,
+          held: text !== delivered ? { ...owner, publishedText: text } : null,
           dueAt: now + idleFlushMs,
           scan,
         });
         return null;
       };
       if (previous && now - previous.at < 400) return hold();
-      const scan = advanceScan(previous?.scan ?? EMPTY_SCAN, message.text);
+      const scan = advanceScan(previous?.scan ?? EMPTY_SCAN, text);
       const boundary = readyBoundary(scan);
-      const ready = boundary === -1 ? "" : message.text.slice(0, boundary);
+      const ready = boundary === -1 ? "" : text.slice(0, boundary);
       // An idle delivery may already show more than the next boundary; never shrink it. A
       // provider rewrite or truncation is not a prefix and replaces it.
       if (delivered.startsWith(ready)) return hold(scan);
       track(key, {
         text: ready,
         at: now,
-        held: ready !== message.text ? message : null,
+        held: ready !== text ? { ...owner, publishedText: text } : null,
         dueAt: now + idleFlushMs,
         scan,
       });
-      return { ...message, text: ready };
+      return { ...owner, publishedText: ready };
     },
     nextIdleFlushAt: (): number | null => nextDueAt,
     /** Returns the held snapshots due by `now` and counts them as delivered. */
-    takeIdleFlushes(now: number): ReadonlyArray<ProviderAdapterV2Event> {
-      const due: Array<ProviderAdapterV2Event> = [];
+    takeIdleFlushes(now: number): ReadonlyArray<PublishedContent> {
+      const due: Array<PublishedContent> = [];
       nextDueAt = null;
       for (const [key, current] of tracks) {
         const event = current.held;
@@ -203,7 +201,7 @@ export function makeAssistantStreamingFilter(
         }
         due.push(event);
         tracks.set(key, {
-          text: event.text,
+          text: event.publishedText,
           at: now,
           held: null,
           dueAt: now,

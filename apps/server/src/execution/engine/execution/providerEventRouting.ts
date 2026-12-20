@@ -5,13 +5,15 @@ import {
   type OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
 import type {
+  NodeId,
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import type { ProviderAdapterV2Event } from "../policy/runtime/providerRuntimeEvents.ts";
+import type { RuntimeRunEvent } from "../policy/runtime/providerRuntimeEvents.ts";
+import type { DeliveredRuntimeEvent } from "../policy/messages/assistantStreaming.ts";
 
 export interface ProviderEventRoutingState {
   readonly rootTurnEnded: boolean;
@@ -20,6 +22,7 @@ export interface ProviderEventRoutingState {
 }
 
 export interface ProviderEventRouteIdentity {
+  readonly rootNodeId: NodeId;
   readonly threadId: ThreadId;
   readonly runId: OrchestrationV2Run["id"];
   readonly attemptId: RunAttemptId;
@@ -85,10 +88,10 @@ export function makeProviderEventRoutingState(input: {
 
 function runEventOwnership(input: ProviderEventRouteIdentity, state: ProviderEventRoutingState) {
   const ownsRun = (runId: string | null): boolean => runId === input.runId;
-  const ownsInteraction = (
-    event: Extract<
-      ProviderAdapterV2Event,
-      { type: "interaction.requested" | "interaction.resolved" }
+  const ownsTurn = (
+    event: Pick<
+      Extract<RuntimeRunEvent, { type: "interaction.requested" }>,
+      "threadId" | "runId" | "providerTurnId" | "providerThreadId"
     >,
   ) =>
     event.threadId === input.threadId &&
@@ -96,15 +99,15 @@ function runEventOwnership(input: ProviderEventRouteIdentity, state: ProviderEve
     event.providerTurnId !== null &&
     event.providerTurnId === state.rootProviderTurnId &&
     event.providerThreadId === input.providerThreadId;
-  return { ownsRun, ownsInteraction };
+  return { ownsRun, ownsTurn };
 }
 
 export function routeProviderEvent(
-  event: ProviderAdapterV2Event,
+  event: RuntimeRunEvent | DeliveredRuntimeEvent,
   input: ProviderEventRouteIdentity,
   state: ProviderEventRoutingState,
 ): readonly [boolean, ProviderEventRoutingState] {
-  const { ownsRun, ownsInteraction } = runEventOwnership(input, state);
+  const { ownsRun, ownsTurn } = runEventOwnership(input, state);
   switch (event.type) {
     case "turn.started":
     case "turn.admitted": {
@@ -112,6 +115,7 @@ export function routeProviderEvent(
         event.threadId === input.threadId &&
         event.runId === input.runId &&
         event.attemptId === input.attemptId &&
+        event.rootNodeId === input.rootNodeId &&
         event.providerThreadId === input.providerThreadId &&
         event.turnId === event.providerTurnId &&
         !state.rootTurnEnded &&
@@ -122,8 +126,6 @@ export function routeProviderEvent(
         return [state.rootProviderTurnId === event.providerTurnId, state];
       return [true, { ...state, rootProviderTurnId: event.providerTurnId }];
     }
-    case "provider_session.updated":
-      return [false, state];
     case "tool.started":
     case "tool.completed": {
       if (event.threadId === input.threadId && ownsRun(event.runId)) return [true, state];
@@ -139,19 +141,22 @@ export function routeProviderEvent(
     }
     case "interaction.requested":
     case "interaction.resolved":
-      return [ownsInteraction(event), state];
-    case "compaction.started":
-    case "compaction.completed":
+      return [ownsTurn(event), state];
     case "content.delta":
     case "content.completed":
-    case "content.snapshot":
-      return [event.threadId === input.threadId && ownsRun(event.runId), state];
+    case "compaction.started":
+    case "compaction.completed":
+      return [
+        !state.rootTurnEnded && event.rootNodeId === input.rootNodeId && ownsTurn(event),
+        state,
+      ];
     case "steer.updated":
       return [ownsRun(event.runId), state];
     case "turn.settled":
       return !state.rootTurnEnded &&
         (event.origin === "host" ||
           (event.attemptId === input.attemptId &&
+            event.rootNodeId === input.rootNodeId &&
             event.providerThread.id === input.providerThreadId &&
             event.providerThread.appThreadId === input.threadId &&
             event.turnId === event.providerTurnId)) &&

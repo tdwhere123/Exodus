@@ -7,7 +7,8 @@ import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
-import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
+import type { RuntimeRunEvent } from "../../policy/runtime/providerRuntimeEvents.ts";
+import type { DeliveredRuntimeEvent } from "../../policy/messages/assistantStreaming.ts";
 import { runtimeContentIdentity } from "../../commit/providerEventNormalization.ts";
 import { routeProviderEvent } from "../providerEventRouting.ts";
 import type { captureRunExecutionDependencies } from "./runExecutionDependencies.ts";
@@ -63,24 +64,14 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
   // as a dev server keep this consumer alive afterwards and must not pin preview focus.
   const endPreviewActivity = yield* previewAgentActivity.begin(input.run.threadId);
   // Per-event routing and lifecycle bookkeeping share the run's tracing boundary.
-  const routeEvent = Effect.fnUntraced(function* (event: ProviderAdapterV2Event) {
+  const routeEvent = Effect.fnUntraced(function* (event: RuntimeRunEvent) {
     const previous = yield* Ref.get(eventRouting);
     const [accepted, routing] = routeProviderEvent(event, routeIdentity, previous);
-    if (
-      (event.type === "turn.admitted" ||
-        event.type === "turn.started" ||
-        (event.type === "turn.settled" && event.origin === "native")) &&
-      event.rootNodeId !== input.rootNode.id
-    )
-      return { event, accepted: false };
-    yield* Ref.set(eventRouting, routing);
+    if (routing !== previous) yield* Ref.set(eventRouting, routing);
     return { event, accepted };
   });
   // Per-event ingestion avoids adding a span for every provider snapshot.
-  const ingestDelivered = Effect.fnUntraced(function* (
-    event: ProviderAdapterV2Event,
-    deliveredEvent: ProviderAdapterV2Event,
-  ) {
+  const ingestDelivered = Effect.fnUntraced(function* (event: DeliveredRuntimeEvent) {
     const isRootProviderThreadUpdate =
       event.type === "turn.settled" &&
       event.origin === "native" &&
@@ -91,7 +82,7 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
       threadId: input.run.threadId,
       runId: input.run.id,
       nodeId: input.rootNode.id,
-      event: deliveredEvent,
+      event,
       ...(isRootProviderThreadUpdate ||
       ((event.type === "interaction.requested" || event.type === "turn.admitted") &&
         event.threadId === input.run.threadId)
@@ -167,7 +158,7 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     for (const event of assistantStreaming.takeIdleFlushes(now)) {
       if (!routeProviderEvent(event, routeIdentity, yield* Ref.get(eventRouting))[0]) continue;
       // A failed write fails ingestion like any provider write.
-      yield* ingestDelivered(event, event);
+      yield* ingestDelivered(event);
     }
     yield* scheduleIdleFlush;
   });
@@ -175,7 +166,7 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     event,
     accepted,
   }: {
-    event: ProviderAdapterV2Event;
+    event: RuntimeRunEvent;
     accepted: boolean;
   }) {
     if (!accepted) return;
@@ -196,7 +187,7 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
       const [stored, ownership] = yield* threadCommands.withLock(
         input.run.threadId,
         Effect.gen(function* () {
-          const count = yield* ingestDelivered(event, deliveredEvent);
+          const count = yield* ingestDelivered(deliveredEvent);
           return [count, yield* Effect.result(shouldStartProviderTurn())] as const;
         }),
       );
@@ -216,7 +207,7 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
           yield* Ref.get(latestProviderThread),
         ).pipe(Effect.forkIn(scope));
     } else if (deliveredEvent) {
-      storedEventCount = yield* ingestDelivered(event, deliveredEvent);
+      storedEventCount = yield* ingestDelivered(deliveredEvent);
     } else {
       const held = heldContentPosition(event, idAllocator);
       if (held && !reservedHeldTurnItemIds.has(held.turnItemId)) {
@@ -248,7 +239,7 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
 });
 
 function heldContentPosition(
-  event: ProviderAdapterV2Event,
+  event: RuntimeRunEvent,
   idAllocator: Parameters<typeof runtimeContentIdentity>[0],
 ) {
   if (event.type === "content.delta") {

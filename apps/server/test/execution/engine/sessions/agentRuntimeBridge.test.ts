@@ -1,6 +1,6 @@
 import {
   finishedCommandOutput,
-  sessionScopedArtifactThreadId,
+  isSessionInteraction,
 } from "../../../../src/execution/engine/sessions/runtime/providerSessionTypes.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { type OrchestrationV2AppThread } from "@exodus/contracts/execution";
@@ -283,7 +283,8 @@ describe("AgentRuntimeBridge", () => {
                   { readonly type: "interaction.requested" }
                 > => e.type === "interaction.requested",
               )!;
-              assert.strictEqual(sessionScopedArtifactThreadId(preReq), threadId);
+              assert.isTrue(isSessionInteraction(preReq));
+              assert.strictEqual(preReq.threadId, threadId);
               yield* runtime.respondToRuntimeRequest({
                 requestId: preReq.runtimeRequestId,
                 decision: "accept",
@@ -656,7 +657,7 @@ describe("AgentRuntimeBridge", () => {
                 ["content.completed", 2],
               ],
             );
-            assert.isUndefined(sessionScopedArtifactThreadId(pending[0]!));
+            assert.isFalse(isSessionInteraction(pending[0]!));
             const response = {
               requestId: pending[0]!.runtimeRequestId,
               decision: "accept",

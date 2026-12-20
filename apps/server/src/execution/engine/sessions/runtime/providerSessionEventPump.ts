@@ -4,7 +4,10 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
-import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
+import {
+  applySessionStatus,
+  type ProviderAdapterV2Event,
+} from "../../policy/runtime/providerRuntimeEvents.ts";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import { observeSessionActivity as observeActivity, sessionKey } from "../IdleCompactionSession.ts";
 import type { LiveSessionEntry } from "../liveSessionEntry.ts";
@@ -12,7 +15,7 @@ import { writeProviderSessionEvents } from "../sessionReleaseReconciliation.ts";
 import {
   eventStreamError,
   finishedCommandOutput,
-  sessionScopedArtifactThreadId,
+  isSessionInteraction,
 } from "./providerSessionTypes.ts";
 import type { captureProviderSessionState } from "./providerSessionState.ts";
 import type { makeSessionSubscribers } from "./sessionSubscribers.ts";
@@ -49,7 +52,7 @@ export const makeProviderSessionEventPump = ({
   )(
     function* (
       entry: LiveSessionEntry,
-      event: Extract<ProviderAdapterV2Event, { readonly type: "provider_session.updated" }>,
+      event: Extract<ProviderAdapterV2Event, { readonly type: "session.status" }>,
     ) {
       const current = (yield* Ref.get(sessions)).get(sessionKey(entry.runtime.providerSessionId));
       if (current?.runtime !== entry.runtime) {
@@ -59,7 +62,7 @@ export const makeProviderSessionEventPump = ({
         runtime: entry.runtime,
         threadIds: current.attachedThreadIds,
         type: "provider-session.updated",
-        payload: event.providerSession,
+        payload: applySessionStatus(entry.runtime.providerSession, event),
       });
     },
     (effect, entry, _event) =>
@@ -84,11 +87,9 @@ export const makeProviderSessionEventPump = ({
         const finished = finishedCommandOutput(event);
         const releaseLiveOutput = finished ? commandOutput.finish(finished) : Effect.void;
         // Metadata can change while idle without extending the runtime's lifetime.
-        const metadataOnly =
-          event.type === "provider_session.updated" &&
-          event.providerSession.status === lastSessionStatus;
-        if (event.type === "provider_session.updated") {
-          lastSessionStatus = event.providerSession.status;
+        const metadataOnly = event.type === "session.status" && event.status === lastSessionStatus;
+        if (event.type === "session.status") {
+          lastSessionStatus = event.status;
           if (lastSessionStatus === "stopped") stoppedByProvider = true;
         }
         return observeActivity(
@@ -100,7 +101,7 @@ export const makeProviderSessionEventPump = ({
               : touchActivity(entry.runtime.providerSessionId, { providerActivity: true }),
         ).pipe(
           Effect.andThen(
-            event.type === "provider_session.updated"
+            event.type === "session.status"
               ? persistProviderSessionUpdate(entry, event)
               : Effect.void,
           ),
@@ -119,8 +120,8 @@ export const makeProviderSessionEventPump = ({
                 });
               }
               // Session interactions can arrive before a run subscribes.
-              const threadId = sessionScopedArtifactThreadId(event);
-              if (threadId !== undefined) {
+              if (isSessionInteraction(event)) {
+                const threadId = event.threadId;
                 yield* Effect.gen(function* () {
                   const current = (yield* Ref.get(sessions)).get(
                     sessionKey(entry.runtime.providerSessionId),

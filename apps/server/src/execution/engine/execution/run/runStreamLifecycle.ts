@@ -47,6 +47,7 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
   const latestProviderThread = yield* Ref.make(input.providerThread);
   const latestRootProviderTurn = yield* Ref.make<OrchestrationV2ProviderTurn | null>(null);
   const routeIdentity: ProviderEventRouteIdentity = {
+    rootNodeId: input.rootNode.id,
     threadId: input.run.threadId,
     runId: input.run.id,
     attemptId: input.attempt.id,

@@ -72,7 +72,11 @@ import {
   ProviderAdapterEventStreamError,
   ProviderAdapterProtocolError,
 } from "../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
-import type { ProviderAdapterV2Event } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
+import {
+  applySessionStatus,
+  sessionStatusEvent,
+  type ProviderAdapterV2Event,
+} from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
 import type { ProviderAdapterV2SessionRuntime } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import type { ProviderRuntimePolicy } from "../../../../src/execution/provider/providerRuntimePolicy.ts";
 import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -506,7 +510,8 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
             : Stream.fromQueue(events).pipe(
                 Stream.tap((event) =>
                   Effect.sync(() => {
-                    if (event.type === "provider_session.updated") session = event.providerSession;
+                    if (event.type === "session.status")
+                      session = applySessionStatus(session, event);
                   }),
                 ),
                 Stream.ensuring(
@@ -1773,20 +1778,28 @@ it.effect(
         const oldQueue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
         assert.isDefined(oldQueue);
         const statuses = [{ key: "watch", text: "Watching 4 files" }];
-        yield* Queue.offer(oldQueue!, {
-          type: "provider_session.updated",
-          driver: CODEX_DRIVER,
-          providerSession: { ...runtime.providerSession, extensionStatuses: statuses },
-        });
-        yield* Effect.all([
+        const opened = runtime.providerSession;
+        const update = sessionStatusEvent({ ...opened, extensionStatuses: statuses });
+        // Even a structurally wider update must not replace the identity opened by the manager.
+        const widerUpdate = {
+          ...update,
+          id: ProviderSessionId.make("different-session"),
+          cwd: "/other",
+        };
+        yield* Queue.offer(oldQueue!, widerUpdate);
+        const observed = yield* Effect.all([
           firstClient.events.pipe(Stream.runHead),
           secondClient.events.pipe(Stream.runHead),
         ]);
-        assert.deepEqual(
-          (yield* projectionStore.getThreadProjection(threadId)).providerSessions.at(-1)
-            ?.extensionStatuses,
-          statuses,
+        assert.isTrue(
+          observed.every((value) => Option.isSome(value) && value.value.type === "session.status"),
         );
+        const projected = (yield* projectionStore.getThreadProjection(
+          threadId,
+        )).providerSessions.at(-1)!;
+        assert.deepEqual(projected.extensionStatuses, statuses);
+        assert.strictEqual(projected.id, opened.id);
+        assert.strictEqual(projected.cwd, opened.cwd);
         const reused = yield* manager.open({
           threadId,
           providerSessionId,
@@ -1827,22 +1840,20 @@ it.effect(
         const replacementClient = yield* replacement.subscribeEvents!;
         const newQueue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
         assert.isDefined(newQueue);
-        yield* Queue.offer(oldQueue!, {
-          type: "provider_session.updated",
-          driver: CODEX_DRIVER,
-          providerSession: {
+        yield* Queue.offer(
+          oldQueue!,
+          sessionStatusEvent({
             ...runtime.providerSession,
             extensionStatuses: [{ key: "stale", text: "Old session" }],
-          },
-        });
-        yield* Queue.offer(newQueue!, {
-          type: "provider_session.updated",
-          driver: CODEX_DRIVER,
-          providerSession: {
+          }),
+        );
+        yield* Queue.offer(
+          newQueue!,
+          sessionStatusEvent({
             ...replacement.providerSession,
             extensionStatuses: [{ key: "new", text: "New session" }],
-          },
-        });
+          }),
+        );
         yield* replacementClient.events.pipe(Stream.runHead);
         assert.deepEqual(
           (yield* projectionStore.getThreadProjection(threadId)).providerSessions.at(-1)
@@ -1899,23 +1910,18 @@ it.effect.each(["session metadata", "session status changes", "provider work"] a
         const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
         assert.isDefined(queue);
         const waitingSession = { ...runtime.providerSession, status: "waiting" as const };
-        yield* Queue.offer(queue!, {
-          type: "provider_session.updated",
-          driver: CODEX_DRIVER,
-          providerSession: waitingSession,
-        });
+        yield* Queue.offer(queue!, sessionStatusEvent(waitingSession));
         yield* Queue.take(observed);
 
         for (const text of ["Watching 1 file", "Watching 2 files"]) {
           yield* TestClock.adjust("300 millis");
-          yield* Queue.offer(queue!, {
-            type: "provider_session.updated",
-            driver: CODEX_DRIVER,
-            providerSession: {
+          yield* Queue.offer(
+            queue!,
+            sessionStatusEvent({
               ...waitingSession,
               extensionStatuses: [{ key: "watch", text }],
-            },
-          });
+            }),
+          );
           yield* Queue.take(observed);
         }
         yield* TestClock.adjust("300 millis");
@@ -1946,15 +1952,11 @@ it.effect.each(["session metadata", "session status changes", "provider work"] a
                 startedAt,
                 timestamp: startedAt,
               }
-            : {
-                type: "provider_session.updated",
-                driver: CODEX_DRIVER,
-                providerSession: {
-                  ...waitingSession,
-                  status: activity === "session status changes" ? "ready" : "waiting",
-                  extensionStatuses: statuses,
-                },
-              },
+            : sessionStatusEvent({
+                ...waitingSession,
+                status: activity === "session status changes" ? "ready" : "waiting",
+                extensionStatuses: statuses,
+              }),
         );
         yield* Queue.take(observed);
         if (activity !== "provider work") {
@@ -2017,11 +2019,7 @@ it.effect("ProviderSessionManagerV2 interrupts event subscriptions on server shu
       const activeSubscription = yield* runtime.subscribeEvents!;
       const adapterQueue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
       assert.isDefined(adapterQueue);
-      yield* Queue.offer(adapterQueue!, {
-        type: "provider_session.updated",
-        driver: CODEX_DRIVER,
-        providerSession: runtime.providerSession,
-      });
+      yield* Queue.offer(adapterQueue!, sessionStatusEvent(runtime.providerSession));
       assert.isTrue(Option.isSome(yield* activeSubscription.events.pipe(Stream.runHead)));
 
       yield* manager.shutdown;
@@ -2080,21 +2078,20 @@ it.effect("ProviderSessionManagerV2 drains subscribers when the provider stops",
         failure: null,
         threadDisposition: "reusable",
       });
-      yield* Queue.offer(adapterQueue!, {
-        type: "provider_session.updated",
-        driver: CODEX_DRIVER,
-        providerSession: {
+      yield* Queue.offer(
+        adapterQueue!,
+        sessionStatusEvent({
           ...runtime.providerSession,
           status: "stopped",
           updatedAt: now,
-        },
-      });
+        }),
+      );
       yield* Queue.end(adapterQueue!);
 
       const events = Array.from(yield* Fiber.join(collected));
       assert.deepEqual(
         events.map((event) => event.type),
-        ["turn.settled", "provider_session.updated"],
+        ["turn.settled", "session.status"],
       );
       assert.equal(yield* Queue.take(unloads), "close");
       assert.isTrue(Option.isNone(yield* manager.get(providerSessionId)));
@@ -3080,11 +3077,7 @@ it.effect.each(["detach", "stream failure", "provider stop", "early close"] as c
           Effect.forkScoped,
         );
         const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId))!;
-        yield* Queue.offer(queue, {
-          type: "provider_session.updated",
-          driver: CODEX_DRIVER,
-          providerSession: runtime.providerSession,
-        });
+        yield* Queue.offer(queue, sessionStatusEvent(runtime.providerSession));
         yield* Deferred.await(consuming);
         assert.deepStrictEqual(yield* rosters, [["dev-server"], ["dev-server"]]);
 
@@ -3094,11 +3087,10 @@ it.effect.each(["detach", "stream failure", "provider stop", "early close"] as c
           yield* manager.detach({ providerSessionId, threadId, detail: "Workspace changed." });
         } else {
           if (release === "provider stop") {
-            yield* Queue.offer(queue, {
-              type: "provider_session.updated",
-              driver: CODEX_DRIVER,
-              providerSession: { ...runtime.providerSession, status: "stopped" },
-            });
+            yield* Queue.offer(
+              queue,
+              sessionStatusEvent({ ...runtime.providerSession, status: "stopped" }),
+            );
           }
           yield* Queue.end(queue);
         }
@@ -4496,20 +4488,14 @@ it.effect.each([
         const secondSubscription = yield* subscribe;
         const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
         assert.isDefined(queue);
-        yield* Queue.offer(queue!, {
-          type: "provider_session.updated",
-          driver: CODEX_DRIVER,
-          providerSession: firstRuntime.providerSession,
-        });
+        yield* Queue.offer(queue!, sessionStatusEvent(firstRuntime.providerSession));
         const received = yield* Effect.all([
           firstSubscription.events.pipe(Stream.runHead),
           secondSubscription.events.pipe(Stream.runHead),
         ]);
         assert.isTrue(received.every(Option.isSome));
         assert.isTrue(
-          received.every(
-            (event) => Option.isSome(event) && event.value.type === "provider_session.updated",
-          ),
+          received.every((event) => Option.isSome(event) && event.value.type === "session.status"),
         );
 
         yield* manager.detach({ providerSessionId, threadId: secondThreadId });
@@ -4805,15 +4791,13 @@ it.effect(
           yield* cached.resume;
           return (yield* Ref.get(state)).resumeCount - before;
         });
-        yield* publish({
-          type: "provider_session.updated",
-          driver: CODEX_DRIVER,
-          providerSession: {
+        yield* publish(
+          sessionStatusEvent({
             ...failed.runtime.providerSession,
             status: "error",
             lastError: "Reusable turn failure",
-          },
-        });
+          }),
+        );
         const afterSessionError = {
           reusableThread: yield* countRawResumes(failed),
           siblingThread: yield* countRawResumes(sibling),
