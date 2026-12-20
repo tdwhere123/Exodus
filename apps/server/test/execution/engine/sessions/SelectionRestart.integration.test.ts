@@ -1,4 +1,3 @@
-import { runtimeToolIdentity } from "../../../../src/execution/engine/commit/runtimeToolItem.ts";
 import { InternalCommandWrites } from "../../../../src/execution/kernel/writeAuthority.ts";
 import { nativeTurn, type NativeTurn } from "../../../testkit/provider/nativeTurn.ts";
 import { liveCommittedEvents } from "../../../testkit/execution/liveDomainEventFixture.ts";
@@ -467,7 +466,6 @@ it.live.each(["turn", "tool"] as const)(
         failedReplacementOpen: false,
       });
       const handoffCallId = `turn-item:workspace-handoff:${mode}:tool`;
-      const { itemId: handoffToolId } = runtimeToolIdentity({ driver, toolCallId: handoffCallId });
       const adapter = makeRestartAdapter(
         state,
         exclusiveCapabilities,
@@ -505,7 +503,8 @@ it.live.each(["turn", "tool"] as const)(
             Stream.map((stored) => stored.event),
             Stream.filter((event) =>
               mode === "tool"
-                ? event.type === "turn-item.updated" && event.payload.id === handoffToolId
+                ? event.type === "turn-item.updated" &&
+                  event.payload.nativeItemRef?.nativeId === handoffCallId
                 : event.type === "provider-turn.updated" && event.payload.status === "running",
             ),
             Stream.take(1),
@@ -605,7 +604,8 @@ it.live.each(["turn", "tool"] as const)(
       if (mode === "tool") {
         // regression: #39410 the handoff's tool call stayed running after its session closed.
         assert.equal(
-          projection.turnItems.find((item) => item.id === handoffToolId)?.status,
+          projection.turnItems.find((item) => item.nativeItemRef?.nativeId === handoffCallId)
+            ?.status,
           "interrupted",
         );
       }

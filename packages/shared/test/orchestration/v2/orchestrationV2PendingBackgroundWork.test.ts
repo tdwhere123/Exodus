@@ -110,7 +110,7 @@ describe("derivePendingBackgroundWork", () => {
         },
       ],
     });
-    expect(tasks).toEqual([{ taskId: "cmd-1", description: "npm test", kind: "command" }]);
+    expect(tasks).toEqual([{ taskId: "item-1", description: "npm test", kind: "command" }]);
   });
 
   it("excludes rolled_back items when the latest run is waiting", () => {
@@ -144,7 +144,7 @@ describe("derivePendingBackgroundWork", () => {
     });
     expect(tasks).toEqual([
       {
-        taskId: "cmd-new",
+        taskId: "item-new",
         description: "still pending",
         kind: "command",
       },
@@ -174,10 +174,25 @@ describe("derivePendingBackgroundWork", () => {
         },
       ],
     });
-    expect(tasks).toEqual([{ taskId: "cmd-1", description: "npm test", kind: "command" }]);
+    expect(tasks).toEqual([{ taskId: "item-1", description: "npm test", kind: "command" }]);
   });
 
-  it("dedupes roster entries against turn items by native task id", () => {
+  it("keeps pending commands with the same native call ID in different turns separate", () => {
+    const tasks = derivePendingBackgroundWork({
+      latestRun: { id: "run-2" as never, ordinal: 2, status: "waiting" },
+      providerThreads: [],
+      turnItems: ["first", "second"].map((id) => ({
+        id,
+        type: "command_execution" as const,
+        status: "running" as const,
+        title: id,
+        nativeItemRef: { nativeId: "shared-call" },
+      })),
+    });
+    expect(tasks.map((task) => task.taskId)).toEqual(["first", "second"]);
+  });
+
+  it("dedupes roster entries against subagents by native task id", () => {
     const tasks = derivePendingBackgroundWork({
       latestRun: { id: "run-1" as never, ordinal: 1, status: "completed" },
       providerThreads: [
@@ -228,7 +243,7 @@ describe("derivePendingBackgroundWork", () => {
       ],
     });
     expect(tasks).toEqual([
-      { taskId: "mon-2", description: "finite monitor", kind: "background_task" },
+      { taskId: "item-2", description: "finite monitor", kind: "background_task" },
     ]);
   });
 
@@ -304,7 +319,7 @@ describe("derivePendingBackgroundWork", () => {
     });
     expect(tasks).toEqual([
       {
-        taskId: "cmd-null",
+        taskId: "item-null-run",
         description: "orphan item",
         kind: "command",
       },
@@ -383,7 +398,7 @@ describe("derivePendingBackgroundWork kinds", () => {
         kind: "subagent",
         childThreadId: "thread:other",
       },
-      { taskId: "cmd", description: "npm test", kind: "command" },
+      { taskId: "item-cmd", description: "npm test", kind: "command" },
     ]);
   });
 

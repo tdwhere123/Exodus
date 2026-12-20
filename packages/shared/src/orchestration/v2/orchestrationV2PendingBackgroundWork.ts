@@ -224,7 +224,9 @@ function pendingTaskFromTurnItem(
   }
 }
 
-function nativeTaskIdFromTurnItem(item: PendingBackgroundWorkTurnItem): string {
+function backgroundTaskId(item: PendingBackgroundWorkTurnItem): string {
+  // A native tool call ID is local to its turn. Only subagents share IDs with the task roster.
+  if (item.type !== "subagent") return item.id;
   const nativeId = item.nativeItemRef?.nativeId;
   if (typeof nativeId === "string" && nativeId.length > 0) {
     return nativeId;
@@ -299,7 +301,7 @@ export function derivePendingBackgroundWork(input: {
   }
 
   for (const item of pendingBackgroundTurnItems(input)) {
-    const taskId = nativeTaskIdFromTurnItem(item);
+    const taskId = backgroundTaskId(item);
     if (byTaskId.has(taskId)) {
       continue;
     }

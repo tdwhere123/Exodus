@@ -9,7 +9,7 @@ import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import type { RuntimeRunEvent } from "../../policy/runtime/providerRuntimeEvents.ts";
 import type { DeliveredRuntimeEvent } from "../../policy/messages/assistantStreaming.ts";
-import { runtimeContentIdentity } from "../../commit/providerEventNormalization.ts";
+import { runtimeContentIdentity } from "../../../provider/runtimeIdentity.ts";
 import { routeProviderEvent } from "../providerEventRouting.ts";
 import type { captureRunExecutionDependencies } from "./runExecutionDependencies.ts";
 import type { initializeRunStream } from "./runStreamLifecycle.ts";

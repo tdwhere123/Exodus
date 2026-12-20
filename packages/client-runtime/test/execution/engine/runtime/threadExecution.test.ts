@@ -33,7 +33,11 @@ import {
   formatSubagentEffort,
   readSelectedEffortValue,
 } from "../../../../src/execution/engine/runtime/threadExecution.ts";
-import { threadRuntimeHasInterruptibleRun } from "../../../../src/execution/engine/runtime/threadRunPresentation.ts";
+import {
+  deriveUsageLimitNoticeRows,
+  withoutUsageLimitNoticeRows,
+  threadRuntimeHasInterruptibleRun,
+} from "../../../../src/execution/engine/runtime/threadRunPresentation.ts";
 
 const now = DateTime.makeUnsafe("2026-07-28T10:00:00.000Z");
 
@@ -146,7 +150,7 @@ describe("thread execution presentation", () => {
     expect(deriveProviderExtensionStatuses(null)).toEqual([]);
   });
 
-  it("derives the current root failure without inheriting errors from children or previous runs", () => {
+  function usageLimitFailure() {
     const failed = { ...run("limited", 1, "failed"), rootNodeId: NodeId.make("root") };
     const item = {
       id: TurnItemId.make("limit-error"),
@@ -171,6 +175,38 @@ describe("thread execution presentation", () => {
         retryable: null,
       },
     };
+    return { failed, item };
+  }
+
+  it("keeps assistant text that quotes a provider limit while hiding the recorded root error", () => {
+    const { failed, item } = usageLimitFailure();
+    const providerTurnId = ProviderTurnId.make("limited-turn");
+    const { failure: _failure, ...base } = item;
+    const reply = {
+      ...base,
+      id: TurnItemId.make("assistant-quote"),
+      type: "assistant_message" as const,
+      messageId: MessageId.make("quote"),
+      providerTurnId,
+      status: "completed" as const,
+      streaming: false,
+      text: "You've hit your 5-hour limit",
+      title: null,
+    };
+    const turnItems = [reply, { ...item, providerTurnId, ordinal: 2 }];
+    const rows = turnItems.map((item, position) => ({
+      item,
+      position,
+      visibility: "local" as const,
+      sourceThreadId: failed.threadId,
+      sourceItemId: item.id,
+    }));
+    const notice = deriveUsageLimitNoticeRows({ ...v2Projection, runs: [failed], turnItems });
+    expect(withoutUsageLimitNoticeRows(rows, notice)).toEqual([rows[0]]);
+  });
+
+  it("derives the current root failure without inheriting errors from children or previous runs", () => {
+    const { failed, item } = usageLimitFailure();
     const projection = { ...v2Projection, runs: [failed], turnItems: [item] };
     expect(deriveThreadRuntime(projection)).toMatchObject({
       lastError: "Plan limit reached",

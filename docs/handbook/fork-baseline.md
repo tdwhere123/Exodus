@@ -33,6 +33,15 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Tool ownership across native turns
+
+Live output, background routing and SQLite use the originating provider turn
+and native call ID to identify a tool and its parent. The provider reference
+retains the raw call ID. A superseded attempt cannot write a tool event into
+its successor, and a known background item can still finish after its root.
+Existing persisted IDs are unchanged. Entries already overwritten by a reused
+call ID are not reconstructed.
+
 ### Run admission and replay order
 
 Direct, deferred, handoff and queued messages reserve their ordinal, run,

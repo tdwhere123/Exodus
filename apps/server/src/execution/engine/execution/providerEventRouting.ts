@@ -1,4 +1,4 @@
-import { runtimeToolIdentity } from "../commit/runtimeToolItem.ts";
+import { runtimeToolIdentity } from "../../provider/runtimeIdentity.ts";
 import { processBoundToolCallTypes } from "../policy/runtime/providerRuntimeEvents.ts";
 import {
   isOrchestrationV2WorkActive,
@@ -125,13 +125,14 @@ export function routeProviderEvent(
     }
     case "tool.started":
     case "tool.completed": {
-      if (event.threadId === input.threadId && ownsRun(event.runId)) return [true, state];
-      const { itemId } = runtimeToolIdentity(event);
-      if (
-        event.threadId !== input.threadId ||
-        state.inheritedBackgroundTurnItems.get(itemId) !== event.runId
-      )
+      if (event.threadId !== input.threadId || event.turnId !== event.providerTurnId)
         return [false, state];
+      // A background tool may outlive its root turn, but a retry of the same
+      // run must never accept the preceding attempt's tool events.
+      if (ownsRun(event.runId))
+        return [ownsTurn(event) && event.rootNodeId === input.rootNodeId, state];
+      const { itemId } = runtimeToolIdentity(event);
+      if (state.inheritedBackgroundTurnItems.get(itemId) !== event.runId) return [false, state];
       if (event.type === "tool.started") return [true, state];
       const inheritedBackgroundTurnItems = new Map(state.inheritedBackgroundTurnItems);
       inheritedBackgroundTurnItems.delete(itemId);

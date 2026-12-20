@@ -29,7 +29,6 @@ export const recordRecoveryTerminalEvents = Effect.fnUntraced(function* ({
   allocateEventId,
   events,
   cancelledBackgroundWork,
-  cancelledBackgroundNativeIds,
   recordCancelledBackgroundWork,
   recordCancelledBackgroundItem,
   unsentResumeRunIds,
@@ -49,7 +48,6 @@ export const recordRecoveryTerminalEvents = Effect.fnUntraced(function* ({
     | "allocateEventId"
     | "events"
     | "cancelledBackgroundWork"
-    | "cancelledBackgroundNativeIds"
     | "recordCancelledBackgroundWork"
     | "recordCancelledBackgroundItem"
   > &
@@ -314,13 +312,7 @@ export const recordRecoveryTerminalEvents = Effect.fnUntraced(function* ({
     }
     if (providerThread.ownerNodeId === null) {
       for (const task of providerThread.pendingBackgroundTasks ?? []) {
-        // A subagent already recorded covers the shells it started.
-        if (
-          cancelledBackgroundNativeIds.has(task.taskId) ||
-          (task.parentTaskId !== undefined && cancelledBackgroundNativeIds.has(task.parentTaskId))
-        )
-          continue;
-        cancelledBackgroundNativeIds.add(task.taskId);
+        // The per-provider-thread merge deduplicates by durable work ID, including parent tasks.
         recordCancelledBackgroundWork(providerThread.id, cancelledRosterTaskWork(task));
       }
     }

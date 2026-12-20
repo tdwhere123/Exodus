@@ -75,10 +75,8 @@ import type {
 import { ProviderMcpCredentialPort } from "@exodus/provider-core/server/ProviderMcpCredentialPort";
 import { McpSessionRegistry } from "../../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import {
-  buildToolTurnItem,
-  runtimeToolIdentity,
-} from "../../../../src/execution/engine/commit/runtimeToolItem.ts";
+import { buildToolTurnItem } from "../../../../src/execution/engine/commit/runtimeToolItem.ts";
+import { runtimeToolIdentity } from "../../../../src/execution/provider/runtimeIdentity.ts";
 import * as ProviderEventIngestor from "../../../../src/execution/engine/commit/ProviderEventIngestor.ts";
 import * as PreviewAgentActivity from "../../../../src/workspace/preview/session/PreviewAgentActivity.ts";
 import * as RunExecutionService from "../../../../src/execution/engine/execution/RunExecutionService.ts";
@@ -315,6 +313,27 @@ it("does not route a superseded attempt through a reused provider thread", () =>
     providerTurnId: null,
   });
   assert.isFalse(RunExecutionService.routeProviderEvent(oldTurnEvent, newAttempt, newState)[0]);
+  const currentTurn = ProviderTurnId.make("provider-turn:shared-runtime:restart:new");
+  const active = { ...newState, rootProviderTurnId: currentTurn };
+  for (const status of ["running", "completed"] as const) {
+    const tool = {
+      ...backgroundTurnItemEvent(backgroundScenarioIds("restart"), "command_execution", status, 1),
+      threadId,
+      runId: newAttempt.runId,
+      rootNodeId: newAttempt.rootNodeId,
+      providerThreadId,
+      turnId: currentTurn,
+      providerTurnId: currentTurn,
+    };
+    assert.isTrue(RunExecutionService.routeProviderEvent(tool, newAttempt, active)[0]);
+    for (const stale of [
+      { ...tool, turnId: oldTurnEvent.turnId, providerTurnId: oldTurnEvent.providerTurnId },
+      { ...tool, turnId: oldTurnEvent.turnId },
+      { ...tool, rootNodeId: NodeId.make("another-root") },
+      { ...tool, providerThreadId: ProviderThreadId.make("another-provider-thread") },
+    ])
+      assert.isFalse(RunExecutionService.routeProviderEvent(stale, newAttempt, active)[0]);
+  }
 });
 
 it("routes only exact same-thread background items inherited from settled runs", () => {
@@ -346,6 +365,14 @@ it("routes only exact same-thread background items inherited from settled runs",
     isError: false,
   };
   for (const event of [inheritedRunning, inheritedTerminal]) {
+    const otherTurn = ProviderTurnId.make("another-provider-turn");
+    assert.isFalse(
+      RunExecutionService.routeProviderEvent(
+        { ...event, turnId: otherTurn, providerTurnId: otherTurn },
+        identity,
+        initial,
+      )[0],
+    );
     assert.isFalse(
       RunExecutionService.routeProviderEvent(
         { ...event, runId: RunId.make("run:inherited-background-routing:unrelated") },
@@ -2449,15 +2476,20 @@ interface BackgroundScenarioIds {
 }
 
 function backgroundScenarioIds(key: string): BackgroundScenarioIds {
+  const rootProviderTurnId = ProviderTurnId.make(`provider-turn:${key}`);
   return {
     threadId: ThreadId.make(`thread:${key}`),
     runId: RunId.make(`run:${key}`),
     attemptId: RunAttemptId.make(`attempt:${key}`),
     providerThreadId: ProviderThreadId.make(`provider-thread:${key}`),
-    rootProviderTurnId: ProviderTurnId.make(`provider-turn:${key}`),
+    rootProviderTurnId,
     rootNodeId: NodeId.make(`node:${key}`),
     toolCallId: key,
-    itemId: runtimeToolIdentity({ driver: ProviderDriverKind.make("pi"), toolCallId: key }).itemId,
+    itemId: runtimeToolIdentity({
+      driver: ProviderDriverKind.make("pi"),
+      providerTurnId: rootProviderTurnId,
+      toolCallId: key,
+    }).itemId,
   };
 }
 

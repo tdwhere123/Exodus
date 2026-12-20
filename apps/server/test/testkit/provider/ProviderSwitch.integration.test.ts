@@ -1,4 +1,3 @@
-import { runtimeToolIdentity } from "../../../src/execution/engine/commit/runtimeToolItem.ts";
 import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthority.ts";
 import { liveCommittedEvents } from "../execution/liveDomainEventFixture.ts";
 import { vi } from "vite-plus/test";
@@ -2420,7 +2419,6 @@ describe("orchestration v2 provider switching", () => {
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
       const started = yield* Deferred.make<void>();
       const toolCallId = `call:${key}`;
-      const { itemId } = runtimeToolIdentity({ driver: PI_DRIVER, toolCallId });
       const scenarioThreadId = ThreadId.make(`thread:${key}`);
       const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
@@ -2473,7 +2471,7 @@ describe("orchestration v2 provider switching", () => {
         const toolCallRunning = yield* awaitEvent(
           (event) =>
             event.type === "turn-item.updated" &&
-            event.payload.id === itemId &&
+            event.payload.nativeItemRef?.nativeId === toolCallId &&
             event.payload.status === "running",
         );
         yield* orchestrator({
@@ -2532,7 +2530,9 @@ describe("orchestration v2 provider switching", () => {
 
         const projection = yield* projectionReads.getThreadProjection(scenarioThreadId);
         assert.equal(projection.runs.at(-1)?.status, "completed");
-        const toolCall = projection.turnItems.find((item) => item.id === itemId);
+        const toolCall = projection.turnItems.find(
+          (item) => item.nativeItemRef?.nativeId === toolCallId,
+        );
         assert.equal(toolCall?.status, "interrupted");
         assert.isNotNull(toolCall?.completedAt);
         assert.deepEqual(

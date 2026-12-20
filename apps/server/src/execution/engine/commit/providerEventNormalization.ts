@@ -24,7 +24,8 @@ import { makeProviderFailureTurnItem } from "@exodus/provider-core/server/failur
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 
 import { runtimeActivityRecords, buildSettledTokenUsage } from "./runtimeActivity.ts";
-import { buildToolTurnItem, runtimeToolIdentity } from "./runtimeToolItem.ts";
+import { runtimeContentIdentity, runtimeToolIdentity } from "../../provider/runtimeIdentity.ts";
+import { buildToolTurnItem } from "./runtimeToolItem.ts";
 import type { RuntimeRunEvent } from "../policy/runtime/providerRuntimeEvents.ts";
 import type { DeliveredRuntimeEvent } from "../policy/messages/assistantStreaming.ts";
 import { stripUnservedToolOutputImageBytes } from "../policy/messages/toolOutputImageBytes.ts";
@@ -300,23 +301,6 @@ const normalizeRuntimeTurnSettled = Effect.fn("ProviderEventIngestor.normalizeRu
   },
 );
 
-export function runtimeContentIdentity(
-  idAllocator: IdAllocator.IdAllocatorV2["Service"],
-  event: Pick<
-    Extract<RuntimeRunEvent, { type: "content.delta" }>,
-    "driver" | "providerTurnId" | "contentIndex"
-  >,
-) {
-  const nativeItemId = `${event.providerTurnId}:content:${event.contentIndex}`;
-  const ref = { driver: event.driver, nativeItemId };
-  return {
-    itemId: idAllocator.derive.turnItemFromProviderItem(ref),
-    nodeId: idAllocator.derive.nodeFromProviderItem(ref),
-    messageId: idAllocator.derive.messageFromProviderItem(ref),
-    nativeItemId,
-  };
-}
-
 // Existing message/timeline readers still require these rows. One content delivery commits
 // them together; the session and Run never manufacture V2 message or turn-item snapshots.
 const normalizeRuntimeContent = Effect.fn("ProviderEventIngestor.normalizeRuntimeContent")(
@@ -436,12 +420,7 @@ const normalizeRuntimeTool = Effect.fn("ProviderEventIngestor.normalizeRuntimeTo
     id: ids.nodeId,
     threadId: event.threadId,
     runId: event.runId,
-    parentNodeId: event.parentToolCallId
-      ? deps.idAllocator.derive.nodeFromProviderItem({
-          driver: event.driver,
-          nativeItemId: event.parentToolCallId,
-        })
-      : event.rootNodeId,
+    parentNodeId: ids.parentNodeId ?? event.rootNodeId,
     rootNodeId: event.rootNodeId,
     kind: "tool_call" as const,
     status,

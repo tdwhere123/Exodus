@@ -2,7 +2,7 @@ import {
   finishedCommandOutput,
   isSessionInteraction,
 } from "../../../../src/execution/engine/sessions/runtime/providerSessionTypes.ts";
-import { runtimeToolIdentity } from "../../../../src/execution/engine/commit/runtimeToolItem.ts";
+import { runtimeToolIdentity } from "../../../../src/execution/provider/runtimeIdentity.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { type OrchestrationV2AppThread } from "@exodus/contracts/execution";
 import {
@@ -964,7 +964,14 @@ describe("AgentRuntimeBridge", () => {
               { ...tool, type: "tool.completed", turnId: b, isError: false, outputText: "second" },
               { type: "turn.settled", turnId: b, timestamp, outcome: "completed" },
             ]);
-            assert.equal((yield* Queue.take(completed)).output, "second");
+            const secondItem = yield* Queue.take(completed);
+            assert.equal(secondItem.output, "second");
+            assert.notEqual(secondItem.id, firstItem.id);
+            assert.deepEqual(writes[1]?.output, {
+              threadId,
+              itemId: secondItem.id,
+              chunk: "second",
+            });
             assert.deepEqual(yield* Queue.take(terminals), {
               turnId: b,
               chunks: ["first", "second"],

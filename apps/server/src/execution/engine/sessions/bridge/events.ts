@@ -15,7 +15,7 @@ import * as Effect from "effect/Effect";
 import type { AgentRuntimeEvent } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import type { LiveCommandOutputSink } from "../../policy/runtime/providerRuntimeTypes.ts";
-import { runtimeToolIdentity } from "../../commit/runtimeToolItem.ts";
+import { runtimeToolIdentity } from "../../../provider/runtimeIdentity.ts";
 import {
   applyBridgeExtensionStatus,
   type BridgeMutableState,
@@ -268,7 +268,8 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
           yield* onCommandOutput(
             {
               threadId: turn.threadId,
-              itemId: runtimeToolIdentity({ ...event, driver }).itemId,
+              itemId: runtimeToolIdentity({ ...event, driver, providerTurnId: turn.providerTurnId })
+                .itemId,
               chunk: event.delta,
             },
             () => state.currentRuntime?.owner === owner && owner.current(event.turnId) === turn,

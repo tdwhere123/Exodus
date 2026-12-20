@@ -96,7 +96,6 @@ export const prepareRecoveryProjection = Effect.fnUntraced(function* ({
     ProviderThreadId,
     Array<OrchestrationV2RestartCancelledBackgroundWork>
   >();
-  const cancelledBackgroundNativeIds = new Set<string>();
   const recordCancelledBackgroundWork = (
     providerThreadId: ProviderThreadId | null | undefined,
     work: OrchestrationV2RestartCancelledBackgroundWork,
@@ -114,9 +113,6 @@ export const prepareRecoveryProjection = Effect.fnUntraced(function* ({
     const work = cancelledTurnItemWork(item);
     if (work === undefined) return;
     recordCancelledBackgroundWork(awaitingId, work);
-    if (item.nativeItemRef?.nativeId != null) {
-      cancelledBackgroundNativeIds.add(item.nativeItemRef.nativeId);
-    }
   };
   return {
     now,
@@ -132,7 +128,6 @@ export const prepareRecoveryProjection = Effect.fnUntraced(function* ({
     allocateEventId,
     events,
     cancelledBackgroundWork,
-    cancelledBackgroundNativeIds,
     recordCancelledBackgroundWork,
     recordCancelledBackgroundItem,
   };

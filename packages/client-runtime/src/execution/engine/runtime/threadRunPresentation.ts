@@ -7,7 +7,6 @@ import {
 } from "@exodus/contracts/execution";
 import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
-import { latestRootProviderFailure } from "@exodus/shared/orchestrationV2ThreadError";
 import { formatDuration } from "@exodus/shared/orchestrationTiming";
 import * as DateTime from "effect/DateTime";
 import { mFallback, msg } from "gt-i18n";
@@ -27,21 +26,10 @@ import {
   presentedLatestRun,
 } from "./threadExecution.ts";
 
-export interface UsageLimitNoticeRows {
-  readonly itemIds: ReadonlySet<ThreadStructureTurnItem["id"]>;
-  /** Hidden only when its text reads as the provider's limit message; see PROVIDER_LIMIT_NOTICE. */
-  readonly providerNoticeItemId: ThreadStructureTurnItem["id"] | null;
-}
+export type UsageLimitNoticeRows = ReadonlySet<ThreadStructureTurnItem["id"]>;
 
-// Claude Code's own limit messages, such as "You've hit your 5-hour limit · resets 7:10am".
-const PROVIDER_LIMIT_NOTICE =
-  /^(?:You[’']ve hit your (?:(?:5-hour|session|weekly|usage) )?limit|You[’']re out of extra usage|Claude AI usage limit reached)(?: · resets (?:[1-9]|1[0-2])(?::[0-5]\d)?(?:am|pm)(?: \([A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*\))?)?\.?$/i;
-
-/**
- * The timeline rows that repeat a usage-limit pause while its recovery notice shows: the run's
- * limit failure, Claude's pause notices, and the provider's own limit message. They return to
- * history once another run executes.
- */
+// The recovery banner replaces only recorded root failures. Even a verbatim
+// quote of a provider notice is still assistant content.
 export function deriveUsageLimitNoticeRows(
   projection: ThreadStructure,
 ): UsageLimitNoticeRows | null {
@@ -50,9 +38,7 @@ export function deriveUsageLimitNoticeRows(
   if (runtime?.status !== "failed" || runtime.lastErrorClass !== "usage_limit" || run === null) {
     return null;
   }
-  const failure = latestRootProviderFailure(run, projection.turnItems);
   const itemIds = new Set<ThreadStructureTurnItem["id"]>();
-  let failedProviderTurnId: ThreadStructureTurnItem["providerTurnId"] = null;
   for (const item of projection.turnItems) {
     if (item.runId !== run.id) continue;
     if (
@@ -62,43 +48,16 @@ export function deriveUsageLimitNoticeRows(
       item.failure.class === "usage_limit"
     ) {
       itemIds.add(item.id);
-      if (item.failure === failure) failedProviderTurnId = item.providerTurnId;
     }
   }
-  let providerNotice: ThreadStructureTurnItem | null = null;
-  if (failedProviderTurnId !== null) {
-    for (const item of projection.turnItems) {
-      if (item.runId !== run.id || item.providerTurnId !== failedProviderTurnId) continue;
-      if (
-        item.type === "system_notice" &&
-        item.nodeId === run.rootNodeId &&
-        item.parentItemId === null &&
-        item.nativeItemRef?.driver === "claudeAgent" &&
-        item.nativeItemRef.nativeId?.startsWith(`usage-limit:${failedProviderTurnId}:`) === true
-      ) {
-        itemIds.add(item.id);
-      }
-      if (
-        item.type === "assistant_message" &&
-        item.parentItemId === null &&
-        (providerNotice === null || item.ordinal > providerNotice.ordinal)
-      ) {
-        providerNotice = item;
-      }
-    }
-  }
-  return { itemIds, providerNoticeItemId: providerNotice?.id ?? null };
+  return itemIds.size ? itemIds : null;
 }
 
 export function withoutUsageLimitNoticeRows<
   Row extends OrchestrationV2ThreadProjection["visibleTurnItems"][number],
 >(rows: ReadonlyArray<Row>, notice: UsageLimitNoticeRows | null): ReadonlyArray<Row> {
   if (notice === null) return rows;
-  const hidden = ({ item }: Row) =>
-    notice.itemIds.has(item.id) ||
-    (item.id === notice.providerNoticeItemId &&
-      item.type === "assistant_message" &&
-      PROVIDER_LIMIT_NOTICE.test(item.text.trim()));
+  const hidden = ({ item }: Row) => notice.has(item.id);
   return rows.some(hidden) ? rows.filter((row) => !hidden(row)) : rows;
 }
 
@@ -228,7 +187,6 @@ function joinWithAnd(parts: ReadonlyArray<string>, resolve: MFunctionType): stri
   );
 }
 
-// The Claude adapter forces a stuck query closed after 10 seconds.
 export const BACKGROUND_WORK_STOP_RETRY_AFTER_MS = 10_000;
 
 export interface BackgroundWorkStopRequest {

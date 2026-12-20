@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { runtimeToolIdentity } from "../../../../src/execution/engine/commit/runtimeToolItem.ts";
+import { runtimeToolIdentity } from "../../../../src/execution/provider/runtimeIdentity.ts";
 import {
   CheckpointId,
   CheckpointRef,
@@ -2148,7 +2148,6 @@ it.effect(
       const sink = yield* EventSink.EventSinkV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
-      const ids = yield* IdAllocator.IdAllocatorV2;
       const thread = yield* threadCreatedEvent(now);
       yield* sink.write({ events: [thread] });
       const driver = ProviderDriverKind.make("pi");
@@ -2226,12 +2225,31 @@ it.effect(
         output: "Denied",
       });
       assert.deepInclude(restored.nodes[0], {
-        parentNodeId: ids.derive.nodeFromProviderItem({ driver, nativeItemId: "parent-tool" }),
+        parentNodeId: runtimeToolIdentity({ ...owner, toolCallId: "parent-tool" }).nodeId,
         status: "failed",
       });
       yield* ingestor.ingestNormalized({ ...input, event: { ...terminal, interrupted: true } });
       const interrupted = yield* projections.getThreadProjection(thread.threadId);
       assert.strictEqual(interrupted.turnItems[0]?.status, "interrupted");
+      // A replacement Pi turn may reuse both the parent and child native call IDs.
+      const successor = {
+        ...terminal,
+        ...identity,
+        providerTurnId: ProviderTurnId.make("native-tool-successor-turn"),
+        turnId: "native-tool-successor-turn",
+        isError: false,
+        outputText: "second",
+      };
+      yield* ingestor.ingestNormalized({ ...input, event: successor });
+      const both = yield* projections.getThreadProjection(thread.threadId);
+      assert.lengthOf(both.turnItems, 2);
+      assert.lengthOf(both.nodes, 2);
+      const original = both.turnItems.find((item) => item.runId === owner.runId);
+      const next = both.turnItems.find((item) => item.runId === successor.runId);
+      assert.deepInclude(original, { status: "interrupted", output: "Denied" });
+      assert.deepInclude(next, { status: "completed", output: "second" });
+      assert.notEqual(original?.parentItemId, next?.parentItemId);
+      assert.notEqual(both.nodes[0]?.parentNodeId, both.nodes[1]?.parentNodeId);
       for (const fixture of [
         {
           toolName: "bash",

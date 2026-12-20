@@ -11,29 +11,10 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import { mcpToolPresentation } from "@exodus/provider-core/server/mcpToolPresentation";
 import { isWorkspaceImagePreviewPath } from "@exodus/shared/filePreview";
-import { derive } from "@exodus/provider-core/server/IdAllocator";
 import type * as DateTime from "effect/DateTime";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-
-export function runtimeToolIdentity(event: {
-  readonly driver: ProviderDriverKind;
-  readonly toolCallId: string;
-  readonly parentToolCallId?: string | undefined;
-}) {
-  const ref = { driver: event.driver, nativeItemId: event.toolCallId };
-  return {
-    itemId: derive.turnItemFromProviderItem(ref),
-    nodeId: derive.nodeFromProviderItem(ref),
-    parentItemId: event.parentToolCallId
-      ? derive.turnItemFromProviderItem({
-          driver: event.driver,
-          nativeItemId: event.parentToolCallId,
-        })
-      : null,
-  };
-}
 
 export function buildToolTurnItem(input: {
   readonly itemId: TurnItemId;

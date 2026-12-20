@@ -1873,12 +1873,28 @@ it.effect.each(["running", "waiting"])(
       const projection = {
         ...base,
         runs: [{ ...base.runs[0]!, status }],
+        providerThreads: [
+          {
+            ...base.providerThreads[0],
+            id: providerThreadId,
+            ownerNodeId: null,
+            pendingBackgroundTasks:
+              status === "waiting"
+                ? [{ taskId: "reused", kind: "command", description: "roster" }]
+                : [],
+          },
+        ],
         providerTurns: [
           { ...base.providerTurns[0]!, status: status === "waiting" ? "completed" : "running" },
         ],
         turnItems: [
           item("item:wait", { type: "dynamic_tool", providerThreadId, title: "Wait" }),
-          item("item:shell", { type: "command_execution", providerThreadId, input: "ls" }),
+          item("item:shell", {
+            type: "command_execution",
+            providerThreadId,
+            input: "ls",
+            nativeItemRef: { nativeId: "reused" },
+          }),
         ],
       } as unknown as OrchestrationV2ThreadProjection;
       let committed: Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0] | undefined;
@@ -1918,6 +1934,7 @@ it.effect.each(["running", "waiting"])(
                 restartCancelledBackgroundWork: [
                   { kind: "task", label: "Wait", id: "item:wait" },
                   { kind: "shell", label: "ls", id: "item:shell" },
+                  { kind: "shell", label: "roster (id reused)", id: "reused" },
                 ],
               },
             ]
