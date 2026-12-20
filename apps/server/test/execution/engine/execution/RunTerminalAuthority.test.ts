@@ -24,6 +24,7 @@ import { makeRunTerminalEvents } from "../../../../src/execution/engine/executio
 import { ExecutionOutbox } from "../../../../src/execution/outbox/EffectOutbox.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import { GitTurnCheckpointService } from "../../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
@@ -33,6 +34,8 @@ const driver = ProviderDriverKind.make("pi");
 const adapter = {
   instanceId,
   driver,
+  continuationKey: `test:instance:${instanceId}`,
+  enabled: true,
   getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () =>
@@ -42,7 +45,7 @@ const adapter = {
 const layer = Layer.mergeAll(
   ProviderReplayHarness.layerWithRegistry(
     { name: "terminal-authority" },
-    ProviderAdapterRegistry.layerFromAdapters([adapter]),
+    TestProviderAdapterRegistry.layerFromAdapters([adapter]),
     { runEffectWorker: false },
   ),
   IdAllocator.layer,

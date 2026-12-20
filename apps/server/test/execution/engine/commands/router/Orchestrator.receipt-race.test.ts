@@ -46,7 +46,7 @@ import * as CommandErrors from "../../../../../src/execution/kernel/commandError
 import * as EventSink from "../../../../../src/execution/engine/commit/EventSink.ts";
 import * as CommandReceiptStore from "../../../../../src/execution/kernel/CommandReceiptStore.ts";
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "../../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";
 import { traceSqlRouting } from "../../../../testkit/sqlite/SqliteRouting.ts";
 import { BindingSend } from "../../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
@@ -65,6 +65,8 @@ const makeAdapter = (id: ProviderInstanceId, driverName = "codex") =>
   ({
     instanceId: id,
     driver: ProviderDriverKind.make(driverName),
+    continuationKey: `test:instance:${id}`,
+    enabled: true,
     getCapabilities: () =>
       (capabilityGate ?? Effect.void).pipe(
         Effect.as(driverName === "pi" ? PiProviderCapabilitiesV2 : CodexProviderCapabilitiesV2),
@@ -81,7 +83,7 @@ const layerTest = Layer.mergeAll(
   CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "receipt-race" },
-    ProviderAdapterRegistry.layerFromAdapters([
+    TestProviderAdapterRegistry.layerFromAdapters([
       adapter,
       secondaryAdapter,
       makeAdapter(piSelection.instanceId, "pi"),

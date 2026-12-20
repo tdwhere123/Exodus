@@ -51,7 +51,7 @@ import * as EffectOutbox from "../../../../../src/execution/outbox/EffectOutbox.
 import * as EventSink from "../../../../../src/execution/engine/commit/EventSink.ts";
 import * as ThreadCommandExecutor from "../../../../../src/execution/kernel/ThreadCommandExecutor.ts";
 import * as CommandErrors from "../../../../../src/execution/kernel/commandErrors.ts";
-import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "../../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";
 import * as ThreadManagementService from "../../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ServerSettings from "../../../../../src/host/settings/serverSettings.ts";
@@ -154,6 +154,8 @@ it.effect.each(
     const adapter: ProviderRuntimeEntry = {
       instanceId,
       driver,
+      continuationKey: `test:instance:${instanceId}`,
+      enabled: true,
       getCapabilities: () => Effect.succeed(capabilities),
       planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
       openSession: (input) =>
@@ -518,7 +520,7 @@ it.effect.each(
       Effect.provide(
         ProviderReplayHarness.layerWithRegistry(
           { name: `steering-completion-${timing}` },
-          ProviderAdapterRegistry.layerSingle(adapter),
+          TestProviderAdapterRegistry.layerFromAdapters([adapter]),
           { runEffectWorker: false },
         ),
       ),
@@ -565,6 +567,8 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
   const adapter: ProviderRuntimeEntry = {
     instanceId,
     driver,
+    continuationKey: `test:instance:${instanceId}`,
+    enabled: true,
     getCapabilities: () => Effect.succeed(capabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: (input) =>
@@ -664,7 +668,7 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
   };
   const layer = ProviderReplayHarness.layerWithRegistry(
     { name },
-    ProviderAdapterRegistry.layerFromAdapters([adapter, ...extraAdapters]),
+    TestProviderAdapterRegistry.layerFromAdapters([adapter, ...extraAdapters]),
     { runEffectWorker: false },
   );
   const startFirstTurn = Effect.gen(function* () {

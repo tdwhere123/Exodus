@@ -34,7 +34,7 @@ import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts"
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { ProjectStoreV2 } from "../../../../src/workspace/project/store/ProjectStore.ts";
 import { ExecutionPolicy } from "../../../../src/execution/binding/executionStart.ts";
-import { layerFromAdapters } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import { layerFromAdapters } from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import { layerWithRegistry } from "../../../testkit/provider/ProviderReplayHarness.ts";
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import { BindingExecution } from "../../../../src/execution/kernel/BindingExecution.ts";
@@ -86,6 +86,8 @@ const nativeLayer = Layer.merge(
       {
         instanceId: pi,
         driver: PI_DRIVER_KIND,
+        continuationKey: `test:instance:${pi}`,
+        enabled: true,
         getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
         planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
         openSession: () => Effect.die("Room queue control must not open a provider session"),

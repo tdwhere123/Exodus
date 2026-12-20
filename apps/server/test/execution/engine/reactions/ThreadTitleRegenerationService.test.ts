@@ -34,7 +34,7 @@ import { mainCaller, seedMainBot } from "../../../access/session/Authorization.t
 import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
 import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ThreadTitleRegeneration from "../../../../src/execution/engine/reactions/ThreadTitleRegenerationService.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
@@ -50,6 +50,8 @@ const modelSelection = {
 const adapter = {
   instanceId: modelSelection.instanceId,
   driver: ProviderDriverKind.make("pi"),
+  continuationKey: `test:instance:${modelSelection.instanceId}`,
+  enabled: true,
   getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("provider execution is disabled in title regeneration tests"),
@@ -61,7 +63,7 @@ function makeHarness(
   } = {},
 ) {
   const layerDatabase = SqlitePersistence.layerMemory;
-  const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([adapter]);
+  const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([adapter]);
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
     { name: "thread-title-regeneration" },
     layerRegistry,

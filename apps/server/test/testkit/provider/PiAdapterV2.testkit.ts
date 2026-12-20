@@ -23,7 +23,7 @@ import * as TestProviderHost from "@exodus/provider-testing/TestProviderHost";
 import { runtimePorts } from "./ProviderMcpCredentials.testkit.ts";
 import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import { ProviderDriverError } from "@exodus/provider-core/server/errors";
-import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "./ProviderAdapterRegistry.testkit.ts";
 import type { OrchestratorV2ProviderReplayHarness } from "./ProviderReplayHarness.ts";
 import { PI_PROVIDER, PiDriver } from "@exodus/provider-pi/server";
 
@@ -440,7 +440,7 @@ export function layer<E, R>(input: {
             };
           }),
         ).pipe(Layer.provideMerge(NodeServices.layer));
-  return ProviderAdapterRegistry.layerFromRuntimeDriversEffect(
+  return Layer.unwrap(
     PiDriver.create({
       instanceId: ProviderInstanceId.make(PI_PROVIDER),
       environment: input.environment ?? [],
@@ -451,7 +451,17 @@ export function layer<E, R>(input: {
         binaryPath: input.binaryPath,
         launchArgs: input.launchArgs,
       },
-    }).pipe(Effect.map((instance) => [instance.runtimeDriver])),
+    }).pipe(
+      Effect.map((instance) =>
+        TestProviderAdapterRegistry.layerFromAdapters([
+          {
+            ...TestProviderAdapterRegistry.makeRuntimeEntryFromDriver(instance.runtimeDriver),
+            continuationKey: instance.continuationIdentity.continuationKey,
+            enabled: instance.enabled,
+          },
+        ]),
+      ),
+    ),
   ).pipe(
     Layer.provide(input.spawner),
     Layer.provide(

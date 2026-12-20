@@ -31,14 +31,13 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
 import { ProviderAdapterOpenSessionError } from "../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
@@ -99,6 +98,8 @@ function makeRestartAdapter(
   return {
     instanceId: providerInstanceId,
     driver,
+    continuationKey: `test:instance:${providerInstanceId}`,
+    enabled: true,
     getCapabilities: () => Effect.succeed(sessionCapabilities),
     planSelectionTransition: ({ current, target }) =>
       Effect.succeed(
@@ -270,19 +271,21 @@ it.live("stops the active run and retries the queued model's failed session open
       ...exclusiveCapabilities,
       turns: PiProviderCapabilitiesV2.turns,
     });
-    const layerRegistry = ProviderAdapterRegistry.layerSingle({
-      ...base,
-      openSession: (input) =>
-        base.openSession(input).pipe(
-          Effect.map((session) => ({
-            ...session,
-            interruptTurn: (interrupt: ProviderAdapterV2InterruptInput) => {
-              interrupts.push(interrupt);
-              return session.interruptTurn(interrupt);
-            },
-          })),
-        ),
-    });
+    const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
+      {
+        ...base,
+        openSession: (input, ids) =>
+          base.openSession(input, ids).pipe(
+            Effect.map((session) => ({
+              ...session,
+              interruptTurn: (interrupt: ProviderAdapterV2InterruptInput) => {
+                interrupts.push(interrupt);
+                return session.interruptTurn(interrupt);
+              },
+            })),
+          ),
+      },
+    ]);
 
     const result = yield* Effect.gen(function* () {
       const orchestrator = yield* InternalCommandWrites;
@@ -476,7 +479,7 @@ it.live.each(["pooled", "exclusive"] as const)(
         initialSelection.instanceId,
         mode === "exclusive" ? handoffToolId : undefined,
       );
-      const layerRegistry = ProviderAdapterRegistry.layerSingle(adapter);
+      const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([adapter]);
 
       const projection = yield* Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
@@ -632,9 +635,9 @@ it.live(
         closedSessionCount: 0,
         failedReplacementOpen: true,
       });
-      const layerRegistry = ProviderAdapterRegistry.layerSingle(
+      const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
         makeRestartAdapter(state, exclusiveCapabilities),
-      );
+      ]);
 
       const result = yield* Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
@@ -818,8 +821,8 @@ it.live.each(accountSwitchModes)(
         const base = makeRestartAdapter(state, capabilities, instanceId);
         return {
           ...base,
-          openSession: (input) =>
-            base.openSession(input).pipe(
+          openSession: (input, ids) =>
+            base.openSession(input, ids).pipe(
               Effect.map((session) => ({
                 ...session,
                 resumeThread: (input) =>
@@ -839,18 +842,14 @@ it.live.each(accountSwitchModes)(
             ),
         } satisfies ProviderRuntimeEntry;
       });
-      const layerRegistry = Layer.succeed(ProviderAdapterRegistry.ProviderAdapterRegistryV2, {
-        get: (instanceId) =>
-          Effect.succeed(adapters.find((adapter) => adapter.instanceId === instanceId)!),
-        list: () => Effect.succeed([providerInstanceId, targetId]),
-        getMetadata: (instanceId) =>
-          Effect.succeed({
-            driver,
-            continuationKey: separateHome ? `codex:home:/${instanceId}` : "codex:home:/shared",
-            enabled: true,
-            capabilities,
-          }),
-      });
+      const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters(
+        adapters.map((adapter) => ({
+          ...adapter,
+          continuationKey: separateHome
+            ? `codex:home:/${adapter.instanceId}`
+            : "codex:home:/shared",
+        })),
+      );
       yield* Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ProjectionStoreV2;

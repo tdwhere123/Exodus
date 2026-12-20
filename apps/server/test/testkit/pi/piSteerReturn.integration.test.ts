@@ -22,7 +22,7 @@ import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
-import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "../provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderReplayHarness from "../provider/ProviderReplayHarness.ts";
 import {
   grantProject,
@@ -103,7 +103,9 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
       });
       const runtime = yield* ProviderReplayHarness.layerWithRegistry(
         { name: "native-steer-return" },
-        ProviderAdapterRegistry.layerFromRuntimeDrivers([pi.runtimeDriver]),
+        TestProviderAdapterRegistry.layerFromAdapters([
+          TestProviderAdapterRegistry.makeRuntimeEntryFromDriver(pi.runtimeDriver),
+        ]),
         {
           databaseLayer: database,
           runEffectWorker: false,

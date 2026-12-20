@@ -30,7 +30,7 @@ import {
   insertForkRowAndBuildChangesInTx,
 } from "../../../src/conversation/fork/forkStore.ts";
 import * as NativeReceipts from "../../../src/execution/kernel/CommandReceiptStore.ts";
-import { layerFromAdapters } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import { layerFromAdapters } from "../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
@@ -51,6 +51,8 @@ const native = layerWithRegistry(
     {
       instanceId,
       driver: PI_DRIVER_KIND,
+      continuationKey: `test:instance:${instanceId}`,
+      enabled: true,
       getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
       planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
       openSession: () => Effect.die("Fork control attempted to open a provider session"),

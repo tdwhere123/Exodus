@@ -63,6 +63,7 @@ import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
 import * as ThreadLaunch from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
 import { makeStopThread } from "../../../../src/execution/engine/threads/management/threadBackgroundTasks.ts";
@@ -737,6 +738,8 @@ const boxClaude: ServerProvider = {
 const adapter = {
   instanceId,
   driver,
+  continuationKey: `test:instance:${instanceId}`,
+  enabled: true,
   getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed"),
@@ -766,7 +769,7 @@ const makeLaptop = (
       ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
       ProviderReplayHarness.layerWithRegistry(
         { name: "remote-delegation-laptop" },
-        ProviderAdapterRegistry.layerFromAdapters([adapter]),
+        TestProviderAdapterRegistry.layerFromAdapters([adapter]),
         { databaseLayer: layerDatabase, runEffectWorker: false },
       ),
     ).pipe(

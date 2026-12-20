@@ -61,24 +61,10 @@ export const layer: Layer.Layer<
         function* ({ projection, targetModelSelection }) {
           const current = projection.thread.modelSelection;
           const instanceChanged = current.instanceId !== targetModelSelection.instanceId;
-          const getMetadata = (instanceId: typeof current.instanceId) =>
-            adapters.getMetadata !== undefined
-              ? adapters.getMetadata(instanceId)
-              : adapters.get(instanceId).pipe(
-                  Effect.flatMap((adapter) =>
-                    adapter.getCapabilities().pipe(
-                      Effect.map((capabilities) => ({
-                        driver: adapter.driver,
-                        continuationKey: `${adapter.driver}:instance:${instanceId}`,
-                        enabled: true,
-                        capabilities,
-                      })),
-                    ),
-                  ),
-                );
-          const currentInstance = yield* Effect.option(getMetadata(current.instanceId));
-          const targetInstance = yield* Effect.option(getMetadata(targetModelSelection.instanceId));
-          const targetAdapter = yield* Effect.option(adapters.get(targetModelSelection.instanceId));
+          const currentInstance = yield* Effect.option(adapters.get(current.instanceId));
+          const targetInstance = instanceChanged
+            ? yield* Effect.option(adapters.get(targetModelSelection.instanceId))
+            : currentInstance;
           const currentSessions = projection.providerSessions
             .filter((session) => session.providerInstanceId === current.instanceId)
             .toSorted(
@@ -95,15 +81,15 @@ export const layer: Layer.Layer<
               thread.nativeThreadRef !== null,
           );
           const selectionTransition =
-            current.instanceId === targetModelSelection.instanceId &&
+            !instanceChanged &&
             !modelSelectionsEqual(current, targetModelSelection) &&
-            Option.isSome(targetAdapter) &&
-            Option.isSome(currentInstance) &&
+            Option.isSome(targetInstance) &&
+            targetInstance.value.enabled &&
             (currentSession !== undefined || currentProviderThread !== undefined)
               ? negotiatedCapabilities === undefined
                 ? // No session record left to switch in place; the next session starts with it.
                   ({ type: "apply_on_next_turn" } as const)
-                : yield* targetAdapter.value.planSelectionTransition({
+                : yield* targetInstance.value.planSelectionTransition({
                     current,
                     target: targetModelSelection,
                     sessionCapabilities: negotiatedCapabilities,
@@ -113,42 +99,41 @@ export const layer: Layer.Layer<
           // workspace of whichever thread opened it, not a move of this thread.
           const workspace =
             projection.thread.worktreePath ?? currentSession?.cwd ?? "<unresolved-workspace>";
-          const transition =
-            Option.isNone(targetInstance) || Option.isNone(targetAdapter)
-              ? ({
-                  type: "reject",
-                  reason: "The target provider instance is unavailable.",
-                } as const)
-              : decideProviderSessionTransition({
-                  current:
-                    Option.isNone(currentInstance) ||
-                    (currentSession === undefined && currentProviderThread === undefined)
-                      ? null
-                      : {
-                          driver: currentInstance.value.driver,
-                          continuationIdentity: {
-                            driverKind: currentInstance.value.driver,
-                            continuationKey: currentInstance.value.continuationKey,
-                          },
-                          modelSelection: current,
-                          runtimeMode: projection.thread.runtimeMode,
-                          interactionMode: projection.thread.interactionMode,
-                          workspace,
+          const transition = Option.isNone(targetInstance)
+            ? ({
+                type: "reject",
+                reason: "The target provider instance is unavailable.",
+              } as const)
+            : decideProviderSessionTransition({
+                current:
+                  Option.isNone(currentInstance) ||
+                  (currentSession === undefined && currentProviderThread === undefined)
+                    ? null
+                    : {
+                        driver: currentInstance.value.driver,
+                        continuationIdentity: {
+                          driverKind: currentInstance.value.driver,
+                          continuationKey: currentInstance.value.continuationKey,
                         },
-                  target: {
-                    driver: targetInstance.value.driver,
-                    continuationIdentity: {
-                      driverKind: targetInstance.value.driver,
-                      continuationKey: targetInstance.value.continuationKey,
-                    },
-                    modelSelection: targetModelSelection,
-                    runtimeMode: projection.thread.runtimeMode,
-                    interactionMode: projection.thread.interactionMode,
-                    workspace,
-                    available: targetInstance.value.enabled,
+                        modelSelection: current,
+                        runtimeMode: projection.thread.runtimeMode,
+                        interactionMode: projection.thread.interactionMode,
+                        workspace,
+                      },
+                target: {
+                  driver: targetInstance.value.driver,
+                  continuationIdentity: {
+                    driverKind: targetInstance.value.driver,
+                    continuationKey: targetInstance.value.continuationKey,
                   },
-                  ...(selectionTransition === undefined ? {} : { selectionTransition }),
-                });
+                  modelSelection: targetModelSelection,
+                  runtimeMode: projection.thread.runtimeMode,
+                  interactionMode: projection.thread.interactionMode,
+                  workspace,
+                  available: targetInstance.value.enabled,
+                },
+                ...(selectionTransition === undefined ? {} : { selectionTransition }),
+              });
           if (transition.type === "reject") {
             return yield* new ProviderSwitchPlanError({
               threadId: projection.thread.id,

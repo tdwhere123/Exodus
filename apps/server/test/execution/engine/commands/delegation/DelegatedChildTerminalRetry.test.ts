@@ -32,7 +32,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as EffectWorker from "../../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EventSink from "../../../../../src/execution/engine/commit/EventSink.ts";
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "../../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";
 
 const driver = ProviderDriverKind.make("claudeAgent");
@@ -68,6 +68,8 @@ const runDelegation = (input: {
     const adapter: ProviderRuntimeEntry = {
       instanceId,
       driver,
+      continuationKey: `test:instance:${instanceId}`,
+      enabled: true,
       getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
       planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
       openSession: (session) =>
@@ -134,7 +136,7 @@ const runDelegation = (input: {
     };
     const layerTest = ProviderReplayHarness.layerWithRegistry(
       { name: input.name },
-      ProviderAdapterRegistry.layerSingle(adapter),
+      TestProviderAdapterRegistry.layerFromAdapters([adapter]),
       {
         runEffectWorker: false,
         runContinuationWorker: true,
@@ -350,6 +352,8 @@ it.effect("stopping a delegated child with a queued message does not report the 
     const adapter: ProviderRuntimeEntry = {
       instanceId,
       driver,
+      continuationKey: `test:instance:${instanceId}`,
+      enabled: true,
       getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
       planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
       openSession: (session) =>
@@ -414,7 +418,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
     };
     const layerTest = ProviderReplayHarness.layerWithRegistry(
       { name: "delegated-stop-race" },
-      ProviderAdapterRegistry.layerSingle(adapter),
+      TestProviderAdapterRegistry.layerFromAdapters([adapter]),
       { runEffectWorker: false, runContinuationWorker: true },
     );
 

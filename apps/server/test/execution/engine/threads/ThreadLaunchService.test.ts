@@ -76,7 +76,7 @@ import * as CommandErrors from "../../../../src/execution/kernel/commandErrors.t
 import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as TaskFolders from "../../../../src/workspace/files/fs/TaskFolders.ts";
 import {
   layerTaskFoldersWithGit,
@@ -125,6 +125,8 @@ const otherProject = {
 const adapter = {
   instanceId: modelSelection.instanceId,
   driver: ProviderDriverKind.make("pi"),
+  continuationKey: `test:instance:${modelSelection.instanceId}`,
+  enabled: true,
   getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("provider execution is disabled in launch tests"),
@@ -163,7 +165,9 @@ interface HarnessOptions {
 
 function makeHarness(options: HarnessOptions = {}) {
   const layerDatabase = SqlitePersistence.layerMemory;
-  const layerRegistry = ProviderAdapterRegistry.layerFromAdapters(options.adapters ?? [adapter]);
+  const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters(
+    options.adapters ?? [adapter],
+  );
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
     { name: "thread-launch" },
     layerRegistry,

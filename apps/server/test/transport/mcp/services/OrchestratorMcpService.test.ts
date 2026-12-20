@@ -55,6 +55,7 @@ import {
   OrchestratorProjectionError,
 } from "../../../../src/execution/kernel/commandErrors.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import { makeThreadListPage } from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
@@ -1434,6 +1435,8 @@ describe("OrchestratorMcpService thread stop", () => {
   const liveAdapter = (cwd: string): ProviderRuntimeEntry => ({
     instanceId,
     driver,
+    continuationKey: `test:instance:${instanceId}`,
+    enabled: true,
     getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: (input) =>
@@ -1519,7 +1522,7 @@ describe("OrchestratorMcpService thread stop", () => {
   ])("exodus_thread_interrupt stop reports the run it interrupted on $name", ({ queued, stop }) =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("mcp-thread-stop");
-      const layerAdapters = ProviderAdapterRegistry.layerSingle(liveAdapter(cwd));
+      const layerAdapters = TestProviderAdapterRegistry.layerFromAdapters([liveAdapter(cwd)]);
       const layerDatabase = SqlitePersistence.layerMemory;
       const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
         { name: "mcp-thread-stop" },
@@ -1954,10 +1957,12 @@ describe("OrchestratorMcpService thread stop", () => {
               }),
               NodeServices.layer,
               NodeCrypto.layer,
-              ProviderAdapterRegistry.layerFromAdapters([
+              TestProviderAdapterRegistry.layerFromAdapters([
                 {
                   instanceId: instId,
                   driver: dr,
+                  continuationKey: `test:instance:${instId}`,
+                  enabled: true,
                   getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
                 } as never,
               ]),
@@ -2048,7 +2053,7 @@ describe("OrchestratorMcpService thread stop", () => {
     () =>
       Effect.gen(function* () {
         const cwd = yield* checkpointWorkspace("mcp-never-real");
-        const layerAdapters = ProviderAdapterRegistry.layerSingle(liveAdapter(cwd));
+        const layerAdapters = TestProviderAdapterRegistry.layerFromAdapters([liveAdapter(cwd)]);
         const layerDatabase = SqlitePersistence.layerMemory;
         const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
           { name: "mcp-never-real" },

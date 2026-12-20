@@ -24,7 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
 import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import { assembleThreadWait } from "../../../../src/execution/engine/threads/management/ThreadCommandWaiter.ts";
 import type { ThreadManagementWaitResult } from "../../../../src/execution/engine/threads/management/threadManagementTypes.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
@@ -38,7 +38,7 @@ const threadManagement = ThreadManagementService.layer.pipe(
     Layer.mergeAll(
       ProviderReplayHarness.layerWithRegistry(
         { name: "wait-continuation" },
-        ProviderAdapterRegistry.layerFromAdapters([]),
+        TestProviderAdapterRegistry.layerFromAdapters([]),
         { databaseLayer: database, runEffectWorker: false },
       ),
       CommandReceiptStore.layer,

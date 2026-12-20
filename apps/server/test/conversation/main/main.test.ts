@@ -38,7 +38,7 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as RuntimePolicy from "../../../src/execution/binding/executionStart.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderSessionManager from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as ProviderReplayHarness from "../../testkit/provider/ProviderReplayHarness.ts";
 import { CodexProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
@@ -802,6 +802,8 @@ describe("main runtime unit and control contracts", () => {
         const adapter = {
           instanceId: piInstance,
           driver: ProviderDriverKind.make(PI_DRIVER_KIND),
+          continuationKey: `test:instance:${piInstance}`,
+          enabled: true,
           getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
           planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
           openSession: (openInput: {
@@ -834,7 +836,7 @@ describe("main runtime unit and control contracts", () => {
 
         const replayRuntime = ProviderReplayHarness.layerWithRegistry(
           { name: "main-queue-crash-replay" },
-          ProviderAdapterRegistry.layerFromAdapters([adapter]),
+          TestProviderAdapterRegistry.layerFromAdapters([adapter]),
           {
             databaseLayer: dbLayer.pipe(Layer.provide(NodeServices.layer)),
             runEffectWorker: false,

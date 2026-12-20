@@ -1,3 +1,4 @@
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { assert, it } from "@effect/vitest";
 import {
   ProviderDriverKind,
@@ -89,6 +90,39 @@ it.effect("routes two configured instances of the same driver independently", ()
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect.each([false, true])(
+  "returns runtime and continuation identity from one instance lookup when enabled is %s",
+  (enabled) => {
+    let lookups = 0;
+    const instance = {
+      ...makeInstance(personalId, personalDriver),
+      enabled,
+      continuationIdentity: { driverKind: driver, continuationKey: "pi:account:shared" },
+    };
+    return Effect.gen(function* () {
+      const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
+      const entry = yield* registry.get(personalId);
+      assert.equal(entry.enabled, enabled);
+      assert.equal(entry.continuationKey, "pi:account:shared");
+      assert.strictEqual(entry.runtimeDriver, personalDriver);
+      assert.equal(lookups, 1);
+    }).pipe(
+      Effect.provide(layerRegistry),
+      Effect.provideService(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+        getInstance: () =>
+          Effect.sync(() => {
+            lookups += 1;
+            return instance;
+          }),
+        listInstances: Effect.succeed([instance]),
+        listUnavailable: Effect.succeed([]),
+        streamChanges: Stream.empty,
+        subscribeChanges: Effect.never,
+      }),
+    );
+  },
+);
+
 const openOn = Effect.fn("openOn")(function* (instance: ProviderInstance) {
   const registry = yield* Effect.service(ProviderAdapterRegistry.ProviderAdapterRegistryV2).pipe(
     Effect.provide(
@@ -102,12 +136,19 @@ const openOn = Effect.fn("openOn")(function* (instance: ProviderInstance) {
     ),
   );
   return yield* (yield* registry.get(instance.instanceId))
-    .openSession({
-      threadId: ThreadId.make("gated-thread"),
-      providerSessionId: ProviderSessionId.make("gated-session"),
-      modelSelection: { instanceId: instance.instanceId, model: "test-model" },
-      runtimePolicy: { runtimeMode: "full-access", interactionMode: "default", cwd: "/workspace" },
-    })
+    .openSession(
+      {
+        threadId: ThreadId.make("gated-thread"),
+        providerSessionId: ProviderSessionId.make("gated-session"),
+        modelSelection: { instanceId: instance.instanceId, model: "test-model" },
+        runtimePolicy: {
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: "/workspace",
+        },
+      },
+      yield* Effect.provide(IdAllocator.IdAllocatorV2, IdAllocator.layer),
+    )
     .pipe(Effect.exit);
 });
 
@@ -172,16 +213,19 @@ it.effect(
       );
       const adapter = yield* registry.get(personalId);
       const error = yield* adapter
-        .openSession({
-          threadId: ThreadId.make("new-thread"),
-          providerSessionId: ProviderSessionId.make("new-session"),
-          modelSelection: { instanceId: personalId, model: "test-model" },
-          runtimePolicy: {
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            cwd: "/workspace",
+        .openSession(
+          {
+            threadId: ThreadId.make("new-thread"),
+            providerSessionId: ProviderSessionId.make("new-session"),
+            modelSelection: { instanceId: personalId, model: "test-model" },
+            runtimePolicy: {
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              cwd: "/workspace",
+            },
           },
-        })
+          yield* Effect.provide(IdAllocator.IdAllocatorV2, IdAllocator.layer),
+        )
         .pipe(Effect.flip);
       assert.instanceOf(error, ProviderAdapterOpenSessionError);
       assert.instanceOf(error.cause, ProviderSetupError);
@@ -278,16 +322,19 @@ it.effect("interrupts admitted session startup when a shared peer signs out", ()
     );
     const guarded = yield* registry.get(workId);
     const startup = yield* guarded
-      .openSession({
-        threadId: ThreadId.make("shared-startup"),
-        providerSessionId: ProviderSessionId.make("shared-session"),
-        modelSelection: { instanceId: workId, model: "test-model" },
-        runtimePolicy: {
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          cwd: "/workspace",
+      .openSession(
+        {
+          threadId: ThreadId.make("shared-startup"),
+          providerSessionId: ProviderSessionId.make("shared-session"),
+          modelSelection: { instanceId: workId, model: "test-model" },
+          runtimePolicy: {
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            cwd: "/workspace",
+          },
         },
-      })
+        yield* Effect.provide(IdAllocator.IdAllocatorV2, IdAllocator.layer),
+      )
       .pipe(Effect.forkChild);
     yield* Deferred.await(entered);
     yield* auth.logout(Effect.void);

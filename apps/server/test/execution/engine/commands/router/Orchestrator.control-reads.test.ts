@@ -59,7 +59,7 @@ import * as EventSink from "../../../../../src/execution/engine/commit/EventSink
 import { providerTurnForRun } from "../../../../../src/execution/engine/commands/thread/contextTransferState.ts";
 import * as CommandErrors from "../../../../../src/execution/kernel/commandErrors.ts";
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "../../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";
 import type { ProviderRuntimeEntry } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 
@@ -75,6 +75,8 @@ const modelSelection = { instanceId, model: "gpt-5.1-codex" };
 const adapter = {
   instanceId,
   driver: ProviderDriverKind.make("codex"),
+  continuationKey: `test:instance:${instanceId}`,
+  enabled: true,
   getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed for metadata controls"),
@@ -86,7 +88,7 @@ const layerTest = Layer.mergeAll(
   EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "control-reads" },
-    ProviderAdapterRegistry.layerFromAdapters([adapter]),
+    TestProviderAdapterRegistry.layerFromAdapters([adapter]),
     { databaseLayer: layerDatabase, runEffectWorker: false },
   ),
 );
@@ -261,7 +263,7 @@ it.effect.each(
         EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
         ProviderReplayHarness.layerWithRegistry(
           { name: "instance-switch" },
-          ProviderAdapterRegistry.layerFromAdapters([
+          TestProviderAdapterRegistry.layerFromAdapters([
             {
               ...adapter,
               planSelectionTransition: () =>
@@ -271,7 +273,11 @@ it.effect.each(
                     : { type: "apply_on_next_turn" as const },
                 ),
             },
-            { ...adapter, instanceId: ProviderInstanceId.make("codex-other") },
+            {
+              ...adapter,
+              instanceId: ProviderInstanceId.make("codex-other"),
+              continuationKey: "test:instance:codex-other",
+            },
           ]),
           { databaseLayer: layerDatabase, runEffectWorker: false },
         ),
@@ -2598,7 +2604,7 @@ it.effect("a user message dispatched first stays run 1 when its lineage read is 
   let gateArmed = false;
   const layerGatedLineageRead = ProviderReplayHarness.layerWithRegistry(
     { name: "dispatch-order" },
-    ProviderAdapterRegistry.layerFromAdapters([adapter]),
+    TestProviderAdapterRegistry.layerFromAdapters([adapter]),
     {
       runEffectWorker: false,
       wrapProjectionStore: (store) => ({

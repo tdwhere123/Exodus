@@ -29,7 +29,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as EffectWorker from "../../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EventSink from "../../../../../src/execution/engine/commit/EventSink.ts";
-import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "../../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderSessionManager from "../../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
@@ -66,6 +66,8 @@ const stopEarlierBackgroundWork = ({
     const adapter: ProviderRuntimeEntry = {
       instanceId,
       driver,
+      continuationKey: `test:instance:${instanceId}`,
+      enabled: true,
       getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
       planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
       openSession: (input) =>
@@ -889,7 +891,7 @@ const stopEarlierBackgroundWork = ({
       Effect.provide(
         ProviderReplayHarness.layerWithRegistry(
           { name: "background-work-stop" },
-          ProviderAdapterRegistry.layerSingle(adapter),
+          TestProviderAdapterRegistry.layerFromAdapters([adapter]),
           { runEffectWorker: false },
         ),
       ),

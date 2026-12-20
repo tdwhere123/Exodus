@@ -41,7 +41,7 @@ import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWo
 import { ExecutionOutbox } from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/kernel/ThreadCommandExecutor.ts";
-import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
 import {
   ProviderAdapterCapabilitiesError,
@@ -66,6 +66,8 @@ const forkCases = (
   const adapter: ProviderRuntimeEntry = {
     instanceId,
     driver,
+    continuationKey: `test:instance:${instanceId}`,
+    enabled: true,
     getCapabilities: () =>
       Effect.succeed(
         driver === "codex" ? CodexProviderCapabilitiesV2 : ClaudeProviderCapabilitiesV2,
@@ -75,7 +77,7 @@ const forkCases = (
   };
   const layer = ProviderReplayHarness.layerWithRegistry(
     { name: `fork-boundary-${driver}` },
-    ProviderAdapterRegistry.layerFromAdapters([adapter]),
+    TestProviderAdapterRegistry.layerFromAdapters([adapter]),
     { runEffectWorker: false },
   );
 
@@ -325,6 +327,8 @@ it.effect.each([
       return {
         instanceId,
         driver,
+        continuationKey: `test:instance:${instanceId}`,
+        enabled: true,
         getCapabilities: () =>
           Effect.succeed(
             driver === "codex" ? CodexProviderCapabilitiesV2 : ClaudeProviderCapabilitiesV2,
@@ -518,7 +522,7 @@ it.effect.each([
       Effect.provide(
         ProviderReplayHarness.layerWithRegistry(
           { name: `fork-compact-${execution}` },
-          ProviderAdapterRegistry.layerFromAdapters(
+          TestProviderAdapterRegistry.layerFromAdapters(
             target === claude ? [claude] : [claude, target],
           ),
         ),
@@ -1652,6 +1656,8 @@ const queuedMergeBackCapture = (
   const adapter: ProviderRuntimeEntry = {
     instanceId,
     driver,
+    continuationKey: `test:instance:${instanceId}`,
+    enabled: true,
     getCapabilities: () =>
       control.failCapabilities
         ? Effect.fail(new ProviderAdapterCapabilitiesError({ driver }))
@@ -1703,7 +1709,7 @@ const queuedMergeBackCapture = (
     startedRunIds,
     layer: ProviderReplayHarness.layerWithRegistry(
       { name },
-      ProviderAdapterRegistry.layerFromAdapters([adapter]),
+      TestProviderAdapterRegistry.layerFromAdapters([adapter]),
       { runEffectWorker: false },
     ),
   };
@@ -2522,6 +2528,8 @@ const runForkWithFailingNativeSource = (forkFailures: number) => {
   const adapter: ProviderRuntimeEntry = {
     instanceId,
     driver,
+    continuationKey: `test:instance:${instanceId}`,
+    enabled: true,
     getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: (input) =>
@@ -2739,7 +2747,7 @@ const runForkWithFailingNativeSource = (forkFailures: number) => {
     Effect.provide(
       ProviderReplayHarness.layerWithRegistry(
         { name: "fork-missing-native-source" },
-        ProviderAdapterRegistry.layerFromAdapters([adapter]),
+        TestProviderAdapterRegistry.layerFromAdapters([adapter]),
         { runEffectWorker: false },
       ),
     ),

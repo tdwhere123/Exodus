@@ -37,7 +37,7 @@ import * as ProjectionStore from "../../../../src/execution/engine/projection/Pr
 import * as ProviderRecovery from "../../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
 import { ResourceCleanupService } from "../../../../src/execution/engine/reactions/ResourceCleanupService.ts";
 import { ThreadTitleRegenerationService } from "../../../../src/execution/engine/reactions/ThreadTitleRegenerationService.ts";
-import { layerSingle } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import { layerFromAdapters } from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import { ProviderSessionManagerV2 } from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import { layerWithRegistry } from "../../../testkit/provider/ProviderReplayHarness.ts";
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
@@ -108,13 +108,17 @@ export function recoveryLayer(directory: string) {
   ).pipe(Layer.provideMerge(database));
   const native = layerWithRegistry(
     { name: "room-crash-recovery" },
-    layerSingle({
-      instanceId: pi,
-      driver: PI_DRIVER_KIND,
-      getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
-      planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
-      openSession: () => Effect.die("The Room crash fixture stops short of model execution"),
-    } as ProviderRuntimeEntry),
+    layerFromAdapters([
+      {
+        instanceId: pi,
+        driver: PI_DRIVER_KIND,
+        continuationKey: `test:instance:${pi}`,
+        enabled: true,
+        getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
+        planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+        openSession: () => Effect.die("The Room crash fixture stops short of model execution"),
+      } as ProviderRuntimeEntry,
+    ]),
     { databaseLayer: database, runEffectWorker: false },
   );
   const folders = Layer.unwrap(

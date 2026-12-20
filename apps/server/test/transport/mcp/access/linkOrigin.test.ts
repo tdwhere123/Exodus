@@ -26,6 +26,7 @@ import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import { makeSubagentChildThread } from "@exodus/provider-core/server/subagentProjection";
 import * as ThreadForkService from "../../../../src/execution/engine/continuity/ThreadForkService.ts";
 import * as ThreadLaunch from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
@@ -58,6 +59,8 @@ const projectId = ProjectId.make("project:link-origin");
 const adapter = {
   instanceId,
   driver: ProviderDriverKind.make("codex"),
+  continuationKey: `test:instance:${instanceId}`,
+  enabled: true,
   getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed for these commands"),
@@ -68,7 +71,7 @@ const layerOrchestrator = Layer.mergeAll(
   ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "link-origin" },
-    ProviderAdapterRegistry.layerFromAdapters([adapter]),
+    TestProviderAdapterRegistry.layerFromAdapters([adapter]),
     { databaseLayer: layerDatabase, runEffectWorker: false },
   ),
 );

@@ -33,6 +33,13 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Runtime selection
+
+The instance registry supplies the enabled flag, continuation identity and
+session operations in one lookup. Switching models on the same instance reuses
+that result. Opening a session requires the caller's ID allocator. Synthetic
+driver registrations now live only in the server testkit.
+
 ### Runtime event authorship
 
 The runtime ingestion path records the source of a batch in the journal.

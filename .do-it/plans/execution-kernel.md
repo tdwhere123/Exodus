@@ -33,6 +33,8 @@
 
 ## 工作卡
 
+**实例选择（接续 `6d2249d48`）。** 该提交运行事件和启动回归 9 文件 275 项，真实 Pi 驱动、转向、许可和空闲压缩 4 文件 33 项通过。后续 K6 从生产删除测试注册路径、重复的元数据查询和备用 ID 分配器。切换模型从同一实例读取启用状态、延续身份和运行时。服务端类型与 `ProviderAdapterRegistry.test ProviderSwitchService.test SelectionRestart.integration ProviderSwitch.integration` 四文件 107 项通过。
+
 **运行时事件与启动（接续 `205353a0d`）。** 该提交对 `1673e014e` 的变更门禁通过 3 文件 78 项，应用构建通过 6 项。正式 Web 复验 `main`、`main-retry`、`main-stop`、`main-reconnect`、`worker-project`、`files` 全通过。随后补测复用非空线程的拒绝，修复前出现两个副本。现在准备阶段的拒绝释放本次附件，已提交消息不受影响。
 
 K6 删除没有生产写入者的原始事件 ID、分配接口和单独的规范化入口。此前 SQLite 将 Pi 的交互请求、节点和条目都记成宿主写入。现在由运行时提交入口区分宿主合成结果和原生事件，保留迟到回复的事务保护。新测试直接核对日志来源，未改写历史行。

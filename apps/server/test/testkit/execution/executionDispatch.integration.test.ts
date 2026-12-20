@@ -30,7 +30,7 @@ import { McpSchema, McpServer } from "effect/ai";
 
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
-import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "../provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderReplayHarness from "../provider/ProviderReplayHarness.ts";
 import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
@@ -106,7 +106,9 @@ const setup = Effect.fn("ExecutionDispatchFixture.setup")(function* (
   });
   const runtime = yield* ProviderReplayHarness.layerWithRegistry(
     { name: "protected-execution-dispatch" },
-    ProviderAdapterRegistry.layerFromRuntimeDrivers([pi.runtimeDriver]),
+    TestProviderAdapterRegistry.layerFromAdapters([
+      TestProviderAdapterRegistry.makeRuntimeEntryFromDriver(pi.runtimeDriver),
+    ]),
     {
       databaseLayer: database,
       providerInstances: {

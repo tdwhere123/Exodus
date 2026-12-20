@@ -62,7 +62,7 @@ import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts
 import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderEventIngestor from "../../../../src/execution/engine/commit/ProviderEventIngestor.ts";
 import * as ProviderInstallationGate from "../../../../src/execution/provider/installation/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
@@ -441,6 +441,8 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
   return ((entry: ProviderRuntimeEntry) => entry)({
     instanceId,
     driver,
+    continuationKey: `test:instance:${instanceId}`,
+    enabled: true,
     getCapabilities: () => Effect.succeed(options.capabilities ?? CodexCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: (input) =>
@@ -679,7 +681,7 @@ function layerTest(input: {
       ...(input.eventStreamsEnded === undefined
         ? {}
         : { eventStreamsEnded: input.eventStreamsEnded }),
-    }).pipe(Effect.map(ProviderAdapterRegistry.layerSingle)),
+    }).pipe(Effect.map((entry) => TestProviderAdapterRegistry.layerFromAdapters([entry]))),
   );
   const layerConfiguredMcpRegistry =
     input.pauseResolve === undefined

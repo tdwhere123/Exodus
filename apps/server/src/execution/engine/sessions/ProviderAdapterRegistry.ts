@@ -6,11 +6,10 @@ import {
 import type { ServerProvider } from "@exodus/contracts/host";
 import type { AgentRuntimeDriver } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
-import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
+import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 
@@ -52,6 +51,8 @@ export type ProviderAdapterRegistryV2Error = typeof ProviderAdapterRegistryV2Err
 export interface ProviderRuntimeEntry {
   readonly instanceId: ProviderInstanceId;
   readonly driver: ProviderDriverKind;
+  readonly continuationKey: string;
+  readonly enabled: boolean;
   readonly runtimeDriver?: AgentRuntimeDriver | undefined;
   readonly capabilities?: OrchestrationV2ProviderCapabilities | undefined;
   readonly getCapabilities: () => Effect.Effect<
@@ -63,7 +64,7 @@ export interface ProviderRuntimeEntry {
   ) => Effect.Effect<ProviderSelectionTransitionPlan, ProviderAdapterV2Error>;
   readonly openSession: (
     input: ProviderAdapterV2OpenSessionInput,
-    idAllocator?: IdAllocator.IdAllocatorV2["Service"],
+    idAllocator: IdAllocator.IdAllocatorV2["Service"],
   ) => Effect.Effect<ProviderAdapterV2SessionRuntime, ProviderAdapterV2Error, Scope.Scope>;
 }
 
@@ -72,34 +73,12 @@ export interface ProviderAdapterRegistryV2Shape {
     instanceId: ProviderInstanceId,
   ) => Effect.Effect<ProviderRuntimeEntry, ProviderAdapterRegistryV2Error>;
   readonly list: () => Effect.Effect<ReadonlyArray<ProviderInstanceId>>;
-  readonly getMetadata?: (instanceId: ProviderInstanceId) => Effect.Effect<
-    {
-      readonly driver: ProviderDriverKind;
-      readonly continuationKey: string;
-      readonly enabled: boolean;
-      readonly capabilities: OrchestrationV2ProviderCapabilities;
-    },
-    ProviderAdapterRegistryV2Error
-  >;
 }
 
 export class ProviderAdapterRegistryV2 extends Context.Service<
   ProviderAdapterRegistryV2,
   ProviderAdapterRegistryV2Shape
 >()("@exodus/server/execution/engine/sessions/ProviderAdapterRegistry/ProviderAdapterRegistryV2") {}
-
-const resolveIdAllocator = (
-  provided?: IdAllocator.IdAllocatorV2["Service"],
-): Effect.Effect<IdAllocator.IdAllocatorV2["Service"]> =>
-  provided !== undefined
-    ? Effect.succeed(provided)
-    : Effect.serviceOption(IdAllocator.IdAllocatorV2).pipe(
-        Effect.flatMap((opt) =>
-          Option.isSome(opt)
-            ? Effect.succeed(opt.value)
-            : Effect.service(IdAllocator.IdAllocatorV2).pipe(Effect.provide(IdAllocator.layer)),
-        ),
-      );
 
 const refuseBrokenRuntime = (
   instance: ProviderInstance,
@@ -125,7 +104,7 @@ const openWithInstanceAuth = Effect.fnUntraced(function* (input: {
   readonly instances: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"];
   readonly manifest: ModelManifest.ModelManifest["Service"];
   readonly openInput: ProviderAdapterV2OpenSessionInput;
-  readonly idAllocator: IdAllocator.IdAllocatorV2["Service"] | undefined;
+  readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
 }) {
   const { instance, instances, manifest, openInput } = input;
   const refuseBroken = refuseBrokenRuntime(instance, manifest);
@@ -134,13 +113,12 @@ const openWithInstanceAuth = Effect.fnUntraced(function* (input: {
   if (refused) refused = yield* refuseBroken(yield* instance.snapshot.refresh);
   if (refused) return yield* refused;
 
-  const resolvedIds = yield* resolveIdAllocator(input.idAllocator);
   const openRaw = openAgentRuntimeSession({
     driver: instance.driverKind,
     instanceId: instance.instanceId,
     runtimeDriver: instance.runtimeDriver,
     openInput,
-    idAllocator: resolvedIds,
+    idAllocator: input.idAllocator,
     capabilities: PI_PROVIDER_CAPABILITIES,
   });
 
@@ -184,6 +162,8 @@ function makeInstanceRuntimeEntry(
   return {
     instanceId: instance.instanceId,
     driver: instance.driverKind,
+    continuationKey: instance.continuationIdentity.continuationKey,
+    enabled: instance.enabled,
     runtimeDriver: instance.runtimeDriver,
     capabilities: PI_PROVIDER_CAPABILITIES,
     getCapabilities: () => Effect.succeed(PI_PROVIDER_CAPABILITIES),
@@ -228,105 +208,6 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
           Effect.map((available) => available.map((instance) => instance.instanceId)),
         );
       }),
-      getMetadata: Effect.fn("ProviderAdapterRegistry.getMetadata")(function* (instanceId) {
-        const instance = yield* instances.getInstance(instanceId);
-        if (instance === undefined) {
-          return yield* new ProviderAdapterRegistryLookupError({ instanceId });
-        }
-        return {
-          driver: instance.driverKind,
-          continuationKey: instance.continuationIdentity.continuationKey,
-          enabled: instance.enabled,
-          capabilities: PI_PROVIDER_CAPABILITIES,
-        };
-      }),
     });
   }),
 );
-
-function makeRuntimeEntryFromDriver(
-  driver: AgentRuntimeDriver,
-  options: {
-    readonly capabilities?: OrchestrationV2ProviderCapabilities | undefined;
-    readonly getModelContextWindow?: ProviderAdapterV2SessionRuntime["getModelContextWindow"];
-    readonly normalizeThreadLoadModelSelection?: ProviderAdapterV2SessionRuntime["normalizeThreadLoadModelSelection"];
-  } = {},
-): ProviderRuntimeEntry {
-  const capabilities = options.capabilities ?? PI_PROVIDER_CAPABILITIES;
-  return {
-    instanceId: driver.instanceId,
-    driver: driver.driverKind,
-    runtimeDriver: driver,
-    capabilities,
-    getCapabilities: () => Effect.succeed(capabilities),
-    planSelectionTransition: (input) => Effect.succeed(turnScopedSelectionTransition(input)),
-    openSession: (openInput, idAllocator) =>
-      resolveIdAllocator(idAllocator).pipe(
-        Effect.flatMap((resolvedIds) =>
-          openAgentRuntimeSession({
-            driver: driver.driverKind,
-            instanceId: driver.instanceId,
-            runtimeDriver: driver,
-            openInput,
-            idAllocator: resolvedIds,
-            capabilities,
-            ...(options.getModelContextWindow
-              ? { getModelContextWindow: options.getModelContextWindow }
-              : {}),
-            ...(options.normalizeThreadLoadModelSelection
-              ? { normalizeThreadLoadModelSelection: options.normalizeThreadLoadModelSelection }
-              : {}),
-          }),
-        ),
-      ),
-  };
-}
-
-function makeRegistry(
-  entries: ReadonlyArray<ProviderRuntimeEntry>,
-): ProviderAdapterRegistryV2Shape {
-  return {
-    get: Effect.fn("ProviderAdapterRegistry.get")(function* (instanceId) {
-      const entry = entries.find((candidate) => candidate.instanceId === instanceId);
-      if (!entry) {
-        return yield* new ProviderAdapterRegistryLookupError({ instanceId });
-      }
-      return entry;
-    }),
-    list: () => Effect.succeed(entries.map((entry) => entry.instanceId)),
-  };
-}
-
-export function layerFromRuntimeDrivers(
-  drivers: ReadonlyArray<AgentRuntimeDriver>,
-): Layer.Layer<ProviderAdapterRegistryV2> {
-  return layerFromAdapters(drivers.map((driver) => makeRuntimeEntryFromDriver(driver)));
-}
-
-export function layerFromRuntimeDriversEffect<R, E>(
-  drivers: Effect.Effect<ReadonlyArray<AgentRuntimeDriver>, E, R>,
-): Layer.Layer<ProviderAdapterRegistryV2, E, Exclude<R, Scope.Scope>> {
-  return Layer.effect(
-    ProviderAdapterRegistryV2,
-    drivers.pipe(
-      Effect.map((list) =>
-        ProviderAdapterRegistryV2.of(
-          makeRegistry(list.map((driver) => makeRuntimeEntryFromDriver(driver))),
-        ),
-      ),
-    ),
-  );
-}
-
-export function layerFromAdapters(
-  entries: ReadonlyArray<ProviderRuntimeEntry>,
-): Layer.Layer<ProviderAdapterRegistryV2> {
-  return Layer.succeed(
-    ProviderAdapterRegistryV2,
-    ProviderAdapterRegistryV2.of(makeRegistry(entries)),
-  );
-}
-
-export function layerSingle(entry: ProviderRuntimeEntry): Layer.Layer<ProviderAdapterRegistryV2> {
-  return layerFromAdapters([entry]);
-}

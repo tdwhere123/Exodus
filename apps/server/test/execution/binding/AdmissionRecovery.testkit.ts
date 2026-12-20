@@ -4,13 +4,15 @@ import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ProviderCapabilities } from "@exodus/contracts/execution";
 import type { ProviderRuntimeEntry } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 
-import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderReplayHarness from "../../testkit/provider/ProviderReplayHarness.ts";
 import { admissionLayer, databaseLayer, instanceId } from "./Admission.testkit.ts";
 
 const adapter = {
   instanceId,
   driver: ProviderDriverKind.make("pi"),
+  continuationKey: `test:instance:${instanceId}`,
+  enabled: true,
   getCapabilities: () =>
     Effect.succeed({
       runtimePolicy: { enforcement: "client-boundary" },
@@ -33,7 +35,7 @@ export const recoveryLayer = (dbPath: string) => {
     admissionLayer.pipe(Layer.provideMerge(database)),
     ProviderReplayHarness.layerWithRegistry(
       { name: "exodus-admission-recovery" },
-      ProviderAdapterRegistry.layerSingle(adapter),
+      TestProviderAdapterRegistry.layerFromAdapters([adapter]),
       { databaseLayer: database, runEffectWorker: false },
     ),
   );

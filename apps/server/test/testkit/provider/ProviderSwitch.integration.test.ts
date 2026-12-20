@@ -49,7 +49,7 @@ import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
 import * as CommandErrors from "../../../src/execution/kernel/commandErrors.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
-import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as TestProviderAdapterRegistry from "./ProviderAdapterRegistry.testkit.ts";
 import * as ProviderSessionManager from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import { GROK_MODEL_SELECTION, PI_MODEL_SELECTION } from "./replays/shared.ts";
@@ -138,6 +138,8 @@ function makeTestAdapter(input: {
   return {
     instanceId: input.instanceId,
     driver: input.driver,
+    continuationKey: `test:instance:${input.instanceId}`,
+    enabled: true,
     getCapabilities: () => Effect.succeed(input.capabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: (sessionInput) =>
@@ -521,7 +523,7 @@ describe("orchestration v2 provider switching", () => {
                 ? { options: [{ id: "contextWindow", value: "1m" }] }
                 : { model: `${PI_WORK_MODEL_SELECTION.model}-large` }),
           };
-      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+      const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
           instanceId: PI_MODEL_SELECTION.instanceId,
           driver: PI_DRIVER,
@@ -1056,7 +1058,7 @@ describe("orchestration v2 provider switching", () => {
         const refuseOnce = yield* Ref.make(1);
         const unconfirmed = failure === "turn-start-unconfirmed";
         const generation = yield* Ref.make(0);
-        const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+        const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
             instanceId: PI_MODEL_SELECTION.instanceId,
             driver: PI_DRIVER,
@@ -1223,7 +1225,7 @@ describe("orchestration v2 provider switching", () => {
       const generation = yield* Ref.make(0);
       // About 112 KB of ordinary English is about 25k tokens: a quarter of a 128k window.
       const prose = "The quick brown fox jumps over the lazy dog. ".repeat(2_500);
-      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+      const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
           instanceId: PI_MODEL_SELECTION.instanceId,
           driver: PI_DRIVER,
@@ -1327,7 +1329,7 @@ describe("orchestration v2 provider switching", () => {
         const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
         const failResumeOnce = yield* Ref.make(false);
         const generation = yield* Ref.make(0);
-        const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+        const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
             instanceId: PI_WORK_MODEL_SELECTION.instanceId,
             driver: PI_DRIVER,
@@ -1539,7 +1541,7 @@ describe("orchestration v2 provider switching", () => {
                   sandboxPolicy: { type: "readOnly" },
                 },
               },
-              ProviderAdapterRegistry.layerFromAdapters(adapters),
+              TestProviderAdapterRegistry.layerFromAdapters(adapters),
             ),
           ),
         );
@@ -1819,7 +1821,7 @@ describe("orchestration v2 provider switching", () => {
         const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
         const oldResult = `old result ${"o".repeat(2_500)}`;
         const latestResult = `latest result ${"l".repeat(2_500)}`;
-        const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+        const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
             instanceId: PI_WORK_MODEL_SELECTION.instanceId,
             driver: PI_DRIVER,
@@ -2012,7 +2014,7 @@ describe("orchestration v2 provider switching", () => {
           const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
           const failResumeOnce = yield* Ref.make(false);
           const nativeThreadGeneration = yield* Ref.make(0);
-          const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+          const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
             makeTestAdapter({
               instanceId: scenario.instanceId,
               driver: scenario.driver,
@@ -2252,7 +2254,7 @@ describe("orchestration v2 provider switching", () => {
       const generation = yield* Ref.make(0);
       const originalPrompt = "Keep the release marker violet and preserve the existing API.";
       const partialResponse = "I checked the API and found the release configuration.";
-      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters(
+      const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters(
         (
           [
             [PI_MODEL_SELECTION, PI_DRIVER, PiProviderCapabilitiesV2],
@@ -2427,7 +2429,7 @@ describe("orchestration v2 provider switching", () => {
       const started = yield* Deferred.make<void>();
       const toolCallId = TurnItemId.make(`turn-item:${key}`);
       const scenarioThreadId = ThreadId.make(`thread:${key}`);
-      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+      const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
           instanceId: PI_WORK_MODEL_SELECTION.instanceId,
           driver: PI_DRIVER,
@@ -2569,7 +2571,7 @@ describe("orchestration v2 provider switching", () => {
           const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
           const originalPrompt = "Keep the release marker violet and preserve the existing API.";
           const codexResponse = "I checked the API and found the release configuration.";
-          const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+          const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
             makeTestAdapter({
               instanceId: PI_MODEL_SELECTION.instanceId,
               driver: PI_DRIVER,
@@ -2690,7 +2692,7 @@ describe("orchestration v2 provider switching", () => {
         const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
         const started = yield* Deferred.make<void>();
         const scenarioThreadId = ThreadId.make(`thread:queued-capability:${key}`);
-        const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+        const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
             instanceId: PI_MODEL_SELECTION.instanceId,
             driver: PI_DRIVER,
@@ -2811,7 +2813,7 @@ describe("orchestration v2 provider switching", () => {
     const started = yield* Deferred.make<void>();
     const release = yield* Deferred.make<void>();
     const threadId = ThreadId.make(`thread:steer-provider-switch:${key}`);
-    const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+    const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
       makeTestAdapter({
         instanceId: PI_WORK_MODEL_SELECTION.instanceId,
         driver: PI_DRIVER,
@@ -3028,35 +3030,11 @@ describe("orchestration v2 provider switching", () => {
           capturedTurns,
         }),
       ];
-      const layerRegistry = Layer.succeed(
-        ProviderAdapterRegistry.ProviderAdapterRegistryV2,
-        ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
-          get: (instanceId) => {
-            const adapter = adapters.find((candidate) => candidate.instanceId === instanceId);
-            return adapter === undefined
-              ? Effect.fail(
-                  new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({ instanceId }),
-                )
-              : Effect.succeed(adapter);
-          },
-          list: () => Effect.succeed(adapters.map((adapter) => adapter.instanceId)),
-          getMetadata: (instanceId) => {
-            const adapter = adapters.find((candidate) => candidate.instanceId === instanceId);
-            return adapter === undefined
-              ? Effect.fail(
-                  new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({ instanceId }),
-                )
-              : Effect.succeed({
-                  driver: PI_DRIVER,
-                  continuationKey: "pi:shared-native-account-history",
-                  enabled: true,
-                  capabilities:
-                    instanceId === alternateSelection.instanceId
-                      ? alternateCapabilities
-                      : PiProviderCapabilitiesV2,
-                });
-          },
-        }),
+      const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters(
+        adapters.map((adapter) => ({
+          ...adapter,
+          continuationKey: "pi:shared-native-account-history",
+        })),
       );
       const queuedThreadId = ThreadId.make("thread:queued-account-switch");
       const projection = yield* Effect.gen(function* () {
@@ -3190,7 +3168,7 @@ describe("orchestration v2 provider switching", () => {
       const cwd = yield* checkpointWorkspace("queued-provider-switch");
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
       const started = yield* Deferred.make<void>();
-      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+      const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
           instanceId: PI_MODEL_SELECTION.instanceId,
           driver: PI_DRIVER,
@@ -3482,31 +3460,12 @@ describe("orchestration v2 provider switching", () => {
         }),
       ];
       // Without a shared continuation key, each instance owns its own native history.
-      const layerRegistry = sharedHistory
-        ? Layer.succeed(
-            ProviderAdapterRegistry.ProviderAdapterRegistryV2,
-            ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
-              get: (instanceId) => {
-                const adapter = adapters.find((candidate) => candidate.instanceId === instanceId);
-                return adapter === undefined
-                  ? Effect.fail(
-                      new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({
-                        instanceId,
-                      }),
-                    )
-                  : Effect.succeed(adapter);
-              },
-              list: () => Effect.succeed(adapters.map((adapter) => adapter.instanceId)),
-              getMetadata: () =>
-                Effect.succeed({
-                  driver: PI_DRIVER,
-                  continuationKey: "pi:shared-native-account-history",
-                  enabled: true,
-                  capabilities: PiProviderCapabilitiesV2,
-                }),
-            }),
-          )
-        : ProviderAdapterRegistry.layerFromAdapters(adapters);
+      const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters(
+        adapters.map((adapter) => ({
+          ...adapter,
+          ...(sharedHistory ? { continuationKey: "pi:shared-native-account-history" } : {}),
+        })),
+      );
       const handoffThreadId = ThreadId.make("thread:handoff-releases-session");
       yield* Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
@@ -3765,7 +3724,7 @@ describe("orchestration v2 provider switching", () => {
                 },
               },
             },
-            ProviderAdapterRegistry.layerFromAdapters([
+            TestProviderAdapterRegistry.layerFromAdapters([
               makeTestAdapter({
                 instanceId: PI_WORK_MODEL_SELECTION.instanceId,
                 driver: PI_DRIVER,
@@ -3893,7 +3852,7 @@ describe("orchestration v2 provider switching", () => {
                   },
                 },
               },
-              ProviderAdapterRegistry.layerFromAdapters([
+              TestProviderAdapterRegistry.layerFromAdapters([
                 makeTestAdapter({
                   instanceId: PI_MODEL_SELECTION.instanceId,
                   driver: PI_DRIVER,
@@ -3949,7 +3908,7 @@ describe("orchestration v2 provider switching", () => {
         const backgroundWork = yield* Ref.make(queued);
         const started = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
-        const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+        const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
             instanceId: PI_WORK_MODEL_SELECTION.instanceId,
             driver: PI_DRIVER,
@@ -4167,7 +4126,7 @@ describe("orchestration v2 provider switching", () => {
         const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
         const closedSessions = yield* Ref.make<ReadonlyArray<string>>([]);
         const backgroundWork = yield* Ref.make(false);
-        const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+        const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
             instanceId: PI_WORK_MODEL_SELECTION.instanceId,
             driver: PI_DRIVER,
@@ -4255,7 +4214,7 @@ describe("orchestration v2 provider switching", () => {
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("scheduled-fresh-user-chat");
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+      const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
           instanceId: PI_WORK_MODEL_SELECTION.instanceId,
           driver: PI_DRIVER,
@@ -4411,7 +4370,7 @@ describe("orchestration v2 provider switching", () => {
         const backgroundWork = yield* Ref.make(false);
         const started = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
-        const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+        const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
             instanceId: PI_WORK_MODEL_SELECTION.instanceId,
             driver: PI_DRIVER,
@@ -4537,7 +4496,7 @@ describe("orchestration v2 provider switching", () => {
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
       const started = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
-      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+      const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
           instanceId: PI_WORK_MODEL_SELECTION.instanceId,
           driver: PI_DRIVER,
@@ -4704,34 +4663,12 @@ describe("orchestration v2 provider switching", () => {
               : {}),
           }),
         ];
-        const layerRegistry = compatible
-          ? Layer.succeed(
-              ProviderAdapterRegistry.ProviderAdapterRegistryV2,
-              ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
-                get: (instanceId) => {
-                  const adapter = adapters.find((candidate) => candidate.instanceId === instanceId);
-                  return adapter === undefined
-                    ? Effect.fail(
-                        new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({
-                          instanceId,
-                        }),
-                      )
-                    : Effect.succeed(adapter);
-                },
-                list: () => Effect.succeed(adapters.map((adapter) => adapter.instanceId)),
-                getMetadata: (instanceId) =>
-                  Effect.succeed({
-                    driver: PI_DRIVER,
-                    continuationKey: "pi:shared-native-account-history",
-                    enabled: true,
-                    capabilities:
-                      instanceId === selection.instanceId
-                        ? targetCapabilities
-                        : PiProviderCapabilitiesV2,
-                  }),
-              }),
-            )
-          : ProviderAdapterRegistry.layerFromAdapters(adapters);
+        const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters(
+          adapters.map((adapter) => ({
+            ...adapter,
+            ...(compatible ? { continuationKey: "pi:shared-native-account-history" } : {}),
+          })),
+        );
         yield* Effect.gen(function* () {
           const orchestrator = yield* InternalCommandWrites;
           const projectionReads = yield* ProjectionStoreV2;
@@ -4866,7 +4803,7 @@ describe("orchestration v2 provider switching", () => {
           canConsumeHandoffSummaries: false,
         },
       };
-      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+      const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
           instanceId: PI_MODEL_SELECTION.instanceId,
           driver: PI_DRIVER,
@@ -5136,7 +5073,7 @@ describe("orchestration v2 provider switching", () => {
         const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
         const started = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
-        const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+        const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
             instanceId: PI_MODEL_SELECTION.instanceId,
             driver: PI_DRIVER,
@@ -5291,7 +5228,7 @@ describe("orchestration v2 provider switching", () => {
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
       const dropped = variant !== "persisted-failure";
       const cancelled = variant === "cancelled-dropped";
-      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+      const layerRegistry = TestProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
           instanceId: PI_MODEL_SELECTION.instanceId,
           driver: PI_DRIVER,
