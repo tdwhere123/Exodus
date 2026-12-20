@@ -45,6 +45,13 @@ const testStores = Layer.mergeAll(EventStore.layer, Projections.layer, Receipts.
   Layer.provideMerge(Sqlite.layerMemory),
 );
 const testLayer = EventSink.layer.pipe(Layer.provideMerge(testStores));
+const queueEvent = {
+  type: "thread.queue-pause-updated" as const,
+  id: EventId.make("pause"),
+  threadId: message.threadId,
+  occurredAt: now,
+  payload: { version: 1, hold: null },
+};
 const noFollowUps = {
   catchUpBeforeSend: () => Effect.die("no queue catch-up expected"),
   offerDeliveries: () => Effect.die("no delivery expected"),
@@ -121,6 +128,50 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
+it.effect("replays a steer receipt won during planning without advancing the queue again", () =>
+  Effect.gen(function* () {
+    const receipts = yield* Receipts.CommandReceipts;
+    const journal = yield* EventSink.EventSinkV2;
+    const command = { ...message, steerFollowUpOfRunId: RunId.make("previous") };
+    const advances = yield* Ref.make(0);
+    const input = {
+      command,
+      journal,
+      receipts,
+      ...noFollowUps,
+      advanceAfterSteer: () => Ref.update(advances, (count) => count + 1),
+    };
+    const result = yield* executeCommand({
+      ...input,
+      prepare: Effect.succeed({
+        command,
+        opening: false,
+        snapshotId: undefined,
+        plan: Effect.succeed({ events: [queueEvent], effects: [] }),
+        beforeCommit: () =>
+          Effect.gen(function* () {
+            const inserted = yield* receipts
+              .insertIfAbsent({
+                commandId: command.commandId,
+                threadId: command.threadId,
+                commandType: command.type,
+                acceptedAt: now,
+                resultSequence: 7,
+                status: "accepted",
+                error: null,
+              })
+              .pipe(Effect.orDie);
+            assert.isTrue(inserted);
+          }),
+      }),
+    });
+    const replay = yield* executeCommand({ ...input, prepare: Effect.die("already committed") });
+    assert.deepEqual(result, replay);
+    assert.equal(result.sequence, 7);
+    assert.equal(yield* Ref.get(advances), 0);
+  }).pipe(Effect.provide(testLayer)),
+);
+
 it.effect.each(["ordinary", "steer", "opening", "continuation", "failed-commit"] as const)(
   "%s sends advance only at the owned transaction phase",
   (kind) =>
@@ -133,13 +184,6 @@ it.effect.each(["ordinary", "steer", "opening", "continuation", "failed-commit"]
           : kind === "continuation"
             ? { ...message, restartContinuationOfRunId: RunId.make("previous") }
             : message;
-      const event = {
-        type: "thread.queue-pause-updated" as const,
-        id: EventId.make("pause"),
-        threadId: message.threadId,
-        occurredAt: now,
-        payload: { version: 1, hold: null },
-      };
       const receipts = yield* Receipts.CommandReceipts;
       const journal: CommandJournal = {
         commitCommand: () =>
@@ -154,7 +198,9 @@ it.effect.each(["ordinary", "steer", "opening", "continuation", "failed-commit"]
                   )
                 : Effect.succeed({
                     committed: true,
-                    storedEvents: [{ sequence: 1, commandId: command.commandId, event }],
+                    storedEvents: [
+                      { sequence: 1, commandId: command.commandId, event: queueEvent },
+                    ],
                     cancelledEffectCount: 0,
                     receipt: {
                       commandId: command.commandId,
@@ -184,7 +230,7 @@ it.effect.each(["ordinary", "steer", "opening", "continuation", "failed-commit"]
             command,
             opening: kind === "opening",
             snapshotId: undefined,
-            plan: Effect.succeed({ events: [event], effects: [] }),
+            plan: Effect.succeed({ events: [queueEvent], effects: [] }),
             beforeCommit: () => record("before-commit"),
           }),
         ),

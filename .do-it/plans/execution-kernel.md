@@ -33,11 +33,27 @@
 
 ## 工作卡
 
+**退役旧后台脚本（`f7c9a7644`）。** 删除依赖 Claude 原生后台命令和 `delegate_task` 的核验脚本及 Knip 登记。Pi 会话不再引导模型调用宿主没有注册的委派与取消工具。产品 Worker 由工作项服务派发，结果仍经 `task_status` 查询。工具指引、策略与上下文预算 5 文件 63 项通过。
+
+对 `f54b9136b`、`f7c9a7644` 分别以 `f22dc546a`、`f54b9136b` 为基线执行 `pnpm check:changed <base> --concurrency 1 --timeout 1800`，通过 13 文件 154 项、6 文件 73 项。两次 `pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 都通过。构建不覆盖桌面安装与启动。
+
+**队列生命周期与线程快照（`f54b9136b`）。** K4 由内核在同一持久游标订阅终态、插话与子任务。按绑定串行推进，先处理续跑与子任务结算，释放子锁后通知父任务。插话按运行序号取出，保留版本和稳定命令 ID。旧队列目录删除两份实现。K7 删除完整线程 HTTP GET 和对应契约。旧缓存夹具能沿游标找回早期命令。无分页加载器的 WebSocket 客户端仍需要完整快照。
+
+- 首轮完整队列测试的发送竞态超时。提前取得锁函数令观察器错过事件。改用同一锁服务后，普通结束和工作副本失败两个分支都通过。`pnpm --dir apps/server exec vp test run --maxWorkers 2 runtimeLayer.lifecycleQueue.test.ts bindingQueueLifecycle.test.ts SteeringCompletion.integration.test.ts` 共 97 项通过。
+- 传输夹具原先省略历史消息行。按真实记录关系补齐后，默认格式的快照为 5926 字节，超过 5000 字节上限。改用正式客户端参数，还原后检查十轮共 20 条消息、80 个条目和无更多历史，未上调上限。`pnpm --dir apps/server exec vp test run --maxWorkers 2 integration/transferBudgetV2.integration.test.ts traceRelayRequest.test.ts orchestrationHttp.test.ts boundedSnapshotTransport.test.ts` 共 16 项通过。预算结论限于正式客户端参数。
+- 从 `a34865b9b` 到 `f54b9136b` 两个引擎目录增加 1010 行、删除 3803 行，服务端仍有 223 个文件，client-runtime 仍有 42 个文件。旧线协议另有 16 个契约文件。K4 的命令规划和执行结算、K5 普通与远端委派、K6 会话转换、K7 客户端消息和审批迁完后才能执行 K9。
+
+**队列、Pi 与历史读取（`07dc75575`）。** K4 直接发送与排队共用内核的 `userTurnItemForRun`。退回插话与重启保留原条目和序号。K5 任务保留完整结果，实时与重放使用同一个 32 KiB UTF-8 截断规则。K6 删掉只供测试读取的启动标记，换模型直接核对原生线程、移交内容和下一次请求。K7 导出和 Git 只读取时间线需要的记录，保留继承行、标题、更新时间和导出大小限制。
+
+- `e25d10165` 运行 `VITEST_MAX_WORKERS=2 pnpm check:changed a7e7f640e --concurrency 1 --timeout 1800`，18 文件 312 项通过。`f22dc546a` 运行同命令，基线 `e25d10165`，4 文件 143 项通过，期间文件变化未缓存。两次 `pnpm exec vp run --filter './apps/*' --concurrency-limit 1 build` 都通过 6 项。
+- 队列与恢复定向检查 13 文件 235 项。历史读取、导出、Git、运行控制和 Room 结构化引用定向检查 15 文件 238 项。两组服务端 `pnpm --dir apps/server exec effect-tsgo tsrs --noEmit --pretty false` 通过。测试有交叉。
+- 从 `a34865b9b` 到 `07dc75575`，服务端与 client-runtime 的两个引擎目录共增加 995 行、删除 3599 行。旧命令规划与结算、普通委派、Pi 转换和客户端投影仍有调用方。K9 不能以净删行数验收。
+
 **K5 父任务事件（接续 `c39d88635`）。** 普通委派运行中、停止、本地或远端结算只发布父任务更新。SQLite、内存和客户端按同一任务身份派生已有节点和时间线条目。保留创建时的节点与条目身份和顺序。父线程按自己的 ID 订阅，不能删掉任务通知。已删除旧子线程枚举查询和两条重复写路径。远端停止欠账、追问与完成唤醒仍读委派投影，尚未统一到 WorkAttempt。
 
 本地 `pnpm exec vp test run` 覆盖委派、停止、数据库投影、线程管理、运行控制和客户端投影共 12 文件 259 项。复验按任务身份只发一条远端结果事件，失败重试同时恢复节点与条目，部分历史不补造旧条目。结构检查通过。K6 会话复用和 Room 准入另验 2 文件 26 项。真实跨机执行未验。
 
-**K7 线程流（接续 `7467d1f0d`）。** 删除单次线程投影 RPC、输入契约、授权和追踪映射，收回两条例外并把 WS 处理函数上限从 321 行收紧到 293 行。移动端测量、行为验收、后台工作核验、桌面空闲基准使用协议 3 限窗订阅。客户端对外提供 `execution/thread-stream`，关联宿主和诊断脚本共用同一增量归并逻辑。尚无分页加载器的客户端仍需完整快照。
+**K7 线程流（接续 `7467d1f0d`）。** 删除单次线程投影 RPC、输入契约、授权和追踪映射，收回两条例外并把 WS 处理函数上限从 321 行收紧到 293 行。移动端测量、行为验收、桌面空闲基准使用协议 3 限窗订阅。客户端对外提供 `execution/thread-stream`，关联宿主和诊断脚本共用同一增量归并逻辑。尚无分页加载器的客户端仍需完整快照。
 
 运行 `pnpm exec vp run -r --cache --concurrency-limit 1 typecheck` 和 `pnpm check:structure` 通过。协议、关联线程和 WebSocket 测试 4 文件 60 项，限窗、订阅资源释放和基准脚本 3 文件 20 项通过。原生移动端、桌面整包及外部提供商未验。
 

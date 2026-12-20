@@ -213,15 +213,19 @@ export const executeCommand = Effect.fn("ExecutionKernel.executeCommand")(functi
       resultProof: queueResultProof(command, plan.events),
     })
     .pipe(mapDispatchError(command));
-  const startsQueue =
-    command.type === "queued-run.start" ||
-    command.type === "queue.resume" ||
-    (command.type === "message.dispatch" && command.heldQueueDisposition !== undefined);
-  if (!committed.committed && startsQueue) {
+  // A receipt discovered inside the transaction has the same authority as an early hit.
+  // Only the winning write may initiate fresh deliveries or advance a steer follow-up.
+  if (!committed.committed) {
     return yield* replay(command, committed.receipt, committed.storedEvents);
   }
   yield* validateThreadCommandReceipt(command, committed.receipt);
-  if (startsQueue) yield* input.startAcceptedQueue(command, committed.receipt);
+  if (
+    command.type === "queued-run.start" ||
+    command.type === "queue.resume" ||
+    (command.type === "message.dispatch" && command.heldQueueDisposition !== undefined)
+  ) {
+    yield* input.startAcceptedQueue(command, committed.receipt);
+  }
   const followUp = planPostCommitFollowUps(command, committed.storedEvents);
   if (followUp.offerDelegatedDeliveriesThreadId !== undefined) {
     yield* input.offerDeliveries(followUp.offerDelegatedDeliveriesThreadId);
@@ -232,9 +236,5 @@ export const executeCommand = Effect.fn("ExecutionKernel.executeCommand")(functi
   if (followUp.advanceQueueAfterSteerFollowUpThreadId !== undefined) {
     yield* input.advanceAfterSteer(followUp.advanceQueueAfterSteerFollowUpThreadId);
   }
-  return {
-    sequence: committed.receipt.resultSequence,
-    storedEvents: committed.storedEvents,
-    ...(committed.committed ? {} : { replayed: true as const }),
-  };
+  return { sequence: committed.receipt.resultSequence, storedEvents: committed.storedEvents };
 });
