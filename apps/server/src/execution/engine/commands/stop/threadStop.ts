@@ -4,7 +4,6 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
-  type OrchestrationV2ExecutionNode,
   type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadProjection,
@@ -64,7 +63,7 @@ function delegatedTasksStopEffect(command: {
 
 interface StopCommandDeps extends Pick<
   Parameters<typeof makeRunInterruptCommands>[0],
-  "idAllocator" | "projectionStore" | "providerSessions" | "commandPolicy" | "writeAppOwnedTask"
+  "idAllocator" | "projectionStore" | "providerSessions" | "commandPolicy"
 > {
   readonly disposeDelegatedCompletionCohort: (input: {
     readonly command: OrchestrationV2ServerCommand;
@@ -124,7 +123,6 @@ export function makeStopCommands({
   providerSessions,
   commandPolicy,
   disposeDelegatedCompletionCohort,
-  writeAppOwnedTask,
   awaitsRestartContinuation,
   dispatchQueuedRunCancel,
   closePendingLinkRequests,
@@ -327,7 +325,6 @@ export function makeStopCommands({
       providerSessions,
       commandPolicy,
       background,
-      writeAppOwnedTask,
     });
 
   const cancelIdleOrphans = Effect.fn("Orchestrator.cancelIdleOrphans")(
@@ -337,7 +334,7 @@ export function makeStopCommands({
         { readonly type: "run.interrupt" | "thread.stop" }
       >;
       readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-      readonly projection: Pick<OrchestrationV2ThreadProjection, "subagents" | "turnItems">;
+      readonly projection: Pick<OrchestrationV2ThreadProjection, "subagents">;
     }) {
       const { command, events, projection } = input;
       const pending = yield* Ref.get(events);
@@ -346,7 +343,6 @@ export function makeStopCommands({
         ProjectionRecords<"runs" | "providerThreads" | "runtimeRequests" | "turnItems"> | null
       >();
       const idleChildren = new Map<ThreadId, boolean>();
-      let nodes: ReadonlyArray<OrchestrationV2ExecutionNode> | undefined;
       for (const recorded of projection.subagents) {
         const updated = pending.findLast(
           (event) => event.type === "subagent.updated" && event.payload.id === recorded.id,
@@ -402,14 +398,16 @@ export function makeStopCommands({
         if (!idle) continue;
         // Stop can cancel an idle orphan without guessing which completed run owned its result.
         const now = yield* DateTime.now;
-        nodes ??= (yield* projectionStore.getThreadRecords(command.threadId, ["nodes"])).nodes;
-        yield* writeAppOwnedTask({
-          command,
+        yield* emitCommandEvent(
+          idAllocator,
           events,
-          task: cancelledAppOwnedTask(task, now),
-          nodes,
-          turnItems: projection.turnItems,
-          now,
+          command,
+        )({
+          type: "subagent.updated",
+          threadId: command.threadId,
+          nodeId: task.id,
+          occurredAt: now,
+          payload: cancelledAppOwnedTask(task, now),
         });
       }
     },

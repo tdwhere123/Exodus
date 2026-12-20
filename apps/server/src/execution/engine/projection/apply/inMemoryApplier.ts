@@ -9,6 +9,7 @@ import {
   type OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
 
+import { projectDelegatedTask } from "@exodus/shared/orchestrationV2Timeline";
 import { applyThreadPullRequestLinkUpdate } from "../../../../workspace/source-control/forge/threadPullRequests.ts";
 import { withLocalVisibleTurnItems } from "../timeline/timelineVisibility.ts";
 
@@ -215,6 +216,7 @@ export function applyToProjection(
     case "subagent.updated":
       return {
         ...base,
+        ...projectDelegatedTask(base, event.payload),
         subagents: upsertById(
           base.subagents,
           preserveCompletionDelivery(

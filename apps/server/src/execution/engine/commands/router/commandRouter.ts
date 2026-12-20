@@ -1,4 +1,3 @@
-import { writeAppOwnedTask } from "../delegation/projectedTask.ts";
 import { metadataUpdateContinuation } from "../../../kernel/commandScope.ts";
 import type {
   OrchestrationV2DomainEvent,
@@ -347,7 +346,6 @@ export function makeCommandRouter({
     providerSessions,
     commandPolicy,
     disposeDelegatedCompletionCohort: completions.disposeDelegatedCompletionCohort,
-    writeAppOwnedTask: (input) => writeAppOwnedTask(idAllocator, input),
     awaitsRestartContinuation,
     dispatchQueuedRunCancel: (...args) => dispatchQueuedRunCancel(...args),
     closePendingLinkRequests: (input) => closePendingLinkRequests(input),

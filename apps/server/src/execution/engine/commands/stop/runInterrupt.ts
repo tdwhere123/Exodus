@@ -5,7 +5,6 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2QueuePause,
-  type OrchestrationV2ServerCommand,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
@@ -122,17 +121,6 @@ interface RunInterruptDeps {
     ReturnType<typeof makeBackgroundSettle>,
     "settleInterruptedRun" | "settleBackgroundWork"
   >;
-  readonly writeAppOwnedTask: (input: {
-    readonly command: Extract<
-      OrchestrationV2ServerCommand,
-      { readonly type: "run.interrupt" | "thread.stop" | "subagent.stop" }
-    >;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-    readonly task: OrchestrationV2Subagent;
-    readonly nodes: ReadonlyArray<OrchestrationV2ExecutionNode>;
-    readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
-    readonly now: DateTime.Utc;
-  }) => Effect.Effect<void, OrchestratorDispatchError>;
 }
 
 const disarmRecoveryForInterrupt = Effect.fn("Orchestrator.disarmRecoveryForInterrupt")(function* (
@@ -257,7 +245,6 @@ export function makeRunInterruptCommands({
   providerSessions,
   commandPolicy,
   background,
-  writeAppOwnedTask,
 }: RunInterruptDeps) {
   const dispatchSubagentStop = Effect.fn("Orchestrator.dispatchSubagentStop")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "subagent.stop" }>,
@@ -290,24 +277,17 @@ export function makeRunInterruptCommands({
           child.runs.some((run) => run.delegatedTaskId === subagent.id))
       )
         return;
-      const records = yield* loadCommandProjection(
-        projectionStore,
-        command,
-        ["nodes", "turnItems"],
-        {
-          turnItemTypes: ["subagent"],
-          turnItemRunIds: [subagent.runId],
-          omitSettledLeafNodes: true,
-        },
-      );
       const now = yield* DateTime.now;
-      return yield* writeAppOwnedTask({
-        command,
+      return yield* emitCommandEvent(
+        idAllocator,
         events,
-        task: active ? cancelledAppOwnedTask(subagent, now) : subagent,
-        nodes: records.nodes,
-        turnItems: records.turnItems,
-        now,
+        command,
+      )({
+        type: "subagent.updated",
+        threadId: command.threadId,
+        nodeId: subagent.id,
+        occurredAt: now,
+        payload: active ? cancelledAppOwnedTask(subagent, now) : subagent,
       });
     }
     return yield* new OrchestratorDispatchError({

@@ -1,9 +1,61 @@
 import type {
   OrchestrationV2Run,
   OrchestrationV2RunAttempt,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
   OrchestrationV2UserMessageInputIntent,
 } from "@exodus/contracts/execution";
+import * as Equal from "effect/Equal";
+
+/** A task owns its lifecycle. Only patch existing local rows, never create an
+ * unloaded history item or change an inherited copy in a different thread. */
+export function projectDelegatedTask(
+  projection: Pick<OrchestrationV2ThreadProjection, "nodes" | "turnItems" | "visibleTurnItems">,
+  task: OrchestrationV2Subagent,
+) {
+  let { nodes, turnItems, visibleTurnItems } = projection;
+  const { status, completedAt, result, updatedAt } = task;
+  const nodeIndex = nodes.findIndex(
+    (n) => n.id === task.id && n.threadId === task.threadId && n.kind === "subagent",
+  );
+  const node = nodes[nodeIndex];
+  if (node) {
+    const providerThreadId =
+      completedAt !== null && task.childThreadId !== null
+        ? task.providerThreadId
+        : node.providerThreadId;
+    if (
+      node.status !== status ||
+      !Equal.equals(node.completedAt, completedAt) ||
+      node.providerThreadId !== providerThreadId
+    )
+      nodes = nodes.with(nodeIndex, { ...node, status, completedAt, providerThreadId });
+  }
+  const index = turnItems.findIndex(
+    (row) =>
+      row.threadId === task.threadId && row.type === "subagent" && row.subagentId === task.id,
+  );
+  const item = turnItems[index];
+  if (
+    item?.type === "subagent" &&
+    (item.status !== status ||
+      !Equal.equals(item.completedAt, completedAt) ||
+      item.result !== result)
+  ) {
+    const next = { ...item, status, completedAt, result, updatedAt };
+    turnItems = turnItems.with(index, next);
+    const position = visibleTurnItems.findIndex(
+      (row) =>
+        row.visibility === "local" &&
+        row.sourceThreadId === task.threadId &&
+        row.sourceItemId === item.id,
+    );
+    const row = visibleTurnItems[position];
+    if (row) visibleTurnItems = visibleTurnItems.with(position, { ...row, item: next });
+  }
+  return { nodes, turnItems, visibleTurnItems };
+}
 
 type TimelineRun = Pick<OrchestrationV2Run, "id" | "status">;
 type TimelineRunAttempt = Pick<OrchestrationV2RunAttempt, "runId" | "rootNodeId" | "status">;

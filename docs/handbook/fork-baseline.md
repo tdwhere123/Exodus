@@ -33,6 +33,19 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Delegated task progress and Room admission
+
+The parent task event now carries progress, cancellation and local or remote
+results. SQLite, replay and the client derive existing execution nodes and
+timeline rows from that event. Initial creation still supplies each row's
+identity and position. A result receipt alone leaves timeline activity intact.
+The session bridge shares native fork and rollback boundary selection. The
+unused child-thread enumeration query and its service method were removed.
+
+Room sends accept an explicit `recordOnly` flag. Such a send writes the official
+message, source and receipt without allocating a member workspace or dispatch.
+An ordinary send with no selected member still goes to the coordinator.
+
 ### Thread stream consumers
 
 Removed the single-read thread projection RPC. Diagnostics and render probes

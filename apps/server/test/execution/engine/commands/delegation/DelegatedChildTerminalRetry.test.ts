@@ -285,6 +285,14 @@ const runDelegation = (input: {
       const settled = parent.subagents.find((row) => row.id === task.id);
       assert.equal(settled?.status, "failed");
       assert.equal(settled?.result, childError);
+      const node = parent.nodes.find((candidate) => candidate.id === task.id);
+      const item = parent.turnItems.find(
+        (candidate) => candidate.type === "subagent" && candidate.subagentId === task.id,
+      );
+      assert.equal(node?.status, "failed");
+      assert.deepEqual(node?.completedAt, settled?.completedAt);
+      assert.equal(item?.status, "failed");
+      assert.equal(item?.type === "subagent" && item.result, childError);
       assert.equal(
         parent.messages.some(
           (message) => message.delegatedCompletion?.taskIds.includes(task.id) === true,

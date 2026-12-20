@@ -817,6 +817,71 @@ it("restores deduped bodies from the records it already holds, also in a partial
     event("subagent.updated", { ...subagent, prompt: "", promptOmitted: true, progress: "step 2" }),
   );
   expect(progressed?.subagents).toEqual([{ ...subagent, progress: "step 2" }]);
+  const taskItem = {
+    id: TurnItemId.make("item-task"),
+    threadId,
+    runId,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: 401,
+    title: null,
+    startedAt: now,
+    updatedAt: now,
+    type: "subagent",
+    nodeId: subagentId,
+    subagentId,
+    status: subagent.status,
+    completedAt: null,
+    origin: subagent.origin,
+    driver: subagent.driver,
+    providerInstanceId: subagent.providerInstanceId,
+    childThreadId: null,
+    prompt: subagent.prompt,
+    result: null,
+  } satisfies OrchestrationV2TurnItem;
+  const started = applyOrchestrationV2ProjectionEvent(
+    projection,
+    event("turn-item.updated", taskItem),
+  )!;
+  const completedAt = DateTime.makeUnsafe("2026-06-20T00:01:00.000Z");
+  const done = {
+    ...subagent,
+    status: "completed",
+    completedAt,
+    updatedAt: completedAt,
+    result: "Report",
+    prompt: "",
+    promptOmitted: true,
+  };
+  const finish = event("subagent.updated", done);
+  const finished = applyOrchestrationV2ProjectionEvent(started, finish)!;
+  expect(finished.turnItems[0]).toMatchObject({
+    status: "completed",
+    completedAt,
+    prompt: subagent.prompt,
+    result: "Report",
+  });
+  expect(finished.visibleTurnItems[0]?.item).toBe(finished.turnItems[0]);
+  const acknowledged = applyOrchestrationV2ProjectionEvent(
+    finished,
+    event("subagent.updated", {
+      ...done,
+      updatedAt: DateTime.makeUnsafe("2026-06-20T00:02:00.000Z"),
+      completionDelivery: { state: "acknowledged", observedByRunId: runId },
+      result: null,
+      resultOmitted: true,
+    }),
+  );
+  expect(acknowledged?.turnItems).toBe(finished.turnItems);
+  expect(acknowledged?.visibleTurnItems).toBe(finished.visibleTurnItems);
+  const outside = applyOrchestrationV2ProjectionEvent(projection, finish, {
+    partialTimeline: true,
+    latestLocalTurnOrdinal: 500,
+  });
+  expect(outside?.turnItems).toEqual([]);
+  expect(outside?.visibleTurnItems).toEqual([]);
 });
 
 describe("provider-thread.updated", () => {

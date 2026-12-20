@@ -4,7 +4,6 @@ import type {
   OrchestrationV2RemoteTaskChild,
   OrchestrationV2ServerCommand,
   OrchestrationV2Subagent,
-  OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
 import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
@@ -211,18 +210,13 @@ export function makeRemoteDelegationCommands({
     >,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) {
-    // Delivery planning reads only this task and the undelivered tasks of the queued delivery;
-    // the task's own node and turn item are all it updates besides.
     const parentProjection = yield* projectionStore
       .getThreadRecords(
         command.parentThreadId,
-        ["runs", "messages", "subagents", "providerTurns", "nodes", "turnItems"],
+        ["runs", "messages", "subagents", "providerTurns"],
         {
-          turnItemTypes: ["subagent"],
           messageRoles: ["user"],
           omitSettledSubagents: { except: [command.taskId] },
-          nodeIds: [command.taskId],
-          turnItemNodeIds: [command.taskId],
         },
       )
       .pipe(mapProjectionError(command.parentThreadId));
@@ -318,38 +312,6 @@ export function makeRemoteDelegationCommands({
       now,
     )) {
       yield* emitEvent(event);
-    }
-    const node = parentProjection.nodes.find((candidate) => candidate.id === task.id);
-    if (node !== undefined) {
-      yield* emitEvent({
-        type: "node.updated",
-        threadId: command.parentThreadId,
-        ...(node.runId === null ? {} : { runId: node.runId }),
-        nodeId: node.id,
-        driver: task.driver,
-        occurredAt: now,
-        payload: { ...node, status: command.status, completedAt: now },
-      });
-    }
-    const item = parentProjection.turnItems.find(
-      (candidate) => candidate.type === "subagent" && candidate.subagentId === task.id,
-    );
-    if (item !== undefined) {
-      yield* emitEvent({
-        type: "turn-item.updated",
-        threadId: command.parentThreadId,
-        ...(item.runId === null ? {} : { runId: item.runId }),
-        ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
-        driver: task.driver,
-        occurredAt: now,
-        payload: {
-          ...item,
-          status: command.status,
-          result: command.result,
-          completedAt: now,
-          updatedAt: now,
-        } as OrchestrationV2TurnItem,
-      });
     }
   });
 

@@ -396,7 +396,13 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
           result,
           stoppedThere: "ran-out",
         });
-      yield* complete("All 412 tests pass on the box.");
+      const committed = yield* complete("All 412 tests pass on the box.");
+      assert.deepEqual(
+        committed.storedEvents.flatMap(({ event }) =>
+          event.nodeId === taskId ? [event.type] : [],
+        ),
+        ["subagent.updated"],
+      );
       // A second report is refused, so the first result stands.
       const late = yield* complete("A late, different answer.").pipe(Effect.flip);
       assert.equal(late._tag, "OrchestratorDispatchError");
@@ -405,6 +411,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
       const task = projection.subagents.find((candidate) => candidate.id === taskId);
       assert.equal(task?.status, "completed");
       assert.equal(task?.result, "All 412 tests pass on the box.");
+      assert.equal(projection.nodes.find((node) => node.id === taskId)?.status, "completed");
       // The live parent run claimed it, so task_status acknowledges it as for a local child.
       assert.equal(task?.completionDelivery?.state, "claimed");
       // Nothing is left for the follower to pick up after a restart.

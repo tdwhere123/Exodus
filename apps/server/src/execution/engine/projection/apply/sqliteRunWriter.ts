@@ -69,31 +69,6 @@ export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
     nodeReads?.set(event.payload.id, payloadJson);
   });
 
-  const upsertSubagent = Effect.fnUntraced(function* (
-    event: Extract<ExecutionProjectionEvent, { readonly type: "subagent.updated" }>,
-  ) {
-    const payloadJson = yield* encodeSubagentPayload(event.payload);
-    yield* sql`
-      INSERT INTO exodus_runtime_subagents (subagent_id, thread_id, payload_json)
-      VALUES (${event.payload.id}, ${event.payload.threadId}, ${payloadJson})
-      ON CONFLICT(subagent_id) DO UPDATE SET
-        thread_id = excluded.thread_id,
-        payload_json = CASE
-          WHEN json_type(excluded.payload_json, '$.completionDelivery') IS NULL
-            AND json_type(exodus_runtime_subagents.payload_json, '$.completionDelivery') IS NOT NULL
-          THEN json_set(
-            excluded.payload_json,
-            '$.completionDelivery',
-            json_extract(
-              exodus_runtime_subagents.payload_json,
-              '$.completionDelivery'
-            )
-          )
-          ELSE excluded.payload_json
-        END
-    `;
-  });
-
   const upsertProviderSession = Effect.fnUntraced(function* (
     event: Extract<
       ExecutionProjectionEvent,
@@ -212,7 +187,7 @@ export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
       case "node.updated":
         return yield* upsertNode(event, nodeReads);
       case "subagent.updated":
-        return yield* upsertSubagent(event);
+        return yield* upsertSubagent(sql, event, nodeReads);
       case "provider-session.attached":
       case "provider-session.updated":
         return yield* upsertProviderSession(event);
@@ -231,3 +206,55 @@ export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
 
   return { writeExecutionEvent } as const;
 }
+
+const upsertSubagent = Effect.fn("ProjectionStore.projectDelegatedTask")(function* (
+  sql: SqlClient.SqlClient,
+  event: Extract<ExecutionProjectionEvent, { readonly type: "subagent.updated" }>,
+  nodeReads: Map<NodeId, string | undefined> | undefined,
+) {
+  const payloadJson = yield* encodeSubagentPayload(event.payload);
+  yield* sql`
+      INSERT INTO exodus_runtime_subagents (subagent_id, thread_id, payload_json)
+      VALUES (${event.payload.id}, ${event.payload.threadId}, ${payloadJson})
+      ON CONFLICT(subagent_id) DO UPDATE SET
+        thread_id = excluded.thread_id,
+        payload_json = CASE
+          WHEN json_type(excluded.payload_json, '$.completionDelivery') IS NULL
+            AND json_type(exodus_runtime_subagents.payload_json, '$.completionDelivery') IS NOT NULL
+          THEN json_set(
+            excluded.payload_json,
+            '$.completionDelivery',
+            json_extract(
+              exodus_runtime_subagents.payload_json,
+              '$.completionDelivery'
+            )
+          )
+          ELSE excluded.payload_json
+        END
+    `;
+  // Mirror projectDelegatedTask in the same transaction. A policy change or
+  // a delivery receipt must not touch the timeline's activity timestamp.
+  const task = event.payload;
+  const completedAt =
+    task.completedAt === null ? null : yield* encodeThreadUpdatedAt(task.completedAt);
+  const updatedAt = yield* encodeThreadUpdatedAt(task.updatedAt);
+  const bindChild = task.completedAt !== null && task.childThreadId !== null ? 1 : 0;
+  yield* sql`
+      UPDATE exodus_execution_nodes
+      SET payload_json = json_set(payload_json, '$.status', ${task.status}, '$.completedAt', ${completedAt},
+        '$.providerThreadId', CASE WHEN ${bindChild} THEN ${task.providerThreadId} ELSE provider_thread_id END)
+      WHERE node_id = ${task.id} AND thread_id = ${task.threadId} AND kind = 'subagent'
+        AND (status IS NOT ${task.status} OR completed_at IS NOT ${completedAt}
+          OR (${bindChild} AND provider_thread_id IS NOT ${task.providerThreadId}))
+    `;
+  nodeReads?.delete(task.id);
+  yield* sql`
+      UPDATE exodus_timeline_items
+      SET payload_json = json_set(payload_json, '$.status', ${task.status}, '$.completedAt', ${completedAt},
+        '$.updatedAt', ${updatedAt}, '$.result', ${task.result})
+      WHERE node_id = ${task.id} AND thread_id = ${task.threadId} AND type = 'subagent'
+        AND json_extract(payload_json, '$.subagentId') = ${task.id}
+        AND (status IS NOT ${task.status} OR json_extract(payload_json, '$.completedAt') IS NOT ${completedAt}
+          OR json_extract(payload_json, '$.result') IS NOT ${task.result})
+    `;
+});

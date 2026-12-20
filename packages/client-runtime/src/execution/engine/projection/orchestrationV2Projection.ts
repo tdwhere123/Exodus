@@ -15,6 +15,7 @@ import {
 import {
   createOrchestrationV2TurnItemVisibility,
   isOrchestrationV2TurnItemVisible,
+  projectDelegatedTask,
 } from "@exodus/shared/orchestrationV2Timeline";
 
 export type ApplyOrchestrationV2ProjectionEventOptions = {
@@ -377,17 +378,17 @@ export function applyOrchestrationV2ProjectionEvent(
     }
     case "node.updated":
       return { ...base, nodes: upsertEntity(base.nodes, event.payload) };
-    case "subagent.updated":
+    case "subagent.updated": {
+      const task = restoreSubagentBodies(
+        event.payload,
+        base.subagents.find((subagent) => subagent.id === event.payload.id),
+      );
       return {
         ...base,
-        subagents: upsertEntity(
-          base.subagents,
-          restoreSubagentBodies(
-            event.payload,
-            base.subagents.find((subagent) => subagent.id === event.payload.id),
-          ),
-        ),
+        ...projectDelegatedTask(base, task),
+        subagents: upsertEntity(base.subagents, task),
       };
+    }
     case "provider-session.attached":
     case "provider-session.updated":
       return {

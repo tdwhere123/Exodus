@@ -2,19 +2,14 @@ import { restartContinuationEffectId } from "../../../outbox/effectRequests.ts";
 import {
   CommandId,
   type NodeId,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
   type RunId,
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2ContextTransfer,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ExecutionNode,
   OrchestrationV2Run,
   OrchestrationV2ServerCommand,
   OrchestrationV2Subagent,
-  OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import {
@@ -74,64 +69,6 @@ export function delegatedTaskTerminalStatus(
     case "waiting":
       return null;
   }
-}
-
-function parentNodeAndTurnItemEvents(input: {
-  readonly threadId: ThreadId;
-  readonly node: OrchestrationV2ExecutionNode | undefined;
-  readonly item: OrchestrationV2TurnItem | undefined;
-  readonly status: OrchestrationV2Subagent["status"];
-  readonly completedAt: DateTime.Utc | null;
-  readonly now: DateTime.Utc;
-  readonly providerInstanceId?: ProviderInstanceId;
-  readonly driver?: ProviderDriverKind;
-  readonly providerThreadId?: OrchestrationV2ExecutionNode["providerThreadId"];
-  readonly resultText?: string | null;
-}): ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">> {
-  const { node, item, status, completedAt, now, driver, providerInstanceId } = input;
-  const env = {
-    threadId: input.threadId,
-    ...(driver === undefined ? {} : { driver }),
-    ...(providerInstanceId === undefined ? {} : { providerInstanceId }),
-    occurredAt: now,
-  };
-  return [
-    ...(node === undefined
-      ? []
-      : [
-          {
-            ...env,
-            type: "node.updated" as const,
-            ...(node.runId === null ? {} : { runId: node.runId }),
-            nodeId: node.id,
-            payload: {
-              ...node,
-              status,
-              ...(input.providerThreadId === undefined
-                ? {}
-                : { providerThreadId: input.providerThreadId }),
-              completedAt,
-            },
-          },
-        ]),
-    ...(item === undefined
-      ? []
-      : [
-          {
-            ...env,
-            type: "turn-item.updated" as const,
-            ...(item.runId === null ? {} : { runId: item.runId }),
-            ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
-            payload: {
-              ...item,
-              status,
-              ...(input.resultText === undefined ? {} : { result: input.resultText }),
-              completedAt,
-              updatedAt: now,
-            } as OrchestrationV2TurnItem,
-          },
-        ]),
-  ];
 }
 
 function nonTerminalSubagentStatus(
@@ -356,19 +293,10 @@ export function makeSubagentFinalization({
       return;
     const status = nonTerminalSubagentStatus(childRun, userStopHeld);
     if (task.result !== null || task.status === status) return;
-    const parent = yield* projectionStore.getThreadRecords(parentThreadId, ["nodes", "turnItems"], {
-      nodeIds: [task.id],
-      turnItemNodeIds: [task.id],
-      turnItemTypes: ["subagent"],
-    });
     const now = yield* DateTime.now;
-    const node = parent.nodes.find((row) => row.id === task.id);
-    const item = parent.turnItems.find(
-      (row) => row.type === "subagent" && row.subagentId === task.id,
-    );
     yield* writeSystemEvents([
       {
-        threadId: parent.thread.id,
+        threadId: parentThreadId,
         ...(task.runId === null ? {} : { runId: task.runId }),
         nodeId: task.id,
         providerInstanceId: task.providerInstanceId,
@@ -376,15 +304,6 @@ export function makeSubagentFinalization({
         type: "subagent.updated",
         payload: { ...task, status, completedAt: null, updatedAt: now },
       },
-      ...parentNodeAndTurnItemEvents({
-        threadId: parent.thread.id,
-        node,
-        item,
-        status,
-        completedAt: null,
-        now,
-        providerInstanceId: task.providerInstanceId,
-      }),
     ]);
   });
 
@@ -491,17 +410,9 @@ export function makeSubagentFinalization({
         providerTurns: [...childResult.providerTurns, ...steeredTurns],
         attempts: childResult.attempts,
       };
-      // The task's node and turn item share its id.
-      const parentTask = yield* projectionStore.getThreadRecords(
-        parentThreadId,
-        ["subagents", "nodes", "turnItems"],
-        {
-          subagentIds: [options.task.id],
-          nodeIds: [options.task.id],
-          turnItemNodeIds: [options.task.id],
-          turnItemTypes: ["subagent"],
-        },
-      );
+      const parentTask = yield* projectionStore.getThreadRecords(parentThreadId, ["subagents"], {
+        subagentIds: [options.task.id],
+      });
       const task = parentTask.subagents.find(
         (candidate) =>
           candidate.id === options.task.id &&
@@ -596,19 +507,6 @@ export function makeSubagentFinalization({
             parentProjection.thread.providerInstanceId,
             now,
           ),
-          ...parentNodeAndTurnItemEvents({
-            threadId: parentThreadId,
-            node: parentTask.nodes.find((candidate) => candidate.id === task.id),
-            item: parentTask.turnItems.find(
-              (candidate) => candidate.type === "subagent" && candidate.subagentId === task.id,
-            ),
-            status: terminalStatus,
-            completedAt: now,
-            now,
-            driver: task.driver,
-            providerThreadId: childRun.providerThreadId,
-            resultText,
-          }),
           {
             type: "context-transfer.created",
             threadId: parentThreadId,
