@@ -10,7 +10,12 @@ import {
   type ExecutionSubagent,
   type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
-import type { ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  ContextTransferId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -125,69 +130,102 @@ function makeHandoffItemReaders(projectionStore: ProjectionStoreV2["Service"]) {
   return { readHandoffItems, readInheritedItems };
 }
 
-export function makeQueuedRunContext({
-  commandPolicy,
-  contextHandoffService,
-  idAllocator,
-  projectionStore,
-  providerAdapters,
-  runtimePolicy,
-}: {
+type QueuedRunContextDependencies = {
   readonly commandPolicy: CommandPolicyV2["Service"];
   readonly contextHandoffService: ContextHandoffServiceV2["Service"];
   readonly idAllocator: IdAllocatorV2["Service"];
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly providerAdapters: ProviderAdapterRegistryV2["Service"];
   readonly runtimePolicy: ExecutionPolicy["Service"];
-}) {
-  const goalDriverFor = makeGoalDriverFor(providerAdapters);
-  const notificationTasks = makeNotificationTasksReader(projectionStore);
-  const { readHandoffItems, readInheritedItems } = makeHandoffItemReaders(projectionStore);
+};
 
-  // The queued-run start span covers provider context planning and the subsequent claim.
-  const prepareQueuedRunContext = Effect.fnUntraced(function* ({
+function queuedHandoffCoverage({
+  projection,
+  queuedProviderThread,
+  queuedRun,
+  freshContext,
+  resumesAcrossInstances,
+  contextBoundary,
+}: QueuedRunClaim) {
+  const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
+  const targetLastCompletedRun = lastDeliveredRunForProviderThread(
     projection,
-    queuedRun,
-    queuedMessage,
-    rootNode,
-    attempt,
-    storedProviderThread,
-    storedCheckpointScope,
-    queuedProviderThread,
-    switchPlan,
-    resumesAcrossInstances,
-    contextBoundary,
-    freshContext,
-    ordinal,
-    now,
-    commandId,
-    targetAdapter,
-  }: QueuedRunClaim) {
-    const { id: threadId, worktreePath } = projection.thread;
+    queuedProviderThread.id,
+  );
+  const coveredRuns =
+    freshContext ||
+    resumesAcrossInstances ||
+    latestHandoffRun === undefined ||
+    latestHandoffRun.providerInstanceId === queuedRun.providerInstanceId
+      ? []
+      : projection.runs.filter(
+          (run) =>
+            isHandoffSourceRun(run) &&
+            run.ordinal >= contextBoundary &&
+            run.ordinal > (targetLastCompletedRun?.ordinal ?? 0) &&
+            run.ordinal <= latestHandoffRun.ordinal,
+        );
+  const needsFullContext = queuedProviderThread.nativeThreadRef === null;
+  const handoffStrategy = needsFullContext
+    ? ("full_thread_summary" as const)
+    : ("delta_since_target_last_seen" as const);
+  return {
+    latestHandoffRun,
+    targetLastCompletedRun,
+    coveredRuns,
+    needsFullContext,
+    handoffStrategy,
+  };
+}
+
+type QueuedHandoffCoverage = ReturnType<typeof queuedHandoffCoverage>;
+type PreparedQueuedHandoff = Effect.Success<
+  ReturnType<ReturnType<typeof makeQueuedHandoffPreparer>>
+>;
+
+function queuedHandoffRequest(
+  { projection, queuedRun, queuedProviderThread }: QueuedRunClaim,
+  { coveredRuns, handoffStrategy }: QueuedHandoffCoverage,
+  transferId: ContextTransferId,
+  latestHandoffRun: ExecutionRun,
+) {
+  const threadId = projection.thread.id;
+  return {
+    threadId,
+    targetRunId: queuedRun.id,
+    transferId,
+    fromProviderThreadIds: Array.from(
+      new Set(
+        coveredRuns.flatMap((run) => (run.providerThreadId === null ? [] : [run.providerThreadId])),
+      ),
+    ),
+    toProviderThreadId: queuedProviderThread.id,
+    fromProviderInstanceId: latestHandoffRun.providerInstanceId,
+    toProviderInstanceId: queuedRun.providerInstanceId,
+    coveredRunOrdinals: {
+      from: coveredRuns[0]!.ordinal,
+      to: coveredRuns.at(-1)!.ordinal,
+    },
+    runs: projection.runs,
+    strategy: handoffStrategy,
+  };
+}
+
+function makeQueuedHandoffPreparer({
+  commandPolicy,
+  contextHandoffService,
+  idAllocator,
+  projectionStore,
+}: QueuedRunContextDependencies) {
+  const { readHandoffItems, readInheritedItems } = makeHandoffItemReaders(projectionStore);
+  // The queued-run start span owns handoff preparation and the subsequent claim.
+  return Effect.fnUntraced(function* (input: QueuedRunClaim) {
+    const { projection, queuedRun, contextBoundary, now, commandId, targetAdapter } = input;
+    const threadId = projection.thread.id;
     const mapStartError = mapDispatchError({ commandId, type: "message.dispatch" });
     const targetCapabilities = yield* targetAdapter.getCapabilities().pipe(mapStartError);
-    const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
-    const targetLastCompletedRun = lastDeliveredRunForProviderThread(
-      projection,
-      queuedProviderThread.id,
-    );
-    const coveredRuns =
-      freshContext ||
-      resumesAcrossInstances ||
-      latestHandoffRun === undefined ||
-      latestHandoffRun.providerInstanceId === queuedRun.providerInstanceId
-        ? []
-        : projection.runs.filter(
-            (run) =>
-              isHandoffSourceRun(run) &&
-              run.ordinal >= contextBoundary &&
-              run.ordinal > (targetLastCompletedRun?.ordinal ?? 0) &&
-              run.ordinal <= latestHandoffRun.ordinal,
-          );
-    const needsFullContext = queuedProviderThread.nativeThreadRef === null;
-    const handoffStrategy = needsFullContext
-      ? "full_thread_summary"
-      : "delta_since_target_last_seen";
+    const coverage = queuedHandoffCoverage(input);
+    const { latestHandoffRun, coveredRuns, needsFullContext } = coverage;
     const transferId =
       coveredRuns.length === 0
         ? null
@@ -212,25 +250,7 @@ export function makeQueuedRunContext({
         ? null
         : yield* contextHandoffService
             .prepareProviderHandoff({
-              threadId,
-              targetRunId: queuedRun.id,
-              transferId,
-              fromProviderThreadIds: Array.from(
-                new Set(
-                  coveredRuns.flatMap((run) =>
-                    run.providerThreadId === null ? [] : [run.providerThreadId],
-                  ),
-                ),
-              ),
-              toProviderThreadId: queuedProviderThread.id,
-              fromProviderInstanceId: latestHandoffRun.providerInstanceId,
-              toProviderInstanceId: queuedRun.providerInstanceId,
-              coveredRunOrdinals: {
-                from: coveredRuns[0]!.ordinal,
-                to: coveredRuns.at(-1)!.ordinal,
-              },
-              runs: projection.runs,
-              strategy: handoffStrategy,
+              ...queuedHandoffRequest(input, coverage, transferId, latestHandoffRun),
               items: [
                 ...(needsFullContext && contextBoundary === 0
                   ? yield* readInheritedItems(projection.thread)
@@ -243,93 +263,155 @@ export function makeQueuedRunContext({
               createdAt: now,
             })
             .pipe(mapStartError);
-    const executionCwd =
-      storedCheckpointScope !== undefined && storedCheckpointScope.cwd === worktreePath
-        ? storedCheckpointScope.cwd
-        : yield* runtimePolicy
-            .resolve({ thread: projection.thread, modelSelection: queuedRun.modelSelection })
-            .pipe(
-              Effect.map(
-                (resolvedRuntimePolicy) =>
-                  resolvedRuntimePolicy.cwd ?? worktreePath ?? process.cwd(),
-              ),
-              mapStartError,
-            );
-    // The thread may have moved between worktree and checkout while this message waited.
-    const reusableCheckpointScope =
-      storedCheckpointScope?.cwd === executionCwd ? storedCheckpointScope : undefined;
-    const checkpointScope =
-      reusableCheckpointScope ??
-      (yield* prepareRootRunScope(idAllocator, {
-        threadId,
-        runId: queuedRun.id,
-        rootNodeId: rootNode.id,
-        providerThreadId: queuedProviderThread.id,
-        cwd: executionCwd,
-        createdAt: now,
-      }).pipe(mapStartError));
-    const providerSessionId = yield* reserveProviderSession(idAllocator, {
-      providerInstanceId: queuedRun.providerInstanceId,
-      threadId,
-      target: queuedProviderThread,
-      releasing: switchPlan?.releaseProviderSessionIds,
-    }).pipe(mapStartError);
-    const { handoffIds } = queuedProviderThread;
-    const providerThread: ExecutionProviderThread = {
-      ...queuedProviderThread,
-      providerSessionId,
-      status: queuedProviderThread.status === "error" ? "error" : "not_loaded",
-      firstRunOrdinal: queuedProviderThread.firstRunOrdinal ?? ordinal,
-      lastRunOrdinal: ordinal,
-      handoffIds: appendContextHandoffId(handoffIds, handoff?.id ?? queuedRun.contextHandoffId),
-      updatedAt: now,
-    };
-    const runScope = {
+    return { ...coverage, transferId, handoff };
+  });
+}
+
+// Checkpoint preparation remains inside the queued-run start span.
+const prepareQueuedCheckpoint = Effect.fnUntraced(function* (
+  { idAllocator, runtimePolicy }: QueuedRunContextDependencies,
+  {
+    projection,
+    queuedRun,
+    storedCheckpointScope,
+    rootNode,
+    queuedProviderThread,
+    now,
+    commandId,
+  }: QueuedRunClaim,
+) {
+  const { id: threadId, worktreePath } = projection.thread;
+  const mapStartError = mapDispatchError({ commandId, type: "message.dispatch" });
+  const executionCwd =
+    storedCheckpointScope !== undefined && storedCheckpointScope.cwd === worktreePath
+      ? storedCheckpointScope.cwd
+      : yield* runtimePolicy
+          .resolve({ thread: projection.thread, modelSelection: queuedRun.modelSelection })
+          .pipe(
+            Effect.map(
+              (resolvedRuntimePolicy) => resolvedRuntimePolicy.cwd ?? worktreePath ?? process.cwd(),
+            ),
+            mapStartError,
+          );
+  // The thread may have moved between worktree and checkout while this message waited.
+  const reusableCheckpointScope =
+    storedCheckpointScope?.cwd === executionCwd ? storedCheckpointScope : undefined;
+  const checkpointScope =
+    reusableCheckpointScope ??
+    (yield* prepareRootRunScope(idAllocator, {
       threadId,
       runId: queuedRun.id,
-      providerInstanceId: queuedRun.providerInstanceId,
-      occurredAt: now,
-    };
-    const contextEvents: Array<Omit<ExecutionDomainEvent, "id">> = [];
-    if (handoff !== null && transferId !== null && latestHandoffRun !== undefined) {
-      contextEvents.push(
-        {
-          ...runScope,
-          type: "context-transfer.created",
-          payload: {
-            id: transferId,
-            type: "provider_handoff",
-            sourceThreadId: threadId,
-            targetThreadId: threadId,
-            sourcePoint: contextSourcePointForRun(projection, latestHandoffRun),
-            basePoint:
-              needsFullContext || targetLastCompletedRun === undefined
-                ? null
-                : contextSourcePointForRun(projection, targetLastCompletedRun),
-            sourceProviderInstanceId: latestHandoffRun.providerInstanceId,
-            targetProviderInstanceId: queuedRun.providerInstanceId,
-            targetRunId: queuedRun.id,
-            status: "consumed",
-            resolution: {
-              strategy: needsFullContext ? "portable_context" : "delta_context",
-              contextHandoffId: handoff.id,
-            },
-            createdBy: queuedMessage.createdBy,
-            error: null,
-            createdAt: now,
-            updatedAt: now,
-            consumedAt: now,
+      rootNodeId: rootNode.id,
+      providerThreadId: queuedProviderThread.id,
+      cwd: executionCwd,
+      createdAt: now,
+    }).pipe(mapStartError));
+  return { checkpointScope, reusableCheckpointScope };
+});
+
+function queuedProviderThreadUpdate(
+  { queuedProviderThread, ordinal, now, queuedRun }: QueuedRunClaim,
+  providerSessionId: ExecutionProviderThread["providerSessionId"],
+  handoff: PreparedQueuedHandoff["handoff"],
+) {
+  const { handoffIds } = queuedProviderThread;
+  const providerThread: ExecutionProviderThread = {
+    ...queuedProviderThread,
+    providerSessionId,
+    status: queuedProviderThread.status === "error" ? "error" : "not_loaded",
+    firstRunOrdinal: queuedProviderThread.firstRunOrdinal ?? ordinal,
+    lastRunOrdinal: ordinal,
+    handoffIds: appendContextHandoffId(handoffIds, handoff?.id ?? queuedRun.contextHandoffId),
+    updatedAt: now,
+  };
+  return providerThread;
+}
+
+function queuedContextEvents(
+  { projection, queuedRun, queuedMessage, now }: QueuedRunClaim,
+  {
+    handoff,
+    transferId,
+    latestHandoffRun,
+    needsFullContext,
+    targetLastCompletedRun,
+  }: PreparedQueuedHandoff,
+) {
+  const threadId = projection.thread.id;
+  const runScope = {
+    threadId,
+    runId: queuedRun.id,
+    providerInstanceId: queuedRun.providerInstanceId,
+    occurredAt: now,
+  };
+  const contextEvents: Array<Omit<ExecutionDomainEvent, "id">> = [];
+  if (handoff !== null && transferId !== null && latestHandoffRun !== undefined) {
+    contextEvents.push(
+      {
+        ...runScope,
+        type: "context-transfer.created",
+        payload: {
+          id: transferId,
+          type: "provider_handoff",
+          sourceThreadId: threadId,
+          targetThreadId: threadId,
+          sourcePoint: contextSourcePointForRun(projection, latestHandoffRun),
+          basePoint:
+            needsFullContext || targetLastCompletedRun === undefined
+              ? null
+              : contextSourcePointForRun(projection, targetLastCompletedRun),
+          sourceProviderInstanceId: latestHandoffRun.providerInstanceId,
+          targetProviderInstanceId: queuedRun.providerInstanceId,
+          targetRunId: queuedRun.id,
+          status: "consumed",
+          resolution: {
+            strategy: needsFullContext ? "portable_context" : "delta_context",
+            contextHandoffId: handoff.id,
           },
+          createdBy: queuedMessage.createdBy,
+          error: null,
+          createdAt: now,
+          updatedAt: now,
+          consumedAt: now,
         },
-        { ...runScope, type: "context-handoff.updated", payload: handoff },
-      );
-    }
+      },
+      { ...runScope, type: "context-handoff.updated", payload: handoff },
+    );
+  }
+  return contextEvents;
+}
+
+export function makeQueuedRunContext(dependencies: QueuedRunContextDependencies) {
+  const { idAllocator, projectionStore, providerAdapters } = dependencies;
+  const prepareHandoff = makeQueuedHandoffPreparer(dependencies);
+  // The queued-run start span covers provider context planning and the subsequent claim.
+  const prepareQueuedRunContext = Effect.fnUntraced(function* (input: QueuedRunClaim) {
+    const {
+      projection,
+      queuedRun,
+      queuedProviderThread,
+      switchPlan,
+      commandId,
+      storedProviderThread,
+      attempt,
+    } = input;
+    const handoff = yield* prepareHandoff(input);
+    const { checkpointScope, reusableCheckpointScope } = yield* prepareQueuedCheckpoint(
+      dependencies,
+      input,
+    );
+    const providerSessionId = yield* reserveProviderSession(idAllocator, {
+      providerInstanceId: queuedRun.providerInstanceId,
+      threadId: projection.thread.id,
+      target: queuedProviderThread,
+      releasing: switchPlan?.releaseProviderSessionIds,
+    }).pipe(mapDispatchError({ commandId, type: "message.dispatch" }));
     return {
-      activeHandoff: handoff,
-      coveredRuns,
-      providerThread,
+      activeHandoff: handoff.handoff,
+      coveredRuns: handoff.coveredRuns,
+      providerThread: queuedProviderThreadUpdate(input, providerSessionId, handoff.handoff),
       checkpointScope,
-      contextEvents,
+      contextEvents: queuedContextEvents(input, handoff),
       refreshExecutionIdentity:
         reusableCheckpointScope === undefined ||
         storedProviderThread.id !== queuedProviderThread.id ||
@@ -340,9 +422,8 @@ export function makeQueuedRunContext({
   return {
     prepareQueuedRunContext,
     wakeWorkStartedAt,
-    goalDriverFor,
-    notificationTasks,
-    readHandoffItems,
-    readInheritedItems,
+    goalDriverFor: makeGoalDriverFor(providerAdapters),
+    notificationTasks: makeNotificationTasksReader(projectionStore),
+    ...makeHandoffItemReaders(projectionStore),
   };
 }
