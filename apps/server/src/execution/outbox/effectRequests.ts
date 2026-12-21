@@ -100,9 +100,6 @@ export const ExecutionEffectRequest = Schema.Union([
     scopeId: CheckpointScopeId,
   }),
   Schema.Struct({
-    type: Schema.Literal("scheduled-tasks.cleanup"),
-  }),
-  Schema.Struct({
     type: Schema.Literal("terminal.cleanup"),
   }),
   Schema.Struct({
@@ -143,7 +140,6 @@ export const EFFECT_RECOVERY_CLASS = {
   "runtime-request.respond": "process_bound",
   "provider-thread.rollback": "replay_safe",
   "checkpoint.capture": "replay_safe",
-  "scheduled-tasks.cleanup": "replay_safe",
   "terminal.cleanup": "replay_safe",
   "preview.cleanup": "replay_safe",
   "attachment.cleanup": "replay_safe",

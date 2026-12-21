@@ -25,7 +25,6 @@ export const layerBotLifecycleParticipants = Layer.succeed(BotLifecycleParticipa
   },
   onDeleteInTx: {
     cleanupObservations: cleanupBotObservationsOnDeleteInTx,
-    cleanupScheduledTasks: () => Effect.void,
     cancelDeletionWork: Effect.fnUntraced(function* (botId: BotId, now: IsoDateTime) {
       return yield* cancelBotDeletionWorkInTx(botId, now, cancelUnstartedBotEffectsInTx);
     }),

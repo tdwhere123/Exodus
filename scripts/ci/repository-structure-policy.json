@@ -1366,13 +1366,7 @@
     "softWarningLines": 80,
     "hardMaxLines": 120,
     "staleDropThreshold": 15,
-    "maxFunctionLines": {
-      "apps/server/src/execution/commands/router/commandLayer.ts#orchestrationV2.Orchestrator.layer": 200,
-      "apps/server/src/execution/commit/EventSink.ts#orchestrationV2.EventSink.commitCommand": 141,
-      "apps/server/src/execution/continuity/ContextHandoffService.ts#orchestrationV2.ContextHandoffService.layer": 206,
-      "apps/server/src/execution/effects/EffectExecutor.ts#OrchestrationEffectExecutorV2.execute": 382,
-      "apps/server/src/execution/effects/EffectWorker.ts#layerWithOptions": 183
-    }
+    "maxFunctionLines": {}
   },
   "rootFileAllowlists": [
     {
@@ -1779,12 +1773,7 @@
     },
     "scheduledTaskContractBridges": {
       "scopes": [
-        "apps/server/src/transport/ws/handlers/collaborationHandlers.ts",
-        "apps/server/src/execution/reactions/ResourceCleanupService.ts",
         "apps/server/src/execution/effects/EffectExecutor.ts",
-        "apps/server/src/composition/runtime/botLifecycleParticipants.ts",
-        "apps/server/src/bot/lifecycle/botLifecycleParticipants.ts",
-        "apps/server/src/bot/lifecycle/deletionResources.ts",
         "apps/server/src/automation/delivery/observationRecovery.ts",
         "apps/server/src/execution/threads/management/threadManagementTypes.ts",
         "apps/server/src/execution/threads/threadLaunchContract.ts",

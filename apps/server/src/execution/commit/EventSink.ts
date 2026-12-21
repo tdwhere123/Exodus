@@ -50,20 +50,6 @@ import * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
 import { tombstoneLiveFormalSources } from "../../source/reader/sourceStore.ts";
 import * as TurnItemPositionStore from "../kernel/TurnItemPositionStore.ts";
 
-const sameInteraction = Schema.toEquivalence(
-  ExecutionRuntimeRequest.mapFields(
-    Struct.pick([
-      "id",
-      "nodeId",
-      "providerTurnId",
-      "nativeRequestRef",
-      "kind",
-      "responseCapability",
-      "createdAt",
-    ]),
-  ),
-);
-
 export interface EventSinkV2Shape extends CommandJournal {
   /** Normalize and persist an ordered group against one transaction; publish after its commit. */
   readonly withProviderBatch: <A, E, R>(
@@ -177,6 +163,95 @@ export const liveDomainEvents = (sink: Pick<EventSinkV2Shape, "latestSequence" |
     }),
   ).pipe(Stream.map(({ event }) => event));
 
+const makeWriteContext = Effect.fn("EventSink.writeContext")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const participants = yield* EventSinkTransactionParticipants;
+  const commandReceipts = yield* CommandReceiptStore.CommandReceipts;
+  const effectOutbox = yield* EffectOutbox.ExecutionOutbox;
+  const eventStore = yield* EventStore.OrchestrationEventStore;
+  const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+  const projectStore = yield* ProjectStore.ProjectStoreV2;
+  const turnItemPositions = yield* TurnItemPositionStore.TimelinePositions;
+  const { publishLiveEvents, stream } = yield* makeEventSinkLive({ eventStore });
+  // Recorded before publication, so an interrupted publish cannot lose a committed outcome.
+  const publishStoredEvents = (
+    events: ReadonlyArray<ExecutionStoredEvent>,
+    outcomes: ReadonlyArray<RunOutcome>,
+  ) =>
+    (events.some(({ event }) => event.type === "run.created" || event.type === "run.updated")
+      ? eventStore.notifyExodusCommitted
+      : Effect.void
+    ).pipe(
+      Effect.andThen(recordRunOutcomes(outcomes)),
+      Effect.andThen(eventStore.publishCommitted(events)),
+      Effect.andThen(publishLiveEvents(events)),
+    );
+
+  const recordProjectedSequence = projectionWriter(
+    sql,
+    ProjectionStore.EXECUTION_PROJECTION_SCHEMA_VERSION,
+  );
+
+  const { commitThenPublish, withProviderBatch } = yield* makeEventSinkProviderBatch({
+    sql,
+    recordProjectedSequence,
+  });
+
+  const {
+    guardRuntimeClosures,
+    normalizeEvents,
+    applyStoredEvents,
+    updateDelegatedCompletionOnly,
+    writeEffect,
+  } = makeEventSinkWrite({
+    sql,
+    eventStore,
+    effectOutbox,
+    projectionStore,
+    turnItemPositions,
+    participants,
+    commitThenPublish,
+    recordProjectedSequence,
+    publishStoredEvents,
+  });
+
+  const {
+    writeIfRunCurrentEffect,
+    writeIfProviderThreadUnchangedEffect,
+    writeIfTurnItemUnchangedEffect,
+  } = makeEventSinkConditionalWrite({
+    sql,
+    eventStore,
+    effectOutbox,
+    commitThenPublish,
+    normalizeEvents,
+    guardRuntimeClosures,
+    applyStoredEvents,
+    publishStoredEvents,
+  });
+  return {
+    sql,
+    participants,
+    commandReceipts,
+    eventStore,
+    effectOutbox,
+    projectionStore,
+    projectStore,
+    commitThenPublish,
+    normalizeEvents,
+    updateDelegatedCompletionOnly,
+    applyStoredEvents,
+    publishStoredEvents,
+    writeEffect,
+    writeIfRunCurrentEffect,
+    writeIfProviderThreadUnchangedEffect,
+    writeIfTurnItemUnchangedEffect,
+    stream,
+    withProviderBatch,
+  };
+});
+type EventSinkWriteContext = Effect.Success<ReturnType<typeof makeWriteContext>>;
+
 const layerBase: Layer.Layer<
   EventSinkV2,
   never,
@@ -190,353 +265,28 @@ const layerBase: Layer.Layer<
 > = Layer.effect(
   EventSinkV2,
   Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const participants = yield* EventSinkTransactionParticipants;
-    const commandReceipts = yield* CommandReceiptStore.CommandReceipts;
-    const effectOutbox = yield* EffectOutbox.ExecutionOutbox;
-    const eventStore = yield* EventStore.OrchestrationEventStore;
-    const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
-    const projectStore = yield* ProjectStore.ProjectStoreV2;
-    const turnItemPositions = yield* TurnItemPositionStore.TimelinePositions;
-    const { publishLiveEvents, stream } = yield* makeEventSinkLive({ eventStore });
-    // Recorded before publication, so an interrupted publish cannot lose a committed outcome.
-    const publishStoredEvents = (
-      events: ReadonlyArray<ExecutionStoredEvent>,
-      outcomes: ReadonlyArray<RunOutcome>,
-    ) =>
-      (events.some(({ event }) => event.type === "run.created" || event.type === "run.updated")
-        ? eventStore.notifyExodusCommitted
-        : Effect.void
-      ).pipe(
-        Effect.andThen(recordRunOutcomes(outcomes)),
-        Effect.andThen(eventStore.publishCommitted(events)),
-        Effect.andThen(publishLiveEvents(events)),
-      );
-
-    const recordProjectedSequence = projectionWriter(
-      sql,
-      ProjectionStore.EXECUTION_PROJECTION_SCHEMA_VERSION,
-    );
-
-    const { commitThenPublish, withProviderBatch } = yield* makeEventSinkProviderBatch({
-      sql,
-      recordProjectedSequence,
-    });
-
+    const context = yield* makeWriteContext();
     const {
-      guardRuntimeClosures,
-      normalizeEvents,
-      applyStoredEvents,
-      updateDelegatedCompletionOnly,
-      writeEffect,
-    } = makeEventSinkWrite({
-      sql,
       eventStore,
-      effectOutbox,
-      projectionStore,
-      turnItemPositions,
-      participants,
-      commitThenPublish,
-      recordProjectedSequence,
-      publishStoredEvents,
-    });
-
-    const {
+      stream,
+      withProviderBatch,
+      writeEffect,
       writeIfRunCurrentEffect,
       writeIfProviderThreadUnchangedEffect,
       writeIfTurnItemUnchangedEffect,
-    } = makeEventSinkConditionalWrite({
-      sql,
-      eventStore,
-      effectOutbox,
-      commitThenPublish,
-      normalizeEvents,
-      guardRuntimeClosures,
-      applyStoredEvents,
-      publishStoredEvents,
+    } = context;
+    const guards = makeReceiptGuards(context);
+    const replay = makeReplayOrReject({ ...context, ...guards });
+    const accepted = makeAcceptedCommand({ ...context, ...guards, ...replay });
+    const threadReceipts = makeThreadReceipts({ ...context, ...guards, ...replay, ...accepted });
+    const { commitCommandEffect, commitRejectedCommandEffect } = threadReceipts;
+    const { commitProjectCommandEffect, commitRejectedProjectCommandEffect } = makeProjectReceipts({
+      ...context,
+      ...guards,
+      ...replay,
+      ...accepted,
+      ...threadReceipts,
     });
-
-    const insertFinalReceipt = Effect.fn("EventSink.insertFinalReceipt")(function* <
-      Receipt extends
-        | CommandReceiptStore.ThreadCommandReceipt
-        | CommandReceiptStore.ProjectCommandReceipt,
-    >(receipt: Receipt) {
-      if (!(yield* commandReceipts.insertIfAbsent(receipt))) {
-        // A competing connection cannot insert after BEGIN IMMEDIATE. If an
-        // in-transaction participant did, roll back instead of publishing either result.
-        return yield* new EventSinkWriteError({
-          commandId: receipt.commandId,
-          eventCount: 0,
-          cause: "Command receipt appeared during its transaction.",
-        });
-      }
-      return receipt;
-    });
-
-    // A native closure or source deletion can win after planning. Check inside
-    // the receipt transaction before associating a snapshot or queuing effects.
-    const commandConflict = Effect.fn("EventSink.commandConflict")(function* (
-      input: Parameters<EventSinkV2Shape["commitCommand"]>[0],
-    ) {
-      if (input.commandType === "thread.fork") {
-        for (const event of input.events) {
-          if (event.type !== "thread.created" || event.payload.forkedFrom?.type !== "run") continue;
-          const source = yield* sql`
-            SELECT 1 FROM exodus_threads
-            WHERE thread_id = ${event.payload.forkedFrom.threadId} AND deleted_at IS NULL
-          `;
-          if (source.length === 0) return "Cannot fork a missing or deleted thread.";
-        }
-      }
-      if (
-        input.commandType === "runtime-request.respond" ||
-        input.commandType === "thread.user-input.dismiss"
-      ) {
-        for (const event of input.events) {
-          if (event.type !== "runtime-request.updated") continue;
-          const current = yield* projectionStore.getRuntimeRequest(
-            event.threadId,
-            event.payload.id,
-          );
-          if (current?.status !== "pending" || !sameInteraction(current, event.payload))
-            return "The runtime request changed before the response was committed.";
-        }
-      }
-      return null;
-    });
-
-    const commitCommandEffect = Effect.fn("orchestrationV2.EventSink.commitCommand")(function* (
-      input: Parameters<EventSinkV2Shape["commitCommand"]>[0],
-    ) {
-      const result = yield* commitThenPublish(
-        Effect.gen(function* () {
-          const existing = yield* commandReceipts.lookupForCommit(input.commandId);
-          if (existing !== undefined) {
-            if (!("threadId" in existing)) {
-              return yield* Effect.die(
-                new Error(`Command ${input.commandId} already belongs to a project.`),
-              );
-            }
-            const storedEvents = yield* eventStore
-              .readAgentEvents({ commandId: input.commandId })
-              .pipe(
-                Stream.runCollect,
-                Effect.map((events): ReadonlyArray<ExecutionStoredEvent> => Array.from(events)),
-              );
-            return {
-              receipt: existing,
-              storedEvents,
-              committed: false as const,
-              cancelledEffectIds: [],
-            };
-          }
-          const receiptIdentity = {
-            commandId: input.commandId,
-            threadId: input.threadId,
-            commandType: input.commandType,
-            acceptedAt: input.acceptedAt,
-          };
-          const conflict = yield* commandConflict(input);
-          if (conflict !== null) {
-            const receipt = yield* insertFinalReceipt({
-              ...receiptIdentity,
-              resultSequence: yield* eventStore.latestAgentSequence(input.threadId),
-              status: "rejected",
-              error: conflict,
-              resultProof: null,
-            });
-            return {
-              receipt,
-              storedEvents: [],
-              committed: false as const,
-              cancelledEffectIds: [],
-            };
-          }
-
-          if (
-            input.execution !== undefined &&
-            !(yield* participants.onCommandExecutionAssociate(sql, input.execution))
-          ) {
-            return yield* new EventSinkWriteError({
-              commandId: input.commandId,
-              eventCount: input.events.length,
-              cause: "The frozen execution cannot be associated with this Run.",
-            });
-          }
-          const runId = input.updateDelegatedCompletionOnlyRunId;
-          const normalized = yield* normalizeEvents(
-            runId === undefined
-              ? input.events
-              : yield* updateDelegatedCompletionOnly(input.events, (id) => id === runId),
-          );
-          const storedEvents = yield* eventStore.appendAgentEvents({
-            commandId: input.commandId,
-            events: normalized,
-          });
-          // A Stop that changes nothing can still queue the stop of its delegated tasks.
-          const sequence =
-            storedEvents.at(-1)?.sequence ??
-            (input.effects.length === 0
-              ? undefined
-              : yield* eventStore.latestAgentSequence(input.threadId));
-          if (sequence === undefined) {
-            return yield* Effect.die(
-              new Error(`Command ${input.commandId} produced no orchestration events.`),
-            );
-          }
-          const outcomes = yield* applyStoredEvents(storedEvents);
-          const bindingChanges =
-            input.commandType === "thread.project.adopt-folder"
-              ? yield* participants.onProjectPromoted(
-                  sql,
-                  input.threadId,
-                  input.commandId,
-                  input.acceptedAt,
-                )
-              : [];
-          if (bindingChanges.length > 0) yield* eventStore.appendExodusEvents(bindingChanges);
-          yield* effectOutbox.enqueue(input.effects);
-          const receipt = yield* insertFinalReceipt({
-            ...receiptIdentity,
-            resultSequence: sequence,
-            status: "accepted",
-            error: null,
-            resultProof: input.resultProof ?? null,
-          });
-          const cancelledEffectIds =
-            input.cancelUnsettledEffects === undefined
-              ? []
-              : yield* effectOutbox.cancelUnsettled({
-                  threadId: input.threadId,
-                  ...input.cancelUnsettledEffects,
-                });
-          return {
-            receipt,
-            storedEvents,
-            outcomes,
-            committed: true as const,
-            cancelledEffectIds,
-            bindingsChanged: bindingChanges.length > 0,
-          };
-        }),
-        (result) =>
-          Effect.gen(function* () {
-            yield* effectOutbox.signalCancellations(result.cancelledEffectIds);
-            if (result.committed && input.effects.length > 0) {
-              yield* effectOutbox.notifyAvailable(input.effects.length);
-            }
-            if (result.committed) {
-              yield* publishStoredEvents(result.storedEvents, result.outcomes);
-              if (result.bindingsChanged) yield* eventStore.notifyExodusCommitted;
-            }
-          }),
-      );
-      return {
-        receipt: result.receipt,
-        storedEvents: result.storedEvents,
-        committed: result.committed,
-        cancelledEffectCount: result.cancelledEffectIds.length,
-      };
-    });
-
-    const commitRejectedCommandEffect = Effect.fn("execution.EventSink.commitRejectedCommand")(
-      function* (input: Parameters<EventSinkV2Shape["commitRejectedCommand"]>[0]) {
-        return yield* sql.withTransaction(
-          Effect.gen(function* () {
-            const sequence = yield* eventStore.latestAgentSequence(input.threadId);
-            const receipt: CommandReceiptStore.ThreadCommandReceipt = {
-              commandId: input.commandId,
-              threadId: input.threadId,
-              commandType: input.commandType,
-              acceptedAt: input.rejectedAt,
-              resultSequence: sequence,
-              status: "rejected",
-              error: input.error,
-              resultProof: null,
-            };
-            const inserted = yield* commandReceipts.insertIfAbsent(receipt);
-            if (inserted) {
-              return receipt;
-            }
-            const existing = yield* commandReceipts.getByCommandId(input.commandId);
-            return Option.getOrElse(existing, () => receipt);
-          }),
-        );
-      },
-    );
-
-    const existingProjectReceipt = (commandId: CommandId) =>
-      commandReceipts.getProjectByCommandId(commandId).pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () =>
-              Effect.fail(`Command ${commandId} was already used by a thread command.` as const),
-            onSome: Effect.succeed,
-          }),
-        ),
-      );
-
-    const commitProjectCommandEffect = Effect.fn("execution.EventSink.commitProjectCommand")(
-      function* (input: Parameters<EventSinkV2Shape["commitProjectCommand"]>[0]) {
-        const result = yield* commitThenPublish(
-          Effect.gen(function* () {
-            const existing = yield* commandReceipts.lookupForCommit(input.commandId);
-            if (existing !== undefined) {
-              if (!("projectId" in existing)) {
-                return yield* Effect.fail(
-                  `Command ${input.commandId} was already used by a thread command.` as const,
-                );
-              }
-              return { receipt: existing, event: undefined };
-            }
-            const event = yield* eventStore.appendProjectEvent(input.event);
-            yield* projectStore.apply(event);
-            if (event.type === "project.deleted") {
-              yield* tombstoneLiveFormalSources({
-                deletedAt: event.payload.deletedAt,
-                ownerKind: "project",
-                ownerId: event.payload.projectId,
-              }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-            }
-            const receipt = yield* insertFinalReceipt({
-              commandId: input.commandId,
-              projectId: input.projectId,
-              commandType: input.commandType,
-              acceptedAt: input.acceptedAt,
-              resultSequence: event.sequence,
-              status: "accepted",
-              error: null,
-            });
-            return { receipt, event };
-          }),
-          (result) =>
-            result.event === undefined ? Effect.void : eventStore.publishCommitted([result.event]),
-        );
-        return { receipt: result.receipt, committed: result.event !== undefined };
-      },
-    );
-
-    const commitRejectedProjectCommandEffect = Effect.fn(
-      "execution.EventSink.commitRejectedProjectCommand",
-    )(function* (input: Parameters<EventSinkV2Shape["commitRejectedProjectCommand"]>[0]) {
-      return yield* sql.withTransaction(
-        Effect.gen(function* () {
-          const receipt: CommandReceiptStore.ProjectCommandReceipt = {
-            commandId: input.commandId,
-            projectId: input.projectId,
-            commandType: input.commandType,
-            acceptedAt: input.rejectedAt,
-            resultSequence: yield* eventStore.latestApplicationSequence,
-            status: "rejected",
-            error: input.error,
-          };
-          return (yield* commandReceipts.insertIfAbsent(receipt))
-            ? receipt
-            : yield* existingProjectReceipt(input.commandId);
-        }),
-      );
-    });
-
     const mapWriteError = (eventCount: number, commandId?: CommandId) =>
       Effect.mapError(
         (cause: unknown) =>
@@ -604,5 +354,370 @@ export const layer: Layer.Layer<
       ProjectStore.layer,
       TurnItemPositionStore.layer,
     ),
+  ),
+);
+
+const makeReceiptGuards = (deps: EventSinkWriteContext) => {
+  const { sql, commandReceipts, projectionStore } = deps;
+  const insertFinalReceipt = Effect.fn("EventSink.insertFinalReceipt")(function* <
+    Receipt extends
+      | CommandReceiptStore.ThreadCommandReceipt
+      | CommandReceiptStore.ProjectCommandReceipt,
+  >(receipt: Receipt) {
+    if (!(yield* commandReceipts.insertIfAbsent(receipt))) {
+      // A competing connection cannot insert after BEGIN IMMEDIATE. If an
+      // in-transaction participant did, roll back instead of publishing either result.
+      return yield* new EventSinkWriteError({
+        commandId: receipt.commandId,
+        eventCount: 0,
+        cause: "Command receipt appeared during its transaction.",
+      });
+    }
+    return receipt;
+  });
+
+  // A native closure or source deletion can win after planning. Check inside
+  // the receipt transaction before associating a snapshot or queuing effects.
+  const commandConflict = Effect.fn("EventSink.commandConflict")(function* (
+    input: Parameters<EventSinkV2Shape["commitCommand"]>[0],
+  ) {
+    if (input.commandType === "thread.fork") {
+      for (const event of input.events) {
+        if (event.type !== "thread.created" || event.payload.forkedFrom?.type !== "run") continue;
+        const source = yield* sql`
+            SELECT 1 FROM exodus_threads
+            WHERE thread_id = ${event.payload.forkedFrom.threadId} AND deleted_at IS NULL
+          `;
+        if (source.length === 0) return "Cannot fork a missing or deleted thread.";
+      }
+    }
+    if (
+      input.commandType === "runtime-request.respond" ||
+      input.commandType === "thread.user-input.dismiss"
+    ) {
+      for (const event of input.events) {
+        if (event.type !== "runtime-request.updated") continue;
+        const current = yield* projectionStore.getRuntimeRequest(event.threadId, event.payload.id);
+        if (current?.status !== "pending" || !sameInteraction(current, event.payload))
+          return "The runtime request changed before the response was committed.";
+      }
+    }
+    return null;
+  });
+
+  return { insertFinalReceipt, commandConflict };
+};
+
+const makeReplayOrReject = (deps: EventSinkWriteContext & ReturnType<typeof makeReceiptGuards>) => {
+  const { commandReceipts, eventStore, insertFinalReceipt, commandConflict } = deps;
+  const replayOrReject = Effect.fn("EventSink.replayOrReject")(function* (
+    input: Parameters<EventSinkV2Shape["commitCommand"]>[0],
+  ) {
+    const receiptIdentity = {
+      commandId: input.commandId,
+      threadId: input.threadId,
+      commandType: input.commandType,
+      acceptedAt: input.acceptedAt,
+    };
+    const existing = yield* commandReceipts.lookupForCommit(input.commandId);
+    if (existing !== undefined) {
+      if (!("threadId" in existing)) {
+        return yield* Effect.die(
+          new Error(`Command ${input.commandId} already belongs to a project.`),
+        );
+      }
+      const storedEvents = yield* eventStore.readAgentEvents({ commandId: input.commandId }).pipe(
+        Stream.runCollect,
+        Effect.map((events): ReadonlyArray<ExecutionStoredEvent> => Array.from(events)),
+      );
+      return {
+        receipt: existing,
+        storedEvents,
+        committed: false as const,
+        cancelledEffectIds: [],
+      };
+    }
+    const conflict = yield* commandConflict(input);
+    if (conflict !== null) {
+      const receipt = yield* insertFinalReceipt({
+        ...receiptIdentity,
+        resultSequence: yield* eventStore.latestAgentSequence(input.threadId),
+        status: "rejected",
+        error: conflict,
+        resultProof: null,
+      });
+      return {
+        receipt,
+        storedEvents: [],
+        committed: false as const,
+        cancelledEffectIds: [],
+      };
+    }
+
+    return null;
+  });
+
+  return { replayOrReject };
+};
+
+const makeAcceptedCommand = (
+  deps: EventSinkWriteContext &
+    ReturnType<typeof makeReceiptGuards> &
+    ReturnType<typeof makeReplayOrReject>,
+) => {
+  const {
+    sql,
+    participants,
+    eventStore,
+    effectOutbox,
+    normalizeEvents,
+    updateDelegatedCompletionOnly,
+    applyStoredEvents,
+    insertFinalReceipt,
+    replayOrReject,
+  } = deps;
+  const commitCommandInTx = Effect.fn("EventSink.commitCommandInTx")(function* (
+    input: Parameters<EventSinkV2Shape["commitCommand"]>[0],
+  ) {
+    const prior = yield* replayOrReject(input);
+    if (prior !== null) return prior;
+    const receiptIdentity = {
+      commandId: input.commandId,
+      threadId: input.threadId,
+      commandType: input.commandType,
+      acceptedAt: input.acceptedAt,
+    };
+    if (
+      input.execution !== undefined &&
+      !(yield* participants.onCommandExecutionAssociate(sql, input.execution))
+    ) {
+      return yield* new EventSinkWriteError({
+        commandId: input.commandId,
+        eventCount: input.events.length,
+        cause: "The frozen execution cannot be associated with this Run.",
+      });
+    }
+    const runId = input.updateDelegatedCompletionOnlyRunId;
+    const normalized = yield* normalizeEvents(
+      runId === undefined
+        ? input.events
+        : yield* updateDelegatedCompletionOnly(input.events, (id) => id === runId),
+    );
+    const storedEvents = yield* eventStore.appendAgentEvents({
+      commandId: input.commandId,
+      events: normalized,
+    });
+    // A Stop that changes nothing can still queue the stop of its delegated tasks.
+    const sequence =
+      storedEvents.at(-1)?.sequence ??
+      (input.effects.length === 0
+        ? undefined
+        : yield* eventStore.latestAgentSequence(input.threadId));
+    if (sequence === undefined) {
+      return yield* Effect.die(
+        new Error(`Command ${input.commandId} produced no orchestration events.`),
+      );
+    }
+    const outcomes = yield* applyStoredEvents(storedEvents);
+    const bindingChanges =
+      input.commandType === "thread.project.adopt-folder"
+        ? yield* participants.onProjectPromoted(
+            sql,
+            input.threadId,
+            input.commandId,
+            input.acceptedAt,
+          )
+        : [];
+    if (bindingChanges.length > 0) yield* eventStore.appendExodusEvents(bindingChanges);
+    yield* effectOutbox.enqueue(input.effects);
+    const receipt = yield* insertFinalReceipt({
+      ...receiptIdentity,
+      resultSequence: sequence,
+      status: "accepted",
+      error: null,
+      resultProof: input.resultProof ?? null,
+    });
+    const cancelledEffectIds =
+      input.cancelUnsettledEffects === undefined
+        ? []
+        : yield* effectOutbox.cancelUnsettled({
+            threadId: input.threadId,
+            ...input.cancelUnsettledEffects,
+          });
+    return {
+      receipt,
+      storedEvents,
+      outcomes,
+      committed: true as const,
+      cancelledEffectIds,
+      bindingsChanged: bindingChanges.length > 0,
+    };
+  });
+
+  return { commitCommandInTx };
+};
+
+const makeThreadReceipts = (
+  deps: EventSinkWriteContext &
+    ReturnType<typeof makeReceiptGuards> &
+    ReturnType<typeof makeReplayOrReject> &
+    ReturnType<typeof makeAcceptedCommand>,
+) => {
+  const {
+    sql,
+    commandReceipts,
+    eventStore,
+    effectOutbox,
+    commitThenPublish,
+    publishStoredEvents,
+    commitCommandInTx,
+  } = deps;
+  const commitCommandEffect = Effect.fn("orchestrationV2.EventSink.commitCommand")(function* (
+    input: Parameters<EventSinkV2Shape["commitCommand"]>[0],
+  ) {
+    const result = yield* commitThenPublish(commitCommandInTx(input), (result) =>
+      Effect.gen(function* () {
+        yield* effectOutbox.signalCancellations(result.cancelledEffectIds);
+        if (result.committed && input.effects.length > 0) {
+          yield* effectOutbox.notifyAvailable(input.effects.length);
+        }
+        if (result.committed) {
+          yield* publishStoredEvents(result.storedEvents, result.outcomes);
+          if (result.bindingsChanged) yield* eventStore.notifyExodusCommitted;
+        }
+      }),
+    );
+    return {
+      receipt: result.receipt,
+      storedEvents: result.storedEvents,
+      committed: result.committed,
+      cancelledEffectCount: result.cancelledEffectIds.length,
+    };
+  });
+
+  const commitRejectedCommandEffect = Effect.fn("execution.EventSink.commitRejectedCommand")(
+    function* (input: Parameters<EventSinkV2Shape["commitRejectedCommand"]>[0]) {
+      return yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const sequence = yield* eventStore.latestAgentSequence(input.threadId);
+          const receipt: CommandReceiptStore.ThreadCommandReceipt = {
+            commandId: input.commandId,
+            threadId: input.threadId,
+            commandType: input.commandType,
+            acceptedAt: input.rejectedAt,
+            resultSequence: sequence,
+            status: "rejected",
+            error: input.error,
+            resultProof: null,
+          };
+          const inserted = yield* commandReceipts.insertIfAbsent(receipt);
+          if (inserted) {
+            return receipt;
+          }
+          const existing = yield* commandReceipts.getByCommandId(input.commandId);
+          return Option.getOrElse(existing, () => receipt);
+        }),
+      );
+    },
+  );
+
+  return { commitCommandEffect, commitRejectedCommandEffect };
+};
+
+const makeProjectReceipts = (
+  deps: EventSinkWriteContext &
+    ReturnType<typeof makeReceiptGuards> &
+    ReturnType<typeof makeReplayOrReject> &
+    ReturnType<typeof makeAcceptedCommand> &
+    ReturnType<typeof makeThreadReceipts>,
+) => {
+  const { sql, commandReceipts, eventStore, projectStore, commitThenPublish, insertFinalReceipt } =
+    deps;
+  const existingProjectReceipt = (commandId: CommandId) =>
+    commandReceipts.getProjectByCommandId(commandId).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () =>
+            Effect.fail(`Command ${commandId} was already used by a thread command.` as const),
+          onSome: Effect.succeed,
+        }),
+      ),
+    );
+
+  const commitProjectCommandEffect = Effect.fn("execution.EventSink.commitProjectCommand")(
+    function* (input: Parameters<EventSinkV2Shape["commitProjectCommand"]>[0]) {
+      const result = yield* commitThenPublish(
+        Effect.gen(function* () {
+          const existing = yield* commandReceipts.lookupForCommit(input.commandId);
+          if (existing !== undefined) {
+            if (!("projectId" in existing)) {
+              return yield* Effect.fail(
+                `Command ${input.commandId} was already used by a thread command.` as const,
+              );
+            }
+            return { receipt: existing, event: undefined };
+          }
+          const event = yield* eventStore.appendProjectEvent(input.event);
+          yield* projectStore.apply(event);
+          if (event.type === "project.deleted") {
+            yield* tombstoneLiveFormalSources({
+              deletedAt: event.payload.deletedAt,
+              ownerKind: "project",
+              ownerId: event.payload.projectId,
+            }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+          }
+          const receipt = yield* insertFinalReceipt({
+            commandId: input.commandId,
+            projectId: input.projectId,
+            commandType: input.commandType,
+            acceptedAt: input.acceptedAt,
+            resultSequence: event.sequence,
+            status: "accepted",
+            error: null,
+          });
+          return { receipt, event };
+        }),
+        (result) =>
+          result.event === undefined ? Effect.void : eventStore.publishCommitted([result.event]),
+      );
+      return { receipt: result.receipt, committed: result.event !== undefined };
+    },
+  );
+
+  const commitRejectedProjectCommandEffect = Effect.fn(
+    "execution.EventSink.commitRejectedProjectCommand",
+  )(function* (input: Parameters<EventSinkV2Shape["commitRejectedProjectCommand"]>[0]) {
+    return yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const receipt: CommandReceiptStore.ProjectCommandReceipt = {
+          commandId: input.commandId,
+          projectId: input.projectId,
+          commandType: input.commandType,
+          acceptedAt: input.rejectedAt,
+          resultSequence: yield* eventStore.latestApplicationSequence,
+          status: "rejected",
+          error: input.error,
+        };
+        return (yield* commandReceipts.insertIfAbsent(receipt))
+          ? receipt
+          : yield* existingProjectReceipt(input.commandId);
+      }),
+    );
+  });
+
+  return { commitProjectCommandEffect, commitRejectedProjectCommandEffect };
+};
+
+const sameInteraction = Schema.toEquivalence(
+  ExecutionRuntimeRequest.mapFields(
+    Struct.pick([
+      "id",
+      "nodeId",
+      "providerTurnId",
+      "nativeRequestRef",
+      "kind",
+      "responseCapability",
+      "createdAt",
+    ]),
   ),
 );

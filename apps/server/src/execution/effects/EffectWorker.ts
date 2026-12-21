@@ -23,6 +23,7 @@ import {
   isOrchestrationEffectExecutionError,
   OrchestrationEffectExecutorV2,
   boundExecution,
+  type OrchestrationEffectExecutorV2Shape,
 } from "./EffectExecutor.ts";
 import { EFFECT_RECOVERY_CLASS } from "../outbox/effectRequests.ts";
 export {
@@ -178,6 +179,177 @@ function makeClaimRecovery(outbox: EffectOutbox.ExecutionOutboxShape, workerId: 
   return { requeueClaim, holdUnsettledClaim, recoverPostSuccessSettlement };
 }
 
+const makeFailureSettlement = (
+  outbox: EffectOutbox.ExecutionOutboxShape,
+  workerId: string,
+  maxAttempts: number,
+) => {
+  const { requeueClaim, holdUnsettledClaim } = makeClaimRecovery(outbox, workerId);
+  return Effect.fn("EffectWorker.settleFailure")(function* (
+    effect: EffectOutbox.ExecutionEffect,
+    cause: Cause.Cause<unknown>,
+  ) {
+    const error = Cause.pretty(cause);
+    const failure = Option.getOrUndefined(Cause.findErrorOption(cause));
+    const failureClass = isOrchestrationEffectExecutionError(failure)
+      ? failure.failureClass
+      : "unknown";
+    yield* Effect.logWarning("Orchestration effect execution failed", {
+      effectId: effect.id,
+      effectType: effect.request.type,
+      attemptCount: effect.attemptCount,
+      failureClass,
+      error,
+    });
+    // Native commands may have committed before any transport, timeout or settlement
+    // failure. Only durable evidence can decide their outcome; attempts are not proof.
+    if (EFFECT_RECOVERY_CLASS[effect.request.type] === "reconcile_before_retry") {
+      yield* outbox.reconcileClaim({ effectId: effect.id, workerId }).pipe(retryWhileLocked);
+      return true;
+    }
+    const updated =
+      failureClass === "denied"
+        ? yield* outbox
+            .fail({ effectId: effect.id, workerId, error, outcomeCode: "denied" })
+            .pipe(Effect.onError((cause) => holdUnsettledClaim(effect, cause)))
+        : failureClass === "unknown" &&
+            EFFECT_RECOVERY_CLASS[effect.request.type] !== "replay_safe" &&
+            effect.request.type !== "provider-turn.start"
+          ? yield* outbox
+              .holdUnknown({ effectId: effect.id, workerId, error })
+              .pipe(retryWhileLocked)
+          : effect.attemptCount >= maxAttempts &&
+              (effect.request.type !== "provider-turn.start" || cannotSettleRun(cause))
+            ? yield* outbox
+                .fail({ effectId: effect.id, workerId, error })
+                .pipe(Effect.onError((cause) => holdUnsettledClaim(effect, cause)))
+            : yield* outbox
+                .retry({
+                  effectId: effect.id,
+                  workerId,
+                  error,
+                  delayMs: Math.min(30_000, 100 * 2 ** Math.max(0, effect.attemptCount - 1)),
+                })
+                .pipe(Effect.onError((cause) => requeueClaim(effect, cause)));
+    return updated;
+  });
+};
+
+const isCancelled = (outbox: EffectOutbox.ExecutionOutboxShape, effectId: string) =>
+  outbox
+    .get(effectId)
+    .pipe(
+      Effect.map(
+        Option.match({ onNone: () => false, onSome: (effect) => effect.status === "cancelled" }),
+      ),
+    );
+const cancelledBeforeExecution = Effect.fn("EffectWorker.cancelledBeforeExecution")(function* (
+  outbox: EffectOutbox.ExecutionOutboxShape,
+  effect: EffectOutbox.ExecutionEffect,
+) {
+  const claimedAt = DateTime.toEpochMillis(yield* DateTime.now);
+  const eligibleAt = Math.max(
+    DateTime.toEpochMillis(DateTime.makeUnsafe(effect.createdAt)),
+    DateTime.toEpochMillis(DateTime.makeUnsafe(effect.availableAt)),
+  );
+  yield* Metric.update(
+    Metric.withAttributes(
+      orchestrationEffectQueueWait,
+      metricAttributes({ effect_type: effect.request.type }),
+    ),
+    Duration.millis(Math.max(0, claimedAt - eligibleAt)),
+  );
+  // Recheck durable cancellation after registering the Deferred; cancellation may have committed after claim.
+  if (yield* isCancelled(outbox, effect.id)) {
+    yield* outbox.clearCancellation(effect.id);
+    return true;
+  }
+  return false;
+});
+
+const makeRunOnce = (
+  outbox: EffectOutbox.ExecutionOutboxShape,
+  executor: OrchestrationEffectExecutorV2Shape,
+  workerId: string,
+  maxAttempts: number,
+) => {
+  const wasCancelled = (effectId: string) => isCancelled(outbox, effectId);
+  const { requeueClaim, recoverPostSuccessSettlement } = makeClaimRecovery(outbox, workerId);
+  const settleFailure = makeFailureSettlement(outbox, workerId, maxAttempts);
+  // The worker probes for work repeatedly, including when the outbox is empty.
+  const runOnce = Effect.fnUntraced(
+    function* (filter: ClaimFilter = {}) {
+      const claimExit = yield* Effect.exit(outbox.claimNext({ workerId, ...filter }));
+      yield* increment(orchestrationEffectClaimsTotal, {
+        result: Exit.isFailure(claimExit)
+          ? "error"
+          : Option.isNone(claimExit.value)
+            ? "empty"
+            : "claimed",
+      });
+      if (Exit.isFailure(claimExit)) return yield* Effect.failCause(claimExit.cause);
+      const claimed = claimExit.value;
+      if (Option.isNone(claimed)) {
+        return false;
+      }
+      const effect = claimed.value;
+      // Arm cancellation before rereading durable state to close the read-to-registration race.
+      const cancellation = outbox
+        .awaitCancellation(effect.id)
+        .pipe(Effect.as("cancelled" as const));
+      const cancelled = yield* cancelledBeforeExecution(outbox, effect).pipe(
+        Effect.onError((cause) => requeueClaim(effect, cause, true)),
+      );
+      if (cancelled) return true;
+
+      const execution = executor
+        .execute(effect, { willRetry: effect.attemptCount < maxAttempts })
+        .pipe(boundExecution(effect), Effect.as("executed" as const));
+      const exit = yield* Effect.exit(Effect.raceFirst(execution, cancellation)).pipe(
+        Effect.ensuring(outbox.clearCancellation(effect.id)),
+      );
+      if (Exit.isSuccess(exit) && exit.value === "cancelled") {
+        return true;
+      }
+      if (Exit.isSuccess(exit)) {
+        return yield* Effect.gen(function* () {
+          const completed = yield* outbox.succeed({ effectId: effect.id, workerId });
+          if (!completed) {
+            if (yield* wasCancelled(effect.id)) return true;
+            return yield* new OrchestrationEffectWorkerError({
+              operation: "complete",
+              effectId: effect.id,
+              cause: "The worker no longer owns the effect lease.",
+            });
+          }
+          return true;
+        }).pipe(Effect.onError((cause) => recoverPostSuccessSettlement(effect, cause)));
+      }
+
+      const updated = yield* settleFailure(effect, exit.cause);
+      if (!updated) {
+        if (yield* wasCancelled(effect.id)) return true;
+        return yield* new OrchestrationEffectWorkerError({
+          operation: "reschedule",
+          effectId: effect.id,
+          cause: "The worker no longer owns the effect lease.",
+        });
+      }
+      return true;
+    },
+    (effect, _filter?: ClaimFilter) =>
+      effect.pipe(
+        Effect.mapError((cause) =>
+          isOrchestrationEffectWorkerError(cause)
+            ? cause
+            : new OrchestrationEffectWorkerError({ operation: "run", cause }),
+        ),
+      ),
+  );
+
+  return runOnce;
+};
+
 export const layerWithOptions = (
   options: OrchestrationEffectWorkerOptions = {},
 ): Layer.Layer<
@@ -192,147 +364,7 @@ export const layerWithOptions = (
       const executor = yield* OrchestrationEffectExecutorV2;
       const workerId = options.workerId ?? `orchestration-v2:${process.pid}`;
       const maxAttempts = Math.max(1, options.maxAttempts ?? 5);
-      const wasCancelled = (effectId: string) =>
-        outbox.get(effectId).pipe(
-          Effect.map(
-            Option.match({
-              onNone: () => false,
-              onSome: (effect) => effect.status === "cancelled",
-            }),
-          ),
-        );
-      const { requeueClaim, holdUnsettledClaim, recoverPostSuccessSettlement } = makeClaimRecovery(
-        outbox,
-        workerId,
-      );
-      // The worker probes for work repeatedly, including when the outbox is empty.
-      const runOnce = Effect.fnUntraced(
-        function* (filter: ClaimFilter = {}) {
-          const claimExit = yield* Effect.exit(outbox.claimNext({ workerId, ...filter }));
-          yield* increment(orchestrationEffectClaimsTotal, {
-            result: Exit.isFailure(claimExit)
-              ? "error"
-              : Option.isNone(claimExit.value)
-                ? "empty"
-                : "claimed",
-          });
-          if (Exit.isFailure(claimExit)) return yield* Effect.failCause(claimExit.cause);
-          const claimed = claimExit.value;
-          if (Option.isNone(claimed)) {
-            return false;
-          }
-          const effect = claimed.value;
-          // Arm cancellation before rereading durable state to close the read-to-registration race.
-          const cancellation = outbox
-            .awaitCancellation(effect.id)
-            .pipe(Effect.as("cancelled" as const));
-          const cancelledBeforeExecution = yield* Effect.gen(function* () {
-            const claimedAt = DateTime.toEpochMillis(yield* DateTime.now);
-            const eligibleAt = Math.max(
-              DateTime.toEpochMillis(DateTime.makeUnsafe(effect.createdAt)),
-              DateTime.toEpochMillis(DateTime.makeUnsafe(effect.availableAt)),
-            );
-            yield* Metric.update(
-              Metric.withAttributes(
-                orchestrationEffectQueueWait,
-                metricAttributes({ effect_type: effect.request.type }),
-              ),
-              Duration.millis(Math.max(0, claimedAt - eligibleAt)),
-            );
-            // Recheck durable cancellation after registering the Deferred; cancellation may have committed after claim.
-            if (yield* wasCancelled(effect.id)) {
-              yield* outbox.clearCancellation(effect.id);
-              return true;
-            }
-            return false;
-          }).pipe(Effect.onError((cause) => requeueClaim(effect, cause, true)));
-          if (cancelledBeforeExecution) return true;
-
-          const execution = executor
-            .execute(effect, { willRetry: effect.attemptCount < maxAttempts })
-            .pipe(boundExecution(effect), Effect.as("executed" as const));
-          const exit = yield* Effect.exit(Effect.raceFirst(execution, cancellation)).pipe(
-            Effect.ensuring(outbox.clearCancellation(effect.id)),
-          );
-          if (Exit.isSuccess(exit) && exit.value === "cancelled") {
-            return true;
-          }
-          if (Exit.isSuccess(exit)) {
-            return yield* Effect.gen(function* () {
-              const completed = yield* outbox.succeed({ effectId: effect.id, workerId });
-              if (!completed) {
-                if (yield* wasCancelled(effect.id)) return true;
-                return yield* new OrchestrationEffectWorkerError({
-                  operation: "complete",
-                  effectId: effect.id,
-                  cause: "The worker no longer owns the effect lease.",
-                });
-              }
-              return true;
-            }).pipe(Effect.onError((cause) => recoverPostSuccessSettlement(effect, cause)));
-          }
-
-          const error = Cause.pretty(exit.cause);
-          const failure = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
-          const failureClass = isOrchestrationEffectExecutionError(failure)
-            ? failure.failureClass
-            : "unknown";
-          yield* Effect.logWarning("Orchestration effect execution failed", {
-            effectId: effect.id,
-            effectType: effect.request.type,
-            attemptCount: effect.attemptCount,
-            failureClass,
-            error,
-          });
-          // Native commands may have committed before any transport, timeout or settlement
-          // failure. Only durable evidence can decide their outcome; attempts are not proof.
-          if (EFFECT_RECOVERY_CLASS[effect.request.type] === "reconcile_before_retry") {
-            yield* outbox.reconcileClaim({ effectId: effect.id, workerId }).pipe(retryWhileLocked);
-            return true;
-          }
-          const updated =
-            failureClass === "denied"
-              ? yield* outbox
-                  .fail({ effectId: effect.id, workerId, error, outcomeCode: "denied" })
-                  .pipe(Effect.onError((cause) => holdUnsettledClaim(effect, cause)))
-              : failureClass === "unknown" &&
-                  EFFECT_RECOVERY_CLASS[effect.request.type] !== "replay_safe" &&
-                  effect.request.type !== "provider-turn.start"
-                ? yield* outbox
-                    .holdUnknown({ effectId: effect.id, workerId, error })
-                    .pipe(retryWhileLocked)
-                : effect.attemptCount >= maxAttempts &&
-                    (effect.request.type !== "provider-turn.start" || cannotSettleRun(exit.cause))
-                  ? yield* outbox
-                      .fail({ effectId: effect.id, workerId, error })
-                      .pipe(Effect.onError((cause) => holdUnsettledClaim(effect, cause)))
-                  : yield* outbox
-                      .retry({
-                        effectId: effect.id,
-                        workerId,
-                        error,
-                        delayMs: Math.min(30_000, 100 * 2 ** Math.max(0, effect.attemptCount - 1)),
-                      })
-                      .pipe(Effect.onError((cause) => requeueClaim(effect, cause)));
-          if (!updated) {
-            if (yield* wasCancelled(effect.id)) return true;
-            return yield* new OrchestrationEffectWorkerError({
-              operation: "reschedule",
-              effectId: effect.id,
-              cause: "The worker no longer owns the effect lease.",
-            });
-          }
-          return true;
-        },
-        (effect, _filter?: ClaimFilter) =>
-          effect.pipe(
-            Effect.mapError((cause) =>
-              isOrchestrationEffectWorkerError(cause)
-                ? cause
-                : new OrchestrationEffectWorkerError({ operation: "run", cause }),
-            ),
-          ),
-      );
+      const runOnce = makeRunOnce(outbox, executor, workerId, maxAttempts);
 
       return OrchestrationEffectWorkerV2.of({
         awaitWork: outbox.awaitAvailable,

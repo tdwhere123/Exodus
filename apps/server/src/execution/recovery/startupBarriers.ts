@@ -46,7 +46,6 @@ export const blockedUnknownEffectReason =
 const teardownEffects = REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS.filter(
   (type) =>
     type === "provider-session.detach" ||
-    type === "scheduled-tasks.cleanup" ||
     type === "terminal.cleanup" ||
     type === "preview.cleanup" ||
     type === "attachment.cleanup" ||

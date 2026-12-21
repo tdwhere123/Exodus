@@ -485,7 +485,7 @@ it.live(
           ).toEqual([{ deleted: 1 }]);
           const cleanupEffect = sql`
             SELECT status, outcome_code FROM exodus_effect_outbox
-            WHERE thread_id = ${active.threadId} AND effect_type = 'scheduled-tasks.cleanup'
+            WHERE thread_id = ${active.threadId} AND effect_type = 'terminal.cleanup'
           `;
           expect(yield* cleanupEffect).toEqual([{ status: "pending", outcome_code: null }]);
           yield* sql`DROP TRIGGER fail_bindings_cleanup`;

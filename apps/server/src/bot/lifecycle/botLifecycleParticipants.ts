@@ -4,7 +4,6 @@ import type {
   IsoDateTime,
   ObservationRuleId,
   ObservationSubscriptionId,
-  ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -36,10 +35,6 @@ export interface BotLifecycleParticipantsShape {
     readonly cleanupObservations: (
       botId: BotId,
     ) => Effect.Effect<void, SqlError, SqlClient.SqlClient>;
-    readonly cleanupScheduledTasks: (
-      threadIds: ReadonlyArray<ThreadId>,
-      now: string,
-    ) => Effect.Effect<void, SqlError, SqlClient.SqlClient>;
     readonly cancelDeletionWork: (
       botId: BotId,
       now: IsoDateTime,
@@ -60,7 +55,6 @@ const defaultBotLifecycleParticipants: BotLifecycleParticipantsShape = {
   },
   onDeleteInTx: {
     cleanupObservations: () => Effect.void,
-    cleanupScheduledTasks: () => Effect.void,
     cancelDeletionWork: () => Effect.succeed([]),
   },
   onDeleteResources: {

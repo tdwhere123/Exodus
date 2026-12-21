@@ -199,7 +199,7 @@ it.effect(
         id: "effect:valid-next",
         commandId,
         threadId,
-        request: { type: "scheduled-tasks.cleanup" as const },
+        request: { type: "terminal.cleanup" as const },
       };
       yield* outbox.enqueue([corruptAvailable, corruptCreated, validNext]);
 

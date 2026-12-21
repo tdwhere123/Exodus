@@ -92,14 +92,8 @@ const cleanupPrivateRecordsInTx = Effect.fn("ExodusLifecycle.cleanupPrivateRecor
   const { botId } = job;
   const sql = yield* SqlClient.SqlClient;
   const now = DateTime.formatIso(yield* DateTime.now);
-  const participants = yield* BotLifecycleParticipants;
   const bindings = sql`SELECT binding.binding_id ${privateBindings(sql, botId)}`;
-  // Startup resumes deletion before the outbox can replay scheduled-tasks.cleanup.
   const owned = yield* privateThreads(sql, botId);
-  yield* participants.onDeleteInTx.cleanupScheduledTasks(
-    owned.map(({ threadId }) => threadId),
-    now,
-  );
   yield* sql`DELETE FROM exodus_current_bindings WHERE binding_id IN (${bindings})`;
   yield* sql`
       DELETE FROM exodus_conversation_read_cursors

@@ -1,15 +1,17 @@
+import type { OrchestratorV2DispatchResult } from "../../kernel/writeAuthority.ts";
+import type { OrchestratorV2Error } from "../../kernel/commandErrors.ts";
+import { makeCommandCommit } from "./commandCommit.ts";
 import {
   InternalCommandWrites,
   DelegatedTaskRequests,
   RemoteTaskWrites,
   AccessRequestWrites,
   QueueRecoveryWrites,
-  type WriteOwner,
 } from "../../kernel/writeAuthority.ts";
-import type { CommandJournal } from "../../kernel/commandJournal.ts";
+
 import type { BindingExecution, WorkOriginNoticeWrites } from "../../kernel/BindingExecution.ts";
-import { executeCommand, makeCommandWriter } from "../../kernel/commandWrite.ts";
-import { makeAcceptedQueueStart } from "../../kernel/queue/queueReceipts.ts";
+import { makeCommandWriter } from "../../kernel/commandWrite.ts";
+
 import { CommandId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   ExecutionDomainEvent,
@@ -27,23 +29,8 @@ import type * as Ref from "effect/Ref";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as SourceAuthorization from "../../../access/disclosure/SourceAuthorization.ts";
-import {
-  prepareExecutionDispatch,
-  provideDispatchContext,
-} from "../../binding/executionDispatch.ts";
-import { OrdinaryMainReturn } from "../../binding/DispatchEffect.ts";
-import {
-  BindingSend,
-  bindingPorts,
-  prepareBindingOpen,
-  type OpenThread,
-} from "../dispatch/bindingSend.ts";
-import {
-  IdleCompactionSink,
-  makeCompactOnReturn,
-} from "../../sessions/IdleCompactionMaintenance.ts";
-import { withCommandMetrics } from "../../../platform/observability/Metrics.ts";
+import { BindingSend, bindingPorts } from "../dispatch/bindingSend.ts";
+
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as TaskFolderStore from "../../../workspace/files/fs/TaskFolderStore.ts";
 import { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
@@ -104,31 +91,17 @@ import {
   sessionHasBackgroundWork as checkSessionHasBackgroundWork,
 } from "../thread/threadMetadata.ts";
 import { makeThreadOrganizationCommands } from "../thread/threadOrganization.ts";
-import {
-  commandThreadId,
-  DispatchModeLimit,
-  DispatchTargetProject,
-  refuseAboveDispatchModeLimit,
-} from "../../kernel/commandScope.ts";
+
 import { ThreadLinkWrites } from "../thread/threadLinks.ts";
 import { ThreadOrganizationWrites } from "../thread/threadOrganization.ts";
 import { ThreadTitleWrites } from "../title/threadTitle.ts";
 import { ThreadRetentionWrites } from "../thread/retention/ThreadRetention.ts";
-import { withThreadWrites, type ThreadWritePlan } from "./threadWritePorts.ts";
+import { withThreadWrites } from "./threadWritePorts.ts";
 import { DelegationRecovery } from "../../recovery/DelegationRecovery.ts";
 import { makeDelegationRecovery } from "../delegation/delegationRecovery.ts";
-import {
-  makeWritePlanner,
-  commandSpanAttributes,
-  type CommandDispatchPlan,
-} from "../../kernel/commandPlan.ts";
-import type { OrchestratorV2DispatchResult } from "../../kernel/writeAuthority.ts";
-import {
-  mapDispatchError,
-  mapProjectionError,
-  OrchestratorDispatchError,
-  type OrchestratorV2Error,
-} from "../../kernel/commandErrors.ts";
+import { makeWritePlanner } from "../../kernel/commandPlan.ts";
+
+import { mapDispatchError, mapProjectionError } from "../../kernel/commandErrors.ts";
 import { makeChildSettlement } from "../delegation/childSettlement.ts";
 import { startBindingQueueLifecycle } from "../../kernel/queue/bindingQueueLifecycle.ts";
 
@@ -156,39 +129,6 @@ const createSystemEventWriter = (
 
   return writeSystemEvents;
 };
-
-const checkDispatchProject = Effect.fnUntraced(function* (
-  projectionStore: Pick<ProjectionStoreV2["Service"], "getThread">,
-  command: ExecutionServerCommand,
-) {
-  if (command.type !== "message.dispatch") return;
-  const targetProject = yield* DispatchTargetProject;
-  if (targetProject === undefined) return;
-  const thread = yield* projectionStore.getThread(command.threadId).pipe(mapDispatchError(command));
-  if (targetProject !== thread.projectId) {
-    return yield* new OrchestratorDispatchError({
-      commandId: command.commandId,
-      commandType: command.type,
-      cause: "The destination thread belongs to a different project.",
-    });
-  }
-});
-
-const prepareTarget = Effect.fn("Execution.prepareTarget")(function* (
-  projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadShell" | "findThread">,
-  settings: ServerSettings.ServerSettingsService["Service"],
-  command: ExecutionServerCommand,
-  bindingOpen?: OpenThread | null,
-) {
-  const opening = yield* prepareBindingOpen(projectionStore, settings, command, bindingOpen);
-  // Recheck under the lock because the user may have raised modes since sender preflight.
-  if ((yield* DispatchModeLimit) === undefined) return opening;
-  const threadId = commandThreadId(command);
-  const modes =
-    opening ?? (yield* projectionStore.getThreadShell(threadId).pipe(mapProjectionError(threadId)));
-  if (modes !== null) yield* refuseAboveDispatchModeLimit(command, threadId, modes);
-  return opening;
-});
 
 const makeRunLifecycle = Effect.fn("Execution.runLifecycle")(function* ({
   dispatchWithReceipt,
@@ -542,25 +482,58 @@ function bindWritePlan(
   });
 }
 
+const makeQueueRecoveryWrites = (
+  writer: ReturnType<typeof makeCommandWriter<OrchestratorV2DispatchResult, OrchestratorV2Error>>,
+  projectionStore: ProjectionStoreV2["Service"],
+  threadDispatch: ThreadCommandExecutor.ThreadCommandExecutor["Service"],
+  stopReachedRun: Effect.Success<ReturnType<typeof makeRunWrites>>["stop"]["stopReachedRun"],
+  dispatchWithReceiptEffect: SubagentFinalizationDeps["dispatchWithReceiptEffect"],
+) => {
+  return QueueRecoveryWrites.of({
+    reconcileSteerClear: Effect.fn("QueueRecovery.reconcileSteerClear")((input) =>
+      writer.reconcileSteerClear({
+        type: "queue.reconcile-steer-clear",
+        commandId: CommandId.make(`command:steer-clear:${input.interruptCommandId}`),
+        ...input,
+      }),
+    ),
+    autoArmLimitRecovery: Effect.fn("QueueRecovery.autoArmLimitRecovery")(function (input) {
+      return threadDispatch.withLock(
+        input.threadId,
+        Effect.gen(function* () {
+          const thread = yield* projectionStore
+            .getThread(input.threadId)
+            .pipe(mapProjectionError(input.threadId));
+          // Stop or an explicit recovery choice can commit after the sweep reads its candidate.
+          if (
+            hasUserStopHold(thread) ||
+            (thread.limitRecovery?.runId === input.limitRecovery.runId &&
+              thread.limitRecovery.resetAt === input.limitRecovery.resetAt)
+          )
+            return;
+          const command = { type: "thread.metadata.update", ...input } as const;
+          // A Stop that reached the run before its limit failure landed had nothing to disarm.
+          const stopped = yield* stopReachedRun(command, input.threadId, input.limitRecovery.runId);
+          yield* dispatchWithReceiptEffect(
+            stopped
+              ? {
+                  ...command,
+                  limitRecovery: { ...input.limitRecovery, autoResume: false, snooze: false },
+                }
+              : command,
+          );
+        }),
+      );
+    }),
+  });
+};
+
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
   const executionSql = yield* Effect.serviceOption(SqlClient.SqlClient);
-  const sourceAuthorization = Option.getOrUndefined(
-    yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization),
-  );
   const eventSink = yield* EventSinkV2;
-  const commandReceipts = yield* CommandReceipts;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const projectionStore = yield* ProjectionStoreV2;
-  const providerSessions = yield* ProviderSessionManagerV2;
-  const serverSettings = yield* ServerSettings.ServerSettingsService;
-  const compactionSink = Option.getOrUndefined(yield* Effect.serviceOption(IdleCompactionSink));
-  const compactOnReturn = makeCompactOnReturn(
-    serverSettings,
-    projectionStore,
-    providerSessions,
-    compactionSink?.persistCompleted,
-  );
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
   const writeSystemEvents = createSystemEventWriter(idAllocator, eventSink);
 
@@ -582,68 +555,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const { stopReachedRun } = runs.stop;
   const { findThread } = actions.thread;
 
-  const startAcceptedQueue = makeAcceptedQueueStart({ projectionStore, queue });
-
-  const commitWithReceipt = Effect.fn("execution.dispatch.withReceipt")(function* (
-    command: ExecutionServerCommand,
-    source: WriteOwner | ThreadWritePlan,
-    bindingOpen?: OpenThread | null,
-  ): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error> {
-    yield* Effect.annotateCurrentSpan(commandSpanAttributes(command));
-    yield* checkDispatchProject(projectionStore, command);
-    return yield* executeCommand({
-      owner: typeof source === "string" ? source : source.owner,
-      command,
-      journal: eventSink,
-      receipts: commandReceipts,
-      startAcceptedQueue,
-      catchUpBeforeSend: (threadId) =>
-        queue.catchUpBeforeSend(threadId).pipe(mapDispatchError(command)),
-      offerDeliveries: (threadId) =>
-        offers.offerDelegatedCompletionDeliveries(threadId).pipe(mapDispatchError(command)),
-      advanceAfterSteer: (threadId) =>
-        queue.advanceAfterSteer(threadId).pipe(mapDispatchError(command)),
-      prepare: Effect.gen(function* () {
-        const execution = yield* prepareExecutionDispatch(
-          command,
-          Option.getOrUndefined(executionSql),
-          sourceAuthorization,
-        ).pipe(mapDispatchError(command));
-        command = execution.command;
-        const opening = yield* prepareTarget(projectionStore, serverSettings, command, bindingOpen);
-        return {
-          command,
-          opening: opening !== null,
-          snapshotId: execution.snapshotId,
-          ...("protectedSteer" in execution ? { protectedSteer: execution.protectedSteer } : {}),
-          plan: (typeof source === "string" ? plan(command, opening, source) : source.plan).pipe(
-            provideDispatchContext(command, executionSql, execution.snapshotId),
-          ),
-          beforeCommit: Effect.fn("Execution.compactBeforeCommit")(function* (
-            attachment: Parameters<CommandJournal["commitCommand"]>[0]["execution"],
-            plan: CommandDispatchPlan,
-          ) {
-            if (
-              command.type === "message.dispatch" &&
-              command.dispatchMode.type === "start_immediately" &&
-              attachment !== undefined &&
-              Option.isSome(executionSql) &&
-              (yield* OrdinaryMainReturn)
-            ) {
-              const draft = plan.events.find(
-                (event) => event.type === "run.created" && event.runId === attachment.runId,
-              );
-              if (draft?.type === "run.created") {
-                yield* compactOnReturn(attachment.snapshotId, draft.payload).pipe(
-                  Effect.provideService(SqlClient.SqlClient, executionSql.value),
-                );
-              }
-            }
-          }),
-        };
-      }),
-    });
-  }, withCommandMetrics);
+  const commitWithReceipt = yield* makeCommandCommit(queue, offers, plan);
 
   const dispatchWithReceiptEffect = (command: ExecutionServerCommand) =>
     commitWithReceipt(command, "internal");
@@ -684,43 +596,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     completions,
     requeueUnreadSteers: queueActions.requeueUnreadSteers,
   });
-  const queueRecovery = QueueRecoveryWrites.of({
-    reconcileSteerClear: Effect.fn("QueueRecovery.reconcileSteerClear")((input) =>
-      writer.reconcileSteerClear({
-        type: "queue.reconcile-steer-clear",
-        commandId: CommandId.make(`command:steer-clear:${input.interruptCommandId}`),
-        ...input,
-      }),
-    ),
-    autoArmLimitRecovery: Effect.fn("QueueRecovery.autoArmLimitRecovery")(function (input) {
-      return threadDispatch.withLock(
-        input.threadId,
-        Effect.gen(function* () {
-          const thread = yield* projectionStore
-            .getThread(input.threadId)
-            .pipe(mapProjectionError(input.threadId));
-          // Stop or an explicit recovery choice can commit after the sweep reads its candidate.
-          if (
-            hasUserStopHold(thread) ||
-            (thread.limitRecovery?.runId === input.limitRecovery.runId &&
-              thread.limitRecovery.resetAt === input.limitRecovery.resetAt)
-          )
-            return;
-          const command = { type: "thread.metadata.update", ...input } as const;
-          // A Stop that reached the run before its limit failure landed had nothing to disarm.
-          const stopped = yield* stopReachedRun(command, input.threadId, input.limitRecovery.runId);
-          yield* dispatchWithReceiptEffect(
-            stopped
-              ? {
-                  ...command,
-                  limitRecovery: { ...input.limitRecovery, autoResume: false, snooze: false },
-                }
-              : command,
-          );
-        }),
-      );
-    }),
-  });
+  const queueRecovery = makeQueueRecoveryWrites(
+    writer,
+    projectionStore,
+    threadDispatch,
+    stopReachedRun,
+    dispatchWithReceiptEffect,
+  );
   return Context.make(InternalCommandWrites, writer.dispatch).pipe(
     Context.add(DelegatedTaskRequests, writer.requestDelegatedTask),
     Context.add(RemoteTaskWrites, writer.mutateRemoteTask),
