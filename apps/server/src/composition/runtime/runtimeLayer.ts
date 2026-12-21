@@ -107,6 +107,7 @@ import * as WorkflowThreadPort from "../../execution/threads/WorkflowThreadPort.
 import * as PeerLinks from "../../host/connection/peer/PeerLinks.ts";
 import * as BotHostGrants from "../../access/project-grants/BotHostGrants.ts";
 import { layerRemoteWorkerRevocation } from "../../work/remote/remoteLeaseRevocation.ts";
+import { layerProductionRemoteWorker } from "../../work/remote/remotePiExecutor.ts";
 import * as PeerMcpClient from "../../host/connection/peer/PeerMcpClient.ts";
 import * as ThreadLaunchService from "../../execution/threads/ThreadLaunchService.ts";
 import * as ThreadForkService from "../../execution/continuity/ThreadForkService.ts";
@@ -675,6 +676,11 @@ const layerObservationStreamSinks = Layer.merge(
 export const withRuntimeInfrastructure = <A, E, R>(target: Layer.Layer<A, E, R>) =>
   target
     .pipe(
+      Layer.provideMerge(
+        layerProductionRemoteWorker.pipe(
+          Layer.provide(McpSessionRegistry.layerProviderMcpCredentialPort),
+        ),
+      ),
       // Thread commands memoize thread management, the orchestrator, and provider sessions.
       // Build them after source authorization and the turn ports are in context.
       Layer.provideMerge(layerWorkspaceThreadCommands),

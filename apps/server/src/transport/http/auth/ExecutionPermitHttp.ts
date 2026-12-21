@@ -35,7 +35,10 @@ import {
 } from "../../../conversation/handoff/handoffEvidence.ts";
 import { lookupFormalSource } from "../../../source/reader/SourceReader.ts";
 import * as SourceAuthorization from "../../../access/disclosure/SourceAuthorization.ts";
-import { readInboundPeerWorkerPermitInTx } from "../../../access/InboundPeerWorkerAuthorization.ts";
+import {
+  readInboundPeerWorkerPermitInTx,
+  readInboundPeerWorkerSnapshotInTx,
+} from "../../../access/InboundPeerWorkerAuthorization.ts";
 
 const checkProviderCredential = Effect.fn("ExodusExecutionPermit.authorizeCredential")(function* (
   authorization: Option.Option<SourceAuthorization.SourceAuthorization["Service"]>,
@@ -248,7 +251,13 @@ const reauthorizePreparedSendSources = Effect.fn("ExodusExecutionPermit.reauthor
     assemblyIds: readonly string[],
   ) {
     const inbound = yield* readInboundPeerWorkerPermitInTx(caller);
-    if (inbound !== undefined) return inbound !== null && assemblyIds.length === 0;
+    if (inbound !== undefined) {
+      return (
+        inbound !== null &&
+        (assemblyIds.length === 0 ||
+          (assemblyIds.length === 1 && assemblyIds[0] === `inbound-peer-worker:${run.runId}`))
+      );
+    }
     const prepared = yield* readPreparedSelectedSources(run.runId, assemblyIds);
     if (!prepared.ok) return false;
     const snapshot = yield* readExecutionSnapshot({ runId: run.runId });
@@ -340,9 +349,13 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
       );
       if (!active) return forbidden;
       if (body.action !== "filesystem") {
-        const snapshot = yield* readExecutionSnapshot({ runId: run.execution.runId }).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        );
+        const snapshot =
+          (yield* readExecutionSnapshot({ runId: run.execution.runId }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          )) ??
+          (yield* readInboundPeerWorkerSnapshotInTx(run.execution.runId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ));
         if (!snapshot || snapshot.workspaceIdentity.cwd !== body.cwd) return forbidden;
       }
       const locationAllowed = yield* checkNativeToolWorkLocation(run.execution, {

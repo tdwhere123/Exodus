@@ -44,7 +44,13 @@ export const checkNativeToolWorkLocation = Effect.fn("NativeToolWorkLocation.che
       FROM exodus_execution_bindings
       WHERE binding_id = ${execution.bindingId} AND generation = ${execution.bindingGeneration}
         AND status = 'valid'`;
-      if (!binding) return yield* Effect.fail({ _tag: "permission_denied" } as const);
+      if (!binding) {
+        const [inbound] = yield* sql`SELECT 1 FROM inbound_peer_worker_runs
+          WHERE run_id = ${execution.runId} AND binding_id = ${execution.bindingId}
+            AND status IN ('starting', 'running', 'waiting')`;
+        if (inbound) return;
+        return yield* Effect.fail({ _tag: "permission_denied" } as const);
+      }
       // Non-conversation executions have no conversation policy. Existing tool authorization still applies.
       if (binding.conversationId === null) return;
       const policy = yield* readWorkLocationPolicyInTx(binding.conversationId);

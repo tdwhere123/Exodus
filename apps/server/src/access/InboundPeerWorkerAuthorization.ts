@@ -1,5 +1,10 @@
 import { ExecutionSnapshot } from "@exodus/contracts/execution";
-import type { ProjectId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
 import { canonicalizeToolId } from "@exodus/provider-core/server/toolCeiling";
 import * as Effect from "effect/Effect";
@@ -21,6 +26,9 @@ export const isInboundPeerWorkerThreadInTx = Effect.fn(
   "InboundPeerWorkerAuthorization.isInboundThread",
 )(function* (threadId: ThreadId) {
   const sql = yield* SqlClient.SqlClient;
+  const [inboundRow] = yield* sql`SELECT 1 FROM inbound_peer_worker_runs
+      WHERE thread_id = ${threadId} LIMIT 1`;
+  if (inboundRow !== undefined) return true;
   const [row] = yield* sql`SELECT 1 FROM exodus_execution_snapshots
       WHERE thread_id = ${threadId} AND json_type(snapshot_json, '$.inboundPeerWorker') IS NOT NULL LIMIT 1`;
   return row !== undefined;
@@ -36,6 +44,21 @@ const nativeTools = new Set(["read", "grep", "find", "ls", "bash", "edit", "writ
 const readTools = new Set(["read", "grep", "find", "ls"]);
 const isInboundPeerWorkerOwner = Schema.is(ExecutionSnapshot.fields.inboundPeerWorker.schema);
 const decodeExecutionSnapshot = Schema.decodeUnknownEffect(ExecutionSnapshot);
+
+export const readInboundPeerWorkerSnapshotInTx = Effect.fn(
+  "InboundPeerWorkerAuthorization.readSnapshot",
+)(function* (runId: RunId) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ readonly json: string }>`
+    SELECT snapshot_json AS json FROM inbound_peer_worker_runs WHERE run_id = ${runId}
+  `;
+  if (!row) return undefined;
+  const raw = yield* Effect.try(() => JSON.parse(row.json) as unknown).pipe(
+    Effect.orElseSucceed(() => undefined),
+  );
+  if (raw === undefined) return undefined;
+  return yield* decodeExecutionSnapshot(raw).pipe(Effect.orElseSucceed(() => undefined));
+});
 
 /** Caller owns the transaction. Absence, malformed evidence and lookup failures fail closed. */
 export const authorizeInboundPeerWorkerInTx = Effect.fn("InboundPeerWorkerAuthorization.authorize")(
@@ -83,29 +106,18 @@ export const readInboundPeerWorkerToolIdsInTx = Effect.fn(
   return checked.filter((id) => id !== null);
 });
 
-/** undefined is a local snapshot; null is inbound evidence that must never fall back to Bot grants. */
-export const readInboundPeerWorkerPermitInTx = Effect.fn(
-  "InboundPeerWorkerAuthorization.readPermit",
-)(function* (credential: ExecutionCredential) {
-  if (!credential.execution) return undefined;
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ readonly json: string }>`
-      SELECT snapshot_json AS json FROM exodus_execution_snapshots
-      WHERE run_id = ${credential.execution.runId}
-    `;
-  if (!row) return null;
-  const raw = yield* Effect.try(() => JSON.parse(row.json) as Record<string, unknown>).pipe(
-    Effect.orElseSucceed(() => null),
-  );
-  if (!raw) return null;
-  if (!("inboundPeerWorker" in raw)) return undefined;
-  const snapshot = yield* decodeExecutionSnapshot(raw).pipe(Effect.orElseSucceed(() => undefined));
+const validateInboundSnapshot = (
+  snapshot: ExecutionSnapshot | undefined,
+  credential: ExecutionCredential,
+): InboundPeerWorkerExecutionOwner | null => {
   const owner = snapshot?.inboundPeerWorker;
+  const execution = credential.execution;
   if (
     !snapshot ||
     !owner ||
-    snapshot.bindingId !== credential.execution.bindingId ||
-    snapshot.bindingGeneration !== credential.execution.bindingGeneration ||
+    !execution ||
+    snapshot.bindingId !== execution.bindingId ||
+    snapshot.bindingGeneration !== execution.bindingGeneration ||
     snapshot.t3ThreadId !== credential.threadId ||
     snapshot.modelSelection.instanceId !== credential.providerInstanceId ||
     snapshot.editorDisclosure ||
@@ -118,8 +130,63 @@ export const readInboundPeerWorkerPermitInTx = Effect.fn(
     (snapshot.sourceDependencies?.length ?? 0) > 0 ||
     snapshot.allowedToolIds.length !== owner.effectiveToolIds.length ||
     snapshot.allowedToolIds.some((id) => !owner.effectiveToolIds.includes(id))
-  )
+  ) {
     return null;
+  }
+  return owner;
+};
+
+/** undefined is a local snapshot; null is inbound evidence that must never fall back to Bot grants. */
+export const readInboundPeerWorkerPermitInTx = Effect.fn(
+  "InboundPeerWorkerAuthorization.readPermit",
+)(function* (credential: ExecutionCredential) {
+  if (!credential.execution) return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  const [inboundRow] = yield* sql<{
+    readonly json: string;
+    readonly bindingId: string;
+    readonly threadId: string;
+    readonly providerInstanceId: string;
+    readonly status: string;
+  }>`
+      SELECT snapshot_json AS json, binding_id AS bindingId, thread_id AS threadId,
+             provider_instance_id AS providerInstanceId, status
+      FROM inbound_peer_worker_runs
+      WHERE run_id = ${credential.execution.runId}
+    `;
+  if (inboundRow !== undefined) {
+    if (
+      inboundRow.bindingId !== credential.execution.bindingId ||
+      inboundRow.threadId !== credential.threadId ||
+      inboundRow.providerInstanceId !== (credential.providerInstanceId ?? "") ||
+      !["starting", "running", "waiting"].includes(inboundRow.status)
+    ) {
+      return null;
+    }
+    const raw = yield* Effect.try(() => JSON.parse(inboundRow.json) as unknown).pipe(
+      Effect.orElseSucceed(() => undefined),
+    );
+    const snapshot =
+      raw === undefined
+        ? undefined
+        : yield* decodeExecutionSnapshot(raw).pipe(Effect.orElseSucceed(() => undefined));
+    const owner = validateInboundSnapshot(snapshot, credential);
+    if (!owner || !(yield* authorizeInboundPeerWorkerInTx(owner, { kind: "send" }))) return null;
+    return owner;
+  }
+  const [row] = yield* sql<{ readonly json: string }>`
+      SELECT snapshot_json AS json FROM exodus_execution_snapshots
+      WHERE run_id = ${credential.execution.runId}
+    `;
+  if (!row) return null;
+  const raw = yield* Effect.try(() => JSON.parse(row.json) as Record<string, unknown>).pipe(
+    Effect.orElseSucceed(() => null),
+  );
+  if (!raw) return null;
+  if (!("inboundPeerWorker" in raw)) return undefined;
+  const snapshot = yield* decodeExecutionSnapshot(raw).pipe(Effect.orElseSucceed(() => undefined));
+  const owner = validateInboundSnapshot(snapshot, credential);
+  if (!owner) return null;
   const [active] = yield* sql`
       SELECT run.run_id FROM exodus_runs AS run
       JOIN exodus_threads AS thread ON thread.thread_id = run.thread_id

@@ -1777,6 +1777,30 @@
   },
   {
     "type": "index",
+    "name": "sqlite_autoindex_inbound_peer_worker_runs_1",
+    "tbl_name": "inbound_peer_worker_runs",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_inbound_peer_worker_runs_2",
+    "tbl_name": "inbound_peer_worker_runs",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_inbound_peer_worker_runs_3",
+    "tbl_name": "inbound_peer_worker_runs",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_inbound_peer_worker_runs_4",
+    "tbl_name": "inbound_peer_worker_runs",
+    "sql": null
+  },
+  {
+    "type": "index",
     "name": "sqlite_autoindex_peer_environment_links_1",
     "tbl_name": "peer_environment_links",
     "sql": null
@@ -2517,7 +2541,7 @@
     "type": "table",
     "name": "exodus_work_attempts",
     "tbl_name": "exodus_work_attempts",
-    "sql": "CREATE TABLE exodus_work_attempts (\n      attempt_id TEXT PRIMARY KEY CHECK (length(trim(attempt_id)) > 0),\n      work_item_id TEXT NOT NULL REFERENCES exodus_work_items(work_item_id),\n      attempt_ordinal INTEGER NOT NULL CHECK (attempt_ordinal >= 1),\n      binding_id TEXT NOT NULL REFERENCES exodus_execution_bindings(binding_id),\n      child_thread_id TEXT NOT NULL UNIQUE CHECK (length(trim(child_thread_id)) > 0),\n      launch_mode TEXT NOT NULL CHECK (\n        launch_mode IN ('parent_run_delegation', 'idle_standalone')\n      ),\n      parent_run_id TEXT CHECK (parent_run_id IS NULL OR length(trim(parent_run_id)) > 0),\n      delegated_task_id TEXT CHECK (\n        delegated_task_id IS NULL OR length(trim(delegated_task_id)) > 0\n      ),\n      run_id TEXT CHECK (run_id IS NULL OR length(trim(run_id)) > 0),\n      execution_snapshot_id TEXT CHECK (\n        execution_snapshot_id IS NULL OR length(trim(execution_snapshot_id)) > 0\n      ),\n      phase TEXT NOT NULL CHECK (\n        phase IN ('accepted', 'dispatch_unknown', 'result_pending', 'result_committed')\n      ),\n      terminal_outcome TEXT CHECK (\n        terminal_outcome IS NULL\n        OR terminal_outcome IN ('completed', 'failed', 'cancelled', 'interrupted', 'unknown')\n      ),\n      result_source_id TEXT REFERENCES exodus_source_refs(source_id),\n      result_source_revision INTEGER CHECK (\n        result_source_revision IS NULL OR result_source_revision >= 1\n      ),\n      failure_reason TEXT CHECK (failure_reason IS NULL OR length(trim(failure_reason)) > 0),\n      is_archived_late_result INTEGER NOT NULL DEFAULT 0 CHECK (is_archived_late_result IN (0, 1)),\n      version INTEGER NOT NULL CHECK (version >= 1),\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL, target_environment_id TEXT NOT NULL DEFAULT 'local', remote_project_id TEXT, workspace_strategy TEXT NOT NULL DEFAULT 'project_root', dispatch_receipt_key TEXT, remote_run_json TEXT, completion_wake TEXT NOT NULL DEFAULT 'origin', remote_dispatch_prompt TEXT,\n      UNIQUE (work_item_id, attempt_ordinal),\n      UNIQUE (work_item_id, attempt_id),\n      CHECK ((parent_run_id IS NOT NULL) = (launch_mode = 'parent_run_delegation')),\n      CHECK (delegated_task_id IS NULL OR launch_mode = 'parent_run_delegation'),\n      CHECK ((terminal_outcome IS NOT NULL) = (phase = 'result_committed')),\n      CHECK ((result_source_id IS NOT NULL) = (result_source_revision IS NOT NULL)),\n      CHECK (result_source_id IS NULL OR phase = 'result_committed'),\n      CHECK (\n        failure_reason IS NULL\n        OR (terminal_outcome IS NOT NULL AND terminal_outcome <> 'completed')\n      ),\n      CHECK (is_archived_late_result = 0 OR phase = 'result_committed')\n    ) STRICT\n  "
+    "sql": "CREATE TABLE exodus_work_attempts (\n      attempt_id TEXT PRIMARY KEY CHECK (length(trim(attempt_id)) > 0),\n      work_item_id TEXT NOT NULL REFERENCES exodus_work_items(work_item_id),\n      attempt_ordinal INTEGER NOT NULL CHECK (attempt_ordinal >= 1),\n      binding_id TEXT NOT NULL REFERENCES exodus_execution_bindings(binding_id),\n      child_thread_id TEXT NOT NULL UNIQUE CHECK (length(trim(child_thread_id)) > 0),\n      launch_mode TEXT NOT NULL CHECK (\n        launch_mode IN ('parent_run_delegation', 'idle_standalone')\n      ),\n      parent_run_id TEXT CHECK (parent_run_id IS NULL OR length(trim(parent_run_id)) > 0),\n      delegated_task_id TEXT CHECK (\n        delegated_task_id IS NULL OR length(trim(delegated_task_id)) > 0\n      ),\n      run_id TEXT CHECK (run_id IS NULL OR length(trim(run_id)) > 0),\n      execution_snapshot_id TEXT CHECK (\n        execution_snapshot_id IS NULL OR length(trim(execution_snapshot_id)) > 0\n      ),\n      phase TEXT NOT NULL CHECK (\n        phase IN ('accepted', 'dispatch_unknown', 'result_pending', 'result_committed')\n      ),\n      terminal_outcome TEXT CHECK (\n        terminal_outcome IS NULL\n        OR terminal_outcome IN ('completed', 'failed', 'cancelled', 'interrupted', 'unknown')\n      ),\n      result_source_id TEXT REFERENCES exodus_source_refs(source_id),\n      result_source_revision INTEGER CHECK (\n        result_source_revision IS NULL OR result_source_revision >= 1\n      ),\n      failure_reason TEXT CHECK (failure_reason IS NULL OR length(trim(failure_reason)) > 0),\n      is_archived_late_result INTEGER NOT NULL DEFAULT 0 CHECK (is_archived_late_result IN (0, 1)),\n      version INTEGER NOT NULL CHECK (version >= 1),\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL, target_environment_id TEXT NOT NULL DEFAULT 'local', remote_project_id TEXT, workspace_strategy TEXT NOT NULL DEFAULT 'project_root', dispatch_receipt_key TEXT, remote_run_json TEXT, completion_wake TEXT NOT NULL DEFAULT 'origin', remote_dispatch_prompt TEXT, remote_allowed_tool_ids_json TEXT CHECK (remote_allowed_tool_ids_json IS NULL OR (json_valid(remote_allowed_tool_ids_json) AND json_type(remote_allowed_tool_ids_json) = 'array')),\n      UNIQUE (work_item_id, attempt_ordinal),\n      UNIQUE (work_item_id, attempt_id),\n      CHECK ((parent_run_id IS NOT NULL) = (launch_mode = 'parent_run_delegation')),\n      CHECK (delegated_task_id IS NULL OR launch_mode = 'parent_run_delegation'),\n      CHECK ((terminal_outcome IS NOT NULL) = (phase = 'result_committed')),\n      CHECK ((result_source_id IS NOT NULL) = (result_source_revision IS NOT NULL)),\n      CHECK (result_source_id IS NULL OR phase = 'result_committed'),\n      CHECK (\n        failure_reason IS NULL\n        OR (terminal_outcome IS NOT NULL AND terminal_outcome <> 'completed')\n      ),\n      CHECK (is_archived_late_result = 0 OR phase = 'result_committed')\n    ) STRICT\n  "
   },
   {
     "type": "table",
@@ -2590,6 +2614,12 @@
     "name": "inbound_peer_worker_grants",
     "tbl_name": "inbound_peer_worker_grants",
     "sql": "CREATE TABLE inbound_peer_worker_grants (\n      grant_id TEXT PRIMARY KEY NOT NULL,\n      peer_session_id TEXT NOT NULL,\n      delegated_alias TEXT NOT NULL CHECK (length(delegated_alias) BETWEEN 1 AND 256),\n      project_id TEXT NOT NULL CHECK (length(project_id) > 0),\n      project_root TEXT NOT NULL CHECK (length(project_root) > 0),\n      profile_json TEXT NOT NULL CHECK (json_valid(profile_json)),\n      status TEXT NOT NULL CHECK (status IN ('active', 'revoked')),\n      revision INTEGER NOT NULL CHECK (revision >= 1),\n      approved_by_session_id TEXT NOT NULL,\n      revoked_by_session_id TEXT,\n      revoked_at TEXT,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      UNIQUE (peer_session_id, delegated_alias, project_id),\n      CHECK (\n        (status = 'active' AND revoked_by_session_id IS NULL AND revoked_at IS NULL)\n        OR (status = 'revoked' AND revoked_by_session_id IS NOT NULL AND revoked_at IS NOT NULL)\n      )\n    ) STRICT\n  "
+  },
+  {
+    "type": "table",
+    "name": "inbound_peer_worker_runs",
+    "tbl_name": "inbound_peer_worker_runs",
+    "sql": "CREATE TABLE inbound_peer_worker_runs (\n      run_id TEXT PRIMARY KEY NOT NULL,\n      binding_id TEXT NOT NULL UNIQUE,\n      thread_id TEXT NOT NULL UNIQUE,\n      receipt_key TEXT NOT NULL UNIQUE,\n      provider_instance_id TEXT NOT NULL,\n      status TEXT NOT NULL CHECK (status IN ('starting', 'running', 'waiting', 'completed', 'failed', 'cancelled')),\n      snapshot_json TEXT NOT NULL CHECK (json_valid(snapshot_json)),\n      receipt_json TEXT NOT NULL CHECK (json_valid(receipt_json)),\n      created_at TEXT NOT NULL,\n      completed_at TEXT\n    ) STRICT\n  "
   },
   {
     "type": "table",
@@ -2949,7 +2979,7 @@
     "type": "trigger",
     "name": "exodus_work_attempts_preserve_invariants",
     "tbl_name": "exodus_work_attempts",
-    "sql": "CREATE TRIGGER exodus_work_attempts_preserve_invariants\n    BEFORE UPDATE ON exodus_work_attempts\n    WHEN NEW.attempt_id <> OLD.attempt_id\n      OR NEW.work_item_id <> OLD.work_item_id\n      OR NEW.attempt_ordinal <> OLD.attempt_ordinal\n      OR NEW.binding_id <> OLD.binding_id\n      OR NEW.child_thread_id <> OLD.child_thread_id\n      OR NEW.launch_mode <> OLD.launch_mode\n      OR NEW.parent_run_id IS NOT OLD.parent_run_id\n      OR NEW.created_at <> OLD.created_at\n      OR NEW.version < OLD.version\n      OR (OLD.run_id IS NOT NULL AND NEW.run_id IS NOT OLD.run_id)\n      OR (OLD.delegated_task_id IS NOT NULL AND NEW.delegated_task_id IS NOT OLD.delegated_task_id)\n      OR (OLD.phase = 'result_committed' AND (\n        NEW.phase <> 'result_committed'\n        OR NEW.terminal_outcome IS NOT OLD.terminal_outcome\n        OR NEW.is_archived_late_result <> OLD.is_archived_late_result\n      ))\n    BEGIN\n      SELECT RAISE(\n        ABORT,\n        'WorkAttempt identity, confirmed RunId, and committed terminal outcome are immutable'\n      );\n    END"
+    "sql": "CREATE TRIGGER exodus_work_attempts_preserve_invariants\n    BEFORE UPDATE ON exodus_work_attempts\n    WHEN NEW.attempt_id <> OLD.attempt_id\n      OR NEW.work_item_id <> OLD.work_item_id\n      OR NEW.attempt_ordinal <> OLD.attempt_ordinal\n      OR NEW.binding_id <> OLD.binding_id\n      OR NEW.child_thread_id <> OLD.child_thread_id\n      OR NEW.launch_mode <> OLD.launch_mode\n      OR NEW.parent_run_id IS NOT OLD.parent_run_id\n      OR NEW.remote_allowed_tool_ids_json IS NOT OLD.remote_allowed_tool_ids_json\n      OR NEW.created_at <> OLD.created_at\n      OR NEW.version < OLD.version\n      OR (OLD.run_id IS NOT NULL AND NEW.run_id IS NOT OLD.run_id)\n      OR (OLD.delegated_task_id IS NOT NULL AND NEW.delegated_task_id IS NOT OLD.delegated_task_id)\n      OR (OLD.phase = 'result_committed' AND (\n        NEW.phase <> 'result_committed'\n        OR NEW.terminal_outcome IS NOT OLD.terminal_outcome\n        OR NEW.is_archived_late_result <> OLD.is_archived_late_result\n      ))\n    BEGIN\n      SELECT RAISE(\n        ABORT,\n        'WorkAttempt identity, confirmed RunId, and committed terminal outcome are immutable'\n      );\n    END"
   },
   {
     "type": "trigger",

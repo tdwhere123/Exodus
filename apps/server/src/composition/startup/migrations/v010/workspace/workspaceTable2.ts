@@ -44,4 +44,17 @@ export const workspaceTable2Ddl = [
       )
     ) STRICT
   `,
+  `CREATE TABLE inbound_peer_worker_runs (
+      run_id TEXT PRIMARY KEY NOT NULL,
+      binding_id TEXT NOT NULL UNIQUE,
+      thread_id TEXT NOT NULL UNIQUE,
+      receipt_key TEXT NOT NULL UNIQUE,
+      provider_instance_id TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('starting', 'running', 'waiting', 'completed', 'failed', 'cancelled')),
+      snapshot_json TEXT NOT NULL CHECK (json_valid(snapshot_json)),
+      receipt_json TEXT NOT NULL CHECK (json_valid(receipt_json)),
+      created_at TEXT NOT NULL,
+      completed_at TEXT
+    ) STRICT
+  `,
 ];
