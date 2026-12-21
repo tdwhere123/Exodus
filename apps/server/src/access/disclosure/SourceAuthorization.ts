@@ -1,7 +1,6 @@
 import {
   ConversationId,
   type ProjectId,
-  type ProviderInstanceId,
   type ThreadId,
   type BindingId,
   type BotId,
@@ -29,6 +28,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { restrictLiveTools } from "../tool-policy/liveToolAccess.ts";
+import {
+  readInboundPeerWorkerPermitInTx,
+  readInboundPeerWorkerToolIdsInTx,
+  isInboundPeerWorkerThreadInTx,
+  type ExecutionCredential,
+} from "../InboundPeerWorkerAuthorization.ts";
 import { isRoomInvitationRunLiveInTx } from "./roomInvitationAuthority.ts";
 import { SourceAccessLookupPort, defaultSourceAccessLookupPort } from "./sourceAccessPorts.ts";
 import {
@@ -53,7 +58,6 @@ import {
 } from "../session/HumanPrincipal.ts";
 
 export type SourceReadPrincipal = ExecutionCallerContext | VerifiedHumanPrincipal;
-
 export interface SourceReadAuthorizationOptions {
   readonly ruleId?: ObservationRuleId;
   readonly disclosureId?: SourceDisclosureId;
@@ -460,7 +464,6 @@ const authorizeScratchBinding = Effect.fn("ExodusSourceAuthorization.authorizeSc
       : deny("binding_invalidated");
   },
 );
-
 const authorizeThreadOrProjectTool = Effect.fn(
   "ExodusSourceAuthorization.authorizeThreadOrProjectTool",
 )(function* (
@@ -468,6 +471,7 @@ const authorizeThreadOrProjectTool = Effect.fn(
   target: ThreadOrProjectTarget,
   isScratchProject: ScratchProjectCheck,
 ) {
+  if (yield* isInboundPeerWorkerThreadInTx(callerThreadId)) return deny("worker_scope_denied");
   const live = yield* loadLiveCallerByThread(callerThreadId);
   if (live === undefined) {
     return "threadId" in target && (yield* loadLiveCallerByThread(target.threadId)) !== undefined
@@ -510,18 +514,10 @@ const authorizeThreadOrProjectTool = Effect.fn(
   }
   return yield* authorizeProjectScope(current.caller, target.projectId);
 });
-
-type ExecutionCredential = {
-  readonly threadId: ThreadId;
-  readonly providerInstanceId?: ProviderInstanceId;
-  readonly execution?: ExecutionRunIdentity;
-};
-
 type MaintenanceCredential = ExecutionCredential & {
   readonly execution: ExecutionRunIdentity;
   readonly maintenanceOperationId: string;
 };
-
 const authorizeProjectlessWorkerBinding = Effect.fn(
   "ExodusSourceAuthorization.authorizeProjectlessWorkerBinding",
 )(function* (threadId: ThreadId, bindingId: BindingId, isScratchProject: ScratchProjectCheck) {
@@ -546,7 +542,6 @@ const authorizeProjectlessWorkerBinding = Effect.fn(
     ? allowExodus
     : deny("binding_invalidated");
 });
-
 const authorizeCallerScope = (
   threadId: ThreadId,
   caller: ExecutionCallerContext,
@@ -557,7 +552,6 @@ const authorizeCallerScope = (
       ? authorizeProjectlessWorkerBinding(threadId, caller.bindingId, isScratchProject)
       : authorizeScratchBinding(threadId, isScratchProject)
     : authorizeGrant(caller.botId, caller.projectId);
-
 const authorizeBoundRun = Effect.fn("ExodusSourceAuthorization.authorizeBoundRun")(function* (
   { threadId, providerInstanceId, execution }: ExecutionCredential,
   mode: "execution" | "maintenance",
@@ -566,6 +560,13 @@ const authorizeBoundRun = Effect.fn("ExodusSourceAuthorization.authorizeBoundRun
   if (providerInstanceId === undefined || execution === undefined) {
     return deny("binding_invalidated");
   }
+  const inbound = yield* readInboundPeerWorkerPermitInTx({
+    threadId,
+    providerInstanceId,
+    execution,
+  });
+  if (inbound !== undefined)
+    return inbound !== null && mode === "execution" ? allowExodus : deny("binding_invalidated");
   const active = requireLiveCaller(yield* loadLiveCallerByThread(threadId));
   if (!active.ok) return active.decision;
   const { caller } = active;
@@ -615,19 +616,19 @@ const authorizeBoundRun = Effect.fn("ExodusSourceAuthorization.authorizeBoundRun
     return deny("binding_invalidated");
   return yield* authorizeCallerScope(threadId, caller, isScratchProject);
 });
-
 const authorizeExecution = Effect.fn("ExodusSourceAuthorization.authorizeExecution")(function* (
   credential: ExecutionCredential,
   isScratchProject: ScratchProjectCheck,
 ) {
   if (credential.execution === undefined) {
+    if (yield* isInboundPeerWorkerThreadInTx(credential.threadId))
+      return deny("worker_scope_denied");
     return (yield* loadLiveCallerByThread(credential.threadId)) === undefined
       ? allowNative
       : deny("binding_invalidated");
   }
   return yield* authorizeBoundRun(credential, "execution", isScratchProject);
 });
-
 const authorizeMaintenance = Effect.fn("ExodusSourceAuthorization.authorizeMaintenance")(function* (
   credential: MaintenanceCredential,
   isScratchProject: ScratchProjectCheck,
@@ -637,7 +638,6 @@ const authorizeMaintenance = Effect.fn("ExodusSourceAuthorization.authorizeMaint
   }
   return yield* authorizeBoundRun(credential, "maintenance", isScratchProject);
 });
-
 export class SourceAuthorization extends Context.Service<
   SourceAuthorization,
   {
@@ -687,7 +687,6 @@ export class SourceAuthorization extends Context.Service<
     readonly isWorkerThread?: (threadId: ThreadId) => Effect.Effect<boolean, InternalFault>;
   }
 >()("@exodus/server/access/disclosure/SourceAuthorization") {}
-
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const buildLookup = yield* SourceAccessLookupPort;
@@ -752,6 +751,11 @@ const make = Effect.gen(function* () {
               if (credential.threadId !== threadId) return deny("binding_invalidated");
               const caller = yield* authorizeExecution(credential, isScratchProject);
               if (caller.decision === "deny") return caller;
+              const inbound = yield* readInboundPeerWorkerPermitInTx(credential);
+              if (inbound !== undefined)
+                return inbound && !("threadId" in target) && target.projectId === inbound.projectId
+                  ? allowExodus
+                  : deny("worker_scope_denied");
             }
             return yield* authorizeThreadOrProjectTool(threadId, target, isScratchProject);
           }),
@@ -768,6 +772,9 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const decision = yield* authorizeExecution(credential, isScratchProject);
           if (decision.decision === "deny") return undefined;
+          const inbound = yield* readInboundPeerWorkerPermitInTx(credential);
+          if (inbound !== undefined)
+            return inbound === null ? undefined : yield* readInboundPeerWorkerToolIdsInTx(inbound);
           const lookup = yield* SourceAccessLookupPort;
           const frozen = yield* lookup
             .readSnapshotToolCeiling(credential.execution.runId)
@@ -789,5 +796,4 @@ const make = Effect.gen(function* () {
     ),
   });
 });
-
 export const layer = Layer.effect(SourceAuthorization, make);

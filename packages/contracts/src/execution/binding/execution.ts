@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 
 import {
   IsoDateTime,
+  AuthSessionId,
   MessageId,
   NonNegativeInt,
   PositiveInt,
@@ -126,7 +127,19 @@ export const ExecutionAutomationGrantRef = Schema.Struct({
 });
 export type ExecutionAutomationGrantRef = typeof ExecutionAutomationGrantRef.Type;
 
+// Receiver-owned admission evidence, never supplied by the peer's prompt or tool arguments.
+const InboundPeerWorkerExecutionOwner = Schema.Struct({
+  kind: Schema.Literal("inbound_peer_worker"),
+  peerSessionId: AuthSessionId,
+  delegatedAlias: TrimmedNonEmptyString,
+  projectId: ProjectId,
+  grantId: TrimmedNonEmptyString,
+  grantRevision: PositiveInt,
+  effectiveToolIds: Schema.Array(ToolId),
+});
+
 export const ExecutionSnapshot = Schema.Struct({
+  inboundPeerWorker: Schema.optionalKey(InboundPeerWorkerExecutionOwner),
   documentDraft: Schema.optionalKey(Schema.Literal(true)),
   editorDisclosure: Schema.optionalKey(
     Schema.Struct({
@@ -160,14 +173,19 @@ export const ExecutionSnapshot = Schema.Struct({
   createdAt: IsoDateTime,
 }).check(
   Schema.makeFilter(
-    ({ conversationId, origin, audience }) =>
-      conversationId !== null ||
-      (origin !== undefined &&
-        origin !== null &&
-        (origin.kind === "automation" || origin.kind === "workflow_step") &&
-        audience !== undefined &&
-        audience !== null),
-    { expected: "a detached Worker origin and audience when conversationId is null" },
+    ({ conversationId, origin, audience, inboundPeerWorker, projectId }) =>
+      inboundPeerWorker !== undefined
+        ? conversationId === null && projectId === inboundPeerWorker.projectId
+        : conversationId !== null ||
+          (origin !== undefined &&
+            origin !== null &&
+            (origin.kind === "automation" || origin.kind === "workflow_step") &&
+            audience !== undefined &&
+            audience !== null),
+    {
+      expected:
+        "a detached Worker origin and audience, or an inbound peer owner bound to its project",
+    },
   ),
 );
 export type ExecutionSnapshot = typeof ExecutionSnapshot.Type;

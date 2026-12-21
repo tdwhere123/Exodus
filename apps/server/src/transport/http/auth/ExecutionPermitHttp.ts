@@ -35,12 +35,20 @@ import {
 } from "../../../conversation/handoff/handoffEvidence.ts";
 import { lookupFormalSource } from "../../../source/reader/SourceReader.ts";
 import * as SourceAuthorization from "../../../access/disclosure/SourceAuthorization.ts";
+import { readInboundPeerWorkerPermitInTx } from "../../../access/InboundPeerWorkerAuthorization.ts";
 
 const checkProviderCredential = Effect.fn("ExodusExecutionPermit.authorizeCredential")(function* (
   authorization: Option.Option<SourceAuthorization.SourceAuthorization["Service"]>,
   caller: McpThreadCaller,
   maintenanceOperationId?: string,
 ) {
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+  if (caller.execution !== undefined && Option.isSome(sql)) {
+    const inbound = yield* readInboundPeerWorkerPermitInTx(caller).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql.value),
+    );
+    if (inbound !== undefined) return inbound !== null && maintenanceOperationId === undefined;
+  }
   if (Option.isNone(authorization)) {
     if (caller.execution !== undefined)
       return yield* Effect.fail({ _tag: "internal_fault" } as const);
@@ -239,6 +247,8 @@ const reauthorizePreparedSendSources = Effect.fn("ExodusExecutionPermit.reauthor
     run: NonNullable<McpThreadCaller["execution"]>,
     assemblyIds: readonly string[],
   ) {
+    const inbound = yield* readInboundPeerWorkerPermitInTx(caller);
+    if (inbound !== undefined) return inbound !== null && assemblyIds.length === 0;
     const prepared = yield* readPreparedSelectedSources(run.runId, assemblyIds);
     if (!prepared.ok) return false;
     const snapshot = yield* readExecutionSnapshot({ runId: run.runId });
