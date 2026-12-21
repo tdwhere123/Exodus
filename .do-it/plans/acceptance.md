@@ -4,6 +4,8 @@
 
 S01–S58 描述用户可观察的行为，不绑定实现。[执行内核替换](execution-kernel.md)以这些场景为回归底线，旧引擎退役后须在新实现上重新取证。
 
+**当前执行内核修复。** `9b49700df` 的混合 system-wake roots 修复通过 `DelegatedCompletionDelivery.test.ts workReconciler.idle.test.ts`（76 项）和 `TimelineViewport.browser.test.tsx`（1 项），格式、lint 与服务端 Effect 检查通过。`252ba53fe` 的 checkpoint restore lineage 拆分通过 `CheckpointRestoreSafety.test.ts`（22 项）与结构检查。`909912b1b` 的 parked timeline render suppression 有浏览器回归，基准尚未证明导航同步时延改善。以上是各自切片的定向证据，不能合并成 S01–S37 或 R7 验收。
+
 ## 1. 测试分层
 
 | 层             | 覆盖                                                 | 要求                                                                                    |
