@@ -1,0 +1,176 @@
+import type { DevicePlatform } from "@exodus/contracts/workspace";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { isCommandAvailable } from "@exodus/shared/shell";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+
+import * as ProcessRunner from "../../../platform/process/processRunner.ts";
+
+export interface AndroidSdkInfo {
+  readonly root: string | null;
+  readonly adb: boolean;
+  readonly emulator: boolean;
+  readonly avdmanager: boolean;
+  readonly legacyAvdmanager: boolean;
+}
+
+export const emulatorBinaryName = (hostPlatform: NodeJS.Platform) =>
+  hostPlatform === "win32" ? "emulator.exe" : "emulator";
+
+export const androidSdk: Effect.Effect<
+  AndroidSdkInfo,
+  never,
+  FileSystem.FileSystem | Path.Path | HostProcess.Environment | HostProcess.Platform
+> = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const environment = yield* HostProcess.Environment;
+  const platform = yield* HostProcess.Platform;
+  const windows = platform === "win32";
+  const home = environment.HOME ?? environment.USERPROFILE ?? "";
+  const explicit = [environment.ANDROID_HOME?.trim(), environment.ANDROID_SDK_ROOT?.trim()].filter(
+    (root): root is string => !!root,
+  );
+  const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false));
+  const adbBinary = windows ? "adb.exe" : "adb";
+  const avdmanagerBinary = windows ? "avdmanager.bat" : "avdmanager";
+  const inspect = Effect.fnUntraced(function* (root: string) {
+    const adb = yield* exists(path.join(root, "platform-tools", adbBinary));
+    const emulator = yield* exists(path.join(root, "emulator", emulatorBinaryName(platform)));
+    const avdmanager = yield* exists(
+      path.join(root, "cmdline-tools", "latest", "bin", avdmanagerBinary),
+    );
+    const legacyAvdmanager =
+      !avdmanager && (yield* exists(path.join(root, "tools", "bin", avdmanagerBinary)));
+    return { root, adb, emulator, avdmanager, legacyAvdmanager };
+  });
+  const candidates = [
+    ...explicit,
+    path.join(home, "Library", "Android", "sdk"),
+    path.join(home, "Android", "Sdk"),
+    path.join(environment.LOCALAPPDATA ?? path.join(home, "AppData", "Local"), "Android", "Sdk"),
+  ];
+  for (const root of candidates) {
+    const sdk = yield* inspect(root);
+    if (sdk.adb || sdk.emulator) return sdk;
+  }
+  // PATH entries can be slow to stat (network shares), so only consult them after the standard locations miss.
+  const searchPath = environment.PATH ?? environment.Path ?? "";
+  for (const directory of searchPath.split(windows ? ";" : ":")) {
+    if (!directory) continue;
+    const adb = path.join(directory, adbBinary);
+    if (!(yield* exists(adb))) continue;
+    const resolved = yield* fs.realPath(adb).pipe(Effect.orElseSucceed(() => adb));
+    const sdk = yield* inspect(path.dirname(path.dirname(resolved)));
+    if (sdk.adb || sdk.emulator) return sdk;
+  }
+  // No real SDK anywhere: report what the configured root is missing.
+  if (explicit[0]) return yield* inspect(explicit[0]);
+  return { root: null, adb: false, emulator: false, avdmanager: false, legacyAvdmanager: false };
+});
+
+export const platformReason = Effect.fn("LocalDeviceHost.platformReason")(function* (
+  platform: DevicePlatform,
+): Effect.fn.Return<
+  string | null,
+  never,
+  FileSystem.FileSystem | Path.Path | HostProcess.Environment | HostProcess.Platform
+> {
+  const hostPlatform = yield* HostProcess.Platform;
+  if (platform === "ios") {
+    if (hostPlatform !== "darwin") return "iOS Simulators need macOS with Xcode.";
+    if (!(yield* isCommandAvailable("xcrun"))) return "Xcode command line tools were not found.";
+    return null;
+  }
+  const sdk = yield* androidSdk;
+  if (!sdk.root)
+    return "Android SDK was not found. Install it with Android Studio or set ANDROID_HOME to your SDK directory.";
+  if (!sdk.adb)
+    return `Android SDK Platform-Tools are missing from ${sdk.root}. Install them in Android Studio's SDK Manager.`;
+  if (!sdk.emulator)
+    return `Android Emulator is missing from ${sdk.root}. Install them in Android Studio's SDK Manager.`;
+  if (!sdk.avdmanager) {
+    if (sdk.legacyAvdmanager)
+      return `The Android SDK command-line tools in ${sdk.root} appear to be an older, unsupported version. Install Android SDK Command-line Tools (latest) in Android Studio's SDK Manager under SDK Tools.`;
+    return `Android SDK Command-line Tools (latest) are missing from ${sdk.root}. Install them in Android Studio's SDK Manager.`;
+  }
+  return null;
+});
+
+export const deviceHostEnvironment = (
+  environment: NodeJS.ProcessEnv,
+  sdkRoot: string | null,
+  hostPlatform: NodeJS.Platform,
+  path: Path.Path,
+): NodeJS.ProcessEnv => {
+  return sdkRoot
+    ? {
+        ...environment,
+        ANDROID_HOME: sdkRoot,
+        PATH: [
+          path.join(sdkRoot, "platform-tools"),
+          path.join(sdkRoot, "emulator"),
+          environment.PATH ?? environment.Path ?? "",
+        ].join(hostPlatform === "win32" ? ";" : ":"),
+      }
+    : environment;
+};
+
+export const hubEnvironment = Effect.fn("LocalDeviceHost.hubEnvironment")(function* (
+  environment: NodeJS.ProcessEnv,
+) {
+  const env: NodeJS.ProcessEnv = { ...environment, FORCE_COLOR: "0", NO_COLOR: "1" };
+  const platform = yield* HostProcess.Platform;
+  const uid = yield* HostProcess.UserId;
+  if (env.ANDROID_HOME) {
+    const path = yield* Path.Path;
+    const runner = yield* ProcessRunner.ProcessRunner;
+    const emulator = path.join(env.ANDROID_HOME, "emulator", emulatorBinaryName(platform));
+    const cameraArgs = yield* Effect.forEach(["front", "back"], (facing) =>
+      runner
+        .run({
+          command: emulator,
+          args: [`-help-camera-${facing}`],
+          env,
+          timeout: Duration.seconds(5),
+        })
+        .pipe(
+          Effect.map((result) => {
+            const help = `${result.stdout}\n${result.stderr}`;
+            // The hub wires imagefile cameras unconditionally; older SDK emulators reject that mode.
+            return result.code === 0 && /\bemulated\b/.test(help) && !/\bimagefile\b/.test(help)
+              ? `-camera-${facing} emulated`
+              : "";
+          }),
+          Effect.orElseSucceed(() => ""),
+        ),
+    );
+    const overrides = cameraArgs.filter(Boolean).join(" ");
+    if (overrides) {
+      env.EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS = [overrides, env.EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS]
+        .filter(Boolean)
+        .join(" ");
+    }
+  }
+  if (platform === "linux" && env.XDG_RUNTIME_DIR === undefined && uid !== undefined) {
+    // SSH sessions may omit the directory where the emulator publishes its gRPC token.
+    const runtimeDir = `/run/user/${uid}`;
+    const fs = yield* FileSystem.FileSystem;
+    const stat = yield* fs.stat(runtimeDir).pipe(Effect.option);
+    if (
+      stat._tag === "Some" &&
+      stat.value.type === "Directory" &&
+      Option.contains(stat.value.uid, uid)
+    ) {
+      env.XDG_RUNTIME_DIR = runtimeDir;
+    }
+  }
+  return env;
+});
+
+/** Only a Mac can list Apple simulators; elsewhere the hub's attempt surfaces as an error. */
+export const hubPlatformArguments = (hostPlatform: NodeJS.Platform) =>
+  hostPlatform === "darwin" ? [] : ["--platform", "android"];

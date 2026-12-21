@@ -1,18 +1,5 @@
-import { sessionSigningKeyName } from "../../../platform/identity/ServerEnvironmentTag.ts";
 import { AuthSessionId } from "@exodus/contracts/protocol/identity";
-import {
-  AuthAdministrativeClientScopes,
-  AuthStandardClientScopes,
-  AuthEnvironmentScopes,
-  AuthWebSocketTicketUse,
-  type AuthClientMetadata,
-  type AuthClientSession,
-  type AuthEnvironmentScope,
-  type ServerAuthSessionMethod,
-} from "@exodus/contracts/access";
-import { RuntimeMode } from "@exodus/contracts/execution";
-import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
+import { AuthWebSocketTicketUse } from "@exodus/contracts/access";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -22,236 +9,50 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
-
-import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
-import * as ServerEnvironment from "../../../platform/identity/ServerEnvironmentTag.ts";
 import * as AuthSessions from "./AuthSessions.ts";
-import * as PayloadSigner from "../crypto/PayloadSigner.ts";
-import * as ServerSecretStore from "../../secrets/ServerSecretStore.ts";
+import { REUSABLE_DEV_SESSION_PREFIX } from "../ReusableDevAuth.ts";
+import { base64UrlDecodeUtf8, base64UrlEncode } from "../sessionCookie.ts";
 import {
-  REUSABLE_DEV_SESSION_EXPIRES_AT,
-  REUSABLE_DEV_SESSION_PREFIX,
-  resolveReusableDevAuth,
-} from "../ReusableDevAuth.ts";
-import {
-  base64UrlDecodeUtf8,
-  base64UrlEncode,
-  resolveLegacySessionCookieName,
-  resolveSessionCookieName,
-} from "../sessionCookie.ts";
-
-export interface IssuedSession {
-  readonly sessionId: AuthSessionId;
-  readonly token: string;
-  readonly method: ServerAuthSessionMethod;
-  readonly client: AuthClientMetadata;
-  readonly expiresAt: DateTime.DateTime;
-  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
-  readonly proofKeyThumbprint?: string;
-}
-
-export interface VerifiedSession {
-  readonly sessionId: AuthSessionId;
-  readonly token: string;
-  readonly method: ServerAuthSessionMethod;
-  readonly client: AuthClientMetadata;
-  readonly expiresAt?: DateTime.DateTime;
-  readonly subject: string;
-  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
-  readonly proofKeyThumbprint?: string;
-  readonly runtimeModeCeiling?: RuntimeMode;
-  /** An MCP client that is another T3 Code environment's peer link. */
-  readonly peerLink?: true;
-}
-
-export interface VerifiedWebSocketTicket extends VerifiedSession {
-  readonly audience?: AuthWebSocketTicketUse;
-}
-
-export type SessionCredentialChange =
-  | {
-      readonly type: "clientUpserted";
-      readonly clientSession: AuthClientSession;
-    }
-  | {
-      readonly type: "clientRemoved";
-      readonly sessionId: AuthSessionId;
-    };
-
-export class MalformedSessionTokenError extends Schema.TaggedError<MalformedSessionTokenError>()(
-  "MalformedSessionTokenError",
-  {},
-) {
-  override get message(): string {
-    return "Malformed session token.";
-  }
-}
-
-export class InvalidSessionTokenSignatureError extends Schema.TaggedError<InvalidSessionTokenSignatureError>()(
-  "InvalidSessionTokenSignatureError",
-  {},
-) {
-  override get message(): string {
-    return "Invalid session token signature.";
-  }
-}
-
-export class InvalidSessionTokenPayloadError extends Schema.TaggedError<InvalidSessionTokenPayloadError>()(
-  "InvalidSessionTokenPayloadError",
-  {
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return "Invalid session token payload.";
-  }
-}
-
-export class SessionTokenExpiredError extends Schema.TaggedError<SessionTokenExpiredError>()(
-  "SessionTokenExpiredError",
-  {
-    sessionId: AuthSessionId,
-    expiresAt: Schema.DateTimeUtc,
-    observedAt: Schema.DateTimeUtc,
-  },
-) {
-  override get message(): string {
-    return "Session token expired.";
-  }
-}
-
-export class UnknownSessionTokenError extends Schema.TaggedError<UnknownSessionTokenError>()(
-  "UnknownSessionTokenError",
-  {
-    sessionId: AuthSessionId,
-  },
-) {
-  override get message(): string {
-    return "Unknown session token.";
-  }
-}
-
-export class SessionTokenNotRenewableError extends Schema.TaggedError<SessionTokenNotRenewableError>()(
-  "SessionTokenNotRenewableError",
-  {
-    sessionId: AuthSessionId,
-  },
-) {
-  override get message(): string {
-    return "Session token cannot be renewed with this key.";
-  }
-}
-
-export class SessionTokenRevokedError extends Schema.TaggedError<SessionTokenRevokedError>()(
-  "SessionTokenRevokedError",
-  {
-    sessionId: AuthSessionId,
-    revokedAt: Schema.DateTimeUtc,
-  },
-) {
-  override get message(): string {
-    return "Session token revoked.";
-  }
-}
-
-export class InvalidSessionExpirationClaimError extends Schema.TaggedError<InvalidSessionExpirationClaimError>()(
-  "InvalidSessionExpirationClaimError",
-  {
-    sessionId: AuthSessionId,
-    expirationClaim: Schema.Number,
-  },
-) {
-  override get message(): string {
-    return "Invalid `exp` claim";
-  }
-}
-
-export class MalformedWebSocketTokenError extends Schema.TaggedError<MalformedWebSocketTokenError>()(
-  "MalformedWebSocketTokenError",
-  {},
-) {
-  override get message(): string {
-    return "Malformed websocket token.";
-  }
-}
-
-export class InvalidWebSocketTokenSignatureError extends Schema.TaggedError<InvalidWebSocketTokenSignatureError>()(
-  "InvalidWebSocketTokenSignatureError",
-  {},
-) {
-  override get message(): string {
-    return "Invalid websocket token signature.";
-  }
-}
-
-export class InvalidWebSocketTokenPayloadError extends Schema.TaggedError<InvalidWebSocketTokenPayloadError>()(
-  "InvalidWebSocketTokenPayloadError",
-  {
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return "Invalid websocket token payload.";
-  }
-}
-
-export class WebSocketTokenExpiredError extends Schema.TaggedError<WebSocketTokenExpiredError>()(
-  "WebSocketTokenExpiredError",
-  {
-    sessionId: AuthSessionId,
-    expiresAt: Schema.DateTimeUtc,
-    observedAt: Schema.DateTimeUtc,
-  },
-) {
-  override get message(): string {
-    return "Websocket token expired.";
-  }
-}
-
-export class UnknownWebSocketSessionError extends Schema.TaggedError<UnknownWebSocketSessionError>()(
-  "UnknownWebSocketSessionError",
-  {
-    sessionId: AuthSessionId,
-  },
-) {
-  override get message(): string {
-    return "Unknown websocket session.";
-  }
-}
-
-export class WebSocketSessionExpiredError extends Schema.TaggedError<WebSocketSessionExpiredError>()(
-  "WebSocketSessionExpiredError",
-  {
-    sessionId: AuthSessionId,
-    expiresAt: Schema.DateTimeUtc,
-    observedAt: Schema.DateTimeUtc,
-  },
-) {
-  override get message(): string {
-    return "Websocket session expired.";
-  }
-}
-
-export class WebSocketSessionRevokedError extends Schema.TaggedError<WebSocketSessionRevokedError>()(
-  "WebSocketSessionRevokedError",
-  {
-    sessionId: AuthSessionId,
-    revokedAt: Schema.DateTimeUtc,
-  },
-) {
-  override get message(): string {
-    return "Websocket session revoked.";
-  }
-}
-
-export const SessionCredentialInvalidError = Schema.Union([
+  SessionStore,
+  SessionCredentialVerificationError,
+  MalformedSessionTokenError,
+  InvalidSessionTokenSignatureError,
+  InvalidSessionTokenPayloadError,
+  SessionTokenNotRenewableError,
+  UnknownSessionTokenError,
+  SessionTokenRevokedError,
+  SessionTokenExpiredError,
+  SessionCredentialIssueError,
+  type IssuedSession,
+  WebSocketTokenIssueError,
+  SessionClaimsEncodingError,
+  MalformedWebSocketTokenError,
+  InvalidWebSocketTokenSignatureError,
+  InvalidWebSocketTokenPayloadError,
+  UnknownWebSocketSessionError,
+  InvalidSessionExpirationClaimError,
+  WebSocketTokenExpiredError,
+  WebSocketTokenVerificationError,
+  WebSocketSessionExpiredError,
+  WebSocketSessionRevokedError,
+  type VerifiedWebSocketTicket,
+  ActiveSessionsListError,
+  SessionRevocationError,
+  ProofKeySessionsError,
+  OtherSessionsRevocationError,
+} from "./SessionCredentials.ts";
+export {
+  type IssuedSession,
+  type VerifiedSession,
+  type VerifiedWebSocketTicket,
+  type SessionCredentialChange,
   MalformedSessionTokenError,
   InvalidSessionTokenSignatureError,
   InvalidSessionTokenPayloadError,
   SessionTokenExpiredError,
   UnknownSessionTokenError,
-  SessionTokenRevokedError,
   SessionTokenNotRenewableError,
+  SessionTokenRevokedError,
   InvalidSessionExpirationClaimError,
   MalformedWebSocketTokenError,
   InvalidWebSocketTokenSignatureError,
@@ -260,123 +61,8 @@ export const SessionCredentialInvalidError = Schema.Union([
   UnknownWebSocketSessionError,
   WebSocketSessionExpiredError,
   WebSocketSessionRevokedError,
-]);
-export type SessionCredentialInvalidError = typeof SessionCredentialInvalidError.Type;
-export const isSessionCredentialInvalidError = Schema.is(SessionCredentialInvalidError);
-
-const sessionCredentialInternalErrorContext = {
-  cause: Schema.Defect(),
-};
-
-export class SessionClaimsEncodingError extends Schema.TaggedError<SessionClaimsEncodingError>()(
-  "SessionClaimsEncodingError",
-  {
-    sessionId: AuthSessionId,
-    operation: Schema.Literals(["encode_session_claims", "encode_websocket_claims"]),
-    ...sessionCredentialInternalErrorContext,
-  },
-) {
-  override get message(): string {
-    return "Failed to encode claims";
-  }
-}
-
-export class SessionCredentialIssueError extends Schema.TaggedError<SessionCredentialIssueError>()(
-  "SessionCredentialIssueError",
-  {
-    sessionId: Schema.optional(AuthSessionId),
-    ...sessionCredentialInternalErrorContext,
-  },
-) {
-  override get message(): string {
-    return "Failed to issue session credential.";
-  }
-}
-
-export class SessionCredentialVerificationError extends Schema.TaggedError<SessionCredentialVerificationError>()(
-  "SessionCredentialVerificationError",
-  {
-    sessionId: AuthSessionId,
-    ...sessionCredentialInternalErrorContext,
-  },
-) {
-  override get message(): string {
-    return "Failed to verify session credential.";
-  }
-}
-
-export class WebSocketTokenIssueError extends Schema.TaggedError<WebSocketTokenIssueError>()(
-  "WebSocketTokenIssueError",
-  {
-    sessionId: AuthSessionId,
-    ...sessionCredentialInternalErrorContext,
-  },
-) {
-  override get message(): string {
-    return "Failed to issue websocket token.";
-  }
-}
-
-export class WebSocketTokenVerificationError extends Schema.TaggedError<WebSocketTokenVerificationError>()(
-  "WebSocketTokenVerificationError",
-  {
-    sessionId: AuthSessionId,
-    ...sessionCredentialInternalErrorContext,
-  },
-) {
-  override get message(): string {
-    return "Failed to verify websocket token.";
-  }
-}
-
-export class ActiveSessionsListError extends Schema.TaggedError<ActiveSessionsListError>()(
-  "ActiveSessionsListError",
-  {
-    ...sessionCredentialInternalErrorContext,
-  },
-) {
-  override get message(): string {
-    return "Failed to list active sessions.";
-  }
-}
-
-export class SessionRevocationError extends Schema.TaggedError<SessionRevocationError>()(
-  "SessionRevocationError",
-  {
-    sessionId: AuthSessionId,
-    ...sessionCredentialInternalErrorContext,
-  },
-) {
-  override get message(): string {
-    return "Failed to revoke session.";
-  }
-}
-
-export class OtherSessionsRevocationError extends Schema.TaggedError<OtherSessionsRevocationError>()(
-  "OtherSessionsRevocationError",
-  {
-    currentSessionId: AuthSessionId,
-    ...sessionCredentialInternalErrorContext,
-  },
-) {
-  override get message(): string {
-    return "Failed to revoke other sessions.";
-  }
-}
-
-export class ProofKeySessionsError extends Schema.TaggedError<ProofKeySessionsError>()(
-  "ProofKeySessionsError",
-  {
-    operation: Schema.Literals(["lookup", "revoke"]),
-    ...sessionCredentialInternalErrorContext,
-  },
-) {
-  override get message(): string {
-    return `Failed to ${this.operation} sessions by proof key.`;
-  }
-}
-
-export const SessionCredentialInternalError = Schema.Union([
+  SessionCredentialInvalidError,
+  isSessionCredentialInvalidError,
   SessionClaimsEncodingError,
   SessionCredentialIssueError,
   SessionCredentialVerificationError,
@@ -386,125 +72,21 @@ export const SessionCredentialInternalError = Schema.Union([
   SessionRevocationError,
   OtherSessionsRevocationError,
   ProofKeySessionsError,
-]);
-export type SessionCredentialInternalError = typeof SessionCredentialInternalError.Type;
-
-export const SessionCredentialError = Schema.Union([
-  SessionCredentialInvalidError,
   SessionCredentialInternalError,
-]);
-export type SessionCredentialError = typeof SessionCredentialError.Type;
-
-export class SessionStore extends Context.Service<
+  SessionCredentialError,
   SessionStore,
-  {
-    readonly cookieName: string;
-    readonly legacyCookieName: string | undefined;
-    readonly issue: (input?: {
-      readonly ttl?: Duration.Duration;
-      readonly subject?: string;
-      readonly method?: ServerAuthSessionMethod;
-      readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
-      readonly client?: AuthClientMetadata;
-      readonly proofKeyThumbprint?: string;
-      readonly runtimeModeCeiling?: RuntimeMode;
-      readonly peerLink?: boolean;
-      /** Only set after the server consumes the desktop's actual bootstrap grant. */
-      readonly desktopBootstrapAttested?: true;
-      readonly replaceActiveForSubjectAndMethod?: boolean;
-      readonly replaceSessionId?: AuthSessionId;
-      /** Keeps the session alive this long past each renewal; `ttl` then bounds only the token. */
-      readonly renewalWindow?: Duration.Duration;
-    }) => Effect.Effect<IssuedSession, SessionCredentialInternalError>;
-    /** Trades a renewable token, even an expired one, for a fresh token on the same session. */
-    readonly renew: <E = never>(
-      token: string,
-      input: {
-        readonly proofKeyThumbprint: string;
-        readonly ttl: Duration.Duration;
-        readonly renewalWindow: Duration.Duration;
-        readonly consumeProof: Effect.Effect<void, E>;
-      },
-    ) => Effect.Effect<IssuedSession, SessionCredentialError | E>;
-    readonly verify: (token: string) => Effect.Effect<VerifiedSession, SessionCredentialError>;
-    /**
-     * Moves a live session's expiry to `expiresAt` unless it is already within `step` of it, and
-     * returns the expiry it now has. None when it is revoked, expired or missing.
-     */
-    readonly extend: (
-      sessionId: AuthSessionId,
-      expiresAt: DateTime.Utc,
-      step: Duration.Duration,
-    ) => Effect.Effect<Option.Option<DateTime.Utc>, SessionCredentialInternalError>;
-    readonly issueWebSocketToken: (
-      sessionId: AuthSessionId,
-      input?: {
-        readonly ttl?: Duration.Duration;
-        readonly audience?: AuthWebSocketTicketUse;
-        readonly proofKeyThumbprint?: string;
-      },
-    ) => Effect.Effect<
-      {
-        readonly token: string;
-        readonly expiresAt: DateTime.DateTime;
-      },
-      SessionCredentialInternalError
-    >;
-    readonly verifyWebSocketToken: (
-      token: string,
-    ) => Effect.Effect<VerifiedWebSocketTicket, SessionCredentialError>;
-    /** Server-only: reads current linked-session attestation, not public client metadata. */
-    readonly isLiveInboundPeer: (
-      sessionId: AuthSessionId,
-    ) => Effect.Effect<boolean, SessionCredentialVerificationError>;
-    readonly listActive: () => Effect.Effect<
-      ReadonlyArray<AuthClientSession>,
-      SessionCredentialInternalError
-    >;
-    readonly streamChanges: Stream.Stream<SessionCredentialChange>;
-    /** Completes when a live socket's session is revoked or expires without a renewal for its DPoP key. */
-    readonly awaitInvalidation: (
-      sessionId: AuthSessionId,
-      proofKeyThumbprint?: string,
-    ) => Effect.Effect<void, SessionCredentialVerificationError>;
-    readonly revoke: (
-      sessionId: AuthSessionId,
-    ) => Effect.Effect<boolean, SessionCredentialInternalError>;
-    readonly revokeAllExcept: (
-      sessionId: AuthSessionId,
-    ) => Effect.Effect<number, SessionCredentialInternalError>;
-    readonly proofKeyThumbprintOf: (
-      sessionId: AuthSessionId,
-    ) => Effect.Effect<Option.Option<string>, SessionCredentialInternalError>;
-    /** Revokes every session bound to this DPoP key, so a device it belongs to is cut off now. */
-    readonly revokeByProofKey: (
-      proofKeyThumbprint: string,
-    ) => Effect.Effect<number, SessionCredentialInternalError>;
-    readonly markConnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
-    readonly markDisconnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
-  }
->()("@exodus/server/access/session/store/SessionStore") {}
+} from "./SessionCredentials.ts";
+import {
+  makeSessionState,
+  makeSessionPresence,
+  makeSessionSigning,
+  decodeSessionClaims,
+  toAuthClientSession,
+  makeSessionIssuance,
+  makeSessionVerification,
+} from "./SessionTokens.ts";
 
-const DEFAULT_SESSION_TTL = Duration.days(30);
 const DEFAULT_WEBSOCKET_TOKEN_TTL = Duration.minutes(5);
-
-const SessionClaims = Schema.Struct({
-  v: Schema.Literals([1, 2]),
-  kind: Schema.Literal("session"),
-  sid: AuthSessionId,
-  sub: Schema.String,
-  scopes: AuthEnvironmentScopes,
-  method: Schema.Literals(["browser-session-cookie", "bearer-access-token", "dpop-access-token"]),
-  jkt: Schema.optionalKey(Schema.String),
-  rtc: Schema.optionalKey(RuntimeMode),
-  /** Signed, so a client cannot shed its peer link's limits. */
-  plk: Schema.optionalKey(Schema.Literal(1)),
-  /** Signed, so only sessions issued as renewable can renew. */
-  rnw: Schema.optionalKey(Schema.Literal(1)),
-  iat: Schema.Number,
-  exp: Schema.Number,
-});
-type SessionClaims = typeof SessionClaims.Type;
 
 const WebSocketClaims = Schema.Struct({
   v: Schema.Literal(1),
@@ -515,404 +97,15 @@ const WebSocketClaims = Schema.Struct({
   iat: Schema.Number,
   exp: Schema.Number,
 });
+
 type WebSocketClaims = typeof WebSocketClaims.Type;
 
-const decodeSessionClaims = Schema.decodeUnknownEffect(Schema.fromJsonString(SessionClaims));
 const decodeWebSocketClaims = Schema.decodeUnknownEffect(Schema.fromJsonString(WebSocketClaims));
 
-function toAuthClientSession(input: Omit<AuthClientSession, "current">): AuthClientSession {
-  return {
-    ...input,
-    current: false,
-  };
-}
-
-const make = Effect.gen(function* () {
-  const random = yield* SecureRandom.SecureRandom;
-  const serverConfig = yield* ServerConfig.ServerConfig;
-  const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
-  const secretStore = yield* ServerSecretStore.ServerSecretStore;
-  const authSessions = yield* AuthSessions.AuthSessionRepository;
-  const signer = yield* PayloadSigner.fromSecret(
-    yield* secretStore.getOrCreateRandom(sessionSigningKeyName, 32),
-  );
-  const connectedSessionsRef = yield* Ref.make(new Map<AuthSessionId, number>());
-  const changesPubSub = yield* PubSub.unbounded<SessionCredentialChange>();
-  // Newest session per DPoP key. A live socket moves to it at expiry, so a
-  // client that renews its short-lived token keeps its socket.
-  const latestSessionByProofKey = new Map<string, AuthSessionId>();
-  const cookieInput = {
-    mode: serverConfig.mode,
-    port: serverConfig.port,
-    host: serverConfig.host,
-    instanceKey: serverConfig.stateDir,
-    environmentId: yield* serverEnvironment.getEnvironmentId,
-    development: serverConfig.devUrl !== undefined,
-  } as const;
-  const cookieName = resolveSessionCookieName(cookieInput);
-  const legacyCookieName = resolveLegacySessionCookieName(cookieInput);
-  const devAuth = resolveReusableDevAuth(serverConfig);
-  if (devAuth) {
-    yield* authSessions
-      .createIfAbsent({
-        sessionId: devAuth.sessionId,
-        subject: "reusable-dev-token",
-        scopes: AuthAdministrativeClientScopes,
-        method: "browser-session-cookie",
-        client: {
-          label: "Reusable dev token",
-          ipAddress: null,
-          userAgent: null,
-          deviceType: "unknown",
-          os: null,
-          browser: null,
-        },
-        issuedAt: yield* DateTime.now,
-        expiresAt: REUSABLE_DEV_SESSION_EXPIRES_AT,
-      })
-      .pipe(
-        Effect.mapError(
-          (cause) => new SessionCredentialIssueError({ sessionId: devAuth.sessionId, cause }),
-        ),
-      );
-  }
-
-  const emitUpsert = (clientSession: AuthClientSession) =>
-    PubSub.publish(changesPubSub, {
-      type: "clientUpserted",
-      clientSession,
-    }).pipe(Effect.asVoid);
-
-  const emitRemoved = (sessionId: AuthSessionId) =>
-    PubSub.publish(changesPubSub, {
-      type: "clientRemoved",
-      sessionId,
-    }).pipe(Effect.asVoid);
-
-  const loadActiveSession = Effect.fn("SessionStore.loadActiveSession")(function* (
-    sessionId: AuthSessionId,
-  ) {
-    const row = yield* authSessions.getById({ sessionId });
-    if (Option.isNone(row) || row.value.revokedAt !== null) {
-      return Option.none<AuthClientSession>();
-    }
-
-    const connectedSessions = yield* Ref.get(connectedSessionsRef);
-    const connected = connectedSessions.has(row.value.sessionId);
-    const now = yield* DateTime.now;
-    if (!connected && row.value.expiresAt.epochMilliseconds <= now.epochMilliseconds) {
-      return Option.none<AuthClientSession>();
-    }
-    return Option.some(
-      toAuthClientSession({
-        sessionId: row.value.sessionId,
-        subject: row.value.subject,
-        scopes: row.value.scopes,
-        method: row.value.method,
-        client: AuthSessions.toClientMetadata(row.value.client),
-        issuedAt: row.value.issuedAt,
-        expiresAt: row.value.expiresAt,
-        lastConnectedAt: row.value.lastConnectedAt,
-        connected,
-      }),
-    );
-  });
-
-  const markConnected: SessionStore["Service"]["markConnected"] = (sessionId) =>
-    Ref.modify(connectedSessionsRef, (current) => {
-      const next = new Map(current);
-      const wasDisconnected = !next.has(sessionId);
-      next.set(sessionId, (next.get(sessionId) ?? 0) + 1);
-      return [wasDisconnected, next] as const;
-    }).pipe(
-      Effect.flatMap((wasDisconnected) =>
-        wasDisconnected
-          ? DateTime.now.pipe(
-              Effect.flatMap((lastConnectedAt) =>
-                authSessions.setLastConnectedAt({
-                  sessionId,
-                  lastConnectedAt,
-                }),
-              ),
-            )
-          : Effect.void,
-      ),
-      Effect.flatMap(() => loadActiveSession(sessionId)),
-      Effect.flatMap((session) =>
-        Option.isSome(session) ? emitUpsert(session.value) : Effect.void,
-      ),
-      Effect.catchCause((cause) =>
-        Effect.logError("Failed to publish connected-session auth update.").pipe(
-          Effect.annotateLogs({
-            sessionId,
-            cause,
-          }),
-        ),
-      ),
-      Effect.withSpan("SessionStore.markConnected"),
-    );
-
-  const markDisconnected: SessionStore["Service"]["markDisconnected"] = (sessionId) =>
-    Ref.update(connectedSessionsRef, (current) => {
-      const next = new Map(current);
-      const remaining = (next.get(sessionId) ?? 0) - 1;
-      if (remaining > 0) {
-        next.set(sessionId, remaining);
-      } else {
-        next.delete(sessionId);
-      }
-      return next;
-    }).pipe(
-      Effect.flatMap(() => loadActiveSession(sessionId)),
-      Effect.flatMap((session) =>
-        Option.isSome(session) ? emitUpsert(session.value) : emitRemoved(sessionId),
-      ),
-      Effect.catchCause((cause) =>
-        Effect.logError("Failed to publish disconnected-session auth update.").pipe(
-          Effect.annotateLogs({
-            sessionId,
-            cause,
-          }),
-        ),
-      ),
-      Effect.withSpan("SessionStore.markDisconnected"),
-    );
-
-  const encodeClaims = Schema.encodeEffect(Schema.fromJsonString(SessionClaims));
-  const signClaims = Effect.fnUntraced(function* (claims: SessionClaims) {
-    const encodedPayload = yield* encodeClaims(claims).pipe(
-      Effect.map(base64UrlEncode),
-      Effect.mapError(
-        (cause) =>
-          new SessionCredentialIssueError({
-            sessionId: claims.sid,
-            cause: new SessionClaimsEncodingError({
-              sessionId: claims.sid,
-              operation: "encode_session_claims",
-              cause,
-            }),
-          }),
-      ),
-    );
-    return `${encodedPayload}.${yield* signer.sign(encodedPayload)}`;
-  });
-  const issue: SessionStore["Service"]["issue"] = Effect.fn("SessionStore.issue")(
-    function* (input) {
-      const sessionId = AuthSessionId.make(
-        yield* random
-          .uuidV4()
-          .pipe(Effect.mapError((cause) => new SessionCredentialIssueError({ cause }))),
-      );
-      const issuedAt = yield* DateTime.now;
-      const expiresAt = DateTime.add(issuedAt, {
-        milliseconds: Duration.toMillis(input?.ttl ?? DEFAULT_SESSION_TTL),
-      });
-      const sessionExpiresAt = input?.renewalWindow
-        ? DateTime.add(issuedAt, { milliseconds: Duration.toMillis(input.renewalWindow) })
-        : expiresAt;
-      const claims: SessionClaims = {
-        v: 1,
-        kind: "session",
-        sid: sessionId,
-        sub: input?.subject ?? "browser",
-        scopes: input?.scopes ?? AuthStandardClientScopes,
-        method: input?.method ?? "browser-session-cookie",
-        ...(input?.proofKeyThumbprint ? { jkt: input.proofKeyThumbprint } : {}),
-        ...(input?.runtimeModeCeiling ? { rtc: input.runtimeModeCeiling } : {}),
-        ...(input?.peerLink === true ? { plk: 1 as const } : {}),
-        ...(input?.renewalWindow ? { rnw: 1 as const } : {}),
-        iat: issuedAt.epochMilliseconds,
-        exp: expiresAt.epochMilliseconds,
-      };
-
-      const token = yield* signClaims(claims);
-      const client: AuthClientMetadata = input?.client ?? { deviceType: "unknown" };
-      const sessionRecord = {
-        sessionId,
-        subject: claims.sub,
-        scopes: claims.scopes,
-        method: claims.method,
-        client: {
-          label: client.label ?? null,
-          ipAddress: client.ipAddress ?? null,
-          userAgent: client.userAgent ?? null,
-          deviceType: client.deviceType,
-          os: client.os ?? null,
-          browser: client.browser ?? null,
-        },
-        issuedAt,
-        expiresAt: sessionExpiresAt,
-        ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
-        ...(claims.plk === 1 &&
-        claims.sub === "mcp-client" &&
-        claims.method === "bearer-access-token"
-          ? { peerLinkAttested: true }
-          : {}),
-        ...(input?.desktopBootstrapAttested === true ? { desktopBootstrapAttested: true } : {}),
-      } satisfies AuthSessions.CreateAuthSessionInput;
-      const replacedSessionIds = yield* (
-        input?.replaceSessionId !== undefined || input?.replaceActiveForSubjectAndMethod
-          ? authSessions.createReplacingActive({
-              session: sessionRecord,
-              revokedAt: issuedAt,
-              ...(input.replaceSessionId !== undefined
-                ? { replaceSessionId: input.replaceSessionId }
-                : {}),
-            })
-          : authSessions.create(sessionRecord).pipe(Effect.as([] as ReadonlyArray<AuthSessionId>))
-      ).pipe(Effect.mapError((cause) => new SessionCredentialIssueError({ sessionId, cause })));
-      if (claims.jkt) latestSessionByProofKey.set(claims.jkt, sessionId);
-      if (replacedSessionIds.length > 0) {
-        yield* Ref.update(connectedSessionsRef, (current) => {
-          const next = new Map(current);
-          for (const replacedSessionId of replacedSessionIds) {
-            next.delete(replacedSessionId);
-          }
-          return next;
-        });
-        yield* Effect.forEach(replacedSessionIds, emitRemoved, {
-          concurrency: "unbounded",
-          discard: true,
-        });
-      }
-      yield* emitUpsert(
-        toAuthClientSession({
-          sessionId,
-          subject: claims.sub,
-          scopes: claims.scopes,
-          method: claims.method,
-          client,
-          issuedAt,
-          expiresAt: sessionExpiresAt,
-          lastConnectedAt: null,
-          connected: false,
-        }),
-      );
-
-      return {
-        sessionId,
-        token,
-        method: claims.method,
-        client,
-        expiresAt: expiresAt,
-        scopes: claims.scopes,
-        ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
-      } satisfies IssuedSession;
-    },
-  );
-
-  const verify: SessionStore["Service"]["verify"] = Effect.fn("SessionStore.verify")(
-    function* (token) {
-      if (devAuth?.matches(token)) {
-        const row = yield* authSessions
-          .getById({ sessionId: devAuth.sessionId })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new SessionCredentialVerificationError({ sessionId: devAuth.sessionId, cause }),
-            ),
-          );
-        if (Option.isNone(row)) {
-          return yield* new UnknownSessionTokenError({ sessionId: devAuth.sessionId });
-        }
-        if (row.value.revokedAt !== null) {
-          return yield* new SessionTokenRevokedError({
-            sessionId: devAuth.sessionId,
-            revokedAt: row.value.revokedAt,
-          });
-        }
-        const observedAt = yield* DateTime.now;
-        if (row.value.expiresAt.epochMilliseconds <= observedAt.epochMilliseconds) {
-          return yield* new SessionTokenExpiredError({
-            sessionId: devAuth.sessionId,
-            expiresAt: row.value.expiresAt,
-            observedAt,
-          });
-        }
-        return {
-          sessionId: row.value.sessionId,
-          token,
-          method: row.value.method,
-          client: AuthSessions.toClientMetadata(row.value.client),
-          expiresAt: row.value.expiresAt,
-          subject: row.value.subject,
-          scopes: row.value.scopes,
-        } satisfies VerifiedSession;
-      }
-      const [encodedPayload, signature] = token.split(".");
-      if (!encodedPayload || !signature) {
-        return yield* new MalformedSessionTokenError({});
-      }
-
-      if (!(yield* signer.verify(encodedPayload, signature))) {
-        return yield* new InvalidSessionTokenSignatureError({});
-      }
-
-      const claims = yield* decodeSessionClaims(base64UrlDecodeUtf8(encodedPayload)).pipe(
-        Effect.mapError((cause) => new InvalidSessionTokenPayloadError({ cause })),
-      );
-
-      const observedAt = yield* DateTime.now;
-      const expiresAt = DateTime.make(claims.exp);
-      if (Option.isNone(expiresAt)) {
-        return yield* new InvalidSessionExpirationClaimError({
-          sessionId: claims.sid,
-          expirationClaim: claims.exp,
-        });
-      }
-      // A peer link's session renews while it is used and its token is never
-      // reissued, so the session row holds its deadline, not the token.
-      const rowHoldsDeadline = claims.plk === 1;
-      if (!rowHoldsDeadline && claims.exp <= observedAt.epochMilliseconds) {
-        return yield* new SessionTokenExpiredError({
-          sessionId: claims.sid,
-          expiresAt: expiresAt.value,
-          observedAt,
-        });
-      }
-
-      const row = yield* authSessions
-        .getById({ sessionId: claims.sid })
-        .pipe(
-          Effect.mapError(
-            (cause) => new SessionCredentialVerificationError({ sessionId: claims.sid, cause }),
-          ),
-        );
-      if (Option.isNone(row)) {
-        return yield* new UnknownSessionTokenError({ sessionId: claims.sid });
-      }
-      if (row.value.revokedAt !== null) {
-        return yield* new SessionTokenRevokedError({
-          sessionId: claims.sid,
-          revokedAt: row.value.revokedAt,
-        });
-      }
-      if (
-        rowHoldsDeadline &&
-        row.value.expiresAt.epochMilliseconds <= observedAt.epochMilliseconds
-      ) {
-        return yield* new SessionTokenExpiredError({
-          sessionId: claims.sid,
-          expiresAt: row.value.expiresAt,
-          observedAt,
-        });
-      }
-
-      return {
-        sessionId: claims.sid,
-        token,
-        method: claims.method,
-        client: AuthSessions.toClientMetadata(row.value.client),
-        expiresAt: rowHoldsDeadline ? row.value.expiresAt : expiresAt.value,
-        subject: claims.sub,
-        scopes: row.value.scopes,
-        ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
-        ...(claims.rtc ? { runtimeModeCeiling: claims.rtc } : {}),
-        ...(claims.plk === 1 ? { peerLink: true as const } : {}),
-      } satisfies VerifiedSession;
-    },
-  );
-
+const makeSessionExtension = (
+  { authSessions, emitUpsert }: Effect.Success<ReturnType<typeof makeSessionState>>,
+  { loadActiveSession }: ReturnType<typeof makeSessionPresence>,
+) => {
   const extend: SessionStore["Service"]["extend"] = Effect.fn("SessionStore.extend")(
     function* (sessionId, expiresAt, step) {
       const now = yield* DateTime.now;
@@ -942,7 +135,14 @@ const make = Effect.gen(function* () {
         (cause) => new SessionCredentialVerificationError({ sessionId, cause }),
       ),
   );
+  return { extend };
+};
 
+const makeSessionRenewal = (
+  { signer, authSessions, emitUpsert }: Effect.Success<ReturnType<typeof makeSessionState>>,
+  { loadActiveSession }: ReturnType<typeof makeSessionPresence>,
+  { signClaims }: ReturnType<typeof makeSessionSigning>,
+) => {
   const renew: SessionStore["Service"]["renew"] = Effect.fn("SessionStore.renew")(
     function* (token, input) {
       const [encodedPayload, signature] = token.split(".");
@@ -1022,7 +222,14 @@ const make = Effect.gen(function* () {
       } satisfies IssuedSession;
     },
   );
+  return { renew };
+};
 
+const makeWebSocketTickets = ({
+  signer,
+  devAuth,
+  authSessions,
+}: Effect.Success<ReturnType<typeof makeSessionState>>) => {
   const encodeWsClaims = Schema.encodeEffect(Schema.fromJsonString(WebSocketClaims));
   const issueWebSocketToken: SessionStore["Service"]["issueWebSocketToken"] = Effect.fn(
     "SessionStore.issueWebSocketToken",
@@ -1132,7 +339,14 @@ const make = Effect.gen(function* () {
       ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
     } satisfies VerifiedWebSocketTicket;
   });
+  return { issueWebSocketToken, verifyWebSocketToken };
+};
 
+const makeSessionListing = ({
+  authSessions,
+  connectedSessionsRef,
+  emitRemoved,
+}: Effect.Success<ReturnType<typeof makeSessionState>>) => {
   const isLiveInboundPeer = Effect.fn("SessionStore.isLiveInboundPeer")(function* (
     sessionId: AuthSessionId,
   ) {
@@ -1189,7 +403,14 @@ const make = Effect.gen(function* () {
       return revoked;
     },
   );
+  return { isLiveInboundPeer, listActive, revoke };
+};
 
+const makeSessionRevocations = ({
+  authSessions,
+  connectedSessionsRef,
+  emitRemoved,
+}: Effect.Success<ReturnType<typeof makeSessionState>>) => {
   const proofKeyThumbprintOf: SessionStore["Service"]["proofKeyThumbprintOf"] = (sessionId) =>
     authSessions
       .getProofKeyThumbprint({ sessionId })
@@ -1244,7 +465,14 @@ const make = Effect.gen(function* () {
     }
     return revokedSessionIds.length;
   });
+  return { revokeAllExcept, proofKeyThumbprintOf, revokeByProofKey };
+};
 
+const makeSessionInvalidation = ({
+  changesPubSub,
+  authSessions,
+  latestSessionByProofKey,
+}: Effect.Success<ReturnType<typeof makeSessionState>>) => {
   const awaitInvalidation = Effect.fn(function* (
     sessionId: AuthSessionId,
     proofKeyThumbprint?: string,
@@ -1325,6 +553,31 @@ const make = Effect.gen(function* () {
       }),
     );
   });
+  return { awaitInvalidation };
+};
+
+const make = Effect.gen(function* () {
+  const sessionState = yield* makeSessionState();
+  const sessionPresence = makeSessionPresence(sessionState);
+  const sessionSigning = makeSessionSigning(sessionState);
+  const sessionIssuance = makeSessionIssuance(sessionState, sessionSigning);
+  const sessionVerification = makeSessionVerification(sessionState);
+  const sessionExtension = makeSessionExtension(sessionState, sessionPresence);
+  const sessionRenewal = makeSessionRenewal(sessionState, sessionPresence, sessionSigning);
+  const webSocketTickets = makeWebSocketTickets(sessionState);
+  const sessionListing = makeSessionListing(sessionState);
+  const sessionRevocations = makeSessionRevocations(sessionState);
+  const sessionInvalidation = makeSessionInvalidation(sessionState);
+  const { cookieName, legacyCookieName, changesPubSub } = sessionState;
+  const { markConnected, markDisconnected } = sessionPresence;
+  const { issue } = sessionIssuance;
+  const { verify } = sessionVerification;
+  const { extend } = sessionExtension;
+  const { renew } = sessionRenewal;
+  const { issueWebSocketToken, verifyWebSocketToken } = webSocketTickets;
+  const { isLiveInboundPeer, listActive, revoke } = sessionListing;
+  const { revokeAllExcept, proofKeyThumbprintOf, revokeByProofKey } = sessionRevocations;
+  const { awaitInvalidation } = sessionInvalidation;
 
   return SessionStore.of({
     cookieName,

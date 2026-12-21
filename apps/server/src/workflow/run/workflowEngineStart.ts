@@ -1,0 +1,319 @@
+// Start admission and webhook delivery handlers for WorkflowEngine.
+// @effect-diagnostics nodeBuiltinImport:off -- Constant-time token verification uses synchronous crypto digest comparison.
+import * as NodeCrypto from "node:crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import type { WorkflowEngine } from "effect/workflow";
+
+import { AuthorizedObservationWorkflow } from "../../observation/fact-sink/workflowAdmissionPort.ts";
+import {
+  type EngineWorkflow,
+  engineTag,
+  text,
+  type WorkflowDefinition,
+} from "../definition/workflow.ts";
+import type { makeTriggerAccounting, TriggerAdmission } from "../observation/triggerAccounting.ts";
+import { scheduledWorkflowInput } from "../observation/workflowScheduleSubscriptions.ts";
+import { workflowTargetProblem } from "../signal/workflowTargetValidation.ts";
+import {
+  hookId as hookIdOf,
+  initialOpenedCursorCoverage,
+  WorkflowInputError,
+  WorkflowNotRegisteredError,
+  type Workflows,
+} from "./Workflows.ts";
+import * as WorkflowStore from "./WorkflowStore.ts";
+import { authorizeHumanWorkflowStart } from "./humanWorkflowStart.ts";
+
+// Delivery ids that common senders put on a request and keep when they send it again.
+const DELIVERY_HEADERS = [
+  "x-github-delivery",
+  "x-gitea-delivery",
+  "x-gitlab-event-uuid",
+  "linear-delivery",
+  "webhook-id",
+  "idempotency-key",
+];
+
+function constantTimeEquals(left: string, right: string): boolean {
+  const leftDigest = NodeCrypto.createHash("sha256").update(left, "utf8").digest();
+  const rightDigest = NodeCrypto.createHash("sha256").update(right, "utf8").digest();
+  return NodeCrypto.timingSafeEqual(leftDigest, rightDigest);
+}
+
+const observationError = (error: unknown) =>
+  new WorkflowInputError({ problem: `Could not account for workflow trigger: ${text(error)}` });
+
+type TriggerAccounting = Effect.Success<ReturnType<typeof makeTriggerAccounting>>;
+
+export interface WorkflowStartDeps {
+  readonly registered: ReadonlyArray<readonly [WorkflowDefinition, EngineWorkflow]>;
+  readonly byTag: ReadonlyMap<string, EngineWorkflow>;
+  readonly definitionByTag: ReadonlyMap<string, WorkflowDefinition>;
+  readonly latest: (name: string) => readonly [WorkflowDefinition, EngineWorkflow] | undefined;
+  readonly store: WorkflowStore.WorkflowStore["Service"];
+  readonly sql: SqlClient.SqlClient;
+  readonly observations: TriggerAccounting;
+  readonly withEngine: <A, E>(
+    effect: Effect.Effect<A, E, WorkflowEngine.WorkflowEngine>,
+  ) => Effect.Effect<A, E>;
+  readonly checkChildStartInTx: (
+    parentRunId: string,
+    definition: WorkflowDefinition,
+  ) => Effect.Effect<void, unknown>;
+}
+
+const checkParentMatch = Effect.fnUntraced(function* (
+  name: string,
+  parent: { readonly runId: string; readonly wait: string } | undefined,
+  earlier: WorkflowStore.RunRow,
+) {
+  if (
+    parent !== undefined &&
+    (earlier.parent_run_id !== parent.runId || earlier.parent_wait !== parent.wait)
+  ) {
+    return yield* new WorkflowInputError({
+      problem: `Run ${earlier.run_id} of ${name} was started by something else under this key. Give this child run a key of its own.`,
+    });
+  }
+});
+
+// Internal admission check executed inside Workflows.start's span.
+const admitStartTarget = Effect.fnUntraced(function* (
+  deps: WorkflowStartDeps,
+  name: string,
+  options: Parameters<Workflows["Service"]["start"]>[2],
+) {
+  const authorization = yield* AuthorizedObservationWorkflow;
+  const admit =
+    authorization?.name === name &&
+    authorization.version === options.version &&
+    authorization.key === options.idempotencyKey
+      ? authorization.claimInTx
+      : undefined;
+  if (
+    authorization &&
+    (!admit ||
+      (authorization.subscriptionId &&
+        (yield* deps.observations
+          .ownsDirectTrigger(
+            name,
+            deps.latest(name)?.[0].triggers ?? [],
+            authorization.subscriptionId,
+          )
+          .pipe(Effect.mapError(observationError)))))
+  ) {
+    return yield* new WorkflowInputError({
+      problem: "Invalid or duplicate workflow trigger admission.",
+    });
+  }
+  // A parent written against one version of a child must not get another one's payload.
+  const found =
+    options.version === undefined
+      ? deps.latest(name)
+      : deps.registered.find(
+          ([candidate]) => candidate.name === name && candidate.version === options.version,
+        );
+  if (found === undefined) {
+    return yield* new WorkflowNotRegisteredError({
+      workflow: name,
+      ...(options.version === undefined ? {} : { version: options.version }),
+    });
+  }
+  const [definition, engine] = found;
+  const targetProblem = workflowTargetProblem(definition);
+  if (targetProblem !== undefined) return yield* targetProblem;
+  yield* authorizeHumanWorkflowStart(deps.sql, definition);
+  if (admit !== undefined && definition.agent !== undefined) {
+    return yield* new WorkflowInputError({
+      problem: `Workflow ${name}@${definition.version} is assigned to a Bot and cannot run as a deterministic action.`,
+    });
+  }
+  return { authorization, admit, definition, engine };
+});
+
+// Re-executing an interrupted start resumes it; an ended run's journal may already be pruned.
+const reuseExistingRun = Effect.fnUntraced(function* (
+  deps: WorkflowStartDeps,
+  name: string,
+  parent: { readonly runId: string; readonly wait: string } | undefined,
+  admit: ((runId: string) => Effect.Effect<void, unknown, SqlClient.SqlClient>) | undefined,
+  admitting: <A, E>(
+    effect: Effect.Effect<A, E, SqlClient.SqlClient>,
+  ) => Effect.Effect<A, WorkflowInputError>,
+  earlier: WorkflowStore.RunRow,
+) {
+  yield* checkParentMatch(name, parent, earlier);
+  if (admit !== undefined) yield* admitting(admit(earlier.run_id));
+  const its = deps.byTag.get(earlier.engine_tag);
+  if (earlier.ended_at === null && its !== undefined && earlier.input_json !== null) {
+    const savedDefinition = deps.definitionByTag.get(earlier.engine_tag);
+    const problem = savedDefinition && workflowTargetProblem(savedDefinition);
+    if (problem) return yield* problem;
+    yield* deps.withEngine(
+      its.execute(
+        {
+          idempotencyKey: earlier.idempotency_key,
+          input: WorkflowStore.jsonValue(earlier.input_json),
+        },
+        { discard: true },
+      ),
+    );
+  }
+  return { runId: earlier.run_id };
+});
+
+export function makeWorkflowStart(deps: WorkflowStartDeps) {
+  return Effect.fn("Workflows.start")(function* (
+    ...[name, input, options, triggerAdmission]: [
+      ...Parameters<Workflows["Service"]["start"]>,
+      TriggerAdmission?,
+    ]
+  ) {
+    const { authorization, admit, definition, engine } = yield* admitStartTarget(
+      deps,
+      name,
+      options,
+    );
+    const admitting = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+      (triggerAdmission === undefined && admit === undefined && options.parent === undefined
+        ? effect
+        : deps.sql.withTransaction(
+            triggerAdmission ? Effect.andThen(triggerAdmission.checkInTx, effect) : effect,
+          )
+      ).pipe(
+        Effect.provideService(SqlClient.SqlClient, deps.sql),
+        Effect.provideService(SqlClient.SafeIntegers, false),
+        Effect.mapError(observationError),
+      );
+    const earlier = yield* deps.store.runByKey(name, options.idempotencyKey);
+    if (
+      earlier !== undefined &&
+      (earlier.engine_tag !== engineTag(definition) || earlier.ended_at !== null)
+    ) {
+      return yield* reuseExistingRun(deps, name, options.parent, admit, admitting, earlier);
+    }
+    const payloadCodec = Schema.toCodecJson(definition.payload);
+    const encode = Schema.encodeUnknownEffect(payloadCodec);
+    const encoded = yield* encode(scheduledWorkflowInput(definition, authorization, input)).pipe(
+      Effect.mapError(
+        (error) =>
+          new WorkflowInputError({
+            problem: `The payload does not fit workflow ${name}: ${text(error)}`,
+          }),
+      ),
+    );
+    const payload = { idempotencyKey: options.idempotencyKey, input: encoded as Schema.Json };
+    // The row is written first, with who waits for it: the run's own first step writes the same
+    // row without that, and whichever write lands first is the one that stays.
+    const runId = yield* engine.executionId(payload);
+    const holder = yield* admitting(
+      Effect.gen(function* () {
+        const previous = yield* deps.store.runByKey(name, options.idempotencyKey);
+        if (previous === undefined && options.parent !== undefined) {
+          yield* deps.checkChildStartInTx(options.parent.runId, definition);
+        }
+        yield* deps.store.runStarted({
+          runId,
+          workflow: definition.name,
+          version: definition.version,
+          engineTag: engineTag(definition),
+          idempotencyKey: options.idempotencyKey,
+          input: payload.input,
+          parent: options.parent,
+        });
+        const current = yield* deps.store.runByKey(name, options.idempotencyKey);
+        if (admit !== undefined && current?.run_id === runId) yield* admit(runId);
+        return current;
+      }),
+    );
+    if (holder !== undefined && holder.run_id !== runId) {
+      return yield* reuseExistingRun(deps, name, options.parent, admit, admitting, holder);
+    }
+    if (holder !== undefined) yield* checkParentMatch(name, options.parent, holder);
+    yield* deps.withEngine(engine.execute(payload, { discard: true }));
+    return { runId };
+  });
+}
+
+export const makeWebhookHandlers = Effect.fn("WorkflowEngine.makeWebhookHandlers")(
+  function* (deps: {
+    readonly latestDefinitions: ReadonlyArray<WorkflowDefinition>;
+    readonly store: WorkflowStore.WorkflowStore["Service"];
+    readonly random: SecureRandom.SecureRandom["Service"];
+    readonly observations: TriggerAccounting;
+    readonly start: ReturnType<typeof makeWorkflowStart>;
+  }) {
+    const hooks = yield* Effect.forEach(
+      deps.latestDefinitions.flatMap((definition) =>
+        definition.triggers.flatMap((trigger) =>
+          trigger.kind === "webhook" ? [{ definition, trigger }] : [],
+        ),
+      ),
+      Effect.fnUntraced(function* ({ definition, trigger }) {
+        const hookId = hookIdOf(definition.name, trigger.name);
+        const token = yield* deps.store.hookToken(hookId, yield* deps.random.uuidV4());
+        return {
+          hookId,
+          token,
+          trigger,
+          workflow: definition.name,
+          name: trigger.name,
+          path: `/api/hooks/${encodeURIComponent(hookId)}/${token}`,
+        };
+      }),
+    );
+
+    const deliver: Workflows["Service"]["deliver"] = Effect.fn("Workflows.deliver")(
+      function* (delivery) {
+        const hook = hooks.find((candidate) => candidate.hookId === delivery.hookId);
+        // A wrong token reads the same as an unknown hook, so the URL does not say which exist.
+        const known = hook !== undefined && constantTimeEquals(delivery.token, hook.token);
+        if (!known) return Option.none();
+        const authored = yield* Effect.try({
+          try: () => hook.trigger.key?.(delivery.request),
+          catch: (error) =>
+            new WorkflowInputError({
+              problem: `The key of hook ${hook.name} could not be read from the request: ${text(error)}`,
+            }),
+        });
+        // A sender's own delivery id is kept on its retry, so the retry is the same run.
+        const sent = DELIVERY_HEADERS.find((header) => delivery.request.headers[header]);
+        const key =
+          authored ??
+          (sent === undefined ? undefined : `${sent}:${delivery.request.headers[sent]}`) ??
+          delivery.deliveryId ??
+          (yield* deps.random.uuidV4());
+        const idempotencyKey = `hook:${hook.hookId}:${key}`;
+        const now = DateTime.formatIso(yield* DateTime.now);
+        const recorded = yield* deps.observations
+          .record(
+            hook.workflow,
+            hook.trigger,
+            {
+              ...initialOpenedCursorCoverage(now),
+              coverageMode: "history_gap",
+              gapReason: "Webhook delivery does not establish continuous history",
+            },
+            {
+              key: idempotencyKey,
+              occurredAt: now,
+              title: `Workflow webhook: ${hook.name}`,
+              payload: { method: delivery.request.method, body: delivery.request.body },
+            },
+          )
+          .pipe(Effect.mapError(observationError));
+        if (!recorded) return Option.none();
+        return Option.some(
+          yield* deps.start(hook.workflow, delivery.request, { idempotencyKey }, recorded),
+        );
+      },
+    );
+
+    return { hooks, deliver };
+  },
+);
