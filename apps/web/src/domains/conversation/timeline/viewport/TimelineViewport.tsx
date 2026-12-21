@@ -1,6 +1,6 @@
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { T, useGT } from "gt-react";
-import type { ComponentProps, ReactNode, Ref } from "react";
+import { memo, type ComponentProps, type ReactNode, type Ref } from "react";
 
 import { Spinner } from "~/ui/layout/spinner";
 import { MatterTimeline } from "~/domains/work/matter/MatterTimeline";
@@ -56,7 +56,7 @@ interface TimelineViewportProps {
 }
 
 /** Renders the virtual window without owning navigation, reads, or server requests. */
-export function TimelineViewport({
+function TimelineViewportContent({
   rows,
   sourceStatus,
   emptyState,
@@ -228,3 +228,10 @@ export function TimelineViewport({
     </MatterTimeline>
   );
 }
+
+// LegendList schedules synchronous container measurements on row renders. Commit both
+// visibility edges, but leave an already parked list alone until its next reveal.
+export const TimelineViewport = memo(
+  TimelineViewportContent,
+  (previous, next) => !previous.visible && !next.visible,
+);
