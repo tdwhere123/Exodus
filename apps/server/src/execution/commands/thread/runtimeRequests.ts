@@ -429,257 +429,300 @@ const readMainQuestionBinding = Effect.fn("Orchestrator.readMainQuestionBinding"
   return binding;
 });
 
-export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
-  const { projectionStore, idAllocator } = deps;
+type ResponseContext = Effect.Success<
+  ReturnType<RuntimeRequestCommandDeps["projectionStore"]["getRuntimeResponseContext"]>
+>;
 
-  const dispatchRuntimeRequestRespond = Effect.fn("Orchestrator.dispatchRuntimeRequestRespond")(
-    function* (
-      command: RuntimeResponse,
-      events: Ref.Ref<Array<ExecutionDomainEvent>>,
-      effects: Ref.Ref<Array<PendingExecutionEffect>>,
-    ) {
-      const context = yield* projectionStore
-        .getRuntimeResponseContext(command.threadId, command.requestId)
-        .pipe(mapProjectionError(command.threadId));
-      const runtimeRequest = context.request;
-      if (runtimeRequest === undefined) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Runtime request ${command.requestId} was not found.`,
-        });
-      }
-      const thread = context.thread;
-      const requestNode = context.node;
-      const answeredBy = yield* resolveRuntimeResponseActor(
-        projectionStore,
-        thread,
-        requestNode?.runId,
-        command,
-        runtimeRequest,
-      );
-      if (workerQuestionEscalation in command) {
-        return yield* recordWorkerQuestionEscalation(
-          deps,
-          command,
-          thread.lineage.parentThreadId,
-          runtimeRequest,
-          requestNode?.runId,
-          answeredBy,
-          events,
-        );
-      }
-      const humanWorkerAnswer =
-        answeredBy?.kind === "user" && workerResponseDispatchModel(command) !== undefined;
-      if (
-        yield* isIdenticalResolvedReplay(
-          runtimeRequest,
-          context.item,
-          command,
-          humanWorkerAnswer ? thread.id : undefined,
-        ).pipe(mapDispatchError(command))
-      ) {
-        return true as const;
-      }
-      if (
-        runtimeRequest.status === "resolved" &&
-        runtimeRequest.kind === "user_input" &&
-        runtimeRequest.answeredBy?.kind === "bot" &&
-        answeredBy?.kind === "user" &&
-        command.decision === undefined &&
-        command.feedback === undefined &&
-        workerResponseDispatchModel(command) !== undefined
-      ) {
-        if (normalizeAttachmentsRecord(command.attachmentsByQuestionId) !== undefined) {
-          return yield* new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause: "Attachments cannot be sent with a Worker answer override.",
-          });
-        }
-        const decoded = yield* decodeUserInputAnswers(command.answers ?? {}).pipe(
+interface PendingResponse {
+  readonly deps: RuntimeRequestCommandDeps;
+  readonly context: ResponseContext;
+  readonly runtimeRequest: ExecutionRuntimeRequest;
+  readonly answeredBy: RuntimeRequestAnswerActor | undefined;
+  readonly command: RuntimeResponse;
+  readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
+  readonly effects: Ref.Ref<Array<PendingExecutionEffect>>;
+}
+
+// Keep validation and event emission inside the response dispatch span.
+const preparePendingResponse = Effect.fnUntraced(function* ({
+  deps,
+  command,
+  context,
+  runtimeRequest,
+}: PendingResponse) {
+  const { thread, node: requestNode } = context;
+  if (runtimeRequest.status !== "pending") {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: `Runtime request ${command.requestId} is ${runtimeRequest.status}.`,
+    });
+  }
+  if (runtimeRequest.responseCapability.type === "not_resumable") {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: runtimeRequest.responseCapability.reason,
+    });
+  }
+  if (
+    command.feedback !== undefined &&
+    (runtimeRequest.responseCapability.type !== "live" ||
+      !runtimeRequest.responseCapability.supportsFeedback ||
+      runtimeRequest.kind === "user_input" ||
+      command.decision !== "decline" ||
+      !command.feedback.trim())
+  ) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: "Feedback requires a live approval that supports it and a decline decision.",
+    });
+  }
+  const providerSessionId =
+    runtimeRequest.responseCapability.type === "live"
+      ? runtimeRequest.responseCapability.providerSessionId
+      : null;
+  const providerSession = context.session;
+  if (providerSessionId !== null && providerSession === undefined) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: `Provider session ${providerSessionId} was not found.`,
+    });
+  }
+  let answers = command.answers;
+  if (runtimeRequest.kind === "user_input" && answers !== undefined) {
+    const decoded = yield* decodeUserInputAnswers(answers).pipe(mapDispatchError(command));
+    answers = normalizeDecodedUserInputAnswers(decoded);
+  }
+
+  const approvalTurnItem = context.item;
+  const resolvedNodeStatus =
+    command.decision === "decline" || command.decision === "cancel"
+      ? ("cancelled" as const)
+      : ("completed" as const);
+  const replies =
+    runtimeRequest.responseCapability.type === "message" && resolvedNodeStatus !== "cancelled"
+      ? yield* formatRuntimeQuestionReplies(deps, command, thread, approvalTurnItem, answers)
+      : [];
+  const mainQuestion =
+    runtimeRequest.kind === "user_input" &&
+    runtimeRequest.responseCapability.type === "message" &&
+    resolvedNodeStatus === "completed" &&
+    command.decision === undefined &&
+    command.feedback === undefined
+      ? yield* readMainQuestionBinding(command.threadId, requestNode?.runId ?? null).pipe(
           mapDispatchError(command),
-        );
-        const normalized = normalizeDecodedUserInputAnswers(decoded);
-        const replies = yield* formatRuntimeQuestionReplies(
-          deps,
-          command,
-          thread,
-          context.item,
-          normalized,
-        );
-        const questions = context.item?.type === "user_input_request" ? context.item.questions : [];
-        const record = {
-          requestId: runtimeRequest.id,
-          answers: Object.fromEntries(
-            questions
-              .filter(({ id }) => Object.hasOwn(normalized, id))
-              .map(({ id }) => [id, normalized[id]!]),
-          ),
-        };
-        return yield* dispatchRuntimeResponseMessage(
-          deps,
-          command,
-          replies,
-          answeredBy,
-          events,
-          effects,
-          { botId: runtimeRequest.answeredBy.botId, record },
-        );
-      }
-      if (runtimeRequest.status !== "pending") {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Runtime request ${command.requestId} is ${runtimeRequest.status}.`,
-        });
-      }
-      if (runtimeRequest.responseCapability.type === "not_resumable") {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: runtimeRequest.responseCapability.reason,
-        });
-      }
-      if (
-        command.feedback !== undefined &&
-        (runtimeRequest.responseCapability.type !== "live" ||
-          !runtimeRequest.responseCapability.supportsFeedback ||
-          runtimeRequest.kind === "user_input" ||
-          command.decision !== "decline" ||
-          !command.feedback.trim())
-      ) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "Feedback requires a live approval that supports it and a decline decision.",
-        });
-      }
-      const providerSessionId =
-        runtimeRequest.responseCapability.type === "live"
-          ? runtimeRequest.responseCapability.providerSessionId
-          : null;
-      const providerSession = context.session;
-      if (providerSessionId !== null && providerSession === undefined) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Provider session ${providerSessionId} was not found.`,
-        });
-      }
-      let answers = command.answers;
-      if (runtimeRequest.kind === "user_input" && answers !== undefined) {
-        const decoded = yield* decodeUserInputAnswers(answers).pipe(mapDispatchError(command));
-        answers = normalizeDecodedUserInputAnswers(decoded);
-      }
+        )
+      : undefined;
+  if (
+    mainQuestion !== undefined &&
+    (mainQuestion.valid !== 1 ||
+      (yield* RuntimeRequestActor) !== "user" ||
+      (yield* DispatchModeLimit) !== undefined ||
+      command.answeredBy?.kind === "bot")
+  ) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: "The Main conversation can no longer receive this answer.",
+    });
+  }
 
-      const approvalTurnItem = context.item;
-      const resolvedNodeStatus =
-        command.decision === "decline" || command.decision === "cancel"
-          ? ("cancelled" as const)
-          : ("completed" as const);
-      const replies =
-        runtimeRequest.responseCapability.type === "message" && resolvedNodeStatus !== "cancelled"
-          ? yield* formatRuntimeQuestionReplies(deps, command, thread, approvalTurnItem, answers)
-          : [];
-      const mainQuestion =
-        runtimeRequest.kind === "user_input" &&
-        runtimeRequest.responseCapability.type === "message" &&
-        resolvedNodeStatus === "completed" &&
-        command.decision === undefined &&
-        command.feedback === undefined
-          ? yield* readMainQuestionBinding(command.threadId, requestNode?.runId ?? null).pipe(
-              mapDispatchError(command),
-            )
-          : undefined;
-      if (
-        mainQuestion !== undefined &&
-        (mainQuestion.valid !== 1 ||
-          (yield* RuntimeRequestActor) !== "user" ||
-          (yield* DispatchModeLimit) !== undefined ||
-          command.answeredBy?.kind === "bot")
-      ) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "The Main conversation can no longer receive this answer.",
-        });
-      }
+  return { providerSessionId, answers, resolvedNodeStatus, replies, mainQuestion };
+});
 
-      const emitEvent = emitCommandEvent(idAllocator, events, command);
-      const now = yield* DateTime.now;
-      yield* appendRuntimeResponseEvents({
-        command,
-        runtimeRequest,
-        context,
-        events,
-        idAllocator,
-        projectionStore,
-        now,
-        resolvedNodeStatus,
-        answers,
-        answeredBy: mainQuestion === undefined ? answeredBy : { kind: "user" },
-      });
-      if (runtimeRequest.responseCapability.type === "message") {
-        if (resolvedNodeStatus === "cancelled") return;
-        if (mainQuestion !== undefined) {
-          yield* Ref.update(effects, (existing) => [
-            ...existing,
-            {
-              id: `exodus:main-question:continue:${command.threadId}:${command.requestId}`,
-              commandId: command.commandId,
-              threadId: command.threadId,
-              request: {
-                type: "exodus.main-question.continue",
-                requestId: command.requestId,
-                bindingId: mainQuestion.bindingId,
-                bindingGeneration: mainQuestion.bindingGeneration,
-                text: replies.join("\n\n"),
-              },
-            } satisfies PendingExecutionEffect,
-          ]);
-          return;
-        }
-        return yield* dispatchRuntimeResponseMessage(
-          deps,
-          command,
-          replies,
-          answeredBy,
-          events,
-          effects,
-        );
-      }
-      if (providerSessionId === null) return;
-      if (runtimeRequest.kind === "user_input" && resolvedNodeStatus === "completed") {
-        if (thread.snoozedUntil != null) {
-          yield* emitEvent({
-            type: "thread.unsnoozed",
-            threadId: command.threadId,
-            providerInstanceId: thread.providerInstanceId,
-            occurredAt: now,
-            payload: { ...thread, snoozedUntil: null, snoozedAt: null, updatedAt: now },
-          });
-        }
-      }
+const completePendingResponse = Effect.fnUntraced(function* (input: PendingResponse) {
+  const { deps, command, context, runtimeRequest, answeredBy, events, effects } = input;
+  const { projectionStore, idAllocator } = deps;
+  const { thread } = context;
+  const { providerSessionId, answers, resolvedNodeStatus, replies, mainQuestion } =
+    yield* preparePendingResponse(input);
+  const emitEvent = emitCommandEvent(idAllocator, events, command);
+  const now = yield* DateTime.now;
+  yield* appendRuntimeResponseEvents({
+    command,
+    runtimeRequest,
+    context,
+    events,
+    idAllocator,
+    projectionStore,
+    now,
+    resolvedNodeStatus,
+    answers,
+    answeredBy: mainQuestion === undefined ? answeredBy : { kind: "user" },
+  });
+  if (runtimeRequest.responseCapability.type === "message") {
+    if (resolvedNodeStatus === "cancelled") return;
+    if (mainQuestion !== undefined) {
       yield* Ref.update(effects, (existing) => [
         ...existing,
         {
-          id: `effect:${command.commandId}:runtime-request.respond:${command.requestId}`,
+          id: `exodus:main-question:continue:${command.threadId}:${command.requestId}`,
           commandId: command.commandId,
           threadId: command.threadId,
           request: {
-            type: "runtime-request.respond",
-            providerSessionId,
+            type: "exodus.main-question.continue",
             requestId: command.requestId,
-            ...(command.decision === undefined ? {} : { decision: command.decision }),
-            ...(command.feedback === undefined ? {} : { feedback: command.feedback }),
-            ...(answers === undefined ? {} : { answers }),
+            bindingId: mainQuestion.bindingId,
+            bindingGeneration: mainQuestion.bindingGeneration,
+            text: replies.join("\n\n"),
           },
         } satisfies PendingExecutionEffect,
       ]);
-    },
-  );
+      return;
+    }
+    return yield* dispatchRuntimeResponseMessage(
+      deps,
+      command,
+      replies,
+      answeredBy,
+      events,
+      effects,
+    );
+  }
+  if (providerSessionId === null) return;
+  if (runtimeRequest.kind === "user_input" && resolvedNodeStatus === "completed") {
+    if (thread.snoozedUntil != null) {
+      yield* emitEvent({
+        type: "thread.unsnoozed",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: { ...thread, snoozedUntil: null, snoozedAt: null, updatedAt: now },
+      });
+    }
+  }
+  yield* Ref.update(effects, (existing) => [
+    ...existing,
+    {
+      id: `effect:${command.commandId}:runtime-request.respond:${command.requestId}`,
+      commandId: command.commandId,
+      threadId: command.threadId,
+      request: {
+        type: "runtime-request.respond",
+        providerSessionId,
+        requestId: command.requestId,
+        ...(command.decision === undefined ? {} : { decision: command.decision }),
+        ...(command.feedback === undefined ? {} : { feedback: command.feedback }),
+        ...(answers === undefined ? {} : { answers }),
+      },
+    } satisfies PendingExecutionEffect,
+  ]);
+});
 
+function makeDispatchRuntimeRequestRespond(deps: RuntimeRequestCommandDeps) {
+  return Effect.fn("Orchestrator.dispatchRuntimeRequestRespond")(function* (
+    command: RuntimeResponse,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
+    effects: Ref.Ref<Array<PendingExecutionEffect>>,
+  ) {
+    const { projectionStore } = deps;
+    const context = yield* projectionStore
+      .getRuntimeResponseContext(command.threadId, command.requestId)
+      .pipe(mapProjectionError(command.threadId));
+    const runtimeRequest = context.request;
+    if (runtimeRequest === undefined) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Runtime request ${command.requestId} was not found.`,
+      });
+    }
+    const thread = context.thread;
+    const requestNode = context.node;
+    const answeredBy = yield* resolveRuntimeResponseActor(
+      projectionStore,
+      thread,
+      requestNode?.runId,
+      command,
+      runtimeRequest,
+    );
+    if (workerQuestionEscalation in command) {
+      return yield* recordWorkerQuestionEscalation(
+        deps,
+        command,
+        thread.lineage.parentThreadId,
+        runtimeRequest,
+        requestNode?.runId,
+        answeredBy,
+        events,
+      );
+    }
+    const humanWorkerAnswer =
+      answeredBy?.kind === "user" && workerResponseDispatchModel(command) !== undefined;
+    if (
+      yield* isIdenticalResolvedReplay(
+        runtimeRequest,
+        context.item,
+        command,
+        humanWorkerAnswer ? thread.id : undefined,
+      ).pipe(mapDispatchError(command))
+    ) {
+      return true as const;
+    }
+    if (
+      runtimeRequest.status === "resolved" &&
+      runtimeRequest.kind === "user_input" &&
+      runtimeRequest.answeredBy?.kind === "bot" &&
+      answeredBy?.kind === "user" &&
+      command.decision === undefined &&
+      command.feedback === undefined &&
+      workerResponseDispatchModel(command) !== undefined
+    ) {
+      if (normalizeAttachmentsRecord(command.attachmentsByQuestionId) !== undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Attachments cannot be sent with a Worker answer override.",
+        });
+      }
+      const decoded = yield* decodeUserInputAnswers(command.answers ?? {}).pipe(
+        mapDispatchError(command),
+      );
+      const normalized = normalizeDecodedUserInputAnswers(decoded);
+      const replies = yield* formatRuntimeQuestionReplies(
+        deps,
+        command,
+        thread,
+        context.item,
+        normalized,
+      );
+      const questions = context.item?.type === "user_input_request" ? context.item.questions : [];
+      const record = {
+        requestId: runtimeRequest.id,
+        answers: Object.fromEntries(
+          questions
+            .filter(({ id }) => Object.hasOwn(normalized, id))
+            .map(({ id }) => [id, normalized[id]!]),
+        ),
+      };
+      return yield* dispatchRuntimeResponseMessage(
+        deps,
+        command,
+        replies,
+        answeredBy,
+        events,
+        effects,
+        { botId: runtimeRequest.answeredBy.botId, record },
+      );
+    }
+    return yield* completePendingResponse({
+      deps,
+      command,
+      context,
+      runtimeRequest,
+      answeredBy,
+      events,
+      effects,
+    });
+  });
+}
+
+export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
+  const { projectionStore } = deps;
+  const dispatchRuntimeRequestRespond = makeDispatchRuntimeRequestRespond(deps);
   const dispatchThreadUserInputDismiss = Effect.fn("Orchestrator.dispatchThreadUserInputDismiss")(
     function* (
       command: Extract<ExecutionCommand, { readonly type: "thread.user-input.dismiss" }>,

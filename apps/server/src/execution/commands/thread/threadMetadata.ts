@@ -255,15 +255,207 @@ export interface ThreadMetadataCommandDeps {
   readonly providerSwitchService: ProviderSwitchServiceV2["Service"];
 }
 
-export function makeThreadMetadataCommands(deps: ThreadMetadataCommandDeps) {
-  const {
-    projectionStore,
-    idAllocator,
-    providerAdapters,
-    providerSessions,
-    providerSwitchService,
-  } = deps;
+// These steps run within the thread mutation span.
+const validateMetadataPreconditions = Effect.fnUntraced(function* (
+  { projectionStore }: ThreadMetadataCommandDeps,
+  command: Extract<ThreadMetadataMutationCommand, { readonly type: "thread.metadata.update" }>,
+  thread: ExecutionAppThread,
+) {
+  if (
+    command.expectedWorktreePath !== undefined &&
+    command.expectedWorktreePath !== thread.worktreePath
+  ) {
+    return yield* rejectDispatch(
+      command,
+      `Thread ${command.threadId} worktree changed before the metadata update could be applied.`,
+    );
+  }
+  if (command.expectedBranch !== undefined && command.expectedBranch !== thread.branch) {
+    return yield* rejectDispatch(
+      command,
+      `Thread ${command.threadId} branch changed before the metadata update could be applied.`,
+    );
+  }
+  if (command.expectedEmpty === true) {
+    const records = yield* projectionStore
+      .getThreadRecords(command.threadId, ["runs"])
+      .pipe(mapDispatchError(command));
+    const messageCount = yield* projectionStore
+      .getMessageCount(command.threadId)
+      .pipe(mapDispatchError(command));
+    if (messageCount > 0 || records.runs.length > 0) {
+      return yield* rejectDispatch(command, `Thread ${command.threadId} is no longer empty.`);
+    }
+  }
+});
 
+const validateLimitRecoveryUpdate = Effect.fnUntraced(function* (
+  { projectionStore }: ThreadMetadataCommandDeps,
+  command: Extract<ThreadMetadataMutationCommand, { readonly type: "thread.metadata.update" }>,
+  thread: ExecutionAppThread,
+  now: DateTime.Utc,
+) {
+  if (command.limitRecovery == null) return;
+  const projection = yield* loadCommandProjection(
+    projectionStore,
+    command,
+    ["runs", "runtimeRequests", "turnItems"],
+    { turnItemTypes: ["error"] },
+  );
+  const run = usageLimitBlockedRun(projection.runs, projection.turnItems, null);
+  const failure = latestRootProviderFailure(run, projection.turnItems);
+  const resetMs = Date.parse(command.limitRecovery.resetAt);
+  if (command.limitRecovery.snooze === true && resetMs <= DateTime.toEpochMillis(now)) {
+    return yield* rejectDispatch(command, "The reset time has passed. Retry the thread manually.");
+  }
+  if (thread.settledOverride === "settled") {
+    return yield* rejectDispatch(
+      command,
+      "The thread is settled. Un-settle it to resume at the reset.",
+    );
+  }
+  if (
+    !Number.isFinite(resetMs) ||
+    thread.archivedAt !== null ||
+    run?.id !== command.limitRecovery.runId ||
+    failure?.class !== "usage_limit" ||
+    failure.resetAt !== command.limitRecovery.resetAt ||
+    resetMs <= DateTime.toEpochMillis(run.completedAt ?? run.requestedAt) ||
+    projection.runtimeRequests.some((request) => request.status === "pending")
+  ) {
+    return yield* rejectDispatch(
+      command,
+      "The provider limit changed before recovery could be configured.",
+    );
+  }
+});
+
+const resolveDetachPlan = Effect.fnUntraced(function* (
+  {
+    projectionStore,
+    providerAdapters,
+    providerSwitchService,
+    providerSessions,
+  }: ThreadMetadataCommandDeps,
+  command: ThreadMetadataMutationCommand,
+  thread: ExecutionAppThread,
+) {
+  const needsProviderState =
+    command.type === "thread.runtime-mode.set" ||
+    command.type === "thread.model-selection.set" ||
+    command.type === "provider.switch" ||
+    (command.type === "thread.metadata.update" &&
+      command.worktreePath !== undefined &&
+      command.worktreePath !== thread.worktreePath);
+  if (!needsProviderState) {
+    return {
+      providerSwitchPlan: null as ProviderSwitchPlanV2 | null,
+      liveSessions: [] as ExecutionThreadProjection["providerSessions"],
+    };
+  }
+  const providerContext = yield* projectionStore
+    .getThreadProviderContext(
+      command.threadId,
+      command.type === "thread.model-selection.set" || command.type === "provider.switch"
+        ? command.modelSelection.instanceId
+        : undefined,
+    )
+    .pipe(mapDispatchError(command));
+  let providerSwitchPlan: ProviderSwitchPlanV2 | null = null;
+  if (command.type === "thread.model-selection.set" || command.type === "provider.switch") {
+    yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
+      Effect.mapError(
+        (cause) =>
+          new OrchestratorProviderAdapterError({
+            commandId: command.commandId,
+            providerInstanceId: command.modelSelection.instanceId,
+            cause,
+          }),
+      ),
+    );
+    const plan = yield* providerSwitchService
+      .plan({
+        projection: providerContext,
+        targetModelSelection: command.modelSelection,
+      })
+      .pipe(mapDispatchError(command));
+    if (plan.instanceChanged || plan.releaseProviderSessionIds.length > 0) {
+      const projection = yield* loadCommandProjection(projectionStore, command, ["runs"], {
+        turnItemTypes: [],
+      });
+      if (projection.runs.some(isActiveRun)) {
+        return yield* new OrchestratorProviderSelectionBusyError({
+          commandId: command.commandId,
+          threadId: command.threadId,
+        });
+      }
+    }
+    providerSwitchPlan = plan;
+  }
+  const detachSessionIds: ReadonlySet<string> = new Set(
+    command.type === "thread.metadata.update"
+      ? providerContext.providerSessions.map((session) => session.id)
+      : command.type === "thread.runtime-mode.set"
+        ? providerContext.providerSessions
+            .filter((session) => !session.capabilities.sessions.supportsRuntimeModeSwitchInSession)
+            .map((session) => session.id)
+        : (providerSwitchPlan?.releaseProviderSessionIds ?? []),
+  );
+  const liveSessions = liveProviderSessionsForIds(
+    providerContext.providerSessions,
+    detachSessionIds,
+  );
+  if (liveSessions.length > 0) {
+    // The provider context holds only the active and target provider threads; a session kept
+    // busy by an earlier queued hand-off owns neither, so probe every thread of this one.
+    const { providerThreads } = yield* projectionStore
+      .getThreadRecords(command.threadId, ["providerThreads"], {
+        omitSettledSubagentRecords: true,
+      })
+      .pipe(mapDispatchError(command));
+    for (const session of liveSessions) {
+      if (yield* sessionHasBackgroundWork(providerSessions, session, providerThreads)) {
+        return yield* rejectDispatch(
+          command,
+          "The current session is still running background agents or commands, and this change would end them. Wait for them to finish, or press Stop, then try again.",
+        );
+      }
+    }
+  }
+  return { providerSwitchPlan, liveSessions };
+});
+
+const enqueueInSessionModelSelection = Effect.fnUntraced(function* (
+  { projectionStore, providerSessions }: ThreadMetadataCommandDeps,
+  command: Extract<ThreadMetadataMutationCommand, { readonly type: "thread.model-selection.set" }>,
+  effects: Ref.Ref<Array<PendingExecutionEffect>>,
+) {
+  const { providerThread, providerTurn } = yield* projectionStore
+    .getRunningTurnContext(command.threadId)
+    .pipe(mapDispatchError(command));
+  const providerSessionId = providerThread?.providerSessionId;
+  if (providerThread === undefined || providerTurn === undefined || !providerSessionId) return;
+  const session = yield* providerSessions.get(providerSessionId).pipe(mapDispatchError(command));
+  if (Option.isSome(session) && session.value.applyModelSelection !== undefined) {
+    yield* Ref.update(effects, (existing) => [
+      ...existing,
+      {
+        id: `effect:${command.commandId}:provider-session.apply-model-selection`,
+        commandId: command.commandId,
+        threadId: command.threadId,
+        request: {
+          type: "provider-session.apply-model-selection",
+          providerSessionId,
+          providerThreadId: providerThread.id,
+          modelSelection: command.modelSelection,
+        },
+      } satisfies PendingExecutionEffect,
+    ]);
+  }
+});
+
+export function makeThreadMetadataCommands(deps: ThreadMetadataCommandDeps) {
+  const { projectionStore, idAllocator } = deps;
   const dispatchProviderSessionDetach = Effect.fn("execution.dispatch.providerSessionDetach")(
     function* (
       command: Extract<ExecutionCommand, { readonly type: "provider-session.detach" }>,
@@ -298,203 +490,6 @@ export function makeThreadMetadataCommands(deps: ThreadMetadataCommandDeps) {
     },
   );
 
-  const validateMetadataPreconditions = Effect.fnUntraced(function* (
-    command: Extract<ThreadMetadataMutationCommand, { readonly type: "thread.metadata.update" }>,
-    thread: ExecutionAppThread,
-  ) {
-    if (
-      command.expectedWorktreePath !== undefined &&
-      command.expectedWorktreePath !== thread.worktreePath
-    ) {
-      return yield* rejectDispatch(
-        command,
-        `Thread ${command.threadId} worktree changed before the metadata update could be applied.`,
-      );
-    }
-    if (command.expectedBranch !== undefined && command.expectedBranch !== thread.branch) {
-      return yield* rejectDispatch(
-        command,
-        `Thread ${command.threadId} branch changed before the metadata update could be applied.`,
-      );
-    }
-    if (command.expectedEmpty === true) {
-      const records = yield* projectionStore
-        .getThreadRecords(command.threadId, ["runs"])
-        .pipe(mapDispatchError(command));
-      const messageCount = yield* projectionStore
-        .getMessageCount(command.threadId)
-        .pipe(mapDispatchError(command));
-      if (messageCount > 0 || records.runs.length > 0) {
-        return yield* rejectDispatch(command, `Thread ${command.threadId} is no longer empty.`);
-      }
-    }
-  });
-
-  const validateLimitRecoveryUpdate = Effect.fnUntraced(function* (
-    command: Extract<ThreadMetadataMutationCommand, { readonly type: "thread.metadata.update" }>,
-    thread: ExecutionAppThread,
-    now: DateTime.Utc,
-  ) {
-    if (command.limitRecovery == null) return;
-    const projection = yield* loadCommandProjection(
-      projectionStore,
-      command,
-      ["runs", "runtimeRequests", "turnItems"],
-      { turnItemTypes: ["error"] },
-    );
-    const run = usageLimitBlockedRun(projection.runs, projection.turnItems, null);
-    const failure = latestRootProviderFailure(run, projection.turnItems);
-    const resetMs = Date.parse(command.limitRecovery.resetAt);
-    if (command.limitRecovery.snooze === true && resetMs <= DateTime.toEpochMillis(now)) {
-      return yield* rejectDispatch(
-        command,
-        "The reset time has passed. Retry the thread manually.",
-      );
-    }
-    if (thread.settledOverride === "settled") {
-      return yield* rejectDispatch(
-        command,
-        "The thread is settled. Un-settle it to resume at the reset.",
-      );
-    }
-    if (
-      !Number.isFinite(resetMs) ||
-      thread.archivedAt !== null ||
-      run?.id !== command.limitRecovery.runId ||
-      failure?.class !== "usage_limit" ||
-      failure.resetAt !== command.limitRecovery.resetAt ||
-      resetMs <= DateTime.toEpochMillis(run.completedAt ?? run.requestedAt) ||
-      projection.runtimeRequests.some((request) => request.status === "pending")
-    ) {
-      return yield* rejectDispatch(
-        command,
-        "The provider limit changed before recovery could be configured.",
-      );
-    }
-  });
-
-  const resolveDetachPlan = Effect.fnUntraced(function* (
-    command: ThreadMetadataMutationCommand,
-    thread: ExecutionAppThread,
-  ) {
-    const needsProviderState =
-      command.type === "thread.runtime-mode.set" ||
-      command.type === "thread.model-selection.set" ||
-      command.type === "provider.switch" ||
-      (command.type === "thread.metadata.update" &&
-        command.worktreePath !== undefined &&
-        command.worktreePath !== thread.worktreePath);
-    if (!needsProviderState) {
-      return {
-        providerSwitchPlan: null as ProviderSwitchPlanV2 | null,
-        liveSessions: [] as ExecutionThreadProjection["providerSessions"],
-      };
-    }
-    const providerContext = yield* projectionStore
-      .getThreadProviderContext(
-        command.threadId,
-        command.type === "thread.model-selection.set" || command.type === "provider.switch"
-          ? command.modelSelection.instanceId
-          : undefined,
-      )
-      .pipe(mapDispatchError(command));
-    let providerSwitchPlan: ProviderSwitchPlanV2 | null = null;
-    if (command.type === "thread.model-selection.set" || command.type === "provider.switch") {
-      yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
-        Effect.mapError(
-          (cause) =>
-            new OrchestratorProviderAdapterError({
-              commandId: command.commandId,
-              providerInstanceId: command.modelSelection.instanceId,
-              cause,
-            }),
-        ),
-      );
-      const plan = yield* providerSwitchService
-        .plan({
-          projection: providerContext,
-          targetModelSelection: command.modelSelection,
-        })
-        .pipe(mapDispatchError(command));
-      if (plan.instanceChanged || plan.releaseProviderSessionIds.length > 0) {
-        const projection = yield* loadCommandProjection(projectionStore, command, ["runs"], {
-          turnItemTypes: [],
-        });
-        if (projection.runs.some(isActiveRun)) {
-          return yield* new OrchestratorProviderSelectionBusyError({
-            commandId: command.commandId,
-            threadId: command.threadId,
-          });
-        }
-      }
-      providerSwitchPlan = plan;
-    }
-    const detachSessionIds: ReadonlySet<string> = new Set(
-      command.type === "thread.metadata.update"
-        ? providerContext.providerSessions.map((session) => session.id)
-        : command.type === "thread.runtime-mode.set"
-          ? providerContext.providerSessions
-              .filter(
-                (session) => !session.capabilities.sessions.supportsRuntimeModeSwitchInSession,
-              )
-              .map((session) => session.id)
-          : (providerSwitchPlan?.releaseProviderSessionIds ?? []),
-    );
-    const liveSessions = liveProviderSessionsForIds(
-      providerContext.providerSessions,
-      detachSessionIds,
-    );
-    if (liveSessions.length > 0) {
-      // The provider context holds only the active and target provider threads; a session kept
-      // busy by an earlier queued hand-off owns neither, so probe every thread of this one.
-      const { providerThreads } = yield* projectionStore
-        .getThreadRecords(command.threadId, ["providerThreads"], {
-          omitSettledSubagentRecords: true,
-        })
-        .pipe(mapDispatchError(command));
-      for (const session of liveSessions) {
-        if (yield* sessionHasBackgroundWork(providerSessions, session, providerThreads)) {
-          return yield* rejectDispatch(
-            command,
-            "The current session is still running background agents or commands, and this change would end them. Wait for them to finish, or press Stop, then try again.",
-          );
-        }
-      }
-    }
-    return { providerSwitchPlan, liveSessions };
-  });
-
-  const enqueueInSessionModelSelection = Effect.fnUntraced(function* (
-    command: Extract<
-      ThreadMetadataMutationCommand,
-      { readonly type: "thread.model-selection.set" }
-    >,
-    effects: Ref.Ref<Array<PendingExecutionEffect>>,
-  ) {
-    const { providerThread, providerTurn } = yield* projectionStore
-      .getRunningTurnContext(command.threadId)
-      .pipe(mapDispatchError(command));
-    const providerSessionId = providerThread?.providerSessionId;
-    if (providerThread === undefined || providerTurn === undefined || !providerSessionId) return;
-    const session = yield* providerSessions.get(providerSessionId).pipe(mapDispatchError(command));
-    if (Option.isSome(session) && session.value.applyModelSelection !== undefined) {
-      yield* Ref.update(effects, (existing) => [
-        ...existing,
-        {
-          id: `effect:${command.commandId}:provider-session.apply-model-selection`,
-          commandId: command.commandId,
-          threadId: command.threadId,
-          request: {
-            type: "provider-session.apply-model-selection",
-            providerSessionId,
-            providerThreadId: providerThread.id,
-            modelSelection: command.modelSelection,
-          },
-        } satisfies PendingExecutionEffect,
-      ]);
-    }
-  });
-
   const dispatchThreadMetadataMutation = Effect.fnUntraced(function* (
     command: ThreadMetadataMutationCommand,
     thread: ExecutionAppThread,
@@ -502,13 +497,13 @@ export function makeThreadMetadataCommands(deps: ThreadMetadataCommandDeps) {
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
   ) {
     if (command.type === "thread.metadata.update") {
-      yield* validateMetadataPreconditions(command, thread);
+      yield* validateMetadataPreconditions(deps, command, thread);
     }
 
-    const { providerSwitchPlan, liveSessions } = yield* resolveDetachPlan(command, thread);
+    const { providerSwitchPlan, liveSessions } = yield* resolveDetachPlan(deps, command, thread);
     const now = yield* DateTime.now;
     if (command.type === "thread.metadata.update") {
-      yield* validateLimitRecoveryUpdate(command, thread, now);
+      yield* validateLimitRecoveryUpdate(deps, command, thread, now);
     }
 
     const updatedThread = applyMetadataMutation(thread, command, now);
@@ -530,7 +525,7 @@ export function makeThreadMetadataCommands(deps: ThreadMetadataCommandDeps) {
       !providerSwitchPlan.instanceChanged &&
       providerSwitchPlan.releaseProviderSessionIds.length === 0
     ) {
-      yield* enqueueInSessionModelSelection(command, effects);
+      yield* enqueueInSessionModelSelection(deps, command, effects);
     }
 
     if (command.type === "thread.metadata.update" && command.regenerateTitle === true) {

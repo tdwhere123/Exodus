@@ -89,7 +89,7 @@ const includeWaitingCards = Effect.fn("ProjectionStore.includeWaitingCards")(fun
       };
 });
 
-export function makeThreadSnapshotQueries(deps: {
+type SnapshotDeps = {
   readonly selectWaitingCards: ReturnType<typeof makeShellRowQueries>["selectWaitingCards"];
   readonly sql: SqlClient.SqlClient;
   readonly schemaVersion: number;
@@ -97,10 +97,11 @@ export function makeThreadSnapshotQueries(deps: {
   readonly readCanonicalProjection: ReturnType<
     typeof makeCanonicalProjection
   >["readCanonicalProjection"];
-}) {
-  const { sql, schemaVersion, retainedWindowRows, readCanonicalProjection } = deps;
+};
 
-  const resolveForkSourceWindow = Effect.fnUntraced(function* (input: {
+// Fork resolution runs within the recursive readProjection span.
+function makeForkSourceWindowReader(sql: SqlClient.SqlClient) {
+  return Effect.fnUntraced(function* (input: {
     readonly threadId: ThreadId;
     readonly projection: ExecutionThreadProjection;
     readonly forkedFrom: { readonly threadId: ThreadId; readonly runId: RunId };
@@ -177,7 +178,10 @@ export function makeThreadSnapshotQueries(deps: {
         : { historyAnchor }),
     } satisfies ProjectionWindow;
   });
+}
 
+function makeProjectionReader({ sql, retainedWindowRows, readCanonicalProjection }: SnapshotDeps) {
+  const resolveForkSourceWindow = makeForkSourceWindowReader(sql);
   const readProjection: (
     threadId: ThreadId,
     seenThreadIds: ReadonlySet<ThreadId>,
@@ -280,6 +284,54 @@ export function makeThreadSnapshotQueries(deps: {
       effect.pipe(Effect.mapError(snapshotReadError(threadId))),
   );
 
+  return readProjection;
+}
+
+function makePullRequestSnapshotReader(sql: SqlClient.SqlClient) {
+  return Effect.fn("ProjectionStore.getPullRequestSnapshot")(function* ({
+    threadId,
+    unsettledOnly = false,
+  }: {
+    readonly threadId?: ThreadId;
+    readonly unsettledOnly?: boolean;
+  }) {
+    const { rows, sequenceRows } = yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const rows = yield* sql<PayloadRow>`
+          SELECT t.payload_json FROM exodus_threads t
+          WHERE t.deleted_at IS NULL${
+            threadId === undefined
+              ? sql` AND t.archived_at IS NULL`
+              : sql` AND t.thread_id = ${threadId}`
+          }${
+            unsettledOnly
+              ? sql` AND json_extract(t.payload_json, '$.settledAt') IS NULL
+                AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'`
+              : sql``
+          }
+          ORDER BY t.updated_at ASC, t.thread_id ASC
+        `;
+        const sequenceRows = yield* sql<{ readonly snapshot_sequence: number | null }>`
+          SELECT MAX(sequence) AS snapshot_sequence FROM exodus_domain_events
+          WHERE application_event_version = 2 AND aggregate_kind = 'thread'
+        `;
+        return { rows, sequenceRows };
+      }),
+    );
+    // Decode after releasing the reader, keeping rows and sequence from the same transaction.
+    const threads: ReadonlyArray<PullRequestThread> = yield* Effect.forEach(rows, (row) =>
+      decodePullRequestThread(row.payload_json).pipe(
+        Effect.map((thread) => ({ ...thread, pullRequests: threadPullRequestsOf(thread) })),
+      ),
+    );
+    return { snapshotSequence: sequenceRows[0]?.snapshot_sequence ?? 0, threads };
+  }, Effect.mapError(shellSnapshotReadError));
+}
+
+export function makeThreadSnapshotQueries(deps: SnapshotDeps) {
+  const { sql, schemaVersion, readCanonicalProjection } = deps;
+  const readProjection = makeProjectionReader(deps);
+  const getPullRequestSnapshot = makePullRequestSnapshotReader(sql);
   const readHistory = (threadId: ThreadId, mode: "full" | "timeline") =>
     sql
       .withTransaction(readProjection(threadId, new Set(), undefined, mode))
@@ -354,45 +406,6 @@ export function makeThreadSnapshotQueries(deps: {
         }),
       )
       .pipe(Effect.mapError(snapshotReadError(threadId)));
-
-  const getPullRequestSnapshot = Effect.fn("ProjectionStore.getPullRequestSnapshot")(function* ({
-    threadId,
-    unsettledOnly = false,
-  }: {
-    readonly threadId?: ThreadId;
-    readonly unsettledOnly?: boolean;
-  }) {
-    const { rows, sequenceRows } = yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const rows = yield* sql<PayloadRow>`
-          SELECT t.payload_json FROM exodus_threads t
-          WHERE t.deleted_at IS NULL${
-            threadId === undefined
-              ? sql` AND t.archived_at IS NULL`
-              : sql` AND t.thread_id = ${threadId}`
-          }${
-            unsettledOnly
-              ? sql` AND json_extract(t.payload_json, '$.settledAt') IS NULL
-                AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'`
-              : sql``
-          }
-          ORDER BY t.updated_at ASC, t.thread_id ASC
-        `;
-        const sequenceRows = yield* sql<{ readonly snapshot_sequence: number | null }>`
-          SELECT MAX(sequence) AS snapshot_sequence FROM exodus_domain_events
-          WHERE application_event_version = 2 AND aggregate_kind = 'thread'
-        `;
-        return { rows, sequenceRows };
-      }),
-    );
-    // Decode after releasing the reader, keeping rows and sequence from the same transaction.
-    const threads: ReadonlyArray<PullRequestThread> = yield* Effect.forEach(rows, (row) =>
-      decodePullRequestThread(row.payload_json).pipe(
-        Effect.map((thread) => ({ ...thread, pullRequests: threadPullRequestsOf(thread) })),
-      ),
-    );
-    return { snapshotSequence: sequenceRows[0]?.snapshot_sequence ?? 0, threads };
-  }, Effect.mapError(shellSnapshotReadError));
 
   return {
     getThreadProjection,

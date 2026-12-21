@@ -67,22 +67,16 @@ interface WindowedCohorts {
   readonly handoffIds: string;
 }
 
-export function makeCanonicalProjection(deps: {
+type CanonicalDeps = {
   readonly sql: SqlClient.SqlClient;
   readonly sqlFragments: ProjectionSqlFragments;
   readonly retainedWindowRows: ReturnType<typeof makeRetainedHistory>["retainedWindowRows"];
   readonly presentedShellRunId: (threadId: Statement.Fragment) => Statement.Fragment;
-}) {
-  const { sql, sqlFragments, retainedWindowRows, presentedShellRunId } = deps;
-  const { liveNodesIndex: LIVE_NODES_INDEX, todoListOfSettledRun } = sqlFragments;
-  const {
-    runIdsSinceLastCompaction,
-    commandTurnItems,
-    queryFilteredTurnItemRows,
-    queryFilteredTableRows,
-  } = makeCanonicalRecordQueries({ sql, sqlFragments });
+};
 
-  const readWindowedTurnItems = Effect.fnUntraced(function* (
+// Internal reads share the enclosing ProjectionStore.readCanonicalProjection span.
+function makeWindowedTurnItemReader({ sql, retainedWindowRows }: CanonicalDeps) {
+  return Effect.fnUntraced(function* (
     threadId: ThreadId,
     window: ProjectionWindow,
     fields: ReadonlyArray<ProjectionRecordField> | undefined,
@@ -111,8 +105,11 @@ export function makeCanonicalProjection(deps: {
       ORDER BY retained.ordinal ASC, retained.turn_item_id ASC
     `;
   });
+}
 
-  const readWindowedCohorts = Effect.fnUntraced(function* (input: {
+function makeCohortReader({ sql, sqlFragments }: CanonicalDeps) {
+  const { liveNodesIndex: LIVE_NODES_INDEX, todoListOfSettledRun } = sqlFragments;
+  return Effect.fnUntraced(function* (input: {
     readonly threadId: ThreadId;
     readonly window: ProjectionWindow;
     readonly fields: ReadonlyArray<ProjectionRecordField> | undefined;
@@ -189,18 +186,23 @@ export function makeCanonicalProjection(deps: {
       } satisfies WindowedCohorts,
     };
   });
+}
 
-  const queryWindowedTableRows = (input: {
-    readonly threadId: ThreadId;
-    readonly window: ProjectionWindow;
-    readonly fields: ReadonlyArray<ProjectionRecordField> | undefined;
-    readonly cohorts: WindowedCohorts;
-  }) => {
-    const { threadId, window, fields, cohorts } = input;
-    return Effect.all([
-      fields !== undefined && !fields.includes("runs")
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+type WindowedInput = {
+  readonly threadId: ThreadId;
+  readonly window: ProjectionWindow;
+  readonly fields: ReadonlyArray<ProjectionRecordField> | undefined;
+  readonly cohorts: WindowedCohorts;
+};
+
+function windowedExecutionRows(
+  { sql, presentedShellRunId }: CanonicalDeps,
+  { threadId, fields, window, cohorts }: WindowedInput,
+) {
+  return [
+    fields !== undefined && !fields.includes("runs")
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json FROM exodus_runs
             WHERE thread_id = ${threadId}
               AND (status IN ('queued','preparing','starting','running','waiting')
@@ -215,18 +217,18 @@ export function makeCanonicalProjection(deps: {
                 )
             ORDER BY ordinal ASC
           `,
-      fields !== undefined && !fields.includes("attempts")
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+    fields !== undefined && !fields.includes("attempts")
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json FROM exodus_run_attempts
             WHERE thread_id = ${threadId}
               AND (status IN ('pending','starting','running','waiting')
                 OR run_id IN (SELECT value FROM json_each(${cohorts.runIds})))
             ORDER BY run_id ASC, attempt_ordinal ASC
           `,
-      fields !== undefined && !fields.includes("nodes")
-        ? Effect.succeed([])
-        : sql<PayloadRow & { readonly position: number }>`
+    fields !== undefined && !fields.includes("nodes")
+      ? Effect.succeed([])
+      : sql<PayloadRow & { readonly position: number }>`
             -- Keep retained IDs outermost so SQLite looks up each node by its
             -- primary key instead of scanning every historical node in the thread.
             SELECT node.payload_json, retained.key AS position
@@ -235,11 +237,11 @@ export function makeCanonicalProjection(deps: {
               ON node.node_id = retained.value
             WHERE node.thread_id = ${threadId}
           `.pipe(
-            Effect.map((rows) => rows.toSorted((left, right) => left.position - right.position)),
-          ),
-      fields !== undefined && !fields.includes("subagents")
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+          Effect.map((rows) => rows.toSorted((left, right) => left.position - right.position)),
+        ),
+    fields !== undefined && !fields.includes("subagents")
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json FROM exodus_runtime_subagents
             WHERE thread_id = ${threadId}
               AND (status IN ('pending','starting','running','waiting')
@@ -247,9 +249,17 @@ export function makeCanonicalProjection(deps: {
                 OR parent_node_id IN (SELECT value FROM json_each(${cohorts.nodeIds})))
             ORDER BY COALESCE(started_at, ''), subagent_id ASC
           `,
-      fields !== undefined && !fields.includes("providerSessions")
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+  ] as const;
+}
+
+function windowedProviderRows(
+  sql: SqlClient.SqlClient,
+  { threadId, fields, cohorts }: WindowedInput,
+) {
+  return [
+    fields !== undefined && !fields.includes("providerSessions")
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT DISTINCT sessions.payload_json
             FROM exodus_runtime_sessions AS sessions
             INNER JOIN exodus_runtime_session_bindings AS bindings
@@ -261,18 +271,18 @@ export function makeCanonicalProjection(deps: {
                 OR threads.provider_thread_id IN (SELECT value FROM json_each(${cohorts.providerThreadIds})))
             ORDER BY sessions.updated_at ASC, sessions.provider_session_id ASC
           `,
-      fields !== undefined && !fields.includes("providerThreads")
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+    fields !== undefined && !fields.includes("providerThreads")
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json FROM exodus_runtime_threads
             WHERE (thread_id = ${threadId} AND status = 'active')
               OR provider_thread_id IN (SELECT value FROM json_each(${cohorts.providerThreadIds}))
               OR owner_node_id IN (SELECT value FROM json_each(${cohorts.nodeIds}))
             ORDER BY COALESCE(first_run_ordinal, 0), provider_thread_id ASC
           `,
-      fields !== undefined && !fields.includes("providerTurns")
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+    fields !== undefined && !fields.includes("providerTurns")
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json FROM exodus_runtime_turns
             WHERE thread_id = ${threadId}
               AND (status IN ('starting','running','waiting')
@@ -280,9 +290,9 @@ export function makeCanonicalProjection(deps: {
                 OR node_id IN (SELECT value FROM json_each(${cohorts.nodeIds})))
             ORDER BY provider_thread_id ASC, ordinal ASC
           `,
-      fields !== undefined && !fields.includes("runtimeRequests")
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+    fields !== undefined && !fields.includes("runtimeRequests")
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json FROM exodus_runtime_interactions
             WHERE thread_id = ${threadId}
               AND (status IN ('pending','waiting')
@@ -290,9 +300,17 @@ export function makeCanonicalProjection(deps: {
                 OR provider_turn_id IN (SELECT value FROM json_each(${cohorts.providerTurnIds})))
             ORDER BY created_at ASC, runtime_request_id ASC
           `,
-      fields !== undefined && !fields.includes("messages")
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+  ] as const;
+}
+
+function windowedHistoryRows(
+  sql: SqlClient.SqlClient,
+  { threadId, fields, cohorts }: WindowedInput,
+) {
+  return [
+    fields !== undefined && !fields.includes("messages")
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             -- Look the window's messages up by key and the live runs' by run. One filter
             -- over the thread reads every message the thread ever had.
             SELECT payload_json FROM (
@@ -312,9 +330,9 @@ export function makeCanonicalProjection(deps: {
             )
             ORDER BY created_at ASC, message_id ASC
           `,
-      fields !== undefined && !fields.includes("checkpointScopes")
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+    fields !== undefined && !fields.includes("checkpointScopes")
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json FROM exodus_checkpoint_scopes
             WHERE thread_id = ${threadId}
               AND (run_id IN (SELECT value FROM json_each(${cohorts.runIds}))
@@ -324,9 +342,9 @@ export function makeCanonicalProjection(deps: {
                 OR kind = 'manual')
             ORDER BY ordinal_within_parent ASC, scope_id ASC
           `,
-      fields !== undefined && !fields.includes("checkpoints")
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+    fields !== undefined && !fields.includes("checkpoints")
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json FROM exodus_checkpoints
             WHERE thread_id = ${threadId}
               AND ((run_id IS NULL AND ordinal_within_scope = 0 AND status = 'ready')
@@ -342,9 +360,17 @@ export function makeCanonicalProjection(deps: {
                 OR node_id IN (SELECT value FROM json_each(${cohorts.nodeIds})))
             ORDER BY scope_id ASC, ordinal_within_scope ASC
           `,
-      fields !== undefined && !fields.includes("contextHandoffs")
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+  ] as const;
+}
+
+function windowedContextRows(
+  sql: SqlClient.SqlClient,
+  { threadId, fields, cohorts }: WindowedInput,
+) {
+  return [
+    fields !== undefined && !fields.includes("contextHandoffs")
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             -- Megabytes on a long thread, and projectContextHandoffForWire drops both.
             SELECT json_remove(payload_json, '$.history', '$.delivery') AS payload_json
             FROM exodus_handoff_evidence AS handoff
@@ -357,9 +383,9 @@ export function makeCanonicalProjection(deps: {
               )
             ORDER BY rowid ASC
           `,
-      fields !== undefined && !fields.includes("contextTransfers")
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+    fields !== undefined && !fields.includes("contextTransfers")
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json FROM exodus_handoff_evidence
             WHERE (source_thread_id = ${threadId} OR target_thread_id = ${threadId})
               AND (status IN ('pending','running','waiting')
@@ -368,10 +394,20 @@ export function makeCanonicalProjection(deps: {
                   (SELECT value FROM json_each(${cohorts.handoffIds})))
             ORDER BY rowid ASC
           `,
-    ]);
-  };
+  ] as const;
+}
 
-  const readMessageOrdinals = Effect.fnUntraced(function* (input: {
+function queryWindowedTableRows(deps: CanonicalDeps, input: WindowedInput) {
+  return Effect.all([
+    ...windowedExecutionRows(deps, input),
+    ...windowedProviderRows(deps.sql, input),
+    ...windowedHistoryRows(deps.sql, input),
+    ...windowedContextRows(deps.sql, input),
+  ]);
+}
+
+function makeMessageOrdinalReader(sql: SqlClient.SqlClient) {
+  return Effect.fnUntraced(function* (input: {
     readonly threadId: ThreadId;
     readonly window: ProjectionWindow | undefined;
     readonly fields: ReadonlyArray<ProjectionRecordField> | undefined;
@@ -422,7 +458,103 @@ export function makeCanonicalProjection(deps: {
     }
     return messageOrdinals;
   });
+}
 
+function makeCanonicalRowReader(
+  deps: CanonicalDeps,
+  records: ReturnType<typeof makeCanonicalRecordQueries>,
+) {
+  const { sql } = deps;
+  const { runIdsSinceLastCompaction, queryFilteredTurnItemRows, queryFilteredTableRows } = records;
+  const readWindowedTurnItems = makeWindowedTurnItemReader(deps);
+  const readWindowedCohorts = makeCohortReader(deps);
+  // Keep row selection and decoding under the same readCanonicalProjection span.
+  return Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    window?: ProjectionWindow,
+    fields?: ReadonlyArray<ProjectionRecordField>,
+    filter?: ProjectionRecordFilter,
+  ) {
+    const threadRows = yield* sql<PayloadRow>`
+        SELECT payload_json
+        FROM exodus_threads
+        WHERE thread_id = ${threadId}
+        LIMIT 1
+      `;
+    const threadRow = threadRows[0];
+    if (!threadRow) {
+      return yield* new ProjectionStoreThreadNotFoundError({ threadId });
+    }
+    const recentRuns =
+      window === undefined && filter?.sinceLastCompaction !== undefined
+        ? yield* runIdsSinceLastCompaction(threadId, filter.sinceLastCompaction)
+        : null;
+    const recentRunIds = recentRuns === null ? null : encodeIdList(recentRuns);
+    const readsWholeHistory =
+      (fields === undefined || fields.includes("runs")) &&
+      PROMPT_NARROWING_BLOCKING_FILTERS.every((key) => filter?.[key] === undefined);
+    const promptRuns = readsWholeHistory ? recentRuns : null;
+
+    const boundedTurnItemRows: ReadonlyArray<WindowPayloadRow> =
+      window === undefined
+        ? yield* queryFilteredTurnItemRows(threadId, fields, filter, promptRuns)
+        : yield* readWindowedTurnItems(threadId, window, fields);
+
+    // Decode items once for cohort ids and projection; repeated parsing duplicates retained tool output.
+    const decodedTurnItems = yield* decodeRows(
+      decodeTurnItemPayload,
+      threadId,
+    )(boundedTurnItemRows);
+    const storedTurnItems = decodedTurnItems.map((item, index) => {
+      const row = boundedTurnItemRows[index]!;
+      return row.work_last_id == null ||
+        row.work_item_count == null ||
+        row.work_last_ordinal == null
+        ? item
+        : {
+            ...item,
+            deferredWork: {
+              cursor: encodeThreadHistoryCursor({
+                snapshotSequence: 0,
+                sourceThreadId: threadId,
+                sourceItemId: TurnItemId.make(row.work_last_id),
+                position: row.work_last_ordinal,
+                inclusive: true,
+              }),
+              itemCount: row.work_item_count,
+              lastOrdinal: row.work_last_ordinal,
+            },
+          };
+    });
+
+    const windowed =
+      window === undefined
+        ? undefined
+        : {
+            window,
+            ...(yield* readWindowedCohorts({ threadId, window, fields, storedTurnItems })),
+          };
+
+    const [thread, rows] = yield* Effect.all([
+      decodeThreadPayload(threadRow.payload_json),
+      windowed === undefined
+        ? queryFilteredTableRows({ threadId, fields, filter, recentRunIds })
+        : queryWindowedTableRows(deps, {
+            threadId,
+            window: windowed.window,
+            fields,
+            cohorts: windowed.cohorts,
+          }),
+    ]);
+    return { thread, rows, promptRuns, storedTurnItems };
+  });
+}
+
+export function makeCanonicalProjection(deps: CanonicalDeps) {
+  const records = makeCanonicalRecordQueries(deps);
+  const { commandTurnItems } = records;
+  const readCanonicalRows = makeCanonicalRowReader(deps, records);
+  const readMessageOrdinals = makeMessageOrdinalReader(deps.sql);
   const readCanonicalProjection = Effect.fn("ProjectionStore.readCanonicalProjection")(
     function* (
       threadId: ThreadId,
@@ -430,95 +562,27 @@ export function makeCanonicalProjection(deps: {
       fields?: ReadonlyArray<ProjectionRecordField>,
       filter?: ProjectionRecordFilter,
     ) {
-      const threadRows = yield* sql<PayloadRow>`
-        SELECT payload_json
-        FROM exodus_threads
-        WHERE thread_id = ${threadId}
-        LIMIT 1
-      `;
-      const threadRow = threadRows[0];
-      if (!threadRow) {
-        return yield* new ProjectionStoreThreadNotFoundError({ threadId });
-      }
-      const recentRuns =
-        window === undefined && filter?.sinceLastCompaction !== undefined
-          ? yield* runIdsSinceLastCompaction(threadId, filter.sinceLastCompaction)
-          : null;
-      const recentRunIds = recentRuns === null ? null : encodeIdList(recentRuns);
-      const readsWholeHistory =
-        (fields === undefined || fields.includes("runs")) &&
-        PROMPT_NARROWING_BLOCKING_FILTERS.every((key) => filter?.[key] === undefined);
-      const promptRuns = readsWholeHistory ? recentRuns : null;
-
-      const boundedTurnItemRows: ReadonlyArray<WindowPayloadRow> =
-        window === undefined
-          ? yield* queryFilteredTurnItemRows(threadId, fields, filter, promptRuns)
-          : yield* readWindowedTurnItems(threadId, window, fields);
-
-      // Decode items once for cohort ids and projection; repeated parsing duplicates retained tool output.
-      const decodedTurnItems = yield* decodeRows(
-        decodeTurnItemPayload,
+      const { thread, rows, promptRuns, storedTurnItems } = yield* readCanonicalRows(
         threadId,
-      )(boundedTurnItemRows);
-      const storedTurnItems = decodedTurnItems.map((item, index) => {
-        const row = boundedTurnItemRows[index]!;
-        return row.work_last_id == null ||
-          row.work_item_count == null ||
-          row.work_last_ordinal == null
-          ? item
-          : {
-              ...item,
-              deferredWork: {
-                cursor: encodeThreadHistoryCursor({
-                  snapshotSequence: 0,
-                  sourceThreadId: threadId,
-                  sourceItemId: TurnItemId.make(row.work_last_id),
-                  position: row.work_last_ordinal,
-                  inclusive: true,
-                }),
-                itemCount: row.work_item_count,
-                lastOrdinal: row.work_last_ordinal,
-              },
-            };
-      });
-
-      const windowed =
-        window === undefined
-          ? undefined
-          : {
-              window,
-              ...(yield* readWindowedCohorts({ threadId, window, fields, storedTurnItems })),
-            };
-
+        window,
+        fields,
+        filter,
+      );
       const [
-        thread,
-        [
-          runRows,
-          attemptRows,
-          nodeRows,
-          subagentRows,
-          providerSessionRows,
-          providerThreadRows,
-          providerTurnRows,
-          runtimeRequestRows,
-          messageRows,
-          checkpointScopeRows,
-          checkpointRows,
-          contextHandoffRows,
-          contextTransferRows,
-        ],
-      ] = yield* Effect.all([
-        decodeThreadPayload(threadRow.payload_json),
-        windowed === undefined
-          ? queryFilteredTableRows({ threadId, fields, filter, recentRunIds })
-          : queryWindowedTableRows({
-              threadId,
-              window: windowed.window,
-              fields,
-              cohorts: windowed.cohorts,
-            }),
-      ]);
-
+        runRows,
+        attemptRows,
+        nodeRows,
+        subagentRows,
+        providerSessionRows,
+        providerThreadRows,
+        providerTurnRows,
+        runtimeRequestRows,
+        messageRows,
+        checkpointScopeRows,
+        checkpointRows,
+        contextHandoffRows,
+        contextTransferRows,
+      ] = rows;
       const [
         runs,
         attempts,

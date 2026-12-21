@@ -85,16 +85,8 @@ export interface ThreadLifecycleCommandDeps {
   ) => Effect.Effect<void, OrchestratorV2Error>;
 }
 
-export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
-  const {
-    projectionStore,
-    projects,
-    idAllocator,
-    dispatchThreadAvailabilityMutation,
-    dispatchThreadMetadataMutation,
-  } = deps;
-
-  const dispatchThreadCreate = Effect.fn("execution.dispatch.threadCreate")(function* (
+function makeDispatchThreadCreate({ projectionStore, idAllocator }: ThreadLifecycleCommandDeps) {
+  return Effect.fn("execution.dispatch.threadCreate")(function* (
     command: Extract<ExecutionCommand, { readonly type: "thread.create" }>,
     events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
@@ -197,46 +189,55 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
       });
     }
   });
+}
 
-  const dispatchThreadProjectAdoptFolder = Effect.fn("execution.dispatch.threadProjectAdoptFolder")(
-    function* (
-      command: Extract<ExecutionServerCommand, { readonly type: "thread.project.adopt-folder" }>,
-      events: Ref.Ref<Array<ExecutionDomainEvent>>,
-    ) {
-      const reject = (cause: string) =>
-        rejectDispatch(command, `Thread ${command.threadId} ${cause}`);
-      const projection = yield* projectionStore
-        .getThreadRecords(command.threadId, ["runs", "runtimeRequests"], { turnItemTypes: [] })
-        .pipe(mapProjectionError(command.threadId));
-      const thread = projection.thread;
-      if (thread.deletedAt !== null) return yield* reject("is deleted.");
-      if (threadHasUnfinishedWork(projection)) {
-        return yield* reject("still has work in progress. Finish or stop it first.");
-      }
-      const current = yield* projects.get(thread.projectId).pipe(mapDispatchError(command));
-      const target = yield* projects.get(command.projectId).pipe(mapDispatchError(command));
-      if (Option.isNone(target) || target.value.deletedAt !== null) {
-        return yield* reject(`cannot move to missing project ${command.projectId}.`);
-      }
-      // The thread always lands in the project root, so the move must not change its cwd.
-      const cwd = thread.worktreePath ?? Option.getOrUndefined(current)?.workspaceRoot;
-      if (cwd !== target.value.workspaceRoot) {
-        return yield* reject(`does not work in ${target.value.workspaceRoot}.`);
-      }
-      const now = yield* DateTime.now;
-      yield* emitCommandEvent(
-        idAllocator,
-        events,
-        command,
-      )({
-        type: "thread.metadata-updated",
-        threadId: command.threadId,
-        providerInstanceId: thread.providerInstanceId,
-        occurredAt: now,
-        payload: { ...thread, projectId: command.projectId, worktreePath: null, updatedAt: now },
-      });
-    },
-  );
+function makeDispatchThreadProjectAdoptFolder({
+  projectionStore,
+  idAllocator,
+  projects,
+}: ThreadLifecycleCommandDeps) {
+  return Effect.fn("execution.dispatch.threadProjectAdoptFolder")(function* (
+    command: Extract<ExecutionServerCommand, { readonly type: "thread.project.adopt-folder" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
+  ) {
+    const reject = (cause: string) =>
+      rejectDispatch(command, `Thread ${command.threadId} ${cause}`);
+    const projection = yield* projectionStore
+      .getThreadRecords(command.threadId, ["runs", "runtimeRequests"], { turnItemTypes: [] })
+      .pipe(mapProjectionError(command.threadId));
+    const thread = projection.thread;
+    if (thread.deletedAt !== null) return yield* reject("is deleted.");
+    if (threadHasUnfinishedWork(projection)) {
+      return yield* reject("still has work in progress. Finish or stop it first.");
+    }
+    const current = yield* projects.get(thread.projectId).pipe(mapDispatchError(command));
+    const target = yield* projects.get(command.projectId).pipe(mapDispatchError(command));
+    if (Option.isNone(target) || target.value.deletedAt !== null) {
+      return yield* reject(`cannot move to missing project ${command.projectId}.`);
+    }
+    // The thread always lands in the project root, so the move must not change its cwd.
+    const cwd = thread.worktreePath ?? Option.getOrUndefined(current)?.workspaceRoot;
+    if (cwd !== target.value.workspaceRoot) {
+      return yield* reject(`does not work in ${target.value.workspaceRoot}.`);
+    }
+    const now = yield* DateTime.now;
+    yield* emitCommandEvent(
+      idAllocator,
+      events,
+      command,
+    )({
+      type: "thread.metadata-updated",
+      threadId: command.threadId,
+      providerInstanceId: thread.providerInstanceId,
+      occurredAt: now,
+      payload: { ...thread, projectId: command.projectId, worktreePath: null, updatedAt: now },
+    });
+  });
+}
+
+export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
+  const { projectionStore, dispatchThreadAvailabilityMutation, dispatchThreadMetadataMutation } =
+    deps;
 
   const dispatchThreadMutation = Effect.fn("execution.dispatch.threadMutation")(function* (
     command: ThreadMutationCommand,
@@ -309,10 +310,10 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
   });
 
   return {
-    dispatchThreadCreate,
+    dispatchThreadCreate: makeDispatchThreadCreate(deps),
     findThread,
     dispatchThreadAutoSettle,
-    dispatchThreadProjectAdoptFolder,
+    dispatchThreadProjectAdoptFolder: makeDispatchThreadProjectAdoptFolder(deps),
     dispatchThreadMutation,
   };
 }

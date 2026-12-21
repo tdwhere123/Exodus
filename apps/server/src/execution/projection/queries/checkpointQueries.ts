@@ -328,14 +328,14 @@ const loadRollbackDetails = Effect.fn("ProjectionStore.loadCheckpointRollbackDet
   };
 });
 
-export function makeCheckpointQueries(deps: {
+type CheckpointDeps = {
   readonly sql: SqlClient.SqlClient;
   readonly getThread: ReturnType<typeof makeControlQueries>["getThread"];
   readonly nodesOwningProviderThreads: (threadId: ThreadId) => Statement.Fragment;
-}) {
-  const { sql, getThread, nodesOwningProviderThreads } = deps;
+};
 
-  const getCheckpointContext = (threadId: ThreadId) =>
+function makeCheckpointContext({ sql }: CheckpointDeps) {
+  return (threadId: ThreadId) =>
     sql
       .withTransaction(
         Effect.gen(function* () {
@@ -383,8 +383,10 @@ export function makeCheckpointQueries(deps: {
             : new ProjectionStoreReadError({ threadId, cause }),
         ),
       );
+}
 
-  const getCheckpointCaptureContext = (
+function makeCheckpointCaptureContext({ sql, nodesOwningProviderThreads }: CheckpointDeps) {
+  return (
     threadId: ThreadId,
     target: { readonly runId: RunId; readonly scopeId: CheckpointScopeId },
   ) =>
@@ -469,8 +471,14 @@ export function makeCheckpointQueries(deps: {
         }),
       )
       .pipe(Effect.mapError(controlReadError(threadId)));
+}
 
-  const getCheckpointRollbackContext = (
+function makeCheckpointRollbackContext({
+  sql,
+  getThread,
+  nodesOwningProviderThreads,
+}: CheckpointDeps) {
+  return (
     threadId: ThreadId,
     target: {
       readonly providerThreadId: ProviderThreadId;
@@ -538,11 +546,13 @@ export function makeCheckpointQueries(deps: {
         }),
       )
       .pipe(Effect.mapError(controlReadError(threadId)));
+}
 
+export function makeCheckpointQueries(deps: CheckpointDeps) {
   return {
-    getCheckpointContext,
-    getCheckpointCaptureContext,
-    getCheckpointRollbackContext,
-    getUnreadableThreadIds: () => findUnreadableThreadIds(sql),
+    getCheckpointContext: makeCheckpointContext(deps),
+    getCheckpointCaptureContext: makeCheckpointCaptureContext(deps),
+    getCheckpointRollbackContext: makeCheckpointRollbackContext(deps),
+    getUnreadableThreadIds: () => findUnreadableThreadIds(deps.sql),
   };
 }

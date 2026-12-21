@@ -121,33 +121,20 @@ const hasPendingRuntimeRequest = (sql: SqlClient.SqlClient, threadId: Statement.
 const runtimeRecoveryThread = (sql: SqlClient.SqlClient) =>
   sql`(deleted_at IS NULL OR ${hasPendingRuntimeRequest(sql, sql`exodus_threads.thread_id`)})`;
 
-export function makeRecoveryQueries(
-  sql: SqlClient.SqlClient,
-  shellRows: ReturnType<typeof makeShellRowQueries>,
-  pendingBackgroundDataByThreadId: ReturnType<
-    typeof makeShellQueries
-  >["pendingBackgroundDataByThreadId"],
-) {
-  const {
-    isIdleCompactionMessage,
-    isSilentShellRun,
-    selectShellProviderThreadRows,
-    selectShellPendingTurnItemRows,
-  } = shellRows;
+type LimitRecoveryOptions = {
+  readonly now: DateTime.Utc;
+  readonly autoResume: boolean;
+  readonly snooze: boolean;
+};
 
-  const getLimitRecoveryCandidates = Effect.fn("ProjectionStore.getLimitRecoveryCandidates")(
-    function* (options: {
-      readonly now: DateTime.Utc;
-      readonly autoResume: boolean;
-      readonly snooze: boolean;
-    }) {
-      const rows = yield* sql<{
-        readonly payload_json: string;
-        readonly run_id: string;
-        readonly completed_at: string | null;
-        readonly failure_payload_json: string;
-        readonly last_error: string | null;
-      }>`
+function selectLimitRecoveryRows(sql: SqlClient.SqlClient, options: LimitRecoveryOptions) {
+  return sql<{
+    readonly payload_json: string;
+    readonly run_id: string;
+    readonly completed_at: string | null;
+    readonly failure_payload_json: string;
+    readonly last_error: string | null;
+  }>`
           SELECT t.payload_json, r.run_id, r.completed_at,
             item.payload_json AS failure_payload_json,
             (
@@ -238,6 +225,12 @@ export function makeRecoveryQueries(
             AND NOT ${hasPendingRuntimeRequest(sql, sql`t.thread_id`)}
           ORDER BY t.thread_id
         `;
+}
+
+function makeLimitRecoveryQueries(sql: SqlClient.SqlClient) {
+  const getLimitRecoveryCandidates = Effect.fn("ProjectionStore.getLimitRecoveryCandidates")(
+    function* (options: LimitRecoveryOptions) {
+      const rows = yield* selectLimitRecoveryRows(sql, options);
       const candidates: Array<ProjectionLimitRecoveryCandidate> = [];
       for (const row of rows) {
         const thread = yield* decodeThreadPayload(row.payload_json);
@@ -297,18 +290,13 @@ export function makeRecoveryQueries(
     Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
   );
 
-  const getRecoveryThreadIds = Effect.fn("ProjectionStore.getRecoveryThreadIds")(
-    function* (
-      kind: ProjectionRecoveryKind,
-      projects?: {
-        readonly include?: ReadonlyArray<string>;
-        readonly exclude?: ReadonlyArray<string>;
-      },
-    ) {
-      const candidates = (() => {
-        switch (kind) {
-          case "queued-runs":
-            return sql`
+  return { getLimitRecoveryCandidates, getLimitRecoveryWakeAt };
+}
+
+function recoveryCandidates(sql: SqlClient.SqlClient, kind: ProjectionRecoveryKind) {
+  switch (kind) {
+    case "queued-runs":
+      return sql`
                 SELECT thread_id FROM exodus_runs
                 WHERE status = 'queued'
                   AND NOT EXISTS (
@@ -317,8 +305,8 @@ export function makeRecoveryQueries(
                       AND active.status IN ('preparing', 'starting', 'running', 'waiting')
                   )
               `;
-          case "unread-steers":
-            return sql`
+    case "unread-steers":
+      return sql`
                 SELECT item.thread_id FROM exodus_timeline_items AS item
                 JOIN exodus_runs AS run ON run.run_id = item.run_id
                 WHERE item.type = 'user_message' AND item.status = 'pending'
@@ -327,15 +315,15 @@ export function makeRecoveryQueries(
                     THEN json_extract(item.payload_json, '$.inputIntent') IN ('steer', 'promoted_queued_to_steer')
                     ELSE 0 END
               `;
-          case "delegated-completions":
-            return sql`
+    case "delegated-completions":
+      return sql`
                 SELECT thread_id FROM exodus_runs
                 WHERE CASE WHEN json_valid(payload_json)
                   THEN json_type(payload_json, '$.delegatedCompletion.delivery') = 'object'
                   ELSE 0 END
               `;
-          case "subagent-results":
-            return sql`
+    case "subagent-results":
+      return sql`
                 SELECT child.thread_id FROM exodus_threads AS child
                 WHERE CASE WHEN json_valid(child.payload_json) THEN
                   json_extract(child.payload_json, '$.lineage.relationshipToParent') = 'subagent'
@@ -365,8 +353,8 @@ export function makeRecoveryQueries(
                       AND type = 'subagent_result'
                   )))
               `;
-          case "restart-continuations":
-            return sql`
+    case "restart-continuations":
+      return sql`
                 SELECT thread_id FROM (
                   SELECT bindings.thread_id
                   FROM exodus_runtime_sessions AS sessions
@@ -401,10 +389,21 @@ export function makeRecoveryQueries(
                     THEN json_extract(payload_json, '$.restartContinuationOfRunId') IS NOT NULL
                     ELSE 0 END
               `;
-          case "runtime":
-            return runtimeRecoveryCandidates(sql);
-        }
-      })();
+    case "runtime":
+      return runtimeRecoveryCandidates(sql);
+  }
+}
+
+function makeRecoveryThreadLookup(sql: SqlClient.SqlClient) {
+  return Effect.fn("ProjectionStore.getRecoveryThreadIds")(
+    function* (
+      kind: ProjectionRecoveryKind,
+      projects?: {
+        readonly include?: ReadonlyArray<string>;
+        readonly exclude?: ReadonlyArray<string>;
+      },
+    ) {
+      const candidates = recoveryCandidates(sql, kind);
       const rows = yield* sql<{ readonly thread_id: string }>`
           SELECT thread_id FROM exodus_threads
           WHERE ${kind === "runtime" ? runtimeRecoveryThread(sql) : sql`deleted_at IS NULL`}
@@ -418,12 +417,14 @@ export function makeRecoveryQueries(
     },
     Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
   );
+}
 
-  const getSettlementCandidates = (threadId?: ThreadId) =>
-    sql
-      .withTransaction(
-        Effect.gen(function* () {
-          const rows = yield* sql<SettlementThreadRow>`
+function selectSettlementRows(
+  sql: SqlClient.SqlClient,
+  { isIdleCompactionMessage, isSilentShellRun }: ReturnType<typeof makeShellRowQueries>,
+  threadId?: ThreadId,
+) {
+  return sql<SettlementThreadRow>`
             SELECT t.thread_id, t.payload_json,
               r.run_id AS latest_run_id,
               r.status AS latest_run_status,
@@ -494,6 +495,21 @@ export function makeRecoveryQueries(
               )
             ORDER BY t.updated_at ASC, t.thread_id ASC
           `;
+}
+
+function makeSettlementReader(
+  sql: SqlClient.SqlClient,
+  shellRows: ReturnType<typeof makeShellRowQueries>,
+  pendingBackgroundDataByThreadId: ReturnType<
+    typeof makeShellQueries
+  >["pendingBackgroundDataByThreadId"],
+) {
+  const { selectShellProviderThreadRows, selectShellPendingTurnItemRows } = shellRows;
+  return (threadId?: ThreadId) =>
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const rows = yield* selectSettlementRows(sql, shellRows, threadId);
           if (rows.length === 0) return [];
           const threadIds = rows.map((row) => ThreadId.make(row.thread_id));
           const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
@@ -536,7 +552,15 @@ export function makeRecoveryQueries(
         }),
       )
       .pipe(Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })));
+}
 
+export function makeRecoveryQueries(
+  sql: SqlClient.SqlClient,
+  shellRows: ReturnType<typeof makeShellRowQueries>,
+  pendingBackgroundDataByThreadId: ReturnType<
+    typeof makeShellQueries
+  >["pendingBackgroundDataByThreadId"],
+) {
   const getOpenRemoteDelegatedTasks = sql<{
     readonly thread_id: string;
     readonly subagent_id: string;
@@ -603,10 +627,9 @@ export function makeRecoveryQueries(
     );
 
   return {
-    getLimitRecoveryCandidates,
-    getLimitRecoveryWakeAt,
-    getRecoveryThreadIds,
-    getSettlementCandidates,
+    ...makeLimitRecoveryQueries(sql),
+    getRecoveryThreadIds: makeRecoveryThreadLookup(sql),
+    getSettlementCandidates: makeSettlementReader(sql, shellRows, pendingBackgroundDataByThreadId),
     getOpenRemoteDelegatedTasks,
     getThreadsWithPullRequests,
     getThreadWorktreePaths,

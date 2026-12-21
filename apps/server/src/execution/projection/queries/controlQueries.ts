@@ -467,24 +467,14 @@ function makeRuntimeRecoveryQueries(deps: {
   return { getRuntimeRecoveryProjection };
 }
 
-export function makeControlQueries(deps: {
+type ControlDeps = {
   readonly sql: SqlClient.SqlClient;
   readonly liveNodesIndex: Statement.Fragment;
   readonly forkSourceThreadId: Statement.Fragment;
   readonly nodesOwningProviderThreads: (threadId: ThreadId) => Statement.Fragment;
-}) {
-  const {
-    sql,
-    liveNodesIndex: LIVE_NODES_INDEX,
-    forkSourceThreadId,
-    nodesOwningProviderThreads,
-  } = deps;
+};
 
-  const { getRuntimeRecoveryProjection } = makeRuntimeRecoveryQueries({
-    sql,
-    liveNodesIndex: LIVE_NODES_INDEX,
-  });
-
+function makeThreadLookups({ sql, forkSourceThreadId }: ControlDeps) {
   const getThread = Effect.fn("ProjectionStore.getThread")(function* (threadId: ThreadId) {
     const thread = yield* selectThread(sql, threadId);
     if (thread === null) return yield* new ProjectionStoreThreadNotFoundError({ threadId });
@@ -540,6 +530,12 @@ export function makeControlQueries(deps: {
     if (rows.length === 0) return yield* new ProjectionStoreThreadNotFoundError({ threadId });
   });
 
+  return { getThread, findThread, findThreadLineage, requireThread };
+}
+
+type ThreadLookups = ReturnType<typeof makeThreadLookups>;
+
+function makeInterruptQueries(sql: SqlClient.SqlClient, { requireThread }: ThreadLookups) {
   const hasUnpairedRunInterruptRequest = Effect.fn(
     "ProjectionStore.hasUnpairedRunInterruptRequest",
   )(
@@ -573,6 +569,13 @@ export function makeControlQueries(deps: {
       sql.withTransaction(effect).pipe(Effect.mapError(controlReadError(threadId))),
   );
 
+  return { hasUnpairedRunInterruptRequest, hasRunInterruptRequest };
+}
+
+function makeActiveTurnQueries(
+  { sql, nodesOwningProviderThreads }: ControlDeps,
+  { requireThread }: ThreadLookups,
+) {
   const getProviderControlContext = (threadId: ThreadId, target: ProjectionProviderControlTarget) =>
     sql
       .withTransaction(
@@ -656,6 +659,10 @@ export function makeControlQueries(deps: {
       )
       .pipe(Effect.mapError(controlReadError(threadId)));
 
+  return { getProviderControlContext, getRunningTurnContext };
+}
+
+function makeThreadSchedulingQueries(sql: SqlClient.SqlClient, { getThread }: ThreadLookups) {
   const getThreadProviderContext = (threadId: ThreadId, targetInstanceId?: ProviderInstanceId) =>
     sql
       .withTransaction(
@@ -730,18 +737,16 @@ export function makeControlQueries(deps: {
       Effect.mapError(controlReadError(threadId)),
     );
 
+  return { getThreadProviderContext, canStartQueuedRun, getHeldQueuedRuns };
+}
+
+export function makeControlQueries(deps: ControlDeps) {
+  const threads = makeThreadLookups(deps);
   return {
-    getRuntimeRecoveryProjection,
-    getThread,
-    findThread,
-    findThreadLineage,
-    requireThread,
-    hasUnpairedRunInterruptRequest,
-    hasRunInterruptRequest,
-    getProviderControlContext,
-    getRunningTurnContext,
-    getThreadProviderContext,
-    canStartQueuedRun,
-    getHeldQueuedRuns,
+    ...makeRuntimeRecoveryQueries(deps),
+    ...threads,
+    ...makeInterruptQueries(deps.sql, threads),
+    ...makeActiveTurnQueries(deps, threads),
+    ...makeThreadSchedulingQueries(deps.sql, threads),
   };
 }

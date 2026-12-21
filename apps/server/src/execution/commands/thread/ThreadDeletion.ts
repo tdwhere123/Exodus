@@ -19,7 +19,7 @@ export interface ThreadDeletionPlan {
   readonly effects: ReadonlyArray<PendingExecutionEffect>;
 }
 
-export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")(function* (input: {
+interface DeletionInput {
   readonly command: Extract<ExecutionCommand, { readonly type: "thread.delete" }>;
   readonly projection: Pick<
     ExecutionThreadProjection,
@@ -28,10 +28,10 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
   readonly attachmentIds: ReadonlyArray<string>;
   readonly now: DateTime.Utc;
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-}): Effect.fn.Return<ThreadDeletionPlan, IdAllocator.IdAllocatorV2Error> {
-  const { command, projection, now, idAllocator } = input;
+}
+
+function deletionEvents({ projection, command, idAllocator }: DeletionInput) {
   const events: Array<ExecutionDomainEvent> = [];
-  const effects: Array<PendingExecutionEffect> = [];
   let current = projection;
   const emitEvent = Effect.fn("ThreadDeletion.emitEvent")(function* <
     Event extends ExecutionDomainEvent,
@@ -57,20 +57,16 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       };
     }
   });
+  return { events, emitEvent, current: () => current };
+}
 
-  yield* emitEvent({
-    type: "thread.deleted",
-    threadId: command.threadId,
-    providerInstanceId: projection.thread.providerInstanceId,
-    occurredAt: now,
-    payload: {
-      ...projection.thread,
-      deletedAt: projection.thread.deletedAt ?? now,
-      titleRegeneration: null,
-      updatedAt: now,
-    },
-  });
+type DeletionEvents = ReturnType<typeof deletionEvents>;
 
+// Both phases append to the same projected deletion under the planning span.
+const cancelThreadWork = Effect.fnUntraced(function* (
+  { projection, command, now }: DeletionInput,
+  { emitEvent }: DeletionEvents,
+) {
   const activeRuns = projection.runs.filter((run) =>
     ["preparing", "queued", "starting", "running", "waiting"].includes(run.status),
   );
@@ -131,19 +127,26 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       },
     });
   }
+});
 
+const disposeCohorts = Effect.fnUntraced(function* (
+  { current, emitEvent }: DeletionEvents,
+  now: DateTime.Utc,
+) {
   const cohortRunIds = new Set([
-    ...current.runs.filter((run) => run.delegatedCompletion !== undefined).map((run) => run.id),
-    ...current.subagents
-      .filter((task) => task.origin === "app_owned" && task.runId !== null)
+    ...current()
+      .runs.filter((run) => run.delegatedCompletion !== undefined)
+      .map((run) => run.id),
+    ...current()
+      .subagents.filter((task) => task.origin === "app_owned" && task.runId !== null)
       .map((task) => task.runId!),
   ]);
   for (const parentRunId of cohortRunIds) {
     // Use the projected cancellation so disposing a cohort cannot revive its run.
-    const parentRun = current.runs.find((run) => run.id === parentRunId);
+    const parentRun = current().runs.find((run) => run.id === parentRunId);
     if (parentRun === undefined) continue;
     const cohort = parentRun.delegatedCompletion;
-    const tasks = current.subagents.filter(
+    const tasks = current().subagents.filter(
       (task) => task.origin === "app_owned" && task.runId === parentRunId,
     );
     yield* emitEvent({
@@ -186,7 +189,30 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
       });
     }
   }
+});
 
+export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")(function* (
+  input: DeletionInput,
+): Effect.fn.Return<ThreadDeletionPlan, IdAllocator.IdAllocatorV2Error> {
+  const { command, projection, now } = input;
+  const plan = deletionEvents(input);
+  const { events, emitEvent } = plan;
+  const effects: Array<PendingExecutionEffect> = [];
+  yield* emitEvent({
+    type: "thread.deleted",
+    threadId: command.threadId,
+    providerInstanceId: projection.thread.providerInstanceId,
+    occurredAt: now,
+    payload: {
+      ...projection.thread,
+      deletedAt: projection.thread.deletedAt ?? now,
+      titleRegeneration: null,
+      updatedAt: now,
+    },
+  });
+
+  yield* cancelThreadWork(input, plan);
+  yield* disposeCohorts(plan, now);
   const release = planSessionRelease({
     commandId: command.commandId,
     threadId: command.threadId,

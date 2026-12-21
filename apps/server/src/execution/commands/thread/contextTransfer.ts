@@ -369,11 +369,52 @@ const unreadySideChatError = (
   });
 };
 
-export function makeContextTransferCommands(deps: ContextTransferCommandDeps) {
-  const { projectionStore, idAllocator, threadForkService, acceptDelegatedCompletionDelivery } =
-    deps;
+// Fork admission runs under the dispatch span and source lock.
+const admitForkSource = Effect.fnUntraced(function* (
+  deps: ContextTransferCommandDeps,
+  command: Extract<ExecutionCommand, { readonly type: "thread.fork" }>,
+) {
+  const sourceProjection = yield* deps.projectionStore
+    .getThreadRecords(command.sourceThreadId, [
+      "runs",
+      ...(command.sourcePoint.type === "checkpoint" ? (["checkpoints"] as const) : []),
+      "providerThreads",
+      "providerTurns",
+      "attempts",
+    ])
+    .pipe(mapProjectionError(command.sourceThreadId));
+  // Read under the source's lock; validate the modes copied here, not an earlier read.
+  yield* refuseAboveDispatchModeLimit(command, command.sourceThreadId, sourceProjection.thread);
+  if (sourceProjection.thread.deletedAt !== null) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: `Thread ${command.sourceThreadId} was deleted.`,
+    });
+  }
+  // A recorded path can still be rolled back while blocking setup is in progress.
+  if (
+    command.sideChat === true &&
+    (executionWorktreePending(sourceProjection.thread.worktreePath, sourceProjection.runs) ||
+      (yield* deps.workspaceIsHeld(command.sourceThreadId)))
+  ) {
+    return yield* unreadySideChatError(command, sourceProjection.thread.worktreePath);
+  }
+  if (
+    (yield* deps.projectionStore
+      .findThread(command.targetThreadId)
+      .pipe(mapProjectionError(command.targetThreadId))) !== null
+  ) {
+    return yield* new OrchestratorThreadAlreadyExistsError({
+      commandId: command.commandId,
+      threadId: command.targetThreadId,
+    });
+  }
+  return sourceProjection;
+});
 
-  const dispatchThreadFork = Effect.fn("execution.dispatch.threadFork")(function* (
+function makeDispatchThreadFork(deps: ContextTransferCommandDeps) {
+  return Effect.fn("execution.dispatch.threadFork")(function* (
     command: Extract<ExecutionCommand, { readonly type: "thread.fork" }>,
     events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
@@ -385,43 +426,8 @@ export function makeContextTransferCommands(deps: ContextTransferCommandDeps) {
       "execution.source_point_type": command.sourcePoint.type,
     });
 
-    const sourceProjection = yield* projectionStore
-      .getThreadRecords(command.sourceThreadId, [
-        "runs",
-        ...(command.sourcePoint.type === "checkpoint" ? (["checkpoints"] as const) : []),
-        "providerThreads",
-        "providerTurns",
-        "attempts",
-      ])
-      .pipe(mapProjectionError(command.sourceThreadId));
-    // Read under the source's lock; validate the modes copied here, not an earlier read.
-    yield* refuseAboveDispatchModeLimit(command, command.sourceThreadId, sourceProjection.thread);
-    if (sourceProjection.thread.deletedAt !== null) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: `Thread ${command.sourceThreadId} was deleted.`,
-      });
-    }
-    // A recorded path can still be rolled back while blocking setup is in progress.
-    if (
-      command.sideChat === true &&
-      (executionWorktreePending(sourceProjection.thread.worktreePath, sourceProjection.runs) ||
-        (yield* deps.workspaceIsHeld(command.sourceThreadId)))
-    ) {
-      return yield* unreadySideChatError(command, sourceProjection.thread.worktreePath);
-    }
-    if (
-      (yield* projectionStore
-        .findThread(command.targetThreadId)
-        .pipe(mapProjectionError(command.targetThreadId))) !== null
-    ) {
-      return yield* new OrchestratorThreadAlreadyExistsError({
-        commandId: command.commandId,
-        threadId: command.targetThreadId,
-      });
-    }
-
+    const sourceProjection = yield* admitForkSource(deps, command);
+    const { idAllocator, threadForkService } = deps;
     const sourceRun = runForSourcePoint(sourceProjection, command.sourcePoint);
     const strictNativeFork = yield* StrictNativeForkRequested;
     yield* Effect.annotateCurrentSpan("execution.source_run_id", sourceRun?.id ?? null);
@@ -491,6 +497,10 @@ export function makeContextTransferCommands(deps: ContextTransferCommandDeps) {
       payload: transfer,
     });
   });
+}
+
+export function makeContextTransferCommands(deps: ContextTransferCommandDeps) {
+  const { projectionStore, idAllocator, acceptDelegatedCompletionDelivery } = deps;
 
   const dispatchThreadMergeBack = Effect.fn("execution.dispatch.threadMergeBack")(function* (
     command: MergeBackCommand,
@@ -571,7 +581,7 @@ export function makeContextTransferCommands(deps: ContextTransferCommandDeps) {
   });
 
   return {
-    dispatchThreadFork,
+    dispatchThreadFork: makeDispatchThreadFork(deps),
     dispatchThreadMergeBack,
     dispatchNotificationAccepted,
   };

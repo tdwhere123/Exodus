@@ -141,7 +141,7 @@ const readInteraction = Effect.fn("ProjectionStore.readInteraction")(function* (
   return row === undefined ? undefined : yield* decodeRuntimeRequestPayload(row.payload_json);
 });
 
-export function makeDelegatedQueries(deps: {
+type DelegatedDeps = {
   readonly sql: SqlClient.SqlClient;
   readonly getThread: ReturnType<typeof makeControlQueries>["getThread"];
   readonly requireThread: ReturnType<typeof makeControlQueries>["requireThread"];
@@ -149,10 +149,10 @@ export function makeDelegatedQueries(deps: {
   readonly providerBatchState: Effect.Effect<
     { readonly nodeReads: Map<NodeId, string | undefined> } | undefined
   >;
-}) {
-  const { sql, getThread, requireThread, getThreadRecords, providerBatchState } = deps;
+};
 
-  const getTurnStartContext = (threadId: ThreadId, runId: RunId) =>
+function makeTurnStartContext({ sql, getThread }: DelegatedDeps) {
+  return (threadId: ThreadId, runId: RunId) =>
     sql
       .withTransaction(
         Effect.gen(function* () {
@@ -261,7 +261,9 @@ export function makeDelegatedQueries(deps: {
             : new ProjectionStoreReadError({ threadId, cause }),
         ),
       );
+}
 
+function makeTurnInputQueries({ sql }: DelegatedDeps) {
   const getTurnStartHistory = Effect.fn("ProjectionStore.getTurnStartHistory")(
     function* (threadId: ThreadId, runIds?: ReadonlyArray<RunId>) {
       const rows = yield* sql<PayloadRow>`
@@ -316,6 +318,15 @@ export function makeDelegatedQueries(deps: {
       )
       .pipe(Effect.mapError(controlReadError(threadId)));
 
+  return { getTurnStartHistory, getPendingNativeUserInputs };
+}
+
+function makeRuntimeRequestQueries({
+  sql,
+  providerBatchState,
+  requireThread,
+  getThread,
+}: DelegatedDeps) {
   const isNodeStored = Effect.fn("ProjectionStore.isNodeStored")(
     function* (node: ExecutionNode) {
       const payloadJson = yield* encodeNodePayload(node);
@@ -385,7 +396,11 @@ export function makeDelegatedQueries(deps: {
       )
       .pipe(Effect.mapError(controlReadError(threadId)));
 
-  const getRunMessage = (threadId: ThreadId, runId: RunId) =>
+  return { isNodeStored, getRuntimeRequest, getRuntimeResponseContext };
+}
+
+function makeRunMessage({ sql, requireThread }: DelegatedDeps) {
+  return (threadId: ThreadId, runId: RunId) =>
     sql
       .withTransaction(
         Effect.gen(function* () {
@@ -402,8 +417,10 @@ export function makeDelegatedQueries(deps: {
         }),
       )
       .pipe(Effect.mapError(controlReadError(threadId)));
+}
 
-  const getDelegatedChildControls = (
+function makeDelegatedChildControls({ sql, getThreadRecords }: DelegatedDeps) {
+  return (
     threadId: ThreadId,
     {
       taskIds,
@@ -482,7 +499,9 @@ export function makeDelegatedQueries(deps: {
         }),
       )
       .pipe(Effect.mapError(controlReadError(threadId)));
+}
 
+function makeRunSummaryQueries({ sql, requireThread }: DelegatedDeps) {
   const getRun = (threadId: ThreadId, runId: RunId) =>
     sql
       .withTransaction(
@@ -563,6 +582,17 @@ export function makeDelegatedQueries(deps: {
         Effect.mapError(controlReadError(childThreadId)),
       ),
   );
+  return {
+    getRun,
+    getMessageCount,
+    getTranscriptByteFloor,
+    getRunCount,
+    getSubagentCount,
+    hasPendingDelegatedCompletion,
+  };
+}
+
+function makeTurnItemQueries({ sql }: DelegatedDeps) {
   const getNextTurnItemOrdinal = (threadId: ThreadId) =>
     sql<{ ordinal: number | null }>`SELECT MAX(ordinal) AS ordinal
         FROM exodus_timeline_items WHERE thread_id = ${threadId}`.pipe(
@@ -586,6 +616,10 @@ export function makeDelegatedQueries(deps: {
       Effect.mapError(controlReadError(threadId)),
     );
 
+  return { getNextTurnItemOrdinal, getTurnItem };
+}
+
+function makeRunRecordQueries({ sql, getThreadRecords }: DelegatedDeps) {
   const getRunProviderRecords = Effect.fn("ProjectionStore.getRunProviderRecords")(
     function* (threadId: ThreadId, runId: RunId, nodeId: NodeId) {
       const controls = yield* getThreadRecords(threadId, ["runs", "nodes"], {
@@ -633,24 +667,18 @@ export function makeDelegatedQueries(deps: {
       sql.withTransaction(effect).pipe(Effect.mapError(controlReadError(threadId))),
   );
 
+  return { getRunProviderRecords, getRunCardRecords };
+}
+
+export function makeDelegatedQueries(deps: DelegatedDeps) {
   return {
-    getTurnStartContext,
-    getTurnStartHistory,
-    getPendingNativeUserInputs,
-    isNodeStored,
-    getRuntimeRequest,
-    getRuntimeResponseContext,
-    getRunMessage,
-    getDelegatedChildControls,
-    getRun,
-    getMessageCount,
-    getTranscriptByteFloor,
-    getRunCount,
-    getSubagentCount,
-    hasPendingDelegatedCompletion,
-    getNextTurnItemOrdinal,
-    getTurnItem,
-    getRunProviderRecords,
-    getRunCardRecords,
+    getTurnStartContext: makeTurnStartContext(deps),
+    ...makeTurnInputQueries(deps),
+    ...makeRuntimeRequestQueries(deps),
+    getRunMessage: makeRunMessage(deps),
+    getDelegatedChildControls: makeDelegatedChildControls(deps),
+    ...makeRunSummaryQueries(deps),
+    ...makeTurnItemQueries(deps),
+    ...makeRunRecordQueries(deps),
   };
 }

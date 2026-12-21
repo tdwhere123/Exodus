@@ -110,6 +110,55 @@ export function usageLimitHoldsQueue(
   return resetAt != null && Date.parse(resetAt) > DateTime.toEpochMillis(now);
 }
 
+function applyThreadOrdering(
+  thread: ExecutionAppThread,
+  command: Extract<
+    ThreadOrganizationMutationCommand,
+    { type: "thread.pin" | "thread.unpin" | "thread.pin.reorder" | "thread.active.reorder" }
+  >,
+  now: DateTime.Utc,
+): ExecutionAppThread {
+  switch (command.type) {
+    case "thread.pin": {
+      const alreadyPinned = thread.pinnedAt != null;
+      const promotes = thread.settledOverride === "settled" || thread.snoozedUntil != null;
+      return {
+        ...thread,
+        pinnedAt: alreadyPinned ? thread.pinnedAt : now,
+        ...(alreadyPinned || command.orderKey === undefined
+          ? {}
+          : { pinOrderKey: command.orderKey }),
+        settledOverride: thread.settledOverride === "settled" ? "active" : thread.settledOverride,
+        settledAt: thread.settledOverride === "settled" ? null : thread.settledAt,
+        ...(thread.settledOverride === "settled" ? { unsettledAt: now } : {}),
+        snoozedUntil: null,
+        snoozedAt: null,
+        lastSnoozeWakeAt: thread.snoozedUntil == null ? thread.lastSnoozeWakeAt : now,
+        updatedAt: alreadyPinned && !promotes ? thread.updatedAt : now,
+      };
+    }
+    case "thread.unpin": {
+      const alreadyUnpinned = thread.pinnedAt == null;
+      return {
+        ...thread,
+        pinnedAt: null,
+        pinOrderKey: null,
+        updatedAt: alreadyUnpinned ? thread.updatedAt : now,
+      };
+    }
+    case "thread.pin.reorder": {
+      const keyUnchanged = thread.pinOrderKey === command.orderKey;
+      return {
+        ...thread,
+        pinOrderKey: command.orderKey,
+        updatedAt: keyUnchanged ? thread.updatedAt : now,
+      };
+    }
+    case "thread.active.reorder":
+      return { ...thread, activeOrderKey: command.orderKey, updatedAt: thread.updatedAt };
+  }
+}
+
 function applyOrganizationMutation(
   thread: ExecutionAppThread,
   command: ThreadOrganizationMutationCommand,
@@ -184,43 +233,11 @@ function applyOrganizationMutation(
         updatedAt: unchanged ? thread.updatedAt : now,
       };
     }
-    case "thread.pin": {
-      const alreadyPinned = thread.pinnedAt != null;
-      const promotes = thread.settledOverride === "settled" || thread.snoozedUntil != null;
-      return {
-        ...thread,
-        pinnedAt: alreadyPinned ? thread.pinnedAt : now,
-        ...(alreadyPinned || command.orderKey === undefined
-          ? {}
-          : { pinOrderKey: command.orderKey }),
-        settledOverride: thread.settledOverride === "settled" ? "active" : thread.settledOverride,
-        settledAt: thread.settledOverride === "settled" ? null : thread.settledAt,
-        ...(thread.settledOverride === "settled" ? { unsettledAt: now } : {}),
-        snoozedUntil: null,
-        snoozedAt: null,
-        lastSnoozeWakeAt: thread.snoozedUntil == null ? thread.lastSnoozeWakeAt : now,
-        updatedAt: alreadyPinned && !promotes ? thread.updatedAt : now,
-      };
-    }
-    case "thread.unpin": {
-      const alreadyUnpinned = thread.pinnedAt == null;
-      return {
-        ...thread,
-        pinnedAt: null,
-        pinOrderKey: null,
-        updatedAt: alreadyUnpinned ? thread.updatedAt : now,
-      };
-    }
-    case "thread.pin.reorder": {
-      const keyUnchanged = thread.pinOrderKey === command.orderKey;
-      return {
-        ...thread,
-        pinOrderKey: command.orderKey,
-        updatedAt: keyUnchanged ? thread.updatedAt : now,
-      };
-    }
+    case "thread.pin":
+    case "thread.unpin":
+    case "thread.pin.reorder":
     case "thread.active.reorder":
-      return { ...thread, activeOrderKey: command.orderKey, updatedAt: thread.updatedAt };
+      return applyThreadOrdering(thread, command, now);
     case "thread.tag.set": {
       const current = thread.tags ?? [];
       return {
@@ -296,178 +313,174 @@ export interface ThreadOrganizationCommandDeps {
   }) => Effect.Effect<void, OrchestratorV2Error>;
 }
 
-export function makeThreadOrganizationCommands(deps: ThreadOrganizationCommandDeps) {
-  const {
+// Settlement and snooze checks share the availability mutation span.
+const validateAndPrepareSettle = Effect.fnUntraced(function* (
+  {
     projectionStore,
-    idAllocator,
     dispatchRuntimeRequestRespond,
     dispatchQueuedRunCancel,
-    closePendingLinkRequests,
-  } = deps;
-
-  const validateAndPrepareSettle = Effect.fnUntraced(function* (
-    command: Extract<ThreadOrganizationMutationCommand, { readonly type: "thread.settle" }>,
-    events: Ref.Ref<Array<ExecutionDomainEvent>>,
-    effects: Ref.Ref<Array<PendingExecutionEffect>>,
+  }: ThreadOrganizationCommandDeps,
+  command: Extract<ThreadOrganizationMutationCommand, { readonly type: "thread.settle" }>,
+  events: Ref.Ref<Array<ExecutionDomainEvent>>,
+  effects: Ref.Ref<Array<PendingExecutionEffect>>,
+) {
+  const projection = yield* loadCommandProjection(projectionStore, command, [
+    "runs",
+    "runtimeRequests",
+  ]);
+  if (
+    command.expectedLatestRunId !== undefined &&
+    projection.runs.reduce<ExecutionRun | undefined>(
+      (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
+      undefined,
+    )?.id !== command.expectedLatestRunId
   ) {
-    const projection = yield* loadCommandProjection(projectionStore, command, [
-      "runs",
-      "runtimeRequests",
-    ]);
-    if (
-      command.expectedLatestRunId !== undefined &&
-      projection.runs.reduce<ExecutionRun | undefined>(
-        (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
-        undefined,
-      )?.id !== command.expectedLatestRunId
-    ) {
-      return yield* rejectDispatch(command, "The thread received another run before settlement.");
-    }
-    const queuedMessages = yield* projectionStore
-      .getMessagesById(
-        command.threadId,
-        projection.runs.filter((run) => run.status === "queued").map((run) => run.userMessageId),
+    return yield* rejectDispatch(command, "The thread received another run before settlement.");
+  }
+  const queuedMessages = yield* projectionStore
+    .getMessagesById(
+      command.threadId,
+      projection.runs.filter((run) => run.status === "queued").map((run) => run.userMessageId),
+    )
+    .pipe(mapDispatchError(command));
+  const automaticMessageIds = new Set(
+    [...queuedMessages.values()]
+      .filter(
+        (message) =>
+          message.role === "user" &&
+          (message.createdBy !== "user" ||
+            message.scheduledTaskId !== undefined ||
+            message.notification !== undefined ||
+            message.delegatedCompletion !== undefined),
       )
-      .pipe(mapDispatchError(command));
-    const automaticMessageIds = new Set(
-      [...queuedMessages.values()]
-        .filter(
-          (message) =>
-            message.role === "user" &&
-            (message.createdBy !== "user" ||
-              message.scheduledTaskId !== undefined ||
-              message.notification !== undefined ||
-              message.delegatedCompletion !== undefined),
-        )
-        .map((message) => message.id),
-    );
-    const automaticQueuedRuns = projection.runs.filter(
-      (run) => run.status === "queued" && automaticMessageIds.has(run.userMessageId),
-    );
-    const runningRunExists = projection.runs.some((run) =>
-      ["preparing", "starting", "running", "waiting"].includes(run.status),
-    );
-    const queuedMessageExists = projection.runs.some(
-      (run) => run.status === "queued" && !automaticQueuedRuns.includes(run),
-    );
-    const pendingRequests = projection.runtimeRequests.filter(
-      (request) => request.status === "pending",
-    );
-    const blockingRequestExists = pendingRequests.some(
-      (request) => request.kind !== "user_input" || request.responseCapability.type !== "message",
-    );
-    const blocker = blockingRequestExists
-      ? "is waiting on an approval or question. Answer it before settling."
-      : runningRunExists
-        ? "is still running. Stop it before settling."
-        : queuedMessageExists
-          ? "has a queued message. Send it or remove it from the queue before settling."
-          : null;
-    if (blocker !== null) {
-      return yield* rejectDispatch(command, `Thread ${command.threadId} ${blocker}`);
-    }
+      .map((message) => message.id),
+  );
+  const automaticQueuedRuns = projection.runs.filter(
+    (run) => run.status === "queued" && automaticMessageIds.has(run.userMessageId),
+  );
+  const runningRunExists = projection.runs.some((run) =>
+    ["preparing", "starting", "running", "waiting"].includes(run.status),
+  );
+  const queuedMessageExists = projection.runs.some(
+    (run) => run.status === "queued" && !automaticQueuedRuns.includes(run),
+  );
+  const pendingRequests = projection.runtimeRequests.filter(
+    (request) => request.status === "pending",
+  );
+  const blockingRequestExists = pendingRequests.some(
+    (request) => request.kind !== "user_input" || request.responseCapability.type !== "message",
+  );
+  const blocker = blockingRequestExists
+    ? "is waiting on an approval or question. Answer it before settling."
+    : runningRunExists
+      ? "is still running. Stop it before settling."
+      : queuedMessageExists
+        ? "has a queued message. Send it or remove it from the queue before settling."
+        : null;
+  if (blocker !== null) {
+    return yield* rejectDispatch(command, `Thread ${command.threadId} ${blocker}`);
+  }
 
-    for (const request of pendingRequests) {
-      yield* dispatchRuntimeRequestRespond(
-        {
-          type: "runtime-request.respond",
-          commandId: command.commandId,
-          threadId: command.threadId,
-          requestId: request.id,
-          decision: "cancel",
-        },
-        events,
-        effects,
-      );
-    }
-    for (const run of automaticQueuedRuns) {
-      yield* dispatchQueuedRunCancel(
-        {
-          type: "queued-run.cancel",
-          commandId: command.commandId,
-          threadId: command.threadId,
-          runId: run.id,
-          expectedRevision: run.queueRevision ?? 0,
-        },
-        events,
-        "cohort",
-      );
-    }
-  });
+  for (const request of pendingRequests) {
+    yield* dispatchRuntimeRequestRespond(
+      {
+        type: "runtime-request.respond",
+        commandId: command.commandId,
+        threadId: command.threadId,
+        requestId: request.id,
+        decision: "cancel",
+      },
+      events,
+      effects,
+    );
+  }
+  for (const run of automaticQueuedRuns) {
+    yield* dispatchQueuedRunCancel(
+      {
+        type: "queued-run.cancel",
+        commandId: command.commandId,
+        threadId: command.threadId,
+        runId: run.id,
+        expectedRevision: run.queueRevision ?? 0,
+      },
+      events,
+      "cohort",
+    );
+  }
+});
 
-  const validateThreadSnooze = Effect.fnUntraced(function* (
-    command: Extract<ThreadOrganizationMutationCommand, { readonly type: "thread.snooze" }>,
-    now: DateTime.Utc,
+const validateThreadSnooze = Effect.fnUntraced(function* (
+  { projectionStore }: ThreadOrganizationCommandDeps,
+  command: Extract<ThreadOrganizationMutationCommand, { readonly type: "thread.snooze" }>,
+  now: DateTime.Utc,
+) {
+  const projection = yield* loadCommandProjection(
+    projectionStore,
+    command,
+    ["runs", "runtimeRequests"],
+    { turnItemTypes: [] },
+  );
+  const parsedSnoozedUntil = DateTime.make(command.snoozedUntil);
+  if (
+    Option.isNone(parsedSnoozedUntil) ||
+    DateTime.toEpochMillis(parsedSnoozedUntil.value) <= DateTime.toEpochMillis(now)
   ) {
-    const projection = yield* loadCommandProjection(
-      projectionStore,
+    return yield* rejectDispatch(
       command,
-      ["runs", "runtimeRequests"],
-      { turnItemTypes: [] },
+      `Thread ${command.threadId} snooze wake time ${command.snoozedUntil} is not in the future.`,
     );
-    const parsedSnoozedUntil = DateTime.make(command.snoozedUntil);
-    if (
-      Option.isNone(parsedSnoozedUntil) ||
-      DateTime.toEpochMillis(parsedSnoozedUntil.value) <= DateTime.toEpochMillis(now)
-    ) {
-      return yield* rejectDispatch(
-        command,
-        `Thread ${command.threadId} snooze wake time ${command.snoozedUntil} is not in the future.`,
-      );
-    }
-    if (
-      projection.runtimeRequests.some(
-        (request) => request.status === "pending" && request.kind !== "user_input",
+  }
+  if (
+    projection.runtimeRequests.some(
+      (request) => request.status === "pending" && request.kind !== "user_input",
+    )
+  ) {
+    return yield* rejectDispatch(
+      command,
+      `Thread ${command.threadId} has a pending approval and cannot be snoozed.`,
+    );
+  }
+  const queuedRuns = projection.runs.filter((run) => run.status === "queued");
+  const queuedMessages =
+    queuedRuns.length === 0
+      ? []
+      : (yield* loadCommandProjection(projectionStore, command, ["messages"], {
+          messageIds: queuedRuns.map((run) => run.userMessageId),
+        })).messages;
+  const automaticMessageIds = new Set(
+    queuedMessages
+      .filter(
+        (message) =>
+          message.notification !== undefined || message.delegatedCompletion !== undefined,
       )
-    ) {
-      return yield* rejectDispatch(
-        command,
-        `Thread ${command.threadId} has a pending approval and cannot be snoozed.`,
-      );
-    }
-    const queuedRuns = projection.runs.filter((run) => run.status === "queued");
-    const queuedMessages =
-      queuedRuns.length === 0
-        ? []
-        : (yield* loadCommandProjection(projectionStore, command, ["messages"], {
-            messageIds: queuedRuns.map((run) => run.userMessageId),
-          })).messages;
-    const automaticMessageIds = new Set(
-      queuedMessages
-        .filter(
-          (message) =>
-            message.notification !== undefined || message.delegatedCompletion !== undefined,
-        )
-        .map((message) => message.id),
+      .map((message) => message.id),
+  );
+  const userRuns = queuedRuns.filter((run) => !automaticMessageIds.has(run.userMessageId));
+  // User work waiting behind a usage limit cannot start until the reset or the user acts.
+  const latest = latestExecutedRun(projection.runs);
+  const limitRecords =
+    userRuns.length === 0 || latest?.status !== "failed"
+      ? null
+      : yield* loadCommandProjection(projectionStore, command, ["turnItems", "providerSessions"], {
+          turnItemTypes: ["error"],
+          turnItemRunIds: [latest.id],
+        });
+  const heldBehindLimit =
+    limitRecords !== null &&
+    userRuns.every((run) =>
+      usageLimitHoldsQueue({ ...limitRecords, runs: projection.runs }, run.providerInstanceId),
     );
-    const userRuns = queuedRuns.filter((run) => !automaticMessageIds.has(run.userMessageId));
-    // User work waiting behind a usage limit cannot start until the reset or the user acts.
-    const latest = latestExecutedRun(projection.runs);
-    const limitRecords =
-      userRuns.length === 0 || latest?.status !== "failed"
-        ? null
-        : yield* loadCommandProjection(
-            projectionStore,
-            command,
-            ["turnItems", "providerSessions"],
-            {
-              turnItemTypes: ["error"],
-              turnItemRunIds: [latest.id],
-            },
-          );
-    const heldBehindLimit =
-      limitRecords !== null &&
-      userRuns.every((run) =>
-        usageLimitHoldsQueue({ ...limitRecords, runs: projection.runs }, run.providerInstanceId),
-      );
-    if (userRuns.length > 0 && !heldBehindLimit) {
-      return yield* rejectDispatch(
-        command,
-        `Thread ${command.threadId} has a queued run and cannot be snoozed.`,
-      );
-    }
-    return parsedSnoozedUntil.value;
-  });
+  if (userRuns.length > 0 && !heldBehindLimit) {
+    return yield* rejectDispatch(
+      command,
+      `Thread ${command.threadId} has a queued run and cannot be snoozed.`,
+    );
+  }
+  return parsedSnoozedUntil.value;
+});
+
+export function makeThreadOrganizationCommands(deps: ThreadOrganizationCommandDeps) {
+  const { projectionStore, idAllocator, closePendingLinkRequests } = deps;
 
   const dispatchThreadAvailabilityMutation = Effect.fnUntraced(function* (
     command: ThreadAvailabilityMutationCommand,
@@ -480,7 +493,7 @@ export function makeThreadOrganizationCommands(deps: ThreadOrganizationCommandDe
     }
 
     if (command.type === "thread.settle") {
-      yield* validateAndPrepareSettle(command, events, effects);
+      yield* validateAndPrepareSettle(deps, command, events, effects);
     }
 
     // Settlement rejects active or blocked runs; serialized commands prevent starts racing detach.
@@ -511,7 +524,7 @@ export function makeThreadOrganizationCommands(deps: ThreadOrganizationCommandDe
       restoredUnsettledAt = parsed.value;
     }
     const snoozedUntil =
-      command.type === "thread.snooze" ? yield* validateThreadSnooze(command, now) : null;
+      command.type === "thread.snooze" ? yield* validateThreadSnooze(deps, command, now) : null;
 
     const updatedThread = applyOrganizationMutation(
       thread,

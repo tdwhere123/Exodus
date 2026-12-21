@@ -117,28 +117,13 @@ const latestRunRow = (sql: SqlClient.SqlClient, threadId: ThreadId) => sql`
   LIMIT 1
 `;
 
-export function makeCanonicalRecordQueries(deps: {
+type RecordDeps = {
   readonly sql: SqlClient.SqlClient;
   readonly sqlFragments: ProjectionSqlFragments;
-}) {
-  const { sql, sqlFragments } = deps;
-  const { settledSubagent, unsettledSubagentRowids, nodesOwningProviderThreads } = sqlFragments;
+};
+
+function makePromptQueries(sql: SqlClient.SqlClient) {
   const CONVERSATION_INDEX_EXCLUDED_TYPES = conversationIndexExcludedTypes(sql);
-
-  // An id filter reads by primary key. `+` keeps SQLite off the thread index, which walks
-  // every row of the thread to find the few ids.
-  const threadColumn = (ids: ReadonlyArray<unknown> | undefined, column = "thread_id") =>
-    sql.literal(ids === undefined ? column : `+${column}`);
-
-  const turnItemMatch = (threadId: ThreadId, filter: ProjectionRecordFilter | undefined) => sql`
-    ${threadColumn(filter?.turnItemNodeIds)} = ${threadId}
-      ${filter?.turnItemRequestIds === undefined ? sql`` : sql`AND json_extract(payload_json, '$.requestId') IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemRequestIds)}))`}
-      ${filter?.turnItemTypes === undefined ? sql`` : sql`AND type IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemTypes)}))`}
-      ${filter?.turnItemStatuses === undefined ? sql`` : sql`AND status IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemStatuses)}))`}
-      ${filter?.turnItemRunId === undefined ? sql`` : sql`AND run_id = ${filter.turnItemRunId}`}
-      ${filter?.turnItemNodeIds === undefined ? sql`` : sql`AND node_id IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemNodeIds)}))`}
-      ${filter?.turnItemRunIds === undefined ? sql`` : sql`AND (run_id IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemRunIds.filter((id): id is RunId => id !== null))})) OR (${filter.turnItemRunIds.includes(null) ? 1 : 0} = 1 AND run_id IS NULL))`}
-  `;
 
   /** The ids of the runs whose records a new message reads. Null when nothing was compacted. */
   const runIdsSinceLastCompaction = Effect.fn("ProjectionStore.runIdsSinceLastCompaction")(
@@ -238,6 +223,25 @@ export function makeCanonicalRecordQueries(deps: {
     );
   });
 
+  return { runIdsSinceLastCompaction, commandTurnItems };
+}
+
+function makeRecordFilters(sql: SqlClient.SqlClient) {
+  // An id filter reads by primary key. `+` keeps SQLite off the thread index, which walks
+  // every row of the thread to find the few ids.
+  const threadColumn = (ids: ReadonlyArray<unknown> | undefined, column = "thread_id") =>
+    sql.literal(ids === undefined ? column : `+${column}`);
+
+  const turnItemMatch = (threadId: ThreadId, filter: ProjectionRecordFilter | undefined) => sql`
+    ${threadColumn(filter?.turnItemNodeIds)} = ${threadId}
+      ${filter?.turnItemRequestIds === undefined ? sql`` : sql`AND json_extract(payload_json, '$.requestId') IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemRequestIds)}))`}
+      ${filter?.turnItemTypes === undefined ? sql`` : sql`AND type IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemTypes)}))`}
+      ${filter?.turnItemStatuses === undefined ? sql`` : sql`AND status IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemStatuses)}))`}
+      ${filter?.turnItemRunId === undefined ? sql`` : sql`AND run_id = ${filter.turnItemRunId}`}
+      ${filter?.turnItemNodeIds === undefined ? sql`` : sql`AND node_id IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemNodeIds)}))`}
+      ${filter?.turnItemRunIds === undefined ? sql`` : sql`AND (run_id IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemRunIds.filter((id): id is RunId => id !== null))})) OR (${filter.turnItemRunIds.includes(null) ? 1 : 0} = 1 AND run_id IS NULL))`}
+  `;
+
   const queryFilteredTurnItemRows = (
     threadId: ThreadId,
     fields: ReadonlyArray<ProjectionRecordField> | undefined,
@@ -274,30 +278,51 @@ export function makeCanonicalRecordQueries(deps: {
     `;
   };
 
-  const queryFilteredTableRows = (input: {
-    readonly threadId: ThreadId;
-    readonly fields: ReadonlyArray<ProjectionRecordField> | undefined;
-    readonly filter: ProjectionRecordFilter | undefined;
-    readonly recentRunIds: string | null;
-  }) => {
-    const { threadId, fields, filter, recentRunIds } = input;
-    const inRecentRuns = (column: string) =>
-      recentRunIds === null
-        ? sql``
-        : sql`AND ${sql.literal(column)} IN (SELECT value FROM json_each(${recentRunIds}))`;
-    // Without the hint SQLite reads every row of the thread to find the recent runs' rows.
-    const recentRunIndex = (index: string) =>
-      recentRunIds === null ? sql`` : sql`INDEXED BY ${sql.literal(index)}`;
+  return { threadColumn, queryFilteredTurnItemRows };
+}
 
-    return Effect.all([
-      (fields !== undefined && !fields.includes("runs")) ||
-      matchesNothing(filter?.runIds) ||
-      (matchesNothing(filter?.runStatuses) &&
-        filter?.includeLatestRun !== true &&
-        filter?.includeLatestExecutedRun !== true &&
-        filter?.latestRunLimit === undefined)
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+type FilteredInput = {
+  readonly threadId: ThreadId;
+  readonly fields: ReadonlyArray<ProjectionRecordField> | undefined;
+  readonly filter: ProjectionRecordFilter | undefined;
+  readonly recentRunIds: string | null;
+};
+
+function filteredContext(
+  { sql, sqlFragments }: RecordDeps,
+  threadColumn: ReturnType<typeof makeRecordFilters>["threadColumn"],
+  input: FilteredInput,
+) {
+  const { recentRunIds } = input;
+  const inRecentRuns = (column: string) =>
+    recentRunIds === null
+      ? sql``
+      : sql`AND ${sql.literal(column)} IN (SELECT value FROM json_each(${recentRunIds}))`;
+  // Without the hint SQLite reads every row of the thread to find the recent runs' rows.
+  const recentRunIndex = (index: string) =>
+    recentRunIds === null ? sql`` : sql`INDEXED BY ${sql.literal(index)}`;
+  return { ...input, sql, sqlFragments, threadColumn, inRecentRuns, recentRunIndex };
+}
+
+type FilteredContext = ReturnType<typeof filteredContext>;
+
+function filteredRunRows({
+  sql,
+  threadId,
+  fields,
+  filter,
+  threadColumn,
+  inRecentRuns,
+}: FilteredContext) {
+  return [
+    (fields !== undefined && !fields.includes("runs")) ||
+    matchesNothing(filter?.runIds) ||
+    (matchesNothing(filter?.runStatuses) &&
+      filter?.includeLatestRun !== true &&
+      filter?.includeLatestExecutedRun !== true &&
+      filter?.latestRunLimit === undefined)
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json
             FROM exodus_runs
             WHERE ${threadColumn(
@@ -358,9 +383,9 @@ export function makeCanonicalRecordQueries(deps: {
                     ORDER BY ordinal ASC`
               }
           `,
-      (fields !== undefined && !fields.includes("attempts")) || matchesNothing(filter?.attemptIds)
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+    (fields !== undefined && !fields.includes("attempts")) || matchesNothing(filter?.attemptIds)
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json
             FROM exodus_run_attempts
             WHERE ${threadColumn(filter?.attemptIds)} = ${threadId}
@@ -368,9 +393,23 @@ export function makeCanonicalRecordQueries(deps: {
               ${inRecentRuns("run_id")}
             ORDER BY run_id ASC, attempt_ordinal ASC
           `,
-      (fields !== undefined && !fields.includes("nodes")) || matchesNothing(filter?.nodeIds)
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+  ] as const;
+}
+
+function filteredNodeRows({
+  sql,
+  threadId,
+  fields,
+  filter,
+  threadColumn,
+  inRecentRuns,
+  recentRunIndex,
+  sqlFragments: { settledSubagent, unsettledSubagentRowids },
+}: FilteredContext) {
+  return [
+    (fields !== undefined && !fields.includes("nodes")) || matchesNothing(filter?.nodeIds)
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json
             FROM exodus_execution_nodes AS node
             WHERE ${
@@ -417,10 +456,10 @@ export function makeCanonicalRecordQueries(deps: {
               ${filter?.nodeIds === undefined ? sql`` : sql`AND node.node_id IN (SELECT value FROM json_each(${encodeIdList(filter.nodeIds)}))`}
             ORDER BY COALESCE(node.started_at, ''), node.node_id ASC
           `,
-      (fields !== undefined && !fields.includes("subagents")) ||
-      matchesNothing(filter?.subagentIds, filter?.subagentRunIds, filter?.subagentChildThreadIds)
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+    (fields !== undefined && !fields.includes("subagents")) ||
+    matchesNothing(filter?.subagentIds, filter?.subagentRunIds, filter?.subagentChildThreadIds)
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json
             FROM exodus_runtime_subagents AS subagent
             WHERE ${threadColumn(filter?.subagentIds ?? filter?.subagentChildThreadIds)} = ${threadId}
@@ -439,9 +478,20 @@ export function makeCanonicalRecordQueries(deps: {
               }
             ORDER BY COALESCE(started_at, ''), subagent_id ASC
           `,
-      fields !== undefined && !fields.includes("providerSessions")
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+  ] as const;
+}
+
+function filteredProviderBindingRows({
+  sql,
+  threadId,
+  fields,
+  filter,
+  sqlFragments: { unsettledSubagentRowids, nodesOwningProviderThreads },
+}: FilteredContext) {
+  return [
+    fields !== undefined && !fields.includes("providerSessions")
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT sessions.payload_json
             FROM exodus_runtime_sessions AS sessions
             INNER JOIN exodus_runtime_session_bindings AS bindings
@@ -449,10 +499,10 @@ export function makeCanonicalRecordQueries(deps: {
             WHERE bindings.thread_id = ${threadId}
             ORDER BY sessions.updated_at ASC, sessions.provider_session_id ASC
           `,
-      (fields !== undefined && !fields.includes("providerThreads")) ||
-      matchesNothing(filter?.providerThreadIds)
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+    (fields !== undefined && !fields.includes("providerThreads")) ||
+    matchesNothing(filter?.providerThreadIds)
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json
             FROM exodus_runtime_threads
             WHERE ${
@@ -502,14 +552,27 @@ export function makeCanonicalRecordQueries(deps: {
               ${filter?.providerThreadIds === undefined ? sql`` : sql`AND provider_thread_id IN (SELECT value FROM json_each(${encodeIdList(filter.providerThreadIds)}))`}
             ORDER BY COALESCE(first_run_ordinal, 0), provider_thread_id ASC
           `,
-      (fields !== undefined && !fields.includes("providerTurns")) ||
-      matchesNothing(
-        filter?.providerTurnIds,
-        filter?.providerTurnAttemptIds,
-        filter?.providerTurnThreadIds,
-      )
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+  ] as const;
+}
+
+function filteredProviderTurnRows({
+  sql,
+  threadId,
+  fields,
+  filter,
+  recentRunIds,
+  threadColumn,
+  inRecentRuns,
+}: FilteredContext) {
+  return [
+    (fields !== undefined && !fields.includes("providerTurns")) ||
+    matchesNothing(
+      filter?.providerTurnIds,
+      filter?.providerTurnAttemptIds,
+      filter?.providerTurnThreadIds,
+    )
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json
             FROM exodus_runtime_turns
             WHERE ${threadColumn(filter?.providerTurnIds ?? filter?.providerTurnAttemptIds)} = ${threadId}
@@ -534,20 +597,34 @@ export function makeCanonicalRecordQueries(deps: {
                   : sql`ORDER BY provider_thread_id ASC, ordinal ASC`
               }
           `,
-      (fields !== undefined && !fields.includes("runtimeRequests")) ||
-      matchesNothing(filter?.runtimeRequestStatuses)
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+    (fields !== undefined && !fields.includes("runtimeRequests")) ||
+    matchesNothing(filter?.runtimeRequestStatuses)
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json
             FROM exodus_runtime_interactions
             WHERE thread_id = ${threadId}
               ${filter?.runtimeRequestStatuses === undefined ? sql`` : sql`AND status IN (SELECT value FROM json_each(${encodeIdList(filter.runtimeRequestStatuses)}))`}
             ORDER BY created_at ASC, runtime_request_id ASC
           `,
-      (fields !== undefined && !fields.includes("messages")) ||
-      matchesNothing(filter?.messageIds, filter?.messageRoles, filter?.messageRunIds)
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+  ] as const;
+}
+
+function filteredConversationRows({
+  sql,
+  threadId,
+  fields,
+  filter,
+  recentRunIds,
+  threadColumn,
+  inRecentRuns,
+  recentRunIndex,
+}: FilteredContext) {
+  return [
+    (fields !== undefined && !fields.includes("messages")) ||
+    matchesNothing(filter?.messageIds, filter?.messageRoles, filter?.messageRunIds)
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json FROM exodus_messages
             ${recentRunIndex("exodus_messages_run_idx")}
             WHERE ${recentRunIds === null ? threadColumn(filter?.messageIds) : sql.literal("thread_id")} = ${threadId}
@@ -559,27 +636,27 @@ export function makeCanonicalRecordQueries(deps: {
               ${filter?.messageRunIds === undefined ? sql`` : sql`AND run_id IN (SELECT value FROM json_each(${encodeIdList(filter.messageRunIds)}))`}
             ORDER BY created_at ASC, message_id ASC
           `,
-      fields !== undefined && !fields.includes("checkpointScopes")
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+    fields !== undefined && !fields.includes("checkpointScopes")
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json
             FROM exodus_checkpoint_scopes
             WHERE thread_id = ${threadId}
             ORDER BY ordinal_within_parent ASC, scope_id ASC
           `,
-      fields !== undefined && !fields.includes("checkpoints")
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+    fields !== undefined && !fields.includes("checkpoints")
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json
             FROM exodus_checkpoints
             WHERE thread_id = ${threadId}
             ORDER BY scope_id ASC, ordinal_within_scope ASC
           `,
-      readContextHandoffRows(sql, threadId, fields, filter?.contextHandoffIds),
-      (fields !== undefined && !fields.includes("contextTransfers")) ||
-      matchesNothing(filter?.contextTransferStatuses)
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
+    readContextHandoffRows(sql, threadId, fields, filter?.contextHandoffIds),
+    (fields !== undefined && !fields.includes("contextTransfers")) ||
+    matchesNothing(filter?.contextTransferStatuses)
+      ? Effect.succeed([])
+      : sql<PayloadRow>`
             SELECT payload_json
             FROM exodus_handoff_evidence
             WHERE ${
@@ -599,12 +676,23 @@ export function makeCanonicalRecordQueries(deps: {
             }
             ORDER BY rowid ASC
           `,
+  ] as const;
+}
+
+export function makeCanonicalRecordQueries(deps: RecordDeps) {
+  const { threadColumn, queryFilteredTurnItemRows } = makeRecordFilters(deps.sql);
+  const queryFilteredTableRows = (input: FilteredInput) => {
+    const context = filteredContext(deps, threadColumn, input);
+    return Effect.all([
+      ...filteredRunRows(context),
+      ...filteredNodeRows(context),
+      ...filteredProviderBindingRows(context),
+      ...filteredProviderTurnRows(context),
+      ...filteredConversationRows(context),
     ]);
   };
-
   return {
-    runIdsSinceLastCompaction,
-    commandTurnItems,
+    ...makePromptQueries(deps.sql),
     queryFilteredTurnItemRows,
     queryFilteredTableRows,
   } as const;
