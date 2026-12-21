@@ -4,16 +4,20 @@ import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  AuthSessionId,
   BindingId,
   BotId,
   ConversationId,
   EnvironmentId,
   ObservationDeliveryId,
   ProjectId,
+  ProviderInstanceId,
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -21,6 +25,18 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import {
+  AuthAccessWriteScope,
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+} from "@exodus/contracts/access";
+import {
+  putInboundPeerWorkerGrant,
+  revokeInboundPeerWorkerGrant,
+  type InboundPeerWorkerProfile,
+} from "../../../src/access/project-grants/InboundPeerWorkerGrants.ts";
+import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
+import * as AuthSessions from "../../../src/access/session/store/AuthSessions.ts";
 import { layer as botHostGrantLayer } from "../../../src/access/project-grants/BotHostGrants.ts";
 import * as SourceAuthorization from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { PeerLinks } from "../../../src/host/connection/peer/PeerLinks.ts";
@@ -147,23 +163,63 @@ const remoteExecution = {
   allows: (id: string) => id === environmentId,
 };
 
+const receivingDatabase = (options: { readonly filename: string }) =>
+  AuthSessions.layer.pipe(Layer.provideMerge(NodeSqliteClient.layer(options)));
+
+const grantOwner = verifyHumanOperatePrincipal({
+  sessionId: "verified-receiver-owner",
+  subject: "owner",
+  scopes: [AuthAccessWriteScope, AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+})!;
+
+const receivingProfile: InboundPeerWorkerProfile = {
+  modelSelection: {
+    instanceId: ProviderInstanceId.make("pi-local"),
+    model: "local/scripted",
+    effort: "off",
+  },
+  workspaceStrategy: "project_root",
+  access: "auto-accept-edits",
+};
+
 const insertReceivingGrant = (input: {
   readonly sessionId: string;
-  readonly projectId: string | null;
-  readonly capabilities: string;
+  readonly projectId: string;
+  readonly delegatedAlias?: string;
+  readonly access?: InboundPeerWorkerProfile["access"];
 }) =>
   Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`
-      INSERT INTO exodus_bot_host_grants (
-        bot_id, environment_id, project_id, project_key, capability_ceiling_json, status,
-        revision, revoked_at, created_at, updated_at
-      ) VALUES (
-        ${botId}, ${input.sessionId}, ${input.projectId}, ${input.projectId ?? ""},
-        ${input.capabilities}, 'active', 1, NULL, ${t1}, ${t1}
-      )
-    `;
-  });
+    const auth = yield* AuthSessions.AuthSessionRepository;
+    const now = yield* DateTime.now;
+    const peerSessionId = AuthSessionId.make(input.sessionId);
+    yield* auth.createIfAbsent({
+      sessionId: peerSessionId,
+      subject: "mcp-client",
+      method: "bearer-access-token",
+      scopes: [],
+      client: {
+        label: "Receiver test peer",
+        ipAddress: null,
+        userAgent: null,
+        deviceType: "bot",
+        os: null,
+        browser: null,
+      },
+      issuedAt: now,
+      expiresAt: DateTime.addDuration(now, Duration.hours(1)),
+      peerLinkAttested: true,
+    });
+    return yield* putInboundPeerWorkerGrant(
+      {
+        peerSessionId,
+        delegatedAlias: input.delegatedAlias ?? botId,
+        projectId: ProjectId.make(input.projectId),
+        expectedRevision: null,
+        profile: { ...receivingProfile, access: input.access ?? receivingProfile.access },
+      },
+      grantOwner,
+    );
+  }).pipe(Effect.provide(AuthSessions.layer));
 
 const grantHost = (project: string | null) =>
   Effect.gen(function* () {
@@ -184,16 +240,6 @@ const seedReceivingProject = Effect.gen(function* () {
   yield* sql`PRAGMA foreign_keys = ON`;
   yield* runMigrations();
   yield* sql`
-    INSERT INTO exodus_bots (
-      bot_id, name, identity_color, lifecycle, is_main, version, created_at, updated_at
-    ) VALUES (${botId}, 'Remote', 'sage', 'active', 1, 1, ${t1}, ${t1})
-  `;
-  yield* sql`
-    INSERT INTO exodus_bot_project_grants (
-      bot_id, project_id, status, revision, created_at, updated_at
-    ) VALUES (${botId}, ${projectId}, 'active', 1, ${t1}, ${t1})
-  `;
-  yield* sql`
     INSERT INTO exodus_projects (
       project_id, title, workspace_root, scripts_json, created_at, updated_at
     ) VALUES (${projectId}, 'Remote', ${workspaceRoot}, '[]', ${t1}, ${t1})
@@ -205,7 +251,6 @@ const seedRemoteProject = Effect.gen(function* () {
   yield* insertReceivingGrant({
     sessionId: peerA.sessionId,
     projectId,
-    capabilities: '["read","dispatch"]',
   });
 });
 
@@ -598,7 +643,7 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
     const requestId = pending.value.request.requestId;
 
     const remoteFile = `/tmp/exodus-be13-remote-${process.pid}-place.sqlite`;
-    const remoteLayer = NodeSqliteClient.layer({ filename: remoteFile });
+    const remoteLayer = receivingDatabase({ filename: remoteFile });
     yield* seedRemoteProject.pipe(Effect.provide(remoteLayer));
     const receipts = new Map<string, ExecutorReceipt>();
     let acceptFailures = 1;
@@ -974,7 +1019,6 @@ it.live.each(["completed", "cancelled"] as const)(
           insertReceivingGrant({
             sessionId: session.sessionId,
             projectId,
-            capabilities: '["read","dispatch"]',
           }),
         ),
         Effect.provideService(SqlClient.SqlClient, receiver.sql),
@@ -1131,7 +1175,7 @@ it.live.each(["completed", "cancelled"] as const)(
 
 it.effect("reports running only after the executor accepts, and cancels only from a receipt", () =>
   Effect.gen(function* () {
-    const remoteLayer = NodeSqliteClient.layer({
+    const remoteLayer = receivingDatabase({
       filename: `/tmp/exodus-be13-remote-${process.pid}-handoff.sqlite`,
     });
     yield* seedRemoteProject.pipe(Effect.provide(remoteLayer));
@@ -1233,7 +1277,7 @@ it.effect("reports running only after the executor accepts, and cancels only fro
 
 it.effect("refuses a read-only peer and keeps paired hosts off each other's leases", () =>
   Effect.gen(function* () {
-    const remoteLayer = NodeSqliteClient.layer({
+    const remoteLayer = receivingDatabase({
       filename: `/tmp/exodus-be13-remote-${process.pid}-peers.sqlite`,
     });
     yield* seedRemoteProject.pipe(Effect.provide(remoteLayer));
@@ -1263,6 +1307,7 @@ it.effect("refuses a read-only peer and keeps paired hosts off each other's leas
       );
     const readOnly: RemotePeerCaller = { sessionId: "peer-readonly", access: "read-only" };
     const peerB: RemotePeerCaller = { sessionId: "peer-b", access: "full-access" };
+    yield* runRemote(insertReceivingGrant({ sessionId: peerB.sessionId, projectId }));
     const input = {
       receiptKey: "receipt-peer",
       delegatedBotId: botId,
@@ -1347,7 +1392,7 @@ it.effect("refuses a read-only peer and keeps paired hosts off each other's leas
 
 it.effect("rejects a paired peer that has no grant for that project", () =>
   Effect.gen(function* () {
-    const remoteLayer = NodeSqliteClient.layer({
+    const remoteLayer = receivingDatabase({
       filename: `/tmp/exodus-be13-remote-${process.pid}-ungranted.sqlite`,
     });
     yield* seedRemoteProject.pipe(Effect.provide(remoteLayer));
@@ -1369,16 +1414,19 @@ it.effect("rejects a paired peer that has no grant for that project", () =>
     yield* runRemote(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`DELETE FROM exodus_bot_host_grants`;
+        yield* sql`DELETE FROM inbound_peer_worker_grants`;
+        yield* sql`
+          INSERT INTO exodus_projects (
+            project_id, title, workspace_root, scripts_json, created_at, updated_at
+          ) VALUES ('other-project', 'Other', '/work/other-project', '[]', ${t1}, ${t1})
+        `;
         yield* insertReceivingGrant({
           sessionId: peerA.sessionId,
           projectId: "other-project",
-          capabilities: '["read","dispatch"]',
         });
         yield* insertReceivingGrant({
           sessionId: "peer-b",
           projectId,
-          capabilities: '["read","dispatch"]',
         });
       }),
     );
@@ -1397,7 +1445,7 @@ it.effect("rejects a paired peer that has no grant for that project", () =>
       insertReceivingGrant({
         sessionId: peerA.sessionId,
         projectId,
-        capabilities: '["read"]',
+        access: "read-only",
       }),
     );
     const readOnlyGrant = yield* runRemote(acceptRemoteWorkerLease(input, t1, peerA)).pipe(
@@ -1455,7 +1503,7 @@ it.effect("records an unavailable executor as a terminal failure and does not re
     yield* seed;
     yield* registerHost;
     yield* grantHost(projectId);
-    const remoteLayer = NodeSqliteClient.layer({
+    const remoteLayer = receivingDatabase({
       filename: `/tmp/exodus-be13-remote-${process.pid}-unwired.sqlite`,
     });
     yield* seedRemoteProject.pipe(Effect.provide(remoteLayer));
@@ -1537,7 +1585,7 @@ const makeAcceptDatabase = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-remote-claim-" });
   const filename = `${dir}/remote.sqlite`;
-  yield* seedRemoteProject.pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
+  yield* seedRemoteProject.pipe(Effect.provide(receivingDatabase({ filename })));
   return filename;
 });
 
@@ -1548,6 +1596,196 @@ const makeClaimExecutor = (
   read: (key) => Effect.succeed(runningReceipt(key)),
   stop: () => Effect.fail("unknown"),
 });
+
+it.effect.each(["alias", "project", "session", "legacy project", "legacy host-wide"] as const)(
+  "rejects acceptance for a mismatched inbound scope or a legacy grant (%s)",
+  (mismatch) =>
+    Effect.gen(function* () {
+      yield* seedRemoteProject;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        INSERT INTO exodus_projects (
+          project_id, title, workspace_root, scripts_json, created_at, updated_at
+        ) VALUES ('other-project', 'Other', '/work/other-project', '[]', ${t1}, ${t1})
+      `;
+      yield* insertReceivingGrant({
+        sessionId: "peer-b",
+        delegatedAlias: "different-alias",
+        projectId,
+      });
+      if (mismatch === "legacy project" || mismatch === "legacy host-wide") {
+        yield* sql`DELETE FROM inbound_peer_worker_grants`;
+        yield* sql`
+          INSERT INTO exodus_bots (
+            bot_id, name, identity_color, lifecycle, is_main, version, created_at, updated_at
+          ) VALUES (${botId}, 'Legacy', 'sage', 'active', 1, 1, ${t1}, ${t1})
+        `;
+        const legacyProject = mismatch === "legacy project" ? projectId : null;
+        yield* sql`
+          INSERT INTO exodus_bot_host_grants (
+            bot_id, environment_id, project_id, project_key, capability_ceiling_json, status,
+            revision, revoked_at, created_at, updated_at
+          ) VALUES (
+            ${botId}, ${peerA.sessionId}, ${legacyProject}, ${legacyProject ?? ""},
+            '["read","dispatch"]', 'active', 1, NULL, ${t1}, ${t1}
+          )
+        `;
+      }
+      const executor = makeClaimExecutor(() => Effect.die("unauthorized executor call"));
+      const result = yield* acceptRemoteWorkerLease(
+        {
+          ...claimInput,
+          delegatedBotId: mismatch === "alias" ? botId.toUpperCase() : botId,
+          projectId: mismatch === "project" ? "other-project" : projectId,
+        },
+        t1,
+        mismatch === "session" ? { ...peerA, sessionId: "peer-b" } : peerA,
+      ).pipe(Effect.provideService(RemoteWorkerExecutor, executor), Effect.result);
+      assert.equal(result._tag, "Failure");
+      if (result._tag === "Failure") assert.equal(result.failure, "denied");
+      const claims = yield* sql`SELECT receipt_key FROM remote_worker_accept_claims`;
+      const leases = yield* sql`SELECT receipt_key FROM exodus_remote_worker_leases`;
+      assert.deepEqual(claims, []);
+      assert.deepEqual(leases, []);
+    }).pipe(Effect.provide(receivingDatabase({ filename: ":memory:" }))),
+);
+
+it.effect.each(["read-only", "approval-required", "auto-accept-edits"] as const)(
+  "uses the live inbound profile for read and dispatch capabilities (%s)",
+  (access) =>
+    Effect.gen(function* () {
+      yield* seedRemoteProject;
+      const executor: RemoteWorkerExecutorShape = {
+        ...makeClaimExecutor((input) => Effect.succeed(runningReceipt(input.receiptKey))),
+        stop: (key) => Effect.succeed({ ...runningReceipt(key), phase: "cancelled" }),
+      };
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const bots = yield* sql`SELECT bot_id FROM exodus_bots`;
+        assert.deepEqual(bots, []);
+        const accepted = yield* acceptRemoteWorkerLease(claimInput, t1, peerA);
+        assert.equal(accepted.phase, "running");
+        yield* putInboundPeerWorkerGrant(
+          {
+            peerSessionId: AuthSessionId.make(peerA.sessionId),
+            delegatedAlias: botId,
+            projectId,
+            expectedRevision: 1,
+            profile: { ...receivingProfile, access },
+          },
+          grantOwner,
+        );
+        const reader = { ...peerA, access: "read-only" as const };
+        assert.equal(
+          (yield* readRemoteWorkerLease(claimInput.receiptKey, reader)).phase,
+          "running",
+        );
+        const inspected = yield* inspectRemoteWorkspace(
+          { kind: "git_status", projectId, path: null, port: null },
+          reader,
+        );
+        assert.equal(inspected.text, `workspace ${workspaceRoot}`);
+        const readOnlyStop = yield* stopRemoteWorkerLease(claimInput.receiptKey, t1, reader).pipe(
+          Effect.result,
+        );
+        assert.equal(readOnlyStop._tag, "Failure");
+        if (readOnlyStop._tag === "Failure") assert.equal(readOnlyStop.failure, "denied");
+        const replay = yield* acceptRemoteWorkerLease(claimInput, t1, peerA).pipe(Effect.result);
+        const stopped = yield* stopRemoteWorkerLease(claimInput.receiptKey, t1, peerA).pipe(
+          Effect.result,
+        );
+        if (access === "read-only") {
+          assert.equal(replay._tag, "Failure");
+          assert.equal(stopped._tag, "Failure");
+          if (replay._tag === "Failure") assert.equal(replay.failure, "denied");
+          if (stopped._tag === "Failure") assert.equal(stopped.failure, "denied");
+        } else {
+          assert.equal(replay._tag, "Success");
+          assert.equal(stopped._tag, "Success");
+          if (stopped._tag === "Success") assert.equal(stopped.success.phase, "cancelled");
+        }
+      }).pipe(Effect.provideService(RemoteWorkerExecutor, executor));
+    }).pipe(Effect.provide(receivingDatabase({ filename: ":memory:" }))),
+);
+
+it.effect.each(["grant", "session"] as const)(
+  "denies all receiver operations after revoking the owning %s",
+  (revoked) =>
+    Effect.gen(function* () {
+      yield* seedRemoteProject;
+      let executorCalls = 0;
+      const executor: RemoteWorkerExecutorShape = {
+        accept: (input) =>
+          Effect.sync(() => {
+            executorCalls += 1;
+            return runningReceipt(input.receiptKey);
+          }),
+        read: (key) =>
+          Effect.sync(() => {
+            executorCalls += 1;
+            return runningReceipt(key);
+          }),
+        stop: (key) =>
+          Effect.sync(() => {
+            executorCalls += 1;
+            return { ...runningReceipt(key), phase: "cancelled" as const };
+          }),
+      };
+      yield* Effect.gen(function* () {
+        yield* acceptRemoteWorkerLease(claimInput, t1, peerA);
+        const key = {
+          peerSessionId: AuthSessionId.make(peerA.sessionId),
+          delegatedAlias: botId,
+          projectId,
+        };
+        if (revoked === "grant") {
+          yield* revokeInboundPeerWorkerGrant({ ...key, expectedRevision: 1 }, grantOwner);
+        } else {
+          const auth = yield* AuthSessions.AuthSessionRepository;
+          yield* auth.revoke({ sessionId: key.peerSessionId, revokedAt: yield* DateTime.now });
+        }
+        const operations = [
+          acceptRemoteWorkerLease(claimInput, t1, peerA).pipe(Effect.asVoid),
+          acceptRemoteWorkerLease({ ...claimInput, receiptKey: "new-receipt" }, t1, peerA).pipe(
+            Effect.asVoid,
+          ),
+          readRemoteWorkerLease(claimInput.receiptKey, peerA).pipe(Effect.asVoid),
+          stopRemoteWorkerLease(claimInput.receiptKey, t1, peerA).pipe(Effect.asVoid),
+          inspectRemoteWorkspace(
+            { kind: "git_status", projectId, path: null, port: null },
+            peerA,
+          ).pipe(Effect.asVoid),
+        ];
+        for (const operation of operations) {
+          const result = yield* operation.pipe(Effect.result);
+          assert.equal(result._tag, "Failure");
+          if (result._tag === "Failure") assert.equal(result.failure, "denied");
+        }
+        assert.equal(executorCalls, 1);
+        if (revoked === "grant") {
+          yield* putInboundPeerWorkerGrant(
+            { ...key, expectedRevision: 2, profile: receivingProfile },
+            grantOwner,
+          );
+          assert.equal(
+            (yield* readRemoteWorkerLease(claimInput.receiptKey, peerA)).phase,
+            "running",
+          );
+          assert.equal((yield* acceptRemoteWorkerLease(claimInput, t1, peerA)).reused, true);
+          const inspection = yield* inspectRemoteWorkspace(
+            { kind: "git_status", projectId, path: null, port: null },
+            peerA,
+          );
+          assert.equal(inspection.text, `workspace ${workspaceRoot}`);
+          assert.equal(
+            (yield* stopRemoteWorkerLease(claimInput.receiptKey, t1, peerA)).phase,
+            "cancelled",
+          );
+          assert.equal(executorCalls, 3);
+        }
+      }).pipe(Effect.provideService(RemoteWorkerExecutor, executor));
+    }).pipe(Effect.provide(receivingDatabase({ filename: ":memory:" }))),
+);
 
 it.effect("an unwired receiver rejects without consuming the receipt key before readiness", () =>
   Effect.scoped(
@@ -1587,7 +1825,7 @@ it.effect("an unwired receiver rejects without consuming the receipt key before 
         assert.equal((yield* receive).phase, "running");
         assert.equal((yield* receive).reused, true);
         assert.equal(dispatches, 1);
-      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
+      }).pipe(Effect.provide(receivingDatabase({ filename })));
     }),
   ).pipe(Effect.provide(NodeServices.layer)),
 );
@@ -1596,8 +1834,8 @@ it.effect("fences concurrent accepts across SQLite connections and rejects chang
   Effect.scoped(
     Effect.gen(function* () {
       const filename = yield* makeAcceptDatabase;
-      const firstLayer = NodeSqliteClient.layer({ filename });
-      const secondLayer = NodeSqliteClient.layer({ filename });
+      const firstLayer = receivingDatabase({ filename });
+      const secondLayer = receivingDatabase({ filename });
       const started = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
       let calls = 0;
@@ -1628,7 +1866,6 @@ it.effect("fences concurrent accepts across SQLite connections and rejects chang
       yield* insertReceivingGrant({
         sessionId: "other-receiver",
         projectId,
-        capabilities: '["read","dispatch"]',
       }).pipe(Effect.provide(secondLayer));
       const other = { ...peerA, sessionId: "other-receiver" };
       const wrongPeer = yield* receive(claimInput, other).pipe(
@@ -1687,9 +1924,9 @@ it.effect("retains an unknown accept fence across an interrupted session and dat
         const first = yield* Effect.forkChild(receive);
         yield* Deferred.await(started);
         yield* Fiber.interrupt(first);
-      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
+      }).pipe(Effect.provide(receivingDatabase({ filename })));
 
-      const restarted = yield* receive.pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
+      const restarted = yield* receive.pipe(Effect.provide(receivingDatabase({ filename })));
       assert.equal(restarted.phase, "unknown");
       assert.equal(restarted.threadId, null);
       assert.equal(calls, 1);
@@ -1701,7 +1938,7 @@ it.effect("replays a fast terminal receipt after the executor is gone without ru
   Effect.scoped(
     Effect.gen(function* () {
       const filename = yield* makeAcceptDatabase;
-      const database = NodeSqliteClient.layer({ filename });
+      const database = receivingDatabase({ filename });
       const completed = {
         ...runningReceipt(claimInput.receiptKey),
         phase: "completed" as const,
@@ -1775,7 +2012,7 @@ it.effect("tracks a worktree receipt separately from its still-authorized projec
         );
       }).pipe(
         Effect.provideService(RemoteWorkerExecutor, executor),
-        Effect.provide(NodeSqliteClient.layer({ filename })),
+        Effect.provide(receivingDatabase({ filename })),
       );
     }),
   ).pipe(Effect.provide(NodeServices.layer)),
@@ -1805,24 +2042,25 @@ it.effect("a revoked and reissued grant cannot publish a delayed receipt to the 
         ),
       );
       const first = yield* Effect.forkChild(
-        receive.pipe(Effect.provide(NodeSqliteClient.layer({ filename })), Effect.result),
+        receive.pipe(Effect.provide(receivingDatabase({ filename })), Effect.result),
       );
       yield* Deferred.await(started);
-      const otherLayer = NodeSqliteClient.layer({ filename });
+      const otherLayer = receivingDatabase({ filename });
       yield* Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`
-          UPDATE exodus_bot_host_grants SET status = 'revoked', revoked_at = ${t1}, revision = 2
-          WHERE environment_id = ${peerA.sessionId}
-        `;
+        const grantKey = {
+          peerSessionId: AuthSessionId.make(peerA.sessionId),
+          delegatedAlias: claimInput.delegatedBotId,
+          projectId,
+        };
+        yield* revokeInboundPeerWorkerGrant({ ...grantKey, expectedRevision: 1 }, grantOwner);
         const hidden = yield* readRemoteWorkerLease(claimInput.receiptKey, peerA).pipe(
           Effect.result,
         );
         assert.equal(hidden._tag, "Failure");
-        yield* sql`
-          UPDATE exodus_bot_host_grants SET status = 'active', revoked_at = NULL, revision = 3
-          WHERE environment_id = ${peerA.sessionId}
-        `;
+        yield* putInboundPeerWorkerGrant(
+          { ...grantKey, expectedRevision: 2, profile: receivingProfile },
+          grantOwner,
+        );
       }).pipe(Effect.provide(otherLayer));
       yield* Deferred.succeed(release, undefined);
       const old = yield* Fiber.join(first);
@@ -1866,8 +2104,8 @@ it.effect("rejects nested acceptance before any effects; known refusal remains d
         const first = yield* receive;
         assert.equal(first._tag, "Failure");
         if (first._tag === "Failure") assert.equal(first.failure, "unavailable");
-      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
-      const later = yield* receive.pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
+      }).pipe(Effect.provide(receivingDatabase({ filename })));
+      const later = yield* receive.pipe(Effect.provide(receivingDatabase({ filename })));
       assert.equal(later._tag, "Failure");
       if (later._tag === "Failure") assert.equal(later.failure, "unavailable");
       assert.equal(calls, 1);

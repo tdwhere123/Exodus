@@ -1,4 +1,5 @@
 import type { AuthMcpClientAccess } from "@exodus/contracts/access";
+import type { AuthSessionId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   LOCAL_TARGET_ENVIRONMENT,
   type RemoteRunLocator,
@@ -13,6 +14,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { readLiveInboundPeerWorkerGrantInTx } from "../../access/project-grants/InboundPeerWorkerGrants.ts";
+import * as AuthSessions from "../../access/session/store/AuthSessions.ts";
 import { WorkspaceFileSystem } from "../../workspace/files/fs/WorkspaceFileSystem.ts";
 import {
   insertRemoteAcceptClaim,
@@ -65,6 +68,7 @@ export type RemoteLeaseView = typeof RemoteLeaseView.Type;
 
 export const RemoteWorkerAcceptInput = Schema.Struct({
   receiptKey: Schema.String,
+  /** Exact alias in the authenticated peer's namespace, never a receiver Bot identity. */
   delegatedBotId: Schema.String,
   workspaceStrategy: Schema.Literals(["project_root", "worktree", "isolated_scratch"]),
   projectId: Schema.NullOr(Schema.String),
@@ -227,11 +231,7 @@ const readLease = Effect.fn("RemoteWorkerLease.read")(function* (receiptKey: str
   return row;
 });
 
-/**
- * One host grant must name this paired session, the delegated bot, the project,
- * and the capability. Any active project grant is not that row. The lease owner
- * is stored only after this check and is not itself a grant.
- */
+/** The lease owner fences access, while the inbound grant remains the authority. */
 type LeaseCapability = "read" | "dispatch";
 
 const readPeerGrant = Effect.fn("RemoteWorkerLease.peerGrant")(function* (input: {
@@ -241,20 +241,22 @@ const readPeerGrant = Effect.fn("RemoteWorkerLease.peerGrant")(function* (input:
   readonly capability: LeaseCapability;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ readonly project_key: string; readonly revision: number }>`
-    SELECT project_key, revision FROM exodus_bot_host_grants
-    WHERE bot_id = ${input.delegatedBotId}
-      AND environment_id = ${input.peer.sessionId}
-      AND status = 'active'
-      AND (project_id = ${input.projectId} OR project_id IS NULL)
-      AND EXISTS (
-        SELECT 1 FROM json_each(capability_ceiling_json) AS capability
-        WHERE capability.value = ${input.capability}
-      )
-    ORDER BY project_id IS NULL
-    LIMIT 1
-  `;
-  return row;
+  return yield* sql.withTransaction(
+    readLiveInboundPeerWorkerGrantInTx(
+      {
+        peerSessionId: input.peer.sessionId as AuthSessionId,
+        delegatedAlias: input.delegatedBotId,
+        projectId: input.projectId as ProjectId,
+      },
+      input.capability,
+    ).pipe(
+      Effect.provide(AuthSessions.layer),
+      Effect.catchTags({
+        InboundPeerWorkerGrantError: () => Effect.fail("denied" as const),
+        SchemaError: () => Effect.fail("denied" as const),
+      }),
+    ),
+  );
 });
 
 const peerGrantAllows = (input: Parameters<typeof readPeerGrant>[0]) =>
@@ -348,7 +350,7 @@ const updateVerifiedReceipt = Effect.fn("RemoteWorkerLease.updateVerifiedReceipt
   receipt: ExecutorReceipt,
   peer: RemotePeerCaller,
   capability: LeaseCapability,
-  expectedGrant: { readonly project_key: string; readonly revision: number },
+  expectedGrant: { readonly grantId: string; readonly revision: number },
   now: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -359,7 +361,7 @@ const updateVerifiedReceipt = Effect.fn("RemoteWorkerLease.updateVerifiedReceipt
       if (
         authorized === undefined ||
         current === undefined ||
-        authorized.grant.project_key !== expectedGrant.project_key ||
+        authorized.grant.grantId !== expectedGrant.grantId ||
         authorized.grant.revision !== expectedGrant.revision ||
         !sameReceiptIdentity(current, receipt) ||
         current.project_id === null ||
@@ -488,7 +490,7 @@ export const acceptRemoteWorkerLease = Effect.fn("RemoteWorkerLease.accept")(fun
     const root = yield* projectWorkspaceRoot(scopedInput.projectId);
     if (
       currentGrant === undefined ||
-      currentGrant.project_key !== preparation.grant.project_key ||
+      currentGrant.grantId !== preparation.grant.grantId ||
       currentGrant.revision !== preparation.grant.revision ||
       root !== preparation.workspaceRoot
     )
