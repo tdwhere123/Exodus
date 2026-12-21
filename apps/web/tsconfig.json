@@ -44,6 +44,6 @@
     "../../scripts/lib/public-config.ts",
     "../../scripts/lib/tagged-source-version.ts",
     "../../scripts/lib/third-party-licenses.ts",
-    "../../scripts/lib/third-party-licenses/first-party-package-roots.ts"
+    "../../scripts/lib/third-party-licenses/*.ts"
   ]
 }
