@@ -260,6 +260,74 @@ const findUnreadableThreadIds = Effect.fn("ProjectionStore.getUnreadableThreadId
   Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
 );
 
+const loadRollbackDetails = Effect.fn("ProjectionStore.loadCheckpointRollbackDetails")(function* (
+  sql: SqlClient.SqlClient,
+  threadId: ThreadId,
+  providerThread: ExecutionProviderThread,
+  scope: ExecutionCheckpointScope,
+  targetOrdinal: number,
+) {
+  const [attemptRows, runRows, sessionRows, rolledBackAttempts, staleRows] = yield* Effect.all([
+    sql`SELECT attempt.attempt_id AS id, attempt.provider_turn_id AS "providerTurnId"
+            FROM exodus_run_attempts AS attempt
+            JOIN exodus_runs AS run
+              ON attempt.attempt_id = json_extract(run.payload_json, '$.activeAttemptId')
+            WHERE run.thread_id = ${threadId} AND run.ordinal = ${targetOrdinal}
+              AND run.status != 'rolled_back' AND attempt.thread_id = ${threadId}`,
+    sql<PayloadRow>`SELECT payload_json FROM exodus_runs
+            WHERE thread_id = ${threadId} AND ordinal > ${targetOrdinal}
+              AND status IN ('completed', 'interrupted', 'failed', 'cancelled')
+            ORDER BY ordinal ASC`,
+    sql<PayloadRow>`SELECT session.payload_json
+            FROM exodus_runtime_sessions AS session
+            JOIN exodus_runtime_session_bindings AS binding
+              ON binding.provider_session_id = session.provider_session_id
+            WHERE binding.thread_id = ${threadId}
+              AND session.provider_session_id = ${providerThread.providerSessionId}`,
+    sql<{ readonly id: RunAttemptId }>`SELECT attempt.attempt_id AS id
+            FROM exodus_run_attempts AS attempt
+            JOIN exodus_runs AS run ON run.run_id = attempt.run_id
+            WHERE run.thread_id = ${threadId} AND run.status = 'rolled_back'
+              AND attempt.thread_id = ${threadId}`,
+    sql<PayloadRow>`SELECT payload_json FROM exodus_checkpoints
+            WHERE thread_id = ${threadId} AND status = 'ready'
+              AND ((scope_id = ${scope.id} AND app_run_ordinal > ${targetOrdinal})
+                -- Repository checkpoints carry no app run ordinal; theirs is the run's ordinal.
+                OR (ordinal_within_scope > ${targetOrdinal} AND scope_id IN (
+                  SELECT scope_id FROM exodus_checkpoint_scopes
+                  WHERE thread_id = ${threadId} AND kind = 'manual')))
+            ORDER BY scope_id = ${scope.id} DESC, scope_id ASC, ordinal_within_scope ASC`,
+  ]);
+  const targetAttempt = (yield* decodeRollbackTargetAttempts(attemptRows))[0];
+  const runsToRollback = yield* decodeRows(decodeRunPayload, threadId)(runRows);
+  const [nodeRows, turnRows] = yield* Effect.all([
+    sql<PayloadRow>`SELECT payload_json FROM exodus_execution_nodes
+            WHERE thread_id = ${threadId} AND ${sql.in(
+              "node_id",
+              runsToRollback.map((run) => run.rootNodeId),
+            )}
+            ORDER BY node_id ASC`,
+    sql<PayloadRow>`SELECT payload_json FROM exodus_runtime_turns
+            WHERE thread_id = ${threadId} AND (
+              provider_thread_id = ${providerThread.id}
+              OR provider_turn_id = ${targetAttempt?.providerTurnId ?? null}
+              OR run_attempt_id = ${targetAttempt?.id ?? null})
+            ORDER BY provider_thread_id ASC, ordinal ASC`,
+  ]);
+  return {
+    targetAttempt,
+    runsToRollback,
+    providerSession:
+      sessionRows[0] === undefined
+        ? undefined
+        : yield* decodeProviderSessionPayload(sessionRows[0].payload_json),
+    rolledBackAttemptIds: rolledBackAttempts.map(({ id }) => id),
+    rootNodes: yield* decodeRows(decodeNodePayload, threadId)(nodeRows),
+    providerTurns: yield* decodeRows(decodeProviderTurnPayload, threadId)(turnRows),
+    staleCheckpoints: yield* decodeRows(decodeCheckpointPayload, threadId)(staleRows),
+  };
+});
+
 export function makeCheckpointQueries(deps: {
   readonly sql: SqlClient.SqlClient;
   readonly getThread: ReturnType<typeof makeControlQueries>["getThread"];
@@ -463,66 +531,9 @@ export function makeCheckpointQueries(deps: {
             return context;
 
           const targetOrdinal = checkpoint.appRunOrdinal ?? 0;
-          const [attemptRows, runRows, sessionRows, rolledBackAttempts, staleRows] =
-            yield* Effect.all([
-              sql`SELECT attempt.attempt_id AS id, attempt.provider_turn_id AS "providerTurnId"
-            FROM exodus_run_attempts AS attempt
-            JOIN exodus_runs AS run
-              ON attempt.attempt_id = json_extract(run.payload_json, '$.activeAttemptId')
-            WHERE run.thread_id = ${threadId} AND run.ordinal = ${targetOrdinal}
-              AND run.status != 'rolled_back' AND attempt.thread_id = ${threadId}`,
-              sql<PayloadRow>`SELECT payload_json FROM exodus_runs
-            WHERE thread_id = ${threadId} AND ordinal > ${targetOrdinal}
-              AND status IN ('completed', 'interrupted', 'failed', 'cancelled')
-            ORDER BY ordinal ASC`,
-              sql<PayloadRow>`SELECT session.payload_json
-            FROM exodus_runtime_sessions AS session
-            JOIN exodus_runtime_session_bindings AS binding
-              ON binding.provider_session_id = session.provider_session_id
-            WHERE binding.thread_id = ${threadId}
-              AND session.provider_session_id = ${providerThread.providerSessionId}`,
-              sql<{ readonly id: RunAttemptId }>`SELECT attempt.attempt_id AS id
-            FROM exodus_run_attempts AS attempt
-            JOIN exodus_runs AS run ON run.run_id = attempt.run_id
-            WHERE run.thread_id = ${threadId} AND run.status = 'rolled_back'
-              AND attempt.thread_id = ${threadId}`,
-              sql<PayloadRow>`SELECT payload_json FROM exodus_checkpoints
-            WHERE thread_id = ${threadId} AND status = 'ready'
-              AND ((scope_id = ${scope.id} AND app_run_ordinal > ${targetOrdinal})
-                -- Repository checkpoints carry no app run ordinal; theirs is the run's ordinal.
-                OR (ordinal_within_scope > ${targetOrdinal} AND scope_id IN (
-                  SELECT scope_id FROM exodus_checkpoint_scopes
-                  WHERE thread_id = ${threadId} AND kind = 'manual')))
-            ORDER BY scope_id = ${scope.id} DESC, scope_id ASC, ordinal_within_scope ASC`,
-            ]);
-          const targetAttempt = (yield* decodeRollbackTargetAttempts(attemptRows))[0];
-          const runsToRollback = yield* decodeRows(decodeRunPayload, threadId)(runRows);
-          const [nodeRows, turnRows] = yield* Effect.all([
-            sql<PayloadRow>`SELECT payload_json FROM exodus_execution_nodes
-            WHERE thread_id = ${threadId} AND ${sql.in(
-              "node_id",
-              runsToRollback.map((run) => run.rootNodeId),
-            )}
-            ORDER BY node_id ASC`,
-            sql<PayloadRow>`SELECT payload_json FROM exodus_runtime_turns
-            WHERE thread_id = ${threadId} AND (
-              provider_thread_id = ${providerThread.id}
-              OR provider_turn_id = ${targetAttempt?.providerTurnId ?? null}
-              OR run_attempt_id = ${targetAttempt?.id ?? null})
-            ORDER BY provider_thread_id ASC, ordinal ASC`,
-          ]);
           return {
             ...context,
-            targetAttempt,
-            runsToRollback,
-            providerSession:
-              sessionRows[0] === undefined
-                ? undefined
-                : yield* decodeProviderSessionPayload(sessionRows[0].payload_json),
-            rolledBackAttemptIds: rolledBackAttempts.map(({ id }) => id),
-            rootNodes: yield* decodeRows(decodeNodePayload, threadId)(nodeRows),
-            providerTurns: yield* decodeRows(decodeProviderTurnPayload, threadId)(turnRows),
-            staleCheckpoints: yield* decodeRows(decodeCheckpointPayload, threadId)(staleRows),
+            ...(yield* loadRollbackDetails(sql, threadId, providerThread, scope, targetOrdinal)),
           };
         }),
       )
