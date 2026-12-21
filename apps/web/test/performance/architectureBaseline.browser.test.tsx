@@ -13,7 +13,8 @@ import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";
 import { GTProvider, initializeGT } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { Profiler } from "react";
+import { cdp, page } from "vite-plus/test/browser";
 
 const mocked = vi.hoisted(() => ({
   mountedThreadKeys: new Set<string>(),
@@ -231,10 +232,27 @@ async function prepareBenchmarkEnv() {
 }
 
 function renderDesktopShell(store: ReturnType<typeof createSpaceStore>) {
+  const shell = (
+    <ExodusShell store={store} activeConversationId={atomStore.ds.primaryConversationId} />
+  );
   return render(
     <AppAtomRegistryProvider>
       <GTProvider locale="zh" translations={{ zh: {} }}>
-        <ExodusShell store={store} activeConversationId={atomStore.ds.primaryConversationId} />
+        {import.meta.env.VITE_EXODUS_BENCH_PROFILE === "1" ? (
+          <Profiler
+            id="ExodusShell"
+            onRender={(_id, _phase, actualDuration) => {
+              const durations = ((
+                globalThis as typeof globalThis & { __benchCommitDurations?: number[] }
+              ).__benchCommitDurations ??= []);
+              durations.push(actualDuration);
+            }}
+          >
+            {shell}
+          </Profiler>
+        ) : (
+          shell
+        )}
       </GTProvider>
     </AppAtomRegistryProvider>,
     { container: fullDesktopContainer() },
@@ -785,6 +803,8 @@ describe("Frontend clean-architecture performance baseline", () => {
       ];
 
       const navigation = import.meta.env.VITE_EXODUS_BENCH === "navigation-markdown";
+      const profiling = navigation && import.meta.env.VITE_EXODUS_BENCH_PROFILE === "1";
+      const profileFrames = new Map<string, number>();
       const switchSamples: {
         kind: string;
         syncMs: number;
@@ -799,15 +819,58 @@ describe("Frontend clean-architecture performance baseline", () => {
           const nextKey = activityTargets[(i + 1) % activityTargets.length] ?? null;
           const firstWalker = walkers?.mock.calls.length ?? 0;
           const switchAndWaitForFrame = async () => {
-            switchSyncDurations.push(
-              await measureAsyncStepMs(() =>
-                act(() => {
-                  if (i === 11) spaceStore.switchSpace(secondSpace.id);
-                  else if (i === 12) spaceStore.switchSpace("default");
-                  else spaceStore.activateView("activity", nextKey);
-                }),
-              ),
-            );
+            const captureProfile = profiling && (i === 0 || i === 11 || i === 12);
+            if (captureProfile) {
+              const session = cdp();
+              await session.send("Profiler.enable");
+              await session.send("Profiler.setSamplingInterval", { interval: 1000 });
+              await session.send("Profiler.start");
+              switchSyncDurations.push(
+                await measureAsyncStepMs(() =>
+                  act(() => {
+                    if (i === 11) spaceStore.switchSpace(secondSpace.id);
+                    else if (i === 12) spaceStore.switchSpace("default");
+                    else spaceStore.activateView("activity", nextKey);
+                  }),
+                ),
+              );
+              const { profile } = await session.send("Profiler.stop");
+              const sampleCounts = new Map<number, number>();
+              const parentById = new Map<number, number>();
+              const frameById = new Map(profile.nodes.map((node) => [node.id, node.callFrame]));
+              for (const node of profile.nodes)
+                for (const childId of node.children ?? []) parentById.set(childId, node.id);
+              for (const id of profile.samples ?? [])
+                sampleCounts.set(id, (sampleCounts.get(id) ?? 0) + 1);
+              for (const [id, count] of sampleCounts) {
+                const stack: string[] = [];
+                for (
+                  let nodeId: number | undefined = id;
+                  nodeId !== undefined && stack.length < 6;
+                ) {
+                  const frame = frameById.get(nodeId);
+                  if (frame !== undefined) {
+                    stack.push(
+                      `${frame.functionName || "(anonymous)"} ${frame.url}:${frame.lineNumber + 1}:${frame.columnNumber + 1}`,
+                    );
+                  }
+                  nodeId = parentById.get(nodeId);
+                }
+                const key = stack.join(" <- ");
+                if (key) profileFrames.set(key, (profileFrames.get(key) ?? 0) + count);
+              }
+              await session.send("Profiler.disable");
+            } else {
+              switchSyncDurations.push(
+                await measureAsyncStepMs(() =>
+                  act(() => {
+                    if (i === 11) spaceStore.switchSpace(secondSpace.id);
+                    else if (i === 12) spaceStore.switchSpace("default");
+                    else spaceStore.activateView("activity", nextKey);
+                  }),
+                ),
+              );
+            }
             await nextAnimationFrame();
           };
           const toFrameMs = navigation ? await measureAsyncStepMs(switchAndWaitForFrame) : 0;
@@ -842,6 +905,20 @@ describe("Frontend clean-architecture performance baseline", () => {
               browser: navigator.userAgent,
               viewport: [innerWidth, innerHeight],
               switchSamples,
+              profile: profiling
+                ? {
+                    topFrames: [...profileFrames.entries()]
+                      .map(([location, samples]) => ({ location, samples }))
+                      .toSorted((a, b) => b.samples - a.samples)
+                      .slice(0, 30),
+                    commitDurationsMs:
+                      (
+                        globalThis as typeof globalThis & {
+                          __benchCommitDurations?: number[];
+                        }
+                      ).__benchCommitDurations ?? [],
+                  }
+                : undefined,
               longTaskMs:
                 typeof PerformanceObserver !== "undefined" &&
                 PerformanceObserver.supportedEntryTypes.includes("longtask")

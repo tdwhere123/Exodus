@@ -114,6 +114,8 @@ function privateEnv() {
     VITE_EXODUS_BENCH: web ? "navigation-markdown" : "rich-wire",
   };
   if (web) {
+    if (metric === "navigation" && process.env.EXODUS_BENCH_PROFILE === "1")
+      env.VITE_EXODUS_BENCH_PROFILE = "1";
     const assets =
       process.env.PLAYWRIGHT_BROWSERS_PATH ??
       NodePath.join(NodeOS.homedir(), ".cache/ms-playwright");
@@ -285,6 +287,7 @@ try {
     sample("longTasks", "ms", r.longTaskMs, {
       status: r.longTaskMs === null ? "NOT_VERIFIED" : "MEASURED",
     });
+    if (r.profile) sample("switchProfile", "samples", r.profile);
   } else {
     const r = parse(log, "[EXODUS_BENCH_STREAMING_MARKDOWN]");
     report.runtime.browser = r.browser;
