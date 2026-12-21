@@ -12,6 +12,24 @@ import type * as Path from "effect/Path";
 import type { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
 import type * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
 
+const isDescendantTask = (
+  candidate: ExecutionThreadShell,
+  threadId: ExecutionAppThread["id"],
+  threadsById: ReadonlyMap<ExecutionThreadShell["id"], ExecutionThreadShell>,
+) => {
+  const seen = new Set<string>();
+  let current: ExecutionThreadShell | undefined = candidate;
+  while (current !== undefined && !seen.has(current.id)) {
+    seen.add(current.id);
+    if (current.lineage.relationshipToParent !== "subagent") return false;
+    const parentId: ExecutionAppThread["id"] | null = current.lineage.parentThreadId;
+    if (parentId === null) return false;
+    if (parentId === threadId) return true;
+    current = threadsById.get(parentId);
+  }
+  return false;
+};
+
 const UNFINISHED_RUN_STATUSES = new Set(["queued", "preparing", "starting", "running", "waiting"]);
 
 export const SHARED_WORKSPACE_RESTORE_MESSAGE =
@@ -63,19 +81,6 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
         const shell = yield* projections.getShellSnapshot();
         const threads = [...shell.threads, ...shell.archivedThreads];
         const threadsById = new Map(threads.map((candidate) => [candidate.id, candidate]));
-        const isDescendantTask = (candidate: ExecutionThreadShell) => {
-          const seen = new Set<string>();
-          let current: ExecutionThreadShell | undefined = candidate;
-          while (current !== undefined && !seen.has(current.id)) {
-            seen.add(current.id);
-            if (current.lineage.relationshipToParent !== "subagent") return false;
-            const parentId: ExecutionAppThread["id"] | null = current.lineage.parentThreadId;
-            if (parentId === null) return false;
-            if (parentId === thread.id) return true;
-            current = threadsById.get(parentId);
-          }
-          return false;
-        };
         const checkedPaths = new Set<string>();
         for (const otherThread of threads) {
           if (otherThread.id === thread.id || otherThread.deletedAt !== null) continue;
@@ -100,7 +105,7 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
             otherThread.status === "completed" &&
             otherThread.activeRunId === null &&
             !isLiveSubagentShell(otherThread) &&
-            isDescendantTask(otherThread) &&
+            isDescendantTask(otherThread, thread.id, threadsById) &&
             !other.runs.some((run) => UNFINISHED_RUN_STATUSES.has(run.status)) &&
             otherThread.lineage.parentThreadId !== null &&
             otherThread.forkedFrom?.type === "node"
