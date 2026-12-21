@@ -5,7 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
-import { ownedWorkloadFailure } from "./bench-startup-options.mjs";
+import { ownedWorkloadFailure } from "../desktop-startup/bench-startup-options.mjs";
 import { labels, seedFour } from "./idle-workload.mjs";
 
 const instanceId = "pi-idle-fixture",
@@ -157,7 +157,7 @@ async function libraries(repo) {
       "packages/contracts/src/protocol/rpc/index.ts",
       "packages/contracts/src/host/index.ts",
       "apps/server/test/testkit/model/localModelEndpoint.ts",
-      "packages/shared/src/exodus/botModelReadiness.ts",
+      "packages/shared/src/bot/botModelReadiness.ts",
       "packages/shared/src/execution/executionBoundedSnapshot.ts",
     ].map((path) => import(src(path))),
   );

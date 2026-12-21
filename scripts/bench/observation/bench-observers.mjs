@@ -206,16 +206,16 @@ if (!process.argv[2]) {
       import("effect/sql/SqlClient"),
       import("@effect/platform-node/NodeServices"),
       import("@effect/platform-node/NodeCrypto"),
-      import("../../../../packages/observation-core/src/source.ts"),
-      import("../../../../apps/server/src/observation/truth/observationStore.ts"),
-      import("../../../../apps/server/src/observation/fact-sink/ObservationFactSinkLive.ts"),
-      import("../../../../apps/server/src/observation/feed/ObservationFeedLive.ts"),
-      import("../../../../apps/server/src/platform/sqlite/OrchestrationEventStore.ts"),
-      import("../../../../apps/server/src/platform/sqlite/Sqlite.ts"),
-      import("../../../../apps/server/src/workspace/files/observation/workspaceFileSource.ts"),
-      import("../../../../apps/server/src/workspace/files/observation/workspaceFileWatch.ts"),
+      import("../../../packages/observation-core/src/source.ts"),
+      import("../../../apps/server/src/observation/truth/observationStore.ts"),
+      import("../../../apps/server/src/observation/fact-sink/ObservationFactSinkLive.ts"),
+      import("../../../apps/server/src/observation/feed/ObservationFeedLive.ts"),
+      import("../../../apps/server/src/platform/sqlite/OrchestrationEventStore.ts"),
+      import("../../../apps/server/src/platform/sqlite/Sqlite.ts"),
+      import("../../../apps/server/src/workspace/files/observation/workspaceFileSource.ts"),
+      import("../../../apps/server/src/workspace/files/observation/workspaceFileWatch.ts"),
     ]);
-    await import("../../../../apps/server/src/composition/startup/migrations/Migrations.ts");
+    await import("../../../apps/server/src/composition/startup/migrations/Migrations.ts");
     const ledger = Layer.merge(Sink.layer, Feed.layer).pipe(
       Layer.provideMerge(Events.layer),
       Layer.provide(Source.layerFromDefinitions([File.workspaceFileSourceDefinition])),

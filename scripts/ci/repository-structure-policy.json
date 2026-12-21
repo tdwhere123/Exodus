@@ -1144,11 +1144,7 @@
       "^wave\\d+$",
       "^rollout-.*$"
     ],
-    "allowedDirectories": [
-      "packages/shared/src/exodus",
-      "packages/shared/test/exodus",
-      "scripts/exodus"
-    ]
+    "allowedDirectories": []
   },
   "retiredPaths": [
     "apps/marketing",
@@ -1858,12 +1854,7 @@
       "retirementGate": "Decompose release/dev scripts and enforce script sibling budgets"
     },
     "executionKernelReplacement": {
-      "scopes": [
-        "apps/server/src/**",
-        "apps/server/scripts/**",
-        "packages/shared/src/exodus",
-        "packages/shared/test/exodus"
-      ],
+      "scopes": ["apps/server/src/**", "apps/server/scripts/**"],
       "ownerCard": "K0-K9",
       "retirementGate": "Delete execution/engine, orchestration_* SQL, and the grandfathered exodus folders with K9"
     },

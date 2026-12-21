@@ -3,7 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
 import { verifyInstalledBenchmarkRenderer } from "./bench-installed-renderer.mjs";
-import { packagedHostContext } from "./idle-owned-host.mjs";
+import { packagedHostContext } from "../desktop-idle/idle-owned-host.mjs";
 import {
   atStage,
   machine,
@@ -21,7 +21,7 @@ import {
   requireOwnedHost,
   terminalFeed,
   waitForOriginalExit,
-} from "./idle-terminal-witness.mjs";
+} from "../desktop-idle/idle-terminal-witness.mjs";
 const { readFile, readdir } = NodeFSP;
 const path = NodePath;
 const { setTimeout: sleep } = NodeTimersPromises;
@@ -393,7 +393,7 @@ export async function memory(args, { withWorkload } = {}) {
           "Native workload requires the bounded Linux supervisor, packaged executable and workload specification",
         );
       args = { ...args, nativeWorkload: true };
-      withWorkload ??= (await import("./idle-main-session.mjs")).withMainHistories;
+      withWorkload ??= (await import("../desktop-idle/idle-main-session.mjs")).withMainHistories;
       if (typeof withWorkload !== "function") throw Error("Native workload fixture is unavailable");
     });
   }

@@ -35,7 +35,7 @@ export const startExtensionPublisher = Effect.fn("ExtensionPublisher.start")(fun
   };
   const build = NodePath.resolve(
     import.meta.dirname,
-    "../../../../scripts/exodus/extensions/build-sdk.mjs",
+    "../../../../scripts/extensions/build-sdk.mjs",
   );
   NodeChildProcess.execFileSync(NodeProcess.execPath, [build, "kit"], options);
   const sdk = "kit/exodus-sdk.mjs";

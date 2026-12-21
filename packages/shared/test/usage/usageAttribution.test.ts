@@ -11,7 +11,7 @@ import {
 import {
   aggregateAttributedUsage,
   type AttributedUsageEntry,
-} from "../../src/exodus/usageAttribution.ts";
+} from "../../src/usage/usageAttribution.ts";
 
 const botId = BotId.make("bot:usage");
 const providerInstanceId = ProviderInstanceId.make("pi-1");

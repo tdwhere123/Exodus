@@ -10,7 +10,7 @@ Environment="PATH=@NODE_BIN_DIR@:/usr/local/bin:/usr/bin:/bin"
 Environment="EXODUS_HOME=%h/.exodus"
 Environment="EXODUS_PORT=3783"
 Environment="EXODUS_HOST=127.0.0.1"
-ExecStart="@EXODUS_CHECKOUT@/scripts/exodus/start-exodus-wsl2.sh"
+ExecStart="@EXODUS_CHECKOUT@/scripts/host/start-exodus-wsl2.sh"
 Restart=on-failure
 
 [Install]

@@ -17,7 +17,7 @@ const source = (env) => {
       verify: env.EXODUS_BENCH_SOURCE_VERIFY,
     };
   }
-  const cwd = NodeURL.fileURLToPath(new URL("../../../../", import.meta.url));
+  const cwd = NodeURL.fileURLToPath(new URL("../../../", import.meta.url));
   const git = (args) =>
     NodeChildProcess.execFileSync("git", args, {
       cwd,

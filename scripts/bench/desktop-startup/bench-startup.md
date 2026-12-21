@@ -4,10 +4,10 @@ Build the server (and desktop when applicable) **from the pinned checkout** firs
 
 ```sh
 pnpm bench:test-startup
-node scripts/exodus/bench/desktop/bench-startup.mjs --repo . --mode server --runs 2 --source-sha 55cd7c2338dc5c1262577af35d12abca95f93ed5
-node scripts/exodus/bench/desktop/bench-startup.mjs --repo . --mode desktop --executable /path/to/Exodus --runs 2
-node scripts/exodus/bench/desktop/bench-idle-memory.mjs --repo . --mode server --idle-seconds 60 --runs 2
-node scripts/exodus/bench/desktop/bench-idle-memory.mjs --repo . --mode desktop --executable /path/to/Exodus --workload /path/to/isolated-journey.json --idle-seconds 60 --runs 2
+node scripts/bench/desktop-startup/bench-startup.mjs --repo . --mode server --runs 2 --source-sha 55cd7c2338dc5c1262577af35d12abca95f93ed5
+node scripts/bench/desktop-startup/bench-startup.mjs --repo . --mode desktop --executable /path/to/Exodus --runs 2
+node scripts/bench/desktop-startup/bench-idle-memory.mjs --repo . --mode server --idle-seconds 60 --runs 2
+node scripts/bench/desktop-startup/bench-idle-memory.mjs --repo . --mode desktop --executable /path/to/Exodus --workload /path/to/isolated-journey.json --idle-seconds 60 --runs 2
 ```
 
 For a local unpackaged Electron runtime add `--desktop-main /abs/path/to/apps/desktop/dist-electron/boot.cjs`. Use the actual product executable, not a launcher that exits and starts a detached copy. Server defaults to the built `apps/server/dist/bin.mjs serve --mode web --no-browser`. `--server-entry` is for instrumented local fixtures and must not be described as a measured release. `--timeout-ms` controls startup wait; `--selector` selects a single real, safe, actionable control for a nondefault product scenario.

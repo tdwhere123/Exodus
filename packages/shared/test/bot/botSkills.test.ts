@@ -11,7 +11,7 @@ import {
   readBotSkillCatalog,
   discoveredSkillsFromProviders,
   resolveBotSkills,
-} from "../../src/exodus/botSkills.ts";
+} from "../../src/bot/botSkills.ts";
 
 const provider = (skills: ServerProvider["skills"]): ServerProvider => ({
   instanceId: ProviderInstanceId.make("pi-1"),

@@ -3,8 +3,8 @@
 From a checkout with the server and web bundles built, run the launcher with the repository's pinned Node on `PATH`.
 
 ```sh
-scripts/exodus/start-exodus-wsl2.sh --dry-run
-scripts/exodus/start-exodus-wsl2.sh
+scripts/host/start-exodus-wsl2.sh --dry-run
+scripts/host/start-exodus-wsl2.sh
 ```
 
 Open the pairing URL printed by `serve`. The launcher defaults to `127.0.0.1:3783` and `~/.exodus`. Set `EXODUS_HOST`, `EXODUS_PORT`, or `EXODUS_HOME` to override those values. Port `3773` requires `--allow-nonstandard-port`. The launcher rejects data directories that resolve inside `~/.t3`, including through symlinks.
@@ -28,7 +28,7 @@ Stop a manually started server for the same home before enabling the service. If
 Run from a built checkout outside the protected state directories, with Linux `strace` installed at `/usr/bin/strace`.
 
 ```sh
-node scripts/exodus/verify-isolated-coexistence.ts
+node scripts/host/verify-isolated-coexistence.ts
 ```
 
 The verifier uses a fresh home under `/tmp`, a restricted child environment, synthetic T3 and Pi state, and two high loopback ports. It checks the environment descriptor, state database, ownership lock before and after `SIGTERM`, and runtime record cleanup. It compares the decoy trees and audits file syscalls for access to their contents, local environment files, or protected paths outside the fixture. The current server canonicalizes protected directory roots during startup. The verifier counts those metadata probes and rejects attempts to open or enumerate the decoys. It cleans up the temporary state and signals only its direct server child.

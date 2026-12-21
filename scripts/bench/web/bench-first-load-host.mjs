@@ -1,5 +1,5 @@
 // Hosted Linux recipe after a regular `(cd apps/web && vp build)`:
-// node scripts/exodus/bench/web/bench-first-load-host.mjs 5   # repeat in a second invocation
+// node scripts/bench/web/bench-first-load-host.mjs 5   # repeat in a second invocation
 // --fixture-check verifies the disposable Host/SQLite/pairing only, never first-load timings.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
@@ -14,9 +14,9 @@ import * as NodeReadline from "node:readline";
 import * as NodeSqlite from "node:sqlite";
 import { chromium } from "playwright-core";
 import { measureFirstLoad } from "./bench-first-load.mjs";
-import { profileDatabaseIncompatibility } from "../../../../apps/server/src/platform/sqlite/releaseDatabaseFormat.ts";
+import { profileDatabaseIncompatibility } from "../../../apps/server/src/platform/sqlite/releaseDatabaseFormat.ts";
 
-const root = NodeURL.fileURLToPath(new URL("../../../../", import.meta.url));
+const root = NodeURL.fileURLToPath(new URL("../../../", import.meta.url));
 const cli = NodePath.join(root, "apps/server/src/composition/startup/bin.ts");
 const fixtureCheck = process.argv[2] === "--fixture-check";
 const repetitions = Number(process.argv[2] ?? 5);

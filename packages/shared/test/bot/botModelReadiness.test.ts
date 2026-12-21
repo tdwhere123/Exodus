@@ -6,7 +6,7 @@ import {
   evaluateBotModelReadiness,
   resolveEffectiveEffort,
   selectionWithPersistableEffort,
-} from "../../src/exodus/botModelReadiness.ts";
+} from "../../src/bot/botModelReadiness.ts";
 
 const botId = BotId.make("bot:readiness");
 const instanceId = ProviderInstanceId.make("pi-1");

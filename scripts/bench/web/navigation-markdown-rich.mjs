@@ -1,6 +1,6 @@
-// Usage: node scripts/exodus/bench/web/navigation-markdown-rich.mjs navigation|streaming-markdown|rich-wire
+// Usage: node scripts/bench/web/navigation-markdown-rich.mjs navigation|streaming-markdown|rich-wire
 // Run from a frozen-lockfile install with Chromium (navigation/streaming-markdown) or pinned local Pi (rich-wire).
-import * as HostProcess from "../../../../packages/shared/src/host/process/HostProcess.ts";
+import * as HostProcess from "../../../packages/shared/src/host/process/HostProcess.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -10,7 +10,7 @@ import * as NodePath from "node:path";
 
 const platform = HostProcess.Platform.defaultValue();
 const arch = HostProcess.Architecture.defaultValue();
-const root = NodePath.resolve(import.meta.dirname, "../../../..");
+const root = NodePath.resolve(import.meta.dirname, "../../..");
 const metric = process.argv[2];
 const configurations = {
   navigation: [

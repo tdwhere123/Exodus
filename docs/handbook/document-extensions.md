@@ -7,7 +7,7 @@ relocatable directory. Give the complete directory to the author, including
 the licenses. The author needs Node alone and can work offline.
 
 ```bash
-node scripts/exodus/extensions/build-sdk.mjs /tmp/exodus-kit
+node scripts/extensions/build-sdk.mjs /tmp/exodus-kit
 ```
 
 From an empty directory outside the checkout, save these two files. The first

@@ -12,7 +12,7 @@ on:
       - "apps/web/**"
       - "packages/**"
       - "scripts/fixtures/desktop-launch/statev2.sqlite"
-      - "scripts/exodus/extensions/**"
+      - "scripts/extensions/**"
       - "pins.json"
       - "package.json"
       - "pnpm-lock.yaml"

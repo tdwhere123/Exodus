@@ -13,7 +13,7 @@ export async function startJourneyPublisher(repo, temp, withTimeout) {
     env: { HOME: cwd, TMPDIR: cwd, PATH: NodePath.dirname(process.execPath) },
     stdio: ["ignore", "pipe", "pipe"],
   };
-  const build = NodePath.join(repo, "scripts/exodus/extensions/build-sdk.mjs");
+  const build = NodePath.join(repo, "scripts/extensions/build-sdk.mjs");
   NodeChildProcess.execFileSync(process.execPath, [build, "kit"], options);
   const sdk = "kit/exodus-sdk.mjs";
   const run = (...args) => NodeChildProcess.execFileSync(process.execPath, [sdk, ...args], options);

@@ -27,7 +27,7 @@
         // These fixture scripts are injected into a browser page by path.
         "fixtures/*/*.js",
         // The standalone author CLI is bundled by file path with esbuild.
-        "exodus/extensions/exodus-sdk.mjs",
+        "extensions/exodus-sdk.mjs",
         "ci/knip-schemas.ts",
         "distribution/linux-after-pack.ts",
         "mobile/mobile-behavior/run.ts",

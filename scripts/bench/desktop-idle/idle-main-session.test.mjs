@@ -15,7 +15,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";
 import * as NodeChildProcess from "node:child_process";
-import { exercise, terminalPanelMissing } from "./bench-idle-memory.mjs";
+import { exercise, terminalPanelMissing } from "../desktop-startup/bench-idle-memory.mjs";
 import {
   committedBarrier,
   checkedOrigin,
@@ -137,8 +137,7 @@ test("resolve an import-only Pi from the server entry and check version and all 
 
 test("normal RPC stream waits for the exact new Main and its committed reply once, without dispatching", async () => {
   const repo =
-    process.env.EXODUS_BENCH_ROOT ??
-    NodeURL.fileURLToPath(new URL("../../../../", import.meta.url));
+    process.env.EXODUS_BENCH_ROOT ?? NodeURL.fileURLToPath(new URL("../../../", import.meta.url));
   const req = NodeModule.createRequire(NodePath.join(repo, "apps/server/package.json"));
   const [Effect, Stream, Option] = await Promise.all(
     ["effect/Effect", "effect/Stream", "effect/Option"].map(
@@ -250,14 +249,12 @@ it.effect("Main seed reports only the typed model-unavailable admission rejectio
 it.effect("readiness waits for the configured Pi model on the existing read-only stream", () =>
   Effect.gen(function* () {
     const repo =
-      process.env.EXODUS_BENCH_ROOT ??
-      NodeURL.fileURLToPath(new URL("../../../../", import.meta.url));
+      process.env.EXODUS_BENCH_ROOT ?? NodeURL.fileURLToPath(new URL("../../../", import.meta.url));
     const { evaluateBotModelReadiness } = yield* Effect.promise(
       () =>
         import(
-          NodeURL.pathToFileURL(
-            NodePath.join(repo, "packages/shared/src/exodus/botModelReadiness.ts"),
-          ).href
+          NodeURL.pathToFileURL(NodePath.join(repo, "packages/shared/src/bot/botModelReadiness.ts"))
+            .href
         ),
     );
     const selection = { instanceId: "fixture", model: "local/exact", effort: "off" };

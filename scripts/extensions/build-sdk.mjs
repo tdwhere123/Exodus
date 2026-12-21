@@ -5,7 +5,7 @@ import { build } from "esbuild";
 /** Produce a relocatable SDK. The interpreter and its validation code ship together. */
 export async function buildSdk(directory) {
   const output = NodePath.resolve(directory);
-  const core = NodePath.resolve(import.meta.dirname, "../../../packages/observation-core");
+  const core = NodePath.resolve(import.meta.dirname, "../../packages/observation-core");
   const dependencies = NodePath.resolve(core, "../../apps/server/node_modules");
   await NodeFSP.mkdir(output, { mode: 0o700 });
   await build({

@@ -10,7 +10,7 @@ import * as NodeURL from "node:url";
 import * as NodePerfHooks from "node:perf_hooks";
 
 const root = NodePath.resolve(
-  process.env.EXODUS_BENCH_ROOT ?? NodeURL.fileURLToPath(new URL("../../../../", import.meta.url)),
+  process.env.EXODUS_BENCH_ROOT ?? NodeURL.fileURLToPath(new URL("../../../", import.meta.url)),
 );
 const from = NodeModule.createRequire(NodePath.join(root, "apps/server/package.json"));
 const mod = (id) => import(NodeURL.pathToFileURL(from.resolve(id)).href);

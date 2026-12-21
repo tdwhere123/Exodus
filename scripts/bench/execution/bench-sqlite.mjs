@@ -11,7 +11,7 @@ import * as NodeWorkerThreads from "node:worker_threads";
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 const root = NodePath.resolve(
-  process.env.EXODUS_BENCH_ROOT ?? NodeURL.fileURLToPath(new URL("../../../../", import.meta.url)),
+  process.env.EXODUS_BENCH_ROOT ?? NodeURL.fileURLToPath(new URL("../../../", import.meta.url)),
 );
 const hostProcess = await import(
   NodeURL.pathToFileURL(NodePath.join(root, "packages/shared/src/host/process/HostProcess.ts")).href

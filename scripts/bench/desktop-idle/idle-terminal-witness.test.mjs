@@ -1,7 +1,11 @@
 import * as NodeAssert from "node:assert/strict";
 import * as NodeEvents from "node:events";
 import { test } from "vite-plus/test";
-import { atStage, noteTerminalExit, ownedWorkloadFailure } from "./bench-startup-options.mjs";
+import {
+  atStage,
+  noteTerminalExit,
+  ownedWorkloadFailure,
+} from "../desktop-startup/bench-startup-options.mjs";
 import {
   capturePair,
   confirmExit,
@@ -385,7 +389,9 @@ test("terminal exit stages distinguish the fenced snapshot, UI click and typed r
 test("native CLI rejects unsupervised or incomplete workload before attempting launch", async () => {
   const { spawnSync } = await import("node:child_process");
   const { fileURLToPath } = await import("node:url");
-  const recorder = fileURLToPath(new URL("./bench-idle-memory.mjs", import.meta.url));
+  const recorder = fileURLToPath(
+    new URL("../desktop-startup/bench-idle-memory.mjs", import.meta.url),
+  );
   for (const argv of [
     ["--mode", "server"],
     ["--mode", "desktop", "--workload", "does-not-exist", "--executable", "does-not-exist"],

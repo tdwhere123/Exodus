@@ -6,14 +6,14 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeModule from "node:module";
 import * as NodeWorkerThreads from "node:worker_threads";
 import * as Effect from "effect/Effect";
-import { runDocumentWorker } from "../../../apps/server/src/platform/process/documentWorker.ts";
-import { parseUniqueJson } from "../../../packages/observation-core/src/documentProgram.ts";
+import { runDocumentWorker } from "../../apps/server/src/platform/process/documentWorker.ts";
+import { parseUniqueJson } from "../../packages/observation-core/src/documentProgram.ts";
 import {
   DOCUMENT_PACKAGE_BYTES,
   buildDocumentPackage,
   parseDocumentPackage,
   trialDocumentPackage,
-} from "../../../packages/observation-core/src/documentPackage.ts";
+} from "../../packages/observation-core/src/documentPackage.ts";
 
 export { buildDocumentPackage, parseDocumentPackage, trialDocumentPackage };
 
