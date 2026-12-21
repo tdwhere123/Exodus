@@ -150,7 +150,6 @@ export function initialRunEvents(input: RunAdmission) {
   const message: ExecutionConversationMessage = {
     createdBy: command.createdBy,
     creationSource: command.creationSource,
-    ...(command.scheduledTaskId === undefined ? {} : { scheduledTaskId: command.scheduledTaskId }),
     ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
     ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
     ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),

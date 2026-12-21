@@ -4,7 +4,6 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProjectId,
-  ScheduledTaskId,
 } from "@exodus/contracts/protocol/identity";
 import type { ScheduledTask } from "../../legacy-ade/contracts";
 import {
@@ -213,7 +212,7 @@ it("rejects dedupe keys without valid request placeholders", () => {
 
 describe("scheduled task worktree base", () => {
   const rootTask = {
-    id: ScheduledTaskId.make("task"),
+    id: "task",
     title: "Review issues",
     prompt: "Review open issues",
     enabled: true,

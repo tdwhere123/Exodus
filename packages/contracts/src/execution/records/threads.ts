@@ -16,7 +16,6 @@ import {
   ProviderTurnId,
   RunId,
   RuntimeRequestId,
-  ScheduledTaskId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "../../protocol/identity/baseSchemas.ts";
@@ -232,7 +231,6 @@ export function withMessageSenderNote(
   message: {
     readonly createdBy: ExecutionActor;
     readonly creationSource: ExecutionCreationSource;
-    readonly scheduledTaskId?: ScheduledTaskId | undefined;
     readonly senderThreadId?: ThreadId | undefined;
     readonly linkedSender?: ExecutionLinkedSender | undefined;
   },
@@ -244,11 +242,9 @@ export function withMessageSenderNote(
       ? `[Exodus: the agent in Exodus thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.]`
       : agent && message.senderThreadId !== undefined
         ? `[Exodus: the agent in Exodus thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.]`
-        : message.scheduledTaskId !== undefined
-          ? `[Exodus: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
-          : agent && message.creationSource === "mcp"
-            ? "[Exodus: this message came through Exodus's tools, not from the user typing in this chat.]"
-            : undefined;
+        : agent && message.creationSource === "mcp"
+          ? "[Exodus: this message came through Exodus's tools, not from the user typing in this chat.]"
+          : undefined;
   if (note === undefined || hasLeadingProviderCommand(text)) return text;
   return text === "" ? note : `${note}\n\n${text}`;
 }
@@ -309,7 +305,6 @@ export const ExecutionConversationMessage = Schema.Struct({
   ),
   notification: Schema.optional(ExecutionNotification),
   ...ExecutionCreationFields,
-  scheduledTaskId: Schema.optional(ScheduledTaskId),
   /** A message that named no model; it runs on the thread's selection at start. */
   followsThreadSelection: Schema.optional(Schema.Literal(true)),
   senderThreadId: Schema.optional(ThreadId),

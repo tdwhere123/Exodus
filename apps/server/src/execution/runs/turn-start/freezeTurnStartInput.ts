@@ -5,7 +5,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { readExecutionSnapshot } from "../../binding/executionSnapshots.ts";
 import { executionDispatchSelection } from "../../binding/executionStart.ts";
 import * as ThreadForkService from "../../continuity/ThreadForkService.ts";
-import { isScheduledFreshRun } from "../../policy/messages/contextBoundary.ts";
 import { unsentManualContinuationSource } from "@exodus/shared/executionManualContinuation";
 import { pendingTurnHandoffs } from "../turnHandoffContext.ts";
 import { ProviderTurnStartError } from "./turnStartTypes.ts";
@@ -80,11 +79,7 @@ export const freezeTurnStartInput = Effect.fnUntraced(function* ({
       cause: `Run ${runId} is missing its execution projection state.`,
     });
   }
-  if (
-    carriedSideChatHandoffs.length > 0 &&
-    run.freshContext === true &&
-    !isScheduledFreshRun(run, projection.turnItems)
-  ) {
+  if (carriedSideChatHandoffs.length > 0 && run.freshContext === true) {
     const updatedAt = yield* DateTime.now;
     const retired = yield* eventSink.writeIfRunCurrent({
       threadId: run.threadId,

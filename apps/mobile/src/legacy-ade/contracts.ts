@@ -10,11 +10,11 @@ import {
   type CommandId,
   type IsoDateTime,
   type ProjectId,
-  type ScheduledTaskId,
   type ThreadId,
   TrimmedNonEmptyString,
 } from "@exodus/contracts/protocol/identity";
 
+export type ScheduledTaskId = string;
 type TrimmedNonEmpty = typeof TrimmedNonEmptyString.Type;
 import {
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,

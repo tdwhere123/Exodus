@@ -433,8 +433,8 @@ function makeInterruptedRunRecovery({
     );
   });
 
-  // A hold waits for a person to review what they queued. Nobody reviews messages from agents,
-  // the server or scheduled tasks, so a later completed run releases those unless it was stopped.
+  // A hold waits for a person to review what they queued. Nobody reviews messages from agents or
+  // the server, so a later completed run releases those unless it was stopped.
   const releaseUnattendedHolds = Effect.fn("Orchestrator.releaseUnattendedHolds")(function* (
     threadId: ThreadId,
     completedRunId: RunId,
@@ -494,9 +494,6 @@ export function makeQueuedRunRecovery(deps: RecoveryDeps) {
       dispatchMode: { type: "queue_after_active" },
       createdBy: message.createdBy,
       creationSource: message.creationSource,
-      ...(message.scheduledTaskId === undefined
-        ? {}
-        : { scheduledTaskId: message.scheduledTaskId }),
       ...(message.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
       ...(message.linkedSender === undefined ? {} : { linkedSender: message.linkedSender }),
     }).pipe(Effect.provideService(ReturnUnreadSteer, { runId: run.id, interruptCommandId }));

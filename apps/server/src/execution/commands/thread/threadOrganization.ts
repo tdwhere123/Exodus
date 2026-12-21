@@ -349,7 +349,6 @@ const validateAndPrepareSettle = Effect.fnUntraced(function* (
         (message) =>
           message.role === "user" &&
           (message.createdBy !== "user" ||
-            message.scheduledTaskId !== undefined ||
             message.notification !== undefined ||
             message.delegatedCompletion !== undefined),
       )

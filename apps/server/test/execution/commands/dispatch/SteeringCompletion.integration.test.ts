@@ -22,7 +22,6 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
-  ScheduledTaskId,
   ThreadId,
   PositiveInt,
 } from "@exodus/contracts/protocol/identity";
@@ -2022,60 +2021,6 @@ it.effect(
         );
       }).pipe(Effect.provide(layer));
     }),
-);
-
-it.effect("steers a promoted scheduled delivery with the thread's current selection", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const { started, steered, layer, startFirstTurn } = yield* nextTurnSelectionHarness(
-        "promote-scheduled-selection",
-      );
-      yield* Effect.gen(function* () {
-        const orchestrator = yield* InternalCommandWrites;
-        const projectionReads = yield* ProjectionStoreV2;
-        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        const threadId = yield* startFirstTurn;
-        // Scheduled deliveries without an explicit selection follow the thread's queued model.
-        yield* orchestrator({
-          type: "message.dispatch",
-          commandId: CommandId.make("scheduled"),
-          threadId,
-          messageId: MessageId.make("message:scheduled"),
-          scheduledTaskId: ScheduledTaskId.make("task:scheduled"),
-          text: "scheduled",
-          attachments: [],
-          dispatchMode: { type: "queue_after_active" },
-          createdBy: "user",
-          creationSource: "web",
-        });
-        const queuedRun = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
-          (run) => run.status === "queued",
-        )!;
-        assert.deepEqual(queuedRun.modelSelection, runSelection);
-        yield* orchestrator({
-          type: "thread.model-selection.set",
-          commandId: CommandId.make("select-composer"),
-          threadId,
-          modelSelection: composerSelection,
-        });
-        yield* orchestrator({
-          type: "queued-message.promote-to-steer",
-          expectedRevision: 0,
-          commandId: CommandId.make("promote"),
-          threadId,
-          queuedRunId: queuedRun.id,
-          targetRunId: started[0]!.runId,
-        });
-        yield* worker.drain();
-
-        const projection = yield* projectionReads.getThreadProjection(threadId);
-        assert.deepEqual(steered, [
-          '[Exodus: scheduled task "task:scheduled" sent this prompt, not the user typing in this chat.]\n\nscheduled',
-        ]);
-        assert.deepEqual(projection.thread.modelSelection, composerSelection);
-      }).pipe(Effect.provide(layer));
-    }),
-  ),
 );
 
 it.effect("keeps a queued message queued when promoted into a run that Stop reached", () =>

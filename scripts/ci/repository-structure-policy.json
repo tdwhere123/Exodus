@@ -1725,22 +1725,6 @@
       "scopes": ["apps/server/src/**", "apps/server/scripts/**"],
       "ownerCard": "K0-K9",
       "retirementGate": "Delete execution/engine, orchestration_* SQL, and the grandfathered exodus folders with K9"
-    },
-    "scheduledTaskContractBridges": {
-      "scopes": [
-        "apps/server/src/execution/effects/EffectExecutor.ts",
-        "apps/server/src/automation/delivery/observationRecovery.ts",
-        "apps/server/src/execution/threads/management/threadManagementTypes.ts",
-        "apps/server/src/execution/threads/threadLaunchContract.ts",
-        "packages/contracts/src/protocol/identity/baseSchemas.ts",
-        "packages/contracts/src/execution/commands/runCommands.ts",
-        "packages/contracts/src/execution/commands/threadCommands.ts",
-        "packages/contracts/src/execution/records/threads.ts",
-        "packages/contracts/src/execution/records/timeline.ts",
-        "packages/client-runtime/src/conversation/composer/userMessage.ts"
-      ],
-      "ownerCard": "B17",
-      "retirementGate": "Replace legacy ScheduledTask wire bridges with the canonical Automation contract"
     }
   }
 }

@@ -32,7 +32,6 @@ export {
   RunAttemptId,
   RunId,
   RuntimeRequestId,
-  ScheduledTaskId,
   SecretRef,
   ThreadId,
   TrimmedNonEmptyString,

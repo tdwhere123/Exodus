@@ -21,10 +21,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import {
-  contextBoundaryOrdinal,
-  isScheduledFreshRun,
-} from "../../policy/messages/contextBoundary.ts";
+import { contextBoundaryOrdinal } from "../../policy/messages/contextBoundary.ts";
 import type { ProjectionRecords } from "../../projection/ProjectionStore.ts";
 
 import { strictForkCutForTransfer } from "../../continuity/ThreadForkService.ts";
@@ -312,23 +309,16 @@ export function appendContextHandoffId(
   return handoffId === null ? handoffIds : Array.from(new Set([...handoffIds, handoffId]));
 }
 
-/** The provider thread a message continues: the active one, unless a fresh-session schedule run started it or it predates the latest fresh start. */
 export function conversationProviderThread(
-  projection: Pick<ExecutionThreadProjection, "thread" | "providerThreads" | "runs" | "turnItems">,
+  projection: Pick<ExecutionThreadProjection, "thread" | "providerThreads" | "runs">,
 ): ExecutionProviderThread | undefined {
-  const startedByScheduledFreshRun = (providerThread: ExecutionProviderThread) =>
-    projection.runs.some(
-      (run) =>
-        run.ordinal === providerThread.firstRunOrdinal &&
-        isScheduledFreshRun(run, projection.turnItems),
-    );
   const active = projection.providerThreads.find(
     (candidate) => candidate.id === projection.thread.activeProviderThreadId,
   );
   if (active === undefined) return active;
   const boundary = contextBoundaryOrdinal(projection);
   // A pre-clear session that is still alive (background work) can become active again on its updates.
-  if (!startedByScheduledFreshRun(active) && !providerThreadPredatesBoundary(active, boundary)) {
+  if (!providerThreadPredatesBoundary(active, boundary)) {
     return active;
   }
   return (
@@ -338,8 +328,7 @@ export function conversationProviderThread(
           candidate.appThreadId === projection.thread.id &&
           candidate.ownerNodeId === null &&
           candidate.lastRunOrdinal !== null &&
-          !providerThreadPredatesBoundary(candidate, boundary) &&
-          !startedByScheduledFreshRun(candidate),
+          !providerThreadPredatesBoundary(candidate, boundary),
       )
       .toSorted((left, right) => (right.lastRunOrdinal ?? 0) - (left.lastRunOrdinal ?? 0))[0] ??
     active
@@ -348,7 +337,7 @@ export function conversationProviderThread(
 
 /** Wakes and fresh starts act on the active session; a message continues the conversation. */
 export function dispatchProviderThread(
-  projection: Pick<ExecutionThreadProjection, "thread" | "providerThreads" | "runs" | "turnItems">,
+  projection: Pick<ExecutionThreadProjection, "thread" | "providerThreads" | "runs">,
   message: Pick<ExecutionConversationMessage, "notification" | "delegatedCompletion">,
   freshContext: boolean,
 ): ExecutionProviderThread | undefined {
@@ -373,7 +362,7 @@ export function providerThreadPredatesBoundary(
 }
 
 export function rootProviderThreadsForProvider(
-  projection: Pick<ExecutionThreadProjection, "providerThreads" | "thread" | "runs" | "turnItems">,
+  projection: Pick<ExecutionThreadProjection, "providerThreads" | "thread" | "runs">,
   providerInstanceId: ModelSelection["instanceId"],
 ): ReadonlyArray<ExecutionProviderThread> {
   const boundary = contextBoundaryOrdinal(projection);

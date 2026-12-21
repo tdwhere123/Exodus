@@ -13,7 +13,6 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
-  TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
   ExecutionAppThread,
@@ -24,7 +23,6 @@ import type {
   ExecutionRun,
   ExecutionRunAttempt,
   ExecutionThreadProjection,
-  ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
@@ -326,25 +324,13 @@ describe("commands/contextTransferState", () => {
       lastRunOrdinal: 2,
       providerSessionId: ProviderSessionId.make("session:1"),
     });
-    const ptScheduled = makeProviderThread("pt:sched", { firstRunOrdinal: 3, lastRunOrdinal: 3 });
 
     const freshRun = makeRun("run:2", 2, { freshContext: true });
-    const scheduledRun = makeRun("run:3", 3, {
-      freshContext: true,
-      userMessageId: MessageId.make("msg:sched"),
-    });
-    const scheduledTurnItem = {
-      id: TurnItemId.make("item:sched"),
-      type: "user_message",
-      messageId: scheduledRun.userMessageId,
-      scheduledTaskId: "sched:1",
-    } as unknown as ExecutionTurnItem;
-
     const projection = {
-      thread: { ...baseThread, activeProviderThreadId: ptScheduled.id },
-      providerThreads: [ptOld, ptFresh, ptScheduled],
-      runs: [makeRun("run:1", 1), freshRun, scheduledRun],
-      turnItems: [scheduledTurnItem],
+      thread: { ...baseThread, activeProviderThreadId: ptOld.id },
+      providerThreads: [ptOld, ptFresh],
+      runs: [makeRun("run:1", 1), freshRun],
+      turnItems: [],
     };
 
     assert.isTrue(providerThreadPredatesBoundary(ptOld, 2));
@@ -364,11 +350,11 @@ describe("commands/contextTransferState", () => {
         { notification: undefined, delegatedCompletion: undefined },
         true,
       )?.id,
-      ptScheduled.id,
+      ptOld.id,
     );
     assert.deepEqual(
       rootProviderThreadsForProvider(projection, instanceId).map((item) => item.id),
-      [ptScheduled.id, ptFresh.id],
+      [ptFresh.id],
     );
 
     const cancelledBeforeStart = makeRun("run:cancel-q", 4, {

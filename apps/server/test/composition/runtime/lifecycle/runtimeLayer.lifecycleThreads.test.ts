@@ -17,7 +17,6 @@ import {
   ProjectId,
   ProviderTurnId,
   RunId,
-  ScheduledTaskId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type { ExecutionRun, ExecutionShellSnapshot } from "@exodus/contracts/execution";
@@ -874,7 +873,7 @@ it.layer(layerTest)("ExecutionLayerLive lifecycle - thread commands and recovery
         modelSelection,
         dispatchMode: { type: "start_immediately" },
       });
-      const queueMessage = (id: string, sender: "notification" | "agent" | "scheduled" | "user") =>
+      const queueMessage = (id: string, sender: "notification" | "agent" | "user") =>
         orchestrator({
           type: "message.dispatch",
           ...(
@@ -893,11 +892,6 @@ it.layer(layerTest)("ExecutionLayerLive lifecycle - thread commands and recovery
                 creationSource: "mcp",
                 senderThreadId: ThreadId.make("settle-automatic-sender"),
               },
-              scheduled: {
-                createdBy: "user",
-                creationSource: "web",
-                scheduledTaskId: ScheduledTaskId.make("settle-automatic-schedule"),
-              },
               user: { createdBy: "user", creationSource: "web" },
             } as const
           )[sender],
@@ -911,7 +905,6 @@ it.layer(layerTest)("ExecutionLayerLive lifecycle - thread commands and recovery
         });
       yield* queueMessage("settle-automatic-notification", "notification");
       yield* queueMessage("settle-automatic-agent", "agent");
-      yield* queueMessage("settle-automatic-scheduled", "scheduled");
 
       const holdQueueAfterRestart = (commandId: string) =>
         Effect.gen(function* () {

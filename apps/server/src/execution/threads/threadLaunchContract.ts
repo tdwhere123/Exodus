@@ -5,7 +5,6 @@ import {
   type MessageId,
   type ProviderDriverKind,
   type RunId,
-  type ScheduledTaskId,
 } from "@exodus/contracts/protocol/identity";
 import type { ChatAttachment } from "@exodus/contracts/content";
 import type {
@@ -47,7 +46,6 @@ export type ThreadLaunchWorkspaceStrategy =
 
 export interface ThreadLaunchInitialMessage {
   readonly messageId?: MessageId;
-  readonly scheduledTaskId?: ScheduledTaskId;
   readonly senderThreadId?: ThreadId;
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;

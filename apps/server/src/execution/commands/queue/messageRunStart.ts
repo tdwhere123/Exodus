@@ -88,11 +88,7 @@ const admitRun = Effect.fnUntraced(function* (
     input;
   const { freshContext } = admitted;
   const emitEvent = emitCommandEvent(idAllocator, events, command);
-  // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
-  const supersedesForkTransfer = freshContext && command.scheduledTaskId === undefined;
-  const pendingForkTransfer = supersedesForkTransfer
-    ? undefined
-    : pendingForkTransferForThread(projection);
+  const pendingForkTransfer = freshContext ? undefined : pendingForkTransferForThread(projection);
   yield* refuseMultipleMergeBackSources(command, pendingMergeBackTransfers);
   const { pendingMergeBackTransfer, supersededMergeBackTransfers } =
     selectedMergeBackTransfers(pendingMergeBackTransfers);
@@ -117,17 +113,11 @@ const admitRun = Effect.fnUntraced(function* (
       },
     });
   }
-  if (
-    freshContext &&
-    (pendingForkTransfer !== undefined || pendingMergeBackTransfer !== undefined)
-  ) {
+  if (freshContext && pendingMergeBackTransfer !== undefined) {
     return yield* new OrchestratorDispatchError({
       commandId: command.commandId,
       commandType: command.type,
-      cause:
-        pendingMergeBackTransfer !== undefined
-          ? "Send a message without /clear to apply the merged context first."
-          : "A fresh session can't start while a fork or merge is still being applied.",
+      cause: "Send a message without /clear to apply the merged context first.",
     });
   }
   const identity = reserveRunIdentity(idAllocator, projection);
@@ -135,7 +125,6 @@ const admitRun = Effect.fnUntraced(function* (
     identity,
     now,
     emitEvent,
-    supersedesForkTransfer,
     pendingForkTransfer,
     pendingMergeBackTransfer,
     supersededMergeBackTransfers,
@@ -173,7 +162,6 @@ function makeSessionPreparation(dependencies: MessageRunDeps) {
         freshContext,
         delivery: "direct",
         followsCurrent: true,
-        scheduled: command.scheduledTaskId !== undefined,
       });
 
     const startInput = {
@@ -303,10 +291,10 @@ function initialMessageEvents(
 ) {
   const { command, projection, admitted, modelSelection, continuedTaskId, followsThreadSelection } =
     input;
-  const { identity, now, supersedesForkTransfer } = admission;
+  const { identity, now } = admission;
   const { runId } = identity;
   const { start, providerThreadId, checkpointScope, deferStart } = plan;
-  const superseded = supersedesForkTransfer ? pendingForkTransferForThread(projection) : undefined;
+  const superseded = admitted.freshContext ? pendingForkTransferForThread(projection) : undefined;
   const wake = wakeWorkStartedAt(projection, command);
   return initialRunEvents({
     identity,

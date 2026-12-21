@@ -298,11 +298,9 @@ function makePlanQueuedProvider({
     const targetAdapter = yield* mapStartError(providerAdapters.get(queuedRun.providerInstanceId));
     const followsCurrent = followsCurrentConversation(queuedMessage);
     const freshContext = queuedRun.freshContext === true;
-    // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
-    const supersededForkTransfer =
-      freshContext && queuedMessage.scheduledTaskId === undefined
-        ? pendingForkTransferForThread(projection)
-        : undefined;
+    const supersededForkTransfer = freshContext
+      ? pendingForkTransferForThread(projection)
+      : undefined;
     const activeProviderThread = dispatchProviderThread(projection, queuedMessage, freshContext);
     const contextBoundary = freshContext ? ordinal : contextBoundaryOrdinal(projection);
     // A run queued before a fresh run started is bound to the conversation that run left behind.
@@ -340,7 +338,6 @@ function makePlanQueuedProvider({
         freshContext,
         delivery: "queued",
         followsCurrent,
-        scheduled: queuedMessage.scheduledTaskId !== undefined,
       });
     if (blocked) return;
     const resumedProviderThread =

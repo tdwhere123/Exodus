@@ -230,9 +230,7 @@ const tryHandleSlashCommandBeforeStart = Effect.fnUntraced(function* ({
             records: providerMessage.context?.records ?? [],
           }),
           hasAttachments: false,
-          // A scheduled delivery keeps its task author's createdBy.
-          sentByPerson:
-            providerMessage.createdBy === "user" && providerMessage.scheduledTaskId === undefined,
+          sentByPerson: providerMessage.createdBy === "user",
         }),
       );
   if (!isEmptyCompaction && authResult?._tag !== "Failure" && !authResult?.success) {

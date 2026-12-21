@@ -101,7 +101,6 @@ const classifyPrompts = Effect.fnUntraced(function* ({
       .filter(
         (message) =>
           message.createdBy === "user" &&
-          message.scheduledTaskId === undefined &&
           message.notification === undefined &&
           message.delegatedCompletion === undefined,
       )
@@ -109,7 +108,7 @@ const classifyPrompts = Effect.fnUntraced(function* ({
   );
   // A saved user message the provider never accepted stays available through the held queue.
   const retryableRuns = unstartedRuns.filter((run) => retryableMessageIds.has(run.userMessageId));
-  // Nobody reviews a delegated, agent-sent or scheduled prompt, so it is sent again instead.
+  // Nobody reviews an agent-sent prompt, so it is sent again instead.
   const unattendedRuns = continueAfterRestart
     ? unstartedRuns.filter((run) =>
         queuedMessages.some(
@@ -118,7 +117,7 @@ const classifyPrompts = Effect.fnUntraced(function* ({
             !retryableMessageIds.has(message.id) &&
             message.notification === undefined &&
             message.delegatedCompletion === undefined &&
-            (message.scheduledTaskId !== undefined || message.creationSource === "mcp"),
+            message.creationSource === "mcp",
         ),
       )
     : [];

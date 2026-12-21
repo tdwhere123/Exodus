@@ -9,7 +9,6 @@ import type {
   ExecutionIdleCompaction,
   ExecutionUserMessageInputIntent,
 } from "@exodus/contracts/execution";
-import { ScheduledTaskId } from "@exodus/contracts/protocol/identity";
 import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
@@ -32,7 +31,7 @@ export const IDLE_COMPACTION_TITLES = {
 } satisfies Record<ExecutionIdleCompaction, string>;
 
 const LEGACY_AUTOMATION_PREFIX = /^\[Triggered by schedule task: [^\r\n]+\]\r?\n\r?\n/;
-const LEGACY_AUTOMATION_MESSAGE_ID = /^scheduled-task-message:(.+):\d+:(?:scheduled|manual)$/;
+const LEGACY_AUTOMATION_MESSAGE_ID = /^scheduled-task-message:.+:\d+:(?:scheduled|manual)$/;
 
 export function resolveUserMessageFileCards(message: {
   readonly text: string;
@@ -66,31 +65,21 @@ export function resolveUserMessagePresentation(message: {
   readonly text: string;
   readonly createdBy?: ExecutionActor;
   readonly creationSource?: ExecutionCreationSource;
-  readonly scheduledTaskId?: ScheduledTaskId | undefined;
 }): {
   readonly text: string;
   readonly attribution: "automation" | "agent" | "t3code" | null;
-  readonly scheduledTaskId: ScheduledTaskId | undefined;
 } {
   if (message.role !== "user") {
-    return { text: message.text, attribution: null, scheduledTaskId: undefined };
-  }
-  if (message.scheduledTaskId !== undefined) {
-    return {
-      text: message.text,
-      attribution: "automation",
-      scheduledTaskId: message.scheduledTaskId,
-    };
+    return { text: message.text, attribution: null };
   }
   const legacyPrefix = LEGACY_AUTOMATION_PREFIX.exec(message.text);
-  const legacyTaskId = legacyPrefix
-    ? LEGACY_AUTOMATION_MESSAGE_ID.exec(message.id ?? "")?.[1]
-    : undefined;
-  if (legacyPrefix !== null && (legacyTaskId !== undefined || message.createdBy === "agent")) {
+  if (
+    legacyPrefix !== null &&
+    (message.createdBy === "agent" || LEGACY_AUTOMATION_MESSAGE_ID.test(message.id ?? ""))
+  ) {
     return {
       text: message.text.slice(legacyPrefix[0].length),
       attribution: "automation",
-      scheduledTaskId: legacyTaskId === undefined ? undefined : ScheduledTaskId.make(legacyTaskId),
     };
   }
   return {
@@ -102,7 +91,6 @@ export function resolveUserMessagePresentation(message: {
         : message.creationSource === "server"
           ? "t3code"
           : "agent",
-    scheduledTaskId: undefined,
   };
 }
 

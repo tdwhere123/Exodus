@@ -20,7 +20,6 @@ export type SteeringMessageContent = Pick<
   | "context"
   | "createdBy"
   | "creationSource"
-  | "scheduledTaskId"
   | "senderThreadId"
   | "linkedSender"
   | "idleCompaction"
@@ -53,7 +52,6 @@ export function steeringMessageRecords(
       ? {}
       : { delegatedCompletion: input.delegatedCompletion }),
     ...(input.notification === undefined ? {} : { notification: input.notification }),
-    ...(input.scheduledTaskId === undefined ? {} : { scheduledTaskId: input.scheduledTaskId }),
     ...(input.senderThreadId === undefined ? {} : { senderThreadId: input.senderThreadId }),
     ...(input.linkedSender === undefined ? {} : { linkedSender: input.linkedSender }),
     ...(input.idleCompaction === undefined ? {} : { idleCompaction: input.idleCompaction }),
@@ -72,7 +70,6 @@ export function steeringMessageRecords(
   const turnItem: ExecutionTurnItem = {
     createdBy: input.createdBy,
     creationSource: input.creationSource,
-    ...(input.scheduledTaskId === undefined ? {} : { scheduledTaskId: input.scheduledTaskId }),
     ...(input.senderThreadId === undefined ? {} : { senderThreadId: input.senderThreadId }),
     ...(input.linkedSender === undefined ? {} : { linkedSender: input.linkedSender }),
     ...(input.idleCompaction === undefined ? {} : { idleCompaction: input.idleCompaction }),

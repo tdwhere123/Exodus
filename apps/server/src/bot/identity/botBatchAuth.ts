@@ -174,7 +174,6 @@ export const readEligibleBotBatchResultsInTx = Effect.fn("ExodusBotBatch.eligibl
       JOIN exodus_messages AS message ON message.message_id = source.native_id
         AND message.thread_id = binding.thread_id AND message.role = 'user' AND message.streaming = 0
         AND json_extract(message.payload_json, '$.createdBy') = 'user'
-        AND json_extract(message.payload_json, '$.scheduledTaskId') IS NULL
         AND json_extract(message.payload_json, '$.senderThreadId') IS NULL
         AND json_extract(message.payload_json, '$.linkedSender') IS NULL
       JOIN exodus_threads AS thread ON thread.thread_id = binding.thread_id

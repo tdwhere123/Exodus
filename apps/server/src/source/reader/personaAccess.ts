@@ -83,7 +83,6 @@ export const readAuthorizedHumanMessage = Effect.fn("ExodusSource.readAuthorized
       AND message.message_id = ${source.locator.messageId}
       AND message.role = 'user'
       AND json_extract(message.payload_json, '$.createdBy') = 'user'
-      AND json_extract(message.payload_json, '$.scheduledTaskId') IS NULL
       AND json_extract(message.payload_json, '$.senderThreadId') IS NULL
       AND json_extract(message.payload_json, '$.linkedSender') IS NULL
       AND thread.deleted_at IS NULL

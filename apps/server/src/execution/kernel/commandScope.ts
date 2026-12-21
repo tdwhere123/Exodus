@@ -57,8 +57,7 @@ export function metadataUpdateContinuation(
 export function mayStartSubagentFollowup(
   command: Extract<ExecutionCommand, { readonly type: "message.dispatch" }>,
 ): boolean {
-  if (command.scheduledTaskId !== undefined || command.restartContinuationOfRunId !== undefined)
-    return false;
+  if (command.restartContinuationOfRunId !== undefined) return false;
   if (isCompactionCommandMessage({ role: "user", ...command })) return false;
   if (command.notification !== undefined)
     return (

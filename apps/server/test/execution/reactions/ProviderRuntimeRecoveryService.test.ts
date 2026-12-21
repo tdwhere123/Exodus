@@ -543,7 +543,6 @@ it.effect.each([
   "starting",
   "starting-other-request",
   "starting-own-request",
-  "starting-scheduled",
   "starting-steered",
   "running",
   "running-delegated",
@@ -557,7 +556,7 @@ it.effect.each([
     : scenario.startsWith("running")
       ? "running"
       : scenario;
-  const resent = scenario === "starting-scheduled" || scenario === "running-delegated";
+  const resent = scenario === "running-delegated";
   const terminalized =
     status === "preparing" ||
     scenario === "starting-own-request" ||
@@ -688,7 +687,6 @@ it.effect.each([
                 : scenario === "running-resume"
                   ? { createdBy: "agent", creationSource: "server" }
                   : { createdBy: "user" }),
-              ...(scenario === "starting-scheduled" ? { scheduledTaskId: "scheduled-task" } : {}),
             },
           ]
         : [],

@@ -43,7 +43,6 @@ interface CompactToolOutput {
   threadId?: string;
   messageId?: string;
   taskId?: string;
-  scheduledTaskId?: string;
   viewId?: string;
   status?: "rolled_back";
   htmlRender?: HtmlRenderReference;
@@ -139,7 +138,7 @@ export function compactDynamicToolOutput(
       const requestId = boundedId(data.requestId);
       if (requestId !== undefined) output.requestId = requestId;
     }
-    for (const key of ["threadId", "messageId", "taskId", "scheduledTaskId"] as const) {
+    for (const key of ["threadId", "messageId", "taskId"] as const) {
       const id = boundedId(data[key]);
       if (id !== undefined) output[key] = id;
     }

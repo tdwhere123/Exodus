@@ -101,7 +101,6 @@ const readHumanTurn = Effect.fn("RoomInvitation.readHumanTurn")(function* (
       AND run.status IN ('starting', 'running', 'waiting')
       AND thread.interaction_mode = 'default' AND thread.deleted_at IS NULL AND thread.archived_at IS NULL
       AND native.role = 'user' AND json_extract(native.payload_json, '$.createdBy') = 'user'
-      AND json_extract(native.payload_json, '$.scheduledTaskId') IS NULL
       AND json_extract(native.payload_json, '$.linkedSender') IS NULL
       AND json_extract(native.payload_json, '$.senderThreadId') IS NULL
       AND delivery.status IN ('dispatching', 'native_accepted')

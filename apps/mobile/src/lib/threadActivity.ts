@@ -44,7 +44,6 @@ import {
   ThreadId,
   type MessageId,
   type RunAttemptId,
-  type ScheduledTaskId,
 } from "@exodus/contracts/protocol/identity";
 import {
   idleCompactionOf,
@@ -141,7 +140,6 @@ export interface ThreadFeedMessage {
   readonly inputIntent?: ExecutionUserMessageInputIntent;
   readonly createdBy?: ExecutionActor;
   readonly creationSource?: ExecutionCreationSource;
-  readonly scheduledTaskId?: ScheduledTaskId;
   readonly senderThreadId?: ThreadId;
   readonly linkedSender?: import("@exodus/contracts/execution").ExecutionLinkedSender;
   readonly idleCompaction?: import("@exodus/contracts/execution").ExecutionIdleCompaction;
@@ -2633,7 +2631,6 @@ export function buildThreadFeed(
                 inputIntent: item.inputIntent,
                 createdBy: item.createdBy,
                 creationSource: item.creationSource,
-                ...(item.scheduledTaskId ? { scheduledTaskId: item.scheduledTaskId } : {}),
                 ...(item.senderThreadId ? { senderThreadId: item.senderThreadId } : {}),
                 ...(item.linkedSender ? { linkedSender: item.linkedSender } : {}),
                 ...(item.idleCompaction ? { idleCompaction: item.idleCompaction } : {}),

@@ -71,8 +71,7 @@ export function pendingTurnHandoffs(projection: TurnStartProjection, run: Execut
       isPendingForRun(handoff),
   );
   // Carried forward until a provider turn accepts them, also after a provider switch. A fresh
-  // session starts without them, and an unscheduled fresh run retires them. A schedule's fresh
-  // run is a side conversation, so the thread's next turn still gets them.
+  // session retires them before starting.
   const carriedSideChatHandoffs = projection.contextHandoffs.filter(
     (handoff) =>
       isSideChatHandoff(handoff) &&

@@ -12,7 +12,6 @@ import {
   ProviderSessionId,
   ProviderThreadId,
   RunId,
-  ScheduledTaskId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type { ExecutionRun } from "@exodus/contracts/execution";
@@ -1482,15 +1481,15 @@ it.layer(layerTest)("ExecutionLayerLive lifecycle - run queue", (it) => {
     { ...modelSelection, model: "gpt-5.5", options: [{ id: "reasoningEffort", value: "high" }] },
     { instanceId: alternateInstanceId, model: "gpt-5.5" },
   ])(
-    "keeps a scheduled delivery's admitted selection after the picker changes: %j",
+    "keeps a queued user message's admitted model selection after the picker changes: %j",
     (newerSelection) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ProjectionStoreV2;
         const threadId = ThreadId.make(
-          `runtime-layer-queued-scheduled-selection-${newerSelection.instanceId}-${"options" in newerSelection}`,
+          `runtime-layer-queued-user-selection-${newerSelection.instanceId}-${"options" in newerSelection}`,
         );
-        const scheduledMessageId = MessageId.make(`${threadId}:scheduled`);
+        const queuedMessageId = MessageId.make(`${threadId}:user`);
         yield* orchestrator({
           type: "thread.create",
           commandId: CommandId.make(`${threadId}:create`),
@@ -1498,7 +1497,7 @@ it.layer(layerTest)("ExecutionLayerLive lifecycle - run queue", (it) => {
           projectId: ProjectId.make(`${threadId}:project`),
           createdBy: "user",
           creationSource: "web",
-          title: "Scheduled delivery selection",
+          title: "User delivery selection",
           modelSelection,
           runtimeMode: "full-access",
           interactionMode: "default",
@@ -1518,21 +1517,19 @@ it.layer(layerTest)("ExecutionLayerLive lifecycle - run queue", (it) => {
           creationSource: "web",
         });
         const active = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
-        // Scheduled deliveries without an explicit selection follow the thread's queued model.
         yield* orchestrator({
           type: "message.dispatch",
-          commandId: CommandId.make(`${threadId}:scheduled`),
+          commandId: CommandId.make(`${threadId}:user`),
           threadId,
-          messageId: scheduledMessageId,
-          scheduledTaskId: ScheduledTaskId.make(`${threadId}:task`),
-          text: "Scheduled prompt",
+          messageId: queuedMessageId,
+          text: "User prompt",
           attachments: [],
           dispatchMode: { type: "queue_after_active" },
           createdBy: "user",
           creationSource: "web",
         });
         const queued = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
-          (run) => run.userMessageId === scheduledMessageId,
+          (run) => run.userMessageId === queuedMessageId,
         )!;
         assert.equal(queued.status, "queued");
         assert.deepEqual(queued.modelSelection, modelSelection);
@@ -1559,7 +1556,7 @@ it.layer(layerTest)("ExecutionLayerLive lifecycle - run queue", (it) => {
         });
         yield* waitForQueuedRunStart(threadId, queued.id, afterSequence);
         const after = yield* projectionReads.getThreadProjection(threadId);
-        const delivered = after.runs.find((run) => run.userMessageId === scheduledMessageId)!;
+        const delivered = after.runs.find((run) => run.userMessageId === queuedMessageId)!;
         assert.equal(delivered.status, "starting");
         assert.deepEqual(delivered.modelSelection, queued.modelSelection);
         assert.equal(
@@ -1573,13 +1570,13 @@ it.layer(layerTest)("ExecutionLayerLive lifecycle - run queue", (it) => {
   );
 
   it.effect(
-    "starts a queued scheduled delivery that pinned a model on its pin after the thread moved",
+    "starts a queued user message with its explicitly pinned model after the thread changes provider",
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ProjectionStoreV2;
-        const threadId = ThreadId.make("runtime-layer-queued-scheduled-pinned-selection");
-        const scheduledMessageId = MessageId.make(`${threadId}:scheduled`);
+        const threadId = ThreadId.make("runtime-layer-queued-user-pinned-selection");
+        const queuedMessageId = MessageId.make(`${threadId}:user`);
         const pinnedSelection = { instanceId: modelSelection.instanceId, model: "gpt-5.5" };
         yield* orchestrator({
           type: "thread.create",
@@ -1588,7 +1585,7 @@ it.layer(layerTest)("ExecutionLayerLive lifecycle - run queue", (it) => {
           projectId: ProjectId.make(`${threadId}:project`),
           createdBy: "user",
           creationSource: "web",
-          title: "Pinned scheduled selection",
+          title: "Pinned user selection",
           modelSelection,
           runtimeMode: "full-access",
           interactionMode: "default",
@@ -1611,19 +1608,18 @@ it.layer(layerTest)("ExecutionLayerLive lifecycle - run queue", (it) => {
         // A task that pins a model names it on the delivery, as a fresh-thread launch seeds it.
         yield* orchestrator({
           type: "message.dispatch",
-          commandId: CommandId.make(`${threadId}:scheduled`),
+          commandId: CommandId.make(`${threadId}:user`),
           threadId,
-          messageId: scheduledMessageId,
-          scheduledTaskId: ScheduledTaskId.make(`${threadId}:task`),
+          messageId: queuedMessageId,
           modelSelection: pinnedSelection,
-          text: "Pinned scheduled prompt",
+          text: "Pinned user prompt",
           attachments: [],
           dispatchMode: { type: "queue_after_active" },
           createdBy: "user",
           creationSource: "web",
         });
         const queued = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
-          (run) => run.userMessageId === scheduledMessageId,
+          (run) => run.userMessageId === queuedMessageId,
         )!;
         assert.equal(queued.status, "queued");
         assert.deepEqual(queued.modelSelection, pinnedSelection);
@@ -1652,7 +1648,7 @@ it.layer(layerTest)("ExecutionLayerLive lifecycle - run queue", (it) => {
         });
         yield* waitForQueuedRunStart(threadId, queued.id, afterSequence);
         const after = yield* projectionReads.getThreadProjection(threadId);
-        const delivered = after.runs.find((run) => run.userMessageId === scheduledMessageId)!;
+        const delivered = after.runs.find((run) => run.userMessageId === queuedMessageId)!;
         assert.equal(delivered.status, "starting");
         // The pin wins: the run starts on the selection the delivery named, not the thread's later pick.
         assert.deepEqual(delivered.modelSelection, pinnedSelection);
@@ -1667,14 +1663,14 @@ it.layer(layerTest)("ExecutionLayerLive lifecycle - run queue", (it) => {
   );
 
   it.effect(
-    "starts a fresh scheduled delivery on a new provider thread after a provider switch",
+    "starts a queued fresh user message on the original provider instance after a provider switch",
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
         const projectionReads = yield* ProjectionStoreV2;
-        const threadId = ThreadId.make("runtime-layer-fresh-scheduled-provider-thread");
+        const threadId = ThreadId.make("runtime-layer-fresh-user-provider-thread");
         const switchedSelection = { instanceId: alternateInstanceId, model: "gpt-5.5" };
-        const scheduledMessageId = MessageId.make(`${threadId}:scheduled`);
+        const queuedMessageId = MessageId.make(`${threadId}:user`);
         yield* orchestrator({
           type: "thread.create",
           commandId: CommandId.make(`${threadId}:create`),
@@ -1682,7 +1678,7 @@ it.layer(layerTest)("ExecutionLayerLive lifecycle - run queue", (it) => {
           projectId: ProjectId.make(`${threadId}:project`),
           createdBy: "user",
           creationSource: "web",
-          title: "Fresh scheduled provider thread",
+          title: "Fresh user provider thread",
           modelSelection,
           runtimeMode: "full-access",
           interactionMode: "default",
@@ -1704,11 +1700,10 @@ it.layer(layerTest)("ExecutionLayerLive lifecycle - run queue", (it) => {
         const active = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
         yield* orchestrator({
           type: "message.dispatch",
-          commandId: CommandId.make(`${threadId}:scheduled`),
+          commandId: CommandId.make(`${threadId}:user`),
           threadId,
-          messageId: scheduledMessageId,
-          scheduledTaskId: ScheduledTaskId.make(`${threadId}:task`),
-          text: "Scheduled prompt",
+          messageId: queuedMessageId,
+          text: "User prompt",
           attachments: [],
           freshContext: true,
           dispatchMode: { type: "queue_after_active" },
@@ -1716,9 +1711,7 @@ it.layer(layerTest)("ExecutionLayerLive lifecycle - run queue", (it) => {
           creationSource: "web",
         });
         const queuedProjection = yield* projectionReads.getThreadProjection(threadId);
-        const queued = queuedProjection.runs.find(
-          (run) => run.userMessageId === scheduledMessageId,
-        )!;
+        const queued = queuedProjection.runs.find((run) => run.userMessageId === queuedMessageId)!;
         // The queue reserved an unused provider thread on the original instance.
         const reserved = queuedProjection.providerThreads.find(
           (providerThread) => providerThread.id === queued.providerThreadId,
@@ -1750,7 +1743,7 @@ it.layer(layerTest)("ExecutionLayerLive lifecycle - run queue", (it) => {
         yield* waitForQueuedRunStart(threadId, queued.id, afterSequence);
 
         const after = yield* projectionReads.getThreadProjection(threadId);
-        const delivered = after.runs.find((run) => run.userMessageId === scheduledMessageId)!;
+        const delivered = after.runs.find((run) => run.userMessageId === queuedMessageId)!;
         assert.equal(delivered.status, "starting");
         assert.isTrue(delivered.freshContext === true);
         assert.deepEqual(delivered.modelSelection, queued.modelSelection);

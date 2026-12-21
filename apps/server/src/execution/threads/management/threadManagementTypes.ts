@@ -41,7 +41,6 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
-  type ScheduledTaskId,
 } from "@exodus/contracts/protocol/identity";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -85,7 +84,6 @@ export interface ThreadManagementSendInput {
   readonly commandId: CommandId;
   readonly threadId: ThreadId;
   readonly messageId: MessageId;
-  readonly scheduledTaskId?: ScheduledTaskId;
   readonly senderThreadId?: ThreadId;
   readonly linkedSender?: ExecutionLinkedSender;
   readonly text: string;

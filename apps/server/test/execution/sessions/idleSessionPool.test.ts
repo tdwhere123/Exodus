@@ -113,10 +113,6 @@ describe("idleSessionPool", () => {
       "background_worker",
     );
     assert.equal(
-      classifyThreadIdleClass({ hasScheduledTaskMessage: true, thread: baseThread }),
-      "observation_rule",
-    );
-    assert.equal(
       classifyThreadIdleClass({
         thread: { ...baseThread, createdBy: "agent", creationSource: "server" },
       }),

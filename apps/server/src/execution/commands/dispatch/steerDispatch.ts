@@ -30,6 +30,7 @@ import {
   OrchestratorDispatchError,
   type OrchestratorProjectionError,
 } from "../../kernel/commandErrors.ts";
+import type { MessageDispatchCommand } from "./messageDispatchPlanning.ts";
 import { type SteeringMessageContent, steeringMessageRecords } from "./steeringEvents.ts";
 
 type SteeringCommand = Extract<
@@ -322,7 +323,6 @@ export function buildSteerDispatchInput(input: {
     attachments: command.attachments,
     createdBy: command.createdBy,
     creationSource: command.creationSource,
-    ...(command.scheduledTaskId === undefined ? {} : { scheduledTaskId: command.scheduledTaskId }),
     ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
     ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
     ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),

@@ -380,9 +380,6 @@ function buildStartRootRunInput(
       attachments: providerMessage.attachments,
       createdBy: providerMessage.createdBy,
       creationSource: providerMessage.creationSource,
-      ...(providerMessage.scheduledTaskId === undefined
-        ? {}
-        : { scheduledTaskId: providerMessage.scheduledTaskId }),
       ...(providerMessage.senderThreadId === undefined
         ? {}
         : { senderThreadId: providerMessage.senderThreadId }),

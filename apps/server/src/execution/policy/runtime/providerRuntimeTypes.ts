@@ -44,7 +44,6 @@ export const ProviderAdapterV2TurnMessage = Schema.Struct({
   attachments: Schema.Array(ChatAttachment),
   createdBy: ExecutionConversationMessage.fields.createdBy,
   creationSource: ExecutionConversationMessage.fields.creationSource,
-  scheduledTaskId: ExecutionConversationMessage.fields.scheduledTaskId,
   senderThreadId: ExecutionConversationMessage.fields.senderThreadId,
   linkedSender: ExecutionConversationMessage.fields.linkedSender,
 });

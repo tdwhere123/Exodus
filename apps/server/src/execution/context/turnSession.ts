@@ -73,7 +73,6 @@ function currentRequest(message: TurnInput["message"]) {
     author: {
       kind:
         message.createdBy === "user" &&
-        message.scheduledTaskId === undefined &&
         message.senderThreadId === undefined &&
         message.linkedSender === undefined
           ? ("user" as const)

@@ -7,7 +7,6 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
-  ScheduledTaskId,
   ThreadId,
   BindingId,
   BotId,
@@ -246,7 +245,6 @@ const persistUserMessageSource = Effect.fn("BotTest.persistUserMessageSource")(f
   readonly messageId: string;
   readonly createdBy?: "user" | "agent";
   readonly role?: "user" | "assistant";
-  readonly scheduledTaskId?: string;
   readonly ownerKind?: "bot_private" | "project" | "room";
   readonly ownerId?: string;
 }) {
@@ -285,9 +283,6 @@ const persistUserMessageSource = Effect.fn("BotTest.persistUserMessageSource")(f
     attachments: [],
     runId: null,
     nodeId: null,
-    ...(input.scheduledTaskId === undefined
-      ? {}
-      : { scheduledTaskId: ScheduledTaskId.make(input.scheduledTaskId) }),
   });
   yield* sql`
     INSERT INTO exodus_messages (
@@ -610,13 +605,6 @@ it.effect(
         messageId: "msg:bot-authored",
         createdBy: "agent",
       });
-      const scheduledSource = yield* persistUserMessageSource({
-        sourceId: "source:scheduled",
-        botId: main.bot.botId,
-        threadId: mainThreadId,
-        messageId: "msg:scheduled",
-        scheduledTaskId: "sched-1",
-      });
       const otherUserSource = yield* persistUserMessageSource({
         sourceId: "source:other-user",
         botId: other.bot.botId,
@@ -626,13 +614,12 @@ it.effect(
 
       const sampleItems = [{ itemKey: "k1", name: "Scout", identityColor: "teal" }] as const;
 
-      // Reject non-main Bot, Worker binding, missing sourceRef, and non-user / scheduled / cross-bot sourceRefs.
+      // Reject non-main Bot, Worker binding, missing sourceRef, and non-user / cross-bot sourceRefs.
       for (const bad of [
         { batchRequestId: "b:non-main", credential: otherCredential, sourceRef: otherUserSource },
         { batchRequestId: "b:worker", credential: workerCredential, sourceRef: validUserSource },
         { batchRequestId: "b:missing-src", credential: mainCredential, sourceRef: null },
         { batchRequestId: "b:bot-src", credential: mainCredential, sourceRef: botAuthoredSource },
-        { batchRequestId: "b:sched-src", credential: mainCredential, sourceRef: scheduledSource },
         {
           batchRequestId: "b:cross-bot-src",
           credential: mainCredential,

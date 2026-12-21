@@ -86,26 +86,10 @@ const resolveThreadIdleClassFor = Effect.fn("ProviderSessionManager.resolveThrea
             .pipe(Effect.orElseSucceed(() => false))
         : false;
     if (worker) return "background_worker";
-    const records = yield* projectionStore
-      .getThreadRecords(threadId, ["runs"], { runStatuses: [], includeLatestRun: true })
-      .pipe(Effect.option);
-    if (Option.isNone(records)) return Pool.classifyThreadIdleClass({ thread: knownThread });
-    const eff = knownThread ?? records.value.thread;
-    const base = Pool.classifyThreadIdleClass({ thread: eff });
-    if (base !== "interactive") return base;
-    const latestRun = records.value.runs.at(-1);
-    const msgRec = yield* projectionStore
-      .getThreadRecords(threadId, ["messages"], {
-        ...(latestRun === undefined ? {} : { messageRunIds: [latestRun.id] }),
-        messageRoles: ["user"],
-      })
-      .pipe(Effect.option);
-    return Pool.classifyThreadIdleClass({
-      thread: eff,
-      hasScheduledTaskMessage: Option.isSome(msgRec)
-        ? msgRec.value.messages.some((m) => m.scheduledTaskId !== undefined)
-        : false,
-    });
+    const thread =
+      knownThread ??
+      (yield* projectionStore.getThread(threadId).pipe(Effect.orElseSucceed(() => undefined)));
+    return Pool.classifyThreadIdleClass({ thread });
   },
 );
 

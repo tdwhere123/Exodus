@@ -30,7 +30,6 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  ScheduledTaskId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import {
@@ -462,7 +461,7 @@ it.effect("leaves delegated tasks and workflow agent steps out of the top-level 
   }).pipe(Effect.provide(harness.layer));
 });
 
-it.effect("retains automation and sender attribution while a message waits in the queue", () => {
+it.effect("retains sender attribution while a message waits in the queue", () => {
   const harness = makeHarness({ runSetup: () => Effect.never });
   return Effect.gen(function* () {
     const launches = yield* ThreadLaunch.ThreadLaunchService;
@@ -475,14 +474,12 @@ it.effect("retains automation and sender attribution while a message waits in th
         workspace: { type: "worktree", baseRef: "main" },
       }),
     );
-    const scheduledTaskId = ScheduledTaskId.make("scheduled-task:queued");
     const senderThreadId = ThreadId.make("thread:agent-sender");
     const queued = yield* threads.sendToThread({
       projectId,
       commandId: CommandId.make("command:automation:queued"),
       threadId: launched.threadId,
       messageId: MessageId.make("message:automation:queued"),
-      scheduledTaskId,
       senderThreadId,
       text: "Run the audit",
       attachments: [],
@@ -493,7 +490,6 @@ it.effect("retains automation and sender attribution while a message waits in th
     assert.equal(queued.delivery, "queued");
     const projection = yield* threads.getThreadRecords(launched.threadId, ["messages"]);
     const message = projection.messages.find((item) => item.id === queued.message.id);
-    assert.equal(message?.scheduledTaskId, scheduledTaskId);
     assert.equal(message?.senderThreadId, senderThreadId);
     assert.equal(message?.text, "Run the audit");
     // A fresh send queues instead of steering, so it needs no steerable run.

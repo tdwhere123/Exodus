@@ -1,10 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import {
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ScheduledTaskId,
-} from "@exodus/contracts/protocol/identity";
+import { EnvironmentId, ProjectId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import type { ScheduledTask } from "../../legacy-ade/contracts";
 import { Atom } from "effect/reactivity";
 import { act, type ReactNode } from "react";
@@ -154,7 +149,7 @@ beforeEach(() => {
   mocks.upsert.mockReset();
   mocks.upsert.mockResolvedValue({ _tag: "Success" });
   const task: ScheduledTask = {
-    id: ScheduledTaskId.make("task"),
+    id: "task",
     title: "Task",
     prompt: "Prompt",
     enabled: true,

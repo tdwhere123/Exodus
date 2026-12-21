@@ -8,7 +8,6 @@ import {
   ProjectId,
   ProviderSessionId,
   RunId,
-  ScheduledTaskId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "../../protocol/identity/baseSchemas.ts";
@@ -82,7 +81,6 @@ export const ExecutionThreadCommandMembers = [
         attachments: Schema.Array(ChatAttachment),
         context: Schema.optional(OrchestrationMessageContext),
         titleSeed: Schema.optional(TrimmedNonEmptyString),
-        scheduledTaskId: Schema.optional(ScheduledTaskId),
         senderThreadId: Schema.optional(ThreadId),
         outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
         workspaceStrategy: Schema.optional(ExecutionThreadLaunchWorkspaceStrategy),

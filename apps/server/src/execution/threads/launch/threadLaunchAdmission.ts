@@ -201,9 +201,6 @@ const claimLaunch = Effect.fnUntraced(function* (
               .message({ threadId: candidateThreadId, ordinal: 1 })
               .pipe(Effect.mapError(mapError(input, "prepare-launch", candidateThreadId)))),
           text: input.initialMessage.text,
-          ...(input.initialMessage.scheduledTaskId === undefined
-            ? {}
-            : { scheduledTaskId: input.initialMessage.scheduledTaskId }),
           ...(input.initialMessage.senderThreadId === undefined
             ? {}
             : { senderThreadId: input.initialMessage.senderThreadId }),

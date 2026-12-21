@@ -1,27 +1,10 @@
-import type { ExecutionRun, ExecutionThreadProjection } from "@exodus/contracts/execution";
+import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 
 import { cancelledBeforeStart } from "./RestartBackgroundNote.ts";
 
-/** A fresh-session schedule run starts a side conversation; the thread's own one continues past it. */
-export function isScheduledFreshRun(
-  run: Pick<ExecutionRun, "freshContext" | "userMessageId">,
-  turnItems: ExecutionThreadProjection["turnItems"],
-): boolean {
-  // A compacted thread's command read loads these prompts for every fresh-context run.
-  return (
-    run.freshContext === true &&
-    turnItems.some(
-      (item) =>
-        item.type === "user_message" &&
-        item.messageId === run.userMessageId &&
-        item.scheduledTaskId !== undefined,
-    )
-  );
-}
-
 /** Ordinal of the latest started fresh-context run. Runs before it never reach a provider again. */
 export function contextBoundaryOrdinal(
-  projection: Pick<ExecutionThreadProjection, "runs" | "turnItems">,
+  projection: Pick<ExecutionThreadProjection, "runs">,
 ): number {
   let boundary = 0;
   for (const run of projection.runs) {
@@ -29,8 +12,7 @@ export function contextBoundaryOrdinal(
       run.freshContext === true &&
       run.status !== "queued" &&
       !cancelledBeforeStart(run) &&
-      run.ordinal > boundary &&
-      !isScheduledFreshRun(run, projection.turnItems)
+      run.ordinal > boundary
     ) {
       boundary = run.ordinal;
     }

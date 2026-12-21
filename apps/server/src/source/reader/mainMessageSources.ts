@@ -242,7 +242,6 @@ export const updateMainUserMessageSource = Effect.fn("MainMessageSources.update"
   if (
     message.role !== "user" ||
     message.createdBy !== "user" ||
-    message.scheduledTaskId !== undefined ||
     message.senderThreadId !== undefined ||
     message.linkedSender !== undefined
   ) {

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { ComposerContextId } from "@exodus/contracts/content";
-import { ScheduledTaskId } from "@exodus/contracts/protocol/identity";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@exodus/shared/composerContextReferences";
 
 import {
@@ -28,7 +27,6 @@ describe("resolveUserMessageGrouping", () => {
       { ...own, role: "assistant" },
       { ...own, createdBy: "agent" as const },
       { ...own, createdBy: "agent" as const, creationSource: "server" as const },
-      { ...own, scheduledTaskId: ScheduledTaskId.make("task") },
     ]) {
       expect(resolveUserMessageGrouping(own, boundary, boundary)).toEqual({
         groupedWithPrevious: false,
@@ -160,7 +158,6 @@ describe("resolveUserMessagePresentation", () => {
       expect(resolveUserMessagePresentation({ ...message, text: legacyText })).toEqual({
         text: legacyText,
         attribution: null,
-        scheduledTaskId: undefined,
       });
     }
   });
@@ -173,7 +170,6 @@ describe("resolveUserMessagePresentation", () => {
       expect(resolveUserMessagePresentation({ role: "user", text })).toEqual({
         text: "",
         attribution: null,
-        scheduledTaskId: undefined,
       });
     }
   });
@@ -195,7 +191,7 @@ describe("resolveUserMessagePresentation", () => {
     }
   });
 
-  it("recovers the triggering automation from older scheduler message ids", () => {
+  it("recognizes historical automation prompts from older scheduler message ids", () => {
     for (const trigger of ["scheduled", "manual"]) {
       expect(
         resolveUserMessagePresentation({
@@ -207,7 +203,6 @@ describe("resolveUserMessagePresentation", () => {
       ).toEqual({
         text: "Check for crashes.\n",
         attribution: "automation",
-        scheduledTaskId: "task:daily-audit",
       });
     }
   });

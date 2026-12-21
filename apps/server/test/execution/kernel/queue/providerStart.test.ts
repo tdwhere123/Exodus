@@ -113,7 +113,6 @@ function harness(transition = "restart_and_resume", busy = true) {
     freshContext: false,
     delivery: "direct" as "direct" | "queued",
     followsCurrent: true,
-    scheduled: false,
   };
   return { plan, input, plannedFrom };
 }
@@ -182,17 +181,15 @@ it.effect("starts an unattended handoff while preserving the busy source session
   }),
 );
 
-it.effect("scheduled fresh sends preserve busy sessions but interactive clear refuses", () =>
+it.effect("queued fresh sends preserve busy sessions but interactive clear refuses", () =>
   Effect.gen(function* () {
     const h = harness();
     const input = { ...h.input, freshContext: true };
     assert.equal((yield* h.plan(input).pipe(Effect.flip))._tag, "OrchestratorDispatchError");
-    for (const delivery of ["direct", "queued"] as const) {
-      const result = yield* h.plan({ ...input, delivery, scheduled: true });
-      assert.equal(result.blocked, false);
-      assert.equal(result.canResumeAcrossInstances, false);
-      assert.deepEqual(result.sessionsToDetach, []);
-    }
+    const result = yield* h.plan({ ...input, delivery: "queued" });
+    assert.equal(result.blocked, false);
+    assert.equal(result.canResumeAcrossInstances, false);
+    assert.deepEqual(result.sessionsToDetach, []);
   }),
 );
 

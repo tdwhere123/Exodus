@@ -138,11 +138,10 @@ export function planMessageQueue({
   // Unpinned deliveries can follow the current context with their admitted model.
   const followsThreadSelection =
     command.modelSelection === undefined &&
-    (command.scheduledTaskId !== undefined ||
-      (command.createdBy !== "user" &&
-        shouldQueue &&
-        !followsCurrentConversation(incomingMessage) &&
-        !isBufferedProviderNotification(incomingMessage)));
+    command.createdBy !== "user" &&
+    shouldQueue &&
+    !followsCurrentConversation(incomingMessage) &&
+    !isBufferedProviderNotification(incomingMessage);
   const queuedModelSelection =
     shouldQueue &&
     // A steer whose run ended keeps the thread's selection, as it did before it queued.

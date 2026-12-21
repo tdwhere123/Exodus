@@ -8,7 +8,6 @@ import {
   NodeId,
   RunAttemptId,
   RunId,
-  ScheduledTaskId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "@exodus/contracts/protocol/identity";
@@ -688,11 +687,6 @@ describe("withMessageSenderNote", () => {
       },
       "Hi",
       '[Exodus: the agent in Exodus thread "r" on linked environment "e" sent this message, not the user.]\n\nHi',
-    ],
-    [
-      { createdBy: "user", creationSource: "web", scheduledTaskId: ScheduledTaskId.make("s") },
-      "Hi",
-      '[Exodus: scheduled task "s" sent this prompt, not the user typing in this chat.]\n\nHi',
     ],
     [
       { createdBy: "agent", creationSource: "mcp" },

@@ -49,7 +49,6 @@ export function makeProviderStart<S extends ProviderStartPlan, E>(ports: {
     readonly freshContext: boolean;
     readonly delivery: "direct" | "queued";
     readonly followsCurrent: boolean;
-    readonly scheduled: boolean;
   }) {
     const { projection, modelSelection, activeProviderThread, freshContext } = input;
     const selectionChanged = !modelSelectionsEqual(
@@ -94,7 +93,7 @@ export function makeProviderStart<S extends ProviderStartPlan, E>(ports: {
         sessionsToDetach.push(session);
         continue;
       }
-      if (input.delivery === "direct" && !(freshContext && input.scheduled)) {
+      if (input.delivery === "direct") {
         return yield* new OrchestratorDispatchError({
           commandId: input.commandId,
           commandType: "message.dispatch",

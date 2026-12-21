@@ -353,9 +353,6 @@ const steerTurn = Effect.fn("EffectExecutor.steerTurn")(function (
                 ? {}
                 : { delegatedCompletion: message.delegatedCompletion }),
               ...(message.notification === undefined ? {} : { notification: message.notification }),
-              ...(message.scheduledTaskId === undefined
-                ? {}
-                : { scheduledTaskId: message.scheduledTaskId }),
               ...(message.senderThreadId === undefined
                 ? {}
                 : { senderThreadId: message.senderThreadId }),

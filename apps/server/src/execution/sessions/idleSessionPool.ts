@@ -48,7 +48,6 @@ export interface ThreadIdleClassificationInput {
     | null
     | undefined;
   readonly isWorkerBinding?: boolean | undefined;
-  readonly hasScheduledTaskMessage?: boolean | undefined;
 }
 
 export interface MemoryWatermarks {
@@ -359,10 +358,7 @@ export function classifyThreadIdleClass(input: ThreadIdleClassificationInput): S
   ) {
     return "background_worker";
   }
-  if (
-    input.hasScheduledTaskMessage === true ||
-    (thread?.createdBy === "agent" && thread.creationSource === "server")
-  ) {
+  if (thread?.createdBy === "agent" && thread.creationSource === "server") {
     return "observation_rule";
   }
   return "interactive";

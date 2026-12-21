@@ -183,9 +183,7 @@ export function unattendedHoldsToRelease(
     return [];
   const { messages } = projection;
   const unattended = new Set(
-    messages
-      .filter((message) => message.createdBy !== "user" || message.scheduledTaskId !== undefined)
-      .map((message) => message.id),
+    messages.filter((message) => message.createdBy !== "user").map((message) => message.id),
   );
   return held.filter((run) => unattended.has(run.userMessageId));
 }
