@@ -72,15 +72,13 @@ const preparedRunState = (
   return { run, attempt, rootNode, providerThread, preparationItem } as const;
 };
 
-export function makePreparedRunCommands({
-  projectionStore,
-  idAllocator,
-  runtimePolicy,
-}: {
+interface PreparedRunDeps {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly runtimePolicy: Pick<ExecutionPolicy["Service"], "resolve">;
-}) {
+}
+
+function preparedRunContext({ projectionStore, idAllocator, runtimePolicy }: PreparedRunDeps) {
   const emit = (events: CommandDispatchContext["events"], command: ExecutionServerCommand) =>
     emitCommandEvent(idAllocator, events, command);
   const loadProjectionForCommand = <K extends ProjectionRecordField>(
@@ -88,7 +86,11 @@ export function makePreparedRunCommands({
     fields: ReadonlyArray<K>,
     filter?: ProjectionRecordFilter,
   ) => loadCommandProjection(projectionStore, command, fields, filter);
+  return { emit, loadProjectionForCommand, projectionStore, idAllocator, runtimePolicy };
+}
 
+type PreparedRunContext = ReturnType<typeof preparedRunContext>;
+function makeDispatchPreparedRunProgress({ emit, loadProjectionForCommand }: PreparedRunContext) {
   const dispatchPreparedRunProgress = Effect.fn("Orchestrator.dispatchPreparedRunProgress")(
     function* (
       command: Extract<ExecutionCommand, { readonly type: "prepared-run.progress" }>,
@@ -126,7 +128,15 @@ export function makePreparedRunCommands({
       });
     },
   );
+  return dispatchPreparedRunProgress;
+}
 
+function makeDispatchPreparedRunRelease({
+  emit,
+  loadProjectionForCommand,
+  runtimePolicy,
+  idAllocator,
+}: PreparedRunContext) {
   const dispatchPreparedRunRelease = Effect.fn("Orchestrator.dispatchPreparedRunRelease")(
     function* (
       command: Extract<ExecutionCommand, { readonly type: "prepared-run.release" }>,
@@ -214,7 +224,15 @@ export function makePreparedRunCommands({
       ]);
     },
   );
+  return dispatchPreparedRunRelease;
+}
 
+function makeDispatchPreparedRunFail({
+  emit,
+  loadProjectionForCommand,
+  projectionStore,
+  idAllocator,
+}: PreparedRunContext) {
   const dispatchPreparedRunFail = Effect.fn("Orchestrator.dispatchPreparedRunFail")(function* (
     command: Extract<ExecutionCommand, { readonly type: "prepared-run.fail" }>,
     events: Ref.Ref<Array<ExecutionDomainEvent>>,
@@ -260,7 +278,10 @@ export function makePreparedRunCommands({
     const emitEvent = emit(events, command);
     for (const event of failureEvents) yield* emitEvent(event);
   });
+  return dispatchPreparedRunFail;
+}
 
+function makeDispatchPreparedRunRetry({ emit, loadProjectionForCommand }: PreparedRunContext) {
   const dispatchPreparedRunRetry = Effect.fn("Orchestrator.dispatchPreparedRunRetry")(function* (
     command: Extract<ExecutionCommand, { readonly type: "prepared-run.retry" }>,
     events: Ref.Ref<Array<ExecutionDomainEvent>>,
@@ -352,11 +373,15 @@ export function makePreparedRunCommands({
       });
     }
   });
+  return dispatchPreparedRunRetry;
+}
 
+export function makePreparedRunCommands(deps: PreparedRunDeps) {
+  const context = preparedRunContext(deps);
   return {
-    dispatchPreparedRunProgress,
-    dispatchPreparedRunRelease,
-    dispatchPreparedRunFail,
-    dispatchPreparedRunRetry,
+    dispatchPreparedRunProgress: makeDispatchPreparedRunProgress(context),
+    dispatchPreparedRunRelease: makeDispatchPreparedRunRelease(context),
+    dispatchPreparedRunFail: makeDispatchPreparedRunFail(context),
+    dispatchPreparedRunRetry: makeDispatchPreparedRunRetry(context),
   };
 }

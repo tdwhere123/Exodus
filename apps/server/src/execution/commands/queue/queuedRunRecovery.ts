@@ -84,16 +84,7 @@ const readProcessLosses = Effect.fn("QueuedRunRecovery.readProcessLossCount")(fu
   return previous?.type === "provider-runtime.continue" ? previous.processLossCount : undefined;
 });
 
-export function makeQueuedRunRecovery({
-  projectionStore,
-  effectOutbox,
-  idAllocator,
-  prepareQueuedRunContext,
-  wakeWorkStartedAt,
-  notificationTasks,
-  writeSystemEvents,
-  dispatchQueuedSteer,
-}: {
+interface RecoveryDeps {
   readonly projectionStore: Pick<
     ProjectionStoreV2["Service"],
     "getThreadRecords" | "getHeldQueuedRuns" | "hasRunInterruptRequest"
@@ -129,36 +120,217 @@ export function makeQueuedRunRecovery({
   readonly dispatchQueuedSteer: (
     command: Extract<ExecutionServerCommand, { readonly type: "message.dispatch" }>,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
-}) {
+}
+
+type ClaimContext = Effect.Success<ReturnType<RecoveryDeps["prepareQueuedRunContext"]>>;
+
+function claimTurnItems(
+  idAllocator: RecoveryDeps["idAllocator"],
+  input: QueuedRunClaim,
+  { activeHandoff, coveredRuns }: ClaimContext,
+) {
+  const {
+    projection,
+    queuedRun,
+    queuedMessage,
+    rootNode,
+    queuedTurnItem,
+    queuedProviderThread,
+    freshContext,
+    ordinal,
+    now,
+  } = input;
+  const threadId = projection.thread.id;
+  const rootNodeId = rootNode.id;
+  const eventScope = {
+    threadId,
+    providerInstanceId: queuedRun.providerInstanceId,
+    occurredAt: now,
+  };
+  const rootScope = { ...eventScope, runId: queuedRun.id, nodeId: rootNodeId };
+  const itemScope = {
+    threadId,
+    runId: queuedRun.id,
+    nodeId: rootNodeId,
+    providerThreadId: queuedProviderThread.id,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+  };
+  const completedItem = {
+    status: "completed" as const,
+    startedAt: now,
+    completedAt: now,
+    updatedAt: now,
+  };
+  const userTurnItem: ExecutionTurnItem = {
+    ...(queuedTurnItem ??
+      userTurnItemForRun(
+        queuedMessage,
+        {
+          id: idAllocator.derive.userTurnItem({ messageId: queuedMessage.id }),
+          runId: queuedRun.id,
+          nodeId: rootNodeId,
+          providerThreadId: queuedProviderThread.id,
+          ordinal: ordinal * 100,
+          inputIntent: "queued_turn",
+        },
+        now,
+      )),
+    ...(freshContext ? { freshContext: true } : {}),
+    providerThreadId: queuedProviderThread.id,
+    inputIntent: "queued_turn",
+    ...completedItem,
+    ...(activeHandoff === null ? modelSwitchSince(projection, queuedRun.modelSelection) : {}),
+  };
+  const handoffTurnItem: ExecutionTurnItem | null =
+    activeHandoff === null
+      ? null
+      : {
+          id: idAllocator.derive.runSignalTurnItem({
+            runId: queuedRun.id,
+            signal: `context-handoff:${activeHandoff.id}`,
+          }),
+          ...itemScope,
+          ordinal: ordinal * 100 - 1,
+          ...completedItem,
+          title: "Provider handoff",
+          type: "handoff",
+          contextHandoffId: activeHandoff.id,
+          fromProviderThreadIds: activeHandoff.fromProviderThreadIds,
+          toProviderThreadId: activeHandoff.toProviderThreadId,
+          fromProviderInstanceIds: Array.from(
+            new Set(coveredRuns.map((run) => run.providerInstanceId)),
+          ),
+          toProviderInstanceId: queuedRun.providerInstanceId,
+          fromModelSelections: Array.from(
+            new Map(
+              coveredRuns.map((run) => [
+                `${run.modelSelection.instanceId}\0${run.modelSelection.model}`,
+                run.modelSelection,
+              ]),
+            ).values(),
+          ),
+          toModel: queuedRun.modelSelection.model,
+          strategy: activeHandoff.strategy,
+          summary: activeHandoff.summaryText,
+        };
+  return { eventScope, rootScope, userTurnItem, handoffTurnItem };
+}
+
+function claimEvents(
+  input: QueuedRunClaim,
+  { refreshExecutionIdentity, contextEvents, checkpointScope }: ClaimContext,
+  { eventScope, rootScope, handoffTurnItem }: ReturnType<typeof claimTurnItems>,
+) {
+  const {
+    commandId,
+    projection,
+    queuedRun,
+    queuedProviderThread,
+    sessionsToDetach,
+    freshContext,
+    selectionChanged,
+    supersededForkTransfer,
+    rootNode,
+    attempt,
+    now,
+  } = input;
+  const threadId = projection.thread.id;
+  const release = planSessionRelease({
+    commandId,
+    threadId,
+    sessions: sessionsToDetach,
+    now,
+    release: {
+      kind: "run.start",
+      freshContext,
+      resumesAcrossInstances: input.resumesAcrossInstances,
+    },
+  });
+  const events: Array<Omit<ExecutionDomainEvent, "id">> = [];
+  if (selectionChanged) {
+    events.push({
+      ...eventScope,
+      type:
+        queuedRun.providerInstanceId === projection.thread.providerInstanceId
+          ? "thread.model-selection-updated"
+          : "thread.provider-switched",
+      payload: {
+        ...projection.thread,
+        providerInstanceId: queuedRun.providerInstanceId,
+        modelSelection: queuedRun.modelSelection,
+        updatedAt: now,
+      },
+    });
+  }
+  events.push(...contextEvents, ...mergeBackClaimEvents(projection, queuedRun, now));
+  if (supersededForkTransfer !== undefined) {
+    events.push(
+      forkTransferSupersededEvent(
+        supersededForkTransfer,
+        queuedRun.id,
+        queuedRun.providerInstanceId,
+        now,
+      ),
+    );
+  }
+  if (handoffTurnItem !== null) {
+    events.push({ ...rootScope, type: "turn-item.updated", payload: handoffTurnItem });
+  }
+  events.push(...release.events);
+  if (refreshExecutionIdentity) {
+    events.push(
+      {
+        ...rootScope,
+        type: "checkpoint-scope.created",
+        payload: { ...checkpointScope, providerThreadId: queuedProviderThread.id },
+      },
+      {
+        ...rootScope,
+        type: "node.updated",
+        payload: {
+          ...rootNode,
+          providerThreadId: queuedProviderThread.id,
+          checkpointScopeId: checkpointScope.id,
+        },
+      },
+      {
+        ...rootScope,
+        type: "run-attempt.updated",
+        payload: {
+          ...attempt,
+          providerInstanceId: queuedRun.providerInstanceId,
+          providerThreadId: queuedProviderThread.id,
+        },
+      },
+    );
+  }
+  return { events, release };
+}
+
+function makeClaimQueuedRun({
+  projectionStore,
+  idAllocator,
+  prepareQueuedRunContext,
+  wakeWorkStartedAt,
+  notificationTasks,
+  writeSystemEvents,
+}: RecoveryDeps) {
   // The queue start operation owns the span and holds the thread lock through this claim.
   const claimQueuedRun = Effect.fnUntraced(function* (input: QueuedRunClaim) {
     const {
       projection,
       queuedRun,
       queuedMessage,
-      rootNode,
-      attempt,
-      queuedTurnItem,
       queuedProviderThread,
-      sessionsToDetach,
-      supersededForkTransfer,
-      selectionChanged,
-      freshContext,
       endedRunId,
       ordinal,
       commandId,
-      now,
     } = input;
     const threadId = projection.thread.id;
-    const rootNodeId = rootNode.id;
-    const {
-      activeHandoff,
-      coveredRuns,
-      providerThread,
-      checkpointScope,
-      refreshExecutionIdentity,
-      contextEvents,
-    } = yield* prepareQueuedRunContext(input);
+    const context = yield* prepareQueuedRunContext(input);
+    const { activeHandoff, providerThread } = context;
     const queueDelivery =
       endedRunId === undefined ||
       queuedRun.queueHeld === true ||
@@ -195,148 +367,9 @@ export function makeQueuedRunRecovery({
         queueDelivery,
       ),
     };
-    const eventScope = {
-      threadId,
-      providerInstanceId: queuedRun.providerInstanceId,
-      occurredAt: now,
-    };
-    const rootScope = { ...eventScope, runId: queuedRun.id, nodeId: rootNodeId };
-    const itemScope = {
-      threadId,
-      runId: queuedRun.id,
-      nodeId: rootNodeId,
-      providerThreadId: queuedProviderThread.id,
-      providerTurnId: null,
-      nativeItemRef: null,
-      parentItemId: null,
-    };
-    const completedItem = {
-      status: "completed" as const,
-      startedAt: now,
-      completedAt: now,
-      updatedAt: now,
-    };
-    const userTurnItem: ExecutionTurnItem = {
-      ...(queuedTurnItem ??
-        userTurnItemForRun(
-          queuedMessage,
-          {
-            id: idAllocator.derive.userTurnItem({ messageId: queuedMessage.id }),
-            runId: queuedRun.id,
-            nodeId: rootNodeId,
-            providerThreadId: queuedProviderThread.id,
-            ordinal: ordinal * 100,
-            inputIntent: "queued_turn",
-          },
-          now,
-        )),
-      ...(freshContext ? { freshContext: true } : {}),
-      providerThreadId: queuedProviderThread.id,
-      inputIntent: "queued_turn",
-      ...completedItem,
-      ...(activeHandoff === null ? modelSwitchSince(projection, queuedRun.modelSelection) : {}),
-    };
-    const handoffTurnItem: ExecutionTurnItem | null =
-      activeHandoff === null
-        ? null
-        : {
-            id: idAllocator.derive.runSignalTurnItem({
-              runId: queuedRun.id,
-              signal: `context-handoff:${activeHandoff.id}`,
-            }),
-            ...itemScope,
-            ordinal: ordinal * 100 - 1,
-            ...completedItem,
-            title: "Provider handoff",
-            type: "handoff",
-            contextHandoffId: activeHandoff.id,
-            fromProviderThreadIds: activeHandoff.fromProviderThreadIds,
-            toProviderThreadId: activeHandoff.toProviderThreadId,
-            fromProviderInstanceIds: Array.from(
-              new Set(coveredRuns.map((run) => run.providerInstanceId)),
-            ),
-            toProviderInstanceId: queuedRun.providerInstanceId,
-            fromModelSelections: Array.from(
-              new Map(
-                coveredRuns.map((run) => [
-                  `${run.modelSelection.instanceId}\0${run.modelSelection.model}`,
-                  run.modelSelection,
-                ]),
-              ).values(),
-            ),
-            toModel: queuedRun.modelSelection.model,
-            strategy: activeHandoff.strategy,
-            summary: activeHandoff.summaryText,
-          };
-    const release = planSessionRelease({
-      commandId,
-      threadId,
-      sessions: sessionsToDetach,
-      now,
-      release: {
-        kind: "run.start",
-        freshContext,
-        resumesAcrossInstances: input.resumesAcrossInstances,
-      },
-    });
-    const events: Array<Omit<ExecutionDomainEvent, "id">> = [];
-    if (selectionChanged) {
-      events.push({
-        ...eventScope,
-        type:
-          queuedRun.providerInstanceId === projection.thread.providerInstanceId
-            ? "thread.model-selection-updated"
-            : "thread.provider-switched",
-        payload: {
-          ...projection.thread,
-          providerInstanceId: queuedRun.providerInstanceId,
-          modelSelection: queuedRun.modelSelection,
-          updatedAt: now,
-        },
-      });
-    }
-    events.push(...contextEvents, ...mergeBackClaimEvents(projection, queuedRun, now));
-    if (supersededForkTransfer !== undefined) {
-      events.push(
-        forkTransferSupersededEvent(
-          supersededForkTransfer,
-          queuedRun.id,
-          queuedRun.providerInstanceId,
-          now,
-        ),
-      );
-    }
-    if (handoffTurnItem !== null) {
-      events.push({ ...rootScope, type: "turn-item.updated", payload: handoffTurnItem });
-    }
-    events.push(...release.events);
-    if (refreshExecutionIdentity) {
-      events.push(
-        {
-          ...rootScope,
-          type: "checkpoint-scope.created",
-          payload: { ...checkpointScope, providerThreadId: queuedProviderThread.id },
-        },
-        {
-          ...rootScope,
-          type: "node.updated",
-          payload: {
-            ...rootNode,
-            providerThreadId: queuedProviderThread.id,
-            checkpointScopeId: checkpointScope.id,
-          },
-        },
-        {
-          ...rootScope,
-          type: "run-attempt.updated",
-          payload: {
-            ...attempt,
-            providerInstanceId: queuedRun.providerInstanceId,
-            providerThreadId: queuedProviderThread.id,
-          },
-        },
-      );
-    }
+    const items = claimTurnItems(idAllocator, input, context);
+    const { eventScope, rootScope, userTurnItem } = items;
+    const { events, release } = claimEvents(input, context, items);
     const tasks = yield* notificationTasks(threadId, queuedMessage, projection.subagents);
     events.push(
       { ...eventScope, type: "provider-thread.updated", payload: providerThread },
@@ -358,7 +391,14 @@ export function makeQueuedRunRecovery({
       },
     ]);
   });
+  return claimQueuedRun;
+}
 
+function makeInterruptedRunRecovery({
+  projectionStore,
+  effectOutbox,
+  writeSystemEvents,
+}: RecoveryDeps) {
   // Under load a resumed provider can time out before taking the prompt; the restart still owes the turn.
   const retryContinuationStart = Effect.fn("Orchestrator.retryContinuationStart")(function* (
     threadId: ThreadId,
@@ -424,7 +464,13 @@ export function makeQueuedRunRecovery({
       })),
     );
   });
+  return { retryContinuationStart, releaseUnattendedHolds };
+}
 
+export function makeQueuedRunRecovery(deps: RecoveryDeps) {
+  const { projectionStore, dispatchQueuedSteer, writeSystemEvents } = deps;
+  const claimQueuedRun = makeClaimQueuedRun(deps);
+  const { retryContinuationStart, releaseUnattendedHolds } = makeInterruptedRunRecovery(deps);
   const returnUnreadSteer = (
     threadId: ThreadId,
     run: ExecutionRun,

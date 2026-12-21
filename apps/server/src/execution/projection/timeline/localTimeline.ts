@@ -158,10 +158,11 @@ function selectWholeTimelinePage(
   };
 }
 
-export function makeLocalTimeline(deps: LocalTimelineDeps) {
+function makeOpenLocalTimeline(
+  deps: LocalTimelineDeps,
+  CONVERSATION_INDEX_EXCLUDED_TYPES: ReturnType<typeof conversationIndexExcludedTypes>,
+) {
   const { sql, timelineIndex, readThreadRecords } = deps;
-  const CONVERSATION_INDEX_EXCLUDED_TYPES = conversationIndexExcludedTypes(sql);
-
   /**
    * Reads parts of a thread's own timeline without indexing all of it. Null when callers read
    * the full index instead: the thread shows fork ancestry, so its rows come from other threads,
@@ -268,7 +269,13 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
         timelineIndex.readTimelineWindow(threadId, includePersistentOutput, where, limit),
     };
   });
+  return openLocalTimeline;
+}
 
+function makeTurnReaders(
+  sql: LocalTimelineDeps["sql"],
+  CONVERSATION_INDEX_EXCLUDED_TYPES: ReturnType<typeof conversationIndexExcludedTypes>,
+) {
   /** True when a visible user turn starts before the ordinal. Reads the nearest user messages. */
   const olderUserTurn = (local: LocalTimeline, ordinal: number) =>
     sql<{
@@ -343,7 +350,10 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
       ),
     );
   });
+  return { olderUserTurn, runsStartedBefore };
+}
 
+function makeMatchLocalTimelineRows(sql: LocalTimelineDeps["sql"]) {
   /**
    * The rows `getTimelinePage` matches, cut after the first `limit + 1`, with their positions
    * in the full visible index. Reads only the rows from the start position to the page end.
@@ -415,7 +425,11 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
           )).some(local.isVisible)));
     return { matching, totalItems, hasEarlier };
   });
+  return matchLocalTimelineRows;
+}
 
+function makeReadLocalTimelinePage(sql: LocalTimelineDeps["sql"]) {
+  const matchLocalTimelineRows = makeMatchLocalTimelineRows(sql);
   /**
    * A `getTimelinePage` page from `matchLocalTimelineRows`. A backward page reads forward from
    * ever earlier starts until it holds `limit` matches or reaches `afterPosition`.
@@ -462,7 +476,10 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
       span *= 2;
     }
   });
+  return readLocalTimelinePage;
+}
 
+function makePageMaterializers({ sql, timelineIndex }: LocalTimelineDeps) {
   /* Sub-steps of `getTimelinePage`'s transaction; inner operations own their own spans. */
   const resolveWholeTimelineIndex = Effect.fnUntraced(function* (
     threadId: ThreadId,
@@ -543,6 +560,19 @@ export function makeLocalTimeline(deps: LocalTimelineDeps) {
     );
   });
 
+  return { resolveWholeTimelineIndex, materializeTimelinePageItems };
+}
+
+export function makeLocalTimeline(deps: LocalTimelineDeps) {
+  const { sql } = deps;
+  const CONVERSATION_INDEX_EXCLUDED_TYPES = conversationIndexExcludedTypes(sql);
+  const openLocalTimeline = makeOpenLocalTimeline(deps, CONVERSATION_INDEX_EXCLUDED_TYPES);
+  const { olderUserTurn, runsStartedBefore } = makeTurnReaders(
+    sql,
+    CONVERSATION_INDEX_EXCLUDED_TYPES,
+  );
+  const readLocalTimelinePage = makeReadLocalTimelinePage(sql);
+  const { resolveWholeTimelineIndex, materializeTimelinePageItems } = makePageMaterializers(deps);
   const getTimelinePage = (
     threadId: ThreadId,
     options: ProjectionTimelinePageOptions,

@@ -134,18 +134,7 @@ type QueueStartRecovery = Pick<
   "claimQueuedRun" | "releaseUnattendedHolds" | "requeueUnreadSteers"
 >;
 
-export function makeQueuedRunStart({
-  projectionStore,
-  idAllocator,
-  providerAdapters,
-  providerSwitchService,
-  serverSettings,
-  providerSessions,
-  readCommandProjection,
-  nextTurnItemOrdinal,
-  writeSystemEvents,
-  recovery,
-}: {
+interface QueueStartDeps {
   readonly projectionStore: QueueStartProjection;
   readonly idAllocator: IdAllocatorV2["Service"];
   readonly providerAdapters: Pick<ProviderAdapterRegistryV2["Service"], "get">;
@@ -160,9 +149,14 @@ export function makeQueuedRunStart({
   ) => Effect.Effect<number, OrchestratorProjectionError>;
   readonly writeSystemEvents: WriteQueueEvents;
   readonly recovery: QueueStartRecovery;
-}) {
-  const emitQueuedRunCancellation = makeEmitQueuedRunCancellation(idAllocator, projectionStore);
+}
 
+function makeFailQueuedRunStart({
+  projectionStore,
+  idAllocator,
+  writeSystemEvents,
+  nextTurnItemOrdinal,
+}: QueueStartDeps) {
   const failQueuedRunStart = Effect.fn("Orchestrator.failQueuedRunStart")(function* (
     run: ExecutionRun,
     claim: QueueClaim,
@@ -224,7 +218,10 @@ export function makeQueuedRunStart({
       }),
     );
   });
+  return failQueuedRunStart;
+}
 
+function makeQueueWakeHandlers({ projectionStore, writeSystemEvents }: QueueStartDeps) {
   const isStaleQuestionWake = Effect.fn("Orchestrator.isStaleQuestionWake")(function* (
     projection: Pick<ExecutionThreadProjection, "thread" | "subagents">,
     messageId: MessageId,
@@ -274,7 +271,15 @@ export function makeQueuedRunStart({
     const events = staleRuns.flatMap((run) => queuedRunCancellationEvents(mergeBack, run, now));
     yield* writeSystemEvents(events);
   });
+  return { isStaleQuestionWake, writeQueueWakeEvents };
+}
 
+function makePlanQueuedProvider({
+  providerAdapters,
+  providerSwitchService,
+  providerSessions,
+  idAllocator,
+}: QueueStartDeps) {
   const planProviderStart = makeProviderStart({
     plan: (input) => providerSwitchService.plan(input),
     sessionHasBackgroundWork: (session, threads) =>
@@ -361,7 +366,22 @@ export function makeQueuedRunStart({
       sessionsToDetach,
     };
   });
+  return planQueuedProvider;
+}
 
+export function makeQueuedRunStart(deps: QueueStartDeps) {
+  const {
+    projectionStore,
+    idAllocator,
+    readCommandProjection,
+    serverSettings,
+    writeSystemEvents,
+    recovery,
+  } = deps;
+  const emitQueuedRunCancellation = makeEmitQueuedRunCancellation(idAllocator, projectionStore);
+  const failQueuedRunStart = makeFailQueuedRunStart(deps);
+  const { isStaleQuestionWake, writeQueueWakeEvents } = makeQueueWakeHandlers(deps);
+  const planQueuedProvider = makePlanQueuedProvider(deps);
   const startEligibleQueuedRun = Effect.fn("Orchestrator.startEligibleQueuedRun")(
     function* (
       projection: ExecutionThreadProjection,

@@ -47,107 +47,119 @@ import { makeMessageHandoffStart } from "../dispatch/messageHandoffStart.ts";
 import { userTurnItemForRun } from "../../kernel/queue/queueClaim.ts";
 import { makeProviderStart, prepareDispatchSession } from "../../kernel/queue/providerStart.ts";
 
-export function makeMessageRunStart(
-  dependencies: Parameters<typeof makeMessageHandoffStart>[0] & {
-    readonly providerSwitchService: Pick<ProviderSwitchServiceV2["Service"], "plan">;
-    readonly nextTurnItemOrdinal: (
-      projection: Parameters<typeof nextTurnItemOrdinalForProjection>[1],
-    ) => ReturnType<typeof nextTurnItemOrdinalForProjection>;
-    readonly sessionHasBackgroundWork: (
-      session: ExecutionProviderSession,
-      providerThreads: ExecutionThreadProjection["providerThreads"],
-    ) => Effect.Effect<boolean>;
-    readonly notificationTasks: (
-      threadId: ThreadId,
-      message: Pick<ExecutionConversationMessage, "delegatedCompletion">,
-      loaded: ReadonlyArray<ExecutionSubagent>,
-    ) => Effect.Effect<ReadonlyArray<ExecutionSubagent>, OrchestratorProjectionError>;
-    readonly wakeWorkStartedAt: (
-      projection: Pick<ExecutionThreadProjection, "runs" | "subagents">,
-      command: MessageDispatchCommand,
-    ) => Pick<ExecutionRun, "workStartedAt">;
-  },
+type MessageRunDeps = Parameters<typeof makeMessageHandoffStart>[0] & {
+  readonly providerSwitchService: Pick<ProviderSwitchServiceV2["Service"], "plan">;
+  readonly nextTurnItemOrdinal: (
+    projection: Parameters<typeof nextTurnItemOrdinalForProjection>[1],
+  ) => ReturnType<typeof nextTurnItemOrdinalForProjection>;
+  readonly sessionHasBackgroundWork: (
+    session: ExecutionProviderSession,
+    providerThreads: ExecutionThreadProjection["providerThreads"],
+  ) => Effect.Effect<boolean>;
+  readonly notificationTasks: (
+    threadId: ThreadId,
+    message: Pick<ExecutionConversationMessage, "delegatedCompletion">,
+    loaded: ReadonlyArray<ExecutionSubagent>,
+  ) => Effect.Effect<ReadonlyArray<ExecutionSubagent>, OrchestratorProjectionError>;
+  readonly wakeWorkStartedAt: (
+    projection: Pick<ExecutionThreadProjection, "runs" | "subagents">,
+    command: MessageDispatchCommand,
+  ) => Pick<ExecutionRun, "workStartedAt">;
+};
+
+type MessageRunInput = CommandDispatchContext & {
+  readonly command: MessageDispatchCommand;
+  readonly projection: ExecutionThreadProjection;
+  readonly admitted: AdmittedMessage;
+  readonly continuedTaskId: ExecutionRun["delegatedTaskId"];
+  readonly activeProviderThread: ExecutionProviderThread | undefined;
+  readonly modelSelection: ModelSelection;
+  readonly followsThreadSelection: boolean;
+  readonly pendingMergeBackTransfers: ReadonlyArray<ExecutionContextTransfer>;
+};
+
+// The dispatch operation owns the span for admission, session preparation and turn items.
+const admitRun = Effect.fnUntraced(function* (
+  dependencies: MessageRunDeps,
+  input: MessageRunInput,
 ) {
-  const {
-    idAllocator,
-    providerSwitchService,
-    sessionHasBackgroundWork,
-    nextTurnItemOrdinal,
-    notificationTasks,
-    wakeWorkStartedAt,
-  } = dependencies;
+  const { idAllocator } = dependencies;
+  const { command, projection, admitted, events, pendingMergeBackTransfers, modelSelection } =
+    input;
+  const { freshContext } = admitted;
+  const emitEvent = emitCommandEvent(idAllocator, events, command);
+  // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
+  const supersedesForkTransfer = freshContext && command.scheduledTaskId === undefined;
+  const pendingForkTransfer = supersedesForkTransfer
+    ? undefined
+    : pendingForkTransferForThread(projection);
+  yield* refuseMultipleMergeBackSources(command, pendingMergeBackTransfers);
+  const { pendingMergeBackTransfer, supersededMergeBackTransfers } =
+    selectedMergeBackTransfers(pendingMergeBackTransfers);
+  const now = yield* DateTime.now;
+  if (
+    !modelSelectionsEqual(projection.thread.modelSelection, modelSelection) ||
+    projection.thread.providerInstanceId !== modelSelection.instanceId
+  ) {
+    yield* emitEvent({
+      type:
+        projection.thread.providerInstanceId === modelSelection.instanceId
+          ? "thread.model-selection-updated"
+          : "thread.provider-switched",
+      threadId: command.threadId,
+      providerInstanceId: modelSelection.instanceId,
+      occurredAt: now,
+      payload: {
+        ...projection.thread,
+        providerInstanceId: modelSelection.instanceId,
+        modelSelection,
+        updatedAt: now,
+      },
+    });
+  }
+  if (
+    freshContext &&
+    (pendingForkTransfer !== undefined || pendingMergeBackTransfer !== undefined)
+  ) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause:
+        pendingMergeBackTransfer !== undefined
+          ? "Send a message without /clear to apply the merged context first."
+          : "A fresh session can't start while a fork or merge is still being applied.",
+    });
+  }
+  const identity = reserveRunIdentity(idAllocator, projection);
+  return {
+    identity,
+    now,
+    emitEvent,
+    supersedesForkTransfer,
+    pendingForkTransfer,
+    pendingMergeBackTransfer,
+    supersededMergeBackTransfers,
+  };
+});
+
+function makeSessionPreparation(dependencies: MessageRunDeps) {
+  const { providerSwitchService, sessionHasBackgroundWork, idAllocator } = dependencies;
   const planProviderStart = makeProviderStart({
     plan: (input) => providerSwitchService.plan(input),
     sessionHasBackgroundWork,
   });
   const prepareHandoffStart = makeMessageHandoffStart(dependencies);
 
-  return Effect.fnUntraced(function* ({
-    command,
-    events,
-    effects,
-    projection,
-    admitted,
-    continuedTaskId,
-    activeProviderThread,
-    modelSelection,
-    followsThreadSelection,
-    pendingMergeBackTransfers,
-  }: CommandDispatchContext & {
-    readonly command: MessageDispatchCommand;
-    readonly projection: ExecutionThreadProjection;
-    readonly admitted: AdmittedMessage;
-    readonly continuedTaskId: ExecutionRun["delegatedTaskId"];
-    readonly activeProviderThread: ExecutionProviderThread | undefined;
-    readonly modelSelection: ModelSelection;
-    readonly followsThreadSelection: boolean;
-    readonly pendingMergeBackTransfers: ReadonlyArray<ExecutionContextTransfer>;
-  }) {
+  return Effect.fnUntraced(function* (input: MessageRunInput, admission: Admission) {
+    const { command, projection, admitted, events, activeProviderThread, modelSelection } = input;
+    const {
+      identity,
+      now,
+      pendingForkTransfer,
+      pendingMergeBackTransfer,
+      supersededMergeBackTransfers,
+    } = admission;
     const { dispatchMode, freshContext } = admitted;
-    const emitEvent = emitCommandEvent(idAllocator, events, command);
-    // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
-    const supersedesForkTransfer = freshContext && command.scheduledTaskId === undefined;
-    const pendingForkTransfer = supersedesForkTransfer
-      ? undefined
-      : pendingForkTransferForThread(projection);
-    yield* refuseMultipleMergeBackSources(command, pendingMergeBackTransfers);
-    const { pendingMergeBackTransfer, supersededMergeBackTransfers } =
-      selectedMergeBackTransfers(pendingMergeBackTransfers);
-    const now = yield* DateTime.now;
-    if (
-      !modelSelectionsEqual(projection.thread.modelSelection, modelSelection) ||
-      projection.thread.providerInstanceId !== modelSelection.instanceId
-    ) {
-      yield* emitEvent({
-        type:
-          projection.thread.providerInstanceId === modelSelection.instanceId
-            ? "thread.model-selection-updated"
-            : "thread.provider-switched",
-        threadId: command.threadId,
-        providerInstanceId: modelSelection.instanceId,
-        occurredAt: now,
-        payload: {
-          ...projection.thread,
-          providerInstanceId: modelSelection.instanceId,
-          modelSelection,
-          updatedAt: now,
-        },
-      });
-    }
-    if (
-      freshContext &&
-      (pendingForkTransfer !== undefined || pendingMergeBackTransfer !== undefined)
-    ) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause:
-          pendingMergeBackTransfer !== undefined
-            ? "Send a message without /clear to apply the merged context first."
-            : "A fresh session can't start while a fork or merge is still being applied.",
-      });
-    }
-    const identity = reserveRunIdentity(idAllocator, projection);
     const { ordinal, runId, rootNodeId } = identity;
 
     const contextBoundary = freshContext ? ordinal : contextBoundaryOrdinal(projection);
@@ -215,92 +227,210 @@ export function makeMessageRunStart(
             cwd: start.checkpointCwd,
             createdAt: now,
           }).pipe(mapDispatchError(command));
-    const superseded = supersedesForkTransfer
-      ? pendingForkTransferForThread(projection)
-      : undefined;
-    const wake = wakeWorkStartedAt(projection, command);
-    const {
-      run,
-      message,
-      scope: runEvent,
-      events: initialEvents,
-    } = initialRunEvents({
-      identity,
-      command,
-      admitted,
-      modelSelection,
+    return {
+      start,
+      providerThread,
       providerThreadId,
-      now,
       checkpointScope,
-      continuedTaskId,
-      mode:
-        deferStart === undefined
-          ? { status: "starting", wake }
-          : { status: "preparing", wake, workspaceStrategy: deferStart.workspaceStrategy },
-      contextHandoffId: start.kind === "direct" ? null : start.contextHandoffId,
-      followsThreadSelection: start.kind === "direct" && followsThreadSelection,
-      ...(superseded === undefined
-        ? {}
-        : {
-            supersededFork: forkTransferSupersededEvent(
-              superseded,
-              runId,
-              modelSelection.instanceId,
-              now,
-            ),
+      deferStart,
+      deferred,
+      sessionsToDetach,
+      canResumeAcrossInstances,
+    };
+  });
+}
+
+type Admission = Effect.Success<ReturnType<typeof admitRun>>;
+type SessionPlan = Effect.Success<ReturnType<ReturnType<typeof makeSessionPreparation>>>;
+
+function makeHandoffTurnItem(
+  idAllocator: MessageRunDeps["idAllocator"],
+  { command, modelSelection }: MessageRunInput,
+  { identity: { runId, rootNodeId, ordinal }, now }: Admission,
+  { providerThread }: SessionPlan,
+  activeHandoff: ExecutionContextHandoff | null,
+  handoffSourceRuns: ReadonlyArray<ExecutionRun>,
+  handoffTitle: string,
+): ExecutionTurnItem | null {
+  const handoffFromModelSelections = Array.from(
+    new Map(
+      handoffSourceRuns.map((run) => [
+        `${run.modelSelection.instanceId}\0${run.modelSelection.model}`,
+        run.modelSelection,
+      ]),
+    ).values(),
+  );
+  return activeHandoff === null
+    ? null
+    : {
+        id: idAllocator.derive.runSignalTurnItem({
+          runId,
+          signal: `context-handoff:${activeHandoff.id}`,
+        }),
+        threadId: command.threadId,
+        runId,
+        nodeId: rootNodeId,
+        providerThreadId: providerThread.id,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: ordinal * 100 - 1,
+        status: "completed",
+        title: handoffTitle,
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+        type: "handoff",
+        contextHandoffId: activeHandoff.id,
+        fromProviderThreadIds: activeHandoff.fromProviderThreadIds,
+        toProviderThreadId: activeHandoff.toProviderThreadId,
+        fromProviderInstanceIds: Array.from(
+          new Set(handoffSourceRuns.map((run) => run.providerInstanceId)),
+        ),
+        toProviderInstanceId: modelSelection.instanceId,
+        fromModelSelections: handoffFromModelSelections,
+        toModel: modelSelection.model,
+        strategy: activeHandoff.strategy,
+        summary: activeHandoff.summaryText,
+      };
+}
+
+function initialMessageEvents(
+  { idAllocator, wakeWorkStartedAt }: MessageRunDeps,
+  input: MessageRunInput,
+  admission: Admission,
+  plan: SessionPlan,
+) {
+  const { command, projection, admitted, modelSelection, continuedTaskId, followsThreadSelection } =
+    input;
+  const { identity, now, supersedesForkTransfer } = admission;
+  const { runId } = identity;
+  const { start, providerThreadId, checkpointScope, deferStart } = plan;
+  const superseded = supersedesForkTransfer ? pendingForkTransferForThread(projection) : undefined;
+  const wake = wakeWorkStartedAt(projection, command);
+  return initialRunEvents({
+    identity,
+    command,
+    admitted,
+    modelSelection,
+    providerThreadId,
+    now,
+    checkpointScope,
+    continuedTaskId,
+    mode:
+      deferStart === undefined
+        ? { status: "starting", wake }
+        : { status: "preparing", wake, workspaceStrategy: deferStart.workspaceStrategy },
+    contextHandoffId: start.kind === "direct" ? null : start.contextHandoffId,
+    followsThreadSelection: start.kind === "direct" && followsThreadSelection,
+    ...(superseded === undefined
+      ? {}
+      : {
+          supersededFork: forkTransferSupersededEvent(
+            superseded,
+            runId,
+            modelSelection.instanceId,
+            now,
+          ),
+        }),
+    handoffItem:
+      start.kind === "handoff"
+        ? makeHandoffTurnItem(
+            idAllocator,
+            input,
+            admission,
+            plan,
+            start.activeHandoff,
+            start.handoffSourceRuns,
+            start.handoffTitle,
+          )
+        : null,
+  });
+}
+
+const messageTurnItems = Effect.fnUntraced(function* (
+  { idAllocator, nextTurnItemOrdinal }: MessageRunDeps,
+  { command, projection, admitted: { freshContext }, modelSelection }: MessageRunInput,
+  { identity: { runId, rootNodeId, ordinal }, now }: Admission,
+  { start, providerThreadId, deferred }: SessionPlan,
+  { run, message }: ReturnType<typeof initialRunEvents>,
+) {
+  const turnItem: ExecutionTurnItem = {
+    ...userTurnItemForRun(
+      message,
+      {
+        id: idAllocator.derive.userTurnItem({ messageId: message.id }),
+        runId,
+        nodeId: rootNodeId,
+        providerThreadId,
+        ordinal: start.kind === "direct" ? yield* nextTurnItemOrdinal(projection) : ordinal * 100,
+        inputIntent: "turn_start",
+      },
+      now,
+    ),
+    ...(freshContext ? { freshContext: true } : {}),
+    ...(run.contextHandoffId === null
+      ? modelSwitchSince(
+          projection,
+          modelSelection,
+          start.kind === "handoff" ? start.sourceModelSelection : undefined,
+        )
+      : {}),
+  };
+  const preparationTurnItem: ExecutionTurnItem | null =
+    start.kind === "direct" && deferred
+      ? {
+          id: idAllocator.derive.turnItemFromProviderItem({
+            driver: start.adapter.driver,
+            nativeItemId: `workspace-preparation:${runId}`,
           }),
-      handoffItem:
-        start.kind === "handoff"
-          ? makeHandoffTurnItem(start.activeHandoff, start.handoffSourceRuns, start.handoffTitle)
-          : null,
-    });
-    const turnItem: ExecutionTurnItem = {
-      ...userTurnItemForRun(
-        message,
-        {
-          id: idAllocator.derive.userTurnItem({ messageId: message.id }),
+          threadId: command.threadId,
           runId,
           nodeId: rootNodeId,
           providerThreadId,
-          ordinal: start.kind === "direct" ? yield* nextTurnItemOrdinal(projection) : ordinal * 100,
-          inputIntent: "turn_start",
-        },
-        now,
-      ),
-      ...(freshContext ? { freshContext: true } : {}),
-      ...(run.contextHandoffId === null
-        ? modelSwitchSince(
-            projection,
-            modelSelection,
-            start.kind === "handoff" ? start.sourceModelSelection : undefined,
-          )
-        : {}),
-    };
-    const preparationTurnItem: ExecutionTurnItem | null =
-      start.kind === "direct" && deferred
-        ? {
-            id: idAllocator.derive.turnItemFromProviderItem({
-              driver: start.adapter.driver,
-              nativeItemId: `workspace-preparation:${runId}`,
-            }),
-            threadId: command.threadId,
-            runId,
-            nodeId: rootNodeId,
-            providerThreadId,
-            providerTurnId: null,
-            nativeItemRef: null,
-            parentItemId: null,
-            ordinal: turnItem.ordinal + 1,
-            status: "running",
-            title: WORKSPACE_PREPARATION_INPUT,
-            startedAt: now,
-            completedAt: null,
-            updatedAt: now,
-            type: "command_execution",
-            input: WORKSPACE_PREPARATION_INPUT,
-          }
-        : null;
-
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: turnItem.ordinal + 1,
+          status: "running",
+          title: WORKSPACE_PREPARATION_INPUT,
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+          type: "command_execution",
+          input: WORKSPACE_PREPARATION_INPUT,
+        }
+      : null;
+  return { turnItem, preparationTurnItem };
+});
+export function makeMessageRunStart(dependencies: MessageRunDeps) {
+  const { notificationTasks } = dependencies;
+  const prepareSession = makeSessionPreparation(dependencies);
+  return Effect.fnUntraced(function* (input: MessageRunInput) {
+    const {
+      command,
+      projection,
+      effects,
+      modelSelection,
+      admitted: { freshContext },
+    } = input;
+    const admission = yield* admitRun(dependencies, input);
+    const {
+      identity: { runId },
+      now,
+      emitEvent,
+    } = admission;
+    const plan = yield* prepareSession(input, admission);
+    const { start, providerThread, sessionsToDetach, canResumeAcrossInstances, deferred } = plan;
+    const initial = initialMessageEvents(dependencies, input, admission, plan);
+    const { message, scope: runEvent, events: initialEvents } = initial;
+    const { turnItem, preparationTurnItem } = yield* messageTurnItems(
+      dependencies,
+      input,
+      admission,
+      plan,
+      initial,
+    );
     if (start.kind === "handoff") {
       yield* start.emitBeforeRun();
     } else {
@@ -357,53 +487,6 @@ export function makeMessageRunStart(
     if (!deferred) {
       yield* Ref.update(effects, (existing) => [...existing, pendingEffect]);
     }
-
-    function makeHandoffTurnItem(
-      activeHandoff: ExecutionContextHandoff | null,
-      handoffSourceRuns: ReadonlyArray<ExecutionRun>,
-      handoffTitle: string,
-    ): ExecutionTurnItem | null {
-      const handoffFromModelSelections = Array.from(
-        new Map(
-          handoffSourceRuns.map((run) => [
-            `${run.modelSelection.instanceId}\0${run.modelSelection.model}`,
-            run.modelSelection,
-          ]),
-        ).values(),
-      );
-      return activeHandoff === null
-        ? null
-        : {
-            id: idAllocator.derive.runSignalTurnItem({
-              runId,
-              signal: `context-handoff:${activeHandoff.id}`,
-            }),
-            threadId: command.threadId,
-            runId,
-            nodeId: rootNodeId,
-            providerThreadId: providerThread.id,
-            providerTurnId: null,
-            nativeItemRef: null,
-            parentItemId: null,
-            ordinal: ordinal * 100 - 1,
-            status: "completed",
-            title: handoffTitle,
-            startedAt: now,
-            completedAt: now,
-            updatedAt: now,
-            type: "handoff",
-            contextHandoffId: activeHandoff.id,
-            fromProviderThreadIds: activeHandoff.fromProviderThreadIds,
-            toProviderThreadId: activeHandoff.toProviderThreadId,
-            fromProviderInstanceIds: Array.from(
-              new Set(handoffSourceRuns.map((run) => run.providerInstanceId)),
-            ),
-            toProviderInstanceId: modelSelection.instanceId,
-            fromModelSelections: handoffFromModelSelections,
-            toModel: modelSelection.model,
-            strategy: activeHandoff.strategy,
-            summary: activeHandoff.summaryText,
-          };
-    }
+    return undefined;
   });
 }

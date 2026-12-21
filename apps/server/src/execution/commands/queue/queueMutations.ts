@@ -196,18 +196,12 @@ const QUEUE_DISPOSITION_RECORD_FIELDS = [
   "subagents",
 ] as const;
 
-export function makeQueueMutationCommands({
+function makeQueueRemovals({
   projectionStore,
-  idAllocator,
-  reconcileSteerClear,
-  stopReachedRun,
   dispatchSteerIntoRun,
   disposeDelegatedCompletionCohort,
   emitQueuedRunCancellation,
 }: QueueMutationCommandDeps) {
-  const emit = (events: CommandDispatchContext["events"], command: ExecutionServerCommand) =>
-    emitCommandEvent(idAllocator, events, command);
-
   const dispatchQueuedMessagePromoteToSteer = Effect.fn(
     "Orchestrator.dispatchQueuedMessagePromoteToSteer",
   )(function* (
@@ -303,7 +297,14 @@ export function makeQueueMutationCommands({
     }
     yield* emitQueuedRunCancellation({ command, events, projection, run: queuedRun, now });
   });
+  return { dispatchQueuedMessagePromoteToSteer, dispatchQueuedRunCancel };
+}
 
+function makeQueueEdits({
+  projectionStore,
+  stopReachedRun,
+  idAllocator,
+}: QueueMutationCommandDeps) {
   const dispatchRunOutputSubmit = Effect.fn("Orchestrator.dispatchRunOutputSubmit")(function* (
     command: Extract<ExecutionInternalCommand, { readonly type: "run.output.submit" }>,
     events: Ref.Ref<Array<ExecutionDomainEvent>>,
@@ -333,7 +334,8 @@ export function makeQueueMutationCommands({
       return yield* reject(command, `Run ${command.runId} was stopped and takes no result.`);
     }
     const now = yield* DateTime.now;
-    yield* emit(
+    yield* emitCommandEvent(
+      idAllocator,
       events,
       command,
     )({
@@ -379,7 +381,7 @@ export function makeQueueMutationCommands({
     );
     const now = yield* DateTime.now;
     const scope = runEventScope(run, now, command.threadId);
-    const emitEvent = emit(events, command);
+    const emitEvent = emitCommandEvent(idAllocator, events, command);
     const edit = { text: command.text, updatedAt: now };
     yield* emitEvent({ type: "message.updated", ...scope, payload: { ...message, ...edit } });
     if (item?.type === "user_message") {
@@ -399,7 +401,15 @@ export function makeQueueMutationCommands({
       },
     });
   });
+  return { dispatchRunOutputSubmit, dispatchQueuedRunEdit };
+}
 
+function makeReleaseUserStopPause({
+  projectionStore,
+  idAllocator,
+  disposeDelegatedCompletionCohort,
+  emitQueuedRunCancellation,
+}: QueueMutationCommandDeps) {
   const releaseUserStopPause = Effect.fn("Orchestrator.releaseUserStopPause")(function* (
     command: UserStopDispositionCommand,
     events: CommandDispatchContext["events"],
@@ -411,7 +421,7 @@ export function makeQueueMutationCommands({
   ) {
     const pause = yield* requireResolvableUserStopPause(command, projection.thread.queuePause);
     const now = yield* DateTime.now;
-    const emitEvent = emit(events, command);
+    const emitEvent = emitCommandEvent(idAllocator, events, command);
     const reconciledSteerIds = new Set<ExecutionTurnItem["id"]>();
     const { hold } = pause;
     if (hold.steerClear.status === "reconciled" || clear) {
@@ -468,6 +478,14 @@ export function makeQueueMutationCommands({
     });
     return { queuePause, cancelledRuns, reconciledSteerIds };
   });
+  return releaseUserStopPause;
+}
+
+export function makeQueueMutationCommands(deps: QueueMutationCommandDeps) {
+  const { projectionStore, idAllocator, reconcileSteerClear } = deps;
+  const releaseUserStopPause = makeReleaseUserStopPause(deps);
+  const { dispatchQueuedMessagePromoteToSteer, dispatchQueuedRunCancel } = makeQueueRemovals(deps);
+  const { dispatchRunOutputSubmit, dispatchQueuedRunEdit } = makeQueueEdits(deps);
 
   const dispatchQueueDisposition = Effect.fn("Orchestrator.dispatchQueueDisposition")(function* (
     command: Extract<
@@ -482,7 +500,7 @@ export function makeQueueMutationCommands({
     >,
     events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
-    const emitEvent = emit(events, command);
+    const emitEvent = emitCommandEvent(idAllocator, events, command);
     if (command.type === "queue.reconcile-steer-clear") {
       const payload = yield* reconcileSteerClear(command);
       yield* emitEvent({

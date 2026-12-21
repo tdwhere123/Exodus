@@ -175,39 +175,7 @@ function buildInheritedForkRows(input: {
   ].map((row) => ({ ...row, visibility: "inherited" }));
 }
 
-export function makeTimelineIndex(deps: TimelineIndexDeps) {
-  const { sql, readThreadRecords, findThreadLineage } = deps;
-  const timelineIndexes = new Map<
-    string,
-    { readonly sequence: number; readonly index: TimelineIndex }
-  >();
-
-  const invalidateThread = (threadId: ThreadId) => {
-    for (const [key, cached] of timelineIndexes) {
-      if (cached.index.threadIds.includes(threadId)) timelineIndexes.delete(key);
-    }
-  };
-
-  // Every committed projection write appends a thread event, so the newest event across the
-  // index's threads identifies its snapshot; apply also drops entries for replayed writes. Call
-  // inside the read transaction. Without the index hint SQLite walks every newer V2 event.
-  const latestThreadEventSequence = (threadId: ThreadId, threadIds: ReadonlyArray<ThreadId>) =>
-    sql<{ sequence: number }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
-      FROM exodus_domain_events INDEXED BY idx_exodus_domain_events_agent_stream_sequence
-      WHERE application_event_version = 2
-      AND aggregate_kind = 'thread' AND stream_id IN ${sql.in(threadIds)}`.pipe(
-      Effect.map((rows) => rows[0]?.sequence ?? 0),
-      Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
-    );
-
-  const hasCachedSnapshot = (threadId: ThreadId, includeAttempts: boolean) => {
-    const cached = timelineIndexes.get(`${includeAttempts ? "work" : "plain"}:${threadId}`);
-    if (cached === undefined) return Effect.succeed(false);
-    return latestThreadEventSequence(threadId, cached.index.threadIds).pipe(
-      Effect.map((sequence) => sequence === cached.sequence),
-    );
-  };
-
+function makeReadTimelineIndex({ sql, readThreadRecords, findThreadLineage }: TimelineIndexDeps) {
   const readTimelineIndex: (
     threadId: ThreadId,
     seen: ReadonlySet<ThreadId>,
@@ -322,29 +290,10 @@ export function makeTimelineIndex(deps: TimelineIndexDeps) {
         ),
       ),
   );
+  return readTimelineIndex;
+}
 
-  const readSnapshotTimelineIndex = Effect.fn("ProjectionStore.readSnapshotTimelineIndex")(
-    function* (threadId: ThreadId, includeAttempts: boolean) {
-      const key = `${includeAttempts ? "work" : "plain"}:${threadId}`;
-      const cached = timelineIndexes.get(key);
-      const index =
-        cached !== undefined &&
-        (yield* latestThreadEventSequence(threadId, cached.index.threadIds)) === cached.sequence
-          ? cached.index
-          : yield* readTimelineIndex(threadId, new Set(), includeAttempts);
-      const sequence =
-        index === cached?.index
-          ? cached.sequence
-          : yield* latestThreadEventSequence(threadId, index.threadIds);
-      timelineIndexes.delete(key);
-      timelineIndexes.set(key, { sequence, index });
-      const oldest = timelineIndexes.keys().next();
-      if (timelineIndexes.size > TIMELINE_INDEX_CACHE_LIMIT && oldest.done !== true)
-        timelineIndexes.delete(oldest.value);
-      return index;
-    },
-  );
-
+function makeReadTimelineWindow(sql: TimelineIndexDeps["sql"]) {
   /**
    * Index columns of the thread's own turn items that `where` selects, in timeline order. The
    * same columns as `readTimelineIndex`, which reads every row and stays as it is.
@@ -389,7 +338,66 @@ export function makeTimelineIndex(deps: TimelineIndexDeps) {
       }),
     );
   });
+  return readTimelineWindow;
+}
 
+export function makeTimelineIndex(deps: TimelineIndexDeps) {
+  const { sql } = deps;
+  const timelineIndexes = new Map<
+    string,
+    { readonly sequence: number; readonly index: TimelineIndex }
+  >();
+
+  const invalidateThread = (threadId: ThreadId) => {
+    for (const [key, cached] of timelineIndexes) {
+      if (cached.index.threadIds.includes(threadId)) timelineIndexes.delete(key);
+    }
+  };
+
+  // Every committed projection write appends a thread event, so the newest event across the
+  // index's threads identifies its snapshot; apply also drops entries for replayed writes. Call
+  // inside the read transaction. Without the index hint SQLite walks every newer V2 event.
+  const latestThreadEventSequence = (threadId: ThreadId, threadIds: ReadonlyArray<ThreadId>) =>
+    sql<{ sequence: number }>`SELECT COALESCE(MAX(sequence), 0) AS sequence
+      FROM exodus_domain_events INDEXED BY idx_exodus_domain_events_agent_stream_sequence
+      WHERE application_event_version = 2
+      AND aggregate_kind = 'thread' AND stream_id IN ${sql.in(threadIds)}`.pipe(
+      Effect.map((rows) => rows[0]?.sequence ?? 0),
+      Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
+    );
+
+  const hasCachedSnapshot = (threadId: ThreadId, includeAttempts: boolean) => {
+    const cached = timelineIndexes.get(`${includeAttempts ? "work" : "plain"}:${threadId}`);
+    if (cached === undefined) return Effect.succeed(false);
+    return latestThreadEventSequence(threadId, cached.index.threadIds).pipe(
+      Effect.map((sequence) => sequence === cached.sequence),
+    );
+  };
+
+  const readTimelineIndex = makeReadTimelineIndex(deps);
+  const readSnapshotTimelineIndex = Effect.fn("ProjectionStore.readSnapshotTimelineIndex")(
+    function* (threadId: ThreadId, includeAttempts: boolean) {
+      const key = `${includeAttempts ? "work" : "plain"}:${threadId}`;
+      const cached = timelineIndexes.get(key);
+      const index =
+        cached !== undefined &&
+        (yield* latestThreadEventSequence(threadId, cached.index.threadIds)) === cached.sequence
+          ? cached.index
+          : yield* readTimelineIndex(threadId, new Set(), includeAttempts);
+      const sequence =
+        index === cached?.index
+          ? cached.sequence
+          : yield* latestThreadEventSequence(threadId, index.threadIds);
+      timelineIndexes.delete(key);
+      timelineIndexes.set(key, { sequence, index });
+      const oldest = timelineIndexes.keys().next();
+      if (timelineIndexes.size > TIMELINE_INDEX_CACHE_LIMIT && oldest.done !== true)
+        timelineIndexes.delete(oldest.value);
+      return index;
+    },
+  );
+
+  const readTimelineWindow = makeReadTimelineWindow(sql);
   return {
     invalidateThread,
     hasCachedSnapshot,

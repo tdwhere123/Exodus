@@ -23,15 +23,20 @@ export interface RetainedWindowOptions {
   readonly requiredRunId?: RunId | undefined;
 }
 
-export function makeRetainedHistory(sql: SqlClient.SqlClient) {
-  const CONVERSATION_INDEX_EXCLUDED_TYPES = conversationIndexExcludedTypes(sql);
+type RetainedWindow = RetainedWindowOptions & { readonly forkCreatedAt?: DateTime.Utc | undefined };
+interface RetainedQuery {
+  readonly sql: SqlClient.SqlClient;
+  readonly threadId: ThreadId;
+  readonly window: RetainedWindow;
+}
 
-  // Share selection so counting discarded ancestry preserves payload-read positions.
-  const retainedWindowRows = Effect.fn("ProjectionStore.retainedWindowRows")(function* (
-    threadId: ThreadId,
-    window: RetainedWindowOptions & { readonly forkCreatedAt?: DateTime.Utc | undefined },
-  ) {
-    const eligible = sql`
+interface AnchoredQuery extends RetainedQuery {
+  readonly eligible: ReturnType<typeof eligibleRows>;
+  readonly boundary: { readonly ordinal: number; readonly latest: number | null };
+}
+
+function eligibleRows({ sql, threadId, window }: RetainedQuery) {
+  return sql`
               WITH eligible AS NOT MATERIALIZED (
                 SELECT item.rowid AS item_rowid, item.payload_json, item.ordinal, item.turn_item_id,
                   item.run_id, item.node_id, item.type, item.status, item.inline_work_output,
@@ -120,8 +125,14 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                     )
                   )
               )`;
-    // Resolve anchors separately: repeated CTE expansion exceeds SQLite's subquery limit.
-    const anchors = yield* sql<{ readonly ordinal: number; readonly latest: number | null }>`
+}
+
+// Resolve anchors separately: repeated CTE expansion exceeds SQLite's subquery limit.
+function windowAnchors(
+  { sql, threadId, window }: RetainedQuery,
+  eligible: AnchoredQuery["eligible"],
+) {
+  return sql<{ readonly ordinal: number; readonly latest: number | null }>`
               ${eligible}, run_starts AS (
                 -- A wake (PR watch, task completion) starts its run with a
                 -- notification instead of a user message. Read the first
@@ -189,20 +200,25 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
               )
               SELECT ordinal, (SELECT MAX(ordinal) FROM user_anchors) AS latest FROM boundary
             `;
-    const boundary = anchors[0]!;
-    // Folding needs whole segments, so the window would walk every item since the boundary.
-    // It stays above the newest `tailRows` rows that are sure to keep their own row. Start at
-    // the latest segment start of each run that reaches that point, clamped to it so runless
-    // rows below stay in the scan.
-    const tailRows = Math.max(window.rowLimit, THREAD_HISTORY_TURN_SNAPSHOT_ROW_LIMIT);
-    // The newest rows sure to keep their own row: conversation rows, and every row of the
-    // running run, which folds nothing. More of them than a whole turn may hold means the
-    // window pages from inside the newest turn with the row limit, so the tail shrinks to
-    // that limit. A turn of thousands of rows is then not walked to return the newest few.
-    const tailWorkStart = sql<{
-      readonly ordinal: number | null;
-      readonly long_turn: number;
-    }>`
+}
+
+function tailWorkQuery(
+  { sql, threadId, window, eligible, boundary }: AnchoredQuery,
+  CONVERSATION_INDEX_EXCLUDED_TYPES: ReturnType<typeof conversationIndexExcludedTypes>,
+) {
+  // Folding needs whole segments, so the window would walk every item since the boundary.
+  // It stays above the newest `tailRows` rows that are sure to keep their own row. Start at
+  // the latest segment start of each run that reaches that point, clamped to it so runless
+  // rows below stay in the scan.
+  const tailRows = Math.max(window.rowLimit, THREAD_HISTORY_TURN_SNAPSHOT_ROW_LIMIT);
+  // The newest rows sure to keep their own row: conversation rows, and every row of the
+  // running run, which folds nothing. More of them than a whole turn may hold means the
+  // window pages from inside the newest turn with the row limit, so the tail shrinks to
+  // that limit. A turn of thousands of rows is then not walked to return the newest few.
+  return sql<{
+    readonly ordinal: number | null;
+    readonly long_turn: number;
+  }>`
               ${eligible}, live_run AS (
                 -- The oldest live run is the one at work; queued runs follow it.
                 SELECT live.run_id FROM exodus_runs AS live
@@ -287,17 +303,15 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
               END, tail.ordinal)) AS ordinal, (SELECT long_turn FROM turn) AS long_turn
               FROM tail LEFT JOIN tail_runs
             `;
-    // A negative or fractional limit makes SQLite's LIMIT disagree with `tailRows`; keep the old start.
-    const tail =
-      window.deferWork === true &&
-      boundary.latest !== null &&
-      Number.isSafeInteger(window.rowLimit) &&
-      window.rowLimit >= 0
-        ? (yield* tailWorkStart)[0]
-        : undefined;
-    const longTurn = tail?.long_turn === 1;
-    const workStart = Math.max(boundary.ordinal, tail?.ordinal ?? 0);
-    return sql`
+}
+
+function retainedRowsQuery(
+  { sql, threadId, window, eligible, boundary }: AnchoredQuery,
+  tail: { readonly long_turn: number; readonly ordinal: number | null } | undefined,
+) {
+  const longTurn = tail?.long_turn === 1;
+  const workStart = Math.max(boundary.ordinal, tail?.ordinal ?? 0);
+  return sql`
               ${eligible}, blocked_runs AS MATERIALIZED (
                 SELECT DISTINCT run_id FROM exodus_timeline_items
                 WHERE thread_id = ${threadId} AND run_id IS NOT NULL
@@ -391,44 +405,9 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
                 ORDER BY ordinal ASC, turn_item_id ASC
               )
             `;
-  });
+}
 
-  // A run fork shows its source's history through the fork run without copying it, and every
-  // run fork below it shows that history too. Returns the last source run live forks show, with
-  // and without `leavingForkId`.
-  const lastRunsShownByLiveForks = (threadId: ThreadId, leavingForkId: ThreadId) =>
-    sql<{ with_fork: number | null; without_fork: number | null }>`
-      WITH RECURSIVE showing(thread_id, deleted_at, through) AS (
-        SELECT fork.thread_id, fork.deleted_at, fork_run.ordinal
-        FROM exodus_handoff_evidence AS transfer
-        JOIN exodus_threads AS fork
-          ON fork.thread_id = transfer.target_thread_id
-        JOIN exodus_runs AS fork_run
-          ON fork_run.run_id = json_extract(fork.payload_json, '$.forkedFrom.runId')
-        WHERE transfer.source_thread_id = ${threadId}
-          AND transfer.type = 'fork'
-          AND fork_run.thread_id = ${threadId}
-          AND json_extract(fork.payload_json, '$.forkedFrom.type') = 'run'
-          AND json_extract(fork.payload_json, '$.forkedFrom.threadId') = ${threadId}
-          AND json_extract(fork.payload_json, '$.lineage.sideChat') IS NOT 1
-        UNION
-        SELECT child.thread_id, child.deleted_at, showing.through
-        FROM showing
-        JOIN exodus_handoff_evidence AS transfer
-          ON transfer.source_thread_id = showing.thread_id AND transfer.type = 'fork'
-        JOIN exodus_threads AS child
-          ON child.thread_id = transfer.target_thread_id
-        WHERE json_extract(child.payload_json, '$.forkedFrom.type') = 'run'
-          AND json_extract(child.payload_json, '$.forkedFrom.threadId') = showing.thread_id
-          AND json_extract(child.payload_json, '$.lineage.sideChat') IS NOT 1
-      )
-      SELECT
-        MAX(through) AS with_fork,
-        MAX(CASE WHEN thread_id <> ${leavingForkId} THEN through END) AS without_fork
-      FROM showing
-      WHERE deleted_at IS NULL
-    `.pipe(Effect.map((rows) => rows[0] ?? { with_fork: null, without_fork: null }));
-
+function makeUnshownRunAttachmentIds(sql: SqlClient.SqlClient) {
   // A row with no run predates every run (-1), so any live fork shows it.
   const runOrdinalBetween = (runIdColumn: string, from: number, through: number) => sql`
     COALESCE((
@@ -495,7 +474,71 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
     const retained = new Set(yield* runAttachmentIds(threadId, -1, from - 1));
     return candidates.filter((id) => !retained.has(id));
   });
+  return unshownRunAttachmentIds;
+}
 
+export function makeRetainedHistory(sql: SqlClient.SqlClient) {
+  const CONVERSATION_INDEX_EXCLUDED_TYPES = conversationIndexExcludedTypes(sql);
+
+  // Share selection so counting discarded ancestry preserves payload-read positions.
+  const retainedWindowRows = Effect.fn("ProjectionStore.retainedWindowRows")(function* (
+    threadId: ThreadId,
+    window: RetainedWindowOptions & { readonly forkCreatedAt?: DateTime.Utc | undefined },
+  ) {
+    const query = { sql, threadId, window };
+    const eligible = eligibleRows(query);
+    const anchors = yield* windowAnchors(query, eligible);
+    const boundary = anchors[0]!;
+    const anchored = { ...query, eligible, boundary };
+    const tailWorkStart = tailWorkQuery(anchored, CONVERSATION_INDEX_EXCLUDED_TYPES);
+    // A negative or fractional limit makes SQLite's LIMIT disagree with `tailRows`; keep the old start.
+    const tail =
+      window.deferWork === true &&
+      boundary.latest !== null &&
+      Number.isSafeInteger(window.rowLimit) &&
+      window.rowLimit >= 0
+        ? (yield* tailWorkStart)[0]
+        : undefined;
+    return retainedRowsQuery(anchored, tail);
+  });
+
+  // A run fork shows its source's history through the fork run without copying it, and every
+  // run fork below it shows that history too. Returns the last source run live forks show, with
+  // and without `leavingForkId`.
+  const lastRunsShownByLiveForks = (threadId: ThreadId, leavingForkId: ThreadId) =>
+    sql<{ with_fork: number | null; without_fork: number | null }>`
+      WITH RECURSIVE showing(thread_id, deleted_at, through) AS (
+        SELECT fork.thread_id, fork.deleted_at, fork_run.ordinal
+        FROM exodus_handoff_evidence AS transfer
+        JOIN exodus_threads AS fork
+          ON fork.thread_id = transfer.target_thread_id
+        JOIN exodus_runs AS fork_run
+          ON fork_run.run_id = json_extract(fork.payload_json, '$.forkedFrom.runId')
+        WHERE transfer.source_thread_id = ${threadId}
+          AND transfer.type = 'fork'
+          AND fork_run.thread_id = ${threadId}
+          AND json_extract(fork.payload_json, '$.forkedFrom.type') = 'run'
+          AND json_extract(fork.payload_json, '$.forkedFrom.threadId') = ${threadId}
+          AND json_extract(fork.payload_json, '$.lineage.sideChat') IS NOT 1
+        UNION
+        SELECT child.thread_id, child.deleted_at, showing.through
+        FROM showing
+        JOIN exodus_handoff_evidence AS transfer
+          ON transfer.source_thread_id = showing.thread_id AND transfer.type = 'fork'
+        JOIN exodus_threads AS child
+          ON child.thread_id = transfer.target_thread_id
+        WHERE json_extract(child.payload_json, '$.forkedFrom.type') = 'run'
+          AND json_extract(child.payload_json, '$.forkedFrom.threadId') = showing.thread_id
+          AND json_extract(child.payload_json, '$.lineage.sideChat') IS NOT 1
+      )
+      SELECT
+        MAX(through) AS with_fork,
+        MAX(CASE WHEN thread_id <> ${leavingForkId} THEN through END) AS without_fork
+      FROM showing
+      WHERE deleted_at IS NULL
+    `.pipe(Effect.map((rows) => rows[0] ?? { with_fork: null, without_fork: null }));
+
+  const unshownRunAttachmentIds = makeUnshownRunAttachmentIds(sql);
   // Deleting a fork also frees what its deleted sources kept only for it.
   const getThreadAttachmentIds = Effect.fn("ProjectionStore.getThreadAttachmentIds")(
     function* (threadId: ThreadId, options?: { readonly includeShownByLiveFork?: boolean }) {
