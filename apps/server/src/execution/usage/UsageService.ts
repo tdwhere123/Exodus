@@ -1,12 +1,7 @@
 import { resolveModelAliases } from "@exodus/shared/usageMerge";
 import {
-  ProviderInstanceId,
-  type ProviderInstanceConfig,
-} from "@exodus/contracts/protocol/identity";
-import {
   USAGE_CONTRACT_VERSION,
   UsageReadError,
-  type UsageProviderKind,
   type UsageSource,
   type UsagePricing,
   type UsageSummary,
@@ -21,7 +16,6 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -30,20 +24,9 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
-import { writeFileStringAtomically } from "@exodus/shared/atomicWrite";
 import { formatMalformedUsageWarning } from "@exodus/shared/usageFormat";
 import * as ServerConfig from "../../platform/config/ServerConfig.ts";
 import * as ServerSettings from "../../host/settings/serverSettings.ts";
-import {
-  UsageDriversRef,
-  type ProviderUsageDriverEnv,
-} from "../provider/registry/ProviderDrivers.ts";
-import type { ProviderDriver } from "@exodus/provider-core/server/driver";
-import type {
-  ProviderUsageInstance,
-  TranscriptUsageFormat,
-  UsageRecord,
-} from "@exodus/provider-core/server/usage";
 import { canonicalModelFilter, usageTimestampFilter, UsageAggregator } from "./usageAggregation.ts";
 import {
   createOverrideRateTable,
@@ -51,23 +34,7 @@ import {
   parseRateTable,
   type RateTable,
 } from "./usagePricing.ts";
-import {
-  DESKTOP_HOST_SCOPE_ENV,
-  listTranscriptFiles,
-  readDirectoryVolumeId,
-  readPhysicalSourceId,
-  readTranscriptRecords,
-} from "./usageTranscriptReader.ts";
-import {
-  decodeScanCache,
-  dedupeWithinFile,
-  LEGACY_SCAN_CACHE_FILE_NAMES,
-  makeScanCacheWriter,
-  pruneScanCache,
-  SCAN_CACHE_FILE_NAME,
-  type CachedFile,
-  type ScanCache,
-} from "./usageScanCache.ts";
+import { makeTranscriptScan, type ScannedDir } from "./usageTranscriptScan.ts";
 
 const LITELLM_RATES_URL =
   "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
@@ -82,40 +49,12 @@ const RATES_REFRESH_FLOOR_MS = 60 * 1000;
 const MTIME_SLACK_MS = 36 * 60 * 60 * 1000;
 const MAX_HOURLY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-const STALE_TEMP_DIRECTORY_MS = 60 * 60 * 1000;
-
-const TRANSCRIPT_READ_CONCURRENCY = 4;
-
-interface TranscriptSource {
-  readonly provider: UsageProviderKind;
-  readonly format: TranscriptUsageFormat<unknown>;
-  readonly dir: string;
-  readonly volumeId: string;
-  readonly physicalSourceId?: string;
-  readonly fileName?: string;
-}
-
 const RatesCacheFile = Schema.Struct({
   fetchedAtMs: Schema.Number,
   document: Schema.Unknown,
 });
 const decodeRatesCache = Schema.decodeUnknownEffect(Schema.fromJsonString(RatesCacheFile));
 const encodeRatesCache = Schema.encodeEffect(Schema.fromJsonString(RatesCacheFile));
-
-const ScanCacheJson = Schema.fromJsonString(Schema.Unknown);
-const decodeScanCacheFile = Schema.decodeUnknownEffect(ScanCacheJson);
-const CachedSource = Schema.Struct({ dir: Schema.String, volumeId: Schema.String });
-
-function isLaterRead(a: CachedFile, b: CachedFile): boolean {
-  return a.mtimeMs > b.mtimeMs || (a.mtimeMs === b.mtimeMs && a.size > b.size);
-}
-
-const decodeCachedSources = Schema.decodeUnknownOption(
-  Schema.Struct({
-    sources: Schema.Record(Schema.String, CachedSource),
-    coveredSince: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
-  }),
-);
 
 export class UsageService extends Context.Service<
   UsageService,
@@ -125,69 +64,14 @@ export class UsageService extends Context.Service<
   }
 >()("@exodus/server/execution/usage/UsageService") {}
 
-const make = Effect.gen(function* () {
+type TranscriptScan = Effect.Success<typeof makeTranscriptScan>;
+
+const readHostId = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
-  const settingsService = yield* ServerSettings.ServerSettingsService;
-  const httpClient = yield* HttpClient.HttpClient;
   const hostEnvironment = yield* HostProcess.Environment;
-  const hostPlatform = yield* HostProcess.Platform;
-  const hostScope = hostEnvironment[DESKTOP_HOST_SCOPE_ENV]?.trim();
-  // A mount or a directory's on-disk name does not change under a running server.
-  // A miss is not cached: the directory may not exist yet.
-  const physicalSourceIds = new Map<string, Promise<string | undefined>>();
-  const physicalSourceId = (dir: string) =>
-    Effect.promise(() => {
-      const cached = physicalSourceIds.get(dir);
-      if (cached !== undefined) return cached;
-      const id = readPhysicalSourceId(dir, hostScope, hostPlatform);
-      physicalSourceIds.set(dir, id);
-      void id.then((resolved) => {
-        if (resolved === undefined && physicalSourceIds.get(dir) === id) {
-          physicalSourceIds.delete(dir);
-        }
-      });
-      return id;
-    });
   const hostname = yield* HostProcess.Hostname;
-  const usageDrivers = yield* UsageDriversRef;
-  const transcriptReaders = usageDrivers.flatMap((driver) =>
-    driver.usage?.kind === "transcripts" ? [{ driver, reader: driver.usage }] : [],
-  );
-  const providerRateModels = new Map(
-    usageDrivers.flatMap(({ usage }) =>
-      usage?.rateModel === undefined ? [] : [[usage.provider, usage.rateModel] as const],
-    ),
-  );
-  const transcriptFormats = new Map(
-    transcriptReaders.map(({ reader }) => [reader.provider, reader.format] as const),
-  );
-  const readerContext = yield* Effect.context<ProviderUsageDriverEnv>();
-
-  const fileCache: ScanCache = new Map();
-  const sourceCache = new Map<string, typeof CachedSource.Type>();
-  // Earliest window start a complete scan read each transcript directory from.
-  const coveredSince = new Map<string, number>();
-  const coverageKey = (source: TranscriptSource) => `${source.provider}\0${source.dir}`;
-  let cacheDirty = false;
-  const cover = (source: TranscriptSource, windowStartMs: number) => {
-    if ((coveredSince.get(coverageKey(source)) ?? Infinity) <= windowStartMs) return;
-    coveredSince.set(coverageKey(source), windowStartMs);
-    cacheDirty = true;
-  };
-  const isWithinDirectory = (filePath: string, dir: string) => {
-    const relative = path.relative(dir, filePath);
-    return relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative);
-  };
-
-  const ratesCachePath = path.join(config.stateDir, "usage-model-rates.json");
-  const scanCachePath = path.join(config.stateDir, SCAN_CACHE_FILE_NAME);
-  const writeCacheFile = (filePath: string, contents: string | Iterable<string>) =>
-    writeFileStringAtomically({ filePath, contents }).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-    );
   const hostIdPath = path.join(config.baseDir, "usage-host-id");
   const explicitHostId = hostEnvironment["EXODUS_HOST_ID"]?.trim();
   const hostId =
@@ -219,6 +103,16 @@ const make = Effect.gen(function* () {
       Effect.map((value) => value.trim() || hostname),
       Effect.orElseSucceed(() => hostname),
     ));
+  return hostId;
+});
+
+// Layer helper scoped once during UsageService initialization.
+const makeRates = Effect.fnUntraced(function* (writeCacheFile: TranscriptScan["writeCacheFile"]) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const config = yield* ServerConfig.ServerConfig;
+  const httpClient = yield* HttpClient.HttpClient;
+  const ratesCachePath = path.join(config.stateDir, "usage-model-rates.json");
   let rates: RateTable = new Map();
   let ratesFetchedAtMs: number | null = null;
   let ratesLastFailedAtMs: number | null = null;
@@ -313,420 +207,179 @@ const make = Effect.gen(function* () {
     Effect.withSpan("UsageService.refreshRates"),
   );
 
-  const readSettings = settingsService.getSettings.pipe(
-    Effect.catchCause(
-      (cause) =>
-        new UsageReadError({
-          reason: "scanFailed",
-          detail: "Server settings could not be read.",
-          cause: Cause.squash(cause),
-        }),
-    ),
-  );
-
-  const usageInstances = <Config>(
-    driver: ProviderDriver<Config, unknown, unknown>,
-    settings: ServerSettingsValue,
-  ) => {
-    const entries: Array<
-      readonly [ProviderInstanceId, Pick<ProviderInstanceConfig, "config" | "environment">, boolean]
-    > = Object.entries(settings.providerInstances)
-      .filter(([, instance]) => instance.driver === driver.driverKind)
-      .map(([id, instance]) => [ProviderInstanceId.make(id), instance, true] as const);
-    // History in the driver's default home stays counted after every instance moves elsewhere; readers dedupe shared directories.
-    entries.push([ProviderInstanceId.make(driver.driverKind), {}, false]);
-    const decodeConfig = Schema.decodeUnknownOption(driver.configSchema);
-    return entries.map(([instanceId, instance, configured]): ProviderUsageInstance<Config> => ({
-      instanceId,
-      config: Option.getOrUndefined(decodeConfig(instance.config ?? {})),
-      environment: instance.environment,
-      baseDir: config.baseDir,
-      configured,
-    }));
+  return {
+    pricing,
+    refreshRates,
+    ensureRates,
+    refreshForUnlistedModels,
+    loadSavedRates,
+    currentRates: () => rates,
   };
+});
 
-  const resolveTranscriptDirs = Effect.fn("UsageService.resolveTranscriptDirs")(function* (
-    settings: ServerSettingsValue,
-    retentionCutoffMs: number,
-    awaitRefresh: boolean,
-  ) {
-    const dirs: Array<TranscriptSource> = [];
-    const pending: Array<ScannedDir> = [];
-    const seen = new Set<string>();
-    for (const { driver, reader } of transcriptReaders) {
-      const { provider, format } = reader;
-      const directories = yield* Effect.forEach(usageInstances(driver, settings), (instance) =>
-        reader.directories(instance, { awaitRefresh }),
-      );
-      for (const { dir: directory, fileName, refreshing } of directories.flat()) {
-        if (refreshing) {
-          const key = `${provider}\0${directory}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          pending.push({ provider, dir: directory, volumeId: "", files: [], refreshing });
-          continue;
-        }
-        const sourceKey = provider + "\0" + directory;
-        const previous = sourceCache.get(sourceKey);
-        const dir = yield* fileSystem
-          .realPath(directory)
-          .pipe(Effect.orElseSucceed(() => previous?.dir ?? directory));
-        const currentVolumeId = yield* Effect.promise(() => readDirectoryVolumeId(dir));
-        const hasRetainedHistory = fileCache
-          .entries()
-          .some(
-            ([filePath, entry]) =>
-              entry.provider === provider &&
-              entry.mtimeMs >= retentionCutoffMs &&
-              (entry.records.length + entry.tailRecords.length > 0 ||
-                entry.malformedRecords.length > 0) &&
-              isWithinDirectory(filePath, dir),
-          );
-        const volumeId =
-          previous?.dir === dir && (hasRetainedHistory || !currentVolumeId)
-            ? previous.volumeId || currentVolumeId
-            : currentVolumeId;
-        if (previous?.dir !== dir || previous.volumeId !== volumeId) {
-          sourceCache.set(sourceKey, { dir, volumeId });
-          cacheDirty = true;
-        }
-        const key = `${provider}\0${dir}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const sourceId = yield* physicalSourceId(dir);
-        dirs.push({
-          provider,
-          format,
-          dir,
-          volumeId,
-          ...(sourceId === undefined ? {} : { physicalSourceId: sourceId }),
-          ...(fileName === undefined ? {} : { fileName }),
-        });
-      }
-    }
-    return { dirs, pending };
-  });
-
-  // Share first loads so concurrent readers cannot scan against a still-empty cache.
-  const ensureScanCacheLoaded = yield* Effect.cached(
-    Effect.gen(function* () {
-      const readDocument = (filePath: string) =>
-        fileSystem.readFileString(filePath).pipe(
-          Effect.flatMap((raw) => decodeScanCacheFile(raw)),
-          Effect.catchCause(() => Effect.succeed(null)),
-        );
-      let document = yield* readDocument(scanCachePath);
-      const current = document !== null;
-      for (const fileName of LEGACY_SCAN_CACHE_FILE_NAMES) {
-        if (document !== null) break;
-        document = yield* readDocument(path.join(config.stateDir, fileName));
-        cacheDirty = document !== null;
-      }
-      if (document === null) return;
-      const decoded = decodeScanCache(document, transcriptFormats);
-      for (const [path, entry] of decoded) fileCache.set(path, entry);
-      const saved = (document as { readonly files?: unknown }).files;
-      const complete =
-        typeof saved === "object" && saved !== null && Object.keys(saved).length === decoded.size;
-      const sources = decodeCachedSources(document);
-      if (Option.isSome(sources)) {
-        for (const [key, source] of Object.entries(sources.value.sources))
-          sourceCache.set(key, source);
-        // Coverage describes the saved files, so it needs every one, in this version's format.
-        if (current && complete && fileCache.size > 0) {
-          for (const [key, since] of Object.entries(sources.value.coveredSince ?? {}))
-            coveredSince.set(key, since);
-        }
-      }
-    }),
-  );
-
-  const writeScanCache = makeScanCacheWriter();
-  // Serialize writes so concurrently finished window scans cannot overwrite newer snapshots.
-  const persistLock = yield* Semaphore.make(1);
-
-  // The saved cache supersedes older versions. Temp folders an aborted write left behind are
-  // removed once idle for an hour, so a write in progress from another server survives.
-  let supersededFilesRemoved = false;
-  const removeSupersededCacheFiles = Effect.gen(function* () {
-    for (const fileName of LEGACY_SCAN_CACHE_FILE_NAMES) {
-      yield* fileSystem.remove(path.join(config.stateDir, fileName)).pipe(Effect.ignore);
-    }
-    const tempPrefixes = [SCAN_CACHE_FILE_NAME, ...LEGACY_SCAN_CACHE_FILE_NAMES].map(
-      (fileName) => `${fileName}.`,
-    );
-    const staleBeforeMs = (yield* Clock.currentTimeMillis) - STALE_TEMP_DIRECTORY_MS;
-    for (const name of yield* fileSystem.readDirectory(config.stateDir)) {
-      if (!tempPrefixes.some((prefix) => name.startsWith(prefix))) continue;
-      const tempPath = path.join(config.stateDir, name);
-      yield* fileSystem.stat(tempPath).pipe(
-        Effect.flatMap((info) => {
-          const mtimeMs = Option.getOrUndefined(info.mtime)?.getTime();
-          return info.type === "Directory" && mtimeMs !== undefined && mtimeMs <= staleBeforeMs
-            ? fileSystem.remove(tempPath, { recursive: true })
-            : Effect.void;
-        }),
-        Effect.ignore,
-      );
-    }
-  }).pipe(Effect.ignore);
-
-  // Clear dirty before encoding to retain concurrent changes; restore it on failure for retry.
-  const persistCaches = Effect.gen(function* () {
-    if (cacheDirty) {
-      cacheDirty = false;
-      yield* Effect.sync(() =>
-        writeScanCache(fileCache, {
-          sources: Object.fromEntries(sourceCache),
-          coveredSince: Object.fromEntries(coveredSince),
-        }),
-      ).pipe(
-        Effect.flatMap((contents) => writeCacheFile(scanCachePath, contents)),
-        Effect.andThen(
-          Effect.suspend(() => {
-            if (supersededFilesRemoved) return Effect.void;
-            supersededFilesRemoved = true;
-            return removeSupersededCacheFiles;
-          }),
-        ),
-        Effect.catchCause(() =>
-          Effect.sync(() => {
-            cacheDirty = true;
-          }),
-        ),
-      );
-    }
-  }).pipe(persistLock.withPermit, Effect.withSpan("UsageService.persistCaches"));
-
-  const pendingPersists = new Set<Fiber.Fiber<void>>();
-  const schedulePersist = Effect.forkDetach(persistCaches).pipe(
-    Effect.map((fiber) => {
-      pendingPersists.add(fiber);
-      fiber.addObserver(() => pendingPersists.delete(fiber));
-    }),
-  );
-  const awaitPersisted = Effect.suspend(() => Fiber.awaitAll([...pendingPersists])).pipe(
-    Effect.asVoid,
-  );
-  yield* Effect.addFinalizer(() => awaitPersisted);
-
-  /**
-   * Reads run concurrently, and the caller stores updates in walk order rather
-   * than completion order: saved records of deleted transcripts aggregate in
-   * cache order, where the first copy of a duplicate decides its bucket. Untraced: a scan
-   * reads thousands of files, so scanTranscriptDir records the counts instead.
-   */
-  const readFileRecords = Effect.fnUntraced(function* (
-    filePath: string,
-    size: number,
-    mtimeMs: number,
-    provider: UsageProviderKind,
-    format: TranscriptUsageFormat<unknown>,
-  ): Effect.fn.Return<{
-    readonly records: readonly UsageRecord[];
-    readonly malformedRecords: readonly number[];
-    readonly failed?: true;
-    readonly update?: { readonly entry: CachedFile; readonly replaces: CachedFile | undefined };
-  }> {
-    const cached = fileCache.get(filePath);
-    // Provider is part of the identity: if both providers were ever pointed
-    // at one directory, a hit parsed by the other parser must not be reused.
-    if (
-      cached &&
-      cached.size === size &&
-      cached.mtimeMs === mtimeMs &&
-      cached.provider === provider
-    ) {
-      return {
-        records:
-          cached.tailRecords.length === 0
-            ? cached.records
-            : [...cached.records, ...cached.tailRecords],
-        malformedRecords: cached.malformedRecords,
-      };
-    }
-
-    // Only a strictly grown file may resume. Same size with a new mtime, or
-    // a shrunken file, means rewritten content; re-parse it whole.
-    const resumeFrom =
-      cached !== undefined && cached.provider === provider && size > cached.size
-        ? cached.position
-        : undefined;
-
-    const parsed = yield* Effect.promise(() => readTranscriptRecords(filePath, format, resumeFrom));
-    // A read failure is not an empty transcript: caching it under this
-    // (size, mtime) would silently drop the file's usage until it changes.
-    if (parsed === null)
-      return {
-        records: cached?.provider === provider ? [...cached.records, ...cached.tailRecords] : [],
-        malformedRecords: cached?.provider === provider ? cached.malformedRecords : [],
-        failed: true,
-      };
-
-    const base = parsed.resumed && cached !== undefined ? cached.records : [];
-    const records = dedupeWithinFile([...base, ...parsed.records]);
-    const tailRecords = parsed.tailRecords;
-
-    return {
-      records: tailRecords.length === 0 ? records : [...records, ...tailRecords],
-      malformedRecords: parsed.malformedRecords,
-      update: {
-        entry: {
-          size,
-          mtimeMs,
-          provider,
-          records,
-          tailRecords,
-          malformedRecords: parsed.malformedRecords,
-          position: parsed.position,
-        },
-        replaces: cached,
-      },
-    };
-  });
-
-  interface ScannedDir {
-    readonly provider: UsageProviderKind;
-    readonly dir: string;
-    readonly volumeId: string;
-    readonly physicalSourceId?: string;
-    readonly hostId?: string;
-    readonly status?: UsageSource["status"];
-    readonly message?: string;
-    readonly files:
-      | readonly {
-          readonly path: string;
-          readonly records: readonly UsageRecord[];
-          readonly malformedRecords: readonly number[];
-        }[]
-      | null;
-    /** Every transcript path the walk listed, in walk order, whatever its mtime. */
-    readonly walked?: readonly string[];
-    readonly refreshing?: true;
-  }
-
-  const scanTranscriptDir = Effect.fn("UsageService.scanTranscriptDir")(function* (
-    source: TranscriptSource,
-    windowStartMs: number,
-    fromMemory: boolean,
-  ) {
-    const { provider, format, dir, volumeId, physicalSourceId, fileName } = source;
-    const identity = {
+function aggregateSources(
+  aggregator: UsageAggregator,
+  scannedDirs: readonly ScannedDir[],
+  filesByDir: ReturnType<TranscriptScan["windowFiles"]>,
+  hostId: string,
+  fromMemory: boolean,
+  transcriptFormats: TranscriptScan["transcriptFormats"],
+) {
+  const sources: UsageSource[] = [];
+  for (const [
+    index,
+    {
       provider,
       dir,
       volumeId,
-      ...(physicalSourceId === undefined ? {} : { physicalSourceId }),
-    };
-    const exists = yield* fileSystem
-      .exists(dir)
-      .pipe(Effect.catchCause(() => Effect.succeed(false)));
-    if (!exists) {
-      cover(source, windowStartMs);
-      return { ...identity, files: null } satisfies ScannedDir;
-    }
-    // scanSummary aggregates the saved files, as it does for a deleted directory.
-    if (fromMemory) return { ...identity, files: [] } satisfies ScannedDir;
-    const { files, walked, failedPaths } = yield* Effect.promise(() =>
-      listTranscriptFiles(dir, windowStartMs, fileName === undefined ? undefined : { fileName }),
-    );
-    const read = yield* Effect.forEach(
+      physicalSourceId,
       files,
-      (file) =>
-        readFileRecords(file.path, file.size, file.mtimeMs, provider, format).pipe(
-          Effect.map((result) => ({ path: file.path, ...result })),
-        ),
-      { concurrency: TRANSCRIPT_READ_CONCURRENCY },
-    );
-    const parsedFiles = read.map(({ path, records, malformedRecords, update }) => {
-      if (update === undefined) return { path, records, malformedRecords };
-      // A scan of another window may have cached its own read of this file
-      // meanwhile. Then keep whichever read saw the later file, so a slower
-      // scan never replaces newer usage with older.
-      const current = fileCache.get(path);
-      if (
-        current === update.replaces ||
-        current === undefined ||
-        isLaterRead(update.entry, current)
-      ) {
-        fileCache.set(path, update.entry);
-        cacheDirty = true;
+      status,
+      message,
+      refreshing,
+      hostId: sourceHostId,
+    },
+  ] of scannedDirs.entries()) {
+    let scannedFiles = 0;
+    let skippedFiles = 0;
+    let malformedRecords = 0;
+    let incompleteRecords = 0;
+    // Distinct per directory. Buckets carry per-cell session counts, but a
+    // session spans days and models, so clients total this figure instead.
+    const sessionIds = new Set<string>();
+    let counted = false;
+
+    for (const file of filesByDir[index] ?? []) {
+      malformedRecords += file.malformedRecords.length;
+      if (file.records.length === 0) {
+        skippedFiles += 1;
+        continue;
       }
-      return { path, records, malformedRecords };
-    });
-    const livePaths = new Set(files.map((file) => file.path));
-    for (const file of read) {
-      if (file.failed || !file.path.endsWith(".jsonl.zst")) continue;
-      const originalPath = file.path.slice(0, -4);
-      // A successfully read archive replaces the original's saved records and diagnostics.
-      if (!livePaths.has(originalPath) && fileCache.delete(originalPath)) cacheDirty = true;
+      scannedFiles += 1;
+      for (const record of file.records) {
+        if (record.incomplete) incompleteRecords += 1;
+        if (aggregator.add(record, dir)) {
+          counted = true;
+          if (record.sessionId.length > 0) sessionIds.add(record.sessionId);
+        }
+      }
     }
-    const unread = failedPaths + read.filter((file) => file.failed).length;
-    if (unread === 0) cover(source, windowStartMs);
-    yield* Effect.annotateCurrentSpan({
-      "usage.files": files.length,
-      "usage.files_parsed": read.filter((file) => file.update !== undefined).length,
-    });
-    return {
-      ...identity,
-      files: parsedFiles,
-      walked,
-      ...(unread > 0
-        ? {
-            status: "partial",
-            message: `${unread} transcript path(s) could not be read; usage may be incomplete.`,
-          }
+
+    const warnings = [
+      message ?? (files === null ? "No transcript directory on this environment." : null),
+      malformedRecords > 0 ? formatMalformedUsageWarning(malformedRecords) : null,
+      incompleteRecords > 0
+        ? "Some transcript records omit token counts. Totals include the reported counts."
+        : null,
+    ].filter(Boolean);
+    sources.push({
+      fingerprint: {
+        hostId: sourceHostId ?? hostId,
+        provider,
+        resolvedHomePath: dir,
+        volumeId,
+        ...(physicalSourceId === undefined ? {} : { physicalSourceId }),
+      },
+      status:
+        files === null && scannedFiles === 0
+          ? "missing"
+          : (malformedRecords > 0 || incompleteRecords > 0) && (status ?? "ok") === "ok"
+            ? "partial"
+            : (status ?? "ok"),
+      scannedFiles,
+      skippedFiles,
+      malformedRecords,
+      distinctSessions: sessionIds.size,
+      message: warnings.length > 0 ? warnings.join(" ") : null,
+      // A saved answer misses what changed since its scan, so the client must ask again. An
+      // empty source stays unmarked: it would only flash a loading row.
+      ...(refreshing || (fromMemory && counted && transcriptFormats.has(provider))
+        ? { refreshing: true }
         : {}),
-    } satisfies ScannedDir;
-  });
+    });
+  }
+  return sources;
+}
 
-  const collectDirs = Effect.fn("UsageService.collectDirs")(function* (
-    { dirs, pending }: Effect.Success<ReturnType<typeof resolveTranscriptDirs>>,
-    windowStartMs: number,
-    fromMemory: boolean,
-  ) {
-    const transcripts = yield* Effect.forEach(dirs, (dir) =>
-      scanTranscriptDir(dir, windowStartMs, fromMemory),
-    );
-    const scanned: readonly ScannedDir[] = [...transcripts, ...pending];
-    return scanned;
-  });
+const validateWindow = Effect.fn("UsageService.validateWindow")(function* (
+  input: UsageSummaryInput,
+) {
+  if (input.sinceDay > input.untilDay) {
+    return yield* new UsageReadError({
+      reason: "invalidWindow",
+      detail: `sinceDay '${input.sinceDay}' is after untilDay '${input.untilDay}'`,
+    });
+  }
 
+  let hourlyWindow: { readonly sinceTimeMs: number; readonly untilTimeMs: number } | null = null;
+  if (input.resolution === "hour") {
+    const sinceTime =
+      input.sinceTime === undefined ? Option.none() : DateTime.make(input.sinceTime);
+    const untilTime =
+      input.untilTime === undefined ? Option.none() : DateTime.make(input.untilTime);
+    if (Option.isNone(sinceTime) || Option.isNone(untilTime)) {
+      return yield* new UsageReadError({
+        reason: "invalidWindow",
+        detail: "Hourly usage requires valid sinceTime and untilTime instants",
+      });
+    }
+    const sinceTimeMs = DateTime.toEpochMillis(sinceTime.value);
+    const untilTimeMs = DateTime.toEpochMillis(untilTime.value);
+    const durationMs = untilTimeMs - sinceTimeMs;
+    if (durationMs <= 0 || durationMs > MAX_HOURLY_WINDOW_MS) {
+      return yield* new UsageReadError({
+        reason: "invalidWindow",
+        detail: "Hourly usage window must be greater than zero and at most 24 hours",
+      });
+    }
+    hourlyWindow = { sinceTimeMs, untilTimeMs };
+  }
+
+  return hourlyWindow;
+});
+
+function modelsToPrice(
+  filesByDir: ReturnType<TranscriptScan["windowFiles"]>,
+  modelAliases: ReturnType<typeof resolveModelAliases>,
+  priceOverrides: ReturnType<typeof createOverrideRateTable>,
+) {
+  // The models priced below, as UsageAggregator resolves them: an alias replaces rateModel.
+  const rateModels = new Set<string>();
+  for (const files of filesByDir) {
+    for (const file of files) {
+      for (const record of file.records) {
+        const alias = modelAliases.get(record.model);
+        const model = alias ?? record.model;
+        if (priceOverrides.has(model.trim())) continue;
+        rateModels.add(alias === undefined ? (record.rateModel ?? model) : model);
+      }
+    }
+  }
+  return rateModels;
+}
+
+function makeSummaryScanner(
+  scan: TranscriptScan,
+  rateService: Effect.Success<ReturnType<typeof makeRates>>,
+  hostId: string,
+) {
+  const {
+    ensureScanCacheLoaded,
+    resolveScan,
+    collectDirs,
+    windowFiles,
+    prune,
+    transcriptFormats,
+    providerRateModels,
+  } = scan;
+  const { pricing, ensureRates, loadSavedRates, refreshForUnlistedModels, currentRates } =
+    rateService;
   const scanSummary = Effect.fn("UsageService.scanSummary")(function* (
     input: UsageSummaryInput,
     settings: ServerSettingsValue,
     provisional: boolean,
   ) {
-    if (input.sinceDay > input.untilDay) {
-      return yield* new UsageReadError({
-        reason: "invalidWindow",
-        detail: `sinceDay '${input.sinceDay}' is after untilDay '${input.untilDay}'`,
-      });
-    }
-
-    let hourlyWindow: { readonly sinceTimeMs: number; readonly untilTimeMs: number } | null = null;
-    if (input.resolution === "hour") {
-      const sinceTime =
-        input.sinceTime === undefined ? Option.none() : DateTime.make(input.sinceTime);
-      const untilTime =
-        input.untilTime === undefined ? Option.none() : DateTime.make(input.untilTime);
-      if (Option.isNone(sinceTime) || Option.isNone(untilTime)) {
-        return yield* new UsageReadError({
-          reason: "invalidWindow",
-          detail: "Hourly usage requires valid sinceTime and untilTime instants",
-        });
-      }
-      const sinceTimeMs = DateTime.toEpochMillis(sinceTime.value);
-      const untilTimeMs = DateTime.toEpochMillis(untilTime.value);
-      const durationMs = untilTimeMs - sinceTimeMs;
-      if (durationMs <= 0 || durationMs > MAX_HOURLY_WINDOW_MS) {
-        return yield* new UsageReadError({
-          reason: "invalidWindow",
-          detail: "Hourly usage window must be greater than zero and at most 24 hours",
-        });
-      }
-      hourlyWindow = { sinceTimeMs, untilTimeMs };
-    }
-
+    const hourlyWindow = yield* validateWindow(input);
     const startedAtMs = yield* Clock.currentTimeMillis;
     yield* ensureScanCacheLoaded;
 
@@ -749,18 +402,13 @@ const make = Effect.gen(function* () {
 
     const awaitRefresh = input.awaitRefresh === true;
     const collect = Effect.gen(function* () {
-      const resolved = yield* resolveTranscriptDirs(settings, retentionCutoffMs, awaitRefresh).pipe(
-        Effect.provideContext(readerContext),
+      const { resolved, fromMemory } = yield* resolveScan(
+        settings,
+        retentionCutoffMs,
+        awaitRefresh,
+        provisional,
+        windowStartMs,
       );
-      // A window no complete scan has read would show partial totals, so every directory must cover it.
-      // Saved files are keyed by path, so two providers reading one directory keep only one parse.
-      const fromMemory =
-        provisional &&
-        resolved.dirs.length > 0 &&
-        new Set(resolved.dirs.map((source) => source.dir)).size === resolved.dirs.length &&
-        resolved.dirs.every(
-          (source) => (coveredSince.get(coverageKey(source)) ?? Infinity) <= windowStartMs,
-        );
       const [, scanned] = yield* Effect.all(
         [
           fromMemory ? loadSavedRates : provisional ? ensureRates(false) : Effect.void,
@@ -777,93 +425,10 @@ const make = Effect.gen(function* () {
 
     const priceOverrides = createOverrideRateTable(settings.usagePriceOverrides);
     const modelAliases = resolveModelAliases(settings.usageModelAliases);
-    const sources: UsageSource[] = [];
-
     // Deleted transcripts' saved usage still aggregates and deduplicates normally.
     const retainedSinceMs = Math.max(windowStartMs, retentionCutoffMs);
-    // Saved paths are files below a scanned root, so their folder decides; folders repeat thousands of times.
-    const withinDir = (dir: string) => {
-      const foldersWithin = new Map<string, boolean>();
-      return (filePath: string) => {
-        const folder = path.dirname(filePath);
-        let within = foldersWithin.get(folder);
-        if (within === undefined) {
-          within = isWithinDirectory(folder, dir);
-          foldersWithin.set(folder, within);
-        }
-        return within;
-      };
-    };
-    const filesByDir = scannedDirs.map(({ provider, dir, files }) => {
-      const retainedFiles = [...(files ?? [])];
-      const livePaths = new Set(retainedFiles.map((file) => file.path));
-      const isRetained = withinDir(dir);
-      for (const [filePath, entry] of fileCache) {
-        if (
-          entry.provider !== provider ||
-          entry.mtimeMs < retainedSinceMs ||
-          livePaths.has(filePath) ||
-          !isRetained(filePath)
-        )
-          continue;
-        retainedFiles.push({
-          path: filePath,
-          records:
-            entry.tailRecords.length === 0
-              ? entry.records
-              : [...entry.records, ...entry.tailRecords],
-          malformedRecords: entry.malformedRecords,
-        });
-      }
-      return retainedFiles.flatMap((file) => {
-        // A keyed copy outside the window still claims its key, so a later copy is not counted.
-        const records = file.records.filter(
-          (record) => record.dedupeKey !== null || inWindow(record.timestampMs),
-        );
-        const malformedRecords = file.malformedRecords.filter(inWindow);
-        return records.length === 0 && malformedRecords.length === 0
-          ? []
-          : [{ ...file, records, malformedRecords }];
-      });
-    });
-    // Usage two transcripts share counts in the first one, so saved files take the order an exact
-    // scan reads them in: walked files in walk order, then the directory's deleted files.
-    for (const { provider, dir, walked } of fromMemory ? [] : scannedDirs) {
-      if (walked === undefined) continue;
-      const within = withinDir(dir);
-      const saved = [...fileCache.keys()];
-      const members = new Set(
-        saved.filter(
-          (filePath) => fileCache.get(filePath)!.provider === provider && within(filePath),
-        ),
-      );
-      if (members.size < 2) continue;
-      const listed = new Set(walked);
-      const target = [
-        ...walked.filter((filePath) => members.has(filePath)),
-        ...saved.filter((filePath) => members.has(filePath) && !listed.has(filePath)),
-      ];
-      let next = 0;
-      const ordered = saved.map((filePath) => (members.has(filePath) ? target[next++]! : filePath));
-      if (ordered.every((filePath, index) => filePath === saved[index])) continue;
-      const entries = new Map(fileCache);
-      fileCache.clear();
-      for (const filePath of ordered) fileCache.set(filePath, entries.get(filePath)!);
-      cacheDirty = true;
-    }
-
-    // The models priced below, as UsageAggregator resolves them: an alias replaces rateModel.
-    const rateModels = new Set<string>();
-    for (const files of filesByDir) {
-      for (const file of files) {
-        for (const record of file.records) {
-          const alias = modelAliases.get(record.model);
-          const model = alias ?? record.model;
-          if (priceOverrides.has(model.trim())) continue;
-          rateModels.add(alias === undefined ? (record.rateModel ?? model) : model);
-        }
-      }
-    }
+    const filesByDir = windowFiles(scannedDirs, fromMemory, retainedSinceMs, inWindow);
+    const rateModels = modelsToPrice(filesByDir, modelAliases, priceOverrides);
     // A saved answer prices with saved rates and the full scan after it refetches.
     if (!fromMemory) yield* refreshForUnlistedModels(rateModels);
 
@@ -875,107 +440,22 @@ const make = Effect.gen(function* () {
       untilDay: input.untilDay,
       resolution: input.resolution ?? "day",
       ...hourlyWindow,
-      rates,
+      rates: currentRates(),
       priceOverrides,
       modelAliases,
       rateModel: (provider, model) => providerRateModels.get(provider)?.(model),
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
     });
 
-    for (const [
-      index,
-      {
-        provider,
-        dir,
-        volumeId,
-        physicalSourceId,
-        files,
-        status,
-        message,
-        refreshing,
-        hostId: sourceHostId,
-      },
-    ] of scannedDirs.entries()) {
-      let scannedFiles = 0;
-      let skippedFiles = 0;
-      let malformedRecords = 0;
-      let incompleteRecords = 0;
-      // Distinct per directory. Buckets carry per-cell session counts, but a
-      // session spans days and models, so clients total this figure instead.
-      const sessionIds = new Set<string>();
-      let counted = false;
-
-      for (const file of filesByDir[index] ?? []) {
-        malformedRecords += file.malformedRecords.length;
-        if (file.records.length === 0) {
-          skippedFiles += 1;
-          continue;
-        }
-        scannedFiles += 1;
-        for (const record of file.records) {
-          if (record.incomplete) incompleteRecords += 1;
-          if (aggregator.add(record, dir)) {
-            counted = true;
-            if (record.sessionId.length > 0) sessionIds.add(record.sessionId);
-          }
-        }
-      }
-
-      const warnings = [
-        message ?? (files === null ? "No transcript directory on this environment." : null),
-        malformedRecords > 0 ? formatMalformedUsageWarning(malformedRecords) : null,
-        incompleteRecords > 0
-          ? "Some transcript records omit token counts. Totals include the reported counts."
-          : null,
-      ].filter(Boolean);
-      sources.push({
-        fingerprint: {
-          hostId: sourceHostId ?? hostId,
-          provider,
-          resolvedHomePath: dir,
-          volumeId,
-          ...(physicalSourceId === undefined ? {} : { physicalSourceId }),
-        },
-        status:
-          files === null && scannedFiles === 0
-            ? "missing"
-            : (malformedRecords > 0 || incompleteRecords > 0) && (status ?? "ok") === "ok"
-              ? "partial"
-              : (status ?? "ok"),
-        scannedFiles,
-        skippedFiles,
-        malformedRecords,
-        distinctSessions: sessionIds.size,
-        message: warnings.length > 0 ? warnings.join(" ") : null,
-        // A saved answer misses what changed since its scan, so the client must ask again. An
-        // empty source stays unmarked: it would only flash a loading row.
-        ...(refreshing || (fromMemory && counted && transcriptFormats.has(provider))
-          ? { refreshing: true }
-          : {}),
-      });
-    }
-
-    yield* settingsService
-      .withSettingsSnapshot((currentSettings) =>
-        Effect.sync(() => {
-          if (settings.usageHistoryRetentionDays === currentSettings.usageHistoryRetentionDays) {
-            const pruned = pruneScanCache(fileCache, retentionCutoffMs);
-            if (pruned > 0) {
-              cacheDirty = true;
-              // Pruned files are no longer saved, so nothing before the cutoff stays covered.
-              for (const [key, since] of coveredSince) {
-                if (since < retentionCutoffMs) coveredSince.set(key, retentionCutoffMs);
-              }
-            }
-          }
-        }),
-      )
-      .pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("failed to read settings before pruning the usage cache", { cause }),
-        ),
-      );
-
+    const sources = aggregateSources(
+      aggregator,
+      scannedDirs,
+      filesByDir,
+      hostId,
+      fromMemory,
+      transcriptFormats,
+    );
+    yield* prune(settings, retentionCutoffMs);
     const aggregated = aggregator.finish();
     const readAt = yield* DateTime.now;
     const finishedAtMs = yield* Clock.currentTimeMillis;
@@ -994,6 +474,27 @@ const make = Effect.gen(function* () {
     } satisfies UsageSummary;
     return { summary, fromMemory };
   });
+  return scanSummary;
+}
+
+const make = Effect.gen(function* () {
+  const settingsService = yield* ServerSettings.ServerSettingsService;
+  const hostId = yield* readHostId;
+  const scan = yield* makeTranscriptScan;
+  const rateService = yield* makeRates(scan.writeCacheFile);
+  const { refreshRates } = rateService;
+  const { schedulePersist, awaitPersisted } = scan;
+  const scanSummary = makeSummaryScanner(scan, rateService, hostId);
+  const readSettings = settingsService.getSettings.pipe(
+    Effect.catchCause(
+      (cause) =>
+        new UsageReadError({
+          reason: "scanFailed",
+          detail: "Server settings could not be read.",
+          cause: Cause.squash(cause),
+        }),
+    ),
+  );
 
   const readWindow = Effect.fn("UsageService.readWindow")(function* (
     input: UsageSummaryInput,

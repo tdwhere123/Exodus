@@ -199,6 +199,158 @@ function decodeCachedPosition(entry: Partial<SerializedFile>): TranscriptParsePo
   return { resumeOffset: entry.o, guardLength: entry.gl, guardHash: entry.gh, state: entry.cs };
 }
 
+type RecordTables = Pick<SerializedCache, "models" | "sessions" | "version">;
+
+function validCounters(
+  uncached: number,
+  cached: number,
+  cacheCreation: number,
+  output: number,
+  reasoning: number,
+  cacheCreation1h: number,
+) {
+  return (
+    Number.isFinite(uncached) &&
+    Number.isFinite(cached) &&
+    Number.isFinite(cacheCreation) &&
+    Number.isFinite(output) &&
+    Number.isFinite(reasoning) &&
+    Number.isFinite(cacheCreation1h)
+  );
+}
+
+function decodeRecord(
+  row: unknown,
+  provider: UsageProviderKind,
+  { models, sessions, version }: RecordTables,
+): UsageRecord | null {
+  const legacyPiCounters = version < 18 && provider === "pi";
+  if (!isRecordArray(row) || row.length < 11) return null;
+  const [
+    timestampMs,
+    modelIndex,
+    sessionIndex,
+    uncached,
+    cached,
+    cacheCreation,
+    output,
+    reasoning,
+    dedupeKey,
+    reportedCostUsd,
+    speedIndex,
+    rateModelIndex,
+    unresolvedServiceTierTurnId,
+    cacheCreation1h = 0,
+    incomplete,
+  ] = row as SerializedRecord;
+  const speed = typeof speedIndex === "number" ? SPEEDS[speedIndex] : undefined;
+
+  const model = typeof modelIndex === "number" ? models[modelIndex] : undefined;
+  const rateModel = typeof rateModelIndex === "number" ? models[rateModelIndex] : undefined;
+  if (
+    typeof timestampMs !== "number" ||
+    !Number.isFinite(timestampMs) ||
+    (unresolvedServiceTierTurnId != null && typeof unresolvedServiceTierTurnId !== "string") ||
+    (incomplete !== undefined && incomplete !== true) ||
+    !validCounters(uncached, cached, cacheCreation, output, reasoning, cacheCreation1h) ||
+    model === undefined ||
+    (rateModelIndex != null && rateModel === undefined) ||
+    speed === undefined
+  )
+    return null;
+  return {
+    provider,
+    timestampMs,
+    model,
+    ...(rateModel === undefined ? {} : { rateModel }),
+    sessionId: (typeof sessionIndex === "number" ? sessions[sessionIndex] : undefined) ?? "",
+    totals: {
+      uncachedInputTokens: uncached,
+      cachedInputTokens: cached,
+      cacheCreationTokens: cacheCreation,
+      outputTokens: output,
+      reasoningTokens: reasoning,
+    },
+    ...(cacheCreation1h > 0 ? { cacheCreation1hTokens: cacheCreation1h } : {}),
+    ...(incomplete === true || (legacyPiCounters && (uncached === 0 || output === 0))
+      ? { incomplete: true }
+      : {}),
+    reportedCostUsd: typeof reportedCostUsd === "number" ? reportedCostUsd : null,
+    speed,
+    // Older caches may still store this field; Pi transcripts never emit it.
+    ...(version >= 7 && unresolvedServiceTierTurnId != null ? { unresolvedServiceTierTurnId } : {}),
+    dedupeKey: typeof dedupeKey !== "string" ? null : dedupeKey,
+  };
+}
+
+// Reject entire corrupt entries; partial survivors would appear warm and hide usage until the file changes.
+const decodeRecords = (
+  rows: readonly unknown[],
+  provider: UsageProviderKind,
+  tables: RecordTables,
+): UsageRecord[] | null => {
+  const records: UsageRecord[] = [];
+  for (const row of rows) {
+    const record = decodeRecord(row, provider, tables);
+    if (record === null) return null;
+    records.push(record);
+  }
+  return records;
+};
+
+function decodeCachedFile(
+  raw: unknown,
+  tables: RecordTables,
+  formats: Parameters<typeof makeStateValidators>[0],
+  isValidState: ReturnType<typeof makeStateValidators>,
+): CachedFile | null {
+  const { version } = tables;
+  if (typeof raw !== "object" || raw === null) return null;
+  const entry = raw as Partial<SerializedFile>;
+  if (typeof entry.s !== "number" || typeof entry.m !== "number") return null;
+  if (entry.p === undefined) return null;
+  const format = formats.get(entry.p);
+  if (format === undefined) return null;
+  if (!isRecordArray(entry.r) || !isRecordArray(entry.t)) return null;
+  const malformedCount = entry.mr === undefined ? 0 : entry.mr;
+  if (!Number.isSafeInteger(malformedCount) || malformedCount < 0) return null;
+  const malformedRecords = entry.mt ?? (malformedCount === 0 ? [] : undefined);
+  if (
+    malformedRecords !== undefined &&
+    (!Array.isArray(malformedRecords) ||
+      malformedRecords.length !== malformedCount ||
+      !malformedRecords.every(Number.isFinite))
+  )
+    return null;
+  // A count saved without dates cannot be limited to a window, so the file re-parses whole.
+  const undated = malformedRecords === undefined;
+  const position = decodeCachedPosition(entry);
+  if (position === null) return null;
+  // Keep history for deleted transcripts, but re-parse incompatible reducer state.
+  const legacy = format.state !== undefined && version < 6;
+  // A corrupt state disqualifies the entry: resuming with it would attach
+  // appended usage to the wrong model or replay fork-copied history.
+  if (!legacy && position.resumeOffset > 0 && !isValidState.get(entry.p)?.(position.state))
+    return null;
+  // Older Pi cache positions cannot be resumed with the new counter semantics.
+  const resumable = !legacy && !undated && (entry.p !== "pi" || version >= 18);
+
+  const provider = entry.p;
+  const records = decodeRecords(entry.r, provider, tables);
+  const tailRecords = decodeRecords(entry.t, provider, tables);
+  if (records === null || tailRecords === null) return null;
+
+  return {
+    size: resumable ? entry.s : -1,
+    mtimeMs: entry.m,
+    provider,
+    records,
+    tailRecords,
+    malformedRecords: malformedRecords ?? [],
+    position: resumable ? position : { resumeOffset: 0, guardLength: 0, guardHash: 0, state: null },
+  };
+}
+
 export function decodeScanCache(
   document: unknown,
   formats: ReadonlyMap<UsageProviderKind, TranscriptUsageFormat<unknown>>,
@@ -224,130 +376,10 @@ export function decodeScanCache(
   const models = root.models as readonly string[];
   const sessions = root.sessions as readonly string[];
 
-  // Reject entire corrupt entries; partial survivors would appear warm and hide usage until the file changes.
-  const decodeRecords = (
-    rows: readonly unknown[],
-    provider: UsageProviderKind,
-  ): UsageRecord[] | null => {
-    const legacyPiCounters = version < 18 && provider === "pi";
-    const records: UsageRecord[] = [];
-    for (const row of rows) {
-      if (!isRecordArray(row) || row.length < 11) return null;
-      const [
-        timestampMs,
-        modelIndex,
-        sessionIndex,
-        uncached,
-        cached,
-        cacheCreation,
-        output,
-        reasoning,
-        dedupeKey,
-        reportedCostUsd,
-        speedIndex,
-        rateModelIndex,
-        unresolvedServiceTierTurnId,
-        cacheCreation1h = 0,
-        incomplete,
-      ] = row as SerializedRecord;
-      const speed = typeof speedIndex === "number" ? SPEEDS[speedIndex] : undefined;
-
-      const model = typeof modelIndex === "number" ? models[modelIndex] : undefined;
-      const rateModel = typeof rateModelIndex === "number" ? models[rateModelIndex] : undefined;
-      if (
-        typeof timestampMs !== "number" ||
-        !Number.isFinite(timestampMs) ||
-        model === undefined ||
-        (unresolvedServiceTierTurnId != null && typeof unresolvedServiceTierTurnId !== "string") ||
-        !Number.isFinite(cacheCreation1h) ||
-        (incomplete !== undefined && incomplete !== true) ||
-        (rateModelIndex != null && rateModel === undefined) ||
-        !Number.isFinite(uncached) ||
-        !Number.isFinite(cached) ||
-        !Number.isFinite(cacheCreation) ||
-        !Number.isFinite(output) ||
-        !Number.isFinite(reasoning) ||
-        speed === undefined
-      ) {
-        return null;
-      }
-
-      records.push({
-        provider,
-        timestampMs,
-        model,
-        ...(rateModel === undefined ? {} : { rateModel }),
-        sessionId: (typeof sessionIndex === "number" ? sessions[sessionIndex] : undefined) ?? "",
-        totals: {
-          uncachedInputTokens: uncached,
-          cachedInputTokens: cached,
-          cacheCreationTokens: cacheCreation,
-          outputTokens: output,
-          reasoningTokens: reasoning,
-        },
-        ...(cacheCreation1h > 0 ? { cacheCreation1hTokens: cacheCreation1h } : {}),
-        ...(incomplete === true || (legacyPiCounters && (uncached === 0 || output === 0))
-          ? { incomplete: true }
-          : {}),
-        reportedCostUsd: typeof reportedCostUsd === "number" ? reportedCostUsd : null,
-        speed,
-        // Older caches may still store this field; Pi transcripts never emit it.
-        ...(version >= 7 && unresolvedServiceTierTurnId != null
-          ? { unresolvedServiceTierTurnId }
-          : {}),
-        dedupeKey: typeof dedupeKey !== "string" ? null : dedupeKey,
-      });
-    }
-    return records;
-  };
-
+  const tables = { models, sessions, version };
   for (const [path, raw] of Object.entries(root.files)) {
-    if (typeof raw !== "object" || raw === null) continue;
-    const entry = raw as Partial<SerializedFile>;
-    if (typeof entry.s !== "number" || typeof entry.m !== "number") continue;
-    if (entry.p === undefined) continue;
-    const format = formats.get(entry.p);
-    if (format === undefined) continue;
-    if (!isRecordArray(entry.r) || !isRecordArray(entry.t)) continue;
-    const malformedCount = entry.mr === undefined ? 0 : entry.mr;
-    if (!Number.isSafeInteger(malformedCount) || malformedCount < 0) continue;
-    const malformedRecords = entry.mt ?? (malformedCount === 0 ? [] : undefined);
-    if (
-      malformedRecords !== undefined &&
-      (!Array.isArray(malformedRecords) ||
-        malformedRecords.length !== malformedCount ||
-        !malformedRecords.every(Number.isFinite))
-    )
-      continue;
-    // A count saved without dates cannot be limited to a window, so the file re-parses whole.
-    const undated = malformedRecords === undefined;
-    const position = decodeCachedPosition(entry);
-    if (position === null) continue;
-    // Keep history for deleted transcripts, but re-parse incompatible reducer state.
-    const legacy = format.state !== undefined && version < 6;
-    // A corrupt state disqualifies the entry: resuming with it would attach
-    // appended usage to the wrong model or replay fork-copied history.
-    if (!legacy && position.resumeOffset > 0 && !isValidState.get(entry.p)?.(position.state))
-      continue;
-    // Older Pi cache positions cannot be resumed with the new counter semantics.
-    const resumable = !legacy && !undated && (entry.p !== "pi" || version >= 18);
-
-    const provider = entry.p;
-    const records = decodeRecords(entry.r, provider);
-    const tailRecords = decodeRecords(entry.t, provider);
-    if (records === null || tailRecords === null) continue;
-
-    cache.set(path, {
-      size: resumable ? entry.s : -1,
-      mtimeMs: entry.m,
-      provider,
-      records,
-      tailRecords,
-      malformedRecords: malformedRecords ?? [],
-      position: resumable
-        ? position
-        : { resumeOffset: 0, guardLength: 0, guardHash: 0, state: null },
-    });
+    const file = decodeCachedFile(raw, tables, formats, isValidState);
+    if (file !== null) cache.set(path, file);
   }
 
   return cache;

@@ -17,82 +17,7 @@ import {
   type OlderSettledThreadsQuery,
 } from "./shellState.ts";
 
-export function makeThreadListings(deps: {
-  readonly sql: SqlClient.SqlClient;
-  readonly shellRows: ReturnType<typeof makeShellRowQueries>;
-  readonly shellQueries: Pick<
-    ReturnType<typeof makeShellQueries>,
-    "pendingBackgroundDataByThreadId" | "shellThreadStateFromRow"
-  >;
-}) {
-  const { sql, shellRows, shellQueries } = deps;
-  const { selectShellThreadRows, selectShellProviderThreadRows, selectShellPendingTurnItemRows } =
-    shellRows;
-  const { pendingBackgroundDataByThreadId, shellThreadStateFromRow } = shellQueries;
-
-  const getAgentAwarenessSnapshot = Effect.fn("ProjectionStore.getAgentAwarenessSnapshot")(
-    function* (threadId?: ThreadId) {
-      const { threadRows, providerThreadRows, pendingTurnItemRows, sequenceRows } =
-        yield* sql.withTransaction(
-          Effect.gen(function* () {
-            const threadRows = yield* selectShellThreadRows(
-              threadId,
-              threadId === undefined ? { location: "active", listedOnly: true } : {},
-              false,
-            );
-            const ids = threadRows.map((row) => ThreadId.make(row.thread_id));
-            const providerThreadRows =
-              ids.length === 0 ? [] : yield* selectShellProviderThreadRows(ids);
-            const pendingTurnItemRows =
-              ids.length === 0
-                ? []
-                : yield* selectShellPendingTurnItemRows(
-                    ids,
-                    threadRows.flatMap((row) =>
-                      row.active_run_id !== null && row.active_run_status === "running"
-                        ? [row.active_run_id]
-                        : [],
-                    ),
-                  );
-            const sequenceRows = yield* sql<{ readonly snapshot_sequence: number | null }>`
-              SELECT MAX(sequence) AS snapshot_sequence FROM exodus_domain_events
-              WHERE application_event_version = 2 AND aggregate_kind = 'thread'
-            `;
-            return { threadRows, providerThreadRows, pendingTurnItemRows, sequenceRows };
-          }),
-        );
-      const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
-        yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
-      const threads = yield* Effect.forEach(threadRows, (row) =>
-        shellThreadStateFromRow({
-          row,
-          // Awareness never consumes timeline counts or inherited fork history.
-          runsByThreadId: new Map(),
-          itemCountsByThreadId: new Map(),
-          shellItemCountsByThreadId: new Map(),
-          providerThreadsByThreadId,
-          pendingTurnItemsByThreadId,
-        }).pipe(Effect.map((state): AgentAwarenessThread => agentAwarenessThreadFromState(state))),
-      );
-      return { snapshotSequence: sequenceRows[0]?.snapshot_sequence ?? 0, threads };
-    },
-    Effect.mapError(shellSnapshotReadError),
-  );
-
-  const listActiveSubagentThreadIds = Effect.fn("ProjectionStore.listActiveSubagentThreadIds")(
-    function* () {
-      const rows = yield* sql<{ readonly thread_id: string }>`
-        SELECT thread_id
-        FROM exodus_threads
-        WHERE deleted_at IS NULL
-          AND archived_at IS NULL
-          AND json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'
-      `;
-      return rows.map((row) => ThreadId.make(row.thread_id));
-    },
-    Effect.mapError(shellSnapshotReadError),
-  );
-
+function makeActiveShellIndex(sql: SqlClient.SqlClient) {
   // Migration 98 indexes these exact expressions, so the read takes them from the index instead
   // of parsing every active thread's payload. Changing one here needs a matching index change.
   const indexedField = (path: string, read: "json_extract" | "json_type" = "json_extract") =>
@@ -187,7 +112,10 @@ export function makeThreadListings(deps: {
       hasRemoteTasks: row.has_remote_tasks === 1,
     }));
   }, Effect.mapError(shellSnapshotReadError));
+  return listActiveShellIndex;
+}
 
+function makeActiveThreadListing(sql: SqlClient.SqlClient) {
   const listActiveThreads = Effect.fn("ProjectionStore.listActiveThreads")(function* (
     projectId?: ProjectId,
   ) {
@@ -254,7 +182,10 @@ export function makeThreadListings(deps: {
       updatedAt: DateTime.makeUnsafe(row.updated_at),
     }));
   }, Effect.mapError(shellSnapshotReadError));
+  return listActiveThreads;
+}
 
+function makeSettledThreadListing(sql: SqlClient.SqlClient) {
   const listOlderSettledThreads: (
     query: OlderSettledThreadsQuery,
   ) => Effect.Effect<OlderSettledThreadsListing, ProjectionStoreV2Error> = Effect.fn(
@@ -306,7 +237,88 @@ export function makeThreadListings(deps: {
       })),
     };
   }, Effect.mapError(shellSnapshotReadError));
+  return listOlderSettledThreads;
+}
 
+export function makeThreadListings(deps: {
+  readonly sql: SqlClient.SqlClient;
+  readonly shellRows: ReturnType<typeof makeShellRowQueries>;
+  readonly shellQueries: Pick<
+    ReturnType<typeof makeShellQueries>,
+    "pendingBackgroundDataByThreadId" | "shellThreadStateFromRow"
+  >;
+}) {
+  const { sql, shellRows, shellQueries } = deps;
+  const { selectShellThreadRows, selectShellProviderThreadRows, selectShellPendingTurnItemRows } =
+    shellRows;
+  const { pendingBackgroundDataByThreadId, shellThreadStateFromRow } = shellQueries;
+
+  const getAgentAwarenessSnapshot = Effect.fn("ProjectionStore.getAgentAwarenessSnapshot")(
+    function* (threadId?: ThreadId) {
+      const { threadRows, providerThreadRows, pendingTurnItemRows, sequenceRows } =
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const threadRows = yield* selectShellThreadRows(
+              threadId,
+              threadId === undefined ? { location: "active", listedOnly: true } : {},
+              false,
+            );
+            const ids = threadRows.map((row) => ThreadId.make(row.thread_id));
+            const providerThreadRows =
+              ids.length === 0 ? [] : yield* selectShellProviderThreadRows(ids);
+            const pendingTurnItemRows =
+              ids.length === 0
+                ? []
+                : yield* selectShellPendingTurnItemRows(
+                    ids,
+                    threadRows.flatMap((row) =>
+                      row.active_run_id !== null && row.active_run_status === "running"
+                        ? [row.active_run_id]
+                        : [],
+                    ),
+                  );
+            const sequenceRows = yield* sql<{ readonly snapshot_sequence: number | null }>`
+              SELECT MAX(sequence) AS snapshot_sequence FROM exodus_domain_events
+              WHERE application_event_version = 2 AND aggregate_kind = 'thread'
+            `;
+            return { threadRows, providerThreadRows, pendingTurnItemRows, sequenceRows };
+          }),
+        );
+      const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
+        yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
+      const threads = yield* Effect.forEach(threadRows, (row) =>
+        shellThreadStateFromRow({
+          row,
+          // Awareness never consumes timeline counts or inherited fork history.
+          runsByThreadId: new Map(),
+          itemCountsByThreadId: new Map(),
+          shellItemCountsByThreadId: new Map(),
+          providerThreadsByThreadId,
+          pendingTurnItemsByThreadId,
+        }).pipe(Effect.map((state): AgentAwarenessThread => agentAwarenessThreadFromState(state))),
+      );
+      return { snapshotSequence: sequenceRows[0]?.snapshot_sequence ?? 0, threads };
+    },
+    Effect.mapError(shellSnapshotReadError),
+  );
+
+  const listActiveSubagentThreadIds = Effect.fn("ProjectionStore.listActiveSubagentThreadIds")(
+    function* () {
+      const rows = yield* sql<{ readonly thread_id: string }>`
+        SELECT thread_id
+        FROM exodus_threads
+        WHERE deleted_at IS NULL
+          AND archived_at IS NULL
+          AND json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'
+      `;
+      return rows.map((row) => ThreadId.make(row.thread_id));
+    },
+    Effect.mapError(shellSnapshotReadError),
+  );
+
+  const listActiveShellIndex = makeActiveShellIndex(sql);
+  const listActiveThreads = makeActiveThreadListing(sql);
+  const listOlderSettledThreads = makeSettledThreadListing(sql);
   return {
     getAgentAwarenessSnapshot,
     listActiveSubagentThreadIds,

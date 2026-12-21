@@ -163,7 +163,7 @@ const queryShellItemCounts = (sql: SqlClient.SqlClient, threadIds: ReadonlyArray
         GROUP BY rg.thread_id
       `;
 
-export function makeShellRowQueries(sql: SqlClient.SqlClient) {
+function shellRunFragments(sql: SqlClient.SqlClient) {
   const forkSourceThreadId = sql`CASE
       WHEN json_extract(t.payload_json, '$.forkedFrom.type') = 'run'
         AND json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1
@@ -253,7 +253,19 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
       )`;
   };
 
-  const waitingCardColumns = sql`
+  return {
+    forkSourceThreadId,
+    isIdleCompactionMessage,
+    isSilentShellRun,
+    presentedShellRunId,
+    isBackgroundWakeShellRun,
+  };
+}
+
+type RunFragments = ReturnType<typeof shellRunFragments>;
+
+function waitingColumns(sql: SqlClient.SqlClient, { isIdleCompactionMessage }: RunFragments) {
+  return sql`
               (
                 SELECT secret.payload_json
                 -- Keep runs outermost so completed history is never scanned for a pending secret.
@@ -288,35 +300,13 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
                 LIMIT 1
               ) AS latest_user_authored_message_at
   `;
-  const selectWaitingCards = (threadId: ThreadId) => sql<WaitingCardRow>`
-    SELECT ${waitingCardColumns} FROM exodus_threads t WHERE t.thread_id = ${threadId}
-  `;
+}
 
-  const selectShellThreadRows = (
-    threadId?: ThreadId,
-    {
-      location,
-      projectId,
-      unsettledOnly = false,
-      familyOf,
-      worktreePath,
-      threadIds,
-      listedOnly = false,
-      includeDeleted = false,
-    }: ShellSnapshotOptions & {
-      readonly listedOnly?: boolean;
-      // A retained fork still shows the history of a deleted source run.
-      readonly includeDeleted?: boolean;
-    } = {},
-    includePausedQueuedCount = true,
-  ) =>
-    sql<ShellThreadRow>`
-            SELECT
-              t.thread_id, t.payload_json,
-              ${pausedQueueCount(sql, includePausedQueuedCount)} AS paused_queued_count,
-              ${forkSourceThreadId} AS forked_from_run_source_thread_id,
-              json_extract(t.payload_json, '$.worktreePath') AS worktree_path,
-              presented.run_id AS latest_run_id,
+function runColumns(
+  sql: SqlClient.SqlClient,
+  { isSilentShellRun, isBackgroundWakeShellRun }: RunFragments,
+) {
+  return sql`presented.run_id AS latest_run_id,
               presented.status AS latest_run_status,
               presented.requested_at AS latest_run_requested_at,
               json_extract(presented.payload_json, '$.startedAt') AS latest_run_started_at,
@@ -354,8 +344,14 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
                   AND NOT ${isSilentShellRun("r")}
                 ORDER BY r.ordinal DESC, r.run_id DESC
                 LIMIT 1
-              ) AS activity_run_started_at,
-              (
+              ) AS activity_run_started_at,`;
+}
+
+function failureAndMessageColumns(
+  sql: SqlClient.SqlClient,
+  { isIdleCompactionMessage, isBackgroundWakeShellRun }: RunFragments,
+) {
+  return sql`(
                 SELECT json_extract(session.payload_json, '$.lastError')
                 -- Keep bindings outermost: one provider instance can hold every session.
                 FROM exodus_runtime_session_bindings binding
@@ -414,7 +410,41 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
                   AND NOT ${isIdleCompactionMessage("message")}
                 ORDER BY message.updated_at DESC, message.message_id DESC
                 LIMIT 1
-              ) AS latest_user_message_at,
+              ) AS latest_user_message_at,`;
+}
+
+function makeThreadRows(
+  sql: SqlClient.SqlClient,
+  fragments: RunFragments,
+  waitingCardColumns: Statement.Fragment,
+) {
+  const { forkSourceThreadId, isSilentShellRun, presentedShellRunId } = fragments;
+  const selectShellThreadRows = (
+    threadId?: ThreadId,
+    {
+      location,
+      projectId,
+      unsettledOnly = false,
+      familyOf,
+      worktreePath,
+      threadIds,
+      listedOnly = false,
+      includeDeleted = false,
+    }: ShellSnapshotOptions & {
+      readonly listedOnly?: boolean;
+      // A retained fork still shows the history of a deleted source run.
+      readonly includeDeleted?: boolean;
+    } = {},
+    includePausedQueuedCount = true,
+  ) =>
+    sql<ShellThreadRow>`
+            SELECT
+              t.thread_id, t.payload_json,
+              ${pausedQueueCount(sql, includePausedQueuedCount)} AS paused_queued_count,
+              ${forkSourceThreadId} AS forked_from_run_source_thread_id,
+              json_extract(t.payload_json, '$.worktreePath') AS worktree_path,
+              ${runColumns(sql, fragments)}
+              ${failureAndMessageColumns(sql, fragments)}
               ${waitingCardColumns}
             FROM exodus_threads t
             LEFT JOIN exodus_runs active ON active.run_id = (
@@ -481,7 +511,19 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
             }${threadIds === undefined ? sql`` : sql` AND t.thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))`}
             ORDER BY t.updated_at ASC, t.thread_id ASC
           `;
+  return selectShellThreadRows;
+}
 
+export function makeShellRowQueries(sql: SqlClient.SqlClient) {
+  const fragments = shellRunFragments(sql);
+  const { forkSourceThreadId, isIdleCompactionMessage, isSilentShellRun, presentedShellRunId } =
+    fragments;
+  const waitingCardColumns = waitingColumns(sql, fragments);
+  const selectWaitingCards = (threadId: ThreadId) => sql<WaitingCardRow>`
+    SELECT ${waitingCardColumns} FROM exodus_threads t WHERE t.thread_id = ${threadId}
+  `;
+
+  const selectShellThreadRows = makeThreadRows(sql, fragments, waitingCardColumns);
   const selectShellRunRows = (threadIds?: ReadonlyArray<ThreadId>) =>
     threadIds === undefined
       ? sql<ShellRunRow>`

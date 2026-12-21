@@ -114,9 +114,7 @@ export class UsageAttribution extends Context.Service<
   }
 >()("@exodus/server/execution/usage/UsageAttribution") {}
 
-const make = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-
+function makeMessageCounter(sql: SqlClient.SqlClient) {
   // Count each user publication once, independent of Room deliveries or Worker runs.
   const countMessages = Effect.fn("UsageAttribution.countMessages")(function* (
     window: NonNullable<AttributedUsageFilter["window"]>,
@@ -157,7 +155,27 @@ const make = Effect.gen(function* () {
         : {}),
     };
   });
+  return countMessages;
+}
 
+function turnPayloadsByRun(turnRows: readonly TurnRow[]) {
+  const payloads = new Map<string, unknown[]>();
+  const seenTurns = new Set<string>();
+  for (const turn of turnRows) {
+    const key = `${turn.runId}\0${turn.turnId}`;
+    if (seenTurns.has(key)) continue;
+    seenTurns.add(key);
+    const list = payloads.get(turn.runId);
+    if (list === undefined) payloads.set(turn.runId, [turn.payloadJson]);
+    else list.push(turn.payloadJson);
+  }
+  return payloads;
+}
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const countMessages = makeMessageCounter(sql);
   const queryAttributedUsage = Effect.fn("UsageAttribution.queryAttributedUsage")(function* (
     filter: AttributedUsageFilter = {},
   ) {
@@ -242,16 +260,7 @@ const make = Effect.gen(function* () {
       JOIN exodus_execution_nodes AS node ON node.node_id = turn.node_id
       WHERE node.run_id IS NOT NULL AND node.run_id IN ${sql.in(runIds)}
     `;
-    const payloads = new Map<string, unknown[]>();
-    const seenTurns = new Set<string>();
-    for (const turn of turnRows) {
-      const key = `${turn.runId}\0${turn.turnId}`;
-      if (seenTurns.has(key)) continue;
-      seenTurns.add(key);
-      const list = payloads.get(turn.runId);
-      if (list === undefined) payloads.set(turn.runId, [turn.payloadJson]);
-      else list.push(turn.payloadJson);
-    }
+    const payloads = turnPayloadsByRun(turnRows);
 
     const entries = decoded.map((row) => {
       const { usageStatus, tokens } = usageForTurns(payloads.get(row.runId) ?? []);

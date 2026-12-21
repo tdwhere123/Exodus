@@ -330,6 +330,75 @@ function transcriptLineGate(markers: readonly [string, ...string[]]) {
   return (line: Buffer) => needles.some((needle) => line.includes(needle));
 }
 
+function makeTranscriptLineReader<State>(
+  format: TranscriptUsageFormat<State>,
+  streamingThresholdBytes: number,
+) {
+  const toLineString = (lineBuffer: Buffer): string => {
+    const content =
+      lineBuffer.length > 0 && lineBuffer[lineBuffer.length - 1] === CARRIAGE_RETURN
+        ? lineBuffer.subarray(0, -1)
+        : lineBuffer;
+    return content.toString("utf8");
+  };
+
+  const mightCarryUsage = transcriptLineGate(format.usageMarkers);
+  const parseLine = (lineBuffer: Buffer, lineState: State, out: UsageRecord[]): void => {
+    if (!mightCarryUsage(lineBuffer)) return;
+    for (const record of format.parseLine(toLineString(lineBuffer), lineState)) out.push(record);
+  };
+
+  let pendingChunks: Buffer[] = [];
+  let pendingBytes = 0;
+  let streaming: ReturnType<typeof createTranscriptJsonReader> | undefined;
+  let decoder: NodeStringDecoder.StringDecoder | undefined;
+  const selectPath = selectUsageFields(format.selectFields);
+
+  const append = (segment: Buffer) => {
+    if (!streaming && pendingBytes + segment.length <= streamingThresholdBytes) {
+      // Copy: the next read overwrites the chunk this segment points into.
+      if (segment.length > 0) pendingChunks.push(Buffer.from(segment));
+      pendingBytes += segment.length;
+      return;
+    }
+    if (!streaming) {
+      // Usage has no import-history budget; retain selected fields regardless of surrounding tool payload size.
+      streaming = createTranscriptJsonReader(() => {}, selectPath, { maxDepth: Infinity });
+      decoder = new NodeStringDecoder.StringDecoder("utf8");
+      for (const pending of pendingChunks) streaming.write(decoder.write(pending));
+      pendingChunks = [];
+      pendingBytes = 0;
+    }
+    streaming.write(decoder!.write(segment));
+  };
+  const finish = (lineState: State, out: UsageRecord[]) => {
+    if (streaming) {
+      streaming.write(decoder!.end());
+      const projected = streaming.finish();
+      for (const record of format.parseProjected(projected, lineState)) out.push(record);
+    } else if (pendingBytes > 0) {
+      const line =
+        pendingChunks.length === 1 ? pendingChunks[0]! : Buffer.concat(pendingChunks, pendingBytes);
+      parseLine(line, lineState, out);
+    }
+    pendingChunks = [];
+    pendingBytes = 0;
+    streaming = undefined;
+    decoder = undefined;
+  };
+  return {
+    append,
+    finish,
+    completeLine(segment: Buffer, state: State, records: UsageRecord[]) {
+      if (!streaming && pendingBytes === 0) parseLine(segment, state, records);
+      else {
+        append(segment);
+        finish(state, records);
+      }
+    },
+  };
+}
+
 /** Returns null on read failure; caching it as empty would hide usage until size/mtime changes. */
 export async function readTranscriptRecords<State>(
   filePath: string,
@@ -369,63 +438,13 @@ export async function readTranscriptRecords<State>(
       resumed = true;
     }
 
-    const toLineString = (lineBuffer: Buffer): string => {
-      const content =
-        lineBuffer.length > 0 && lineBuffer[lineBuffer.length - 1] === CARRIAGE_RETURN
-          ? lineBuffer.subarray(0, -1)
-          : lineBuffer;
-      return content.toString("utf8");
-    };
-
-    const mightCarryUsage = transcriptLineGate(format.usageMarkers);
-    const parseLine = (lineBuffer: Buffer, lineState: State, out: UsageRecord[]): void => {
-      if (!mightCarryUsage(lineBuffer)) return;
-      for (const record of format.parseLine(toLineString(lineBuffer), lineState)) out.push(record);
-    };
-
+    const { append, finish, completeLine } = makeTranscriptLineReader(
+      format,
+      streamingThresholdBytes,
+    );
     const records: UsageRecord[] = [];
     let resumeOffset = start;
     let scanOffset = start;
-    let pendingChunks: Buffer[] = [];
-    let pendingBytes = 0;
-    let streaming: ReturnType<typeof createTranscriptJsonReader> | undefined;
-    let decoder: NodeStringDecoder.StringDecoder | undefined;
-    const selectPath = selectUsageFields(format.selectFields);
-
-    const append = (segment: Buffer) => {
-      if (!streaming && pendingBytes + segment.length <= streamingThresholdBytes) {
-        // Copy: the next read overwrites the chunk this segment points into.
-        if (segment.length > 0) pendingChunks.push(Buffer.from(segment));
-        pendingBytes += segment.length;
-        return;
-      }
-      if (!streaming) {
-        // Usage has no import-history budget; retain selected fields regardless of surrounding tool payload size.
-        streaming = createTranscriptJsonReader(() => {}, selectPath, { maxDepth: Infinity });
-        decoder = new NodeStringDecoder.StringDecoder("utf8");
-        for (const pending of pendingChunks) streaming.write(decoder.write(pending));
-        pendingChunks = [];
-        pendingBytes = 0;
-      }
-      streaming.write(decoder!.write(segment));
-    };
-    const finish = (lineState: State, out: UsageRecord[]) => {
-      if (streaming) {
-        streaming.write(decoder!.end());
-        const projected = streaming.finish();
-        for (const record of format.parseProjected(projected, lineState)) out.push(record);
-      } else if (pendingBytes > 0) {
-        const line =
-          pendingChunks.length === 1
-            ? pendingChunks[0]!
-            : Buffer.concat(pendingChunks, pendingBytes);
-        parseLine(line, lineState, out);
-      }
-      pendingChunks = [];
-      pendingBytes = 0;
-      streaming = undefined;
-      decoder = undefined;
-    };
     for await (const chunk of readChunks(handle, start, compressed)) {
       let lineStart = 0;
       while (lineStart < chunk.length) {
@@ -434,12 +453,7 @@ export async function readTranscriptRecords<State>(
           append(chunk.subarray(lineStart));
           break;
         }
-        if (!streaming && pendingBytes === 0) {
-          parseLine(chunk.subarray(lineStart, newlineIndex), state, records);
-        } else {
-          append(chunk.subarray(lineStart, newlineIndex));
-          finish(state, records);
-        }
+        completeLine(chunk.subarray(lineStart, newlineIndex), state, records);
         lineStart = newlineIndex + 1;
         resumeOffset = scanOffset + lineStart;
       }
