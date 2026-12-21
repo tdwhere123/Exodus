@@ -2,6 +2,8 @@ import { AuthAccessReadScope, AuthAccessWriteScope } from "@exodus/contracts/acc
 import { ExplicitPiModelSelection, ToolId } from "@exodus/contracts/execution";
 import { AuthSessionId, PositiveInt, ProjectId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
+import * as Context from "effect/Context";
+import * as Option from "effect/Option";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
@@ -55,6 +57,10 @@ const StoredGrant = Schema.Struct({
   updatedAt: Schema.String,
 });
 export type InboundPeerWorkerGrant = typeof StoredGrant.Type;
+/** Composition supplies the receiver executor hook; production dispatch remains unavailable. */
+export const InboundPeerWorkerRevocation = Context.Reference<
+  (grant: InboundPeerWorkerGrant) => Effect.Effect<void, "unavailable", SqlClient.SqlClient>
+>("@exodus/server/access/InboundPeerWorkerRevocation", { defaultValue: () => () => Effect.void });
 const decodeGrant = Schema.decodeUnknownEffect(StoredGrant);
 const decodeKey = Schema.decodeUnknownEffect(GrantKey);
 const decodeRevision = Schema.decodeUnknownEffect(PositiveInt);
@@ -81,7 +87,7 @@ export class InboundPeerWorkerGrantError extends Schema.TaggedError<
   InboundPeerWorkerGrantError,
   { readonly brand: unique symbol }
 >()("InboundPeerWorkerGrantError", {
-  code: Schema.Literals(["denied", "invalid_target", "revision_conflict"]),
+  code: Schema.Literals(["denied", "invalid_target", "revision_conflict", "cancellation_pending"]),
 }) {}
 
 const requireOwnerWrite = (principal: VerifiedHumanPrincipal) =>
@@ -213,7 +219,10 @@ export const revokeInboundPeerWorkerGrant = Effect.fn("InboundPeerWorkerGrants.r
   const key = yield* exactKey(input);
   const revision = yield* decodeRevision(input.expectedRevision);
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql.withTransaction(
+  if (Option.isSome(yield* Effect.serviceOption(sql.transactionService))) {
+    return yield* new InboundPeerWorkerGrantError({ code: "denied" });
+  }
+  const revoked = yield* sql.withTransaction(
     Effect.gen(function* () {
       const at = DateTime.formatIso(yield* DateTime.now);
       const [revoked] = yield* sql`
@@ -229,6 +238,12 @@ export const revokeInboundPeerWorkerGrant = Effect.fn("InboundPeerWorkerGrants.r
       return yield* decodeGrant(revoked);
     }),
   );
+  // The authority fence commits before contacting native execution. Failure never rolls it back.
+  const cancel = yield* InboundPeerWorkerRevocation;
+  yield* cancel(revoked).pipe(
+    Effect.mapError(() => new InboundPeerWorkerGrantError({ code: "cancellation_pending" })),
+  );
+  return revoked;
 });
 
 export const listInboundPeerWorkerGrants = Effect.fn("InboundPeerWorkerGrants.list")(function* (

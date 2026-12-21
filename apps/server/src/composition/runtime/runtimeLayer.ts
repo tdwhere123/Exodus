@@ -106,6 +106,7 @@ import * as ThreadManagementService from "../../execution/threads/ThreadManageme
 import * as WorkflowThreadPort from "../../execution/threads/WorkflowThreadPort.ts";
 import * as PeerLinks from "../../host/connection/peer/PeerLinks.ts";
 import * as BotHostGrants from "../../access/project-grants/BotHostGrants.ts";
+import { layerRemoteWorkerRevocation } from "../../work/remote/remoteLeaseRevocation.ts";
 import * as PeerMcpClient from "../../host/connection/peer/PeerMcpClient.ts";
 import * as ThreadLaunchService from "../../execution/threads/ThreadLaunchService.ts";
 import * as ThreadForkService from "../../execution/continuity/ThreadForkService.ts";
@@ -728,6 +729,7 @@ export const layerProduction = Layer.merge(
     BotHistoryService.layer,
     layerCompactionSink,
     layerWorkService,
+    layerRemoteWorkerRevocation,
     layerWorkerReconciler,
     layerForkService,
     layerCommandDispatcher,

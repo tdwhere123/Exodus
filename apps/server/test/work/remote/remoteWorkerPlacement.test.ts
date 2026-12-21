@@ -1613,11 +1613,21 @@ const makeAcceptDatabase = Effect.gen(function* () {
 
 const makeClaimExecutor = (
   accept: RemoteWorkerExecutorShape["accept"],
-): RemoteWorkerExecutorShape => ({
-  accept,
-  read: (key) => Effect.succeed(runningReceipt(key)),
-  stop: () => Effect.fail("unknown"),
-});
+): RemoteWorkerExecutorShape => {
+  const receipts = new Map<string, ExecutorReceipt>();
+  return {
+    accept: (input, scope) =>
+      accept(input, scope).pipe(
+        Effect.tap((receipt) =>
+          Effect.sync(() => {
+            receipts.set(input.receiptKey, receipt);
+          }),
+        ),
+      ),
+    read: (key) => Effect.succeed(receipts.get(key) ?? null),
+    stop: () => Effect.fail("unknown"),
+  };
+};
 
 it.effect.each(["alias", "project", "session", "legacy project", "legacy host-wide"] as const)(
   "rejects acceptance for a mismatched inbound scope or a legacy grant (%s)",
@@ -1698,31 +1708,43 @@ it.effect.each(["read-only", "approval-required", "auto-accept-edits"] as const)
           grantOwner,
         );
         const reader = { ...peerA, access: "read-only" as const };
-        assert.equal(
-          (yield* readRemoteWorkerLease(claimInput.receiptKey, reader)).phase,
-          "running",
+        // Changing the grant revision fences leases bound to the prior revision.
+        const staleRead = yield* readRemoteWorkerLease(claimInput.receiptKey, reader).pipe(
+          Effect.result,
         );
+        assert.equal(staleRead._tag, "Failure");
+        if (staleRead._tag === "Failure") assert.equal(staleRead.failure, "denied");
         const inspected = yield* inspectRemoteWorkspace(
           { kind: "git_status", projectId, path: null, port: null },
           reader,
         );
         assert.equal(inspected.text, `workspace ${workspaceRoot}`);
-        const readOnlyStop = yield* stopRemoteWorkerLease(claimInput.receiptKey, t1, reader).pipe(
-          Effect.result,
-        );
-        assert.equal(readOnlyStop._tag, "Failure");
-        if (readOnlyStop._tag === "Failure") assert.equal(readOnlyStop.failure, "denied");
-        const replay = yield* acceptRemoteWorkerLease(claimInput, t1, peerA).pipe(Effect.result);
-        const stopped = yield* stopRemoteWorkerLease(claimInput.receiptKey, t1, peerA).pipe(
-          Effect.result,
-        );
+        const rev2Input = { ...claimInput, receiptKey: `durable-accept-rev2-${access}` };
+        const rev2Accept = yield* acceptRemoteWorkerLease(rev2Input, t1, peerA).pipe(Effect.result);
         if (access === "read-only") {
-          assert.equal(replay._tag, "Failure");
-          assert.equal(stopped._tag, "Failure");
-          if (replay._tag === "Failure") assert.equal(replay.failure, "denied");
-          if (stopped._tag === "Failure") assert.equal(stopped.failure, "denied");
+          assert.equal(rev2Accept._tag, "Failure");
+          if (rev2Accept._tag === "Failure") assert.equal(rev2Accept.failure, "denied");
+          const staleStop = yield* stopRemoteWorkerLease(claimInput.receiptKey, t1, peerA).pipe(
+            Effect.result,
+          );
+          assert.equal(staleStop._tag, "Failure");
+          if (staleStop._tag === "Failure") assert.equal(staleStop.failure, "denied");
         } else {
+          assert.equal(rev2Accept._tag, "Success");
+          assert.equal(
+            (yield* readRemoteWorkerLease(rev2Input.receiptKey, reader)).phase,
+            "running",
+          );
+          const readOnlyStop = yield* stopRemoteWorkerLease(rev2Input.receiptKey, t1, reader).pipe(
+            Effect.result,
+          );
+          assert.equal(readOnlyStop._tag, "Failure");
+          if (readOnlyStop._tag === "Failure") assert.equal(readOnlyStop.failure, "denied");
+          const replay = yield* acceptRemoteWorkerLease(rev2Input, t1, peerA).pipe(Effect.result);
           assert.equal(replay._tag, "Success");
+          const stopped = yield* stopRemoteWorkerLease(rev2Input.receiptKey, t1, peerA).pipe(
+            Effect.result,
+          );
           assert.equal(stopped._tag, "Success");
           if (stopped._tag === "Success") assert.equal(stopped.success.phase, "cancelled");
         }
@@ -1789,18 +1811,26 @@ it.effect.each(["grant", "session"] as const)(
             { ...key, expectedRevision: 2, profile: receivingProfile },
             grantOwner,
           );
-          assert.equal(
-            (yield* readRemoteWorkerLease(claimInput.receiptKey, peerA)).phase,
-            "running",
+          // Re-granting at a newer revision must not revive a lease bound to the revoked revision.
+          const oldRead = yield* readRemoteWorkerLease(claimInput.receiptKey, peerA).pipe(
+            Effect.result,
           );
-          assert.equal((yield* acceptRemoteWorkerLease(claimInput, t1, peerA)).reused, true);
+          assert.equal(oldRead._tag, "Failure");
+          if (oldRead._tag === "Failure") assert.equal(oldRead.failure, "denied");
+          const oldReplay = yield* acceptRemoteWorkerLease(claimInput, t1, peerA).pipe(
+            Effect.result,
+          );
+          assert.equal(oldReplay._tag, "Failure");
+          if (oldReplay._tag === "Failure") assert.equal(oldReplay.failure, "denied");
           const inspection = yield* inspectRemoteWorkspace(
             { kind: "git_status", projectId, path: null, port: null },
             peerA,
           );
           assert.equal(inspection.text, `workspace ${workspaceRoot}`);
+          const freshInput = { ...claimInput, receiptKey: "fresh-after-regrant" };
+          assert.equal((yield* acceptRemoteWorkerLease(freshInput, t1, peerA)).phase, "running");
           assert.equal(
-            (yield* stopRemoteWorkerLease(claimInput.receiptKey, t1, peerA)).phase,
+            (yield* stopRemoteWorkerLease(freshInput.receiptKey, t1, peerA)).phase,
             "cancelled",
           );
           assert.equal(executorCalls, 3);
@@ -2106,31 +2136,60 @@ it.effect("rejects nested acceptance before any effects; known refusal remains d
   Effect.scoped(
     Effect.gen(function* () {
       const filename = yield* makeAcceptDatabase;
-      let calls = 0;
-      const executor = makeClaimExecutor(() =>
+      let deniedCalls = 0;
+      const deniedExecutor = makeClaimExecutor(() =>
         Effect.suspend(() => {
-          calls += 1;
-          return Effect.fail("unavailable");
+          deniedCalls += 1;
+          return Effect.fail("denied");
         }),
       );
-      const receive = acceptRemoteWorkerLease(claimInput, t1, peerA).pipe(
-        Effect.provideService(RemoteWorkerExecutor, executor),
+      const receiveDenied = acceptRemoteWorkerLease(claimInput, t1, peerA).pipe(
+        Effect.provideService(RemoteWorkerExecutor, deniedExecutor),
         Effect.result,
       );
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const nested = yield* sql.withTransaction(receive);
+        const nested = yield* sql.withTransaction(receiveDenied);
         assert.equal(nested._tag, "Failure");
         if (nested._tag === "Failure") assert.equal(nested.failure, "denied");
-        assert.equal(calls, 0);
-        const first = yield* receive;
+        assert.equal(deniedCalls, 0);
+        const first = yield* receiveDenied;
         assert.equal(first._tag, "Failure");
-        if (first._tag === "Failure") assert.equal(first.failure, "unavailable");
+        if (first._tag === "Failure") assert.equal(first.failure, "denied");
       }).pipe(Effect.provide(receivingDatabase({ filename })));
-      const later = yield* receive.pipe(Effect.provide(receivingDatabase({ filename })));
-      assert.equal(later._tag, "Failure");
-      if (later._tag === "Failure") assert.equal(later.failure, "unavailable");
-      assert.equal(calls, 1);
+      const laterDenied = yield* receiveDenied.pipe(
+        Effect.provide(receivingDatabase({ filename })),
+      );
+      assert.equal(laterDenied._tag, "Failure");
+      if (laterDenied._tag === "Failure") assert.equal(laterDenied.failure, "denied");
+      assert.equal(deniedCalls, 1);
+
+      let unavailableCalls = 0;
+      const unavailableInput = { ...claimInput, receiptKey: "durable-accept-unavailable" };
+      const unavailableExecutor = makeClaimExecutor(() =>
+        Effect.suspend(() => {
+          unavailableCalls += 1;
+          return Effect.fail("unavailable");
+        }),
+      );
+      const receiveUnavailable = acceptRemoteWorkerLease(unavailableInput, t1, peerA).pipe(
+        Effect.provideService(RemoteWorkerExecutor, unavailableExecutor),
+        Effect.result,
+      );
+      const firstUnavailable = yield* receiveUnavailable.pipe(
+        Effect.provide(receivingDatabase({ filename })),
+      );
+      assert.equal(firstUnavailable._tag, "Failure");
+      if (firstUnavailable._tag === "Failure")
+        assert.equal(firstUnavailable.failure, "unavailable");
+      // Uncertain unavailable outcomes retain the receipt probe instead of blindly redispatching.
+      const laterUnavailable = yield* receiveUnavailable.pipe(
+        Effect.provide(receivingDatabase({ filename })),
+      );
+      assert.equal(laterUnavailable._tag, "Success");
+      if (laterUnavailable._tag === "Success")
+        assert.equal(laterUnavailable.success.phase, "unknown");
+      assert.equal(unavailableCalls, 1);
     }),
   ).pipe(Effect.provide(NodeServices.layer)),
 );
