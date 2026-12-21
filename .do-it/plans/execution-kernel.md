@@ -33,7 +33,18 @@
 
 ## 工作卡
 
-**当前候选 `11fed6465` · 执行协议 5。** 相对 `5461acd77`，按 Git 重命名检测统计 `.ts`、`.tsx`、`.mts`，非测试源码 +7908/−8587 行，测试与集成 +3907/−4010 行。变更包含目录迁移、契约替换与格式化。
+**当前候选 `a32319ed2` · K0–K9 结构/契约清零与单候选后端门禁（2026-12-21）。** 相对基线 `503c1a5ee`（19 笔提交），全仓变更 474 文件（含结构拆分、目录迁移、契约清理与测试）。
+
+- **K0–K9 清零。** `repository-structure-policy.json` 清零所有目标欠账：`functionBudgets.maxFunctionLines` 136→**0**、`bannedDirectories` 6→**0**（全部 `exodus/` 目录退役，含 `transport/{ws,mcp}/exodus`、`packages/shared/{src,test}/exodus`、`scripts/exodus`）、`privateBarrels` 1→**0**、非 desktop/mobile `sizeBudgets.maxLines` 48→**0**（仅剩阶段二 `apps/desktop` 9 + `apps/mobile` 30）、非 desktop/mobile `siblingBudgets.maxSiblings` 1→**0**（`scripts/lib` 20→12）、`cycles` **0**。
+- **P1 协议收敛。** `packages/providers/core/src/server/AgentRuntimeProtocol.ts` 由 647 行收窄至 **447 行**，抽离端口层/认证/模型契约/转录模块，原生事件合并为 **9** 种判别类型，保留 **4** 个宿主端口，并清零 `packages/providers/pi` 3 条函数预算例外。因手动压缩结果字段仍有活跃生产消费者，精确 10 原语目标仍剩 1 项未达。
+- **B17 契约收口。** 移除死代码 `scheduled-tasks.cleanup` 与全仓 66 个文件中的 `ScheduledTaskId` wire bridge 及对应运行时分支，完整删除策略中的 `ratchetOwners.scheduledTaskContractBridges`；现役 Automation schema 与历史归属识别保留。
+- **单候选验证（精确 SHA `a32319ed2`，Node 26.13.1 / pnpm 12.14.0）。**
+  - Colab High-RAM 静态与构建：`pnpm typecheck` **37/37**、`pnpm --dir apps/server exec effect-tsgo tsrs --noEmit --pretty false` **0 错误**、`pnpm lint` **0 错误**（16 警告）、`pnpm check:structure` **PASS**（7715 文件、0 错误、0 失效例外）、`pnpm run knip:check:files && pnpm run knip:check:exports` **PASS**、`pnpm build` **6/6**。
+  - Colab + 本地 WSL2 真实边界回归：Pi 红线与 R4 套件（Colab 9 文件 89/89 通过、1 项因未设 `EXODUS_TEST_DO_IT_PI` 跳过，含真实固定 Pi `1.10.0` 双 Host E2E `remoteWorkerTwoHostPi.integration.test.ts`；`piEditorDisclosure.integration.test.ts` 在 Colab 因 Pi 403 自动重试 `2+4+8=14s` 压线 15s 超时，本地 WSL2 独立复跑 **3/3** 通过）、后端 E2E 与重构核心（Colab 18 文件 **259/259** 通过、1 跳过 + 本地 WSL2 `bwrap` `workLocationCommandExecution.integration.test.ts` **1/1** 通过）、`pnpm test:perf:v2-wire`（Colab 14 文件 **295/295**）、本地包回归 `providers/core`+`providers/pi`+`shared`+`scripts`（30 文件 **192/192**）、`contracts`+`ssh`+`source-control`（85 文件 **871/871**）、`client-runtime`（28 文件 **551/551**）。
+  - 后端基准（Colab Linux，详见[验收采样](acceptance.md#单候选后端门禁与性能采样产品源码-a32319ed2)）：`bench:projection`（1k/10k/100k 快照 p95 18.43/24.81/19.08 ms，增量 p95 7.39/9.43/6.97 ms）、`bench:sqlite`（14/0/11 提交、6/1/1 自动提交、1/0/1 FTS 插入，无退化）、`bench:observers`（1/5/20 订阅者 p95 66.41/115.95/234.77 ms）。
+  - **`NOT_VERIFIED`**：本轮暂缓的 Web/桌面 UI 旅程与 B1–B3/B5–B6/B8 桌面浏览器基准、原生移动端、物理双机网络、R1–R3/R5–R7 实机与外网账号。
+
+**历史候选 `11fed6465` · 执行协议 5。** 相对 `5461acd77`，按 Git 重命名检测统计 `.ts`、`.tsx`、`.mts`，非测试源码 +7908/−8587 行，测试与集成 +3907/−4010 行。变更包含目录迁移、契约替换与格式化。
 
 - K4–K5　远端任务经专用写入口提交。Worker 在结算时读取准入时冻结的任务 ID。本地 Worker 的成功、撤销、恢复由 WorkAttempt 裁决。通用委派、跨机任务及同一父运行下混合派发的通知仍消费父子任务记录。
 - K6–K7　Pi 压缩走统一回合入口，保留授权、忙闲与非 Pi 拒绝检查。本地和同伴端共用线程历史与增量合并，重叠分页不覆盖更新后的条目。删除重复 RPC schema 表，Web、移动端、脚本和服务端同时切换。旧协议 4 无写入兼容通道。

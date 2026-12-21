@@ -1,12 +1,12 @@
 # Exodus 当前任务
 
-**2026-12-20 主区进度 · 产品源码 `11fed6465` · 执行协议 5。** 服务端、Web 和移动端需一起更新。10 个 WebSocket 方法使用 `execution.*`，外壳、线程导出、限窗快照与历史分页使用 `/api/execution`。旧方法和旧地址均未保留别名。
+**2026-12-21 主区进度 · 产品源码 `a32319ed2` · 执行协议 5。** 服务端、Web 和移动端需一起更新。10 个 WebSocket 方法使用 `execution.*`，外壳、线程导出、限窗快照与历史分页使用 `/api/execution`。旧方法和旧地址均未保留别名。
 
-**验收范围。** 同一构建通过全部 25 条[正式 Web 旅程](acceptance.md#本地正式-web-复跑)。[前端 W1–W6](web-client.md)已接入，[宿主身份](host-identity.md)已按环境和主体隔离缓存。扩展已验随附包、本地导入、发布源升级与回退、Bot 草稿经人工确认安装。
+**验收范围。** 后端与结构清零单候选门禁已在 `a32319ed2` 通过（`pnpm typecheck` 37/37、`apps/server` 全量 `effect-tsgo` 0 错误、`pnpm lint` 0 错误、`pnpm check:structure` 0 错误/0 失效例外、`knip` files+exports、`pnpm build` 6/6 及核心 Pi/R4/后端 E2E）。上一轮 25 条[正式 Web 旅程](acceptance.md#本地正式-web-复跑)仍属先前界面候选；本轮界面优化与 P3 待确认项按安排暂缓，待后端收尾后再统一对齐。
 
-- **P0 · 旧引擎退役。** [执行内核](execution-kernel.md#工作卡)已接管准入、回执和运行顺序。服务端、客户端、契约的旧引擎目录及测试镜像已删除，181 条旧导入例外归零。K9 仍有 140 条函数预算例外，其中 111 条位于 execution 域；已拆分 queued-run context 两项和 checkpoint restore lineage 一项，分别删除前两项预算、收紧后一项预算。通用委派和跨机任务仍用父子任务投影，本地 Worker 成败由 WorkAttempt 决定。
-- **P1 · 验收。** 记录见[核心场景](acceptance.md#2-一期核心场景s01s37)。S01–S37 与 R7 尚未在同一候选上全部通过。B1–B9 已在本地采样，B8 仅覆盖服务端。切换长任务仍未找到可归因且可安全修改的热点，因果浏览器 profile 正在复查；流式渲染基准约 54.5 fps、帧 p95 约 33.3 ms，尚未稳定达到 60 fps。真实账号、跨机、原生移动端和桌面安装包仍待验证。
-- **P2 · 产品闭环。** Room 仅记录、材料引用、三成员交接和文档中断恢复已复验。真实 PDF 与 DOCX 已导出并读回。一次性位置确认已接入本地项目 Worker 准入、派发与恢复。远端 Worker 的接收端授权已接入 peer-session scoped `InboundPeerWorkerGrants`，并拒绝旧 Bot-host grants。发送端冻结工具上限与传输正在实现；生产派发和接收端 Pi 执行器仍关闭，双 Host 仍为 `NOT_VERIFIED`。
+- **P0 · 旧引擎退役与 K0–K9 结构/契约清零。** [执行内核](execution-kernel.md#工作卡)已接管准入、回执和运行顺序。服务端、客户端、契约的旧引擎目录及测试镜像已删除，181 条旧导入例外归零。K0–K9 非 desktop/mobile 结构与契约欠账在 `a32319ed2` 清零：`functionBudgets.maxFunctionLines` 136→0、`bannedDirectories` 6→0（全部 `exodus/` 目录退役）、`privateBarrels` 1→0、非 desktop/mobile `sizeBudgets` 48→0 与 `siblingBudgets` 1→0、`cycles` 0；B17 全仓退役 `ScheduledTaskId` wire bridge 并移除 `scheduledTaskContractBridges`；`AgentRuntimeProtocol.ts` 收敛至 447 行（9 种事件、4 个宿主端口，现役 11 操作仍差 1 项达 10 原语目标）。
+- **P1 · 验收。** 记录见[核心场景](acceptance.md#2-一期核心场景s01s37)。后端单候选门禁与 B4/B7/B9 在 `a32319ed2` 已实测；S01–S37 全量、Web/桌面 UI 基准（B1–B3/B5–B6/B8）与 R7 尚未在同一候选上全部通过。真实账号、真实跨机网络、原生移动端和桌面安装包仍为 `NOT_VERIFIED`。
+- **P2 · 产品闭环与 R4 生产接线。** Room 仅记录、材料引用、三成员交接和文档中断恢复已复验；真实 PDF/DOCX 导出读回已验。后端 E2E 在 `a32319ed2` 补齐 S55 加密并发写备份离线校验与重映射引导、双 Bot 跨插件授权切换、`bwrap` 工作位置受限子进程精确确认、双 Bot 文件监听自动化与 `do-it` 桥前取消清理。远端 Worker（R4）已接入生产发送端能力与接收端独立隔离表 `inbound_peer_worker_runs` + 生产 Pi 执行器（`runtimeLayer.ts` 接线），并在两台独立落盘配对 Host 上用真实固定 Pi `1.10.0` 通过正常/空工具集/丢应答幂等重放/撤权即停并退出进程/新修订再授权；物理双机网络、发起端已有 Main 的 WorkItem 唤醒反应器联调及审批/产物回传仍为 `NOT_VERIFIED`。
 
 ## 一期重点 · 扩展平台
 

@@ -67,6 +67,11 @@
 
 用官方文档提取插件向翻译插件提供服务，再切换到兼容的第三方实现。核对消费方无需改动，原提供者可卸载，服务缺失或版本不兼容时有明确提示。用两位权限不同的 Bot 访问同一文档，核对直读与经插件转读的权限一致。切换场景后核对实际送给模型的工具定义，撤权后重试不得沿用旧权限。
 
+2026-12-21 `a32319ed2` 跨插件双 Bot 与 `do-it` 取消清理复验通过：
+
+- `apps/server/test/observation/extensionCrossPluginAuth.integration.test.ts` 在干净 SQLite 与签名回环 SDK 发布源上验证 `document.extract` → `document.translate` 官方提供者切换至兼容第三方实现：缺失与不兼容主版本显式拒绝（`missing` / `incompatible`）、卸载原提供者并撤回原发行版后消费方无需改动、两位差异授权 Bot 的直读（`UnifiedSourceReader`）与插件链转读权限一致、撤权后拒读且重试不沿用旧权限、重授权后恢复。真实 Pi 工具披露与撤权阻断仍由 `piEditorDisclosure.integration.test.ts`（`a32319ed2` 3/3 通过）覆盖；正式界面跨插件旅程仍为 `NOT_VERIFIED`。
+- `apps/server/test/execution/binding/skillResolution.test.ts` 补齐 `do-it` 原生包在进入桥接前由外部中断活跃许可 fiber 时的回归，验证暂存目录在宿主关闭前即刻清理；抢占已在运行中的 Pi 钩子仍为 `NOT_VERIFIED`。
+
 2026-12-19 SDK 换源实测：`pnpm --dir apps/server exec vp test run test/observation/extensionSdk.integration.test.ts --maxWorkers 1`，1/1 通过（5.39s）。独立作者目录用随附 SDK 构建并测试两个同服务主版本的提供者，经回环发布源交干净 SQLite Host 安装。保持计数消费包的 ID、摘要及修订不变，显式切换上游，再卸载原提供者并撤回原发行版：旧绑定拒绝，新绑定结果保持一致。此用例也覆盖 TypeScript 隔离字符串服务与被动 badge 输出。它证明本地 SDK/安装/执行调用，不能代替官方文档→翻译的双 Bot 权限与正式界面旅程；后者仍为 `NOT_VERIFIED`。
 
 2026-12-19 主区联验通过。仓库根目录 `pnpm --dir apps/server exec vp test run --maxWorkers 2 extensionObservation.integration.test.ts documentServices.test.ts documentRegistry.test.ts documentWorker.test.ts extensionSdk.integration.test.ts extensionCatalog.integration.test.ts workspaceFileAutomation.integration.test.ts workerQuestionRouting.integration.test.ts workService.test.ts`，9 个文件 40 项通过。
@@ -88,14 +93,14 @@
 
 后端接线已合入。逐项接口用法与复跑命令见归档前的 `git show 4d89d3387:.do-it/plans/extension-backend.md`。
 
-| 范围                   | 关键提交                            | 遗留缺口                                                                                               |
-| ---------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| 安装申请卡与目录投影   | `f400a99b4`                         | 已验浏览器拒绝和批准，未验真实模型自主创作质量                                                         |
-| MCP 授权范围           | `2203fcd39`                         | 自动化授权单独确认；等待审批两分钟或宿主退出后放弃                                                     |
-| 声明式 SDK 与发布源    | `d44ee6620` `fff565525` `3ace546ca` | 签名源只测本机；Git 与 npm 只读受信任的本地提交和归档；未测公网发布                                    |
-| Pi 原生 MCP 与 OAuth   | `7ed6fb81e` `6663aa4ab` `681866b24` | 未验公网 TLS、真实账户与浏览器授权；CodeGraph 签名不校验可执行字节                                     |
-| do-it 原生包           | `f7820e98c` `d134cffca`             | 发送前复验授权，未证明能抢占运行中的钩子；进入桥接前取消可能留临时文件到宿主关闭；宿主不自动归档旧版本 |
-| 跨 Bot Worker 使用扩展 | 未开放                              | 来源身份、目标授权交集与结果受众待定                                                                   |
+| 范围                   | 关键提交                            | 遗留缺口                                                                                                   |
+| ---------------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| 安装申请卡与目录投影   | `f400a99b4`                         | 已验浏览器拒绝和批准，未验真实模型自主创作质量                                                             |
+| MCP 授权范围           | `2203fcd39`                         | 自动化授权单独确认；等待审批两分钟或宿主退出后放弃                                                         |
+| 声明式 SDK 与发布源    | `d44ee6620` `fff565525` `3ace546ca` | 签名源只测本机；Git 与 npm 只读受信任的本地提交和归档；未测公网发布                                        |
+| Pi 原生 MCP 与 OAuth   | `7ed6fb81e` `6663aa4ab` `681866b24` | 未验公网 TLS、真实账户与浏览器授权；CodeGraph 签名不校验可执行字节                                         |
+| do-it 原生包           | `f7820e98c` `d134cffca` `84f0217cb` | 发送前复验授权，进入桥接前外部中断已验证即时清理暂存文件；仍未证明能抢占运行中的钩子，宿主不自动归档旧版本 |
+| 跨 Bot Worker 使用扩展 | 未开放                              | 来源身份、目标授权交集与结果受众待定                                                                       |
 
 以上均未验干净安装、全仓构建、桌面打包和非 Linux 平台。
 
