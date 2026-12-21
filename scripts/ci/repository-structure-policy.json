@@ -1394,7 +1394,7 @@
       "apps/server/src/execution/checkpoints/CheckpointCaptureService.ts#orchestrationV2.checkpointCapture.execute": 182,
       "apps/server/src/execution/checkpoints/CheckpointRestoreSafety.ts#orchestrationV2.isCheckpointRestoreIsolated": 122,
       "apps/server/src/execution/checkpoints/CheckpointRollbackService.ts#orchestrationV2.checkpointRollback.execute": 343,
-      "apps/server/src/execution/commands/delegation/completionCohort.ts#makeCompletionCohort": 427,
+      "apps/server/src/execution/commands/delegation/completionCohort.ts#makeCompletionCohort": 367,
       "apps/server/src/execution/commands/delegation/delegationRecovery.ts#makeDelegationRecovery": 235,
       "apps/server/src/execution/commands/delegation/delegationRequests.ts#makeDelegationRequestCommands": 429,
       "apps/server/src/execution/commands/delegation/delegationRequests.ts#recordSubagentFollowup": 149,

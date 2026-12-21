@@ -370,14 +370,11 @@ function makeDeliveryRelease({
   });
 }
 
-export function makeCompletionCohort(deps: CompletionCohortDeps) {
-  const { projectionStore, idAllocator, writeSystemEvents } = deps;
-  const { readDelegatedCompletionPlanRecords } = makeDelegationRecords(projectionStore);
-  const reserveWorkerCompletions = makeWorkerReservations(deps);
-  const releaseDelivery = makeDeliveryRelease(deps);
-  const planDelegatedCompletionDelivery = makeCompletionWakePlan(idAllocator, projectionStore);
-
-  const settleCohort = Effect.fn("Orchestrator.settleCompletionCohort")(function* (
+function makeCohortSettlement(
+  idAllocator: IdAllocatorV2["Service"],
+  projectionStore: ProjectionStoreV2["Service"],
+) {
+  return Effect.fn("Orchestrator.settleCompletionCohort")(function* (
     projection: Pick<ExecutionThreadProjection, "thread" | "subagents">,
     { parentRun, cohort, delivery }: ReturnType<typeof completionCohortsForMessage>[number],
     now: DateTime.Utc,
@@ -435,6 +432,15 @@ export function makeCompletionCohort(deps: CompletionCohortDeps) {
     );
     return { nextDelivery, events };
   });
+}
+export function makeCompletionCohort(deps: CompletionCohortDeps) {
+  const { projectionStore, idAllocator, writeSystemEvents } = deps;
+  const { readDelegatedCompletionPlanRecords } = makeDelegationRecords(projectionStore);
+  const reserveWorkerCompletions = makeWorkerReservations(deps);
+  const releaseDelivery = makeDeliveryRelease(deps);
+  const planDelegatedCompletionDelivery = makeCompletionWakePlan(idAllocator, projectionStore);
+
+  const settleCohort = makeCohortSettlement(idAllocator, projectionStore);
 
   const acceptDelegatedCompletionDelivery = Effect.fn(
     "Orchestrator.acceptDelegatedCompletionDelivery",
