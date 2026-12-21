@@ -147,18 +147,7 @@ export type StoreAttachmentUploadResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly status: number; readonly detail: string };
 
-export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(function* (
-  claims: AttachmentUploadClaims,
-  body: Uint8Array | HttpServerRequest.HttpServerRequest["stream"],
-) {
-  if (body instanceof Uint8Array && body.byteLength !== claims.sizeBytes) {
-    return {
-      ok: false,
-      status: 400,
-      detail: `Body was ${body.byteLength} bytes, expected ${claims.sizeBytes}.`,
-    } satisfies StoreAttachmentUploadResult;
-  }
-
+const resolveUploadPaths = Effect.fnUntraced(function* (claims: AttachmentUploadClaims) {
   const config = yield* ServerConfig.ServerConfig;
   const extension =
     claims.type === "file"
@@ -175,9 +164,84 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
     attachmentsDir: config.attachmentsDir,
     relativePath: `${relativePath}.${partId}.part`,
   });
-  if (!finalPath || !partPath) {
+  return finalPath && partPath ? { finalPath, partPath } : null;
+});
+
+// Publishing without replacement keeps an upload and its cached text immutable.
+const publishAttachmentExclusive = (
+  fileSystem: FileSystem.FileSystem,
+  partPath: string,
+  finalPath: string,
+) =>
+  fileSystem.link(partPath, finalPath).pipe(
+    Effect.as(true),
+    Effect.catch((error) => {
+      if (error.reason._tag === "AlreadyExists") return Effect.succeed(false);
+      return Effect.tryPromise({
+        try: () => NodeFSP.copyFile(partPath, finalPath, NodeFSP.constants.COPYFILE_EXCL),
+        catch: (cause) =>
+          PlatformError.systemError({
+            _tag:
+              cause instanceof Error && "code" in cause && cause.code === "EEXIST"
+                ? "AlreadyExists"
+                : "Unknown",
+            module: "FileSystem",
+            method: "copyFile",
+            pathOrDescriptor: finalPath,
+            cause,
+          }),
+      }).pipe(
+        Effect.as(true),
+        Effect.tapError((copyError) =>
+          copyError.reason._tag === "AlreadyExists"
+            ? Effect.void
+            : fileSystem.remove(finalPath, { force: true }).pipe(Effect.ignore),
+        ),
+        Effect.uninterruptible,
+        Effect.catchIf(
+          (copyError) => copyError.reason._tag === "AlreadyExists",
+          () => Effect.succeed(false),
+        ),
+      );
+    }),
+  );
+
+const isMatchingExistingAttachment = Effect.fnUntraced(function* (
+  fileSystem: FileSystem.FileSystem,
+  partPath: string,
+  finalPath: string,
+  expectedBytes: number,
+) {
+  if (Number((yield* fileSystem.stat(finalPath)).size) !== expectedBytes) return false;
+  const hashes = yield* Effect.forEach([partPath, finalPath], (file) =>
+    fileSystem.stream(file).pipe(
+      Stream.runFold(
+        () => NodeCrypto.createHash("sha256"),
+        (hash, chunk) => hash.update(chunk),
+      ),
+      Effect.map((hash) => hash.digest("hex")),
+    ),
+  );
+  return hashes[0] === hashes[1];
+});
+
+export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(function* (
+  claims: AttachmentUploadClaims,
+  body: Uint8Array | HttpServerRequest.HttpServerRequest["stream"],
+) {
+  if (body instanceof Uint8Array && body.byteLength !== claims.sizeBytes) {
+    return {
+      ok: false,
+      status: 400,
+      detail: `Body was ${body.byteLength} bytes, expected ${claims.sizeBytes}.`,
+    } satisfies StoreAttachmentUploadResult;
+  }
+
+  const paths = yield* resolveUploadPaths(claims);
+  if (!paths) {
     return { ok: false, status: 500, detail: "Failed to resolve attachment path." };
   }
+  const { finalPath, partPath } = paths;
 
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -201,55 +265,12 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
         detail: `Body was ${receivedBytes} bytes, expected ${claims.sizeBytes}.`,
       } satisfies StoreAttachmentUploadResult;
     }
-    // Publishing without replacement keeps an upload and its cached text immutable.
-    const published = yield* fileSystem.link(partPath, finalPath).pipe(
-      Effect.as(true),
-      Effect.catch((error) => {
-        if (error.reason._tag === "AlreadyExists") return Effect.succeed(false);
-        return Effect.tryPromise({
-          try: () => NodeFSP.copyFile(partPath, finalPath, NodeFSP.constants.COPYFILE_EXCL),
-          catch: (cause) =>
-            PlatformError.systemError({
-              _tag:
-                cause instanceof Error && "code" in cause && cause.code === "EEXIST"
-                  ? "AlreadyExists"
-                  : "Unknown",
-              module: "FileSystem",
-              method: "copyFile",
-              pathOrDescriptor: finalPath,
-              cause,
-            }),
-        }).pipe(
-          Effect.as(true),
-          Effect.tapError((error) =>
-            error.reason._tag === "AlreadyExists"
-              ? Effect.void
-              : fileSystem.remove(finalPath, { force: true }).pipe(Effect.ignore),
-          ),
-          Effect.uninterruptible,
-          Effect.catchIf(
-            (error) => error.reason._tag === "AlreadyExists",
-            () => Effect.succeed(false),
-          ),
-        );
-      }),
-    );
-    if (!published) {
-      if (Number((yield* fileSystem.stat(finalPath)).size) !== receivedBytes) {
-        return { ok: false, status: 409, detail: "Attachment already uploaded." };
-      }
-      const hashes = yield* Effect.forEach([partPath, finalPath], (file) =>
-        fileSystem.stream(file).pipe(
-          Stream.runFold(
-            () => NodeCrypto.createHash("sha256"),
-            (hash, chunk) => hash.update(chunk),
-          ),
-          Effect.map((hash) => hash.digest("hex")),
-        ),
-      );
-      if (hashes[0] !== hashes[1]) {
-        return { ok: false, status: 409, detail: "Attachment already uploaded." };
-      }
+    const published = yield* publishAttachmentExclusive(fileSystem, partPath, finalPath);
+    if (
+      !published &&
+      !(yield* isMatchingExistingAttachment(fileSystem, partPath, finalPath, receivedBytes))
+    ) {
+      return { ok: false, status: 409, detail: "Attachment already uploaded." };
     }
     const documents = yield* DocumentText.DocumentText;
     yield* documents.ensure(finalPath);

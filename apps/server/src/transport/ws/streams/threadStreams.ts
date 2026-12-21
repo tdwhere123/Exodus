@@ -29,6 +29,81 @@ import {
 import * as OrchestrationEventStore from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { rpcInitialItems } from "../session/rpcInitialItems.ts";
 
+const threadReplayError = (
+  threadId: ExecutionSubscribeThreadInput["threadId"],
+  message: string,
+  cause: unknown,
+) => new ExecutionGetThreadProjectionError({ threadId, message, cause });
+
+const readPrunedThrough = (
+  threadId: ExecutionSubscribeThreadInput["threadId"],
+  applicationEvents: OrchestrationEventStore.OrchestrationEventStore["Service"],
+) =>
+  applicationEvents.prunedThroughSequence.pipe(
+    Effect.mapError((cause) =>
+      threadReplayError(
+        threadId,
+        `Failed to prepare orchestration V2 thread ${threadId} replay`,
+        cause,
+      ),
+    ),
+  );
+
+// Replay negotiation runs inside the ws.execution.subscribeThread span.
+const canReplayThreadFromCursor = Effect.fnUntraced(function* (input: {
+  readonly threadId: ExecutionSubscribeThreadInput["threadId"];
+  readonly afterSequence: number;
+  readonly highWater: number;
+  readonly projections: Pick<ProjectionStoreV2["Service"], "getThreadShell">;
+  readonly applicationEvents: OrchestrationEventStore.OrchestrationEventStore["Service"];
+}) {
+  const { threadId, afterSequence, highWater, projections, applicationEvents } = input;
+  const prunedThrough = yield* readPrunedThrough(threadId, applicationEvents);
+  // An idle thread's cursor sits at its own high-water: nothing was missed, so replay nothing.
+  if (afterSequence > highWater || (afterSequence < highWater && afterSequence < prunedThrough)) {
+    return false;
+  }
+  const stats = yield* applicationEvents
+    .getAgentReplayStats({
+      threadId,
+      afterSequence,
+      throughSequence: highWater,
+      maxEvents: THREAD_RESUME_MAX_REPLAY_EVENTS,
+    })
+    .pipe(
+      Effect.mapError((cause) =>
+        threadReplayError(
+          threadId,
+          `Failed to measure orchestration V2 thread ${threadId} replay`,
+          cause,
+        ),
+      ),
+    );
+  // Bound stored and projected payload bytes separately; neither bounds process memory.
+  if (
+    stats.eventCount > THREAD_RESUME_MAX_REPLAY_EVENTS ||
+    !isThreadReplayRawPayloadSafe(stats.rawPayloadBytes)
+  ) {
+    return false;
+  }
+  if (stats.hasCreateEvent) {
+    const shell = yield* projections
+      .getThreadShell(threadId)
+      .pipe(
+        Effect.mapError((cause) =>
+          threadReplayError(
+            threadId,
+            `Failed to locate recreated orchestration V2 thread ${threadId}`,
+            cause,
+          ),
+        ),
+      );
+    // Retained creation events may describe deleted threads; replace replay only if a snapshot exists.
+    if (shell !== null) return false;
+  }
+  return true;
+});
+
 // Replay negotiation runs inside the ws.execution.subscribeThread span.
 const resumeThreadFromCursor = Effect.fnUntraced(function* (input: {
   readonly request: ExecutionSubscribeThreadInput;
@@ -55,83 +130,30 @@ const resumeThreadFromCursor = Effect.fnUntraced(function* (input: {
   ) => Stream.Stream<ExecutionThreadStreamItem, E, R>;
 }) {
   const { request, afterSequence, projections, applicationEvents } = input;
-  const highWater = yield* applicationEvents.latestAgentSequence(request.threadId).pipe(
-    Effect.mapError(
-      (cause) =>
-        new ExecutionGetThreadProjectionError({
-          threadId: request.threadId,
-          message: `Failed to prepare orchestration V2 thread ${request.threadId} replay`,
-          cause,
-        }),
-    ),
-  );
-  const prunedThrough = yield* applicationEvents.prunedThroughSequence.pipe(
-    Effect.mapError(
-      (cause) =>
-        new ExecutionGetThreadProjectionError({
-          threadId: request.threadId,
-          message: `Failed to prepare orchestration V2 thread ${request.threadId} replay`,
-          cause,
-        }),
-    ),
-  );
-  // An idle thread's cursor sits at its own high-water: nothing was missed, so replay nothing.
-  if (afterSequence > highWater || (afterSequence < highWater && afterSequence < prunedThrough)) {
-    return yield* input.snapshotThenLive();
-  }
-  const stats = yield* applicationEvents
-    .getAgentReplayStats({
-      threadId: request.threadId,
-      afterSequence,
-      throughSequence: highWater,
-      maxEvents: THREAD_RESUME_MAX_REPLAY_EVENTS,
-    })
+  const highWater = yield* applicationEvents
+    .latestAgentSequence(request.threadId)
     .pipe(
-      Effect.mapError(
-        (cause) =>
-          new ExecutionGetThreadProjectionError({
-            threadId: request.threadId,
-            message: `Failed to measure orchestration V2 thread ${request.threadId} replay`,
-            cause,
-          }),
+      Effect.mapError((cause) =>
+        threadReplayError(
+          request.threadId,
+          `Failed to prepare orchestration V2 thread ${request.threadId} replay`,
+          cause,
+        ),
       ),
     );
-  // Bound stored and projected payload bytes separately; neither bounds process memory.
-  if (
-    stats.eventCount > THREAD_RESUME_MAX_REPLAY_EVENTS ||
-    !isThreadReplayRawPayloadSafe(stats.rawPayloadBytes)
-  ) {
-    return yield* input.snapshotThenLive();
-  }
-  if (stats.hasCreateEvent) {
-    const shell = yield* projections.getThreadShell(request.threadId).pipe(
-      Effect.mapError(
-        (cause) =>
-          new ExecutionGetThreadProjectionError({
-            threadId: request.threadId,
-            message: `Failed to locate recreated orchestration V2 thread ${request.threadId}`,
-            cause,
-          }),
-      ),
-    );
-    // Retained creation events may describe deleted threads; replace replay only if a snapshot exists.
-    if (shell !== null) return yield* input.snapshotThenLive();
-  }
+  const eligible = yield* canReplayThreadFromCursor({
+    threadId: request.threadId,
+    afterSequence,
+    highWater,
+    projections,
+    applicationEvents,
+  });
+  if (!eligible) return yield* input.snapshotThenLive();
   const replayed = yield* input.loadReplayThrough(afterSequence, highWater);
   // Pruning publishes its boundary before deleting, so a pass during the read shows up here.
   if (
     afterSequence < highWater &&
-    afterSequence <
-      (yield* applicationEvents.prunedThroughSequence.pipe(
-        Effect.mapError(
-          (cause) =>
-            new ExecutionGetThreadProjectionError({
-              threadId: request.threadId,
-              message: `Failed to prepare orchestration V2 thread ${request.threadId} replay`,
-              cause,
-            }),
-        ),
-      ))
+    afterSequence < (yield* readPrunedThrough(request.threadId, applicationEvents))
   ) {
     return yield* input.snapshotThenLive();
   }

@@ -1,53 +1,43 @@
 import {
   AssetAttachmentNotFoundError,
-  AssetSourceControlMediaUrlValidationError,
   AssetPreviewTypeValidationError,
   AssetProjectFaviconInspectionError,
   AssetProjectFaviconNotFoundError,
   AssetProjectFaviconResolutionError,
   AssetSigningKeyLoadError,
+  AssetSourceControlMediaUrlValidationError,
   AssetWorkspaceAssetInspectionError,
   AssetWorkspaceAssetNotFoundError,
   AssetWorkspaceContextNotFoundError,
-  AssetWorkspacePathValidationError,
   AssetWorkspaceResolutionError,
   AssetWorkspaceRootNormalizationError,
   SOURCE_CONTROL_MEDIA_ASSET,
-  NativeAppIconReference,
   type AssetResource,
 } from "@exodus/contracts/content";
-import { BindingId, BotId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
-import { EnvironmentThemeId } from "@exodus/contracts/host";
+import type { BindingId, BotId } from "@exodus/contracts/protocol/identity";
+import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";
 import {
   hostPreviewMimeTypeFromExtension,
-  isWorkspaceAudioPreviewPath,
   isWorkspacePreviewEntryPath,
-  isWorkspaceVideoPreviewPath,
-  WORKSPACE_BROWSER_PREVIEW_EXTENSIONS,
 } from "@exodus/shared/filePreview";
-import {
-  IMAGE_DIMENSIONS_HEADER_BYTES,
-  readImageDimensions,
-  type ImageDimensions,
-} from "@exodus/shared/imageDimensions";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { readImageDimensions, type ImageDimensions } from "@exodus/shared/imageDimensions";
 import {
   isProjectFaviconPath,
   PROJECT_FAVICON_FALLBACK_MARKER,
 } from "@exodus/shared/projectFavicon";
-import { isNetworkPath } from "@exodus/shared/path";
-import { MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH, toolOutputImages } from "@exodus/shared/toolOutput";
+import { builtInSourceControlDefinitions as sourceControlDefinitions } from "@exodus/source-control-definitions/registry";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
 
-import { base64UrlDecodeUtf8, base64UrlEncode } from "../../access/session/sessionCookie.ts";
-import * as AssetSigner from "./AssetSigner.ts";
-import { makeIsServerInternalPath } from "../../access/session/serverInternalPaths.ts";
+import { base64UrlEncode } from "../../access/session/sessionCookie.ts";
+import { findThemeBackground } from "../../host/settings/environmentTheme.ts";
+import * as ServerConfig from "../../platform/config/ServerConfig.ts";
+import { toHostDrivePath } from "../../platform/filesystem/hostDrivePath.ts";
 import {
   inspectManagedAttachment,
   openManagedAttachment,
@@ -57,24 +47,29 @@ import {
   toThreadAssetOwner,
   toThreadAssetViewer,
 } from "../attachment/threadAssetAuthorization.ts";
-import * as ServerConfig from "../../platform/config/ServerConfig.ts";
-import { findThemeBackground } from "../../host/settings/environmentTheme.ts";
-import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";
-import { isWithinRoot } from "../../platform/filesystem/rootPath.ts";
-import { optionOnNotFound } from "../../platform/filesystem/optionOnNotFound.ts";
-import { AssetFavicon, AssetTurnItems, AssetWorkspace } from "./assetWorkspace.ts";
-import { toHostDrivePath } from "../../platform/filesystem/hostDrivePath.ts";
-import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
-import { builtInSourceControlDefinitions as sourceControlDefinitions } from "@exodus/source-control-definitions/registry";
-import { extractIcnsPng } from "./icns.ts";
 import {
-  mediaFileRevision,
-  openMediaFile,
-  readMediaFileHeader,
-  type OpenMediaFile,
-} from "./MediaFile.ts";
+  decodeClaims,
+  decodeRelativePath,
+  encodeAssetClaims,
+  finalizeAbsoluteMediaFileAsset,
+  finalizeWorkspaceFileAsset,
+  isPreviewDependencyPath,
+  openAssetFile,
+  projectFaviconAsset,
+  readToolOutputImage,
+  resolveCanonicalFile,
+  resolveCanonicalWorkspaceFile,
+  resolveCanonicalWorkspaceFileForRequest,
+  type AssetClaims,
+  type ResolvedAsset,
+} from "./assetClaims.ts";
+import * as AssetSigner from "./AssetSigner.ts";
+import { AssetFavicon, AssetWorkspace } from "./assetWorkspace.ts";
+import { openMediaFile } from "./MediaFile.ts";
+import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
-import * as HostProcess from "@exodus/shared/HostProcess";
+
+export { type ResolvedAsset } from "./assetClaims.ts";
 
 export const ASSET_ROUTE_PREFIX = "/api/assets";
 
@@ -82,524 +77,8 @@ const ASSET_TOKEN_TTL_MS = 60 * 60 * 1000;
 const PROJECT_FAVICON_TOKEN_BUCKET_MS = 30 * 60 * 1000;
 const HTML_ATTACHMENT_TOKEN_BUCKET_MS = 30 * 60 * 1000;
 const PROJECT_FAVICON_VERSION_PREFIX = "v";
-const PROJECT_FAVICON_ICNS_MIN_SIZE = 96;
-const PREVIEW_ASSET_EXTENSIONS = new Set([
-  ...WORKSPACE_BROWSER_PREVIEW_EXTENSIONS,
-  // Keep HTML dependency grants independent of newly supported file viewers.
-  ".avif",
-  ".gif",
-  ".ico",
-  ".jpeg",
-  ".jpg",
-  ".png",
-  ".svg",
-  ".webp",
-  ".m4v",
-  ".mp4",
-  ".ogv",
-  ".webm",
-  ".aac",
-  ".flac",
-  ".m4a",
-  ".mp3",
-  ".oga",
-  ".ogg",
-  ".opus",
-  ".wav",
-  ".css",
-  ".js",
-  ".mjs",
-  ".otf",
-  ".ttf",
-  ".woff",
-  ".woff2",
-]);
 
-const isPreviewDependencyPath = (filePath: string, path: Path.Path) =>
-  filePath.length > 0 &&
-  !filePath.includes("\0") &&
-  !filePath.split(/[\\/]/).some((segment) => segment.startsWith(".")) &&
-  PREVIEW_ASSET_EXTENSIONS.has(path.extname(filePath).toLowerCase());
-
-const viewerClaimFields = {
-  viewerBindingId: Schema.optionalKey(BindingId),
-  viewerBotId: Schema.optionalKey(BotId),
-} as const;
-
-const AssetClaimsSchema = Schema.Union([
-  Schema.Struct({
-    version: Schema.Literal(2),
-    kind: Schema.Literal("workspace-file"),
-    workspaceRoot: Schema.String,
-    baseRelativePath: Schema.String,
-    /** The opened page, which the files it requests are tracked under; absent on older URLs. */
-    entryFileName: Schema.optionalKey(Schema.String),
-    threadId: Schema.optionalKey(ThreadId),
-    ...viewerClaimFields,
-    expiresAt: Schema.Number,
-  }),
-  Schema.Struct({
-    version: Schema.Literal(2),
-    kind: Schema.Literal("workspace-file-exact"),
-    workspaceRoot: Schema.String,
-    relativePath: Schema.String,
-    threadId: Schema.optionalKey(ThreadId),
-    ...viewerClaimFields,
-    expiresAt: Schema.Number,
-  }),
-  Schema.Struct({
-    version: Schema.Literal(2),
-    kind: Schema.Literal("media-file-exact"),
-    filePath: Schema.String,
-    download: Schema.optionalKey(Schema.Boolean),
-    device: Schema.String,
-    inode: Schema.String,
-    threadId: Schema.optionalKey(ThreadId),
-    ...viewerClaimFields,
-    expiresAt: Schema.Number,
-  }),
-  Schema.Struct({
-    version: Schema.Literal(1),
-    kind: Schema.Literal("attachment"),
-    attachmentId: Schema.String,
-    download: Schema.optionalKey(Schema.Boolean),
-    fileName: Schema.optionalKey(Schema.String),
-    mimeType: Schema.optionalKey(Schema.String),
-    ...viewerClaimFields,
-    expiresAt: Schema.Number,
-  }),
-  Schema.Struct({
-    version: Schema.Literal(1),
-    kind: Schema.Literal("project-favicon"),
-    workspaceRoot: Schema.String,
-    relativePath: Schema.NullOr(Schema.String),
-    expiresAt: Schema.Number,
-  }),
-  Schema.Struct({
-    version: Schema.Literal(1),
-    kind: Schema.Literal("project-favicon-external"),
-    filePath: Schema.String,
-    expiresAt: Schema.Number,
-  }),
-  Schema.Struct({
-    version: Schema.Literal(1),
-    kind: Schema.Literal("native-app-icon"),
-    app: NativeAppIconReference,
-    expiresAt: Schema.Number,
-  }),
-  Schema.Struct({
-    version: Schema.Literal(1),
-    kind: Schema.Literal("environment-theme-background"),
-    themeId: EnvironmentThemeId,
-    expiresAt: Schema.Number,
-  }),
-  Schema.Struct({
-    version: Schema.Literal(1),
-    kind: Schema.Literal("tool-output-image"),
-    threadId: ThreadId,
-    itemId: TurnItemId,
-    index: Schema.Number,
-    ...viewerClaimFields,
-    expiresAt: Schema.Number,
-  }),
-  Schema.Struct({
-    version: Schema.Literal(1),
-    kind: Schema.Literal(SOURCE_CONTROL_MEDIA_ASSET),
-    /** A host's `fetchUrl`, narrowed at mint time; the signature is what keeps it there. */
-    url: Schema.String,
-    cwd: Schema.String,
-    repository: Schema.optionalKey(Schema.String),
-    expiresAt: Schema.Number,
-  }),
-]);
-type AssetClaims = typeof AssetClaimsSchema.Type;
-
-const AssetClaimsJson = Schema.fromJsonString(AssetClaimsSchema);
-const decodeAssetClaims = Schema.decodeUnknownOption(AssetClaimsJson);
-const encodeAssetClaims = Schema.encodeSync(AssetClaimsJson);
-
-export type ResolvedAsset =
-  | {
-      readonly kind: "file";
-      readonly path: string;
-      readonly download?: boolean;
-      readonly fileName?: string;
-      readonly mimeType?: string;
-      readonly file?: OpenMediaFile;
-      readonly renderIntent?: "file-preview";
-      readonly protected?: boolean;
-      readonly attachment?: boolean;
-    }
-  | {
-      readonly kind: "bytes";
-      readonly bytes: Uint8Array;
-      readonly mimeType: string;
-      readonly protected?: boolean;
-    }
-  | {
-      readonly kind: "source-control-media";
-      readonly url: string;
-      readonly cwd: string;
-      readonly repository?: string;
-      readonly expiresAt: number;
-    };
-
-function decodeClaims(encodedPayload: string): AssetClaims | null {
-  try {
-    return Option.getOrNull(decodeAssetClaims(base64UrlDecodeUtf8(encodedPayload)));
-  } catch {
-    return null;
-  }
-}
-
-function decodeRelativePath(value: string): string | null {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return null;
-  }
-}
-
-const readToolOutputImage = Effect.fn("AssetAccess.readToolOutputImage")(function* (input: {
-  readonly threadId: ThreadId;
-  readonly itemId: TurnItemId;
-  readonly index: number;
-}) {
-  const turnItems = yield* AssetTurnItems;
-  const item = yield* turnItems.getTurnItem(input);
-  const image =
-    item?.type === "dynamic_tool" ? toolOutputImages(item.output)[input.index] : undefined;
-  return image?.data === undefined || image.data.length > MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH
-    ? null
-    : { mimeType: image.mimeType, bytes: Buffer.from(image.data, "base64") };
-});
-
-const openAssetFile = (filePath: string) =>
-  openMediaFile(filePath).pipe(
-    Effect.map((file) => file && { kind: "file" as const, path: filePath, file }),
-    Effect.tapError((cause) =>
-      Effect.logError("Failed to open canonical asset file.", { filePath, cause }),
-    ),
-    Effect.orElseSucceed(() => null),
-  );
-
-// Browsers cannot draw .icns; serve its embedded PNG.
-const projectFaviconAsset = Effect.fn("AssetAccess.projectFaviconAsset")(function* (
-  filePath: string,
-) {
-  const asset = yield* openAssetFile(filePath);
-  if (asset === null || !filePath.toLowerCase().endsWith(".icns")) return asset;
-  const bytes = yield* Effect.tryPromise({
-    try: () => asset.file.handle.readFile(),
-    catch: (cause) => ({ _tag: "ProjectFaviconReadError" as const, filePath, cause }),
-  }).pipe(
-    Effect.tapError((cause) =>
-      Effect.logError("Failed to read project icon image.", { filePath, cause }),
-    ),
-    Effect.orElseSucceed(() => null),
-  );
-  const png = bytes ? extractIcnsPng(bytes, PROJECT_FAVICON_ICNS_MIN_SIZE) : null;
-  return png
-    ? ({ kind: "bytes", bytes: png, mimeType: "image/png" } satisfies ResolvedAsset)
-    : null;
-});
-
-const resolveCanonicalFile = Effect.fn("AssetAccess.resolveCanonicalFile")(function* (
-  filePath: string,
-) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const canonicalFile = yield* optionOnNotFound(fileSystem.realPath(filePath));
-  if (Option.isNone(canonicalFile)) return null;
-
-  const info = yield* optionOnNotFound(fileSystem.stat(canonicalFile.value));
-  if (Option.isNone(info) || info.value.type !== "File") return null;
-  const isServerInternalPath = yield* makeIsServerInternalPath;
-  return (yield* isServerInternalPath(canonicalFile.value)) ? null : canonicalFile.value;
-});
-
-const resolveCanonicalWorkspaceFile = Effect.fn("AssetAccess.resolveCanonicalWorkspaceFile")(
-  function* (input: {
-    readonly workspaceRoot: string;
-    readonly relativePath: string;
-    /** The HTML entry's folder, relative to the root, when serving one of its dependencies. */
-    readonly previewBaseRelativePath?: string;
-  }) {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const workspacePaths = yield* AssetWorkspace;
-    const resolved = yield* workspacePaths.resolveRelativePathWithinRoot(input).pipe(
-      Effect.asSome,
-      Effect.catchTags({
-        WorkspacePathOutsideRootError: () => Effect.succeedNone,
-      }),
-    );
-    if (Option.isNone(resolved)) return null;
-
-    const [canonicalRoot, canonicalFile] = yield* Effect.all([
-      optionOnNotFound(fileSystem.realPath(input.workspaceRoot)),
-      optionOnNotFound(fileSystem.realPath(resolved.value.absolutePath)),
-    ]);
-    if (Option.isNone(canonicalRoot) || Option.isNone(canonicalFile)) return null;
-
-    const path = yield* Path.Path;
-    const relative = path.relative(canonicalRoot.value, canonicalFile.value);
-    if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) return null;
-
-    if (input.previewBaseRelativePath !== undefined) {
-      // The opened entry's own folder may be hidden; nothing below it, or reached outside it, may.
-      const canonicalBase = yield* optionOnNotFound(
-        fileSystem.realPath(path.join(canonicalRoot.value, input.previewBaseRelativePath)),
-      );
-      const belowBase = Option.isSome(canonicalBase)
-        ? path.relative(canonicalBase.value, canonicalFile.value)
-        : "..";
-      const dependency =
-        belowBase.startsWith("..") || path.isAbsolute(belowBase) ? relative : belowBase;
-      if (!isPreviewDependencyPath(dependency, path)) return null;
-    }
-
-    const info = yield* optionOnNotFound(fileSystem.stat(canonicalFile.value));
-    if (Option.isNone(info) || info.value.type !== "File") return null;
-    const isServerInternalPath = yield* makeIsServerInternalPath;
-    return (yield* isServerInternalPath(canonicalFile.value)) ? null : canonicalFile.value;
-  },
-);
-
-const resolveCanonicalWorkspaceFileForRequest = (input: {
-  readonly workspaceRoot: string;
-  readonly relativePath: string;
-  readonly previewBaseRelativePath?: string;
-}) =>
-  resolveCanonicalWorkspaceFile(input).pipe(
-    Effect.tapError((cause) =>
-      Effect.logError("Failed to resolve canonical asset path.", {
-        workspaceRoot: input.workspaceRoot,
-        relativePath: input.relativePath,
-        cause,
-      }),
-    ),
-    Effect.orElseSucceed(() => null),
-  );
-
-const HEADER_IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);
-
-const readImageDimensionsFromOpenFile = (filePath: string, file: OpenMediaFile) =>
-  readMediaFileHeader(filePath, file, IMAGE_DIMENSIONS_HEADER_BYTES).pipe(
-    Effect.map(readImageDimensions),
-    Effect.orElseSucceed((): ImageDimensions | null => null),
-  );
-
-// Non-blocking open prevents swapped-in FIFOs from hanging the request.
-const readImageDimensionsFromHeader = (filePath: string) =>
-  openMediaFile(filePath).pipe(
-    Effect.flatMap((file) =>
-      file === null ? Effect.succeed(null) : readImageDimensionsFromOpenFile(filePath, file),
-    ),
-    Effect.scoped,
-    Effect.orElseSucceed((): ImageDimensions | null => null),
-  );
-
-const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMediaFileAsset")(
-  function* (input: {
-    readonly requestedPath: string;
-    readonly expectedCanonicalPath?: string;
-    readonly workspaceRoot: string | undefined;
-    readonly resource: AssetResource;
-    readonly expiresAt: number;
-  }) {
-    const path = yield* Path.Path;
-    // Resolving a network path makes Windows sign in to its host with the
-    // user's NTLM credentials, so only the thread's own project may be on a share.
-    // Windows reads a `\\?\` path as written, `..` included, so the lookup gets
-    // the resolved path this check approved.
-    const requestedPath = path.resolve(input.requestedPath);
-    if (
-      isNetworkPath(input.requestedPath) &&
-      (input.workspaceRoot === undefined ||
-        !isWithinRoot(path, requestedPath, path.resolve(input.workspaceRoot)))
-    ) {
-      return yield* new AssetWorkspaceAssetNotFoundError({
-        resource: input.resource,
-        checkedPath: input.requestedPath,
-      });
-    }
-    const canonicalFile = yield* resolveCanonicalFile(requestedPath).pipe(
-      Effect.mapError(
-        (cause) => new AssetWorkspaceAssetInspectionError({ resource: input.resource, cause }),
-      ),
-    );
-    // The workspace caller pins its containment-checked path; never follow a
-    // replacement symlink to a different file during this second resolution.
-    if (
-      !canonicalFile ||
-      (input.expectedCanonicalPath !== undefined && canonicalFile !== input.expectedCanonicalPath)
-    ) {
-      return yield* new AssetWorkspaceAssetNotFoundError({
-        resource: input.resource,
-        checkedPath: input.requestedPath,
-      });
-    }
-    const download =
-      (input.resource._tag === "media-file" || input.resource._tag === "draft-workspace-file") &&
-      input.resource.disposition === "attachment";
-    if (!download && hostPreviewMimeTypeFromExtension(path.extname(canonicalFile)) === null) {
-      return yield* new AssetPreviewTypeValidationError({ resource: input.resource });
-    }
-    const wantsDimensions = HEADER_IMAGE_EXTENSIONS.has(path.extname(canonicalFile).toLowerCase());
-    const opened = yield* openMediaFile(canonicalFile).pipe(
-      Effect.flatMap((file) =>
-        file === null
-          ? Effect.succeed(null)
-          : Effect.map(
-              wantsDimensions
-                ? readImageDimensionsFromOpenFile(canonicalFile, file)
-                : Effect.succeed(null),
-              (dimensions) => ({
-                identity: { device: file.info.dev.toString(), inode: file.info.ino.toString() },
-                fileRevision: mediaFileRevision(file.info),
-                dimensions,
-              }),
-            ),
-      ),
-      Effect.scoped,
-      Effect.mapError(
-        (cause) => new AssetWorkspaceAssetInspectionError({ resource: input.resource, cause }),
-      ),
-    );
-    if (!opened) {
-      return yield* new AssetWorkspaceAssetNotFoundError({
-        resource: input.resource,
-        checkedPath: input.requestedPath,
-      });
-    }
-    return {
-      claims: {
-        version: 2 as const,
-        kind: "media-file-exact" as const,
-        filePath: canonicalFile,
-        ...(download ? { download: true } : {}),
-        ...opened.identity,
-        expiresAt: input.expiresAt,
-      },
-      fileName: path.basename(canonicalFile),
-      fileRevision: opened.fileRevision,
-      imageDimensions: opened.dimensions,
-    };
-  },
-);
-
-const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileAsset")(
-  function* (input: {
-    readonly workspaceRoot: string;
-    readonly requestedPath: string;
-    readonly resource: AssetResource;
-    readonly expiresAt: number;
-  }) {
-    const path = yield* Path.Path;
-    const fileSystem = yield* FileSystem.FileSystem;
-    const workspacePaths = yield* AssetWorkspace;
-    const relativePath = path.isAbsolute(input.requestedPath)
-      ? path.relative(input.workspaceRoot, input.requestedPath)
-      : input.requestedPath;
-    const resolved = yield* workspacePaths
-      .resolveRelativePathWithinRoot({ workspaceRoot: input.workspaceRoot, relativePath })
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new AssetWorkspacePathValidationError({
-              resource: input.resource,
-              cause,
-            }),
-        ),
-      );
-    const isDraftMedia =
-      input.resource._tag === "draft-workspace-file" &&
-      (input.resource.disposition === "attachment" ||
-        isWorkspaceAudioPreviewPath(resolved.relativePath) ||
-        isWorkspaceVideoPreviewPath(resolved.relativePath));
-    if (!isDraftMedia && !isWorkspacePreviewEntryPath(resolved.relativePath)) {
-      return yield* new AssetPreviewTypeValidationError({
-        resource: input.resource,
-      });
-    }
-    const canonicalFile = yield* resolveCanonicalWorkspaceFile({
-      workspaceRoot: input.workspaceRoot,
-      relativePath: resolved.relativePath,
-    }).pipe(
-      Effect.mapError(
-        (cause) =>
-          new AssetWorkspaceAssetInspectionError({
-            resource: input.resource,
-            cause,
-          }),
-      ),
-    );
-    if (!canonicalFile) {
-      return yield* new AssetWorkspaceAssetNotFoundError({
-        resource: input.resource,
-      });
-    }
-    if (isDraftMedia) {
-      return yield* finalizeAbsoluteMediaFileAsset({
-        ...input,
-        requestedPath: canonicalFile,
-        expectedCanonicalPath: canonicalFile,
-      });
-    }
-    // The response type follows the file a link points at, so that file must be previewable too.
-    if (!isWorkspacePreviewEntryPath(canonicalFile)) {
-      return yield* new AssetPreviewTypeValidationError({
-        resource: input.resource,
-      });
-    }
-    const canonicalWorkspaceRoot = yield* fileSystem.realPath(input.workspaceRoot).pipe(
-      Effect.mapError(
-        (cause) =>
-          new AssetWorkspaceResolutionError({
-            resource: input.resource,
-            cause,
-          }),
-      ),
-    );
-    const imageDimensions = HEADER_IMAGE_EXTENSIONS.has(
-      path.extname(resolved.relativePath).toLowerCase(),
-    )
-      ? yield* readImageDimensionsFromHeader(canonicalFile)
-      : null;
-    if (!/\.html?$/i.test(resolved.relativePath)) {
-      return {
-        claims: {
-          version: 2 as const,
-          kind: "workspace-file-exact" as const,
-          workspaceRoot: canonicalWorkspaceRoot,
-          relativePath: resolved.relativePath,
-          expiresAt: input.expiresAt,
-        },
-        fileName: path.basename(resolved.relativePath),
-        imageDimensions,
-        fileRevision: undefined,
-      };
-    }
-    const revisions = yield* WorkspacePreviewRevisions.WorkspacePreviewRevisions;
-    return {
-      claims: {
-        version: 2 as const,
-        kind: "workspace-file" as const,
-        workspaceRoot: canonicalWorkspaceRoot,
-        baseRelativePath: path.dirname(resolved.relativePath),
-        entryFileName: path.basename(resolved.relativePath),
-        expiresAt: input.expiresAt,
-      },
-      fileName: path.basename(resolved.relativePath),
-      imageDimensions,
-      fileRevision: yield* revisions.revision({
-        workspaceRoot: canonicalWorkspaceRoot,
-        entryRelativePath: resolved.relativePath,
-      }),
-    };
-  },
-);
-
-export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (input: {
+interface IssueAssetUrlInput {
   readonly resource: AssetResource;
   readonly workspaceRoot?: string;
   readonly projectFaviconPath?: string;
@@ -607,305 +86,269 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
   readonly projectCheckout?: "pending" | "cloned";
   readonly viewerBindingId?: BindingId;
   readonly viewerBotId?: BotId;
-}) {
+}
+
+interface PreparedAssetClaims {
+  readonly claims: AssetClaims;
+  readonly fileName: string;
+  readonly sourcePath?: string;
+  readonly imageDimensions: ImageDimensions | null;
+  readonly fileRevision?: string;
+}
+
+const normalizeRoot = Effect.fnUntraced(function* (workspaceRoot: string, resource: AssetResource) {
+  const workspacePaths = yield* AssetWorkspace;
+  return yield* workspacePaths
+    .normalizeWorkspaceRoot(workspaceRoot)
+    .pipe(
+      Effect.mapError((cause) => new AssetWorkspaceRootNormalizationError({ resource, cause })),
+    );
+});
+
+const issueMediaFileClaims = Effect.fnUntraced(function* (
+  resource: Extract<AssetResource, { readonly _tag: "media-file" }>,
+  workspaceRoot: string | undefined,
+  expiresAt: number,
+) {
+  const path = yield* Path.Path;
+  let requestedPath = expandHomePath(
+    yield* toHostDrivePath(resource.path),
+    yield* HostProcess.HomeDirectory,
+  );
+  if (!path.isAbsolute(requestedPath)) {
+    if (!workspaceRoot) return yield* new AssetWorkspaceContextNotFoundError({ resource });
+    requestedPath = path.resolve(yield* normalizeRoot(workspaceRoot, resource), requestedPath);
+  }
+  return yield* finalizeAbsoluteMediaFileAsset({
+    requestedPath,
+    workspaceRoot,
+    resource,
+    expiresAt,
+  });
+});
+
+const issueDraftWorkspaceFileClaims = Effect.fnUntraced(function* (
+  resource: Extract<AssetResource, { readonly _tag: "draft-workspace-file" }>,
+  workspaceRoot: string | undefined,
+  expiresAt: number,
+) {
+  const path = yield* Path.Path;
+  const draftWorkspaceRoot = workspaceRoot ?? resource.cwd;
+  const hostPath =
+    resource.path.startsWith("~/") || resource.path.startsWith("~\\")
+      ? expandHomePath(resource.path, yield* HostProcess.HomeDirectory)
+      : yield* toHostDrivePath(resource.path);
+  if (path.isAbsolute(hostPath)) {
+    return yield* finalizeAbsoluteMediaFileAsset({
+      requestedPath: hostPath,
+      workspaceRoot: draftWorkspaceRoot,
+      resource,
+      expiresAt,
+    });
+  }
+  return yield* finalizeWorkspaceFileAsset({
+    workspaceRoot: yield* normalizeRoot(draftWorkspaceRoot, resource),
+    requestedPath: resource.path,
+    resource,
+    expiresAt,
+  });
+});
+
+const issueProjectFaviconClaims = Effect.fnUntraced(function* (
+  resource: Extract<AssetResource, { readonly _tag: "project-favicon" }>,
+  projectFaviconPath: string | undefined,
+  projectCheckout: "pending" | "cloned" | undefined,
+  expiresAt: number,
+) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const workspacePaths = yield* AssetWorkspace;
-  let expiresAt = (yield* Clock.currentTimeMillis) + ASSET_TOKEN_TTL_MS;
-  let claims: AssetClaims;
-  let fileName: string;
-  let sourcePath: string | undefined;
-  let imageDimensions: ImageDimensions | null = null;
-  let fileRevision: string | undefined;
-
-  const owner = toThreadAssetOwner(input.resource, input);
-  if (owner && !(yield* canReadThreadAsset(owner).pipe(Effect.orElseSucceed(() => false)))) {
-    return yield* input.resource._tag === "attachment"
-      ? new AssetAttachmentNotFoundError({ resource: input.resource })
-      : new AssetWorkspaceAssetNotFoundError({ resource: input.resource });
-  }
-
-  switch (input.resource._tag) {
-    case "media-file": {
-      let requestedPath = expandHomePath(
-        yield* toHostDrivePath(input.resource.path),
-        yield* HostProcess.HomeDirectory,
-      );
-      if (!path.isAbsolute(requestedPath)) {
-        if (!input.workspaceRoot) {
-          return yield* new AssetWorkspaceContextNotFoundError({ resource: input.resource });
-        }
-        const workspaceRoot = yield* workspacePaths
-          .normalizeWorkspaceRoot(input.workspaceRoot)
+  const workspaceRoot = yield* normalizeRoot(resource.cwd, resource);
+  const favicons = yield* AssetFavicon;
+  // A lookup in a half-cloned checkout would cache a miss that outlives the clone.
+  // Once it lands, a miss cached before (by enrichment) is stale too.
+  if (projectCheckout === "cloned") yield* favicons.invalidate(workspaceRoot);
+  const faviconPath =
+    projectCheckout === "pending"
+      ? null
+      : yield* favicons
+          .resolvePath(workspaceRoot, projectFaviconPath ?? undefined)
           .pipe(
-            Effect.mapError(
-              (cause) =>
-                new AssetWorkspaceRootNormalizationError({ resource: input.resource, cause }),
-            ),
+            Effect.mapError((cause) => new AssetProjectFaviconResolutionError({ resource, cause })),
           );
-        requestedPath = path.resolve(workspaceRoot, requestedPath);
-      }
-      const finalized = yield* finalizeAbsoluteMediaFileAsset({
-        requestedPath,
-        workspaceRoot: input.workspaceRoot,
-        resource: input.resource,
-        expiresAt,
-      });
-      claims = finalized.claims;
-      fileName = finalized.fileName;
-      imageDimensions = finalized.imageDimensions;
-      fileRevision = finalized.fileRevision;
-      break;
-    }
+  const isExternalOverride =
+    faviconPath !== null &&
+    projectFaviconPath !== undefined &&
+    path.isAbsolute(projectFaviconPath) &&
+    path.normalize(faviconPath) === path.normalize(projectFaviconPath);
+  const relativePath =
+    faviconPath && !isExternalOverride ? path.relative(workspaceRoot, faviconPath) : null;
+  const sourceFaviconPath = isExternalOverride ? faviconPath : relativePath;
+  if (sourceFaviconPath && !isProjectFaviconPath(sourceFaviconPath)) {
+    return yield* new AssetPreviewTypeValidationError({ resource });
+  }
+  const canonicalFaviconPath = sourceFaviconPath
+    ? yield* (
+        isExternalOverride
+          ? resolveCanonicalFile(sourceFaviconPath)
+          : resolveCanonicalWorkspaceFile({ workspaceRoot, relativePath: sourceFaviconPath })
+      ).pipe(
+        Effect.mapError((cause) => new AssetProjectFaviconInspectionError({ resource, cause })),
+      )
+    : null;
+  if (sourceFaviconPath && !canonicalFaviconPath) {
+    return yield* new AssetProjectFaviconNotFoundError({ resource });
+  }
+  const claims: AssetClaims =
+    isExternalOverride && canonicalFaviconPath
+      ? {
+          version: 1,
+          kind: "project-favicon-external",
+          filePath: canonicalFaviconPath,
+          expiresAt,
+        }
+      : {
+          version: 1,
+          kind: "project-favicon",
+          workspaceRoot: yield* fileSystem
+            .realPath(workspaceRoot)
+            .pipe(
+              Effect.mapError((cause) => new AssetWorkspaceResolutionError({ resource, cause })),
+            ),
+          relativePath,
+          expiresAt,
+        };
+  let fileName = PROJECT_FAVICON_FALLBACK_MARKER;
+  if (sourceFaviconPath && canonicalFaviconPath) {
+    const digest = yield* Digest.Digest;
+    const faviconBytes = yield* fileSystem
+      .readFile(canonicalFaviconPath)
+      .pipe(
+        Effect.mapError((cause) => new AssetProjectFaviconInspectionError({ resource, cause })),
+      );
+    const revision = yield* digest.digest(Digest.sha256, faviconBytes).pipe(
+      Effect.map(Hex.encode),
+      Effect.mapError((cause) => new AssetProjectFaviconInspectionError({ resource, cause })),
+    );
+    fileName = `${PROJECT_FAVICON_VERSION_PREFIX}${revision}-${path.basename(sourceFaviconPath)}`;
+  }
+  return {
+    claims,
+    fileName,
+    sourcePath: sourceFaviconPath ?? undefined,
+    imageDimensions: null,
+  } satisfies PreparedAssetClaims;
+});
+
+const issueToolOutputImageClaims = Effect.fnUntraced(function* (
+  resource: Extract<AssetResource, { readonly _tag: "tool-output-image" }>,
+  expiresAt: number,
+) {
+  const image = yield* readToolOutputImage(resource).pipe(
+    Effect.mapError((cause) => new AssetWorkspaceAssetInspectionError({ resource, cause })),
+  );
+  if (image === null) return yield* new AssetWorkspaceAssetNotFoundError({ resource });
+  return {
+    claims: {
+      version: 1,
+      kind: "tool-output-image",
+      threadId: resource.threadId,
+      itemId: resource.itemId,
+      index: resource.index,
+      expiresAt,
+    },
+    fileName: `image-${resource.index + 1}.${image.mimeType.slice("image/".length)}`,
+    imageDimensions: readImageDimensions(image.bytes),
+  } satisfies PreparedAssetClaims;
+});
+
+const prepareAssetClaims = Effect.fnUntraced(function* (
+  input: IssueAssetUrlInput,
+  expiresAt: number,
+) {
+  switch (input.resource._tag) {
+    case "media-file":
+      return yield* issueMediaFileClaims(input.resource, input.workspaceRoot, expiresAt);
     case "workspace-file": {
       if (!input.workspaceRoot) {
-        return yield* new AssetWorkspaceContextNotFoundError({
-          resource: input.resource,
-        });
+        return yield* new AssetWorkspaceContextNotFoundError({ resource: input.resource });
       }
-      const workspaceRoot = yield* workspacePaths.normalizeWorkspaceRoot(input.workspaceRoot).pipe(
-        Effect.mapError(
-          (cause) =>
-            new AssetWorkspaceRootNormalizationError({
-              resource: input.resource,
-              cause,
-            }),
-        ),
-      );
-      const finalized = yield* finalizeWorkspaceFileAsset({
-        workspaceRoot,
+      return yield* finalizeWorkspaceFileAsset({
+        workspaceRoot: yield* normalizeRoot(input.workspaceRoot, input.resource),
         requestedPath: input.resource.path,
         resource: input.resource,
         expiresAt,
       });
-      claims = finalized.claims;
-      fileName = finalized.fileName;
-      imageDimensions = finalized.imageDimensions;
-      fileRevision = finalized.fileRevision;
-      break;
     }
-    case "draft-workspace-file": {
-      const draftWorkspaceRoot = input.workspaceRoot ?? input.resource.cwd;
-      const hostPath =
-        input.resource.path.startsWith("~/") || input.resource.path.startsWith("~\\")
-          ? expandHomePath(input.resource.path, yield* HostProcess.HomeDirectory)
-          : yield* toHostDrivePath(input.resource.path);
-      if (path.isAbsolute(hostPath)) {
-        const finalized = yield* finalizeAbsoluteMediaFileAsset({
-          requestedPath: hostPath,
-          workspaceRoot: draftWorkspaceRoot,
-          resource: input.resource,
-          expiresAt,
-        });
-        claims = finalized.claims;
-        fileName = finalized.fileName;
-        imageDimensions = finalized.imageDimensions;
-        fileRevision = finalized.fileRevision;
-        break;
-      }
-      const workspaceRoot = yield* workspacePaths.normalizeWorkspaceRoot(draftWorkspaceRoot).pipe(
-        Effect.mapError(
-          (cause) =>
-            new AssetWorkspaceRootNormalizationError({
-              resource: input.resource,
-              cause,
-            }),
-        ),
-      );
-      const finalized = yield* finalizeWorkspaceFileAsset({
-        workspaceRoot,
-        requestedPath: input.resource.path,
-        resource: input.resource,
-        expiresAt,
-      });
-      claims = finalized.claims;
-      fileName = finalized.fileName;
-      imageDimensions = finalized.imageDimensions;
-      fileRevision = finalized.fileRevision;
-      break;
-    }
+    case "draft-workspace-file":
+      return yield* issueDraftWorkspaceFileClaims(input.resource, input.workspaceRoot, expiresAt);
     case "attachment": {
       const attachment = yield* inspectManagedAttachment(input.resource);
       if (!attachment) return yield* new AssetAttachmentNotFoundError({ resource: input.resource });
-      imageDimensions = attachment.dimensions;
-      claims = {
-        version: 1,
-        kind: "attachment",
-        attachmentId: input.resource.attachmentId,
-        ...attachment.delivery,
-        expiresAt,
+      return {
+        claims: {
+          version: 1,
+          kind: "attachment",
+          attachmentId: input.resource.attachmentId,
+          ...attachment.delivery,
+          expiresAt,
+        },
+        fileName: attachment.suggestedName,
+        imageDimensions: attachment.dimensions,
       };
-      fileName = attachment.suggestedName;
-      break;
     }
-    case "project-favicon": {
-      const workspaceRoot = yield* workspacePaths.normalizeWorkspaceRoot(input.resource.cwd).pipe(
-        Effect.mapError(
-          (cause) =>
-            new AssetWorkspaceRootNormalizationError({
-              resource: input.resource,
-              cause,
-            }),
-        ),
-      );
-      const favicons = yield* AssetFavicon;
-      // A lookup in a half-cloned checkout would cache a miss that outlives the clone.
-      // Once it lands, a miss cached before (by enrichment) is stale too.
-      if (input.projectCheckout === "cloned") yield* favicons.invalidate(workspaceRoot);
-      const faviconPath =
-        input.projectCheckout === "pending"
-          ? null
-          : yield* favicons.resolvePath(workspaceRoot, input.projectFaviconPath ?? undefined).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new AssetProjectFaviconResolutionError({
-                    resource: input.resource,
-                    cause,
-                  }),
-              ),
-            );
-      const isExternalOverride =
-        faviconPath !== null &&
-        input.projectFaviconPath !== undefined &&
-        path.isAbsolute(input.projectFaviconPath) &&
-        path.normalize(faviconPath) === path.normalize(input.projectFaviconPath);
-      const relativePath =
-        faviconPath && !isExternalOverride ? path.relative(workspaceRoot, faviconPath) : null;
-      const sourceFaviconPath = isExternalOverride ? faviconPath : relativePath;
-      if (sourceFaviconPath && !isProjectFaviconPath(sourceFaviconPath)) {
-        return yield* new AssetPreviewTypeValidationError({ resource: input.resource });
-      }
-      sourcePath = sourceFaviconPath ?? undefined;
-      const canonicalFaviconPath = sourceFaviconPath
-        ? yield* (
-            isExternalOverride
-              ? resolveCanonicalFile(sourceFaviconPath)
-              : resolveCanonicalWorkspaceFile({ workspaceRoot, relativePath: sourceFaviconPath })
-          ).pipe(
-            Effect.mapError(
-              (cause) =>
-                new AssetProjectFaviconInspectionError({
-                  resource: input.resource,
-                  cause,
-                }),
-            ),
-          )
-        : null;
-      if (sourceFaviconPath && !canonicalFaviconPath) {
-        return yield* new AssetProjectFaviconNotFoundError({
-          resource: input.resource,
-        });
-      }
-      claims =
-        isExternalOverride && canonicalFaviconPath
-          ? {
-              version: 1,
-              kind: "project-favicon-external",
-              filePath: canonicalFaviconPath,
-              expiresAt,
-            }
-          : {
-              version: 1,
-              kind: "project-favicon",
-              workspaceRoot: yield* fileSystem.realPath(workspaceRoot).pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new AssetWorkspaceResolutionError({
-                      resource: input.resource,
-                      cause,
-                    }),
-                ),
-              ),
-              relativePath,
-              expiresAt,
-            };
-      if (sourceFaviconPath && canonicalFaviconPath) {
-        const digest = yield* Digest.Digest;
-        const faviconBytes = yield* fileSystem.readFile(canonicalFaviconPath).pipe(
-          Effect.mapError(
-            (cause) =>
-              new AssetProjectFaviconInspectionError({
-                resource: input.resource,
-                cause,
-              }),
-          ),
-        );
-        const revision = yield* digest.digest(Digest.sha256, faviconBytes).pipe(
-          Effect.map(Hex.encode),
-          Effect.mapError(
-            (cause) =>
-              new AssetProjectFaviconInspectionError({
-                resource: input.resource,
-                cause,
-              }),
-          ),
-        );
-        fileName = `${PROJECT_FAVICON_VERSION_PREFIX}${revision}-${path.basename(sourceFaviconPath)}`;
-      } else {
-        fileName = PROJECT_FAVICON_FALLBACK_MARKER;
-      }
-      break;
-    }
-    case "tool-output-image": {
-      const image = yield* readToolOutputImage(input.resource).pipe(
-        Effect.mapError(
-          (cause) => new AssetWorkspaceAssetInspectionError({ resource: input.resource, cause }),
-        ),
-      );
-      if (image === null) {
-        return yield* new AssetWorkspaceAssetNotFoundError({ resource: input.resource });
-      }
-      claims = {
-        version: 1,
-        kind: "tool-output-image",
-        threadId: input.resource.threadId,
-        itemId: input.resource.itemId,
-        index: input.resource.index,
+    case "project-favicon":
+      return yield* issueProjectFaviconClaims(
+        input.resource,
+        input.projectFaviconPath,
+        input.projectCheckout,
         expiresAt,
-      };
-      fileName = `image-${input.resource.index + 1}.${image.mimeType.slice("image/".length)}`;
-      imageDimensions = readImageDimensions(image.bytes);
-      break;
-    }
-    case "environment-theme-background": {
+      );
+    case "tool-output-image":
+      return yield* issueToolOutputImageClaims(input.resource, expiresAt);
+    case "environment-theme-background":
       // Published themes go to every client, so any client may read their backgrounds.
-      claims = {
-        version: 1,
-        kind: "environment-theme-background",
-        themeId: input.resource.themeId,
-        expiresAt,
+      return {
+        claims: {
+          version: 1,
+          kind: "environment-theme-background",
+          themeId: input.resource.themeId,
+          expiresAt,
+        },
+        fileName: `${input.resource.themeId}-background`,
+        imageDimensions: null,
       };
-      fileName = `${input.resource.themeId}-background`;
-      break;
-    }
-    case "native-app-icon": {
-      claims = {
-        version: 1,
-        kind: "native-app-icon",
-        app: input.resource.app,
-        expiresAt,
+    case "native-app-icon":
+      return {
+        claims: { version: 1, kind: "native-app-icon", app: input.resource.app, expiresAt },
+        fileName: "native-app-icon.png",
+        imageDimensions: null,
       };
-      fileName = "native-app-icon.png";
-      break;
-    }
     case SOURCE_CONTROL_MEDIA_ASSET: {
       const media = sourceControlDefinitions.mediaUrl(input.resource.url);
-      if (media === null) {
-        return yield* new AssetSourceControlMediaUrlValidationError({});
-      }
+      if (media === null) return yield* new AssetSourceControlMediaUrlValidationError({});
       const { _tag, ...resource } = input.resource;
-      claims = {
-        version: 1,
-        kind: SOURCE_CONTROL_MEDIA_ASSET,
-        ...resource,
-        url: media.fetchUrl,
-        expiresAt,
+      return {
+        claims: {
+          version: 1,
+          kind: SOURCE_CONTROL_MEDIA_ASSET,
+          ...resource,
+          url: media.fetchUrl,
+          expiresAt,
+        },
+        fileName: media.fileName,
+        imageDimensions: null,
       };
-      fileName = media.fileName;
-      break;
     }
   }
+});
 
+const applyAssetClaimPolicy = Effect.fnUntraced(function* (
+  initialClaims: AssetClaims,
+  input: IssueAssetUrlInput,
+  initialExpiresAt: number,
+) {
+  let claims = initialClaims;
+  let expiresAt = initialExpiresAt;
   if (claims.kind === "project-favicon" || claims.kind === "project-favicon-external") {
     const issuedAt = yield* Clock.currentTimeMillis;
     expiresAt =
@@ -932,6 +375,25 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
         : {};
     claims = { ...claims, ...threadPatch, ...toThreadAssetViewer(input) };
   }
+  return { claims, expiresAt };
+});
+
+export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (
+  input: IssueAssetUrlInput,
+) {
+  const initialExpiresAt = (yield* Clock.currentTimeMillis) + ASSET_TOKEN_TTL_MS;
+  const owner = toThreadAssetOwner(input.resource, input);
+  if (owner && !(yield* canReadThreadAsset(owner).pipe(Effect.orElseSucceed(() => false)))) {
+    return yield* input.resource._tag === "attachment"
+      ? new AssetAttachmentNotFoundError({ resource: input.resource })
+      : new AssetWorkspaceAssetNotFoundError({ resource: input.resource });
+  }
+  const prepared: PreparedAssetClaims = yield* prepareAssetClaims(input, initialExpiresAt);
+  const { claims, expiresAt } = yield* applyAssetClaimPolicy(
+    prepared.claims,
+    input,
+    initialExpiresAt,
+  );
   const encodedPayload = base64UrlEncode(encodeAssetClaims(claims));
   const signer = yield* AssetSigner.AssetSigner;
   const signature = yield* signer
@@ -941,35 +403,22 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
     );
   const token = `${encodedPayload}.${signature}`;
   return {
-    relativeUrl: `${ASSET_ROUTE_PREFIX}/${token}/${encodeURIComponent(fileName)}`,
+    relativeUrl: `${ASSET_ROUTE_PREFIX}/${token}/${encodeURIComponent(prepared.fileName)}`,
     expiresAt,
-    ...(sourcePath !== undefined ? { sourcePath } : {}),
-    ...(imageDimensions !== null ? { imageDimensions } : {}),
-    ...(fileRevision !== undefined ? { fileRevision } : {}),
+    ...(prepared.sourcePath !== undefined ? { sourcePath: prepared.sourcePath } : {}),
+    ...(prepared.imageDimensions !== null ? { imageDimensions: prepared.imageDimensions } : {}),
+    ...(prepared.fileRevision !== undefined ? { fileRevision: prepared.fileRevision } : {}),
   };
 });
 
-export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
-  token: string,
-  relativePath: string,
+type PathBasedClaims = Extract<
+  AssetClaims,
+  { readonly kind: "media-file-exact" | "workspace-file-exact" | "workspace-file" }
+>;
+
+const resolveStaticAssetClaim = Effect.fnUntraced(function* (
+  claims: Exclude<AssetClaims, PathBasedClaims>,
 ) {
-  const [encodedPayload, signature] = token.split(".");
-  if (!encodedPayload || !signature) return null;
-
-  const signer = yield* AssetSigner.AssetSigner;
-  const verified = yield* signer.verify(encodedPayload, signature).pipe(
-    Effect.tapError((cause) => Effect.logError("Failed to load the asset signing key.", { cause })),
-    Effect.orElseSucceed(() => false),
-  );
-  if (!verified) return null;
-
-  const claims = decodeClaims(encodedPayload);
-  if (!claims || claims.expiresAt <= (yield* Clock.currentTimeMillis)) return null;
-
-  const owner = toThreadAssetOwner(claims);
-  if (owner && !(yield* canReadThreadAsset(owner).pipe(Effect.orElseSucceed(() => false))))
-    return null;
-
   if (claims.kind === "attachment") {
     const attachment = yield* openManagedAttachment(claims.attachmentId);
     return attachment
@@ -984,7 +433,6 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
         } satisfies ResolvedAsset)
       : null;
   }
-
   if (claims.kind === "project-favicon") {
     if (claims.relativePath === null) return null;
     const faviconPath = yield* resolveCanonicalWorkspaceFileForRequest({
@@ -993,7 +441,6 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
     });
     return faviconPath ? yield* projectFaviconAsset(faviconPath) : null;
   }
-
   if (claims.kind === "project-favicon-external") {
     const faviconPath = yield* resolveCanonicalFile(claims.filePath).pipe(
       Effect.tapError((cause) =>
@@ -1006,12 +453,10 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
     );
     return faviconPath === claims.filePath ? yield* projectFaviconAsset(faviconPath) : null;
   }
-
   if (claims.kind === SOURCE_CONTROL_MEDIA_ASSET) {
     const { version: _version, ...media } = claims;
     return { ...media, kind: "source-control-media" } satisfies ResolvedAsset;
   }
-
   if (claims.kind === "tool-output-image") {
     const image = yield* readToolOutputImage(claims).pipe(
       Effect.tapError((cause) =>
@@ -1025,7 +470,6 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
     );
     return image ? ({ kind: "bytes", ...image, protected: true } satisfies ResolvedAsset) : null;
   }
-
   if (claims.kind === "environment-theme-background") {
     const config = yield* ServerConfig.ServerConfig;
     const fileSystem = yield* FileSystem.FileSystem;
@@ -1043,60 +487,56 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
     );
     return file ? ({ kind: "file", path: background.path, file } satisfies ResolvedAsset) : null;
   }
+  const nativeAppIconResolver = yield* NativeAppIconResolver.NativeAppIconResolver;
+  const iconPath = yield* nativeAppIconResolver.resolve(claims.app);
+  return iconPath ? ({ kind: "file", path: iconPath } satisfies ResolvedAsset) : null;
+});
 
-  if (claims.kind === "native-app-icon") {
-    const nativeAppIconResolver = yield* NativeAppIconResolver.NativeAppIconResolver;
-    const iconPath = yield* nativeAppIconResolver.resolve(claims.app);
-    return iconPath ? ({ kind: "file", path: iconPath } satisfies ResolvedAsset) : null;
-  }
+const resolveMediaFileExactClaim = Effect.fnUntraced(function* (
+  claims: Extract<AssetClaims, { readonly kind: "media-file-exact" }>,
+  decodedPath: string,
+  path: Path.Path,
+  isProtected: boolean,
+) {
+  if (decodedPath !== path.basename(claims.filePath)) return null;
+  const canonicalFile = yield* resolveCanonicalFile(claims.filePath).pipe(
+    Effect.tapError((cause) =>
+      Effect.logError("Failed to resolve canonical media path.", {
+        filePath: claims.filePath,
+        cause,
+      }),
+    ),
+    Effect.orElseSucceed(() => null),
+  );
+  if (canonicalFile !== claims.filePath) return null;
+  const mimeType = claims.download
+    ? "application/octet-stream"
+    : hostPreviewMimeTypeFromExtension(path.extname(canonicalFile));
+  if (!mimeType) return null;
+  const file = yield* openMediaFile(canonicalFile, claims).pipe(
+    Effect.tapError((cause) =>
+      Effect.logError("Failed to open canonical media file.", { filePath: canonicalFile, cause }),
+    ),
+    Effect.orElseSucceed(() => null),
+  );
+  return file
+    ? ({
+        kind: "file",
+        path: canonicalFile,
+        mimeType,
+        file,
+        ...(isProtected ? { protected: true } : {}),
+        ...(claims.download ? { download: true, fileName: path.basename(canonicalFile) } : {}),
+      } satisfies ResolvedAsset)
+    : null;
+});
 
-  const decodedPath = decodeRelativePath(relativePath);
-  if (decodedPath === null) return null;
-  const path = yield* Path.Path;
-  if (claims.kind === "media-file-exact") {
-    if (decodedPath !== path.basename(claims.filePath)) return null;
-    const canonicalFile = yield* resolveCanonicalFile(claims.filePath).pipe(
-      Effect.tapError((cause) =>
-        Effect.logError("Failed to resolve canonical media path.", {
-          filePath: claims.filePath,
-          cause,
-        }),
-      ),
-      Effect.orElseSucceed(() => null),
-    );
-    if (canonicalFile !== claims.filePath) return null;
-    const mimeType = claims.download
-      ? "application/octet-stream"
-      : hostPreviewMimeTypeFromExtension(path.extname(canonicalFile));
-    if (!mimeType) return null;
-    const file = yield* openMediaFile(canonicalFile, claims).pipe(
-      Effect.tapError((cause) =>
-        Effect.logError("Failed to open canonical media file.", { filePath: canonicalFile, cause }),
-      ),
-      Effect.orElseSucceed(() => null),
-    );
-    return file
-      ? ({
-          kind: "file",
-          path: canonicalFile,
-          mimeType,
-          file,
-          ...(owner ? { protected: true } : {}),
-          ...(claims.download ? { download: true, fileName: path.basename(canonicalFile) } : {}),
-        } satisfies ResolvedAsset)
-      : null;
-  }
-  if (claims.kind === "workspace-file-exact") {
-    if (decodedPath !== path.basename(claims.relativePath)) return null;
-    const exactWorkspaceFile = yield* resolveCanonicalWorkspaceFileForRequest({
-      workspaceRoot: claims.workspaceRoot,
-      relativePath: claims.relativePath,
-    });
-    // Checked again here: a link can be repointed after its URL was issued.
-    if (!exactWorkspaceFile || !isWorkspacePreviewEntryPath(exactWorkspaceFile)) return null;
-    const asset = yield* openAssetFile(exactWorkspaceFile);
-    return asset && { ...asset, ...(owner ? { protected: true } : {}) };
-  }
+const resolveWorkspacePreviewDependencyClaim = Effect.fnUntraced(function* (
+  claims: Extract<AssetClaims, { readonly kind: "workspace-file" }>,
+  decodedPath: string,
+  path: Path.Path,
+  isProtected: boolean,
+) {
   if (!isPreviewDependencyPath(decodedPath, path)) return null;
   const joinedRelativePath =
     claims.baseRelativePath === "." ? decodedPath : path.join(claims.baseRelativePath, decodedPath);
@@ -1123,7 +563,57 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
     ({
       ...asset,
       renderIntent: "file-preview",
-      ...(owner ? { protected: true } : {}),
+      ...(isProtected ? { protected: true } : {}),
     } satisfies ResolvedAsset)
   );
+});
+
+export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
+  token: string,
+  relativePath: string,
+) {
+  const [encodedPayload, signature] = token.split(".");
+  if (!encodedPayload || !signature) return null;
+
+  const signer = yield* AssetSigner.AssetSigner;
+  const verified = yield* signer.verify(encodedPayload, signature).pipe(
+    Effect.tapError((cause) => Effect.logError("Failed to load the asset signing key.", { cause })),
+    Effect.orElseSucceed(() => false),
+  );
+  if (!verified) return null;
+
+  const claims = decodeClaims(encodedPayload);
+  if (!claims || claims.expiresAt <= (yield* Clock.currentTimeMillis)) return null;
+
+  const owner = toThreadAssetOwner(claims);
+  if (owner && !(yield* canReadThreadAsset(owner).pipe(Effect.orElseSucceed(() => false))))
+    return null;
+
+  if (
+    claims.kind !== "media-file-exact" &&
+    claims.kind !== "workspace-file-exact" &&
+    claims.kind !== "workspace-file"
+  ) {
+    return yield* resolveStaticAssetClaim(claims);
+  }
+
+  const decodedPath = decodeRelativePath(relativePath);
+  if (decodedPath === null) return null;
+  const path = yield* Path.Path;
+  const isProtected = Boolean(owner);
+  if (claims.kind === "media-file-exact") {
+    return yield* resolveMediaFileExactClaim(claims, decodedPath, path, isProtected);
+  }
+  if (claims.kind === "workspace-file-exact") {
+    if (decodedPath !== path.basename(claims.relativePath)) return null;
+    const exactWorkspaceFile = yield* resolveCanonicalWorkspaceFileForRequest({
+      workspaceRoot: claims.workspaceRoot,
+      relativePath: claims.relativePath,
+    });
+    // Checked again here: a link can be repointed after its URL was issued.
+    if (!exactWorkspaceFile || !isWorkspacePreviewEntryPath(exactWorkspaceFile)) return null;
+    const asset = yield* openAssetFile(exactWorkspaceFile);
+    return asset && { ...asset, ...(isProtected ? { protected: true } : {}) };
+  }
+  return yield* resolveWorkspacePreviewDependencyClaim(claims, decodedPath, path, isProtected);
 });

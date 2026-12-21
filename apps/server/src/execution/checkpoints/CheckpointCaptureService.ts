@@ -390,6 +390,145 @@ const buildCheckpointCaptureCommitEvents = Effect.fnUntraced(function* (
   ];
 });
 
+const captureRootScopeWith = Effect.fnUntraced(function* (
+  deps: {
+    readonly checkpoints: GitTurnCheckpointService.GitTurnCheckpointService["Service"];
+    readonly ids: IdAllocator.IdAllocatorV2["Service"];
+  },
+  context: {
+    readonly threadId: ThreadId;
+    readonly projectId: Parameters<
+      GitTurnCheckpointService.GitTurnCheckpointService["Service"]["materializeBaselineStatus"]
+    >[0]["projectId"];
+    readonly run: ExecutionRun;
+    readonly rootNode: ExecutionNode;
+    readonly scope: ExecutionCheckpointScope;
+    readonly sideChat: boolean;
+    readonly preservedCheckpointOrdinals: ReadonlyArray<number>;
+    readonly capturedAt: DateTime.Utc;
+    readonly excludePaths: ReadonlyArray<string> | undefined;
+  },
+) {
+  const { checkpoints, ids } = deps;
+  const { run, rootNode, scope, sideChat, capturedAt, excludePaths } = context;
+  const baselineOrdinalWithinScope = Math.max(0, run.ordinal - 1);
+  const isPreserved = (ordinalWithinScope: number) =>
+    context.preservedCheckpointOrdinals.includes(ordinalWithinScope);
+  const materializeBaseline = (ordinalWithinScope: number) =>
+    materializeScopeBaselineWith({ checkpoints, ids }, context, ordinalWithinScope);
+
+  // Materializing a baseline waits on the folder's lock before the capture does.
+  const capturesBeforeLock = yield* checkpoints.capturesSoFar(scope.cwd);
+  const threadStartCheckpoint =
+    baselineOrdinalWithinScope === 0 || isPreserved(0) ? null : yield* materializeBaseline(0);
+  const baselineCheckpoint = isPreserved(baselineOrdinalWithinScope)
+    ? null
+    : yield* materializeBaseline(baselineOrdinalWithinScope);
+  const id = yield* checkpointIdForScopeOrdinal(ids, {
+    scopeId: scope.id,
+    ordinalWithinScope: run.ordinal,
+  });
+  const parentCheckpointId =
+    run.ordinal > 0
+      ? yield* checkpointIdForScopeOrdinal(ids, {
+          scopeId: scope.id,
+          ordinalWithinScope: run.ordinal - 1,
+        })
+      : null;
+  const snapshot = yield* checkpoints.captureTurnSnapshot({
+    scopeId: scope.id,
+    cwd: scope.cwd,
+    ordinalWithinScope: run.ordinal,
+    forceMissing: sideChat,
+    capturesBeforeLock,
+    projectId: context.projectId,
+    threadId: context.threadId,
+    ...(excludePaths === undefined ? {} : { excludePaths }),
+  });
+  const checkpoint = makeCheckpointRecord({
+    id,
+    scope,
+    runId: run.id,
+    nodeId: rootNode.id,
+    parentCheckpointId,
+    ordinalWithinScope: run.ordinal,
+    appRunOrdinal: run.ordinal,
+    ref: snapshot.ref,
+    status: snapshot.status,
+    files: snapshot.files,
+    capturedAt,
+  });
+  return { threadStartCheckpoint, baselineCheckpoint, checkpoint };
+});
+
+const commitCapturedCheckpointsWith = Effect.fnUntraced(function* (
+  deps: {
+    readonly ids: IdAllocator.IdAllocatorV2["Service"];
+    readonly projections: ProjectionStore.ProjectionStoreV2["Service"];
+    readonly eventSink: EventSink.EventSinkV2["Service"];
+    readonly threadCommands: ThreadCommandExecutor.ThreadCommandExecutor["Service"];
+  },
+  input: {
+    readonly threadId: ThreadId;
+    readonly run: ExecutionRun;
+    readonly rootNode: ExecutionNode;
+    readonly scope: ExecutionCheckpointScope;
+    readonly providerThread: ExecutionProviderThread;
+    readonly capturedAt: DateTime.Utc;
+    readonly threadStartCheckpoint: ExecutionCheckpoint | null;
+    readonly baselineCheckpoint: ExecutionCheckpoint | null;
+    readonly checkpoint: ExecutionCheckpoint;
+    readonly repositoryCaptures: ReadonlyArray<
+      ReadonlyArray<{
+        readonly scope: ExecutionCheckpointScope | null;
+        readonly baseline: ExecutionCheckpoint | null;
+        readonly checkpoint: ExecutionCheckpoint;
+      }>
+    >;
+  },
+) {
+  const commandId = CommandId.make(`command:effect:checkpoint.capture:${input.run.id}`);
+  // Stop and deletion may commit while Git captures; reread under their lock before finalizing.
+  yield* deps.threadCommands.withLock(
+    input.threadId,
+    Effect.gen(function* () {
+      const { runs } = yield* deps.projections.getThreadRecords(input.threadId, ["runs"], {
+        runIds: [input.run.id],
+      });
+      const currentRun = runs[0];
+      if (currentRun === undefined || currentRun.activeAttemptId !== input.run.activeAttemptId) {
+        return;
+      }
+      const stoppedNow = currentRun.status === "interrupted" || currentRun.status === "cancelled";
+      if (currentRun.status !== "waiting" && !stoppedNow) {
+        return;
+      }
+      const events = yield* buildCheckpointCaptureCommitEvents(deps.ids, {
+        commandId,
+        threadId: input.threadId,
+        currentRun,
+        rootNode: input.rootNode,
+        scope: input.scope,
+        providerThread: input.providerThread,
+        capturedAt: input.capturedAt,
+        stoppedNow,
+        threadStartCheckpoint: input.threadStartCheckpoint,
+        baselineCheckpoint: input.baselineCheckpoint,
+        checkpoint: input.checkpoint,
+        repositoryCaptures: input.repositoryCaptures,
+      });
+      yield* deps.eventSink.commitCommand({
+        commandId,
+        threadId: input.threadId,
+        commandType: "checkpoint.capture",
+        acceptedAt: input.capturedAt,
+        effects: [],
+        events,
+      });
+    }),
+  );
+});
+
 export const layer: Layer.Layer<
   CheckpointCaptureServiceV2,
   never,
@@ -449,16 +588,7 @@ export const layer: Layer.Layer<
       }
 
       const capturedAt = yield* DateTime.now;
-      const baselineOrdinalWithinScope = Math.max(0, run.ordinal - 1);
-      const isPreserved = (ordinalWithinScope: number) =>
-        preservedCheckpointOrdinals.includes(ordinalWithinScope);
       const projectId = context.thread?.projectId ?? null;
-      const materializeBaseline = (ordinalWithinScope: number) =>
-        materializeScopeBaselineWith(
-          { checkpoints, ids },
-          { threadId: input.threadId, projectId, run, rootNode, scope, sideChat },
-          ordinalWithinScope,
-        );
       // The tracked Git folders the thread reaches now. One added since the turn began has no
       // baseline, so its first checkpoint lists no files; one removed is simply not captured.
       const repositoryScopes =
@@ -474,120 +604,59 @@ export const layer: Layer.Layer<
         repositoryScopes.length === 0
           ? undefined
           : yield* checkpoints.nestedScopePaths([scope, ...repositoryScopes]);
-      const excludePaths = nested?.get(scope.id);
-      const captureRoot = Effect.gen(function* () {
-        // Materializing a baseline waits on the folder's lock before the capture does.
-        const capturesBeforeLock = yield* checkpoints.capturesSoFar(scope.cwd);
-        const threadStartCheckpoint =
-          baselineOrdinalWithinScope === 0 || isPreserved(0) ? null : yield* materializeBaseline(0);
-        const baselineCheckpoint = isPreserved(baselineOrdinalWithinScope)
-          ? null
-          : yield* materializeBaseline(baselineOrdinalWithinScope);
-        const id = yield* checkpointIdForScopeOrdinal(ids, {
-          scopeId: scope.id,
-          ordinalWithinScope: run.ordinal,
-        });
-        const parentCheckpointId =
-          run.ordinal > 0
-            ? yield* checkpointIdForScopeOrdinal(ids, {
-                scopeId: scope.id,
-                ordinalWithinScope: run.ordinal - 1,
-              })
-            : null;
-        const snapshot = yield* checkpoints.captureTurnSnapshot({
-          scopeId: scope.id,
-          cwd: scope.cwd,
-          ordinalWithinScope: run.ordinal,
-          forceMissing: sideChat,
-          capturesBeforeLock,
-          projectId,
-          threadId: input.threadId,
-          ...(excludePaths === undefined ? {} : { excludePaths }),
-        });
-        const checkpoint = makeCheckpointRecord({
-          id,
-          scope,
-          runId: run.id,
-          nodeId: rootNode.id,
-          parentCheckpointId,
-          ordinalWithinScope: run.ordinal,
-          appRunOrdinal: run.ordinal,
-          ref: snapshot.ref,
-          status: snapshot.status,
-          files: snapshot.files,
-          capturedAt,
-        });
-        return { threadStartCheckpoint, baselineCheckpoint, checkpoint };
-      });
       const recordedScopes = new Map(
         context.repositoryScopes.map((recorded) => [recorded.id, recorded]),
       );
-      const [{ threadStartCheckpoint, baselineCheckpoint, checkpoint }, repositoryCaptures] =
-        yield* Effect.all(
-          [
-            captureRoot,
-            Effect.forEach(
-              repositoryScopes,
-              (prepared) =>
-                captureRepositoryScopeWith(
-                  { checkpoints, ids },
-                  {
-                    threadId: input.threadId,
-                    projectId,
-                    run,
-                    rootNode,
-                    capturedAt,
-                    recordedScopes,
-                    repositoryScopesWithBaseline: context.repositoryScopesWithBaseline,
-                    nested,
-                  },
-                  prepared,
-                ),
-              { concurrency: REPOSITORY_CAPTURE_CONCURRENCY },
-            ),
-          ],
-          { concurrency: 2 },
-        );
-      const commandId = CommandId.make(`command:effect:checkpoint.capture:${run.id}`);
-      // Stop and deletion may commit while Git captures; reread under their lock before finalizing.
-      yield* threadCommands.withLock(
-        input.threadId,
-        Effect.gen(function* () {
-          const { runs } = yield* projections.getThreadRecords(input.threadId, ["runs"], {
-            runIds: [run.id],
-          });
-          const currentRun = runs[0];
-          if (currentRun === undefined || currentRun.activeAttemptId !== run.activeAttemptId) {
-            return;
-          }
-          const stoppedNow =
-            currentRun.status === "interrupted" || currentRun.status === "cancelled";
-          if (currentRun.status !== "waiting" && !stoppedNow) {
-            return;
-          }
-          const events = yield* buildCheckpointCaptureCommitEvents(ids, {
-            commandId,
-            threadId: input.threadId,
-            currentRun,
-            rootNode,
-            scope,
-            providerThread,
-            capturedAt,
-            stoppedNow,
-            threadStartCheckpoint,
-            baselineCheckpoint,
-            checkpoint,
-            repositoryCaptures,
-          });
-          yield* eventSink.commitCommand({
-            commandId,
-            threadId: input.threadId,
-            commandType: "checkpoint.capture",
-            acceptedAt: capturedAt,
-            effects: [],
-            events,
-          });
-        }),
+      const [rootCapture, repositoryCaptures] = yield* Effect.all(
+        [
+          captureRootScopeWith(
+            { checkpoints, ids },
+            {
+              threadId: input.threadId,
+              projectId,
+              run,
+              rootNode,
+              scope,
+              sideChat,
+              preservedCheckpointOrdinals,
+              capturedAt,
+              excludePaths: nested?.get(scope.id),
+            },
+          ),
+          Effect.forEach(
+            repositoryScopes,
+            (prepared) =>
+              captureRepositoryScopeWith(
+                { checkpoints, ids },
+                {
+                  threadId: input.threadId,
+                  projectId,
+                  run,
+                  rootNode,
+                  capturedAt,
+                  recordedScopes,
+                  repositoryScopesWithBaseline: context.repositoryScopesWithBaseline,
+                  nested,
+                },
+                prepared,
+              ),
+            { concurrency: REPOSITORY_CAPTURE_CONCURRENCY },
+          ),
+        ],
+        { concurrency: 2 },
+      );
+      yield* commitCapturedCheckpointsWith(
+        { ids, projections, eventSink, threadCommands },
+        {
+          threadId: input.threadId,
+          run,
+          rootNode,
+          scope,
+          providerThread,
+          capturedAt,
+          ...rootCapture,
+          repositoryCaptures,
+        },
       );
     });
 

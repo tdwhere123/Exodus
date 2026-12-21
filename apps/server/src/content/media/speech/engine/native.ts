@@ -2,11 +2,11 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeSea from "node:sea";
 import type { SpeechStreamText } from "@exodus/contracts/content";
-import { createSpeechAudio } from "../audio/audio.ts";
+import { SPEECH_AUDIO_WORKER_SOURCE } from "../audio/audio.ts";
 
 // Inline the small child entry so the packaged CLI does not need a separate worker artifact.
 const entry = `
-const createSpeechAudio = ${createSpeechAudio.toString()};
+${SPEECH_AUDIO_WORKER_SOURCE}
 let speech;
 let model;
 let vadModel;
@@ -313,14 +313,14 @@ export async function loadNativeSpeechModel(
   }
 }
 
-async function loadNativeSpeechModelOnce(
-  path: string,
-  signal: AbortSignal,
-  moduleUrl?: string,
-  acceleration = "auto",
-) {
-  signal.throwIfAborted();
-  const child = NodeChildProcess.spawn(process.execPath, speechWorkerArgs("model"), {
+type SpeechProcessClient = {
+  readonly send: (message: object) => Promise<Reply>;
+  readonly getPending: () => Promise<Reply> | undefined;
+  readonly dispose: () => Promise<void>;
+};
+
+function spawnSpeechWorker(acceleration: string) {
+  return NodeChildProcess.spawn(process.execPath, speechWorkerArgs("model"), {
     stdio: ["ignore", "ignore", "inherit", "ipc"],
     serialization: "advanced",
     env: {
@@ -330,6 +330,12 @@ async function loadNativeSpeechModelOnce(
       ...(acceleration === "cpu" ? { TRANSCRIBE_BACKENDS: "cpu" } : {}),
     },
   });
+}
+
+function createSpeechProcessClient(
+  child: NodeChildProcess.ChildProcess,
+  signal: AbortSignal,
+): SpeechProcessClient {
   let stopped = false;
   let pending: ReturnType<typeof Promise.withResolvers<Reply>> | undefined;
   const exited = Promise.withResolvers<void>();
@@ -337,6 +343,11 @@ async function loadNativeSpeechModelOnce(
     stopped = true;
     pending?.reject(error);
     pending = undefined;
+  };
+  const stop = () => {
+    fail(new Error("Speech process stopped."));
+    // Never call native dispose while inference is active. The OS owns cleanup of the isolated process.
+    child.kill("SIGKILL");
   };
   child.on("error", (error) => {
     fail(error);
@@ -361,11 +372,6 @@ async function loadNativeSpeechModelOnce(
     if (reply.ok) request?.resolve(reply);
     else request?.reject(new Error(reply.error ?? "Native speech failed."));
   });
-  function stop() {
-    fail(new Error("Speech process stopped."));
-    // Never call native dispose while inference is active. The OS owns cleanup of the isolated process.
-    child.kill("SIGKILL");
-  }
   signal.addEventListener("abort", stop, { once: true });
   if (signal.aborted) stop();
   const send = (message: object) => {
@@ -381,17 +387,32 @@ async function loadNativeSpeechModelOnce(
     });
     return request.promise;
   };
-  const dispose = async () => {
-    stop();
-    await exited.promise;
+  return {
+    send,
+    getPending: () => pending?.promise,
+    dispose: async () => {
+      stop();
+      await exited.promise;
+    },
   };
-  let loaded: Reply;
+}
+
+async function waitForSpeechResetDrain(inFlight: Promise<Reply> | undefined) {
+  if (!inFlight) return;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    loaded = await send({ kind: "load", path, moduleUrl, acceleration });
-  } catch (error) {
-    await dispose();
-    throw error;
+    await Promise.race([
+      inFlight.catch(() => undefined),
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error("Speech stream reset timed out.")), 1_000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timeout);
   }
+}
+
+function buildNativeSpeechModelHandle(loaded: Reply, client: SpeechProcessClient) {
   return {
     backend: loaded.backend ?? "unknown",
     languages: Array.isArray(loaded.languages)
@@ -402,38 +423,22 @@ async function loadNativeSpeechModelOnce(
     supportsTranslation: loaded.supportsTranslation === true,
     supportsVocabulary: loaded.supportsVocabulary === true,
     begin: async (options: NativeSpeechOptions, filterSilence: boolean, vadPath?: string) => {
-      await send({ kind: "begin", options, filterSilence, vadPath });
+      await client.send({ kind: "begin", options, filterSilence, vadPath });
     },
     feed: async (pcm: Float32Array) => {
-      const reply = await send({ kind: "feed", pcm });
+      const reply = await client.send({ kind: "feed", pcm });
       if (typeof reply.revision !== "number" || reply.preview === undefined)
         throw new Error("Invalid speech stream response.");
       return { revision: reply.revision, text: reply.preview };
     },
     finish: async () => {
-      const reply = await send({ kind: "finish" });
+      const reply = await client.send({ kind: "finish" });
       if (typeof reply.text !== "string") throw new Error("Invalid speech stream response.");
       return reply.text;
     },
     reset: async () => {
-      const inFlight = pending?.promise;
-      if (inFlight) {
-        let timeout: ReturnType<typeof setTimeout> | undefined;
-        try {
-          await Promise.race([
-            inFlight.catch(() => undefined),
-            new Promise<never>((_, reject) => {
-              timeout = setTimeout(
-                () => reject(new Error("Speech stream reset timed out.")),
-                1_000,
-              );
-            }),
-          ]);
-        } finally {
-          clearTimeout(timeout);
-        }
-      }
-      await send({ kind: "reset" });
+      await waitForSpeechResetDrain(client.getPending());
+      await client.send({ kind: "reset" });
     },
     transcribe: async (
       pcm: Float32Array,
@@ -441,12 +446,37 @@ async function loadNativeSpeechModelOnce(
       filterSilence: boolean,
       vadPath?: string,
     ) => {
-      const result = await send({ kind: "transcribe", pcm, options, filterSilence, vadPath });
+      const result = await client.send({
+        kind: "transcribe",
+        pcm,
+        options,
+        filterSilence,
+        vadPath,
+      });
       if (typeof result.text !== "string") throw new Error("Invalid speech process response.");
       return { text: result.text };
     },
-    dispose,
+    dispose: client.dispose,
   };
+}
+
+async function loadNativeSpeechModelOnce(
+  path: string,
+  signal: AbortSignal,
+  moduleUrl?: string,
+  acceleration = "auto",
+) {
+  signal.throwIfAborted();
+  const child = spawnSpeechWorker(acceleration);
+  const client = createSpeechProcessClient(child, signal);
+  let loaded: Reply;
+  try {
+    loaded = await client.send({ kind: "load", path, moduleUrl, acceleration });
+  } catch (error) {
+    await client.dispose();
+    throw error;
+  }
+  return buildNativeSpeechModelHandle(loaded, client);
 }
 
 type NativeSpeechOptions = {

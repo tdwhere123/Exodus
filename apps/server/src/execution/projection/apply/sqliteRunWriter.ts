@@ -37,145 +37,152 @@ export type ExecutionProjectionEvent = Extract<
   }
 >;
 
-export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
-  const upsertRunAttempt = Effect.fnUntraced(function* (
-    event: Extract<
-      ExecutionProjectionEvent,
-      { readonly type: "run-attempt.created" | "run-attempt.updated" }
-    >,
-  ) {
-    const payloadJson = yield* encodeRunAttemptPayload(event.payload);
-    yield* sql`
-      INSERT INTO exodus_run_attempts (attempt_id, thread_id, payload_json)
-      VALUES (${event.payload.id}, ${event.threadId}, ${payloadJson})
-      ON CONFLICT(attempt_id) DO UPDATE SET
-        thread_id = excluded.thread_id,
-        payload_json = excluded.payload_json
-    `;
-  });
+const upsertRunAttempt = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  event: Extract<
+    ExecutionProjectionEvent,
+    { readonly type: "run-attempt.created" | "run-attempt.updated" }
+  >,
+) {
+  const payloadJson = yield* encodeRunAttemptPayload(event.payload);
+  yield* sql`
+    INSERT INTO exodus_run_attempts (attempt_id, thread_id, payload_json)
+    VALUES (${event.payload.id}, ${event.threadId}, ${payloadJson})
+    ON CONFLICT(attempt_id) DO UPDATE SET
+      thread_id = excluded.thread_id,
+      payload_json = excluded.payload_json
+  `;
+});
 
-  const upsertNode = Effect.fnUntraced(function* (
-    event: Extract<ExecutionProjectionEvent, { readonly type: "node.updated" }>,
-    nodeReads: Map<NodeId, string | undefined> | undefined,
-  ) {
-    const payloadJson = yield* encodeNodePayload(event.payload);
-    yield* sql`
-      INSERT INTO exodus_execution_nodes (node_id, thread_id, payload_json)
-      VALUES (${event.payload.id}, ${event.payload.threadId}, ${payloadJson})
-      ON CONFLICT(node_id) DO UPDATE SET
-        thread_id = excluded.thread_id,
-        payload_json = excluded.payload_json
-    `;
-    nodeReads?.set(event.payload.id, payloadJson);
-  });
+const upsertNode = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  event: Extract<ExecutionProjectionEvent, { readonly type: "node.updated" }>,
+  nodeReads: Map<NodeId, string | undefined> | undefined,
+) {
+  const payloadJson = yield* encodeNodePayload(event.payload);
+  yield* sql`
+    INSERT INTO exodus_execution_nodes (node_id, thread_id, payload_json)
+    VALUES (${event.payload.id}, ${event.payload.threadId}, ${payloadJson})
+    ON CONFLICT(node_id) DO UPDATE SET
+      thread_id = excluded.thread_id,
+      payload_json = excluded.payload_json
+  `;
+  nodeReads?.set(event.payload.id, payloadJson);
+});
 
-  const upsertProviderSession = Effect.fnUntraced(function* (
-    event: Extract<
-      ExecutionProjectionEvent,
-      { readonly type: "provider-session.attached" | "provider-session.updated" }
-    >,
-  ) {
-    const payloadJson = yield* encodeProviderSessionPayload(event.payload);
+const upsertProviderSession = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  event: Extract<
+    ExecutionProjectionEvent,
+    { readonly type: "provider-session.attached" | "provider-session.updated" }
+  >,
+) {
+  const payloadJson = yield* encodeProviderSessionPayload(event.payload);
+  yield* sql`
+    INSERT INTO exodus_runtime_sessions (provider_session_id, thread_id, payload_json)
+    VALUES (${event.payload.id}, ${event.threadId}, ${payloadJson})
+    ON CONFLICT(provider_session_id) DO UPDATE SET
+      thread_id = excluded.thread_id,
+      payload_json = excluded.payload_json
+  `;
+  if (event.type === "provider-session.attached") {
     yield* sql`
-      INSERT INTO exodus_runtime_sessions (provider_session_id, thread_id, payload_json)
-      VALUES (${event.payload.id}, ${event.threadId}, ${payloadJson})
-      ON CONFLICT(provider_session_id) DO UPDATE SET
-        thread_id = excluded.thread_id,
-        payload_json = excluded.payload_json
+      INSERT INTO exodus_runtime_session_bindings (
+        provider_session_id,
+        thread_id
+      )
+      VALUES (${event.payload.id}, ${event.threadId})
+      ON CONFLICT(provider_session_id, thread_id) DO NOTHING
     `;
-    if (event.type === "provider-session.attached") {
-      yield* sql`
-        INSERT INTO exodus_runtime_session_bindings (
-          provider_session_id,
-          thread_id
-        )
-        VALUES (${event.payload.id}, ${event.threadId})
-        ON CONFLICT(provider_session_id, thread_id) DO NOTHING
-      `;
-    }
-  });
+  }
+});
 
-  const syncThreadActiveProviderThread = Effect.fnUntraced(function* (
-    providerThreadId: ProviderThreadId,
-    appThreadId: ThreadId,
-    updatedAt: DateTime.Utc,
-  ) {
-    const timestamp = yield* encodeThreadUpdatedAt(updatedAt);
-    yield* sql`
-      UPDATE exodus_threads
-      SET payload_json = json_set(payload_json, '$.activeProviderThreadId', ${providerThreadId}, '$.updatedAt', ${timestamp})
-      WHERE thread_id = ${appThreadId}
-    `;
-  });
+const syncThreadActiveProviderThread = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  providerThreadId: ProviderThreadId,
+  appThreadId: ThreadId,
+  updatedAt: DateTime.Utc,
+) {
+  const timestamp = yield* encodeThreadUpdatedAt(updatedAt);
+  yield* sql`
+    UPDATE exodus_threads
+    SET payload_json = json_set(payload_json, '$.activeProviderThreadId', ${providerThreadId}, '$.updatedAt', ${timestamp})
+    WHERE thread_id = ${appThreadId}
+  `;
+});
 
-  const upsertProviderThread = Effect.fnUntraced(function* (
-    event: Extract<ExecutionProjectionEvent, { readonly type: "provider-thread.updated" }>,
-  ) {
-    const existingRows = (event.payload.pendingBackgroundTasks ?? []).some(
-      (task) => task.runId === undefined,
-    )
+const upsertProviderThread = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  event: Extract<ExecutionProjectionEvent, { readonly type: "provider-thread.updated" }>,
+) {
+  const existingRows = (event.payload.pendingBackgroundTasks ?? []).some(
+    (task) => task.runId === undefined,
+  )
+    ? yield* sql<PayloadRow>`
+        SELECT payload_json
+        FROM exodus_runtime_threads
+        WHERE provider_thread_id = ${event.payload.id}
+        LIMIT 1
+      `
+    : [];
+  const existing = existingRows[0];
+  const payloadJson = yield* encodeProviderThreadPayload(
+    attributePendingBackgroundTasks(
+      event.payload,
+      existing === undefined
+        ? undefined
+        : yield* decodeProviderThreadPayload(existing.payload_json),
+      event.runId,
+    ),
+  );
+  yield* sql`
+    INSERT INTO exodus_runtime_threads (provider_thread_id, payload_json)
+    VALUES (${event.payload.id}, ${payloadJson})
+    ON CONFLICT(provider_thread_id) DO UPDATE SET
+      payload_json = excluded.payload_json
+  `;
+  if (event.payload.appThreadId !== null && !isQueuedProviderThreadPlaceholder(event.payload)) {
+    yield* syncThreadActiveProviderThread(
+      sql,
+      event.payload.id,
+      event.payload.appThreadId,
+      event.payload.updatedAt,
+    );
+  }
+});
+
+const upsertProviderTurnRow = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  event: Extract<ExecutionProjectionEvent, { readonly type: "provider-turn.updated" }>,
+) {
+  const existingRows =
+    event.payload.tokenUsage === undefined
       ? yield* sql<PayloadRow>`
           SELECT payload_json
-          FROM exodus_runtime_threads
-          WHERE provider_thread_id = ${event.payload.id}
+          FROM exodus_runtime_turns
+          WHERE provider_turn_id = ${event.payload.id}
           LIMIT 1
         `
       : [];
-    const existing = existingRows[0];
-    const payloadJson = yield* encodeProviderThreadPayload(
-      attributePendingBackgroundTasks(
-        event.payload,
-        existing === undefined
-          ? undefined
-          : yield* decodeProviderThreadPayload(existing.payload_json),
-        event.runId,
-      ),
-    );
-    yield* sql`
-      INSERT INTO exodus_runtime_threads (provider_thread_id, payload_json)
-      VALUES (${event.payload.id}, ${payloadJson})
-      ON CONFLICT(provider_thread_id) DO UPDATE SET
-        payload_json = excluded.payload_json
-    `;
-    if (event.payload.appThreadId !== null && !isQueuedProviderThreadPlaceholder(event.payload)) {
-      yield* syncThreadActiveProviderThread(
-        event.payload.id,
-        event.payload.appThreadId,
-        event.payload.updatedAt,
-      );
-    }
-  });
+  const existing = existingRows[0];
+  const providerTurn =
+    existing === undefined
+      ? event.payload
+      : upsertProviderTurn(
+          [yield* decodeProviderTurnPayload(existing.payload_json)],
+          event.payload,
+        )[0]!;
+  const payloadJson = yield* encodeProviderTurnPayload(providerTurn);
+  yield* sql`
+    INSERT INTO exodus_runtime_turns (provider_turn_id, thread_id, payload_json)
+    VALUES (${event.payload.id}, ${event.threadId}, ${payloadJson})
+    ON CONFLICT(provider_turn_id) DO UPDATE SET
+      thread_id = excluded.thread_id,
+      payload_json = excluded.payload_json
+  `;
+});
 
-  const upsertProviderTurnRow = Effect.fnUntraced(function* (
-    event: Extract<ExecutionProjectionEvent, { readonly type: "provider-turn.updated" }>,
-  ) {
-    const existingRows =
-      event.payload.tokenUsage === undefined
-        ? yield* sql<PayloadRow>`
-            SELECT payload_json
-            FROM exodus_runtime_turns
-            WHERE provider_turn_id = ${event.payload.id}
-            LIMIT 1
-          `
-        : [];
-    const existing = existingRows[0];
-    const providerTurn =
-      existing === undefined
-        ? event.payload
-        : upsertProviderTurn(
-            [yield* decodeProviderTurnPayload(existing.payload_json)],
-            event.payload,
-          )[0]!;
-    const payloadJson = yield* encodeProviderTurnPayload(providerTurn);
-    yield* sql`
-      INSERT INTO exodus_runtime_turns (provider_turn_id, thread_id, payload_json)
-      VALUES (${event.payload.id}, ${event.threadId}, ${payloadJson})
-      ON CONFLICT(provider_turn_id) DO UPDATE SET
-        thread_id = excluded.thread_id,
-        payload_json = excluded.payload_json
-    `;
-  });
-
+export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
   const writeExecutionEvent = Effect.fnUntraced(function* (
     event: ExecutionProjectionEvent,
     nodeReads: Map<NodeId, string | undefined> | undefined,
@@ -183,14 +190,14 @@ export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
     switch (event.type) {
       case "run-attempt.created":
       case "run-attempt.updated":
-        return yield* upsertRunAttempt(event);
+        return yield* upsertRunAttempt(sql, event);
       case "node.updated":
-        return yield* upsertNode(event, nodeReads);
+        return yield* upsertNode(sql, event, nodeReads);
       case "subagent.updated":
         return yield* upsertSubagent(sql, event, nodeReads);
       case "provider-session.attached":
       case "provider-session.updated":
-        return yield* upsertProviderSession(event);
+        return yield* upsertProviderSession(sql, event);
       case "provider-session.detached":
         return yield* sql`
           DELETE FROM exodus_runtime_session_bindings
@@ -198,9 +205,9 @@ export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {
             AND thread_id = ${event.threadId}
         `;
       case "provider-thread.updated":
-        return yield* upsertProviderThread(event);
+        return yield* upsertProviderThread(sql, event);
       case "provider-turn.updated":
-        return yield* upsertProviderTurnRow(event);
+        return yield* upsertProviderTurnRow(sql, event);
     }
   });
 

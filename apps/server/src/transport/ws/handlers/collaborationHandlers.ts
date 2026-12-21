@@ -66,27 +66,16 @@ const visibleRun = (session: EnvironmentAuth.AuthenticatedSession) => (detail: W
 const toWorkflowRequestError = (error: Workflows.WorkflowError) =>
   new WorkflowRequestError({ message: error.message });
 
-export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(function* (deps: {
-  readonly currentSession: EnvironmentAuth.AuthenticatedSession;
-  readonly refreshGitStatus: (cwd: string) => Effect.Effect<void>;
-}) {
-  const workflows = yield* Workflows.Workflows;
-  const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
-  const pullRequestCoordinator =
-    yield* PullRequestMutationCoordinator.PullRequestMutationCoordinator;
-  const issues = yield* IssueService.IssueService;
-  const threadIssues = yield* ThreadIssueService.ThreadIssueService;
-  const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
-  const peerLinks = yield* PeerLinks.PeerLinks;
-  const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
-  const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
-  const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
-  const repositoryIdentityResolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
-  const sourceControlRepositories =
-    yield* SourceControlRepositoryService.SourceControlRepositoryService;
-  const sourceControlSignIn = yield* SourceControlSignIn.SourceControlSignIn;
+type CollaborationHandlers = RpcGroup.HandlersFrom<
+  RpcGroup.Rpcs<typeof ServerCollaborationRpcGroup>
+>;
 
-  const handlers = {
+const issueHandlersFor = (
+  issues: ServiceShape<typeof IssueService.IssueService>,
+  threadIssues: ServiceShape<typeof ThreadIssueService.ThreadIssueService>,
+  issueTrackers: ServiceShape<typeof IssueTrackerConnections.IssueTrackerConnections>,
+) =>
+  ({
     [WS_METHODS.issuesList]: (input) => issues.list(input),
     [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
     [WS_METHODS.issuesComments]: (input) => issues.comments(input),
@@ -101,12 +90,36 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
     [WS_METHODS.issueTrackersList]: () => issueTrackers.list,
     [WS_METHODS.issueTrackersConnect]: (input) => issueTrackers.connect(input),
     [WS_METHODS.issueTrackersBindProject]: (input) => issueTrackers.bindProject(input),
+  }) satisfies Pick<
+    CollaborationHandlers,
+    | typeof WS_METHODS.issuesList
+    | typeof WS_METHODS.issuesDetail
+    | typeof WS_METHODS.issuesComments
+    | typeof WS_METHODS.issuesTemplates
+    | typeof WS_METHODS.issuesCandidates
+    | typeof WS_METHODS.issuesLinkedThreads
+    | typeof WS_METHODS.issuesCreate
+    | typeof WS_METHODS.issuesComment
+    | typeof WS_METHODS.issuesUpdate
+    | typeof WS_METHODS.issuesSetState
+    | typeof WS_METHODS.issuesReact
+    | typeof WS_METHODS.issueTrackersList
+    | typeof WS_METHODS.issueTrackersConnect
+    | typeof WS_METHODS.issueTrackersBindProject
+  >;
+
+const workflowHandlersFor = (
+  workflows: ServiceShape<typeof Workflows.Workflows>,
+  workflowDefinitions: ServiceShape<typeof WorkflowRuntime.WorkflowDefinitions>,
+  currentSession: EnvironmentAuth.AuthenticatedSession,
+) =>
+  ({
     [WS_METHODS.workflowsSubscribe]: (_input) => workflows.watch,
     [WS_METHODS.workflowsCounts]: (_input) => workflows.counts,
     [WS_METHODS.workflowsGet]: (input) =>
       workflows
         .get(input.runId)
-        .pipe(Effect.map(visibleRun(deps.currentSession)), Effect.mapError(toWorkflowRequestError)),
+        .pipe(Effect.map(visibleRun(currentSession)), Effect.mapError(toWorkflowRequestError)),
     [WS_METHODS.workflowsAnswer]: (input) =>
       workflows
         .answer(input.runId, input.name, {
@@ -118,11 +131,33 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
       workflows.resume(input.runId).pipe(Effect.mapError(toWorkflowRequestError)),
     [WS_METHODS.workflowsCancel]: (input) =>
       workflows.cancel(input.runId, input.reason).pipe(Effect.mapError(toWorkflowRequestError)),
-    [WS_METHODS.workflowsStart]: (input) => startWorkflow(workflows, deps.currentSession, input),
+    [WS_METHODS.workflowsStart]: (input) => startWorkflow(workflows, currentSession, input),
     [WS_METHODS.workflowsGetDefinition]: (_input) => workflowDefinitions.read,
     [WS_METHODS.workflowsSaveDefinition]: (input) =>
       workflowDefinitions.save(input.name, input.source),
     [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
+  }) satisfies Pick<
+    CollaborationHandlers,
+    | typeof WS_METHODS.workflowsSubscribe
+    | typeof WS_METHODS.workflowsCounts
+    | typeof WS_METHODS.workflowsGet
+    | typeof WS_METHODS.workflowsAnswer
+    | typeof WS_METHODS.workflowsResume
+    | typeof WS_METHODS.workflowsCancel
+    | typeof WS_METHODS.workflowsStart
+    | typeof WS_METHODS.workflowsGetDefinition
+    | typeof WS_METHODS.workflowsSaveDefinition
+    | typeof WS_METHODS.workflowsDeleteDefinition
+  >;
+
+const peerLinkHandlersFor = (
+  peerLinks: ServiceShape<typeof PeerLinks.PeerLinks>,
+  peerLinkRequests: ServiceShape<typeof PeerLinkRequests.PeerLinkRequests>,
+  peerThreadRelay: ServiceShape<typeof PeerThreadRelay.PeerThreadRelay>,
+  peerClientPairing: ServiceShape<typeof PeerClientPairing.PeerClientPairing>,
+  currentSession: EnvironmentAuth.AuthenticatedSession,
+) =>
+  ({
     [WS_METHODS.peerLinksList]: (_input) => peerLinks.list.pipe(Effect.map((links) => ({ links }))),
     [WS_METHODS.peerLinksNames]: (_input) =>
       peerLinks.names.pipe(Effect.map((links) => ({ links }))),
@@ -137,14 +172,33 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
       Effect.annotateCurrentSpan({ "execution.thread_id": input.threadId }).pipe(
         Effect.andThen(peerThreadRelay.item(input)),
       ),
-    [WS_METHODS.peerLinksPairClient]: (input) =>
-      peerClientPairing.request(input, deps.currentSession),
+    [WS_METHODS.peerLinksPairClient]: (input) => peerClientPairing.request(input, currentSession),
     [WS_METHODS.peerLinksPairLink]: (input) =>
-      peerClientPairing.requestForLink(input, deps.currentSession),
+      peerClientPairing.requestForLink(input, currentSession),
     [WS_METHODS.peerLinksAnswerRequest]: (input) =>
       Effect.annotateCurrentSpan({ "execution.thread_id": input.threadId }).pipe(
         Effect.andThen(peerLinkRequests.answer(input)),
       ),
+  }) satisfies Pick<
+    CollaborationHandlers,
+    | typeof WS_METHODS.peerLinksList
+    | typeof WS_METHODS.peerLinksNames
+    | typeof WS_METHODS.peerLinksLink
+    | typeof WS_METHODS.peerLinksUnlink
+    | typeof WS_METHODS.peerLinksSubscribeThread
+    | typeof WS_METHODS.peerLinksThreadHistoryPage
+    | typeof WS_METHODS.peerLinksThreadItem
+    | typeof WS_METHODS.peerLinksPairClient
+    | typeof WS_METHODS.peerLinksPairLink
+    | typeof WS_METHODS.peerLinksAnswerRequest
+  >;
+
+const pullRequestHandlersFor = (
+  pullRequestCoordinator: ServiceShape<
+    typeof PullRequestMutationCoordinator.PullRequestMutationCoordinator
+  >,
+) =>
+  ({
     [WS_METHODS.pullRequestsList]: (input) => pullRequestCoordinator.list(input),
     [WS_METHODS.pullRequestsListStats]: (input) => pullRequestCoordinator.listStats(input),
     [WS_METHODS.pullRequestsFilterOptions]: (input) => pullRequestCoordinator.filterOptions(input),
@@ -191,6 +245,56 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
     [WS_METHODS.pullRequestsLabelCandidates]: (input) =>
       pullRequestCoordinator.labelCandidates(input),
     [WS_METHODS.pullRequestsSetLabels]: (input) => pullRequestCoordinator.setLabels(input),
+  }) satisfies Pick<
+    CollaborationHandlers,
+    | typeof WS_METHODS.pullRequestsList
+    | typeof WS_METHODS.pullRequestsListStats
+    | typeof WS_METHODS.pullRequestsFilterOptions
+    | typeof WS_METHODS.pullRequestsRoutingIdentity
+    | typeof WS_METHODS.pullRequestsRouting
+    | typeof WS_METHODS.pullRequestsSummary
+    | typeof WS_METHODS.pullRequestsStack
+    | typeof WS_METHODS.pullRequestsLinkedThreads
+    | typeof WS_METHODS.pullRequestsDetail
+    | typeof WS_METHODS.pullRequestsPreview
+    | typeof WS_METHODS.pullRequestsChecks
+    | typeof WS_METHODS.pullRequestsActivity
+    | typeof WS_METHODS.pullRequestsReviewGuide
+    | typeof WS_METHODS.pullRequestsGenerateReviewGuide
+    | typeof WS_METHODS.pullRequestsThreadComments
+    | typeof WS_METHODS.pullRequestsDiffFileContents
+    | typeof WS_METHODS.pullRequestsFilesViewed
+    | typeof WS_METHODS.pullRequestsChangeBreakdown
+    | typeof WS_METHODS.pullRequestsSetFilesViewed
+    | typeof WS_METHODS.pullRequestsRunAction
+    | typeof WS_METHODS.pullRequestsUpdate
+    | typeof WS_METHODS.pullRequestsComment
+    | typeof WS_METHODS.pullRequestsUpdateComment
+    | typeof WS_METHODS.pullRequestsSubmitReview
+    | typeof WS_METHODS.pullRequestsReplyToThread
+    | typeof WS_METHODS.pullRequestsSetThreadResolution
+    | typeof WS_METHODS.pullRequestsSetReaction
+    | typeof WS_METHODS.pullRequestsReportState
+    | typeof WS_METHODS.pullRequestsInvalidate
+    | typeof WS_METHODS.pullRequestsSubscribeRefreshes
+    | typeof WS_METHODS.pullRequestsSubscribeLinkedThreadRefreshes
+    | typeof WS_METHODS.pullRequestsReviewerCandidates
+    | typeof WS_METHODS.pullRequestsRequestReviewers
+    | typeof WS_METHODS.pullRequestsLabelCandidates
+    | typeof WS_METHODS.pullRequestsSetLabels
+  >;
+
+const sourceControlHandlersFor = (
+  sourceControlRepositories: ServiceShape<
+    typeof SourceControlRepositoryService.SourceControlRepositoryService
+  >,
+  sourceControlSignIn: ServiceShape<typeof SourceControlSignIn.SourceControlSignIn>,
+  repositoryIdentityResolver: ServiceShape<
+    typeof RepositoryIdentityResolver.RepositoryIdentityResolver
+  >,
+  refreshGitStatus: (cwd: string) => Effect.Effect<void>,
+) =>
+  ({
     [WS_METHODS.sourceControlLookupRepository]: (input) =>
       sourceControlRepositories.lookupRepository(input),
     [WS_METHODS.sourceControlSignInStart]: (input) => sourceControlSignIn.start(input),
@@ -205,11 +309,60 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
         Effect.ensuring(
           repositoryIdentityResolver
             .resolve(input.cwd, { refresh: true })
-            .pipe(Effect.andThen(deps.refreshGitStatus(input.cwd))),
+            .pipe(Effect.andThen(refreshGitStatus(input.cwd))),
         ),
       ),
+  }) satisfies Pick<
+    CollaborationHandlers,
+    | typeof WS_METHODS.sourceControlLookupRepository
+    | typeof WS_METHODS.sourceControlSignInStart
+    | typeof WS_METHODS.sourceControlSignInWait
+    | typeof WS_METHODS.sourceControlSignInCancel
+    | typeof WS_METHODS.sourceControlAppAccess
+    | typeof WS_METHODS.sourceControlStarred
+    | typeof WS_METHODS.sourceControlStar
+    | typeof WS_METHODS.sourceControlPublishRepository
+  >;
+
+export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(function* (deps: {
+  readonly currentSession: EnvironmentAuth.AuthenticatedSession;
+  readonly refreshGitStatus: (cwd: string) => Effect.Effect<void>;
+}) {
+  const workflows = yield* Workflows.Workflows;
+  const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
+  const pullRequestCoordinator =
+    yield* PullRequestMutationCoordinator.PullRequestMutationCoordinator;
+  const issues = yield* IssueService.IssueService;
+  const threadIssues = yield* ThreadIssueService.ThreadIssueService;
+  const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
+  const peerLinks = yield* PeerLinks.PeerLinks;
+  const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
+  const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
+  const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
+  const repositoryIdentityResolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
+  const sourceControlRepositories =
+    yield* SourceControlRepositoryService.SourceControlRepositoryService;
+  const sourceControlSignIn = yield* SourceControlSignIn.SourceControlSignIn;
+
+  const handlers = {
+    ...issueHandlersFor(issues, threadIssues, issueTrackers),
+    ...workflowHandlersFor(workflows, workflowDefinitions, deps.currentSession),
+    ...peerLinkHandlersFor(
+      peerLinks,
+      peerLinkRequests,
+      peerThreadRelay,
+      peerClientPairing,
+      deps.currentSession,
+    ),
+    ...pullRequestHandlersFor(pullRequestCoordinator),
+    ...sourceControlHandlersFor(
+      sourceControlRepositories,
+      sourceControlSignIn,
+      repositoryIdentityResolver,
+      deps.refreshGitStatus,
+    ),
     ...(yield* executionHostHandlers()),
-  } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerCollaborationRpcGroup>>;
+  } satisfies CollaborationHandlers;
 
   return handlers;
 });

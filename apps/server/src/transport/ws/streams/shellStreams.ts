@@ -276,22 +276,12 @@ const resolveShellResumeStream = Effect.fnUntraced(function* <
   });
 });
 
-export const subscribeExecutionShell = Effect.fn("ws.orchestrationV2.subscribeShell")(function* (
-  input: SubscribeExecutionShellInput,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const projections = yield* ProjectionStoreV2;
-  const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
-  const projects = yield* ProjectStore.ProjectStoreV2;
-  const projectService = yield* ProjectService.ProjectService;
-  const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
-  const subagentState = { threadIds: new Set<string>() };
-  const filterSubagentTranscript = (stored: ApplicationStoredEvent) =>
-    shouldPublishShellApplicationEvent(stored, subagentState.threadIds);
-
-  const enrichmentChanges = yield* projectEnrichment.subscribeChanges;
-
-  const toShellStream = <E, R>(stream: Stream.Stream<ShellApplicationEvent, E, R>) =>
+const makeShellStreamProjection =
+  (
+    projections: ProjectionStoreV2["Service"],
+    projectService: ProjectService.ProjectService["Service"],
+  ) =>
+  <E, R>(stream: Stream.Stream<ShellApplicationEvent, E, R>) =>
     stream.pipe(
       Stream.groupedWithin(512, Duration.millis(50)),
       Stream.mapEffect((events) =>
@@ -301,18 +291,14 @@ export const subscribeExecutionShell = Effect.fn("ws.orchestrationV2.subscribeSh
       skipUnchangedThreadShells,
     );
 
-  const liveFrom = (afterSequence: number) =>
-    bufferShellLiveStream(
-      toShellStream(
-        applicationEvents.streamProjectedApplicationEvents({
-          afterSequence,
-          project: toShellApplicationEvent,
-          filter: filterSubagentTranscript,
-        }),
-      ),
-    );
-
-  const enrichmentRefreshes = Stream.fromSubscription(enrichmentChanges).pipe(
+const makeEnrichmentRefreshesStream = (
+  enrichmentChanges: Effect.Success<
+    ProjectEnrichmentService.ProjectEnrichmentService["Service"]["subscribeChanges"]
+  >,
+  applicationEvents: OrchestrationEventStore.OrchestrationEventStore["Service"],
+  projects: ProjectStore.ProjectStoreV2["Service"],
+) =>
+  Stream.fromSubscription(enrichmentChanges).pipe(
     Stream.filter((change) => change.repositoryIdentityResolved),
     Stream.groupedWithin(64, Duration.millis(25)),
     Stream.mapEffect((changes) =>
@@ -342,6 +328,35 @@ export const subscribeExecutionShell = Effect.fn("ws.orchestrationV2.subscribeSh
     ),
   );
 
+export const subscribeExecutionShell = Effect.fn("ws.orchestrationV2.subscribeShell")(function* (
+  input: SubscribeExecutionShellInput,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const projections = yield* ProjectionStoreV2;
+  const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
+  const projects = yield* ProjectStore.ProjectStoreV2;
+  const projectService = yield* ProjectService.ProjectService;
+  const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
+  const subagentState = { threadIds: new Set<string>() };
+  const filterSubagentTranscript = (stored: ApplicationStoredEvent) =>
+    shouldPublishShellApplicationEvent(stored, subagentState.threadIds);
+  const enrichmentChanges = yield* projectEnrichment.subscribeChanges;
+  const toShellStream = makeShellStreamProjection(projections, projectService);
+  const liveFrom = (afterSequence: number) =>
+    bufferShellLiveStream(
+      toShellStream(
+        applicationEvents.streamProjectedApplicationEvents({
+          afterSequence,
+          project: toShellApplicationEvent,
+          filter: filterSubagentTranscript,
+        }),
+      ),
+    );
+  const enrichmentRefreshes = makeEnrichmentRefreshesStream(
+    enrichmentChanges,
+    applicationEvents,
+    projects,
+  );
   // Subscribe before loading for racing enrichments; initial refresh covers pre-subscription completions and cold HTTP snapshots.
   const completionMarker =
     input.requestCompletionMarker === true
@@ -350,16 +365,8 @@ export const subscribeExecutionShell = Effect.fn("ws.orchestrationV2.subscribeSh
   // Drain initial frames before merging enrichment with live events so marked refreshes cannot precede the initial frame.
   const completionThenLive = (afterSequence: number) =>
     Stream.concat(completionMarker, liveFrom(afterSequence));
-
   const loadFullSnapshotStream = () =>
-    loadShellSnapshot({
-      sql,
-      projections,
-      applicationEvents,
-      projects,
-      input,
-      subagentState,
-    }).pipe(
+    loadShellSnapshot({ sql, projections, applicationEvents, projects, input, subagentState }).pipe(
       Effect.map((loaded) =>
         composeShellStreamWithEnrichment({
           initial: initialSnapshotItems(loaded),
@@ -368,9 +375,6 @@ export const subscribeExecutionShell = Effect.fn("ws.orchestrationV2.subscribeSh
         }),
       ),
     );
-
-  const snapshotRequired = Stream.make({ kind: "snapshot-required" as const });
-
   const stream = yield* (
     input.afterSequence === undefined
       ? loadFullSnapshotStream()
@@ -387,7 +391,7 @@ export const subscribeExecutionShell = Effect.fn("ws.orchestrationV2.subscribeSh
           completionMarker,
           fromSnapshot:
             input.httpSnapshotFallback === true
-              ? Effect.succeed(snapshotRequired)
+              ? Effect.succeed(Stream.make({ kind: "snapshot-required" as const }))
               : loadFullSnapshotStream(),
           readReplay: (afterSequence, throughSequence) =>
             applicationEvents
@@ -410,7 +414,6 @@ export const subscribeExecutionShell = Effect.fn("ws.orchestrationV2.subscribeSh
         }),
     ),
   );
-
   return stream.pipe(
     dedupeShellEnrichment,
     Stream.mapError(

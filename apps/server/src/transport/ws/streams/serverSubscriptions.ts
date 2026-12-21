@@ -144,164 +144,197 @@ function buildProviderStatusesStream(input: {
   );
 }
 
-export function subscribeServerConfigStream<EConfig, RConfig>(
-  input: SubscribeServerConfigInput,
-  deps: {
-    readonly providerInstances: Pick<
-      ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
-      "listInstances"
-    >;
-    readonly keybindings: Pick<Keybindings.Keybindings["Service"], "subscribeChanges">;
-    readonly serverSettings: Pick<ServerSettingsService["Service"], "subscribeChanges">;
-    readonly remoteOpenTargets: RemoteOpenTargets.RemoteOpenTargets["Service"];
-    readonly directEndpoints: Pick<
-      DirectEndpoints.DirectEndpoints["Service"],
-      "resolve" | "resolveAvailable"
-    >;
-    readonly providerRegistry: Pick<
-      ProviderRegistry.ProviderRegistry["Service"],
-      "getProviders" | "streamChanges"
-    >;
-    readonly environmentTheme: Pick<
-      EnvironmentTheme.EnvironmentThemeService["Service"],
-      "streamChanges"
-    >;
-    readonly externalLauncher: Pick<
+interface SubscribeServerConfigDeps<EConfig, RConfig> {
+  readonly providerInstances: Pick<
+    ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
+    "listInstances"
+  >;
+  readonly keybindings: Pick<Keybindings.Keybindings["Service"], "subscribeChanges">;
+  readonly serverSettings: Pick<ServerSettingsService["Service"], "subscribeChanges">;
+  readonly remoteOpenTargets: RemoteOpenTargets.RemoteOpenTargets["Service"];
+  readonly directEndpoints: Pick<
+    DirectEndpoints.DirectEndpoints["Service"],
+    "resolve" | "resolveAvailable"
+  >;
+  readonly providerRegistry: Pick<
+    ProviderRegistry.ProviderRegistry["Service"],
+    "getProviders" | "streamChanges"
+  >;
+  readonly environmentTheme: Pick<
+    EnvironmentTheme.EnvironmentThemeService["Service"],
+    "streamChanges"
+  >;
+  readonly externalLauncher: Pick<
+    ExternalLauncher.ExternalLauncher["Service"],
+    "resolveAvailableEditors" | "resolveFileManagerRevealKind"
+  >;
+  readonly settingsClient: { readonly secretReferences: boolean };
+  readonly loadServerConfig: (options: {
+    readonly usageLimitsCommand: boolean;
+    readonly workspaceSnapshotsOnDemand: boolean;
+    readonly deferNetworkDiscovery: boolean;
+    readonly catalogsPerCwd?: ReadonlySet<string>;
+    readonly catalogDigests?: boolean;
+  }) => Effect.Effect<ClientServerConfig, EConfig, RConfig>;
+  readonly withLateConfigDiscovery: <E, R>(
+    config: ClientServerConfig,
+    liveUpdates: Stream.Stream<ServerConfigStreamEvent, E, R>,
+    launcher: Pick<
       ExternalLauncher.ExternalLauncher["Service"],
       "resolveAvailableEditors" | "resolveFileManagerRevealKind"
-    >;
-    readonly settingsClient: { readonly secretReferences: boolean };
-    readonly loadServerConfig: (options: {
-      readonly usageLimitsCommand: boolean;
-      readonly workspaceSnapshotsOnDemand: boolean;
-      readonly deferNetworkDiscovery: boolean;
-      readonly catalogsPerCwd?: ReadonlySet<string>;
-      readonly catalogDigests?: boolean;
-    }) => Effect.Effect<ClientServerConfig, EConfig, RConfig>;
-    readonly withLateConfigDiscovery: <E, R>(
-      config: ClientServerConfig,
-      liveUpdates: Stream.Stream<ServerConfigStreamEvent, E, R>,
-      launcher: Pick<
-        ExternalLauncher.ExternalLauncher["Service"],
-        "resolveAvailableEditors" | "resolveFileManagerRevealKind"
-      >,
-      remoteOpenTargets: RemoteOpenTargets.RemoteOpenTargets["Service"],
-      directEndpoints: Pick<DirectEndpoints.DirectEndpoints["Service"], "resolve">,
-    ) => Stream.Stream<ServerConfigStreamEvent, E, R>;
-    readonly withoutWorkspaceSnapshots: (
-      providers: ReadonlyArray<ServerProvider>,
-      catalogsPerCwd?: ReadonlySet<string>,
-      catalogDigests?: boolean,
-    ) => ServerProvider[];
-  },
-) {
-  return Stream.unwrap(
-    Effect.gen(function* () {
-      const usageLimitsCommand = input.usageLimitsCommand === true;
-      const workspaceSnapshotsOnDemand = input.workspaceSnapshotsOnDemand === true;
-      // Only providers that can scan a cwd answer the client's on-demand catalog fetch.
+    >,
+    remoteOpenTargets: RemoteOpenTargets.RemoteOpenTargets["Service"],
+    directEndpoints: Pick<DirectEndpoints.DirectEndpoints["Service"], "resolve">,
+  ) => Stream.Stream<ServerConfigStreamEvent, E, R>;
+  readonly withoutWorkspaceSnapshots: (
+    providers: ReadonlyArray<ServerProvider>,
+    catalogsPerCwd?: ReadonlySet<string>,
+    catalogDigests?: boolean,
+  ) => ServerProvider[];
+}
+
+const makeCatalogsPerCwdReader = <EConfig, RConfig>(
+  input: SubscribeServerConfigInput,
+  providerInstances: SubscribeServerConfigDeps<EConfig, RConfig>["providerInstances"],
+) =>
+  input.workspaceSnapshotsOnDemand === true && input.providerCatalogsOnDemand === true
+    ? // Only providers that can scan a cwd answer the client's on-demand catalog fetch.
       // Read per update, since a replaced instance can change that.
-      const currentCatalogsPerCwd =
-        workspaceSnapshotsOnDemand && input.providerCatalogsOnDemand === true
-          ? deps.providerInstances.listInstances.pipe(
-              Effect.map(
-                (instances) =>
-                  new Set(
-                    instances
-                      .filter((instance) => instance.snapshotForCwd !== undefined)
-                      .map((instance) => instance.instanceId),
-                  ),
-              ),
-            )
-          : Effect.succeed(new Set<string>());
-      const catalogDigests = input.providerCatalogDigests === true;
-      // Buffer changes through discovery and the initial snapshot's send.
-      const keybindingsChanges = yield* deps.keybindings.subscribeChanges;
-      const settingsChanges = yield* deps.serverSettings.subscribeChanges;
-      const driverMetadata = yield* SettingsDriverMetadataRef;
-      const remoteTargets = yield* Effect.forkScoped(deps.remoteOpenTargets.resolveTargets(), {
-        startImmediately: true,
-      });
-      const directResult = yield* Effect.forkScoped(
-        deps.directEndpoints
-          .resolve()
-          .pipe(Effect.catchCause(() => deps.directEndpoints.resolveAvailable())),
-        { startImmediately: true },
-      );
-      const config = yield* deps.loadServerConfig({
-        usageLimitsCommand,
-        workspaceSnapshotsOnDemand,
-        deferNetworkDiscovery: true,
-        catalogsPerCwd: yield* currentCatalogsPerCwd,
-        catalogDigests,
-      });
-      const keybindingsUpdates = keybindingsChanges.pipe(
-        Stream.map((event) => ({
-          version: 1 as const,
-          type: "keybindingsUpdated" as const,
-          payload: {
-            keybindings: event.keybindings,
-            issues: event.issues,
-          },
-        })),
-      );
-      const providerStatuses = buildProviderStatusesStream({
-        providerRegistry: deps.providerRegistry,
-        initialProviders: config.providers,
-        usageLimitsCommand,
-        workspaceSnapshotsOnDemand,
-        currentCatalogsPerCwd,
-        catalogDigests,
-        withoutWorkspaceSnapshots: deps.withoutWorkspaceSnapshots,
-      });
-      // Gate capability-specific events; older clients reject them and lose their config subscription.
-      const environmentThemeUpdates =
-        input.environmentThemes === true
-          ? deps.environmentTheme.streamChanges.pipe(
-              Stream.map((themes) => ({
-                version: 1 as const,
-                type: "environmentThemesUpdated" as const,
-                payload: { themes },
-              })),
-            )
-          : Stream.empty;
-      const settingsUpdates = Stream.map(settingsChanges, (settings) => ({
-        version: 1 as const,
-        type: "settingsUpdated" as const,
-        payload: {
-          settings: redactServerSettingsForClient(settings, deps.settingsClient, driverMetadata),
-        },
-      }));
+      providerInstances.listInstances.pipe(
+        Effect.map(
+          (instances) =>
+            new Set(
+              instances
+                .filter((instance) => instance.snapshotForCwd !== undefined)
+                .map((instance) => instance.instanceId),
+            ),
+        ),
+      )
+    : Effect.succeed(new Set<string>());
 
-      const liveUpdates = Stream.merge(
-        keybindingsUpdates,
-        Stream.merge(providerStatuses, Stream.merge(settingsUpdates, environmentThemeUpdates)),
-      );
-
-      const remoteResult = yield* Effect.sync(() => remoteTargets.pollUnsafe());
-      const initialConfig =
-        remoteResult?._tag === "Success"
-          ? { ...config, remoteOpenTargets: remoteResult.value }
-          : config;
-      const updates = deps.withLateConfigDiscovery(
-        initialConfig,
-        liveUpdates,
-        deps.externalLauncher,
-        {
-          resolveTargets: () => Fiber.join(remoteTargets),
-        },
-        { resolve: () => Fiber.join(directResult) },
-      );
-      return Stream.concat(
-        rpcInitialItems([
-          { version: 1 as const, type: "snapshot" as const, config: initialConfig },
-        ]),
-        input.providerStatusDeltas === true
-          ? updates.pipe(withProviderStatusDeltas(initialConfig.providers))
-          : updates,
-      );
-    }),
+const buildServerConfigLiveUpdates = <EConfig, RConfig>(options: {
+  readonly input: SubscribeServerConfigInput;
+  readonly deps: SubscribeServerConfigDeps<EConfig, RConfig>;
+  readonly config: ClientServerConfig;
+  readonly currentCatalogsPerCwd: Effect.Effect<ReadonlySet<string>>;
+  readonly keybindingsChanges: Effect.Success<
+    SubscribeServerConfigDeps<EConfig, RConfig>["keybindings"]["subscribeChanges"]
+  >;
+  readonly settingsChanges: Effect.Success<
+    SubscribeServerConfigDeps<EConfig, RConfig>["serverSettings"]["subscribeChanges"]
+  >;
+  readonly driverMetadata: Effect.Success<typeof SettingsDriverMetadataRef>;
+}) => {
+  const keybindingsUpdates = options.keybindingsChanges.pipe(
+    Stream.map((event) => ({
+      version: 1 as const,
+      type: "keybindingsUpdated" as const,
+      payload: {
+        keybindings: event.keybindings,
+        issues: event.issues,
+      },
+    })),
   );
+  const providerStatuses = buildProviderStatusesStream({
+    providerRegistry: options.deps.providerRegistry,
+    initialProviders: options.config.providers,
+    usageLimitsCommand: options.input.usageLimitsCommand === true,
+    workspaceSnapshotsOnDemand: options.input.workspaceSnapshotsOnDemand === true,
+    currentCatalogsPerCwd: options.currentCatalogsPerCwd,
+    catalogDigests: options.input.providerCatalogDigests === true,
+    withoutWorkspaceSnapshots: options.deps.withoutWorkspaceSnapshots,
+  });
+  // Gate capability-specific events; older clients reject them and lose their config subscription.
+  const environmentThemeUpdates =
+    options.input.environmentThemes === true
+      ? options.deps.environmentTheme.streamChanges.pipe(
+          Stream.map((themes) => ({
+            version: 1 as const,
+            type: "environmentThemesUpdated" as const,
+            payload: { themes },
+          })),
+        )
+      : Stream.empty;
+  const settingsUpdates = Stream.map(options.settingsChanges, (settings) => ({
+    version: 1 as const,
+    type: "settingsUpdated" as const,
+    payload: {
+      settings: redactServerSettingsForClient(
+        settings,
+        options.deps.settingsClient,
+        options.driverMetadata,
+      ),
+    },
+  }));
+  return Stream.merge(
+    keybindingsUpdates,
+    Stream.merge(providerStatuses, Stream.merge(settingsUpdates, environmentThemeUpdates)),
+  );
+};
+
+// Subscription setup shares the enclosing RPC request span.
+const buildServerConfigStream = Effect.fnUntraced(function* <EConfig, RConfig>(
+  input: SubscribeServerConfigInput,
+  deps: SubscribeServerConfigDeps<EConfig, RConfig>,
+) {
+  const usageLimitsCommand = input.usageLimitsCommand === true;
+  const workspaceSnapshotsOnDemand = input.workspaceSnapshotsOnDemand === true;
+  const currentCatalogsPerCwd = makeCatalogsPerCwdReader(input, deps.providerInstances);
+  const catalogDigests = input.providerCatalogDigests === true;
+  // Buffer changes through discovery and the initial snapshot's send.
+  const keybindingsChanges = yield* deps.keybindings.subscribeChanges;
+  const settingsChanges = yield* deps.serverSettings.subscribeChanges;
+  const driverMetadata = yield* SettingsDriverMetadataRef;
+  const remoteTargets = yield* Effect.forkScoped(deps.remoteOpenTargets.resolveTargets(), {
+    startImmediately: true,
+  });
+  const directResult = yield* Effect.forkScoped(
+    deps.directEndpoints
+      .resolve()
+      .pipe(Effect.catchCause(() => deps.directEndpoints.resolveAvailable())),
+    { startImmediately: true },
+  );
+  const config = yield* deps.loadServerConfig({
+    usageLimitsCommand,
+    workspaceSnapshotsOnDemand,
+    deferNetworkDiscovery: true,
+    catalogsPerCwd: yield* currentCatalogsPerCwd,
+    catalogDigests,
+  });
+  const liveUpdates = buildServerConfigLiveUpdates({
+    input,
+    deps,
+    config,
+    currentCatalogsPerCwd,
+    keybindingsChanges,
+    settingsChanges,
+    driverMetadata,
+  });
+  const remoteResult = yield* Effect.sync(() => remoteTargets.pollUnsafe());
+  const initialConfig =
+    remoteResult?._tag === "Success"
+      ? { ...config, remoteOpenTargets: remoteResult.value }
+      : config;
+  const updates = deps.withLateConfigDiscovery(
+    initialConfig,
+    liveUpdates,
+    deps.externalLauncher,
+    { resolveTargets: () => Fiber.join(remoteTargets) },
+    { resolve: () => Fiber.join(directResult) },
+  );
+  return Stream.concat(
+    rpcInitialItems([{ version: 1 as const, type: "snapshot" as const, config: initialConfig }]),
+    input.providerStatusDeltas === true
+      ? updates.pipe(withProviderStatusDeltas(initialConfig.providers))
+      : updates,
+  );
+});
+
+export function subscribeServerConfigStream<EConfig, RConfig>(
+  input: SubscribeServerConfigInput,
+  deps: SubscribeServerConfigDeps<EConfig, RConfig>,
+) {
+  return Stream.unwrap(buildServerConfigStream(input, deps));
 }
 
 export function subscribeServerLifecycleStream(

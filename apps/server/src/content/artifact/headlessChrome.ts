@@ -233,20 +233,36 @@ const configurePageSession = Effect.fnUntraced(function* (
   );
 });
 
-// CDP pipe uses fd 3 in, fd 4 out and NUL-delimited JSON.
-const launchBrowser = Effect.fnUntraced(function* (input: {
+interface PendingCdpReply {
+  readonly method: string;
+  readonly reply: Deferred.Deferred<unknown, BrowserFailure>;
+}
+
+interface BrowserTransport {
+  readonly post: (
+    method: string,
+    params: Record<string, unknown>,
+    sessionId?: string,
+  ) => Effect.Effect<void>;
+  readonly fulfillPage: (
+    sessionId: string,
+    requestId: string,
+    body: Uint8Array,
+  ) => Effect.Effect<void>;
+  readonly send: SendCdpCommand;
+  readonly failAll: (error: BrowserFailure) => Effect.Effect<void>;
+  readonly isDisconnected: () => boolean;
+}
+
+const spawnBrowserProcess = Effect.fnUntraced(function* (input: {
   readonly executable: string;
   readonly noSandbox: boolean;
   readonly profileDirectory: string;
+  readonly proxyPort: number;
+  readonly outgoing: Queue.Queue<Uint8Array>;
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const proxy = yield* closedNetworkProxy.pipe(
-    Effect.mapError(
-      (cause) => new HtmlRenderBrowserError({ reason: "the preview proxy could not start", cause }),
-    ),
-  );
-  const outgoing = yield* Queue.unbounded<Uint8Array>();
-  const child = yield* spawner
+  return yield* spawner
     .spawn(
       ChildProcess.make(
         input.executable,
@@ -262,7 +278,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
           "--disable-background-networking",
           "--dns-prefetch-disable",
           "--host-resolver-rules=MAP * ~NOTFOUND",
-          `--proxy-server=socks5://127.0.0.1:${proxy.port}`,
+          `--proxy-server=socks5://127.0.0.1:${input.proxyPort}`,
           // Loopback would otherwise skip the proxy.
           "--proxy-bypass-list=<-loopback>",
           // WebRTC would otherwise send UDP, which no proxy carries.
@@ -277,7 +293,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
           stderr: "pipe",
           forceKillAfter: "2 seconds",
           additionalFds: {
-            fd3: { type: "input", stream: Stream.fromQueue(outgoing) },
+            fd3: { type: "input", stream: Stream.fromQueue(input.outgoing) },
             fd4: { type: "output" },
           },
         },
@@ -296,24 +312,13 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
         ),
       ),
     );
+});
 
-  let stderrTail = "";
-  const stderrReader = yield* child.stderr.pipe(
-    Stream.decodeText(),
-    Stream.runForEach((text) =>
-      Effect.sync(() => {
-        stderrTail = (stderrTail + text).slice(-2_048);
-      }),
-    ),
-    Effect.ignore,
-    Effect.forkScoped,
-  );
-
-  const pending = new Map<
-    number,
-    { readonly method: string; readonly reply: Deferred.Deferred<unknown, BrowserFailure> }
-  >();
-  const pages = new Map<string, PageEvents>();
+const createBrowserTransport = (
+  outgoing: Queue.Queue<Uint8Array>,
+  pending: Map<number, PendingCdpReply>,
+  pages: Map<string, PageEvents>,
+): BrowserTransport => {
   let disconnected: BrowserFailure | undefined;
   let nextId = 0;
 
@@ -334,123 +339,6 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       body,
       textEncoder.encode('"}}\0'),
     ]).pipe(Effect.asVoid);
-
-  // Incoming messages share the session span; frame acknowledgements are frequent.
-  const receive = Effect.fnUntraced(function* (raw: string) {
-    const message = Option.getOrUndefined(decodeCdpMessage(raw));
-    if (message?.id !== undefined) {
-      const waiter = pending.get(message.id);
-      pending.delete(message.id);
-      if (!waiter) return yield* Effect.void;
-      return yield* message.error
-        ? Deferred.fail(
-            waiter.reply,
-            new HtmlRenderBrowserError({
-              reason: `${waiter.method} failed`,
-              cause: message.error.message,
-            }),
-          )
-        : Deferred.succeed(waiter.reply, message.result);
-    }
-    const sessionId = message?.sessionId;
-    const page = sessionId === undefined ? undefined : pages.get(sessionId);
-    if (sessionId === undefined || !page || !message?.method) return yield* Effect.void;
-    if (message.method === "Page.loadEventFired") {
-      return yield* page.loaded ? Deferred.succeed(page.loaded, undefined) : Effect.void;
-    }
-    if (message.method === "Fetch.requestPaused") {
-      const paused = Option.getOrUndefined(decodeRequestPaused(message.params));
-      if (!paused) return yield* Effect.void;
-      const body = page.body;
-      const url = paused.request.url.split("#", 1)[0]!;
-      if (
-        url === PAGE_URL &&
-        body !== undefined &&
-        paused.frameId === page.mainFrameId &&
-        paused.resourceType === "Document"
-      ) {
-        return yield* fulfillPage(sessionId, paused.requestId, body);
-      }
-      return yield* post(
-        "Fetch.failRequest",
-        { requestId: paused.requestId, errorReason: "AccessDenied" },
-        sessionId,
-      );
-    }
-    const consoleMessage = consoleMessageFromEvent(message.method, message.params);
-    if (!consoleMessage) return yield* Effect.void;
-    if (page.consoleMessages.length >= MAX_CONSOLE_MESSAGES) {
-      page.omittedConsoleMessages += 1;
-      return yield* Effect.void;
-    }
-    page.consoleMessages.push({
-      level: consoleMessage.level,
-      text: clipConsoleText(consoleMessage.text.replaceAll(PAGE_URL, PAGE_NAME)),
-    });
-    return yield* Effect.void;
-  });
-
-  // Startup aborts close the pipe; let stderr drain to recover the reason.
-  const disconnect = Effect.gen(function* () {
-    yield* Fiber.await(stderrReader).pipe(Effect.timeout("1 second"), Effect.ignore);
-    const exit = yield* child.exitCode.pipe(
-      Effect.map((code): { exitCode?: number; signal?: string; cause?: unknown } => ({
-        exitCode: code,
-      })),
-      Effect.catch((error) => {
-        const signal = EXIT_SIGNAL.exec(String(error.cause))?.[1];
-        return Effect.succeed(signal === undefined ? { cause: error } : { signal, cause: error });
-      }),
-      Effect.timeoutOption("1 second"),
-    );
-    const error = new HtmlRenderBrowserError({
-      reason: "the browser exited unexpectedly",
-      output: stderrTail,
-      ...Option.getOrElse(exit, () => ({})),
-    });
-    disconnected = error;
-    const waiters = [...pending.values()];
-    pending.clear();
-    yield* Effect.forEach(waiters, ({ reply }) => Deferred.fail(reply, error), { discard: true });
-    yield* Effect.forEach(
-      pages.values(),
-      (page) => (page.loaded ? Deferred.fail(page.loaded, error) : Effect.void),
-      { discard: true },
-    );
-  });
-
-  // Chunks may split messages; screenshot replies span many chunks.
-  let partial: Array<string> = [];
-  yield* child.getOutputFd(4).pipe(
-    Stream.decodeText(),
-    Stream.runForEach((text) => {
-      const complete: Array<string> = [];
-      let start = 0;
-      for (let end = text.indexOf("\0"); end !== -1; end = text.indexOf("\0", start)) {
-        partial.push(text.slice(start, end));
-        complete.push(partial.join(""));
-        partial = [];
-        start = end + 1;
-      }
-      if (start < text.length) partial.push(text.slice(start));
-      return Effect.forEach(complete, receive, { discard: true });
-    }),
-    Effect.ignore,
-    Effect.andThen(disconnect),
-    Effect.forkScoped,
-  );
-
-  // Signals can miss a confined browser (AppArmor in LXC), so ask it to quit first.
-  // Runs before the spawn's release, which still signals a browser that stays up.
-  yield* Effect.addFinalizer(() =>
-    disconnected
-      ? Effect.void
-      : post("Browser.close", {}).pipe(
-          Effect.andThen(child.exitCode),
-          Effect.timeout("2 seconds"),
-          Effect.ignore,
-        ),
-  );
 
   const send = Effect.fn("headlessChrome.send")(function* <A>(
     method: string,
@@ -477,113 +365,279 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     );
   });
 
-  // Chrome's default context can stall Fetch interception during navigation.
-  const { browserContextId } = yield* send(
-    "Target.createBrowserContext",
-    {},
-    Schema.Struct({ browserContextId: Schema.String }),
-  ).pipe(Effect.mapError((error) => new HtmlRenderBrowserError({ ...error, duringStartup: true })));
-
-  const openPage = Effect.fnUntraced(function* (width: number, appearance: ThemeAppearance) {
-    const { targetId } = yield* send(
-      "Target.createTarget",
-      { url: "about:blank", browserContextId },
-      Schema.Struct({ targetId: Schema.String }),
+  // Runs inside the CDP transport disconnect handler without spawning an extra span.
+  const failAll = Effect.fnUntraced(function* (error: BrowserFailure) {
+    disconnected = error;
+    const waiters = [...pending.values()];
+    pending.clear();
+    yield* Effect.forEach(waiters, ({ reply }) => Deferred.fail(reply, error), { discard: true });
+    yield* Effect.forEach(
+      pages.values(),
+      (page) => (page.loaded ? Deferred.fail(page.loaded, error) : Effect.void),
+      { discard: true },
     );
-    const { sessionId } = yield* send(
-      "Target.attachToTarget",
-      { targetId, flatten: true },
-      Schema.Struct({ sessionId: Schema.String }),
-    );
-    const events: PageEvents = {
-      // A page target's id is its main frame's id.
-      mainFrameId: targetId,
-      body: undefined,
-      loaded: undefined,
-      consoleMessages: [],
-      omittedConsoleMessages: 0,
-    };
-    pages.set(sessionId, events);
-    yield* configurePageSession(send, sessionId, width, appearance);
+  });
 
-    const load = Effect.fnUntraced(function* (body: Uint8Array, urlFragment: string) {
-      const loaded = yield* Deferred.make<void, BrowserFailure>();
-      events.body = body;
-      events.loaded = loaded;
-      const navigation = yield* send(
-        "Page.navigate",
-        { url: `${PAGE_URL}${urlFragment}` },
-        Navigation,
-        sessionId,
-      );
-      if (navigation.errorText) {
-        return yield* new HtmlRenderBrowserError({ reason: "the page could not be opened" });
+  return { post, fulfillPage, send, failAll, isDisconnected: () => disconnected !== undefined };
+};
+
+// Incoming messages share the session span; frame acknowledgements are frequent.
+const receiveCdpMessage = Effect.fnUntraced(function* (
+  transport: BrowserTransport,
+  pending: Map<number, PendingCdpReply>,
+  pages: Map<string, PageEvents>,
+  raw: string,
+) {
+  const message = Option.getOrUndefined(decodeCdpMessage(raw));
+  if (message?.id !== undefined) {
+    const waiter = pending.get(message.id);
+    pending.delete(message.id);
+    if (!waiter) return yield* Effect.void;
+    return yield* message.error
+      ? Deferred.fail(
+          waiter.reply,
+          new HtmlRenderBrowserError({
+            reason: `${waiter.method} failed`,
+            cause: message.error.message,
+          }),
+        )
+      : Deferred.succeed(waiter.reply, message.result);
+  }
+  const sessionId = message?.sessionId;
+  const page = sessionId === undefined ? undefined : pages.get(sessionId);
+  if (sessionId === undefined || !page || !message?.method) return yield* Effect.void;
+  if (message.method === "Page.loadEventFired") {
+    return yield* page.loaded ? Deferred.succeed(page.loaded, undefined) : Effect.void;
+  }
+  if (message.method === "Fetch.requestPaused") {
+    const paused = Option.getOrUndefined(decodeRequestPaused(message.params));
+    if (!paused) return yield* Effect.void;
+    const body = page.body;
+    const url = paused.request.url.split("#", 1)[0]!;
+    if (
+      url === PAGE_URL &&
+      body !== undefined &&
+      paused.frameId === page.mainFrameId &&
+      paused.resourceType === "Document"
+    ) {
+      return yield* transport.fulfillPage(sessionId, paused.requestId, body);
+    }
+    return yield* transport.post(
+      "Fetch.failRequest",
+      { requestId: paused.requestId, errorReason: "AccessDenied" },
+      sessionId,
+    );
+  }
+  const consoleMessage = consoleMessageFromEvent(message.method, message.params);
+  if (!consoleMessage) return yield* Effect.void;
+  if (page.consoleMessages.length >= MAX_CONSOLE_MESSAGES) {
+    page.omittedConsoleMessages += 1;
+    return yield* Effect.void;
+  }
+  page.consoleMessages.push({
+    level: consoleMessage.level,
+    text: clipConsoleText(consoleMessage.text.replaceAll(PAGE_URL, PAGE_NAME)),
+  });
+  return yield* Effect.void;
+});
+
+const attachBrowserReaders = Effect.fnUntraced(function* (
+  child: ChildProcessSpawner.ChildProcessHandle,
+  transport: BrowserTransport,
+  pending: Map<number, PendingCdpReply>,
+  pages: Map<string, PageEvents>,
+) {
+  let stderrTail = "";
+  const stderrReader = yield* child.stderr.pipe(
+    Stream.decodeText(),
+    Stream.runForEach((text) =>
+      Effect.sync(() => {
+        stderrTail = (stderrTail + text).slice(-2_048);
+      }),
+    ),
+    Effect.ignore,
+    Effect.forkScoped,
+  );
+  // Startup aborts close the pipe; let stderr drain to recover the reason.
+  const disconnect = Effect.gen(function* () {
+    yield* Fiber.await(stderrReader).pipe(Effect.timeout("1 second"), Effect.ignore);
+    const exit = yield* child.exitCode.pipe(
+      Effect.map((code): { exitCode?: number; signal?: string; cause?: unknown } => ({
+        exitCode: code,
+      })),
+      Effect.catch((error) => {
+        const signal = EXIT_SIGNAL.exec(String(error.cause))?.[1];
+        return Effect.succeed(signal === undefined ? { cause: error } : { signal, cause: error });
+      }),
+      Effect.timeoutOption("1 second"),
+    );
+    yield* transport.failAll(
+      new HtmlRenderBrowserError({
+        reason: "the browser exited unexpectedly",
+        output: stderrTail,
+        ...Option.getOrElse(exit, () => ({})),
+      }),
+    );
+  });
+  // Chunks may split messages; screenshot replies span many chunks.
+  let partial: Array<string> = [];
+  yield* child.getOutputFd(4).pipe(
+    Stream.decodeText(),
+    Stream.runForEach((text) => {
+      const complete: Array<string> = [];
+      let start = 0;
+      for (let end = text.indexOf("\0"); end !== -1; end = text.indexOf("\0", start)) {
+        partial.push(text.slice(start, end));
+        complete.push(partial.join(""));
+        partial = [];
+        start = end + 1;
       }
-      yield* Deferred.await(loaded);
-      yield* send(
-        "Runtime.evaluate",
-        { expression: SETTLE_EXPRESSION, awaitPromise: true },
-        Ignored,
-        sessionId,
-      );
-      const measured = yield* send(
-        "Runtime.evaluate",
-        { expression: MEASURE_EXPRESSION, returnByValue: true },
-        Measured,
-        sessionId,
-      );
-      return Math.max(0, Math.ceil(measured.result.value));
-    });
+      if (start < text.length) partial.push(text.slice(start));
+      return Effect.forEach(complete, (raw) => receiveCdpMessage(transport, pending, pages, raw), {
+        discard: true,
+      });
+    }),
+    Effect.ignore,
+    Effect.andThen(disconnect),
+    Effect.forkScoped,
+  );
+});
 
-    const screenshot = (height: number) =>
-      send(
-        "Page.captureScreenshot",
-        {
-          format: "png",
-          captureBeyondViewport: true,
-          clip: { x: 0, y: 0, width, height, scale: 1 },
-        },
-        Schema.Struct({ data: Schema.String }),
-        sessionId,
-      ).pipe(Effect.map(({ data }) => data));
-
-    const consoleMessages = (): ReadonlyArray<ConsoleMessage> =>
-      events.omittedConsoleMessages === 0
-        ? [...events.consoleMessages]
-        : [
-            ...events.consoleMessages,
-            {
-              level: "warning",
-              text: `${events.omittedConsoleMessages} more console messages were omitted.`,
-            },
-          ];
-
-    const close = send("Target.closeTarget", { targetId }, Ignored).pipe(
-      Effect.ensuring(Effect.sync(() => pages.delete(sessionId))),
-      Effect.ignore,
+const openBrowserPage = Effect.fnUntraced(function* (
+  send: SendCdpCommand,
+  browserContextId: string,
+  pages: Map<string, PageEvents>,
+  width: number,
+  appearance: ThemeAppearance,
+) {
+  const { targetId } = yield* send(
+    "Target.createTarget",
+    { url: "about:blank", browserContextId },
+    Schema.Struct({ targetId: Schema.String }),
+  );
+  const { sessionId } = yield* send(
+    "Target.attachToTarget",
+    { targetId, flatten: true },
+    Schema.Struct({ sessionId: Schema.String }),
+  );
+  const events: PageEvents = {
+    // A page target's id is its main frame's id.
+    mainFrameId: targetId,
+    body: undefined,
+    loaded: undefined,
+    consoleMessages: [],
+    omittedConsoleMessages: 0,
+  };
+  pages.set(sessionId, events);
+  yield* configurePageSession(send, sessionId, width, appearance);
+  const load = Effect.fnUntraced(function* (body: Uint8Array, urlFragment: string) {
+    const loaded = yield* Deferred.make<void, BrowserFailure>();
+    events.body = body;
+    events.loaded = loaded;
+    const navigation = yield* send(
+      "Page.navigate",
+      { url: `${PAGE_URL}${urlFragment}` },
+      Navigation,
+      sessionId,
     );
-
-    const printPdf = send(
-      "Page.printToPDF",
+    if (navigation.errorText) {
+      return yield* new HtmlRenderBrowserError({ reason: "the page could not be opened" });
+    }
+    yield* Deferred.await(loaded);
+    yield* send(
+      "Runtime.evaluate",
+      { expression: SETTLE_EXPRESSION, awaitPromise: true },
+      Ignored,
+      sessionId,
+    );
+    const measured = yield* send(
+      "Runtime.evaluate",
+      { expression: MEASURE_EXPRESSION, returnByValue: true },
+      Measured,
+      sessionId,
+    );
+    return Math.max(0, Math.ceil(measured.result.value));
+  });
+  const screenshot = (height: number) =>
+    send(
+      "Page.captureScreenshot",
       {
-        printBackground: true,
-        displayHeaderFooter: false,
-        preferCSSPageSize: true,
+        format: "png",
+        captureBeyondViewport: true,
+        clip: { x: 0, y: 0, width, height, scale: 1 },
       },
       Schema.Struct({ data: Schema.String }),
       sessionId,
-    ).pipe(
-      Effect.flatMap(({ data }) => {
-        const bytes = Buffer.from(data, "base64");
-        return bytes.subarray(0, 5).equals(Buffer.from("%PDF-"))
-          ? Effect.succeed(bytes)
-          : Effect.fail(new HtmlRenderBrowserError({ reason: "the browser did not return a PDF" }));
-      }),
-    );
-    return { load, screenshot, printPdf, consoleMessages, close };
-  });
+    ).pipe(Effect.map(({ data }) => data));
+  const consoleMessages = (): ReadonlyArray<ConsoleMessage> =>
+    events.omittedConsoleMessages === 0
+      ? [...events.consoleMessages]
+      : [
+          ...events.consoleMessages,
+          {
+            level: "warning",
+            text: `${events.omittedConsoleMessages} more console messages were omitted.`,
+          },
+        ];
+  const close = send("Target.closeTarget", { targetId }, Ignored).pipe(
+    Effect.ensuring(Effect.sync(() => pages.delete(sessionId))),
+    Effect.ignore,
+  );
+  const printPdf = send(
+    "Page.printToPDF",
+    { printBackground: true, displayHeaderFooter: false, preferCSSPageSize: true },
+    Schema.Struct({ data: Schema.String }),
+    sessionId,
+  ).pipe(
+    Effect.flatMap(({ data }) => {
+      const bytes = Buffer.from(data, "base64");
+      return bytes.subarray(0, 5).equals(Buffer.from("%PDF-"))
+        ? Effect.succeed(bytes)
+        : Effect.fail(new HtmlRenderBrowserError({ reason: "the browser did not return a PDF" }));
+    }),
+  );
+  return { load, screenshot, printPdf, consoleMessages, close };
+});
 
-  return { openPage };
+// CDP pipe uses fd 3 in, fd 4 out and NUL-delimited JSON.
+const launchBrowser = Effect.fnUntraced(function* (input: {
+  readonly executable: string;
+  readonly noSandbox: boolean;
+  readonly profileDirectory: string;
+}) {
+  const proxy = yield* closedNetworkProxy.pipe(
+    Effect.mapError(
+      (cause) => new HtmlRenderBrowserError({ reason: "the preview proxy could not start", cause }),
+    ),
+  );
+  const outgoing = yield* Queue.unbounded<Uint8Array>();
+  const child = yield* spawnBrowserProcess({ ...input, proxyPort: proxy.port, outgoing });
+  const pending = new Map<number, PendingCdpReply>();
+  const pages = new Map<string, PageEvents>();
+  const transport = createBrowserTransport(outgoing, pending, pages);
+  yield* attachBrowserReaders(child, transport, pending, pages);
+
+  // Signals can miss a confined browser (AppArmor in LXC), so ask it to quit first.
+  // Runs before the spawn's release, which still signals a browser that stays up.
+  yield* Effect.addFinalizer(() =>
+    transport.isDisconnected()
+      ? Effect.void
+      : transport
+          .post("Browser.close", {})
+          .pipe(Effect.andThen(child.exitCode), Effect.timeout("2 seconds"), Effect.ignore),
+  );
+
+  // Chrome's default context can stall Fetch interception during navigation.
+  const { browserContextId } = yield* transport
+    .send("Target.createBrowserContext", {}, Schema.Struct({ browserContextId: Schema.String }))
+    .pipe(
+      Effect.mapError((error) => new HtmlRenderBrowserError({ ...error, duringStartup: true })),
+    );
+
+  return {
+    openPage: (width: number, appearance: ThemeAppearance) =>
+      openBrowserPage(transport.send, browserContextId, pages, width, appearance),
+  };
 });
 
 const scratchDirectory = Effect.gen(function* () {

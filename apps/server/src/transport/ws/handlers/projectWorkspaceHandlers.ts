@@ -277,6 +277,219 @@ function projectFileFailureContext(
   }
 }
 
+type ProjectWorkspaceHandlers = RpcGroup.HandlersFrom<
+  RpcGroup.Rpcs<typeof ServerProjectWorkspaceRpcGroup>
+>;
+
+const projectCloneHandlersFor = (deps: {
+  readonly projectCloneTracker: ProjectCloneTracker.ProjectCloneTracker["Service"];
+  readonly projectService: ProjectService.ProjectService["Service"];
+  readonly repositoryIdentityResolver: RepositoryIdentityResolver.RepositoryIdentityResolver["Service"];
+  readonly projectEnrichment: ProjectEnrichmentService.ProjectEnrichmentService["Service"];
+  readonly refreshGitStatus: (cwd: string) => Effect.Effect<void>;
+}) =>
+  ({
+    [WS_METHODS.projectCloneStart]: (input) =>
+      deps.projectCloneTracker.start(input, {
+        createProject: (project) =>
+          deps.projectService
+            .create({
+              commandId: CommandId.make(`project-clone-create:${project.projectId}`),
+              projectId: project.projectId,
+              title: project.title,
+              workspaceRoot: project.workspaceRoot,
+              createWorkspaceRootIfMissing: true,
+            })
+            .pipe(
+              Effect.asVoid,
+              Effect.mapError((cause) =>
+                cause._tag === "ProjectConflictError"
+                  ? cause
+                  : new OrchestrationDispatchCommandError({
+                      message: "Failed to create clone project.",
+                      cause,
+                    }),
+              ),
+            ),
+        onCloned: (project) =>
+          deps.repositoryIdentityResolver.resolve(project.workspaceRoot, { refresh: true }).pipe(
+            Effect.andThen(
+              deps.projectService.update({
+                commandId: CommandId.make(`project-clone-done:${project.projectId}`),
+                projectId: project.projectId,
+              }),
+            ),
+            Effect.andThen(deps.refreshGitStatus(project.workspaceRoot)),
+            // The folder was empty when the project was created, so the cached
+            // enrichment says "no repository" and clients cannot group it yet.
+            Effect.andThen(deps.projectEnrichment.invalidate([project.workspaceRoot])),
+            Effect.andThen(deps.projectEnrichment.request(project.workspaceRoot)),
+            Effect.ignoreCause({ log: true }),
+          ),
+      }),
+    [WS_METHODS.projectCloneCancel]: (input) =>
+      deps.projectCloneTracker.cancel(input.projectId).pipe(Effect.map((applied) => ({ applied }))),
+    [WS_METHODS.projectCloneRetry]: (input) =>
+      deps.projectCloneTracker.retry(input.projectId).pipe(Effect.map((applied) => ({ applied }))),
+    [WS_METHODS.subscribeProjectClones]: () => deps.projectCloneTracker.stream,
+  }) satisfies Pick<
+    ProjectWorkspaceHandlers,
+    | typeof WS_METHODS.projectCloneStart
+    | typeof WS_METHODS.projectCloneCancel
+    | typeof WS_METHODS.projectCloneRetry
+    | typeof WS_METHODS.subscribeProjectClones
+  >;
+
+const workspaceEntryHandlersFor = (
+  workspaceEntries: WorkspaceEntries.WorkspaceEntries["Service"],
+) =>
+  ({
+    [WS_METHODS.projectsSearchEntries]: (input) =>
+      workspaceEntries.search(input).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProjectSearchEntriesError({
+              cwd: input.cwd,
+              queryLength: input.query.length,
+              limit: input.limit,
+              ...projectEntriesFailureContext(cause),
+              cause,
+            }),
+        ),
+      ),
+    [WS_METHODS.projectsSearchContents]: (input) =>
+      workspaceEntries.searchContents(input).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProjectSearchContentsError({
+              cwd: input.cwd,
+              queryLength: input.query.length,
+              limit: input.limit,
+              ...projectEntriesFailureContext(cause),
+              cause,
+            }),
+        ),
+      ),
+    [WS_METHODS.projectsListEntries]: (input) =>
+      workspaceEntries.list(input).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProjectListEntriesError({
+              ...input,
+              ...projectEntriesFailureContext(cause),
+              cause,
+            }),
+        ),
+      ),
+    [WS_METHODS.projectsListIgnoredFiles]: (input) =>
+      workspaceEntries.listIgnoredFiles(input).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProjectListEntriesError({
+              ...input,
+              ...projectEntriesFailureContext(cause),
+              cause,
+            }),
+        ),
+      ),
+    [WS_METHODS.filesystemBrowse]: (input) =>
+      workspaceEntries.browse(input).pipe(
+        Effect.mapError(
+          (cause) =>
+            new FilesystemBrowseError({
+              ...input,
+              ...filesystemBrowseFailureContext(cause),
+              cause,
+            }),
+        ),
+      ),
+  }) satisfies Pick<
+    ProjectWorkspaceHandlers,
+    | typeof WS_METHODS.projectsSearchEntries
+    | typeof WS_METHODS.projectsSearchContents
+    | typeof WS_METHODS.projectsListEntries
+    | typeof WS_METHODS.projectsListIgnoredFiles
+    | typeof WS_METHODS.filesystemBrowse
+  >;
+
+const makeCreateAssetUrlHandler = (deps: {
+  readonly projectStore: ProjectStore.ProjectStoreV2["Service"];
+  readonly projectCloneTracker: ProjectCloneTracker.ProjectCloneTracker["Service"];
+  readonly threadManagement: ThreadManagementService.ThreadManagementService["Service"];
+  readonly projectService: ProjectService.ProjectService["Service"];
+}): ProjectWorkspaceHandlers[typeof WS_METHODS.assetsCreateUrl] =>
+  /* Request instrumentation already owns the span; keep this helper in that context. */
+  Effect.fnUntraced(function* (input) {
+    const path = yield* Path.Path;
+    if (
+      input.resource._tag === "attachment" ||
+      input.resource._tag === "native-app-icon" ||
+      input.resource._tag === "environment-theme-background" ||
+      input.resource._tag === "tool-output-image" ||
+      input.resource._tag === SOURCE_CONTROL_MEDIA_ASSET ||
+      // A network path is served only from the thread's project, looked up below.
+      (input.resource._tag === "media-file" &&
+        path.isAbsolute(input.resource.path) &&
+        !isNetworkPath(input.resource.path))
+    ) {
+      return yield* issueAssetUrl({ resource: input.resource });
+    }
+    if (input.resource._tag === "draft-workspace-file") {
+      return yield* issueAssetUrl({
+        resource: input.resource,
+        workspaceRoot: input.resource.cwd,
+      });
+    }
+    if (input.resource._tag === "project-favicon") {
+      const project = yield* deps.projectStore.findActiveByWorkspaceRoot(input.resource.cwd).pipe(
+        Effect.mapError(
+          (cause) =>
+            new AssetWorkspaceContextResolutionError({
+              resource: input.resource,
+              cause,
+            }),
+        ),
+      );
+      if (Option.isNone(project)) {
+        return yield* new AssetWorkspaceContextNotFoundError({ resource: input.resource });
+      }
+      // Clone projects precede their files; clients retry asset URLs after clone completion.
+      const clone = yield* deps.projectCloneTracker.get(project.value.projectId);
+      return yield* issueAssetUrl({
+        resource: input.resource,
+        ...(project.value.faviconPath ? { projectFaviconPath: project.value.faviconPath } : {}),
+        ...(clone !== null && clone.destinationPath === project.value.workspaceRoot
+          ? { projectCheckout: clone.phase === "done" ? "cloned" : "pending" }
+          : {}),
+      });
+    }
+    const thread = yield* deps.threadManagement.getThreadRecords(input.resource.threadId, []).pipe(
+      Effect.mapError(
+        (cause) =>
+          new AssetWorkspaceContextResolutionError({
+            resource: input.resource,
+            cause,
+          }),
+      ),
+    );
+    const project = yield* deps.projectService.getById(thread.thread.projectId).pipe(
+      Effect.mapError(
+        (cause) =>
+          new AssetWorkspaceContextResolutionError({
+            resource: input.resource,
+            cause,
+          }),
+      ),
+    );
+    if (Option.isNone(project)) {
+      return yield* new AssetWorkspaceContextNotFoundError({ resource: input.resource });
+    }
+    return yield* issueAssetUrl({
+      resource: input.resource,
+      workspaceRoot: thread.thread.worktreePath ?? project.value.workspaceRoot,
+    });
+  });
+
 export const makeProjectWorkspaceHandlers = Effect.fn("ws.handlers.projectWorkspace")(
   function* (deps: {
     readonly currentSession: EnvironmentAuth.AuthenticatedSession;
@@ -302,44 +515,13 @@ export const makeProjectWorkspaceHandlers = Effect.fn("ws.handlers.projectWorksp
 
     const handlers = {
       ...(yield* fileHandlers(deps.currentSession, workspaceFileSystem)),
-      [WS_METHODS.projectCloneStart]: (input) =>
-        projectCloneTracker.start(input, {
-          createProject: (project) =>
-            projectService
-              .create({
-                commandId: CommandId.make(`project-clone-create:${project.projectId}`),
-                projectId: project.projectId,
-                title: project.title,
-                workspaceRoot: project.workspaceRoot,
-                createWorkspaceRootIfMissing: true,
-              })
-              .pipe(
-                Effect.asVoid,
-                Effect.mapError((cause) =>
-                  cause._tag === "ProjectConflictError"
-                    ? cause
-                    : new OrchestrationDispatchCommandError({
-                        message: "Failed to create clone project.",
-                        cause,
-                      }),
-                ),
-              ),
-          onCloned: (project) =>
-            repositoryIdentityResolver.resolve(project.workspaceRoot, { refresh: true }).pipe(
-              Effect.andThen(
-                projectService.update({
-                  commandId: CommandId.make(`project-clone-done:${project.projectId}`),
-                  projectId: project.projectId,
-                }),
-              ),
-              Effect.andThen(deps.refreshGitStatus(project.workspaceRoot)),
-              // The folder was empty when the project was created, so the cached
-              // enrichment says "no repository" and clients cannot group it yet.
-              Effect.andThen(projectEnrichment.invalidate([project.workspaceRoot])),
-              Effect.andThen(projectEnrichment.request(project.workspaceRoot)),
-              Effect.ignoreCause({ log: true }),
-            ),
-        }),
+      ...projectCloneHandlersFor({
+        projectCloneTracker,
+        projectService,
+        repositoryIdentityResolver,
+        projectEnrichment,
+        refreshGitStatus: deps.refreshGitStatus,
+      }),
       [WS_METHODS.projectsEnsureScratch]: () =>
         managedFolders.ensureScratchProject.pipe(
           Effect.mapError(
@@ -354,59 +536,7 @@ export const makeProjectWorkspaceHandlers = Effect.fn("ws.handlers.projectWorksp
               (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
             ),
           ),
-      [WS_METHODS.projectCloneCancel]: (input) =>
-        projectCloneTracker.cancel(input.projectId).pipe(Effect.map((applied) => ({ applied }))),
-      [WS_METHODS.projectCloneRetry]: (input) =>
-        projectCloneTracker.retry(input.projectId).pipe(Effect.map((applied) => ({ applied }))),
-      [WS_METHODS.subscribeProjectClones]: () => projectCloneTracker.stream,
-      [WS_METHODS.projectsSearchEntries]: (input) =>
-        workspaceEntries.search(input).pipe(
-          Effect.mapError(
-            (cause) =>
-              new ProjectSearchEntriesError({
-                cwd: input.cwd,
-                queryLength: input.query.length,
-                limit: input.limit,
-                ...projectEntriesFailureContext(cause),
-                cause,
-              }),
-          ),
-        ),
-      [WS_METHODS.projectsSearchContents]: (input) =>
-        workspaceEntries.searchContents(input).pipe(
-          Effect.mapError(
-            (cause) =>
-              new ProjectSearchContentsError({
-                cwd: input.cwd,
-                queryLength: input.query.length,
-                limit: input.limit,
-                ...projectEntriesFailureContext(cause),
-                cause,
-              }),
-          ),
-        ),
-      [WS_METHODS.projectsListEntries]: (input) =>
-        workspaceEntries.list(input).pipe(
-          Effect.mapError(
-            (cause) =>
-              new ProjectListEntriesError({
-                ...input,
-                ...projectEntriesFailureContext(cause),
-                cause,
-              }),
-          ),
-        ),
-      [WS_METHODS.projectsListIgnoredFiles]: (input) =>
-        workspaceEntries.listIgnoredFiles(input).pipe(
-          Effect.mapError(
-            (cause) =>
-              new ProjectListEntriesError({
-                ...input,
-                ...projectEntriesFailureContext(cause),
-                cause,
-              }),
-          ),
-        ),
+      ...workspaceEntryHandlersFor(workspaceEntries),
       [WS_METHODS.projectsMutate]: (mutation) =>
         startup.enqueueCommand(mutateProject(mutation)).pipe(
           Effect.mapError(
@@ -423,17 +553,6 @@ export const makeProjectWorkspaceHandlers = Effect.fn("ws.handlers.projectWorksp
         ),
       [WS_METHODS.shellOpenInEditor]: (input) => externalLauncher.launchEditor(input),
       [WS_METHODS.filesystemGetMetadata]: (input) => workspaceFileSystem.getMetadata(input),
-      [WS_METHODS.filesystemBrowse]: (input) =>
-        workspaceEntries.browse(input).pipe(
-          Effect.mapError(
-            (cause) =>
-              new FilesystemBrowseError({
-                ...input,
-                ...filesystemBrowseFailureContext(cause),
-                cause,
-              }),
-          ),
-        ),
       [WS_METHODS.workspaceListFolders]: (input) => workspaceFolders.list(input),
       [WS_METHODS.workspaceScanFolders]: (input) => workspaceFolders.scan(input),
       [WS_METHODS.workspaceTaskFolder]: (input) =>
@@ -441,87 +560,15 @@ export const makeProjectWorkspaceHandlers = Effect.fn("ws.handlers.projectWorksp
       [WS_METHODS.workspaceAddTaskFolderRepository]: (input) => taskFolders.addRepository(input),
       [WS_METHODS.attachmentsCreateUploadUrl]: (input) => issueAttachmentUploadUrl(input),
       [WS_METHODS.attachmentsDelete]: (input) => deletePendingAttachment(input.attachmentId),
-      [WS_METHODS.assetsCreateUrl]:
-        /* Request instrumentation already owns the span; keep this helper in that context. */
-        Effect.fnUntraced(function* (input) {
-          const path = yield* Path.Path;
-          if (
-            input.resource._tag === "attachment" ||
-            input.resource._tag === "native-app-icon" ||
-            input.resource._tag === "environment-theme-background" ||
-            input.resource._tag === "tool-output-image" ||
-            input.resource._tag === SOURCE_CONTROL_MEDIA_ASSET ||
-            // A network path is served only from the thread's project, looked up below.
-            (input.resource._tag === "media-file" &&
-              path.isAbsolute(input.resource.path) &&
-              !isNetworkPath(input.resource.path))
-          ) {
-            return yield* issueAssetUrl({ resource: input.resource });
-          }
-          if (input.resource._tag === "draft-workspace-file") {
-            return yield* issueAssetUrl({
-              resource: input.resource,
-              workspaceRoot: input.resource.cwd,
-            });
-          }
-          if (input.resource._tag === "project-favicon") {
-            const project = yield* projectStore.findActiveByWorkspaceRoot(input.resource.cwd).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new AssetWorkspaceContextResolutionError({
-                    resource: input.resource,
-                    cause,
-                  }),
-              ),
-            );
-            if (Option.isNone(project)) {
-              return yield* new AssetWorkspaceContextNotFoundError({
-                resource: input.resource,
-              });
-            }
-            // Clone projects precede their files; clients retry asset URLs after clone completion.
-            const clone = yield* projectCloneTracker.get(project.value.projectId);
-            return yield* issueAssetUrl({
-              resource: input.resource,
-              ...(project.value.faviconPath
-                ? { projectFaviconPath: project.value.faviconPath }
-                : {}),
-              ...(clone !== null && clone.destinationPath === project.value.workspaceRoot
-                ? { projectCheckout: clone.phase === "done" ? "cloned" : "pending" }
-                : {}),
-            });
-          }
-          const thread = yield* threadManagement.getThreadRecords(input.resource.threadId, []).pipe(
-            Effect.mapError(
-              (cause) =>
-                new AssetWorkspaceContextResolutionError({
-                  resource: input.resource,
-                  cause,
-                }),
-            ),
-          );
-          const project = yield* projectService.getById(thread.thread.projectId).pipe(
-            Effect.mapError(
-              (cause) =>
-                new AssetWorkspaceContextResolutionError({
-                  resource: input.resource,
-                  cause,
-                }),
-            ),
-          );
-          if (Option.isNone(project)) {
-            return yield* new AssetWorkspaceContextNotFoundError({
-              resource: input.resource,
-            });
-          }
-          return yield* issueAssetUrl({
-            resource: input.resource,
-            workspaceRoot: thread.thread.worktreePath ?? project.value.workspaceRoot,
-          });
-        }),
+      [WS_METHODS.assetsCreateUrl]: makeCreateAssetUrlHandler({
+        projectStore,
+        projectCloneTracker,
+        threadManagement,
+        projectService,
+      }),
       [WS_METHODS.assetsPersistChatAttachments]: (input) =>
         persistChatAttachments(input).pipe(Effect.map((attachments) => ({ attachments }))),
-    } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerProjectWorkspaceRpcGroup>>;
+    } satisfies ProjectWorkspaceHandlers;
 
     return handlers;
   },

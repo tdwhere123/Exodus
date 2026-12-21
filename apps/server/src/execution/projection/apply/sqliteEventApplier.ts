@@ -147,6 +147,149 @@ const isSubagentThread = Effect.fn("ProjectionStore.isSubagentThread")(function*
   return rows.length > 0;
 });
 
+const upsertTurnItemRow = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  item: ExecutionTurnItem,
+) {
+  const payloadJson = yield* encodeTurnItemPayload(item);
+  yield* sql`
+    INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json, inline_work_output)
+    VALUES (
+      ${item.id}, ${item.threadId}, ${payloadJson},
+      ${item.type === "dynamic_tool" && isInlineWorkOutput(payloadJson) ? 1 : 0}
+    )
+    ON CONFLICT(turn_item_id) DO UPDATE SET
+      thread_id = excluded.thread_id,
+      payload_json = excluded.payload_json,
+      inline_work_output = excluded.inline_work_output
+  `;
+});
+
+const upsertCheckpointScopeRow = Effect.fn("WorkspaceCheckpoints.writeScope")(function* (
+  sql: SqlClient.SqlClient,
+  scope: ExecutionCheckpointScope,
+) {
+  const payload = yield* encodeCheckpointScopePayload(scope);
+  yield* sql`
+    INSERT INTO exodus_checkpoint_scopes (scope_id, payload_json) VALUES (${scope.id}, ${payload})
+    ON CONFLICT(scope_id) DO UPDATE SET payload_json = excluded.payload_json
+  `;
+});
+
+const upsertCheckpointRow = Effect.fn("WorkspaceCheckpoints.writeCheckpoint")(function* (
+  sql: SqlClient.SqlClient,
+  checkpoint: ExecutionCheckpoint,
+) {
+  const payload = yield* encodeCheckpointPayload(checkpoint);
+  yield* sql`
+    INSERT INTO exodus_checkpoints (checkpoint_id, payload_json) VALUES (${checkpoint.id}, ${payload})
+    ON CONFLICT(checkpoint_id) DO UPDATE SET payload_json = excluded.payload_json
+  `;
+});
+
+const upsertRuntimeEvidence = Effect.fn("HandoffEvidence.upsertRuntimeEvidence")(function* (
+  sql: SqlClient.SqlClient,
+  evidence: ExecutionContextHandoff | ExecutionContextTransfer,
+) {
+  const transfer = "sourceThreadId" in evidence;
+  const payloadJson = yield* transfer
+    ? encodeContextTransferPayload(evidence)
+    : encodeContextHandoffPayload(evidence);
+  const payload = parseEncodedPayload(payloadJson);
+  yield* sql`
+    INSERT INTO exodus_handoff_evidence (
+      context_handoff_id, thread_id, context_transfer_id, source_thread_id, target_thread_id,
+      type, target_run_id, status, updated_at, payload_json
+    ) VALUES (
+      ${transfer ? null : evidence.id}, ${transfer ? null : evidence.threadId},
+      ${transfer ? evidence.id : null}, ${transfer ? evidence.sourceThreadId : null},
+      ${transfer ? evidence.targetThreadId : null}, ${transfer ? evidence.type : null},
+      ${evidence.targetRunId}, ${evidence.status}, ${stringField(payload, "updatedAt")}, ${payloadJson}
+    )
+    ON CONFLICT(${sql(transfer ? "context_transfer_id" : "context_handoff_id")})
+    DO UPDATE SET
+      thread_id = excluded.thread_id,
+      source_thread_id = excluded.source_thread_id,
+      target_thread_id = excluded.target_thread_id,
+      target_run_id = excluded.target_run_id,
+      type = excluded.type,
+      status = excluded.status,
+      updated_at = excluded.updated_at,
+      payload_json = excluded.payload_json
+  `;
+});
+
+const dispatchSqliteEvent = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  writeExecutionEvent: ReturnType<typeof makeSqliteRunWriter>["writeExecutionEvent"],
+  event: ExecutionDomainEvent,
+  batch: ProviderBatchProjection | undefined,
+) {
+  switch (event.type) {
+    case "thread.created":
+    case "thread.archived":
+    case "thread.unarchived":
+    case "thread.deleted":
+    case "thread.settled":
+    case "thread.unsettled":
+    case "thread.snoozed":
+    case "thread.unsnoozed":
+    case "thread.auto-settle-set":
+    case "thread.pinned":
+    case "thread.unpinned":
+    case "thread.pin-reordered":
+    case "thread.active-reordered":
+    case "thread.tags-updated":
+    case "thread.visited":
+    case "thread.marked-unread":
+    case "thread.metadata-updated":
+    case "thread.pull-request-synced":
+    case "thread.issue-synced":
+    case "thread.runtime-mode-updated":
+    case "thread.interaction-mode-updated":
+    case "thread.model-selection-updated":
+    case "thread.provider-switched":
+      return yield* upsertThreadRow(sql, event.payload);
+    case "run.created":
+    case "run.updated":
+      return yield* records.upsertRun(sql, event);
+    case "run.background-work-cancelled":
+      return yield* records.cancelRunBackgroundWork(sql, event);
+    case "run.output-submitted":
+      return yield* records.submitRunOutput(sql, event);
+    case "run-attempt.created":
+    case "run-attempt.updated":
+    case "node.updated":
+    case "subagent.updated":
+    case "provider-session.attached":
+    case "provider-session.updated":
+    case "provider-session.detached":
+    case "provider-thread.updated":
+    case "provider-turn.updated":
+      return yield* writeExecutionEvent(event, batch?.nodeReads);
+    case "runtime-request.updated":
+      return yield* records.upsertRuntimeRequest(sql, event);
+    case "message.updated":
+      return yield* records.upsertMessageRow(
+        sql,
+        event.payload,
+        isSubagentThread(sql, event.threadId),
+      );
+    case "turn-item.updated":
+      return yield* upsertTurnItemRow(sql, event.payload);
+    case "checkpoint-scope.created":
+      return yield* upsertCheckpointScopeRow(sql, event.payload);
+    case "checkpoint.captured":
+      return yield* upsertCheckpointRow(sql, event.payload);
+    case "checkpoint.rollback-requested":
+      return;
+    case "context-handoff.updated":
+    case "context-transfer.created":
+    case "context-transfer.updated":
+      return yield* upsertRuntimeEvidence(sql, event.payload);
+  }
+});
+
 export function makeSqliteEventApplier(deps: {
   readonly sql: SqlClient.SqlClient;
   readonly getThread: (
@@ -156,72 +299,6 @@ export function makeSqliteEventApplier(deps: {
 }) {
   const { sql, getThread, invalidateThread } = deps;
   const { writeExecutionEvent } = makeSqliteRunWriter(sql);
-
-  const upsertTurnItemRow = Effect.fnUntraced(function* (item: ExecutionTurnItem) {
-    const payloadJson = yield* encodeTurnItemPayload(item);
-    yield* sql`
-      INSERT INTO exodus_timeline_items (turn_item_id, thread_id, payload_json, inline_work_output)
-      VALUES (
-        ${item.id}, ${item.threadId}, ${payloadJson},
-        ${item.type === "dynamic_tool" && isInlineWorkOutput(payloadJson) ? 1 : 0}
-      )
-      ON CONFLICT(turn_item_id) DO UPDATE SET
-        thread_id = excluded.thread_id,
-        payload_json = excluded.payload_json,
-        inline_work_output = excluded.inline_work_output
-    `;
-  });
-
-  const upsertCheckpointScopeRow = Effect.fn("WorkspaceCheckpoints.writeScope")(function* (
-    scope: ExecutionCheckpointScope,
-  ) {
-    const payload = yield* encodeCheckpointScopePayload(scope);
-    yield* sql`
-      INSERT INTO exodus_checkpoint_scopes (scope_id, payload_json) VALUES (${scope.id}, ${payload})
-      ON CONFLICT(scope_id) DO UPDATE SET payload_json = excluded.payload_json
-    `;
-  });
-
-  const upsertCheckpointRow = Effect.fn("WorkspaceCheckpoints.writeCheckpoint")(function* (
-    checkpoint: ExecutionCheckpoint,
-  ) {
-    const payload = yield* encodeCheckpointPayload(checkpoint);
-    yield* sql`
-      INSERT INTO exodus_checkpoints (checkpoint_id, payload_json) VALUES (${checkpoint.id}, ${payload})
-      ON CONFLICT(checkpoint_id) DO UPDATE SET payload_json = excluded.payload_json
-    `;
-  });
-
-  const upsertRuntimeEvidence = Effect.fn("HandoffEvidence.upsertRuntimeEvidence")(function* (
-    evidence: ExecutionContextHandoff | ExecutionContextTransfer,
-  ) {
-    const transfer = "sourceThreadId" in evidence;
-    const payloadJson = yield* transfer
-      ? encodeContextTransferPayload(evidence)
-      : encodeContextHandoffPayload(evidence);
-    const payload = parseEncodedPayload(payloadJson);
-    yield* sql`
-      INSERT INTO exodus_handoff_evidence (
-        context_handoff_id, thread_id, context_transfer_id, source_thread_id, target_thread_id,
-        type, target_run_id, status, updated_at, payload_json
-      ) VALUES (
-        ${transfer ? null : evidence.id}, ${transfer ? null : evidence.threadId},
-        ${transfer ? evidence.id : null}, ${transfer ? evidence.sourceThreadId : null},
-        ${transfer ? evidence.targetThreadId : null}, ${transfer ? evidence.type : null},
-        ${evidence.targetRunId}, ${evidence.status}, ${stringField(payload, "updatedAt")}, ${payloadJson}
-      )
-      ON CONFLICT(${sql(transfer ? "context_transfer_id" : "context_handoff_id")})
-      DO UPDATE SET
-        thread_id = excluded.thread_id,
-        source_thread_id = excluded.source_thread_id,
-        target_thread_id = excluded.target_thread_id,
-        target_run_id = excluded.target_run_id,
-        type = excluded.type,
-        status = excluded.status,
-        updated_at = excluded.updated_at,
-        payload_json = excluded.payload_json
-    `;
-  });
 
   const apply: (event: ExecutionDomainEvent) => Effect.Effect<void, ProjectionStoreV2Error> =
     /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
@@ -237,100 +314,24 @@ export function makeSqliteEventApplier(deps: {
           yield* writeThreadTouches(sql, new Map([[rewrittenThreadId, deferredUpdatedAt]]));
         }
 
-        switch (event.type) {
-          case "thread.queue-pause-updated":
-            yield* applyQueuePause(sql, event);
-            break;
-          case "thread.pull-request-link-updated": {
-            const thread = yield* getThread(event.threadId);
-            yield* apply({
-              ...event,
-              type: "thread.pull-request-synced",
-              payload: applyThreadPullRequestLinkUpdate(thread, event.payload),
-            });
-            break;
-          }
-          case "thread.visit-recorded": {
-            const thread = yield* getThread(event.threadId);
-            yield* apply({
-              ...event,
-              type: "thread.visited",
-              payload: applyExecutionThreadVisit(thread, event.payload),
-            });
-            break;
-          }
-          case "thread.created":
-          case "thread.archived":
-          case "thread.unarchived":
-          case "thread.deleted":
-          case "thread.settled":
-          case "thread.unsettled":
-          case "thread.snoozed":
-          case "thread.unsnoozed":
-          case "thread.auto-settle-set":
-          case "thread.pinned":
-          case "thread.unpinned":
-          case "thread.pin-reordered":
-          case "thread.active-reordered":
-          case "thread.tags-updated":
-          case "thread.visited":
-          case "thread.marked-unread":
-          case "thread.metadata-updated":
-          case "thread.pull-request-synced":
-          case "thread.issue-synced":
-          case "thread.runtime-mode-updated":
-          case "thread.interaction-mode-updated":
-          case "thread.model-selection-updated":
-          case "thread.provider-switched":
-            yield* upsertThreadRow(sql, event.payload);
-            break;
-          case "run.created":
-          case "run.updated":
-            yield* records.upsertRun(sql, event);
-            break;
-          case "run.background-work-cancelled":
-            yield* records.cancelRunBackgroundWork(sql, event);
-            break;
-          case "run.output-submitted":
-            yield* records.submitRunOutput(sql, event);
-            break;
-          case "run-attempt.created":
-          case "run-attempt.updated":
-          case "node.updated":
-          case "subagent.updated":
-          case "provider-session.attached":
-          case "provider-session.updated":
-          case "provider-session.detached":
-          case "provider-thread.updated":
-          case "provider-turn.updated":
-            yield* writeExecutionEvent(event, batch?.nodeReads);
-            break;
-          case "runtime-request.updated":
-            yield* records.upsertRuntimeRequest(sql, event);
-            break;
-          case "message.updated":
-            yield* records.upsertMessageRow(
-              sql,
-              event.payload,
-              isSubagentThread(sql, event.threadId),
-            );
-            break;
-          case "turn-item.updated":
-            yield* upsertTurnItemRow(event.payload);
-            break;
-          case "checkpoint-scope.created":
-            yield* upsertCheckpointScopeRow(event.payload);
-            break;
-          case "checkpoint.captured":
-            yield* upsertCheckpointRow(event.payload);
-            break;
-          case "checkpoint.rollback-requested":
-            break;
-          case "context-handoff.updated":
-          case "context-transfer.created":
-          case "context-transfer.updated":
-            yield* upsertRuntimeEvidence(event.payload);
-            break;
+        if (event.type === "thread.queue-pause-updated") {
+          yield* applyQueuePause(sql, event);
+        } else if (event.type === "thread.pull-request-link-updated") {
+          const thread = yield* getThread(event.threadId);
+          yield* apply({
+            ...event,
+            type: "thread.pull-request-synced",
+            payload: applyThreadPullRequestLinkUpdate(thread, event.payload),
+          });
+        } else if (event.type === "thread.visit-recorded") {
+          const thread = yield* getThread(event.threadId);
+          yield* apply({
+            ...event,
+            type: "thread.visited",
+            payload: applyExecutionThreadVisit(thread, event.payload),
+          });
+        } else {
+          yield* dispatchSqliteEvent(sql, writeExecutionEvent, event, batch);
         }
 
         if (!event.type.startsWith("thread.")) {

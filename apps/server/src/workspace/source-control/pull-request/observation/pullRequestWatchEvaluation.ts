@@ -76,34 +76,188 @@ const isFailedCheck = (check: PullRequestCheck) =>
 const workflowRunOf = (url: string | null) => url?.match(/^.*\/actions\/runs\/\d+/)?.[0] ?? null;
 const approvalKey = (check: PullRequestCheck) => workflowRunOf(check.url) ?? check.name;
 
-export function evaluatePullRequestWatch(
-  watch: ThreadPullRequestWatch,
-  detail: Pick<
-    PullRequestDetail,
-    | "capabilities"
-    | "headSha"
-    | "checks"
-    | "mergeability"
-    | "viewer"
-    | "author"
-    | "rebaseRequired"
-    | "mergeQueueRemoval"
-  >,
-  remarks: ReadonlyArray<PullRequestComment> | null,
-  now: number,
-): PullRequestWatchReport {
-  const changes: Array<PullRequestWatchChange> = [];
-  // A read without a head says nothing about pushes, so it keeps the last known one.
-  const headSha = detail.headSha ?? watch.headSha;
-  const headMoved = watch.headSha !== null && headSha !== watch.headSha;
-  const checksBaseline = watch.awaitingBaseline !== undefined && !headMoved;
+type WatchDetailInput = Pick<
+  PullRequestDetail,
+  | "capabilities"
+  | "headSha"
+  | "checks"
+  | "mergeability"
+  | "viewer"
+  | "author"
+  | "rebaseRequired"
+  | "mergeQueueRemoval"
+>;
 
+function nextAwaitingApproval(
+  checks: ReadonlyArray<PullRequestCheck>,
+  awaiting: ReadonlyArray<PullRequestCheck>,
+  previous: ReadonlyArray<string>,
+): Array<string> {
+  // Approval reads can omit gated runs. Keep each hold until its jobs finish.
+  const awaitingNow = [...new Set(awaiting.map(approvalKey))];
+  const nameUnfinished = (name: string) => {
+    const matching = checks.filter((check) => check.name === name);
+    return (
+      matching.length === 0 ||
+      matching.some((check) => check.status === "pending" || check.status === "action-required")
+    );
+  };
+  // GitHub deduplicates jobs across runs, so a visible pending job may hide one in an awaited run.
+  // A pending check without a URL could be such a job; one with another host's URL cannot.
+  const jobsPending = checks.some(
+    (check) =>
+      check.status === "pending" && (check.url === null || workflowRunOf(check.url) !== null),
+  );
+  const finished = new Set(
+    jobsPending
+      ? []
+      : checks
+          .filter((check) => check.status !== "action-required" && check.status !== "pending")
+          .map((check) => workflowRunOf(check.url)),
+  );
+  return [
+    ...awaitingNow,
+    ...previous.filter(
+      (key) =>
+        !awaitingNow.includes(key) &&
+        (workflowRunOf(key) === key ? !finished.has(key) : nameUnfinished(key)),
+    ),
+  ];
+}
+
+function evaluateCheckGate(input: {
+  readonly checks: ReadonlyArray<PullRequestCheck>;
+  readonly failed: ReadonlyArray<PullRequestCheck>;
+  readonly newlyFailed: ReadonlyArray<PullRequestCheck>;
+  readonly failedBefore: ReadonlyArray<string>;
+  readonly failedChecks: ReadonlyArray<string>;
+  readonly awaitingApproval: ReadonlyArray<string>;
+  readonly unread: boolean;
+  readonly checksBaseline: boolean;
+  readonly passed: boolean;
+  readonly passedChecks: ReadonlyArray<string>;
+  readonly owedChecks: ReadonlyArray<string>;
+}): {
+  readonly changes: Array<PullRequestWatchChange>;
+  readonly passed: boolean;
+  readonly passedChecks: ReadonlyArray<string>;
+  readonly owedChecks: ReadonlyArray<string>;
+} {
+  const { checks, failed, newlyFailed, failedBefore, failedChecks, awaitingApproval, unread } =
+    input;
+  const { checksBaseline, passed, passedChecks } = input;
+  const owedBefore = input.owedChecks;
+  const changes: Array<PullRequestWatchChange> = [];
+  const required = checks.filter((check) => check.required === true);
+  const gate = required.length > 0 ? required : checks;
+  const passedNow =
+    awaitingApproval.length === 0 &&
+    gate.every((check) => check.status !== "pending" && !isFailedCheck(check));
+  if (checks.length === 0 || (unread && passedNow)) {
+    return { changes, passed, passedChecks, owedChecks: input.owedChecks };
+  }
+  const gateNames = gate.map((check) => check.name);
+  const told = passed && passedChecks.length === 0 ? gateNames : passedChecks;
+  // Required checks can finish between sweeps; detect new names. With no required checks, ignore advisory gate growth.
+  const gateGrew = required.length > 0 && gateNames.some((name) => !told.includes(name));
+  // Other checks still pending when required ones passed are owed one wake when all settle.
+  // Only those are owed, so later advisory churn never wakes. One turned required is gate news.
+  const owed =
+    passedNow && passed
+      ? checks
+          .filter((check) => check.required !== true && owedBefore.includes(check.name))
+          .map((check) => check.name)
+      : [];
+  const settled =
+    failed.length === 0 &&
+    awaitingApproval.length === 0 &&
+    checks.every((check) => check.status !== "pending");
+  let owedChecks: ReadonlyArray<string> = owed;
+  if (passedNow && (!passed || gateGrew)) {
+    if (!checksBaseline) {
+      changes.push({ kind: "checks-passed", count: gate.length, required: required.length > 0 });
+    }
+    owedChecks =
+      required.length > 0
+        ? checks
+            .filter((check) => check.required !== true && check.status === "pending")
+            .map((check) => check.name)
+        : [];
+  } else if (settled && owed.length > 0) {
+    changes.push({ kind: "checks-passed", count: checks.length, required: false });
+    owedChecks = [];
+  } else if (gate.some(isFailedCheck)) {
+    // A failed gate never sends the passed wake. A failure seen while other checks still run, or
+    // a failed check that ran again, owes one wake once every check has finished. Only whether
+    // the list is empty matters here, and the failed checks are never empty.
+    const rerun = failedBefore.some((name) => !failedChecks.includes(name));
+    const running =
+      unread ||
+      awaitingApproval.length > 0 ||
+      checks.some((check) => check.status === "pending" || check.status === "action-required");
+    if (running) {
+      if (owedBefore.length > 0 || rerun || newlyFailed.length > 0) owedChecks = failedChecks;
+    } else if (owedBefore.length > 0 || rerun) {
+      changes.push({
+        kind: "checks-finished",
+        passed: checks.filter((check) => check.status === "success").length,
+        failing: failed,
+      });
+    }
+  }
+  return { changes, passed: passedNow, passedChecks: passedNow ? gateNames : [], owedChecks };
+}
+
+function evaluateNoChecksTimeout(input: {
+  readonly watch: ThreadPullRequestWatch;
+  readonly detail: WatchDetailInput;
+  readonly headMoved: boolean;
+  readonly checksCount: number;
+  readonly unread: boolean;
+  readonly checksPending: boolean;
+  readonly now: number;
+}): {
+  readonly changes: Array<PullRequestWatchChange>;
+  readonly checksAwaitedSince: string | null;
+  readonly checksPending: boolean;
+} {
+  // Only a head never read with checks waits for them; a legacy watch's clock starts at its next
+  // push. CI can register late on any host, so every host waits, but running out of time is news
+  // only where a host always reports checks: elsewhere an empty list can mean there are none.
+  const { watch, detail, headMoved, checksCount, unread, now } = input;
+  const changes: Array<PullRequestWatchChange> = [];
+  let checksPending = input.checksPending;
+  const awaitedBefore =
+    headMoved || watch.awaitingBaseline === "all"
+      ? DateTime.formatIso(DateTime.makeUnsafe(now))
+      : (watch.checksAwaitedSince ?? null);
+  let checksAwaitedSince = checksCount > 0 ? null : awaitedBefore;
+  const awaitedMs = checksAwaitedSince === null ? 0 : now - Date.parse(checksAwaitedSince);
+  if (!unread && awaitedMs >= PULL_REQUEST_WATCH_NO_CHECKS_MS) {
+    if (detail.capabilities.checksAlwaysReport === true) {
+      changes.push({ kind: "no-checks", minutes: Math.round(awaitedMs / 60_000) });
+    }
+    checksAwaitedSince = null;
+    checksPending = false;
+  } else if (checksAwaitedSince !== null) {
+    checksPending = true;
+  }
+  return { changes, checksAwaitedSince, checksPending };
+}
+
+function evaluateChecks(
+  watch: ThreadPullRequestWatch,
+  detail: WatchDetailInput,
+  headMoved: boolean,
+  checksBaseline: boolean,
+  now: number,
+) {
+  const changes: Array<PullRequestWatchChange> = [];
   // Hosts can return no checks on read failure; preserve prior state.
   let failedChecks = headMoved ? [] : watch.failedChecks;
-  let passed = headMoved ? false : watch.passed;
-  let passedChecks = headMoved ? [] : watch.passedChecks;
-  let owedChecks = headMoved ? [] : (watch.owedChecks ?? []);
-  const owedBefore = owedChecks;
+  const passedBefore = headMoved ? false : watch.passed;
+  const passedChecksBefore = headMoved ? [] : watch.passedChecks;
+  const owedBefore = headMoved ? [] : (watch.owedChecks ?? []);
   let awaitingApproval = headMoved ? [] : (watch.awaitingApproval ?? []);
   let approvalAnnounced = headMoved ? false : (watch.approvalAnnounced ?? false);
   // A watch with no answer (saved before the field, or since a push) waits only while the clock
@@ -132,116 +286,51 @@ export function evaluatePullRequestWatch(
       approvalAnnounced = true;
     }
     failedChecks = failed.map((check) => check.name);
-
-    // Approval reads can omit gated runs. Keep each hold until its jobs finish.
-    const awaitingNow = [...new Set(awaiting.map(approvalKey))];
-    const nameUnfinished = (name: string) => {
-      const matching = checks.filter((check) => check.name === name);
-      return (
-        matching.length === 0 ||
-        matching.some((check) => check.status === "pending" || check.status === "action-required")
-      );
-    };
-    // GitHub deduplicates jobs across runs, so a visible pending job may hide one in an awaited run.
-    // A pending check without a URL could be such a job; one with another host's URL cannot.
-    const jobsPending = checks.some(
-      (check) =>
-        check.status === "pending" && (check.url === null || workflowRunOf(check.url) !== null),
-    );
-    const finished = new Set(
-      jobsPending
-        ? []
-        : checks
-            .filter((check) => check.status !== "action-required" && check.status !== "pending")
-            .map((check) => workflowRunOf(check.url)),
-    );
-    awaitingApproval = [
-      ...awaitingNow,
-      ...awaitingApproval.filter(
-        (key) =>
-          !awaitingNow.includes(key) &&
-          (workflowRunOf(key) === key ? !finished.has(key) : nameUnfinished(key)),
-      ),
-    ];
+    awaitingApproval = nextAwaitingApproval(checks, awaiting, awaitingApproval);
   }
-  const required = checks.filter((check) => check.required === true);
-  const gate = required.length > 0 ? required : checks;
-  const passedNow =
-    awaitingApproval.length === 0 &&
-    gate.every((check) => check.status !== "pending" && !isFailedCheck(check));
-  if (checks.length > 0 && !(unread && passedNow)) {
-    const gateNames = gate.map((check) => check.name);
-    const told = passed && passedChecks.length === 0 ? gateNames : passedChecks;
-    // Required checks can finish between sweeps; detect new names. With no required checks, ignore advisory gate growth.
-    const gateGrew = required.length > 0 && gateNames.some((name) => !told.includes(name));
-    // Other checks still pending when required ones passed are owed one wake when all settle.
-    // Only those are owed, so later advisory churn never wakes. One turned required is gate news.
-    const owed =
-      passedNow && passed
-        ? checks
-            .filter((check) => check.required !== true && owedChecks.includes(check.name))
-            .map((check) => check.name)
-        : [];
-    const settled =
-      failed.length === 0 &&
-      awaitingApproval.length === 0 &&
-      checks.every((check) => check.status !== "pending");
-    owedChecks = owed;
-    if (passedNow && (!passed || gateGrew)) {
-      if (!checksBaseline) {
-        changes.push({ kind: "checks-passed", count: gate.length, required: required.length > 0 });
-      }
-      owedChecks =
-        required.length > 0
-          ? checks
-              .filter((check) => check.required !== true && check.status === "pending")
-              .map((check) => check.name)
-          : [];
-    } else if (settled && owed.length > 0) {
-      changes.push({ kind: "checks-passed", count: checks.length, required: false });
-      owedChecks = [];
-    } else if (gate.some(isFailedCheck)) {
-      // A failed gate never sends the passed wake. A failure seen while other checks still run, or
-      // a failed check that ran again, owes one wake once every check has finished. Only whether
-      // the list is empty matters here, and the failed checks are never empty.
-      const rerun = failedBefore.some((name) => !failedChecks.includes(name));
-      const running =
-        unread ||
-        awaitingApproval.length > 0 ||
-        checks.some((check) => check.status === "pending" || check.status === "action-required");
-      if (running) {
-        if (owedBefore.length > 0 || rerun || newlyFailed.length > 0) owedChecks = failedChecks;
-      } else if (owedBefore.length > 0 || rerun) {
-        changes.push({
-          kind: "checks-finished",
-          passed: checks.filter((check) => check.status === "success").length,
-          failing: failed,
-        });
-      }
-    }
-    passed = passedNow;
-    passedChecks = passedNow ? gateNames : [];
-  }
+  const gateResult = evaluateCheckGate({
+    checks,
+    failed,
+    newlyFailed,
+    failedBefore,
+    failedChecks,
+    awaitingApproval,
+    unread,
+    checksBaseline,
+    passed: passedBefore,
+    passedChecks: passedChecksBefore,
+    owedChecks: owedBefore,
+  });
+  const timeoutResult = evaluateNoChecksTimeout({
+    watch,
+    detail,
+    headMoved,
+    checksCount: checks.length,
+    unread,
+    checksPending,
+    now,
+  });
+  return {
+    changes: [...changes, ...gateResult.changes, ...timeoutResult.changes],
+    failedChecks,
+    passed: gateResult.passed,
+    passedChecks: gateResult.passedChecks,
+    owedChecks: gateResult.owedChecks,
+    awaitingApproval,
+    approvalAnnounced,
+    checksAwaitedSince: timeoutResult.checksAwaitedSince,
+    checksPending: timeoutResult.checksPending,
+    unread,
+    checksCount: checks.length,
+  };
+}
 
-  // Only a head never read with checks waits for them; a legacy watch's clock starts at its next
-  // push. CI can register late on any host, so every host waits, but running out of time is news
-  // only where a host always reports checks: elsewhere an empty list can mean there are none.
-  const awaitedBefore =
-    headMoved || watch.awaitingBaseline === "all"
-      ? DateTime.formatIso(DateTime.makeUnsafe(now))
-      : (watch.checksAwaitedSince ?? null);
-  let checksAwaitedSince = checks.length > 0 ? null : awaitedBefore;
-  const awaitedMs = checksAwaitedSince === null ? 0 : now - Date.parse(checksAwaitedSince);
-  if (!unread && awaitedMs >= PULL_REQUEST_WATCH_NO_CHECKS_MS) {
-    if (detail.capabilities.checksAlwaysReport === true) {
-      changes.push({ kind: "no-checks", minutes: Math.round(awaitedMs / 60_000) });
-    }
-    checksAwaitedSince = null;
-    checksPending = false;
-  } else if (checksAwaitedSince !== null) {
-    checksPending = true;
-  }
-
+function evaluateRemarks(
+  watch: ThreadPullRequestWatch,
+  detail: WatchDetailInput,
+  remarks: ReadonlyArray<PullRequestComment> | null,
+) {
+  const changes: Array<PullRequestWatchChange> = [];
   const own = (detail.viewer ?? detail.author?.login)?.toLowerCase();
   const through = Date.parse(watch.remarksThrough);
   const activeAt = (remark: PullRequestComment) => remark.editedAt ?? remark.createdAt;
@@ -261,7 +350,15 @@ export function evaluatePullRequestWatch(
     ...(latest === through ? watch.remarkIds : []),
     ...atLatest.map((remark) => remark.id),
   ];
+  return { changes, remarksThrough, remarkIds };
+}
 
+function evaluateMergeState(
+  watch: ThreadPullRequestWatch,
+  detail: WatchDetailInput,
+  headMoved: boolean,
+) {
+  const changes: Array<PullRequestWatchChange> = [];
   // Like a failed check, a conflict or rebase a push did not resolve is news for the new head.
   const toldConflict = !headMoved && watch.conflicting;
   if (watch.awaitingBaseline !== "all" && detail.mergeability === "conflicting" && !toldConflict) {
@@ -293,6 +390,24 @@ export function evaluatePullRequestWatch(
   }
   // Null records an empty baseline; historical IDs are saved without waking the watch.
   const mergeQueueRemovalId = removal?.id ?? watch.mergeQueueRemovalId ?? null;
+  return { changes, conflicting, rebaseRequired, mergeQueueRemovalId };
+}
+
+export function evaluatePullRequestWatch(
+  watch: ThreadPullRequestWatch,
+  detail: WatchDetailInput,
+  remarks: ReadonlyArray<PullRequestComment> | null,
+  now: number,
+): PullRequestWatchReport {
+  // A read without a head says nothing about pushes, so it keeps the last known one.
+  const headSha = detail.headSha ?? watch.headSha;
+  const headMoved = watch.headSha !== null && headSha !== watch.headSha;
+  const checksBaseline = watch.awaitingBaseline !== undefined && !headMoved;
+
+  const checksResult = evaluateChecks(watch, detail, headMoved, checksBaseline, now);
+  const remarksResult = evaluateRemarks(watch, detail, remarks);
+  const mergeResult = evaluateMergeState(watch, detail, headMoved);
+  const changes = [...checksResult.changes, ...remarksResult.changes, ...mergeResult.changes];
 
   const commentsOnly = changes.length > 0 && changes.every((change) => change.kind === "remarks");
   const progress = headMoved || (changes.length > 0 && !commentsOnly);
@@ -302,25 +417,26 @@ export function evaluatePullRequestWatch(
     next: {
       startedAt: watch.startedAt,
       headSha,
-      failedChecks,
-      passed,
-      passedChecks,
-      owedChecks,
-      awaitingApproval,
-      approvalAnnounced,
-      remarksThrough,
-      remarkIds,
-      conflicting,
-      rebaseRequired,
-      mergeQueueRemovalId,
+      failedChecks: checksResult.failedChecks,
+      passed: checksResult.passed,
+      passedChecks: checksResult.passedChecks,
+      owedChecks: checksResult.owedChecks,
+      awaitingApproval: checksResult.awaitingApproval,
+      approvalAnnounced: checksResult.approvalAnnounced,
+      remarksThrough: remarksResult.remarksThrough,
+      remarkIds: remarksResult.remarkIds,
+      conflicting: mergeResult.conflicting,
+      rebaseRequired: mergeResult.rebaseRequired,
+      mergeQueueRemovalId: mergeResult.mergeQueueRemovalId,
       wakes,
       // Only a read that cannot be trusted to show the checks leaves the baseline to the next one.
       ...(checksBaseline &&
-        (unread || (detail.headSha === undefined && checks.length === 0)) && {
+        (checksResult.unread ||
+          (detail.headSha === undefined && checksResult.checksCount === 0)) && {
           awaitingBaseline: "checks" as const,
         }),
-      checksAwaitedSince,
-      checksPending,
+      checksAwaitedSince: checksResult.checksAwaitedSince,
+      checksPending: checksResult.checksPending,
       ...(watch.until !== undefined && { until: watch.until }),
     },
     exhausted: commentsOnly && wakes >= PULL_REQUEST_WATCH_WAKE_LIMIT,

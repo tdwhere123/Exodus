@@ -74,11 +74,231 @@ function gitWorktreeEditHandlers(
   >;
 }
 
+type GitTerminalHandlers = RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerGitTerminalRpcGroup>>;
+
+type RefreshGitStatus = (
+  cwd: string,
+  options?: { readonly localOnly: boolean },
+) => Effect.Effect<void>;
+
+function vcsStatusAndSetupHandlersFor(
+  vcsStatusBroadcaster: VcsStatusBroadcaster.VcsStatusBroadcaster["Service"],
+  worktreeSetupTracker: WorktreeSetupTracker.WorktreeSetupTracker["Service"],
+) {
+  return {
+    [WS_METHODS.subscribeVcsBranch]: (input) => vcsStatusBroadcaster.streamBranchStatus(input),
+    [WS_METHODS.vcsRefreshBranch]: (input) =>
+      vcsStatusBroadcaster.refreshBranchStatus(input).pipe(Effect.asVoid),
+    [WS_METHODS.subscribeVcsStatus]: (input) => vcsStatusBroadcaster.streamStatus(input),
+    [WS_METHODS.subscribeWorktreeSetup]: (input) => worktreeSetupTracker.stream(input.threadId),
+    [WS_METHODS.worktreeSetupCancel]: (input) =>
+      worktreeSetupTracker.cancel(input.threadId).pipe(Effect.map((cancelled) => ({ cancelled }))),
+    [WS_METHODS.vcsRefreshStatus]: (input) =>
+      vcsStatusBroadcaster.refreshStatus(input.cwd, { localOnly: input.localOnly ?? false }),
+  } satisfies Pick<
+    GitTerminalHandlers,
+    | typeof WS_METHODS.subscribeVcsBranch
+    | typeof WS_METHODS.vcsRefreshBranch
+    | typeof WS_METHODS.subscribeVcsStatus
+    | typeof WS_METHODS.subscribeWorktreeSetup
+    | typeof WS_METHODS.worktreeSetupCancel
+    | typeof WS_METHODS.vcsRefreshStatus
+  >;
+}
+
+function gitStackedAndPrHandlersFor(deps: {
+  readonly gitWorkflow: GitWorkflowService.GitWorkflowService["Service"];
+  readonly refreshGitStatus: RefreshGitStatus;
+  readonly assertIdle: (operation: string, cwd: string) => Effect.Effect<void, GitCommandError>;
+  readonly serverCommandId: (tag: string) => Effect.Effect<CommandId>;
+  readonly workspaceCommands: WorkspaceThreadCommands["Service"];
+  readonly projectService: ProjectService.ProjectService["Service"];
+  readonly repositoryIdentityResolver: RepositoryIdentityResolver.RepositoryIdentityResolver["Service"];
+  readonly projectStore: ProjectStore.ProjectStoreV2["Service"];
+  readonly pullRequests: PullRequestService.PullRequestService["Service"];
+}) {
+  return {
+    [WS_METHODS.gitRunStackedAction]: (input) =>
+      streamGitStackedAction(input, {
+        gitWorkflow: deps.gitWorkflow,
+        refreshGitStatus: deps.refreshGitStatus,
+        onSucceeded: (result) =>
+          (input.threadId === undefined
+            ? Effect.void
+            : linkCreatedPullRequest({
+                threadId: input.threadId,
+                cwd: input.cwd,
+                result,
+                commandId: deps.serverCommandId("pr-created-link"),
+              }).pipe(
+                Effect.provideService(WorkspaceThreadCommands, deps.workspaceCommands),
+                Effect.provideService(ProjectService.ProjectService, deps.projectService),
+                Effect.provideService(
+                  RepositoryIdentityResolver.RepositoryIdentityResolver,
+                  deps.repositoryIdentityResolver,
+                ),
+              )
+          ).pipe(
+            Effect.andThen(
+              refreshPushedPullRequests(input, result).pipe(
+                Effect.provideService(WorkspaceThreadCommands, deps.workspaceCommands),
+                Effect.provideService(ProjectStore.ProjectStoreV2, deps.projectStore),
+                Effect.provideService(PullRequestService.PullRequestService, deps.pullRequests),
+              ),
+            ),
+          ),
+      }),
+    [WS_METHODS.gitResolvePullRequest]: (input) => deps.gitWorkflow.resolvePullRequest(input),
+    [WS_METHODS.gitPreparePullRequestThread]: (input) =>
+      (input.mode === "local"
+        ? deps.assertIdle("GitWorkflowService.preparePullRequestThread", input.cwd)
+        : Effect.void
+      ).pipe(
+        Effect.andThen(deps.gitWorkflow.preparePullRequestThread(input)),
+        Effect.tap(() => deps.refreshGitStatus(input.cwd)),
+      ),
+  } satisfies Pick<
+    GitTerminalHandlers,
+    | typeof WS_METHODS.gitRunStackedAction
+    | typeof WS_METHODS.gitResolvePullRequest
+    | typeof WS_METHODS.gitPreparePullRequestThread
+  >;
+}
+
+function vcsRepoAndWorktreeHandlersFor(deps: {
+  readonly gitWorkflow: GitWorkflowService.GitWorkflowService["Service"];
+  readonly taskFolders: TaskFolders.TaskFolders["Service"];
+  readonly vcsStatusBroadcaster: VcsStatusBroadcaster.VcsStatusBroadcaster["Service"];
+  readonly vcsProvisioning: VcsProvisioningService.VcsProvisioningService["Service"];
+  readonly assertIdle: (operation: string, cwd: string) => Effect.Effect<void, GitCommandError>;
+  readonly refreshGitStatus: RefreshGitStatus;
+}) {
+  return {
+    [WS_METHODS.vcsListRefs]: (input) => deps.gitWorkflow.listRefs(input),
+    [WS_METHODS.vcsCreateWorktree]: (input) =>
+      // A project that tracks repositories gets a task folder, as its new worktree threads do.
+      deps.taskFolders.createForProjectFolder(input).pipe(
+        Effect.mapError(
+          (cause) =>
+            new GitCommandError({
+              operation: "TaskFolders.create",
+              command: "git worktree add",
+              cwd: input.cwd,
+              detail: cause.detail,
+            }),
+        ),
+        Effect.filterOrElse(
+          (created) => created !== null,
+          () => deps.gitWorkflow.createWorktree(input),
+        ),
+        Effect.tap(() => deps.refreshGitStatus(input.cwd)),
+      ),
+    [WS_METHODS.vcsRemoveWorktree]: (input) =>
+      // A thread's worktree may be a task folder: its repositories' worktrees go with it.
+      deps.taskFolders.removeIfTaskFolder({ path: input.path, force: input.force === true }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new GitCommandError({
+              operation: "TaskFolders.remove",
+              command: "git worktree remove",
+              cwd: input.cwd,
+              detail: cause.detail,
+            }),
+        ),
+        Effect.flatMap((removed) =>
+          removed ? Effect.void : deps.gitWorkflow.removeWorktree(input),
+        ),
+        // No project-root refresh here: the client awaits vcs.refreshStatus right after, and a
+        // second refresh would queue behind this one and reread an unchanged repository.
+        // Subscribers of the removed checkout learn it is no longer a repository.
+        Effect.tap(() =>
+          deps.vcsStatusBroadcaster
+            .refreshLocalStatus(input.path)
+            .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid),
+        ),
+      ),
+    [WS_METHODS.vcsCreateRef]: (input) =>
+      (input.switchRef
+        ? deps.assertIdle("GitWorkflowService.createRef", input.cwd)
+        : Effect.void
+      ).pipe(
+        Effect.andThen(deps.gitWorkflow.createRef(input)),
+        Effect.tap(() =>
+          input.switchRef
+            ? deps.vcsStatusBroadcaster.refreshAfterCheckout(input.cwd)
+            : deps.refreshGitStatus(input.cwd),
+        ),
+      ),
+    [WS_METHODS.vcsSwitchRef]: (input) =>
+      deps.assertIdle("GitWorkflowService.switchRef", input.cwd).pipe(
+        Effect.andThen(deps.gitWorkflow.switchRef(input)),
+        Effect.tap(() => deps.vcsStatusBroadcaster.refreshAfterCheckout(input.cwd)),
+      ),
+    [WS_METHODS.vcsInit]: (input) =>
+      deps.vcsProvisioning
+        .initRepository(input)
+        .pipe(Effect.tap(() => deps.refreshGitStatus(input.cwd))),
+  } satisfies Pick<
+    GitTerminalHandlers,
+    | typeof WS_METHODS.vcsListRefs
+    | typeof WS_METHODS.vcsCreateWorktree
+    | typeof WS_METHODS.vcsRemoveWorktree
+    | typeof WS_METHODS.vcsCreateRef
+    | typeof WS_METHODS.vcsSwitchRef
+    | typeof WS_METHODS.vcsInit
+  >;
+}
+
+function terminalAndReviewHandlersFor(
+  review: ReviewService.ReviewService["Service"],
+  prepareTerminalLaunch: Effect.Success<ReturnType<typeof makePrepareTerminalLaunch>>,
+  terminalManager: TerminalManager.TerminalManager["Service"],
+  terminalViewerId: (metadata: { readonly client: { readonly id: number } }) => string,
+) {
+  return {
+    [WS_METHODS.reviewGetBranchCommits]: (input) => review.getBranchCommits(input),
+    [WS_METHODS.reviewGetDiffPreview]: (input) => review.getDiffPreview(input),
+    [WS_METHODS.reviewGetDiffFileContents]: (input) => review.getDiffFileContents(input),
+    [WS_METHODS.terminalOpen]: (input) =>
+      prepareTerminalLaunch(input).pipe(
+        Effect.flatMap((launch) =>
+          terminalManager
+            .open(launch.input)
+            .pipe(Effect.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
+        ),
+      ),
+    [WS_METHODS.terminalAttach]: (input, metadata) =>
+      attachTerminalStream(input, terminalViewerId(metadata), {
+        prepareTerminalLaunch,
+        terminalManager,
+      }),
+    [WS_METHODS.terminalWrite]: (input, metadata) =>
+      terminalManager.write(input, terminalViewerId(metadata)),
+    [WS_METHODS.terminalResize]: (input, metadata) =>
+      terminalManager.resize(input, terminalViewerId(metadata)),
+    [WS_METHODS.terminalClear]: (input) => terminalManager.clear(input),
+    [WS_METHODS.terminalClose]: (input) => terminalManager.close(input),
+    [WS_METHODS.terminalObserve]: (input) => observeTerminalStream(input, terminalManager),
+    [WS_METHODS.subscribeTerminalMetadata]: (_input) =>
+      subscribeTerminalMetadataStream(terminalManager),
+  } satisfies Pick<
+    GitTerminalHandlers,
+    | typeof WS_METHODS.reviewGetBranchCommits
+    | typeof WS_METHODS.reviewGetDiffPreview
+    | typeof WS_METHODS.reviewGetDiffFileContents
+    | typeof WS_METHODS.terminalOpen
+    | typeof WS_METHODS.terminalAttach
+    | typeof WS_METHODS.terminalWrite
+    | typeof WS_METHODS.terminalResize
+    | typeof WS_METHODS.terminalClear
+    | typeof WS_METHODS.terminalClose
+    | typeof WS_METHODS.terminalObserve
+    | typeof WS_METHODS.subscribeTerminalMetadata
+  >;
+}
+
 export const makeGitTerminalHandlers = Effect.fn("ws.handlers.gitTerminal")(function* (deps: {
-  readonly refreshGitStatus: (
-    cwd: string,
-    options?: { readonly localOnly: boolean },
-  ) => Effect.Effect<void>;
+  readonly refreshGitStatus: RefreshGitStatus;
 }) {
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
@@ -108,138 +328,32 @@ export const makeGitTerminalHandlers = Effect.fn("ws.handlers.gitTerminal")(func
   const taskFolders = yield* TaskFolders.TaskFolders;
 
   return {
-    [WS_METHODS.subscribeVcsBranch]: (input) => vcsStatusBroadcaster.streamBranchStatus(input),
-    [WS_METHODS.vcsRefreshBranch]: (input) =>
-      vcsStatusBroadcaster.refreshBranchStatus(input).pipe(Effect.asVoid),
-    [WS_METHODS.subscribeVcsStatus]: (input) => vcsStatusBroadcaster.streamStatus(input),
-    [WS_METHODS.subscribeWorktreeSetup]: (input) => worktreeSetupTracker.stream(input.threadId),
-    [WS_METHODS.worktreeSetupCancel]: (input) =>
-      worktreeSetupTracker.cancel(input.threadId).pipe(Effect.map((cancelled) => ({ cancelled }))),
-    [WS_METHODS.vcsRefreshStatus]: (input) =>
-      vcsStatusBroadcaster.refreshStatus(input.cwd, { localOnly: input.localOnly ?? false }),
+    ...vcsStatusAndSetupHandlersFor(vcsStatusBroadcaster, worktreeSetupTracker),
     ...gitWorktreeEditHandlers(gitWorkflow, deps.refreshGitStatus),
-    [WS_METHODS.gitRunStackedAction]: (input) =>
-      streamGitStackedAction(input, {
-        gitWorkflow,
-        refreshGitStatus: deps.refreshGitStatus,
-        onSucceeded: (result) =>
-          (input.threadId === undefined
-            ? Effect.void
-            : linkCreatedPullRequest({
-                threadId: input.threadId,
-                cwd: input.cwd,
-                result,
-                commandId: serverCommandId("pr-created-link"),
-              }).pipe(
-                Effect.provideService(WorkspaceThreadCommands, workspaceCommands),
-                Effect.provideService(ProjectService.ProjectService, projectService),
-                Effect.provideService(
-                  RepositoryIdentityResolver.RepositoryIdentityResolver,
-                  repositoryIdentityResolver,
-                ),
-              )
-          ).pipe(
-            Effect.andThen(
-              refreshPushedPullRequests(input, result).pipe(
-                Effect.provideService(WorkspaceThreadCommands, workspaceCommands),
-                Effect.provideService(ProjectStore.ProjectStoreV2, projectStore),
-                Effect.provideService(PullRequestService.PullRequestService, pullRequests),
-              ),
-            ),
-          ),
-      }),
-    [WS_METHODS.gitResolvePullRequest]: (input) => gitWorkflow.resolvePullRequest(input),
-    [WS_METHODS.gitPreparePullRequestThread]: (input) =>
-      (input.mode === "local"
-        ? assertIdle("GitWorkflowService.preparePullRequestThread", input.cwd)
-        : Effect.void
-      ).pipe(
-        Effect.andThen(gitWorkflow.preparePullRequestThread(input)),
-        Effect.tap(() => deps.refreshGitStatus(input.cwd)),
-      ),
-    [WS_METHODS.vcsListRefs]: (input) => gitWorkflow.listRefs(input),
-    [WS_METHODS.vcsCreateWorktree]: (input) =>
-      // A project that tracks repositories gets a task folder, as its new worktree threads do.
-      taskFolders.createForProjectFolder(input).pipe(
-        Effect.mapError(
-          (cause) =>
-            new GitCommandError({
-              operation: "TaskFolders.create",
-              command: "git worktree add",
-              cwd: input.cwd,
-              detail: cause.detail,
-            }),
-        ),
-        Effect.filterOrElse(
-          (created) => created !== null,
-          () => gitWorkflow.createWorktree(input),
-        ),
-        Effect.tap(() => deps.refreshGitStatus(input.cwd)),
-      ),
-    [WS_METHODS.vcsRemoveWorktree]: (input) =>
-      // A thread's worktree may be a task folder: its repositories' worktrees go with it.
-      taskFolders.removeIfTaskFolder({ path: input.path, force: input.force === true }).pipe(
-        Effect.mapError(
-          (cause) =>
-            new GitCommandError({
-              operation: "TaskFolders.remove",
-              command: "git worktree remove",
-              cwd: input.cwd,
-              detail: cause.detail,
-            }),
-        ),
-        Effect.flatMap((removed) => (removed ? Effect.void : gitWorkflow.removeWorktree(input))),
-        // No project-root refresh here: the client awaits vcs.refreshStatus right after, and a
-        // second refresh would queue behind this one and reread an unchanged repository.
-        // Subscribers of the removed checkout learn it is no longer a repository.
-        Effect.tap(() =>
-          vcsStatusBroadcaster
-            .refreshLocalStatus(input.path)
-            .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid),
-        ),
-      ),
-    [WS_METHODS.vcsCreateRef]: (input) =>
-      (input.switchRef ? assertIdle("GitWorkflowService.createRef", input.cwd) : Effect.void).pipe(
-        Effect.andThen(gitWorkflow.createRef(input)),
-        Effect.tap(() =>
-          input.switchRef
-            ? vcsStatusBroadcaster.refreshAfterCheckout(input.cwd)
-            : deps.refreshGitStatus(input.cwd),
-        ),
-      ),
-    [WS_METHODS.vcsSwitchRef]: (input) =>
-      assertIdle("GitWorkflowService.switchRef", input.cwd).pipe(
-        Effect.andThen(gitWorkflow.switchRef(input)),
-        Effect.tap(() => vcsStatusBroadcaster.refreshAfterCheckout(input.cwd)),
-      ),
-    [WS_METHODS.vcsInit]: (input) =>
-      vcsProvisioning
-        .initRepository(input)
-        .pipe(Effect.tap(() => deps.refreshGitStatus(input.cwd))),
-    [WS_METHODS.reviewGetBranchCommits]: (input) => review.getBranchCommits(input),
-    [WS_METHODS.reviewGetDiffPreview]: (input) => review.getDiffPreview(input),
-    [WS_METHODS.reviewGetDiffFileContents]: (input) => review.getDiffFileContents(input),
-    [WS_METHODS.terminalOpen]: (input) =>
-      prepareTerminalLaunch(input).pipe(
-        Effect.flatMap((launch) =>
-          terminalManager
-            .open(launch.input)
-            .pipe(Effect.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
-        ),
-      ),
-    [WS_METHODS.terminalAttach]: (input, metadata) =>
-      attachTerminalStream(input, terminalViewerId(metadata), {
-        prepareTerminalLaunch,
-        terminalManager,
-      }),
-    [WS_METHODS.terminalWrite]: (input, metadata) =>
-      terminalManager.write(input, terminalViewerId(metadata)),
-    [WS_METHODS.terminalResize]: (input, metadata) =>
-      terminalManager.resize(input, terminalViewerId(metadata)),
-    [WS_METHODS.terminalClear]: (input) => terminalManager.clear(input),
-    [WS_METHODS.terminalClose]: (input) => terminalManager.close(input),
-    [WS_METHODS.terminalObserve]: (input) => observeTerminalStream(input, terminalManager),
-    [WS_METHODS.subscribeTerminalMetadata]: (_input) =>
-      subscribeTerminalMetadataStream(terminalManager),
-  } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerGitTerminalRpcGroup>>;
+    ...gitStackedAndPrHandlersFor({
+      gitWorkflow,
+      refreshGitStatus: deps.refreshGitStatus,
+      assertIdle,
+      serverCommandId,
+      workspaceCommands,
+      projectService,
+      repositoryIdentityResolver,
+      projectStore,
+      pullRequests,
+    }),
+    ...vcsRepoAndWorktreeHandlersFor({
+      gitWorkflow,
+      taskFolders,
+      vcsStatusBroadcaster,
+      vcsProvisioning,
+      assertIdle,
+      refreshGitStatus: deps.refreshGitStatus,
+    }),
+    ...terminalAndReviewHandlersFor(
+      review,
+      prepareTerminalLaunch,
+      terminalManager,
+      terminalViewerId,
+    ),
+  } satisfies GitTerminalHandlers;
 });

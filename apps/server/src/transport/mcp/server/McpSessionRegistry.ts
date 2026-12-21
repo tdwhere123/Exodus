@@ -206,29 +206,10 @@ const aliveMark = (now: McpSessionRegistryOptions["now"]): Effect.Effect<AliveMa
         ),
       });
 
-const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
-  options: McpSessionRegistryOptions = {},
-) {
-  const random = yield* SecureRandom.SecureRandom;
-  const digest = yield* Digest.Digest;
-  const environment = yield* ServerEnvironment.ServerEnvironment;
-  const environmentId = yield* environment.getEnvironmentId;
-  const httpServer = yield* HttpServer.HttpServer;
-  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
-  const state = yield* SynchronizedRef.make<RegistryState>({ records: new Map() });
-  const currentAliveMark = aliveMark(options.now);
-  const livenessWindowMs = options.livenessWindowMs ?? DEFAULT_LIVENESS_WINDOW_MS;
-  const endpoint = NetAddress.isInetAddress(httpServer.address)
-    ? `http://${getHttpMcpEndpointHost(httpServer.address.address)}:${httpServer.address.port}/mcp`
-    : "http://127.0.0.1/mcp";
-  const barrierEndpoint = new URL(McpProviderSession.EXECUTION_BARRIER_PATH, endpoint);
-  if (barrierEndpoint.hostname !== "[::1]") barrierEndpoint.hostname = "127.0.0.1";
-
-  const hashToken = (token: string) =>
-    digest
-      .digest(Digest.sha256, new TextEncoder().encode(token))
-      .pipe(Effect.map(bytesToHex), Effect.orDie);
-
+const makeExecutionContextStore = (
+  state: SynchronizedRef.SynchronizedRef<RegistryState>,
+  sql: SqlClient.SqlClient | undefined,
+) => {
   const setContext = Effect.fn("McpSessionRegistry.setExecutionContext")(function* (
     caller: McpInvocationContext.McpThreadCaller,
     update: (context: RunContext | undefined) => RunContext | undefined,
@@ -293,124 +274,178 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     if (finished !== undefined) yield* settleUnknown(caller, assemblyId);
   });
 
-  const issue: McpSessionRegistryShape["issue"] = Effect.fn("McpSessionRegistry.issue")(
-    function* (request) {
-      const issuedAlive = yield* currentAliveMark;
-      const providerSessionId = yield* random.uuidV4();
-      const rawToken = yield* random.randomBytes(32).pipe(Effect.map(tokenFromBytes), Effect.orDie);
-      const tokenHash = yield* hashToken(rawToken);
-      const execution = request.execution;
-      const barrier =
-        execution === undefined
-          ? undefined
-          : yield* Effect.gen(function* () {
-              const token = yield* random
-                .randomBytes(32)
-                .pipe(Effect.map(tokenFromBytes), Effect.orDie);
-              return { token, hash: yield* hashToken(token) };
-            });
-      const browserToolsAvailable = request.browserToolsAvailable ?? true;
-      const scope: McpInvocationContext.McpThreadInvocationScope = {
-        environmentId,
-        requestNamespace: providerSessionId,
-        thread: {
-          threadId: ThreadId.make(request.threadId),
-          providerSessionId,
-          providerInstanceId: ProviderInstanceId.make(request.providerInstanceId),
-          ...(execution === undefined ? {} : { execution: Object.freeze({ ...execution }) }),
-          subagent: request.subagent === true,
-        },
-        client: undefined,
-        capabilities: new Set<McpInvocationContext.McpCapability>([
-          "orchestration",
-          "worktree",
-          "pull-requests",
-          "issues",
-          ...(request.capabilities ?? (browserToolsAvailable ? (["preview"] as const) : [])),
-        ]),
-        issuedAt: issuedAlive.wallMs,
-      };
-      yield* SynchronizedRef.update(state, ({ records }) => {
-        const next = new Map(records);
-        const record = { scope, lastAlive: issuedAlive, expired: false };
-        if (request.maintenanceOperationId === undefined) {
-          next.set(tokenHash, { ...record, tokenHash, purpose: "mcp" });
-        }
-        if (barrier !== undefined) {
-          next.set(barrier.hash, {
-            ...record,
-            tokenHash: barrier.hash,
-            purpose: "barrier",
-            maintenanceOperationId: request.maintenanceOperationId,
-          });
-        }
-        return { records: next };
-      });
-      return {
-        config: {
-          environmentId,
-          threadId: scope.thread.threadId,
-          providerSessionId,
-          providerInstanceId: scope.thread.providerInstanceId,
-          endpoint,
-          authorizationHeader: `Bearer ${rawToken}`,
-          ...(execution === undefined || barrier === undefined
-            ? {}
-            : {
-                execution: {
-                  ...execution,
-                  barrierEndpoint: barrierEndpoint.href,
-                  barrierToken: barrier.token,
-                  armContext: Effect.fn("McpSessionRegistry.armExecutionContext")(
-                    function* (stablePrefix, assemblyId) {
-                      const deliveryId = yield* random.uuidV4();
-                      const armed = yield* setContext(scope.thread, () => ({
-                        deliveryId,
-                        assemblyId,
-                        steerAssemblyIds: new Set(),
-                        stablePrefix,
-                        active: true,
-                        acked: false,
-                      }));
-                      return armed === undefined ? undefined : deliveryId;
-                    },
-                  ),
-                  finishContext: (deliveryId) => finishContext(scope.thread, deliveryId),
-                  registerSteerContext: Effect.fn("McpSessionRegistry.registerSteerContext")(
-                    (deliveryId, assemblyId) =>
-                      setContext(scope.thread, (context) =>
-                        context?.active === true && context.deliveryId === deliveryId
-                          ? {
-                              ...context,
-                              steerAssemblyIds: new Set([...context.steerAssemblyIds, assemblyId]),
-                            }
-                          : undefined,
-                      ).pipe(Effect.map((registered) => registered !== undefined)),
-                  ),
-                  finishSteerContext: (deliveryId, assemblyId) =>
-                    finishSteerContext(scope.thread, deliveryId, assemblyId),
-                },
-              }),
-          browserToolsAvailable: scope.capabilities.has("preview"),
-          capabilities: scope.capabilities,
-        },
-      };
-    },
-  );
+  return { setContext, getExecutionContext, finishContext, finishSteerContext };
+};
 
-  const resolve = Effect.fn("McpSessionRegistry.resolve")(function* (
+const buildCredentialScope = (
+  environmentId: McpInvocationContext.McpThreadInvocationScope["environmentId"],
+  providerSessionId: string,
+  request: ProviderMcpCredentialPort.McpCredentialRequest,
+  issuedAt: number,
+): McpInvocationContext.McpThreadInvocationScope => {
+  const browserToolsAvailable = request.browserToolsAvailable ?? true;
+  return {
+    environmentId,
+    requestNamespace: providerSessionId,
+    thread: {
+      threadId: ThreadId.make(request.threadId),
+      providerSessionId,
+      providerInstanceId: ProviderInstanceId.make(request.providerInstanceId),
+      ...(request.execution === undefined
+        ? {}
+        : { execution: Object.freeze({ ...request.execution }) }),
+      subagent: request.subagent === true,
+    },
+    client: undefined,
+    capabilities: new Set<McpInvocationContext.McpCapability>([
+      "orchestration",
+      "worktree",
+      "pull-requests",
+      "issues",
+      ...(request.capabilities ?? (browserToolsAvailable ? (["preview"] as const) : [])),
+    ]),
+    issuedAt,
+  };
+};
+
+const buildExecutionHandle = (deps: {
+  readonly execution: NonNullable<ProviderMcpCredentialPort.McpCredentialRequest["execution"]>;
+  readonly barrierEndpoint: string;
+  readonly barrierToken: string;
+  readonly caller: McpInvocationContext.McpThreadCaller;
+  readonly random: SecureRandom.SecureRandom["Service"];
+  readonly contextStore: ReturnType<typeof makeExecutionContextStore>;
+}) => ({
+  ...deps.execution,
+  barrierEndpoint: deps.barrierEndpoint,
+  barrierToken: deps.barrierToken,
+  armContext: Effect.fn("McpSessionRegistry.armExecutionContext")(
+    function* (stablePrefix, assemblyId) {
+      const deliveryId = yield* deps.random.uuidV4();
+      const armed = yield* deps.contextStore.setContext(deps.caller, () => ({
+        deliveryId,
+        assemblyId,
+        steerAssemblyIds: new Set(),
+        stablePrefix,
+        active: true,
+        acked: false,
+      }));
+      return armed === undefined ? undefined : deliveryId;
+    },
+  ),
+  finishContext: (deliveryId: string) => deps.contextStore.finishContext(deps.caller, deliveryId),
+  registerSteerContext: Effect.fn("McpSessionRegistry.registerSteerContext")(
+    (deliveryId, assemblyId) =>
+      deps.contextStore
+        .setContext(deps.caller, (context) =>
+          context?.active === true && context.deliveryId === deliveryId
+            ? {
+                ...context,
+                steerAssemblyIds: new Set([...context.steerAssemblyIds, assemblyId]),
+              }
+            : undefined,
+        )
+        .pipe(Effect.map((registered) => registered !== undefined)),
+  ),
+  finishSteerContext: (deliveryId: string, assemblyId: string) =>
+    deps.contextStore.finishSteerContext(deps.caller, deliveryId, assemblyId),
+});
+
+const makeCredentialIssuer = (deps: {
+  readonly environmentId: McpInvocationContext.McpThreadInvocationScope["environmentId"];
+  readonly endpoint: string;
+  readonly barrierEndpoint: string;
+  readonly random: SecureRandom.SecureRandom["Service"];
+  readonly hashToken: (token: string) => Effect.Effect<string>;
+  readonly currentAliveMark: Effect.Effect<AliveMark>;
+  readonly state: SynchronizedRef.SynchronizedRef<RegistryState>;
+  readonly contextStore: ReturnType<typeof makeExecutionContextStore>;
+}): McpSessionRegistryShape["issue"] =>
+  Effect.fn("McpSessionRegistry.issue")(function* (request) {
+    const issuedAlive = yield* deps.currentAliveMark;
+    const providerSessionId = yield* deps.random.uuidV4();
+    const rawToken = yield* deps.random
+      .randomBytes(32)
+      .pipe(Effect.map(tokenFromBytes), Effect.orDie);
+    const tokenHash = yield* deps.hashToken(rawToken);
+    const execution = request.execution;
+    const barrier =
+      execution === undefined
+        ? undefined
+        : yield* deps.random.randomBytes(32).pipe(
+            Effect.map(tokenFromBytes),
+            Effect.orDie,
+            Effect.flatMap((token) =>
+              deps.hashToken(token).pipe(Effect.map((hash) => ({ token, hash }))),
+            ),
+          );
+    const scope = buildCredentialScope(
+      deps.environmentId,
+      providerSessionId,
+      request,
+      issuedAlive.wallMs,
+    );
+    yield* SynchronizedRef.update(deps.state, ({ records }) => {
+      const next = new Map(records);
+      const record = { scope, lastAlive: issuedAlive, expired: false };
+      if (request.maintenanceOperationId === undefined) {
+        next.set(tokenHash, { ...record, tokenHash, purpose: "mcp" });
+      }
+      if (barrier !== undefined) {
+        next.set(barrier.hash, {
+          ...record,
+          tokenHash: barrier.hash,
+          purpose: "barrier",
+          maintenanceOperationId: request.maintenanceOperationId,
+        });
+      }
+      return { records: next };
+    });
+    return {
+      config: {
+        environmentId: deps.environmentId,
+        threadId: scope.thread.threadId,
+        providerSessionId,
+        providerInstanceId: scope.thread.providerInstanceId,
+        endpoint: deps.endpoint,
+        authorizationHeader: `Bearer ${rawToken}`,
+        ...(execution === undefined || barrier === undefined
+          ? {}
+          : {
+              execution: buildExecutionHandle({
+                execution,
+                barrierEndpoint: deps.barrierEndpoint,
+                barrierToken: barrier.token,
+                caller: scope.thread,
+                random: deps.random,
+                contextStore: deps.contextStore,
+              }),
+            }),
+        browserToolsAvailable: scope.capabilities.has("preview"),
+        capabilities: scope.capabilities,
+      },
+    };
+  });
+
+const makeTokenResolver = (deps: {
+  readonly state: SynchronizedRef.SynchronizedRef<RegistryState>;
+  readonly hashToken: (token: string) => Effect.Effect<string>;
+  readonly currentAliveMark: Effect.Effect<AliveMark>;
+  readonly livenessWindowMs: number;
+}) =>
+  Effect.fn("McpSessionRegistry.resolve")(function* (
     rawToken: string,
     purpose: CredentialRecord["purpose"],
   ) {
     if (rawToken.length === 0) return undefined;
-    const tokenHash = yield* hashToken(rawToken);
-    const alive = yield* currentAliveMark;
-    return yield* SynchronizedRef.modify(state, ({ records }) => {
+    const tokenHash = yield* deps.hashToken(rawToken);
+    const alive = yield* deps.currentAliveMark;
+    return yield* SynchronizedRef.modify(deps.state, ({ records }) => {
       const record = records.get(tokenHash);
       if (!record || record.expired || record.purpose !== purpose) {
         return [undefined, { records }] as const;
       }
-      if (idleMs(record.lastAlive, alive) > livenessWindowMs) {
+      if (idleMs(record.lastAlive, alive) > deps.livenessWindowMs) {
         const next = new Map(records);
         next.set(tokenHash, { ...record, expired: true });
         return [undefined, { records: next }] as const;
@@ -421,6 +456,40 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     });
   });
 
+const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
+  options: McpSessionRegistryOptions = {},
+) {
+  const random = yield* SecureRandom.SecureRandom;
+  const digest = yield* Digest.Digest;
+  const environment = yield* ServerEnvironment.ServerEnvironment;
+  const environmentId = yield* environment.getEnvironmentId;
+  const httpServer = yield* HttpServer.HttpServer;
+  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+  const state = yield* SynchronizedRef.make<RegistryState>({ records: new Map() });
+  const currentAliveMark = aliveMark(options.now);
+  const livenessWindowMs = options.livenessWindowMs ?? DEFAULT_LIVENESS_WINDOW_MS;
+  const endpoint = NetAddress.isInetAddress(httpServer.address)
+    ? `http://${getHttpMcpEndpointHost(httpServer.address.address)}:${httpServer.address.port}/mcp`
+    : "http://127.0.0.1/mcp";
+  const barrierEndpoint = new URL(McpProviderSession.EXECUTION_BARRIER_PATH, endpoint);
+  if (barrierEndpoint.hostname !== "[::1]") barrierEndpoint.hostname = "127.0.0.1";
+
+  const hashToken = (token: string) =>
+    digest
+      .digest(Digest.sha256, new TextEncoder().encode(token))
+      .pipe(Effect.map(bytesToHex), Effect.orDie);
+  const contextStore = makeExecutionContextStore(state, sql);
+  const issue = makeCredentialIssuer({
+    environmentId,
+    endpoint,
+    barrierEndpoint: barrierEndpoint.href,
+    random,
+    hashToken,
+    currentAliveMark,
+    state,
+    contextStore,
+  });
+  const resolve = makeTokenResolver({ state, hashToken, currentAliveMark, livenessWindowMs });
   const touch: McpSessionRegistryShape["touch"] = Effect.fn("McpSessionRegistry.touch")(
     function* (threadId) {
       const alive = yield* currentAliveMark;
@@ -435,7 +504,6 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       });
     },
   );
-
   const revokeWhere = (predicate: (record: CredentialRecord) => boolean) =>
     SynchronizedRef.update(state, ({ records }) => ({
       records: new Map(Array.from(records).filter(([, record]) => !predicate(record))),
@@ -471,14 +539,16 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         }),
     ),
     ...makeMaintenancePermits(state),
-    getExecutionContext,
+    getExecutionContext: contextStore.getExecutionContext,
     acknowledgeExecutionContext: Effect.fn("McpSessionRegistry.acknowledgeExecutionContext")(
       (caller, deliveryId) =>
-        setContext(caller, (context) =>
-          context?.active === true && context.deliveryId === deliveryId
-            ? { ...context, acked: true }
-            : undefined,
-        ).pipe(Effect.map((acknowledged) => acknowledged !== undefined)),
+        contextStore
+          .setContext(caller, (context) =>
+            context?.active === true && context.deliveryId === deliveryId
+              ? { ...context, acked: true }
+              : undefined,
+          )
+          .pipe(Effect.map((acknowledged) => acknowledged !== undefined)),
     ),
     touch,
     revokeProviderSession: Effect.fn("McpSessionRegistry.revokeProviderSession")(

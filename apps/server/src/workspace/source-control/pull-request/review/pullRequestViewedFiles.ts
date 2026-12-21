@@ -164,73 +164,29 @@ export interface Dependencies extends FileRevisionsDependencies {
   ) => Effect.Effect<string | null, PullRequestError>;
 }
 
-// Use one factory instance per service; multiple layers would duplicate revision state and gates behind one epoch.
-export const make = (dependencies: Dependencies) => {
-  const { filesViewedStore, requireProject, requiredViewerOf, toPullRequestError } = dependencies;
-  const { fileRevisionsOf } = makeFileRevisions(dependencies);
-  const filesViewedScope = (project: SupportedProject, number: number, viewer: string | null) => ({
-    provider: project.api.kind,
-    host: project.host,
-    repository: project.remote,
-    number,
-    viewer: viewer ?? "",
+const filesViewedScope = (project: SupportedProject, number: number, viewer: string | null) => ({
+  provider: project.api.kind,
+  host: project.host,
+  repository: project.remote,
+  number,
+  viewer: viewer ?? "",
+});
+
+const toFilesViewedStoreError = (operation: string) => (cause: unknown) =>
+  new PullRequestOperationError({
+    operation,
+    detail: "This environment could not reach its record of which files you have seen.",
+    cause,
   });
 
-  const toFilesViewedStoreError = (operation: string) => (cause: unknown) =>
-    new PullRequestOperationError({
-      operation,
-      detail: "This environment could not reach its record of which files you have seen.",
-      cause,
-    });
-
-  const environmentFilesViewed = Effect.fn("pullRequestViewedFiles.environmentFilesViewed")(
-    function* (
-      project: SupportedProject,
-      ref: PullRequestRef,
-    ): Effect.fn.Return<PullRequestFilesViewedResult, PullRequestError> {
-      const viewer = yield* requiredViewerOf(project, "filesViewed");
-      const held = yield* filesViewedStore
-        .list(filesViewedScope(project, ref.number, viewer))
-        .pipe(Effect.mapError(toFilesViewedStoreError("filesViewed")));
-      const marks = held.files;
-      if (marks.length === 0) return { files: [], truncated: held.truncated };
-      const revisions = yield* fileRevisionsOf(
-        project,
-        ref,
-        marks.map((mark) => mark.path),
-        "filesViewed",
-      ).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("reporting viewed files without what the head has of them", {
-            operation: "filesViewed",
-            reason: error._tag,
-          }).pipe(Effect.as(null)),
-        ),
-      );
-      return {
-        files: marks.map((mark) => {
-          if (mark.revision === null) return { path: mark.path, state: "viewed" as const };
-          const revision = revisions?.get(mark.path);
-          return {
-            path: mark.path,
-            state:
-              revision === undefined || revision === mark.revision
-                ? ("viewed" as const)
-                : ("dismissed" as const),
-          };
-        }),
-        truncated: held.truncated,
-      };
-    },
-  );
-
+const makeFilesViewedOrderGate = () => {
   // Serialize presses so slower tick lookups cannot overwrite later unticks.
   const filesViewedGates = new Map<
     string,
     { readonly gate: Semaphore.Semaphore; pending: number }
   >();
 
-  const inFilesViewedOrder = (
+  return (
     project: SupportedProject,
     number: number,
     write: Effect.Effect<void, PullRequestError>,
@@ -253,42 +209,98 @@ export const make = (dependencies: Dependencies) => {
           ),
         );
     });
+};
 
-  const environmentSetFilesViewed = Effect.fn("pullRequestViewedFiles.environmentSetFilesViewed")(
-    function* (
-      project: SupportedProject,
-      input: PullRequestSetFilesViewedInput,
-    ): Effect.fn.Return<void, PullRequestError> {
-      const viewer = yield* requiredViewerOf(project, "setFilesViewed");
-      const cleared = input.files
-        .filter((file) => file.viewed && file.revision === undefined)
-        .map((file) => file.path);
-      const revisions =
-        cleared.length === 0
-          ? null
-          : yield* fileRevisionsOf(project, input, cleared, "setFilesViewed", "fresh").pipe(
-              Effect.catch((error) =>
-                Effect.logWarning("recording viewed files without what the head has of them", {
-                  operation: "setFilesViewed",
-                  reason: error._tag,
-                }).pipe(Effect.as(null)),
-              ),
-            );
-      const viewedAt = DateTime.formatIso(yield* DateTime.now);
-      yield* filesViewedStore
-        .set({
-          ...filesViewedScope(project, input.number, viewer),
-          // Shown revisions win over the head; missing paths have null baselines; empty means deleted.
-          files: input.files.map((file) => ({
-            path: file.path,
-            revision: file.revision ?? revisions?.get(file.path) ?? null,
-            viewed: file.viewed,
-          })),
-          viewedAt,
-        })
-        .pipe(Effect.mapError(toFilesViewedStoreError("setFilesViewed")));
-    },
-  );
+type FileRevisionsOf = ReturnType<typeof makeFileRevisions>["fileRevisionsOf"];
+
+const makeEnvironmentFilesViewed = (
+  dependencies: Pick<Dependencies, "filesViewedStore" | "requiredViewerOf">,
+  fileRevisionsOf: FileRevisionsOf,
+) =>
+  Effect.fn("pullRequestViewedFiles.environmentFilesViewed")(function* (
+    project: SupportedProject,
+    ref: PullRequestRef,
+  ): Effect.fn.Return<PullRequestFilesViewedResult, PullRequestError> {
+    const viewer = yield* dependencies.requiredViewerOf(project, "filesViewed");
+    const held = yield* dependencies.filesViewedStore
+      .list(filesViewedScope(project, ref.number, viewer))
+      .pipe(Effect.mapError(toFilesViewedStoreError("filesViewed")));
+    const marks = held.files;
+    if (marks.length === 0) return { files: [], truncated: held.truncated };
+    const revisions = yield* fileRevisionsOf(
+      project,
+      ref,
+      marks.map((mark) => mark.path),
+      "filesViewed",
+    ).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("reporting viewed files without what the head has of them", {
+          operation: "filesViewed",
+          reason: error._tag,
+        }).pipe(Effect.as(null)),
+      ),
+    );
+    return {
+      files: marks.map((mark) => {
+        if (mark.revision === null) return { path: mark.path, state: "viewed" as const };
+        const revision = revisions?.get(mark.path);
+        return {
+          path: mark.path,
+          state:
+            revision === undefined || revision === mark.revision
+              ? ("viewed" as const)
+              : ("dismissed" as const),
+        };
+      }),
+      truncated: held.truncated,
+    };
+  });
+
+const makeEnvironmentSetFilesViewed = (
+  dependencies: Pick<Dependencies, "filesViewedStore" | "requiredViewerOf">,
+  fileRevisionsOf: FileRevisionsOf,
+) =>
+  Effect.fn("pullRequestViewedFiles.environmentSetFilesViewed")(function* (
+    project: SupportedProject,
+    input: PullRequestSetFilesViewedInput,
+  ): Effect.fn.Return<void, PullRequestError> {
+    const viewer = yield* dependencies.requiredViewerOf(project, "setFilesViewed");
+    const cleared = input.files
+      .filter((file) => file.viewed && file.revision === undefined)
+      .map((file) => file.path);
+    const revisions =
+      cleared.length === 0
+        ? null
+        : yield* fileRevisionsOf(project, input, cleared, "setFilesViewed", "fresh").pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("recording viewed files without what the head has of them", {
+                operation: "setFilesViewed",
+                reason: error._tag,
+              }).pipe(Effect.as(null)),
+            ),
+          );
+    const viewedAt = DateTime.formatIso(yield* DateTime.now);
+    yield* dependencies.filesViewedStore
+      .set({
+        ...filesViewedScope(project, input.number, viewer),
+        // Shown revisions win over the head; missing paths have null baselines; empty means deleted.
+        files: input.files.map((file) => ({
+          path: file.path,
+          revision: file.revision ?? revisions?.get(file.path) ?? null,
+          viewed: file.viewed,
+        })),
+        viewedAt,
+      })
+      .pipe(Effect.mapError(toFilesViewedStoreError("setFilesViewed")));
+  });
+
+// Use one factory instance per service; multiple layers would duplicate revision state and gates behind one epoch.
+export const make = (dependencies: Dependencies) => {
+  const { requireProject, toPullRequestError } = dependencies;
+  const { fileRevisionsOf } = makeFileRevisions(dependencies);
+  const inFilesViewedOrder = makeFilesViewedOrderGate();
+  const environmentFilesViewed = makeEnvironmentFilesViewed(dependencies, fileRevisionsOf);
+  const environmentSetFilesViewed = makeEnvironmentSetFilesViewed(dependencies, fileRevisionsOf);
 
   const filesViewed = (input: PullRequestRef) =>
     requireProject(input).pipe(

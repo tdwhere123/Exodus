@@ -1,10 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off -- isolated CLI worker; no server runtime is loaded here.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import * as NodeUtil from "node:util";
 import { characterEntities } from "character-entities";
 import { SaxesParser } from "saxes";
 import * as Yauzl from "yauzl";
+import { notebook, rtf, Truncation } from "./documentTextFormats.ts";
 
 const MAX_INPUT = 16 * 1024 * 1024;
 const MAX_EXPANDED = 32 * 1024 * 1024;
@@ -43,9 +43,6 @@ const HIDDEN = new Set([
   "alphabetical-index-source",
   "bibliography-source",
 ]);
-
-// @effect-diagnostics-next-line extendsNativeError:off - this worker loads no Effect runtime; Truncation is a local throw sentinel.
-class Truncation extends Error {}
 
 interface XmlNode {
   name: string;
@@ -384,440 +381,272 @@ async function archive(path: string): Promise<Map<string, string>> {
   return files;
 }
 
-const NOTEBOOK_CELL_TYPES = ["code", "markdown", "raw"];
+interface ArchiveReader {
+  readonly files: Map<string, string>;
+  readonly notes: string[];
+  readonly skip: (name: string) => void;
+  readonly read: (name: string) => XmlNode;
+  readonly relations: (name: string) => Map<string, string>;
+}
 
-function* notebook(source: string): Generator<string, void> {
-  const book: unknown = JSON.parse(source);
-  if (!book || typeof book !== "object" || !("cells" in book) || !Array.isArray(book.cells))
-    throw new Error("Invalid notebook");
-  function* lines(value: unknown): Generator<string, void> {
-    if (typeof value === "string") yield value;
-    else if (Array.isArray(value))
-      for (const line of value) {
-        if (typeof line === "string") yield line;
-      }
-  }
-  function outputText(value: unknown): string {
-    // Notebook fragments can split a terminal escape sequence.
-    return NodeUtil.stripVTControlCharacters([...lines(value)].join(""));
-  }
-  for (const [index, cell] of book.cells.entries()) {
-    if (index >= 10_000) throw new Truncation("Notebook cell limit");
-    if (!cell || typeof cell !== "object") continue;
-    const cellType = "cell_type" in cell ? cell.cell_type : undefined;
-    const kind = NOTEBOOK_CELL_TYPES.find((type) => type === cellType) ?? "markdown";
-    yield `## Cell ${index + 1} (${kind})\n`;
-    if ("source" in cell) yield* lines(cell.source);
-    if ("outputs" in cell && Array.isArray(cell.outputs)) {
-      yield "\nOutput:\n";
-      for (const output of cell.outputs) {
-        if (!output || typeof output !== "object") continue;
-        if ("text" in output) yield outputText(output.text);
-        else if (
-          "data" in output &&
-          output.data &&
-          typeof output.data === "object" &&
-          "text/plain" in output.data
-        )
-          yield outputText(output.data["text/plain"]);
-        else if ("output_type" in output && output.output_type === "error") {
-          if ("ename" in output) yield* lines(output.ename);
-          if ("evalue" in output) {
-            yield ": ";
-            yield* lines(output.evalue);
-          }
-          yield "\n";
-          if ("traceback" in output)
-            for (const line of lines(output.traceback)) {
-              yield NodeUtil.stripVTControlCharacters(line);
-              yield "\n";
-            }
-        }
-        yield "\n";
-      }
+function createArchiveReader(files: Map<string, string>, extension: string): ArchiveReader {
+  const notes: string[] = [];
+  const skip = (name: string) => {
+    notes.push(`\n[Skipped document part: ${name} (missing or invalid XML).]\n`);
+  };
+  const read = (name: string): XmlNode => {
+    try {
+      const data = files.get(name);
+      if (!data) throw new Error("Missing document part");
+      return xml(data, extension);
+    } catch (error) {
+      if (error instanceof Truncation) throw error;
+      skip(name);
+      return { name: "root", attrs: {}, children: [] };
     }
-    yield "\n\n";
+  };
+  const relations = (name: string) =>
+    new Map(
+      [...all(read(name), "Relationship")]
+        .filter((rel) => rel.attrs.TargetMode !== "External")
+        .map((rel) => [rel.attrs.Id, rel.attrs.Target]),
+    );
+  return { files, notes, skip, read, relations };
+}
+
+function* readDocx(reader: ArchiveReader): Generator<TextPart, void> {
+  // The package relationship names the main part; Word for the web saves word/document2.xml.
+  const target = reader.files.has("_rels/.rels")
+    ? [...all(reader.read("_rels/.rels"), "Relationship")].find(
+        (rel) => rel.attrs.Type?.endsWith("/officeDocument") && rel.attrs.TargetMode !== "External",
+      )?.attrs.Target
+    : undefined;
+  const main = target && NodePath.posix.normalize(target).replace(/^\//, "");
+  yield* paragraphs(reader.read(main && reader.files.has(main) ? main : "word/document.xml"));
+}
+
+function* readOdf(reader: ArchiveReader, extension: string): Generator<TextPart, void> {
+  const content = reader.read("content.xml");
+  if (extension === ".odt") {
+    yield* paragraphs(content);
+    return;
+  }
+  let index = 0;
+  for (const part of all(content, extension === ".ods" ? "table" : "page")) {
+    yield extension === ".ods"
+      ? `\n\n## Sheet: ${part.attrs.name ?? "Untitled"}\n`
+      : `\n\n## Slide ${++index}\n`;
+    if (extension === ".ods") {
+      yield* table(part);
+      continue;
+    }
+    const notes = children(part).find((child) => child.name === "notes");
+    yield* paragraphs({ ...part, children: part.children.filter((child) => child !== notes) });
+    if (notes && hasCellText(notes)) {
+      yield "\nNotes:\n";
+      yield* paragraphs(notes);
+    }
   }
 }
 
-// Per-byte decoding only supports the single-byte \fcharset values.
-const FONT_CODE_PAGES = new Map([
-  [77, "macintosh"],
-  [161, "windows-1253"],
-  [162, "windows-1254"],
-  [163, "windows-1258"],
-  [177, "windows-1255"],
-  [178, "windows-1256"],
-  [186, "windows-1257"],
-  [204, "windows-1251"],
-  [222, "windows-874"],
-  [238, "windows-1250"],
-]);
+function isXlsxCellPopulated(cell: XmlNode, populatedStrings: readonly boolean[]): boolean {
+  const value = all(cell, "v").next().value;
+  if (cell.attrs.t === "s") {
+    const raw = value?.children.find((child) => typeof child === "string")?.trim();
+    return !!raw && !!populatedStrings[Number(raw)];
+  }
+  if (cell.attrs.t === "inlineStr") return hasCellText(cell);
+  if (value && hasCellText(value)) return true;
+  for (const formula of all(cell, "f")) if (hasCellText(formula)) return true;
+  return false;
+}
 
-function* rtf(source: string): Generator<string, void> {
-  if (!source.startsWith("{\\rtf")) throw new Error("Invalid RTF document");
-  let state = {
-    skip: false,
-    deleted: false,
-    uc: 1,
-    font: 0,
-    fontTable: false,
-    decoder: new TextDecoder("windows-1252"),
-  };
-  const stack: Array<typeof state> = [];
-  // A font's \fcharset, not the document code page, encodes the bytes written in that font.
-  const fonts = new Map<number, typeof state.decoder>();
-  let defaultFont = 0;
-  const decoder = () => fonts.get(state.font) ?? state.decoder;
-  const hidden = () => state.skip || state.deleted;
-  const symbols = new Map([
-    ["endash", "–"],
-    ["emdash", characterEntities.mdash],
-    ["enspace", "\u2002"],
-    ["emspace", "\u2003"],
-    ["qmspace", "\u2005"],
-    ["lquote", "‘"],
-    ["rquote", "’"],
-    ["ldblquote", "“"],
-    ["rdblquote", "”"],
-    ["bullet", "•"],
-    ["zwj", "\u200d"],
-    ["zwnj", "\u200c"],
-    ["ltrmark", "\u200e"],
-    ["rtlmark", "\u200f"],
-    ["~", "\u00a0"],
-    ["_", "\u2011"],
-    ["-", ""],
-  ]);
-  let fallback = 0;
-  for (let i = 0; i < source.length; i++) {
-    const char = source[i]!;
-    if (char === "{" || char === "}") fallback = 0;
-    if (char === "{") {
-      stack.push({ ...state });
-      if (stack.length > 128) throw new Truncation("RTF depth limit");
-    } else if (char === "}") state = stack.pop() ?? state;
-    else if (char === "\\") {
-      const rest = source.slice(i + 1, i + 80);
-      const hex = /^'([0-9a-f]{2})/i.exec(rest);
-      const word = /^([a-z]+)(-?\d+)? ?/i.exec(rest);
-      if (hex) {
-        if (fallback) fallback--;
-        else if (!hidden()) yield decoder().decode(Uint8Array.of(Number.parseInt(hex[1]!, 16)));
-        i += 3;
-      } else if (word) {
-        i += word[0].length;
-        const control = word[1]!;
-        const value = Number(word[2]);
-        if (control === "bin") {
-          if (!Number.isSafeInteger(value) || value < 0)
-            throw new Error("Invalid RTF binary length");
-          i += value;
-        }
-        if (fallback) {
-          fallback--;
+function* readXlsxCell(
+  cell: XmlNode,
+  strings: readonly XmlNode[],
+  formats: readonly XmlNode[],
+  customFormats: ReadonlyMap<string, string>,
+  dateSystem: string,
+): Generator<TextPart, void> {
+  const value = all(cell, "v").next().value;
+  const raw = value?.children.find((child) => typeof child === "string") ?? "";
+  if (cell.attrs.t === "s") {
+    const shared = strings[Number(raw)];
+    if (shared) yield* inCell(xstringText(shared));
+  } else if (cell.attrs.t === "inlineStr") yield* inCell(xstringText(cell));
+  else if (cell.attrs.t === "b" && (raw.trim() === "0" || raw.trim() === "1"))
+    yield* inCell([raw.trim() === "1" ? "true" : "false"]);
+  else {
+    if (value && hasCellText(value)) yield* inCell(xstringText(value));
+    else for (const formula of all(cell, "f")) yield* inCell(text(formula));
+    const formatId = formats[Number(cell.attrs.s ?? 0)]?.attrs.numFmtId;
+    const format = formatId ? customFormats.get(formatId) : undefined;
+    if (
+      (cell.attrs.t === undefined || cell.attrs.t === "n") &&
+      raw.trim() &&
+      formatId &&
+      formatId !== "0"
+    )
+      yield ` [Excel numFmtId=${formatId}${format ? `; format=${format}` : ""}; date system ${dateSystem}]`;
+  }
+}
+
+function* readXlsx(reader: ArchiveReader): Generator<TextPart, void> {
+  const workbook = reader.read("xl/workbook.xml");
+  const dateSystem = ["1", "true"].includes(
+    all(workbook, "workbookPr").next().value?.attrs.date1904 ?? "",
+  )
+    ? "1904"
+    : "1900";
+  const styles = reader.files.has("xl/styles.xml") ? reader.read("xl/styles.xml") : undefined;
+  const customFormats = new Map(
+    styles
+      ? [...all(styles, "numFmt")].map((node) => [node.attrs.numFmtId, node.attrs.formatCode])
+      : [],
+  );
+  const cellFormats = styles ? all(styles, "cellXfs").next().value : undefined;
+  const formats = cellFormats ? children(cellFormats) : [];
+  const strings = reader.files.has("xl/sharedStrings.xml")
+    ? [...all(reader.read("xl/sharedStrings.xml"), "si")]
+    : [];
+  const populatedStrings = strings.map(hasCellText);
+  const rels = reader.relations("xl/_rels/workbook.xml.rels");
+  for (const sheet of all(workbook, "sheet")) {
+    yield `\n## Sheet: ${sheet.attrs.name}\n`;
+    const target = rels.get(sheet.attrs["r:id"] ?? sheet.attrs.id);
+    if (!target) {
+      reader.skip(`sheet relationship ${sheet.attrs.name}`);
+      continue;
+    }
+    const name = target.startsWith("/")
+      ? target.slice(1)
+      : NodePath.posix.normalize(`xl/${target}`);
+    let rowCount = 0;
+    for (const row of all(reader.read(name), "row")) {
+      const cells: Array<XmlNode | undefined> = [];
+      let nextColumn = 0;
+      let columnsTruncated = false;
+      for (const cell of children(row).filter((node) => node.name === "c")) {
+        const letters = cell.attrs.r?.match(/^[A-Z]+/)?.[0];
+        const column = letters
+          ? [...letters].reduce((n, char) => n * 26 + char.charCodeAt(0) - 64, 0) - 1
+          : nextColumn;
+        nextColumn = column + 1;
+        if (!isXlsxCellPopulated(cell, populatedStrings)) continue;
+        if (column >= 512) {
+          columnsTruncated = true;
           continue;
         }
-        if (
-          [
-            "fonttbl",
-            "colortbl",
-            "stylesheet",
-            "info",
-            "pict",
-            "object",
-            "fldinst",
-            "header",
-            "headerf",
-            "headerl",
-            "headerr",
-            "footer",
-            "footerf",
-            "footerl",
-            "footerr",
-          ].includes(control)
-        )
-          state.skip = true;
-        if (control === "fonttbl") state.fontTable = true;
-        else if (control === "deff") state.font = defaultFont = value;
-        else if (control === "f") {
-          state.font = value;
-          if (state.fontTable) fonts.delete(value);
-        } else if (control === "fcharset" && state.fontTable) {
-          const codePage = FONT_CODE_PAGES.get(value);
-          if (codePage) fonts.set(state.font, new TextDecoder(codePage));
-        }
-        if (control === "deleted") state.deleted = value !== 0;
-        else if (control === "plain") {
-          state.deleted = false;
-          state.font = defaultFont;
-        }
-        if (control === "mac" || (control === "ansicpg" && value === 10000))
-          state.decoder = new TextDecoder("macintosh");
-        else if (control === "ansicpg") {
-          // Per-byte decoding only supports single-byte Windows code pages.
-          if (value !== 874 && (value < 1250 || value > 1258))
-            throw new Error("Unsupported RTF code page");
-          state.decoder = new TextDecoder(`windows-${value}`, { fatal: true });
-        } else if (control === "uc") {
-          if (!Number.isSafeInteger(value) || value < 0)
-            throw new Error("Invalid RTF fallback count");
-          state.uc = value;
-        } else if (control === "u") {
-          if (!hidden()) yield String.fromCharCode(value < 0 ? value + 65536 : value);
-          fallback = state.uc;
-        } else if (!hidden() && ["par", "line", "sect", "page", "column"].includes(control))
-          yield "\n";
-        else if (!hidden() && control === "tab") yield "\t";
-        // Table structure survives tracked deletions; only the deleted cell text is dropped.
-        else if (!state.skip && control === "row") yield "\n";
-        else if (!state.skip && control === "cell") yield "\t";
-        else if (!hidden() && symbols.has(control)) yield symbols.get(control)!;
-      } else {
-        i++;
-        if (fallback) fallback--;
-        else if (rest[0] === "*") state.skip = true;
-        // A backslash before a line break is \par; TextEdit ends paragraphs this way.
-        else if (!hidden() && (rest[0] === "\n" || rest[0] === "\r")) yield "\n";
-        else if (!hidden() && ["\\", "{", "}"].includes(rest[0]!)) yield rest[0]!;
-        else if (!hidden() && symbols.has(rest[0]!)) yield symbols.get(rest[0]!)!;
+        cells[column] = cell;
       }
-    } else if (char !== "\n" && char !== "\r") {
-      if (fallback) fallback--;
-      else if (!hidden())
-        yield char.charCodeAt(0) < 128 ? char : decoder().decode(Uint8Array.of(char.charCodeAt(0)));
+      if (!cells.length && !columnsTruncated) continue;
+      if (++rowCount > 10_000) throw new Truncation("Row limit");
+      for (const [column, cell] of cells.entries()) {
+        if (column) yield "\t";
+        if (cell) yield* readXlsxCell(cell, strings, formats, customFormats, dateSystem);
+      }
+      yield "\n";
+      if (columnsTruncated) throw new Truncation("Column limit");
     }
+  }
+}
+
+function* readPptx(reader: ArchiveReader): Generator<TextPart, void> {
+  const rels = reader.relations("ppt/_rels/presentation.xml.rels");
+  const [presentation] = children(reader.read("ppt/presentation.xml"));
+  const slideList = children(presentation).find((node) => node.name === "sldIdLst");
+  let index = 0;
+  for (const slide of children(slideList).filter((node) => node.name === "sldId")) {
+    yield `\n\n## Slide ${++index}\n`;
+    const target = rels.get(slide.attrs["r:id"] ?? slide.attrs.id);
+    if (!target) {
+      reader.skip(`slide relationship ${index}`);
+      continue;
+    }
+    const name = target.startsWith("/")
+      ? target.slice(1)
+      : NodePath.posix.normalize(`ppt/${target}`);
+    yield* paragraphs(reader.read(name));
+    const slideRels = NodePath.posix.join(
+      NodePath.posix.dirname(name),
+      "_rels",
+      `${NodePath.posix.basename(name)}.rels`,
+    );
+    if (!reader.files.has(slideRels)) continue;
+    for (const rel of all(reader.read(slideRels), "Relationship")) {
+      const noteTarget = rel.attrs.Target;
+      if (
+        !rel.attrs.Type?.endsWith("/notesSlide") ||
+        rel.attrs.TargetMode === "External" ||
+        !noteTarget
+      )
+        continue;
+      const notesPage = withoutNotesPagePlaceholders(
+        reader.read(
+          noteTarget.startsWith("/")
+            ? noteTarget.slice(1)
+            : NodePath.posix.join(NodePath.posix.dirname(name), noteTarget),
+        ),
+      );
+      if (!hasCellText(notesPage)) continue;
+      yield "Notes:\n";
+      yield* paragraphs(notesPage);
+    }
+  }
+}
+
+function* readEpub(reader: ArchiveReader): Generator<TextPart, void> {
+  const rootfile = all(reader.read("META-INF/container.xml"), "rootfile").next().value?.attrs[
+    "full-path"
+  ];
+  if (!rootfile) {
+    if (!reader.notes.length) reader.skip("EPUB package");
+    return;
+  }
+  const packageXml = reader.read(rootfile);
+  const items = new Map(
+    [...all(packageXml, "item")].map((item) => [item.attrs.id, item.attrs.href]),
+  );
+  let index = 0;
+  for (const item of all(packageXml, "itemref")) {
+    yield `\n\n## Chapter ${++index}\n`;
+    const href = items.get(item.attrs.idref);
+    if (!href) {
+      reader.skip(`chapter ${index}`);
+      continue;
+    }
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(href.split("#")[0]!);
+    } catch {
+      reader.skip(`chapter ${index}`);
+      continue;
+    }
+    const name = NodePath.posix.normalize(
+      NodePath.posix.join(NodePath.posix.dirname(rootfile), decoded),
+    );
+    yield* paragraphs(reader.read(name));
   }
 }
 
 async function* document(path: string, extension: string): AsyncGenerator<TextPart, void> {
   if ((await NodeFSP.stat(path)).size > MAX_INPUT) throw new Truncation("Input byte limit");
-  if (extension === ".ipynb") yield* notebook(await NodeFSP.readFile(path, "utf8"));
-  else if (extension === ".rtf") yield* rtf((await NodeFSP.readFile(path)).toString("latin1"));
-  else {
-    const files = await archive(path);
-    const notes: string[] = [];
-    const skip = (name: string) =>
-      notes.push(`\n[Skipped document part: ${name} (missing or invalid XML).]\n`);
-    const read = (name: string): XmlNode => {
-      try {
-        const data = files.get(name);
-        if (!data) throw new Error("Missing document part");
-        return xml(data, extension);
-      } catch (error) {
-        if (error instanceof Truncation) throw error;
-        skip(name);
-        return { name: "root", attrs: {}, children: [] };
-      }
-    };
-    const relations = (name: string) =>
-      new Map(
-        [...all(read(name), "Relationship")]
-          .filter((rel) => rel.attrs.TargetMode !== "External")
-          .map((rel) => [rel.attrs.Id, rel.attrs.Target]),
-      );
-    if (extension === ".docx") {
-      // The package relationship names the main part; Word for the web saves word/document2.xml.
-      const target = files.has("_rels/.rels")
-        ? [...all(read("_rels/.rels"), "Relationship")].find(
-            (rel) =>
-              rel.attrs.Type?.endsWith("/officeDocument") && rel.attrs.TargetMode !== "External",
-          )?.attrs.Target
-        : undefined;
-      const main = target && NodePath.posix.normalize(target).replace(/^\//, "");
-      yield* paragraphs(read(main && files.has(main) ? main : "word/document.xml"));
-    } else if ([".odt", ".ods", ".odp"].includes(extension)) {
-      const content = read("content.xml");
-      if (extension === ".odt") yield* paragraphs(content);
-      else {
-        let index = 0;
-        for (const part of all(content, extension === ".ods" ? "table" : "page")) {
-          yield extension === ".ods"
-            ? `\n\n## Sheet: ${part.attrs.name ?? "Untitled"}\n`
-            : `\n\n## Slide ${++index}\n`;
-          if (extension === ".ods") {
-            yield* table(part);
-            continue;
-          }
-          const notes = children(part).find((child) => child.name === "notes");
-          yield* paragraphs({
-            ...part,
-            children: part.children.filter((child) => child !== notes),
-          });
-          if (notes && hasCellText(notes)) {
-            yield "\nNotes:\n";
-            yield* paragraphs(notes);
-          }
-        }
-      }
-    } else if (extension === ".xlsx") {
-      const workbook = read("xl/workbook.xml");
-      const dateSystem = ["1", "true"].includes(
-        all(workbook, "workbookPr").next().value?.attrs.date1904 ?? "",
-      )
-        ? "1904"
-        : "1900";
-      const styles = files.has("xl/styles.xml") ? read("xl/styles.xml") : undefined;
-      const customFormats = new Map(
-        styles
-          ? [...all(styles, "numFmt")].map((node) => [node.attrs.numFmtId, node.attrs.formatCode])
-          : [],
-      );
-      const cellFormats = styles ? all(styles, "cellXfs").next().value : undefined;
-      const formats = cellFormats ? children(cellFormats) : [];
-      const strings = files.has("xl/sharedStrings.xml")
-        ? [...all(read("xl/sharedStrings.xml"), "si")]
-        : [];
-      const populatedStrings = strings.map(hasCellText);
-      const rels = relations("xl/_rels/workbook.xml.rels");
-      for (const sheet of all(workbook, "sheet")) {
-        yield `\n## Sheet: ${sheet.attrs.name}\n`;
-        const target = rels.get(sheet.attrs["r:id"] ?? sheet.attrs.id);
-        if (!target) {
-          skip(`sheet relationship ${sheet.attrs.name}`);
-          continue;
-        }
-        const name = target.startsWith("/")
-          ? target.slice(1)
-          : NodePath.posix.normalize(`xl/${target}`);
-        const populated = (cell: XmlNode) => {
-          const value = all(cell, "v").next().value;
-          if (cell.attrs.t === "s") {
-            const raw = value?.children.find((child) => typeof child === "string")?.trim();
-            return !!raw && !!populatedStrings[Number(raw)];
-          }
-          if (cell.attrs.t === "inlineStr") return hasCellText(cell);
-          if (value && hasCellText(value)) return true;
-          for (const formula of all(cell, "f")) if (hasCellText(formula)) return true;
-          return false;
-        };
-        let rowCount = 0;
-        for (const row of all(read(name), "row")) {
-          const cells: Array<XmlNode | undefined> = [];
-          let nextColumn = 0;
-          let columnsTruncated = false;
-          for (const cell of children(row).filter((node) => node.name === "c")) {
-            const letters = cell.attrs.r?.match(/^[A-Z]+/)?.[0];
-            const column = letters
-              ? [...letters].reduce((n, char) => n * 26 + char.charCodeAt(0) - 64, 0) - 1
-              : nextColumn;
-            nextColumn = column + 1;
-            if (!populated(cell)) continue;
-            if (column >= 512) {
-              columnsTruncated = true;
-              continue;
-            }
-            cells[column] = cell;
-          }
-          if (!cells.length && !columnsTruncated) continue;
-          if (++rowCount > 10_000) throw new Truncation("Row limit");
-          for (const [column, cell] of cells.entries()) {
-            if (column) yield "\t";
-            if (!cell) continue;
-            const value = all(cell, "v").next().value;
-            const raw = value?.children.find((child) => typeof child === "string") ?? "";
-            if (cell.attrs.t === "s") {
-              const shared = strings[Number(raw)];
-              if (shared) yield* inCell(xstringText(shared));
-            } else if (cell.attrs.t === "inlineStr") yield* inCell(xstringText(cell));
-            else if (cell.attrs.t === "b" && (raw.trim() === "0" || raw.trim() === "1"))
-              yield* inCell([raw.trim() === "1" ? "true" : "false"]);
-            else {
-              if (value && hasCellText(value)) yield* inCell(xstringText(value));
-              else for (const formula of all(cell, "f")) yield* inCell(text(formula));
-              const formatId = formats[Number(cell.attrs.s ?? 0)]?.attrs.numFmtId;
-              const format = formatId ? customFormats.get(formatId) : undefined;
-              if (
-                (cell.attrs.t === undefined || cell.attrs.t === "n") &&
-                raw.trim() &&
-                formatId &&
-                formatId !== "0"
-              )
-                yield ` [Excel numFmtId=${formatId}${format ? `; format=${format}` : ""}; date system ${dateSystem}]`;
-            }
-          }
-          yield "\n";
-          if (columnsTruncated) throw new Truncation("Column limit");
-        }
-      }
-    } else if (extension === ".pptx") {
-      const rels = relations("ppt/_rels/presentation.xml.rels");
-      const [presentation] = children(read("ppt/presentation.xml"));
-      const slideList = children(presentation).find((node) => node.name === "sldIdLst");
-      let index = 0;
-      for (const slide of children(slideList).filter((node) => node.name === "sldId")) {
-        yield `\n\n## Slide ${++index}\n`;
-        const target = rels.get(slide.attrs["r:id"] ?? slide.attrs.id);
-        if (!target) {
-          skip(`slide relationship ${index}`);
-          continue;
-        }
-        const name = target.startsWith("/")
-          ? target.slice(1)
-          : NodePath.posix.normalize(`ppt/${target}`);
-        yield* paragraphs(read(name));
-        const slideRels = NodePath.posix.join(
-          NodePath.posix.dirname(name),
-          "_rels",
-          `${NodePath.posix.basename(name)}.rels`,
-        );
-        if (!files.has(slideRels)) continue;
-        for (const rel of all(read(slideRels), "Relationship")) {
-          const target = rel.attrs.Target;
-          if (
-            !rel.attrs.Type?.endsWith("/notesSlide") ||
-            rel.attrs.TargetMode === "External" ||
-            !target
-          )
-            continue;
-          const notesPage = withoutNotesPagePlaceholders(
-            read(
-              target.startsWith("/")
-                ? target.slice(1)
-                : NodePath.posix.join(NodePath.posix.dirname(name), target),
-            ),
-          );
-          if (!hasCellText(notesPage)) continue;
-          yield "Notes:\n";
-          yield* paragraphs(notesPage);
-        }
-      }
-    } else if (extension === ".epub") {
-      const rootfile = all(read("META-INF/container.xml"), "rootfile").next().value?.attrs[
-        "full-path"
-      ];
-      if (!rootfile) {
-        if (!notes.length) skip("EPUB package");
-        yield* notes;
-        return;
-      }
-      const packageXml = read(rootfile);
-      const items = new Map(
-        [...all(packageXml, "item")].map((item) => [item.attrs.id, item.attrs.href]),
-      );
-      let index = 0;
-      for (const item of all(packageXml, "itemref")) {
-        yield `\n\n## Chapter ${++index}\n`;
-        const href = items.get(item.attrs.idref);
-        if (!href) {
-          skip(`chapter ${index}`);
-          continue;
-        }
-        let decoded: string;
-        try {
-          decoded = decodeURIComponent(href.split("#")[0]!);
-        } catch {
-          skip(`chapter ${index}`);
-          continue;
-        }
-        const name = NodePath.posix.normalize(
-          NodePath.posix.join(NodePath.posix.dirname(rootfile), decoded),
-        );
-        yield* paragraphs(read(name));
-      }
-    } else throw new Error("Unsupported document");
-    yield* notes;
+  if (extension === ".ipynb") {
+    yield* notebook(await NodeFSP.readFile(path, "utf8"));
+    return;
   }
+  if (extension === ".rtf") {
+    yield* rtf((await NodeFSP.readFile(path)).toString("latin1"));
+    return;
+  }
+  const reader = createArchiveReader(await archive(path), extension);
+  if (extension === ".docx") yield* readDocx(reader);
+  else if ([".odt", ".ods", ".odp"].includes(extension)) yield* readOdf(reader, extension);
+  else if (extension === ".xlsx") yield* readXlsx(reader);
+  else if (extension === ".pptx") yield* readPptx(reader);
+  else if (extension === ".epub") yield* readEpub(reader);
+  else throw new Error("Unsupported document");
+  yield* reader.notes;
 }
 
 export async function extractDocumentText(path: string, extension: string): Promise<string> {

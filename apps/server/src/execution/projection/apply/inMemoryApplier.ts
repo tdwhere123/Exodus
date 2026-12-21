@@ -110,21 +110,14 @@ export function emptyProjection(
   };
 }
 
-export function applyToProjection(
-  projection: ExecutionThreadProjection,
-  event: ExecutionDomainEvent,
-): ExecutionThreadProjection {
-  const { queuePause } = projection.thread;
-  const queuePauseField = queuePause === undefined ? {} : { queuePause };
-  const base = {
-    ...projection,
-    thread: {
-      ...projection.thread,
-      updatedAt: event.occurredAt,
-    },
-    updatedAt: event.occurredAt,
-  };
+type ThreadDomainEvent = Extract<ExecutionDomainEvent, { readonly type: `thread.${string}` }>;
 
+function applyThreadEvent(
+  projection: ExecutionThreadProjection,
+  base: ExecutionThreadProjection,
+  queuePauseField: Pick<ExecutionThreadProjection["thread"], "queuePause">,
+  event: ThreadDomainEvent,
+): ExecutionThreadProjection {
   switch (event.type) {
     case "thread.queue-pause-updated":
       return { ...base, thread: { ...base.thread, queuePause: event.payload } };
@@ -171,6 +164,34 @@ export function applyToProjection(
         ...projection,
         thread: applyExecutionThreadVisit(projection.thread, event.payload),
       };
+  }
+}
+
+type RunOrProviderEvent = Extract<
+  ExecutionDomainEvent,
+  {
+    readonly type:
+      | "run.created"
+      | "run.updated"
+      | "run.background-work-cancelled"
+      | "run.output-submitted"
+      | "run-attempt.created"
+      | "run-attempt.updated"
+      | "node.updated"
+      | "subagent.updated"
+      | "provider-session.attached"
+      | "provider-session.updated"
+      | "provider-session.detached"
+      | "provider-thread.updated"
+      | "provider-turn.updated";
+  }
+>;
+
+function applyRunOrProviderEvent(
+  base: ExecutionThreadProjection,
+  event: RunOrProviderEvent,
+): ExecutionThreadProjection {
+  switch (event.type) {
     case "run.created":
     case "run.updated":
       return withLocalVisibleTurnItems({
@@ -209,10 +230,7 @@ export function applyToProjection(
         attempts: upsertById(base.attempts, event.payload),
       });
     case "node.updated":
-      return {
-        ...base,
-        nodes: upsertById(base.nodes, event.payload),
-      };
+      return { ...base, nodes: upsertById(base.nodes, event.payload) };
     case "subagent.updated":
       return {
         ...base,
@@ -227,10 +245,7 @@ export function applyToProjection(
       };
     case "provider-session.attached":
     case "provider-session.updated":
-      return {
-        ...base,
-        providerSessions: upsertById(base.providerSessions, event.payload),
-      };
+      return { ...base, providerSessions: upsertById(base.providerSessions, event.payload) };
     case "provider-session.detached":
       return {
         ...base,
@@ -244,10 +259,7 @@ export function applyToProjection(
         thread:
           event.payload.appThreadId === base.thread.id &&
           !isQueuedProviderThreadPlaceholder(event.payload)
-            ? {
-                ...base.thread,
-                activeProviderThreadId: event.payload.id,
-              }
+            ? { ...base.thread, activeProviderThreadId: event.payload.id }
             : base.thread,
         providerThreads: upsertById(
           base.providerThreads,
@@ -259,47 +271,86 @@ export function applyToProjection(
         ),
       };
     case "provider-turn.updated":
-      return {
-        ...base,
-        providerTurns: upsertProviderTurn(base.providerTurns, event.payload),
-      };
+      return { ...base, providerTurns: upsertProviderTurn(base.providerTurns, event.payload) };
+  }
+}
+
+export function applyToProjection(
+  projection: ExecutionThreadProjection,
+  event: ExecutionDomainEvent,
+): ExecutionThreadProjection {
+  const { queuePause } = projection.thread;
+  const queuePauseField = queuePause === undefined ? {} : { queuePause };
+  const base = {
+    ...projection,
+    thread: {
+      ...projection.thread,
+      updatedAt: event.occurredAt,
+    },
+    updatedAt: event.occurredAt,
+  };
+
+  switch (event.type) {
+    case "thread.queue-pause-updated":
+    case "thread.pull-request-link-updated":
+    case "thread.created":
+    case "thread.archived":
+    case "thread.unarchived":
+    case "thread.deleted":
+    case "thread.settled":
+    case "thread.unsettled":
+    case "thread.snoozed":
+    case "thread.unsnoozed":
+    case "thread.auto-settle-set":
+    case "thread.pinned":
+    case "thread.unpinned":
+    case "thread.pin-reordered":
+    case "thread.metadata-updated":
+    case "thread.runtime-mode-updated":
+    case "thread.interaction-mode-updated":
+    case "thread.model-selection-updated":
+    case "thread.provider-switched":
+    case "thread.active-reordered":
+    case "thread.tags-updated":
+    case "thread.pull-request-synced":
+    case "thread.issue-synced":
+    case "thread.visited":
+    case "thread.marked-unread":
+    case "thread.visit-recorded":
+      return applyThreadEvent(projection, base, queuePauseField, event);
+    case "run.created":
+    case "run.updated":
+    case "run.background-work-cancelled":
+    case "run.output-submitted":
+    case "run-attempt.created":
+    case "run-attempt.updated":
+    case "node.updated":
+    case "subagent.updated":
+    case "provider-session.attached":
+    case "provider-session.updated":
+    case "provider-session.detached":
+    case "provider-thread.updated":
+    case "provider-turn.updated":
+      return applyRunOrProviderEvent(base, event);
     case "runtime-request.updated":
-      return {
-        ...base,
-        runtimeRequests: upsertById(base.runtimeRequests, event.payload),
-      };
+      return { ...base, runtimeRequests: upsertById(base.runtimeRequests, event.payload) };
     case "message.updated":
-      return {
-        ...base,
-        messages: upsertById(base.messages, event.payload),
-      };
+      return { ...base, messages: upsertById(base.messages, event.payload) };
     case "turn-item.updated":
       return withLocalVisibleTurnItems({
         ...base,
         turnItems: upsertById(base.turnItems, event.payload),
       });
     case "checkpoint-scope.created":
-      return {
-        ...base,
-        checkpointScopes: upsertById(base.checkpointScopes, event.payload),
-      };
+      return { ...base, checkpointScopes: upsertById(base.checkpointScopes, event.payload) };
     case "checkpoint.captured":
-      return {
-        ...base,
-        checkpoints: upsertById(base.checkpoints, event.payload),
-      };
+      return { ...base, checkpoints: upsertById(base.checkpoints, event.payload) };
     case "checkpoint.rollback-requested":
       return base;
     case "context-handoff.updated":
-      return {
-        ...base,
-        contextHandoffs: upsertById(base.contextHandoffs, event.payload),
-      };
+      return { ...base, contextHandoffs: upsertById(base.contextHandoffs, event.payload) };
     case "context-transfer.created":
     case "context-transfer.updated":
-      return {
-        ...base,
-        contextTransfers: upsertById(base.contextTransfers, event.payload),
-      };
+      return { ...base, contextTransfers: upsertById(base.contextTransfers, event.payload) };
   }
 }

@@ -1,5 +1,4 @@
 import {
-  SPEECH_STREAM_MAX_CHUNK_BYTES,
   type EnvironmentSpeechModel,
   type EnvironmentSpeechStatus,
   type SpeechAcceleration,
@@ -22,35 +21,27 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../../../../host/settings/serverSettings.ts";
-import {
-  makeSpeechTextCorrector,
-  normalizeSpeechCustomWords,
-  speechRecognitionWords,
-} from "../lexicon/customWords.ts";
 import { removeSpeechFillerWords } from "../lexicon/fillerWords.ts";
 import {
   DEFAULT_SPEECH_MODEL_ID,
-  effectiveSpeechLanguage,
   findSpeechModel,
   loadSpeechModels,
   type SpeechModel,
 } from "./model.ts";
 import { listNativeSpeechGpuDevices, loadNativeSpeechModel } from "./native.ts";
-import { nativeSpeechLanguage } from "./nativeLanguage.ts";
 import { SILERO_VAD } from "../audio/silero.ts";
 import { isSpeechPlatformSupported } from "../../../../platform/lifecycle/speechPlatform.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
+import { openSpeechStream, runSpeechTranscription } from "./speechExecution.ts";
 
 import {
   type SpeechServiceShape,
   type SpeechModels,
-  SpeechInvalidAudioError,
   SpeechOperationError,
   SpeechUnsupportedPlatformError,
   SpeechBusyError,
   SpeechModelNotFoundError,
   SpeechDownloadCancelledError,
-  MAX_SPEECH_BYTES,
   decodeSpeechPcm,
   type SpeechError,
   MAX_SPEECH_DURATION_SECONDS,
@@ -521,88 +512,28 @@ const make = Effect.gen(function* () {
           });
           if (pcm.length === 0) return "";
           activeTranscriptions += 1;
-          return yield* Effect.gen(function* () {
+          return yield* Effect.suspend(() => {
             const definition = selectedModel(settings);
-            const language = effectiveSpeechLanguage(definition, options.speechLanguage);
-            const translateToEnglish =
-              options.speechTranslateToEnglish &&
-              definition.supportsTranslation &&
-              language !== "en";
-            const modelPath = yield* installedModelPath(definition);
-            const loaded = yield* Effect.tryPromise({
-              try: (signal) =>
-                loadModel(
-                  modelPath,
+            return installedModelPath(definition).pipe(
+              Effect.flatMap((modelPath) =>
+                runSpeechTranscription({
+                  lifetimeSignal: lifetime.signal,
+                  acceleration: settings.speechAcceleration,
                   definition,
-                  AbortSignal.any([signal, lifetime.signal]),
-                  settings.speechAcceleration,
-                ),
-              catch: (cause) => speechError("model preparation", cause),
-            });
-            const vadPath = yield* silenceModelPath(loaded, options, false);
-            const dictionary = normalizeSpeechCustomWords(options.speechCustomWords);
-            const customWords = dictionary.map(({ term }) => term);
-            const recognitionWords = speechRecognitionWords(options.speechHints, customWords);
-            // The vocabulary capability guarantees plain transcription, not translation.
-            const vocabularyFor = (inference: LoadedModel) =>
-              inference.supportsVocabulary && !translateToEnglish ? recognitionWords : [];
-            const transcribeWith = (inference: LoadedModel) =>
-              Effect.tryPromise({
-                try: (signal) => {
-                  // Interruption kills the isolated process; the next request reloads the model.
-                  signal.addEventListener("abort", () => dropModel(inference), { once: true });
-                  const hint = nativeSpeechLanguage(inference.languages, language);
-                  return inference.transcribe(
-                    pcm,
-                    {
-                      timestamps: "none",
-                      ...(hint ? { language: hint } : {}),
-                      ...(translateToEnglish
-                        ? { task: "translate" as const, targetLanguage: "en" as const }
-                        : {}),
-                      ...(vocabularyFor(inference).length > 0
-                        ? { vocabulary: recognitionWords }
-                        : {}),
-                    },
-                    options.speechSilenceFiltering,
-                    vadPath,
-                  );
-                },
-                catch: (cause) => {
-                  dropModel(inference);
-                  return speechError("inference", cause);
-                },
-              });
-            let inference = loaded;
-            const result = yield* transcribeWith(loaded).pipe(
-              Effect.catch((error) => {
-                if (!canRetryOnCpu(settings.speechAcceleration, loaded)) return Effect.fail(error);
-                return Effect.tryPromise({
-                  try: (signal) =>
-                    loadModel(
-                      modelPath,
-                      definition,
-                      AbortSignal.any([signal, lifetime.signal]),
-                      "cpu",
-                    ),
-                  catch: (cause) => speechError("model preparation", cause),
-                }).pipe(
-                  Effect.flatMap((cpu) => {
-                    autoCpuModel = definition.id;
-                    inference = cpu;
-                    return transcribeWith(cpu);
-                  }),
-                );
-              }),
-            );
-            const correct = makeSpeechTextCorrector(
-              vocabularyFor(inference).length > 0 ? [] : customWords,
-              dictionary,
-            );
-            return finalizeTranscript(
-              correct(result.text),
-              options,
-              translateToEnglish ? "en" : language === "auto" ? undefined : language,
+                  modelPath,
+                  pcm,
+                  options,
+                  loadModel,
+                  dropModel,
+                  setAutoCpuModel: (modelId) => {
+                    autoCpuModel = modelId;
+                  },
+                  canRetryOnCpu,
+                  silenceModelPath,
+                  finalizeTranscript,
+                  speechError,
+                }),
+              ),
             );
           }).pipe(
             Effect.ensuring(
@@ -616,194 +547,37 @@ const make = Effect.gen(function* () {
     },
   );
 
-  // Stream setup shares the public startStream span.
-  const openStream = Effect.fnUntraced(function* (options: SpeechTranscriptionOptions) {
-    const operation = "streaming transcription";
-    yield* requireSupported;
-    const released = Promise.withResolvers<void>();
-    // @effect-diagnostics-next-line abortControllerInEffect:off - Stream cancellation must abort native work independently of the caller fiber.
-    const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, lifetime.signal]);
-    let finished = false;
-    let closed = false;
-    let started = false;
-    let loaded: LoadedModel | undefined;
-    yield* Effect.acquireRelease(
-      Effect.suspend(() => {
-        if (closing || operationBusy()) return Effect.fail(new SpeechBusyError({ operation }));
-        activeOperation = released.promise;
-        activeTranscriptions += 1;
-        return Effect.void;
-      }),
-      () =>
-        Effect.sync(() => {
-          activeTranscriptions -= 1;
-          if (activeOperation === released.promise) activeOperation = undefined;
-          scheduleUnload();
-          released.resolve();
-        }),
-    );
-    yield* Effect.addFinalizer(() =>
-      Effect.gen(function* () {
-        closed = true;
-        if (!finished) {
-          const dispose = Effect.promise(async () => {
-            const pending = loading;
-            controller.abort();
-            await pending?.catch(() => undefined);
-            if (loaded) {
-              forgetModel(loaded);
-              await loaded.dispose();
-            }
-          });
-          if (loaded && started) {
-            yield* attempt("reset stream", () => loaded!.reset()).pipe(
-              Effect.timeout("2500 millis"),
-              Effect.catch(() => dispose),
-            );
-          } else {
-            yield* dispose;
-          }
-        }
-      }),
-    );
-    const settings = yield* readSettings(operation);
-    const definition = selectedModel(settings);
-    const language = effectiveSpeechLanguage(definition, options.speechLanguage);
-    const dictionary = normalizeSpeechCustomWords(options.speechCustomWords);
-    const customWords = dictionary.map(({ term }) => term);
-    const recognitionWords = speechRecognitionWords(options.speechHints, customWords);
-    let correct = makeSpeechTextCorrector(customWords, dictionary);
-    const modelPath = yield* installedModelPath(definition);
-    let streamModel = yield* attempt(operation, () =>
-      loadModel(modelPath, definition, signal, settings.speechAcceleration),
-    );
-    loaded = streamModel;
-    const vadPath = yield* silenceModelPath(streamModel, options, streamModel.supportsStreaming);
-    let translateToEnglish = false;
-    const beginStream = async () => {
-      translateToEnglish =
-        options.speechTranslateToEnglish &&
-        !streamModel.supportsStreaming &&
-        streamModel.supportsTranslation &&
-        language !== "en";
-      const vocabulary =
-        streamModel.supportsVocabulary && !translateToEnglish && recognitionWords.length
-          ? recognitionWords
-          : undefined;
-      const hint = nativeSpeechLanguage(streamModel.languages, language);
-      await streamModel.begin(
-        {
-          timestamps: "none",
-          ...(hint ? { language: hint } : {}),
-          ...(translateToEnglish ? { task: "translate", targetLanguage: "en" } : {}),
-          ...(vocabulary ? { vocabulary } : {}),
+  const openStream = (options: SpeechTranscriptionOptions) =>
+    openSpeechStream(
+      {
+        requireSupported,
+        lifetimeSignal: lifetime.signal,
+        canStart: () => !closing && !operationBusy(),
+        beginSlot: (gate) => {
+          activeOperation = gate;
+          activeTranscriptions += 1;
         },
-        options.speechSilenceFiltering,
-        vadPath,
-      );
-      correct = makeSpeechTextCorrector(vocabulary ? [] : customWords, dictionary);
-      started = true;
-    };
-    // Audio already fed is kept so a CPU restart can replay it; the limit caps it at one recording.
-    const received: Float32Array[] = [];
-    let retriedOnCpu = false;
-    const recoverOnCpu = async (cause: unknown) => {
-      started = false;
-      if (closed || signal.aborted || retriedOnCpu) throw cause;
-      if (!canRetryOnCpu(settings.speechAcceleration, streamModel)) throw cause;
-      retriedOnCpu = true;
-      forgetModel(streamModel);
-      await streamModel.dispose();
-      if (closed || signal.aborted) throw cause;
-      streamModel = await loadModel(modelPath, definition, signal, "cpu");
-      autoCpuModel = definition.id;
-      loaded = streamModel;
-      await beginStream();
-      let update: Awaited<ReturnType<LoadedModel["feed"]>> | undefined;
-      for (const chunk of received) {
-        if (closed || signal.aborted) throw new Error("Speech stream is closed.");
-        update = await streamModel.feed(chunk);
-      }
-      return update;
-    };
-    yield* attempt(operation, async () => {
-      try {
-        await beginStream();
-      } catch (cause) {
-        await recoverOnCpu(cause);
-      }
-    });
-    let byteLength = 0;
-    let busy = false;
-    // Client revisions stay monotonic across a native restart, whose own counter resets.
-    let revisionBase = 0;
-    let lastNativeRevision = 0;
-    const run = <A>(work: () => Promise<A>) =>
-      attempt(operation, async () => {
-        if (busy || finished || closed || !started || signal.aborted)
-          throw new Error("Speech stream is not ready.");
-        busy = true;
-        try {
-          return await work();
-        } finally {
-          busy = false;
-        }
-      });
-    return {
-      feed: (bytes: Uint8Array) =>
-        run(async () => {
-          if (
-            bytes.byteLength > SPEECH_STREAM_MAX_CHUNK_BYTES ||
-            byteLength + bytes.byteLength > MAX_SPEECH_BYTES
-          )
-            throw new SpeechInvalidAudioError({
-              byteLength: bytes.byteLength,
-              message: "Speech stream audio limit exceeded.",
-            });
-          const pcm = decodeSpeechPcm(bytes);
-          byteLength += bytes.byteLength;
-          received.push(pcm);
-          let update: Awaited<ReturnType<LoadedModel["feed"]>> | undefined;
-          try {
-            update = await streamModel.feed(pcm);
-          } catch (cause) {
-            update = await recoverOnCpu(cause);
-            revisionBase += lastNativeRevision;
-            lastNativeRevision = 0;
-          }
-          if (update) lastNativeRevision = update.revision;
-          return {
-            revision: revisionBase + (update?.revision ?? lastNativeRevision),
-            text: update?.text
-              ? {
-                  committed: correct(update.text.committed),
-                  tentative: correct(update.text.tentative),
-                }
-              : null,
-          };
-        }),
-      finish: run(async () => {
-        let text: string;
-        try {
-          text = await streamModel.finish().catch(async (cause: unknown) => {
-            await recoverOnCpu(cause);
-            if (closed || signal.aborted) throw cause;
-            return streamModel.finish();
-          });
-        } catch (cause) {
-          started = false;
-          throw cause;
-        }
-        finished = true;
-        return finalizeTranscript(
-          correct(text),
-          options,
-          translateToEnglish ? "en" : language === "auto" ? undefined : language,
-        );
-      }),
-    };
-  });
+        endSlot: (gate) => {
+          activeTranscriptions -= 1;
+          if (activeOperation === gate) activeOperation = undefined;
+          scheduleUnload();
+        },
+        readSettings,
+        selectedModel,
+        installedModelPath,
+        loadModel,
+        getLoading: () => loading,
+        forgetModel,
+        setAutoCpuModel: (modelId) => {
+          autoCpuModel = modelId;
+        },
+        canRetryOnCpu,
+        silenceModelPath,
+        finalizeTranscript,
+        attempt,
+      },
+      options,
+    );
 
   return SpeechService.of({
     status: freshStatus("status"),

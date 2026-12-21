@@ -13,6 +13,7 @@ import {
   commandRequiresHumanPrincipal,
   type CommandEnvelope,
 } from "@exodus/contracts/protocol/command";
+import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import type { RpcGroup } from "effect/rpc";
@@ -81,6 +82,8 @@ export const makeExodusCommandHandlers = Effect.fn("ws.handlers.exodusCommandDis
   },
 );
 
+type ExecutionHandlers = RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerExecutionRpcGroup>>;
+
 type ThreadCommandDependencies =
   | ThreadLinkWrites
   | ThreadTitleWrites
@@ -90,6 +93,210 @@ type ThreadCommandDependencies =
   | ServerConfig.ServerConfig
   | ServerSettings.ServerSettingsService
   | DocumentText.DocumentText;
+
+type DispatchCommandHandler = ExecutionHandlers[typeof EXECUTION_WS_METHODS.dispatchCommand];
+type LaunchThreadHandler = ExecutionHandlers[typeof EXECUTION_WS_METHODS.launchThread];
+
+const commandSpanAnnotations = (command: Parameters<DispatchCommandHandler>[0]) => ({
+  "execution.command_id": command.commandId,
+  "execution.command_type": command.type,
+  "execution.thread_id":
+    command.type === "thread.fork" || command.type === "thread.merge_back"
+      ? command.targetThreadId
+      : command.type === "delegated_task.request" ||
+          command.type === "delegated_task.wake-policy" ||
+          command.type === "delegated_task.completion-delivery.acknowledge" ||
+          command.type === "delegated_task.completion-delivery.dispose" ||
+          command.type === "thread.created.record"
+        ? command.parentThreadId
+        : command.threadId,
+  ...(command.type === "thread.fork" || command.type === "thread.merge_back"
+    ? { "execution.source_thread_id": command.sourceThreadId }
+    : {}),
+});
+
+const makeDispatchCommandHandler =
+  (
+    startup: ServerRuntimeStartup.ServerRuntimeStartup["Service"],
+    threadLaunch: ThreadLaunchService.ThreadLaunchService["Service"],
+    intakeContext: Context.Context<ThreadCommandDependencies>,
+  ): DispatchCommandHandler =>
+  (command) =>
+    Effect.annotateCurrentSpan(commandSpanAnnotations(command)).pipe(
+      Effect.andThen(
+        startup
+          .enqueueCommand(
+            (command.type === "prepared-run.retry"
+              ? threadLaunch.retryPreparation(command)
+              : ThreadMessageIntake.dispatchCommand(
+                  ThreadManagementService.withCreationProvenance(command, {
+                    createdBy: "user",
+                    creationSource: "creationSource" in command ? command.creationSource : "web",
+                  }),
+                )
+            ).pipe(Effect.provide(intakeContext)),
+          )
+          .pipe(
+            Effect.map((result) => ({ sequence: result.sequence })),
+            Effect.mapError((cause) => {
+              const detail = userFacingDispatchErrorMessage(cause);
+              return new ExecutionDispatchCommandError({
+                commandId: command.commandId,
+                commandType: command.type,
+                message: detail ?? "Failed to dispatch orchestration V2 command",
+                ...(detail === undefined ? {} : { detail }),
+                cause,
+              });
+            }),
+          ),
+      ),
+    );
+
+const launchError = (
+  input: Pick<Parameters<LaunchThreadHandler>[0], "commandId" | "projectId">,
+  message: string,
+  cause: unknown,
+) =>
+  new ExecutionThreadLaunchError({
+    commandId: input.commandId,
+    projectId: input.projectId,
+    message,
+    cause,
+  });
+
+const makeLaunchThreadHandler =
+  (
+    startup: ServerRuntimeStartup.ServerRuntimeStartup["Service"],
+    threadLaunch: ThreadLaunchService.ThreadLaunchService["Service"],
+    intakeContext: Context.Context<ThreadCommandDependencies>,
+  ): LaunchThreadHandler =>
+  (input) =>
+    Effect.annotateCurrentSpan({
+      "execution.command_id": input.commandId,
+      "execution.project_id": input.projectId,
+    }).pipe(
+      Effect.andThen(
+        startup
+          .enqueueCommand(
+            threadLaunch
+              .checkWorktreeBase({
+                commandId: input.commandId,
+                projectId: input.projectId,
+                workspaceStrategy: input.workspaceStrategy,
+              })
+              .pipe(
+                Effect.andThen(
+                  ThreadMessageIntake.launchThread({
+                    commandId: input.commandId,
+                    ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+                    ...(input.reuseExistingThread === undefined
+                      ? {}
+                      : { reuseExistingThread: input.reuseExistingThread }),
+                    projectId: input.projectId,
+                    title: input.title,
+                    ...(input.generateTitle === undefined
+                      ? {}
+                      : { generateTitle: input.generateTitle }),
+                    modelSelection: input.modelSelection,
+                    runtimeMode: input.runtimeMode,
+                    interactionMode: input.interactionMode,
+                    workspaceStrategy: input.workspaceStrategy,
+                    ...(input.initialMessage === undefined
+                      ? {}
+                      : {
+                          initialMessage: {
+                            ...(input.initialMessage.messageId === undefined
+                              ? {}
+                              : { messageId: input.initialMessage.messageId }),
+                            text: input.initialMessage.text,
+                            attachments: input.initialMessage.attachments,
+                            ...(input.initialMessage.context === undefined
+                              ? {}
+                              : { context: input.initialMessage.context }),
+                          },
+                        }),
+                    createdBy: "user",
+                    creationSource: input.creationSource ?? "web",
+                  }),
+                ),
+                Effect.provide(intakeContext),
+              ),
+          )
+          .pipe(
+            Effect.map(({ threadId, resumed, sequence }) =>
+              sequence === undefined ? { threadId, resumed } : { threadId, resumed, sequence },
+            ),
+            Effect.catchTags({
+              AttachmentClaimError: (cause) => launchError(input, cause.message, cause),
+              ThreadLaunchError: (cause) => launchError(input, "Failed to launch thread", cause),
+              ServerRuntimeStartupError: (cause) =>
+                launchError(input, "Failed to launch thread", cause),
+              ThreadManagementProviderInstanceDisabledError: (cause) =>
+                launchError(input, cause.message, cause),
+              ThreadLaunchBaseRefError: (cause) => launchError(input, cause.message, cause),
+              ThreadLaunchBranchExistsError: (cause) => launchError(input, cause.message, cause),
+              ThreadLaunchBranchConflictError: (cause) => launchError(input, cause.message, cause),
+              ThreadLaunchNotRepositoryError: (cause) => launchError(input, cause.message, cause),
+              TaskFolderError: (cause) => launchError(input, cause.message, cause),
+            }),
+          ),
+      ),
+    );
+
+// Shares the orchestration WS handler span when assembling archived shell snapshots.
+const loadArchivedShellSnapshot = Effect.fnUntraced(
+  function* (deps: {
+    readonly sql: SqlClient.SqlClient;
+    readonly projections: ProjectionStoreV2["Service"];
+    readonly projectStore: ProjectStore.ProjectStoreV2["Service"];
+    readonly applicationEvents: OrchestrationEventStore.OrchestrationEventStore["Service"];
+  }) {
+    const { threads, projects, snapshotSequence } = yield* loadShellSnapshotParts({
+      sql: deps.sql,
+      readThreads: deps.projections.readShellSnapshot({ location: "archive" }),
+      listProjects: deps.projectStore.listShells(),
+      latestSequence: deps.applicationEvents.latestApplicationSequence,
+    });
+    const enriched = yield* enrichProjectShells(projects);
+    return {
+      schemaVersion: threads.schemaVersion,
+      snapshotSequence,
+      projects: enriched.projects,
+      threads: threads.archivedThreads,
+    } as const;
+  },
+  Effect.mapError(
+    (cause) =>
+      new ExecutionGetShellSnapshotError({
+        message: "Failed to load archived thread snapshot",
+        cause,
+      }),
+  ),
+);
+
+// Rows the shell can omit, read with the same snapshot sequence the shell uses.
+const makeReadThreadFamily = (deps: {
+  readonly sql: SqlClient.SqlClient;
+  readonly projections: ProjectionStoreV2["Service"];
+  readonly applicationEvents: OrchestrationEventStore.OrchestrationEventStore["Service"];
+}) =>
+  Effect.fn("ws.execution.readThreadFamily")(function* (familyOf: ThreadId) {
+    const { threads, snapshotSequence } = yield* loadShellSnapshotParts({
+      sql: deps.sql,
+      readThreads: deps.projections.readShellSnapshot({ location: "active", familyOf }),
+      listProjects: Effect.succeed([]),
+      latestSequence: deps.applicationEvents.latestApplicationSequence,
+    }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ExecutionGetShellSnapshotError({
+            message: "Failed to load the thread family",
+            cause,
+          }),
+      ),
+    );
+    return { snapshotSequence, threads: threads.threads };
+  });
 
 export const makeExecutionHandlers = Effect.fn("ws.handlers.orchestration")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -103,103 +310,20 @@ export const makeExecutionHandlers = Effect.fn("ws.handlers.orchestration")(func
   const secretRequests = yield* SecretRequests.SecretRequests;
   const checkpointDiffQuery = yield* CheckpointDiffQuery.CheckpointDiffQuery;
   const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
-
-  const getExecutionArchivedShellSnapshot = Effect.gen(function* () {
-    const { threads, projects, snapshotSequence } = yield* loadShellSnapshotParts({
-      sql,
-      readThreads: projections.readShellSnapshot({ location: "archive" }),
-      listProjects: projectStore.listShells(),
-      latestSequence: applicationEvents.latestApplicationSequence,
-    });
-    return {
-      schemaVersion: threads.schemaVersion,
-      snapshotSequence,
-      projects,
-      threads: threads.archivedThreads,
-    } as const;
-  }).pipe(
-    Effect.flatMap((snapshot) =>
-      enrichProjectShells(snapshot.projects).pipe(
-        Effect.map(({ projects }) => ({ ...snapshot, projects })),
-      ),
-    ),
-    Effect.mapError(
-      (cause) =>
-        new ExecutionGetShellSnapshotError({
-          message: "Failed to load archived thread snapshot",
-          cause,
-        }),
-    ),
-  );
-
-  // Rows the shell can omit, read with the same snapshot sequence the shell uses.
-  const readThreadFamily = Effect.fn("ws.execution.readThreadFamily")(function* (
-    familyOf: ThreadId,
-  ) {
-    const { threads, snapshotSequence } = yield* loadShellSnapshotParts({
-      sql,
-      readThreads: projections.readShellSnapshot({ location: "active", familyOf }),
-      listProjects: Effect.succeed([]),
-      latestSequence: applicationEvents.latestApplicationSequence,
-    }).pipe(
-      Effect.mapError(
-        (cause) =>
-          new ExecutionGetShellSnapshotError({
-            message: "Failed to load the thread family",
-            cause,
-          }),
-      ),
-    );
-    return { snapshotSequence, threads: threads.threads };
+  const getExecutionArchivedShellSnapshot = loadArchivedShellSnapshot({
+    sql,
+    projections,
+    projectStore,
+    applicationEvents,
   });
+  const readThreadFamily = makeReadThreadFamily({ sql, projections, applicationEvents });
 
   return {
-    [EXECUTION_WS_METHODS.dispatchCommand]: (command) =>
-      Effect.annotateCurrentSpan({
-        "execution.command_id": command.commandId,
-        "execution.command_type": command.type,
-        "execution.thread_id":
-          command.type === "thread.fork" || command.type === "thread.merge_back"
-            ? command.targetThreadId
-            : command.type === "delegated_task.request" ||
-                command.type === "delegated_task.wake-policy" ||
-                command.type === "delegated_task.completion-delivery.acknowledge" ||
-                command.type === "delegated_task.completion-delivery.dispose" ||
-                command.type === "thread.created.record"
-              ? command.parentThreadId
-              : command.threadId,
-        ...(command.type === "thread.fork" || command.type === "thread.merge_back"
-          ? { "execution.source_thread_id": command.sourceThreadId }
-          : {}),
-      }).pipe(
-        Effect.andThen(
-          startup
-            .enqueueCommand(
-              (command.type === "prepared-run.retry"
-                ? threadLaunch.retryPreparation(command)
-                : ThreadMessageIntake.dispatchCommand(
-                    ThreadManagementService.withCreationProvenance(command, {
-                      createdBy: "user",
-                      creationSource: "creationSource" in command ? command.creationSource : "web",
-                    }),
-                  )
-              ).pipe(Effect.provide(intakeContext)),
-            )
-            .pipe(
-              Effect.map((result) => ({ sequence: result.sequence })),
-              Effect.mapError((cause) => {
-                const detail = userFacingDispatchErrorMessage(cause);
-                return new ExecutionDispatchCommandError({
-                  commandId: command.commandId,
-                  commandType: command.type,
-                  message: detail ?? "Failed to dispatch orchestration V2 command",
-                  ...(detail === undefined ? {} : { detail }),
-                  cause,
-                });
-              }),
-            ),
-        ),
-      ),
+    [EXECUTION_WS_METHODS.dispatchCommand]: makeDispatchCommandHandler(
+      startup,
+      threadLaunch,
+      intakeContext,
+    ),
     [EXECUTION_WS_METHODS.getTurnItem]: (input) =>
       getTurnItem(input).pipe(
         Effect.mapError(
@@ -239,130 +363,11 @@ export const makeExecutionHandlers = Effect.fn("ws.handlers.orchestration")(func
             }),
         ),
       ),
-    [EXECUTION_WS_METHODS.launchThread]: (input) =>
-      Effect.annotateCurrentSpan({
-        "execution.command_id": input.commandId,
-        "execution.project_id": input.projectId,
-      }).pipe(
-        Effect.andThen(
-          startup
-            .enqueueCommand(
-              threadLaunch
-                .checkWorktreeBase({
-                  commandId: input.commandId,
-                  projectId: input.projectId,
-                  workspaceStrategy: input.workspaceStrategy,
-                })
-                .pipe(
-                  Effect.andThen(
-                    ThreadMessageIntake.launchThread({
-                      commandId: input.commandId,
-                      ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
-                      ...(input.reuseExistingThread === undefined
-                        ? {}
-                        : { reuseExistingThread: input.reuseExistingThread }),
-                      projectId: input.projectId,
-                      title: input.title,
-                      ...(input.generateTitle === undefined
-                        ? {}
-                        : { generateTitle: input.generateTitle }),
-                      modelSelection: input.modelSelection,
-                      runtimeMode: input.runtimeMode,
-                      interactionMode: input.interactionMode,
-                      workspaceStrategy: input.workspaceStrategy,
-                      ...(input.initialMessage === undefined
-                        ? {}
-                        : {
-                            initialMessage: {
-                              ...(input.initialMessage.messageId === undefined
-                                ? {}
-                                : { messageId: input.initialMessage.messageId }),
-                              text: input.initialMessage.text,
-                              attachments: input.initialMessage.attachments,
-                              ...(input.initialMessage.context === undefined
-                                ? {}
-                                : { context: input.initialMessage.context }),
-                            },
-                          }),
-                      createdBy: "user",
-                      creationSource: input.creationSource ?? "web",
-                    }),
-                  ),
-                  Effect.provide(intakeContext),
-                ),
-            )
-            .pipe(
-              Effect.map(({ threadId, resumed, sequence }) =>
-                sequence === undefined ? { threadId, resumed } : { threadId, resumed, sequence },
-              ),
-              Effect.catchTags({
-                AttachmentClaimError: (cause) =>
-                  new ExecutionThreadLaunchError({
-                    commandId: input.commandId,
-                    projectId: input.projectId,
-                    message: cause.message,
-                    cause,
-                  }),
-                ThreadLaunchError: (cause) =>
-                  new ExecutionThreadLaunchError({
-                    commandId: input.commandId,
-                    projectId: input.projectId,
-                    message: "Failed to launch thread",
-                    cause,
-                  }),
-                ServerRuntimeStartupError: (cause) =>
-                  new ExecutionThreadLaunchError({
-                    commandId: input.commandId,
-                    projectId: input.projectId,
-                    message: "Failed to launch thread",
-                    cause,
-                  }),
-                ThreadManagementProviderInstanceDisabledError: (cause) =>
-                  new ExecutionThreadLaunchError({
-                    commandId: input.commandId,
-                    projectId: input.projectId,
-                    message: cause.message,
-                    cause,
-                  }),
-                ThreadLaunchBaseRefError: (cause) =>
-                  new ExecutionThreadLaunchError({
-                    commandId: input.commandId,
-                    projectId: input.projectId,
-                    message: cause.message,
-                    cause,
-                  }),
-                ThreadLaunchBranchExistsError: (cause) =>
-                  new ExecutionThreadLaunchError({
-                    commandId: input.commandId,
-                    projectId: input.projectId,
-                    message: cause.message,
-                    cause,
-                  }),
-                ThreadLaunchBranchConflictError: (cause) =>
-                  new ExecutionThreadLaunchError({
-                    commandId: input.commandId,
-                    projectId: input.projectId,
-                    message: cause.message,
-                    cause,
-                  }),
-                ThreadLaunchNotRepositoryError: (cause) =>
-                  new ExecutionThreadLaunchError({
-                    commandId: input.commandId,
-                    projectId: input.projectId,
-                    message: cause.message,
-                    cause,
-                  }),
-                TaskFolderError: (cause) =>
-                  new ExecutionThreadLaunchError({
-                    commandId: input.commandId,
-                    projectId: input.projectId,
-                    message: cause.message,
-                    cause,
-                  }),
-              }),
-            ),
-        ),
-      ),
+    [EXECUTION_WS_METHODS.launchThread]: makeLaunchThreadHandler(
+      startup,
+      threadLaunch,
+      intakeContext,
+    ),
     [EXECUTION_WS_METHODS.subscribeShell]: (input) => Stream.unwrap(subscribeExecutionShell(input)),
     [EXECUTION_WS_METHODS.subscribeThread]: (input) =>
       Stream.unwrap(
@@ -380,5 +385,5 @@ export const makeExecutionHandlers = Effect.fn("ws.handlers.orchestration")(func
       Effect.annotateCurrentSpan({ "execution.thread_id": input.threadId }).pipe(
         Effect.andThen(secretRequests.answer(input)),
       ),
-  } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerExecutionRpcGroup>>;
+  } satisfies ExecutionHandlers;
 });

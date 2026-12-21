@@ -186,14 +186,10 @@ const resolveRevertTarget = Effect.fn("PersonaDocuments.resolveRevertTarget")(fu
   return { targetRevision, content: yield* reads.contentAt(selector, targetRevision) };
 });
 
-export const personaMutations = (
-  files: PersonaFileContext,
-  reads: ReturnType<typeof personaReads>,
-) => {
-  const { withStagedBlobs, publish } = personaPublication(files);
-  const commit = makeCommit(reads, publish);
+type PersonaCommit = ReturnType<typeof makeCommit>;
 
-  const ensurePublicBaseline = Effect.fn("PersonaDocuments.ensurePublicBaseline")(function* (
+const makeEnsurePublicBaseline = (reads: ReturnType<typeof personaReads>, commit: PersonaCommit) =>
+  Effect.fn("PersonaDocuments.ensurePublicBaseline")(function* (
     release = {
       revision: Revision.make(PUBLIC_BASELINE_REVISION),
       content: PUBLIC_BASELINE_CONTENT,
@@ -215,7 +211,8 @@ export const personaMutations = (
     });
   });
 
-  const editAboutMe = Effect.fn("PersonaDocuments.editAboutMe")(function* (input: {
+const makeEditAboutMe = (commit: PersonaCommit) =>
+  Effect.fn("PersonaDocuments.editAboutMe")(function* (input: {
     readonly expectedRevision: Revision | null;
     readonly content: string;
   }) {
@@ -228,7 +225,8 @@ export const personaMutations = (
     });
   });
 
-  const revert = Effect.fn("PersonaDocuments.revert")(function* (input: {
+const makeRevert = (reads: ReturnType<typeof personaReads>, commit: PersonaCommit) =>
+  Effect.fn("PersonaDocuments.revert")(function* (input: {
     readonly selector: PersonaDocumentSelector;
     readonly expectedRevision: Revision | null;
     readonly targetRevision?: Revision;
@@ -249,7 +247,8 @@ export const personaMutations = (
     });
   });
 
-  const reset = Effect.fn("PersonaDocuments.reset")(function* (input: {
+const makeReset = (commit: PersonaCommit) =>
+  Effect.fn("PersonaDocuments.reset")(function* (input: {
     readonly selector: PersonaDocumentSelector;
     readonly expectedRevision: Revision | null;
   }) {
@@ -263,7 +262,8 @@ export const personaMutations = (
     });
   });
 
-  const updateSelfAgreement = Effect.fn("PersonaDocuments.updateSelfAgreement")(function* (input: {
+const makeUpdateSelfAgreement = (commit: PersonaCommit) =>
+  Effect.fn("PersonaDocuments.updateSelfAgreement")(function* (input: {
     readonly botId: BotId;
     readonly expectedRevision: Revision | null;
     readonly change: string;
@@ -278,7 +278,8 @@ export const personaMutations = (
     });
   });
 
-  const updateSelfHabits = Effect.fn("PersonaDocuments.updateSelfHabits")(function* (input: {
+const makeUpdateSelfHabits = (commit: PersonaCommit) =>
+  Effect.fn("PersonaDocuments.updateSelfHabits")(function* (input: {
     readonly botId: BotId;
     readonly expectedRevision: Revision | null;
     readonly change: string;
@@ -292,7 +293,8 @@ export const personaMutations = (
     });
   });
 
-  const seedInitialSelfHabits = Effect.fn("PersonaDocuments.seedInitialSelfHabits")(function* (
+const makeSeedInitialSelfHabits = (commit: PersonaCommit) =>
+  Effect.fn("PersonaDocuments.seedInitialSelfHabits")(function* (
     botId: BotId,
     content: string,
     expectedRevision: null,
@@ -312,14 +314,20 @@ export const personaMutations = (
     });
   });
 
+export const personaMutations = (
+  files: PersonaFileContext,
+  reads: ReturnType<typeof personaReads>,
+) => {
+  const { withStagedBlobs, publish } = personaPublication(files);
+  const commit = makeCommit(reads, publish);
   return {
     withStagedBlobs,
-    ensurePublicBaseline,
-    editAboutMe,
-    revert,
-    reset,
-    updateSelfAgreement,
-    updateSelfHabits,
-    seedInitialSelfHabits,
+    ensurePublicBaseline: makeEnsurePublicBaseline(reads, commit),
+    editAboutMe: makeEditAboutMe(commit),
+    revert: makeRevert(reads, commit),
+    reset: makeReset(commit),
+    updateSelfAgreement: makeUpdateSelfAgreement(commit),
+    updateSelfHabits: makeUpdateSelfHabits(commit),
+    seedInitialSelfHabits: makeSeedInitialSelfHabits(commit),
   };
 };
