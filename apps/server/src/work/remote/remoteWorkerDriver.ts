@@ -44,21 +44,15 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
-  RemoteLeaseView,
-  RemoteWorkerAcceptInput,
-  completionWakeOf,
-  type RemoteLeaseView as RemoteLease,
-} from "./remoteLease.ts";
-import {
-  applyLease,
-  settleRemoteAttempt,
-  writeDispatchUnknown,
-  reserveRemoteDispatch,
-} from "./remoteAttemptSettlement.ts";
+  dispatchRemoteAttempt,
+  stopRemoteAttempt,
+  type PeerCallFailure,
+  type RemoteWorkerPeerShape,
+} from "./remoteWorkerDispatch.ts";
+import { RemoteLeaseView } from "./remoteLease.ts";
 
 import { environmentIsRegistered, readGrants } from "./remoteWorkerAuthorization.ts";
 
@@ -66,31 +60,7 @@ const invalidated = { _tag: "target_invalidated" } as const;
 const denied = { _tag: "permission_denied" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
 
-type PeerCallFailure = "unreachable" | "unavailable" | "denied";
-
-export interface RemoteWorkerPeerShape {
-  readonly accept: (
-    environmentId: string,
-    input: RemoteWorkerAcceptInput,
-  ) => Effect.Effect<RemoteLease, PeerCallFailure>;
-  readonly status: (
-    environmentId: string,
-    receiptKey: string,
-  ) => Effect.Effect<RemoteLease, PeerCallFailure>;
-  readonly stop: (
-    environmentId: string,
-    receiptKey: string,
-  ) => Effect.Effect<RemoteLease, PeerCallFailure>;
-  readonly inspect: (
-    environmentId: string,
-    input: {
-      readonly kind: "file" | "diff" | "git_status" | "preview";
-      readonly projectId: string | null;
-      readonly path: string | null;
-      readonly port: number | null;
-    },
-  ) => Effect.Effect<{ readonly text: string }, PeerCallFailure>;
-}
+export type { RemoteWorkerPeerShape } from "./remoteWorkerDispatch.ts";
 
 /**
  * This reports configured execution support, not current reachability. A
@@ -403,14 +373,6 @@ export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* 
   };
 });
 
-/** Only an initial accept refusal proves non-execution; a refusal after unknown cannot. */
-const closedDispatchFailure = (phase: string, failure: PeerCallFailure): string | null => {
-  if (phase !== "accepted") return null;
-  if (failure === "unavailable") return "remote_execution_unavailable";
-  if (failure === "denied") return "remote_worker_denied";
-  return null;
-};
-
 export const driveRemoteAttempt = Effect.fn("RemoteWorker.drive")(function* (
   attemptId: WorkAttemptId,
 ) {
@@ -463,72 +425,28 @@ export const driveRemoteAttempt = Effect.fn("RemoteWorker.drive")(function* (
     authorized.length === 0 ||
     !registered
   ) {
-    // A failed or still-running stop is not a terminal receipt. Leave the attempt
-    // unconfirmed and do not accept another dispatch of this receipt.
-    const stopped = yield* peer.stop(environmentId, receiptKey).pipe(Effect.result);
-    if (Result.isFailure(stopped)) {
-      if (attempt.phase === "accepted") yield* writeDispatchUnknown(attempt.attemptId, now);
-      return;
-    }
-    if (stopped.success.phase === "unknown" || stopped.success.phase === "running") {
-      if (attempt.phase === "accepted") yield* writeDispatchUnknown(attempt.attemptId, now);
-      return;
-    }
-    yield* applyLease({
+    yield* stopRemoteAttempt({
       attempt,
       workItem,
-      canPublish,
-      noticeGrants: authorized,
-      lease: stopped.success,
+      peer,
+      environmentId,
+      receiptKey,
       now,
+      authorized,
+      canPublish,
     });
     return;
   }
-  const prompt =
-    attempt.phase === "result_pending" ? null : yield* readRemoteWorkerPrompt(attemptId);
-  const reserved =
-    attempt.phase === "result_pending" ? attempt : yield* reserveRemoteDispatch(attempt, now);
-  if (!reserved) return;
-  const probed =
-    attempt.phase === "result_pending"
-      ? yield* peer.status(environmentId, receiptKey).pipe(Effect.result)
-      : yield* peer
-          .accept(environmentId, {
-            receiptKey,
-            delegatedBotId: workItem.responsibleBotId,
-            workspaceStrategy:
-              attempt.workspaceStrategy === "worktree" ||
-              attempt.workspaceStrategy === "isolated_scratch"
-                ? attempt.workspaceStrategy
-                : "project_root",
-            projectId: attempt.remoteProjectId ?? null,
-            prompt: prompt ?? workItem.goal,
-            allowedToolIds: attempt.remoteAllowedToolIds ?? [],
-            completionWake: completionWakeOf(attempt.completionWake),
-          })
-          .pipe(Effect.result);
-  if (Result.isFailure(probed)) {
-    const reason = closedDispatchFailure(attempt.phase, probed.failure);
-    if (reason !== null) {
-      yield* settleRemoteAttempt({
-        attempt: reserved,
-        canPublish,
-        noticeGrants: authorized,
-        outcome: "failed",
-        failureReason: reason,
-        now,
-      });
-      return;
-    }
-    return;
-  }
-  yield* applyLease({
-    attempt: reserved,
+  yield* dispatchRemoteAttempt({
+    attempt,
     workItem,
-    canPublish,
-    noticeGrants: authorized,
-    lease: probed.success,
+    peer,
+    environmentId,
+    receiptKey,
     now,
+    authorized,
+    canPublish,
+    readPrompt: readRemoteWorkerPrompt,
   });
 });
 
