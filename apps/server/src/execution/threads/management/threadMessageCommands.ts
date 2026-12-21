@@ -20,91 +20,95 @@ import {
 } from "./threadManagementTypes.ts";
 import { latestActiveRun, latestSteerableRun } from "./threadManagementProjection.ts";
 
-export const makeThreadMessageCommands = ({
-  getThreadRecords,
-  getProjectThreadRecords,
-  hasReceipt,
-  dispatch,
-  writeCommand,
-  receipts,
-  worktreeRestore,
-}: Pick<
+type MessageDependencies = Pick<
   ThreadManagementServiceShape,
   "getThreadRecords" | "getProjectThreadRecords" | "hasReceipt" | "dispatch"
 > & {
   readonly writeCommand: InternalCommandWrites["Service"];
   readonly receipts: CommandReceiptStore.CommandReceipts["Service"];
   readonly worktreeRestore: ThreadWorktreeRestore["Service"];
-}) => {
+};
+
+// Admission and workspace restoration share the sendToThread span.
+const prepareSend = Effect.fnUntraced(function* (
+  { getProjectThreadRecords, hasReceipt, worktreeRestore }: MessageDependencies,
+  input: Parameters<ThreadManagementServiceShape["sendToThread"]>[0],
+) {
+  const target = yield* getProjectThreadRecords(input, ["runs", "providerTurns"]);
+  if (target.thread.archivedAt !== null) {
+    return yield* new ThreadManagementThreadArchivedError({
+      threadId: input.threadId,
+    });
+  }
+  const schemaProblem =
+    input.outputSchema === undefined ? null : outputRequestProblem(input.outputSchema, input);
+  if (schemaProblem !== null) {
+    return yield* new ThreadManagementRunOutputRejectedError({
+      threadId: input.threadId,
+      problem: schemaProblem,
+    });
+  }
+  const steerableRun = latestSteerableRun(target);
+  // A fresh send, or one that asks for a result, never joins a running turn.
+  const mode =
+    (input.freshContext || input.outputSchema !== undefined) &&
+    (input.mode === "steer" || input.mode === "restart")
+      ? "queue"
+      : input.mode;
+  const explicitSteer = mode === "steer" || mode === "restart";
+  const missingSteeringTarget = explicitSteer && steerableRun === undefined;
+  // A command receipt outlives its target turn. Dispatch validates and replays it.
+  if (missingSteeringTarget && !(yield* hasReceipt(input.commandId))) {
+    return yield* new ThreadManagementNoSteerableRunError({
+      threadId: input.threadId,
+      mode,
+    });
+  }
+
+  let dispatchMode: Extract<
+    ExecutionCommand,
+    { readonly type: "message.dispatch" }
+  >["dispatchMode"];
+  if ((explicitSteer || mode === "auto") && steerableRun !== undefined) {
+    dispatchMode = {
+      type: mode === "restart" ? "restart_active" : "steer_active",
+      targetRunId: steerableRun.id,
+    };
+  } else {
+    dispatchMode = {
+      type: mode === "queue" ? "queue_after_active" : "start_immediately",
+    };
+  }
+
+  // Turn start would fail on its own after the send reported success; a replay keeps its answer.
+  // A live steer and a receipt replay without a target turn need no workspace.
+  if (!missingSteeringTarget && dispatchMode.type !== "steer_active") {
+    yield* worktreeRestore
+      .restore(target.thread)
+      .pipe(
+        Effect.catch((cause) =>
+          hasReceipt(input.commandId).pipe(
+            Effect.flatMap((replay) =>
+              replay
+                ? Effect.void
+                : Effect.fail(
+                    new ThreadManagementWorktreeRestoreError({ threadId: input.threadId, cause }),
+                  ),
+            ),
+          ),
+        ),
+      );
+  }
+
+  return { mode, dispatchMode };
+});
+
+const makeSendToThread = (deps: MessageDependencies) => {
+  const { getProjectThreadRecords, dispatch } = deps;
   const sendToThread: ThreadManagementServiceShape["sendToThread"] = Effect.fn(
     "ThreadManagementService.sendToThread",
   )(function* (input) {
-    const target = yield* getProjectThreadRecords(input, ["runs", "providerTurns"]);
-    if (target.thread.archivedAt !== null) {
-      return yield* new ThreadManagementThreadArchivedError({
-        threadId: input.threadId,
-      });
-    }
-    const schemaProblem =
-      input.outputSchema === undefined ? null : outputRequestProblem(input.outputSchema, input);
-    if (schemaProblem !== null) {
-      return yield* new ThreadManagementRunOutputRejectedError({
-        threadId: input.threadId,
-        problem: schemaProblem,
-      });
-    }
-    const steerableRun = latestSteerableRun(target);
-    // A fresh send, or one that asks for a result, never joins a running turn.
-    const mode =
-      (input.freshContext || input.outputSchema !== undefined) &&
-      (input.mode === "steer" || input.mode === "restart")
-        ? "queue"
-        : input.mode;
-    const explicitSteer = mode === "steer" || mode === "restart";
-    const missingSteeringTarget = explicitSteer && steerableRun === undefined;
-    // A command receipt outlives its target turn. Dispatch validates and replays it.
-    if (missingSteeringTarget && !(yield* hasReceipt(input.commandId))) {
-      return yield* new ThreadManagementNoSteerableRunError({
-        threadId: input.threadId,
-        mode,
-      });
-    }
-
-    let dispatchMode: Extract<
-      ExecutionCommand,
-      { readonly type: "message.dispatch" }
-    >["dispatchMode"];
-    if ((explicitSteer || mode === "auto") && steerableRun !== undefined) {
-      dispatchMode = {
-        type: mode === "restart" ? "restart_active" : "steer_active",
-        targetRunId: steerableRun.id,
-      };
-    } else {
-      dispatchMode = {
-        type: mode === "queue" ? "queue_after_active" : "start_immediately",
-      };
-    }
-
-    // Turn start would fail on its own after the send reported success; a replay keeps its answer.
-    // A live steer and a receipt replay without a target turn need no workspace.
-    if (!missingSteeringTarget && dispatchMode.type !== "steer_active") {
-      yield* worktreeRestore
-        .restore(target.thread)
-        .pipe(
-          Effect.catch((cause) =>
-            hasReceipt(input.commandId).pipe(
-              Effect.flatMap((replay) =>
-                replay
-                  ? Effect.void
-                  : Effect.fail(
-                      new ThreadManagementWorktreeRestoreError({ threadId: input.threadId, cause }),
-                    ),
-              ),
-            ),
-          ),
-        );
-    }
-
+    const { mode, dispatchMode } = yield* prepareSend(deps, input);
     const dispatched = yield* dispatch({
       type: "message.dispatch",
       commandId: input.commandId,
@@ -166,7 +170,11 @@ export const makeThreadMessageCommands = ({
           : "steered";
     return { dispatch: dispatched, projection, message, run, turnItem, delivery };
   });
+  return sendToThread;
+};
 
+export const makeThreadMessageCommands = (deps: MessageDependencies) => {
+  const { getThreadRecords, dispatch, writeCommand, receipts } = deps;
   const submitRunOutput: ThreadManagementServiceShape["submitRunOutput"] = Effect.fn(
     "ThreadManagementService.submitRunOutput",
   )(function* (input) {
@@ -249,5 +257,5 @@ export const makeThreadMessageCommands = ({
     return { runId: run.id };
   });
 
-  return { sendToThread, submitRunOutput };
+  return { sendToThread: makeSendToThread(deps), submitRunOutput };
 };

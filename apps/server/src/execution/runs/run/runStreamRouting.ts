@@ -15,26 +15,7 @@ import type { captureRunExecutionDependencies } from "./runExecutionDependencies
 import type { initializeRunStream } from "./runStreamLifecycle.ts";
 import type { RunExecutionServiceV2StartRootRunInput } from "./runExecutionTypes.ts";
 
-export const makeRunStreamRouting = Effect.fnUntraced(function* ({
-  scope,
-  providerEventIngestor,
-  idAllocator,
-  previewAgentActivity,
-  turnItemPositions,
-  threadCommands,
-  terminalEvent,
-  latestTurnItemOrdinal,
-  latestProviderThread,
-  latestRootProviderTurn,
-  routeIdentity,
-  eventRouting,
-  rootRunFinalized,
-  assistantStreaming,
-  finalizeRootRun,
-  trackBackgroundToolLifecycle,
-  streamState,
-  input,
-}: Pick<
+type RunStreamRoutingParams = Pick<
   Effect.Success<ReturnType<typeof captureRunExecutionDependencies>>,
   | "scope"
   | "providerEventIngestor"
@@ -56,22 +37,24 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     | "finalizeRootRun"
     | "trackBackgroundToolLifecycle"
     | "streamState"
-  > & { readonly input: RunExecutionServiceV2StartRootRunInput }) {
-  // Held text writes nothing, so its item would take a position only
-  // when finally written, behind every item that began after it.
-  const reservedHeldTurnItemIds = new Set<TurnItemId>();
-  // Ends once the root turn settles. Background commands such
-  // as a dev server keep this consumer alive afterwards and must not pin preview focus.
-  const endPreviewActivity = yield* previewAgentActivity.begin(input.run.threadId);
-  // Per-event routing and lifecycle bookkeeping share the run's tracing boundary.
-  const routeEvent = Effect.fnUntraced(function* (event: RuntimeRunEvent) {
-    const previous = yield* Ref.get(eventRouting);
-    const [accepted, routing] = routeProviderEvent(event, routeIdentity, previous);
-    if (routing !== previous) yield* Ref.set(eventRouting, routing);
-    return { event, accepted };
-  });
+  > & { readonly input: RunExecutionServiceV2StartRootRunInput };
+
+function makeDeliveredEventIngestor({
+  providerEventIngestor,
+  input,
+  latestRootProviderTurn,
+  latestProviderThread,
+  trackBackgroundToolLifecycle,
+}: Pick<
+  RunStreamRoutingParams,
+  | "providerEventIngestor"
+  | "input"
+  | "latestRootProviderTurn"
+  | "latestProviderThread"
+  | "trackBackgroundToolLifecycle"
+>) {
   // Per-event ingestion avoids adding a span for every provider snapshot.
-  const ingestDelivered = Effect.fnUntraced(function* (event: DeliveredRuntimeEvent) {
+  return Effect.fnUntraced(function* (event: DeliveredRuntimeEvent) {
     const isRootProviderThreadUpdate =
       event.type === "turn.settled" &&
       event.origin === "native" &&
@@ -114,7 +97,22 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     }
     return storedEvents.length;
   });
-  // The timer wakes the consumer so flushes remain ordered with runtime events.
+}
+
+// The timer wakes the consumer so flushes remain ordered with runtime events.
+const makeIdleFlushScheduler = Effect.fnUntraced(function* <E>({
+  assistantStreaming,
+  streamState,
+  rootRunFinalized,
+  routeIdentity,
+  eventRouting,
+  ingestDelivered,
+}: Pick<
+  RunStreamRoutingParams,
+  "assistantStreaming" | "streamState" | "rootRunFinalized" | "routeIdentity" | "eventRouting"
+> & {
+  readonly ingestDelivered: (event: DeliveredRuntimeEvent) => Effect.Effect<number, E, never>;
+}) {
   const idleFlushTicks = yield* Queue.dropping<{
     readonly type: "idle_flush";
     readonly at: number;
@@ -162,7 +160,93 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     }
     yield* scheduleIdleFlush;
   });
-  const ingestEvent = Effect.fnUntraced(function* ({
+  return { idleFlushTicks, scheduleIdleFlush, closeIdleFlush, flushIdleAssistantText };
+});
+
+// Per-event path shares the run's tracing boundary; avoids a span per admitted turn.
+const admitRootTurnWithOwnershipCheck = Effect.fnUntraced(function* <E>({
+  scope,
+  threadCommands,
+  input,
+  deliveredEvent,
+  startedRootTurnId,
+  shouldStartProviderTurn,
+  streamState,
+  latestProviderThread,
+  ingestDelivered,
+}: Pick<
+  RunStreamRoutingParams,
+  "scope" | "threadCommands" | "input" | "streamState" | "latestProviderThread"
+> & {
+  readonly deliveredEvent: DeliveredRuntimeEvent;
+  readonly startedRootTurnId: ProviderTurnId;
+  readonly shouldStartProviderTurn: NonNullable<
+    RunExecutionServiceV2StartRootRunInput["shouldStartProviderTurn"]
+  >;
+  readonly ingestDelivered: (event: DeliveredRuntimeEvent) => Effect.Effect<number, E, never>;
+}) {
+  const [stored, ownership] = yield* threadCommands.withLock(
+    input.run.threadId,
+    Effect.gen(function* () {
+      const count = yield* ingestDelivered(deliveredEvent);
+      return [count, yield* Effect.result(shouldStartProviderTurn())] as const;
+    }),
+  );
+  // Retry only the ownership read. Release the command lock between attempts so Stop can proceed.
+  const owned =
+    ownership._tag === "Success"
+      ? ownership.success
+      : yield* threadCommands
+          .withLock(input.run.threadId, Effect.suspend(shouldStartProviderTurn))
+          .pipe(Effect.retry({ schedule: Schedule.spaced("250 millis") }));
+  streamState.rootTurnOwnershipChecked = true;
+  if (!owned || stored === 0)
+    yield* interruptLateTurn(input, startedRootTurnId, yield* Ref.get(latestProviderThread)).pipe(
+      Effect.forkIn(scope),
+    );
+  return stored;
+});
+
+function makeStreamEventIngestor<E>({
+  scope,
+  idAllocator,
+  turnItemPositions,
+  threadCommands,
+  terminalEvent,
+  latestTurnItemOrdinal,
+  latestProviderThread,
+  eventRouting,
+  assistantStreaming,
+  finalizeRootRun,
+  streamState,
+  input,
+  ingestDelivered,
+  scheduleIdleFlush,
+  endPreviewActivity,
+}: Pick<
+  RunStreamRoutingParams,
+  | "scope"
+  | "idAllocator"
+  | "turnItemPositions"
+  | "threadCommands"
+  | "terminalEvent"
+  | "latestTurnItemOrdinal"
+  | "latestProviderThread"
+  | "eventRouting"
+  | "assistantStreaming"
+  | "finalizeRootRun"
+  | "streamState"
+  | "input"
+> & {
+  readonly ingestDelivered: (event: DeliveredRuntimeEvent) => Effect.Effect<number, E, never>;
+  readonly scheduleIdleFlush: Effect.Effect<void>;
+  readonly endPreviewActivity: Effect.Effect<void>;
+}) {
+  // Held text writes nothing, so its item would take a position only
+  // when finally written, behind every item that began after it.
+  const reservedHeldTurnItemIds = new Set<TurnItemId>();
+  // Per-event routing avoids allocating a span per provider delta.
+  return Effect.fnUntraced(function* ({
     event,
     accepted,
   }: {
@@ -184,28 +268,17 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
         : undefined;
     const shouldStartProviderTurn = input.shouldStartProviderTurn;
     if (deliveredEvent && startedRootTurnId !== undefined && shouldStartProviderTurn) {
-      const [stored, ownership] = yield* threadCommands.withLock(
-        input.run.threadId,
-        Effect.gen(function* () {
-          const count = yield* ingestDelivered(deliveredEvent);
-          return [count, yield* Effect.result(shouldStartProviderTurn())] as const;
-        }),
-      );
-      storedEventCount = stored;
-      // Retry only the ownership read. Release the command lock between attempts so Stop can proceed.
-      const owned =
-        ownership._tag === "Success"
-          ? ownership.success
-          : yield* threadCommands
-              .withLock(input.run.threadId, Effect.suspend(shouldStartProviderTurn))
-              .pipe(Effect.retry({ schedule: Schedule.spaced("250 millis") }));
-      streamState.rootTurnOwnershipChecked = true;
-      if (!owned || storedEventCount === 0)
-        yield* interruptLateTurn(
-          input,
-          startedRootTurnId,
-          yield* Ref.get(latestProviderThread),
-        ).pipe(Effect.forkIn(scope));
+      storedEventCount = yield* admitRootTurnWithOwnershipCheck({
+        scope,
+        threadCommands,
+        input,
+        deliveredEvent,
+        startedRootTurnId,
+        shouldStartProviderTurn,
+        streamState,
+        latestProviderThread,
+        ingestDelivered,
+      });
     } else if (deliveredEvent) {
       storedEventCount = yield* ingestDelivered(deliveredEvent);
     } else {
@@ -227,6 +300,28 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
       yield* endPreviewActivity;
     }
     yield* scheduleIdleFlush;
+  });
+}
+
+export const makeRunStreamRouting = Effect.fnUntraced(function* (params: RunStreamRoutingParams) {
+  // Ends once the root turn settles. Background commands such
+  // as a dev server keep this consumer alive afterwards and must not pin preview focus.
+  const endPreviewActivity = yield* params.previewAgentActivity.begin(params.input.run.threadId);
+  // Per-event routing and lifecycle bookkeeping share the run's tracing boundary.
+  const routeEvent = Effect.fnUntraced(function* (event: RuntimeRunEvent) {
+    const previous = yield* Ref.get(params.eventRouting);
+    const [accepted, routing] = routeProviderEvent(event, params.routeIdentity, previous);
+    if (routing !== previous) yield* Ref.set(params.eventRouting, routing);
+    return { event, accepted };
+  });
+  const ingestDelivered = makeDeliveredEventIngestor(params);
+  const { idleFlushTicks, scheduleIdleFlush, closeIdleFlush, flushIdleAssistantText } =
+    yield* makeIdleFlushScheduler({ ...params, ingestDelivered });
+  const ingestEvent = makeStreamEventIngestor({
+    ...params,
+    ingestDelivered,
+    scheduleIdleFlush,
+    endPreviewActivity,
   });
   return {
     endPreviewActivity,

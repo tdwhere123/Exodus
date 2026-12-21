@@ -1,6 +1,12 @@
-import type { MessageId, ThreadId, NodeId } from "@exodus/contracts/protocol/identity";
+import type {
+  MessageId,
+  ThreadId,
+  NodeId,
+  ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
 import type {
   ExecutionConversationMessage,
+  ExecutionDomainEvent,
   ExecutionDelegatedCompletionCohort,
   ExecutionDelegatedCompletionDelivery,
   ExecutionRun,
@@ -266,3 +272,65 @@ export const makeCompletionWakePlan = (
       true,
     );
   });
+
+export function cohortRunUpdatedEvent(
+  threadId: ThreadId,
+  parentRun: ExecutionRun,
+  occurredAt: DateTime.Utc,
+  payload: ExecutionRun = parentRun,
+): Omit<Extract<ExecutionDomainEvent, { readonly type: "run.updated" }>, "id"> {
+  return {
+    type: "run.updated",
+    threadId,
+    runId: parentRun.id,
+    ...(parentRun.rootNodeId === null ? {} : { nodeId: parentRun.rootNodeId }),
+    providerInstanceId: parentRun.providerInstanceId,
+    occurredAt,
+    payload,
+  };
+}
+
+export function delegatedCompletionPlanEvents(
+  threadId: ThreadId,
+  plan: {
+    readonly parentRun: ExecutionRun | undefined;
+    readonly message: ExecutionThreadProjection["messages"][number] | undefined;
+  },
+  threadProviderInstanceId: ProviderInstanceId,
+  occurredAt: DateTime.Utc,
+): ReadonlyArray<Omit<ExecutionDomainEvent, "id">> {
+  const events: Array<Omit<ExecutionDomainEvent, "id">> = [];
+  if (plan.parentRun !== undefined) {
+    events.push(cohortRunUpdatedEvent(threadId, plan.parentRun, occurredAt));
+  }
+  if (plan.message !== undefined) {
+    events.push({
+      type: "message.updated",
+      threadId,
+      ...(plan.message.runId === null ? {} : { runId: plan.message.runId }),
+      ...(plan.message.nodeId === null ? {} : { nodeId: plan.message.nodeId }),
+      providerInstanceId: plan.parentRun?.providerInstanceId ?? threadProviderInstanceId,
+      occurredAt,
+      payload: plan.message,
+    });
+  }
+  return events;
+}
+
+export function subagentUpdatedEvent(
+  threadId: ThreadId,
+  task: ExecutionSubagent,
+  occurredAt: DateTime.Utc,
+  payload: ExecutionSubagent,
+): Omit<Extract<ExecutionDomainEvent, { readonly type: "subagent.updated" }>, "id"> {
+  return {
+    type: "subagent.updated",
+    threadId,
+    ...(task.runId === null ? {} : { runId: task.runId }),
+    nodeId: task.id,
+    driver: task.driver,
+    providerInstanceId: task.providerInstanceId,
+    occurredAt,
+    payload,
+  };
+}

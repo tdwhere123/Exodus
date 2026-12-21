@@ -64,29 +64,7 @@ const awaitsThreadChildDelivery = Effect.fn("ProviderSessionManager.awaitsThread
   (effect) => effect.pipe(Effect.orElseSucceed(() => true)),
 );
 
-export const makeProviderSessionReclamation = Effect.fnUntraced(function* ({
-  sessions,
-  projectionStore,
-  hasAgentListener,
-  idlePoolPolicy,
-  skippedCompactionRuns,
-  reclaimSemaphore,
-  readHostMemory,
-  layerScope,
-  nextIdleSeq,
-  registry,
-  mcpCredentials,
-  mcpSessions,
-  idAllocator,
-  installationGate,
-  sessionOpen,
-  clearSkippedCompaction,
-  updateSessionEntry,
-  clearMcpSession,
-  logReleaseFailure,
-  releaseEntry,
-  options,
-}: Pick<
+type ReclamationDeps = Pick<
   Effect.Success<ReturnType<typeof captureProviderSessionState>>,
   | "projectionStore"
   | "sessions"
@@ -109,147 +87,223 @@ export const makeProviderSessionReclamation = Effect.fnUntraced(function* ({
   Pick<Effect.Success<ReturnType<typeof makeSessionMcpCredentials>>, "clearMcpSession"> &
   Pick<ReturnType<typeof makeProviderSessionRelease>, "logReleaseFailure" | "releaseEntry"> & {
     readonly options: ProviderSessionManagerV2LayerOptions;
-  }) {
+  };
+
+// Called under reclaimSemaphore from reclaimIdleSessions.
+const reclaimIdleSessionsPass = Effect.fnUntraced(function* (
+  deps: ReclamationDeps,
+  awaitsChildDelivery: (entry: LiveSessionEntry) => Effect.Effect<boolean>,
+  input: Parameters<NonNullable<ProviderSessionManagerV2Shape["reclaimIdleSessions"]>>[0],
+) {
+  const candidates = Pool.buildIdleSessionCandidates((yield* Ref.get(deps.sessions)).values());
+  const preserveId = input?.preserveProviderSessionId;
+  if (!Pool.hasEvictableIdleCandidate(candidates, preserveId)) return [];
+  const plan = Pool.planIdleSessionEvictions(candidates, {
+    ...deps.idlePoolPolicy,
+    memory: yield* deps.readHostMemory,
+    ...(preserveId === undefined ? {} : { preserveProviderSessionId: preserveId }),
+  });
+  const executed: Array<Pool.IdleSessionEvictionPlanItem> = [];
+  for (const item of plan) {
+    const mem = executed.length > 0 ? yield* deps.readHostMemory : null;
+    if (Pool.shouldStopCriticalEviction(item.reason, executed.length, mem, deps.idlePoolPolicy))
+      break;
+    const key = sessionKey(item.providerSessionId);
+    const before = (yield* Ref.get(deps.sessions)).get(key);
+    if (before === undefined || !Pool.isEntryIdleEvictable(before)) continue;
+    if (yield* deps.hasAgentListener(before.threadId)) continue;
+    if (yield* awaitsChildDelivery(before)) continue;
+    yield* deps
+      .releaseEntry({
+        providerSessionId: item.providerSessionId,
+        reason: "idle_timeout",
+        detail: Pool.evictionDetailForReason(item.reason),
+        onlyIfIdle: true,
+        onlyIfIdleGeneration: before.idleGeneration,
+        onlyRuntime: before.runtime,
+      })
+      .pipe(deps.logReleaseFailure(item.providerSessionId));
+    const after = (yield* Ref.get(deps.sessions)).get(key);
+    if (after === undefined || after.scope !== before.scope) {
+      executed.push(item);
+      if (item.skipOptionalCompaction) {
+        const runId = before.execution?.runId ?? null;
+        yield* Ref.update(deps.skippedCompactionRuns, (c) =>
+          Pool.withSkippedCompaction(c, [before.threadId], runId),
+        );
+      }
+    }
+  }
+  return executed;
+});
+
+const releaseIfStillIdleEntry = Effect.fn("ProviderSessionManager.releaseIfStillIdle")(function* (
+  deps: ReclamationDeps,
+  awaitsChildDelivery: (entry: LiveSessionEntry) => Effect.Effect<boolean>,
+  input: {
+    readonly providerSessionId: ProviderSessionId;
+    readonly generation: number;
+    readonly runtime: ProviderAdapterV2SessionRuntime;
+  },
+): Effect.fn.Return<void> {
+  const key = sessionKey(input.providerSessionId);
+  const entry = (yield* Ref.get(deps.sessions)).get(key);
+  if (
+    !Pool.isEntryIdleEvictable(entry) ||
+    entry?.runtime !== input.runtime ||
+    entry.idleGeneration !== input.generation
+  )
+    return;
+  const entryTimeoutMs = Pool.resolveEntryIdleTimeout(entry, deps.idlePoolPolicy);
+  const ownsListener = yield* deps.hasAgentListener(entry.threadId);
+  if (ownsListener || (yield* awaitsChildDelivery(entry))) {
+    yield* Effect.sleep(Duration.millis(entryTimeoutMs));
+    return yield* releaseIfStillIdleEntry(deps, awaitsChildDelivery, input);
+  }
+  // Retention checks yield; guard busyTurns and idleGeneration atomically when removing the entry.
+  yield* deps
+    .releaseEntry({
+      providerSessionId: input.providerSessionId,
+      reason: "idle_timeout",
+      cancelIdleFiber: false,
+      onlyIfIdleGeneration: input.generation,
+      onlyRuntime: entry.runtime,
+    })
+    .pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("orchestration-v2.driver-session.idle-release-failed", {
+          providerSessionId: input.providerSessionId,
+          cause,
+        }),
+      ),
+    );
+});
+
+// Provider events can be frequent; keep timer refreshes untraced.
+const scheduleIdleReleaseFor = Effect.fnUntraced(function* (
+  deps: ReclamationDeps,
+  awaitsChildDelivery: (entry: LiveSessionEntry) => Effect.Effect<boolean>,
+  providerSessionId: ProviderSessionId,
+  runtime?: ProviderAdapterV2SessionRuntime,
+) {
+  const key = sessionKey(providerSessionId);
+  const entry = (yield* Ref.get(deps.sessions)).get(key);
+  if (
+    entry === undefined ||
+    entry.busyTurns.size > 0 ||
+    (runtime !== undefined && entry.runtime !== runtime)
+  )
+    return;
+  const generation = entry.idleGeneration + 1;
+  const nowMs = yield* Clock.currentTimeMillis;
+  const seq = deps.nextIdleSeq();
+  const reserved = yield* Ref.modify(deps.sessions, (latest) => {
+    const current = latest.get(key);
+    if (
+      current?.runtime !== entry.runtime ||
+      current.busyTurns.size > 0 ||
+      current.idleGeneration !== entry.idleGeneration
+    )
+      return [false, latest] as const;
+    return [
+      true,
+      new Map(latest).set(key, {
+        ...Pool.markEntryIdleState(current, nowMs, seq),
+        idleGeneration: generation,
+        idleFiber: null,
+      }),
+    ] as const;
+  });
+  if (!reserved) return;
+  yield* cancelIdleFiber(entry.idleFiber);
+  const idleFiber = yield* Effect.sleep(
+    Duration.millis(Pool.resolveEntryIdleTimeout(entry, deps.idlePoolPolicy)),
+  ).pipe(
+    Effect.andThen(
+      releaseIfStillIdleEntry(deps, awaitsChildDelivery, {
+        providerSessionId,
+        generation,
+        runtime: entry.runtime,
+      }),
+    ),
+    Effect.forkIn(deps.layerScope),
+  );
+  const installed = yield* Ref.modify(deps.sessions, (latest) => {
+    const current = latest.get(key);
+    if (
+      current?.runtime !== entry.runtime ||
+      current.busyTurns.size > 0 ||
+      current.idleGeneration !== generation
+    )
+      return [false, latest] as const;
+    return [true, new Map(latest).set(key, { ...current, idleFiber })] as const;
+  });
+  if (!installed) yield* cancelIdleFiber(idleFiber);
+});
+
+const compactIdleThreadEntry = Effect.fn("ProviderSessionManager.compactIdleThread")(function* (
+  deps: ReclamationDeps,
+  compactIdleBase: CompactIdleThread,
+  touchActivity: (
+    providerSessionId: ProviderSessionId,
+    runtime?: ProviderAdapterV2SessionRuntime,
+  ) => Effect.Effect<void, ProviderSessionActivityError>,
+  candidate: Parameters<CompactIdleThread>[0],
+) {
+  const { appThreadId: threadId, providerSessionId } = candidate.providerThread;
+  if (
+    Pool.shouldSkipMemoryCompaction(
+      yield* Ref.get(deps.skippedCompactionRuns),
+      threadId,
+      candidate.settledRunId,
+    )
+  ) {
+    return {
+      status: "skipped",
+      reason: "Optional idle compaction was skipped due to critical host memory pressure.",
+    } as const;
+  }
+  if (providerSessionId === null) return yield* compactIdleBase(candidate);
+  const key = sessionKey(providerSessionId);
+  return yield* Effect.acquireUseRelease(
+    Ref.modify(deps.sessions, (c) => Pool.beginIdleCompactionMap(c, key)),
+    () => compactIdleBase(candidate),
+    (marked) =>
+      marked === undefined
+        ? Effect.void
+        : deps
+            .updateSessionEntry(providerSessionId, (e) => Pool.finishIdleCompactionEntry(e, marked))
+            .pipe(Effect.andThen(touchActivity(providerSessionId).pipe(Effect.ignore))),
+  );
+});
+
+const setCompactionStateFor = Effect.fn("ProviderSessionManager.setCompactionState")(function* (
+  deps: ReclamationDeps,
+  input: { readonly providerSessionId: ProviderSessionId } & Pool.CompactionStatePatch,
+) {
+  const entry = (yield* Ref.get(deps.sessions)).get(sessionKey(input.providerSessionId));
+  if (entry === undefined) return;
+  if (input.compactionPending === true) {
+    yield* deps.clearSkippedCompaction([entry.threadId]);
+  }
+  yield* deps.updateSessionEntry(input.providerSessionId, (c) =>
+    Pool.applyCompactionStatePatch(c, input),
+  );
+});
+
+export const makeProviderSessionReclamation = Effect.fnUntraced(function* (deps: ReclamationDeps) {
   const awaitsChildDelivery = (entry: LiveSessionEntry) =>
-    awaitsThreadChildDelivery(projectionStore, entry.threadId);
+    awaitsThreadChildDelivery(deps.projectionStore, entry.threadId);
 
   const reclaimIdleSessions: NonNullable<ProviderSessionManagerV2Shape["reclaimIdleSessions"]> = (
     input,
   ) =>
-    reclaimSemaphore.withPermits(1)(
-      Effect.gen(function* () {
-        const candidates = Pool.buildIdleSessionCandidates((yield* Ref.get(sessions)).values());
-        const preserveId = input?.preserveProviderSessionId;
-        if (!Pool.hasEvictableIdleCandidate(candidates, preserveId)) return [];
-        const plan = Pool.planIdleSessionEvictions(candidates, {
-          ...idlePoolPolicy,
-          memory: yield* readHostMemory,
-          ...(preserveId === undefined ? {} : { preserveProviderSessionId: preserveId }),
-        });
-        const executed: Array<Pool.IdleSessionEvictionPlanItem> = [];
-        for (const item of plan) {
-          const mem = executed.length > 0 ? yield* readHostMemory : null;
-          if (Pool.shouldStopCriticalEviction(item.reason, executed.length, mem, idlePoolPolicy))
-            break;
-          const key = sessionKey(item.providerSessionId);
-          const before = (yield* Ref.get(sessions)).get(key);
-          if (before === undefined || !Pool.isEntryIdleEvictable(before)) continue;
-          if (yield* hasAgentListener(before.threadId)) continue;
-          if (yield* awaitsChildDelivery(before)) continue;
-          yield* releaseEntry({
-            providerSessionId: item.providerSessionId,
-            reason: "idle_timeout",
-            detail: Pool.evictionDetailForReason(item.reason),
-            onlyIfIdle: true,
-            onlyIfIdleGeneration: before.idleGeneration,
-            onlyRuntime: before.runtime,
-          }).pipe(logReleaseFailure(item.providerSessionId));
-          const after = (yield* Ref.get(sessions)).get(key);
-          if (after === undefined || after.scope !== before.scope) {
-            executed.push(item);
-            if (item.skipOptionalCompaction) {
-              const runId = before.execution?.runId ?? null;
-              yield* Ref.update(skippedCompactionRuns, (c) =>
-                Pool.withSkippedCompaction(c, [before.threadId], runId),
-              );
-            }
-          }
-        }
-        return executed;
-      }),
-    );
+    deps.reclaimSemaphore.withPermits(1)(reclaimIdleSessionsPass(deps, awaitsChildDelivery, input));
 
-  const releaseIfStillIdle = Effect.fn("ProviderSessionManager.releaseIfStillIdle")(
-    function* (input: {
-      readonly providerSessionId: ProviderSessionId;
-      readonly generation: number;
-      readonly runtime: ProviderAdapterV2SessionRuntime;
-    }): Effect.fn.Return<void> {
-      const key = sessionKey(input.providerSessionId);
-      const entry = (yield* Ref.get(sessions)).get(key);
-      if (
-        !Pool.isEntryIdleEvictable(entry) ||
-        entry?.runtime !== input.runtime ||
-        entry.idleGeneration !== input.generation
-      )
-        return;
-      const entryTimeoutMs = Pool.resolveEntryIdleTimeout(entry, idlePoolPolicy);
-      const ownsListener = yield* hasAgentListener(entry.threadId);
-      if (ownsListener || (yield* awaitsChildDelivery(entry))) {
-        yield* Effect.sleep(Duration.millis(entryTimeoutMs));
-        return yield* releaseIfStillIdle(input);
-      }
-      // Retention checks yield; guard busyTurns and idleGeneration atomically when removing the entry.
-      yield* releaseEntry({
-        providerSessionId: input.providerSessionId,
-        reason: "idle_timeout",
-        cancelIdleFiber: false,
-        onlyIfIdleGeneration: input.generation,
-        onlyRuntime: entry.runtime,
-      }).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("orchestration-v2.driver-session.idle-release-failed", {
-            providerSessionId: input.providerSessionId,
-            cause,
-          }),
-        ),
-      );
-    },
-  );
-
-  // Provider events can be frequent; keep timer refreshes untraced.
-  const scheduleIdleReleaseInternal = Effect.fnUntraced(function* (
+  const scheduleIdleReleaseInternal = (
     providerSessionId: ProviderSessionId,
     runtime?: ProviderAdapterV2SessionRuntime,
-  ) {
-    const key = sessionKey(providerSessionId);
-    const entry = (yield* Ref.get(sessions)).get(key);
-    if (
-      entry === undefined ||
-      entry.busyTurns.size > 0 ||
-      (runtime !== undefined && entry.runtime !== runtime)
-    )
-      return;
-    const generation = entry.idleGeneration + 1;
-    const nowMs = yield* Clock.currentTimeMillis;
-    const seq = nextIdleSeq();
-    const reserved = yield* Ref.modify(sessions, (latest) => {
-      const current = latest.get(key);
-      if (
-        current?.runtime !== entry.runtime ||
-        current.busyTurns.size > 0 ||
-        current.idleGeneration !== entry.idleGeneration
-      )
-        return [false, latest] as const;
-      return [
-        true,
-        new Map(latest).set(key, {
-          ...Pool.markEntryIdleState(current, nowMs, seq),
-          idleGeneration: generation,
-          idleFiber: null,
-        }),
-      ] as const;
-    });
-    if (!reserved) return;
-    yield* cancelIdleFiber(entry.idleFiber);
-    const idleFiber = yield* Effect.sleep(
-      Duration.millis(Pool.resolveEntryIdleTimeout(entry, idlePoolPolicy)),
-    ).pipe(
-      Effect.andThen(releaseIfStillIdle({ providerSessionId, generation, runtime: entry.runtime })),
-      Effect.forkIn(layerScope),
-    );
-    const installed = yield* Ref.modify(sessions, (latest) => {
-      const current = latest.get(key);
-      if (
-        current?.runtime !== entry.runtime ||
-        current.busyTurns.size > 0 ||
-        current.idleGeneration !== generation
-      )
-        return [false, latest] as const;
-      return [true, new Map(latest).set(key, { ...current, idleFiber })] as const;
-    });
-    if (!installed) yield* cancelIdleFiber(idleFiber);
-  });
+  ) => scheduleIdleReleaseFor(deps, awaitsChildDelivery, providerSessionId, runtime);
 
   const touchActivity = (
     providerSessionId: ProviderSessionId,
@@ -258,62 +312,24 @@ export const makeProviderSessionReclamation = Effect.fnUntraced(function* ({
     withActivityError(providerSessionId, scheduleIdleReleaseInternal(providerSessionId, runtime));
 
   const compactIdleBase = yield* makeIdleCompactionSession({
-    registry,
+    registry: deps.registry,
     mcpSessionRegistry: {
-      ...mcpCredentials,
-      issue: (request) => mcpCredentials.issue(request).pipe(Effect.map((config) => ({ config }))),
+      ...deps.mcpCredentials,
+      issue: (request) =>
+        deps.mcpCredentials.issue(request).pipe(Effect.map((config) => ({ config }))),
     },
-    mcpSessions,
-    clearMcpSession,
-    idAllocator,
-    installationGate,
-    sessionOpen,
-    configureMcp: options.configureMcp !== false,
-    liveSessions: Ref.get(sessions),
+    mcpSessions: deps.mcpSessions,
+    clearMcpSession: deps.clearMcpSession,
+    idAllocator: deps.idAllocator,
+    installationGate: deps.installationGate,
+    sessionOpen: deps.sessionOpen,
+    configureMcp: deps.options.configureMcp !== false,
+    liveSessions: Ref.get(deps.sessions),
     touch: (id) => observeActivity(id, touchActivity(id)),
   });
-  const compactIdleThread: CompactIdleThread = Effect.fn(
-    "ProviderSessionManager.compactIdleThread",
-  )(function* (candidate) {
-    const { appThreadId: threadId, providerSessionId } = candidate.providerThread;
-    if (
-      Pool.shouldSkipMemoryCompaction(
-        yield* Ref.get(skippedCompactionRuns),
-        threadId,
-        candidate.settledRunId,
-      )
-    ) {
-      return {
-        status: "skipped",
-        reason: "Optional idle compaction was skipped due to critical host memory pressure.",
-      } as const;
-    }
-    if (providerSessionId === null) return yield* compactIdleBase(candidate);
-    const key = sessionKey(providerSessionId);
-    return yield* Effect.acquireUseRelease(
-      Ref.modify(sessions, (c) => Pool.beginIdleCompactionMap(c, key)),
-      () => compactIdleBase(candidate),
-      (marked) =>
-        marked === undefined
-          ? Effect.void
-          : updateSessionEntry(providerSessionId, (e) =>
-              Pool.finishIdleCompactionEntry(e, marked),
-            ).pipe(Effect.andThen(touchActivity(providerSessionId).pipe(Effect.ignore))),
-    );
-  });
 
-  const setCompactionState = Effect.fn("ProviderSessionManager.setCompactionState")(function* (
-    input: { readonly providerSessionId: ProviderSessionId } & Pool.CompactionStatePatch,
-  ) {
-    const entry = (yield* Ref.get(sessions)).get(sessionKey(input.providerSessionId));
-    if (entry === undefined) return;
-    if (input.compactionPending === true) {
-      yield* clearSkippedCompaction([entry.threadId]);
-    }
-    yield* updateSessionEntry(input.providerSessionId, (c) =>
-      Pool.applyCompactionStatePatch(c, input),
-    );
-  });
+  const compactIdleThread: CompactIdleThread = (candidate) =>
+    compactIdleThreadEntry(deps, compactIdleBase, touchActivity, candidate);
 
   return {
     reclaimIdleSessions,
@@ -323,6 +339,8 @@ export const makeProviderSessionReclamation = Effect.fnUntraced(function* ({
     scheduleIdleRelease: touchActivity,
     touchActivity,
     compactIdleThread,
-    setCompactionState,
+    setCompactionState: (
+      input: { readonly providerSessionId: ProviderSessionId } & Pool.CompactionStatePatch,
+    ) => setCompactionStateFor(deps, input),
   };
 });

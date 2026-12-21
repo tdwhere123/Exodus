@@ -11,15 +11,74 @@ import { restartContinuationRun } from "../RestartContinuation.ts";
 import { ProviderRuntimeRecoveryError } from "./runtimeRecoveryError.ts";
 import type { captureRuntimeRecoveryDependencies } from "./runtimeRecoveryDependencies.ts";
 
+type ShutdownDependencies = Pick<
+  Effect.Success<ReturnType<typeof captureRuntimeRecoveryDependencies>>,
+  "sql" | "projections" | "settings" | "eventSink"
+>;
+
+/**
+ * A run is marked running before its provider accepts the prompt, so only a provider turn of
+ * one of its attempts proves the prompt arrived. Recovery treats the others as never started.
+ */
+const makeRunRewind = (projections: ShutdownDependencies["projections"]) =>
+  Effect.fn("ProviderRuntimeRecoveryService.rewindUnacceptedRuns")(function* (
+    projection: ProjectionStore.ProjectionRuntimeRecoveryState,
+  ) {
+    const runIdByAttempt = new Map(
+      projection.runs.flatMap((run) =>
+        (run.status === "running" || (run.status === "starting" && run.startedAt !== null)) &&
+        run.activeAttemptId !== null
+          ? [[run.activeAttemptId, run.id] as const]
+          : [],
+      ),
+    );
+    if (runIdByAttempt.size === 0) return projection;
+    const unaccepted = new Set(runIdByAttempt.values());
+    const accept = (turns: ReadonlyArray<{ readonly runAttemptId: RunAttemptId | null }>) => {
+      for (const turn of turns) {
+        const runId =
+          turn.runAttemptId === null ? undefined : runIdByAttempt.get(turn.runAttemptId);
+        if (runId !== undefined) unaccepted.delete(runId);
+      }
+    };
+    accept(projection.providerTurns);
+    if (unaccepted.size === 0) return projection;
+    for (const attempt of projection.attempts) {
+      if (unaccepted.has(attempt.runId)) runIdByAttempt.set(attempt.id, attempt.runId);
+    }
+    // The recovery projection omits ended provider turns, such as one a steer replaced.
+    accept(
+      (yield* projections
+        .getThreadRecords(projection.thread.id, ["providerTurns"], {
+          providerTurnAttemptIds: [...runIdByAttempt].flatMap(([attemptId, runId]) =>
+            unaccepted.has(runId) ? [attemptId] : [],
+          ),
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderRuntimeRecoveryError({
+                operation: "read-projections",
+                threadId: projection.thread.id,
+                cause,
+              }),
+          ),
+        )).providerTurns,
+    );
+    return {
+      ...projection,
+      runs: projection.runs.map((run) =>
+        unaccepted.has(run.id) ? { ...run, status: "starting" as const, startedAt: null } : run,
+      ),
+    };
+  });
+
 export const makeRuntimeRecoveryShutdown = ({
   sql,
   projections,
   settings,
   eventSink,
-}: Pick<
-  Effect.Success<ReturnType<typeof captureRuntimeRecoveryDependencies>>,
-  "sql" | "projections" | "settings" | "eventSink"
->) => {
+}: ShutdownDependencies) => {
   const restartBlocked = (threadId: ThreadId) =>
     sql === undefined
       ? Effect.succeed(false)
@@ -30,62 +89,7 @@ export const makeRuntimeRecoveryShutdown = ({
               new ProviderRuntimeRecoveryError({ operation: "reconcile", threadId, cause }),
           ),
         );
-  /**
-   * A run is marked running before its provider accepts the prompt, so only a provider turn of
-   * one of its attempts proves the prompt arrived. Recovery treats the others as never started.
-   */
-  const rewindUnacceptedRuns = Effect.fn("ProviderRuntimeRecoveryService.rewindUnacceptedRuns")(
-    function* (projection: ProjectionStore.ProjectionRuntimeRecoveryState) {
-      const runIdByAttempt = new Map(
-        projection.runs.flatMap((run) =>
-          (run.status === "running" || (run.status === "starting" && run.startedAt !== null)) &&
-          run.activeAttemptId !== null
-            ? [[run.activeAttemptId, run.id] as const]
-            : [],
-        ),
-      );
-      if (runIdByAttempt.size === 0) return projection;
-      const unaccepted = new Set(runIdByAttempt.values());
-      const accept = (turns: ReadonlyArray<{ readonly runAttemptId: RunAttemptId | null }>) => {
-        for (const turn of turns) {
-          const runId =
-            turn.runAttemptId === null ? undefined : runIdByAttempt.get(turn.runAttemptId);
-          if (runId !== undefined) unaccepted.delete(runId);
-        }
-      };
-      accept(projection.providerTurns);
-      if (unaccepted.size === 0) return projection;
-      for (const attempt of projection.attempts) {
-        if (unaccepted.has(attempt.runId)) runIdByAttempt.set(attempt.id, attempt.runId);
-      }
-      // The recovery projection omits ended provider turns, such as one a steer replaced.
-      accept(
-        (yield* projections
-          .getThreadRecords(projection.thread.id, ["providerTurns"], {
-            providerTurnAttemptIds: [...runIdByAttempt].flatMap(([attemptId, runId]) =>
-              unaccepted.has(runId) ? [attemptId] : [],
-            ),
-          })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProviderRuntimeRecoveryError({
-                  operation: "read-projections",
-                  threadId: projection.thread.id,
-                  cause,
-                }),
-            ),
-          )).providerTurns,
-      );
-      return {
-        ...projection,
-        runs: projection.runs.map((run) =>
-          unaccepted.has(run.id) ? { ...run, status: "starting" as const, startedAt: null } : run,
-        ),
-      };
-    },
-  );
-
+  const rewindUnacceptedRuns = makeRunRewind(projections);
   const prepareForShutdown = Effect.gen(function* () {
     const enabled = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
     if (!enabled) return;

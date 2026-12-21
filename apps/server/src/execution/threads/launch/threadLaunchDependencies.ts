@@ -59,42 +59,22 @@ const makeLaunchBranch =
       ? git.currentBranch(workspaceRoot).pipe(Effect.orElseSucceed(() => null))
       : Effect.succeed(strategy.branch ?? null);
 
-export const captureThreadLaunchDependencies = Effect.fnUntraced(function* ({
-  preparationScope,
-}: {
-  readonly preparationScope: Scope.Closeable;
-}) {
-  const projects = yield* ProjectService.ProjectService;
-  const setupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
-  const cloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
-  const terminals = yield* TerminalManager.TerminalManager;
-  const git = yield* GitWorkflow.GitWorkflowService;
-  const checkpointStore = yield* CheckpointStore.CheckpointStore;
-  const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
-  const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
-  const serverSettings = yield* ServerSettings.ServerSettingsService;
-  const textGeneration = yield* TextGeneration.TextGeneration;
-  const receipts = yield* CommandReceiptStore.CommandReceipts;
-  const ids = yield* IdAllocator.IdAllocatorV2;
-  const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const threads = yield* ThreadManagement.ThreadManagementService;
-  const eventSink = yield* EventSink.EventSinkV2;
-  const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
-  const taskFolders = yield* TaskFolders.TaskFolders;
-  yield* Effect.addFinalizer(() => Scope.close(preparationScope, Exit.void));
+const mapError =
+  (input: PreparationInput, operation: ThreadLaunchError["operation"], threadId?: ThreadId) =>
+  (cause: unknown) =>
+    new ThreadLaunchError({
+      operation,
+      commandId: input.commandId,
+      projectId: input.projectId,
+      ...(threadId === undefined ? {} : { threadId }),
+      cause,
+    });
 
-  const mapError =
-    (input: PreparationInput, operation: ThreadLaunchError["operation"], threadId?: ThreadId) =>
-    (cause: unknown) =>
-      new ThreadLaunchError({
-        operation,
-        commandId: input.commandId,
-        projectId: input.projectId,
-        ...(threadId === undefined ? {} : { threadId }),
-        cause,
-      });
-
-  const recordBranchRenameFailure = Effect.fn("ThreadLaunchService.recordBranchRenameFailure")(
+const makeBranchRenameFailureRecorder = (
+  eventSink: EventSink.EventSinkV2["Service"],
+  ids: IdAllocator.IdAllocatorV2["Service"],
+) =>
+  Effect.fn("ThreadLaunchService.recordBranchRenameFailure")(
     function* (threadId: ThreadId, runId: RunId, branch: string, cause: Cause.Cause<unknown>) {
       const error = Cause.squash(cause);
       const now = yield* DateTime.now;
@@ -133,6 +113,31 @@ export const captureThreadLaunchDependencies = Effect.fnUntraced(function* ({
       Effect.logWarning("Could not record the branch rename failure", { cause }),
     ),
   );
+
+// Captured once during launch service construction.
+export const captureThreadLaunchDependencies = Effect.fnUntraced(function* ({
+  preparationScope,
+}: {
+  readonly preparationScope: Scope.Closeable;
+}) {
+  const projects = yield* ProjectService.ProjectService;
+  const setupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+  const cloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+  const terminals = yield* TerminalManager.TerminalManager;
+  const git = yield* GitWorkflow.GitWorkflowService;
+  const checkpointStore = yield* CheckpointStore.CheckpointStore;
+  const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
+  const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const textGeneration = yield* TextGeneration.TextGeneration;
+  const receipts = yield* CommandReceiptStore.CommandReceipts;
+  const ids = yield* IdAllocator.IdAllocatorV2;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const eventSink = yield* EventSink.EventSinkV2;
+  const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
+  const taskFolders = yield* TaskFolders.TaskFolders;
+  yield* Effect.addFinalizer(() => Scope.close(preparationScope, Exit.void));
 
   const readReceipt = (input: ThreadLaunchInput, commandId: CommandId) =>
     receipts
@@ -181,7 +186,7 @@ export const captureThreadLaunchDependencies = Effect.fnUntraced(function* ({
     launchBranch: makeLaunchBranch(git),
     preparationScope,
     mapError,
-    recordBranchRenameFailure,
+    recordBranchRenameFailure: makeBranchRenameFailureRecorder(eventSink, ids),
     readReceipt,
     validateReusableThread,
   };

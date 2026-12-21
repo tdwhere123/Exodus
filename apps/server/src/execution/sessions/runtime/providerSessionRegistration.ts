@@ -90,38 +90,7 @@ function matchesExecution(
   );
 }
 
-export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
-  sessions,
-  commandOutput,
-  shutdownSignal,
-  agentScope,
-  clearSkippedCompaction,
-  resolveThreadIdleClass,
-  updateSessionEntry,
-  registry,
-  idAllocator,
-  fileSystem,
-  sourceAuthorization,
-  installationGate,
-  readLinkedEnvironments,
-  sessionOpen,
-  nextIdleSeq,
-  prepareMcpSession,
-  clearMcpSession,
-  recordServices,
-  closeScopeWithin,
-  releaseEntry,
-  logReleaseFailure,
-  releaseForLinkedEnvironments,
-  reclaimIdleSessions,
-  touchActivity,
-  withActivityError,
-  scheduleIdleRelease,
-  makeMcpReservationDropper,
-  decorateRuntime,
-  startEventPump,
-  options,
-}: Pick<
+type RegistrationDeps = Pick<
   Effect.Success<ReturnType<typeof captureProviderSessionState>>,
   | "sessions"
   | "commandOutput"
@@ -156,19 +125,25 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
   Pick<ReturnType<typeof makeProviderSessionRuntime>, "decorateRuntime"> &
   Pick<ReturnType<typeof makeProviderSessionEventPump>, "startEventPump"> & {
     readonly options: ProviderSessionManagerV2LayerOptions;
-  }) {
-  // Shutdown must fit the launcher's 5 s deadline with up to 15 sessions.
-  const sessionScopes = yield* Scope.make("parallel");
-  const shutdown = Effect.gen(function* () {
-    const activeSessions = [...(yield* Ref.get(sessions)).values()];
-    yield* Effect.forEach(
-      activeSessions,
-      (entry) =>
-        releaseEntry({
+  };
+
+type OpenInput = Parameters<ProviderSessionManagerV2Shape["open"]>[0];
+type OpenErrorFactory = (cause: unknown) => ReturnType<typeof openSessionError>;
+
+const shutdownAllSessions = Effect.fn("ProviderSessionManager.shutdown")(function* (
+  deps: RegistrationDeps,
+) {
+  const activeSessions = [...(yield* Ref.get(deps.sessions)).values()];
+  yield* Effect.forEach(
+    activeSessions,
+    (entry) =>
+      deps
+        .releaseEntry({
           providerSessionId: entry.runtime.providerSessionId,
           reason: "server_shutdown",
           onlyRuntime: entry.runtime,
-        }).pipe(
+        })
+        .pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning("orchestration-v2.driver-session.shutdown-release-failed", {
               providerSessionId: entry.runtime.providerSessionId,
@@ -176,205 +151,270 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
             }),
           ),
         ),
-      { concurrency: "unbounded", discard: true },
-    );
-  }).pipe(Effect.withSpan("ProviderSessionManager.shutdown"));
-  yield* Effect.addFinalizer(() =>
-    shutdown.pipe(Effect.ensuring(closeScopeWithin(sessionScopes, { reason: "server_shutdown" }))),
+    { concurrency: "unbounded", discard: true },
   );
+});
 
-  const reuseExistingOpenSession = Effect.fn("ProviderSessionManager.reuseExistingOpenSession")(
-    function* (
-      existing: LiveSessionEntry,
-      input: Parameters<ProviderSessionManagerV2Shape["open"]>[0],
-    ) {
-      if (input.sessionIdleClass !== undefined) {
-        const resolvedClass = yield* resolveThreadIdleClass(input.threadId, input.sessionIdleClass);
-        yield* updateSessionEntry(input.providerSessionId, (c) =>
-          Pool.withIdleClass(c, resolvedClass, input.sessionIdleClass !== undefined),
-        );
-      }
-      yield* clearSkippedCompaction([input.threadId]);
-      yield* touchActivity(input.providerSessionId);
-      yield* reclaimIdleSessions({ preserveProviderSessionId: input.providerSessionId });
-      return existing.exposedRuntime;
+const reuseExistingOpenSession = Effect.fn("ProviderSessionManager.reuseExistingOpenSession")(
+  function* (deps: RegistrationDeps, existing: LiveSessionEntry, input: OpenInput) {
+    if (input.sessionIdleClass !== undefined) {
+      const resolvedClass = yield* deps.resolveThreadIdleClass(
+        input.threadId,
+        input.sessionIdleClass,
+      );
+      yield* deps.updateSessionEntry(input.providerSessionId, (c) =>
+        Pool.withIdleClass(c, resolvedClass, input.sessionIdleClass !== undefined),
+      );
+    }
+    yield* deps.clearSkippedCompaction([input.threadId]);
+    yield* deps.touchActivity(input.providerSessionId);
+    yield* deps.reclaimIdleSessions({ preserveProviderSessionId: input.providerSessionId });
+    return existing.exposedRuntime;
+  },
+);
+
+// Internal open phase invoked under sessionOpen.withLock.
+const validateAndPrepareOpen = Effect.fnUntraced(function* (
+  deps: RegistrationDeps,
+  input: OpenInput,
+  key: ReturnType<typeof sessionKey>,
+  openError: OpenErrorFactory,
+) {
+  const execution = input.execution?.identity;
+  if (Option.isSome(deps.sourceAuthorization)) {
+    const allowed = yield* deps.sourceAuthorization.value
+      .authorizeExecution({
+        threadId: input.threadId,
+        providerInstanceId: input.modelSelection.instanceId,
+        ...(execution === undefined ? {} : { execution }),
+      })
+      .pipe(
+        Effect.map((decision) => decision.decision === "allow"),
+        Effect.orElseSucceed(() => false),
+      );
+    if (!allowed) return yield* openError("The thread has no live Run authorization.");
+  } else if (execution !== undefined) {
+    return yield* openError("Run authorization is unavailable.");
+  }
+  if (execution !== undefined && deps.options.configureMcp === false) {
+    return yield* openError("Protected execution requires MCP configuration.");
+  }
+  const cwd = input.runtimePolicy.cwd;
+  if (cwd !== null) {
+    const workspaceIsDirectory = yield* deps.fileSystem.stat(cwd).pipe(
+      Effect.map((stat) => stat.type === "Directory"),
+      Effect.catch((error) => Effect.succeed(error.reason._tag !== "NotFound")),
+    );
+    if (!workspaceIsDirectory) {
+      return yield* new ProviderWorkspaceMissingError({
+        threadId: input.threadId,
+        cwd,
+      });
+    }
+  }
+  const live = (yield* Ref.get(deps.sessions)).get(key);
+  if (live !== undefined && live.threadId !== input.threadId) {
+    return yield* openError("The provider session is exclusively bound to another app thread.");
+  }
+  if (live !== undefined && !matchesExecution(live, input.execution)) {
+    if (live.busyTurns.size > 0)
+      return yield* openError("An active turn still owns this provider session.");
+    // Native sessions can resume on a fresh process. An older process or retry
+    // must never acquire the successor Run's immutable credential.
+    // Re-prepared native packages also need a new process: the old process
+    // still mounts its original private tree, even within the same frozen Run.
+    yield* deps.releaseEntry({
+      providerSessionId: input.providerSessionId,
+      reason: "manual_shutdown",
+    });
+  } else if (live !== undefined) {
+    yield* deps.releaseForLinkedEnvironments(live);
+  }
+  return (yield* Ref.get(deps.sessions)).get(key);
+});
+
+// Internal open phase invoked under sessionOpen.withLock.
+const openAdapterSession = Effect.fnUntraced(function* (
+  deps: RegistrationDeps,
+  sessionScopes: Scope.Closeable,
+  input: OpenInput,
+  key: ReturnType<typeof sessionKey>,
+  openError: OpenErrorFactory,
+) {
+  const execution = input.execution?.identity;
+  const adapter = yield* deps.registry
+    .get(input.modelSelection.instanceId)
+    .pipe(Effect.mapError(openError));
+  const openedWithLinkedEnvironments = yield* deps.readLinkedEnvironments;
+  const prepared = yield* deps.prepareMcpSession(
+    input.threadId,
+    input.modelSelection.instanceId,
+    execution,
+  );
+  const mcpCredentialId = prepared.mcpCredentialId;
+  const dropReservation = Effect.sync(
+    deps.makeMcpReservationDropper(input.threadId, () => mcpCredentialId),
+  );
+  const sessionScope = yield* Scope.fork(sessionScopes);
+  // Added before the adapter's finalizers so it runs after them: the pump drains shutdown events first.
+  const sessionClosed = yield* Deferred.make<void>();
+  yield* Scope.addFinalizer(sessionScope, Deferred.done(sessionClosed, Exit.void));
+  yield* deps.agentScope.clear(input.threadId);
+  const output = makeCommandOutputAdmission(
+    {
+      sessions: deps.sessions,
+      shutdownSignal: deps.shutdownSignal,
+      commandOutput: deps.commandOutput,
     },
+    key,
+  );
+  const runtime = yield* deps.installationGate
+    .execute(
+      input.modelSelection.instanceId,
+      adapter.openSession(
+        {
+          ...buildSessionOpenInput(input),
+          onCommandOutput: output.onCommandOutput,
+        },
+        deps.idAllocator,
+      ),
+    )
+    .pipe(
+      Effect.provideService(Scope.Scope, sessionScope),
+      // Bound scope close after cleanup; a wedged finalizer must not hold the open lock or interrupter.
+      Effect.onError(() =>
+        dropReservation.pipe(
+          Effect.andThen(
+            prepared.issued ? deps.clearMcpSession(input.threadId, mcpCredentialId) : Effect.void,
+          ),
+          Effect.ensuring(
+            deps.closeScopeWithin(sessionScope, {
+              providerSessionId: input.providerSessionId,
+              reason: "open_failed",
+            }),
+          ),
+        ),
+      ),
+      Effect.mapError(openError),
+      withMetrics({
+        counter: providerSessionsTotal,
+        attributes: { provider: adapter.driver, operation: "open" },
+      }),
+    );
+  output.setRuntime(runtime);
+  return {
+    runtime,
+    sessionScope,
+    sessionClosed,
+    mcpCredentialId,
+    dropReservation,
+    openedWithLinkedEnvironments,
+  };
+});
+
+// Internal open phase invoked under sessionOpen.withLock.
+const registerOpenedSession = Effect.fnUntraced(function* (
+  deps: RegistrationDeps,
+  input: OpenInput,
+  key: ReturnType<typeof sessionKey>,
+  opened: Effect.Success<ReturnType<typeof openAdapterSession>>,
+) {
+  const execution = input.execution?.identity;
+  const nowMs = yield* Clock.currentTimeMillis;
+  const resolvedIdleClass = yield* deps.resolveThreadIdleClass(
+    input.threadId,
+    input.sessionIdleClass,
+  );
+  const eventSubscribers = yield* Ref.make<ReadonlyMap<number, ProviderSessionEventQueue>>(
+    new Map(),
+  );
+  const exposedRuntime = deps.decorateRuntime(opened.runtime, eventSubscribers, input.threadId);
+  const entry: LiveSessionEntry = {
+    ...Pool.createInitialSessionEntryFields({
+      threadId: input.threadId,
+      idleClass: resolvedIdleClass,
+      explicitIdleClass: input.sessionIdleClass !== undefined,
+      nowMs,
+      idleSeq: deps.nextIdleSeq(),
+      mcpCredentialId: opened.mcpCredentialId,
+    }),
+    ...(execution === undefined ? {} : { execution }),
+    executionSkills: input.execution?.skills.map(({ name, path }) => ({ name, path })) ?? [],
+    openedWithLinkedEnvironments: opened.openedWithLinkedEnvironments,
+    runtime: opened.runtime,
+    exposedRuntime,
+    eventSubscribers,
+    requestEventPermit: yield* Semaphore.make(1),
+    scope: opened.sessionScope,
+  };
+  yield* Ref.update(deps.sessions, (current) => new Map(current).set(key, entry));
+  yield* opened.dropReservation;
+  yield* deps
+    .withActivityError(
+      input.providerSessionId,
+      writeProviderSessionEvents(deps.recordServices, {
+        runtime: opened.runtime,
+        threadId: input.threadId,
+        type: "provider-session.attached",
+        payload: opened.runtime.providerSession,
+      }),
+    )
+    .pipe(
+      // Release on interruption too; no event pump or idle timer exists to clean up yet.
+      Effect.onError((cause) =>
+        deps
+          .releaseEntry({
+            providerSessionId: input.providerSessionId,
+            ...(Cause.hasInterruptsOnly(cause)
+              ? {
+                  reason: "manual_shutdown" as const,
+                  detail: "The provider session start was interrupted.",
+                }
+              : {
+                  reason: "runtime_error" as const,
+                  detail: "Failed to persist the provider-session attachment.",
+                }),
+          })
+          .pipe(deps.logReleaseFailure(input.providerSessionId)),
+      ),
+    );
+  yield* deps.startEventPump(entry, opened.sessionClosed);
+  yield* deps.scheduleIdleRelease(input.providerSessionId);
+  yield* deps.clearSkippedCompaction([input.threadId]);
+  yield* deps.reclaimIdleSessions({ preserveProviderSessionId: input.providerSessionId });
+  return exposedRuntime;
+});
+
+// Internal orchestration invoked under sessionOpen.withLock.
+const openSessionWithLock = Effect.fnUntraced(function* (
+  deps: RegistrationDeps,
+  sessionScopes: Scope.Closeable,
+  input: OpenInput,
+) {
+  const key = sessionKey(input.providerSessionId);
+  const openError: OpenErrorFactory = (cause) =>
+    openSessionError(input.modelSelection.instanceId, input.providerSessionId, cause);
+  const existing = yield* validateAndPrepareOpen(deps, input, key, openError);
+  if (existing !== undefined) return yield* reuseExistingOpenSession(deps, existing, input);
+  const opened = yield* openAdapterSession(deps, sessionScopes, input, key, openError);
+  return yield* registerOpenedSession(deps, input, key, opened);
+});
+
+export const makeProviderSessionRegistration = Effect.fnUntraced(function* (
+  deps: RegistrationDeps,
+) {
+  // Shutdown must fit the launcher's 5 s deadline with up to 15 sessions.
+  const sessionScopes = yield* Scope.make("parallel");
+  const shutdown = shutdownAllSessions(deps);
+  yield* Effect.addFinalizer(() =>
+    shutdown.pipe(
+      Effect.ensuring(deps.closeScopeWithin(sessionScopes, { reason: "server_shutdown" })),
+    ),
   );
   const open: ProviderSessionManagerV2Shape["open"] = (input) =>
-    sessionOpen.withLock(
+    deps.sessionOpen.withLock(
       input.providerSessionId,
-      Effect.gen(function* () {
-        const execution = input.execution?.identity;
-        const openError = (cause: unknown) =>
-          openSessionError(input.modelSelection.instanceId, input.providerSessionId, cause);
-        if (Option.isSome(sourceAuthorization)) {
-          const allowed = yield* sourceAuthorization.value
-            .authorizeExecution({
-              threadId: input.threadId,
-              providerInstanceId: input.modelSelection.instanceId,
-              ...(execution === undefined ? {} : { execution }),
-            })
-            .pipe(
-              Effect.map((decision) => decision.decision === "allow"),
-              Effect.orElseSucceed(() => false),
-            );
-          if (!allowed) return yield* openError("The thread has no live Run authorization.");
-        } else if (execution !== undefined) {
-          return yield* openError("Run authorization is unavailable.");
-        }
-        if (execution !== undefined && options.configureMcp === false) {
-          return yield* openError("Protected execution requires MCP configuration.");
-        }
-        const cwd = input.runtimePolicy.cwd;
-        if (cwd !== null) {
-          const workspaceIsDirectory = yield* fileSystem.stat(cwd).pipe(
-            Effect.map((stat) => stat.type === "Directory"),
-            Effect.catch((error) => Effect.succeed(error.reason._tag !== "NotFound")),
-          );
-          if (!workspaceIsDirectory) {
-            return yield* new ProviderWorkspaceMissingError({
-              threadId: input.threadId,
-              cwd,
-            });
-          }
-        }
-        const key = sessionKey(input.providerSessionId);
-        const live = (yield* Ref.get(sessions)).get(key);
-        if (live !== undefined && live.threadId !== input.threadId) {
-          return yield* openError(
-            "The provider session is exclusively bound to another app thread.",
-          );
-        }
-        if (live !== undefined && !matchesExecution(live, input.execution)) {
-          if (live.busyTurns.size > 0)
-            return yield* openError("An active turn still owns this provider session.");
-          // Native sessions can resume on a fresh process. An older process or retry
-          // must never acquire the successor Run's immutable credential.
-          // Re-prepared native packages also need a new process: the old process
-          // still mounts its original private tree, even within the same frozen Run.
-          yield* releaseEntry({
-            providerSessionId: input.providerSessionId,
-            reason: "manual_shutdown",
-          });
-        } else if (live !== undefined) {
-          yield* releaseForLinkedEnvironments(live);
-        }
-        const existing = (yield* Ref.get(sessions)).get(key);
-        if (existing !== undefined) return yield* reuseExistingOpenSession(existing, input);
-
-        const adapter = yield* registry
-          .get(input.modelSelection.instanceId)
-          .pipe(Effect.mapError(openError));
-        const openedWithLinkedEnvironments = yield* readLinkedEnvironments;
-        const prepared = yield* prepareMcpSession(
-          input.threadId,
-          input.modelSelection.instanceId,
-          execution,
-        );
-        const mcpCredentialId = prepared.mcpCredentialId;
-        const dropReservation = Effect.sync(
-          makeMcpReservationDropper(input.threadId, () => mcpCredentialId),
-        );
-        const sessionScope = yield* Scope.fork(sessionScopes);
-        // Added before the adapter's finalizers so it runs after them: the pump drains shutdown events first.
-        const sessionClosed = yield* Deferred.make<void>();
-        yield* Scope.addFinalizer(sessionScope, Deferred.done(sessionClosed, Exit.void));
-        yield* agentScope.clear(input.threadId);
-        const output = makeCommandOutputAdmission({ sessions, shutdownSignal, commandOutput }, key);
-        const runtime = yield* installationGate
-          .execute(
-            input.modelSelection.instanceId,
-            adapter.openSession(
-              {
-                ...buildSessionOpenInput(input),
-                onCommandOutput: output.onCommandOutput,
-              },
-              idAllocator,
-            ),
-          )
-          .pipe(
-            Effect.provideService(Scope.Scope, sessionScope),
-            // Bound scope close after cleanup; a wedged finalizer must not hold the open lock or interrupter.
-            Effect.onError(() =>
-              dropReservation.pipe(
-                Effect.andThen(
-                  prepared.issued ? clearMcpSession(input.threadId, mcpCredentialId) : Effect.void,
-                ),
-                Effect.ensuring(
-                  closeScopeWithin(sessionScope, {
-                    providerSessionId: input.providerSessionId,
-                    reason: "open_failed",
-                  }),
-                ),
-              ),
-            ),
-            Effect.mapError(openError),
-            withMetrics({
-              counter: providerSessionsTotal,
-              attributes: { provider: adapter.driver, operation: "open" },
-            }),
-          );
-        output.setRuntime(runtime);
-        const nowMs = yield* Clock.currentTimeMillis;
-        const resolvedIdleClass = yield* resolveThreadIdleClass(
-          input.threadId,
-          input.sessionIdleClass,
-        );
-        const eventSubscribers = yield* Ref.make<ReadonlyMap<number, ProviderSessionEventQueue>>(
-          new Map(),
-        );
-        const exposedRuntime = decorateRuntime(runtime, eventSubscribers, input.threadId);
-        const entry: LiveSessionEntry = {
-          ...Pool.createInitialSessionEntryFields({
-            threadId: input.threadId,
-            idleClass: resolvedIdleClass,
-            explicitIdleClass: input.sessionIdleClass !== undefined,
-            nowMs,
-            idleSeq: nextIdleSeq(),
-            mcpCredentialId,
-          }),
-          ...(execution === undefined ? {} : { execution }),
-          executionSkills: input.execution?.skills.map(({ name, path }) => ({ name, path })) ?? [],
-          openedWithLinkedEnvironments,
-          runtime,
-          exposedRuntime,
-          eventSubscribers,
-          requestEventPermit: yield* Semaphore.make(1),
-          scope: sessionScope,
-        };
-        yield* Ref.update(sessions, (current) => new Map(current).set(key, entry));
-        yield* dropReservation;
-        yield* withActivityError(
-          input.providerSessionId,
-          writeProviderSessionEvents(recordServices, {
-            runtime,
-            threadId: input.threadId,
-            type: "provider-session.attached",
-            payload: runtime.providerSession,
-          }),
-        ).pipe(
-          // Release on interruption too; no event pump or idle timer exists to clean up yet.
-          Effect.onError((cause) =>
-            releaseEntry({
-              providerSessionId: input.providerSessionId,
-              ...(Cause.hasInterruptsOnly(cause)
-                ? {
-                    reason: "manual_shutdown" as const,
-                    detail: "The provider session start was interrupted.",
-                  }
-                : {
-                    reason: "runtime_error" as const,
-                    detail: "Failed to persist the provider-session attachment.",
-                  }),
-            }).pipe(logReleaseFailure(input.providerSessionId)),
-          ),
-        );
-        yield* startEventPump(entry, sessionClosed);
-        yield* scheduleIdleRelease(input.providerSessionId);
-        yield* clearSkippedCompaction([input.threadId]);
-        yield* reclaimIdleSessions({ preserveProviderSessionId: input.providerSessionId });
-        return exposedRuntime;
-      }),
+      openSessionWithLock(deps, sessionScopes, input),
     );
   return { open, shutdown };
 });

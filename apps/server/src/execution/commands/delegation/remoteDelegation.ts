@@ -74,54 +74,13 @@ export interface RemoteDelegationDeps {
   >["planDelegatedCompletionDelivery"];
 }
 
-export function makeRemoteDelegationCommands({
-  projectionStore,
-  idAllocator,
-  stopReachedRun,
-  planDelegatedCompletionDelivery,
-}: RemoteDelegationDeps) {
-  const { readDelegatedCompletionPlanRecords } = makeDelegationRecords(projectionStore);
-  const emitRemoteStopOwed = Effect.fn("execution.dispatch.remoteStopOwed")(function* (
-    events: Ref.Ref<Array<ExecutionDomainEvent>>,
-    command: Extract<
-      ExecutionInternalCommand,
-      { readonly type: "delegated_task.remote.complete" | "delegated_task.remote.stop" }
-    >,
-    task: ExecutionSubagent,
-    remoteChild: ExecutionRemoteTaskChild,
-  ) {
-    const now = yield* DateTime.now;
-    yield* emitCommandEvent(
-      idAllocator,
-      events,
-      command,
-    )({
-      type: "subagent.updated",
-      threadId: command.parentThreadId,
-      ...(task.runId === null ? {} : { runId: task.runId }),
-      nodeId: task.id,
-      driver: task.driver,
-      occurredAt: now,
-      payload: {
-        ...task,
-        remoteChild: {
-          ...remoteChild,
-          stoppedThere: false,
-          stopCount: (remoteChild.stopCount ?? 0) + 1,
-        },
-        updatedAt: now,
-      },
-    });
-  });
-
+function makeRemoteRequest({ projectionStore, idAllocator, stopReachedRun }: RemoteDelegationDeps) {
   /**
    * Records a task that runs in a linked environment on its parent: the
    * task, its node and its turn item, as a local delegation does, but no child
    * thread here. The parent's own checks are the local request's.
    */
-  const dispatchRemoteDelegatedTaskRequest = Effect.fn(
-    "execution.dispatch.remoteDelegatedTaskRequest",
-  )(function* (
+  return Effect.fn("execution.dispatch.remoteDelegatedTaskRequest")(function* (
     command: Extract<ExecutionInternalCommand, { readonly type: "delegated_task.remote.request" }>,
     events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
@@ -181,6 +140,13 @@ export function makeRemoteDelegationCommands({
       scopeDriver: true,
     });
   });
+}
+
+function makeRemoteCompletion(
+  { projectionStore, idAllocator, planDelegatedCompletionDelivery }: RemoteDelegationDeps,
+  emitRemoteStopOwed: ReturnType<typeof makeRemoteStopOwed>,
+) {
+  const { readDelegatedCompletionPlanRecords } = makeDelegationRecords(projectionStore);
 
   /**
    * Completes a task that ran in a linked environment: the parent half of
@@ -188,9 +154,7 @@ export function makeRemoteDelegationCommands({
    * It runs under the parent's lock, so it never interleaves with a wake
    * policy change or a delivery on the same task.
    */
-  const dispatchRemoteDelegatedTaskComplete = Effect.fn(
-    "execution.dispatch.remoteDelegatedTaskComplete",
-  )(function* (
+  return Effect.fn("execution.dispatch.remoteDelegatedTaskComplete")(function* (
     command: Extract<ExecutionInternalCommand, { readonly type: "delegated_task.remote.complete" }>,
     events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
@@ -291,7 +255,48 @@ export function makeRemoteDelegationCommands({
       yield* emitEvent(event);
     }
   });
+}
 
+function makeRemoteStopOwed({ idAllocator }: RemoteDelegationDeps) {
+  return Effect.fn("execution.dispatch.remoteStopOwed")(function* (
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
+    command: Extract<
+      ExecutionInternalCommand,
+      { readonly type: "delegated_task.remote.complete" | "delegated_task.remote.stop" }
+    >,
+    task: ExecutionSubagent,
+    remoteChild: ExecutionRemoteTaskChild,
+  ) {
+    const now = yield* DateTime.now;
+    yield* emitCommandEvent(
+      idAllocator,
+      events,
+      command,
+    )({
+      type: "subagent.updated",
+      threadId: command.parentThreadId,
+      ...(task.runId === null ? {} : { runId: task.runId }),
+      nodeId: task.id,
+      driver: task.driver,
+      occurredAt: now,
+      payload: {
+        ...task,
+        remoteChild: {
+          ...remoteChild,
+          stoppedThere: false,
+          stopCount: (remoteChild.stopCount ?? 0) + 1,
+        },
+        updatedAt: now,
+      },
+    });
+  });
+}
+
+export function makeRemoteDelegationCommands(deps: RemoteDelegationDeps) {
+  const { projectionStore } = deps;
+  const emitRemoteStopOwed = makeRemoteStopOwed(deps);
+  const dispatchRemoteDelegatedTaskRequest = makeRemoteRequest(deps);
+  const dispatchRemoteDelegatedTaskComplete = makeRemoteCompletion(deps, emitRemoteStopOwed);
   /**
    * Owes a stop to the thread there of a remote task that already has its
    * result. Only `remoteChild.stoppedThere` changes, so the result and its

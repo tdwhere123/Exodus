@@ -1,9 +1,4 @@
-import type {
-  MessageId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-} from "@exodus/contracts/protocol/identity";
+import type { MessageId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   ExecutionCommand,
   ExecutionConversationMessage,
@@ -54,8 +49,12 @@ import {
   shareableWorkerDelivery,
   dismissWorkerCompletion,
   contributingTaskIds,
+  cohortRunUpdatedEvent,
+  delegatedCompletionPlanEvents,
+  subagentUpdatedEvent,
 } from "./completionWakePlan.ts";
 
+export { delegatedCompletionPlanEvents, subagentUpdatedEvent };
 export { delegatedCompletionWakeDetail } from "./completionWakePlan.ts";
 export { completionCohortsForMessage } from "./delegatedWakeOwnership.ts";
 
@@ -98,68 +97,6 @@ const loadQueuedWakeCancellationRecords = Effect.fn(
   const records = yield* loadCommandProjection(projectionStore, command, ["nodes"], filter);
   return { ...records, attempts: [] };
 });
-
-function cohortRunUpdatedEvent(
-  threadId: ThreadId,
-  parentRun: ExecutionRun,
-  occurredAt: DateTime.Utc,
-  payload: ExecutionRun = parentRun,
-): Omit<Extract<ExecutionDomainEvent, { readonly type: "run.updated" }>, "id"> {
-  return {
-    type: "run.updated",
-    threadId,
-    runId: parentRun.id,
-    ...(parentRun.rootNodeId === null ? {} : { nodeId: parentRun.rootNodeId }),
-    providerInstanceId: parentRun.providerInstanceId,
-    occurredAt,
-    payload,
-  };
-}
-
-export function delegatedCompletionPlanEvents(
-  threadId: ThreadId,
-  plan: {
-    readonly parentRun: ExecutionRun | undefined;
-    readonly message: ExecutionThreadProjection["messages"][number] | undefined;
-  },
-  threadProviderInstanceId: ProviderInstanceId,
-  occurredAt: DateTime.Utc,
-): ReadonlyArray<Omit<ExecutionDomainEvent, "id">> {
-  const events: Array<Omit<ExecutionDomainEvent, "id">> = [];
-  if (plan.parentRun !== undefined) {
-    events.push(cohortRunUpdatedEvent(threadId, plan.parentRun, occurredAt));
-  }
-  if (plan.message !== undefined) {
-    events.push({
-      type: "message.updated",
-      threadId,
-      ...(plan.message.runId === null ? {} : { runId: plan.message.runId }),
-      ...(plan.message.nodeId === null ? {} : { nodeId: plan.message.nodeId }),
-      providerInstanceId: plan.parentRun?.providerInstanceId ?? threadProviderInstanceId,
-      occurredAt,
-      payload: plan.message,
-    });
-  }
-  return events;
-}
-
-export function subagentUpdatedEvent(
-  threadId: ThreadId,
-  task: ExecutionSubagent,
-  occurredAt: DateTime.Utc,
-  payload: ExecutionSubagent,
-): Omit<Extract<ExecutionDomainEvent, { readonly type: "subagent.updated" }>, "id"> {
-  return {
-    type: "subagent.updated",
-    threadId,
-    ...(task.runId === null ? {} : { runId: task.runId }),
-    nodeId: task.id,
-    driver: task.driver,
-    providerInstanceId: task.providerInstanceId,
-    occurredAt,
-    payload,
-  };
-}
 
 export type WriteSystemEvents = (
   events: ReadonlyArray<Omit<ExecutionDomainEvent, "id">>,
@@ -433,49 +370,167 @@ function makeCohortSettlement(
     return { nextDelivery, events };
   });
 }
-export function makeCompletionCohort(deps: CompletionCohortDeps) {
-  const { projectionStore, idAllocator, writeSystemEvents } = deps;
-  const { readDelegatedCompletionPlanRecords } = makeDelegationRecords(projectionStore);
-  const reserveWorkerCompletions = makeWorkerReservations(deps);
-  const releaseDelivery = makeDeliveryRelease(deps);
-  const planDelegatedCompletionDelivery = makeCompletionWakePlan(idAllocator, projectionStore);
 
-  const settleCohort = makeCohortSettlement(idAllocator, projectionStore);
-
-  const acceptDelegatedCompletionDelivery = Effect.fn(
-    "Orchestrator.acceptDelegatedCompletionDelivery",
-  )(function* (input: {
+function makeCohortDisposal(deps: CompletionCohortDeps) {
+  const { idAllocator } = deps;
+  return Effect.fn("Orchestrator.disposeDelegatedCompletionCohort")(function* (input: {
     readonly command: ExecutionServerCommand;
     readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
     readonly projection: Pick<
       ExecutionThreadProjection,
-      "thread" | "runs" | "messages" | "subagents"
+      "runs" | "subagents" | "messages" | "nodes" | "attempts"
     >;
-    readonly messageId: ExecutionConversationMessage["id"];
+    readonly parentRunId: RunId;
+    readonly disposition: "stopped" | "disposed";
     readonly now: DateTime.Utc;
+    readonly cancelQueuedDelivery?: boolean;
+    // An interrupted wake can leave siblings pending for the terminal listener.
+    readonly interruptedWakeTaskIds?: ReadonlyArray<ExecutionSubagent["id"]>;
   }) {
-    const { projection, now } = input;
-    const ownership = projection.messages.find(
-      (row) => row.id === input.messageId,
-    )?.delegatedCompletion;
-    if (ownership === undefined) return;
-    const owners = completionCohortsForMessage(projection.runs, input.messageId);
-    const emitEvent = emitCommandEvent(idAllocator, input.events, input.command);
-    if (ownership.taskIds.some(isWorkerDelegationId)) {
-      // Every contributing cohort retains ownership until the shared run settles.
-      return owners[0]?.parentRun.id;
-    }
-    const owner = owners.find(
-      ({ parentRun, delivery }) =>
-        parentRun.id === ownership.parentRunId && delivery.generation === ownership.generation,
+    const parentRun = input.projection.runs.find((candidate) => candidate.id === input.parentRunId);
+    if (parentRun === undefined) return;
+    const cohort = parentRun.delegatedCompletion;
+    const tasks = input.projection.subagents.filter((task) =>
+      belongsToCompletionCohort(task, input.parentRunId),
     );
-    if (owner === undefined) return;
-    const settled = yield* settleCohort(projection, owner, now, "accepted");
-    yield* Effect.forEach(settled.events, (event) => emitEvent(event), { discard: true });
-    return owner.parentRun.id;
+    const workerOwner = yield* hasWorkerCompletionOwner(
+      deps.executionSql,
+      parentRun.threadId,
+      parentRun.id,
+    );
+    if (input.disposition === "stopped" && workerOwner) return;
+    if (cohort === undefined && tasks.length === 0 && !workerOwner) return;
+    const emitEvent = emitCommandEvent(idAllocator, input.events, input.command);
+    const wakeTaskIds = input.interruptedWakeTaskIds;
+    const keptTaskIds = new Set(
+      wakeTaskIds !== undefined && cohort?.disposition === "open"
+        ? tasks
+            .filter((task) => !wakeTaskIds.includes(task.id) && !isSettledCompletionDelivery(task))
+            .map((task) => task.id)
+        : [],
+    );
+    const nextCohort =
+      keptTaskIds.size > 0
+        ? cohort!
+        : ({
+            disposition: cohort?.disposition === "disposed" ? "disposed" : input.disposition,
+            nextGeneration: cohort?.nextGeneration ?? 1,
+            delivery: null,
+          } as const);
+    yield* emitEvent(
+      cohortRunUpdatedEvent(parentRun.threadId, parentRun, input.now, {
+        ...parentRun,
+        delegatedCompletion: nextCohort,
+      }),
+    );
+    for (const task of tasks) {
+      if (keptTaskIds.has(task.id) || isSettledCompletionDelivery(task)) continue;
+      const disposedTask = withCompletionState(task, "disposed", input.now);
+      yield* emitEvent(subagentUpdatedEvent(parentRun.threadId, task, input.now, disposedTask));
+    }
+    const { run: deliveryRun } = deliveryTargets(input.projection, cohort?.delivery ?? null);
+    if (
+      keptTaskIds.size === 0 &&
+      input.cancelQueuedDelivery !== false &&
+      deliveryRun?.status === "queued"
+    ) {
+      yield* deps.emitQueuedRunCancellation({
+        command: input.command,
+        events: input.events,
+        projection: input.projection,
+        run: deliveryRun,
+        now: input.now,
+      });
+    }
+  });
+}
+
+function makeWakeDisposal(
+  deps: CompletionCohortDeps,
+  disposeDelegatedCompletionCohort: ReturnType<typeof makeCohortDisposal>,
+) {
+  const { idAllocator, projectionStore } = deps;
+  const disposeAllDelegatedCompletionCohorts = Effect.fn("Execution.disposeAllCompletionCohorts")(
+    function* (input: {
+      readonly command: ExecutionCommand;
+      readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
+      readonly projection: Pick<
+        ExecutionThreadProjection,
+        "runs" | "subagents" | "messages" | "nodes" | "attempts"
+      >;
+      readonly now: DateTime.Utc;
+      readonly cancelQueuedDelivery?: boolean;
+    }) {
+      const workerParents = yield* workerCompletionParents(
+        deps.executionSql,
+        input.projection.runs[0]?.threadId,
+      );
+      yield* Effect.forEach(
+        Array.from(
+          new Set([
+            ...workerParents.map((row) => row.parentRunId),
+            ...input.projection.runs.flatMap((run) =>
+              run.delegatedCompletion === undefined ? [] : [run.id],
+            ),
+            ...input.projection.subagents.flatMap((task) =>
+              task.origin === "app_owned" && task.runId !== null ? [task.runId] : [],
+            ),
+          ]),
+        ),
+        (parentRunId) =>
+          disposeDelegatedCompletionCohort({ ...input, parentRunId, disposition: "disposed" }),
+        { concurrency: 1, discard: true },
+      );
+    },
+  );
+
+  const disposeReservedWake = Effect.fn("Orchestrator.disposeReservedWake")(function* (
+    command: Extract<ExecutionCommand, { type: "delegated_task.completion-delivery.dispose" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
+    messageId: MessageId,
+  ) {
+    const projection = yield* loadCommandProjection(
+      projectionStore,
+      command,
+      ["runs", "messages", "subagents"],
+      { messageIds: [messageId] },
+    );
+    const owners = completionCohortsForMessage(projection.runs, messageId);
+    const now = yield* DateTime.now;
+    if (owners.length === 0 || projection.messages.some((message) => message.id === messageId)) {
+      return yield* emitCommandEvent(
+        idAllocator,
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.parentThreadId,
+        occurredAt: now,
+        payload: projection.thread,
+      }).pipe(Effect.asVoid);
+    }
+    for (const { parentRun } of owners) {
+      yield* disposeDelegatedCompletionCohort({
+        command,
+        events,
+        projection: { ...projection, nodes: [], attempts: [] },
+        now,
+        parentRunId: parentRun.id,
+        disposition: "disposed",
+        cancelQueuedDelivery: false,
+      });
+    }
   });
 
-  const resolveWorkerCompletion = Effect.fn("Execution.resolveWorkerCompletion")(function* (
+  return { disposeAllDelegatedCompletionCohorts, disposeReservedWake };
+}
+
+function makeWorkerResolution(
+  deps: CompletionCohortDeps,
+  releaseDelivery: ReturnType<typeof makeDeliveryRelease>,
+) {
+  const { idAllocator, projectionStore } = deps;
+  return Effect.fn("Execution.resolveWorkerCompletion")(function* (
     command: CompletionDeliveryResolution,
     events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
@@ -513,10 +568,20 @@ export function makeCompletionCohort(deps: CompletionCohortDeps) {
     }
     return yield* releaseDelivery(command, events, parentRun, now);
   });
+}
 
-  const dispatchDelegatedTaskCompletionDeliveryResolution = Effect.fn(
-    "Orchestrator.dispatchDelegatedTaskCompletionDeliveryResolution",
-  )(function* (
+function makeDeliveryResolution(
+  deps: CompletionCohortDeps,
+  disposeReservedWake: ReturnType<typeof makeWakeDisposal>["disposeReservedWake"],
+  planDelegatedCompletionDelivery: ReturnType<typeof makeCompletionWakePlan>,
+) {
+  const { idAllocator, projectionStore } = deps;
+  const { readDelegatedCompletionPlanRecords } = makeDelegationRecords(projectionStore);
+
+  const releaseDelivery = makeDeliveryRelease(deps);
+
+  const resolveWorkerCompletion = makeWorkerResolution(deps, releaseDelivery);
+  return Effect.fn("Orchestrator.dispatchDelegatedTaskCompletionDeliveryResolution")(function* (
     command: CompletionDeliveryResolution,
     events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
@@ -603,152 +668,60 @@ export function makeCompletionCohort(deps: CompletionCohortDeps) {
 
     return yield* releaseDelivery(command, events, parentRun, now);
   });
+}
 
-  const disposeDelegatedCompletionCohort = Effect.fn(
-    "Orchestrator.disposeDelegatedCompletionCohort",
+export function makeCompletionCohort(deps: CompletionCohortDeps) {
+  const { projectionStore, idAllocator, writeSystemEvents } = deps;
+
+  const reserveWorkerCompletions = makeWorkerReservations(deps);
+
+  const planDelegatedCompletionDelivery = makeCompletionWakePlan(idAllocator, projectionStore);
+
+  const settleCohort = makeCohortSettlement(idAllocator, projectionStore);
+
+  const acceptDelegatedCompletionDelivery = Effect.fn(
+    "Orchestrator.acceptDelegatedCompletionDelivery",
   )(function* (input: {
     readonly command: ExecutionServerCommand;
     readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
     readonly projection: Pick<
       ExecutionThreadProjection,
-      "runs" | "subagents" | "messages" | "nodes" | "attempts"
+      "thread" | "runs" | "messages" | "subagents"
     >;
-    readonly parentRunId: RunId;
-    readonly disposition: "stopped" | "disposed";
+    readonly messageId: ExecutionConversationMessage["id"];
     readonly now: DateTime.Utc;
-    readonly cancelQueuedDelivery?: boolean;
-    // An interrupted wake can leave siblings pending for the terminal listener.
-    readonly interruptedWakeTaskIds?: ReadonlyArray<ExecutionSubagent["id"]>;
   }) {
-    const parentRun = input.projection.runs.find((candidate) => candidate.id === input.parentRunId);
-    if (parentRun === undefined) return;
-    const cohort = parentRun.delegatedCompletion;
-    const tasks = input.projection.subagents.filter((task) =>
-      belongsToCompletionCohort(task, input.parentRunId),
-    );
-    const workerOwner = yield* hasWorkerCompletionOwner(
-      deps.executionSql,
-      parentRun.threadId,
-      parentRun.id,
-    );
-    if (input.disposition === "stopped" && workerOwner) return;
-    if (cohort === undefined && tasks.length === 0 && !workerOwner) return;
+    const { projection, now } = input;
+    const ownership = projection.messages.find(
+      (row) => row.id === input.messageId,
+    )?.delegatedCompletion;
+    if (ownership === undefined) return;
+    const owners = completionCohortsForMessage(projection.runs, input.messageId);
     const emitEvent = emitCommandEvent(idAllocator, input.events, input.command);
-    const wakeTaskIds = input.interruptedWakeTaskIds;
-    const keptTaskIds = new Set(
-      wakeTaskIds !== undefined && cohort?.disposition === "open"
-        ? tasks
-            .filter((task) => !wakeTaskIds.includes(task.id) && !isSettledCompletionDelivery(task))
-            .map((task) => task.id)
-        : [],
-    );
-    const nextCohort =
-      keptTaskIds.size > 0
-        ? cohort!
-        : ({
-            disposition: cohort?.disposition === "disposed" ? "disposed" : input.disposition,
-            nextGeneration: cohort?.nextGeneration ?? 1,
-            delivery: null,
-          } as const);
-    yield* emitEvent(
-      cohortRunUpdatedEvent(parentRun.threadId, parentRun, input.now, {
-        ...parentRun,
-        delegatedCompletion: nextCohort,
-      }),
-    );
-    for (const task of tasks) {
-      if (keptTaskIds.has(task.id) || isSettledCompletionDelivery(task)) continue;
-      const disposedTask = withCompletionState(task, "disposed", input.now);
-      yield* emitEvent(subagentUpdatedEvent(parentRun.threadId, task, input.now, disposedTask));
+    if (ownership.taskIds.some(isWorkerDelegationId)) {
+      // Every contributing cohort retains ownership until the shared run settles.
+      return owners[0]?.parentRun.id;
     }
-    const { run: deliveryRun } = deliveryTargets(input.projection, cohort?.delivery ?? null);
-    if (
-      keptTaskIds.size === 0 &&
-      input.cancelQueuedDelivery !== false &&
-      deliveryRun?.status === "queued"
-    ) {
-      yield* deps.emitQueuedRunCancellation({
-        command: input.command,
-        events: input.events,
-        projection: input.projection,
-        run: deliveryRun,
-        now: input.now,
-      });
-    }
+    const owner = owners.find(
+      ({ parentRun, delivery }) =>
+        parentRun.id === ownership.parentRunId && delivery.generation === ownership.generation,
+    );
+    if (owner === undefined) return;
+    const settled = yield* settleCohort(projection, owner, now, "accepted");
+    yield* Effect.forEach(settled.events, (event) => emitEvent(event), { discard: true });
+    return owner.parentRun.id;
   });
 
-  const disposeAllDelegatedCompletionCohorts = Effect.fn("Execution.disposeAllCompletionCohorts")(
-    function* (input: {
-      readonly command: ExecutionCommand;
-      readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
-      readonly projection: Pick<
-        ExecutionThreadProjection,
-        "runs" | "subagents" | "messages" | "nodes" | "attempts"
-      >;
-      readonly now: DateTime.Utc;
-      readonly cancelQueuedDelivery?: boolean;
-    }) {
-      const workerParents = yield* workerCompletionParents(
-        deps.executionSql,
-        input.projection.runs[0]?.threadId,
-      );
-      yield* Effect.forEach(
-        Array.from(
-          new Set([
-            ...workerParents.map((row) => row.parentRunId),
-            ...input.projection.runs.flatMap((run) =>
-              run.delegatedCompletion === undefined ? [] : [run.id],
-            ),
-            ...input.projection.subagents.flatMap((task) =>
-              task.origin === "app_owned" && task.runId !== null ? [task.runId] : [],
-            ),
-          ]),
-        ),
-        (parentRunId) =>
-          disposeDelegatedCompletionCohort({ ...input, parentRunId, disposition: "disposed" }),
-        { concurrency: 1, discard: true },
-      );
-    },
+  const disposeDelegatedCompletionCohort = makeCohortDisposal(deps);
+  const { disposeAllDelegatedCompletionCohorts, disposeReservedWake } = makeWakeDisposal(
+    deps,
+    disposeDelegatedCompletionCohort,
   );
-
-  const disposeReservedWake = Effect.fn("Orchestrator.disposeReservedWake")(function* (
-    command: Extract<ExecutionCommand, { type: "delegated_task.completion-delivery.dispose" }>,
-    events: Ref.Ref<Array<ExecutionDomainEvent>>,
-    messageId: MessageId,
-  ) {
-    const projection = yield* loadCommandProjection(
-      projectionStore,
-      command,
-      ["runs", "messages", "subagents"],
-      { messageIds: [messageId] },
-    );
-    const owners = completionCohortsForMessage(projection.runs, messageId);
-    const now = yield* DateTime.now;
-    if (owners.length === 0 || projection.messages.some((message) => message.id === messageId)) {
-      return yield* emitCommandEvent(
-        idAllocator,
-        events,
-        command,
-      )({
-        type: "thread.metadata-updated",
-        threadId: command.parentThreadId,
-        occurredAt: now,
-        payload: projection.thread,
-      }).pipe(Effect.asVoid);
-    }
-    for (const { parentRun } of owners) {
-      yield* disposeDelegatedCompletionCohort({
-        command,
-        events,
-        projection: { ...projection, nodes: [], attempts: [] },
-        now,
-        parentRunId: parentRun.id,
-        disposition: "disposed",
-        cancelQueuedDelivery: false,
-      });
-    }
-  });
-
+  const dispatchDelegatedTaskCompletionDeliveryResolution = makeDeliveryResolution(
+    deps,
+    disposeReservedWake,
+    planDelegatedCompletionDelivery,
+  );
   const finalizeDelegatedCompletionDelivery = Effect.fn(
     "Orchestrator.finalizeDelegatedCompletionDelivery",
   )(function* (threadId: ThreadId, runId: RunId) {

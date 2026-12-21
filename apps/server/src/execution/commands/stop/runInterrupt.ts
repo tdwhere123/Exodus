@@ -236,14 +236,8 @@ const settleMissingSessionInterrupt = Effect.fn("Orchestrator.settleMissingSessi
   },
 );
 
-export function makeRunInterruptCommands({
-  idAllocator,
-  projectionStore,
-  providerSessions,
-  commandPolicy,
-  background,
-}: RunInterruptDeps) {
-  const dispatchSubagentStop = Effect.fn("Orchestrator.dispatchSubagentStop")(function* (
+function makeSubagentStop({ projectionStore, idAllocator }: RunInterruptDeps) {
+  return Effect.fn("Orchestrator.dispatchSubagentStop")(function* (
     command: Extract<ExecutionCommand, { readonly type: "subagent.stop" }>,
     events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
@@ -293,245 +287,303 @@ export function makeRunInterruptCommands({
       cause: "The requested app-owned task cannot be stopped on this run.",
     });
   });
+}
 
-  const dispatchRunTermination = Effect.fn("Orchestrator.dispatchRunInterrupt")(function* (
+// Keep all interrupt phases under the dispatch span.
+const prepareInterrupt = Effect.fnUntraced(function* (
+  { projectionStore, idAllocator }: RunInterruptDeps,
+  command: Extract<ExecutionCommand, { readonly type: "run.interrupt" }>,
+  events: Ref.Ref<Array<ExecutionDomainEvent>>,
+  effects: Ref.Ref<Array<PendingExecutionEffect>>,
+  stopThreadBackground = false,
+) {
+  const projection = yield* loadCommandProjection(
+    projectionStore,
+    command,
+    [
+      "runs",
+      "nodes",
+      "providerThreads",
+      "providerTurns",
+      "attempts",
+      "turnItems",
+      "runtimeRequests",
+      "subagents",
+      "messages",
+    ],
+    {
+      omitSettledLeafNodes: true,
+      turnItemRunIds: [command.runId],
+      turnItemTypes: [
+        "command_execution",
+        "dynamic_tool",
+        "subagent",
+        "assistant_message",
+        "reasoning",
+      ],
+      turnItemStatuses: ["pending", "running", "waiting"],
+    },
+  );
+  const run = projection.runs.find((candidate) => candidate.id === command.runId);
+  if (command.expectedVersion !== undefined && run?.activeAttemptId !== command.expectedVersion) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: `Run ${command.runId} version conflict.`,
+    });
+  }
+  if (
+    yield* projectionStore
+      .hasRunInterruptRequest(command.threadId, command.runId)
+      .pipe(mapDispatchError(command))
+  ) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: `Run ${command.runId} is already stopping or stopped.`,
+    });
+  }
+  const rootNode =
+    run?.rootNodeId === null
+      ? undefined
+      : projection.nodes.find((candidate) => candidate.id === run?.rootNodeId);
+  const providerThread =
+    run?.providerThreadId === null
+      ? undefined
+      : projection.providerThreads.find((candidate) => candidate.id === run?.providerThreadId);
+  const ownsBackgroundWork =
+    run !== undefined &&
+    pendingBackgroundTurnItems({ runs: [run], turnItems: projection.turnItems }).length > 0;
+  const providerTurn = projection.providerTurns.findLast(
+    (candidate) =>
+      run !== undefined &&
+      candidate.runAttemptId === run.activeAttemptId &&
+      candidate.providerThreadId === run.providerThreadId &&
+      (run.status === "running" ||
+        candidate.status === "running" ||
+        ownsBackgroundWork ||
+        stopThreadBackground),
+  );
+  if (run === undefined || rootNode === undefined || providerThread === undefined) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: `Run ${command.runId} is not interruptible.`,
+    });
+  }
+  const now = yield* DateTime.now;
+  const emitEvent = emitCommandEvent(idAllocator, events, command);
+  const interruptRequestItem = makeInterruptRequestTurnItem({
+    idAllocator,
+    command,
+    runId: run.id,
+    rootNodeId: rootNode.id,
+    providerThreadId: providerThread.id,
+    providerTurnId: providerTurn?.id ?? null,
+    ordinal: yield* nextTurnItemOrdinalForProjection(projectionStore, projection),
+    now,
+  });
+
+  return {
+    command,
+    effects,
+    projection,
+    run,
+    rootNode,
+    providerThread,
+    providerTurn,
+    now,
+    emitEvent,
+    interruptRequestItem,
+  };
+});
+type Interrupt = Effect.Success<ReturnType<typeof prepareInterrupt>>;
+
+function* recordInterruptedPreparation(
+  { idAllocator }: RunInterruptDeps,
+  {
+    projection,
+    run,
+    command,
+    rootNode,
+    providerThread,
+    interruptRequestItem,
+    now,
+    emitEvent,
+  }: Interrupt,
+) {
+  const attempt = projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
+  if (attempt === undefined) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: `Run ${command.runId} has no active attempt to interrupt.`,
+    });
+  }
+  const interruptResultItem: ExecutionTurnItem = {
+    id: idAllocator.derive.runSignalTurnItem({
+      runId: run.id,
+      signal: "interrupt-result",
+    }),
+    threadId: command.threadId,
+    runId: run.id,
+    nodeId: rootNode.id,
+    providerThreadId: providerThread.id,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: interruptRequestItem.id,
+    ordinal: interruptRequestItem.ordinal + 1,
+    status: "interrupted",
+    title: "Interrupted",
+    startedAt: now,
+    completedAt: now,
+    updatedAt: now,
+    type: "run_interrupt_result",
+    message: "Run interrupted before provider start",
+  };
+  yield* emitEvent({
+    type: "turn-item.updated",
+    threadId: command.threadId,
+    runId: run.id,
+    nodeId: rootNode.id,
+    providerInstanceId: run.providerInstanceId,
+    occurredAt: now,
+    payload: interruptRequestItem,
+  });
+  yield* emitEvent({
+    type: "turn-item.updated",
+    threadId: command.threadId,
+    runId: run.id,
+    nodeId: rootNode.id,
+    providerInstanceId: run.providerInstanceId,
+    occurredAt: now,
+    payload: interruptResultItem,
+  });
+  const preparationItem = projection.turnItems.find(
+    (candidate): candidate is Extract<ExecutionTurnItem, { readonly type: "command_execution" }> =>
+      candidate.runId === run.id &&
+      candidate.type === "command_execution" &&
+      candidate.input === WORKSPACE_PREPARATION_INPUT &&
+      candidate.status === "running",
+  );
+  if (preparationItem !== undefined) {
+    yield* emitEvent({
+      type: "turn-item.updated",
+      threadId: command.threadId,
+      runId: run.id,
+      nodeId: rootNode.id,
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: now,
+      payload: {
+        ...preparationItem,
+        status: "interrupted",
+        title: "Workspace preparation interrupted",
+        output: command.reason ?? "Interrupted before provider start",
+        completedAt: now,
+        updatedAt: now,
+      },
+    });
+  }
+  yield* emitEvent({
+    type: "run-attempt.updated",
+    threadId: command.threadId,
+    runId: run.id,
+    nodeId: rootNode.id,
+    providerInstanceId: run.providerInstanceId,
+    occurredAt: now,
+    payload: { ...attempt, status: "interrupted", completedAt: now },
+  });
+  yield* emitEvent({
+    type: "node.updated",
+    threadId: command.threadId,
+    runId: run.id,
+    nodeId: rootNode.id,
+    providerInstanceId: run.providerInstanceId,
+    occurredAt: now,
+    payload: { ...rootNode, status: "interrupted", completedAt: now },
+  });
+  yield* emitEvent({
+    type: "run.updated",
+    threadId: command.threadId,
+    runId: run.id,
+    nodeId: rootNode.id,
+    providerInstanceId: run.providerInstanceId,
+    occurredAt: now,
+    payload: { ...run, status: "interrupted", completedAt: now },
+  });
+}
+
+function* interruptSupersededTurn(
+  { providerSessions }: RunInterruptDeps,
+  { projection, run, effects, command }: Interrupt,
+) {
+  // Stop cancels a pending restart, so it must end the turn that restart could not stop.
+  const supersededTurn = projection.providerTurns.findLast(
+    (candidate) =>
+      candidate.status === "running" &&
+      projection.attempts.some(
+        (attempt) => attempt.id === candidate.runAttemptId && attempt.runId === run.id,
+      ),
+  );
+  const supersededOwner =
+    supersededTurn === undefined
+      ? undefined
+      : projection.providerThreads.find(
+          (candidate) => candidate.id === supersededTurn.providerThreadId,
+        );
+  const supersededSessionId = supersededOwner?.providerSessionId;
+  if (
+    supersededTurn !== undefined &&
+    supersededOwner !== undefined &&
+    supersededSessionId != null &&
+    Option.isSome(
+      yield* providerSessions
+        .get(supersededSessionId)
+        .pipe(Effect.orElseSucceed(() => Option.none())),
+    )
+  ) {
+    yield* Ref.update(effects, (existing) => [
+      ...existing,
+      {
+        id: `effect:${command.commandId}:provider-turn.interrupt:${supersededTurn.id}`,
+        commandId: command.commandId,
+        threadId: command.threadId,
+        request: {
+          type: "provider-turn.interrupt",
+          providerSessionId: supersededSessionId,
+          providerThreadId: supersededOwner.id,
+          providerTurnId: supersededTurn.id,
+        },
+      } satisfies PendingExecutionEffect,
+    ]);
+  }
+}
+
+function makeRunTermination(deps: RunInterruptDeps) {
+  const { providerSessions, idAllocator, background, commandPolicy } = deps;
+  return Effect.fn("Orchestrator.dispatchRunInterrupt")(function* (
     command: Extract<ExecutionCommand, { readonly type: "run.interrupt" }>,
     events: Ref.Ref<Array<ExecutionDomainEvent>>,
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
     stopThreadBackground = false,
   ) {
-    const projection = yield* loadCommandProjection(
-      projectionStore,
-      command,
-      [
-        "runs",
-        "nodes",
-        "providerThreads",
-        "providerTurns",
-        "attempts",
-        "turnItems",
-        "runtimeRequests",
-        "subagents",
-        "messages",
-      ],
-      {
-        omitSettledLeafNodes: true,
-        turnItemRunIds: [command.runId],
-        turnItemTypes: [
-          "command_execution",
-          "dynamic_tool",
-          "subagent",
-          "assistant_message",
-          "reasoning",
-        ],
-        turnItemStatuses: ["pending", "running", "waiting"],
-      },
-    );
-    const run = projection.runs.find((candidate) => candidate.id === command.runId);
-    if (command.expectedVersion !== undefined && run?.activeAttemptId !== command.expectedVersion) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: `Run ${command.runId} version conflict.`,
-      });
-    }
-    if (
-      yield* projectionStore
-        .hasRunInterruptRequest(command.threadId, command.runId)
-        .pipe(mapDispatchError(command))
-    ) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: `Run ${command.runId} is already stopping or stopped.`,
-      });
-    }
-    const rootNode =
-      run?.rootNodeId === null
-        ? undefined
-        : projection.nodes.find((candidate) => candidate.id === run?.rootNodeId);
-    const providerThread =
-      run?.providerThreadId === null
-        ? undefined
-        : projection.providerThreads.find((candidate) => candidate.id === run?.providerThreadId);
-    const ownsBackgroundWork =
-      run !== undefined &&
-      pendingBackgroundTurnItems({ runs: [run], turnItems: projection.turnItems }).length > 0;
-    const providerTurn = projection.providerTurns.findLast(
-      (candidate) =>
-        run !== undefined &&
-        candidate.runAttemptId === run.activeAttemptId &&
-        candidate.providerThreadId === run.providerThreadId &&
-        (run.status === "running" ||
-          candidate.status === "running" ||
-          ownsBackgroundWork ||
-          stopThreadBackground),
-    );
-    if (run === undefined || rootNode === undefined || providerThread === undefined) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: `Run ${command.runId} is not interruptible.`,
-      });
-    }
-    const now = yield* DateTime.now;
-    const emitEvent = emitCommandEvent(idAllocator, events, command);
-    const interruptRequestItem = makeInterruptRequestTurnItem({
-      idAllocator,
-      command,
-      runId: run.id,
-      rootNodeId: rootNode.id,
-      providerThreadId: providerThread.id,
-      providerTurnId: providerTurn?.id ?? null,
-      ordinal: yield* nextTurnItemOrdinalForProjection(projectionStore, projection),
+    const interrupt = yield* prepareInterrupt(deps, command, events, effects, stopThreadBackground);
+    const {
+      projection,
+      run,
+      rootNode,
+      providerThread,
+      providerTurn,
       now,
-    });
-
+      emitEvent,
+      interruptRequestItem,
+    } = interrupt;
     if (
       providerTurn === undefined &&
       (run.status === "preparing" || run.status === "starting" || run.status === "running")
     ) {
-      const attempt = projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
-      if (attempt === undefined) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Run ${command.runId} has no active attempt to interrupt.`,
-        });
-      }
-      const interruptResultItem: ExecutionTurnItem = {
-        id: idAllocator.derive.runSignalTurnItem({
-          runId: run.id,
-          signal: "interrupt-result",
-        }),
-        threadId: command.threadId,
-        runId: run.id,
-        nodeId: rootNode.id,
-        providerThreadId: providerThread.id,
-        providerTurnId: null,
-        nativeItemRef: null,
-        parentItemId: interruptRequestItem.id,
-        ordinal: interruptRequestItem.ordinal + 1,
-        status: "interrupted",
-        title: "Interrupted",
-        startedAt: now,
-        completedAt: now,
-        updatedAt: now,
-        type: "run_interrupt_result",
-        message: "Run interrupted before provider start",
-      };
-      yield* emitEvent({
-        type: "turn-item.updated",
-        threadId: command.threadId,
-        runId: run.id,
-        nodeId: rootNode.id,
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-        payload: interruptRequestItem,
-      });
-      yield* emitEvent({
-        type: "turn-item.updated",
-        threadId: command.threadId,
-        runId: run.id,
-        nodeId: rootNode.id,
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-        payload: interruptResultItem,
-      });
-      const preparationItem = projection.turnItems.find(
-        (
-          candidate,
-        ): candidate is Extract<ExecutionTurnItem, { readonly type: "command_execution" }> =>
-          candidate.runId === run.id &&
-          candidate.type === "command_execution" &&
-          candidate.input === WORKSPACE_PREPARATION_INPUT &&
-          candidate.status === "running",
-      );
-      if (preparationItem !== undefined) {
-        yield* emitEvent({
-          type: "turn-item.updated",
-          threadId: command.threadId,
-          runId: run.id,
-          nodeId: rootNode.id,
-          providerInstanceId: run.providerInstanceId,
-          occurredAt: now,
-          payload: {
-            ...preparationItem,
-            status: "interrupted",
-            title: "Workspace preparation interrupted",
-            output: command.reason ?? "Interrupted before provider start",
-            completedAt: now,
-            updatedAt: now,
-          },
-        });
-      }
-      yield* emitEvent({
-        type: "run-attempt.updated",
-        threadId: command.threadId,
-        runId: run.id,
-        nodeId: rootNode.id,
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-        payload: { ...attempt, status: "interrupted", completedAt: now },
-      });
-      yield* emitEvent({
-        type: "node.updated",
-        threadId: command.threadId,
-        runId: run.id,
-        nodeId: rootNode.id,
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-        payload: { ...rootNode, status: "interrupted", completedAt: now },
-      });
-      yield* emitEvent({
-        type: "run.updated",
-        threadId: command.threadId,
-        runId: run.id,
-        nodeId: rootNode.id,
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-        payload: { ...run, status: "interrupted", completedAt: now },
-      });
-      // Stop cancels a pending restart, so it must end the turn that restart could not stop.
-      const supersededTurn = projection.providerTurns.findLast(
-        (candidate) =>
-          candidate.status === "running" &&
-          projection.attempts.some(
-            (attempt) => attempt.id === candidate.runAttemptId && attempt.runId === run.id,
-          ),
-      );
-      const supersededOwner =
-        supersededTurn === undefined
-          ? undefined
-          : projection.providerThreads.find(
-              (candidate) => candidate.id === supersededTurn.providerThreadId,
-            );
-      const supersededSessionId = supersededOwner?.providerSessionId;
-      if (
-        supersededTurn !== undefined &&
-        supersededOwner !== undefined &&
-        supersededSessionId != null &&
-        Option.isSome(
-          yield* providerSessions
-            .get(supersededSessionId)
-            .pipe(Effect.orElseSucceed(() => Option.none())),
-        )
-      ) {
-        yield* Ref.update(effects, (existing) => [
-          ...existing,
-          {
-            id: `effect:${command.commandId}:provider-turn.interrupt:${supersededTurn.id}`,
-            commandId: command.commandId,
-            threadId: command.threadId,
-            request: {
-              type: "provider-turn.interrupt",
-              providerSessionId: supersededSessionId,
-              providerThreadId: supersededOwner.id,
-              providerTurnId: supersededTurn.id,
-            },
-          } satisfies PendingExecutionEffect,
-        ]);
-      }
+      yield* recordInterruptedPreparation(deps, interrupt);
+      yield* interruptSupersededTurn(deps, interrupt);
       return {
         effectTypes: ["provider-turn.start"],
         runId: run.id,
@@ -623,7 +675,12 @@ export function makeRunInterruptCommands({
     ]);
     return undefined;
   });
+}
 
+export function makeRunInterruptCommands(deps: RunInterruptDeps) {
+  const { projectionStore, idAllocator } = deps;
+  const dispatchSubagentStop = makeSubagentStop(deps);
+  const dispatchRunTermination = makeRunTermination(deps);
   const dispatchRunInterrupt = Effect.fn("Orchestrator.dispatchUserRunInterrupt")(function* (
     command: Extract<ExecutionCommand, { readonly type: "run.interrupt" }>,
     events: Ref.Ref<Array<ExecutionDomainEvent>>,

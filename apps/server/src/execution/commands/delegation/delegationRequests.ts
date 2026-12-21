@@ -232,20 +232,14 @@ const backgroundSubagentOutlivesRun = Effect.fn("Orchestrator.backgroundSubagent
   },
 );
 
-export function makeDelegationRequestCommands({
+type Delegation = Extract<ExecutionServerCommand, { type: "delegated_task.request" }>;
+function makeDelegationResolver({
   projectionStore,
   idAllocator,
   providerAdapters,
   stopReachedRun,
-  dispatchMessage,
-  planDelegatedCompletionDelivery,
 }: DelegationRequestDeps) {
-  const { readDelegatedCompletionPlanRecords } = makeDelegationRecords(projectionStore);
-  type Delegation = Extract<ExecutionServerCommand, { type: "delegated_task.request" }>;
-
-  const resolveDelegation = Effect.fn("Execution.resolveDelegation")(function* (
-    command: Delegation,
-  ) {
+  return Effect.fn("Execution.resolveDelegation")(function* (command: Delegation) {
     const parentProjection = yield* projectionStore
       .getRunProviderRecords(command.parentThreadId, command.parentRunId, command.parentNodeId)
       .pipe(mapProjectionError(command.parentThreadId));
@@ -327,10 +321,12 @@ export function makeDelegationRequestCommands({
       driver,
     };
   });
+}
 
-  const planDelegatedTaskRequest = Effect.fn("Execution.planDelegatedTaskRequest")(function* (
-    command: Delegation,
-  ) {
+function makeRequestPlanner(deps: DelegationRequestDeps) {
+  const { idAllocator, projectionStore, dispatchMessage } = deps;
+  const resolveDelegation = makeDelegationResolver(deps);
+  return Effect.fn("Execution.planDelegatedTaskRequest")(function* (command: Delegation) {
     const { parentProjection, parentRun, rootNodeId, childThread, task, now, driver } =
       yield* resolveDelegation(command);
     const childThreadId = childThread.id;
@@ -434,76 +430,95 @@ export function makeDelegationRequestCommands({
     });
     return yield* finalizeCommandDispatchPlan(context);
   });
+}
 
-  const recordSubagentFollowup = Effect.fnUntraced(function* (
+function* resolveFollowup(
+  projectionStore: DelegationRequestDeps["projectionStore"],
+  command: Extract<ExecutionCommand, { readonly type: "message.dispatch" }>,
+  events: Ref.Ref<Array<ExecutionDomainEvent>>,
+) {
+  if (!mayStartSubagentFollowup(command)) return;
+  const pending = yield* Ref.get(events);
+  const attempt = pendingFollowupAttempt(pending, command.messageId);
+  if (attempt === undefined) return;
+  const { message, runId } = attempt;
+  const child = yield* projectionStore.getThread(command.threadId);
+  const { forkedFrom, lineage } = child;
+  // Product continuations belong to the admitted Attempt, including answers and restarts.
+  if (forkedFrom?.type === "node" && isWorkerDelegationId(forkedFrom.nodeId)) return;
+  const parentThreadId = lineage.parentThreadId;
+  // A send with no sender thread comes from a client acting for the owner, like a user send.
+  if (
+    lineage.relationshipToParent !== "subagent" ||
+    forkedFrom?.type !== "node" ||
+    parentThreadId === null ||
+    (command.notification === undefined &&
+      command.createdBy !== "user" &&
+      command.usageLimitContinuationOfRunId === undefined &&
+      command.senderThreadId !== undefined &&
+      command.senderThreadId !== parentThreadId)
+  )
+    return;
+  const pendingRun = pending
+    .flatMap((event) =>
+      (event.type === "run.created" || event.type === "run.updated") && event.payload.id === runId
+        ? [event.payload]
+        : [],
+    )
+    .at(-1);
+  if (pendingRun?.delegatedTaskId !== undefined) return;
+  const childRuns =
+    pendingRun === undefined || command.notification !== undefined
+      ? (yield* projectionStore
+          .getThreadRecords(command.threadId, ["runs"])
+          .pipe(mapDispatchError(command))).runs
+      : [];
+  const run = pendingRun ?? childRuns.find((row) => row.id === runId);
+  if (run === undefined || run.delegatedTaskId !== undefined) return;
+  // A wake continues the latest follow-up while it is open, as it continues the original task.
+  const latestFollowupId =
+    command.notification === undefined
+      ? undefined
+      : childRuns
+          .filter((row) => row.id !== run.id && row.delegatedTaskId !== undefined)
+          .toSorted((a, b) => b.ordinal - a.ordinal)[0]?.delegatedTaskId;
+  const parent = yield* projectionStore
+    .getThreadRecords(parentThreadId, ["runs", "subagents"], {
+      // Every run followUpOwnerRun can pick, so a long parent's history stays unread.
+      runStatuses: ["preparing", "starting", "running", "waiting"],
+      includeLatestExecutedRun: true,
+      subagentIds: [
+        forkedFrom.nodeId,
+        ...(latestFollowupId === undefined ? [] : [latestFollowupId]),
+      ],
+    })
+    .pipe(mapDispatchError(command));
+  const childTasks = parent.subagents.filter(
+    (task) => task.origin === "app_owned" && task.childThreadId === child.id,
+  );
+  const original = childTasks.find((task) => task.id === forkedFrom.nodeId);
+  if (original === undefined || original.result === null) return;
+  const openFollowup = childTasks.find(
+    (task) =>
+      task.id === latestFollowupId && task.cancelledRunId === undefined && task.result === null,
+  );
+
+  return { message, run, child, parentThreadId, parent, original, openFollowup };
+}
+
+function makeFollowupRecorder({
+  projectionStore,
+  idAllocator,
+  providerAdapters,
+}: DelegationRequestDeps) {
+  // Follow-up recording shares the message dispatch span.
+  return Effect.fnUntraced(function* (
     command: Extract<ExecutionCommand, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<ExecutionDomainEvent>>,
   ) {
-    if (!mayStartSubagentFollowup(command)) return;
-    const pending = yield* Ref.get(events);
-    const attempt = pendingFollowupAttempt(pending, command.messageId);
-    if (attempt === undefined) return;
-    const { message, runId } = attempt;
-    const child = yield* projectionStore.getThread(command.threadId);
-    const { forkedFrom, lineage } = child;
-    // Product continuations belong to the admitted Attempt, including answers and restarts.
-    if (forkedFrom?.type === "node" && isWorkerDelegationId(forkedFrom.nodeId)) return;
-    const parentThreadId = lineage.parentThreadId;
-    // A send with no sender thread comes from a client acting for the owner, like a user send.
-    if (
-      lineage.relationshipToParent !== "subagent" ||
-      forkedFrom?.type !== "node" ||
-      parentThreadId === null ||
-      (command.notification === undefined &&
-        command.createdBy !== "user" &&
-        command.usageLimitContinuationOfRunId === undefined &&
-        command.senderThreadId !== undefined &&
-        command.senderThreadId !== parentThreadId)
-    )
-      return;
-    const pendingRun = pending
-      .flatMap((event) =>
-        (event.type === "run.created" || event.type === "run.updated") && event.payload.id === runId
-          ? [event.payload]
-          : [],
-      )
-      .at(-1);
-    if (pendingRun?.delegatedTaskId !== undefined) return;
-    const childRuns =
-      pendingRun === undefined || command.notification !== undefined
-        ? (yield* projectionStore
-            .getThreadRecords(command.threadId, ["runs"])
-            .pipe(mapDispatchError(command))).runs
-        : [];
-    const run = pendingRun ?? childRuns.find((row) => row.id === runId);
-    if (run === undefined || run.delegatedTaskId !== undefined) return;
-    // A wake continues the latest follow-up while it is open, as it continues the original task.
-    const latestFollowupId =
-      command.notification === undefined
-        ? undefined
-        : childRuns
-            .filter((row) => row.id !== run.id && row.delegatedTaskId !== undefined)
-            .toSorted((a, b) => b.ordinal - a.ordinal)[0]?.delegatedTaskId;
-    const parent = yield* projectionStore
-      .getThreadRecords(parentThreadId, ["runs", "subagents"], {
-        // Every run followUpOwnerRun can pick, so a long parent's history stays unread.
-        runStatuses: ["preparing", "starting", "running", "waiting"],
-        includeLatestExecutedRun: true,
-        subagentIds: [
-          forkedFrom.nodeId,
-          ...(latestFollowupId === undefined ? [] : [latestFollowupId]),
-        ],
-      })
-      .pipe(mapDispatchError(command));
-    const childTasks = parent.subagents.filter(
-      (task) => task.origin === "app_owned" && task.childThreadId === child.id,
-    );
-    const original = childTasks.find((task) => task.id === forkedFrom.nodeId);
-    if (original === undefined || original.result === null) return;
-    const openFollowup = childTasks.find(
-      (task) =>
-        task.id === latestFollowupId && task.cancelledRunId === undefined && task.result === null,
-    );
+    const followup = yield* resolveFollowup(projectionStore, command, events);
+    if (!followup) return;
+    const { message, run, child, parentThreadId, parent, original, openFollowup } = followup;
     const emitEvent = emitCommandEvent(idAllocator, events, command);
     if (openFollowup !== undefined) {
       yield* emitEvent({
@@ -580,7 +595,14 @@ export function makeDelegationRequestCommands({
       scopeDriver: false,
     });
   });
+}
 
+export function makeDelegationRequestCommands(deps: DelegationRequestDeps) {
+  const { projectionStore, idAllocator, planDelegatedCompletionDelivery } = deps;
+  const { readDelegatedCompletionPlanRecords } = makeDelegationRecords(projectionStore);
+
+  const planDelegatedTaskRequest = makeRequestPlanner(deps);
+  const recordSubagentFollowup = makeFollowupRecorder(deps);
   // After blocking waits time out, enable later completions to wake the parent.
   // Hold the parent dispatch lock shared with finalization to serialize full-row writes.
   const dispatchDelegatedTaskWakePolicy = Effect.fn("execution.dispatch.delegatedTaskWakePolicy")(

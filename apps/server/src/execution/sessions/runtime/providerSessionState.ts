@@ -29,28 +29,11 @@ import type { LiveSessionEntry } from "../liveSessionEntry.ts";
 
 import { captureAgentListener } from "./idleReleaseProtection.ts";
 
-export const captureProviderSessionState = Effect.fnUntraced(function* ({
-  options,
-}: {
-  readonly options: ProviderSessionManagerV2LayerOptions;
-}) {
-  const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
-  const fileSystem = yield* FileSystem.FileSystem;
-  const mcpCredentials = yield* ProviderMcpCredentialPort.ProviderMcpCredentialPort;
-  const sourceAuthorization = yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization);
-  const hostResources = yield* Effect.serviceOption(HostResources.HostResources);
-  const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
-  /** Unreadable settings must preserve explicit browser-access opt-outs. */
-  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
-  const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
-  const eventSink = yield* EventSink.EventSinkV2;
-  const commandOutput = yield* CommandOutputHub.CommandOutputHub;
-  const idAllocator = yield* IdAllocator.IdAllocatorV2;
-  const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
-  const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
-  const agentScope = yield* AgentScope;
-  const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
-  const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(function* (
+const resolveAgentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(
+  function* (
+    serverSettings: Option.Option<ServerSettings.ServerSettingsService["Service"]>,
+    projectionStore: ProjectionStore.ProjectionStoreV2["Service"],
+    projectService: Option.Option<ProjectService.ProjectService["Service"]>,
     threadId: ThreadId,
   ) {
     if (Option.isNone(serverSettings)) return { browser: true, device: false };
@@ -84,15 +67,50 @@ export const captureProviderSessionState = Effect.fnUntraced(function* ({
         }).pipe(Effect.as({ browser: false, device: false })),
       ),
     );
-  });
-  const readLinkedEnvironments = Effect.gen(function* () {
-    if (options.configureMcp === false || Option.isNone(serverSettings)) return undefined;
-    return yield* serverSettings.value.getSettings.pipe(
-      Effect.map((settings) => settings.linkedEnvironmentsEnabled),
-      Effect.orElseSucceed(() => null),
-    );
-  });
-  const layerScope = yield* Effect.scope;
+  },
+);
+
+const resolveThreadIdleClassFor = Effect.fn("ProviderSessionManager.resolveThreadIdleClass")(
+  function* (
+    sourceAuthorization: Option.Option<SourceAuthorization.SourceAuthorization["Service"]>,
+    projectionStore: ProjectionStore.ProjectionStoreV2["Service"],
+    threadId: ThreadId,
+    explicit?: Pool.SessionIdleClass,
+    knownThread?: ExecutionAppThread,
+  ): Effect.fn.Return<Pool.SessionIdleClass> {
+    if (explicit !== undefined) return explicit;
+    const worker =
+      Option.isSome(sourceAuthorization) && sourceAuthorization.value.isWorkerThread
+        ? yield* sourceAuthorization.value
+            .isWorkerThread(threadId)
+            .pipe(Effect.orElseSucceed(() => false))
+        : false;
+    if (worker) return "background_worker";
+    const records = yield* projectionStore
+      .getThreadRecords(threadId, ["runs"], { runStatuses: [], includeLatestRun: true })
+      .pipe(Effect.option);
+    if (Option.isNone(records)) return Pool.classifyThreadIdleClass({ thread: knownThread });
+    const eff = knownThread ?? records.value.thread;
+    const base = Pool.classifyThreadIdleClass({ thread: eff });
+    if (base !== "interactive") return base;
+    const latestRun = records.value.runs.at(-1);
+    const msgRec = yield* projectionStore
+      .getThreadRecords(threadId, ["messages"], {
+        ...(latestRun === undefined ? {} : { messageRunIds: [latestRun.id] }),
+        messageRoles: ["user"],
+      })
+      .pipe(Effect.option);
+    return Pool.classifyThreadIdleClass({
+      thread: eff,
+      hasScheduledTaskMessage: Option.isSome(msgRec)
+        ? msgRec.value.messages.some((m) => m.scheduledTaskId !== undefined)
+        : false,
+    });
+  },
+);
+
+// Layer lifecycle helper; inherits the caller's layer Scope for signal handler cleanup.
+const installShutdownSignal = Effect.fnUntraced(function* () {
   // Group signals stop providers before restart capture; drop post-signal events so recovery owns that state.
   const shutdownSignal = { received: false };
   const onShutdownSignal = () => {
@@ -109,6 +127,41 @@ export const captureProviderSessionState = Effect.fnUntraced(function* ({
         process.off("SIGTERM", onShutdownSignal);
       }),
   );
+  return shutdownSignal;
+});
+
+export const captureProviderSessionState = Effect.fnUntraced(function* ({
+  options,
+}: {
+  readonly options: ProviderSessionManagerV2LayerOptions;
+}) {
+  const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const mcpCredentials = yield* ProviderMcpCredentialPort.ProviderMcpCredentialPort;
+  const sourceAuthorization = yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization);
+  const hostResources = yield* Effect.serviceOption(HostResources.HostResources);
+  const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  /** Unreadable settings must preserve explicit browser-access opt-outs. */
+  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
+  const eventSink = yield* EventSink.EventSinkV2;
+  const commandOutput = yield* CommandOutputHub.CommandOutputHub;
+  const idAllocator = yield* IdAllocator.IdAllocatorV2;
+  const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+  const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+  const agentScope = yield* AgentScope;
+  const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
+  const agentAccessSettings = (threadId: ThreadId) =>
+    resolveAgentAccessSettings(serverSettings, projectionStore, projectService, threadId);
+  const readLinkedEnvironments =
+    options.configureMcp === false || Option.isNone(serverSettings)
+      ? Effect.succeed(undefined)
+      : serverSettings.value.getSettings.pipe(
+          Effect.map((settings) => settings.linkedEnvironmentsEnabled),
+          Effect.orElseSucceed(() => null),
+        );
+  const layerScope = yield* Effect.scope;
+  const shutdownSignal = yield* installShutdownSignal();
   const sessions = yield* Ref.make(new Map<string, LiveSessionEntry>());
   // Retry per released entry; reusing ids must not lose cleanup for earlier threads.
   const releaseRecordRetries = yield* FiberSet.make();
@@ -124,42 +177,18 @@ export const captureProviderSessionState = Effect.fnUntraced(function* ({
   const readHostMemory = Option.isNone(hostResources)
     ? Effect.succeed(null)
     : hostResources.value.read.pipe(Effect.catchCause(() => Effect.succeed(null)));
-  const resolveThreadIdleClass = Effect.fn("ProviderSessionManager.resolveThreadIdleClass")(
-    function* (
-      threadId: ThreadId,
-      explicit?: Pool.SessionIdleClass,
-      knownThread?: ExecutionAppThread,
-    ): Effect.fn.Return<Pool.SessionIdleClass> {
-      if (explicit !== undefined) return explicit;
-      const worker =
-        Option.isSome(sourceAuthorization) && sourceAuthorization.value.isWorkerThread
-          ? yield* sourceAuthorization.value
-              .isWorkerThread(threadId)
-              .pipe(Effect.orElseSucceed(() => false))
-          : false;
-      if (worker) return "background_worker";
-      const records = yield* projectionStore
-        .getThreadRecords(threadId, ["runs"], { runStatuses: [], includeLatestRun: true })
-        .pipe(Effect.option);
-      if (Option.isNone(records)) return Pool.classifyThreadIdleClass({ thread: knownThread });
-      const eff = knownThread ?? records.value.thread;
-      const base = Pool.classifyThreadIdleClass({ thread: eff });
-      if (base !== "interactive") return base;
-      const latestRun = records.value.runs.at(-1);
-      const msgRec = yield* projectionStore
-        .getThreadRecords(threadId, ["messages"], {
-          ...(latestRun === undefined ? {} : { messageRunIds: [latestRun.id] }),
-          messageRoles: ["user"],
-        })
-        .pipe(Effect.option);
-      return Pool.classifyThreadIdleClass({
-        thread: eff,
-        hasScheduledTaskMessage: Option.isSome(msgRec)
-          ? msgRec.value.messages.some((m) => m.scheduledTaskId !== undefined)
-          : false,
-      });
-    },
-  );
+  const resolveThreadIdleClass = (
+    threadId: ThreadId,
+    explicit?: Pool.SessionIdleClass,
+    knownThread?: ExecutionAppThread,
+  ) =>
+    resolveThreadIdleClassFor(
+      sourceAuthorization,
+      projectionStore,
+      threadId,
+      explicit,
+      knownThread,
+    );
   const updateSessionEntry = (
     providerSessionId: ProviderSessionId,
     update: (entry: LiveSessionEntry) => LiveSessionEntry,

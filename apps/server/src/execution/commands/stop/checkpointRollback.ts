@@ -3,6 +3,7 @@ import {
   type ExecutionCommand,
   type ExecutionDomainEvent,
   type ExecutionInternalCommand,
+  type ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
@@ -29,16 +30,7 @@ import {
   OrchestratorProviderAdapterError,
 } from "../../kernel/commandErrors.ts";
 
-export function makeCheckpointRollbackCommands({
-  idAllocator,
-  projectionStore,
-  providerAdapters,
-  commandPolicy,
-  taskFolderStore,
-  projects,
-  path,
-  fileSystem,
-}: {
+interface RollbackDeps {
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly providerAdapters: Pick<ProviderAdapterRegistryV2["Service"], "get">;
@@ -47,153 +39,88 @@ export function makeCheckpointRollbackCommands({
   readonly projects: ProjectStore.ProjectStoreV2["Service"];
   readonly path: Path.Path;
   readonly fileSystem: FileSystem.FileSystem;
-}) {
-  const dispatchCheckpointRollback = Effect.fn("Orchestrator.dispatchCheckpointRollback")(
-    function* (
-      command: Extract<ExecutionCommand, { readonly type: "checkpoint.rollback" }>,
-      events: Ref.Ref<Array<ExecutionDomainEvent>>,
-      effects: Ref.Ref<Array<PendingExecutionEffect>>,
-    ) {
-      const projection = yield* loadCommandProjection(
-        projectionStore,
-        command,
-        ["providerThreads", "checkpoints", "checkpointScopes", "runs", "providerTurns", "attempts"],
-        { turnItemTypes: [], messageRoles: ["user"] },
-      );
-      if (projection.thread.deletedAt !== null) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Thread ${command.threadId} is deleted.`,
-        });
-      }
-      const providerThread = projection.providerThreads.find(
-        (candidate) => candidate.id === projection.thread.activeProviderThreadId,
-      );
-      if (providerThread === undefined) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "No active provider thread exists for rollback.",
-        });
-      }
-      if (providerThread.providerSessionId === null) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Provider thread ${providerThread.id} has no provider session.`,
-        });
-      }
+}
+type RollbackCommand = Extract<ExecutionCommand, { readonly type: "checkpoint.rollback" }>;
 
-      const modelSelection = projection.thread.modelSelection;
-      const capabilities = yield* providerAdapters.get(modelSelection.instanceId).pipe(
-        Effect.flatMap((adapter) => adapter.getCapabilities()),
-        Effect.mapError(
-          (cause) =>
-            new OrchestratorProviderAdapterError({
-              commandId: command.commandId,
-              providerInstanceId: modelSelection.instanceId,
-              cause,
-            }),
-        ),
-      );
-      yield* mapDispatchError(command)(
-        commandPolicy.ensureRollback({
+function* loadRollbackProvider(
+  { projectionStore, providerAdapters, commandPolicy }: RollbackDeps,
+  command: RollbackCommand,
+) {
+  const projection = yield* loadCommandProjection(
+    projectionStore,
+    command,
+    ["providerThreads", "checkpoints", "checkpointScopes", "runs", "providerTurns", "attempts"],
+    { turnItemTypes: [], messageRoles: ["user"] },
+  );
+  if (projection.thread.deletedAt !== null) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: `Thread ${command.threadId} is deleted.`,
+    });
+  }
+  const providerThread = projection.providerThreads.find(
+    (candidate) => candidate.id === projection.thread.activeProviderThreadId,
+  );
+  if (providerThread === undefined) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: "No active provider thread exists for rollback.",
+    });
+  }
+  if (providerThread.providerSessionId === null) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: `Provider thread ${providerThread.id} has no provider session.`,
+    });
+  }
+
+  const modelSelection = projection.thread.modelSelection;
+  const capabilities = yield* providerAdapters.get(modelSelection.instanceId).pipe(
+    Effect.flatMap((adapter) => adapter.getCapabilities()),
+    Effect.mapError(
+      (cause) =>
+        new OrchestratorProviderAdapterError({
           commandId: command.commandId,
-          threadId: command.threadId,
           providerInstanceId: modelSelection.instanceId,
-          capabilities,
+          cause,
         }),
-      );
+    ),
+  );
+  yield* mapDispatchError(command)(
+    commandPolicy.ensureRollback({
+      commandId: command.commandId,
+      threadId: command.threadId,
+      providerInstanceId: modelSelection.instanceId,
+      capabilities,
+    }),
+  );
 
-      const targetCheckpoint = projection.checkpoints.find(
-        (candidate) => candidate.id === command.checkpointId,
-      );
-      if (targetCheckpoint === undefined) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Checkpoint ${command.checkpointId} was not found.`,
-        });
-      }
-      const worktreePath = projection.thread.worktreePath;
-      const taskFolder =
-        command.restoreFiles === false || worktreePath === null
-          ? null
-          : yield* taskFolderStore.findContaining(worktreePath).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new OrchestratorDispatchError({
-                    commandId: command.commandId,
-                    commandType: command.type,
-                    cause,
-                  }),
-              ),
-            );
-      // A task folder's linked project folder has no snapshot; its repositories can still restore.
-      const restoresRepositories =
-        taskFolder !== null &&
-        !taskFolder.projectIsWorktree &&
-        projection.checkpointScopes.some(
-          (scope) =>
-            typeof scope.repositoryPath === "string" &&
-            repositoryRewindCheckpoint(
-              projection.checkpoints.filter((candidate) => candidate.scopeId === scope.id),
-              targetCheckpoint.appRunOrdinal ?? 0,
-            ) !== null,
-        );
-      // Missing or failed snapshots otherwise support conversation rewind only.
-      if (
-        targetCheckpoint.status !== "ready" &&
-        !(targetCheckpoint.status === "error" && command.restoreFiles === false) &&
-        !(
-          targetCheckpoint.status === "missing" &&
-          (command.restoreFiles === false || restoresRepositories)
-        )
-      ) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Checkpoint ${command.checkpointId} is ${targetCheckpoint.status} and cannot be restored.`,
-        });
-      }
-      const targetScope = projection.checkpointScopes.find(
-        (candidate) => candidate.id === targetCheckpoint.scopeId,
-      );
-      if (targetScope === undefined) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Checkpoint scope ${targetCheckpoint.scopeId} was not found.`,
-        });
-      }
-      if (targetScope.id !== command.scopeId) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Checkpoint ${command.checkpointId} belongs to scope ${targetScope.id}, not ${command.scopeId}.`,
-        });
-      }
-      // A repository's checkpoints follow the thread's; they are not a place to rewind to.
-      if (typeof targetScope.repositoryPath === "string") {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Checkpoint ${command.checkpointId} belongs to a tracked repository; roll back to the thread's own checkpoint instead.`,
-        });
-      }
-      if (command.restoreFiles !== false) {
-        const isolated = yield* isCheckpointRestoreIsolated(
-          projection.thread,
-          targetScope,
-          taskFolder,
-          {
-            projects,
-            path,
-            fileSystem,
-            projections: projectionStore,
-          },
-        ).pipe(
+  return { projection, providerThread, modelSelection };
+}
+
+function* resolveRollbackTarget(
+  { taskFolderStore, projects, path, fileSystem, projectionStore }: RollbackDeps,
+  command: RollbackCommand,
+  projection: Pick<ExecutionThreadProjection, "thread" | "checkpoints" | "checkpointScopes">,
+) {
+  const targetCheckpoint = projection.checkpoints.find(
+    (candidate) => candidate.id === command.checkpointId,
+  );
+  if (targetCheckpoint === undefined) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: `Checkpoint ${command.checkpointId} was not found.`,
+    });
+  }
+  const worktreePath = projection.thread.worktreePath;
+  const taskFolder =
+    command.restoreFiles === false || worktreePath === null
+      ? null
+      : yield* taskFolderStore.findContaining(worktreePath).pipe(
           Effect.mapError(
             (cause) =>
               new OrchestratorDispatchError({
@@ -203,14 +130,142 @@ export function makeCheckpointRollbackCommands({
               }),
           ),
         );
-        if (!isolated)
-          return yield* new OrchestratorDispatchError({
+  // A task folder's linked project folder has no snapshot; its repositories can still restore.
+  const restoresRepositories =
+    taskFolder !== null &&
+    !taskFolder.projectIsWorktree &&
+    projection.checkpointScopes.some(
+      (scope) =>
+        typeof scope.repositoryPath === "string" &&
+        repositoryRewindCheckpoint(
+          projection.checkpoints.filter((candidate) => candidate.scopeId === scope.id),
+          targetCheckpoint.appRunOrdinal ?? 0,
+        ) !== null,
+    );
+  // Missing or failed snapshots otherwise support conversation rewind only.
+  if (
+    targetCheckpoint.status !== "ready" &&
+    !(targetCheckpoint.status === "error" && command.restoreFiles === false) &&
+    !(
+      targetCheckpoint.status === "missing" &&
+      (command.restoreFiles === false || restoresRepositories)
+    )
+  ) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: `Checkpoint ${command.checkpointId} is ${targetCheckpoint.status} and cannot be restored.`,
+    });
+  }
+  const targetScope = projection.checkpointScopes.find(
+    (candidate) => candidate.id === targetCheckpoint.scopeId,
+  );
+  if (targetScope === undefined) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: `Checkpoint scope ${targetCheckpoint.scopeId} was not found.`,
+    });
+  }
+  if (targetScope.id !== command.scopeId) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: `Checkpoint ${command.checkpointId} belongs to scope ${targetScope.id}, not ${command.scopeId}.`,
+    });
+  }
+  // A repository's checkpoints follow the thread's; they are not a place to rewind to.
+  if (typeof targetScope.repositoryPath === "string") {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: `Checkpoint ${command.checkpointId} belongs to a tracked repository; roll back to the thread's own checkpoint instead.`,
+    });
+  }
+  if (command.restoreFiles !== false) {
+    const isolated = yield* isCheckpointRestoreIsolated(
+      projection.thread,
+      targetScope,
+      taskFolder,
+      {
+        projects,
+        path,
+        fileSystem,
+        projections: projectionStore,
+      },
+    ).pipe(
+      Effect.mapError(
+        (cause) =>
+          new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
-            cause: SHARED_WORKSPACE_RESTORE_MESSAGE,
-          });
-      }
+            cause,
+          }),
+      ),
+    );
+    if (!isolated)
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: SHARED_WORKSPACE_RESTORE_MESSAGE,
+      });
+  }
 
+  return { targetCheckpoint, targetScope };
+}
+
+function makeRollbackFailure({ projectionStore, idAllocator }: RollbackDeps) {
+  return Effect.fn("Orchestrator.dispatchCheckpointRollbackFail")(function* (
+    command: Extract<ExecutionInternalCommand, { readonly type: "checkpoint.rollback.fail" }>,
+    events: Ref.Ref<Array<ExecutionDomainEvent>>,
+  ) {
+    const thread = yield* projectionStore
+      .getThread(command.threadId)
+      .pipe(mapDispatchError(command));
+    if (thread.deletedAt !== null) return;
+    if (thread.rollbackRequestId !== command.requestId) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Rollback ${command.requestId} is no longer the thread's current rollback.`,
+      });
+    }
+    const now = yield* DateTime.now;
+    yield* emitCommandEvent(
+      idAllocator,
+      events,
+      command,
+    )({
+      type: "thread.metadata-updated",
+      threadId: command.threadId,
+      providerInstanceId: thread.providerInstanceId,
+      occurredAt: now,
+      payload: {
+        ...thread,
+        rollbackFailure: { requestId: command.requestId, message: command.message },
+        updatedAt: now,
+      },
+    });
+  });
+}
+
+export function makeCheckpointRollbackCommands(deps: RollbackDeps) {
+  const { idAllocator } = deps;
+  const dispatchCheckpointRollback = Effect.fn("Orchestrator.dispatchCheckpointRollback")(
+    function* (
+      command: Extract<ExecutionCommand, { readonly type: "checkpoint.rollback" }>,
+      events: Ref.Ref<Array<ExecutionDomainEvent>>,
+      effects: Ref.Ref<Array<PendingExecutionEffect>>,
+    ) {
+      const { projection, providerThread, modelSelection } = yield* loadRollbackProvider(
+        deps,
+        command,
+      );
+      const { targetCheckpoint, targetScope } = yield* resolveRollbackTarget(
+        deps,
+        command,
+        projection,
+      );
       const targetOrdinal = targetCheckpoint.appRunOrdinal ?? 0;
       if (targetOrdinal > 0) {
         const targetRun = projection.runs.find((run) => run.ordinal === targetOrdinal);
@@ -287,40 +342,6 @@ export function makeCheckpointRollbackCommands({
     },
   );
 
-  const dispatchCheckpointRollbackFail = Effect.fn("Orchestrator.dispatchCheckpointRollbackFail")(
-    function* (
-      command: Extract<ExecutionInternalCommand, { readonly type: "checkpoint.rollback.fail" }>,
-      events: Ref.Ref<Array<ExecutionDomainEvent>>,
-    ) {
-      const thread = yield* projectionStore
-        .getThread(command.threadId)
-        .pipe(mapDispatchError(command));
-      if (thread.deletedAt !== null) return;
-      if (thread.rollbackRequestId !== command.requestId) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Rollback ${command.requestId} is no longer the thread's current rollback.`,
-        });
-      }
-      const now = yield* DateTime.now;
-      yield* emitCommandEvent(
-        idAllocator,
-        events,
-        command,
-      )({
-        type: "thread.metadata-updated",
-        threadId: command.threadId,
-        providerInstanceId: thread.providerInstanceId,
-        occurredAt: now,
-        payload: {
-          ...thread,
-          rollbackFailure: { requestId: command.requestId, message: command.message },
-          updatedAt: now,
-        },
-      });
-    },
-  );
-
+  const dispatchCheckpointRollbackFail = makeRollbackFailure(deps);
   return { dispatchCheckpointRollback, dispatchCheckpointRollbackFail };
 }

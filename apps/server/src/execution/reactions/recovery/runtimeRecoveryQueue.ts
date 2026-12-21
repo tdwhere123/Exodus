@@ -38,17 +38,7 @@ const readRecoveryQueuePrompts = (
           Effect.map(({ turnItems }) => turnItems),
         );
 
-export const reconcileRecoveryQueue = Effect.fnUntraced(function* ({
-  projections,
-  outbox,
-  now,
-  projection,
-  continueAfterRestart,
-  runs,
-  commandId,
-  allocateEventId,
-  events,
-}: Pick<
+type QueueContext = Pick<
   Effect.Success<ReturnType<typeof captureRuntimeRecoveryDependencies>>,
   "projections" | "outbox"
 > &
@@ -61,7 +51,15 @@ export const reconcileRecoveryQueue = Effect.fnUntraced(function* ({
     | "commandId"
     | "allocateEventId"
     | "events"
-  >) {
+  >;
+
+// These queue phases share the reconcileProjection span and append events in order.
+const classifyPrompts = Effect.fnUntraced(function* ({
+  runs,
+  projection,
+  projections,
+  continueAfterRestart,
+}: QueueContext) {
   const unstartedRuns = runs.filter(
     (run) =>
       run.status === "starting" &&
@@ -124,6 +122,14 @@ export const reconcileRecoveryQueue = Effect.fnUntraced(function* ({
         ),
       )
     : [];
+  return { retryableRuns, queuedRuns, unattendedRuns, bufferedMessageIds, retryableMessageIds };
+});
+type RecoveryPrompts = Effect.Success<ReturnType<typeof classifyPrompts>>;
+
+const planResends = Effect.fnUntraced(function* (
+  { projection, projections, now, outbox, commandId }: QueueContext,
+  unattendedRuns: RecoveryPrompts["unattendedRuns"],
+) {
   const resentRuns: Array<ExecutionThreadProjection["runs"][number]> = [];
   const resends: Array<EffectOutbox.PendingExecutionEffect> = [];
   for (const run of unattendedRuns) {
@@ -168,6 +174,14 @@ export const reconcileRecoveryQueue = Effect.fnUntraced(function* ({
       request: { type: "provider-turn.start", runId: run.id },
     });
   }
+  return { resentRuns, resends };
+});
+
+const restoreQueuedRuns = Effect.fnUntraced(function* (
+  { events, allocateEventId, projection, now, projections, runs }: QueueContext,
+  { retryableRuns, retryableMessageIds, queuedRuns, bufferedMessageIds }: RecoveryPrompts,
+  resentRuns: ReadonlyArray<ExecutionThreadProjection["runs"][number]>,
+) {
   for (const run of resentRuns) {
     events.push({
       id: yield* allocateEventId(),
@@ -264,6 +278,14 @@ export const reconcileRecoveryQueue = Effect.fnUntraced(function* ({
       },
     });
   }
+  return remainingRuns;
+});
+
+export const reconcileRecoveryQueue = Effect.fnUntraced(function* (context: QueueContext) {
+  const { projection, events, allocateEventId, now, commandId, projections } = context;
+  const prompts = yield* classifyPrompts(context);
+  const { resends, resentRuns } = yield* planResends(context, prompts.unattendedRuns);
+  const remainingRuns = yield* restoreQueuedRuns(context, prompts, resentRuns);
   const unsentResumeRunIds = remainingRuns.flatMap((run) =>
     run.startedAt === null && run.usageLimitContinuationOfRunId !== undefined ? [run.id] : [],
   );

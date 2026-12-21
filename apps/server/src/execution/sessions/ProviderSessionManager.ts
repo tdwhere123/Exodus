@@ -55,6 +55,180 @@ export class ProviderSessionManagerV2 extends Context.Service<
   ProviderSessionManagerV2Shape
 >()("@exodus/server/execution/sessions/ProviderSessionManager/ProviderSessionManagerV2") {}
 
+// Layer wiring helper; child services own their own spans.
+const wireProviderSessionSubsystems = Effect.fnUntraced(function* (
+  options: ProviderSessionManagerV2LayerOptions,
+) {
+  const state = yield* captureProviderSessionState({ options });
+  const credentials = yield* makeSessionMcpCredentials({ ...state, options });
+  const subscribers = makeSessionSubscribers(state);
+  const releases = makeProviderSessionRelease({ ...state, ...credentials, ...subscribers });
+  const reclamation = yield* makeProviderSessionReclamation({
+    ...state,
+    ...credentials,
+    ...releases,
+    options,
+  });
+  const linkedEnvironments = makeLinkedEnvironmentSession({
+    ...state,
+    ...releases,
+    ...reclamation,
+  });
+  const attachments = makeProviderThreadAttachment({
+    ...state,
+    ...credentials,
+    ...subscribers,
+    ...releases,
+    ...reclamation,
+  });
+  const runtime = makeProviderSessionRuntime({
+    ...state,
+    ...subscribers,
+    ...reclamation,
+    ...attachments,
+  });
+  const events = makeProviderSessionEventPump({
+    ...state,
+    ...subscribers,
+    ...releases,
+    ...reclamation,
+    ...attachments,
+  });
+  const { open, shutdown } = yield* makeProviderSessionRegistration({
+    ...state,
+    ...credentials,
+    ...subscribers,
+    ...releases,
+    ...linkedEnvironments,
+    ...reclamation,
+    ...attachments,
+    ...runtime,
+    ...events,
+    options,
+  });
+  return { state, credentials, releases, reclamation, open, shutdown };
+});
+
+type WiredProviderSessions = Effect.Success<ReturnType<typeof wireProviderSessionSubsystems>>;
+
+const getProviderSession = Effect.fn("ProviderSessionManager.get")(
+  function* (
+    sessions: WiredProviderSessions["state"]["sessions"],
+    touchActivity: WiredProviderSessions["reclamation"]["touchActivity"],
+    providerSessionId: Parameters<ProviderSessionManagerV2Shape["get"]>[0],
+  ) {
+    const entry = (yield* Ref.get(sessions)).get(sessionKey(providerSessionId));
+    if (entry === undefined) return Option.none();
+    yield* touchActivity(providerSessionId, entry.runtime);
+    return Option.some(entry.exposedRuntime);
+  },
+  (effect, _sessions, _touchActivity, providerSessionId) =>
+    effect.pipe(
+      Effect.mapError((cause) => new ProviderSessionLookupError({ providerSessionId, cause })),
+    ),
+);
+
+const closeProviderInstance = Effect.fn("ProviderSessionManager.closeInstance")(
+  function* (
+    sessions: WiredProviderSessions["state"]["sessions"],
+    releaseEntry: WiredProviderSessions["releases"]["releaseEntry"],
+    instanceId: Parameters<ProviderSessionManagerV2Shape["closeInstance"]>[0],
+  ) {
+    const active = [...(yield* Ref.get(sessions)).values()].filter(
+      (entry) => entry.runtime.instanceId === instanceId,
+    );
+    const outcomes = yield* Effect.forEach(
+      active,
+      (entry) =>
+        releaseEntry({
+          providerSessionId: entry.runtime.providerSessionId,
+          reason: "manual_shutdown",
+          onlyRuntime: entry.runtime,
+          detail: `Provider instance ${instanceId} logged out.`,
+        }).pipe(Effect.exit),
+      { concurrency: "unbounded" },
+    );
+    const failure = outcomes.find(Exit.isFailure);
+    if (failure !== undefined && Exit.isFailure(failure)) {
+      return yield* Effect.failCause(failure.cause);
+    }
+  },
+  (effect, _sessions, _releaseEntry, instanceId) =>
+    effect.pipe(
+      mapCloseError(ProviderSessionId.make(`provider-session:provider-instance:${instanceId}`)),
+    ),
+);
+
+const detachProviderSession = Effect.fn("ProviderSessionManager.detach")(
+  function* (
+    sessions: WiredProviderSessions["state"]["sessions"],
+    releaseEntry: WiredProviderSessions["releases"]["releaseEntry"],
+    clearMcpSession: WiredProviderSessions["credentials"]["clearMcpSession"],
+    input: Parameters<ProviderSessionManagerV2Shape["detach"]>[0],
+  ) {
+    const entry = (yield* Ref.get(sessions)).get(sessionKey(input.providerSessionId));
+    if (entry !== undefined && entry.threadId !== input.threadId) return;
+    const revoke =
+      input.revokeMcpCredential === true ? clearMcpSession(input.threadId) : Effect.void;
+    if (entry === undefined) return yield* revoke;
+    yield* releaseEntry({
+      providerSessionId: input.providerSessionId,
+      reason: "manual_shutdown",
+      ...(input.detail === undefined ? {} : { detail: input.detail }),
+      detachedThreadId: input.threadId,
+      onlyRuntime: entry.runtime,
+    }).pipe(Effect.ensuring(revoke));
+  },
+  (effect, _sessions, _releaseEntry, _clearMcpSession, input) =>
+    effect.pipe(mapReleaseError(input.providerSessionId, "manual_shutdown")),
+);
+
+function buildProviderSessionManagerService({
+  state: { sessions, updateSessionEntry },
+  credentials: { clearMcpSession },
+  releases: { releaseEntry },
+  reclamation: {
+    reclaimIdleSessions,
+    compactIdleThread,
+    setCompactionState,
+    touchActivity,
+    scheduleIdleReleaseInternal,
+  },
+  open,
+  shutdown,
+}: WiredProviderSessions): ProviderSessionManagerV2Shape {
+  return ProviderSessionManagerV2.of({
+    shutdown,
+    compactIdleThread,
+    setCompactionState,
+    setSessionIdleClass: (input) =>
+      updateSessionEntry(input.providerSessionId, (c) =>
+        c.threadId === input.threadId ? Pool.withIdleClass(c, input.sessionIdleClass, true) : c,
+      ).pipe(
+        Effect.andThen(scheduleIdleReleaseInternal(input.providerSessionId).pipe(Effect.ignore)),
+      ),
+    reclaimIdleSessions,
+    open,
+    isLive: (providerSessionId) =>
+      Ref.get(sessions).pipe(Effect.map((current) => current.has(sessionKey(providerSessionId)))),
+    get: (providerSessionId) => getProviderSession(sessions, touchActivity, providerSessionId),
+    close: (providerSessionId) =>
+      releaseEntry({ providerSessionId, reason: "manual_shutdown" }).pipe(
+        mapCloseError(providerSessionId),
+      ),
+    closeInstance: (instanceId) => closeProviderInstance(sessions, releaseEntry, instanceId),
+    release: releaseEntry,
+    detach: (input) => detachProviderSession(sessions, releaseEntry, clearMcpSession, input),
+    forgetLoadedProviderThread: (input) =>
+      updateSessionEntry(input.providerSessionId, (entry) =>
+        entry.threadId !== input.threadId ||
+        entry.loadedProviderThreadKey !== providerThreadLoadKey(input)
+          ? entry
+          : { ...entry, loadedProviderThreadKey: undefined },
+      ),
+  } satisfies ProviderSessionManagerV2Shape);
+}
+
 export const layerWithOptions = (
   options: ProviderSessionManagerV2LayerOptions = {},
 ): Layer.Layer<
@@ -73,157 +247,7 @@ export const layerWithOptions = (
 > =>
   Layer.effect(
     ProviderSessionManagerV2,
-    Effect.gen(function* () {
-      const state = yield* captureProviderSessionState({ options });
-      const credentials = yield* makeSessionMcpCredentials({ ...state, options });
-      const subscribers = makeSessionSubscribers(state);
-      const releases = makeProviderSessionRelease({ ...state, ...credentials, ...subscribers });
-      const reclamation = yield* makeProviderSessionReclamation({
-        ...state,
-        ...credentials,
-        ...releases,
-        options,
-      });
-      const linkedEnvironments = makeLinkedEnvironmentSession({
-        ...state,
-        ...releases,
-        ...reclamation,
-      });
-      const attachments = makeProviderThreadAttachment({
-        ...state,
-        ...credentials,
-        ...subscribers,
-        ...releases,
-        ...reclamation,
-      });
-      const runtime = makeProviderSessionRuntime({
-        ...state,
-        ...subscribers,
-        ...reclamation,
-        ...attachments,
-      });
-      const events = makeProviderSessionEventPump({
-        ...state,
-        ...subscribers,
-        ...releases,
-        ...reclamation,
-        ...attachments,
-      });
-      const { open, shutdown } = yield* makeProviderSessionRegistration({
-        ...state,
-        ...credentials,
-        ...subscribers,
-        ...releases,
-        ...linkedEnvironments,
-        ...reclamation,
-        ...attachments,
-        ...runtime,
-        ...events,
-        options,
-      });
-      const { sessions, updateSessionEntry } = state;
-      const { releaseEntry } = releases;
-      const { clearMcpSession } = credentials;
-      const {
-        reclaimIdleSessions,
-        compactIdleThread,
-        setCompactionState,
-        touchActivity,
-        scheduleIdleReleaseInternal,
-      } = reclamation;
-
-      return ProviderSessionManagerV2.of({
-        shutdown,
-        compactIdleThread,
-        setCompactionState,
-        setSessionIdleClass: (input) =>
-          updateSessionEntry(input.providerSessionId, (c) =>
-            c.threadId === input.threadId ? Pool.withIdleClass(c, input.sessionIdleClass, true) : c,
-          ).pipe(
-            Effect.andThen(
-              scheduleIdleReleaseInternal(input.providerSessionId).pipe(Effect.ignore),
-            ),
-          ),
-        reclaimIdleSessions,
-        open,
-        isLive: (providerSessionId) =>
-          Ref.get(sessions).pipe(
-            Effect.map((current) => current.has(sessionKey(providerSessionId))),
-          ),
-        get: Effect.fn("ProviderSessionManager.get")(
-          function* (providerSessionId) {
-            const entry = (yield* Ref.get(sessions)).get(sessionKey(providerSessionId));
-            if (entry === undefined) return Option.none();
-            yield* touchActivity(providerSessionId, entry.runtime);
-            return Option.some(entry.exposedRuntime);
-          },
-          (effect, providerSessionId) =>
-            effect.pipe(
-              Effect.mapError(
-                (cause) => new ProviderSessionLookupError({ providerSessionId, cause }),
-              ),
-            ),
-        ),
-        close: (providerSessionId) =>
-          releaseEntry({ providerSessionId, reason: "manual_shutdown" }).pipe(
-            mapCloseError(providerSessionId),
-          ),
-        closeInstance: Effect.fn("ProviderSessionManager.closeInstance")(
-          function* (instanceId) {
-            const active = [...(yield* Ref.get(sessions)).values()].filter(
-              (entry) => entry.runtime.instanceId === instanceId,
-            );
-            const outcomes = yield* Effect.forEach(
-              active,
-              (entry) =>
-                releaseEntry({
-                  providerSessionId: entry.runtime.providerSessionId,
-                  reason: "manual_shutdown",
-                  onlyRuntime: entry.runtime,
-                  detail: `Provider instance ${instanceId} logged out.`,
-                }).pipe(Effect.exit),
-              { concurrency: "unbounded" },
-            );
-            const failure = outcomes.find(Exit.isFailure);
-            if (failure !== undefined && Exit.isFailure(failure)) {
-              return yield* Effect.failCause(failure.cause);
-            }
-          },
-          (effect, instanceId) =>
-            effect.pipe(
-              mapCloseError(
-                ProviderSessionId.make(`provider-session:provider-instance:${instanceId}`),
-              ),
-            ),
-        ),
-        release: releaseEntry,
-        detach: Effect.fn("ProviderSessionManager.detach")(
-          function* (input) {
-            const entry = (yield* Ref.get(sessions)).get(sessionKey(input.providerSessionId));
-            if (entry !== undefined && entry.threadId !== input.threadId) return;
-            const revoke =
-              input.revokeMcpCredential === true ? clearMcpSession(input.threadId) : Effect.void;
-            if (entry === undefined) return yield* revoke;
-            yield* releaseEntry({
-              providerSessionId: input.providerSessionId,
-              reason: "manual_shutdown",
-              ...(input.detail === undefined ? {} : { detail: input.detail }),
-              detachedThreadId: input.threadId,
-              onlyRuntime: entry.runtime,
-            }).pipe(Effect.ensuring(revoke));
-          },
-          (effect, input) =>
-            effect.pipe(mapReleaseError(input.providerSessionId, "manual_shutdown")),
-        ),
-        forgetLoadedProviderThread: (input) =>
-          updateSessionEntry(input.providerSessionId, (entry) =>
-            entry.threadId !== input.threadId ||
-            entry.loadedProviderThreadKey !== providerThreadLoadKey(input)
-              ? entry
-              : { ...entry, loadedProviderThreadKey: undefined },
-          ),
-      } satisfies ProviderSessionManagerV2Shape);
-    }),
+    Effect.map(wireProviderSessionSubsystems(options), buildProviderSessionManagerService),
   );
 
 export const layer = layerWithOptions();

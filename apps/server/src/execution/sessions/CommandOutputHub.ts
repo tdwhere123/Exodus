@@ -106,12 +106,203 @@ function setBounded<V>(
   onEvict?.(oldest);
 }
 
+interface HubState {
+  readonly eventSink: EventSink.EventSinkV2["Service"];
+  readonly projections: ProjectionStore.ProjectionStoreV2["Service"];
+  readonly tails: Map<string, TerminalOutputState>;
+  readonly finished: Map<string, TerminalOutputState>;
+  readonly subscribers: Map<string, Set<Subscriber>>;
+}
+
+interface SubscriptionState {
+  readonly key: string;
+  readonly threadId: CommandOutputTarget["threadId"];
+  readonly subscriber: Subscriber;
+  readonly wake: Queue.Queue<void>;
+  readonly tails: Map<string, TerminalOutputState>;
+  readonly finished: Map<string, TerminalOutputState>;
+  snapshotOutput: string | undefined;
+  lost: Cause.Cause<unknown> | undefined;
+  settled: Extract<ExecutionTurnItem, { type: "command_execution" }> | undefined;
+  lastFrameAt: number | undefined;
+  throttle: number;
+}
+
+// Internal subscription registration inherits the caller's Stream.unwrap scope.
+const registerSubscriber = Effect.fnUntraced(function* (
+  subscribers: Map<string, Set<Subscriber>>,
+  key: string,
+) {
+  const wake = yield* Queue.sliding<void>(1);
+  const subscriber: Subscriber = {
+    pendingAppend: "",
+    needsReplace: true,
+    overflowed: false,
+    wake,
+  };
+  // Subscribe before reading to avoid losing intervening chunks.
+  const keySubscribers = subscribers.get(key) ?? new Set<Subscriber>();
+  keySubscribers.add(subscriber);
+  subscribers.set(key, keySubscribers);
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      keySubscribers.delete(subscriber);
+      if (keySubscribers.size === 0 && subscribers.get(key) === keySubscribers) {
+        subscribers.delete(key);
+      }
+    }),
+  );
+  return { subscriber, wake };
+});
+
+function observeCommandItem(state: SubscriptionState, item: ExecutionTurnItem | undefined) {
+  return Effect.suspend(() => {
+    if (item === undefined || item.type !== "command_execution") return Effect.void;
+    if (!isExecutionWorkActive(item.status)) {
+      state.settled = item;
+    } else if (item.output !== undefined && item.output !== state.snapshotOutput) {
+      state.snapshotOutput = item.output;
+    } else {
+      return Effect.void;
+    }
+    state.subscriber.needsReplace = true;
+    return Queue.offer(state.wake, undefined);
+  });
+}
+
+// Called once per output frame inside a live subscription stream; keep untraced.
+const readNextCommandOutputFrame = Effect.fnUntraced(function* (
+  state: SubscriptionState,
+): Effect.fn.Return<ExecutionCommandOutputFrame, ExecutionCommandOutputError> {
+  yield* Queue.take(state.wake);
+  if (state.lost !== undefined) {
+    return yield* new ExecutionCommandOutputError({
+      threadId: state.threadId,
+      message: "Lost the thread's event stream.",
+      cause: Cause.squash(state.lost),
+    });
+  }
+  const now = yield* Clock.currentTimeMillis;
+  if (state.lastFrameAt !== undefined && now - state.lastFrameAt < state.throttle) {
+    yield* Effect.sleep(state.throttle - (now - state.lastFrameAt));
+  }
+  state.lastFrameAt = yield* Clock.currentTimeMillis;
+  state.throttle = COMMAND_OUTPUT_FRAME_INTERVAL_MS;
+  const tail = state.tails.get(state.key) ?? state.finished.get(state.key);
+  if (state.settled !== undefined) {
+    if (state.settled.output === undefined && tail !== undefined) {
+      return {
+        kind: "replace",
+        text: tail.text,
+        truncated: tail.truncated,
+        running: false,
+      };
+    }
+    return {
+      kind: "replace",
+      ...persistedCommandOutput(commandItemOutput(state.settled)),
+      running: false,
+    };
+  }
+  if (state.subscriber.needsReplace || tail === undefined) {
+    if (state.subscriber.overflowed) state.throttle = COMMAND_OUTPUT_REPLACE_INTERVAL_MS;
+    state.subscriber.needsReplace = false;
+    state.subscriber.overflowed = false;
+    state.subscriber.pendingAppend = "";
+    if (tail === undefined) {
+      return { kind: "replace", ...persistedCommandOutput(state.snapshotOutput), running: true };
+    }
+    // Include terminal state so clients interpret later appends identically.
+    return {
+      kind: "replace",
+      text: terminalOutputResumeText(tail),
+      truncated: tail.truncated,
+      running: true,
+    };
+  }
+  const text = state.subscriber.pendingAppend;
+  state.subscriber.pendingAppend = "";
+  return { kind: "append", text, truncated: tail.truncated, running: true };
+});
+
+function subscribeCommandOutput(
+  hub: HubState,
+  target: CommandOutputTarget,
+): Stream.Stream<ExecutionCommandOutputFrame, ExecutionCommandOutputError> {
+  return Stream.unwrap(
+    Effect.gen(function* () {
+      const key = commandKey(target);
+      const { subscriber, wake } = yield* registerSubscriber(hub.subscribers, key);
+      // Persisted items provide settlement and final output; snapshot-only providers (ACP, Pi) also stream here.
+      const state: SubscriptionState = {
+        key,
+        threadId: target.threadId,
+        subscriber,
+        wake,
+        tails: hub.tails,
+        finished: hub.finished,
+        snapshotOutput: undefined,
+        lost: undefined,
+        settled: undefined,
+        lastFrameAt: undefined,
+        throttle: COMMAND_OUTPUT_FRAME_INTERVAL_MS,
+      };
+      const fromSequence = yield* hub.eventSink.latestSequence({ threadId: target.threadId });
+      yield* hub.eventSink
+        .stream({
+          threadId: target.threadId,
+          afterSequence: fromSequence,
+          eventType: "turn-item.updated",
+        })
+        .pipe(
+          Stream.runForEach((stored) =>
+            stored.event.type === "turn-item.updated" && stored.event.payload.id === target.itemId
+              ? observeCommandItem(state, stored.event.payload)
+              : Effect.void,
+          ),
+          // A lost event stream cannot settle the row; end with an error.
+          Effect.catchCause((cause) =>
+            Effect.sync(() => {
+              state.lost = cause;
+            }).pipe(Effect.andThen(Queue.offer(wake, undefined))),
+          ),
+          Effect.forkScoped,
+        );
+      const item = yield* hub.projections.getTurnItem(target);
+      // Non-command rows would hold output subscriptions open forever.
+      if (item === null || item.type !== "command_execution") {
+        return yield* new ExecutionCommandOutputError({
+          threadId: target.threadId,
+          message: "No such command.",
+        });
+      }
+      yield* observeCommandItem(state, item);
+      yield* Queue.offer(wake, undefined);
+      return Stream.fromEffectRepeat(readNextCommandOutputFrame(state)).pipe(
+        Stream.filter((frame) => frame.kind !== "append" || frame.text.length > 0),
+        Stream.takeUntil((frame) => !frame.running),
+      );
+    }).pipe(
+      Effect.mapError((cause) =>
+        isCommandOutputError(cause)
+          ? cause
+          : new ExecutionCommandOutputError({
+              threadId: target.threadId,
+              message: "Failed to read command output.",
+              cause,
+            }),
+      ),
+    ),
+  );
+}
+
 export const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const tails = new Map<string, TerminalOutputState>();
   const finished = new Map<string, TerminalOutputState>();
   const subscribers = new Map<string, Set<Subscriber>>();
+  const hub: HubState = { eventSink, projections, tails, finished, subscribers };
 
   const wakeAll = (key: string, chunk: string) =>
     Effect.forEach(
@@ -155,150 +346,7 @@ export const make = Effect.gen(function* () {
     });
 
   const subscribe: CommandOutputHubShape["subscribe"] = (target) =>
-    Stream.unwrap(
-      Effect.gen(function* () {
-        const key = commandKey(target);
-        const wake = yield* Queue.sliding<void>(1);
-        const subscriber: Subscriber = {
-          pendingAppend: "",
-          needsReplace: true,
-          overflowed: false,
-          wake,
-        };
-        // Subscribe before reading to avoid losing intervening chunks.
-        const keySubscribers = subscribers.get(key) ?? new Set<Subscriber>();
-        keySubscribers.add(subscriber);
-        subscribers.set(key, keySubscribers);
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => {
-            keySubscribers.delete(subscriber);
-            if (keySubscribers.size === 0 && subscribers.get(key) === keySubscribers) {
-              subscribers.delete(key);
-            }
-          }),
-        );
-
-        // Persisted items provide settlement and final output; snapshot-only providers (ACP, Pi) also stream here.
-        let snapshotOutput: string | undefined;
-        let lost: Cause.Cause<unknown> | undefined;
-        let settled: Extract<ExecutionTurnItem, { type: "command_execution" }> | undefined;
-        const observe = (item: ExecutionTurnItem | undefined) =>
-          Effect.suspend(() => {
-            if (item === undefined || item.type !== "command_execution") return Effect.void;
-            if (!isExecutionWorkActive(item.status)) {
-              settled = item;
-            } else if (item.output !== undefined && item.output !== snapshotOutput) {
-              snapshotOutput = item.output;
-            } else {
-              return Effect.void;
-            }
-            subscriber.needsReplace = true;
-            return Queue.offer(wake, undefined);
-          });
-        const fromSequence = yield* eventSink.latestSequence({ threadId: target.threadId });
-        yield* eventSink
-          .stream({
-            threadId: target.threadId,
-            afterSequence: fromSequence,
-            eventType: "turn-item.updated",
-          })
-          .pipe(
-            Stream.runForEach((stored) =>
-              stored.event.type === "turn-item.updated" && stored.event.payload.id === target.itemId
-                ? observe(stored.event.payload)
-                : Effect.void,
-            ),
-            // A lost event stream cannot settle the row; end with an error.
-            Effect.catchCause((cause) =>
-              Effect.sync(() => {
-                lost = cause;
-              }).pipe(Effect.andThen(Queue.offer(wake, undefined))),
-            ),
-            Effect.forkScoped,
-          );
-        const item = yield* projections.getTurnItem(target);
-        // Non-command rows would hold output subscriptions open forever.
-        if (item === null || item.type !== "command_execution") {
-          return yield* new ExecutionCommandOutputError({
-            threadId: target.threadId,
-            message: "No such command.",
-          });
-        }
-        yield* observe(item);
-        yield* Queue.offer(wake, undefined);
-
-        let lastFrameAt: number | undefined;
-        let throttle = COMMAND_OUTPUT_FRAME_INTERVAL_MS;
-        const nextFrame = Effect.gen(function* (): Effect.fn.Return<
-          ExecutionCommandOutputFrame,
-          ExecutionCommandOutputError
-        > {
-          yield* Queue.take(wake);
-          if (lost !== undefined) {
-            return yield* new ExecutionCommandOutputError({
-              threadId: target.threadId,
-              message: "Lost the thread's event stream.",
-              cause: Cause.squash(lost),
-            });
-          }
-          const now = yield* Clock.currentTimeMillis;
-          if (lastFrameAt !== undefined && now - lastFrameAt < throttle) {
-            yield* Effect.sleep(throttle - (now - lastFrameAt));
-          }
-          lastFrameAt = yield* Clock.currentTimeMillis;
-          throttle = COMMAND_OUTPUT_FRAME_INTERVAL_MS;
-          const tail = tails.get(key) ?? finished.get(key);
-          if (settled !== undefined) {
-            if (settled.output === undefined && tail !== undefined) {
-              return {
-                kind: "replace",
-                text: tail.text,
-                truncated: tail.truncated,
-                running: false,
-              };
-            }
-            return {
-              kind: "replace",
-              ...persistedCommandOutput(commandItemOutput(settled)),
-              running: false,
-            };
-          }
-          if (subscriber.needsReplace || tail === undefined) {
-            if (subscriber.overflowed) throttle = COMMAND_OUTPUT_REPLACE_INTERVAL_MS;
-            subscriber.needsReplace = false;
-            subscriber.overflowed = false;
-            subscriber.pendingAppend = "";
-            if (tail === undefined) {
-              return { kind: "replace", ...persistedCommandOutput(snapshotOutput), running: true };
-            }
-            // Include terminal state so clients interpret later appends identically.
-            return {
-              kind: "replace",
-              text: terminalOutputResumeText(tail),
-              truncated: tail.truncated,
-              running: true,
-            };
-          }
-          const text = subscriber.pendingAppend;
-          subscriber.pendingAppend = "";
-          return { kind: "append", text, truncated: tail.truncated, running: true };
-        });
-        return Stream.fromEffectRepeat(nextFrame).pipe(
-          Stream.filter((frame) => frame.kind !== "append" || frame.text.length > 0),
-          Stream.takeUntil((frame) => !frame.running),
-        );
-      }).pipe(
-        Effect.mapError((cause) =>
-          isCommandOutputError(cause)
-            ? cause
-            : new ExecutionCommandOutputError({
-                threadId: target.threadId,
-                message: "Failed to read command output.",
-                cause,
-              }),
-        ),
-      ),
-    );
+    subscribeCommandOutput(hub, target);
 
   return CommandOutputHub.of({ append, finish, subscribe });
 });

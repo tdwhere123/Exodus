@@ -30,39 +30,7 @@ function startAttempt(
   };
 }
 
-export const commitTurnStart = Effect.fnUntraced(function* ({
-  eventSink,
-  settleNativeFork,
-  sql,
-  idAllocator,
-  runId,
-  projection,
-  snapshot,
-  run,
-  rootNode,
-  attempt,
-  providerThread,
-  sideChatHandoff,
-  nativeForkTransfer,
-  manualResume,
-  unsentResumeMessage,
-  settleStartFailure,
-  providerSessionId,
-  frozenStart,
-  resolvedRuntimePolicy,
-  skills,
-  session,
-  effectiveHandoffs,
-  noteContinuation,
-  restartNote,
-  handoffContextForThread,
-  prepareRetryHandoff,
-  resumedRetryHandoff,
-  resumedHandoffContext,
-  portableForkFallback,
-  recoveryTurnItem,
-  loadedProviderThread,
-}: Pick<
+type CommitTurnStartParams = Pick<
   Effect.Success<ReturnType<typeof captureTurnStartDependencies>>,
   "eventSink" | "settleNativeFork" | "sql" | "idAllocator"
 > &
@@ -97,7 +65,270 @@ export const commitTurnStart = Effect.fnUntraced(function* ({
     | "portableForkFallback"
     | "recoveryTurnItem"
     | "loadedProviderThread"
-  >) {
+  >;
+
+// Shares the enclosing turn-start span without allocating a separate child span.
+const verifyExecutionAdoption = Effect.fnUntraced(function* ({
+  sql,
+  runId,
+  snapshot,
+  frozenStart,
+  resolvedRuntimePolicy,
+  skills,
+  session,
+  settleStartFailure,
+}: Pick<
+  CommitTurnStartParams,
+  | "sql"
+  | "runId"
+  | "snapshot"
+  | "frozenStart"
+  | "resolvedRuntimePolicy"
+  | "skills"
+  | "session"
+  | "settleStartFailure"
+>) {
+  if (sql === undefined || snapshot === undefined || frozenStart?._tag !== "Success") {
+    return { ok: true as const, executionLocation: undefined };
+  }
+  const observation = yield* recordProviderExecutionAdoption({
+    runId,
+    session,
+    skills,
+    hostToolPolicyRevision: snapshot.toolPolicyRevision,
+    workspaceIdentity: frozenStart.success.workspaceIdentity,
+    multiRootDegraded: resolvedRuntimePolicy.workspaceResolution?.multiRootDegraded ?? null,
+  }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+  if (!observation.adopted) {
+    yield* settleStartFailure({
+      signal: "execution-adoption",
+      title: "Pi did not adopt the frozen execution",
+      error: new Error("Pi's reported execution does not match the frozen configuration."),
+    });
+    return { ok: false as const };
+  }
+  return {
+    ok: true as const,
+    executionLocation: snapshot.projectId !== null ? observation.executionLocation : undefined,
+  };
+});
+
+function buildRunningProviderThread({
+  loadedProviderThread,
+  handoffUsage,
+  providerThread,
+  session,
+  run,
+  providerSessionId,
+  projection,
+  portableForkFallback,
+  now,
+}: Pick<
+  CommitTurnStartParams,
+  | "loadedProviderThread"
+  | "providerThread"
+  | "session"
+  | "run"
+  | "providerSessionId"
+  | "projection"
+  | "portableForkFallback"
+> & {
+  readonly handoffUsage: CommitTurnStartParams["loadedProviderThread"]["contextUsage"];
+  readonly now: DateTime.Utc;
+}): ExecutionProviderThread {
+  return {
+    ...loadedProviderThread,
+    contextUsage: handoffUsage,
+    id: providerThread.id,
+    driver: session.driver,
+    providerInstanceId: run.providerInstanceId,
+    providerSessionId,
+    appThreadId: projection.thread.id,
+    ownerNodeId: providerThread.ownerNodeId,
+    firstRunOrdinal: providerThread.firstRunOrdinal ?? run.ordinal,
+    lastRunOrdinal: run.ordinal,
+    handoffIds:
+      portableForkFallback === undefined
+        ? providerThread.handoffIds
+        : [...providerThread.handoffIds, portableForkFallback.id],
+    forkedFrom: portableForkFallback === undefined ? providerThread.forkedFrom : null,
+    status: "active",
+    createdAt: providerThread.createdAt,
+    updatedAt: now,
+  };
+}
+
+// Shares the enclosing turn-start span without allocating a separate child span.
+const buildOptionalCommitTurnStartEvents = Effect.fnUntraced(function* ({
+  idAllocator,
+  projection,
+  session,
+  run,
+  nativeForkTransfer,
+  portableForkFallback,
+  recoveryTurnItem,
+  runningProviderThread,
+  now,
+}: Pick<
+  CommitTurnStartParams,
+  | "idAllocator"
+  | "projection"
+  | "session"
+  | "run"
+  | "nativeForkTransfer"
+  | "portableForkFallback"
+  | "recoveryTurnItem"
+> & {
+  readonly runningProviderThread: ExecutionProviderThread;
+  readonly now: DateTime.Utc;
+}): Effect.Effect<Array<ExecutionDomainEvent>> {
+  const events: Array<ExecutionDomainEvent> = [];
+  if (
+    nativeForkTransfer !== undefined &&
+    portableForkFallback === undefined &&
+    runningProviderThread.nativeThreadRef !== null
+  ) {
+    events.push({
+      id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
+      type: "context-transfer.updated",
+      threadId: projection.thread.id,
+      runId: run.id,
+      driver: session.driver,
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: now,
+      payload: {
+        ...nativeForkTransfer,
+        targetProviderInstanceId: run.providerInstanceId,
+        targetRunId: run.id,
+        status: "consumed",
+        resolution: {
+          strategy: "native_fork",
+          providerThreadRef: runningProviderThread.nativeThreadRef,
+        },
+        error: null,
+        updatedAt: now,
+        consumedAt: now,
+      },
+    });
+  }
+  // Shown only once the replacement session commits with the running transition.
+  if (recoveryTurnItem !== undefined) {
+    events.push({
+      id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
+      type: "turn-item.updated",
+      threadId: projection.thread.id,
+      runId: run.id,
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: now,
+      payload: recoveryTurnItem,
+    });
+  }
+  return events;
+});
+
+// Shares the enclosing turn-start span without allocating a separate child span.
+const buildCommitTurnStartEvents = Effect.fnUntraced(function* (
+  params: Pick<
+    CommitTurnStartParams,
+    | "idAllocator"
+    | "projection"
+    | "providerSessionId"
+    | "session"
+    | "run"
+    | "rootNode"
+    | "nativeForkTransfer"
+    | "portableForkFallback"
+    | "recoveryTurnItem"
+  > & {
+    readonly runningProviderThread: ExecutionProviderThread;
+    readonly runningRun: ExecutionRun;
+    readonly runningAttempt: ExecutionRunAttempt;
+    readonly runningRootNode: ExecutionNode;
+    readonly now: DateTime.Utc;
+  },
+): Effect.Effect<Array<ExecutionDomainEvent>> {
+  const { idAllocator, projection, providerSessionId, session, run, rootNode, now } = params;
+  const optionalEvents = yield* buildOptionalCommitTurnStartEvents(params);
+  return [
+    {
+      id: yield* idAllocator.allocate.event({
+        threadId: projection.thread.id,
+        providerSessionId,
+      }),
+      type: "provider-session.updated",
+      threadId: projection.thread.id,
+      driver: session.driver,
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: now,
+      payload: session.providerSession,
+    },
+    {
+      id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
+      type: "provider-thread.updated",
+      threadId: projection.thread.id,
+      driver: session.driver,
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: now,
+      payload: params.runningProviderThread,
+    },
+    ...optionalEvents,
+    {
+      id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
+      type: "run.updated",
+      threadId: projection.thread.id,
+      runId: run.id,
+      nodeId: rootNode.id,
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: now,
+      payload: params.runningRun,
+    },
+    {
+      id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
+      type: "run-attempt.updated",
+      threadId: projection.thread.id,
+      runId: run.id,
+      nodeId: rootNode.id,
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: now,
+      payload: params.runningAttempt,
+    },
+    {
+      id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
+      type: "node.updated",
+      threadId: projection.thread.id,
+      runId: run.id,
+      nodeId: rootNode.id,
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: now,
+      payload: params.runningRootNode,
+    },
+  ];
+});
+
+export const commitTurnStart = Effect.fnUntraced(function* (params: CommitTurnStartParams) {
+  const {
+    eventSink,
+    settleNativeFork,
+    projection,
+    run,
+    rootNode,
+    attempt,
+    providerThread,
+    sideChatHandoff,
+    nativeForkTransfer,
+    manualResume,
+    unsentResumeMessage,
+    settleStartFailure,
+    session,
+    effectiveHandoffs,
+    noteContinuation,
+    restartNote,
+    handoffContextForThread,
+    prepareRetryHandoff,
+    resumedRetryHandoff,
+    resumedHandoffContext,
+    loadedProviderThread,
+  } = params;
   const now = yield* DateTime.now;
   const handoffContext = resumedHandoffContext ?? handoffContextForThread(loadedProviderThread);
   const { handoffUsage, deliveredItemIds, budget } = handoffContext;
@@ -121,49 +352,12 @@ export const commitTurnStart = Effect.fnUntraced(function* ({
     });
     return;
   }
-  let executionLocation: ExecutionRun["executionLocation"];
-  if (sql !== undefined && snapshot !== undefined && frozenStart?._tag === "Success") {
-    const observation = yield* recordProviderExecutionAdoption({
-      runId,
-      session,
-      skills,
-      hostToolPolicyRevision: snapshot.toolPolicyRevision,
-      workspaceIdentity: frozenStart.success.workspaceIdentity,
-      multiRootDegraded: resolvedRuntimePolicy.workspaceResolution?.multiRootDegraded ?? null,
-    }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-    if (!observation.adopted) {
-      yield* settleStartFailure({
-        signal: "execution-adoption",
-        title: "Pi did not adopt the frozen execution",
-        error: new Error("Pi's reported execution does not match the frozen configuration."),
-      });
-      return;
-    }
-    if (snapshot.projectId !== null) executionLocation = observation.executionLocation;
-  }
-  const runningProviderThread: ExecutionProviderThread = {
-    ...loadedProviderThread,
-    contextUsage: handoffUsage,
-    id: providerThread.id,
-    driver: session.driver,
-    providerInstanceId: run.providerInstanceId,
-    providerSessionId,
-    appThreadId: projection.thread.id,
-    ownerNodeId: providerThread.ownerNodeId,
-    firstRunOrdinal: providerThread.firstRunOrdinal ?? run.ordinal,
-    lastRunOrdinal: run.ordinal,
-    handoffIds:
-      portableForkFallback === undefined
-        ? providerThread.handoffIds
-        : [...providerThread.handoffIds, portableForkFallback.id],
-    forkedFrom: portableForkFallback === undefined ? providerThread.forkedFrom : null,
-    status: "active",
-    createdAt: providerThread.createdAt,
-    updatedAt: now,
-  };
+  const adoption = yield* verifyExecutionAdoption(params);
+  if (!adoption.ok) return;
+  const runningProviderThread = buildRunningProviderThread({ ...params, handoffUsage, now });
   const runningRun: ExecutionRun = {
     ...run,
-    ...(executionLocation ? { executionLocation } : {}),
+    ...(adoption.executionLocation ? { executionLocation: adoption.executionLocation } : {}),
     status: "running",
     startedAt: run.startedAt ?? now,
   };
@@ -173,101 +367,14 @@ export const commitTurnStart = Effect.fnUntraced(function* ({
     status: "running",
     startedAt: now,
   };
-  const events: Array<ExecutionDomainEvent> = [
-    {
-      id: yield* idAllocator.allocate.event({
-        threadId: projection.thread.id,
-        providerSessionId,
-      }),
-      type: "provider-session.updated",
-      threadId: projection.thread.id,
-      driver: session.driver,
-      providerInstanceId: run.providerInstanceId,
-      occurredAt: now,
-      payload: session.providerSession,
-    },
-    {
-      id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
-      type: "provider-thread.updated",
-      threadId: projection.thread.id,
-      driver: session.driver,
-      providerInstanceId: run.providerInstanceId,
-      occurredAt: now,
-      payload: runningProviderThread,
-    },
-    ...(nativeForkTransfer === undefined ||
-    portableForkFallback !== undefined ||
-    runningProviderThread.nativeThreadRef === null
-      ? []
-      : [
-          {
-            id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
-            type: "context-transfer.updated" as const,
-            threadId: projection.thread.id,
-            runId: run.id,
-            driver: session.driver,
-            providerInstanceId: run.providerInstanceId,
-            occurredAt: now,
-            payload: {
-              ...nativeForkTransfer,
-              targetProviderInstanceId: run.providerInstanceId,
-              targetRunId: run.id,
-              status: "consumed" as const,
-              resolution: {
-                strategy: "native_fork" as const,
-                providerThreadRef: runningProviderThread.nativeThreadRef,
-              },
-              error: null,
-              updatedAt: now,
-              consumedAt: now,
-            },
-          },
-        ]),
-    // Shown only once the replacement session commits with the running transition.
-    ...(recoveryTurnItem === undefined
-      ? []
-      : [
-          {
-            id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
-            type: "turn-item.updated" as const,
-            threadId: projection.thread.id,
-            runId: run.id,
-            providerInstanceId: run.providerInstanceId,
-            occurredAt: now,
-            payload: recoveryTurnItem,
-          },
-        ]),
-    {
-      id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
-      type: "run.updated",
-      threadId: projection.thread.id,
-      runId: run.id,
-      nodeId: rootNode.id,
-      providerInstanceId: run.providerInstanceId,
-      occurredAt: now,
-      payload: runningRun,
-    },
-    {
-      id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
-      type: "run-attempt.updated",
-      threadId: projection.thread.id,
-      runId: run.id,
-      nodeId: rootNode.id,
-      providerInstanceId: run.providerInstanceId,
-      occurredAt: now,
-      payload: runningAttempt,
-    },
-    {
-      id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
-      type: "node.updated",
-      threadId: projection.thread.id,
-      runId: run.id,
-      nodeId: rootNode.id,
-      providerInstanceId: run.providerInstanceId,
-      occurredAt: now,
-      payload: runningRootNode,
-    },
-  ];
+  const events = yield* buildCommitTurnStartEvents({
+    ...params,
+    runningProviderThread,
+    runningRun,
+    runningAttempt,
+    runningRootNode,
+    now,
+  });
   const runningWrite = yield* eventSink
     .writeIfRunCurrent({
       threadId: projection.thread.id,

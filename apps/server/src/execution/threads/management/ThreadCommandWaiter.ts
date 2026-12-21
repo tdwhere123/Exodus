@@ -135,17 +135,7 @@ function waitWakeEvents(
   );
 }
 
-export const makeThreadCommandWaiter = ({
-  getThreadRecords,
-  getThreadShell,
-  getProjectThreadRecords,
-  dispatch,
-  writeCommand,
-  delegatedTaskResultPending,
-  eventSink,
-  outbox,
-  layerScope,
-}: {
+type WaitDependencies = {
   readonly getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"];
   readonly dispatch: ThreadManagementServiceShape["dispatch"];
   readonly getThreadRecords: ThreadManagementServiceShape["getThreadRecords"];
@@ -155,7 +145,74 @@ export const makeThreadCommandWaiter = ({
   readonly outbox: Pick<ExecutionOutbox["Service"], "isUnsettled" | "awaitSettled">;
   readonly eventSink: Pick<EventSinkV2Shape, "latestSequence" | "stream">;
   readonly layerScope: Scope.Scope;
-}) => {
+};
+
+function makeWaitEvaluator(
+  { outbox, getProjectThreadRecords, delegatedTaskResultPending }: WaitDependencies,
+  input: ThreadManagementWaitInput,
+  selectedRun: ExecutionRun,
+  loadError: (cause: unknown) => ThreadManagementProjectionLoadError,
+) {
+  // A restart cuts a run and continues it as a new run. Follow that chain,
+  // so a cut run is not the answer while its continuation is pending.
+  // Runs per matching event and is already covered by the waitForThread span.
+  const outcome = Effect.fnUntraced(function* (runs: ReadonlyArray<ExecutionRun>) {
+    const current = runs.find((candidate) => candidate.id === selectedRun.id);
+    if (current === undefined) {
+      return yield* new ThreadManagementRunNotFoundError({
+        threadId: input.threadId,
+        runId: selectedRun.id,
+      });
+    }
+    const run = latestRestartContinuation(runs, current);
+    const pending =
+      isTerminalRunStatus(run.status) &&
+      (yield* outbox
+        .isUnsettled(restartContinuationEffectId(run.id))
+        .pipe(Effect.mapError(loadError)));
+    const owesOutput =
+      input.untilOutput === true &&
+      run.status === "completed" &&
+      run.outputSchema !== undefined &&
+      run.output === undefined;
+    return { run, pending, settled: isTerminalRunStatus(run.status) && !pending && !owesOutput };
+  });
+  const untilDelegatedWorkSettled = input.untilDelegatedWorkSettled === true;
+  const delegatedWorkResult = Effect.gen(function* () {
+    const records = yield* getProjectThreadRecords(
+      input,
+      ["runs", "messages", "subagents", "providerThreads"],
+      { messageRoles: ["user"], monitorNotificationsOnly: true },
+    );
+    const progress = delegatedTaskProgress(records);
+    // A thread rolled back past all its work, with nothing left running, has no answer to wait for.
+    if (
+      progress.resultRun === undefined &&
+      records.runs.every((run) => isTerminalRunStatus(run.status))
+    ) {
+      return latestRun(records);
+    }
+    if (progress.state !== "result_available") return undefined;
+    const pending = yield* delegatedTaskResultPending(input.threadId).pipe(
+      Effect.mapError(loadError),
+    );
+    return pending ? undefined : progress.resultRun;
+  });
+  const evaluate = Effect.fn("execution.threadManagement.evaluate")(function* (
+    runs: ReadonlyArray<ExecutionRun>,
+  ) {
+    const current = yield* outcome(runs);
+    if (!current.settled || !untilDelegatedWorkSettled) {
+      return { ...current, resultRun: undefined };
+    }
+    const resultRun = yield* delegatedWorkResult;
+    return { ...current, settled: resultRun !== undefined, resultRun };
+  });
+  return evaluate;
+}
+
+function makeRunWait(deps: WaitDependencies) {
+  const { eventSink, getProjectThreadRecords, outbox } = deps;
   const waitForThread: ThreadManagementServiceShape["waitForThread"] = Effect.fn(
     "ThreadManagementService.waitForThread",
   )(function* (input) {
@@ -184,61 +241,7 @@ export const makeThreadCommandWaiter = ({
     if (selectedRun === undefined) {
       return { threadId: input.threadId, run: null, timedOut: false };
     }
-    // A restart cuts a run and continues it as a new run. Follow that chain,
-    // so a cut run is not the answer while its continuation is pending.
-    // Runs per matching event and is already covered by the waitForThread span.
-    const outcome = Effect.fnUntraced(function* (runs: ReadonlyArray<ExecutionRun>) {
-      const current = runs.find((candidate) => candidate.id === selectedRun.id);
-      if (current === undefined) {
-        return yield* new ThreadManagementRunNotFoundError({
-          threadId: input.threadId,
-          runId: selectedRun.id,
-        });
-      }
-      const run = latestRestartContinuation(runs, current);
-      const pending =
-        isTerminalRunStatus(run.status) &&
-        (yield* outbox
-          .isUnsettled(restartContinuationEffectId(run.id))
-          .pipe(Effect.mapError(loadError)));
-      const owesOutput =
-        input.untilOutput === true &&
-        run.status === "completed" &&
-        run.outputSchema !== undefined &&
-        run.output === undefined;
-      return { run, pending, settled: isTerminalRunStatus(run.status) && !pending && !owesOutput };
-    });
-    const untilDelegatedWorkSettled = input.untilDelegatedWorkSettled === true;
-    const delegatedWorkResult = Effect.gen(function* () {
-      const records = yield* getProjectThreadRecords(
-        input,
-        ["runs", "messages", "subagents", "providerThreads"],
-        { messageRoles: ["user"], monitorNotificationsOnly: true },
-      );
-      const progress = delegatedTaskProgress(records);
-      // A thread rolled back past all its work, with nothing left running, has no answer to wait for.
-      if (
-        progress.resultRun === undefined &&
-        records.runs.every((run) => isTerminalRunStatus(run.status))
-      ) {
-        return latestRun(records);
-      }
-      if (progress.state !== "result_available") return undefined;
-      const pending = yield* delegatedTaskResultPending(input.threadId).pipe(
-        Effect.mapError(loadError),
-      );
-      return pending ? undefined : progress.resultRun;
-    });
-    const evaluate = Effect.fn("execution.threadManagement.evaluate")(function* (
-      runs: ReadonlyArray<ExecutionRun>,
-    ) {
-      const current = yield* outcome(runs);
-      if (!current.settled || !untilDelegatedWorkSettled) {
-        return { ...current, resultRun: undefined };
-      }
-      const resultRun = yield* delegatedWorkResult;
-      return { ...current, settled: resultRun !== undefined, resultRun };
-    });
+    const evaluate = makeWaitEvaluator(deps, input, selectedRun, loadError);
     const settledResult = (current: Effect.Success<ReturnType<typeof evaluate>>) => ({
       threadId: input.threadId,
       run: current.run,
@@ -282,7 +285,13 @@ export const makeThreadCommandWaiter = ({
     // happened, so only a still-active run counts as timed out.
     return settledResult(yield* evaluate((yield* getProjectThreadRecords(input, ["runs"])).runs));
   });
+  return waitForThread;
+}
 
+function makeSettleAfterRun(
+  { eventSink, getProjectThreadRecords, dispatch }: WaitDependencies,
+  waitForThread: ThreadManagementServiceShape["waitForThread"],
+) {
   const settleAfterRun: ThreadManagementServiceShape["settleAfterRun"] = Effect.fn(
     "execution.threadManagement.settleAfterRun",
   )(function* (input) {
@@ -387,27 +396,10 @@ export const makeThreadCommandWaiter = ({
       Effect.timeoutOption(Duration.millis(SETTLE_AFTER_RUN_WAIT_MS)),
     );
   });
+  return settleAfterRun;
+}
 
-  const settleThread: ThreadManagementServiceShape["settleThread"] = Effect.fn(
-    "execution.threadManagement.settleThread",
-  )(function* (input) {
-    const shell = input.byOwnAgent ? yield* getThreadShell(input.threadId) : null;
-    if (shell != null && shell.activeRunId !== null) {
-      yield* settleAfterRun({
-        projectId: shell.projectId,
-        threadId: shell.id,
-        runId: shell.activeRunId,
-      }).pipe(Effect.ignoreCause({ log: true }), Effect.forkIn(layerScope));
-      return { settlesWhenTurnEnds: true } as const;
-    }
-    const result = yield* dispatch({
-      type: "thread.settle",
-      commandId: input.commandId,
-      threadId: input.threadId,
-    });
-    return { sequence: result.sequence };
-  });
-
+function makeInterruptThread({ getProjectThreadRecords, writeCommand }: WaitDependencies) {
   const interruptThread: ThreadManagementServiceShape["interruptThread"] = Effect.fn(
     "ThreadManagementService.interruptThread",
   )(function* (input) {
@@ -465,6 +457,33 @@ export const makeThreadCommandWaiter = ({
     });
     return { type: "interrupt_requested", run: interruptibleRun, dispatch } as const;
   });
+  return interruptThread;
+}
+
+export const makeThreadCommandWaiter = (deps: WaitDependencies) => {
+  const { getThreadShell, getProjectThreadRecords, getThreadRecords, dispatch, layerScope } = deps;
+  const waitForThread = makeRunWait(deps);
+  const settleAfterRun = makeSettleAfterRun(deps, waitForThread);
+  const settleThread: ThreadManagementServiceShape["settleThread"] = Effect.fn(
+    "execution.threadManagement.settleThread",
+  )(function* (input) {
+    const shell = input.byOwnAgent ? yield* getThreadShell(input.threadId) : null;
+    if (shell != null && shell.activeRunId !== null) {
+      yield* settleAfterRun({
+        projectId: shell.projectId,
+        threadId: shell.id,
+        runId: shell.activeRunId,
+      }).pipe(Effect.ignoreCause({ log: true }), Effect.forkIn(layerScope));
+      return { settlesWhenTurnEnds: true } as const;
+    }
+    const result = yield* dispatch({
+      type: "thread.settle",
+      commandId: input.commandId,
+      threadId: input.threadId,
+    });
+    return { sequence: result.sequence };
+  });
+
   return {
     waitForThread: withAssembledWait(
       { getProjectThreadRecords, orchestrator: { getThreadRecords } },
@@ -472,7 +491,7 @@ export const makeThreadCommandWaiter = ({
     ),
     settleAfterRun,
     settleThread,
-    interruptThread,
+    interruptThread: makeInterruptThread(deps),
   };
 };
 const SETTLE_AFTER_RUN_WAIT_MS = 24 * 60 * 60 * 1_000;

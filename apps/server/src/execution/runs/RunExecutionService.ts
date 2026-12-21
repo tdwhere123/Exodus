@@ -81,77 +81,20 @@ export const layer: Layer.Layer<
         ),
       startRootRun: Effect.fn("RunExecutionService.startRootRun")(function* (input, submitTurn) {
         // Startup failure and stream shutdown can report the same attempt.
-        const refreshAfterTurn = yield* Effect.cached(
-          WorkspaceRuntimePolicy.whenProjectScoped(
-            { threadId: input.run.threadId, projectId: input.appThread.projectId },
-            () => finalizationObserver.refreshAfterTurn(input.appThread.projectId),
-            scopeServices,
-          ).pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("failed to refresh pull requests after run termination", {
-                threadId: input.run.threadId,
-                runId: input.run.id,
-                cause,
-              }),
-            ),
-          ),
+        const refreshAfterTurn = yield* createRefreshAfterTurn(
+          input,
+          finalizationObserver,
+          scopeServices,
         );
         const { failedProviderTurnId, makeFailedTerminalEvent } = hostFailure(input, idAllocator);
-        const responseStreamingMode = yield* Effect.gen(function* () {
-          const responseStreamingMode = yield* serverSettings.getSettings.pipe(
-            Effect.map(
-              (settings) =>
-                resolveProjectSettings(settings, input.appThread.projectId).settings
-                  .responseStreamingMode,
-            ),
-          );
-          yield* input.baseline ?? captureRunBaseline(input);
-          if (
-            input.shouldStartProviderTurn !== undefined &&
-            !(yield* input.shouldStartProviderTurn())
-          ) {
-            return null;
-          }
-          return responseStreamingMode;
-        }).pipe(
-          Effect.catchCause((cause) =>
-            Effect.gen(function* () {
-              if (Cause.hasInterruptsOnly(cause)) {
-                return yield* Effect.failCause(cause);
-              }
-              yield* Effect.logError("orchestration V2 run preparation failed", {
-                runId: input.run.id,
-                cause,
-              });
-              yield* writeFinalRunEvents({
-                run: input.run,
-                rootNode: input.rootNode,
-                checkpointScope: input.checkpointScope,
-                providerThread: input.providerThread,
-                attempt: input.attempt,
-                terminal: makeFailedTerminalEvent(
-                  makeProviderFailure({
-                    cause: Cause.squash(cause),
-                    message: "Run preparation failed.",
-                    class: "unknown",
-                  }),
-                  input.providerTurnOrdinal * 100 + 1,
-                ),
-                failureItemPersisted: false,
-                refreshAfterTurn,
-              });
-              return null;
-            }),
-          ),
-          Effect.mapError(
-            (cause) =>
-              new RunExecutionStartError({
-                commandId: input.commandId,
-                runId: input.run.id,
-                cause,
-              }),
-          ),
-        );
+        const responseStreamingMode = yield* prepareRootRun({
+          input,
+          serverSettings,
+          captureRunBaseline,
+          writeFinalRunEvents,
+          makeFailedTerminalEvent,
+          refreshAfterTurn,
+        });
         if (responseStreamingMode === null) {
           return;
         }
@@ -173,85 +116,219 @@ export const layer: Layer.Layer<
           failedProviderTurnId,
           makeFailedTerminalEvent,
         });
-        const { latestTurnItemOrdinal, latestProviderThread } = stream;
-
-        // A provider turn is a sign that the session is still alive. Keep
-        // its already-issued MCP credential valid even when the agent goes
-        // a long time between browser-tool calls.
-        const touchMcpCredential = mcpCredentials.touch(input.run.threadId).pipe(
-          Effect.ignoreCause({
-            log: true,
-            message: "Failed to refresh MCP credential liveness.",
-          }),
-        );
-        yield* touchMcpCredential;
-        // Check before starting the turn: ingestion can settle the run while
-        // it awaits. A failed ownership read fails the start below.
-        const shouldStart =
-          input.shouldStartProviderTurn === undefined
-            ? Exit.succeed(true)
-            : yield* Effect.exit(input.shouldStartProviderTurn());
-        if (Exit.isSuccess(shouldStart) && !shouldStart.value) {
-          yield* Fiber.interrupt(providerEventFiber);
-          return;
-        }
-
-        yield* Effect.andThen(
-          shouldStart,
-          Effect.suspend(() => submitTurn(rootProviderTurnInput(input))),
-        ).pipe(
-          // Wait for acceptance so abandoned startup cannot leave a refresher
-          // on the already-detached ingestion fiber.
-          Effect.tap(() =>
-            Fiber.await(providerEventFiber).pipe(
-              Effect.raceFirst(touchMcpCredential.pipe(Effect.delay("1 hour"), Effect.forever)),
-              Effect.forkDetach,
-            ),
-          ),
-          Effect.catchCause((cause) =>
-            Effect.logError("orchestration V2 provider turn start failed", {
-              runId: input.run.id,
-              cause,
-            }).pipe(
-              Effect.andThen(Fiber.interrupt(providerEventFiber)),
-              Effect.andThen(Ref.get(latestProviderThread)),
-              Effect.flatMap((providerThread) =>
-                Ref.get(latestTurnItemOrdinal).pipe(
-                  Effect.flatMap((latestItemOrdinal) =>
-                    writeFinalRunEvents({
-                      run: input.run,
-                      rootNode: input.rootNode,
-                      checkpointScope: input.checkpointScope,
-                      providerThread,
-                      attempt: input.attempt,
-                      terminal: makeFailedTerminalEvent(
-                        makeProviderFailure({
-                          cause: Cause.squash(cause),
-                          class: Exit.isFailure(shouldStart) ? "unknown" : "provider_error",
-                        }),
-                        latestItemOrdinal + 1,
-                      ),
-                      failureItemPersisted: false,
-                      refreshAfterTurn,
-                    }),
-                  ),
-                ),
-              ),
-              Effect.mapError(
-                (writeCause) =>
-                  new RunExecutionStartError({
-                    commandId: input.commandId,
-                    runId: input.run.id,
-                    cause: { start: cause, write: writeCause },
-                  }),
-              ),
-            ),
-          ),
-        );
+        yield* startProviderTurnWithLiveness({
+          input,
+          submitTurn,
+          mcpCredentials,
+          providerEventFiber,
+          latestTurnItemOrdinal: stream.latestTurnItemOrdinal,
+          latestProviderThread: stream.latestProviderThread,
+          writeFinalRunEvents,
+          makeFailedTerminalEvent,
+          refreshAfterTurn,
+        });
       }),
     } satisfies RunExecutionServiceV2Shape);
   }),
 );
+
+type RunDependencies = Effect.Success<ReturnType<typeof captureRunExecutionDependencies>>;
+type RunTerminalHelpers = ReturnType<typeof makeRunTerminalEvents>;
+type FailedTerminalEventFactory = (
+  failure: ExecutionProviderFailure,
+  failureItemOrdinal: number,
+) => ProviderSettledEvent;
+
+// Runs inside RunExecutionService.startRootRun's span.
+const createRefreshAfterTurn = Effect.fnUntraced(function* (
+  input: RunExecutionServiceV2StartRootRunInput,
+  finalizationObserver: RunDependencies["finalizationObserver"],
+  scopeServices: RunDependencies["scopeServices"],
+) {
+  return yield* Effect.cached(
+    WorkspaceRuntimePolicy.whenProjectScoped(
+      { threadId: input.run.threadId, projectId: input.appThread.projectId },
+      () => finalizationObserver.refreshAfterTurn(input.appThread.projectId),
+      scopeServices,
+    ).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("failed to refresh pull requests after run termination", {
+          threadId: input.run.threadId,
+          runId: input.run.id,
+          cause,
+        }),
+      ),
+    ),
+  );
+});
+
+// Runs inside RunExecutionService.startRootRun's span.
+const prepareRootRun = Effect.fnUntraced(function* ({
+  input,
+  serverSettings,
+  captureRunBaseline,
+  writeFinalRunEvents,
+  makeFailedTerminalEvent,
+  refreshAfterTurn,
+}: {
+  readonly input: RunExecutionServiceV2StartRootRunInput;
+  readonly serverSettings: RunDependencies["serverSettings"];
+  readonly captureRunBaseline: RunTerminalHelpers["captureRunBaseline"];
+  readonly writeFinalRunEvents: RunTerminalHelpers["writeFinalRunEvents"];
+  readonly makeFailedTerminalEvent: FailedTerminalEventFactory;
+  readonly refreshAfterTurn: Effect.Effect<void>;
+}) {
+  return yield* Effect.gen(function* () {
+    const responseStreamingMode = yield* serverSettings.getSettings.pipe(
+      Effect.map(
+        (settings) =>
+          resolveProjectSettings(settings, input.appThread.projectId).settings
+            .responseStreamingMode,
+      ),
+    );
+    yield* input.baseline ?? captureRunBaseline(input);
+    if (input.shouldStartProviderTurn !== undefined && !(yield* input.shouldStartProviderTurn())) {
+      return null;
+    }
+    return responseStreamingMode;
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.gen(function* () {
+        if (Cause.hasInterruptsOnly(cause)) {
+          return yield* Effect.failCause(cause);
+        }
+        yield* Effect.logError("orchestration V2 run preparation failed", {
+          runId: input.run.id,
+          cause,
+        });
+        yield* writeFinalRunEvents({
+          run: input.run,
+          rootNode: input.rootNode,
+          checkpointScope: input.checkpointScope,
+          providerThread: input.providerThread,
+          attempt: input.attempt,
+          terminal: makeFailedTerminalEvent(
+            makeProviderFailure({
+              cause: Cause.squash(cause),
+              message: "Run preparation failed.",
+              class: "unknown",
+            }),
+            input.providerTurnOrdinal * 100 + 1,
+          ),
+          failureItemPersisted: false,
+          refreshAfterTurn,
+        });
+        return null;
+      }),
+    ),
+    Effect.mapError(
+      (cause) =>
+        new RunExecutionStartError({
+          commandId: input.commandId,
+          runId: input.run.id,
+          cause,
+        }),
+    ),
+  );
+});
+
+// Runs inside RunExecutionService.startRootRun's span.
+const startProviderTurnWithLiveness = Effect.fnUntraced(function* ({
+  input,
+  submitTurn,
+  mcpCredentials,
+  providerEventFiber,
+  latestTurnItemOrdinal,
+  latestProviderThread,
+  writeFinalRunEvents,
+  makeFailedTerminalEvent,
+  refreshAfterTurn,
+}: {
+  readonly input: RunExecutionServiceV2StartRootRunInput;
+  readonly submitTurn: Parameters<RunExecutionServiceV2Shape["startRootRun"]>[1];
+  readonly mcpCredentials: RunDependencies["mcpCredentials"];
+  readonly providerEventFiber: Effect.Success<
+    ReturnType<typeof startRunEventStream>
+  >["providerEventFiber"];
+  readonly latestTurnItemOrdinal: Ref.Ref<number>;
+  readonly latestProviderThread: Ref.Ref<RunExecutionServiceV2StartRootRunInput["providerThread"]>;
+  readonly writeFinalRunEvents: RunTerminalHelpers["writeFinalRunEvents"];
+  readonly makeFailedTerminalEvent: FailedTerminalEventFactory;
+  readonly refreshAfterTurn: Effect.Effect<void>;
+}) {
+  // A provider turn is a sign that the session is still alive. Keep
+  // its already-issued MCP credential valid even when the agent goes
+  // a long time between browser-tool calls.
+  const touchMcpCredential = mcpCredentials.touch(input.run.threadId).pipe(
+    Effect.ignoreCause({
+      log: true,
+      message: "Failed to refresh MCP credential liveness.",
+    }),
+  );
+  yield* touchMcpCredential;
+  // Check before starting the turn: ingestion can settle the run while
+  // it awaits. A failed ownership read fails the start below.
+  const shouldStart =
+    input.shouldStartProviderTurn === undefined
+      ? Exit.succeed(true)
+      : yield* Effect.exit(input.shouldStartProviderTurn());
+  if (Exit.isSuccess(shouldStart) && !shouldStart.value) {
+    yield* Fiber.interrupt(providerEventFiber);
+    return;
+  }
+  yield* Effect.andThen(
+    shouldStart,
+    Effect.suspend(() => submitTurn(rootProviderTurnInput(input))),
+  ).pipe(
+    // Wait for acceptance so abandoned startup cannot leave a refresher
+    // on the already-detached ingestion fiber.
+    Effect.tap(() =>
+      Fiber.await(providerEventFiber).pipe(
+        Effect.raceFirst(touchMcpCredential.pipe(Effect.delay("1 hour"), Effect.forever)),
+        Effect.forkDetach,
+      ),
+    ),
+    Effect.catchCause((cause) =>
+      Effect.logError("orchestration V2 provider turn start failed", {
+        runId: input.run.id,
+        cause,
+      }).pipe(
+        Effect.andThen(Fiber.interrupt(providerEventFiber)),
+        Effect.andThen(Ref.get(latestProviderThread)),
+        Effect.flatMap((providerThread) =>
+          Ref.get(latestTurnItemOrdinal).pipe(
+            Effect.flatMap((latestItemOrdinal) =>
+              writeFinalRunEvents({
+                run: input.run,
+                rootNode: input.rootNode,
+                checkpointScope: input.checkpointScope,
+                providerThread,
+                attempt: input.attempt,
+                terminal: makeFailedTerminalEvent(
+                  makeProviderFailure({
+                    cause: Cause.squash(cause),
+                    class: Exit.isFailure(shouldStart) ? "unknown" : "provider_error",
+                  }),
+                  latestItemOrdinal + 1,
+                ),
+                failureItemPersisted: false,
+                refreshAfterTurn,
+              }),
+            ),
+          ),
+        ),
+        Effect.mapError(
+          (writeCause) =>
+            new RunExecutionStartError({
+              commandId: input.commandId,
+              runId: input.run.id,
+              cause: { start: cause, write: writeCause },
+            }),
+        ),
+      ),
+    ),
+  );
+});
 
 function hostFailure(
   input: RunExecutionServiceV2StartRootRunInput,

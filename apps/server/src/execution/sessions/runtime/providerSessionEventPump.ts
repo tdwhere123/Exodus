@@ -54,138 +54,153 @@ const persistProviderSessionUpdate = Effect.fn(
     ),
 );
 
-export const makeProviderSessionEventPump = ({
-  commandOutput,
-  providerEventIngestor,
-  layerScope,
-  shutdownSignal,
-  sessions,
-  publishToSubscribers,
-  recordServices,
-  logReleaseFailure,
-  releaseEntry,
-  touchActivity,
-  forgetProviderThreadLoaded,
-  markIdle,
-}: Pick<
+type EventPumpDeps = Pick<
   Effect.Success<ReturnType<typeof captureProviderSessionState>>,
   "commandOutput" | "providerEventIngestor" | "layerScope" | "shutdownSignal" | "sessions"
 > &
   Pick<ReturnType<typeof makeSessionSubscribers>, "publishToSubscribers" | "recordServices"> &
   Pick<ReturnType<typeof makeProviderSessionRelease>, "logReleaseFailure" | "releaseEntry"> &
   Pick<Effect.Success<ReturnType<typeof makeProviderSessionReclamation>>, "touchActivity"> &
-  Pick<
-    ReturnType<typeof makeProviderThreadAttachment>,
-    "forgetProviderThreadLoaded" | "markIdle"
-  >) => {
+  Pick<ReturnType<typeof makeProviderThreadAttachment>, "forgetProviderThreadLoaded" | "markIdle">;
+
+interface EventPumpCursor {
+  stoppedByProvider: boolean;
+  lastSessionStatus: LiveSessionEntry["runtime"]["providerSession"]["status"];
+}
+
+// Per-event pump helpers stay untraced to avoid span overhead on high-frequency provider streams.
+const ingestSessionInteraction = Effect.fnUntraced(function* (
+  deps: EventPumpDeps,
+  entry: LiveSessionEntry,
+  event: Extract<
+    RuntimeSessionEvent,
+    { type: "interaction.requested" | "interaction.resolved" }
+  > & { readonly providerTurnId: null },
+) {
+  const { providerSessionId } = entry.runtime;
+  const current = (yield* Ref.get(deps.sessions)).get(sessionKey(providerSessionId));
+  if (current?.runtime !== entry.runtime || current.threadId !== event.threadId) return;
+  yield* deps.providerEventIngestor
+    .ingestNormalized({
+      providerSessionId,
+      providerInstanceId: entry.runtime.instanceId,
+      threadId: event.threadId,
+      event,
+    })
+    .pipe(Effect.mapError((cause) => eventStreamError(entry.runtime, cause)));
+});
+
+const handlePumpEvent = Effect.fnUntraced(function* (
+  deps: EventPumpDeps,
+  entry: LiveSessionEntry,
+  cursor: EventPumpCursor,
+  event: RuntimeSessionEvent,
+) {
+  if (deps.shutdownSignal.received) return;
+  const { providerSessionId } = entry.runtime;
+  const finished = finishedCommandOutput(event);
+  const releaseLiveOutput = finished ? deps.commandOutput.finish(finished) : Effect.void;
+  // Metadata can change while idle without extending the runtime's lifetime.
+  const metadataOnly = event.type === "session.status" && event.status === cursor.lastSessionStatus;
+  if (event.type === "session.status") {
+    cursor.lastSessionStatus = event.status;
+    if (cursor.lastSessionStatus === "stopped") cursor.stoppedByProvider = true;
+  }
+  const live = Ref.getUnsafe(deps.sessions).get(sessionKey(providerSessionId));
+  yield* observeActivity(
+    providerSessionId,
+    live?.runtime !== entry.runtime
+      ? Effect.void
+      : event.type === "turn.settled"
+        ? deps.markIdle(providerSessionId, event.providerThreadId, event.runOrdinal, entry.runtime)
+        : metadataOnly
+          ? Effect.void
+          : deps.touchActivity(providerSessionId, entry.runtime),
+  );
+  if (event.type === "session.status") {
+    yield* persistProviderSessionUpdate(deps.sessions, deps.recordServices, entry, event);
+  }
+  if (
+    event.type === "turn.settled" &&
+    event.origin === "native" &&
+    event.threadDisposition === "broken" &&
+    event.providerThread.appThreadId !== null
+  ) {
+    yield* deps.forgetProviderThreadLoaded({
+      providerSessionId,
+      threadId: event.providerThread.appThreadId,
+      runtime: entry.runtime,
+    });
+  }
+  // Session interactions can arrive before a run subscribes.
+  if (isSessionInteraction(event)) {
+    yield* ingestSessionInteraction(deps, entry, event).pipe(
+      entry.requestEventPermit.withPermits(1),
+    );
+  } else {
+    yield* deps.publishToSubscribers(entry.eventSubscribers, event);
+  }
+  yield* releaseLiveOutput;
+});
+
+const handlePumpExit = Effect.fnUntraced(function* (
+  deps: EventPumpDeps,
+  entry: LiveSessionEntry,
+  cursor: EventPumpCursor,
+  exit: Exit.Exit<void, unknown>,
+) {
+  if (deps.shutdownSignal.received) return;
+  const { providerSessionId } = entry.runtime;
+  const current = (yield* Ref.get(deps.sessions)).get(sessionKey(providerSessionId));
+  if (current?.runtime !== entry.runtime) {
+    return;
+  }
+  if (cursor.stoppedByProvider && Exit.isSuccess(exit)) {
+    yield* deps
+      .releaseEntry({
+        providerSessionId,
+        reason: "manual_shutdown",
+        onlyRuntime: entry.runtime,
+        gracefulSubscribers: true,
+      })
+      .pipe(deps.logReleaseFailure(providerSessionId));
+    return;
+  }
+  // Subscribers read an interrupt as server shutdown, so keep it for that.
+  const cause =
+    Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)
+      ? exit.cause
+      : Cause.fail(eventStreamError(entry.runtime, "Provider event stream ended unexpectedly."));
+  // lastError is the thread banner, so it gets the same bounded
+  // message as a failed turn; the raw cause survives only in the log.
+  yield* Effect.logWarning("orchestration-v2.provider-session-runtime-failed", {
+    providerSessionId,
+    cause,
+  });
+  yield* deps
+    .releaseEntry({
+      providerSessionId,
+      reason: "runtime_error",
+      onlyRuntime: entry.runtime,
+      detail: makeProviderFailure({ cause }).message,
+      eventStreamCause: cause,
+    })
+    .pipe(deps.logReleaseFailure(providerSessionId));
+});
+
+export const makeProviderSessionEventPump = (deps: EventPumpDeps) => {
   const startEventPump = (entry: LiveSessionEntry, sessionClosed: Deferred.Deferred<void>) => {
-    const { providerSessionId } = entry.runtime;
-    let stoppedByProvider = false;
-    let lastSessionStatus = entry.runtime.providerSession.status;
+    const cursor: EventPumpCursor = {
+      stoppedByProvider: false,
+      lastSessionStatus: entry.runtime.providerSession.status,
+    };
     return entry.runtime.events.pipe(
       // Several adapters never end their event stream, and a parked pump retains the whole session.
       Stream.interruptWhen(Deferred.await(sessionClosed)),
-      Stream.runForEach((event) => {
-        if (shutdownSignal.received) return Effect.void;
-        const finished = finishedCommandOutput(event);
-        const releaseLiveOutput = finished ? commandOutput.finish(finished) : Effect.void;
-        // Metadata can change while idle without extending the runtime's lifetime.
-        const metadataOnly = event.type === "session.status" && event.status === lastSessionStatus;
-        if (event.type === "session.status") {
-          lastSessionStatus = event.status;
-          if (lastSessionStatus === "stopped") stoppedByProvider = true;
-        }
-        const live = Ref.getUnsafe(sessions).get(sessionKey(providerSessionId));
-        return observeActivity(
-          providerSessionId,
-          live?.runtime !== entry.runtime
-            ? Effect.void
-            : event.type === "turn.settled"
-              ? markIdle(providerSessionId, event.providerThreadId, event.runOrdinal, entry.runtime)
-              : metadataOnly
-                ? Effect.void
-                : touchActivity(providerSessionId, entry.runtime),
-        ).pipe(
-          Effect.andThen(
-            event.type === "session.status"
-              ? persistProviderSessionUpdate(sessions, recordServices, entry, event)
-              : Effect.void,
-          ),
-          Effect.andThen(
-            Effect.gen(function* () {
-              if (
-                event.type === "turn.settled" &&
-                event.origin === "native" &&
-                event.threadDisposition === "broken" &&
-                event.providerThread.appThreadId !== null
-              ) {
-                yield* forgetProviderThreadLoaded({
-                  providerSessionId,
-                  threadId: event.providerThread.appThreadId,
-                  runtime: entry.runtime,
-                });
-              }
-              // Session interactions can arrive before a run subscribes.
-              if (isSessionInteraction(event)) {
-                const threadId = event.threadId;
-                yield* Effect.gen(function* () {
-                  const current = (yield* Ref.get(sessions)).get(sessionKey(providerSessionId));
-                  if (current?.runtime !== entry.runtime || current.threadId !== threadId) return;
-                  yield* providerEventIngestor
-                    .ingestNormalized({
-                      providerSessionId,
-                      providerInstanceId: entry.runtime.instanceId,
-                      threadId,
-                      event,
-                    })
-                    .pipe(Effect.mapError((cause) => eventStreamError(entry.runtime, cause)));
-                }).pipe(entry.requestEventPermit.withPermits(1));
-              } else yield* publishToSubscribers(entry.eventSubscribers, event);
-              yield* releaseLiveOutput;
-            }),
-          ),
-        );
-      }),
+      Stream.runForEach((event) => handlePumpEvent(deps, entry, cursor, event)),
       Effect.exit,
-      Effect.flatMap((exit) =>
-        Effect.gen(function* () {
-          if (shutdownSignal.received) return;
-          const current = (yield* Ref.get(sessions)).get(sessionKey(providerSessionId));
-          if (current?.runtime !== entry.runtime) {
-            return;
-          }
-          if (stoppedByProvider && Exit.isSuccess(exit)) {
-            yield* releaseEntry({
-              providerSessionId,
-              reason: "manual_shutdown",
-              onlyRuntime: entry.runtime,
-              gracefulSubscribers: true,
-            }).pipe(logReleaseFailure(providerSessionId));
-            return;
-          }
-          // Subscribers read an interrupt as server shutdown, so keep it for that.
-          const cause =
-            Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)
-              ? exit.cause
-              : Cause.fail(
-                  eventStreamError(entry.runtime, "Provider event stream ended unexpectedly."),
-                );
-          // lastError is the thread banner, so it gets the same bounded
-          // message as a failed turn; the raw cause survives only in the log.
-          yield* Effect.logWarning("orchestration-v2.provider-session-runtime-failed", {
-            providerSessionId,
-            cause,
-          });
-          yield* releaseEntry({
-            providerSessionId,
-            reason: "runtime_error",
-            onlyRuntime: entry.runtime,
-            detail: makeProviderFailure({ cause }).message,
-            eventStreamCause: cause,
-          }).pipe(logReleaseFailure(providerSessionId));
-        }),
-      ),
-      Effect.forkIn(layerScope),
+      Effect.flatMap((exit) => handlePumpExit(deps, entry, cursor, exit)),
+      Effect.forkIn(deps.layerScope),
     );
   };
 

@@ -46,148 +46,163 @@ export class ProviderRuntimeRecoveryService extends Context.Service<
   }
 >()("@exodus/server/execution/reactions/ProviderRuntimeRecoveryService") {}
 
+type RecoveryDependencies = Effect.Success<ReturnType<typeof captureRuntimeRecoveryDependencies>>;
+
+// Continuation effects are prepared within the reconcileProjection span.
+const planContinuation = Effect.fnUntraced(function* (
+  outbox: RecoveryDependencies["outbox"],
+  {
+    now,
+    projection,
+    continueAfterRestart,
+    commandId,
+  }: Effect.Success<ReturnType<typeof prepareRecoveryProjection>>,
+  trigger: "startup" | "shutdown",
+  stoppedThisPass: ReadonlyMap<string, RecoverySession>,
+) {
+  const continuationRun =
+    continueAfterRestart && trigger === "startup"
+      ? restartContinuationRun(
+          { ...projection, providerSessions: sessionsLiveAtStart(projection, stoppedThisPass) },
+          now,
+        )
+      : undefined;
+  let processLossCount = 1;
+  // Normal upgrades must not exhaust an unfinished turn's crash allowance.
+  if (
+    continuationRun?.restartContinuationOfRunId !== undefined &&
+    continuationRun.status !== "completed" &&
+    continuationRun.status !== "waiting"
+  ) {
+    const previous = yield* outbox
+      .get(restartContinuationEffectId(continuationRun.restartContinuationOfRunId))
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProviderRuntimeRecoveryError({
+              operation: "reconcile",
+              threadId: projection.thread.id,
+              cause,
+            }),
+        ),
+      );
+    if (Option.isSome(previous) && previous.value.request.type === "provider-runtime.continue")
+      processLossCount += previous.value.request.processLossCount ?? 0;
+  }
+  const effects: Array<EffectOutbox.PendingExecutionEffect> = continuationRun
+    ? [
+        {
+          id: restartContinuationEffectId(continuationRun.id),
+          commandId,
+          threadId: projection.thread.id,
+          request: {
+            type: "provider-runtime.continue",
+            sourceRunId: continuationRun.id,
+            processLossCount,
+          },
+        },
+      ]
+    : [];
+  return effects;
+});
+
+function makeProjectionReconciler(
+  dependencies: RecoveryDependencies,
+  shutdown: ReturnType<typeof makeRuntimeRecoveryShutdown>,
+) {
+  const { eventSink, outbox } = dependencies;
+  return Effect.fn("ProviderRuntimeRecoveryService.reconcileProjection")(function* (
+    stored: ProjectionStore.ProjectionRuntimeRecoveryState,
+    trigger: "startup" | "shutdown",
+    continuationEnabled: boolean,
+    stoppedThisPass: ReadonlyMap<string, RecoverySession> = new Map(),
+  ) {
+    const prepared = yield* prepareRecoveryProjection({
+      ...dependencies,
+      ...shutdown,
+      stored,
+      trigger,
+      continuationEnabled,
+    });
+    const queue = yield* reconcileRecoveryQueue({ ...dependencies, ...prepared });
+    yield* recordRecoveryTerminalEvents({
+      ...dependencies,
+      ...prepared,
+      ...queue,
+      runs: queue.remainingRuns,
+      trigger,
+    });
+    const { now, projection, expiredRequestIds, detail, commandId, events } = prepared;
+    const { resends, remainingRuns } = queue;
+
+    const effects = yield* planContinuation(outbox, prepared, trigger, stoppedThisPass);
+    const stoppedSessions = projection.providerSessions.filter(
+      (candidate) => candidate.status !== "stopped" && candidate.status !== "error",
+    ).length;
+    let retiredEffects: number;
+    let cancelledEffectIds: ReadonlyArray<string> = [];
+    if (events.length === 0) {
+      const retiredEffectIds = yield* outbox
+        .cancelUnsettled({
+          threadId: projection.thread.id,
+          effectTypes: EffectOutbox.PROCESS_BOUND_EFFECT_TYPES,
+          reason: detail,
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderRuntimeRecoveryError({
+                operation: "reconcile",
+                threadId: projection.thread.id,
+                cause: { detail, cause },
+              }),
+          ),
+        );
+      cancelledEffectIds = retiredEffectIds;
+      retiredEffects = retiredEffectIds.length;
+    } else {
+      const result = yield* eventSink
+        .commitCommand({
+          commandId,
+          threadId: projection.thread.id,
+          commandType: "provider-runtime.reconcile",
+          acceptedAt: now,
+          events,
+          effects,
+          cancelUnsettledEffects: {
+            effectTypes: EffectOutbox.PROCESS_BOUND_EFFECT_TYPES,
+            reason: detail,
+          },
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderRuntimeRecoveryError({
+                operation: "reconcile",
+                threadId: projection.thread.id,
+                cause,
+              }),
+          ),
+        );
+      retiredEffects = result.cancelledEffectCount;
+    }
+    return {
+      terminalizedRuns: remainingRuns.length,
+      stoppedSessions,
+      closedRequests: expiredRequestIds.size,
+      retiredEffects,
+      cancelledEffectIds,
+      resends,
+    };
+  });
+}
+
 export const make = Effect.gen(function* () {
   const dependencies = yield* captureRuntimeRecoveryDependencies();
   const { settings, projections, eventSink, outbox } = dependencies;
   const shutdown = makeRuntimeRecoveryShutdown(dependencies);
   const { prepareForShutdown } = shutdown;
-  const reconcileProjection = Effect.fn("ProviderRuntimeRecoveryService.reconcileProjection")(
-    function* (
-      stored: ProjectionStore.ProjectionRuntimeRecoveryState,
-      trigger: "startup" | "shutdown",
-      continuationEnabled: boolean,
-      stoppedThisPass: ReadonlyMap<string, RecoverySession> = new Map(),
-    ) {
-      const prepared = yield* prepareRecoveryProjection({
-        ...dependencies,
-        ...shutdown,
-        stored,
-        trigger,
-        continuationEnabled,
-      });
-      const queue = yield* reconcileRecoveryQueue({ ...dependencies, ...prepared });
-      yield* recordRecoveryTerminalEvents({
-        ...dependencies,
-        ...prepared,
-        ...queue,
-        runs: queue.remainingRuns,
-        trigger,
-      });
-      const {
-        now,
-        projection,
-        continueAfterRestart,
-        expiredRequestIds,
-        detail,
-        commandId,
-        events,
-      } = prepared;
-      const { resends, remainingRuns } = queue;
-
-      const continuationRun =
-        continueAfterRestart && trigger === "startup"
-          ? restartContinuationRun(
-              { ...projection, providerSessions: sessionsLiveAtStart(projection, stoppedThisPass) },
-              now,
-            )
-          : undefined;
-      let processLossCount = 1;
-      // Normal upgrades must not exhaust an unfinished turn's crash allowance.
-      if (
-        continuationRun?.restartContinuationOfRunId !== undefined &&
-        continuationRun.status !== "completed" &&
-        continuationRun.status !== "waiting"
-      ) {
-        const previous = yield* outbox
-          .get(restartContinuationEffectId(continuationRun.restartContinuationOfRunId))
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProviderRuntimeRecoveryError({
-                  operation: "reconcile",
-                  threadId: projection.thread.id,
-                  cause,
-                }),
-            ),
-          );
-        if (Option.isSome(previous) && previous.value.request.type === "provider-runtime.continue")
-          processLossCount += previous.value.request.processLossCount ?? 0;
-      }
-      const effects: Array<EffectOutbox.PendingExecutionEffect> = continuationRun
-        ? [
-            {
-              id: restartContinuationEffectId(continuationRun.id),
-              commandId,
-              threadId: projection.thread.id,
-              request: {
-                type: "provider-runtime.continue",
-                sourceRunId: continuationRun.id,
-                processLossCount,
-              },
-            },
-          ]
-        : [];
-      const stoppedSessions = projection.providerSessions.filter(
-        (candidate) => candidate.status !== "stopped" && candidate.status !== "error",
-      ).length;
-      let retiredEffects: number;
-      let cancelledEffectIds: ReadonlyArray<string> = [];
-      if (events.length === 0) {
-        const retiredEffectIds = yield* outbox
-          .cancelUnsettled({
-            threadId: projection.thread.id,
-            effectTypes: EffectOutbox.PROCESS_BOUND_EFFECT_TYPES,
-            reason: detail,
-          })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProviderRuntimeRecoveryError({
-                  operation: "reconcile",
-                  threadId: projection.thread.id,
-                  cause: { detail, cause },
-                }),
-            ),
-          );
-        cancelledEffectIds = retiredEffectIds;
-        retiredEffects = retiredEffectIds.length;
-      } else {
-        const result = yield* eventSink
-          .commitCommand({
-            commandId,
-            threadId: projection.thread.id,
-            commandType: "provider-runtime.reconcile",
-            acceptedAt: now,
-            events,
-            effects,
-            cancelUnsettledEffects: {
-              effectTypes: EffectOutbox.PROCESS_BOUND_EFFECT_TYPES,
-              reason: detail,
-            },
-          })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProviderRuntimeRecoveryError({
-                  operation: "reconcile",
-                  threadId: projection.thread.id,
-                  cause,
-                }),
-            ),
-          );
-        retiredEffects = result.cancelledEffectCount;
-      }
-      return {
-        terminalizedRuns: remainingRuns.length,
-        stoppedSessions,
-        closedRequests: expiredRequestIds.size,
-        retiredEffects,
-        cancelledEffectIds,
-        resends,
-      };
-    },
-  );
-
+  const reconcileProjection = makeProjectionReconciler(dependencies, shutdown);
   const reconcile = Effect.fn("ProviderRuntimeRecoveryService.reconcile")(function* (
     trigger: "startup" | "shutdown",
   ) {

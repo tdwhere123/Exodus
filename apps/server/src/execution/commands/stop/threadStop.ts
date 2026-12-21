@@ -114,19 +114,7 @@ const pauseIdleQueue = Effect.fn("Orchestrator.pauseIdleQueue")(function* (
   });
 });
 
-export function makeStopCommands({
-  idAllocator,
-  projectionStore,
-  providerSessions,
-  commandPolicy,
-  disposeDelegatedCompletionCohort,
-  awaitsRestartContinuation,
-  dispatchQueuedRunCancel,
-  closePendingLinkRequests,
-}: StopCommandDeps) {
-  const background = makeBackgroundSettle({ idAllocator, projectionStore, providerSessions });
-  const { dispatchInterruptUnresponsive, dispatchBackgroundWorkSettle } = background;
-
+function makeRunMarkers({ projectionStore, idAllocator }: StopCommandDeps) {
   /** Late tool calls and restart continuations must not outlive Stop. */
   const stopReachedRun = (command: ExecutionServerCommand, threadId: ThreadId, runId: RunId) =>
     projectionStore.hasRunInterruptRequest(threadId, runId).pipe(mapDispatchError(command));
@@ -187,7 +175,68 @@ export function makeStopCommands({
     });
   });
 
-  const holdStoppedThread = Effect.fn("Orchestrator.holdStoppedThread")(function* (input: {
+  return { markStoppedRun, stopReachedRun };
+}
+
+function stoppedCohortIds({
+  runs,
+  subagents,
+}: Pick<ExecutionThreadProjection, "runs" | "subagents">) {
+  const cohortRunIds = new Set<RunId>();
+  for (const run of runs) {
+    if (run.delegatedCompletion?.delivery != null) cohortRunIds.add(run.id);
+  }
+  for (const task of subagents) {
+    const delivery = task.completionDelivery?.state;
+    if (
+      task.origin === "app_owned" &&
+      task.runId !== null &&
+      delivery !== "acknowledged" &&
+      delivery !== "delivered" &&
+      delivery !== "disposed"
+    ) {
+      cohortRunIds.add(task.runId);
+    }
+  }
+
+  return cohortRunIds;
+}
+
+function* bufferedQueueMessages(
+  projectionStore: StopCommandDeps["projectionStore"],
+  thread: ExecutionAppThread,
+  runs: ExecutionThreadProjection["runs"],
+) {
+  const queuedRuns = runs.filter((run) => run.status === "queued");
+  const queuedMessages =
+    queuedRuns.length === 0
+      ? []
+      : (yield* projectionStore
+          .getThreadRecords(thread.id, ["messages"], {
+            messageIds: queuedRuns.map((run) => run.userMessageId),
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) => new OrchestratorProjectionError({ threadId: thread.id, cause }),
+            ),
+          )).messages;
+  return new Set(
+    queuedMessages.filter(isBufferedProviderNotification).map((message) => message.id),
+  );
+}
+
+function makeThreadHold(
+  {
+    projectionStore,
+    idAllocator,
+    awaitsRestartContinuation,
+    dispatchQueuedRunCancel,
+    disposeDelegatedCompletionCohort,
+    closePendingLinkRequests,
+  }: StopCommandDeps,
+  markStoppedRun: ReturnType<typeof makeRunMarkers>["markStoppedRun"],
+) {
+  return Effect.fn("Orchestrator.holdStoppedThread")(function* (input: {
     readonly command: Extract<
       ExecutionServerCommand,
       { readonly type: "run.interrupt" | "thread.stop" }
@@ -197,7 +246,7 @@ export function makeStopCommands({
     readonly now: DateTime.Utc;
   }) {
     const emitEvent = emitCommandEvent(idAllocator, input.events, input.command);
-    const { runs, subagents } = input.projection;
+    const { runs } = input.projection;
     let { thread } = input.projection;
     let recovery = thread.limitRecovery;
     const latest = latestExecutedRun(runs);
@@ -240,22 +289,8 @@ export function makeStopCommands({
         payload: thread,
       });
     }
-    const queuedRuns = runs.filter((run) => run.status === "queued");
-    const queuedMessages =
-      queuedRuns.length === 0
-        ? []
-        : (yield* projectionStore
-            .getThreadRecords(thread.id, ["messages"], {
-              messageIds: queuedRuns.map((run) => run.userMessageId),
-            })
-            .pipe(
-              Effect.mapError(
-                (cause) => new OrchestratorProjectionError({ threadId: thread.id, cause }),
-              ),
-            )).messages;
-    const bufferedMessageIds = new Set(
-      queuedMessages.filter(isBufferedProviderNotification).map((message) => message.id),
-    );
+
+    const bufferedMessageIds = yield* bufferedQueueMessages(projectionStore, thread, runs);
     for (const run of runs) {
       // Stop also suppresses a pending continuation.
       if (
@@ -278,22 +313,8 @@ export function makeStopCommands({
         );
       }
     }
-    const cohortRunIds = new Set<RunId>();
-    for (const run of runs) {
-      if (run.delegatedCompletion?.delivery != null) cohortRunIds.add(run.id);
-    }
-    for (const task of subagents) {
-      const delivery = task.completionDelivery?.state;
-      if (
-        task.origin === "app_owned" &&
-        task.runId !== null &&
-        delivery !== "acknowledged" &&
-        delivery !== "delivered" &&
-        delivery !== "disposed"
-      ) {
-        cohortRunIds.add(task.runId);
-      }
-    }
+
+    const cohortRunIds = stoppedCohortIds(input.projection);
     // Each disposal reads the events the ones before it wrote.
     for (const parentRunId of cohortRunIds) {
       yield* disposeDelegatedCompletionCohort({
@@ -311,17 +332,14 @@ export function makeStopCommands({
     }
     yield* closePendingLinkRequests({ ...input, threadId: thread.id });
   });
+}
 
-  const { dispatchRunInterrupt, dispatchRunTermination, dispatchSubagentStop } =
-    makeRunInterruptCommands({
-      idAllocator,
-      projectionStore,
-      providerSessions,
-      commandPolicy,
-      background,
-    });
-
-  const cancelIdleOrphans = Effect.fn("Orchestrator.cancelIdleOrphans")(
+function makeIdleOrphanCancellation({
+  projectionStore,
+  idAllocator,
+  awaitsRestartContinuation,
+}: StopCommandDeps) {
+  return Effect.fn("Orchestrator.cancelIdleOrphans")(
     function* (input: {
       readonly command: Extract<
         ExecutionServerCommand,
@@ -414,55 +432,17 @@ export function makeStopCommands({
         ),
       ),
   );
+}
 
-  const stopRunForQueuedCommand = Effect.fn("Orchestrator.stopRunForQueuedCommand")(function* ({
-    command,
-    events,
-    effects,
-    targetRunId,
-    reason,
-  }: {
-    readonly command: Extract<ExecutionCommand, { readonly type: "message.dispatch" }>;
-    readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
-    readonly effects: Ref.Ref<Array<PendingExecutionEffect>>;
-    readonly targetRunId: RunId | undefined;
-    readonly reason: string;
-  }) {
-    if (targetRunId === undefined) return undefined;
-    const interruptEvents = yield* Ref.make<Array<ExecutionDomainEvent>>([]);
-    const interruptEffects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
-    const interrupted = yield* Effect.exit(
-      dispatchRunTermination(
-        {
-          type: "run.interrupt",
-          commandId: command.commandId,
-          threadId: command.threadId,
-          runId: targetRunId,
-          reason,
-        },
-        interruptEvents,
-        interruptEffects,
-      ),
-    );
-    // A failed interrupt may have written part of its events, so they are kept apart.
-    // The queued command then waits for the turn to end.
-    if (Exit.isFailure(interrupted)) {
-      yield* Effect.logWarning("queued command could not stop the running turn", {
-        threadId: command.threadId,
-        runId: targetRunId,
-        cause: interrupted.cause,
-      });
-      return undefined;
-    }
-    const written = yield* Ref.get(interruptEvents);
-    const enqueued = yield* Ref.get(interruptEffects);
-    yield* Ref.update(events, (existing) => [...existing, ...written]);
-    yield* Ref.update(effects, (existing) => [...existing, ...enqueued]);
-    // Like Stop: a run stopped before its provider started also abandons that start.
-    return interrupted.value;
-  });
-
-  const dispatchThreadStop = Effect.fn("Orchestrator.dispatchThreadStop")(function* (
+type RunInterruptCommands = ReturnType<typeof makeRunInterruptCommands>;
+function makeThreadStop(
+  { projectionStore, idAllocator, providerSessions }: StopCommandDeps,
+  dispatchRunInterrupt: RunInterruptCommands["dispatchRunInterrupt"],
+  markStoppedRun: ReturnType<typeof makeRunMarkers>["markStoppedRun"],
+  holdStoppedThread: ReturnType<typeof makeThreadHold>,
+  cancelIdleOrphans: ReturnType<typeof makeIdleOrphanCancellation>,
+) {
+  return Effect.fn("Orchestrator.dispatchThreadStop")(function* (
     command: Extract<ExecutionServerCommand, { readonly type: "thread.stop" }>,
     events: Ref.Ref<Array<ExecutionDomainEvent>>,
     effects: Ref.Ref<Array<PendingExecutionEffect>>,
@@ -565,7 +545,79 @@ export function makeStopCommands({
     yield* stopDelegatedTasks;
     return undefined;
   });
+}
 
+export function makeStopCommands(deps: StopCommandDeps) {
+  const { idAllocator, projectionStore, providerSessions, commandPolicy } = deps;
+  const background = makeBackgroundSettle({ idAllocator, projectionStore, providerSessions });
+  const { dispatchInterruptUnresponsive, dispatchBackgroundWorkSettle } = background;
+
+  const { markStoppedRun, stopReachedRun } = makeRunMarkers(deps);
+  const holdStoppedThread = makeThreadHold(deps, markStoppedRun);
+  const { dispatchRunInterrupt, dispatchRunTermination, dispatchSubagentStop } =
+    makeRunInterruptCommands({
+      idAllocator,
+      projectionStore,
+      providerSessions,
+      commandPolicy,
+      background,
+    });
+
+  const cancelIdleOrphans = makeIdleOrphanCancellation(deps);
+  const stopRunForQueuedCommand = Effect.fn("Orchestrator.stopRunForQueuedCommand")(function* ({
+    command,
+    events,
+    effects,
+    targetRunId,
+    reason,
+  }: {
+    readonly command: Extract<ExecutionCommand, { readonly type: "message.dispatch" }>;
+    readonly events: Ref.Ref<Array<ExecutionDomainEvent>>;
+    readonly effects: Ref.Ref<Array<PendingExecutionEffect>>;
+    readonly targetRunId: RunId | undefined;
+    readonly reason: string;
+  }) {
+    if (targetRunId === undefined) return undefined;
+    const interruptEvents = yield* Ref.make<Array<ExecutionDomainEvent>>([]);
+    const interruptEffects = yield* Ref.make<Array<PendingExecutionEffect>>([]);
+    const interrupted = yield* Effect.exit(
+      dispatchRunTermination(
+        {
+          type: "run.interrupt",
+          commandId: command.commandId,
+          threadId: command.threadId,
+          runId: targetRunId,
+          reason,
+        },
+        interruptEvents,
+        interruptEffects,
+      ),
+    );
+    // A failed interrupt may have written part of its events, so they are kept apart.
+    // The queued command then waits for the turn to end.
+    if (Exit.isFailure(interrupted)) {
+      yield* Effect.logWarning("queued command could not stop the running turn", {
+        threadId: command.threadId,
+        runId: targetRunId,
+        cause: interrupted.cause,
+      });
+      return undefined;
+    }
+    const written = yield* Ref.get(interruptEvents);
+    const enqueued = yield* Ref.get(interruptEffects);
+    yield* Ref.update(events, (existing) => [...existing, ...written]);
+    yield* Ref.update(effects, (existing) => [...existing, ...enqueued]);
+    // Like Stop: a run stopped before its provider started also abandons that start.
+    return interrupted.value;
+  });
+
+  const dispatchThreadStop = makeThreadStop(
+    deps,
+    dispatchRunInterrupt,
+    markStoppedRun,
+    holdStoppedThread,
+    cancelIdleOrphans,
+  );
   return {
     stopReachedRun,
     stopRunForQueuedCommand,

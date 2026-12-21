@@ -15,26 +15,10 @@ import {
 import type { captureRuntimeRecoveryDependencies } from "./runtimeRecoveryDependencies.ts";
 import type { prepareRecoveryProjection } from "./runtimeRecoveryProjection.ts";
 import type { reconcileRecoveryQueue } from "./runtimeRecoveryQueue.ts";
-
-export const recordRecoveryTerminalEvents = Effect.fnUntraced(function* ({
-  ids,
-  now,
-  projection,
-  runs,
-  messageNodeIds,
-  expiredRequestIds,
-  requestUpdates,
-  delegatedTaskNodeIds,
-  detail,
-  allocateEventId,
-  events,
-  cancelledBackgroundWork,
-  recordCancelledBackgroundWork,
-  recordCancelledBackgroundItem,
-  unsentResumeRunIds,
-  unsentResumePromptIds,
-  trigger,
-}: Pick<Effect.Success<ReturnType<typeof captureRuntimeRecoveryDependencies>>, "ids"> &
+type TerminalContext = Pick<
+  Effect.Success<ReturnType<typeof captureRuntimeRecoveryDependencies>>,
+  "ids"
+> &
   Pick<
     Effect.Success<ReturnType<typeof prepareRecoveryProjection>>,
     | "now"
@@ -54,7 +38,20 @@ export const recordRecoveryTerminalEvents = Effect.fnUntraced(function* ({
   Pick<
     Effect.Success<ReturnType<typeof reconcileRecoveryQueue>>,
     "unsentResumeRunIds" | "unsentResumePromptIds"
-  > & { readonly trigger: "startup" | "shutdown" }) {
+  > & { readonly trigger: "startup" | "shutdown" };
+type TerminalRun = TerminalContext["runs"][number];
+
+// All event builders share the reconcileProjection span and its ordered event buffer.
+const closeRequests = Effect.fnUntraced(function* ({
+  requestUpdates,
+  projection,
+  events,
+  allocateEventId,
+  now,
+  trigger,
+  runs,
+  expiredRequestIds,
+}: TerminalContext) {
   for (const { request, resumeByMessage } of requestUpdates) {
     const requestNode = projection.nodes.find(({ id }) => id === request.nodeId);
     const requestRunId = requestNode?.runId;
@@ -98,147 +95,185 @@ export const recordRecoveryTerminalEvents = Effect.fnUntraced(function* ({
       payload: cancelledItem(item, now),
     });
   }
-  for (const run of runs) {
+});
+
+const cancelRunExecution = Effect.fnUntraced(function* (
+  {
+    events,
+    allocateEventId,
+    projection,
+    now,
+    messageNodeIds,
+    delegatedTaskNodeIds,
+  }: TerminalContext,
+  run: TerminalRun,
+) {
+  events.push({
+    id: yield* allocateEventId(),
+    type: "run.updated",
+    threadId: projection.thread.id,
+    runId: run.id,
+    providerInstanceId: run.providerInstanceId,
+    occurredAt: now,
+    payload: { ...run, status: "cancelled", queuePosition: null, completedAt: now },
+  });
+  for (const attempt of projection.attempts.filter(
+    (candidate) =>
+      candidate.runId === run.id &&
+      (candidate.status === "pending" || candidate.status === "running"),
+  )) {
     events.push({
       id: yield* allocateEventId(),
-      type: "run.updated",
+      type: "run-attempt.updated",
       threadId: projection.thread.id,
       runId: run.id,
+      nodeId: attempt.rootNodeId,
       providerInstanceId: run.providerInstanceId,
       occurredAt: now,
-      payload: { ...run, status: "cancelled", queuePosition: null, completedAt: now },
+      payload: { ...attempt, status: "cancelled", completedAt: now },
     });
-    for (const attempt of projection.attempts.filter(
-      (candidate) =>
-        candidate.runId === run.id &&
-        (candidate.status === "pending" || candidate.status === "running"),
-    )) {
-      events.push({
-        id: yield* allocateEventId(),
-        type: "run-attempt.updated",
-        threadId: projection.thread.id,
-        runId: run.id,
-        nodeId: attempt.rootNodeId,
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-        payload: { ...attempt, status: "cancelled", completedAt: now },
-      });
-    }
-    for (const node of projection.nodes.filter(
-      (candidate) =>
-        candidate.runId === run.id &&
-        !messageNodeIds.has(candidate.id) &&
-        !delegatedTaskNodeIds.has(candidate.id) &&
-        (candidate.status === "pending" ||
-          candidate.status === "running" ||
-          candidate.status === "waiting"),
-    )) {
-      events.push({
-        id: yield* allocateEventId(),
-        type: "node.updated",
-        threadId: projection.thread.id,
-        runId: run.id,
-        nodeId: node.id,
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-        payload: { ...node, status: "cancelled", completedAt: now },
-      });
-    }
-    for (const providerTurn of projection.providerTurns.filter(
-      (candidate) =>
-        candidate.runAttemptId !== null &&
-        projection.attempts.some(
-          (attempt) => attempt.id === candidate.runAttemptId && attempt.runId === run.id,
-        ) &&
-        (candidate.status === "pending" || candidate.status === "running"),
-    )) {
-      events.push({
-        id: yield* allocateEventId(),
-        type: "provider-turn.updated",
-        threadId: projection.thread.id,
-        runId: run.id,
-        nodeId: providerTurn.nodeId,
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-        payload: { ...providerTurn, status: "cancelled", completedAt: now },
-      });
-    }
-    for (const message of projection.messages.filter(
-      (candidate) => candidate.runId === run.id && candidate.streaming,
-    )) {
-      events.push({
-        id: yield* allocateEventId(),
-        type: "message.updated",
-        threadId: projection.thread.id,
-        runId: run.id,
-        ...(message.nodeId === null ? {} : { nodeId: message.nodeId }),
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-        payload: { ...message, streaming: false, updatedAt: now },
-      });
-    }
-    for (const item of projection.turnItems.filter(
-      (candidate) =>
-        candidate.runId === run.id &&
-        !unsentResumePromptIds.has(candidate.id) &&
-        (candidate.nodeId === null || !messageNodeIds.has(candidate.nodeId)) &&
-        candidate.type !== "subagent" &&
-        // A link card waits on the user, not the run, and answers by message.
-        candidate.type !== "link_request" &&
-        // The orchestrator queues a steer the provider never reported reading.
-        !(
-          candidate.type === "user_message" &&
-          candidate.status === "pending" &&
-          (candidate.inputIntent === "steer" ||
-            candidate.inputIntent === "promoted_queued_to_steer")
-        ) &&
-        (candidate.status === "pending" ||
-          candidate.status === "running" ||
-          candidate.status === "waiting"),
-    )) {
-      if (run.status === "waiting") recordCancelledBackgroundItem(item);
-      events.push({
-        id: yield* allocateEventId(),
-        type: "turn-item.updated",
-        threadId: projection.thread.id,
-        runId: run.id,
-        ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-        payload: cancelledItem(item, now),
-      });
-    }
-    // Queued runs and unsent resumes leave no visible turn behind, so there is nothing to explain.
-    if (run.status === "queued" || unsentResumeRunIds.includes(run.id)) continue;
+  }
+  for (const node of projection.nodes.filter(
+    (candidate) =>
+      candidate.runId === run.id &&
+      !messageNodeIds.has(candidate.id) &&
+      !delegatedTaskNodeIds.has(candidate.id) &&
+      (candidate.status === "pending" ||
+        candidate.status === "running" ||
+        candidate.status === "waiting"),
+  )) {
+    events.push({
+      id: yield* allocateEventId(),
+      type: "node.updated",
+      threadId: projection.thread.id,
+      runId: run.id,
+      nodeId: node.id,
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: now,
+      payload: { ...node, status: "cancelled", completedAt: now },
+    });
+  }
+  for (const providerTurn of projection.providerTurns.filter(
+    (candidate) =>
+      candidate.runAttemptId !== null &&
+      projection.attempts.some(
+        (attempt) => attempt.id === candidate.runAttemptId && attempt.runId === run.id,
+      ) &&
+      (candidate.status === "pending" || candidate.status === "running"),
+  )) {
+    events.push({
+      id: yield* allocateEventId(),
+      type: "provider-turn.updated",
+      threadId: projection.thread.id,
+      runId: run.id,
+      nodeId: providerTurn.nodeId,
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: now,
+      payload: { ...providerTurn, status: "cancelled", completedAt: now },
+    });
+  }
+});
+
+const closeRunTranscript = Effect.fnUntraced(function* (
+  {
+    projection,
+    events,
+    allocateEventId,
+    now,
+    unsentResumePromptIds,
+    messageNodeIds,
+    recordCancelledBackgroundItem,
+    unsentResumeRunIds,
+    ids,
+    trigger,
+    detail,
+  }: TerminalContext,
+  run: TerminalRun,
+) {
+  for (const message of projection.messages.filter(
+    (candidate) => candidate.runId === run.id && candidate.streaming,
+  )) {
+    events.push({
+      id: yield* allocateEventId(),
+      type: "message.updated",
+      threadId: projection.thread.id,
+      runId: run.id,
+      ...(message.nodeId === null ? {} : { nodeId: message.nodeId }),
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: now,
+      payload: { ...message, streaming: false, updatedAt: now },
+    });
+  }
+  for (const item of projection.turnItems.filter(
+    (candidate) =>
+      candidate.runId === run.id &&
+      !unsentResumePromptIds.has(candidate.id) &&
+      (candidate.nodeId === null || !messageNodeIds.has(candidate.nodeId)) &&
+      candidate.type !== "subagent" &&
+      // A link card waits on the user, not the run, and answers by message.
+      candidate.type !== "link_request" &&
+      // The orchestrator queues a steer the provider never reported reading.
+      !(
+        candidate.type === "user_message" &&
+        candidate.status === "pending" &&
+        (candidate.inputIntent === "steer" || candidate.inputIntent === "promoted_queued_to_steer")
+      ) &&
+      (candidate.status === "pending" ||
+        candidate.status === "running" ||
+        candidate.status === "waiting"),
+  )) {
+    if (run.status === "waiting") recordCancelledBackgroundItem(item);
     events.push({
       id: yield* allocateEventId(),
       type: "turn-item.updated",
       threadId: projection.thread.id,
       runId: run.id,
-      ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+      ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
       providerInstanceId: run.providerInstanceId,
       occurredAt: now,
-      payload: {
-        id: ids.derive.runSignalTurnItem({ runId: run.id, signal: "server-recovery" }),
-        threadId: projection.thread.id,
-        runId: run.id,
-        nodeId: run.rootNodeId,
-        providerThreadId: run.providerThreadId,
-        providerTurnId: null,
-        nativeItemRef: null,
-        parentItemId: null,
-        // EventSink allocates the real position, after the run's existing items.
-        ordinal: 0,
-        status: "completed",
-        title: trigger === "startup" ? "Server restarted" : "Server shut down",
-        startedAt: now,
-        completedAt: now,
-        updatedAt: now,
-        type: "system_notice",
-        message: detail,
-      },
+      payload: cancelledItem(item, now),
     });
   }
+  // Queued runs and unsent resumes leave no visible turn behind, so there is nothing to explain.
+  if (run.status === "queued" || unsentResumeRunIds.includes(run.id)) return;
+  events.push({
+    id: yield* allocateEventId(),
+    type: "turn-item.updated",
+    threadId: projection.thread.id,
+    runId: run.id,
+    ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+    providerInstanceId: run.providerInstanceId,
+    occurredAt: now,
+    payload: {
+      id: ids.derive.runSignalTurnItem({ runId: run.id, signal: "server-recovery" }),
+      threadId: projection.thread.id,
+      runId: run.id,
+      nodeId: run.rootNodeId,
+      providerThreadId: run.providerThreadId,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      // EventSink allocates the real position, after the run's existing items.
+      ordinal: 0,
+      status: "completed",
+      title: trigger === "startup" ? "Server restarted" : "Server shut down",
+      startedAt: now,
+      completedAt: now,
+      updatedAt: now,
+      type: "system_notice",
+      message: detail,
+    },
+  });
+});
+
+const reconcileBackgroundItems = Effect.fnUntraced(function* ({
+  runs,
+  projection,
+  events,
+  allocateEventId,
+  now,
+  recordCancelledBackgroundItem,
+}: TerminalContext) {
   // Blocking waits die with their turn; let child results wake the parent continuation as async tasks.
   const cutRunIds = new Set(runs.map((run) => run.id));
   for (const task of projection.subagents ?? []) {
@@ -304,6 +339,16 @@ export const recordRecoveryTerminalEvents = Effect.fnUntraced(function* ({
       }
     }
   }
+});
+
+const closeProviderSessions = Effect.fnUntraced(function* ({
+  projection,
+  recordCancelledBackgroundWork,
+  events,
+  allocateEventId,
+  now,
+  cancelledBackgroundWork,
+}: TerminalContext) {
   for (const providerThread of projection.providerThreads ?? []) {
     const needsIdle = providerThread.status === "active";
     const needsRosterClear = providerThreadHasPendingBackgroundTasks(providerThread);
@@ -372,4 +417,14 @@ export const recordRecoveryTerminalEvents = Effect.fnUntraced(function* ({
       },
     });
   }
+});
+
+export const recordRecoveryTerminalEvents = Effect.fnUntraced(function* (context: TerminalContext) {
+  yield* closeRequests(context);
+  for (const run of context.runs) {
+    yield* cancelRunExecution(context, run);
+    yield* closeRunTranscript(context, run);
+  }
+  yield* reconcileBackgroundItems(context);
+  yield* closeProviderSessions(context);
 });

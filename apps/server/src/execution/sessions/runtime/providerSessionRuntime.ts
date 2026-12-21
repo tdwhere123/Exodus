@@ -116,18 +116,7 @@ function managedTurnStart(
     );
 }
 
-export const makeProviderSessionRuntime = ({
-  sessions,
-  nextSubscriberId,
-  resolveThreadIdleClass,
-  subscriberReleaseCleanup,
-  touchActivity,
-  isProviderThreadLoaded,
-  forgetProviderThreadLoaded,
-  markProviderThreadLoaded,
-  markBusy,
-  markIdle,
-}: Pick<
+type RuntimeDeps = Pick<
   Effect.Success<ReturnType<typeof captureProviderSessionState>>,
   "sessions" | "nextSubscriberId" | "resolveThreadIdleClass"
 > &
@@ -140,202 +129,256 @@ export const makeProviderSessionRuntime = ({
     | "markProviderThreadLoaded"
     | "markBusy"
     | "markIdle"
-  >) => {
-  const makeEventSubscription = Effect.fn("ProviderSessionManager.makeEventSubscription")(
-    function* (
-      subscribers: LiveSessionEntry["eventSubscribers"],
-      runtime: ProviderAdapterV2SessionRuntime,
-    ): Effect.fn.Return<RuntimeSessionSubscription> {
-      const queue = yield* Queue.unbounded<
-        RuntimeSessionEvent,
-        ProviderAdapterV2Error | Cause.Done
-      >();
-      const subscriberId = yield* Ref.getAndUpdate(nextSubscriberId, (value) => value + 1);
-      yield* Ref.update(subscribers, (current) => new Map(current).set(subscriberId, queue));
-      const close = Ref.modify(subscribers, (current) => {
-        if (!current.has(subscriberId)) return [false, current] as const;
-        const updated = new Map(current);
-        updated.delete(subscriberId);
-        return [true, updated] as const;
-      }).pipe(
-        Effect.flatMap((removed) =>
-          removed
-            ? Queue.end(queue).pipe(Effect.andThen(Queue.shutdown(queue)), Effect.asVoid)
-            : Effect.void,
-        ),
-        // Detached so the consumer's run failure is not ordered behind release cleanup.
-        Effect.andThen(
-          Effect.suspend(() => {
-            const cleanup = subscriberReleaseCleanup.get(queue);
-            subscriberReleaseCleanup.delete(queue);
-            return cleanup === undefined ? Effect.void : Effect.forkDetach(cleanup);
-          }),
-        ),
-      );
-      const current = (yield* Ref.get(sessions)).get(sessionKey(runtime.providerSessionId));
-      if (current?.runtime !== runtime) {
-        yield* Queue.fail(
-          queue,
-          new ProviderAdapterProtocolError({
-            driver: runtime.driver,
-            detail: "The runtime has been released.",
-          }),
-        );
-      }
-      const events = Stream.fromQueue(queue).pipe(Stream.ensuring(close));
-      return { events, close } satisfies RuntimeSessionSubscription;
-    },
-  );
+  >;
 
-  const decorateRuntime = (
-    runtime: ProviderAdapterV2SessionRuntime,
-    eventSubscribers: LiveSessionEntry["eventSubscribers"],
-    boundThreadId: ThreadId,
-  ): ProviderAdapterV2SessionRuntime => {
-    const providerSessionId = runtime.providerSessionId;
-    const requireBoundThread = (threadId: ThreadId | null | undefined) =>
-      Ref.get(sessions).pipe(
-        Effect.flatMap((current) => {
-          const entry = current.get(sessionKey(providerSessionId));
-          return entry?.runtime === runtime && threadId != null && entry.threadId === threadId
-            ? Effect.succeed(threadId)
-            : Effect.fail(
-                new ProviderAdapterProtocolError({
-                  driver: runtime.driver,
-                  detail:
-                    "The runtime must be live and exclusively bound to the requested app thread",
-                }),
-              );
-        }),
-      );
-    const subscribeEvents = makeEventSubscription(eventSubscribers, runtime);
-    const touchAndRun = <A, E>(effect: Effect.Effect<A, E>, threadId = boundThreadId) =>
-      requireBoundThread(threadId).pipe(
-        Effect.andThen(
-          observeActivity(providerSessionId, touchActivity(providerSessionId, runtime)),
-        ),
-        Effect.andThen(requireBoundThread(threadId)),
-        Effect.andThen(effect),
-      );
-    const recordLoadedThread = (
-      threadId: ThreadId,
-      loaded: ExecutionProviderThread,
-      selection?: Omit<Parameters<typeof providerThreadLoadKey>[0], "providerThread">,
-    ) =>
-      markProviderThreadLoaded({
+type RequireBoundThread = (
+  threadId: ThreadId | null | undefined,
+) => Effect.Effect<ThreadId, ProviderAdapterProtocolError>;
+
+const makeEventSubscription = Effect.fn("ProviderSessionManager.makeEventSubscription")(function* (
+  deps: RuntimeDeps,
+  subscribers: LiveSessionEntry["eventSubscribers"],
+  runtime: ProviderAdapterV2SessionRuntime,
+): Effect.fn.Return<RuntimeSessionSubscription> {
+  const queue = yield* Queue.unbounded<RuntimeSessionEvent, ProviderAdapterV2Error | Cause.Done>();
+  const subscriberId = yield* Ref.getAndUpdate(deps.nextSubscriberId, (value) => value + 1);
+  yield* Ref.update(subscribers, (current) => new Map(current).set(subscriberId, queue));
+  const close = Ref.modify(subscribers, (current) => {
+    if (!current.has(subscriberId)) return [false, current] as const;
+    const updated = new Map(current);
+    updated.delete(subscriberId);
+    return [true, updated] as const;
+  }).pipe(
+    Effect.flatMap((removed) =>
+      removed
+        ? Queue.end(queue).pipe(Effect.andThen(Queue.shutdown(queue)), Effect.asVoid)
+        : Effect.void,
+    ),
+    // Detached so the consumer's run failure is not ordered behind release cleanup.
+    Effect.andThen(
+      Effect.suspend(() => {
+        const cleanup = deps.subscriberReleaseCleanup.get(queue);
+        deps.subscriberReleaseCleanup.delete(queue);
+        return cleanup === undefined ? Effect.void : Effect.forkDetach(cleanup);
+      }),
+    ),
+  );
+  const current = (yield* Ref.get(deps.sessions)).get(sessionKey(runtime.providerSessionId));
+  if (current?.runtime !== runtime) {
+    yield* Queue.fail(
+      queue,
+      new ProviderAdapterProtocolError({
+        driver: runtime.driver,
+        detail: "The runtime has been released.",
+      }),
+    );
+  }
+  const events = Stream.fromQueue(queue).pipe(Stream.ensuring(close));
+  return { events, close } satisfies RuntimeSessionSubscription;
+});
+
+function makeRequireBoundThread(
+  sessions: RuntimeDeps["sessions"],
+  runtime: ProviderAdapterV2SessionRuntime,
+): RequireBoundThread {
+  const providerSessionId = runtime.providerSessionId;
+  return (threadId) =>
+    Ref.get(sessions).pipe(
+      Effect.flatMap((current) => {
+        const entry = current.get(sessionKey(providerSessionId));
+        return entry?.runtime === runtime && threadId != null && entry.threadId === threadId
+          ? Effect.succeed(threadId)
+          : Effect.fail(
+              new ProviderAdapterProtocolError({
+                driver: runtime.driver,
+                detail:
+                  "The runtime must be live and exclusively bound to the requested app thread",
+              }),
+            );
+      }),
+    );
+}
+
+function buildThreadLifecycleMethods(
+  deps: RuntimeDeps,
+  runtime: ProviderAdapterV2SessionRuntime,
+  requireBoundThread: RequireBoundThread,
+): Pick<ProviderAdapterV2SessionRuntime, "ensureThread" | "resumeThread" | "forkThread"> {
+  const providerSessionId = runtime.providerSessionId;
+  const recordLoadedThread = (
+    threadId: ThreadId,
+    loaded: ExecutionProviderThread,
+    selection?: Omit<Parameters<typeof providerThreadLoadKey>[0], "providerThread">,
+  ) =>
+    deps
+      .markProviderThreadLoaded({
         providerSessionId,
         threadId,
         providerThreadKey: providerThreadLoadKey({ ...selection, providerThread: loaded }),
         runtime,
-      }).pipe(Effect.andThen(requireBoundThread(threadId)), Effect.as(loaded));
-    return {
-      ...runtime,
-      // Pi replaces its session snapshot as metadata changes.
-      get providerSession() {
-        return runtime.providerSession;
-      },
-      subscribeEvents,
-      events: Stream.unwrap(
-        subscribeEvents.pipe(Effect.map((subscription) => subscription.events)),
+      })
+      .pipe(Effect.andThen(requireBoundThread(threadId)), Effect.as(loaded));
+
+  return {
+    ensureThread: (input) =>
+      requireBoundThread(input.threadId).pipe(
+        Effect.andThen(runtime.ensureThread(input)),
+        Effect.flatMap((result) => recordLoadedThread(input.threadId, result, input)),
       ),
-      ensureThread: (input) =>
-        requireBoundThread(input.threadId).pipe(
-          Effect.andThen(runtime.ensureThread(input)),
-          Effect.flatMap((result) => recordLoadedThread(input.threadId, result, input)),
-        ),
-      resumeThread: (input) => {
-        const threadId = input.threadId ?? input.providerThread.appThreadId;
-        const providerThreadKey = providerThreadLoadKey(input);
-        return requireBoundThread(threadId).pipe(
-          Effect.flatMap((boundThreadId) =>
-            isProviderThreadLoaded({
+    resumeThread: (input) => {
+      const threadId = input.threadId ?? input.providerThread.appThreadId;
+      const providerThreadKey = providerThreadLoadKey(input);
+      return requireBoundThread(threadId).pipe(
+        Effect.flatMap((boundThreadId) =>
+          deps
+            .isProviderThreadLoaded({
               providerSessionId,
               threadId: boundThreadId,
               providerThreadKey,
               runtime,
-            }).pipe(
+            })
+            .pipe(
               Effect.flatMap((loaded) =>
                 loaded ? Effect.succeed(input.providerThread) : runtime.resumeThread(input),
               ),
               Effect.flatMap((result) => recordLoadedThread(boundThreadId, result, input)),
             ),
-          ),
-        );
-      },
-      forkThread: (input) =>
-        requireBoundThread(input.targetThreadId).pipe(
-          Effect.andThen(runtime.forkThread(input)),
-          Effect.flatMap((result) => recordLoadedThread(input.targetThreadId, result, input)),
         ),
-      startTurn: managedTurnStart(
-        { markBusy, markIdle, forgetProviderThreadLoaded, resolveThreadIdleClass },
-        runtime,
-        requireBoundThread,
+      );
+    },
+    forkThread: (input) =>
+      requireBoundThread(input.targetThreadId).pipe(
+        Effect.andThen(runtime.forkThread(input)),
+        Effect.flatMap((result) => recordLoadedThread(input.targetThreadId, result, input)),
       ),
-      rollbackThread: (input) =>
-        touchAndRun(runtime.rollbackThread(input), input.providerThread.appThreadId ?? undefined),
-      ...(runtime.applyModelSelection === undefined
-        ? {}
-        : {
-            applyModelSelection: (
-              input: Parameters<
-                NonNullable<ProviderAdapterV2SessionRuntime["applyModelSelection"]>
-              >[0],
-            ) =>
-              touchAndRun(
-                runtime.applyModelSelection!(input),
-                input.providerThread.appThreadId ?? undefined,
-              ),
-          }),
-      ...(runtime.compactIdle === undefined
-        ? {}
-        : {
-            compactIdle: (
-              input: Parameters<NonNullable<ProviderAdapterV2SessionRuntime["compactIdle"]>>[0],
-            ) =>
-              touchAndRun(
-                runtime.compactIdle!(input),
-                input.providerThread.appThreadId ?? undefined,
-              ).pipe(
-                Effect.orElseSucceed(() => ({
-                  status: "skipped" as const,
-                  reason: "The Pi session is detached.",
-                })),
-              ),
-          }),
-      steerTurn: (input) =>
-        touchAndRun(
-          runtime.steerTurn(input).pipe(turnMetrics(runtime.driver, "steer")),
-          input.threadId,
-        ),
-      // A provider starved of memory can stop answering, so no caller may wait on it unbounded.
-      interruptTurn: (input) =>
-        touchAndRun(
-          runtime.interruptTurn(input).pipe(
-            Effect.timeoutOrElse({
-              duration: PROVIDER_INTERRUPT_TIMEOUT_MS,
-              orElse: () =>
-                Effect.fail(
-                  new ProviderAdapterInterruptTimeoutError({
-                    driver: runtime.driver,
-                    providerThreadId: input.providerThread.id,
-                    providerTurnId: input.providerTurnId,
-                    timeoutMs: PROVIDER_INTERRUPT_TIMEOUT_MS,
-                  }),
-                ),
-            }),
-            turnMetrics(runtime.driver, "interrupt"),
-          ),
-          input.providerThread.appThreadId ?? undefined,
-        ),
-      respondToRuntimeRequest: (input) =>
-        touchAndRun(
-          runtime
-            .respondToRuntimeRequest(input)
-            .pipe(turnMetrics(runtime.driver, "runtime-request-response")),
-        ),
-    };
   };
+}
 
-  return { decorateRuntime };
-};
+function buildTurnControlMethods(
+  runtime: ProviderAdapterV2SessionRuntime,
+  touchAndRun: <A, E>(
+    effect: Effect.Effect<A, E>,
+    threadId?: ThreadId,
+  ) => Effect.Effect<A, E | ProviderAdapterProtocolError>,
+): Pick<
+  ProviderAdapterV2SessionRuntime,
+  | "rollbackThread"
+  | "applyModelSelection"
+  | "compactIdle"
+  | "steerTurn"
+  | "interruptTurn"
+  | "respondToRuntimeRequest"
+> {
+  return {
+    rollbackThread: (input) =>
+      touchAndRun(runtime.rollbackThread(input), input.providerThread.appThreadId ?? undefined),
+    ...(runtime.applyModelSelection === undefined
+      ? {}
+      : {
+          applyModelSelection: (
+            input: Parameters<
+              NonNullable<ProviderAdapterV2SessionRuntime["applyModelSelection"]>
+            >[0],
+          ) =>
+            touchAndRun(
+              runtime.applyModelSelection!(input),
+              input.providerThread.appThreadId ?? undefined,
+            ),
+        }),
+    ...(runtime.compactIdle === undefined
+      ? {}
+      : {
+          compactIdle: (
+            input: Parameters<NonNullable<ProviderAdapterV2SessionRuntime["compactIdle"]>>[0],
+          ) =>
+            touchAndRun(
+              runtime.compactIdle!(input),
+              input.providerThread.appThreadId ?? undefined,
+            ).pipe(
+              Effect.orElseSucceed(() => ({
+                status: "skipped" as const,
+                reason: "The Pi session is detached.",
+              })),
+            ),
+        }),
+    steerTurn: (input) =>
+      touchAndRun(
+        runtime.steerTurn(input).pipe(turnMetrics(runtime.driver, "steer")),
+        input.threadId,
+      ),
+    // A provider starved of memory can stop answering, so no caller may wait on it unbounded.
+    interruptTurn: (input) =>
+      touchAndRun(
+        runtime.interruptTurn(input).pipe(
+          Effect.timeoutOrElse({
+            duration: PROVIDER_INTERRUPT_TIMEOUT_MS,
+            orElse: () =>
+              Effect.fail(
+                new ProviderAdapterInterruptTimeoutError({
+                  driver: runtime.driver,
+                  providerThreadId: input.providerThread.id,
+                  providerTurnId: input.providerTurnId,
+                  timeoutMs: PROVIDER_INTERRUPT_TIMEOUT_MS,
+                }),
+              ),
+          }),
+          turnMetrics(runtime.driver, "interrupt"),
+        ),
+        input.providerThread.appThreadId ?? undefined,
+      ),
+    respondToRuntimeRequest: (input) =>
+      touchAndRun(
+        runtime
+          .respondToRuntimeRequest(input)
+          .pipe(turnMetrics(runtime.driver, "runtime-request-response")),
+      ),
+  };
+}
+
+function decorateProviderSessionRuntime(
+  deps: RuntimeDeps,
+  runtime: ProviderAdapterV2SessionRuntime,
+  eventSubscribers: LiveSessionEntry["eventSubscribers"],
+  boundThreadId: ThreadId,
+): ProviderAdapterV2SessionRuntime {
+  const providerSessionId = runtime.providerSessionId;
+  const requireBoundThread = makeRequireBoundThread(deps.sessions, runtime);
+  const subscribeEvents = makeEventSubscription(deps, eventSubscribers, runtime);
+  const touchAndRun = <A, E>(effect: Effect.Effect<A, E>, threadId = boundThreadId) =>
+    requireBoundThread(threadId).pipe(
+      Effect.andThen(
+        observeActivity(providerSessionId, deps.touchActivity(providerSessionId, runtime)),
+      ),
+      Effect.andThen(requireBoundThread(threadId)),
+      Effect.andThen(effect),
+    );
+  return {
+    ...runtime,
+    // Pi replaces its session snapshot as metadata changes.
+    get providerSession() {
+      return runtime.providerSession;
+    },
+    subscribeEvents,
+    events: Stream.unwrap(subscribeEvents.pipe(Effect.map((subscription) => subscription.events))),
+    ...buildThreadLifecycleMethods(deps, runtime, requireBoundThread),
+    startTurn: managedTurnStart(
+      {
+        markBusy: deps.markBusy,
+        markIdle: deps.markIdle,
+        forgetProviderThreadLoaded: deps.forgetProviderThreadLoaded,
+        resolveThreadIdleClass: deps.resolveThreadIdleClass,
+      },
+      runtime,
+      requireBoundThread,
+    ),
+    ...buildTurnControlMethods(runtime, touchAndRun),
+  };
+}
+
+export const makeProviderSessionRuntime = (deps: RuntimeDeps) => ({
+  decorateRuntime: (
+    runtime: ProviderAdapterV2SessionRuntime,
+    eventSubscribers: LiveSessionEntry["eventSubscribers"],
+    boundThreadId: ThreadId,
+  ) => decorateProviderSessionRuntime(deps, runtime, eventSubscribers, boundThreadId),
+});

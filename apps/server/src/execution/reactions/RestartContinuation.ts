@@ -235,6 +235,27 @@ export function restartContinuationRun(
   return run;
 }
 
+function exceedsRestartLimit(
+  source: ExecutionRun,
+  runs: readonly ExecutionRun[],
+  processLossCount: number | undefined,
+) {
+  let chainLength = 0;
+  const loopWindowStart =
+    DateTime.toEpochMillis(source.completedAt ?? source.requestedAt) - CONTINUATION_LOOP_WINDOW_MS;
+  for (
+    let run: ExecutionRun | undefined = source;
+    run?.restartContinuationOfRunId !== undefined && chainLength < MAX_CONTINUATION_CHAIN;
+    run = runs.find((candidate) => candidate.id === run?.restartContinuationOfRunId)
+  ) {
+    if (DateTime.toEpochMillis(run.requestedAt) < loopWindowStart) break;
+    chainLength += 1;
+  }
+  return processLossCount === undefined
+    ? chainLength >= MAX_CONTINUATION_CHAIN
+    : processLossCount > MAX_CONTINUATION_CHAIN;
+}
+
 export const continueRestartedRun = Effect.fn("RestartContinuation.continueRestartedRun")(
   function* (input: {
     readonly threadId: ThreadId;
@@ -285,23 +306,7 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       return;
     if (projection.thread.providerInstanceId !== source.providerInstanceId) return;
     // A turn that keeps crashing the server would otherwise restart it forever.
-    let chainLength = 0;
-    const loopWindowStart =
-      DateTime.toEpochMillis(source.completedAt ?? source.requestedAt) -
-      CONTINUATION_LOOP_WINDOW_MS;
-    for (
-      let run: ExecutionRun | undefined = source;
-      run?.restartContinuationOfRunId !== undefined && chainLength < MAX_CONTINUATION_CHAIN;
-      run = projection.runs.find((candidate) => candidate.id === run?.restartContinuationOfRunId)
-    ) {
-      if (DateTime.toEpochMillis(run.requestedAt) < loopWindowStart) break;
-      chainLength += 1;
-    }
-    if (
-      input.processLossCount === undefined
-        ? chainLength >= MAX_CONTINUATION_CHAIN
-        : input.processLossCount > MAX_CONTINUATION_CHAIN
-    ) {
+    if (exceedsRestartLimit(source, projection.runs, input.processLossCount)) {
       yield* Effect.logWarning("Not continuing a run restarted too many times in a row", {
         threadId: input.threadId,
         sourceRunId: input.sourceRunId,
