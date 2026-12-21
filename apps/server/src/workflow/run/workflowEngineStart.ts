@@ -7,9 +7,13 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 import type { WorkflowEngine } from "effect/workflow";
 
-import { AuthorizedObservationWorkflow } from "../../observation/fact-sink/workflowAdmissionPort.ts";
+import {
+  AuthorizedObservationWorkflow,
+  type WORKFLOW_ADMISSION_DENIED,
+} from "../../observation/fact-sink/workflowAdmissionPort.ts";
 import {
   type EngineWorkflow,
   engineTag,
@@ -64,12 +68,12 @@ export interface WorkflowStartDeps {
   readonly checkChildStartInTx: (
     parentRunId: string,
     definition: WorkflowDefinition,
-  ) => Effect.Effect<void, unknown>;
+  ) => Effect.Effect<void, SqlError | WorkflowInputError>;
 }
 
 const checkParentMatch = Effect.fnUntraced(function* (
   name: string,
-  parent: { readonly runId: string; readonly wait: string } | undefined,
+  parent: WorkflowStore.RunParent | undefined,
   earlier: WorkflowStore.RunRow,
 ) {
   if (
@@ -140,8 +144,12 @@ const admitStartTarget = Effect.fnUntraced(function* (
 const reuseExistingRun = Effect.fnUntraced(function* (
   deps: WorkflowStartDeps,
   name: string,
-  parent: { readonly runId: string; readonly wait: string } | undefined,
-  admit: ((runId: string) => Effect.Effect<void, unknown, SqlClient.SqlClient>) | undefined,
+  parent: WorkflowStore.RunParent | undefined,
+  admit:
+    | ((
+        runId: string,
+      ) => Effect.Effect<void, SqlError | typeof WORKFLOW_ADMISSION_DENIED, SqlClient.SqlClient>)
+    | undefined,
   admitting: <A, E>(
     effect: Effect.Effect<A, E, SqlClient.SqlClient>,
   ) => Effect.Effect<A, WorkflowInputError>,

@@ -1,6 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- an independent SQLite writer must run during synchronous VACUUM INTO.
 import * as NodeCrypto from "node:crypto";
-import * as NodeEvents from "node:events";
 import * as NodePath from "node:path";
 import * as NodeWorkerThreads from "node:worker_threads";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -189,7 +188,12 @@ it.effect(
             }),
         ),
         Effect.fn("EncryptedBackup.export")(function* (worker) {
-          yield* Effect.promise(() => NodeEvents.once(worker, "message"));
+          yield* Effect.promise(
+            () =>
+              new Promise<void>((resolve) => {
+                worker.once("message", () => resolve());
+              }),
+          );
           const start = Atomics.load(progress, 0);
           const result = yield* createBackup({
             ...options,

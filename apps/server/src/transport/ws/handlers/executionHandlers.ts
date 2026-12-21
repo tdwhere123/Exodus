@@ -120,8 +120,8 @@ const makeDispatchCommandHandler =
     startup: ServerRuntimeStartup.ServerRuntimeStartup["Service"],
     threadLaunch: ThreadLaunchService.ThreadLaunchService["Service"],
     intakeContext: Context.Context<ThreadCommandDependencies>,
-  ): DispatchCommandHandler =>
-  (command) =>
+  ) =>
+  (command: Parameters<DispatchCommandHandler>[0]) =>
     Effect.annotateCurrentSpan(commandSpanAnnotations(command)).pipe(
       Effect.andThen(
         startup
@@ -169,8 +169,8 @@ const makeLaunchThreadHandler =
     startup: ServerRuntimeStartup.ServerRuntimeStartup["Service"],
     threadLaunch: ThreadLaunchService.ThreadLaunchService["Service"],
     intakeContext: Context.Context<ThreadCommandDependencies>,
-  ): LaunchThreadHandler =>
-  (input) =>
+  ) =>
+  (input: Parameters<LaunchThreadHandler>[0]) =>
     Effect.annotateCurrentSpan({
       "execution.command_id": input.commandId,
       "execution.project_id": input.projectId,
@@ -265,13 +265,15 @@ const loadArchivedShellSnapshot = Effect.fnUntraced(
       threads: threads.archivedThreads,
     } as const;
   },
-  Effect.mapError(
-    (cause) =>
-      new ExecutionGetShellSnapshotError({
-        message: "Failed to load archived thread snapshot",
-        cause,
-      }),
-  ),
+  (effect) =>
+    Effect.mapError(
+      effect,
+      (cause) =>
+        new ExecutionGetShellSnapshotError({
+          message: "Failed to load archived thread snapshot",
+          cause,
+        }),
+    ),
 );
 
 // Rows the shell can omit, read with the same snapshot sequence the shell uses.

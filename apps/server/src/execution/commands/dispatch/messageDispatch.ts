@@ -11,7 +11,7 @@ import type {
   ExecutionRun,
   ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
-import type { RunId } from "@exodus/contracts/protocol/identity";
+import type { NodeId, RunId } from "@exodus/contracts/protocol/identity";
 import { isPlaceholderThreadTitle } from "../../policy/messages/placeholderThreadTitle.ts";
 import { prepareRootRunScope } from "../../../workspace/source-control/git/checkpoint/CheckpointScopes.ts";
 import { DispatchExecutionSnapshot } from "../../binding/executionSnapshots.ts";
@@ -480,7 +480,7 @@ const resolveQueuedCheckpointScope = Effect.fnUntraced(function* (
   projection: ExecutionThreadProjection,
   modelSelection: AdmittedMessage["modelSelection"],
   runId: RunId,
-  rootNodeId: ExecutionRun["rootNodeId"],
+  rootNodeId: NodeId,
   queuedProviderThreadId: ExecutionProviderThread["id"],
   selectedCwd: string | undefined,
   now: DateTime.Utc,

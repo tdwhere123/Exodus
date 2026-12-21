@@ -139,7 +139,7 @@ export const captureProviderSessionState = Effect.fnUntraced(function* ({
     resolveAgentAccessSettings(serverSettings, projectionStore, projectService, threadId);
   const readLinkedEnvironments =
     options.configureMcp === false || Option.isNone(serverSettings)
-      ? Effect.succeed(undefined)
+      ? Effect.undefined
       : serverSettings.value.getSettings.pipe(
           Effect.map((settings) => settings.linkedEnvironmentsEnabled),
           Effect.orElseSucceed(() => null),

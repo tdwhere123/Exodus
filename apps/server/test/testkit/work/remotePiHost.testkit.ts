@@ -9,6 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
+import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -56,26 +57,32 @@ const makeLostAcceptResponse = () => {
   let loseAcceptResponse = false;
   const loseResponse = HttpRouter.middleware(
     (http) =>
-      Effect.gen(function* () {
-        const request = yield* HttpServerRequest.HttpServerRequest;
-        const body =
-          loseAcceptResponse && request.url === "/mcp" && request.method === "POST"
-            ? yield* request.json.pipe(Effect.orElseSucceed(() => null))
-            : null;
-        const acceptedCall = body as { method?: string; params?: { name?: string } } | null;
-        const response = yield* http;
-        if (
-          loseAcceptResponse &&
-          acceptedCall?.method === "tools/call" &&
-          acceptedCall.params?.name === "exodus_remote_worker_accept"
-        ) {
-          loseAcceptResponse = false;
-          if (response.body._tag === "Stream") yield* Stream.runDrain(response.body.stream);
-          // Commit and native dispatch already happened. Lose only their transport acknowledgement.
-          return HttpServerResponse.empty({ status: 503 });
-        }
-        return response;
-      }),
+      Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
+        (loseAcceptResponse && request.url === "/mcp" && request.method === "POST"
+          ? request.json.pipe(Effect.orElseSucceed(() => null))
+          : Effect.succeed(null)
+        ).pipe(
+          Effect.flatMap((body) => {
+            const acceptedCall = body as { method?: string; params?: { name?: string } } | null;
+            if (
+              !loseAcceptResponse ||
+              acceptedCall?.method !== "tools/call" ||
+              acceptedCall.params?.name !== "exodus_remote_worker_accept"
+            ) {
+              return http;
+            }
+            return HttpEffect.appendPreResponseHandler((_request, response) => {
+              loseAcceptResponse = false;
+              const drain =
+                response.body._tag === "Stream"
+                  ? Stream.runDrain(Stream.catchCause(response.body.stream, () => Stream.empty))
+                  : Effect.void;
+              // Commit and native dispatch already happened. Lose only their transport acknowledgement.
+              return drain.pipe(Effect.as(HttpServerResponse.empty({ status: 503 })));
+            }).pipe(Effect.andThen(http));
+          }),
+        ),
+      ),
     { global: true },
   );
   return {
@@ -177,8 +184,9 @@ export const waitUntil = Effect.fn("RemotePiHost.waitUntil")(function* <A, E, R>
   check: Effect.Effect<A | undefined, E, R>,
 ) {
   return yield* check.pipe(
-    Effect.flatMap((value) =>
-      value !== undefined ? Effect.succeed(value) : Effect.fail("pending" as const),
+    Effect.filterOrFail(
+      (value): value is A => value !== undefined,
+      () => "pending" as const,
     ),
     Effect.retry({
       while: (error) => error === "pending",

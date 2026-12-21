@@ -1,5 +1,6 @@
 import {
   TaskFolderError,
+  type GitCommandError,
   type ProjectTrackedFolder,
   type TaskFolder,
   type TaskFolderRepository,
@@ -43,7 +44,7 @@ import {
 export interface TaskFolderCreationDeps {
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
-  readonly digest: Digest.Digest;
+  readonly digest: Digest.Digest["Service"];
   readonly config: ServerConfig.ServerConfig["Service"];
   readonly settings: ServerSettings.ServerSettingsService["Service"];
   readonly git: GitWorkflowService.GitWorkflowService["Service"];
@@ -53,7 +54,7 @@ export interface TaskFolderCreationDeps {
   readonly fsChecks: TaskFolderFs;
   readonly branchNames: (
     cwds: ReadonlyArray<string>,
-  ) => Effect.Effect<ReadonlyArray<ReadonlyArray<string>>, unknown>;
+  ) => Effect.Effect<ReadonlyArray<ReadonlyArray<string>>, GitCommandError>;
   readonly startsFromOrigin: (
     operation: TaskFolderError["operation"],
     projectId: ProjectId,

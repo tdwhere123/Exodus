@@ -125,9 +125,10 @@ const activeProjectRoot = Effect.fn("InboundPeerWorkerGrants.activeProjectRoot")
 export const readLiveInboundPeerWorkerGrantInTx = Effect.fn("InboundPeerWorkerGrants.readLive")(
   function* (input: InboundPeerWorkerGrantKey, capability: "read" | "dispatch") {
     const key = yield* exactKey(input);
-    const authSessions = yield* AuthSessionRepository;
+    const authSessions = yield* Effect.serviceOption(AuthSessionRepository);
+    if (Option.isNone(authSessions)) return undefined;
     if (
-      !(yield* authSessions.isLiveInboundPeer({
+      !(yield* authSessions.value.isLiveInboundPeer({
         sessionId: key.peerSessionId,
         now: yield* DateTime.now,
       }))

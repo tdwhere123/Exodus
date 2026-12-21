@@ -25,6 +25,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -33,6 +34,8 @@ import * as EventSink from "../../../src/execution/commit/EventSink.ts";
 import { EventSinkTransactionParticipants } from "../../../src/execution/commit/EventSinkParticipants.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
+
+const decodeVetoNumber = Schema.decodeUnknownEffect(Schema.Number);
 
 const layer = EventSink.layer.pipe(
   Layer.provideMerge(Layer.merge(EventStore.layer, ProjectionStore.layer)),
@@ -392,7 +395,9 @@ it.effect(
       onProjectPromoted: (sql, _thread, commandId) =>
         sql`INSERT INTO participant_writes VALUES (${commandId})`.pipe(
           Effect.andThen(
-            commandId === "reject-promotion" ? Effect.fail("veto") : Effect.succeed([]),
+            commandId === "reject-promotion"
+              ? decodeVetoNumber("veto").pipe(Effect.as([]))
+              : Effect.succeed([]),
           ),
         ),
     });

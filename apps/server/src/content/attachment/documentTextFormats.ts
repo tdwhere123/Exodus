@@ -125,12 +125,12 @@ interface RtfState {
   uc: number;
   font: number;
   fontTable: boolean;
-  decoder: TextDecoder;
+  decoder: InstanceType<typeof TextDecoder>;
 }
 
 interface RtfContext {
   state: RtfState;
-  readonly fonts: Map<number, TextDecoder>;
+  readonly fonts: Map<number, InstanceType<typeof TextDecoder>>;
   defaultFont: number;
   fallback: number;
 }
@@ -183,7 +183,7 @@ function stepRtfEscape(
   source: string,
   index: number,
   context: RtfContext,
-): { nextIndex: number; text?: string } {
+): { nextIndex: number; text?: string | undefined } {
   const { state, fonts } = context;
   const hidden = state.skip || state.deleted;
   const decoder = () => fonts.get(state.font) ?? state.decoder;
@@ -243,7 +243,7 @@ export function* rtf(source: string): Generator<string, void> {
       decoder: new TextDecoder("windows-1252"),
     },
     // A font's \fcharset, not the document code page, encodes the bytes written in that font.
-    fonts: new Map<number, TextDecoder>(),
+    fonts: new Map<number, InstanceType<typeof TextDecoder>>(),
     defaultFont: 0,
     fallback: 0,
   };

@@ -91,9 +91,9 @@ interface IssueAssetUrlInput {
 interface PreparedAssetClaims {
   readonly claims: AssetClaims;
   readonly fileName: string;
-  readonly sourcePath?: string;
+  readonly sourcePath?: string | undefined;
   readonly imageDimensions: ImageDimensions | null;
-  readonly fileRevision?: string;
+  readonly fileRevision?: string | undefined;
 }
 
 const normalizeRoot = Effect.fnUntraced(function* (workspaceRoot: string, resource: AssetResource) {
@@ -294,7 +294,7 @@ const prepareAssetClaims = Effect.fnUntraced(function* (
         },
         fileName: attachment.suggestedName,
         imageDimensions: attachment.dimensions,
-      };
+      } satisfies PreparedAssetClaims;
     }
     case "project-favicon":
       return yield* issueProjectFaviconClaims(
@@ -316,13 +316,13 @@ const prepareAssetClaims = Effect.fnUntraced(function* (
         },
         fileName: `${input.resource.themeId}-background`,
         imageDimensions: null,
-      };
+      } satisfies PreparedAssetClaims;
     case "native-app-icon":
       return {
         claims: { version: 1, kind: "native-app-icon", app: input.resource.app, expiresAt },
         fileName: "native-app-icon.png",
         imageDimensions: null,
-      };
+      } satisfies PreparedAssetClaims;
     case SOURCE_CONTROL_MEDIA_ASSET: {
       const media = sourceControlDefinitions.mediaUrl(input.resource.url);
       if (media === null) return yield* new AssetSourceControlMediaUrlValidationError({});
@@ -337,7 +337,7 @@ const prepareAssetClaims = Effect.fnUntraced(function* (
         },
         fileName: media.fileName,
         imageDimensions: null,
-      };
+      } satisfies PreparedAssetClaims;
     }
   }
 });
@@ -568,6 +568,8 @@ const resolveWorkspacePreviewDependencyClaim = Effect.fnUntraced(function* (
   );
 });
 
+const asResolvedAsset = (asset: ResolvedAsset | null): ResolvedAsset | null => asset;
+
 export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   token: string,
   relativePath: string,
@@ -594,7 +596,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
     claims.kind !== "workspace-file-exact" &&
     claims.kind !== "workspace-file"
   ) {
-    return yield* resolveStaticAssetClaim(claims);
+    return asResolvedAsset(yield* resolveStaticAssetClaim(claims));
   }
 
   const decodedPath = decodeRelativePath(relativePath);
@@ -602,7 +604,9 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   const path = yield* Path.Path;
   const isProtected = Boolean(owner);
   if (claims.kind === "media-file-exact") {
-    return yield* resolveMediaFileExactClaim(claims, decodedPath, path, isProtected);
+    return asResolvedAsset(
+      yield* resolveMediaFileExactClaim(claims, decodedPath, path, isProtected),
+    );
   }
   if (claims.kind === "workspace-file-exact") {
     if (decodedPath !== path.basename(claims.relativePath)) return null;
@@ -613,7 +617,9 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
     // Checked again here: a link can be repointed after its URL was issued.
     if (!exactWorkspaceFile || !isWorkspacePreviewEntryPath(exactWorkspaceFile)) return null;
     const asset = yield* openAssetFile(exactWorkspaceFile);
-    return asset && { ...asset, ...(isProtected ? { protected: true } : {}) };
+    return asResolvedAsset(asset && { ...asset, ...(isProtected ? { protected: true } : {}) });
   }
-  return yield* resolveWorkspacePreviewDependencyClaim(claims, decodedPath, path, isProtected);
+  return asResolvedAsset(
+    yield* resolveWorkspacePreviewDependencyClaim(claims, decodedPath, path, isProtected),
+  );
 });

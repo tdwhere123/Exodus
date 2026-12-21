@@ -134,7 +134,7 @@ export const makePrepareRecoveryHandoff = ({
     });
     const createdAt = yield* DateTime.now;
     const history = yield* projectionStore.getTurnStartHistory(threadId);
-    const boundary = contextBoundaryOrdinal({ runs: projection.runs, turnItems: history });
+    const boundary = contextBoundaryOrdinal({ runs: projection.runs });
     const from = Math.max(1, boundary);
     const handoff = yield* contextHandoffService.prepareProviderHandoff({
       threadId: projection.thread.id,

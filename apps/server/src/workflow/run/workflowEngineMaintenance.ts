@@ -26,6 +26,7 @@ import {
 } from "../definition/workflow.ts";
 import { type EngineLink, forStep, type KeyValues } from "../step/stepServices.ts";
 import { WorkflowForge } from "../observation/WorkflowForge.ts";
+import type { WorkflowError } from "./Workflows.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
 
 export const SWEEP_EVERY = Duration.seconds(15);
@@ -226,16 +227,18 @@ export function makePruner(deps: {
   readonly store: WorkflowStore.WorkflowStore["Service"];
 }) {
   return Effect.fn("WorkflowEngine.prune")(function* (at: DateTime.Utc) {
-    if (Option.isNone(deps.messages) || Option.isNone(deps.sharding)) return;
+    const messages = deps.messages;
+    const sharding = deps.sharding;
+    if (Option.isNone(messages) || Option.isNone(sharding)) return;
     const before = DateTime.formatIso(DateTime.subtractDuration(at, PRUNE_AFTER));
     for (const row of yield* deps.store.prunable(before, PRUNE_BATCH)) {
       const entityId = EntityId.make(row.run_id);
-      const shardId = deps.sharding.value.getShardId(entityId, "default");
+      const shardId = sharding.value.getShardId(entityId, "default");
       // Its sleeps are entities of their own under the same id.
       yield* Effect.forEach(
         [`Workflow/${row.engine_tag}`, "Workflow/-/DurableClock"],
         (type) =>
-          deps.messages.value.clearAddress(
+          messages.value.clearAddress(
             EntityAddress.make({ shardId, entityType: EntityType.make(type), entityId }),
           ),
         { discard: true },
@@ -255,13 +258,13 @@ export const makeSweep = Effect.fn("WorkflowEngine.makeSweep")(function* (deps: 
   readonly byTag: ReadonlyMap<string, EngineWorkflow>;
   readonly definitionByTag: ReadonlyMap<string, WorkflowDefinition>;
   readonly link: EngineLink["Service"];
-  readonly cancelling: ReadonlySet<string>;
-  readonly ending: ReadonlySet<string>;
+  readonly cancelling: ReadonlyMap<string, unknown>;
+  readonly ending: ReadonlyMap<string, unknown>;
   readonly withEngine: <A, E>(
     effect: Effect.Effect<A, E, WorkflowEngine.WorkflowEngine>,
   ) => Effect.Effect<A, E>;
   readonly wake: (wait: WorkflowStore.WaitRow, value: typeof Woke.Type) => Effect.Effect<void>;
-  readonly cancel: (runId: string, reason?: string) => Effect.Effect<void, unknown>;
+  readonly cancel: (runId: string, reason?: string) => Effect.Effect<void, WorkflowError>;
   readonly stopSteps: (
     runId: string,
     threads: ReadonlyArray<{
@@ -275,7 +278,10 @@ export const makeSweep = Effect.fn("WorkflowEngine.makeSweep")(function* (deps: 
   readonly fireWatches: Effect.Effect<void>;
   readonly endCancelled: (row: WorkflowStore.RunRow) => Effect.Effect<void>;
   readonly reconcile: (row: WorkflowStore.RunRow) => Effect.Effect<void>;
-  readonly resumeRun: (runId: string, pause?: WorkflowStore.RunRow) => Effect.Effect<void, unknown>;
+  readonly resumeRun: (
+    runId: string,
+    pause?: WorkflowStore.RunRow,
+  ) => Effect.Effect<void, WorkflowError>;
   readonly prune: (at: DateTime.Utc) => Effect.Effect<void>;
 }) {
   const sweepLock = yield* Semaphore.make(1);

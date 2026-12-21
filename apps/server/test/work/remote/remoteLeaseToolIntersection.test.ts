@@ -342,12 +342,14 @@ it.effect("revocation stops running inbound work and re-grant cannot revive its 
 it.effect("revocation fences in-flight native acceptance and stops its late receipt", () =>
   Effect.gen(function* () {
     yield* seed;
+    const sql = yield* SqlClient.SqlClient;
     let nativeStarted = false;
     let stops = 0;
     const executor: RemoteWorkerExecutorShape = {
       accept: (_input, scope) =>
         Effect.gen(function* () {
           const revoked = yield* revoke().pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
             Effect.provideService(
               InboundPeerWorkerRevocation,
               remoteWorkerRevocationHook(executor),
@@ -374,7 +376,6 @@ it.effect("revocation fences in-flight native acceptance and stops its late rece
     );
     assert.equal(accepted._tag, "Failure");
     assert.equal(stops, 2);
-    const sql = yield* SqlClient.SqlClient;
     assert.deepEqual(yield* sql`SELECT * FROM exodus_remote_worker_leases`, []);
     const [grant] = yield* sql<{ status: string }>`SELECT status FROM inbound_peer_worker_grants`;
     assert.equal(grant?.status, "revoked");
@@ -421,6 +422,7 @@ it.effect(
 it.effect("revocation wins over an in-flight terminal status receipt", () =>
   Effect.gen(function* () {
     yield* seed;
+    const sql = yield* SqlClient.SqlClient;
     const calls: Array<{ input: RemoteWorkerAcceptInput; tools: readonly string[] }> = [];
     const executor: RemoteWorkerExecutorShape = {
       ...executorFor(calls),
@@ -428,10 +430,12 @@ it.effect("revocation wins over an in-flight terminal status receipt", () =>
       read: (key) =>
         Effect.gen(function* () {
           yield* revoke().pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
             Effect.provideService(
               InboundPeerWorkerRevocation,
               remoteWorkerRevocationHook(executor),
             ),
+            Effect.orDie,
           );
           return { ...receipt(key), phase: "completed" as const, resultText: "late result" };
         }),
@@ -444,7 +448,6 @@ it.effect("revocation wins over an in-flight terminal status receipt", () =>
       Effect.result,
     );
     assert.equal(late._tag, "Failure");
-    const sql = yield* SqlClient.SqlClient;
     const [stored] = yield* sql<{ phase: string; result_text: string | null }>`
       SELECT phase, result_text FROM exodus_remote_worker_leases
     `;

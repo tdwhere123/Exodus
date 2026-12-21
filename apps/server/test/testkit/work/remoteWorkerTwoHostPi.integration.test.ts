@@ -18,6 +18,7 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
 
@@ -28,6 +29,7 @@ import {
 } from "../../../src/access/project-grants/InboundPeerWorkerGrants.ts";
 import * as PeerLinks from "../../../src/host/connection/peer/PeerLinks.ts";
 import * as PeerMcpClient from "../../../src/host/connection/peer/PeerMcpClient.ts";
+import * as HostResources from "../../../src/host/perception/telemetry/HostResources.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import { McpSessionRegistry } from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import {
@@ -147,15 +149,19 @@ const checkCompletionAndReplay = Effect.fn("RemotePiE2E.completionAndReplay")(fu
   const [snapshot] = yield* sql<{
     json: string;
   }>`SELECT snapshot_json AS json FROM inbound_peer_worker_runs WHERE run_id = ${accepted.runId}`;
-  assert.deepEqual(JSON.parse(snapshot.json).allowedToolIds, ["read"]);
+  assert.isDefined(snapshot);
+  assert.deepEqual(JSON.parse(snapshot!.json).allowedToolIds, ["read"]);
   yield* accept("empty", []);
   const empty = yield* completed("empty");
   assert.equal(empty.phase, "completed");
   const [emptySnapshot] = yield* sql<{
     json: string;
   }>`SELECT snapshot_json AS json FROM inbound_peer_worker_runs WHERE run_id = ${empty.runId}`;
-  assert.deepEqual(JSON.parse(emptySnapshot.json).allowedToolIds, []);
-  assert.deepEqual((pi.endpoint.requests[1].body as { tools?: unknown[] }).tools ?? [], []);
+  assert.isDefined(emptySnapshot);
+  assert.deepEqual(JSON.parse(emptySnapshot!.json).allowedToolIds, []);
+  const secondRequest = pi.endpoint.requests[1];
+  assert.isDefined(secondRequest);
+  assert.deepEqual((secondRequest!.body as { tools?: unknown[] }).tools ?? [], []);
   // Receiver commits the acceptance, then the HTTP middleware loses its acknowledgement.
   pair.host.loseNextAcceptResponse();
   const lost = yield* accept("lost-accept").pipe(Effect.result);
@@ -200,11 +206,14 @@ const checkRevocationAndRegrant = Effect.fn("RemotePiE2E.revocationAndRegrant")(
       pi.launches.every((launch) => processHasExited(launch.pid)) ? true : undefined,
     ),
   );
-  const denied = yield* Effect.promise(() =>
-    fetch(`${probe.config.execution!.barrierEndpoint}/bootstrap`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${probe.config.execution!.barrierToken}` },
-    }),
+  const httpClient = yield* HttpClient.HttpClient;
+  const denied = yield* httpClient.execute(
+    HttpClientRequest.post(`${probe.config.execution!.barrierEndpoint}/bootstrap`).pipe(
+      HttpClientRequest.setHeader(
+        "authorization",
+        `Bearer ${probe.config.execution!.barrierToken}`,
+      ),
+    ),
   );
   assert.equal(denied.status, 403);
   assert.equal(pi.endpoint.requests.length, 4);
@@ -217,22 +226,22 @@ const checkRevocationAndRegrant = Effect.fn("RemotePiE2E.revocationAndRegrant")(
   assert.equal((yield* pair.completed("new-revision")).resultText, "fresh revision complete");
   assert.equal(pi.endpoint.requests.length, 5);
   const [bots] = yield* sql<{ count: number }>`SELECT count(*) AS count FROM exodus_bots`;
-  assert.equal(bots.count, 0);
+  assert.equal(bots?.count, 0);
   const [bindings] = yield* sql<{ count: number }>`
     SELECT count(*) AS count FROM exodus_execution_bindings
   `;
-  assert.equal(bindings.count, 0);
+  assert.equal(bindings?.count, 0);
   const [receiverThreads] = yield* sql<{ count: number }>`
     SELECT count(*) AS count FROM exodus_threads
   `;
-  assert.equal(receiverThreads.count, 0);
+  assert.equal(receiverThreads?.count, 0);
   const [receiverRuns] = yield* sql<{ count: number }>`
     SELECT count(*) AS count FROM exodus_runs
   `;
-  assert.equal(receiverRuns.count, 0);
+  assert.equal(receiverRuns?.count, 0);
   const senderSql = Context.get(pair.sender, SqlClient.SqlClient);
   const [runs] = yield* senderSql<{ count: number }>`SELECT count(*) AS count FROM exodus_runs`;
-  assert.equal(runs.count, 0);
+  assert.equal(runs?.count, 0);
   assert.equal(pair.senderPi.launches.length, 0);
   assert.equal(pair.senderPi.endpoint.requests.length, 0);
 });
@@ -242,18 +251,14 @@ const checkInboundAssemblies = Effect.fn("RemotePiE2E.inboundAssemblies")(functi
   config: McpProviderSessionConfig,
   runId: string,
 ) {
+  const httpClient = yield* HttpClient.HttpClient;
   const permit = config.execution!;
   const caller = (yield* registry.resolveBarrier!(permit.barrierToken))!.thread;
   const send = (assemblyIds: string[]) =>
-    Effect.promise(() =>
-      fetch(permit.barrierEndpoint, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${permit.barrierToken}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ phase: "send", assemblyIds }),
-      }),
+    HttpClientRequest.post(permit.barrierEndpoint).pipe(
+      HttpClientRequest.setHeader("authorization", `Bearer ${permit.barrierToken}`),
+      HttpClientRequest.bodyJsonUnsafe({ phase: "send", assemblyIds }),
+      (req) => httpClient.execute(req),
     );
   const deterministic = `inbound-peer-worker:${runId}`;
   const delivery = yield* permit.armContext!("receiver-owned context", deterministic);
@@ -285,5 +290,14 @@ it.live(
         );
         assert.equal(pair.pi.launches.length, 5);
       }),
-    ).pipe(Effect.provide(piTestServices), Effect.timeout("90 seconds")),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          piTestServices,
+          FetchHttpClient.layer,
+          HostResources.layer.pipe(Layer.provide(piTestServices)),
+        ),
+      ),
+      Effect.timeout("90 seconds"),
+    ),
 );

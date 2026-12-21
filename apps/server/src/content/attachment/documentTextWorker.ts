@@ -406,10 +406,14 @@ function createArchiveReader(files: Map<string, string>, extension: string): Arc
     }
   };
   const relations = (name: string) =>
-    new Map(
-      [...all(read(name), "Relationship")]
-        .filter((rel) => rel.attrs.TargetMode !== "External")
-        .map((rel) => [rel.attrs.Id, rel.attrs.Target]),
+    new Map<string, string>(
+      [...all(read(name), "Relationship")].flatMap((rel) =>
+        rel.attrs.TargetMode !== "External" &&
+        rel.attrs.Id !== undefined &&
+        rel.attrs.Target !== undefined
+          ? [[rel.attrs.Id, rel.attrs.Target] as const]
+          : [],
+      ),
     );
   return { files, notes, skip, read, relations };
 }
@@ -499,9 +503,13 @@ function* readXlsx(reader: ArchiveReader): Generator<TextPart, void> {
     ? "1904"
     : "1900";
   const styles = reader.files.has("xl/styles.xml") ? reader.read("xl/styles.xml") : undefined;
-  const customFormats = new Map(
+  const customFormats = new Map<string, string>(
     styles
-      ? [...all(styles, "numFmt")].map((node) => [node.attrs.numFmtId, node.attrs.formatCode])
+      ? [...all(styles, "numFmt")].flatMap((node) =>
+          node.attrs.numFmtId !== undefined && node.attrs.formatCode !== undefined
+            ? [[node.attrs.numFmtId, node.attrs.formatCode] as const]
+            : [],
+        )
       : [],
   );
   const cellFormats = styles ? all(styles, "cellXfs").next().value : undefined;
@@ -513,7 +521,8 @@ function* readXlsx(reader: ArchiveReader): Generator<TextPart, void> {
   const rels = reader.relations("xl/_rels/workbook.xml.rels");
   for (const sheet of all(workbook, "sheet")) {
     yield `\n## Sheet: ${sheet.attrs.name}\n`;
-    const target = rels.get(sheet.attrs["r:id"] ?? sheet.attrs.id);
+    const relId = sheet.attrs["r:id"] ?? sheet.attrs.id;
+    const target = relId === undefined ? undefined : rels.get(relId);
     if (!target) {
       reader.skip(`sheet relationship ${sheet.attrs.name}`);
       continue;
@@ -558,7 +567,8 @@ function* readPptx(reader: ArchiveReader): Generator<TextPart, void> {
   let index = 0;
   for (const slide of children(slideList).filter((node) => node.name === "sldId")) {
     yield `\n\n## Slide ${++index}\n`;
-    const target = rels.get(slide.attrs["r:id"] ?? slide.attrs.id);
+    const relId = slide.attrs["r:id"] ?? slide.attrs.id;
+    const target = relId === undefined ? undefined : rels.get(relId);
     if (!target) {
       reader.skip(`slide relationship ${index}`);
       continue;

@@ -1,3 +1,4 @@
+import type { GitManagerServiceError } from "@exodus/contracts/workspace";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -42,7 +43,7 @@ export interface VcsHeadWatcherDeps {
   readonly refreshRemoteStatus: (
     cwd: string,
     options?: { readonly refreshUpstream?: boolean },
-  ) => Effect.Effect<unknown, unknown>;
+  ) => Effect.Effect<unknown, GitManagerServiceError>;
 }
 
 const retryCheckedOutRef = <E>(cwd: string, refresh: Effect.Effect<unknown, E>) =>

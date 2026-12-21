@@ -1,4 +1,8 @@
-import { TaskFolderError, type TaskFolder } from "@exodus/contracts/workspace";
+import {
+  TaskFolderError,
+  type GitCommandError,
+  type TaskFolder,
+} from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
@@ -25,7 +29,7 @@ export interface TaskFolderLifecycleDeps {
   readonly fsChecks: TaskFolderFs;
   readonly branchNames: (
     cwds: ReadonlyArray<string>,
-  ) => Effect.Effect<ReadonlyArray<ReadonlyArray<string>>, unknown>;
+  ) => Effect.Effect<ReadonlyArray<ReadonlyArray<string>>, GitCommandError>;
   readonly runLayoutCommand: (
     operation: TaskFolderError["operation"],
     command: string,

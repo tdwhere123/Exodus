@@ -462,4 +462,4 @@ export class SessionStore extends Context.Service<
     readonly markConnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
     readonly markDisconnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
   }
->()("@exodus/server/access/session/store/SessionStore") {}
+>()("@exodus/server/access/session/store/SessionCredentials/SessionStore") {}

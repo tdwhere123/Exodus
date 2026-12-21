@@ -1218,7 +1218,7 @@ describe("AssetAccess", () => {
         const suffix = issued.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
         const [token, requestedPath] = suffix.split("/");
         const asset = yield* resolveAsset(token!, requestedPath!);
-        if (asset?.kind !== "file" || !("file" in asset)) {
+        if (asset?.kind !== "file" || asset.file === undefined) {
           throw new Error("Expected an open workspace preview file");
         }
 

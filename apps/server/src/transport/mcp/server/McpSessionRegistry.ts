@@ -319,23 +319,24 @@ const buildExecutionHandle = (deps: {
   ...deps.execution,
   barrierEndpoint: deps.barrierEndpoint,
   barrierToken: deps.barrierToken,
-  armContext: Effect.fn("McpSessionRegistry.armExecutionContext")(
-    function* (stablePrefix, assemblyId) {
-      const deliveryId = yield* deps.random.uuidV4();
-      const armed = yield* deps.contextStore.setContext(deps.caller, () => ({
-        deliveryId,
-        assemblyId,
-        steerAssemblyIds: new Set(),
-        stablePrefix,
-        active: true,
-        acked: false,
-      }));
-      return armed === undefined ? undefined : deliveryId;
-    },
-  ),
+  armContext: Effect.fn("McpSessionRegistry.armExecutionContext")(function* (
+    stablePrefix: string,
+    assemblyId: string,
+  ) {
+    const deliveryId = yield* deps.random.uuidV4();
+    const armed = yield* deps.contextStore.setContext(deps.caller, () => ({
+      deliveryId,
+      assemblyId,
+      steerAssemblyIds: new Set(),
+      stablePrefix,
+      active: true,
+      acked: false,
+    }));
+    return armed === undefined ? undefined : deliveryId;
+  }),
   finishContext: (deliveryId: string) => deps.contextStore.finishContext(deps.caller, deliveryId),
   registerSteerContext: Effect.fn("McpSessionRegistry.registerSteerContext")(
-    (deliveryId, assemblyId) =>
+    (deliveryId: string, assemblyId: string) =>
       deps.contextStore
         .setContext(deps.caller, (context) =>
           context?.active === true && context.deliveryId === deliveryId

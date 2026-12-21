@@ -112,12 +112,16 @@ const resolveRollbackTargetWith = Effect.fnUntraced(function* (
   projections: ProjectionStoreV2["Service"],
   context: RollbackContext,
   input: RollbackInput,
-): Effect.fn.Return<ProviderAdapterV2RollbackTarget, CheckpointRollbackExecutionError | unknown> {
+) {
   const checkpoint = context.checkpoint!;
   const providerThread = context.providerThread!;
   const targetOrdinal = checkpoint.appRunOrdinal ?? 0;
   if (targetOrdinal === 0) {
-    return { type: "thread_start", checkpointId: checkpoint.id, appRunOrdinal: 0 };
+    return {
+      type: "thread_start" as const,
+      checkpointId: checkpoint.id,
+      appRunOrdinal: 0 as const,
+    };
   }
   const targetAttempt = context.targetAttempt;
   const targetTurn =

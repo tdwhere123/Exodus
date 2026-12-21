@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import type { ProviderAdapterV2Error } from "../../policy/runtime/providerRuntimeErrors.ts";
 import {
   applySessionStatus,
   type RuntimeSessionEvent,
@@ -147,7 +148,7 @@ const handlePumpExit = Effect.fnUntraced(function* (
   deps: EventPumpDeps,
   entry: LiveSessionEntry,
   cursor: EventPumpCursor,
-  exit: Exit.Exit<void, unknown>,
+  exit: Exit.Exit<void, ProviderAdapterV2Error>,
 ) {
   if (deps.shutdownSignal.received) return;
   const { providerSessionId } = entry.runtime;

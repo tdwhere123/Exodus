@@ -110,7 +110,6 @@ const runRemotePiTurn = Effect.fn("RemotePiExecutor.runTurn")(function* (input: 
     interactionMode: "default",
     ephemeral: true,
     projectId: admitted.snapshot.projectId,
-    workspacePolicy: { rootCwd: cwd, cwd, writableRoots: [cwd] },
     toolCeiling: { allowedToolIds: scope.allowedToolIds },
     allowedSkills: [],
     executionIdentity: admitted.execution,

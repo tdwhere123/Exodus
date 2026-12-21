@@ -442,7 +442,9 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       runningAgents += 1;
     }),
     watchAgentCommandStops: registry.watchAgentCommandStops,
-    stopServer: (input) => control.signalUntilStopped(input).pipe(Effect.andThen(pollIfRetained)),
+    stopServer: Effect.fn("PortDiscovery.stopServer")((input: PreviewStopLocalServerInput) =>
+      control.signalUntilStopped(input).pipe(Effect.andThen(pollIfRetained)),
+    ),
   });
 }).pipe(Effect.withSpan("PortDiscovery.make"));
 

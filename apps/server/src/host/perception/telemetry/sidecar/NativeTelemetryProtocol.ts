@@ -107,7 +107,9 @@ export class NativeTelemetryClient extends Context.Service<
       Scope.Scope
     >;
   }
->()("@exodus/server/host/perception/telemetry/NativeTelemetryClient") {}
+>()(
+  "@exodus/server/host/perception/telemetry/sidecar/NativeTelemetryProtocol/NativeTelemetryClient",
+) {}
 
 interface ClientState {
   readonly status: ResourceTelemetrySourceStatus;

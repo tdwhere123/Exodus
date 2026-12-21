@@ -36,7 +36,7 @@ import {
 } from "../step/stepServices.ts";
 import { makeOpenedTriggerSweep, makeTriggerAccounting } from "../observation/triggerAccounting.ts";
 import type { TriggerRunScope } from "../signal/runScope.ts";
-import { WorkflowAgents } from "../step/WorkflowAgents.ts";
+import { WorkflowAgents, type WorkflowAgentError } from "../step/WorkflowAgents.ts";
 import { unavailable, WorkflowForge } from "../observation/WorkflowForge.ts";
 import {
   readFromStore,
@@ -217,7 +217,7 @@ function makeWorkflowSignalTools(deps: {
     readonly threadId: string;
     readonly environment?: string;
     readonly turnId?: string;
-  }) => Effect.Effect<void, unknown>;
+  }) => Effect.Effect<"stopped" | "ended", WorkflowAgentError>;
 }) {
   const { signal, answer } = makeWorkflowSignals(deps.store, deps.wake);
   const signalAll = Effect.fn("WorkflowEngine.signalAll")(function* (
@@ -449,7 +449,7 @@ const assembleEngineWorkers = Effect.fnUntraced(function* (deps: {
     readonly threadId: string;
     readonly environment?: string;
     readonly turnId?: string;
-  }) => Effect.Effect<void, unknown>;
+  }) => Effect.Effect<"stopped" | "ended", WorkflowAgentError>;
   readonly withEngine: <A, E>(
     effect: Effect.Effect<A, E, WorkflowEngine.WorkflowEngine>,
   ) => Effect.Effect<A, E>;

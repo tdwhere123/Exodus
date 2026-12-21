@@ -5,7 +5,8 @@ import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
-import { FetchHttpClient, type HttpClient } from "effect/http";
+import type * as Scope from "effect/Scope";
+import { FetchHttpClient, type HttpClient, type HttpClientError } from "effect/http";
 
 import type * as ProcessRunner from "../../../platform/process/processRunner.ts";
 import {
@@ -47,7 +48,7 @@ export interface PortProbeDeps {
   readonly processRunner: ProcessRunner.ProcessRunner["Service"];
   readonly fileSystem: FileSystem.FileSystem;
   readonly hostPlatform: NodeJS.Platform;
-  readonly httpClient: HttpClient.HttpClient;
+  readonly httpClient: HttpClient.HttpClient.With<HttpClientError.HttpClientError, Scope.Scope>;
   readonly webProbeCacheRef: Ref.Ref<ReadonlyMap<string, WebProbeCacheEntry>>;
   readonly lsofMissingRef: Ref.Ref<boolean>;
   readonly windowsProcessNamesRef: Ref.Ref<
@@ -230,7 +231,7 @@ const scanProcListenersFor = Effect.fn("PortDiscovery.scanProcListeners")(functi
   return [...seen.values()].toSorted((left, right) => left.port - right.port);
 });
 
-const probeWebUrlWith = (httpClient: HttpClient.HttpClient) =>
+const probeWebUrlWith = (httpClient: PortProbeDeps["httpClient"]) =>
   Effect.fn("PortDiscovery.probeWebUrl")((url: string) =>
     httpClient.get(url).pipe(
       Effect.map((response) => {

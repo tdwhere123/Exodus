@@ -55,7 +55,7 @@ export class RunContext extends Context.Service<
     /** The steps running now, which a cancelled run's cleanup waits for. */
     readonly inFlight: InFlight;
   }
->()("@exodus/server/workflow/definition/workflow/RunContext") {}
+>()("@exodus/server/workflow/definition/workflowJournal/RunContext") {}
 
 /** What a workflow body may require: the run it is in, the engine, and somewhere to run agents. */
 export type InRun =

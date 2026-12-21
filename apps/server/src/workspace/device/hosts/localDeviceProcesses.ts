@@ -171,37 +171,40 @@ const waitForDaemonFile = Effect.fnUntraced(function* (deps: ProcessPaths, entry
 
 // Check PID and entry path before reaping; the PID may have been recycled.
 // Shares the LocalDeviceHost startup/shutdown span.
-const reapStaleHub = Effect.fnUntraced(function* (deps: ProcessPaths) {
-  const previous = yield* deps.fs
-    .readFileString(deps.hubStateFile)
-    .pipe(Effect.flatMap(decodeHubStateFile), Effect.option);
-  if (previous._tag === "None") return;
-  if (yield* isProcessAlive(previous.value.pid)) {
-    const commandLine = yield* deps.runner
-      .run({
-        command: "ps",
-        args: ["-o", "command=", "-p", String(previous.value.pid)],
-        timeout: Duration.seconds(5),
-        timeoutBehavior: "timedOutResult",
-      })
-      .pipe(
-        Effect.map((result) => result.stdout),
-        Effect.orElseSucceed(() => ""),
-      );
-    if (commandLine.includes(previous.value.entryPath)) {
-      yield* Effect.logWarning("Stopping a device hub left behind by a previous server", {
-        pid: previous.value.pid,
-        port: previous.value.port,
-      });
-      yield* Effect.sync(() => {
-        try {
-          process.kill(previous.value.pid, "SIGTERM");
-        } catch {}
-      });
+const reapStaleHub = Effect.fnUntraced(
+  function* (deps: ProcessPaths) {
+    const previous = yield* deps.fs
+      .readFileString(deps.hubStateFile)
+      .pipe(Effect.flatMap(decodeHubStateFile), Effect.option);
+    if (previous._tag === "None") return;
+    if (yield* isProcessAlive(previous.value.pid)) {
+      const commandLine = yield* deps.runner
+        .run({
+          command: "ps",
+          args: ["-o", "command=", "-p", String(previous.value.pid)],
+          timeout: Duration.seconds(5),
+          timeoutBehavior: "timedOutResult",
+        })
+        .pipe(
+          Effect.map((result) => result.stdout),
+          Effect.orElseSucceed(() => ""),
+        );
+      if (commandLine.includes(previous.value.entryPath)) {
+        yield* Effect.logWarning("Stopping a device hub left behind by a previous server", {
+          pid: previous.value.pid,
+          port: previous.value.port,
+        });
+        yield* Effect.sync(() => {
+          try {
+            process.kill(previous.value.pid, "SIGTERM");
+          } catch {}
+        });
+      }
     }
-  }
-  yield* deps.fs.remove(deps.hubStateFile, { force: true }).pipe(Effect.ignore);
-}, Effect.ignoreCause);
+    yield* deps.fs.remove(deps.hubStateFile, { force: true }).pipe(Effect.ignore);
+  },
+  (effect) => Effect.ignoreCause(effect),
+);
 
 const recordHub = (deps: ProcessPaths, hub: HubProcess, hubTool: DeviceToolPaths) =>
   encodeHubStateFile({

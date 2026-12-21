@@ -25,6 +25,8 @@ import type {
 
 const decodeSnapshot = Schema.decodeUnknownEffect(ExecutionSnapshot);
 const encodeSnapshot = Schema.encodeEffect(Schema.fromJsonString(ExecutionSnapshot));
+const encodeUnknownJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const decodeUnknownJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
 export const prepareRemotePiWorkspace = Effect.fn("RemotePiExecutor.prepareWorkspace")(function* (
   input: RemoteWorkerAcceptInput,
@@ -134,7 +136,7 @@ export const admitRemotePiRun = Effect.fn("RemotePiExecutor.admit")(function* (
        snapshot_json, receipt_json, created_at, completed_at)
       VALUES (${receipt.runId}, ${receipt.bindingId}, ${receipt.threadId}, ${input.receiptKey},
         ${snapshot.modelSelection.instanceId}, 'starting', ${yield* encodeSnapshot(snapshot)},
-        ${JSON.stringify(receipt)}, ${now}, NULL)`;
+        ${encodeUnknownJson(receipt)}, ${now}, NULL)`;
       return {
         snapshot,
         execution: {
@@ -155,7 +157,7 @@ export const persistRemotePiReceipt = Effect.fn("RemotePiExecutor.persistReceipt
   const sql = yield* SqlClient.SqlClient;
   yield* sql`UPDATE inbound_peer_worker_runs SET status = ${receipt.phase},
     completed_at = ${receipt.phase === "running" ? null : DateTime.formatIso(yield* DateTime.now)},
-    receipt_json = ${JSON.stringify(receipt)}
+    receipt_json = ${encodeUnknownJson(receipt)}
     WHERE run_id = ${receipt.runId} AND receipt_key = ${receiptKey}`;
 });
 
@@ -172,5 +174,8 @@ export const readRemotePiReceipt = Effect.fn("RemotePiExecutor.readDurableReceip
   // A previous process cannot attest that a live native session survived a restart.
   if (["starting", "running", "waiting"].includes(row.status))
     return yield* Effect.fail("unavailable" as const);
-  return JSON.parse(row.receipt_json) as ExecutorReceipt;
+  const parsed = yield* decodeUnknownJson(row.receipt_json).pipe(
+    Effect.mapError(() => "unavailable" as const),
+  );
+  return parsed as ExecutorReceipt;
 });

@@ -1599,7 +1599,7 @@ const claimInput = {
   workspaceStrategy: "project_root" as const,
   projectId,
   prompt: "exact original prompt",
-  allowedToolIds: [],
+  allowedToolIds: [] as ReadonlyArray<ToolId>,
   completionWake: "origin" as const,
 };
 

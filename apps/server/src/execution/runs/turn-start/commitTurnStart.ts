@@ -181,7 +181,7 @@ const buildOptionalCommitTurnStartEvents = Effect.fnUntraced(function* ({
 > & {
   readonly runningProviderThread: ExecutionProviderThread;
   readonly now: DateTime.Utc;
-}): Effect.Effect<Array<ExecutionDomainEvent>> {
+}) {
   const events: Array<ExecutionDomainEvent> = [];
   if (
     nativeForkTransfer !== undefined &&
@@ -246,10 +246,10 @@ const buildCommitTurnStartEvents = Effect.fnUntraced(function* (
     readonly runningRootNode: ExecutionNode;
     readonly now: DateTime.Utc;
   },
-): Effect.Effect<Array<ExecutionDomainEvent>> {
+) {
   const { idAllocator, projection, providerSessionId, session, run, rootNode, now } = params;
   const optionalEvents = yield* buildOptionalCommitTurnStartEvents(params);
-  return [
+  const events: Array<ExecutionDomainEvent> = [
     {
       id: yield* idAllocator.allocate.event({
         threadId: projection.thread.id,
@@ -303,6 +303,7 @@ const buildCommitTurnStartEvents = Effect.fnUntraced(function* (
       payload: params.runningRootNode,
     },
   ];
+  return events;
 });
 
 export const commitTurnStart = Effect.fnUntraced(function* (params: CommitTurnStartParams) {

@@ -417,9 +417,11 @@ const makeCreateAssetUrlHandler = (deps: {
   readonly projectCloneTracker: ProjectCloneTracker.ProjectCloneTracker["Service"];
   readonly threadManagement: ThreadManagementService.ThreadManagementService["Service"];
   readonly projectService: ProjectService.ProjectService["Service"];
-}): ProjectWorkspaceHandlers[typeof WS_METHODS.assetsCreateUrl] =>
+}) =>
   /* Request instrumentation already owns the span; keep this helper in that context. */
-  Effect.fnUntraced(function* (input) {
+  Effect.fnUntraced(function* (
+    input: Parameters<ProjectWorkspaceHandlers[typeof WS_METHODS.assetsCreateUrl]>[0],
+  ) {
     const path = yield* Path.Path;
     if (
       input.resource._tag === "attachment" ||

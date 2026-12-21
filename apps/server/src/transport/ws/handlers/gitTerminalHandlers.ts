@@ -319,7 +319,11 @@ export const makeGitTerminalHandlers = Effect.fn("ws.handlers.gitTerminal")(func
   const repositoryIdentityResolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
   const assertIdle = (operation: string, cwd: string) =>
-    assertCheckoutIdle(operation, cwd, gitWorkflow.repositoryRoot);
+    assertCheckoutIdle(operation, cwd, gitWorkflow.repositoryRoot).pipe(
+      Effect.provideService(ProjectService.ProjectService, projectService),
+      Effect.provideService(WorkspaceThreadCommands, workspaceCommands),
+      Effect.asVoid,
+    );
   const review = yield* ReviewService.ReviewService;
   const vcsProvisioning = yield* VcsProvisioningService.VcsProvisioningService;
   const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;

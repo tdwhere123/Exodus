@@ -20,11 +20,7 @@ export interface AndroidSdkInfo {
 export const emulatorBinaryName = (hostPlatform: NodeJS.Platform) =>
   hostPlatform === "win32" ? "emulator.exe" : "emulator";
 
-export const androidSdk: Effect.Effect<
-  AndroidSdkInfo,
-  never,
-  FileSystem.FileSystem | Path.Path | HostProcess.Environment | HostProcess.Platform
-> = Effect.gen(function* () {
+export const androidSdk = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const environment = yield* HostProcess.Environment;
@@ -74,11 +70,7 @@ export const androidSdk: Effect.Effect<
 
 export const platformReason = Effect.fn("LocalDeviceHost.platformReason")(function* (
   platform: DevicePlatform,
-): Effect.fn.Return<
-  string | null,
-  never,
-  FileSystem.FileSystem | Path.Path | HostProcess.Environment | HostProcess.Platform
-> {
+) {
   const hostPlatform = yield* HostProcess.Platform;
   if (platform === "ios") {
     if (hostPlatform !== "darwin") return "iOS Simulators need macOS with Xcode.";

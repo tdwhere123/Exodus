@@ -17,6 +17,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as PubSub from "effect/PubSub";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
@@ -138,16 +139,16 @@ const forkRuntimeWatchers = Effect.fnUntraced(function* (deps: {
   );
 });
 
-function makeEngineLifecycle(deps: {
+function makeEngineLifecycle<E, R>(deps: {
   readonly outer: Scope.Scope;
-  readonly services: Context.Context<never>;
+  readonly services: Context.Context<R>;
   readonly directory: string;
   readonly sql: SqlClient.SqlClient;
   readonly dormant: Workflows.Workflows["Service"];
   readonly hasActiveRuns: Effect.Effect<boolean>;
   readonly buildLayer: (
     definitions: ReadonlyArray<WorkflowDefinition>,
-  ) => Effect.Effect<Layer.Layer<Workflows.Workflows, unknown, never>>;
+  ) => Effect.Effect<Layer.Layer<Workflows.Workflows, E, R>>;
 }) {
   let ready = Deferred.makeUnsafe<Workflows.Workflows["Service"]>();
   let engineScope: Scope.Closeable | undefined;
@@ -303,7 +304,7 @@ function createReloadController(deps: {
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
   readonly directory: string;
-  readonly entries: Effect.Effect<ReadonlyArray<string>, unknown>;
+  readonly entries: Effect.Effect<ReadonlyArray<string>, PlatformError.PlatformError>;
   readonly lifecycle: ReturnType<typeof makeEngineLifecycle>;
   readonly state: SubscriptionRef.SubscriptionRef<{ revision: number; problem: string | null }>;
   readonly load: (
@@ -444,9 +445,9 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R, R2 = neve
     Effect.all([store.unfinished, store.cancelsCutShort(END_STEP)]),
     ([open, cutShort]) => open.length > 0 || cutShort.length > 0,
   );
-  const lifecycle = makeEngineLifecycle({
+  const lifecycle = makeEngineLifecycle<E, R>({
     outer,
-    services: services as Context.Context<never>,
+    services,
     directory,
     sql,
     dormant: Workflows.dormant(store),
@@ -454,10 +455,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R, R2 = neve
     buildLayer: (definitions) =>
       engine.pipe(
         Effect.provideContext(services),
-        Effect.map(
-          (layerEngine) =>
-            layerEngine(definitions) as Layer.Layer<Workflows.Workflows, unknown, never>,
-        ),
+        Effect.map((layerEngine) => layerEngine(definitions)),
       ),
   });
   const state = yield* SubscriptionRef.make<{ revision: number; problem: string | null }>({

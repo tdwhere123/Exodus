@@ -44,6 +44,8 @@ const nativeTools = new Set(["read", "grep", "find", "ls", "bash", "edit", "writ
 const readTools = new Set(["read", "grep", "find", "ls"]);
 const isInboundPeerWorkerOwner = Schema.is(ExecutionSnapshot.fields.inboundPeerWorker.schema);
 const decodeExecutionSnapshot = Schema.decodeUnknownEffect(ExecutionSnapshot);
+const decodeSnapshotJson = Schema.decodeUnknownEffect(Schema.fromJsonString(ExecutionSnapshot));
+const decodeUnknownJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
 export const readInboundPeerWorkerSnapshotInTx = Effect.fn(
   "InboundPeerWorkerAuthorization.readSnapshot",
@@ -53,11 +55,7 @@ export const readInboundPeerWorkerSnapshotInTx = Effect.fn(
     SELECT snapshot_json AS json FROM inbound_peer_worker_runs WHERE run_id = ${runId}
   `;
   if (!row) return undefined;
-  const raw = yield* Effect.try(() => JSON.parse(row.json) as unknown).pipe(
-    Effect.orElseSucceed(() => undefined),
-  );
-  if (raw === undefined) return undefined;
-  return yield* decodeExecutionSnapshot(raw).pipe(Effect.orElseSucceed(() => undefined));
+  return yield* decodeSnapshotJson(row.json).pipe(Effect.orElseSucceed(() => undefined));
 });
 
 /** Caller owns the transaction. Absence, malformed evidence and lookup failures fail closed. */
@@ -163,13 +161,9 @@ export const readInboundPeerWorkerPermitInTx = Effect.fn(
     ) {
       return null;
     }
-    const raw = yield* Effect.try(() => JSON.parse(inboundRow.json) as unknown).pipe(
+    const snapshot = yield* decodeSnapshotJson(inboundRow.json).pipe(
       Effect.orElseSucceed(() => undefined),
     );
-    const snapshot =
-      raw === undefined
-        ? undefined
-        : yield* decodeExecutionSnapshot(raw).pipe(Effect.orElseSucceed(() => undefined));
     const owner = validateInboundSnapshot(snapshot, credential);
     if (!owner || !(yield* authorizeInboundPeerWorkerInTx(owner, { kind: "send" }))) return null;
     return owner;
@@ -179,10 +173,8 @@ export const readInboundPeerWorkerPermitInTx = Effect.fn(
       WHERE run_id = ${credential.execution.runId}
     `;
   if (!row) return null;
-  const raw = yield* Effect.try(() => JSON.parse(row.json) as Record<string, unknown>).pipe(
-    Effect.orElseSucceed(() => null),
-  );
-  if (!raw) return null;
+  const raw = yield* decodeUnknownJson(row.json).pipe(Effect.orElseSucceed(() => null));
+  if (typeof raw !== "object" || raw === null) return null;
   if (!("inboundPeerWorker" in raw)) return undefined;
   const snapshot = yield* decodeExecutionSnapshot(raw).pipe(Effect.orElseSucceed(() => undefined));
   const owner = validateInboundSnapshot(snapshot, credential);

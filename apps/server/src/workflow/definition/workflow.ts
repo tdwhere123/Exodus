@@ -30,6 +30,7 @@ import {
   type InRun,
   journaled,
   Outcome,
+  RunContext,
   StepFailed,
   text,
   unstorable,
@@ -426,8 +427,8 @@ export type EngineWorkflow = ReturnType<typeof engineWorkflow>;
 // Runs directly inside engine.toLayer so the workflow engine's own span stays outermost.
 const executeWorkflowRun = Effect.fnUntraced(function* (
   definition: WorkflowDefinition,
-  decodePayload: (input: Schema.Json) => Effect.Effect<unknown, unknown>,
-  encodeResult: (value: unknown) => Effect.Effect<unknown, unknown>,
+  decodePayload: (input: Schema.Json) => Effect.Effect<unknown, Schema.SchemaError>,
+  encodeResult: (value: unknown) => Effect.Effect<unknown, Schema.SchemaError>,
   payload: { readonly idempotencyKey: string; readonly input: Schema.Json },
   runId: string,
 ) {

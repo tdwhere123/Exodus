@@ -28,6 +28,7 @@ const Acceptance = Schema.Struct({
   completionWake: Schema.Literals(["origin", "never"]),
 });
 const decodeAcceptance = Schema.decodeUnknownOption(Schema.fromJsonString(Acceptance));
+const encodeAcceptance = Schema.encodeSync(Schema.fromJsonString(Acceptance));
 export const acceptanceOf = (row: ClaimRow) =>
   Option.getOrNull(decodeAcceptance(row.payload_digest));
 
@@ -87,7 +88,7 @@ export const insertRemoteAcceptClaim = Effect.fn("RemoteAcceptClaim.insert")(fun
   const sql = yield* SqlClient.SqlClient;
   const inserted = yield* sql<{ readonly receipt_key: string }>`
     INSERT INTO remote_worker_accept_claims (receipt_key, peer_client_id, bot_id, project_id, project_root, payload_digest)
-    VALUES (${claim.receiptKey}, ${claim.peerClientId}, ${claim.botId}, ${claim.projectId}, ${claim.projectRoot}, ${JSON.stringify(claim.acceptance)})
+    VALUES (${claim.receiptKey}, ${claim.peerClientId}, ${claim.botId}, ${claim.projectId}, ${claim.projectRoot}, ${encodeAcceptance(claim.acceptance)})
     ON CONFLICT (receipt_key) DO NOTHING
     RETURNING receipt_key
   `;
@@ -106,7 +107,7 @@ export const rejectRemoteAcceptClaim = Effect.fn("RemoteAcceptClaim.reject")(fun
       AND peer_client_id = ${claim.peerClientId}
       AND bot_id = ${claim.botId}
       AND project_id = ${claim.projectId}
-      AND payload_digest = ${JSON.stringify(claim.acceptance)}
+      AND payload_digest = ${encodeAcceptance(claim.acceptance)}
       AND rejection IS NULL
       AND NOT EXISTS (
         SELECT 1 FROM exodus_remote_worker_leases WHERE receipt_key = ${claim.receiptKey}

@@ -160,7 +160,7 @@ function prepareHandoffSubmission({
 }
 
 // Runs inside ProviderTurnStartService.startWithHandoffs's span.
-const recordAcceptedInlineDelivery = Effect.fnUntraced(function* ({
+const recordAcceptedInlineDelivery = Effect.fnUntraced(function* <E>({
   inlineDeliveryLock,
   state,
   runId,
@@ -176,9 +176,7 @@ const recordAcceptedInlineDelivery = Effect.fnUntraced(function* ({
   readonly runId: SubmitProviderTurnParams["run"]["id"];
   readonly runningProviderThread: SubmitProviderTurnParams["runningProviderThread"];
   readonly segmentAccepted: ReturnType<typeof protectedSegmentDelivery>["accepted"];
-  readonly deliveryDelivered: Effect.Success<
-    ReturnType<typeof deliverContextHandoffs>
-  >["delivered"];
+  readonly deliveryDelivered: Effect.Effect<void, E>;
   readonly sideChatContext: string;
   readonly sideChatHandoff: SubmitProviderTurnParams["sideChatHandoff"];
   readonly persistHandoff: ReturnType<typeof makePersistHandoff>;

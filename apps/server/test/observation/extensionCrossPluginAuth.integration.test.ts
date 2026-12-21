@@ -350,17 +350,13 @@ it.live(
         service: "document.translate",
         reason: "unavailable",
       });
-      const mismatch = yield* Effect.flip(
-        Effect.tryPromise({
-          try: () => docs.select(extractService, incompatibleId),
-          catch: (error) => error,
+      yield* Effect.promise(() =>
+        expect(docs.select(extractService, incompatibleId)).rejects.toMatchObject({
+          _tag: "DocumentServiceError",
+          service: "document.extract",
+          reason: "incompatible",
         }),
       );
-      expect(mismatch).toMatchObject({
-        _tag: "DocumentServiceError",
-        service: "document.extract",
-        reason: "incompatible",
-      });
     }),
 );
 
