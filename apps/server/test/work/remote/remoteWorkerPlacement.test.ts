@@ -16,6 +16,7 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import { ToolId } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Deferred from "effect/Deferred";
@@ -649,11 +650,10 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
     let acceptFailures = 1;
     let stopConfirmed = false;
     let acceptCalls = 0;
-    let acceptedToolIds: readonly string[] = [];
+    let originalToolIds: readonly ToolId[] = [];
     const executor: RemoteWorkerExecutorShape = {
       accept: (input) =>
         Effect.sync(() => {
-          acceptedToolIds = input.allowedToolIds;
           const receipt = runningReceipt(input.receiptKey);
           receipts.set(input.receiptKey, receipt);
           return receipt;
@@ -683,6 +683,7 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
               acceptCalls += 1;
             }).pipe(
               Effect.flatMap(() => {
+                originalToolIds = input.allowedToolIds;
                 assert.equal(input.prompt, payload.prompt);
                 return runRemote(acceptRemoteWorkerLease(input, t1, peerA)).pipe(
                   Effect.mapError(() => "unreachable" as const),
@@ -766,7 +767,7 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
           workspaceStrategy: "worktree",
           projectId,
           prompt: payload.prompt,
-          allowedToolIds: acceptedToolIds,
+          allowedToolIds: originalToolIds,
           completionWake: "origin",
         },
         t1,
@@ -1880,7 +1881,7 @@ it.effect("fences concurrent accepts across SQLite connections and rejects chang
       assert.equal(calls, 1);
       const changed = yield* receive({
         ...claimInput,
-        allowedToolIds: ["changed-tool"],
+        allowedToolIds: [ToolId.make("tool_search")],
       }).pipe(Effect.provide(secondLayer), Effect.result);
       assert.equal(changed._tag, "Failure");
       if (changed._tag === "Failure") assert.equal(changed.failure, "denied");

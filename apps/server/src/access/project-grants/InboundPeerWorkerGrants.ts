@@ -1,11 +1,12 @@
 import { AuthAccessReadScope, AuthAccessWriteScope } from "@exodus/contracts/access";
-import { ExplicitPiModelSelection } from "@exodus/contracts/execution";
+import { ExplicitPiModelSelection, ToolId } from "@exodus/contracts/execution";
 import { AuthSessionId, PositiveInt, ProjectId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
+import { canonicalizeToolId, resolveToolCeiling } from "@exodus/provider-core/server/toolCeiling";
 
 import {
   isVerifiedHumanOperatePrincipal,
@@ -33,6 +34,8 @@ const GrantProfile = Schema.Struct({
   modelSelection: ExplicitPiModelSelection,
   workspaceStrategy: Schema.Literals(["worktree", "project_root"]),
   access: Schema.Literals(["read-only", "approval-required", "auto-accept-edits"]),
+  // Optional while older local grants are read, with absence treated as an empty ceiling.
+  allowedToolIds: Schema.optionalKey(Schema.Array(ToolId)),
 });
 export type InboundPeerWorkerProfile = typeof GrantProfile.Type;
 
@@ -55,6 +58,17 @@ export type InboundPeerWorkerGrant = typeof StoredGrant.Type;
 const decodeGrant = Schema.decodeUnknownEffect(StoredGrant);
 const decodeKey = Schema.decodeUnknownEffect(GrantKey);
 const decodeRevision = Schema.decodeUnknownEffect(PositiveInt);
+
+const exactToolIds = (ids: ReadonlyArray<string> | undefined): ReadonlyArray<ToolId> | null => {
+  if (ids === undefined) return [];
+  try {
+    const ceiling = resolveToolCeiling({ allowedToolIds: ids });
+    if (ceiling.size !== ids.length || ids.some((id) => canonicalizeToolId(id) !== id)) return null;
+    return ids as ReadonlyArray<ToolId>;
+  } catch {
+    return null;
+  }
+};
 
 const COLUMNS = `
   grant_id AS grantId, peer_session_id AS peerSessionId, delegated_alias AS delegatedAlias,
@@ -143,6 +157,12 @@ export const putInboundPeerWorkerGrant = Effect.fn("InboundPeerWorkerGrants.put"
   const revision =
     input.expectedRevision === null ? null : yield* decodeRevision(input.expectedRevision);
   const profile = yield* encodeProfile(input.profile);
+  if (
+    input.profile.allowedToolIds !== undefined &&
+    exactToolIds(input.profile.allowedToolIds) === null
+  ) {
+    return yield* new InboundPeerWorkerGrantError({ code: "invalid_target" });
+  }
   const sql = yield* SqlClient.SqlClient;
   const authSessions = yield* AuthSessionRepository;
   return yield* sql.withTransaction(

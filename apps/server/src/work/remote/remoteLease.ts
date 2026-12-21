@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { readLiveInboundPeerWorkerGrantInTx } from "../../access/project-grants/InboundPeerWorkerGrants.ts";
+import { canonicalizeToolId, resolveToolCeiling } from "@exodus/provider-core/server/toolCeiling";
 import * as AuthSessions from "../../access/session/store/AuthSessions.ts";
 import { WorkspaceFileSystem } from "../../workspace/files/fs/WorkspaceFileSystem.ts";
 import {
@@ -25,6 +26,24 @@ import {
   rejectRemoteAcceptClaim,
   remoteAcceptDigest,
 } from "./remoteAcceptClaims.ts";
+
+const supportedInboundToolIds = resolveToolCeiling({
+  allowedToolIds: ["read", "write", "edit", "grep", "find", "ls", "bash"],
+});
+
+const exactToolIds = (ids: unknown): ReadonlyArray<string> | null => {
+  if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) return null;
+  try {
+    const values = ids as ReadonlyArray<string>;
+    const ceiling = resolveToolCeiling({ allowedToolIds: values });
+    if (ceiling.size !== values.length || values.some((id) => canonicalizeToolId(id) !== id)) {
+      return null;
+    }
+    return values;
+  } catch {
+    return null;
+  }
+};
 
 export const RemoteLeasePhase = Schema.Literals([
   "running",
@@ -109,6 +128,7 @@ export interface RemoteWorkerExecutionScope {
   readonly peerSessionId: string;
   readonly projectId: string;
   readonly projectRoot: string;
+  readonly allowedToolIds: ReadonlyArray<ToolId>;
   /** Revalidate after preparation, immediately before durable native dispatch. */
   readonly assertCurrent: Effect.Effect<void, "unavailable" | "denied">;
 }
@@ -385,6 +405,8 @@ const prepareAcceptance = Effect.fn("RemoteWorkerLease.prepareAcceptance")(funct
   peer: RemotePeerCaller,
   executor: RemoteWorkerExecutorShape,
 ) {
+  const senderToolIds = exactToolIds(input.allowedToolIds);
+  if (senderToolIds === null) return yield* Effect.fail("denied" as const);
   const grant = yield* readPeerGrant({
     peer,
     delegatedBotId: input.delegatedBotId,
@@ -395,6 +417,12 @@ const prepareAcceptance = Effect.fn("RemoteWorkerLease.prepareAcceptance")(funct
   if (grant === undefined || workspaceRoot === undefined) {
     return yield* Effect.fail("denied" as const);
   }
+  const receiverToolIds = exactToolIds(grant.profile.allowedToolIds ?? []);
+  if (receiverToolIds === null) return yield* Effect.fail("denied" as const);
+  const receiverCeiling = new Set(receiverToolIds);
+  const effectiveAllowedToolIds = senderToolIds.filter(
+    (toolId) => receiverCeiling.has(toolId) && supportedInboundToolIds.has(toolId),
+  ) as unknown as ReadonlyArray<ToolId>;
   const claim = {
     receiptKey: input.receiptKey,
     peerClientId: peer.sessionId,
@@ -427,7 +455,7 @@ const prepareAcceptance = Effect.fn("RemoteWorkerLease.prepareAcceptance")(funct
   if (row !== undefined || !(yield* insertRemoteAcceptClaim(claim))) {
     return yield* Effect.fail("denied" as const);
   }
-  return { kind: "new", claim, grant, workspaceRoot } as const;
+  return { kind: "new", claim, grant, workspaceRoot, effectiveAllowedToolIds } as const;
 });
 
 const insertLeaseReceipt = Effect.fn("RemoteWorkerLease.insertReceipt")(function* (
@@ -506,10 +534,13 @@ export const acceptRemoteWorkerLease = Effect.fn("RemoteWorkerLease.accept")(fun
     peerSessionId: peer.sessionId,
     projectId: scopedInput.projectId,
     projectRoot: preparation.workspaceRoot,
+    allowedToolIds: preparation.effectiveAllowedToolIds,
     assertCurrent,
   };
   const attempted = yield* assertCurrent.pipe(
-    Effect.andThen(() => executor.accept(input, scope)),
+    Effect.andThen(() =>
+      executor.accept({ ...input, allowedToolIds: preparation.effectiveAllowedToolIds }, scope),
+    ),
     Effect.result,
   );
   const settled = yield* sql.withTransaction(
