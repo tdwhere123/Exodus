@@ -158,11 +158,13 @@ S37 表中 1.7.0 为历史升级基线。当前按 `pins.json` 的 Pi 1.10.0 核
 | R6   | **Linux 原生窗口与视觉/交互尾项**（S48–S51）    | 真实 Linux 窗口管理器核对主窗/弹出窗/悬浮窗圆角与系统按钮、窄窗/右栏/毛玻璃/Solar 图标与设置可达性。                                             |
 | R7   | **减码与 `B1–B9` 基准终审**                     | 单候选 SHA 跑齐 9 项基准（代码量、速度、空闲内存），零功能退化且结构守卫 0 errors。[执行内核替换](execution-kernel.md)完成后复测。               |
 
-### R4 生产接线缺口（`f19f1c4eb`）
+### R4 生产接线缺口（候选 `652963c9b`）
 
-发起端 [RemoteDispatchCapability](../../apps/server/src/work/remote/remoteWorkerDriver.ts) 默认拒绝派发，接收端 [RemoteWorkerExecutor](../../apps/server/src/work/remote/remoteLease.ts) 默认返回不可用。只有[双库测试](../../apps/server/test/work/remote/remoteWorkerPlacement.test.ts)注入了执行器。正式应用未实现双机 Pi 派发。
+发起端 [RemoteDispatchCapability](../../apps/server/src/work/remote/remoteWorkerDriver.ts) 仍默认拒绝派发，接收端 [RemoteWorkerExecutor](../../apps/server/src/work/remote/remoteLease.ts) 仍默认返回不可用。正式应用尚未实现双机 Pi 派发。
 
-按 D34，主控 Bot 的身份和人格留在主控端。当前接收端按配对会话、传入的主控 Bot ID 和项目查授权，但授权表的外键指向接收端本地 Bot。两端同名或同 ID 不能证明身份等价。接入前须把已验证的主控主体绑定到目标项目，落实主控冻结工具集与接收端许可的交集。仅凭派发权不能授予本机工具。接入后再用两份独立 Pi 验证撤权中止、断线对账、审批与用量回传。
+接收端租约授权现已改为使用 [InboundPeerWorkerGrants](../../apps/server/src/access/project-grants/InboundPeerWorkerGrants.ts)，以经验证的 peer session、精确 delegated alias 和项目作为授权键。真实 SQLite 回归覆盖错误 alias、项目、session，read-only 能力、撤权、重授权和旧本机 Bot host grant 不再授权。此本地接线不证明 Pi 执行。
+
+剩余边界包括把主控端 admission 时冻结的工具许可与接收端许可求交、将入站授权修订绑定到可恢复的原生执行 receipt、接收端撤权时取消执行，以及审批/问题响应和产物、用量回传。接收端仍没有生产 Pi executor，接受记录与原生执行间的崩溃窗口仍不能恢复。R4 仍须在两台独立 Host（独立库 + 独立 Pi）实测断线幂等对账、撤权中止、审批/产物/用量回传、`completionWake: "never"` 和进程退出，当前保持 `NOT_VERIFIED`。
 
 ### 本地性能采样（产品源码 `f19f1c4eb`）
 
