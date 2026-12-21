@@ -160,20 +160,21 @@ S37 表中 1.7.0 为历史升级基线。当前按 `pins.json` 的 Pi 1.10.0 核
 | R6   | **Linux 原生窗口与视觉/交互尾项**（S48–S51）    | 真实 Linux 窗口管理器核对主窗/弹出窗/悬浮窗圆角与系统按钮、窄窗/右栏/毛玻璃/Solar 图标与设置可达性。                                             |
 | R7   | **减码与 `B1–B9` 基准终审**                     | 单候选 SHA 跑齐 9 项基准（代码量、速度、空闲内存），零功能退化且结构守卫 0 errors。[执行内核替换](execution-kernel.md)完成后复测。               |
 
-### R4 生产接线缺口（候选 `652963c9b`）
+### R4 生产接线缺口（候选 `dff48e760`）
 
 发起端 [RemoteDispatchCapability](../../apps/server/src/work/remote/remoteWorkerDriver.ts) 仍默认拒绝派发，接收端 [RemoteWorkerExecutor](../../apps/server/src/work/remote/remoteLease.ts) 仍默认返回不可用。正式应用尚未实现双机 Pi 派发。
 
-接收端租约授权现已改为使用 [InboundPeerWorkerGrants](../../apps/server/src/access/project-grants/InboundPeerWorkerGrants.ts)，以经验证的 peer session、精确 delegated alias 和项目作为授权键。真实 SQLite 回归覆盖错误 alias、项目、session，read-only 能力、撤权、重授权和旧本机 Bot host grant 不再授权。此本地接线不证明 Pi 执行。
+接收端租约授权现已改为使用 [InboundPeerWorkerGrants](../../apps/server/src/access/project-grants/InboundPeerWorkerGrants.ts)，以经验证的 peer session、精确 delegated alias 和项目作为授权键。主控端在 admission 时冻结 canonical tool IDs，工具许可会经过 pending host-grant approval、WorkAttempt 持久化、accept payload 和 replay identity，缺失时 fail closed。接收端现在把 sender ceiling、receiver grant ceiling 与 supported inbound Worker tools 求交，空集保持为合法结果。真实 SQLite 回归覆盖错误 alias、项目、session、read-only 能力、撤权、重授权、旧本机 Bot host grant 不再授权、工具求交、空集、重放和 43 项 remote Worker placement/replay 行为。此本地接线不证明 Pi 执行。
 
-剩余边界包括把主控端 admission 时冻结的工具许可与接收端许可求交、将入站授权修订绑定到可恢复的原生执行 receipt、接收端撤权时取消执行，以及审批/问题响应和产物、用量回传。接收端仍没有生产 Pi executor，接受记录与原生执行间的崩溃窗口仍不能恢复。R4 仍须在两台独立 Host（独立库 + 独立 Pi）实测断线幂等对账、撤权中止、审批/产物/用量回传、`completionWake: "never"` 和进程退出，当前保持 `NOT_VERIFIED`。
+剩余边界包括将入站授权修订绑定到可恢复的原生执行 receipt、接收端撤权时取消执行，以及审批、问题响应、产物和用量回传。接收端仍没有生产 Pi executor，接受记录与原生执行间的崩溃窗口仍不能恢复。R4 仍须在两台独立 Host（独立库 + 独立 Pi）实测断线幂等对账、撤权中止、审批/产物/用量回传、`completionWake: "never"` 和进程退出，当前保持 `NOT_VERIFIED`。
 
-### 本地性能采样（产品源码 `f19f1c4eb`）
+### 本地性能采样（产品源码 `6e8c9d2b1`）
 
 Linux WSL2 串行运行下表 B1–B9 入口。B1、B8 加 `--source-sha "$(git rev-parse HEAD)"`，B2、B3 各取一轮，B6 使用固定 Pi CLI，B9 使用临时目录里的 Pandoc 和 FFmpeg。以下数据用于定位性能问题，R7 仍未通过。
 
 - B1 两个独立 Host 就绪耗时 1892.90、1312.78 ms。B2 导航和首绘至可输入的 p95 分别为 1159.2、1119.3 ms，首屏传输 2,659,685 字节。
-- B3 的 24 次切换同步耗时 p95 为 263.4 ms，24 个长任务，门户元素 TreeWalker 为 0。B4 在 1000、10000、100000 条消息下快照 p95 为 5.98、6.41、6.66 ms，增量 p95 为 2.47、2.43、2.25 ms，不含网络和 DOM。
+- B3 的 24 次切换同步耗时 p95 为 317.4 ms，24 个长任务，门户元素 TreeWalker 为 0。`EXODUS_BENCH_PROFILE=1 pnpm bench:rich navigation` 的采样开关已加入基准工具，profile 会记录 CDP 调用栈和 React commit durations。当前归因主要落在 LegendList `measureContainersInLayoutEffect`，其次是 keep-alive scroll restore、浮动面板和 ConnectedTabBar 的布局测量。现有证据能够定位工作，却不能证明可安全跳过任何一次测量，因此没有宣称导航 P1 已修复。
+- B4 在 1000、10000、100000 条消息下快照 p95 为 5.98、6.41、6.66 ms，增量 p95 为 2.47、2.43、2.25 ms，不含网络和 DOM。
 - B5 的 48 个完成块无重解析或 HAST 重走。帧间隔 p95 为 33.33 ms，平均 54.54 fps，未达到稳定 60 fps。B6 工具目录 68,119 字节、生成参数 1,307 字节、工具正文 121 字节、节点回显 0 字节。
 - B7 发送、流式和结算各提交 14、0、11 次，自动提交写入各 6、1、1 次。用户消息和助手回复各触发一次 FTS 插入。
 - B8 两个独立进程空闲 60 秒后 RSS 为 306640、307612 KiB，PSS 为 279088、278136 KiB。脚本结果为 `partial`，只测了服务端冷启动，未测桌面端和四会话、双终端关闭后的内存。
