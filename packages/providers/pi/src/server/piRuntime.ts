@@ -4,13 +4,14 @@ import {
   type ExecutionPermitPort,
   type McpEndpointPort,
   type ResourceTrackerPort,
-  type AgentRuntimeAuthController,
-  type AgentRuntimeCatalogSnapshot,
   type AgentRuntimeDriver,
   type AgentRuntimeError,
   type AgentRuntimeEvent,
   type AgentRuntimeOpenSessionInput,
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import { type AgentRuntimeAuthController } from "@exodus/provider-core/server/runtimeAuthController";
+import { type AgentRuntimeCatalogSnapshot } from "@exodus/provider-core/server/runtimeModelContracts";
+
 import type * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import { AgentScope } from "@exodus/shared/AgentScope";
 import * as DateTime from "effect/DateTime";

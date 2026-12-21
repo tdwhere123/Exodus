@@ -461,11 +461,17 @@ const handleMessageStreamEvent = Effect.fn("PiRuntime.handleMessageStreamEvent")
       const delta = recordString(ev, "delta") ?? "";
       block.text += delta;
       turn.contentBlocks.set(index, block);
-      yield* emitEvent(ctx, { ...identity, type: "content.delta", delta, text: block.text });
+      yield* emitEvent(ctx, {
+        ...identity,
+        type: "content.updated",
+        phase: "delta",
+        delta,
+        text: block.text,
+      });
     } else {
       const text = recordString(ev, "content") ?? block.text;
       if (identity.kind === "text") turn.assistantText = text;
-      yield* emitEvent(ctx, { ...identity, type: "content.completed", text });
+      yield* emitEvent(ctx, { ...identity, type: "content.updated", phase: "completed", text });
     }
     return;
   }
@@ -667,7 +673,8 @@ const handleCompactionRecord = Effect.fn("PiRuntime.handleCompaction")(function*
       "manual";
     if (turn) turn.activeCompaction = { reason };
     yield* emitEvent(ctx, {
-      type: "compaction.started",
+      type: "compaction.updated",
+      phase: "started",
       ...(turn ? { turnId: turn.turnId } : {}),
       timestamp: now,
       reason,

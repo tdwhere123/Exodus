@@ -100,25 +100,32 @@ const translateCompactionEvent = Effect.fn("AgentRuntimeBridge.translateCompacti
     driver: ProviderDriverKind,
     turn: BridgeTurnContext,
     thread: ExecutionProviderThread,
-    event: Extract<
-      AgentRuntimeEvent,
-      { readonly type: "compaction.started" | "compaction.completed" }
-    >,
+    event: Extract<AgentRuntimeEvent, { readonly type: "compaction.updated" }>,
     emit: EmitEvent,
     contextUsage?: { readonly usedTokens: number; readonly timestamp: DateTime.Utc },
   ) {
-    const previous = event.type === "compaction.completed" ? turn.compactionItem : undefined;
+    const previous = event.phase === "completed" ? turn.compactionItem : undefined;
     const ordinal = previous?.ordinal ?? turn.nextItemOrdinal++;
     const info: NonNullable<BridgeTurnContext["compactionItem"]> = previous ?? {
       ordinal,
       startedAt: event.timestamp,
     };
     turn.compactionItem = info;
-    if (event.type === "compaction.completed") info.completed = event;
+    if (event.phase === "completed") info.completed = event;
+    const { phase, ...native } = event;
+    const observation =
+      phase === "started"
+        ? { ...native, type: "compaction.started" as const }
+        : {
+            ...native,
+            type: "compaction.completed" as const,
+            aborted: event.aborted,
+            willRetry: event.willRetry,
+          };
     yield* emit({
       startedAt: info.startedAt,
-      ...event,
-      ...(event.type === "compaction.completed" && contextUsage ? { contextUsage } : {}),
+      ...observation,
+      ...(event.phase === "completed" && contextUsage ? { contextUsage } : {}),
       driver,
       threadId: turn.threadId,
       runId: turn.runId,
@@ -241,16 +248,20 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
     if (!turn) return;
     const thread = turn.providerThread;
     switch (event.type) {
-      case "content.delta":
-      case "content.completed": {
+      case "content.updated": {
         // Share first-appearance order with tools without accumulating content in the session.
         let position = turn.contentPositions.get(event.contentIndex);
         if (position === undefined) {
           position = { ordinal: turn.nextItemOrdinal++, startedAt: event.timestamp };
           turn.contentPositions.set(event.contentIndex, position);
         }
+        const { phase, ...native } = event;
+        const observation =
+          phase === "delta"
+            ? { ...native, type: "content.delta" as const, delta: event.delta }
+            : { ...native, type: "content.completed" as const };
         return yield* emit({
-          ...event,
+          ...observation,
           driver,
           threadId: turn.threadId,
           runId: turn.runId,
@@ -280,8 +291,7 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
       case "tool.started":
       case "tool.completed":
         return yield* translateToolEvent(driver, turn, thread, event, emit);
-      case "compaction.started":
-      case "compaction.completed":
+      case "compaction.updated":
         return yield* translateCompactionEvent(driver, turn, thread, event, emit);
       case "steer.updated":
         if (event.messageId)

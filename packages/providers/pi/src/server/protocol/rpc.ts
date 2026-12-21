@@ -248,30 +248,13 @@ const terminatePiProcess = Effect.fn("PiRpc.terminatePiProcess")(function* (
   kill("SIGKILL");
 });
 
-export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSpawnOptions) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const platform = yield* HostProcess.Platform;
-  const scope = yield* Effect.scope;
-
-  const spawnCommand = yield* resolveSpawnCommand(options.command, [...options.args], {
-    env: options.env,
-  }).pipe(Effect.mapError((cause) => new PiRpcError({ operation: "spawn", cause })));
-  const child = yield* spawner
-    .spawn(
-      ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-        ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-        env: options.env,
-        extendEnv: false,
-        shell: spawnCommand.shell,
-        detached: platform !== "win32",
-        // On stdin EOF Pi quits without its SIGTERM handler, so the later SIGTERM kills it mid-cleanup.
-        stdin: { stream: "pipe", endOnDone: false },
-      }),
-    )
-    .pipe(Effect.mapError((cause) => new PiRpcError({ operation: "spawn", cause })));
-
+const preparePiProcessLifecycle = Effect.fn("PiRpc.prepareProcessLifecycle")(function* (
+  child: ChildProcessSpawner.ChildProcessHandle,
+  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
+  platform: NodeJS.Platform,
+  scope: Scope.Scope,
+) {
   let childExited = false;
-  let diagnosingStdoutClose = false;
 
   const killProcessGroup = (signal: NodeJS.Signals): boolean => {
     try {
@@ -324,6 +307,153 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
   // Register teardown immediately after spawn so interrupted setup cannot leak a detached process.
   yield* Scope.addFinalizer(scope, terminateProcess.pipe(Effect.ignore, Effect.uninterruptible));
 
+  return {
+    terminateProcess,
+    markExited: () => {
+      childExited = true;
+    },
+  };
+});
+
+const startPiTransportIo = Effect.fn("PiRpc.startTransportIo")(function* (
+  child: ChildProcessSpawner.ChildProcessHandle,
+  scope: Scope.Scope,
+  routeRecord: (record: PiRpcRecord) => Effect.Effect<void>,
+  failTransport: (error: PiRpcError) => Effect.Effect<void>,
+  outgoing: Queue.Queue<Uint8Array, PiRpcError>,
+  exitDeferred: Deferred.Deferred<number, PiRpcError>,
+  stdoutDrained: Deferred.Deferred<void>,
+  markExited: () => void,
+) {
+  const diagnosis = { closing: false };
+  // Watch exit before reading stdout so immediate crashes populate exitDeferred for diagnosis.
+  yield* child.exitCode.pipe(
+    Effect.matchEffect({
+      onFailure: (cause) =>
+        Deferred.fail(exitDeferred, new PiRpcError({ operation: "exit", cause })).pipe(
+          Effect.as(undefined),
+        ),
+      onSuccess: (code) =>
+        Effect.suspend(() => {
+          markExited();
+          return Deferred.succeed(exitDeferred, Number(code)).pipe(Effect.as(Number(code)));
+        }),
+    }),
+    // A descendant can keep the pipe open after the leader exits. Give buffered records
+    // time to reach the reader, including when the caller uses a TestClock.
+    Effect.flatMap(
+      Effect.fnUntraced(function* (code) {
+        diagnosis.closing = true;
+        const drained = yield* Deferred.await(stdoutDrained).pipe(
+          Effect.timeoutOption(Duration.millis(500)),
+          Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
+        );
+        if (Option.isNone(drained)) {
+          yield* failTransport(
+            new PiRpcError({ operation: "read", detail: describePiStdoutClosure(code) }),
+          );
+        }
+      }),
+    ),
+    Effect.forkIn(scope),
+  );
+
+  yield* drainPiStdout(child.stdout, routeRecord).pipe(
+    Effect.matchCauseEffect({
+      onFailure: (cause) => failTransport(new PiRpcError({ operation: "read", cause })),
+      // The enclosing operation owns the span for this inline handler.
+      onSuccess: Effect.fnUntraced(function* () {
+        // Claim stdout-close diagnosis before waiting so broken stdin cannot replace the exit error.
+        diagnosis.closing = true;
+        yield* Deferred.succeed(stdoutDrained, undefined);
+        const polled = yield* Deferred.poll(exitDeferred);
+        const maybeExitCode = Option.isSome(polled)
+          ? yield* polled.value.pipe(
+              Effect.asSome,
+              Effect.orElseSucceed(() => Option.none<number>()),
+            )
+          : yield* Deferred.await(exitDeferred).pipe(
+              Effect.timeoutOption(Duration.millis(250)),
+              // Stdout-close waits need wall time; TestClock would strand Stop-with-restart without an exit.
+              Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
+              Effect.orElseSucceed(() => Option.none<number>()),
+            );
+        return yield* failTransport(
+          new PiRpcError({
+            operation: "read",
+            detail: describePiStdoutClosure(
+              Option.isSome(maybeExitCode) ? maybeExitCode.value : undefined,
+            ),
+          }),
+        );
+      }),
+    }),
+    Effect.forkIn(scope),
+  );
+
+  yield* child.stderr.pipe(
+    Stream.decodeText(),
+    Stream.runForEach((chunk) =>
+      chunk.trim().length === 0
+        ? Effect.void
+        : // Log stderr length only; unbounded text may contain credentials or prompts.
+          Effect.logDebug("pi stderr", { stderrLength: chunk.length }),
+    ),
+    Effect.ignore,
+    Effect.forkIn(scope),
+  );
+
+  // Start the reader first so stdout-close diagnosis can win over broken-pipe stdin.
+  yield* Stream.fromQueue(outgoing).pipe(
+    Stream.run(child.stdin),
+    Effect.catchCause((cause) =>
+      diagnosis.closing
+        ? Effect.void
+        : failTransport(new PiRpcError({ operation: "write", cause })),
+    ),
+    Effect.forkIn(scope),
+  );
+});
+
+const spawnPiProcess = Effect.fn("PiRpc.spawnProcess")(
+  function* (
+    options: PiRpcSpawnOptions,
+    spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
+    platform: NodeJS.Platform,
+  ) {
+    const spawnCommand = yield* resolveSpawnCommand(options.command, [...options.args], {
+      env: options.env,
+    });
+    return yield* spawner.spawn(
+      ChildProcess.make(spawnCommand.command, spawnCommand.args, {
+        ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+        env: options.env,
+        extendEnv: false,
+        shell: spawnCommand.shell,
+        detached: platform !== "win32",
+        // On stdin EOF Pi quits without its SIGTERM handler, so the later SIGTERM kills it mid-cleanup.
+        stdin: { stream: "pipe", endOnDone: false },
+      }),
+    );
+  },
+  Effect.mapError((cause) => new PiRpcError({ operation: "spawn", cause })),
+);
+
+export const makePiRpcConnection = Effect.fn("PiRpc.makeConnection")(function* (
+  options: PiRpcSpawnOptions,
+) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const platform = yield* HostProcess.Platform;
+  const scope = yield* Effect.scope;
+
+  const child = yield* spawnPiProcess(options, spawner, platform);
+
+  const { terminateProcess, markExited } = yield* preparePiProcessLifecycle(
+    child,
+    spawner,
+    platform,
+    scope,
+  );
   const pendingRequests = new Map<string, PendingPiRequest>();
   const events = yield* Queue.unbounded<PiRpcRecord, PiRpcError>();
   const outgoing = yield* Queue.unbounded<Uint8Array, PiRpcError>();
@@ -368,92 +498,15 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
       yield* Queue.offer(events, record);
     });
 
-  // Watch exit before reading stdout so immediate crashes populate exitDeferred for diagnosis.
-  yield* child.exitCode.pipe(
-    Effect.matchEffect({
-      onFailure: (cause) =>
-        Deferred.fail(exitDeferred, new PiRpcError({ operation: "exit", cause })).pipe(
-          Effect.as(undefined),
-        ),
-      onSuccess: (code) =>
-        Effect.suspend(() => {
-          childExited = true;
-          return Deferred.succeed(exitDeferred, Number(code)).pipe(Effect.as(Number(code)));
-        }),
-    }),
-    // A descendant can keep the pipe open after the leader exits. Give buffered records
-    // time to reach the reader, including when the caller uses a TestClock.
-    Effect.flatMap(
-      Effect.fnUntraced(function* (code) {
-        diagnosingStdoutClose = true;
-        const drained = yield* Deferred.await(stdoutDrained).pipe(
-          Effect.timeoutOption(Duration.millis(500)),
-          Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
-        );
-        if (Option.isNone(drained)) {
-          yield* failTransport(
-            new PiRpcError({ operation: "read", detail: describePiStdoutClosure(code) }),
-          );
-        }
-      }),
-    ),
-    Effect.forkIn(scope),
-  );
-
-  yield* drainPiStdout(child.stdout, routeRecord).pipe(
-    Effect.matchCauseEffect({
-      onFailure: (cause) => failTransport(new PiRpcError({ operation: "read", cause })),
-      // The enclosing operation owns the span for this inline handler.
-      onSuccess: Effect.fnUntraced(function* () {
-        // Claim stdout-close diagnosis before waiting so broken stdin cannot replace the exit error.
-        diagnosingStdoutClose = true;
-        yield* Deferred.succeed(stdoutDrained, undefined);
-        const polled = yield* Deferred.poll(exitDeferred);
-        const maybeExitCode = Option.isSome(polled)
-          ? yield* polled.value.pipe(
-              Effect.asSome,
-              Effect.orElseSucceed(() => Option.none<number>()),
-            )
-          : yield* Deferred.await(exitDeferred).pipe(
-              Effect.timeoutOption(Duration.millis(250)),
-              // Stdout-close waits need wall time; TestClock would strand Stop-with-restart without an exit.
-              Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
-              Effect.orElseSucceed(() => Option.none<number>()),
-            );
-        return yield* failTransport(
-          new PiRpcError({
-            operation: "read",
-            detail: describePiStdoutClosure(
-              Option.isSome(maybeExitCode) ? maybeExitCode.value : undefined,
-            ),
-          }),
-        );
-      }),
-    }),
-    Effect.forkIn(scope),
-  );
-
-  yield* child.stderr.pipe(
-    Stream.decodeText(),
-    Stream.runForEach((chunk) =>
-      chunk.trim().length === 0
-        ? Effect.void
-        : // Log stderr length only; unbounded text may contain credentials or prompts.
-          Effect.logDebug("pi stderr", { stderrLength: chunk.length }),
-    ),
-    Effect.ignore,
-    Effect.forkIn(scope),
-  );
-
-  // Start the reader first so stdout-close diagnosis can win over broken-pipe stdin.
-  yield* Stream.fromQueue(outgoing).pipe(
-    Stream.run(child.stdin),
-    Effect.catchCause((cause) =>
-      diagnosingStdoutClose
-        ? Effect.void
-        : failTransport(new PiRpcError({ operation: "write", cause })),
-    ),
-    Effect.forkIn(scope),
+  yield* startPiTransportIo(
+    child,
+    scope,
+    routeRecord,
+    failTransport,
+    outgoing,
+    exitDeferred,
+    stdoutDrained,
+    markExited,
   );
 
   const send =

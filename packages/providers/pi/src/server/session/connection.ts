@@ -216,59 +216,16 @@ const trackAuthorizedPiRoot = Effect.fn("PiSessionConnection.trackAuthorizedRoot
   }
 });
 
-// Launch and fork helpers share the enclosing open, recovery, or fork operation's span.
-export const preparePiSessionConnection = Effect.fnUntraced(function* ({
-  input,
-  settings,
-  environment,
-  cwd,
-  mcpSession,
-  scope,
-  fileSystem,
-  path,
-  spawner,
-  agentScope,
-  host,
-  protocolError,
-}: PiSessionConnectionOptions) {
-  const { execution } = input;
-  const provideCacheFs = mapOpenSessionCacheFs(fileSystem);
-  // Always inject the permission hook even without MCP credentials; otherwise Supervised becomes unrestricted.
-  const extensionPath = yield* provideCacheFs(
-    materializePiExodusMcpExtension(host.paths.providerStatusCacheDir),
-  );
-  const resolvedLaunchArgs = resolvePiLaunchArgs(settings.launchArgs);
-  if (!resolvedLaunchArgs.ok) {
-    return yield* protocolError(resolvedLaunchArgs.message);
-  }
-  const binary = settings.binaryPath;
-  const protectedLaunch =
-    execution === undefined || mcpSession === undefined
-      ? undefined
-      : yield* provideCacheFs(
-          preparePiTransportGuard({
-            binary,
-            bridge: extensionPath,
-            session: mcpSession,
-            model: input.modelSelection.model,
-            effort: getModelSelectionStringOptionValue(input.modelSelection, "thinking") ?? "",
-            skillPaths: execution.skills.map(({ path }) => path),
-          }).pipe(
-            Effect.provideService(Path.Path, path),
-            Effect.provideService(Scope.Scope, scope),
-          ),
-        );
-  const headerMatchesCwd = (file: string) =>
-    piSessionHeaderNamesCwd(file, cwd).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-    );
-  // Spawning on a session from another cwd would skip the handoff fork in registerThread.
-  const initialSessionPath =
-    input.initialNativeThreadId !== undefined &&
-    (yield* headerMatchesCwd(input.initialNativeThreadId))
-      ? input.initialNativeThreadId
-      : undefined;
-
+const makePiConnectionStarter = (
+  options: PiSessionConnectionOptions,
+  extensionPath: string,
+  launchArgs: readonly string[],
+  protectedLaunch: Effect.Success<ReturnType<typeof preparePiTransportGuard>> | undefined,
+) => {
+  const { input, environment, cwd, mcpSession, scope, spawner, agentScope, host, protocolError } =
+    options;
+  const execution = input.execution;
+  const binary = options.settings.binaryPath;
   const startConnection = Effect.fnUntraced(function* (sessionPath?: string) {
     const platform = yield* HostProcess.Platform;
     const connectionScope = yield* Scope.fork(scope, "sequential");
@@ -277,7 +234,7 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
         try: () =>
           buildPiRpcLaunch(
             {
-              launchArgs: resolvedLaunchArgs.args,
+              launchArgs: launchArgs,
               environment,
               threadId: input.threadId,
               mcpSession,
@@ -349,6 +306,12 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
     );
   });
 
+  return startConnection;
+};
+
+const makePiCwdForker = (options: PiSessionConnectionOptions, launchArgs: readonly string[]) => {
+  const { environment, cwd, path, spawner, protocolError } = options;
+  const binary = options.settings.binaryPath;
   // CLI --fork uses Pi's own session format and sets the destination cwd. RPC
   // switch_session/clone alone would retain the source cwd.
   const forkSessionIntoCwd = Effect.fnUntraced(function* (
@@ -361,7 +324,7 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
       return yield* protocolError("Pi fork requires a proven native cut point");
     }
     const forkLaunch = buildPiRpcLaunch({
-      launchArgs: resolvedLaunchArgs.args,
+      launchArgs: launchArgs,
       environment,
       mcpSession: undefined,
       extensionPath: undefined,
@@ -398,6 +361,61 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
       }),
     ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
   });
+
+  return forkSessionIntoCwd;
+};
+
+// Launch and fork helpers share the enclosing open, recovery, or fork operation's span.
+export const preparePiSessionConnection = Effect.fnUntraced(function* (
+  options: PiSessionConnectionOptions,
+) {
+  const { input, settings, cwd, mcpSession, scope, fileSystem, path, host, protocolError } =
+    options;
+  const { execution } = input;
+  const provideCacheFs = mapOpenSessionCacheFs(fileSystem);
+  // Always inject the permission hook even without MCP credentials; otherwise Supervised becomes unrestricted.
+  const extensionPath = yield* provideCacheFs(
+    materializePiExodusMcpExtension(host.paths.providerStatusCacheDir),
+  );
+  const resolvedLaunchArgs = resolvePiLaunchArgs(settings.launchArgs);
+  if (!resolvedLaunchArgs.ok) {
+    return yield* protocolError(resolvedLaunchArgs.message);
+  }
+  const binary = settings.binaryPath;
+  const protectedLaunch =
+    execution === undefined || mcpSession === undefined
+      ? undefined
+      : yield* provideCacheFs(
+          preparePiTransportGuard({
+            binary,
+            bridge: extensionPath,
+            session: mcpSession,
+            model: input.modelSelection.model,
+            effort: getModelSelectionStringOptionValue(input.modelSelection, "thinking") ?? "",
+            skillPaths: execution.skills.map(({ path }) => path),
+          }).pipe(
+            Effect.provideService(Path.Path, path),
+            Effect.provideService(Scope.Scope, scope),
+          ),
+        );
+  const headerMatchesCwd = (file: string) =>
+    piSessionHeaderNamesCwd(file, cwd).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+    );
+  // Spawning on a session from another cwd would skip the handoff fork in registerThread.
+  const initialSessionPath =
+    input.initialNativeThreadId !== undefined &&
+    (yield* headerMatchesCwd(input.initialNativeThreadId))
+      ? input.initialNativeThreadId
+      : undefined;
+
+  const startConnection = makePiConnectionStarter(
+    options,
+    extensionPath,
+    resolvedLaunchArgs.args,
+    protectedLaunch,
+  );
+  const forkSessionIntoCwd = makePiCwdForker(options, resolvedLaunchArgs.args);
 
   const sessionFileInCwd = Effect.fnUntraced(function* (
     sessionFile: string,

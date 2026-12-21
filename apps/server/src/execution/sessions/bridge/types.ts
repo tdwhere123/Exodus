@@ -61,7 +61,9 @@ export interface BridgeTurnContext {
     | {
         readonly ordinal: number;
         readonly startedAt: DateTime.Utc;
-        completed?: Extract<AgentRuntimeEvent, { type: "compaction.completed" }> | undefined;
+        completed?:
+          | Extract<AgentRuntimeEvent, { type: "compaction.updated"; phase: "completed" }>
+          | undefined;
       }
     | undefined;
 }

@@ -4,14 +4,17 @@ import {
   AgentRuntimeSessionError,
   AgentRuntimeUnavailableError,
   ExecutionPermitPort,
-  executionPermitPortDefaultLayer,
   McpEndpointPort,
   ModelAuthPort,
-  modelAuthPortDefaultLayer,
   ResourceTrackerPort,
   type AgentRuntimeEvent,
   type AgentRuntimeSession,
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import {
+  executionPermitPortDefaultLayer,
+  modelAuthPortDefaultLayer,
+} from "@exodus/provider-core/server/runtimePortLayers";
+
 import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

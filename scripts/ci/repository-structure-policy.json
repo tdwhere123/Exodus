@@ -1456,10 +1456,7 @@
       "apps/server/src/transport/ws/streams/threadStreams.ts#resumeThreadFromCursor": 121,
       "apps/server/src/workspace/source-control/pull-request/observation/pullRequestWatchEvaluation.ts#evaluatePullRequestWatch": 250,
       "apps/server/src/workspace/source-control/pull-request/review/PullRequestReviewGuideService.ts#PullRequestReviewGuideService.checkoutHead": 179,
-      "apps/server/src/workspace/source-control/pull-request/review/pullRequestViewedFiles.ts#make": 182,
-      "packages/providers/pi/src/server/protocol/rpc.ts#makePiRpcConnection": 263,
-      "packages/providers/pi/src/server/session/connection.ts#preparePiSessionConnection": 200,
-      "packages/providers/pi/src/server/session/status.ts#checkPiProviderStatus": 177
+      "apps/server/src/workspace/source-control/pull-request/review/pullRequestViewedFiles.ts#make": 182
     }
   },
   "rootFileAllowlists": [

@@ -1,8 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  ModelAuthPort,
-  modelAuthPortDefaultLayer,
-} from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import { ModelAuthPort } from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import { modelAuthPortDefaultLayer } from "@exodus/provider-core/server/runtimePortLayers";
+
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

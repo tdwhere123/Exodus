@@ -279,7 +279,8 @@ describe("AgentRuntimeBridge", () => {
             DateTime.toEpochMillis(runtime.providerSession.updatedAt) + 1,
           );
           yield* Queue.offer(eventQueue, {
-            type: "content.delta",
+            type: "content.updated",
+            phase: "delta",
             turnId,
             contentIndex: 0,
             kind: "text",
@@ -573,13 +574,15 @@ describe("AgentRuntimeBridge", () => {
             const turnId = startedTurns[0]!.turnId;
             const timestamp = yield* DateTime.now;
             yield* Queue.offer(eventQueue, {
-              type: "compaction.started",
+              type: "compaction.updated",
+              phase: "started",
               turnId,
               timestamp,
               reason: "manual",
             });
             yield* Queue.offer(eventQueue, {
-              type: "compaction.completed",
+              type: "compaction.updated",
+              phase: "completed",
               turnId,
               timestamp,
               reason: "manual",
@@ -701,7 +704,8 @@ describe("AgentRuntimeBridge", () => {
             } as const;
             yield* Queue.offerAll(eventQueue, [
               {
-                type: "content.delta",
+                type: "content.updated",
+                phase: "delta",
                 turnId: a,
                 timestamp,
                 kind: "text",
@@ -736,7 +740,8 @@ describe("AgentRuntimeBridge", () => {
                 errorMessage: "late",
               },
               {
-                type: "content.delta",
+                type: "content.updated",
+                phase: "delta",
                 turnId: b,
                 timestamp,
                 kind: "text",
@@ -768,9 +773,16 @@ describe("AgentRuntimeBridge", () => {
                 toolName: "read",
                 args: {},
               },
-              { type: "compaction.started", turnId: b, timestamp, reason: "threshold" },
               {
-                type: "compaction.completed",
+                type: "compaction.updated",
+                phase: "started",
+                turnId: b,
+                timestamp,
+                reason: "threshold",
+              },
+              {
+                type: "compaction.updated",
+                phase: "completed",
                 turnId: b,
                 timestamp,
                 reason: "threshold",
@@ -778,7 +790,8 @@ describe("AgentRuntimeBridge", () => {
                 willRetry: false,
               },
               {
-                type: "content.delta",
+                type: "content.updated",
+                phase: "delta",
                 turnId: b,
                 timestamp,
                 contentIndex: 1,
@@ -787,7 +800,8 @@ describe("AgentRuntimeBridge", () => {
                 text: "Thinking",
               },
               {
-                type: "content.completed",
+                type: "content.updated",
+                phase: "completed",
                 turnId: b,
                 timestamp,
                 contentIndex: 0,
@@ -1191,7 +1205,8 @@ describe("AgentRuntimeBridge", () => {
             });
             const b = ProviderTurnId.make(startedTurns[1]!.turnId);
             yield* Queue.offer(eventQueue, {
-              type: "content.delta",
+              type: "content.updated",
+              phase: "delta",
               turnId: b,
               contentIndex: 0,
               kind: "text",

@@ -574,6 +574,114 @@ const makeResultFactory = (
   });
 };
 
+const buildDiscoveredPiStatus = Effect.fn("PiProviderStatus.buildDiscoveredStatus")(function* (
+  piSettings: PiSettings,
+  environment: NodeJS.ProcessEnv,
+  launchArgs: readonly string[],
+  platform: NodeJS.Platform,
+  version: string,
+  discovery: PiDiscovery,
+  makePiProviderResult: ReturnType<typeof makeResultFactory>,
+) {
+  const models = piModelsFromSettings(piSettings.customModels, discovery.models);
+  const { agentDir } = resolvePiAgentDirectories(environment, "~/.exodus", {
+    join: (...parts: string[]) => parts.join("/"),
+  });
+  const issue =
+    discovery.authenticated && discovery.unavailableActiveModel
+      ? yield* describeUnavailablePiModel(
+          piSettings,
+          environment,
+          launchArgs,
+          discovery.unavailableActiveModel,
+          agentDir,
+        )
+      : undefined;
+  const message = !discovery.authenticated
+    ? `Pi has no usable models. Sign in or configure an API key in Provider Settings (${agentDir}), or run \`${piLoginCommand(agentDir, platform)}\` in a terminal and use /login.`
+    : issue?.message;
+  const subProviders = buildPiSubProvidersFromDiscovery(discovery, issue?.kind);
+  const auth = {
+    status: discovery.authenticated ? ("authenticated" as const) : ("unauthenticated" as const),
+    type: "pi",
+    ...(discovery.authenticated ? { canLogout: true } : {}),
+  };
+  return {
+    ...makePiProviderResult(
+      {
+        installed: true,
+        version,
+        status: discovery.authenticated ? "ready" : "warning",
+        auth,
+        ...(message === undefined ? {} : { message }),
+      },
+      {
+        models,
+        slashCommands: discovery.slashCommands,
+        skills: discovery.skills,
+        ...(subProviders === undefined ? {} : { subProviders }),
+      },
+    ),
+    ...(discovery.textGenerationUnavailable ? { supportsTextGeneration: false } : {}),
+  };
+});
+
+const checkPiDiscoveryStatus = Effect.fn("PiProviderStatus.checkDiscoveryStatus")(function* (
+  piSettings: PiSettings,
+  environment: NodeJS.ProcessEnv,
+  launchArgs: readonly string[],
+  cwd: string | undefined,
+  platform: NodeJS.Platform,
+  version: string,
+  makePiProviderResult: ReturnType<typeof makeResultFactory>,
+) {
+  const discoveryExit = yield* discoverPiViaRpc(piSettings, environment, launchArgs, cwd).pipe(
+    Effect.timeoutOption(
+      resolveProviderProbeTimeoutMs("pi", PI_RPC_DISCOVERY_TIMEOUT_MS, environment),
+    ),
+    Effect.exit,
+  );
+  if (Exit.isFailure(discoveryExit)) {
+    const failure = Cause.findErrorOption(discoveryExit.cause);
+    yield* Effect.logWarning("Pi RPC discovery failed.", {
+      errorTag: causeErrorTag(discoveryExit.cause),
+      ...(Option.isSome(failure) &&
+      "operation" in failure.value &&
+      PI_LOGGED_RPC_OPERATIONS.has(failure.value.operation)
+        ? { operation: failure.value.operation }
+        : {}),
+    });
+    return makePiProviderResult({
+      installed: true,
+      version,
+      status: "ready",
+      auth: { status: "unknown" },
+      message:
+        "Pi is available, but Exodus could not refresh its models and commands. The live session will retry startup.",
+    });
+  }
+  if (Option.isNone(discoveryExit.value)) {
+    return makePiProviderResult({
+      installed: true,
+      version,
+      status: "ready",
+      auth: { status: "unknown" },
+      message:
+        "Pi is available, but model and command discovery needs interactive input. The live session will handle it.",
+    });
+  }
+
+  return yield* buildDiscoveredPiStatus(
+    piSettings,
+    environment,
+    launchArgs,
+    platform,
+    version,
+    discoveryExit.value.value,
+    makePiProviderResult,
+  );
+});
+
 export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function* (
   piSettings: PiSettings,
   environment: NodeJS.ProcessEnv = process.env,
@@ -663,87 +771,13 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
     });
   }
 
-  const discoveryExit = yield* discoverPiViaRpc(
+  return yield* checkPiDiscoveryStatus(
     piSettings,
     environment,
     resolvedLaunchArgs.args,
     cwd,
-  ).pipe(
-    Effect.timeoutOption(
-      resolveProviderProbeTimeoutMs("pi", PI_RPC_DISCOVERY_TIMEOUT_MS, environment),
-    ),
-    Effect.exit,
+    platform,
+    version,
+    makePiProviderResult,
   );
-  if (Exit.isFailure(discoveryExit)) {
-    const failure = Cause.findErrorOption(discoveryExit.cause);
-    yield* Effect.logWarning("Pi RPC discovery failed.", {
-      errorTag: causeErrorTag(discoveryExit.cause),
-      ...(Option.isSome(failure) &&
-      "operation" in failure.value &&
-      PI_LOGGED_RPC_OPERATIONS.has(failure.value.operation)
-        ? { operation: failure.value.operation }
-        : {}),
-    });
-    return makePiProviderResult({
-      installed: true,
-      version,
-      status: "ready",
-      auth: { status: "unknown" },
-      message:
-        "Pi is available, but Exodus could not refresh its models and commands. The live session will retry startup.",
-    });
-  }
-  if (Option.isNone(discoveryExit.value)) {
-    return makePiProviderResult({
-      installed: true,
-      version,
-      status: "ready",
-      auth: { status: "unknown" },
-      message:
-        "Pi is available, but model and command discovery needs interactive input. The live session will handle it.",
-    });
-  }
-
-  const discovery = discoveryExit.value.value;
-  const models = piModelsFromSettings(piSettings.customModels, discovery.models);
-  const { agentDir } = resolvePiAgentDirectories(environment, "~/.exodus", {
-    join: (...parts: string[]) => parts.join("/"),
-  });
-  const issue =
-    discovery.authenticated && discovery.unavailableActiveModel
-      ? yield* describeUnavailablePiModel(
-          piSettings,
-          environment,
-          resolvedLaunchArgs.args,
-          discovery.unavailableActiveModel,
-          agentDir,
-        )
-      : undefined;
-  const message = !discovery.authenticated
-    ? `Pi has no usable models. Sign in or configure an API key in Provider Settings (${agentDir}), or run \`${piLoginCommand(agentDir, platform)}\` in a terminal and use /login.`
-    : issue?.message;
-  const subProviders = buildPiSubProvidersFromDiscovery(discovery, issue?.kind);
-  const auth = {
-    status: discovery.authenticated ? ("authenticated" as const) : ("unauthenticated" as const),
-    type: "pi",
-    ...(discovery.authenticated ? { canLogout: true } : {}),
-  };
-  return {
-    ...makePiProviderResult(
-      {
-        installed: true,
-        version,
-        status: discovery.authenticated ? "ready" : "warning",
-        auth,
-        ...(message === undefined ? {} : { message }),
-      },
-      {
-        models,
-        slashCommands: discovery.slashCommands,
-        skills: discovery.skills,
-        ...(subProviders === undefined ? {} : { subProviders }),
-      },
-    ),
-    ...(discovery.textGenerationUnavailable ? { supportsTextGeneration: false } : {}),
-  };
 });

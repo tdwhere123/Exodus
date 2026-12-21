@@ -1,17 +1,22 @@
 import type {
   AgentRuntimeAbortInput,
-  AgentRuntimeCompactInput,
-  AgentRuntimeCompactMaintenanceInput,
   AgentRuntimeForkInput,
   AgentRuntimeInteractionResponseInput,
-  AgentRuntimeReadTranscriptInput,
   AgentRuntimeSession,
   AgentRuntimeSessionError,
-  AgentRuntimeSetModelInput,
   AgentRuntimeStartTurnInput,
   AgentRuntimeSteerInput,
-  AgentRuntimeTranscriptEntry,
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import type { AgentRuntimeSetModelInput } from "@exodus/provider-core/server/runtimeModelContracts";
+import type {
+  AgentRuntimeCompactInput,
+  AgentRuntimeCompactMaintenanceInput,
+} from "@exodus/provider-core/server/maintenanceCompaction";
+import type {
+  AgentRuntimeReadTranscriptInput,
+  AgentRuntimeTranscriptEntry,
+} from "@exodus/provider-core/server/runtimeTranscript";
+
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

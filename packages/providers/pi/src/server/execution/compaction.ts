@@ -1,10 +1,11 @@
 import type { RunId } from "@exodus/contracts/protocol/identity";
 import type {
-  AgentRuntimeCompactOutcome,
   AgentRuntimeContextUsage,
   AgentRuntimeEvent,
   ExecutionPermitContextAssembly,
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import type { AgentRuntimeCompactOutcome } from "@exodus/provider-core/server/maintenanceCompaction";
+
 import { isCompactionThresholdMet } from "@exodus/shared/contextCompaction";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -40,7 +41,7 @@ export function compactRpcRecord(
   };
 }
 
-type CompactEvent = Extract<AgentRuntimeEvent, { type: "compaction.completed" }>;
+type CompactEvent = Extract<AgentRuntimeEvent, { type: "compaction.updated"; phase: "completed" }>;
 
 export function piCompactionCompletion(
   record: PiRpcRecord,
@@ -59,7 +60,8 @@ export function piCompactionCompletion(
   const tokensAfter = nonNegativeInteger(result, "estimatedTokensAfter");
   const firstKeptEntryId = recordString(result, "firstKeptEntryId");
   return {
-    type: "compaction.completed",
+    type: "compaction.updated",
+    phase: "completed",
     turnId,
     timestamp,
     reason,

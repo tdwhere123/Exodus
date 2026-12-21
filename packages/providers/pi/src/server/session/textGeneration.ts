@@ -5,11 +5,12 @@ import * as Schema from "effect/Schema";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
+import { AgentRuntimeSessionError } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import {
-  AgentRuntimeSessionError,
   type AgentRuntimeCompleteTextInput,
   type AgentRuntimeCompleteTextResult,
-} from "@exodus/provider-core/server/AgentRuntimeProtocol";
+} from "@exodus/provider-core/server/runtimeModelContracts";
+
 import { TextGenerationError } from "@exodus/contracts/workspace";
 import {
   getModelSelectionStringOptionValue,

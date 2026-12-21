@@ -548,7 +548,7 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
             assert.strictEqual(releasedRoots, trackedRoots);
             assert.deepEqual(
               collected.flatMap((event) =>
-                event.type === "content.completed"
+                event.type === "content.updated" && event.phase === "completed"
                   ? [[event.contentIndex, event.kind, event.text]]
                   : [],
               ),
@@ -569,10 +569,13 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
                 args: { command: "echo hi" },
               },
             );
+            assert.deepEqual(
+              new Set(collected.flatMap((e) => (e.type === "content.updated" ? [e.phase] : []))),
+              new Set(["delta", "completed"]),
+            );
             const types = new Set(collected.map((e) => e.type));
             for (const expected of [
-              "content.delta",
-              "content.completed",
+              "content.updated",
               "tool.started",
               "tool.delta",
               "tool.completed",
@@ -809,7 +812,8 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
           yield* Stream.runForEach(session.events, (ev) =>
             Effect.sync(() => {
               events.push(ev);
-              if (ev.type === "compaction.started") Deferred.doneUnsafe(sawCompactStart, Exit.void);
+              if (ev.type === "compaction.updated" && ev.phase === "started")
+                Deferred.doneUnsafe(sawCompactStart, Exit.void);
               if (ev.type === "interaction.requested" && ev.requestId === "ui-1")
                 Deferred.doneUnsafe(sawConfirm, Exit.void);
               if (ev.type === "turn.settled") Deferred.doneUnsafe(settled, Exit.void);
@@ -905,8 +909,12 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
                 e.status === "responded",
             ),
           );
-          assert.isTrue(events.some((e) => e.type === "compaction.started"));
-          assert.isTrue(events.some((e) => e.type === "compaction.completed"));
+          assert.isTrue(
+            events.some((e) => e.type === "compaction.updated" && e.phase === "started"),
+          );
+          assert.isTrue(
+            events.some((e) => e.type === "compaction.updated" && e.phase === "completed"),
+          );
           const finalTurn = events.find(
             (e): e is Extract<AgentRuntimeEvent, { readonly type: "turn.settled" }> =>
               e.type === "turn.settled",
@@ -945,7 +953,11 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
                 error: "Late",
               });
               yield* harness.pushEvent({ type: "compaction_start", reason: "manual" });
-              assert.include(yield* Queue.take(events), { type: "compaction.started", turnId });
+              assert.include(yield* Queue.take(events), {
+                type: "compaction.updated",
+                phase: "started",
+                turnId,
+              });
               const rejected = outcome === "failed";
               const cancelled = outcome === "interrupted";
               const result =
@@ -960,7 +972,12 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
                 result,
               });
               const end = yield* Queue.take(events);
-              assert.include(end, { type: "compaction.completed", turnId, aborted: cancelled });
+              assert.include(end, {
+                type: "compaction.updated",
+                phase: "completed",
+                turnId,
+                aborted: cancelled,
+              });
               if (result) assert.include(end, { tokensBefore: 250, tokensAfter: 90 });
               else {
                 assert.notProperty(end, "tokensBefore");
@@ -986,7 +1003,8 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
               data: { summary: "  " },
             });
             assert.include(yield* Queue.take(events), {
-              type: "compaction.completed",
+              type: "compaction.updated",
+              phase: "completed",
               turnId: "blank",
               errorMessage: "Pi did not confirm a compaction result.",
             });
@@ -1021,7 +1039,11 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
             yield* session.startTurn({ turnId, prompt: "/compact" });
             yield* harness.awaitRequest((r) => r.type === "compact");
             yield* harness.pushEvent({ type: "compaction_start", reason: "manual" });
-            assert.include(yield* Queue.take(events), { type: "compaction.started", turnId });
+            assert.include(yield* Queue.take(events), {
+              type: "compaction.updated",
+              phase: "started",
+              turnId,
+            });
             const steer = yield* session.steer({
               turnId,
               messageId: MessageId.make("held-shortcut"),
@@ -1039,7 +1061,8 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
                 ...(!aborted ? { errorMessage: error } : {}),
               });
               assert.include(yield* Queue.take(events), {
-                type: "compaction.completed",
+                type: "compaction.updated",
+                phase: "completed",
                 turnId,
                 aborted,
               });
@@ -1064,7 +1087,11 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
               usage: { input: 14, output: 7 },
             };
             yield* harness.pushEvent({ type: "compaction_end", reason: "manual", result });
-            assert.include(yield* Queue.take(events), { type: "compaction.completed", turnId });
+            assert.include(yield* Queue.take(events), {
+              type: "compaction.updated",
+              phase: "completed",
+              turnId,
+            });
             const held = yield* harness.awaitRequest((r) => r.type === "prompt");
             yield* harness.pushEvent({
               type: "response",
@@ -1113,7 +1140,7 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
           const completed: AgentRuntimeEvent[] = [];
           yield* Stream.runForEach(session.events, (e) =>
             Effect.sync(() => {
-              if (e.type === "compaction.completed") completed.push(e);
+              if (e.type === "compaction.updated" && e.phase === "completed") completed.push(e);
               if (e.type === "turn.settled" && e.turnId === "t-cmp")
                 Deferred.doneUnsafe(settledCompact, Exit.void);
               if (e.type === "turn.settled" && e.turnId === "t-attached")

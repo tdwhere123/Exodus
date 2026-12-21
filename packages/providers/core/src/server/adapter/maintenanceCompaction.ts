@@ -28,3 +28,25 @@ export type MaintenanceCompactionOutcome =
 export type CompactIdle = (
   input: MaintenanceCompactionInput,
 ) => Effect.Effect<MaintenanceCompactionOutcome>;
+
+export interface AgentRuntimeCompactMaintenanceInput {
+  readonly sessionId: string;
+  readonly settledRunId: RunId;
+  readonly operationId: string;
+  readonly startDeadlineMs: number;
+}
+
+export type AgentRuntimeCompactOutcome = MaintenanceCompactionOutcome;
+
+export interface AgentRuntimeCompactInput {
+  readonly instructions?: string | undefined;
+  readonly idleMaintenance?: AgentRuntimeCompactMaintenanceInput | undefined;
+}
+
+export interface AgentRuntimeCompactResult {
+  readonly summary: string | null;
+  readonly tokensBefore: number | null;
+  readonly firstKeptEntryId: string | null;
+  readonly empty: boolean;
+  readonly outcome?: AgentRuntimeCompactOutcome | undefined;
+}

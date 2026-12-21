@@ -1,9 +1,12 @@
 import {
-  executionPermitPortDefaultLayer,
   McpEndpointPort,
-  modelAuthPortDefaultLayer,
   ResourceTrackerPort,
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import {
+  executionPermitPortDefaultLayer,
+  modelAuthPortDefaultLayer,
+} from "@exodus/provider-core/server/runtimePortLayers";
+
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import { ProviderCredentialError } from "@exodus/provider-core/server/errors";

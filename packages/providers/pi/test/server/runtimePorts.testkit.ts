@@ -1,9 +1,12 @@
 import {
-  executionPermitPortDefaultLayer,
-  modelAuthPortDefaultLayer,
   McpEndpointPort,
   ResourceTrackerPort,
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import {
+  executionPermitPortDefaultLayer,
+  modelAuthPortDefaultLayer,
+} from "@exodus/provider-core/server/runtimePortLayers";
+
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

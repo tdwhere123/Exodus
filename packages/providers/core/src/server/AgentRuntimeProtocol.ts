@@ -1,8 +1,6 @@
 import type { ChatAttachment } from "@exodus/contracts/content";
 import type {
   ModelSelection,
-  ProviderAuthRespondInput,
-  ProviderAuthState,
   ProviderInteractionMode,
   ProviderSetupError,
   ProviderUserInputAnswers,
@@ -10,30 +8,37 @@ import type {
   TurnTokenUsage,
 } from "@exodus/contracts/execution";
 import type {
-  ServerProvider,
-  ServerProviderModel,
-  ServerProviderSkill,
-  ServerProviderSlashCommand,
-  ServerProviderSubProvider,
-  ServerProviderUpdateRequiredModel,
-} from "@exodus/contracts/host";
-import type {
   EnvironmentId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
+import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
-import * as Semaphore from "effect/Semaphore";
+import type * as Semaphore from "effect/Semaphore";
 import type * as Stream from "effect/Stream";
 
+import type { AgentRuntimeAuthController } from "./auth/AgentRuntimeAuthController.ts";
+import type {
+  AgentRuntimeSetModelInput,
+  AgentRuntimeSetModelResult,
+  AgentRuntimeCatalogInput,
+  AgentRuntimeCatalogSnapshot,
+  AgentRuntimeCompleteTextInput,
+  AgentRuntimeCompleteTextResult,
+} from "./catalog/runtimeModelContracts.ts";
+import type {
+  AgentRuntimeCompactInput,
+  AgentRuntimeCompactResult,
+} from "./adapter/maintenanceCompaction.ts";
+import type {
+  AgentRuntimeReadTranscriptInput,
+  AgentRuntimeReadTranscriptResult,
+} from "./adapter/runtimeTranscript.ts";
 import type { LocalPiRootIdentity } from "./adapter/ProviderHost.ts";
 import type { ExecutionRunIdentity, McpProviderSessionConfig } from "./sessions/mcpSession.ts";
 import type { McpCapability } from "./sessions/ProviderMcpCredentialPort.ts";
@@ -118,29 +123,6 @@ export class ExecutionPermitPort extends Context.Service<
   }
 >()("@exodus/provider-core/server/AgentRuntimeProtocol/ExecutionPermitPort") {}
 
-export const executionPermitPortDefaultLayer = Layer.succeed(ExecutionPermitPort, {
-  fromSessionConfig: (config) =>
-    config?.execution === undefined
-      ? undefined
-      : {
-          runIdentity: {
-            runId: config.execution.runId,
-            bindingId: config.execution.bindingId,
-            bindingGeneration: config.execution.bindingGeneration,
-          },
-          barrierEndpoint: config.execution.barrierEndpoint,
-          barrierToken: config.execution.barrierToken,
-          armContext: config.execution.armContext ?? (() => Effect.undefined),
-          finishContext: config.execution.finishContext ?? (() => Effect.void),
-          ...(config.execution.registerSteerContext
-            ? { registerSteerContext: config.execution.registerSteerContext }
-            : {}),
-          ...(config.execution.finishSteerContext
-            ? { finishSteerContext: config.execution.finishSteerContext }
-            : {}),
-        },
-});
-
 /** Child process lifecycle and local runtime root registration port. */
 export class ResourceTrackerPort extends Context.Service<
   ResourceTrackerPort,
@@ -165,34 +147,6 @@ export class ModelAuthPort extends Context.Service<
   }
 >()("@exodus/provider-core/server/AgentRuntimeProtocol/ModelAuthPort") {}
 
-export const modelAuthPortDefaultLayer = Layer.effect(
-  ModelAuthPort,
-  Effect.sync(() => {
-    const directories = new Map<string, ModelAuthDirectory & { references: number }>();
-    return {
-      acquireDirectory: (key: string) =>
-        Effect.acquireRelease(
-          Effect.sync(() => {
-            let directory = directories.get(key);
-            if (!directory) {
-              directory = { semaphore: Semaphore.makeUnsafe(1), changingCount: 0, references: 0 };
-              directories.set(key, directory);
-            }
-            directory.references += 1;
-            return directory;
-          }),
-          (directory) =>
-            Effect.sync(() => {
-              directory.references -= 1;
-              // A credential write may still be unwinding when its controller scope closes.
-              if (directory.references === 0 && directory.changingCount === 0)
-                directories.delete(key);
-            }),
-        ),
-    };
-  }),
-);
-
 /** Only the host session owner may issue or renew credentials. */
 export class McpEndpointPort extends Context.Service<
   McpEndpointPort,
@@ -211,12 +165,6 @@ export type AgentRuntimeHostPorts =
 
 // Operations Input & Output Contracts
 
-export interface AgentRuntimeWorkspacePolicy {
-  readonly rootCwd: string | null;
-  readonly cwd: string | null;
-  readonly writableRoots?: ReadonlyArray<string> | undefined;
-}
-
 export interface AgentRuntimeToolCeiling {
   readonly allowedToolIds: ReadonlyArray<string>;
 }
@@ -232,7 +180,6 @@ export interface AgentRuntimeOpenSessionInput {
   readonly interactionMode: ProviderInteractionMode;
   readonly resumeNativeSessionId?: string | undefined;
   readonly systemPromptAppend?: string | undefined;
-  readonly workspacePolicy?: AgentRuntimeWorkspacePolicy | undefined;
   readonly toolCeiling?: AgentRuntimeToolCeiling | undefined;
   readonly projectId?: ProjectId | null | undefined;
   readonly executionIdentity?: ExecutionRunIdentity | undefined;
@@ -254,7 +201,6 @@ export interface AgentRuntimeStartTurnInput {
   readonly interactionMode?: ProviderInteractionMode | undefined;
   readonly systemPromptAppend?: string | undefined;
   readonly inlineContextLength?: number | undefined;
-  readonly steeringBehavior?: "steer" | "followUp" | undefined;
   readonly commandOnly?: boolean | undefined;
   readonly contextAssembly?: ExecutionPermitContextAssembly | undefined;
   readonly serviceTier?: string | undefined;
@@ -285,7 +231,6 @@ export interface AgentRuntimeSteerResult {
 export interface AgentRuntimeAbortInput {
   readonly turnId?: string | undefined;
   readonly reason?: "interrupt" | "cancel" | "shutdown" | undefined;
-  readonly abortCompaction?: boolean | undefined;
   readonly commandId?: string | undefined;
 }
 
@@ -297,40 +242,6 @@ export interface AgentRuntimeInteractionResponseInput {
   readonly text?: string | undefined;
   readonly confirmed?: boolean | undefined;
   readonly cancelled?: boolean | undefined;
-}
-
-export interface AgentRuntimeCompactMaintenanceInput {
-  readonly sessionId: string;
-  readonly settledRunId: RunId;
-  readonly operationId: string;
-  readonly startDeadlineMs: number;
-}
-
-export type AgentRuntimeCompactOutcome =
-  | {
-      readonly status: "completed";
-      readonly sessionFile: string;
-      readonly entryId: string;
-      readonly firstKeptEntryId: string | null;
-      readonly summaryText: string;
-      readonly beforeTokenCount: number;
-      readonly afterTokenCount: number | null;
-      readonly coveredUserEntryIds: readonly string[];
-      readonly completedAt: DateTime.Utc;
-    }
-  | { readonly status: "skipped" | "cancelled" | "failed" | "unknown"; readonly reason: string };
-
-export interface AgentRuntimeCompactInput {
-  readonly instructions?: string | undefined;
-  readonly idleMaintenance?: AgentRuntimeCompactMaintenanceInput | undefined;
-}
-
-export interface AgentRuntimeCompactResult {
-  readonly summary: string | null;
-  readonly tokensBefore: number | null;
-  readonly firstKeptEntryId: string | null;
-  readonly empty: boolean;
-  readonly outcome?: AgentRuntimeCompactOutcome | undefined;
 }
 
 export interface AgentRuntimeContextUsage {
@@ -346,7 +257,6 @@ export interface AgentRuntimeForkInput {
   readonly entryId?: string | undefined;
   readonly targetEntryId?: string | undefined;
   readonly targetCompletedAtMs?: number | undefined;
-  readonly beforeTimestampMs?: number | undefined;
   readonly strictBoundary?: boolean | undefined;
 }
 
@@ -356,69 +266,6 @@ export interface AgentRuntimeForkResult {
   readonly text?: string | undefined;
   readonly cancelled: boolean;
   readonly retainedEntryIds?: ReadonlyArray<string> | undefined;
-}
-
-export interface AgentRuntimeTranscriptEntry {
-  readonly id: string;
-  readonly parentId: string | null;
-  readonly type: string;
-  readonly timestamp?: string | undefined;
-  readonly role?: string | undefined;
-  readonly summary?: string | undefined;
-}
-
-export interface AgentRuntimeReadTranscriptInput {
-  readonly sinceEntryId?: string | undefined;
-  readonly includeSkills?: boolean | undefined;
-}
-
-export interface AgentRuntimeReadTranscriptResult {
-  readonly executionLocation?: { readonly host: string; readonly cwd: string };
-  readonly sessionId: string | undefined;
-  readonly leafId: string | null;
-  readonly activeModel?: string | undefined;
-  readonly thinkingLevel?: string | undefined;
-  readonly skills?: ReadonlyArray<{ readonly name: string; readonly path: string }> | undefined;
-  readonly entries: ReadonlyArray<AgentRuntimeTranscriptEntry>;
-  readonly lastAssistantText?: string | null | undefined;
-}
-
-export interface AgentRuntimeSetModelInput {
-  readonly modelSelection: ModelSelection;
-  readonly persist?: boolean | undefined;
-}
-
-export interface AgentRuntimeSetModelResult {
-  readonly modelSlug: string;
-  readonly thinkingLevel?: string | undefined;
-  readonly contextWindow?: number | undefined;
-}
-
-export interface AgentRuntimeCatalogInput {
-  readonly cwd?: string | undefined;
-}
-
-export interface AgentRuntimeCatalogSnapshot {
-  readonly provider: ServerProvider;
-  readonly models: ReadonlyArray<ServerProviderModel>;
-  readonly slashCommands: ReadonlyArray<ServerProviderSlashCommand>;
-  readonly skills: ReadonlyArray<ServerProviderSkill>;
-  readonly subProviders?: ReadonlyArray<ServerProviderSubProvider> | undefined;
-  readonly updateRequiredModels?: ReadonlyArray<ServerProviderUpdateRequiredModel> | undefined;
-}
-
-export interface AgentRuntimeCompleteTextInput {
-  readonly cwd: string;
-  readonly prompt: string;
-  readonly systemPrompt?: string | undefined;
-  readonly modelSelection: ModelSelection;
-  readonly jsonSchema?: Schema.Top | undefined;
-}
-
-export interface AgentRuntimeCompleteTextResult {
-  readonly text: string;
-  /** Undefined when usage is unknown; unknown usage is never coerced to 0. */
-  readonly tokenUsage?: TurnTokenUsage | undefined;
 }
 
 // Runtime observations consumed by the host (zero V2 orchestration types).
@@ -440,24 +287,15 @@ export interface AgentRuntimeAskUserQuestion {
 }
 
 export type AgentRuntimeEvent =
-  | {
-      readonly type: "content.delta";
+  | ({
+      readonly type: "content.updated";
       readonly turnId: string;
       readonly timestamp: DateTime.Utc;
       readonly contentIndex: number;
       readonly kind: "text" | "reasoning";
-      readonly delta: string;
-      /** Full block through this delta, including text consumed before a child handoff. */
+      /** Full block, including text consumed before a child handoff. */
       readonly text: string;
-    }
-  | {
-      readonly type: "content.completed";
-      readonly turnId: string;
-      readonly timestamp: DateTime.Utc;
-      readonly contentIndex: number;
-      readonly kind: "text" | "reasoning";
-      readonly text: string;
-    }
+    } & ({ readonly phase: "delta"; readonly delta: string } | { readonly phase: "completed" }))
   | {
       readonly type: "tool.started";
       readonly turnId: string;
@@ -518,25 +356,24 @@ export type AgentRuntimeEvent =
       readonly origin: "response" | "runtime";
       readonly status: "responded" | "cancelled" | "expired";
     }
-  | {
-      readonly type: "compaction.started";
+  | ({
+      readonly type: "compaction.updated";
       readonly turnId?: string | undefined;
       readonly timestamp: DateTime.Utc;
       readonly reason: "manual" | "threshold" | "overflow";
-    }
-  | {
-      readonly type: "compaction.completed";
-      readonly turnId?: string | undefined;
-      readonly timestamp: DateTime.Utc;
-      readonly reason: "manual" | "threshold" | "overflow";
-      readonly aborted: boolean;
-      readonly willRetry: boolean;
-      readonly summary?: string | undefined;
-      readonly tokensBefore?: number | undefined;
-      readonly tokensAfter?: number | undefined;
-      readonly firstKeptEntryId?: string | null | undefined;
-      readonly errorMessage?: string | undefined;
-    }
+    } & (
+      | { readonly phase: "started" }
+      | {
+          readonly phase: "completed";
+          readonly aborted: boolean;
+          readonly willRetry: boolean;
+          readonly summary?: string | undefined;
+          readonly tokensBefore?: number | undefined;
+          readonly tokensAfter?: number | undefined;
+          readonly firstKeptEntryId?: string | null | undefined;
+          readonly errorMessage?: string | undefined;
+        }
+    ))
   | {
       readonly type: "steer.updated";
       readonly turnId?: string | undefined;
@@ -562,43 +399,6 @@ export type AgentRuntimeEvent =
       readonly errorMessage?: string | undefined;
       readonly activeModel?: string | undefined;
     };
-
-export interface AgentRuntimeAuthController {
-  readonly isChangingCredentials?: Effect.Effect<boolean>;
-  readonly withAccess?: <A, E, R>(
-    task: Effect.Effect<A, E, R>,
-  ) => Effect.Effect<A, E | ProviderSetupError, R | Scope.Scope>;
-  readonly invalidate?: Effect.Effect<void>;
-  readonly refreshMethods?: Effect.Effect<void>;
-  readonly start: (
-    ownerSessionId: string,
-    stopSessions?: Effect.Effect<void, ProviderSetupError>,
-    methodId?: string,
-    returnUrl?: string,
-    callbackMode?: "server" | "client",
-    onCredentialsChanged?: Effect.Effect<void>,
-  ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
-  readonly respond?: (
-    ownerSessionId: string,
-    req: ProviderAuthRespondInput,
-  ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
-  readonly complete: (
-    ownerSessionId: string,
-    req: { readonly flowId: string; readonly callbackUrl: string },
-  ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
-  readonly cancel: (
-    ownerSessionId: string,
-    flowId: string,
-  ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
-  readonly removeMethod?: (
-    methodId: string,
-    stopSessions?: Effect.Effect<void, ProviderSetupError>,
-  ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
-  readonly logout: (
-    stopSessions: Effect.Effect<void, ProviderSetupError>,
-  ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
-  readonly subscribe: (ownerSessionId: string) => Stream.Stream<ProviderAuthState>;
-}
 
 export interface AgentRuntimeSession {
   readonly sessionId: string;

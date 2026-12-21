@@ -111,6 +111,22 @@
       "types": "./src/server/sessions/runtimeInstructions.ts",
       "import": "./src/server/sessions/runtimeInstructions.ts"
     },
+    "./server/runtimeAuthController": {
+      "types": "./src/server/auth/AgentRuntimeAuthController.ts",
+      "import": "./src/server/auth/AgentRuntimeAuthController.ts"
+    },
+    "./server/runtimeModelContracts": {
+      "types": "./src/server/catalog/runtimeModelContracts.ts",
+      "import": "./src/server/catalog/runtimeModelContracts.ts"
+    },
+    "./server/runtimePortLayers": {
+      "types": "./src/server/adapter/runtimePortLayers.ts",
+      "import": "./src/server/adapter/runtimePortLayers.ts"
+    },
+    "./server/runtimeTranscript": {
+      "types": "./src/server/adapter/runtimeTranscript.ts",
+      "import": "./src/server/adapter/runtimeTranscript.ts"
+    },
     "./server/snapshot": {
       "types": "./src/server/catalog/snapshot.ts",
       "import": "./src/server/catalog/snapshot.ts"

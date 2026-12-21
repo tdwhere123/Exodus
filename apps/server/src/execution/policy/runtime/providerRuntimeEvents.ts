@@ -24,6 +24,13 @@ import type * as DateTime from "effect/DateTime";
 // In-process events receive their host identity once. The runtime protocol owns
 // the payload. Validation of persisted records belongs to the domain commit.
 type Native<K extends AgentRuntimeEvent["type"]> = Extract<AgentRuntimeEvent, { type: K }>;
+type NativePhase<
+  K extends AgentRuntimeEvent["type"],
+  P extends string,
+  HostType extends string,
+> = Omit<Extract<AgentRuntimeEvent, { readonly type: K; readonly phase: P }>, "type" | "phase"> & {
+  readonly type: HostType;
+};
 
 interface TurnOwner {
   readonly driver: ProviderDriverKind;
@@ -101,7 +108,11 @@ export type RuntimeRunEvent =
       readonly startedAt: DateTime.Utc;
       readonly nativeThreadRef?: ExecutionProviderRef | undefined;
     })
-  | (Positioned & Native<"content.delta" | "content.completed">)
+  | (Positioned &
+      (
+        | NativePhase<"content.updated", "delta", "content.delta">
+        | NativePhase<"content.updated", "completed", "content.completed">
+      ))
   | (Positioned &
       Native<"tool.started" | "tool.completed"> & {
         readonly args: unknown;
@@ -109,8 +120,8 @@ export type RuntimeRunEvent =
       })
   | (Positioned &
       (
-        | Native<"compaction.started">
-        | (Native<"compaction.completed"> & {
+        | NativePhase<"compaction.updated", "started", "compaction.started">
+        | (NativePhase<"compaction.updated", "completed", "compaction.completed"> & {
             readonly contextUsage?:
               | { readonly usedTokens: number; readonly timestamp: DateTime.Utc }
               | undefined;
