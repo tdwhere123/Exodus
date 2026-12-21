@@ -14,6 +14,7 @@ import {
   type BotId,
 } from "@exodus/contracts/protocol/identity";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import { ToolId } from "@exodus/contracts/execution";
 import type { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
 import {
@@ -32,6 +33,7 @@ import {
 } from "@exodus/contracts/work";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
@@ -106,6 +108,9 @@ const requireAttemptAndItem = Effect.fnUntraced(function* (attemptId: WorkAttemp
   return { attempt, workItem };
 });
 
+const RemoteAllowedToolIdsJson = Schema.fromJsonString(Schema.Array(ToolId));
+const encodeRemoteAllowedToolIdsJson = Schema.encodeEffect(RemoteAllowedToolIdsJson);
+
 const insertWorkAttemptRow = Effect.fn("ExodusWorkStore.insertAttempt")(function* (
   attempt: WorkAttempt,
 ) {
@@ -115,13 +120,18 @@ const insertWorkAttemptRow = Effect.fn("ExodusWorkStore.insertAttempt")(function
     attempt.remoteRun === undefined || attempt.remoteRun === null
       ? null
       : yield* encodeRemoteRunJson(attempt.remoteRun);
+  const remoteAllowedToolIdsJson =
+    attempt.remoteAllowedToolIds === undefined
+      ? null
+      : yield* encodeRemoteAllowedToolIdsJson(attempt.remoteAllowedToolIds);
   yield* sql`
     INSERT INTO exodus_work_attempts (
       attempt_id, work_item_id, attempt_ordinal, binding_id, child_thread_id, launch_mode,
       parent_run_id, delegated_task_id, run_id, execution_snapshot_id, phase, terminal_outcome,
       result_source_id, result_source_revision, failure_reason, is_archived_late_result,
       target_environment_id, remote_project_id, workspace_strategy, dispatch_receipt_key,
-      remote_run_json, completion_wake, version, created_at, updated_at
+      remote_run_json, completion_wake, remote_allowed_tool_ids_json,
+      version, created_at, updated_at
     ) VALUES (
       ${attempt.attemptId}, ${attempt.workItemId}, ${attempt.attemptOrdinal}, ${attempt.bindingId},
       ${attempt.childThreadId}, ${attempt.launchMode}, ${attempt.parentRunId},
@@ -131,6 +141,7 @@ const insertWorkAttemptRow = Effect.fn("ExodusWorkStore.insertAttempt")(function
       ${attempt.isArchivedLateResult ? 1 : 0}, ${placement.targetEnvironmentId},
       ${placement.remoteProjectId}, ${placement.workspaceStrategy},
       ${attempt.dispatchReceiptKey ?? null}, ${remoteRunJson}, ${attempt.completionWake ?? "origin"},
+      ${remoteAllowedToolIdsJson},
       ${attempt.version}, ${attempt.createdAt}, ${attempt.updatedAt}
     )
   `;
@@ -189,6 +200,10 @@ const updateWorkAttemptRow = Effect.fn("ExodusWorkStore.updateAttempt")(function
     attempt.remoteRun === undefined || attempt.remoteRun === null
       ? null
       : yield* encodeRemoteRunJson(attempt.remoteRun);
+  const remoteAllowedToolIdsJson =
+    attempt.remoteAllowedToolIds === undefined
+      ? null
+      : yield* encodeRemoteAllowedToolIdsJson(attempt.remoteAllowedToolIds);
   const [updated] = yield* sql<{ readonly attemptId: string }>`
     UPDATE exodus_work_attempts
     SET run_id = ${attempt.runId}, delegated_task_id = ${attempt.delegatedTaskId},
@@ -199,6 +214,7 @@ const updateWorkAttemptRow = Effect.fn("ExodusWorkStore.updateAttempt")(function
         failure_reason = ${attempt.failureReason},
         is_archived_late_result = ${attempt.isArchivedLateResult ? 1 : 0},
         remote_run_json = ${remoteRunJson},
+        remote_allowed_tool_ids_json = ${remoteAllowedToolIdsJson},
         version = ${attempt.version}, updated_at = ${attempt.updatedAt}
     WHERE attempt_id = ${attempt.attemptId} AND version = ${expectedVersion}
     RETURNING attempt_id AS attemptId
@@ -290,6 +306,7 @@ interface WorkAttemptCreateInput {
   readonly workspaceStrategy?: WorkWorkspaceStrategy;
   readonly dispatchReceiptKey?: string | null;
   readonly remoteRun?: RemoteRunLocator | null;
+  readonly remoteAllowedToolIds?: ReadonlyArray<ToolId>;
   readonly completionWake?: WorkCompletionWake;
   readonly now?: IsoDateTime;
 }

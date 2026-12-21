@@ -12,7 +12,7 @@ import {
   type WorkAttemptId,
   type WorkItemId,
 } from "@exodus/contracts/protocol/identity";
-import type { ExecutionSnapshotId } from "@exodus/contracts/execution";
+import type { ExecutionSnapshotId, ToolId } from "@exodus/contracts/execution";
 import type {
   RemoteRunLocator,
   StartWorkerPayload,
@@ -53,6 +53,7 @@ interface AttemptRecordInput {
   readonly dispatchReceiptKey?: string | null;
   readonly remoteRun?: RemoteRunLocator | null;
   readonly completionWake?: WorkCompletionWake;
+  readonly remoteAllowedToolIds?: ReadonlyArray<ToolId>;
   readonly now: IsoDateTime;
 }
 
@@ -103,6 +104,9 @@ export function buildAttemptRecord(input: AttemptRecordInput): WorkAttempt {
       : { dispatchReceiptKey: input.dispatchReceiptKey }),
     ...(input.remoteRun === undefined ? {} : { remoteRun: input.remoteRun }),
     ...(input.completionWake === undefined ? {} : { completionWake: input.completionWake }),
+    ...(input.remoteAllowedToolIds === undefined
+      ? {}
+      : { remoteAllowedToolIds: [...input.remoteAllowedToolIds] }),
     version: INITIAL_VERSION,
     createdAt: input.now,
     updatedAt: input.now,

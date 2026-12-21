@@ -1,4 +1,5 @@
 import { SourceOwner, SourceRevisionRef } from "@exodus/contracts/source";
+import { ToolId } from "@exodus/contracts/execution";
 import {
   RemoteRunLocator,
   WorkAttempt,
@@ -64,6 +65,7 @@ export interface WorkAttemptRow {
   readonly workspaceStrategy: string;
   readonly dispatchReceiptKey: string | null;
   readonly remoteRunJson: string | null;
+  readonly remoteAllowedToolIdsJson: string | null;
   readonly completionWake: string;
   readonly version: number;
   readonly createdAt: string;
@@ -105,6 +107,8 @@ const decodeWorkAttempt = Schema.decodeUnknownEffect(WorkAttempt);
 const RemoteRunJson = Schema.fromJsonString(RemoteRunLocator);
 const decodeRemoteRunJson = Schema.decodeUnknownEffect(RemoteRunJson);
 export const encodeRemoteRunJson = Schema.encodeEffect(RemoteRunJson);
+const RemoteAllowedToolIdsJson = Schema.fromJsonString(Schema.Array(ToolId));
+const decodeRemoteAllowedToolIdsJson = Schema.decodeUnknownEffect(RemoteAllowedToolIdsJson);
 
 const decodeWorkDelivery = Schema.decodeUnknownEffect(WorkDeliveryProjection);
 
@@ -163,12 +167,17 @@ export const toWorkAttempt = Effect.fn("ExodusWorkStore.toWorkAttempt")(function
 ) {
   const remoteRun =
     row.remoteRunJson === null ? null : yield* decodeRemoteRunJson(row.remoteRunJson);
+  const remoteAllowedToolIds =
+    row.remoteAllowedToolIdsJson === null
+      ? null
+      : yield* decodeRemoteAllowedToolIdsJson(row.remoteAllowedToolIdsJson);
   const {
     targetEnvironmentId,
     remoteProjectId,
     workspaceStrategy,
     dispatchReceiptKey,
     remoteRunJson: _remoteRunJson,
+    remoteAllowedToolIdsJson: _remoteAllowedToolIdsJson,
     completionWake,
     resultSourceId: _resultSourceId,
     resultSourceRevision: _resultSourceRevision,
@@ -184,6 +193,7 @@ export const toWorkAttempt = Effect.fn("ExodusWorkStore.toWorkAttempt")(function
     ...(workspaceStrategy === "project_root" ? {} : { workspaceStrategy }),
     ...(dispatchReceiptKey === null ? {} : { dispatchReceiptKey }),
     ...(remoteRun === null ? {} : { remoteRun }),
+    ...(remoteAllowedToolIds === null ? {} : { remoteAllowedToolIds }),
     ...(completionWake === "origin" ? {} : { completionWake }),
   });
 }, Effect.orDie);

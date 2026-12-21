@@ -187,7 +187,7 @@ export const exodusTable3Ddl = [
       is_archived_late_result INTEGER NOT NULL DEFAULT 0 CHECK (is_archived_late_result IN (0, 1)),
       version INTEGER NOT NULL CHECK (version >= 1),
       created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL, target_environment_id TEXT NOT NULL DEFAULT 'local', remote_project_id TEXT, workspace_strategy TEXT NOT NULL DEFAULT 'project_root', dispatch_receipt_key TEXT, remote_run_json TEXT, completion_wake TEXT NOT NULL DEFAULT 'origin', remote_dispatch_prompt TEXT,
+      updated_at TEXT NOT NULL, target_environment_id TEXT NOT NULL DEFAULT 'local', remote_project_id TEXT, workspace_strategy TEXT NOT NULL DEFAULT 'project_root', dispatch_receipt_key TEXT, remote_run_json TEXT, completion_wake TEXT NOT NULL DEFAULT 'origin', remote_dispatch_prompt TEXT, remote_allowed_tool_ids_json TEXT CHECK (remote_allowed_tool_ids_json IS NULL OR (json_valid(remote_allowed_tool_ids_json) AND json_type(remote_allowed_tool_ids_json) = 'array')),
       UNIQUE (work_item_id, attempt_ordinal),
       UNIQUE (work_item_id, attempt_id),
       CHECK ((parent_run_id IS NOT NULL) = (launch_mode = 'parent_run_delegation')),

@@ -649,9 +649,11 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
     let acceptFailures = 1;
     let stopConfirmed = false;
     let acceptCalls = 0;
+    let acceptedToolIds: readonly string[] = [];
     const executor: RemoteWorkerExecutorShape = {
       accept: (input) =>
         Effect.sync(() => {
+          acceptedToolIds = input.allowedToolIds;
           const receipt = runningReceipt(input.receiptKey);
           receipts.set(input.receiptKey, receipt);
           return receipt;
@@ -709,6 +711,19 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
     assert.notEqual(approved.attemptId, null);
     const attemptId = approved.attemptId!;
     const sql = yield* SqlClient.SqlClient;
+    const [storedTools] = yield* sql<{ readonly remote_allowed_tool_ids_json: string | null }>`
+      SELECT remote_allowed_tool_ids_json
+      FROM exodus_work_attempts
+      WHERE attempt_id = ${attemptId}
+    `;
+    assert.isNotNull(storedTools?.remote_allowed_tool_ids_json);
+    assert.isTrue(Array.isArray(JSON.parse(storedTools!.remote_allowed_tool_ids_json!)));
+    const tamper = yield* sql`
+      UPDATE exodus_work_attempts
+      SET remote_allowed_tool_ids_json = '["tampered-tool"]'
+      WHERE attempt_id = ${attemptId}
+    `.pipe(Effect.result);
+    assert.equal(tamper._tag, "Failure");
     const [receiptRow] = yield* sql<{ readonly dispatch_receipt_key: string }>`
       SELECT dispatch_receipt_key FROM exodus_work_attempts WHERE attempt_id = ${attemptId}
     `;
@@ -751,6 +766,7 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
           workspaceStrategy: "worktree",
           projectId,
           prompt: payload.prompt,
+          allowedToolIds: acceptedToolIds,
           completionWake: "origin",
         },
         t1,
@@ -1217,6 +1233,7 @@ it.effect("reports running only after the executor accepts, and cancels only fro
             workspaceStrategy: "project_root",
             projectId,
             prompt: "handoff",
+            allowedToolIds: [],
             completionWake: "origin",
           },
           t1,
@@ -1314,6 +1331,7 @@ it.effect("refuses a read-only peer and keeps paired hosts off each other's leas
       workspaceStrategy: "project_root" as const,
       projectId,
       prompt: "notes",
+      allowedToolIds: [],
       completionWake: "origin" as const,
     };
     const denied = yield* runRemote(acceptRemoteWorkerLease(input, t1, readOnly)).pipe(
@@ -1436,6 +1454,7 @@ it.effect("rejects a paired peer that has no grant for that project", () =>
       workspaceStrategy: "project_root" as const,
       projectId,
       prompt: "notes",
+      allowedToolIds: [],
       completionWake: "origin" as const,
     };
     const denied = yield* runRemote(acceptRemoteWorkerLease(input, t1, peerA)).pipe(Effect.result);
@@ -1514,6 +1533,7 @@ it.effect("records an unavailable executor as a terminal failure and does not re
         workspaceStrategy: "project_root",
         projectId,
         prompt: "notes",
+        allowedToolIds: [],
         completionWake: "origin",
       },
       t1,
@@ -1578,6 +1598,7 @@ const claimInput = {
   workspaceStrategy: "project_root" as const,
   projectId,
   prompt: "exact original prompt",
+  allowedToolIds: [],
   completionWake: "origin" as const,
 };
 
@@ -1857,10 +1878,10 @@ it.effect("fences concurrent accepts across SQLite connections and rejects chang
       assert.equal(duplicate.phase, "unknown");
       assert.equal(duplicate.runId, null);
       assert.equal(calls, 1);
-      const changed = yield* receive({ ...claimInput, prompt: "different prompt" }).pipe(
-        Effect.provide(secondLayer),
-        Effect.result,
-      );
+      const changed = yield* receive({
+        ...claimInput,
+        allowedToolIds: ["changed-tool"],
+      }).pipe(Effect.provide(secondLayer), Effect.result);
       assert.equal(changed._tag, "Failure");
       if (changed._tag === "Failure") assert.equal(changed.failure, "denied");
       yield* insertReceivingGrant({

@@ -4,6 +4,7 @@ import {
   type ProjectGrantRequestTargetKind,
 } from "@exodus/contracts/access";
 import type { CommandError } from "@exodus/contracts/protocol/command";
+import { ToolId } from "@exodus/contracts/execution";
 import {
   BindingId,
   BotId,
@@ -44,6 +45,7 @@ export type FrozenWorkerDispatchActor = typeof FrozenWorkerDispatchActor.Type;
 export const PendingWorkerDispatchPayload = Schema.Struct({
   kind: Schema.Literal("worker_dispatch"),
   payload: StartWorkerPayload,
+  senderAllowedToolIds: Schema.optionalKey(Schema.Array(ToolId)),
   actor: FrozenWorkerDispatchActor,
 });
 export type PendingWorkerDispatchPayload = typeof PendingWorkerDispatchPayload.Type;

@@ -1,4 +1,5 @@
 import { allowsAutonomousWorkerInTx } from "../../workspace/location/workLocationPolicy.ts";
+import { resolveWorkerCeiling } from "../../execution/context/frozenToolAdmission.ts";
 import {
   BindingId,
   BotId,
@@ -23,6 +24,7 @@ import {
   type WorkPlacement,
 } from "@exodus/contracts/work";
 import { ExecutionHostRegistry } from "../../host/connection/peer/ExecutionHostRegistry.ts";
+import type { ToolId } from "@exodus/contracts/execution";
 import { PeerMcpClient } from "../../host/connection/peer/PeerMcpClient.ts";
 import { BotHostGrants } from "../../access/project-grants/BotHostGrants.ts";
 import {
@@ -240,6 +242,7 @@ const createPendingRemoteHostGrant = Effect.fn("RemoteWorker.createPendingHostGr
   input: RemoteWorkerAdmission,
   placement: WorkPlacement,
   frozen: FrozenWorkerDispatchActor,
+  allowedToolIds: ReadonlyArray<ToolId>,
 ) {
   const now = yield* nowIso;
   const workItemId = WorkItemId.make(uuidV4Unsafe());
@@ -267,6 +270,7 @@ const createPendingRemoteHostGrant = Effect.fn("RemoteWorker.createPendingHostGr
       workspaceStrategy: placement.workspaceStrategy,
     },
     actor: frozen,
+    senderAllowedToolIds: allowedToolIds,
   });
   yield* sql`
     INSERT INTO exodus_host_grant_requests (
@@ -323,6 +327,10 @@ export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* 
   if (!(yield* environmentIsRegistered(placement.targetEnvironmentId))) {
     return yield* Effect.fail(invalidated);
   }
+  const { allowedToolIds } = yield* resolveWorkerCeiling(
+    input.payload,
+    input.actor.kind === "bot" ? input.actor : undefined,
+  );
   const grants = yield* readGrants(input.responsibleBotId);
   const allowed = hostGrantAllows(
     grants,
@@ -347,6 +355,7 @@ export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* 
       input,
       placement,
       frozen,
+      allowedToolIds,
     );
     return { value: { kind: "host_grant_pending" as const, request, workItem }, changes };
   }
@@ -379,6 +388,7 @@ export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* 
     delegatedTaskId: null,
     dispatchReceiptKey: `remote-worker:${attemptId}`,
     completionWake: wake,
+    remoteAllowedToolIds: allowedToolIds,
     now,
   });
   yield* freezeRemoteWorkerPrompt(attemptId, input.payload.prompt);
@@ -493,6 +503,7 @@ export const driveRemoteAttempt = Effect.fn("RemoteWorker.drive")(function* (
                 : "project_root",
             projectId: attempt.remoteProjectId ?? null,
             prompt: prompt ?? workItem.goal,
+            allowedToolIds: attempt.remoteAllowedToolIds ?? [],
             completionWake: completionWakeOf(attempt.completionWake),
           })
           .pipe(Effect.result);
@@ -696,6 +707,9 @@ export const decideHostGrant = Effect.fn("RemoteWorker.decideHostGrant")(functio
     workspaceStrategy: placement.workspaceStrategy,
     dispatchReceiptKey: `remote-worker:${attemptId}`,
     completionWake: wake,
+    ...(pending.senderAllowedToolIds === undefined
+      ? {}
+      : { remoteAllowedToolIds: pending.senderAllowedToolIds }),
     now,
   });
   yield* freezeRemoteWorkerPrompt(resumed.attempt.attemptId, pending.payload.prompt);

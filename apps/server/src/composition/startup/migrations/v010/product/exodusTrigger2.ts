@@ -45,6 +45,7 @@ export const exodusTrigger2Ddl = [
       OR NEW.child_thread_id <> OLD.child_thread_id
       OR NEW.launch_mode <> OLD.launch_mode
       OR NEW.parent_run_id IS NOT OLD.parent_run_id
+      OR NEW.remote_allowed_tool_ids_json IS NOT OLD.remote_allowed_tool_ids_json
       OR NEW.created_at <> OLD.created_at
       OR NEW.version < OLD.version
       OR (OLD.run_id IS NOT NULL AND NEW.run_id IS NOT OLD.run_id)

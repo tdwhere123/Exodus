@@ -27,6 +27,7 @@ interface ClaimRow {
 export const remoteAcceptDigest = (input: {
   readonly workspaceRoot: string;
   readonly workspaceStrategy: string;
+  readonly allowedToolIds: ReadonlyArray<string>;
   readonly prompt: string;
   readonly completionWake: string;
 }) =>
@@ -37,6 +38,7 @@ export const remoteAcceptDigest = (input: {
         input.workspaceRoot,
         input.workspaceStrategy,
         input.prompt,
+        input.allowedToolIds,
         input.completionWake,
       ]),
       "utf8",

@@ -1,4 +1,5 @@
 import type { AuthMcpClientAccess } from "@exodus/contracts/access";
+import { ToolId } from "@exodus/contracts/execution";
 import type { AuthSessionId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   LOCAL_TARGET_ENVIRONMENT,
@@ -73,6 +74,7 @@ export const RemoteWorkerAcceptInput = Schema.Struct({
   workspaceStrategy: Schema.Literals(["project_root", "worktree", "isolated_scratch"]),
   projectId: Schema.NullOr(Schema.String),
   prompt: Schema.String,
+  allowedToolIds: Schema.Array(ToolId),
   completionWake: Schema.Literals(["origin", "never"]),
 });
 export type RemoteWorkerAcceptInput = typeof RemoteWorkerAcceptInput.Type;

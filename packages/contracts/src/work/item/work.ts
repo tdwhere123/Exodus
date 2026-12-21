@@ -223,6 +223,7 @@ export const WorkAttempt = Schema.Struct({
   dispatchReceiptKey: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   remoteRun: Schema.optionalKey(Schema.NullOr(RemoteRunLocator)),
   completionWake: Schema.optionalKey(WorkCompletionWake),
+  remoteAllowedToolIds: Schema.optionalKey(Schema.Array(ToolId)),
   version: EntityVersion,
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
