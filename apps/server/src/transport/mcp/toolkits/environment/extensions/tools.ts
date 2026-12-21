@@ -5,20 +5,20 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { SourceAuthorization } from "../../../access/disclosure/SourceAuthorization.ts";
+import { SourceAuthorization } from "../../../../../access/disclosure/SourceAuthorization.ts";
 import {
   ExodusToolCategoryTag,
   ExtensionAssistantToolName,
-} from "../../../access/tool-policy/toolExposurePolicy.ts";
-import { ThreadManagementService } from "../../../execution/threads/ThreadManagementService.ts";
-import { DocumentExecutor } from "../../../observation/documentExtensions.ts";
-import { extensionAssistant } from "../../../observation/extensionRequests.ts";
+} from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+import { ThreadManagementService } from "../../../../../execution/threads/ThreadManagementService.ts";
+import { DocumentExecutor } from "../../../../../observation/documentExtensions.ts";
+import { extensionAssistant } from "../../../../../observation/extensionRequests.ts";
 import {
   McpInvocationContext,
   hiddenFromOutsideClients,
-} from "../../../protocol/command/McpInvocationContext.ts";
-import { readToolExecutionCaller } from "../../../source/reader/personaAccess.ts";
-import * as McpToolAccess from "../access/McpToolAccess.ts";
+} from "../../../../../protocol/command/McpInvocationContext.ts";
+import { readToolExecutionCaller } from "../../../../../source/reader/personaAccess.ts";
+import * as McpToolAccess from "../../../access/McpToolAccess.ts";
 
 const extensions = Tool.make(ExtensionAssistantToolName, {
   description:

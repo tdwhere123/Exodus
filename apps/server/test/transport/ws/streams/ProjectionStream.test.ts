@@ -84,7 +84,7 @@ import {
   readWorkAttemptProjectionPageInTx,
   readWorkItemPageInTx,
 } from "../../../../src/work/item/workReads.ts";
-import { makeProjectionSubscription } from "../../../../src/transport/ws/exodus/ProjectionStream.ts";
+import { makeProjectionSubscription } from "../../../../src/transport/ws/streams/ProjectionStream.ts";
 
 const testLayer = Layer.merge(admissionLayer, EventRetention.layer).pipe(
   Layer.provideMerge(layerReaderDatabase),

@@ -4,21 +4,21 @@ import { RequestId, EntityVersion } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { CommandAdmission } from "../../../execution/binding/CommandAdmission.ts";
-import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
+import { CommandAdmission } from "../../../../../execution/binding/CommandAdmission.ts";
+import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import {
   formatRichViewWriteFailure,
   validateRichViewWriteInput,
-} from "../../../content/rich/richContentValidation.ts";
+} from "../../../../../content/rich/richContentValidation.ts";
 import {
   collectRichUiNodes,
   isRichUiContainerKind,
-} from "../../../content/rich/richPrimitiveValidation.ts";
+} from "../../../../../content/rich/richPrimitiveValidation.ts";
 import {
   ExodusUiToolName,
   RichContentService,
   type CreateRichViewResult,
-} from "../../../content/rich/richContentService.ts";
+} from "../../../../../content/rich/richContentService.ts";
 
 const UiViewReceipt = Schema.Struct({
   viewId: RichViewId,

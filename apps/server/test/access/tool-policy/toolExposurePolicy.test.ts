@@ -10,7 +10,7 @@ import * as Result from "effect/Result";
 
 import { resolveFrozenToolIds } from "../../../src/execution/context/frozenToolAdmission.ts";
 import { ServerSettingsService } from "../../../src/host/settings/serverSettings.ts";
-import { ExodusToolkit } from "../../../src/transport/mcp/exodus/tools.ts";
+import { ExodusToolkit } from "../../../src/transport/mcp/toolkits/communication/collaboration/tools.ts";
 import {
   buildToolCatalog,
   EXODUS_TOOL_CATEGORIES,

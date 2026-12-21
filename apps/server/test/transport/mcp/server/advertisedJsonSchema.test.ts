@@ -5,7 +5,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import { ExodusUiToolName } from "../../../../src/content/rich/richContentService.ts";
-import { ExodusToolkit } from "../../../../src/transport/mcp/exodus/tools.ts";
+import { ExodusToolkit } from "../../../../src/transport/mcp/toolkits/communication/collaboration/tools.ts";
 import { advertisedJsonSchema } from "../../../../src/transport/mcp/server/advertisedJsonSchema.ts";
 import { decodeAsAdvertised } from "../../../../src/transport/mcp/transport/specialTools.ts";
 import { ThemeToolkit } from "../../../../src/transport/mcp/toolkits/environment/theme/tools.ts";

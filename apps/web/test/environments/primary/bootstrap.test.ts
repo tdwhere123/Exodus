@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import {
   readPrimaryEnvironmentTarget,
   resolvePrimaryEnvironmentHttpUrl,
-} from "~/environments/primary";
+} from "~/environments/primary/target";
 
 function installTestBrowser(url: string) {
   vi.stubGlobal("window", {

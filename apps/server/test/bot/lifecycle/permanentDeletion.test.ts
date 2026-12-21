@@ -77,7 +77,7 @@ import {
 } from "../../../src/execution/binding/executionSnapshots.ts";
 import { createFormalSource } from "../../../src/source/reader/sourceStore.ts";
 import { readAutomationReportSnapshotPages } from "../../../src/protocol/projection/ProjectionSnapshotPages.ts";
-import { makeProjectionSubscription } from "../../../src/transport/ws/exodus/ProjectionStream.ts";
+import { makeProjectionSubscription } from "../../../src/transport/ws/streams/ProjectionStream.ts";
 import { LifecycleService, layer } from "../../../src/bot/lifecycle/lifecycleService.ts";
 import {
   listDeletionStepsForJobInTx,

@@ -56,7 +56,7 @@ import {
   readSubscriptionInTx,
 } from "../../../src/observation/truth/observationStore.ts";
 import { makeScheduledObservation } from "../../../src/automation/delivery/scheduledObservation.ts";
-import { makeProjectionSubscription } from "../../../src/transport/ws/exodus/ProjectionStream.ts";
+import { makeProjectionSubscription } from "../../../src/transport/ws/streams/ProjectionStream.ts";
 import * as PersonaDocuments from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import { createRoomInTx } from "../../../src/conversation/room/crud/roomStore.ts";
 import { createFormalSource } from "../../../src/source/reader/sourceStore.ts";

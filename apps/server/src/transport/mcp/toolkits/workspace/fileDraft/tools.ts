@@ -6,23 +6,23 @@ import * as Schema from "effect/Schema";
 import * as Hex from "effect/encoding/Hex";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { SourceAuthorization } from "../../../access/disclosure/SourceAuthorization.ts";
+import { SourceAuthorization } from "../../../../../access/disclosure/SourceAuthorization.ts";
 import {
   ExodusToolCategoryTag,
   FileDraftToolName,
-} from "../../../access/tool-policy/toolExposurePolicy.ts";
-import { readBotById } from "../../../bot/identity/botStore.ts";
-import { ThreadManagementService } from "../../../execution/threads/ThreadManagementService.ts";
+} from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+import { readBotById } from "../../../../../bot/identity/botStore.ts";
+import { ThreadManagementService } from "../../../../../execution/threads/ThreadManagementService.ts";
 import {
   McpInvocationContext,
   hiddenFromOutsideClients,
-} from "../../../protocol/command/McpInvocationContext.ts";
-import { readToolExecutionCaller } from "../../../source/reader/personaAccess.ts";
-import { WorkspaceFileSystem } from "../../../workspace/files/fs/WorkspaceFileSystem.ts";
-import { DraftProposalStore } from "../../../workspace/files/leases/draftProposalStore.ts";
-import { ManagedProjectFolders } from "../../../workspace/project/store/ManagedProjectFolders.ts";
-import { ProjectService } from "../../../workspace/project/store/ProjectService.ts";
-import * as McpToolAccess from "../access/McpToolAccess.ts";
+} from "../../../../../protocol/command/McpInvocationContext.ts";
+import { readToolExecutionCaller } from "../../../../../source/reader/personaAccess.ts";
+import { WorkspaceFileSystem } from "../../../../../workspace/files/fs/WorkspaceFileSystem.ts";
+import { DraftProposalStore } from "../../../../../workspace/files/leases/draftProposalStore.ts";
+import { ManagedProjectFolders } from "../../../../../workspace/project/store/ManagedProjectFolders.ts";
+import { ProjectService } from "../../../../../workspace/project/store/ProjectService.ts";
+import * as McpToolAccess from "../../../access/McpToolAccess.ts";
 
 const limit = 65_536;
 const isMcpFailure = Schema.is(OrchestratorMcpFailure);

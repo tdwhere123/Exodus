@@ -126,7 +126,7 @@ describe("resolveInitialServerAuthGateState", () => {
   afterEach(async () => {
     await disposeHttpTest?.();
     disposeHttpTest = undefined;
-    const { __resetServerAuthBootstrapForTests } = await import("~/environments/primary");
+    const { __resetServerAuthBootstrapForTests } = await import("~/environments/primary/auth");
     __resetServerAuthBootstrapForTests();
     __setPrimaryHttpRunnerForTests();
     vi.unstubAllEnvs();
@@ -157,7 +157,7 @@ describe("resolveInitialServerAuthGateState", () => {
       ],
     } as unknown as DesktopBridge;
 
-    const { resolveInitialServerAuthGateState } = await import("~/environments/primary");
+    const { resolveInitialServerAuthGateState } = await import("~/environments/primary/auth");
 
     await Promise.all([resolveInitialServerAuthGateState(), resolveInitialServerAuthGateState()]);
 
@@ -203,7 +203,7 @@ describe("resolveInitialServerAuthGateState", () => {
       ],
     } as unknown as DesktopBridge;
 
-    const { resolveInitialServerAuthGateState } = await import("~/environments/primary");
+    const { resolveInitialServerAuthGateState } = await import("~/environments/primary/auth");
 
     vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
     await Promise.all([
@@ -215,7 +215,7 @@ describe("resolveInitialServerAuthGateState", () => {
 
   it("takes a pairing token from the location hash and strips it immediately", async () => {
     const testWindow = installTestBrowser("http://localhost/#token=pairing-token");
-    const { takePairingTokenFromUrl } = await import("~/environments/primary");
+    const { takePairingTokenFromUrl } = await import("~/environments/primary/auth");
 
     expect(takePairingTokenFromUrl()).toBe("pairing-token");
     expect(testWindow.location.hash).toBe("");
@@ -241,11 +241,11 @@ describe("resolveInitialServerAuthGateState", () => {
       });
       const testWindow = installTestBrowser("http://localhost/");
       const {
+        fetchSessionState,
         resolveInitialServerAuthGateState,
         submitServerAuthCredential,
         takePairingTokenFromUrl,
-      } = await import("~/environments/primary");
-      const { fetchSessionState } = await import("~/environments/primary/auth");
+      } = await import("~/environments/primary/auth");
 
       if (cached) {
         await expect(resolveInitialServerAuthGateState()).resolves.toEqual({
@@ -299,11 +299,11 @@ describe("resolveInitialServerAuthGateState", () => {
       });
       const testWindow = installTestBrowser("http://localhost/");
       const {
+        fetchSessionState,
         resolveInitialServerAuthGateState,
         submitServerAuthCredential,
         takePairingTokenFromUrl,
-      } = await import("~/environments/primary");
-      const { fetchSessionState } = await import("~/environments/primary/auth");
+      } = await import("~/environments/primary/auth");
       if (cached) {
         await resolveInitialServerAuthGateState();
       }
@@ -387,7 +387,7 @@ describe("resolveInitialServerAuthGateState", () => {
       },
     });
     const testWindow = installTestBrowser("http://localhost/");
-    const { resolveInitialServerAuthGateState } = await import("~/environments/primary");
+    const { resolveInitialServerAuthGateState } = await import("~/environments/primary/auth");
 
     const initialBootstrap = resolveInitialServerAuthGateState();
     testWindow.location = new URL("http://localhost/#token=reusable-token");
@@ -432,7 +432,7 @@ describe("resolveInitialServerAuthGateState", () => {
       browserSession: () => Effect.fail(cause),
     });
     installTestBrowser("http://localhost/#token=rejected-token");
-    const { resolveInitialServerAuthGateState } = await import("~/environments/primary");
+    const { resolveInitialServerAuthGateState } = await import("~/environments/primary/auth");
 
     await expect(resolveInitialServerAuthGateState()).resolves.toEqual({
       status: "requires-auth",

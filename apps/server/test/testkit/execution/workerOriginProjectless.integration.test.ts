@@ -15,7 +15,7 @@ import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
 import { runDaemonWithOptions } from "../../../src/execution/effects/EffectWorker.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
-import { StartWorkerToolName } from "../../../src/transport/mcp/exodus/tools.ts";
+import { StartWorkerToolName } from "../../../src/transport/mcp/toolkits/communication/collaboration/tools.ts";
 import { McpSessionRegistry } from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import { readWorkAttemptByChildThreadInTx } from "../../../src/work/item/workStore.ts";
 import { initializeMcp, mcpRequest } from "../access/executionHttpTestkit.ts";

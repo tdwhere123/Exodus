@@ -9,14 +9,23 @@ import { MCP_TOOL_EXPOSURE_HEADER } from "@exodus/provider-core/server/mcpSessio
 
 import packageJson from "../../../../package.json" with { type: "json" };
 import * as ExecutionPermitHttp from "../../http/auth/ExecutionPermitHttp.ts";
-import { layer as layerExodusHandlers } from "../exodus/handlers.ts";
-import { ExodusToolkit } from "../exodus/tools.ts";
-import { ExtensionToolkit, layerExtensionHandlers } from "../exodus/extensions.ts";
-import { ManagedSkillToolkit, layerManagedSkillHandlers } from "../exodus/skillFiles.ts";
+import { layer as layerExodusHandlers } from "../toolkits/communication/collaboration/handlers.ts";
+import { ExodusToolkit } from "../toolkits/communication/collaboration/tools.ts";
+import {
+  ExtensionToolkit,
+  layerExtensionHandlers,
+} from "../toolkits/environment/extensions/tools.ts";
+import {
+  ManagedSkillToolkit,
+  layerManagedSkillHandlers,
+} from "../toolkits/environment/skillFiles/tools.ts";
 import { layerDocumentExecutor } from "../../../observation/documentExtensions.ts";
-import { ExternalMcpToolkit, layerExternalMcpHandlers } from "../exodus/externalMcp.ts";
+import {
+  ExternalMcpToolkit,
+  layerExternalMcpHandlers,
+} from "../toolkits/environment/externalMcp/tools.ts";
 import { layer as layerExternalMcpRegistry } from "../../../access/external-mcp/registry.ts";
-import { FileDraftToolkit, layerFileDraftHandlers } from "../exodus/fileDraft.ts";
+import { FileDraftToolkit, layerFileDraftHandlers } from "../toolkits/workspace/fileDraft/tools.ts";
 import {
   buildToolCatalog,
   EXODUS_DIRECT_TOOLS_HEADER,

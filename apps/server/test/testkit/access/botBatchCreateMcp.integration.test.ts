@@ -57,8 +57,8 @@ import {
 import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
-import { layer as layerExodusHandlers } from "../../../src/transport/mcp/exodus/handlers.ts";
-import { ExodusToolkit } from "../../../src/transport/mcp/exodus/tools.ts";
+import { layer as layerExodusHandlers } from "../../../src/transport/mcp/toolkits/communication/collaboration/handlers.ts";
+import { ExodusToolkit } from "../../../src/transport/mcp/toolkits/communication/collaboration/tools.ts";
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { discoverExecutionSkills } from "../../../src/execution/binding/skillResolution.ts";
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";

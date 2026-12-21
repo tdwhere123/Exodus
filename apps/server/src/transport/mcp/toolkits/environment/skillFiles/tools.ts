@@ -4,20 +4,20 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { SourceAuthorization } from "../../../access/disclosure/SourceAuthorization.ts";
+import { SourceAuthorization } from "../../../../../access/disclosure/SourceAuthorization.ts";
 import {
   ExodusToolCategoryTag,
   ManagedSkillFileToolName,
-} from "../../../access/tool-policy/toolExposurePolicy.ts";
-import { readExecutionSnapshot } from "../../../execution/binding/executionSnapshots.ts";
-import { readManagedSkillFile } from "../../../execution/binding/skillResolution.ts";
-import { ThreadManagementService } from "../../../execution/threads/ThreadManagementService.ts";
+} from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+import { readExecutionSnapshot } from "../../../../../execution/binding/executionSnapshots.ts";
+import { readManagedSkillFile } from "../../../../../execution/binding/skillResolution.ts";
+import { ThreadManagementService } from "../../../../../execution/threads/ThreadManagementService.ts";
 import {
   hiddenFromOutsideClients,
   McpInvocationContext,
-} from "../../../protocol/command/McpInvocationContext.ts";
-import { readToolExecutionCaller } from "../../../source/reader/personaAccess.ts";
-import * as McpToolAccess from "../access/McpToolAccess.ts";
+} from "../../../../../protocol/command/McpInvocationContext.ts";
+import { readToolExecutionCaller } from "../../../../../source/reader/personaAccess.ts";
+import * as McpToolAccess from "../../../access/McpToolAccess.ts";
 
 const resource = Tool.make(ManagedSkillFileToolName, {
   description:

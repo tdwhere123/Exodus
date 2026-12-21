@@ -64,7 +64,7 @@ import {
 } from "../../../src/conversation/chapter/chapterStore.ts";
 import { ForkService } from "../../../src/conversation/fork/forkService.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
-import { makeProjectionSubscription } from "../../../src/transport/ws/exodus/ProjectionStream.ts";
+import { makeProjectionSubscription } from "../../../src/transport/ws/streams/ProjectionStream.ts";
 import {
   mainMessageDigest,
   mainMessageSourceId,

@@ -43,7 +43,7 @@ import {
   makeCommandDispatch,
 } from "../../../../src/composition/runtime/CommandDispatch.ts";
 import * as PersonaFixture from "../../../bot/persona/storage/Persona.testkit.ts";
-import { makeProjectionSubscription } from "../../../../src/transport/ws/exodus/ProjectionStream.ts";
+import { makeProjectionSubscription } from "../../../../src/transport/ws/streams/ProjectionStream.ts";
 import {
   buildRoomCrudCommandWrite,
   type RoomCrudCommandTag,

@@ -22,7 +22,7 @@ import { runMigrations } from "../../../../src/composition/startup/migrations/Mi
 import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ManagedProjectFolders from "../../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { layerSourceAuthorizationWithFolders } from "../../../access/session/Authorization.testkit.ts";
-import { makeProjectionSubscription } from "../../../../src/transport/ws/exodus/ProjectionStream.ts";
+import { makeProjectionSubscription } from "../../../../src/transport/ws/streams/ProjectionStream.ts";
 import * as RoomCrudService from "../../../../src/conversation/room/crud/roomCrudService.ts";
 import { listRoomTimelineMessages } from "../../../../src/conversation/room/timeline/roomHistoryQuery.ts";
 import {

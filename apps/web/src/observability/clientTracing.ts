@@ -7,7 +7,7 @@ import { OtlpExporter, OtlpSerialization, OtlpTracer } from "effect/observabilit
 
 import { settleAsyncResult, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { safeErrorLogAttributes } from "@exodus/client-runtime/host/diagnostics";
-import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary";
+import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary/target";
 import { releaseChannelOf, releaseResourceAttributes } from "@exodus/shared/releaseResource";
 import * as ClientTracer from "./clientTracer";
 import * as PrimaryEnvironmentHttpLayer from "../environments/primary/httpLayer";

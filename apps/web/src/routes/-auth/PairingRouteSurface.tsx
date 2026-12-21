@@ -8,7 +8,7 @@ import {
   peekPairingTokenFromUrl,
   stripPairingTokenFromUrl,
   submitServerAuthCredential,
-} from "~/environments/primary";
+} from "~/environments/primary/auth";
 import { readHostedPairingRequest } from "~/host/hostedPairing";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { useAtomCommand } from "~/rpc/atomHooks";

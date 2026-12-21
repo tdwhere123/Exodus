@@ -60,20 +60,20 @@ import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { RoomPublicReplyText } from "../../../conversation/room/admission/roomDiscussionReply.ts";
+import { RoomPublicReplyText } from "../../../../../conversation/room/admission/roomDiscussionReply.ts";
 import {
   RoomInvitationResult,
   RoomInvitationRoster,
-} from "../../../conversation/room/admission/roomInvitation.ts";
-import * as ThreadManagementService from "../../../execution/threads/ThreadManagementService.ts";
-import * as SourceAuthorization from "../../../access/disclosure/SourceAuthorization.ts";
-import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
-import * as McpToolAccess from "../access/McpToolAccess.ts";
-import { OrchestrationEventStore } from "../../../platform/sqlite/OrchestrationEventStore.ts";
-import { RICH_CONTENT_CHANNEL_SELECTION } from "../toolkits/content/html/tools.ts";
-import { BotService } from "../../../bot/identity/BotService.ts";
-import * as PersonaDocuments from "../../../bot/persona/storage/PersonaDocuments.ts";
-import { ExodusUiToolName } from "../../../content/rich/richContentService.ts";
+} from "../../../../../conversation/room/admission/roomInvitation.ts";
+import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
+import * as SourceAuthorization from "../../../../../access/disclosure/SourceAuthorization.ts";
+import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
+import * as McpToolAccess from "../../../access/McpToolAccess.ts";
+import { OrchestrationEventStore } from "../../../../../platform/sqlite/OrchestrationEventStore.ts";
+import { RICH_CONTENT_CHANNEL_SELECTION } from "../../content/html/tools.ts";
+import { BotService } from "../../../../../bot/identity/BotService.ts";
+import * as PersonaDocuments from "../../../../../bot/persona/storage/PersonaDocuments.ts";
+import { ExodusUiToolName } from "../../../../../content/rich/richContentService.ts";
 import {
   ExodusToolCategoryTag,
   OrganizeDocumentsToolName,
@@ -83,7 +83,7 @@ import {
   RoomInviteRosterToolName,
   RoomReplyToInviterToolName,
   StartWorkerToolName,
-} from "../../../access/tool-policy/toolExposurePolicy.ts";
+} from "../../../../../access/tool-policy/toolExposurePolicy.ts";
 
 export { StartWorkerToolName };
 

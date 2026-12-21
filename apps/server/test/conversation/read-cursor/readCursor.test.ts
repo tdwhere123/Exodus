@@ -94,7 +94,7 @@ import * as ProjectionStore from "../../../src/execution/projection/ProjectionSt
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
-import { makeProjectionSubscription } from "../../../src/transport/ws/exodus/ProjectionStream.ts";
+import { makeProjectionSubscription } from "../../../src/transport/ws/streams/ProjectionStream.ts";
 import { ManagedProjectFolders } from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import {
   layerSourceAuthorizationWithFolders,

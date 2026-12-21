@@ -72,7 +72,7 @@ import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthor
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { PersonaDocuments } from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
-import { StartWorkerToolName } from "../../../src/transport/mcp/exodus/tools.ts";
+import { StartWorkerToolName } from "../../../src/transport/mcp/toolkits/communication/collaboration/tools.ts";
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
 import { derive } from "@exodus/provider-core/server/IdAllocator";

@@ -35,7 +35,7 @@ import {
 } from "./observationQueryHandlers.ts";
 import { PersonaDocuments } from "../../../bot/persona/storage/PersonaDocuments.ts";
 import { makePersonaQuery } from "../../../bot/persona/service/PersonaQuery.ts";
-import { makeProjectionSubscription } from "../exodus/ProjectionStream.ts";
+import { makeProjectionSubscription } from "../streams/ProjectionStream.ts";
 import { RichContentService } from "../../../content/rich/richContentService.ts";
 import * as TimelineQuery from "../../../conversation/timeline/timelineQuery.ts";
 import {

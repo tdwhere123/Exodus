@@ -1,6 +1,6 @@
-import { organizeDocuments } from "../../../work/document/documentOrganization.ts";
-import { sharedMatters } from "../../../work/matter/sharedMatters.ts";
-import { OrchestrationEventStore } from "../../../platform/sqlite/OrchestrationEventStore.ts";
+import { organizeDocuments } from "../../../../../work/document/documentOrganization.ts";
+import { sharedMatters } from "../../../../../work/matter/sharedMatters.ts";
+import { OrchestrationEventStore } from "../../../../../platform/sqlite/OrchestrationEventStore.ts";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import {
   CreateBotsToolName,
@@ -28,50 +28,50 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { CommandAdmission } from "../../../execution/binding/CommandAdmission.ts";
-import { ExecutionPolicy } from "../../../execution/binding/executionStart.ts";
-import { ProviderInstanceRegistry } from "../../../execution/provider/registry/ProviderInstanceRegistry.ts";
-import { ProviderRegistry } from "../../../execution/provider/registry/ProviderRegistry.ts";
-import { ManagedProjectFolders } from "../../../workspace/project/store/ManagedProjectFolders.ts";
-import { ProjectStoreV2 } from "../../../workspace/project/store/ProjectStore.ts";
-import { SecretRequests } from "../../../access/secrets/SecretRequests.ts";
-import * as ThreadManagementService from "../../../execution/threads/ThreadManagementService.ts";
+import { CommandAdmission } from "../../../../../execution/binding/CommandAdmission.ts";
+import { ExecutionPolicy } from "../../../../../execution/binding/executionStart.ts";
+import { ProviderInstanceRegistry } from "../../../../../execution/provider/registry/ProviderInstanceRegistry.ts";
+import { ProviderRegistry } from "../../../../../execution/provider/registry/ProviderRegistry.ts";
+import { ManagedProjectFolders } from "../../../../../workspace/project/store/ManagedProjectFolders.ts";
+import { ProjectStoreV2 } from "../../../../../workspace/project/store/ProjectStore.ts";
+import { SecretRequests } from "../../../../../access/secrets/SecretRequests.ts";
+import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
 
-import { makeCallerContext } from "../access/callerContext.ts";
-import { makeRequestSecret } from "../access/requestSecret.ts";
-import * as McpToolAccess from "../access/McpToolAccess.ts";
-import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
-import { publishRoomDiscussionReply } from "../../../conversation/room/admission/roomDiscussionReply.ts";
+import { makeCallerContext } from "../../../access/callerContext.ts";
+import { makeRequestSecret } from "../../../access/requestSecret.ts";
+import * as McpToolAccess from "../../../access/McpToolAccess.ts";
+import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
+import { publishRoomDiscussionReply } from "../../../../../conversation/room/admission/roomDiscussionReply.ts";
 import {
   invokeRoomMemberInvitation,
   readRoomInvitationRoster,
-} from "../../../conversation/room/admission/roomInvitation.ts";
+} from "../../../../../conversation/room/admission/roomInvitation.ts";
 import {
   OrganizeDocumentsToolName,
   MatterToolName,
   RoomInviteMemberToolName,
   RoomInviteRosterToolName,
   RoomReplyToInviterToolName,
-} from "../../../access/tool-policy/toolExposurePolicy.ts";
-import { SourceAuthorization } from "../../../access/disclosure/SourceAuthorization.ts";
-import { BotService } from "../../../bot/identity/BotService.ts";
-import * as PersonaDocuments from "../../../bot/persona/storage/PersonaDocuments.ts";
-import { ExodusUiToolName } from "../../../content/rich/richContentService.ts";
-import { invokeUiView } from "./richViews.ts";
+} from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+import { SourceAuthorization } from "../../../../../access/disclosure/SourceAuthorization.ts";
+import { BotService } from "../../../../../bot/identity/BotService.ts";
+import * as PersonaDocuments from "../../../../../bot/persona/storage/PersonaDocuments.ts";
+import { ExodusUiToolName } from "../../../../../content/rich/richContentService.ts";
+import { invokeUiView } from "../../content/richViews/richViews.ts";
 import {
   readToolExecutionCaller,
   requireHumanSourceRef,
   requirePersonaCaller,
   type ToolExecutionCredential,
-} from "../../../source/reader/personaAccess.ts";
+} from "../../../../../source/reader/personaAccess.ts";
 import { ExodusToolkit, StartWorkerToolName } from "./tools.ts";
-import { BotHistoryService } from "../../../conversation/history/BotHistoryService.ts";
+import { BotHistoryService } from "../../../../../conversation/history/BotHistoryService.ts";
 import type {
   BotHistoryError,
   BotHistoryPrincipal,
-} from "../../../conversation/history/historyScope.ts";
-import { WorkService } from "../../../work/item/workService.ts";
-import { pinExternalMcpTask } from "../../../access/external-mcp/dispatch.ts";
+} from "../../../../../conversation/history/historyScope.ts";
+import { WorkService } from "../../../../../work/item/workService.ts";
+import { pinExternalMcpTask } from "../../../../../access/external-mcp/dispatch.ts";
 
 const isMcpFailure = Schema.is(OrchestratorMcpFailure);
 const decodeWorkerReceipt = Schema.decodeUnknownEffect(StartWorkerCommandResult);

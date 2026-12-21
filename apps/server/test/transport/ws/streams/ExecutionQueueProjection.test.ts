@@ -11,7 +11,7 @@ import {
   layer,
 } from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { layerSqliteMigrator } from "../../../../src/composition/startup/migrations/Migrations.ts";
-import { makeProjectionSubscription } from "../../../../src/transport/ws/exodus/ProjectionStream.ts";
+import { makeProjectionSubscription } from "../../../../src/transport/ws/streams/ProjectionStream.ts";
 import { layerReaderDatabase } from "../../../testkit/sqlite/SqliteRouting.ts";
 
 const testLayer = layer.pipe(

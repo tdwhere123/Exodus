@@ -89,7 +89,7 @@ import {
 } from "../../access/session/Authorization.testkit.ts";
 import * as SourceAuthorization from "../../../src/access/disclosure/SourceAuthorization.ts";
 import * as PersonaDocuments from "../../../src/bot/persona/storage/PersonaDocuments.ts";
-import { makeProjectionSubscription } from "../../../src/transport/ws/exodus/ProjectionStream.ts";
+import { makeProjectionSubscription } from "../../../src/transport/ws/streams/ProjectionStream.ts";
 import { seedExecutionRun } from "../../testkit/access/executionHttpTestkit.ts";
 import * as BotService from "../../../src/bot/identity/BotService.ts";
 import { resolveBotSkills } from "../../../src/bot/identity/botSkills.ts";

@@ -47,7 +47,7 @@ import { CommandDispatcher } from "../../../src/protocol/command/CommandDispatch
 import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
-import { StartWorkerToolName } from "../../../src/transport/mcp/exodus/tools.ts";
+import { StartWorkerToolName } from "../../../src/transport/mcp/toolkits/communication/collaboration/tools.ts";
 import { RoomCrudService } from "../../../src/conversation/room/crud/roomCrudService.ts";
 import { listRoomTimelineMessages } from "../../../src/conversation/room/timeline/roomHistoryQuery.ts";
 import { readRoomDelivery } from "../../../src/conversation/room/delivery/roomDeliveryControl.ts";

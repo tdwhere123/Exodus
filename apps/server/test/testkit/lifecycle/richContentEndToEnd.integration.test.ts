@@ -159,7 +159,7 @@ import {
   bindExodusTurnSession,
   getExodusTurnServices,
 } from "../../../src/execution/context/turnSession.ts";
-import { ExodusToolkit } from "../../../src/transport/mcp/exodus/tools.ts";
+import { ExodusToolkit } from "../../../src/transport/mcp/toolkits/communication/collaboration/tools.ts";
 import * as PersonaDocuments from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import {
   ExodusUiToolName,

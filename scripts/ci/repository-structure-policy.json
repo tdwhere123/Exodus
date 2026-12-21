@@ -1145,9 +1145,6 @@
       "^rollout-.*$"
     ],
     "allowedDirectories": [
-      "apps/server/src/transport/ws/exodus",
-      "apps/server/src/transport/mcp/exodus",
-      "apps/server/test/transport/ws/exodus",
       "packages/shared/src/exodus",
       "packages/shared/test/exodus",
       "scripts/exodus"
@@ -1356,7 +1353,7 @@
       "packages/source-control/*/src",
       "scripts"
     ],
-    "allowedBarrels": ["apps/web/src/environments/primary/index.ts"]
+    "allowedBarrels": []
   },
   "functionBudgets": {
     "roots": [
@@ -1919,7 +1916,6 @@
       "scopes": [
         "apps/server/src/**",
         "apps/server/scripts/**",
-        "apps/server/test/transport/ws/exodus",
         "packages/shared/src/exodus",
         "packages/shared/test/exodus"
       ],

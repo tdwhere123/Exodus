@@ -25,7 +25,7 @@ import { StandalonePage, StandalonePageHeader } from "~/ui/layout/standalone-pag
 import { AnchoredToastProvider, ToastProvider } from "~/ui/layout/toast";
 import { Button } from "~/ui/primitives/button";
 import { configureClientTracing } from "../observability/clientTracing";
-import { resolveInitialServerAuthGateState } from "../environments/primary";
+import { resolveInitialServerAuthGateState } from "../environments/primary/auth";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../host/hostedPairing";
 import { isLocalEnvironmentDisabled } from "../host/localEnvironment";
 import { isChunkLoadError } from "~/host/boot/chunkReloadGuard";
