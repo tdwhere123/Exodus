@@ -1073,3 +1073,39 @@ describe("resource telemetry history", () => {
     }),
   );
 });
+
+vi.mock("../../../../src/access/session/session.ts", () => ({
+  createEnvironmentSessionAtoms: () => ({
+    sessionStateAtom: grantedSessions,
+    verifiedSessionAtom: verifiedSessions,
+  }),
+}));
+const verifiedSessions = Atom.family((id: EnvironmentId) =>
+  Atom.make((get) => {
+    const result = get(grantedSessions(id));
+    return result._tag === "Success" && !result.waiting ? result.value : null;
+  }),
+);
+const grantedSessions = Atom.family((_id: EnvironmentId) =>
+  Atom.make(
+    AsyncResult.success({
+      authenticated: true,
+      localSubjectId: "server-owner",
+      auth: {
+        policy: "remote-reachable",
+        bootstrapMethods: [],
+        sessionMethods: [],
+        sessionCookieName: "exodus_session",
+      },
+      role: "owner",
+      scopes: [
+        "orchestration:read",
+        "orchestration:operate",
+        "settings:read",
+        "settings:write",
+        "workspace:read",
+        "workspace:write",
+      ],
+    }),
+  ),
+);

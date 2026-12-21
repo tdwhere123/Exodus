@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
 import { matchesTestPath, readRunSummary } from "../lib/cached-tests.ts";
-import { shardedTestFiles } from "../lib/sharded-tests.ts";
+import { shardedTestFiles } from "../lib/development/sharded-tests.ts";
 
 const root = NodePath.resolve(import.meta.dirname, "../..");
 const { values, positionals } = NodeUtil.parseArgs({

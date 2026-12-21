@@ -15,6 +15,7 @@ import {
 } from "@exodus/contracts/execution";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -363,4 +364,33 @@ it.effect("reads usage in full when the saved answer cannot be read", () =>
     expect(harness.inputs().map(({ provisional }) => provisional)).toEqual([true, undefined]);
     unmount();
   }),
+);
+
+vi.mock("../../../../src/access/session/session.ts", () => ({
+  createEnvironmentSessionAtoms: () => ({
+    sessionStateAtom: grantedSessions,
+    verifiedSessionAtom: verifiedSessions,
+  }),
+}));
+const verifiedSessions = Atom.family((id: EnvironmentId) =>
+  Atom.make((get) => {
+    const result = get(grantedSessions(id));
+    return result._tag === "Success" && !result.waiting ? result.value : null;
+  }),
+);
+const grantedSessions = Atom.family((_id: EnvironmentId) =>
+  Atom.make(
+    AsyncResult.success({
+      authenticated: true,
+      localSubjectId: "usage-owner",
+      auth: {
+        policy: "remote-reachable",
+        bootstrapMethods: [],
+        sessionMethods: [],
+        sessionCookieName: "exodus_session",
+      },
+      role: "owner",
+      scopes: ["orchestration:read", "settings:read", "settings:write"],
+    }),
+  ),
 );

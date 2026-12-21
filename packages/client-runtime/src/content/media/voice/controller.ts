@@ -1,6 +1,5 @@
 import { errorDisplayMessage } from "../../../host/diagnostics/translatable.ts";
 import * as Schema from "effect/Schema";
-import { replaceTextRange } from "@exodus/shared/composerTrigger";
 
 import {
   VoiceTranscriptionError,
@@ -9,6 +8,9 @@ import {
 } from "./transcription.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
+import { type VoiceDraftSnapshot, resolveTranscriptCommit } from "./transcriptCommit.ts";
+
+export { type VoiceDraftSnapshot, resolveTranscriptCommit } from "./transcriptCommit.ts";
 
 const isVoiceTranscriptionError = Schema.is(VoiceTranscriptionError);
 
@@ -70,12 +72,6 @@ export function voiceInputBlocksSubmission(state: VoiceInputState): boolean {
   );
 }
 
-export type VoiceDraftSnapshot = {
-  readonly ownerKey: string;
-  readonly text: string;
-  readonly selection: { readonly start: number; readonly end: number };
-};
-
 export type VoiceRecorderStatus = {
   readonly isFinished: boolean;
   readonly hasError: boolean;
@@ -122,95 +118,6 @@ export type VoiceInputControllerDependencies = {
   /** Resolves error copy in the UI language; English when omitted. */
   readonly resolve?: MFunctionType;
 };
-
-type TranscriptCommitResult =
-  | {
-      readonly kind: "commit";
-      readonly text: string;
-      readonly selection: { readonly start: number; readonly end: number };
-    }
-  | { readonly kind: "stale" }
-  | { readonly kind: "empty" };
-
-const WORD_SPACELESS_LANGUAGES = new Set(["ja", "zh", "yue", "th", "lo", "km", "my"]);
-
-const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
-const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
-
-// Where `position` in `before` lands in `text`, placed after anything inserted at it.
-function mapPosition(before: string, text: string, position: number, suffixFirst: boolean) {
-  const shared = Math.min(before.length, text.length);
-  const matchesFromEnd = (offset: number) =>
-    before[before.length - 1 - offset] === text[text.length - 1 - offset];
-  let prefix = 0;
-  let suffix = 0;
-  // Matching is per UTF-16 unit; never let a boundary split a surrogate pair.
-  const scanSuffix = (limit: number) => {
-    while (suffix < limit && matchesFromEnd(suffix)) suffix += 1;
-    if (suffix > 0 && isLowSurrogate(before.charCodeAt(before.length - suffix))) suffix -= 1;
-  };
-  if (suffixFirst) scanSuffix(shared);
-  while (prefix < shared - suffix && before[prefix] === text[prefix]) prefix += 1;
-  if (prefix > 0 && isHighSurrogate(before.charCodeAt(prefix - 1))) prefix -= 1;
-  if (!suffixFirst) scanSuffix(shared - prefix);
-  if (position < prefix) return position;
-  if (position >= before.length - suffix) return position + text.length - before.length;
-  return text.length - suffix;
-}
-
-export function resolveTranscriptCommit(
-  captured: VoiceDraftSnapshot,
-  current: VoiceDraftSnapshot | null,
-  transcript: string,
-  locale: string,
-): TranscriptCommitResult {
-  if (!current || current.ownerKey !== captured.ownerKey) {
-    return { kind: "stale" };
-  }
-
-  const replacement = transcript.trim();
-  if (replacement.length === 0) {
-    return { kind: "empty" };
-  }
-
-  const { text } = current;
-  // An edit made while recording (a citation, a paste) is never replaced. The edit's position is
-  // ambiguous over repeated text, so insert after the selection under both extreme alignments.
-  const unchanged = text === captured.text;
-  const end = unchanged
-    ? captured.selection.end
-    : Math.max(
-        mapPosition(captured.text, text, captured.selection.end, false),
-        mapPosition(captured.text, text, captured.selection.end, true),
-      );
-  const start = unchanged ? captured.selection.start : end;
-  const isEmptySelection = start === end;
-  const language = locale.split(/[-_]/)[0]!.toLowerCase();
-  let insertion = replacement;
-  if (isEmptySelection && !WORD_SPACELESS_LANGUAGES.has(language)) {
-    const auto = language === "auto";
-    const left = text.slice(Math.max(0, start - 2), start);
-    const right = text.slice(start, start + 2);
-    const leftEdge = auto ? /[A-Za-z0-9.!?,:;)\]}'"]$/ : /(?:\p{L}|\p{M}|\p{N}|[.!?,:;)\]}'"])$/u;
-    const rightEdge = auto ? /^[A-Za-z0-9([{'"]/ : /^[\p{L}\p{M}\p{N}([{'"]/u;
-    const leftNeedsBoundary =
-      (!auto || /^[\p{Script=Latin}\p{N}]/u.test(replacement)) &&
-      leftEdge.test(left) &&
-      (!right || /^\s/.test(right));
-    const rightNeedsBoundary =
-      (!auto || /(?:\p{Script=Latin}|\p{N})$/u.test(replacement)) &&
-      rightEdge.test(right) &&
-      (!left || /\s$/.test(left));
-    insertion = `${leftNeedsBoundary ? " " : ""}${replacement}${rightNeedsBoundary ? " " : ""}`;
-  }
-
-  const result = replaceTextRange(text, start, end, insertion);
-  return {
-    kind: "commit",
-    text: result.text,
-    selection: { start: result.cursor, end: result.cursor },
-  };
-}
 
 type VoiceInputSession = {
   abandoned: boolean;
@@ -425,24 +332,8 @@ export class VoiceInputController {
         return;
       }
       this.capturedDraft = capturedDraft;
-      if (this.transcription.start && this.recordingUri) {
-        const start = this.transcription.start;
-        const uri = this.recordingUri;
-        this.liveTranscription = runTranscriptionOperation(() =>
-          start(uri, { signal: abortController.signal }),
-        ).then(
-          (text) => ({ text }),
-          (error: unknown) => {
-            if (this.isCurrent(operationToken) && this.state.phase === "recording") {
-              const failure = transcriptionFailure(error, this.resolve);
-              void this.discardRecording(failure.message, failure.code);
-            }
-            return { error };
-          },
-        );
-      }
-      this.dependencies.recorder.record({ forDuration: VOICE_RECORDING_LIMIT_SECONDS });
-      this.setState({ phase: "recording", error: null, errorAction: null });
+
+      this.beginRecording(this.transcription, abortController, operationToken);
     } catch (error) {
       if (this.isCurrent(operationToken))
         this.setError(
@@ -563,6 +454,31 @@ export class VoiceInputController {
     }
   }
 
+  private beginRecording(
+    transcription: PreparedVoiceTranscription,
+    abortController: AbortController,
+    operationToken: number,
+  ) {
+    if (transcription.start && this.recordingUri) {
+      const start = transcription.start;
+      const uri = this.recordingUri;
+      this.liveTranscription = runTranscriptionOperation(() =>
+        start(uri, { signal: abortController.signal }),
+      ).then(
+        (text) => ({ text }),
+        (error: unknown) => {
+          if (this.isCurrent(operationToken) && this.state.phase === "recording") {
+            const failure = transcriptionFailure(error, this.resolve);
+            void this.discardRecording(failure.message, failure.code);
+          }
+          return { error };
+        },
+      );
+    }
+    this.dependencies.recorder.record({ forDuration: VOICE_RECORDING_LIMIT_SECONDS });
+    this.setState({ phase: "recording", error: null, errorAction: null });
+  }
+
   private async finishRecording(
     alreadyStopped: boolean,
     completedUri: string | null,
@@ -663,29 +579,7 @@ export class VoiceInputController {
         if (!this.isCurrent(operationToken)) return;
       }
 
-      const result = resolveTranscriptCommit(
-        capturedDraft,
-        this.dependencies.readDraft(),
-        transcript,
-        transcription.locale,
-      );
-      if (result.kind === "stale") {
-        this.setError(
-          this.text(
-            msg("The draft changed while voice input was running. The transcript was not added."),
-          ),
-          "retry",
-          "draft-changed",
-        );
-        return;
-      }
-      if (result.kind === "empty") {
-        this.setError(this.text(msg("No speech was detected.")), "retry", "no-speech");
-        return;
-      }
-
-      this.dependencies.commitDraft(result.text, result.selection);
-      this.setState(IDLE_STATE);
+      this.commitTranscript(capturedDraft, transcript, transcription.locale);
     } catch {
       if (this.isCurrent(operationToken)) {
         this.setError(
@@ -698,6 +592,32 @@ export class VoiceInputController {
       this.finishing = false;
       await this.releaseResources();
     }
+  }
+
+  private commitTranscript(capturedDraft: VoiceDraftSnapshot, transcript: string, locale: string) {
+    const result = resolveTranscriptCommit(
+      capturedDraft,
+      this.dependencies.readDraft(),
+      transcript,
+      locale,
+    );
+    if (result.kind === "stale") {
+      this.setError(
+        this.text(
+          msg("The draft changed while voice input was running. The transcript was not added."),
+        ),
+        "retry",
+        "draft-changed",
+      );
+      return;
+    }
+    if (result.kind === "empty") {
+      this.setError(this.text(msg("No speech was detected.")), "retry", "no-speech");
+      return;
+    }
+
+    this.dependencies.commitDraft(result.text, result.selection);
+    this.setState(IDLE_STATE);
   }
 
   private async discardRecording(

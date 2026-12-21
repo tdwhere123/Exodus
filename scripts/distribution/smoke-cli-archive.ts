@@ -16,7 +16,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as NetService from "@exodus/shared/Net";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { windowsSystemTar } from "../lib/windows-tar.ts";
+import { windowsSystemTar } from "../lib/packaging/windows-tar.ts";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { verifyLinuxCliNodeRuntime } from "./linux-runtime/linux-cli-node-runtime.ts";
@@ -61,10 +61,14 @@ const runExecutable = Effect.fn("runExecutable")(function* (
   return { stdout, stderr, exitCode };
 });
 
-const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
+interface ArchiveSmokeInput {
   readonly archive: string;
   readonly expectVersion: string;
-}) {
+}
+
+const extractAndVerifyRuntime = Effect.fn("extractAndVerifyRuntime")(function* (
+  input: ArchiveSmokeInput,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
@@ -143,6 +147,13 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     }
   }
 
+  return { executable, contentDir, root, scratch };
+});
+
+const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: ArchiveSmokeInput) {
+  const { executable, contentDir, root, scratch } = yield* extractAndVerifyRuntime(input);
+  const path = yield* Path.Path;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const version = yield* runExecutable(executable, ["--version"], contentDir);
   if (version.exitCode !== 0 || !version.stdout.includes(input.expectVersion)) {
     return yield* new CliArchiveSmokeError({

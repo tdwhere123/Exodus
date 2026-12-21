@@ -12,7 +12,7 @@ it("uses the configured sequencer and discovers every file exactly once", async 
   try {
     await NodeFSP.mkdir(NodePath.join(root, "node_modules"));
     await NodeFSP.symlink(
-      NodePath.resolve(import.meta.dirname, "../../node_modules/vite-plus"),
+      NodePath.resolve(import.meta.dirname, "../../../node_modules/vite-plus"),
       NodePath.join(root, "node_modules/vite-plus"),
       "dir",
     );

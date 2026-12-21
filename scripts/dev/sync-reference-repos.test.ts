@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { referenceRepos } from "../lib/reference-repos.ts";
+import { referenceRepos } from "../lib/development/reference-repos.ts";
 import { planReferenceRepoSync, resolveReferenceRepoRef } from "./sync-reference-repos.ts";
 
 const effectRepo = referenceRepos[0]!;

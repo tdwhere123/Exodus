@@ -29,8 +29,8 @@ import {
 } from "./build-desktop-artifact.ts";
 import { assertLinuxArm64PageCompatibility } from "../lib/linux-arm64-sea.ts";
 import { selectCliRuntimeExternalDependencies } from "../lib/cli-external-packages.ts";
-import { windowsSystemTar } from "../lib/windows-tar.ts";
-import { resolveCatalogDependencies } from "../lib/resolve-catalog.ts";
+import { windowsSystemTar } from "../lib/packaging/windows-tar.ts";
+import { resolveCatalogDependencies } from "../lib/packaging/resolve-catalog.ts";
 
 import { stagePinnedDebianLibatomic } from "./linux-runtime/linux-cli-pinned-libatomic.ts";
 import {
@@ -468,7 +468,7 @@ export const awaitCliNotarization = Effect.fn("awaitCliNotarization")(function* 
   yield* requireAccepted(yield* notarytool(["wait", id], credentials.value));
 });
 
-const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
+interface CliArchiveInput {
   readonly platform: BuildPlatform;
   readonly arch: BuildArch;
   readonly version: string;
@@ -478,7 +478,9 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   readonly libatomicCopyrightDeb: Option.Option<string>;
   readonly windowsNodeDistDir: Option.Option<string>;
   readonly notarySubmissionFile: Option.Option<string>;
-}) {
+}
+
+const resolveArchiveInputs = Effect.fn("resolveArchiveInputs")(function* (input: CliArchiveInput) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const repoRoot = yield* RepoRoot;
@@ -537,6 +539,37 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     "Build the resource monitor or pass --resource-monitor-dir.",
   );
 
+  return {
+    fs,
+    path,
+    repoRoot,
+    libraryDeb,
+    copyrightDeb,
+    windowsNodeDist,
+    hostPlatform,
+    linuxNode,
+    builtExecutable,
+    executableName,
+    webClient,
+    resourceMonitorDir,
+  };
+});
+
+const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: CliArchiveInput) {
+  const {
+    fs,
+    path,
+    repoRoot,
+    libraryDeb,
+    copyrightDeb,
+    windowsNodeDist,
+    hostPlatform,
+    linuxNode,
+    builtExecutable,
+    executableName,
+    webClient,
+    resourceMonitorDir,
+  } = yield* resolveArchiveInputs(input);
   const stem = cliArchiveStem(input.version, input.platform, input.arch);
   const stageRoot = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-cli-archive-" });
   const contentDir = path.join(stageRoot, stem);
@@ -607,6 +640,17 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     yield* fs.chmod(executablePath, 0o755);
   }
 
+  return yield* writeCliArchive(input, stageRoot, stem, hostPlatform);
+});
+
+const writeCliArchive = Effect.fn("writeCliArchive")(function* (
+  input: CliArchiveInput,
+  stageRoot: string,
+  stem: string,
+  hostPlatform: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   yield* fs.makeDirectory(input.outputDir, { recursive: true });
   const archivePath = path.join(
     input.outputDir,

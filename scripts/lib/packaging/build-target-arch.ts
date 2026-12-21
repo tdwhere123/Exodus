@@ -45,7 +45,7 @@ const resolveHostProcessArch = Effect.fn("resolveHostProcessArch")(function* () 
 });
 
 export const getDefaultBuildArch = Effect.fn("getDefaultBuildArch")(function* (
-  platform: BuildPlatform,
+  _platform: BuildPlatform,
   platformConfig: PlatformConfig,
 ) {
   const hostArch = yield* resolveHostProcessArch();

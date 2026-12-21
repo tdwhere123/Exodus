@@ -13,7 +13,7 @@ import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { fromYaml } from "@exodus/shared/schemaYaml";
 
-import { referenceRepos, type ReferenceRepo } from "../lib/reference-repos.ts";
+import { referenceRepos, type ReferenceRepo } from "../lib/development/reference-repos.ts";
 
 export interface ReferenceRepoSyncOptions {
   readonly rootDir?: string | undefined;

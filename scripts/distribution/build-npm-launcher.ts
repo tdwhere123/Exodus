@@ -16,7 +16,7 @@ import { fromJsonStringPretty } from "@exodus/shared/schemaJson";
 import serverPackageJson from "../../apps/server/package.json" with { type: "json" };
 import { releaseMigrationManifest } from "../../apps/server/src/platform/sqlite/releaseDatabaseFormat.ts";
 
-import { windowsSystemTar } from "../lib/windows-tar.ts";
+import { windowsSystemTar } from "../lib/packaging/windows-tar.ts";
 
 export const NPM_LAUNCHER_PACKAGE_NAME = "@exodus/cli";
 export const NPM_LAUNCHER_ARTIFACT_NAME = "exodus";
