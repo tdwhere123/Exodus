@@ -114,6 +114,77 @@ const createRun = Effect.fn(function* (
   return runId;
 });
 
+it.effect("filters runtime recovery by project and retains deleted pending requests", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const now = yield* DateTime.now;
+    const active = yield* createThread("active", { updatedAt: now });
+    const archived = yield* createThread("archived", { archivedAt: now, updatedAt: now });
+    const deleted = yield* createThread("deleted", { deletedAt: now, updatedAt: now });
+    const pending = yield* createThread("pending", { deletedAt: now, updatedAt: now });
+    const resolved = yield* createThread("resolved", { deletedAt: now, updatedAt: now });
+    const otherProject = "project:other";
+    const other = yield* createThread("other", {
+      projectId: ProjectId.make(otherProject),
+      updatedAt: now,
+    });
+    for (const threadId of [active, archived, deleted, pending, resolved, other]) {
+      yield* createRun(threadId, "queued");
+    }
+    for (const [threadId, status] of [
+      [pending, "pending"],
+      [resolved, "resolved"],
+    ] as const) {
+      yield* projections.apply({
+        id: EventId.make(`event:request:${threadId}`),
+        type: "runtime-request.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: RuntimeRequestId.make(`request:${threadId}`),
+          nodeId: NodeId.make(`node:${threadId}`),
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "user_input",
+          status,
+          responseCapability: { type: "not_resumable", reason: "Process stopped" },
+          createdAt: now,
+          resolvedAt: status === "resolved" ? now : null,
+        },
+      });
+    }
+    assert.deepEqual(yield* projections.getRecoveryThreadIds("runtime"), [
+      active,
+      archived,
+      other,
+      pending,
+    ]);
+    assert.deepEqual(yield* projections.getRecoveryThreadIds("runtime", { include: [] }), []);
+    assert.deepEqual(yield* projections.getRecoveryThreadIds("runtime", { exclude: [] }), [
+      active,
+      archived,
+      other,
+      pending,
+    ]);
+    assert.deepEqual(
+      yield* projections.getRecoveryThreadIds("runtime", { include: [otherProject] }),
+      [other],
+    );
+    assert.deepEqual(
+      yield* projections.getRecoveryThreadIds("runtime", { exclude: [otherProject] }),
+      [active, archived, pending],
+    );
+    assert.deepEqual(
+      yield* projections.getRecoveryThreadIds("runtime", {
+        include: ["project:recovery"],
+        exclude: ["project:recovery"],
+      }),
+      [],
+    );
+    assert.deepEqual(yield* projections.getRecoveryThreadIds("queued-runs"), [active, other]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("selects unfinished recovery work without reading settled thread histories", () =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
