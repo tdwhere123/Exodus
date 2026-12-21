@@ -3,7 +3,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it, vi } from "@effect/vitest";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Scope from "effect/Scope";
 import * as packages from "../../../src/host/settings/managedSkillPackages.ts";
 import { mainCaller, seedMainBot } from "../../access/session/Authorization.testkit.ts";
@@ -63,6 +65,26 @@ const makeSkill = Effect.fn("ExecutionSkillsTest.makeSkill")(function* (
   const file = path.join(directory, "SKILL.md");
   yield* fs.writeFileString(file, "# Fixture");
   return { id: SkillId.make(id), name, projectId, path: yield* fs.realPath(file), enabled: true };
+});
+
+const interruptBeforeBridge = Effect.fn("ExecutionSkillsTest.interruptBeforeBridge")(function* <E>(
+  stage: Effect.Effect<{ extension: string }, E, Scope.Scope>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const staged = yield* Deferred.make<string>();
+  const permit = yield* Effect.forkChild(
+    Effect.scoped(
+      stage.pipe(
+        Effect.tap((pkg) => Deferred.succeed(staged, pkg.extension)),
+        Effect.andThen(Effect.never),
+      ),
+    ),
+  );
+  const pending = yield* Effect.raceFirst(Deferred.await(staged), Fiber.join(permit));
+  expect(yield* fs.exists(pending)).toBe(true);
+  yield* Fiber.interrupt(permit);
+  const canceled = yield* Fiber.await(permit);
+  expect(Exit.isFailure(canceled) && Cause.hasInterruptsOnly(canceled.cause)).toBe(true);
 });
 
 it.effect("retires unclaimed native trees and keeps adopted files until session close", () =>
@@ -139,10 +161,7 @@ it.effect("retires unclaimed native trees and keeps adopted files until session 
     const unclaimed = yield* Effect.scoped(stage);
     const root = path.dirname(path.dirname(unclaimed.extension));
     expect(yield* fs.readDirectory(root)).toEqual([]);
-    const canceled = yield* Effect.exit(
-      Effect.scoped(stage.pipe(Effect.andThen(Effect.interrupt))),
-    );
-    expect(Exit.isFailure(canceled) && Cause.hasInterruptsOnly(canceled.cause)).toBe(true);
+    yield* interruptBeforeBridge(stage);
     expect(yield* fs.readDirectory(root)).toEqual([]);
 
     // An exclusive write fails after the first file has already been staged.
