@@ -1,3 +1,5 @@
+import { vi } from "vite-plus/test";
+import type { AuthSessionState } from "@exodus/contracts/access";
 import { describe, expect, it } from "@effect/vitest";
 import { type PreviewEvent } from "@exodus/contracts/workspace";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
@@ -124,6 +126,35 @@ const makeEnvironmentQueryHarness = Effect.fn("TestEnvironmentQuery.makeHarness"
     streamGeneration,
   };
 });
+
+vi.mock("../../../src/access/session/session.ts", () => ({
+  createEnvironmentSessionAtoms: () => ({
+    verifiedSessionAtom: __verifiedSessions,
+    sessionStateAtom: __grantedSessions,
+    initialConfigValueAtom: __initialConfigs,
+  }),
+}));
+const __sessionState: AuthSessionState = {
+  authenticated: true,
+  localSubjectId: "test-subject",
+  auth: {
+    policy: "remote-reachable",
+    bootstrapMethods: [],
+    sessionMethods: [],
+    sessionCookieName: "test",
+  },
+  scopes: [],
+};
+const __grantedSessions = Atom.family((_id: string) =>
+  Atom.make<AsyncResult.AsyncResult<AuthSessionState>>(AsyncResult.success(__sessionState)),
+);
+const __verifiedSessions = Atom.family((id: string) =>
+  Atom.make((get) => {
+    const result = get(__grantedSessions(id));
+    return result._tag === "Success" && !result.waiting ? result.value : null;
+  }),
+);
+const __initialConfigs = Atom.family((_id: string) => Atom.make<unknown>(null));
 
 describe("preview event subscriptions", () => {
   it.effect("delivers every open and close when RPC events arrive in batches", () =>

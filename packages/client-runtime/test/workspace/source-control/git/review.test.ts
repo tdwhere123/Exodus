@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import type { AuthSessionState } from "@exodus/contracts/access";
 import { vi } from "vite-plus/test";
 import { type ReviewDiffPreviewInput } from "@exodus/contracts/workspace";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
@@ -151,6 +152,35 @@ const mountEnvironmentQuery = Effect.fn("TestEnvironmentQuery.mount")(function* 
   );
   return registry;
 });
+
+vi.mock("../../../../src/access/session/session.ts", () => ({
+  createEnvironmentSessionAtoms: () => ({
+    verifiedSessionAtom: __verifiedSessions,
+    sessionStateAtom: __grantedSessions,
+    initialConfigValueAtom: __initialConfigs,
+  }),
+}));
+const __sessionState: AuthSessionState = {
+  authenticated: true,
+  localSubjectId: "test-subject",
+  auth: {
+    policy: "remote-reachable",
+    bootstrapMethods: [],
+    sessionMethods: [],
+    sessionCookieName: "test",
+  },
+  scopes: [],
+};
+const __grantedSessions = Atom.family((_id: string) =>
+  Atom.make<AsyncResult.AsyncResult<AuthSessionState>>(AsyncResult.success(__sessionState)),
+);
+const __verifiedSessions = Atom.family((id: string) =>
+  Atom.make((get) => {
+    const result = get(__grantedSessions(id));
+    return result._tag === "Success" && !result.waiting ? result.value : null;
+  }),
+);
+const __initialConfigs = Atom.family((_id: string) => Atom.make<unknown>(null));
 
 it.effect("keeps complete review metadata visible while a refresh is held", () =>
   Effect.gen(function* () {

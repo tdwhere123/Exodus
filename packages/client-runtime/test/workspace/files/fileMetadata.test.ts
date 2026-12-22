@@ -1,6 +1,11 @@
-import { describe, expect, it, vi } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
-import { AuthFilesystemReadScope, EnvironmentAuthorizationError } from "@exodus/contracts/access";
+import {
+  AuthFilesystemReadScope,
+  EnvironmentAuthorizationError,
+  type AuthSessionState,
+} from "@exodus/contracts/access";
 import type {
   FilesystemEntryMetadata,
   FilesystemGetMetadataInput,
@@ -16,7 +21,7 @@ import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import {
   AVAILABLE_CONNECTION_STATE,
@@ -126,6 +131,35 @@ const makeHarness = Effect.fnUntraced(function* () {
     response,
   };
 });
+
+vi.mock("../../../src/access/session/session.ts", () => ({
+  createEnvironmentSessionAtoms: () => ({
+    verifiedSessionAtom: __verifiedSessions,
+    sessionStateAtom: __grantedSessions,
+    initialConfigValueAtom: __initialConfigs,
+  }),
+}));
+const __sessionState: AuthSessionState = {
+  authenticated: true,
+  localSubjectId: "test-subject",
+  auth: {
+    policy: "remote-reachable",
+    bootstrapMethods: [],
+    sessionMethods: [],
+    sessionCookieName: "test",
+  },
+  scopes: [],
+};
+const __grantedSessions = Atom.family((_id: string) =>
+  Atom.make<AsyncResult.AsyncResult<AuthSessionState>>(AsyncResult.success(__sessionState)),
+);
+const __verifiedSessions = Atom.family((id: string) =>
+  Atom.make((get) => {
+    const result = get(__grantedSessions(id));
+    return result._tag === "Success" && !result.waiting ? result.value : null;
+  }),
+);
+const __initialConfigs = Atom.family((_id: string) => Atom.make<unknown>(null));
 
 describe("file metadata", () => {
   it.effect("refreshes expired mounted misses while retaining known thread entries", () =>

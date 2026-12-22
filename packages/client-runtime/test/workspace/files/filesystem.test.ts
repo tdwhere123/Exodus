@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { it as effectIt } from "@effect/vitest";
-import { AuthFilesystemReadScope, AuthOrchestrationReadScope } from "@exodus/contracts/access";
+import {
+  AuthFilesystemReadScope,
+  AuthOrchestrationReadScope,
+  type AuthSessionState,
+} from "@exodus/contracts/access";
 
 import {
   createBrowseNavigationCoordinator,
@@ -12,6 +16,35 @@ import {
 } from "../../../src/workspace/files/filesystem.ts";
 
 const SPLIT_SCOPES_SERVER = { serverUpdateScope: "environment:maintain" } as const;
+
+vi.mock("../../../src/access/session/session.ts", () => ({
+  createEnvironmentSessionAtoms: () => ({
+    verifiedSessionAtom: __verifiedSessions,
+    sessionStateAtom: __grantedSessions,
+    initialConfigValueAtom: __initialConfigs,
+  }),
+}));
+const __sessionState: AuthSessionState = {
+  authenticated: true,
+  localSubjectId: "test-subject",
+  auth: {
+    policy: "remote-reachable",
+    bootstrapMethods: [],
+    sessionMethods: [],
+    sessionCookieName: "test",
+  },
+  scopes: [],
+};
+const __grantedSessions = Atom.family((_id: string) =>
+  Atom.make<AsyncResult.AsyncResult<AuthSessionState>>(AsyncResult.success(__sessionState)),
+);
+const __verifiedSessions = Atom.family((id: string) =>
+  Atom.make((get) => {
+    const result = get(__grantedSessions(id));
+    return result._tag === "Success" && !result.waiting ? result.value : null;
+  }),
+);
+const __initialConfigs = Atom.family((_id: string) => Atom.make<unknown>(null));
 
 describe("filesystem read access", () => {
   it("waits for the initial catalog before declaring a missing environment disconnected", () => {
@@ -225,7 +258,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { Atom, AtomRegistry, type AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import {
   AVAILABLE_CONNECTION_STATE,

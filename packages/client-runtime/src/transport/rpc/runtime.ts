@@ -532,7 +532,6 @@ export function createEnvironmentSubscriptionAtomFamily<R, ER, Input, A, E>(
       : `${options.label}:${key}`;
   const live = Atom.family((key: string) => {
     const target = parseEnvironmentRpcKey<Input>(key);
-    const subscription = options.subscribe(target.input);
     return runtime
       .atom((get) => {
         const identity = get(sessions.verifiedSessionAtom(target.environmentId));
@@ -542,7 +541,9 @@ export function createEnvironmentSubscriptionAtomFamily<R, ER, Input, A, E>(
           identity.localSubjectId !== target.localSubjectId
         )
           return Stream.never;
-        return Stream.suspend(() => followStreamInEnvironment(target.environmentId, subscription));
+        return Stream.suspend(() =>
+          followStreamInEnvironment(target.environmentId, options.subscribe(target.input)),
+        );
       })
       .pipe(Atom.setIdleTTL(idleTtlMs), Atom.withLabel(label(key)));
   });

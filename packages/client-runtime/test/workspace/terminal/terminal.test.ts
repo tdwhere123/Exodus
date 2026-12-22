@@ -1,4 +1,5 @@
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { AuthSessionState } from "@exodus/contracts/access";
 import type {
   TerminalOpenInput,
   TerminalResizeInput,
@@ -7,7 +8,7 @@ import type {
 } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { it as effectIt } from "@effect/vitest";
 
 import {
@@ -40,6 +41,35 @@ const status = (value: TerminalBufferState["status"], version = 1): TerminalLife
   status: value,
   version,
 });
+
+vi.mock("../../../src/access/session/session.ts", () => ({
+  createEnvironmentSessionAtoms: () => ({
+    verifiedSessionAtom: __verifiedSessions,
+    sessionStateAtom: __grantedSessions,
+    initialConfigValueAtom: __initialConfigs,
+  }),
+}));
+const __sessionState: AuthSessionState = {
+  authenticated: true,
+  localSubjectId: "test-subject",
+  auth: {
+    policy: "remote-reachable",
+    bootstrapMethods: [],
+    sessionMethods: [],
+    sessionCookieName: "test",
+  },
+  scopes: [],
+};
+const __grantedSessions = Atom.family((_id: string) =>
+  Atom.make<AsyncResult.AsyncResult<AuthSessionState>>(AsyncResult.success(__sessionState)),
+);
+const __verifiedSessions = Atom.family((id: string) =>
+  Atom.make((get) => {
+    const result = get(__grantedSessions(id));
+    return result._tag === "Success" && !result.waiting ? result.value : null;
+  }),
+);
+const __initialConfigs = Atom.family((_id: string) => Atom.make<unknown>(null));
 
 it("does not respawn a terminal that exited after operate was revoked", () => {
   expect(

@@ -488,6 +488,7 @@ const makeEnvironmentQueryHarness = Effect.fn("TestEnvironmentQuery.makeHarness"
             return HttpClientResponse.fromWeb(
               request,
               Response.json({
+                localSubjectId: "issue-test-subject",
                 authenticated: true,
                 scopes,
                 permissions: scopes,
