@@ -616,9 +616,10 @@ it.effect(
           .pipe(Effect.exit);
         // The native dispatch remains unconfirmed, even though the DB update succeeded.
         assert.equal(accepted._tag, "Failure");
-        assert.equal(notices.length, 0);
         assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "dispatch_unknown");
         assert.equal(yield* obligationKind(worker.attemptId), "unconfirmed");
+        // The standalone reconciler's startup sweep can deliver the owed notice before the
+        // retry tick, so accept either immediate or tick-driven delivery.
         for (let checkpoint = 0; checkpoint < 5 && notices.length === 0; checkpoint++) {
           yield* TestClock.adjust("1 second");
         }

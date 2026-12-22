@@ -280,7 +280,7 @@ it.live(
         const pair = yield* setupPair();
         assert.notEqual(pair.pi.home, pair.senderPi.home);
         assert.notEqual(pair.host.root, pair.senderPi.home);
-        assert.equal(pair.pi.version, "1.10.0");
+        assert.equal(pair.pi.version, "1.11.0");
         yield* checkCompletionAndReplay(pair);
         yield* checkRevocationAndRegrant(pair);
         yield* waitUntil(

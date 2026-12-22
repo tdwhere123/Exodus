@@ -76,9 +76,6 @@ import * as EffectOutbox from "../../execution/outbox/EffectOutbox.ts";
 import { makeRichContinuationDispatch } from "./continuation/richContinuationDispatch.ts";
 import { RichContinuationPort } from "../../execution/effects/outboxEffectHandlers.ts";
 import * as EffectWorker from "../../execution/effects/EffectWorker.ts";
-import * as Stream from "effect/Stream";
-import { forkParked } from "../../platform/lifecycle/serverActivation.ts";
-import { makeThreadMilestonePublisher } from "../../workflow/observation/threadMilestones.ts";
 import * as EventSink from "../../execution/commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { ThreadLinkWrites } from "../../execution/commands/thread/threadLinks.ts";
@@ -135,6 +132,7 @@ import {
   layerWorkBotParticipant,
 } from "./botLifecycleParticipants.ts";
 import * as RuntimePorts from "./runtimePorts.ts";
+import { layerThreadMilestones } from "./runtimeMilestones.ts";
 
 const layerRuntimeDefaults = Layer.mergeAll(
   Migrations.layerSqliteMigrator,
@@ -146,6 +144,7 @@ const layerRuntimeDefaults = Layer.mergeAll(
 );
 
 export const layerEventInfrastructure = OrchestrationEventStore.layer;
+export { layerThreadMilestones };
 
 const layerWorkspaceFoldersProvided = WorkspaceFolders.layer.pipe(
   Layer.provide(Layer.merge(ProjectStore.layer, TaskFolderStore.layer)),
@@ -167,17 +166,6 @@ const layerStores = Layer.mergeAll(
 export const layerEventSink = EventSink.layerFromStores.pipe(
   Layer.provide(Layer.mergeAll(layerStores, layerFormalSourceParticipants)),
 );
-export const layerThreadMilestones = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const events = EventSink.liveDomainEvents(yield* EventSink.EventSinkV2);
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const publish = yield* makeThreadMilestonePublisher(projections.getThread);
-    yield* Stream.runForEach(events, publish).pipe(
-      Effect.catchCause((cause) => Effect.logWarning("milestone stream failed", { cause })),
-      forkParked,
-    );
-  }),
-).pipe(Layer.provide(ProjectionStore.layer));
 const layerEventRetentionProvided = EventRetention.layer.pipe(Layer.provide(layerStores));
 export const layerProjectService = ProjectService.layer.pipe(
   Layer.provide(
