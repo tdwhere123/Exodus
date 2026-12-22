@@ -428,7 +428,9 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     releaseParent();
     yield* waitForParent((state) => state.runs[0]?.status === "completed");
   }
-  releaseWorkers();
+  // Cancellation must stop a Worker whose model reply is still pending; releasing
+  // the reply here would race the stop and let a late completed result win.
+  if (scenario !== "cancelled worker") releaseWorkers();
   for (const child of children) {
     yield* waitForWork(child);
     if (!revoked && !(mixed && child === children[0]) && scenario !== "cancelled worker") {

@@ -33,7 +33,7 @@ it("keeps the connected rail inside the conversation with a solid current stop",
   );
 });
 
-it("uses the interface size for messages, notes, drafts, settings and the context popover", async () => {
+it("uses the interface size for messages, notes, drafts and settings", async () => {
   await using screen = await desk();
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   await expect.element(screen.getByRole("textbox", { name: "消息输入框" })).toBeVisible();
@@ -57,6 +57,27 @@ it("uses the interface size for messages, notes, drafts, settings and the contex
   await expect.poll(() => size('[data-slot="settings-page-title"]')).toBe("18px");
   expect(size('[data-desk-font="ui"] [data-font-preview]')).toBe("14px");
   expect(size("[data-font-preview] code")).toBe("12px");
+  await button("返回工作区").click();
+  await expect.poll(sizes).toEqual(["14px", "14px"]);
+  expect(writingSizes()).toEqual(["14px", "14px"]);
+});
+
+it("uses the interface size for the context popover and restores default typography", async () => {
+  await using screen = await desk();
+  const button = (name: string) => screen.getByRole("button", { name, exact: true });
+  await expect.element(screen.getByRole("textbox", { name: "消息输入框" })).toBeVisible();
+  const size = (selector: string) =>
+    getComputedStyle(screen.container.querySelector(selector)!).fontSize;
+  const writingSizes = () => [
+    size("[data-reading-sheet] textarea"),
+    size('[data-slot="composer-input"]'),
+  ];
+  const sizes = () =>
+    ["user", "assistant"].map((role) => size(`[data-author="${role}"] .chat-markdown`));
+  await button("设置").click();
+  await button("外观").click();
+  await screen.getByRole("combobox", { name: "界面字号" }).click();
+  await page.getByRole("option", { name: "14 px", exact: true }).click();
   await button("返回工作区").click();
   await expect.poll(sizes).toEqual(["14px", "14px"]);
   expect(writingSizes()).toEqual(["14px", "14px"]);
