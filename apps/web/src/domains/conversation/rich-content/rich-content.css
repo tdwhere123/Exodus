@@ -765,7 +765,7 @@
 
 [data-slot="rich-metric-value"] {
   color: var(--ex-text);
-  font-size: var(--ex-text-display);
+  font-size: calc(var(--ex-text-display) * 1.1);
   font-weight: var(--ex-weight-semibold);
   letter-spacing: var(--ex-tracking-display);
   line-height: 1.15;
