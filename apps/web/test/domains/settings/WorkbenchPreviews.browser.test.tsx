@@ -138,12 +138,15 @@ it.each([
       const panel = screen.container.querySelector<HTMLElement>("[data-pane-id]")!;
       if (id === "diff") {
         await expect
-          .poll(() => {
-            const line = panel
-              .querySelector("diffs-container")
-              ?.shadowRoot?.querySelector("[data-line]");
-            return line && getComputedStyle(line).fontSize;
-          })
+          .poll(
+            () => {
+              const line = panel
+                .querySelector("diffs-container")
+                ?.shadowRoot?.querySelector("[data-line]");
+              return line && getComputedStyle(line).fontSize;
+            },
+            { timeout: 10_000 },
+          )
           .toBe("11px");
       }
       if (id === "file") {

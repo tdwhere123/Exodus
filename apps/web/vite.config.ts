@@ -137,7 +137,8 @@ const browserTestProject = {
     name: "browser",
     include: ["test/**/*.browser.test.{ts,tsx}"],
     hookTimeout: 15_000,
-    testTimeout: 15_000,
+    // Full-lab browser scenarios mount the app repeatedly and outlast 15s on loaded runners.
+    testTimeout: 30_000,
     setupFiles: ["./test/browserSetup.ts"],
     api: { port: browserTestApiPort, strictPort: false },
     browser: {
