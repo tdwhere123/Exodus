@@ -97,6 +97,17 @@
   [data-pending] [data-work-fields] > span:last-child {
     color: var(--work-accent);
   }
+  [data-running]
+    :is([data-work-line] > svg:first-child, [data-work-step] > div > div > span:first-child) {
+    color: var(--ex-accent);
+    animation: ex-work-pulse 1.9s ease-in-out infinite;
+  }
+  [data-running] [data-work-line] > span:first-of-type {
+    color: var(--ex-text);
+  }
+  [data-work-row][data-running] [data-work-fields] > span:last-child {
+    color: var(--ex-accent);
+  }
   [data-work-fields] {
     gap: 8px;
     > span:first-child {
@@ -189,4 +200,26 @@
     background: color-mix(in srgb, var(--ex-shadow-ink) 18%, transparent);
     backdrop-filter: blur(3px);
   }
+}
+
+@keyframes ex-work-pulse {
+  0%,
+  100% {
+    opacity: 0.52;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-work-replay] [data-running] :is(svg, span) {
+    animation: none;
+  }
+}
+
+[data-ex-reduced-motion="true"] [data-work-replay] [data-running] :is(svg, span) {
+  animation: none;
 }

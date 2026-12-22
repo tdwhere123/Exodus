@@ -109,68 +109,27 @@ export function useStreamInk(frame: StreamFrame | null) {
   return rootRef;
 }
 
-// A buffered Room reply is already complete. Tint the real Markdown text in
-// place so line wrapping, selection and the list's measured row stay intact.
+// A buffered Room reply is already complete. Settle the rendered Markdown gently
+// via GPU-composited opacity and slight vertical rest without per-character throttling.
 export function useRoomReplyInk(
   rootRef: React.RefObject<HTMLElement | null>,
   duration: number | undefined,
   text: string,
 ) {
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- CSS highlight ranges must be installed before paint and detached on skip, recycling or unmount
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- optical settle animation must bind before paint and cancel cleanly on skip, recycling or unmount
   useLayoutEffect(() => {
     const root = rootRef.current;
-    if (!duration || !root || !CSS.highlights || typeof Highlight === "undefined" || !text) return;
-    const paragraphs = Array.from(root.querySelectorAll("p"));
-    // Never hide code, links, controls or embedded content behind a text animation.
-    if (
-      !paragraphs.length ||
-      paragraphs.some((p) => p.childNodes.length !== 1 || !(p.firstChild instanceof Text)) ||
-      paragraphs.map((p) => p.textContent).join("") !== root.textContent
-    )
-      return;
-    if (duration === roomFadeMs) {
-      const fade = root.animate([{ opacity: 0 }, { opacity: 1 }], {
-        duration,
-        easing: "ease-out",
-      });
-      return () => fade.cancel();
-    }
-    segmenter = segmenter ?? new Intl.Segmenter(undefined, { granularity: "grapheme" });
-    const marks: InkMark[] = [];
-    let elapsed = 0;
-    for (const p of paragraphs) {
-      const node = p.firstChild as Text;
-      for (const { index, segment } of segmenter.segment(node.data)) {
-        marks.push({
-          range: new StaticRange({
-            startContainer: node,
-            startOffset: index,
-            endContainer: node,
-            endOffset: index + segment.length,
-          }),
-          arrived: elapsed,
-        });
-        elapsed += /[。！？.!?]/.test(segment) ? 193 : /[，、,；;]/.test(segment) ? 106 : 39;
-      }
-      elapsed += 260;
-    }
-    const start = performance.now();
-    const scale = (duration - 240) / (elapsed - 260 + 680);
-    const levels = ["room-ink-clear", "room-ink-light", ...shades];
-    let frame = 0;
-    function paint(now: number) {
-      const time = (now - start - 240) / scale;
-      for (const mark of marks) {
-        const progress = Math.min(1, Math.max(0, (time - mark.arrived) / 680));
-        const eased = progress * progress * (3 - 2 * progress);
-        tint(mark, levels[Math.floor(eased * levels.length)]);
-      }
-      if (marks.at(-1)?.shade) frame = requestAnimationFrame(paint);
-    }
-    paint(start);
-    return () => {
-      cancelAnimationFrame(frame);
-      for (const mark of marks) tint(mark);
-    };
+    if (!duration || !root || !text || typeof root.animate !== "function") return;
+    const settle = root.animate(
+      [
+        { opacity: 0, transform: "translate3d(0, 4px, 0)" },
+        { opacity: 1, transform: "translate3d(0, 0, 0)" },
+      ],
+      {
+        duration: Math.min(duration, roomFadeMs, 300),
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      },
+    );
+    return () => settle.cancel();
   }, [rootRef, duration, text]);
 }

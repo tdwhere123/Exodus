@@ -5,6 +5,8 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
+  border-radius: var(--ex-radius-card);
   background-color: var(--ex-surface);
 }
 
@@ -15,7 +17,7 @@
   justify-content: space-between;
   gap: 8px;
   min-height: 34px;
-  padding: 2px 8px 2px 16px;
+  padding: 4px 10px 4px 16px;
   flex-wrap: wrap;
 }
 
@@ -104,9 +106,9 @@
   gap: 6px;
   min-height: 26px;
   margin-inline-start: -5px;
-  padding: 0 5px;
+  padding: 0 6px;
   border: 0;
-  border-radius: var(--ex-radius-inline);
+  border-radius: var(--ex-radius-control);
   background: transparent;
   color: var(--ex-text-muted);
   cursor: pointer;
@@ -133,8 +135,10 @@
   justify-content: space-between;
   gap: 8px;
   height: 34px;
-  padding: 0 10px 0 16px;
-  background-color: color-mix(in srgb, var(--ex-surface-subtle) 46%, var(--ex-surface));
+  margin: 0 10px 4px;
+  padding: 0 10px 0 12px;
+  border-radius: var(--ex-radius-row);
+  background-color: var(--ex-well-bg, var(--ex-surface-subtle));
 }
 
 [data-slot="commit-files-summary"] {
@@ -160,6 +164,10 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: 200px;
+  margin: 4px 10px 10px;
+  overflow: hidden;
+  border-radius: var(--ex-radius-row);
+  box-shadow: var(--ex-card-ring-shadow);
 }
 
 [data-slot="commit-detail-parents"],

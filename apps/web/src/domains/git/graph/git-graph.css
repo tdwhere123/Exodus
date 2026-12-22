@@ -1,6 +1,7 @@
 /* GitGraphView: < 460px drill-down, >= 460px master-detail split, 32px sliced SVG rows. */
 [data-slot="git-graph-view"] {
   flex-direction: column;
+  background-color: var(--ex-canvas);
 }
 
 [data-slot="git-graph-view"],
@@ -11,14 +12,22 @@
   min-height: 0;
 }
 
+[data-slot="git-graph-columns"] {
+  gap: 8px;
+  padding: 0 8px 8px;
+}
+
 [data-slot="git-graph-master"] {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
+  border-radius: var(--ex-radius-card);
   container: git-history / inline-size;
   background-color: var(--ex-surface);
+  box-shadow: var(--ex-card-ring-shadow);
 }
 
 [data-slot="git-graph-detail"] {
@@ -27,7 +36,10 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
+  border-radius: var(--ex-radius-card);
   background-color: var(--ex-surface);
+  box-shadow: var(--ex-card-ring-shadow);
 }
 
 [data-slot="git-graph-view"][data-has-detail] [data-slot="git-graph-master"] {
@@ -38,7 +50,7 @@
   [data-slot="git-graph-view"][data-has-detail] [data-slot="git-graph-master"] {
     display: flex;
     flex: 0 0 clamp(222px, 37%, 338px);
-    background-color: color-mix(in srgb, var(--ex-surface-subtle) 46%, var(--ex-surface));
+    background-color: var(--ex-surface);
   }
 }
 
@@ -50,8 +62,8 @@
   justify-content: flex-start;
   gap: 10px;
   height: 36px;
-  padding: 0 8px 0 10px;
-  background-color: color-mix(in srgb, var(--ex-surface-subtle) 46%, var(--ex-surface));
+  padding: 0 10px;
+  background-color: var(--ex-canvas);
 }
 
 [data-slot="git-branch-dropdown-trigger"] {
@@ -62,9 +74,9 @@
   max-width: 220px;
   min-width: 0;
   height: 26px;
-  padding: 0 6px;
+  padding: 0 8px;
   border: 0;
-  border-radius: var(--ex-radius-inline);
+  border-radius: var(--ex-radius-row);
   background: transparent;
   color: var(--ex-text-muted);
   font-family: var(--ex-font-sans);
@@ -117,7 +129,7 @@
   height: 32px;
   padding: 0 10px 0 6px;
   border: 0;
-  border-radius: var(--ex-radius-inline);
+  border-radius: var(--ex-radius-row);
   background: transparent;
   color: var(--ex-text);
   font-family: var(--ex-font-sans);
@@ -165,6 +177,7 @@
   max-width: min(35%, 120px);
   height: 19px;
   margin-inline-end: 3px;
+  border-radius: var(--ex-radius-pill);
   color: var(--ex-text);
   font-family: var(--ex-font-mono);
   font-size: var(--ex-text-micro);

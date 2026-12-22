@@ -11,8 +11,8 @@ import {
   readPendingHistoryJump,
   resolveHistoryJumpPlan,
   subscribePendingHistoryJump,
-  type TimelineSlotControls,
-} from "~/domains/conversation/timeline/ConversationTimelineView";
+} from "~/domains/conversation/history/historyNavigationSignals";
+import type { TimelineSlotControls } from "~/domains/conversation/timeline/ConversationTimelineView";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { toastManager } from "~/ui/layout/toast";
 

@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { selectPendingProjectGrantRequests } from "@exodus/client-runtime/access";
 import { selectBotById } from "@exodus/client-runtime/bot";
 import {
   sameRoomTimelineRecords,
@@ -48,6 +49,7 @@ import {
   type TimelineSlotProps,
   type TimelineSource,
 } from "./ConversationTimelineContent";
+import { TimelineProjectAccessCard } from "./requests/TimelineProjectAccessCard";
 import { useTimelineRuntimeRequestResponder } from "./requests/useTimelineRuntimeRequestResponder";
 import { liveItemsAtom } from "./live/timelineLiveItems";
 import { useTimelineQueries } from "./timelineQueries";
@@ -108,6 +110,13 @@ function selectTimelineDomain(
     mainBot: conversation?.kind === "main" ? selectBotById(state, conversation.botId) : undefined,
     forkBot: conversation?.kind === "fork" ? selectBotById(state, conversation.botId) : undefined,
     roomProjection: conversation?.kind === "room" ? { state, roomId: conversation.roomId } : null,
+    pendingProjectAccess: selectPendingProjectGrantRequests(state, {
+      conversationId,
+      targetKind: "project_access",
+    }).map((request) => ({
+      request,
+      botName: state.bots[request.botId]?.name ?? String(request.botId),
+    })),
   };
 }
 
@@ -118,6 +127,14 @@ const timelineDomain = makeConversationDomainSlice("timeline-domain", selectTime
       b !== null &&
       a.roomId === b.roomId &&
       sameRoomTimelineRecords(a.state, b.state, a.roomId)),
+  pendingProjectAccess: (a, b) =>
+    a.length === b.length &&
+    a.every((item, index) => {
+      const other = b[index];
+      return (
+        other !== undefined && item.request === other.request && item.botName === other.botName
+      );
+    }),
 });
 
 export function ConnectedConversationTimeline({
@@ -138,6 +155,7 @@ export function ConnectedConversationTimeline({
     mainBot,
     forkBot,
     roomProjection,
+    pendingProjectAccess,
   } = useAtomValue(timelineDomain(environmentId, conversationId));
   const roomState = roomProjection?.state;
   const dispatch = useExodusDispatchCommand({ reportFailure: false });
@@ -306,11 +324,50 @@ export function ConnectedConversationTimeline({
     />
   ) : undefined;
 
+  const envProjects = projects.filter((project) => project.environmentId === environmentId);
+  const projectAccessTail =
+    ready && pendingProjectAccess.length > 0 ? (
+      <div className="grid gap-2.5">
+        {pendingProjectAccess.map(({ request, botName }) => {
+          const matchedProject =
+            request.projectId === null
+              ? undefined
+              : envProjects.find((project) => project.id === request.projectId);
+          const projectPath =
+            request.requestedWorkspaceRoot ??
+            matchedProject?.workspaceRoot ??
+            matchedProject?.title ??
+            String(request.projectId ?? "");
+          return (
+            <TimelineProjectAccessCard
+              key={request.requestId}
+              request={request}
+              botName={botName}
+              projectPath={projectPath}
+              projectTitle={matchedProject?.title}
+              isMainConversation={conversation?.kind === "main"}
+              onDispatchEnvelope={(envelope) => dispatch(environmentId, envelope)}
+            />
+          );
+        })}
+      </div>
+    ) : null;
+  const combinedTailContent =
+    projectAccessTail !== null && slots.tailContent !== undefined ? (
+      <div className="grid gap-2.5">
+        {projectAccessTail}
+        {slots.tailContent}
+      </div>
+    ) : (
+      (projectAccessTail ?? slots.tailContent)
+    );
+
   return (
     <ConversationTimelineContent
       enableMatters={ready && retentionKey !== null}
       {...(defaultEmptyState !== undefined ? { emptyState: defaultEmptyState } : {})}
       {...slots}
+      {...(combinedTailContent !== undefined ? { tailContent: combinedTailContent } : {})}
       onRespondRuntimeRequest={slots.onRespondRuntimeRequest ?? responder.respondToRuntimeRequest}
       conversationId={conversationId}
       environmentId={environmentId}

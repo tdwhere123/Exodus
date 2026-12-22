@@ -351,4 +351,77 @@ describe("PrimitiveTreeRenderer browser interactions (0-RPC local state + @Submi
     expect(iframe?.getAttribute("sandbox")).toContain("allow-scripts");
     expect(iframe?.getAttribute("sandbox")).not.toContain("allow-same-origin");
   });
+
+  it("operates Base UI select fields and single/multiple choice controls locally without native select", async () => {
+    const registry = registerDefaultRichContent(createRichContentRegistry());
+    const view = makeRichView("view-select-choice", { env: "prod", plan: "starter", addons: [] }, [
+      [
+        "field",
+        {
+          id: RichComponentId.make("fld-env"),
+          name: "env",
+          label: "Environment",
+          fieldType: "select",
+          bind: "env",
+          options: [
+            { value: "prod", label: "Production" },
+            { value: "staging", label: "Staging" },
+          ],
+        },
+      ],
+      [
+        "text",
+        {
+          id: RichComponentId.make("env-readout"),
+          label: "Selected Environment",
+          bind: "env",
+        },
+      ],
+      [
+        "choice",
+        {
+          id: RichComponentId.make("chc-plan"),
+          bind: "plan",
+          label: "Plan",
+          mode: "single",
+          layout: "compare",
+          options: [
+            {
+              optionId: "starter",
+              label: "Starter",
+              points: ["Local storage", "Single workspace"],
+            },
+            {
+              optionId: "pro",
+              label: "Pro",
+              recommended: true,
+              points: ["Fast replay", "Unlimited pins"],
+            },
+          ],
+        },
+      ],
+    ]);
+
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <div data-exodus-shell="" data-exodus-theme="ember">
+          <RichContentHost registry={registry} view={view} />
+        </div>
+      </GTProvider>,
+    );
+
+    expect(screen.container.querySelector("select")).toBeNull();
+    const trigger = screen.getByRole("combobox", { name: /^Environment/ });
+    await expect.element(trigger).toHaveTextContent("Production");
+    await trigger.click();
+    await screen.getByRole("option", { name: "Staging" }).click();
+    await expect.element(trigger).toHaveTextContent("Staging");
+    await expect.element(screen.getByText("staging")).toBeVisible();
+
+    const proOption = screen.getByRole("radio", { name: /Pro/ });
+    await proOption.click();
+    await expect.element(proOption).toHaveAttribute("aria-checked", "true");
+    const pointsList = screen.container.querySelector('[data-slot="rich-choice-points"]')!;
+    expect(getComputedStyle(pointsList).listStyleType).toBe("disc");
+  });
 });

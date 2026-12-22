@@ -23,6 +23,7 @@ import {
   PortraitStage,
   preloadPortraitImages,
   resolvePortraitFallbackInitial,
+  resolvePortraitMedia,
 } from "~/ui/motion/PortraitStage";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 
@@ -209,6 +210,69 @@ describe("PortraitStage", () => {
     expect(() =>
       preloadPortraitImages(["/portraits/ada.webp", "", "/portraits/ada.webp"]),
     ).not.toThrow();
+  });
+
+  it("supports multi-format portrait packs and semantic state attributes", () => {
+    const videoPack = {
+      kind: "video-loop" as const,
+      posterSrc: "/portraits/mira-poster.webp",
+      clips: {
+        idle: { webm: "/portraits/mira-idle.webm" },
+        thinking: { mp4: "/portraits/mira-think.mp4" },
+      },
+    };
+    expect(
+      resolvePortraitMedia({
+        mediaPack: videoPack,
+        activity: "thinking",
+        reducedMotion: false,
+      }).videoClip,
+    ).toEqual({ mp4: "/portraits/mira-think.mp4" });
+    expect(
+      resolvePortraitMedia({
+        mediaPack: videoPack,
+        activity: "thinking",
+        reducedMotion: true,
+      }),
+    ).toMatchObject({
+      packKind: "video-loop",
+      imageSrc: "/portraits/mira-poster.webp",
+      videoClip: null,
+    });
+    const videoHtml = renderEn(
+      <PortraitStage
+        alt="Mira"
+        size={52}
+        surface="island"
+        activity="thinking"
+        gaze="up"
+        reaction="curious"
+        mediaPack={videoPack}
+      />,
+    );
+    expect(videoHtml).toContain('data-portrait-activity="thinking"');
+    expect(videoHtml).toContain('data-portrait-gaze="up"');
+    expect(videoHtml).toContain('data-portrait-reaction="curious"');
+    expect(videoHtml).toContain('data-portrait-surface="island"');
+    expect(videoHtml).toContain('data-portrait-pack="video-loop"');
+    expect(videoHtml).toContain('data-slot="portrait-stage-video"');
+    expect(videoHtml).toContain('src="/portraits/mira-think.mp4"');
+
+    const riveHtml = renderEn(
+      <PortraitStage
+        alt="Mira"
+        size={52}
+        mediaPack={{
+          kind: "rive",
+          src: "/portraits/mira.riv",
+          stateMachine: "companion",
+          posterSrc: "/portraits/mira-poster.webp",
+        }}
+      />,
+    );
+    expect(riveHtml).toContain('data-portrait-pack="rive"');
+    expect(riveHtml).toContain('data-rive-src="/portraits/mira.riv"');
+    expect(riveHtml).toContain('src="/portraits/mira-poster.webp"');
   });
 
   it("frames headshot stages and fallbacks as circles while keeping full portraits unclipped", async () => {

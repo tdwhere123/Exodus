@@ -102,9 +102,7 @@ const RetainedWorker = memo(
 );
 
 export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
-  const gt = useGT();
   const resolveMessages = useMessages();
-  const botSelectId = useId();
   const [dispatcherFilter, setDispatcherFilter] = useState<BackgroundWorkDispatcherFilter>(
     props.initialDispatcherFilter ?? "all",
   );
@@ -120,7 +118,7 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
   const interactionStore = props.interactionStore ?? defaultInteractionTargetStore;
   const workspace = useContext(SpaceStoreContext);
   const spaceStore = props.spaceStore ?? workspace;
-  const createRequestId = props.createRequestId ?? newExodusRequestId;
+  const actions = useWorkerActions(props, interactionStore, setFeedback, setActionError);
   const loadStatus = props.status ?? "ready";
 
   const selectWorkItem = (workItemId: WorkItemId | null) => {
@@ -139,43 +137,17 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
     resolve: resolveMessages,
   });
 
-  let detail = null;
-  if (selectedWorkItemId !== null) {
-    const selected = delegations.find((candidate) => candidate.id === selectedWorkItemId);
-    const selectedThreadId = selected?.currentAttempt?.childThreadId;
-    const selectedThreadDetail = selectedThreadId
-      ? props.threadDetailsByThreadId?.[selectedThreadId]
-      : undefined;
-    const openedDirectly = props.initialFilter?.workItemId === selectedWorkItemId;
-
-    detail = (
-      <Activity key={selectedWorkItemId} mode={props.compact ? "hidden" : "visible"}>
-        <RetainedWorker>
-          {props.compact ? null : (
-            <WorkerLayerSurface
-              environmentId={props.environmentId}
-              readArtifact={props.readArtifact}
-              domainState={props.domainState}
-              workItemId={selectedWorkItemId}
-              status={loadStatus}
-              physicalResourceWait={props.physicalResourceWait}
-              physicalResourceAdmission={props.physicalResourceAdmission}
-              threadDetail={selectedThreadDetail}
-              nowMs={props.nowMs}
-              interactionStore={interactionStore}
-              spaceStore={spaceStore}
-              dispatchCommand={props.dispatchCommand}
-              createRequestId={createRequestId}
-              onBack={() => {
-                if (openedDirectly && spaceStore.popTemporaryLayer()) return;
-                selectWorkItem(null);
-              }}
-            />
-          )}
-        </RetainedWorker>
-      </Activity>
-    );
-  }
+  const detail =
+    selectedWorkItemId === null
+      ? null
+      : renderWorkerDetail(
+          props,
+          selectedWorkItemId,
+          delegations,
+          selectWorkItem,
+          spaceStore,
+          interactionStore,
+        );
 
   if (detail && !props.compact) return <>{detail}</>;
 
@@ -216,6 +188,95 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
     );
   }
 
+  const resetFilters = () => {
+    setDispatcherFilter("all");
+    setBotFilter("all");
+  };
+  return (
+    <section data-slot="background-work-workspace" aria-busy={loadStatus === "loading"}>
+      <header data-slot="background-work-header">
+        <BackgroundWorkTitle
+          grouped={grouped}
+          ready={loadStatus === "ready"}
+          onFloat={props.onFloat}
+        />
+        <BackgroundWorkFilters
+          grouped={grouped}
+          dispatcherFilter={dispatcherFilter}
+          botFilter={botFilter}
+          setDispatcherFilter={setDispatcherFilter}
+          setBotFilter={setBotFilter}
+          resetFilters={resetFilters}
+        />
+        <BackgroundWorkFeedback feedback={feedback} error={actionError} />
+      </header>
+      <BackgroundWorkBody
+        props={props}
+        grouped={grouped}
+        selectWorkItem={selectWorkItem}
+        resetFilters={resetFilters}
+        actions={actions}
+      />
+    </section>
+  );
+}
+
+type WorkGroups = ReturnType<typeof groupBackgroundWorkItems>;
+type SelectWorkItem = (id: WorkItemId | null) => void;
+type DraftStore = NonNullable<BackgroundWorkWorkspaceProps["interactionStore"]>;
+
+function renderWorkerDetail(
+  props: BackgroundWorkWorkspaceProps,
+  selectedWorkItemId: WorkItemId,
+  delegations: readonly ProjectedWorkerDelegation[],
+  selectWorkItem: SelectWorkItem,
+  spaceStore: NonNullable<BackgroundWorkWorkspaceProps["spaceStore"]>,
+  interactionStore: DraftStore,
+) {
+  const selected = delegations.find((candidate) => candidate.id === selectedWorkItemId);
+  const selectedThreadId = selected?.currentAttempt?.childThreadId;
+  const selectedThreadDetail = selectedThreadId
+    ? props.threadDetailsByThreadId?.[selectedThreadId]
+    : undefined;
+  const openedDirectly = props.initialFilter?.workItemId === selectedWorkItemId;
+
+  return (
+    <Activity key={selectedWorkItemId} mode={props.compact ? "hidden" : "visible"}>
+      <RetainedWorker>
+        {props.compact ? null : (
+          <WorkerLayerSurface
+            environmentId={props.environmentId}
+            readArtifact={props.readArtifact}
+            domainState={props.domainState}
+            workItemId={selectedWorkItemId}
+            status={props.status ?? "ready"}
+            physicalResourceWait={props.physicalResourceWait}
+            physicalResourceAdmission={props.physicalResourceAdmission}
+            threadDetail={selectedThreadDetail}
+            nowMs={props.nowMs}
+            interactionStore={interactionStore}
+            spaceStore={spaceStore}
+            dispatchCommand={props.dispatchCommand}
+            createRequestId={props.createRequestId ?? newExodusRequestId}
+            onBack={() => {
+              if (openedDirectly && spaceStore.popTemporaryLayer()) return;
+              selectWorkItem(null);
+            }}
+          />
+        )}
+      </RetainedWorker>
+    </Activity>
+  );
+}
+
+function useWorkerActions(
+  props: BackgroundWorkWorkspaceProps,
+  interactionStore: DraftStore,
+  setFeedback: (message: string) => void,
+  setActionError: (message: string | null) => void,
+) {
+  const gt = useGT();
+  const createRequestId = props.createRequestId ?? newExodusRequestId;
   const handleBringIntoConversation = (item: ProjectedWorkerDelegation) => {
     const result = bringWorkerIntoConversationDraft(interactionStore, {
       workItemId: item.id,
@@ -259,6 +320,93 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
     }
   };
 
+  return {
+    onBringIntoConversation: handleBringIntoConversation,
+    onCancel: props.dispatchCommand ? handleCancel : undefined,
+    onRetry: props.dispatchCommand ? handleRetry : undefined,
+  };
+}
+
+function BackgroundWorkTitle({
+  grouped,
+  ready,
+  onFloat,
+}: {
+  grouped: WorkGroups;
+  ready: boolean;
+  onFloat: BackgroundWorkWorkspaceProps["onFloat"];
+}) {
+  const gt = useGT();
+  return (
+    <div data-slot="background-work-title-row">
+      <div data-slot="background-work-heading">
+        <h2 data-slot="background-work-title">
+          <T>Background work</T>
+        </h2>
+        {onFloat && (
+          <Button
+            aria-label={gt("Show as widget")}
+            onClick={onFloat}
+            size="icon-xs"
+            variant="ghost-muted"
+          >
+            <ArrowSquareOut aria-hidden="true" size={14} />
+          </Button>
+        )}
+      </div>
+      {ready && (
+        <span data-slot="background-work-count">
+          {gt("{filtered} of {total}", {
+            filtered: grouped.filteredCount,
+            total: grouped.totalCount,
+          })}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function BackgroundWorkFeedback({
+  feedback,
+  error,
+}: {
+  feedback: string | null;
+  error: string | null;
+}) {
+  return (
+    <>
+      {feedback && (
+        <p data-slot="background-work-feedback" role="status">
+          {feedback}
+        </p>
+      )}
+      {error && (
+        <Alert variant="error" role="alert">
+          <WarningCircle size={15} aria-hidden="true" />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+    </>
+  );
+}
+
+function BackgroundWorkFilters({
+  grouped,
+  dispatcherFilter,
+  botFilter,
+  setDispatcherFilter,
+  setBotFilter,
+  resetFilters,
+}: {
+  grouped: WorkGroups;
+  dispatcherFilter: BackgroundWorkDispatcherFilter;
+  botFilter: BotId | "all";
+  setDispatcherFilter: (value: BackgroundWorkDispatcherFilter) => void;
+  setBotFilter: (value: BotId | "all") => void;
+  resetFilters: () => void;
+}) {
+  const gt = useGT();
+  const botSelectId = useId();
   const hasActiveFilters = dispatcherFilter !== "all" || botFilter !== "all";
   const botSelectItems: ReadonlyArray<{ readonly value: BotId | "all"; readonly label: string }> = [
     { value: "all", label: gt("All Bots") },
@@ -274,195 +422,155 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
   ];
 
   return (
-    <section data-slot="background-work-workspace" aria-busy={loadStatus === "loading"}>
-      <header data-slot="background-work-header">
-        <div data-slot="background-work-title-row">
-          <h2 data-slot="background-work-title">
-            <T>Background work</T>
-          </h2>
-          {props.onFloat && (
-            <Button
-              aria-label={gt("Show as widget")}
-              onClick={props.onFloat}
-              size="icon-xs"
-              variant="ghost-muted"
-            >
-              <ArrowSquareOut aria-hidden="true" size={14} />
-            </Button>
-          )}
-          {loadStatus === "ready" && (
-            <span data-slot="background-work-count">
-              {gt("{filtered} of {total}", {
-                filtered: grouped.filteredCount,
-                total: grouped.totalCount,
-              })}
-            </span>
-          )}
-        </div>
-        <div data-slot="background-work-filters">
-          <div
-            data-slot="background-work-dispatcher-group"
-            role="group"
-            aria-label={gt("Filter by dispatcher")}
+    <div data-slot="background-work-filters">
+      <div
+        data-slot="background-work-dispatcher-group"
+        role="group"
+        aria-label={gt("Filter by dispatcher")}
+      >
+        {dispatcherOptions.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            data-slot="background-work-filter-chip"
+            aria-pressed={dispatcherFilter === option.value}
+            onClick={() => setDispatcherFilter(option.value)}
           >
-            {dispatcherOptions.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                data-slot="background-work-filter-chip"
-                aria-pressed={dispatcherFilter === option.value}
-                onClick={() => setDispatcherFilter(option.value)}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-          <div data-slot="background-work-bot-filter">
-            <label htmlFor={botSelectId}>
-              <T>Responsible Bot</T>
-            </label>
-            <Select<BotId | "all">
-              items={[...botSelectItems]}
-              value={botFilter}
-              onValueChange={(value) => {
-                if (value !== null) setBotFilter(value);
-              }}
-            >
-              <SelectTrigger
-                id={botSelectId}
-                data-slot="background-work-bot-select"
-                aria-label={gt("Responsible Bot")}
-                size="compact"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectPopup align="end" alignItemWithTrigger={false}>
-                {botSelectItems.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          </div>
-          {hasActiveFilters && (
-            <Button
-              size="compact"
-              variant="ghost-muted"
-              onClick={() => {
-                setDispatcherFilter("all");
-                setBotFilter("all");
-              }}
-            >
-              <T>Reset filters</T>
-            </Button>
-          )}
-        </div>
-        {feedback && (
-          <p data-slot="background-work-feedback" role="status">
-            {feedback}
-          </p>
-        )}
-        {actionError && (
-          <Alert variant="error" role="alert">
-            <WarningCircle size={15} aria-hidden="true" />
-            <AlertDescription>{actionError}</AlertDescription>
-          </Alert>
-        )}
-      </header>
-
-      <div data-slot="background-work-body">
-        {loadStatus === "loading" && (
-          <div data-slot="background-work-state" role="status">
-            <T>Loading background work…</T>
-            <Skeleton className="h-14 w-full" />
-            <Skeleton className="h-14 w-full" />
-          </div>
-        )}
-
-        {loadStatus === "error" && (
-          <Alert variant="error">
-            <WarningCircle size={16} aria-hidden="true" />
-            <AlertDescription>
-              {props.errorMessage ?? gt("Unable to load background work.")}
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {loadStatus === "ready" && grouped.totalCount === 0 && (
-          <Empty size="compact">
-            <EmptyMedia>
-              <Clock size={18} aria-hidden="true" />
-            </EmptyMedia>
-            <EmptyHeader>
-              <EmptyTitle>
-                <T>No background work yet</T>
-              </EmptyTitle>
-              <EmptyDescription>
-                <T>Workers delegated by Bots or Automations will appear here.</T>
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        )}
-
-        {loadStatus === "ready" && grouped.totalCount > 0 && grouped.filteredCount === 0 && (
-          <Empty size="compact">
-            <EmptyHeader>
-              <EmptyTitle>
-                <T>No matching background work</T>
-              </EmptyTitle>
-              <EmptyDescription>
-                <T>Adjust the dispatcher or responsible Bot filter to see more Workers.</T>
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  setDispatcherFilter("all");
-                  setBotFilter("all");
-                }}
-              >
-                <T>Clear filters</T>
-              </Button>
-            </EmptyContent>
-          </Empty>
-        )}
-
-        {loadStatus === "ready" && grouped.filteredCount > 0 && (
-          <div data-slot="background-work-sections">
-            <BackgroundWorkSection
-              sectionKey="needs-you"
-              title={gt("Needs You")}
-              items={grouped.needsYou}
-              onInspect={selectWorkItem}
-              onBringIntoConversation={handleBringIntoConversation}
-              onCancel={props.dispatchCommand ? handleCancel : undefined}
-              onRetry={props.dispatchCommand ? handleRetry : undefined}
-            />
-            <BackgroundWorkSection
-              sectionKey="running"
-              title={gt("Running")}
-              items={grouped.running}
-              onInspect={selectWorkItem}
-              onBringIntoConversation={handleBringIntoConversation}
-              onCancel={props.dispatchCommand ? handleCancel : undefined}
-              onRetry={props.dispatchCommand ? handleRetry : undefined}
-            />
-            <BackgroundWorkSection
-              sectionKey="completed"
-              title={gt("Completed")}
-              items={grouped.completed}
-              onInspect={selectWorkItem}
-              onBringIntoConversation={handleBringIntoConversation}
-              onCancel={props.dispatchCommand ? handleCancel : undefined}
-              onRetry={props.dispatchCommand ? handleRetry : undefined}
-            />
-          </div>
-        )}
+            {option.label}
+          </button>
+        ))}
       </div>
-    </section>
+      <div data-slot="background-work-bot-filter">
+        <label htmlFor={botSelectId}>
+          <T>Responsible Bot</T>
+        </label>
+        <Select<BotId | "all">
+          items={[...botSelectItems]}
+          value={botFilter}
+          onValueChange={(value) => {
+            if (value !== null) setBotFilter(value);
+          }}
+        >
+          <SelectTrigger
+            id={botSelectId}
+            data-slot="background-work-bot-select"
+            aria-label={gt("Responsible Bot")}
+            size="compact"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {botSelectItems.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </div>
+      {hasActiveFilters && (
+        <Button size="compact" variant="ghost-muted" onClick={resetFilters}>
+          <T>Reset filters</T>
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function BackgroundWorkBody({
+  props,
+  grouped,
+  selectWorkItem,
+  resetFilters,
+  actions,
+}: {
+  props: BackgroundWorkWorkspaceProps;
+  grouped: WorkGroups;
+  selectWorkItem: SelectWorkItem;
+  resetFilters: () => void;
+  actions: ReturnType<typeof useWorkerActions>;
+}) {
+  const gt = useGT();
+  const loadStatus = props.status ?? "ready";
+  return (
+    <div data-slot="background-work-body">
+      {loadStatus === "loading" && (
+        <div data-slot="background-work-state" role="status">
+          <T>Loading background work…</T>
+          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-14 w-full" />
+        </div>
+      )}
+
+      {loadStatus === "error" && (
+        <Alert variant="error">
+          <WarningCircle size={16} aria-hidden="true" />
+          <AlertDescription>
+            {props.errorMessage ?? gt("Unable to load background work.")}
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {loadStatus === "ready" && grouped.totalCount === 0 && (
+        <Empty size="compact">
+          <EmptyMedia>
+            <Clock size={18} aria-hidden="true" />
+          </EmptyMedia>
+          <EmptyHeader>
+            <EmptyTitle>
+              <T>No background work yet</T>
+            </EmptyTitle>
+            <EmptyDescription>
+              <T>Workers delegated by Bots or Automations will appear here.</T>
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      )}
+
+      {loadStatus === "ready" && grouped.totalCount > 0 && grouped.filteredCount === 0 && (
+        <Empty size="compact">
+          <EmptyHeader>
+            <EmptyTitle>
+              <T>No matching background work</T>
+            </EmptyTitle>
+            <EmptyDescription>
+              <T>Adjust the dispatcher or responsible Bot filter to see more Workers.</T>
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button size="sm" variant="secondary" onClick={resetFilters}>
+              <T>Clear filters</T>
+            </Button>
+          </EmptyContent>
+        </Empty>
+      )}
+
+      {loadStatus === "ready" && grouped.filteredCount > 0 && (
+        <div data-slot="background-work-sections">
+          <BackgroundWorkSection
+            sectionKey="needs-you"
+            title={gt("Needs You")}
+            items={grouped.needsYou}
+            onInspect={selectWorkItem}
+            {...actions}
+          />
+          <BackgroundWorkSection
+            sectionKey="running"
+            title={gt("Running")}
+            items={grouped.running}
+            onInspect={selectWorkItem}
+            {...actions}
+          />
+          <BackgroundWorkSection
+            sectionKey="completed"
+            title={gt("Completed")}
+            items={grouped.completed}
+            onInspect={selectWorkItem}
+            {...actions}
+          />
+        </div>
+      )}
+    </div>
   );
 }
 

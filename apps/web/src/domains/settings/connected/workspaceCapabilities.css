@@ -18,7 +18,10 @@
       color-mix(in srgb, var(--ex-canvas) 55%, transparent),
       var(--ex-canvas) 230px
     ),
-    url("../../../shell/paper-fiber.svg");
+    url("../../../shell/paper-fiber.webp");
+  background-size:
+    auto,
+    288px 216px;
 }
 
 [data-capabilities-page] {
@@ -81,7 +84,7 @@
   }
 
   &[data-connected]::before {
-    background: var(--ex-success, var(--ex-accent));
+    background: var(--ex-diff-add, var(--ex-accent));
     opacity: 1;
   }
 }
@@ -124,9 +127,14 @@
   min-block-size: 34px;
   padding-inline: 14px 9px;
   border-radius: 24px;
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--ex-border);
+  background: var(--ex-surface-subtle);
   color: var(--ex-text-muted);
+
+  &:focus-within {
+    box-shadow:
+      0 0 0 1px var(--ex-focus-rim),
+      0 0 0 4px var(--ex-focus-halo);
+  }
 
   > svg {
     flex: none;
@@ -208,7 +216,11 @@
       color-mix(in srgb, var(--note-stock) 82%, transparent),
       var(--note-stock)
     ),
-    url("../../../shell/paper-fiber.svg"), var(--note-stock);
+    url("../../../shell/paper-fiber.webp"), var(--note-stock);
+  background-size:
+    auto,
+    288px 216px,
+    auto;
   box-shadow:
     var(--ex-shadow-raised),
     inset 0 0 0 1px color-mix(in srgb, var(--ex-extension-skill-ink) 6%, transparent);
@@ -558,7 +570,7 @@
   padding: 3px 7px;
 
   &[data-active] {
-    background: color-mix(in srgb, var(--ex-success, var(--ex-accent)) 19%, var(--ex-surface));
+    background: color-mix(in srgb, var(--ex-diff-add, var(--ex-accent)) 19%, var(--ex-surface));
   }
 }
 
@@ -629,7 +641,6 @@
     [data-extension-filters] button,
     [data-extension-search] button
   ):focus-visible,
-[data-extension-search]:focus-within,
 [data-extension-nav] [role="tab"]:focus-visible {
   outline: 2px solid var(--ex-focus-ring);
   outline-offset: 2px;

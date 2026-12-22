@@ -526,9 +526,24 @@ export class TerminalSurface {
     });
   }
 
+  private releaseWebgl(): void {
+    const addon = this.webglAddon;
+    this.webglAddon = null;
+    if (!addon) return;
+    try {
+      addon.dispose();
+    } catch {
+      // Context teardown can already have released the WebGL addon handle.
+    }
+  }
+
   setVisible(visible: boolean): void {
     this.visible = visible;
-    if (this.disposed || !visible) return;
+    if (this.disposed) return;
+    if (!visible) {
+      this.releaseWebgl();
+      return;
+    }
     this.fit();
     void this.ensureWebglRenderer();
   }

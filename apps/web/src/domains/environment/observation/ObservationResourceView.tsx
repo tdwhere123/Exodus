@@ -1,14 +1,15 @@
 import { RegistryContext } from "@effect/atom-react";
 import { runAtomCommand } from "@exodus/client-runtime/transport/rpc";
-import type { ObservationEvent } from "@exodus/contracts/observation";
+import type { ObservationEvent, ObservationSubscription } from "@exodus/contracts/observation";
 import { PositiveInt } from "@exodus/contracts/protocol/identity";
 import { T, Var, msg, useMessages } from "gt-react";
-import { useContext, useEffect, useState } from "react";
+import { type ReactNode, useContext, useEffect, useState } from "react";
 
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import type { ViewProps } from "~/space/viewRegistry";
 import { useExodusObservationProjection } from "~/environments/exodus";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { Badge, type BadgeProps } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import { readObservationHistory, useObservationSourceCatalog } from "./observationQueries";
 import { ObservationFocusedView } from "./observationFocus";
@@ -34,6 +35,287 @@ function coverageLabel(mode: string, resolve: ReturnType<typeof useMessages>): s
     default:
       return resolve(msg("Not synced yet"));
   }
+}
+
+function subscriptionStatusBadge(
+  status: ObservationSubscription["status"],
+  resolve: ReturnType<typeof useMessages>,
+): { readonly label: string; readonly variant: NonNullable<BadgeProps["variant"]> } {
+  switch (status) {
+    case "active":
+      return { label: resolve(msg("Active")), variant: "success" };
+    case "paused":
+      return { label: resolve(msg("Paused")), variant: "warning" };
+    case "revoked":
+      return { label: resolve(msg("Revoked")), variant: "error" };
+    case "deleted":
+      return { label: resolve(msg("Deleted")), variant: "secondary" };
+  }
+}
+
+function ObservationMetadataRow({
+  label,
+  children,
+}: {
+  readonly label: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-2 text-(length:--ex-text-caption)">
+      <dt className="shrink-0 text-(color:--ex-text-muted)">{label}</dt>
+      <dd className="min-w-0 wrap-anywhere text-end text-(color:--ex-text)">{children}</dd>
+    </div>
+  );
+}
+
+function ObservationSubscriptionCard({
+  projection,
+  supportedModes,
+}: {
+  readonly projection: ProjectedObservationResource;
+  readonly supportedModes: readonly string[];
+}) {
+  const t = useMessages();
+  const subscription = projection.subscription;
+  const pushSupported = supportedModes.includes("push_stream");
+
+  return (
+    <div className="flex flex-col gap-3 rounded-(--ex-radius-card) bg-(--ex-surface) p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-(length:--ex-text-title) font-semibold tracking-(--ex-tracking-title)">
+          <T>Observation</T>
+        </h2>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge size="sm" variant={projection.hasHistoryGap ? "warning" : "secondary"}>
+            {coverageLabel(projection.coverageMode, t)}
+          </Badge>
+          {subscription ? (
+            <Badge size="sm" variant={subscriptionStatusBadge(subscription.status, t).variant}>
+              {subscriptionStatusBadge(subscription.status, t).label}
+            </Badge>
+          ) : null}
+        </div>
+      </div>
+      {subscription ? (
+        <dl className="divide-y divide-(--ex-border) rounded-(--ex-radius-row) bg-(--ex-surface-subtle) px-3">
+          <ObservationMetadataRow label={<T>Source</T>}>
+            <span className="font-mono text-(length:--ex-text-micro)">
+              <Var>{subscription.sourceKind}</Var>
+            </span>
+          </ObservationMetadataRow>
+          <ObservationMetadataRow label={<T>Target</T>}>
+            <span className="font-mono text-(length:--ex-text-micro)">
+              <Var>{subscription.targetKey}</Var>
+            </span>
+          </ObservationMetadataRow>
+          <ObservationMetadataRow label={<T>Coverage</T>}>
+            {coverageLabel(projection.coverageMode, t)}
+          </ObservationMetadataRow>
+          <ObservationMetadataRow label={<T>Covered from</T>}>
+            <span className="tabular-nums">
+              {projection.coveredFromAt ?? t(msg("Not synced yet"))}
+            </span>
+          </ObservationMetadataRow>
+          <ObservationMetadataRow label={<T>Covered through</T>}>
+            <span className="tabular-nums">
+              {projection.coveredThroughAt ?? t(msg("Not synced yet"))}
+            </span>
+          </ObservationMetadataRow>
+        </dl>
+      ) : (
+        <p role="status" className="text-(length:--ex-text-caption) text-(color:--ex-text-muted)">
+          <T>This subscription is not in the current projection.</T>
+        </p>
+      )}
+      {pushSupported ? (
+        <p
+          data-slot="observation-push-capability"
+          className="text-(length:--ex-text-caption) text-(color:--ex-text-muted)"
+        >
+          <T>
+            Push updates are supported. The saved cursor uses the latest snapshot when there is no
+            gap.
+          </T>
+        </p>
+      ) : null}
+      {supportedModes.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5 text-(length:--ex-text-micro) text-(color:--ex-text-muted)">
+          <span>
+            <T>Supported coverage:</T>
+          </span>
+          {supportedModes.map((mode) => (
+            <Badge key={mode} size="sm" variant="outline">
+              {coverageLabel(mode, t)}
+            </Badge>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ObservationHistoryCard({
+  historyItems,
+  historyStatus,
+  historyError,
+  hasNewerPage,
+  hasOlderPage,
+  onNewerPage,
+  onOlderPage,
+  bringNotice,
+  onBringIntoConversation,
+}: {
+  readonly historyItems: readonly ObservationEvent[];
+  readonly historyStatus: "idle" | "loading" | "ready" | "error";
+  readonly historyError: string | null;
+  readonly hasNewerPage: boolean;
+  readonly hasOlderPage: boolean;
+  readonly onNewerPage: () => void;
+  readonly onOlderPage: () => void;
+  readonly bringNotice: string | null;
+  readonly onBringIntoConversation: (event: ObservationEvent) => void;
+}) {
+  return (
+    <section
+      data-slot="observation-history"
+      className="flex flex-col gap-3 rounded-(--ex-radius-card) bg-(--ex-surface) p-4"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-(length:--ex-text-ui) font-medium">
+          <T>Fact history</T>
+        </h3>
+        {historyItems.length > 0 ? (
+          <Badge size="sm" variant="secondary">
+            {historyItems.length}
+          </Badge>
+        ) : null}
+      </div>
+      {historyStatus === "loading" ? (
+        <p role="status" className="text-(length:--ex-text-caption) text-(color:--ex-text-muted)">
+          <T>Loading fact history.</T>
+        </p>
+      ) : null}
+      {historyStatus === "error" ? (
+        <p role="alert" className="text-(length:--ex-text-caption) text-(color:--ex-error)">
+          {historyError ?? <T>Fact history could not be loaded.</T>}
+        </p>
+      ) : null}
+      {historyStatus === "ready" && historyItems.length === 0 ? (
+        <p role="status" className="text-(length:--ex-text-caption) text-(color:--ex-text-muted)">
+          <T>No facts on this page.</T>
+        </p>
+      ) : null}
+      {historyItems.length > 0 ? (
+        <ul className="flex flex-col gap-2">
+          {historyItems.map((event) => {
+            const failure = historyFailureForEvent(event);
+            return (
+              <li
+                key={event.eventId}
+                className="flex flex-col items-start gap-2 rounded-(--ex-radius-row) bg-(--ex-surface-subtle) p-3"
+              >
+                <div className="flex w-full flex-wrap items-start justify-between gap-2">
+                  <span className="min-w-0 wrap-anywhere text-(length:--ex-text-caption) font-medium">
+                    {event.summaryTitle}
+                  </span>
+                  {failure ? (
+                    <Badge
+                      role="status"
+                      size="sm"
+                      variant={failure.tag === "auth_failed" ? "error" : "warning"}
+                    >
+                      {failure.tag === "auth_failed" ? <T>Sign-in failed</T> : <T>Rate limited</T>}
+                    </Badge>
+                  ) : null}
+                </div>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => onBringIntoConversation(event)}
+                >
+                  <T>Bring into the current conversation</T>
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-(--ex-border) pt-3">
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            size="xs"
+            variant="secondary"
+            disabled={!hasOlderPage}
+            onClick={onOlderPage}
+          >
+            <T>Previous page</T>
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            variant="secondary"
+            disabled={!hasNewerPage}
+            onClick={onNewerPage}
+          >
+            <T>Next page</T>
+          </Button>
+        </div>
+        <p className="text-(length:--ex-text-micro) text-(color:--ex-text-muted)">
+          <T>Closing this view does not stop the subscription.</T>
+        </p>
+      </div>
+      {bringNotice ? (
+        <p
+          role="status"
+          className="rounded-(--ex-radius-row) bg-(--ex-surface-subtle) px-3 py-2 text-(length:--ex-text-caption) text-(color:--ex-text)"
+        >
+          {bringNotice}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function ObservationCluesCard({
+  clues,
+}: {
+  readonly clues: ProjectedObservationResource["clues"];
+}) {
+  return (
+    <section
+      data-slot="observation-clues"
+      className="flex flex-col gap-2 rounded-(--ex-radius-card) bg-(--ex-surface) p-4"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-(length:--ex-text-ui) font-medium">
+          <T>Linked clues</T>
+        </h3>
+        <Badge size="sm" variant="secondary">
+          {clues.length}
+        </Badge>
+      </div>
+      <p className="text-(length:--ex-text-caption) text-(color:--ex-text-muted)">
+        <T>Linked clue only. This link does not grant access.</T>
+      </p>
+      <ul className="flex flex-col gap-1.5">
+        {clues.map((clue) => (
+          <li
+            key={clue.correlationId}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-(--ex-radius-row) bg-(--ex-surface-subtle) px-3 py-2 text-(length:--ex-text-caption)"
+          >
+            <span className="min-w-0 wrap-anywhere font-medium text-(color:--ex-text)">
+              <Var>{clue.summaryTitle}</Var>
+            </span>
+            <span className="font-mono text-(length:--ex-text-micro) text-(color:--ex-text-muted)">
+              <Var>{clue.targetKind}</Var> · <Var>{clue.targetId}</Var>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 export function ObservationResourceBody({
@@ -65,59 +347,22 @@ export function ObservationResourceBody({
 }) {
   const t = useMessages();
   const subscription = projection.subscription;
-  const pushSupported = supportedModes.includes("push_stream");
 
   return (
     <section
       data-slot="observation-resource-view"
       data-visible={visible ? "true" : "false"}
-      className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-y-contain p-4 outline-none focus-visible:ring-2 focus-visible:ring-(--ex-focus-ring) focus-visible:ring-inset"
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-y-contain bg-(--ex-canvas) p-4 text-(color:--ex-text) outline-none focus-visible:ring-2 focus-visible:ring-(--ex-focus-ring) focus-visible:ring-inset"
       aria-label={t(msg("Observation"))}
       tabIndex={visible ? 0 : -1}
     >
-      <h2 className="text-sm font-medium">
-        <T>Observation</T>
-      </h2>
-      {subscription ? (
-        <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-sm">
-          <dt className="text-(color:--ex-text-muted)">
-            <T>Status</T>
-          </dt>
-          <dd>
-            <Var>{subscription.status}</Var>
-          </dd>
-          <dt className="text-(color:--ex-text-muted)">
-            <T>Source</T>
-          </dt>
-          <dd className="wrap-anywhere">
-            <Var>{subscription.sourceKind}</Var>
-          </dd>
-          <dt className="text-(color:--ex-text-muted)">
-            <T>Target</T>
-          </dt>
-          <dd className="wrap-anywhere">
-            <Var>{subscription.targetKey}</Var>
-          </dd>
-          <dt className="text-(color:--ex-text-muted)">
-            <T>Coverage</T>
-          </dt>
-          <dd>{coverageLabel(projection.coverageMode, t)}</dd>
-          <dt className="text-(color:--ex-text-muted)">
-            <T>Covered from</T>
-          </dt>
-          <dd>{projection.coveredFromAt ?? t(msg("Not synced yet"))}</dd>
-          <dt className="text-(color:--ex-text-muted)">
-            <T>Covered through</T>
-          </dt>
-          <dd>{projection.coveredThroughAt ?? t(msg("Not synced yet"))}</dd>
-        </dl>
-      ) : (
-        <p role="status">
-          <T>This subscription is not in the current projection.</T>
-        </p>
-      )}
+      <ObservationSubscriptionCard projection={projection} supportedModes={supportedModes} />
       {subscription?.ownerKind === "user_private" ? (
-        <p role="status" data-slot="observation-private-source">
+        <p
+          role="status"
+          data-slot="observation-private-source"
+          className="rounded-(--ex-radius-card) border border-(--ex-accent)/20 bg-(--ex-accent)/8 p-3 text-(length:--ex-text-caption) text-(color:--ex-text)"
+        >
           <T>
             This is a personal source. Viewing it does not grant a Bot access. Grant disclosure
             before an automation can read it.
@@ -125,14 +370,22 @@ export function ObservationResourceBody({
         </p>
       ) : null}
       {projection.hasHistoryGap ? (
-        <p role="alert" data-slot="observation-history-gap">
+        <p
+          role="alert"
+          data-slot="observation-history-gap"
+          className="rounded-(--ex-radius-card) border border-(--ex-warning)/25 bg-(--ex-warning)/10 p-3 text-(length:--ex-text-caption) text-(color:--ex-text)"
+        >
           <T>
             History gap: <Var>{projection.gapReason ?? t(msg("History gap"))}</Var>
           </T>
         </p>
       ) : null}
       {projection.failure ? (
-        <p role="alert" data-slot="observation-collector-error">
+        <p
+          role="alert"
+          data-slot="observation-collector-error"
+          className="rounded-(--ex-radius-card) border border-(--ex-error)/25 bg-(--ex-error)/10 p-3 text-(length:--ex-text-caption) text-(color:--ex-error)"
+        >
           {projection.failure.tag === "auth_failed" ? <T>Sign-in failed</T> : <T>Rate limited</T>}
           {projection.failure.reason ? (
             <>
@@ -142,125 +395,47 @@ export function ObservationResourceBody({
           ) : null}
         </p>
       ) : null}
-      {pushSupported ? (
-        <p data-slot="observation-push-capability">
-          <T>
-            Push updates are supported. The saved cursor uses the latest snapshot when there is no
-            gap.
-          </T>
-        </p>
-      ) : null}
-      {supportedModes.length > 0 ? (
-        <p className="text-sm text-(color:--ex-text-muted)">
-          <T>Supported coverage:</T>{" "}
-          {supportedModes.map((mode) => coverageLabel(mode, t)).join(", ")}
-        </p>
-      ) : null}
       {projection.focusedTitle ? (
-        <p>
+        <div className="rounded-(--ex-radius-card) bg-(--ex-surface) px-4 py-3 text-(length:--ex-text-caption)">
           <T>
             Focused event: <Var>{projection.focusedTitle}</Var>
           </T>
-        </p>
+        </div>
       ) : null}
       {projection.intervals.length > 0 ? (
-        <ul className="flex flex-col gap-1 text-sm" data-slot="observation-coverage-intervals">
+        <ul
+          className="flex flex-col gap-1.5 rounded-(--ex-radius-card) bg-(--ex-surface) p-4 text-(length:--ex-text-caption)"
+          data-slot="observation-coverage-intervals"
+        >
           {projection.intervals.map((interval) => (
-            <li key={interval.key}>
-              {coverageLabel(interval.mode, t)}
-              {interval.gapReason ? `: ${interval.gapReason}` : ""}
+            <li
+              key={interval.key}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-(--ex-radius-row) bg-(--ex-surface-subtle) px-3 py-1.5"
+            >
+              <Badge size="sm" variant={interval.gapReason ? "warning" : "secondary"}>
+                {coverageLabel(interval.mode, t)}
+              </Badge>
+              {interval.gapReason ? (
+                <span className="min-w-0 wrap-anywhere text-(color:--ex-text-muted)">
+                  {interval.gapReason}
+                </span>
+              ) : null}
             </li>
           ))}
         </ul>
       ) : null}
-      {projection.clues.length > 0 ? (
-        <section data-slot="observation-clues">
-          <h3 className="text-sm font-medium">
-            <T>Linked clues</T>
-          </h3>
-          <p className="text-sm text-(color:--ex-text-muted)">
-            <T>Linked clue only. This link does not grant access.</T>
-          </p>
-          <ul className="flex flex-col gap-1 text-sm">
-            {projection.clues.map((clue) => (
-              <li key={clue.correlationId} className="wrap-anywhere">
-                <Var>{clue.summaryTitle}</Var>
-                {" · "}
-                <Var>{clue.targetKind}</Var>
-                {" · "}
-                <Var>{clue.targetId}</Var>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      <section data-slot="observation-history">
-        <h3 className="text-sm font-medium">
-          <T>Fact history</T>
-        </h3>
-        {historyStatus === "loading" ? (
-          <p role="status">
-            <T>Loading fact history.</T>
-          </p>
-        ) : null}
-        {historyStatus === "error" ? (
-          <p role="alert">{historyError ?? <T>Fact history could not be loaded.</T>}</p>
-        ) : null}
-        {historyStatus === "ready" && historyItems.length === 0 ? (
-          <p role="status">
-            <T>No facts on this page.</T>
-          </p>
-        ) : null}
-        {historyItems.length > 0 ? (
-          <ul className="flex flex-col gap-2 text-sm">
-            {historyItems.map((event) => {
-              const failure = historyFailureForEvent(event);
-              return (
-                <li key={event.eventId} className="flex flex-col gap-1">
-                  <span className="wrap-anywhere">{event.summaryTitle}</span>
-                  {failure ? (
-                    <span role="status">
-                      {failure.tag === "auth_failed" ? <T>Sign-in failed</T> : <T>Rate limited</T>}
-                    </span>
-                  ) : null}
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="secondary"
-                    onClick={() => onBringIntoConversation(event)}
-                  >
-                    <T>Bring into the current conversation</T>
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
-        ) : null}
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            size="xs"
-            variant="secondary"
-            disabled={!hasOlderPage}
-            onClick={onOlderPage}
-          >
-            <T>Previous page</T>
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant="secondary"
-            disabled={!hasNewerPage}
-            onClick={onNewerPage}
-          >
-            <T>Next page</T>
-          </Button>
-        </div>
-        <p className="text-sm text-(color:--ex-text-muted)">
-          <T>Closing this view does not stop the subscription.</T>
-        </p>
-        {bringNotice ? <p role="status">{bringNotice}</p> : null}
-      </section>
+      {projection.clues.length > 0 ? <ObservationCluesCard clues={projection.clues} /> : null}
+      <ObservationHistoryCard
+        historyItems={historyItems}
+        historyStatus={historyStatus}
+        historyError={historyError}
+        hasNewerPage={hasNewerPage}
+        hasOlderPage={hasOlderPage}
+        onNewerPage={onNewerPage}
+        onOlderPage={onOlderPage}
+        bringNotice={bringNotice}
+        onBringIntoConversation={onBringIntoConversation}
+      />
     </section>
   );
 }

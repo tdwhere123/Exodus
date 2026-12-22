@@ -15,6 +15,8 @@ import { WorkflowGraph } from "./WorkflowGraph";
 
 const validPlan = Schema.is(WorkflowPlan);
 const decode = Schema.decodeUnknownSync(WorkflowPlan, { onExcessProperty: "error" });
+const WORKFLOW_KEY_PATTERN = /^[\p{L}][\p{L}\p{N}_-]{0,47}$/u;
+
 export function readPlan(source: string) {
   try {
     return decode(JSON.parse(source));
@@ -22,8 +24,351 @@ export function readPlan(source: string) {
     return null;
   }
 }
+
 const kinds = ["read", "join", "condition", "wait", "decision", "worker", "output"] as const;
 const branch = (node: WorkflowNode) => node.kind === "condition" || node.kind === "decision";
+
+function findWorkflowPlanError(
+  plan: WorkflowPlan,
+  activeBotIds: ReadonlySet<string>,
+  gt: ReturnType<typeof useGT>,
+): string | null {
+  if (!plan.name.trim()) return gt("Name this workflow");
+  if (!WORKFLOW_KEY_PATTERN.test(plan.name)) {
+    return gt("Start names with a letter and use only letters, numbers, hyphens, or underscores.");
+  }
+  if (!Number.isInteger(plan.version) || plan.version < 1 || plan.version > 2_147_483_647) {
+    return gt("Enter a positive whole-number version.");
+  }
+  if (plan.nodes.length === 0) return gt("Add at least one step.");
+  if (plan.nodes.length > 32) return gt("Keep the workflow to 32 steps or fewer.");
+
+  const seen = new Map<string, WorkflowNode>();
+  for (const node of plan.nodes) {
+    if (!WORKFLOW_KEY_PATTERN.test(node.id)) {
+      return gt(
+        "Start names with a letter and use only letters, numbers, hyphens, or underscores.",
+      );
+    }
+    if (node.id === "onEnd") return gt("Reserved step name");
+    if (seen.has(node.id)) return gt("Duplicate step name");
+    if (node.parameter.length > 4000) return gt("Keep step text under 4000 characters.");
+    if (new Set(node.inputs.map((edge) => edge.from)).size !== node.inputs.length) {
+      return gt("Duplicate input");
+    }
+    for (const edge of node.inputs) {
+      const parent = seen.get(edge.from);
+      if (!parent || parent.kind === "output") {
+        return gt("Connect only earlier, non-output steps");
+      }
+      if (branch(parent) !== (edge.when !== "always")) {
+        return gt("Choose a branch for each decision");
+      }
+    }
+    if (node.kind === "wait" && !/^[1-9]\d{0,5}$/.test(node.parameter)) {
+      return gt("Enter a positive wait in seconds");
+    }
+    if ((node.kind === "worker" || node.kind === "decision") && !node.parameter.trim()) {
+      return gt("A prompt is required");
+    }
+    seen.set(node.id, node);
+  }
+  if (plan.nodes.some((n) => n.kind === "worker") !== (plan.botId !== null)) {
+    return gt("Assign a Bot only for Worker steps");
+  }
+  if (plan.botId !== null && !activeBotIds.has(plan.botId)) {
+    return gt("Select an active Bot.");
+  }
+  if (!plan.nodes.some((n) => n.kind === "output")) return gt("Add an output");
+  return validPlan(plan) ? null : gt("Invalid workflow configuration.");
+}
+
+function formatStepTestError(error: unknown, gt: ReturnType<typeof useGT>): string {
+  if (error instanceof SyntaxError) return gt("Invalid JSON");
+  if (error instanceof Error && error.message.trim()) {
+    return error.message.split("\n")[0] ?? gt("Could not test this step.");
+  }
+  return gt("Could not test this step.");
+}
+
+function WorkflowStepSection({
+  plan,
+  node,
+  index,
+  labels,
+  sample,
+  result,
+  onSampleChange,
+  onResult,
+  onPatch,
+}: {
+  readonly plan: WorkflowPlan;
+  readonly node: WorkflowNode;
+  readonly index: number;
+  readonly labels: Readonly<Record<WorkflowNode["kind"], string>>;
+  readonly sample: string;
+  readonly result: string;
+  readonly onSampleChange: (value: string) => void;
+  readonly onResult: (value: string) => void;
+  readonly onPatch: (change: Partial<WorkflowNode>) => void;
+}) {
+  const gt = useGT();
+  return (
+    <div className="grid gap-2.5 rounded-(--ex-radius-card) bg-(--ex-surface-subtle) p-3">
+      <label>
+        {labels[node.kind]}
+        <Textarea value={node.parameter} onChange={(e) => onPatch({ parameter: e.target.value })} />
+      </label>
+      <fieldset>
+        <legend>
+          <T>Connect inputs</T>
+        </legend>
+        {plan.nodes
+          .slice(0, index)
+          .filter((n) => n.kind !== "output")
+          .map((n) => (
+            <label key={n.id}>
+              {n.id}
+              <select
+                value={node.inputs.find((edge) => edge.from === n.id)?.when ?? ""}
+                onChange={(event) => {
+                  const when = event.target.value;
+                  const inputs = node.inputs.filter((e) => e.from !== n.id);
+                  if (when === "yes" || when === "no" || when === "always") {
+                    inputs.push({ from: n.id, when });
+                  }
+                  onPatch({ inputs });
+                }}
+              >
+                <option value="">{gt("None")}</option>
+                {branch(n) ? (
+                  <>
+                    <option value="yes">{gt("Yes")}</option>
+                    <option value="no">{gt("No")}</option>
+                  </>
+                ) : (
+                  <option value="always">{gt("Connect")}</option>
+                )}
+              </select>
+            </label>
+          ))}
+      </fieldset>
+      {["read", "join", "condition", "output"].includes(node.kind) && (
+        <details className="grid gap-2">
+          <summary>
+            <T>Test step</T>
+          </summary>
+          <Textarea
+            aria-label={gt("Test input")}
+            value={sample}
+            onChange={(e) => {
+              onSampleChange(e.target.value);
+              onResult("");
+            }}
+          />
+          <Button
+            size="compact"
+            variant="secondary"
+            onClick={() => {
+              try {
+                onResult(JSON.stringify(evaluateWorkflowTool(node, JSON.parse(sample)), null, 2));
+              } catch (e) {
+                onResult(formatStepTestError(e, gt));
+              }
+            }}
+          >
+            <T>Test step</T>
+          </Button>
+          {result && (
+            <pre className="rounded-(--ex-radius-row) bg-(--ex-surface) p-2">{result}</pre>
+          )}
+        </details>
+      )}
+    </div>
+  );
+}
+
+function WorkflowSuggestionSection({
+  plan,
+  request,
+  suggestion,
+  state,
+  onRequestChange,
+  onSuggestionChange,
+  onError,
+  onPreview,
+}: {
+  readonly plan: WorkflowPlan;
+  readonly request: string;
+  readonly suggestion: string;
+  readonly state: ReturnType<typeof useExodusDomainProjection>["state"];
+  readonly onRequestChange: (value: string) => void;
+  readonly onSuggestionChange: (value: string) => void;
+  readonly onError: (message: string) => void;
+  readonly onPreview: (proposed: WorkflowPlan) => void;
+}) {
+  const gt = useGT();
+  return (
+    <details className="grid gap-2 rounded-(--ex-radius-card) bg-(--ex-surface-subtle) p-3">
+      <summary>
+        <T>Review a Bot suggestion</T>
+      </summary>
+      <p>
+        <T>
+          Describe your changes to a Bot with this JSON. Paste its proposed replacement here to
+          review before saving.
+        </T>
+      </p>
+      <pre className="rounded-(--ex-radius-row) bg-(--ex-surface) p-2">
+        {JSON.stringify(plan, null, 2)}
+      </pre>
+      <label>
+        <T>Describe a workflow or change</T>
+        <Textarea value={request} onChange={(e) => onRequestChange(e.target.value)} />
+      </label>
+      <Button
+        variant="secondary"
+        size="compact"
+        disabled={!request.trim()}
+        onClick={() => {
+          const store = defaultInteractionTargetStore;
+          const id = store.getActiveTarget()?.conversationId;
+          const target = id ? state.conversations[id] : null;
+          if (!id || target?.kind !== "main" || state.bots[target.botId]?.lifecycle !== "active") {
+            onError(gt("Select an active Bot conversation first."));
+            return;
+          }
+          const existing = store.getDraft(id);
+          if (
+            existing?.text ||
+            existing?.attachments.length ||
+            existing?.selection ||
+            existing?.richDoc
+          ) {
+            onError(gt("Finish the existing draft first."));
+            return;
+          }
+          store.setDraftText(
+            id,
+            [
+              request,
+              gt(
+                "Propose a workflow as JSON only. Do not run anything. Return {schema}. Use unique short identifiers starting with a letter, without spaces, integer version, string parameters. Kinds: read (field), join (separator), condition (equals), wait (seconds), decision (question), worker (brief), output (label only, no delivery). Connect earlier ids with when=always or yes/no after condition or decision. Include an output. botId must be null unless using worker. Keep the existing Bot assignment. Current draft:",
+                {
+                  schema: "{name,version,botId,nodes:[{id,kind,parameter,inputs:[{from,when}]}]}",
+                },
+              ),
+              JSON.stringify(plan),
+            ].join("\n"),
+          );
+          onError(gt("Review the draft in your Bot conversation before sending."));
+        }}
+      >
+        <T>Add request to conversation draft</T>
+      </Button>
+      <Textarea
+        aria-label={gt("Proposed workflow JSON")}
+        value={suggestion}
+        onChange={(e) => onSuggestionChange(e.target.value)}
+      />
+      <Button
+        size="compact"
+        variant="secondary"
+        onClick={() => {
+          const proposed = readPlan(suggestion);
+          if (!proposed) {
+            onError(gt("Invalid workflow suggestion"));
+            return;
+          }
+          onPreview(proposed);
+        }}
+      >
+        <T>Preview changes</T>
+      </Button>
+    </details>
+  );
+}
+
+function WorkflowStepToolbar({
+  plan,
+  node,
+  index,
+  selection,
+  labels,
+  onInsert,
+  onRename,
+  onMove,
+  onRemove,
+}: {
+  readonly plan: WorkflowPlan;
+  readonly node: WorkflowNode | undefined;
+  readonly index: number;
+  readonly selection: string;
+  readonly labels: Readonly<Record<WorkflowNode["kind"], string>>;
+  readonly onInsert: (kind: WorkflowNode["kind"]) => void;
+  readonly onRename: (id: string) => void;
+  readonly onMove: (from: string, to: string) => void;
+  readonly onRemove: () => void;
+}) {
+  const gt = useGT();
+  const { nodes } = plan;
+  return (
+    <fieldset>
+      <label>
+        <span className="sr-only">
+          <T>Insert step</T>
+        </span>
+        <select
+          value=""
+          disabled={nodes.length >= 32}
+          onChange={(event) => {
+            const kind = kinds.find((k) => k === event.target.value);
+            if (kind) onInsert(kind);
+          }}
+        >
+          <option value="">＋ {gt("Insert step")}</option>
+          {kinds.map((k) => (
+            <option key={k} value={k}>
+              {labels[k]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {node && (
+        <>
+          <label>
+            <T>Step name</T>
+            <Input value={node.id} onChange={(e) => onRename(e.target.value)} />
+          </label>
+          <Button
+            size="compact"
+            variant="ghost-muted"
+            disabled={index === 0}
+            onClick={() => onMove(selection, nodes[index - 1]!.id)}
+          >
+            {gt("Move up")}
+          </Button>
+          <Button
+            size="compact"
+            variant="ghost-muted"
+            disabled={index === nodes.length - 1}
+            onClick={() => onMove(selection, nodes[index + 1]!.id)}
+          >
+            {gt("Move down")}
+          </Button>
+          <Button
+            size="compact"
+            variant="ghost-muted"
+            disabled={nodes.some((n) => n.inputs.some((e) => e.from === selection))}
+            onClick={onRemove}
+          >
+            {gt("Remove")}
+          </Button>
+        </>
+      )}
+    </fieldset>
+  );
+}
 
 export function WorkflowPlanEditor({
   environmentId,
@@ -39,6 +384,7 @@ export function WorkflowPlanEditor({
   const gt = useGT();
   const state = useExodusDomainProjection(environmentId, ["bots", "conversations"]).state;
   const bots = selectActiveBots(state);
+  const activeBotIds = new Set<string>(bots.map((bot) => bot.botId));
   const [request, setRequest] = useState("");
   const [plan, setPlan] = useState<WorkflowPlan>(
     initial
@@ -81,18 +427,12 @@ export function WorkflowPlanEditor({
     worker: gt("Worker instructions"),
     output: gt("Output label"),
   };
-  function update(next: WorkflowPlan) {
+  const update = (next: WorkflowPlan) => {
     setPlan(next);
     setResult("");
     setError("");
-  }
-  function patch(change: Partial<WorkflowNode>) {
-    update({
-      ...plan,
-      nodes: nodes.map((item) => (item === node ? { ...item, ...change } : item)),
-    });
-  }
-  function move(from: string, to: string) {
+  };
+  const move = (from: string, to: string) => {
     const a = nodes.findIndex((n) => n.id === from),
       b = nodes.findIndex((n) => n.id === to);
     if (a < 0 || b < 0) return;
@@ -107,26 +447,43 @@ export function WorkflowPlanEditor({
       return;
     }
     update({ ...plan, nodes: next });
-  }
-  function validate() {
-    if (!plan.name.trim()) {
-      setError(gt("Name this workflow"));
-      return;
-    }
-    try {
-      decode(plan);
-      setError(valid ? gt("Valid workflow") : gt("Select an active Bot."));
-    } catch (e) {
-      setError(String(e));
-    }
-  }
-  const valid = validPlan(plan) && (!plan.botId || bots.some((bot) => bot.botId === plan.botId));
+  };
+  const insertStep = (kind: WorkflowNode["kind"]) => {
+    const existing = new Set(nodes.map((item) => item.id));
+    let count = 1;
+    while (existing.has(kind + count)) count++;
+    const id = kind + count;
+    const inputs =
+      node && node.kind !== "output"
+        ? [{ from: node.id, when: branch(node) ? ("yes" as const) : ("always" as const) }]
+        : [];
+    const step = { id, kind, parameter: kind === "wait" ? "60" : "", inputs };
+    const output = nodes[index + 1];
+    // Extend a simple chain without changing existing branches or joins.
+    if (
+      node &&
+      kind !== "output" &&
+      output?.kind === "output" &&
+      output.inputs.length === 1 &&
+      output.inputs[0]?.from === node.id &&
+      output.inputs[0].when === inputs[0]?.when
+    ) {
+      const next = [...nodes];
+      next.splice(index + 1, 1, step, {
+        ...output,
+        inputs: [{ from: id, when: branch(step) ? "yes" : "always" }],
+      });
+      update({ ...plan, nodes: next });
+    } else update({ ...plan, nodes: [...nodes, step] });
+    select(id);
+  };
+  const valid = validPlan(plan) && (!plan.botId || activeBotIds.has(plan.botId));
   const before = initial?.nodes ?? [];
   const changes = [...new Set([...before, ...nodes].map((n) => n.id))].map((id) => {
     const old = before.find((n) => n.id === id),
       next = nodes.find((n) => n.id === id);
     return JSON.stringify(old) === JSON.stringify(next) ? null : (
-      <pre key={id}>
+      <pre key={id} className="rounded-(--ex-radius-row) bg-(--ex-surface) p-2">
         {old ? "− " + JSON.stringify(old) + "\n" : ""}
         {next ? "+ " + JSON.stringify(next) : ""}
       </pre>
@@ -206,188 +563,56 @@ export function WorkflowPlanEditor({
           }}
         />
       </div>
-      <fieldset>
-        <label>
-          <span className="sr-only">
-            <T>Insert step</T>
-          </span>
-          <select
-            value=""
-            disabled={nodes.length >= 32}
-            onChange={(event) => {
-              const kind = kinds.find((k) => k === event.target.value);
-              if (!kind) return;
-              const existing = new Set(nodes.map((node) => node.id));
-              let count = 1;
-              while (existing.has(kind + count)) count++;
-              const id = kind + count;
-              const inputs =
-                node && node.kind !== "output"
-                  ? [{ from: node.id, when: branch(node) ? ("yes" as const) : ("always" as const) }]
-                  : [];
-              const step = { id, kind, parameter: kind === "wait" ? "60" : "", inputs };
-              const output = nodes[index + 1];
-              // Extend a simple chain without changing existing branches or joins.
-              if (
-                node &&
-                kind !== "output" &&
-                output?.kind === "output" &&
-                output.inputs.length === 1 &&
-                output.inputs[0]?.from === node.id &&
-                output.inputs[0].when === inputs[0]?.when
-              ) {
-                const next = [...nodes];
-                next.splice(index + 1, 1, step, {
-                  ...output,
-                  inputs: [{ from: id, when: branch(step) ? "yes" : "always" }],
-                });
-                update({ ...plan, nodes: next });
-              } else update({ ...plan, nodes: [...nodes, step] });
-              select(id);
-            }}
-          >
-            <option value="">＋ {gt("Insert step")}</option>
-            {kinds.map((k) => (
-              <option key={k} value={k}>
-                {labels[k]}
-              </option>
-            ))}
-          </select>
-        </label>
-        {node && (
-          <>
-            <label>
-              <T>Step name</T>
-              <Input
-                value={node.id}
-                onChange={(e) => {
-                  const id = e.target.value;
-                  if (nodes.some((n) => n.id === id)) return;
-                  update({
-                    ...plan,
-                    nodes: nodes.map((n) =>
-                      n === node
-                        ? { ...node, id }
-                        : {
-                            ...n,
-                            inputs: n.inputs.map((edge) =>
-                              edge.from === node.id ? { ...edge, from: id } : edge,
-                            ),
-                          },
-                    ),
-                  });
-                  select(id);
-                }}
-              />
-            </label>
-            <Button
-              size="compact"
-              variant="ghost-muted"
-              disabled={index === 0}
-              onClick={() => move(selection, nodes[index - 1]!.id)}
-            >
-              {gt("Move up")}
-            </Button>
-            <Button
-              size="compact"
-              variant="ghost-muted"
-              disabled={index === nodes.length - 1}
-              onClick={() => move(selection, nodes[index + 1]!.id)}
-            >
-              {gt("Move down")}
-            </Button>
-            <Button
-              size="compact"
-              variant="ghost-muted"
-              disabled={nodes.some((n) => n.inputs.some((e) => e.from === selection))}
-              onClick={() => {
-                update({
-                  ...plan,
-                  nodes: nodes.filter((n) => n !== node),
-                  botId: nodes.some((n) => n !== node && n.kind === "worker") ? plan.botId : null,
-                });
-                select("");
-              }}
-            >
-              {gt("Remove")}
-            </Button>
-          </>
-        )}
-      </fieldset>
+      <WorkflowStepToolbar
+        plan={plan}
+        node={node}
+        index={index}
+        selection={selection}
+        labels={labels}
+        onInsert={insertStep}
+        onRename={(id) => {
+          if (!node || nodes.some((n) => n.id === id)) return;
+          update({
+            ...plan,
+            nodes: nodes.map((n) =>
+              n === node
+                ? { ...node, id }
+                : {
+                    ...n,
+                    inputs: n.inputs.map((e) => (e.from === node.id ? { ...e, from: id } : e)),
+                  },
+            ),
+          });
+          select(id);
+        }}
+        onMove={move}
+        onRemove={() => {
+          if (!node) return;
+          update({
+            ...plan,
+            nodes: nodes.filter((n) => n !== node),
+            botId: nodes.some((n) => n !== node && n.kind === "worker") ? plan.botId : null,
+          });
+          select("");
+        }}
+      />
       {node && (
-        <>
-          <label>
-            {labels[node.kind]}
-            <Textarea
-              value={node.parameter}
-              onChange={(e) => patch({ parameter: e.target.value })}
-            />
-          </label>
-          <fieldset>
-            <legend>
-              <T>Connect inputs</T>
-            </legend>
-            {nodes
-              .slice(0, index)
-              .filter((n) => n.kind !== "output")
-              .map((n) => (
-                <label key={n.id}>
-                  {n.id}
-                  <select
-                    value={node.inputs.find((edge) => edge.from === n.id)?.when ?? ""}
-                    onChange={(event) => {
-                      const when = event.target.value;
-                      const inputs = node.inputs.filter((e) => e.from !== n.id);
-                      if (when === "yes" || when === "no" || when === "always")
-                        inputs.push({ from: n.id, when });
-                      patch({ inputs });
-                    }}
-                  >
-                    <option value="">{gt("None")}</option>
-                    {branch(n) ? (
-                      <>
-                        <option value="yes">{gt("Yes")}</option>
-                        <option value="no">{gt("No")}</option>
-                      </>
-                    ) : (
-                      <option value="always">{gt("Connect")}</option>
-                    )}
-                  </select>
-                </label>
-              ))}
-          </fieldset>
-          {["read", "join", "condition", "output"].includes(node.kind) && (
-            <details>
-              <summary>
-                <T>Test step</T>
-              </summary>
-              <Textarea
-                aria-label={gt("Test input")}
-                value={sample}
-                onChange={(e) => {
-                  setSample(e.target.value);
-                  setResult("");
-                }}
-              />
-              <Button
-                size="compact"
-                variant="secondary"
-                onClick={() => {
-                  try {
-                    setResult(
-                      JSON.stringify(evaluateWorkflowTool(node, JSON.parse(sample)), null, 2),
-                    );
-                  } catch (e) {
-                    setResult(String(e));
-                  }
-                }}
-              >
-                <T>Test step</T>
-              </Button>
-              <pre>{result}</pre>
-            </details>
-          )}
-        </>
+        <WorkflowStepSection
+          plan={plan}
+          node={node}
+          index={index}
+          labels={labels}
+          sample={sample}
+          result={result}
+          onSampleChange={setSample}
+          onResult={setResult}
+          onPatch={(change) =>
+            update({
+              ...plan,
+              nodes: nodes.map((item) => (item === node ? { ...item, ...change } : item)),
+            })
+          }
+        />
       )}
       {nodes.some((n) => n.kind === "worker") && (
         <label>
@@ -409,94 +634,48 @@ export function WorkflowPlanEditor({
           </T>
         </label>
       )}
-      <details>
-        <summary>
-          <T>Review a Bot suggestion</T>
-        </summary>
-        <p>
-          <T>
-            Describe your changes to a Bot with this JSON. Paste its proposed replacement here to
-            review before saving.
-          </T>
-        </p>
-        <pre>{JSON.stringify(plan, null, 2)}</pre>
-        <label>
-          <T>Describe a workflow or change</T>
-          <Textarea value={request} onChange={(e) => setRequest(e.target.value)} />
-        </label>
-        <Button
-          variant="secondary"
-          size="compact"
-          disabled={!request.trim()}
-          onClick={() => {
-            const store = defaultInteractionTargetStore;
-            const id = store.getActiveTarget()?.conversationId;
-            const target = id ? state.conversations[id] : null;
-            if (
-              !id ||
-              target?.kind !== "main" ||
-              state.bots[target.botId]?.lifecycle !== "active"
-            ) {
-              setError(gt("Select an active Bot conversation first."));
-              return;
-            }
-            const existing = store.getDraft(id);
-            if (
-              existing?.text ||
-              existing?.attachments.length ||
-              existing?.selection ||
-              existing?.richDoc
-            ) {
-              setError(gt("Finish the existing draft first."));
-              return;
-            }
-            store.setDraftText(
-              id,
-              [
-                request,
-                "Propose a workflow as JSON only. Do not run anything. Return {name,version,botId,nodes:[{id,kind,parameter,inputs:[{from,when}]}]}. Use unique short identifiers starting with a letter, without spaces, integer version, string parameters. Kinds: read (field), join (separator), condition (equals), wait (seconds), decision (question), worker (brief), output (label only, no delivery). Connect earlier ids with when=always or yes/no after condition or decision. Include an output. botId must be null unless using worker. Keep the existing Bot assignment. Current draft:",
-                JSON.stringify(plan),
-              ].join("\n"),
-            );
-            setError(gt("Review the draft in your Bot conversation before sending."));
-          }}
-        >
-          <T>Add request to conversation draft</T>
-        </Button>
-        <Textarea
-          aria-label={gt("Proposed workflow JSON")}
-          value={suggestion}
-          onChange={(e) => setSuggestion(e.target.value)}
-        />
-        <Button
-          size="compact"
-          variant="secondary"
-          onClick={() => {
-            const proposed = readPlan(suggestion);
-            if (!proposed) {
-              setError(gt("Invalid workflow suggestion"));
-              return;
-            }
-            update(proposed);
-            select(proposed.nodes[0]!.id);
-          }}
-        >
-          <T>Preview changes</T>
-        </Button>
-      </details>
-      <details open={!!suggestion}>
+      <WorkflowSuggestionSection
+        plan={plan}
+        request={request}
+        suggestion={suggestion}
+        state={state}
+        onRequestChange={setRequest}
+        onSuggestionChange={setSuggestion}
+        onError={setError}
+        onPreview={(proposed) => {
+          update(proposed);
+          select(proposed.nodes[0]!.id);
+        }}
+      />
+      <details
+        open={!!suggestion}
+        className="grid gap-2 rounded-(--ex-radius-card) bg-(--ex-surface-subtle) p-3"
+      >
         <summary>
           <T>Changes</T>
         </summary>
-        <pre>
+        <pre className="rounded-(--ex-radius-row) bg-(--ex-surface) p-2">
           {initial?.name} {initial?.version} {initial?.botId} → {plan.name} {plan.version}{" "}
           {plan.botId}
         </pre>
         {changes}
       </details>
-      {error && <pre role="status">{error}</pre>}
+      {error && (
+        <p
+          role="status"
+          className="rounded-(--ex-radius-row) bg-(--ex-surface-subtle) px-3 py-2 text-(color:--ex-text)"
+        >
+          {error}
+        </p>
+      )}
       <fieldset>
-        <Button size="compact" variant="ghost-muted" onClick={validate}>
+        <Button
+          size="compact"
+          variant="ghost-muted"
+          onClick={() =>
+            setError(findWorkflowPlanError(plan, activeBotIds, gt) ?? gt("Valid workflow"))
+          }
+        >
           <T>Validate</T>
         </Button>
       </fieldset>

@@ -620,9 +620,7 @@ it("filters and previews at 420px without mutating the workspace or losing searc
     .not.toBeInTheDocument();
   await card.click();
   await expect.element(dialog.getByRole("heading", { name: "Local Skills" })).toHaveFocus();
-  await expect
-    .element(dialog.getByText(/Review the contents before assigning it to a Bot/))
-    .toBeVisible();
+  await expect.element(dialog.getByRole("button", { name: "Install SKILL.md" })).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect.element(dialog).toBeVisible();
   await expect.element(card).toHaveFocus();
@@ -651,7 +649,6 @@ it("reuses the original Host skill installation and waits for the actual readbac
   await screen.getByRole("button", { name: "Extensions", exact: true }).click();
   const dialog = screen.getByRole("dialog", { name: "Extensions" });
   await dialog.getByRole("button", { name: /Local Skills/ }).click();
-  await dialog.getByRole("button", { name: "Open Skills manager" }).click();
   await expect.element(dialog.getByRole("heading", { name: "Local Skills" })).toHaveFocus();
   expect(skillCommand).not.toHaveBeenCalled();
   expect(mcpList).not.toHaveBeenCalled();
@@ -684,8 +681,6 @@ it("reuses the original Host skill installation and waits for the actual readbac
     .element(dialog.getByRole("button", { name: /Mira.*Manage/ }))
     .not.toBeInTheDocument();
 
-  await userEvent.keyboard("{Escape}");
-  await expect.element(dialog.getByRole("button", { name: "Open Skills manager" })).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await dialog.getByRole("tab", { name: "Installed & connected" }).click();
   await expect.element(dialog.getByText("Reading guide", { exact: true })).toBeVisible();
@@ -726,8 +721,6 @@ it("uses the existing MCP connection form and only changes Host state after an e
   await screen.getByRole("button", { name: "Extensions", exact: true }).click();
   const dialog = screen.getByRole("dialog", { name: "Extensions" });
   await dialog.getByRole("button", { name: /External MCP/ }).click();
-  expect(mcpList).not.toHaveBeenCalled();
-  await dialog.getByRole("button", { name: "Open MCP connections" }).click();
   await expect
     .element(dialog.getByRole("heading", { name: "MCP connections", exact: true }))
     .toHaveFocus();
@@ -749,8 +742,6 @@ it("uses the existing MCP connection form and only changes Host state after an e
       },
     }),
   );
-  await userEvent.keyboard("{Escape}");
-  await expect.element(dialog.getByRole("heading", { name: "External MCP" })).toHaveFocus();
   await userEvent.keyboard("{Escape}");
   await dialog.getByRole("tab", { name: "Installed & connected" }).click();
   await expect.element(dialog.getByText("Paper", { exact: true })).toBeVisible();

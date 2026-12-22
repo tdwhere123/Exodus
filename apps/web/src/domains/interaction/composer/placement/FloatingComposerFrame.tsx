@@ -14,12 +14,14 @@ export function FloatingComposerFrame({
   spaceId,
   saved,
   onCommit,
+  onSnapDock,
   header,
   children,
 }: {
   spaceId: string;
   saved: FloatingBounds;
   onCommit: (bounds: FloatingBounds, viewport: { width: number; height: number }) => void;
+  onSnapDock?: (() => void) | undefined;
   header: ReactNode;
   children: ReactNode;
 }) {
@@ -29,19 +31,17 @@ export function FloatingComposerFrame({
   const [frame, setFrame] = useState<{ width: number; height: number; panelHeight: number } | null>(
     null,
   );
-  const [draftBounds, setDraftBounds] = useState<FloatingBounds | null>(null);
-  const storedBounds = draftBounds ?? saved;
-  const width = frame
-    ? Math.min(storedBounds.width, Math.max(1, frame.width - 16))
-    : storedBounds.width;
-  const bounds = frame
-    ? {
-        ...storedBounds,
-        width,
-        x: Math.min(Math.max(0, storedBounds.x), Math.max(0, frame.width - width)),
-        y: Math.min(Math.max(0, storedBounds.y), Math.max(0, frame.height - frame.panelHeight)),
-      }
-    : storedBounds;
+  const clampPoint = (candidate: FloatingBounds): FloatingBounds => {
+    if (!frame) return candidate;
+    const clampedWidth = Math.min(candidate.width, Math.max(1, frame.width - 16));
+    return {
+      ...candidate,
+      width: clampedWidth,
+      x: Math.min(Math.max(0, candidate.x), Math.max(0, frame.width - clampedWidth)),
+      y: Math.min(Math.max(0, candidate.y), Math.max(0, frame.height - frame.panelHeight)),
+    };
+  };
+  const bounds = clampPoint(saved);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- fits the panel to the live viewport without overwriting its saved position
   useLayoutEffect(() => {
@@ -66,33 +66,52 @@ export function FloatingComposerFrame({
       stopPanel();
     };
   }, []);
+  function restoreTransform(target: FloatingBounds) {
+    if (panelRef.current) {
+      panelRef.current.style.transform = `translate3d(${target.x}px, ${target.y}px, 0)`;
+    }
+  }
   function cancel() {
     drag.current = null;
-    setDraftBounds(null);
+    restoreTransform(bounds);
   }
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- discard a captured gesture on Space switch without remounting the draft editor
   useLayoutEffect(() => {
     if (drag.current && drag.current.spaceId !== spaceId) {
       drag.current = null;
-      setDraftBounds(null);
     }
   }, [spaceId]);
   function move(event: PointerEvent<HTMLElement>, commit: boolean) {
     const active = drag.current;
     if (!active || event.pointerId !== active.pointerId) return;
+    const dy = event.clientY - active.y;
     const next = {
       ...active.origin,
       x: active.origin.x + event.clientX - active.x,
-      y: active.origin.y + event.clientY - active.y,
+      y: active.origin.y + dy,
     };
     if (!commit) {
-      setDraftBounds(next);
+      const clamped = clampPoint(next);
+      restoreTransform(clamped);
       return;
     }
-    cancel();
+    drag.current = null;
     const layer = layerRef.current;
+    const panel = panelRef.current;
+    if (
+      onSnapDock &&
+      layer &&
+      panel &&
+      dy > 48 &&
+      next.y + panel.offsetHeight >= layer.clientHeight - 10
+    ) {
+      onSnapDock();
+      return;
+    }
     if (layer && (active.origin.x !== next.x || active.origin.y !== next.y)) {
       onCommit(next, { width: layer.clientWidth, height: layer.clientHeight });
+    } else {
+      restoreTransform(bounds);
     }
   }
 
@@ -102,7 +121,7 @@ export function FloatingComposerFrame({
         ref={panelRef}
         data-slot="floating-composer"
         data-composer-placement="float"
-        style={{ transform: `translate(${bounds.x}px, ${bounds.y}px)`, width: bounds.width }}
+        style={{ transform: `translate3d(${bounds.x}px, ${bounds.y}px, 0)`, width: bounds.width }}
       >
         <header
           data-slot="floating-composer-header"

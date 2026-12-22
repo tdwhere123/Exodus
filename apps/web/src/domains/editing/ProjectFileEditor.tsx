@@ -7,12 +7,15 @@ import {
   useSyncExternalStore,
   useRef,
   useState,
-  type ComponentType,
   type KeyboardEvent,
 } from "react";
 
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
-import { ActiveWriterVeil } from "~/domains/files/writer-status/ActiveWriterVeil";
+import {
+  ActiveWriterVeil,
+  WriterEditRecap,
+  useFileWriterRecap,
+} from "~/domains/files/writer-status/ActiveWriterVeil";
 import {
   DraftProposalReviewBar,
   FileWriterBanner,
@@ -28,10 +31,10 @@ import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 
-import { CodeEditorHost } from "./codeEditorHost";
+import { CodeEditorHost, MarkdownWysiwygHost } from "./codeEditorHost";
 import { FormatConversionButton, FormatConversionDialog } from "./FormatConversionDialog";
 
-export { CodeEditorHost, FormatConversionButton, FormatConversionDialog };
+export { CodeEditorHost, FormatConversionButton, FormatConversionDialog, MarkdownWysiwygHost };
 
 import {
   buildUnifiedConflictPatch,
@@ -52,9 +55,9 @@ import {
   isEditableProjectFile,
   projectFileEditorKind,
   tableDelimiter,
-  type FileEditorState,
+  type CodeEditorScrollTarget,
   type CodeEditorSelection,
-  type FileSaveConflict,
+  type FileEditorState,
   type ProjectFileEditorIo,
   type ProjectFileEditorProps,
 } from "./editingTypes";
@@ -110,7 +113,11 @@ function useEditorSession({
   io: injectedIo,
   activeWriter = null,
   activeWriterId,
-}: ProjectFileEditorProps & { readonly editable: boolean }) {
+  onCleanRefresh,
+}: ProjectFileEditorProps & {
+  readonly editable: boolean;
+  readonly onCleanRefresh?: (previousContents: string, nextContents: string) => void;
+}) {
   const [defaultIo] = useState(() => createProjectFileEditorIo(environmentId));
   const io = injectedIo ?? defaultIo;
   const { readFile, writeFile } = io;
@@ -162,7 +169,12 @@ function useEditorSession({
       }
       if (refresh && owner.current) {
         const latest = owner.current.current();
-        if (latest && latest === before && !retainDraft(latest)) owner.current.set(loaded);
+        if (latest && latest === before && !retainDraft(latest)) {
+          if (latest.baselineContents !== loaded.baselineContents) {
+            onCleanRefresh?.(latest.baselineContents, loaded.baselineContents);
+          }
+          owner.current.set(loaded);
+        }
         return;
       }
       const session = fileDraftSession(scope, fileKey, loaded, access);
@@ -265,7 +277,22 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
     attachTheme,
   } = useSurfaceTheme();
   const { relativePath, projectId, embedded = false, onStopWriter, onReferenceInChat } = props;
-  const editor = useEditorSession(props);
+  const writerRecap = useFileWriterRecap(relativePath, props.activeWriter ?? null);
+  const [scrollTarget, setScrollTarget] = useState<CodeEditorScrollTarget | null>(null);
+  const jumpToLine = (line: number | null) => {
+    if (line !== null) setScrollTarget((prev) => ({ line, nonce: (prev?.nonce ?? 0) + 1 }));
+  };
+  const editor = useEditorSession({
+    ...props,
+    onCleanRefresh(previousContents, nextContents) {
+      const summary = writerRecap.recordExternalChange(previousContents, nextContents);
+      if (summary && props.activeWriter) jumpToLine(summary.firstChangedLine);
+    },
+  });
+  const changeDraft = (contents: string) => {
+    writerRecap.dismiss();
+    editor.changeDraft(contents);
+  };
   const refreshRevision = useRef(props.refreshRevision);
   const refreshCleanEditor = useEffectEvent(() => editor.refreshCleanDocument());
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- refreshes a clean editor after a confirmed external write without remounting a dirty buffer
@@ -445,7 +472,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
               }
             : {})}
           {...(props.draftProposal.content != null && !state.isDirty && !saving && !readOnly
-            ? { onAdjust: () => editor.changeDraft(props.draftProposal!.content!) }
+            ? { onAdjust: () => changeDraft(props.draftProposal!.content!) }
             : {})}
         />
       ) : null}
@@ -543,7 +570,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
                 disabled={readOnly || structureError !== null}
                 onClick={() => {
                   const formatted = formatJsonText(state.draftContents);
-                  if (formatted.ok) editor.changeDraft(formatted.text);
+                  if (formatted.ok) changeDraft(formatted.text);
                 }}
               >
                 <T>Format</T>
@@ -587,7 +614,9 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
                       readOnly={readOnly}
                       language={language?.label ?? ""}
                       label={gt("File contents")}
-                      onChange={editor.changeDraft}
+                      highlightedLines={writerRecap.recap?.summary.changedLines}
+                      scrollToLine={scrollTarget}
+                      onChange={changeDraft}
                       onSelection={(selection) => {
                         rememberSelection(selectionHolder, selection);
                       }}
@@ -604,7 +633,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
                     contents={state.draftContents}
                     readOnly={readOnly}
                     label={gt("Rich text")}
-                    onChange={editor.changeDraft}
+                    onChange={changeDraft}
                   />
                 )}
                 {kind === "markdown" &&
@@ -627,7 +656,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
                     contents={state.draftContents}
                     readOnly={readOnly}
                     mode={jsonView}
-                    onChange={editor.changeDraft}
+                    onChange={changeDraft}
                     onUnfinished={reportUnfinishedNumber}
                   />
                 )}
@@ -638,7 +667,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
                     delimiter={delimiter}
                     readOnly={readOnly}
                     initialCell={initialTableCell}
-                    onChange={editor.changeDraft}
+                    onChange={changeDraft}
                   />
                 )}
               </div>
@@ -647,15 +676,49 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
               <ActiveWriterVeil
                 active={writerLocked}
                 writer={writer}
+                editSummary={writerRecap.recap?.summary}
+                onJumpToChange={
+                  showSource && writerRecap.recap?.summary.firstChangedLine != null
+                    ? () => jumpToLine(writerRecap.recap!.summary.firstChangedLine)
+                    : undefined
+                }
                 onUnlockEditing={editor.unlock}
                 {...(stop && { onStopWriter: stop })}
                 {...(takeover ? { onTakeover: takeover } : {})}
               />
             )}
+            {!writer && writerRecap.recap && (
+              <WriterEditRecap
+                writer={writerRecap.recap.writer}
+                summary={writerRecap.recap.summary}
+                comparing={writerRecap.comparing}
+                onJumpToChange={
+                  showSource && writerRecap.recap.summary.firstChangedLine != null
+                    ? () => jumpToLine(writerRecap.recap!.summary.firstChangedLine)
+                    : undefined
+                }
+                onToggleCompare={writerRecap.toggleCompare}
+                onDismiss={writerRecap.dismiss}
+              />
+            )}
           </div>
-          {state.conflict?.showDiff && (
-            <ConflictDiff path={relativePath} conflict={state.conflict} />
-          )}
+          {state.conflict?.showDiff ? (
+            <FileDiffSection
+              ariaLabel={gt("Disk compared with unsaved edits")}
+              path={relativePath}
+              previousContents={state.conflict.diskContents}
+              nextContents={state.conflict.localContents}
+              status={state.conflict.summary === "deleted" ? "added" : "modified"}
+            />
+          ) : writerRecap.comparing && writerRecap.recap ? (
+            <FileDiffSection
+              ariaLabel={gt("Changes by {name}", { name: writerRecap.recap.writer.name })}
+              path={relativePath}
+              previousContents={writerRecap.recap.summary.previousContents}
+              nextContents={writerRecap.recap.summary.nextContents}
+              status="modified"
+            />
+          ) : null}
         </>
       )}
       {conversionOpen && editor.conversion ? (
@@ -699,27 +762,29 @@ function LayoutChoices<Value extends string>({
   );
 }
 
-function ConflictDiff({
+function FileDiffSection({
+  ariaLabel,
   path,
-  conflict,
+  previousContents,
+  nextContents,
+  status,
 }: {
+  readonly ariaLabel: string;
   readonly path: string;
-  readonly conflict: FileSaveConflict;
+  readonly previousContents: string;
+  readonly nextContents: string;
+  readonly status: "added" | "modified";
 }) {
-  const gt = useGT();
-  const patch = buildUnifiedConflictPatch(path, conflict.diskContents, conflict.localContents);
+  const patch = buildUnifiedConflictPatch(path, previousContents, nextContents);
   const lines = patch.split("\n").slice(2);
   return (
-    <section
-      aria-label={gt("Disk compared with unsaved edits")}
-      data-slot="project-file-editor-diff"
-    >
+    <section aria-label={ariaLabel} data-slot="project-file-editor-diff">
       <DiffSurface
         files={[
           {
             id: path,
             path,
-            status: conflict.summary === "deleted" ? "added" : "modified",
+            status,
             patch,
             additions: lines.filter((line) => line.startsWith("+")).length,
             deletions: lines.filter((line) => line.startsWith("-")).length,
@@ -728,45 +793,4 @@ function ConflictDiff({
       />
     </section>
   );
-}
-
-const loadMarkdownEditor = () => import("./markdownWysiwyg");
-
-export function MarkdownWysiwygHost(props: {
-  readonly contents: string;
-  readonly readOnly: boolean;
-  readonly label: string;
-  readonly onChange: (contents: string) => void;
-}) {
-  const [Surface, setSurface] = useState<ComponentType<typeof props> | null>(null);
-  const [failed, setFailed] = useState(false);
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the rich-text editor loads only after the user opens that view.
-  useEffect(() => {
-    let active = true;
-    void loadMarkdownEditor()
-      .then((module) => {
-        if (active) setSurface(() => module.MarkdownWysiwyg);
-      })
-      .catch(() => {
-        if (active) setFailed(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-  if (failed) {
-    return (
-      <p data-slot="project-file-editor-notice" role="alert">
-        <T>The rich text editor failed to load.</T>
-      </p>
-    );
-  }
-  if (!Surface) {
-    return (
-      <p data-slot="project-file-editor-notice" role="status">
-        <T>Loading editor…</T>
-      </p>
-    );
-  }
-  return <Surface {...props} />;
 }

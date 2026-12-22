@@ -1,9 +1,13 @@
 import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import type { DraftProposal } from "@exodus/contracts/workspace";
 import { T, useGT } from "gt-react";
+import { useState } from "react";
 
+import { CaretDown, CaretRight } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { buildUnifiedTextPatch } from "~/ui/code/unifiedTextPatch";
+import { countPatchStats } from "./fileEditHighlights";
+import { WriterDiffStats } from "./WriterDiffStats";
 
 import "./writer-status.css";
 
@@ -49,6 +53,7 @@ export function DraftProposalReviewBar(props: {
   readonly onAdjust?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const [patchExpanded, setPatchExpanded] = useState(true);
   const { proposal } = props;
   const digestMismatch =
     props.baselineDigest != null &&
@@ -68,19 +73,61 @@ export function DraftProposalReviewBar(props: {
           proposal.content,
         )
       : "");
+  const stats = patch ? countPatchStats(patch) : null;
+  const collapsible = stats !== null && stats.lineCount > 8;
+
   return (
     <section data-slot="draft-proposal-review" data-status={stale ? "stale" : proposal.status}>
-      <p data-slot="draft-proposal-summary" role={stale ? "alert" : "status"}>
-        {stale ? (
-          <T>This draft is based on a file revision that has changed.</T>
-        ) : applying ? (
-          <T>Applying this draft…</T>
-        ) : (
-          gt("{author} proposed a change to this file", { author: proposal.authorLabel })
+      <div data-slot="draft-proposal-header">
+        <p data-slot="draft-proposal-summary" role={stale ? "alert" : "status"}>
+          {stale ? (
+            <T>This draft is based on a file revision that has changed.</T>
+          ) : applying ? (
+            <T>Applying this draft…</T>
+          ) : (
+            gt("{author} proposed a change to this file", { author: proposal.authorLabel })
+          )}
+        </p>
+        {stats && <WriterDiffStats added={stats.added} removed={stats.removed} />}
+        {collapsible && (
+          <Button
+            variant="ghost"
+            size="micro"
+            aria-expanded={patchExpanded}
+            onClick={() => setPatchExpanded((open) => !open)}
+          >
+            {patchExpanded ? (
+              <CaretDown size={12} aria-hidden="true" />
+            ) : (
+              <CaretRight size={12} aria-hidden="true" />
+            )}
+            {patchExpanded ? <T>Close</T> : <T>View diff</T>}
+          </Button>
         )}
-      </p>
+        {!applying && (
+          <div data-slot="draft-proposal-actions">
+            {props.onApply && !stale ? (
+              <Button variant="default" size="xs" onClick={props.onApply}>
+                <T>Accept</T>
+              </Button>
+            ) : null}
+            {props.onAdjust && proposal.content != null && !stale ? (
+              <Button variant="secondary" size="xs" onClick={props.onAdjust}>
+                <T>Adjust and save</T>
+              </Button>
+            ) : null}
+            {props.onReject ? (
+              <Button variant="ghost" size="xs" onClick={props.onReject}>
+                <T>Reject</T>
+              </Button>
+            ) : null}
+          </div>
+        )}
+      </div>
       {patch ? (
-        <pre data-slot="draft-proposal-patch">{patch}</pre>
+        patchExpanded ? (
+          <pre data-slot="draft-proposal-patch">{patch}</pre>
+        ) : null
       ) : proposal.content != null ? (
         <>
           <p data-slot="draft-proposal-body">
@@ -89,25 +136,6 @@ export function DraftProposalReviewBar(props: {
           <pre data-slot="draft-proposal-patch">{proposal.content}</pre>
         </>
       ) : null}
-      {!applying && (
-        <div data-slot="draft-proposal-actions">
-          {props.onApply && !stale ? (
-            <Button variant="secondary" size="xs" onClick={props.onApply}>
-              <T>Accept</T>
-            </Button>
-          ) : null}
-          {props.onAdjust && proposal.content != null && !stale ? (
-            <Button variant="ghost" size="xs" onClick={props.onAdjust}>
-              <T>Adjust and save</T>
-            </Button>
-          ) : null}
-          {props.onReject ? (
-            <Button variant="ghost" size="xs" onClick={props.onReject}>
-              <T>Reject</T>
-            </Button>
-          ) : null}
-        </div>
-      )}
     </section>
   );
 }

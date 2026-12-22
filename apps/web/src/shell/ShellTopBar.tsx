@@ -5,13 +5,15 @@ import { createContext, useContext, type ReactNode, type Ref } from "react";
 import { CompactNavigation } from "./CompactNavigation";
 
 import { ExodusWordmark, type ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
-import { SidebarSimple } from "~/ui/icons";
+import { ArrowsInSimple, ArrowsOutSimple, SidebarSimple } from "~/ui/icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import type { SpaceStore, SpaceStoreSnapshot } from "../space/spaceStore";
 import { SpaceSwitcher } from "./SpaceSwitcher";
 
 interface ShellTopBarProps {
   readonly floatingDockRef?: Ref<HTMLDivElement>;
+  readonly topIslandHostRef?: Ref<HTMLDivElement>;
+  readonly hasTopIsland?: boolean;
   readonly store: SpaceStore;
   readonly snapshot: SpaceStoreSnapshot;
   readonly pendingCount: number;
@@ -23,6 +25,40 @@ interface ShellTopBarProps {
 }
 
 export const RevealWorkbench = createContext<(() => void) | null>(null);
+
+export function WorkspaceFullscreenToggle({
+  fullscreen,
+  onToggle,
+}: {
+  readonly fullscreen: boolean;
+  readonly onToggle: () => void;
+}) {
+  const gt = useGT();
+  const label = fullscreen ? gt("Exit fullscreen") : gt("Fullscreen");
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            data-ex-topbar-btn=""
+            data-ex-fullscreen-toggle=""
+            aria-label={label}
+            aria-pressed={fullscreen}
+            onClick={onToggle}
+          >
+            {fullscreen ? (
+              <ArrowsInSimple size={16} aria-hidden="true" />
+            ) : (
+              <ArrowsOutSimple size={16} aria-hidden="true" />
+            )}
+          </button>
+        }
+      />
+      <TooltipPopup side="bottom">{label}</TooltipPopup>
+    </Tooltip>
+  );
+}
 
 export function WorkbenchToggle({
   open,
@@ -57,6 +93,8 @@ export function WorkbenchToggle({
 
 export function ShellTopBar({
   floatingDockRef,
+  topIslandHostRef,
+  hasTopIsland = false,
   store,
   snapshot,
   pendingCount,
@@ -85,7 +123,11 @@ export function ShellTopBar({
   );
 
   return (
-    <header data-ex-shell-topbar="" data-overlay-mode={overlayMode ? "" : undefined}>
+    <header
+      data-ex-shell-topbar=""
+      data-overlay-mode={overlayMode ? "" : undefined}
+      data-has-top-island={hasTopIsland && !overlayMode ? "true" : undefined}
+    >
       <div data-ex-shell-topbar-left="">
         {!overlayMode &&
           (navigationToggleSlot ?? (
@@ -105,6 +147,14 @@ export function ShellTopBar({
         </span>
         {!overlayMode && <SpaceSwitcher store={store} snapshot={snapshot} />}
       </div>
+
+      {topIslandHostRef ? (
+        <div
+          ref={topIslandHostRef}
+          data-ex-topbar-center-slot=""
+          hidden={!hasTopIsland || overlayMode}
+        />
+      ) : null}
 
       <div data-ex-shell-topbar-right="" data-testid="shell-topbar-right">
         {floatingDockRef && snapshot.effectiveLayout.floating.some((pane) => pane.minimized) && (

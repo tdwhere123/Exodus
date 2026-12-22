@@ -10,15 +10,222 @@ import { useId, useState } from "react";
 
 import { Check, CheckCircle, Info, WarningCircle } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
-import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import { Checkbox } from "~/ui/primitives/checkbox";
 import { Input } from "~/ui/primitives/input";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/ui/primitives/select";
 import { Switch } from "~/ui/primitives/switch";
 import { Textarea } from "~/ui/primitives/textarea";
 
 import { classifyRichActionError } from "../actions/richActionErrors";
 import type { RichComponentActionFeedback } from "../registry/richContentRegistry";
+
+function SelectFieldControl({
+  component,
+  inputId,
+  rawValue,
+  isDisabled,
+  invalid,
+  describedBy,
+  onSetState,
+}: {
+  readonly component: RichFieldProps;
+  readonly inputId: string;
+  readonly rawValue: RichPrimitiveStateValue | undefined;
+  readonly isDisabled: boolean;
+  readonly invalid: boolean;
+  readonly describedBy: string | undefined;
+  readonly onSetState: (key: string, value: RichPrimitiveStateValue) => void;
+}) {
+  const gt = useGT();
+  const options = component.options ?? [];
+  const selectedValue =
+    typeof rawValue === "string" && options.some((opt) => opt.value === rawValue) ? rawValue : null;
+  const selectedOption =
+    selectedValue !== null ? options.find((opt) => opt.value === selectedValue) : undefined;
+
+  return (
+    <Select
+      value={selectedValue}
+      disabled={isDisabled}
+      onValueChange={(nextValue) => {
+        if (typeof nextValue === "string") onSetState(component.bind, nextValue);
+      }}
+    >
+      <SelectTrigger
+        id={inputId}
+        aria-invalid={invalid ? true : undefined}
+        aria-describedby={describedBy}
+      >
+        <SelectValue>
+          {selectedOption?.label ?? component.placeholder ?? gt("Select an option…")}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectPopup align="start">
+        {options.map((opt) => (
+          <SelectItem key={opt.value} value={opt.value}>
+            {opt.label}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
+}
+
+function ToggleFieldControl({
+  kind,
+  inputId,
+  checked,
+  isDisabled,
+  describedBy,
+  placeholder,
+  onChange,
+}: {
+  readonly kind: "checkbox" | "toggle";
+  readonly inputId: string;
+  readonly checked: boolean;
+  readonly isDisabled: boolean;
+  readonly describedBy: string | undefined;
+  readonly placeholder: string | undefined;
+  readonly onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div data-slot="rich-toggle-row">
+      {kind === "checkbox" ? (
+        <Checkbox
+          id={inputId}
+          checked={checked}
+          disabled={isDisabled}
+          aria-describedby={describedBy}
+          onCheckedChange={(next) => onChange(Boolean(next))}
+        />
+      ) : (
+        <Switch
+          id={inputId}
+          checked={checked}
+          disabled={isDisabled}
+          aria-describedby={describedBy}
+          onCheckedChange={(next) => onChange(Boolean(next))}
+        />
+      )}
+      {placeholder && (
+        <label htmlFor={inputId} data-slot="rich-field-help">
+          {placeholder}
+        </label>
+      )}
+    </div>
+  );
+}
+
+function FieldControl({
+  component,
+  inputId,
+  rawValue,
+  isDisabled,
+  invalid,
+  describedBy,
+  onSetState,
+}: {
+  readonly component: RichFieldProps;
+  readonly inputId: string;
+  readonly rawValue: RichPrimitiveStateValue | undefined;
+  readonly isDisabled: boolean;
+  readonly invalid: boolean;
+  readonly describedBy: string | undefined;
+  readonly onSetState: (key: string, value: RichPrimitiveStateValue) => void;
+}) {
+  switch (component.fieldType) {
+    case "text":
+      return (
+        <Input
+          id={inputId}
+          value={typeof rawValue === "string" ? rawValue : ""}
+          placeholder={component.placeholder}
+          disabled={isDisabled}
+          aria-invalid={invalid ? true : undefined}
+          aria-describedby={describedBy}
+          onChange={(event) => onSetState(component.bind, event.currentTarget.value)}
+        />
+      );
+    case "textarea":
+      return (
+        <Textarea
+          id={inputId}
+          value={typeof rawValue === "string" ? rawValue : ""}
+          placeholder={component.placeholder}
+          disabled={isDisabled}
+          aria-invalid={invalid ? true : undefined}
+          aria-describedby={describedBy}
+          onChange={(event) => onSetState(component.bind, event.currentTarget.value)}
+        />
+      );
+    case "number":
+      return (
+        <Input
+          id={inputId}
+          type="number"
+          value={typeof rawValue === "number" ? String(rawValue) : ""}
+          min={component.min}
+          max={component.max}
+          step={component.step}
+          placeholder={component.placeholder}
+          disabled={isDisabled}
+          aria-invalid={invalid ? true : undefined}
+          aria-describedby={describedBy}
+          onChange={(event) => {
+            const val = event.currentTarget.value.trim();
+            onSetState(component.bind, val === "" ? null : Number(val));
+          }}
+        />
+      );
+    case "range":
+      return (
+        <input
+          id={inputId}
+          type="range"
+          data-slot="rich-range-input"
+          value={typeof rawValue === "number" ? rawValue : (component.min ?? 0)}
+          min={component.min ?? 0}
+          max={component.max ?? 100}
+          step={component.step ?? 1}
+          disabled={isDisabled}
+          aria-describedby={describedBy}
+          onChange={(event) => onSetState(component.bind, Number(event.currentTarget.value))}
+        />
+      );
+    case "select":
+      return (
+        <SelectFieldControl
+          component={component}
+          inputId={inputId}
+          rawValue={rawValue}
+          isDisabled={isDisabled}
+          invalid={invalid}
+          describedBy={describedBy}
+          onSetState={onSetState}
+        />
+      );
+    case "checkbox":
+    case "toggle":
+      return (
+        <ToggleFieldControl
+          kind={component.fieldType}
+          inputId={inputId}
+          checked={Boolean(rawValue)}
+          isDisabled={isDisabled}
+          describedBy={describedBy}
+          placeholder={component.placeholder}
+          onChange={(checked) => onSetState(component.bind, checked)}
+        />
+      );
+  }
+}
 
 export function PrimitiveField({
   component,
@@ -66,115 +273,15 @@ export function PrimitiveField({
         )}
       </div>
 
-      {component.fieldType === "text" && (
-        <Input
-          id={inputId}
-          value={typeof rawValue === "string" ? rawValue : ""}
-          placeholder={component.placeholder}
-          disabled={isDisabled}
-          aria-invalid={validationError ? true : undefined}
-          aria-describedby={describedBy}
-          onChange={(event) => onSetState(component.bind, event.currentTarget.value)}
-        />
-      )}
-
-      {component.fieldType === "textarea" && (
-        <Textarea
-          id={inputId}
-          value={typeof rawValue === "string" ? rawValue : ""}
-          placeholder={component.placeholder}
-          disabled={isDisabled}
-          aria-invalid={validationError ? true : undefined}
-          aria-describedby={describedBy}
-          onChange={(event) => onSetState(component.bind, event.currentTarget.value)}
-        />
-      )}
-
-      {component.fieldType === "number" && (
-        <Input
-          id={inputId}
-          type="number"
-          value={typeof rawValue === "number" ? String(rawValue) : ""}
-          min={component.min}
-          max={component.max}
-          step={component.step}
-          placeholder={component.placeholder}
-          disabled={isDisabled}
-          aria-invalid={validationError ? true : undefined}
-          aria-describedby={describedBy}
-          onChange={(event) => {
-            const val = event.currentTarget.value.trim();
-            onSetState(component.bind, val === "" ? null : Number(val));
-          }}
-        />
-      )}
-
-      {component.fieldType === "range" && (
-        <input
-          id={inputId}
-          type="range"
-          data-slot="rich-range-input"
-          value={typeof rawValue === "number" ? rawValue : (component.min ?? 0)}
-          min={component.min ?? 0}
-          max={component.max ?? 100}
-          step={component.step ?? 1}
-          disabled={isDisabled}
-          aria-describedby={describedBy}
-          onChange={(event) => onSetState(component.bind, Number(event.currentTarget.value))}
-        />
-      )}
-
-      {component.fieldType === "select" && (
-        <select
-          id={inputId}
-          data-slot="rich-native-select"
-          value={typeof rawValue === "string" ? rawValue : ""}
-          disabled={isDisabled}
-          aria-invalid={validationError ? true : undefined}
-          aria-describedby={describedBy}
-          onChange={(event) => onSetState(component.bind, event.currentTarget.value)}
-        >
-          {(component.options ?? []).map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-      )}
-
-      {component.fieldType === "checkbox" && (
-        <div data-slot="rich-toggle-row">
-          <Checkbox
-            id={inputId}
-            checked={Boolean(rawValue)}
-            disabled={isDisabled}
-            aria-describedby={describedBy}
-            onCheckedChange={(checked) => onSetState(component.bind, Boolean(checked))}
-          />
-          {component.placeholder && (
-            <label htmlFor={inputId} data-slot="rich-field-help">
-              {component.placeholder}
-            </label>
-          )}
-        </div>
-      )}
-
-      {component.fieldType === "toggle" && (
-        <div data-slot="rich-toggle-row">
-          <Switch
-            id={inputId}
-            checked={Boolean(rawValue)}
-            disabled={isDisabled}
-            aria-describedby={describedBy}
-            onCheckedChange={(checked) => onSetState(component.bind, Boolean(checked))}
-          />
-          {component.placeholder && (
-            <label htmlFor={inputId} data-slot="rich-field-help">
-              {component.placeholder}
-            </label>
-          )}
-        </div>
-      )}
+      <FieldControl
+        component={component}
+        inputId={inputId}
+        rawValue={rawValue}
+        isDisabled={isDisabled}
+        invalid={Boolean(validationError)}
+        describedBy={describedBy}
+        onSetState={onSetState}
+      />
 
       {component.helpText && (
         <p id={helpId} data-slot="rich-field-help">
@@ -238,6 +345,7 @@ export function PrimitiveChoice({
       data-slot="rich-choice-group"
       data-component-id={component.id}
       data-layout={isCompare ? "compare" : "list"}
+      data-mode={component.mode}
       role={component.mode === "single" ? "radiogroup" : "group"}
       aria-label={component.label ?? component.bind}
     >
@@ -260,18 +368,23 @@ export function PrimitiveChoice({
             >
               <div data-slot="rich-choice-head">
                 <span data-slot="rich-choice-indicator" aria-hidden="true">
-                  {isSelected && <Check size={12} weight="bold" />}
+                  {isSelected &&
+                    (component.mode === "single" ? (
+                      <span data-slot="rich-choice-dot" />
+                    ) : (
+                      <Check size={11} weight="bold" />
+                    ))}
                 </span>
                 <span data-slot="rich-choice-label">{opt.label}</span>
                 {opt.recommended && (
-                  <Badge variant="info" size="sm">
+                  <span data-slot="rich-badge" data-tone="accent">
                     {gt("Recommended")}
-                  </Badge>
+                  </span>
                 )}
                 {opt.badge && (
-                  <Badge variant="secondary" size="sm">
+                  <span data-slot="rich-badge" data-tone="neutral">
                     {opt.badge}
-                  </Badge>
+                  </span>
                 )}
               </div>
               {opt.summary && <p data-slot="rich-choice-summary">{opt.summary}</p>}

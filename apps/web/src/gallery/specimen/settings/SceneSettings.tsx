@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SettingsSurface, type SettingsSurfaceProps } from "~/domains/settings/SettingsSurface";
 
+import { AutomationEditorModal } from "~/domains/work/automation/AutomationEditorModal";
+import type { AutomationKind } from "~/domains/work/automation/automationTypes";
 import { GlobalAutomationsList } from "~/domains/work/automation/GlobalAutomationsList";
 import { countResourceViews } from "~/space/spaceLayout";
 import {
@@ -11,7 +13,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "~/ui/overlays/dialog";
-import { SpecimenAutomationEditor } from "../SceneCompanionCard";
 import { Input } from "~/ui/primitives/input";
 import { Button } from "~/ui/primitives/button";
 
@@ -21,6 +22,41 @@ import { pick } from "../i18n/localizedCopy";
 import { STORAGE } from "./settingsData";
 import { usageFixture } from "./usageFixture";
 import { useSpecimenProviderAuth } from "./useSpecimenProviderAuth";
+
+function SpecimenAutomationEditor({
+  context,
+  kind,
+  botId,
+  onClose,
+}: {
+  context: Pick<SpecimenContext, "directory" | "fixtures">;
+  kind: AutomationKind;
+  botId?: string;
+  onClose: () => void;
+}) {
+  const { directory, fixtures } = context;
+  return (
+    <AutomationEditorModal
+      open
+      initialKind={kind}
+      initialResponsibleBotId={botId ?? null}
+      bots={directory.bots
+        .filter((bot) => bot.lifecycle !== "archived")
+        .map((bot) => ({ id: bot.id, name: bot.displayName, portraitSrc: bot.portraitSrc ?? "" }))}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      onSubmit={(draft) =>
+        fixtures.addRule(
+          draft,
+          draft.responsibleBotId
+            ? (directory.profiles[draft.responsibleBotId]?.name ?? null)
+            : null,
+        )
+      }
+    />
+  );
+}
 
 type SettingsContext = Pick<
   SpecimenContext,

@@ -21,10 +21,12 @@ import {
 import {
   buildChatFileReference,
   buildFileExplorerTree,
+  collectAncestorDirectoryPaths,
   collectDirectoryPaths,
   createFileTreeExpansionModel,
   flattenFileExplorerTree,
   insertFileReferenceIntoDraft,
+  resolveEffectiveCollapsedPaths,
   resolveFileAvailabilityStatus,
   resolveFilePreviewMode,
 } from "~/domains/files/explorer/fileExplorerProjection";
@@ -103,6 +105,36 @@ describe("fileExplorerProjection", () => {
       collapsed = next;
     });
     expect(areAllDirectoriesExpanded(refreshedModel, directories)).toBe(true);
+  });
+
+  it("collapses subdirectories by default except ancestors of the selected file and honors overrides", () => {
+    const entries: ReadonlyArray<ProjectEntry> = [
+      { path: "docs/guide/intro.md", kind: "file" },
+      { path: "src/app/index.ts", kind: "file" },
+      { path: "src/app/utils/format.ts", kind: "file" },
+    ];
+    const tree = buildFileExplorerTree(entries);
+    const directories = collectDirectoryPaths(tree);
+
+    expect([...collectAncestorDirectoryPaths("src/app/index.ts")]).toEqual(["src", "src/app"]);
+
+    const collapsed = resolveEffectiveCollapsedPaths(directories, "src/app/index.ts", new Map());
+    expect(collapsed.has("src")).toBe(false);
+    expect(collapsed.has("src/app")).toBe(false);
+    expect(collapsed.has("src/app/utils")).toBe(true);
+    expect(collapsed.has("docs")).toBe(true);
+    expect(collapsed.has("docs/guide")).toBe(true);
+
+    const overridden = resolveEffectiveCollapsedPaths(
+      directories,
+      "src/app/index.ts",
+      new Map([
+        ["src/app", false],
+        ["docs", true],
+      ]),
+    );
+    expect(overridden.has("src/app")).toBe(true);
+    expect(overridden.has("docs")).toBe(false);
   });
 
   it("detects preview/editor modes and editable gating accurately", () => {

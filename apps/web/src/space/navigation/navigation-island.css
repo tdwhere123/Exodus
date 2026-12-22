@@ -1,0 +1,482 @@
+/* Right-edge mirrored rail, embedded topbar morphing Paper Dynamic Island, and bottom macOS Paper Dock */
+
+[data-exodus-shell] [data-ex-space-workspace][data-ex-nav-edge="right"] {
+  flex-direction: row-reverse;
+}
+
+[data-exodus-shell]
+  [data-ex-space-workspace][data-ex-nav-edge="right"]
+  > [data-ex-workspace-stage] {
+  margin: 0 0 8px 8px;
+}
+
+/* Top island embeds directly inside ShellTopBar: zero vertical canvas loss. */
+[data-exodus-shell] [data-ex-space-workspace][data-ex-nav-edge="top"] > [data-ex-workspace-stage] {
+  margin: 0 8px 8px 8px;
+}
+
+/* Bottom macOS Paper Dock sits cleanly in its bottom floating bay. */
+[data-exodus-shell]
+  [data-ex-space-workspace][data-ex-nav-edge="bottom"]
+  > [data-ex-workspace-stage] {
+  margin: 0 8px 66px 8px;
+}
+
+[data-exodus-shell] [data-ex-space-workspace][data-ex-fullscreen] > [data-ex-workspace-stage] {
+  margin: 0 8px 8px 8px;
+}
+
+[data-exodus-shell] [data-ex-space-workspace][data-ex-nav-dragging="true"] {
+  user-select: none;
+  cursor: grabbing;
+}
+
+/* Subtle top drag bar on vertical rail (left / right) */
+[data-exodus-shell] [data-ex-nav-drag-bar] {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px 0;
+}
+
+[data-exodus-shell] [data-ex-nav-drag-handle="rail"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ex-radius-pill);
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  transition: background-color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-ex-nav-drag-handle="rail"]:hover {
+  background: var(--ex-hover-fill);
+}
+
+[data-exodus-shell] [data-ex-nav-drag-handle="rail"]:active,
+[data-exodus-shell] [data-ex-nav-drag-handle="rail"][data-dragging="true"] {
+  cursor: grabbing;
+}
+
+[data-exodus-shell] [data-ex-nav-drag-pill] {
+  width: 26px;
+  height: 3px;
+  border-radius: var(--ex-radius-pill);
+  background: color-mix(in srgb, var(--ex-text-muted) 28%, transparent);
+  transition:
+    width var(--ex-duration-micro) var(--ex-ease-crisp),
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-ex-nav-drag-handle="rail"]:hover [data-ex-nav-drag-pill],
+[data-exodus-shell] [data-ex-nav-drag-handle="rail"]:focus-visible [data-ex-nav-drag-pill] {
+  width: 34px;
+  background: color-mix(in srgb, var(--ex-accent) 60%, var(--ex-text-muted));
+}
+
+/* Canonical MenuRadioItem content for 4-edge docking */
+[data-ex-nav-edge-item] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+[data-ex-nav-edge-item] > span:nth-child(2) {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+
+[data-ex-nav-edge-glyph] {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  width: 16px;
+  height: 12px;
+  border: 1.25px solid currentColor;
+  border-radius: 3px;
+  opacity: 0.78;
+}
+
+[data-ex-nav-edge-glyph]::after {
+  content: "";
+  position: absolute;
+  border-radius: 1.5px;
+  background: currentColor;
+}
+
+[data-ex-nav-edge-glyph="left"]::after {
+  inset: 1.5px auto 1.5px 1.5px;
+  width: 4px;
+}
+
+[data-ex-nav-edge-glyph="right"]::after {
+  inset: 1.5px 1.5px 1.5px auto;
+  width: 4px;
+}
+
+[data-ex-nav-edge-glyph="top"]::after {
+  inset: 1.5px 3px auto 3px;
+  height: 3px;
+}
+
+[data-ex-nav-edge-glyph="bottom"]::after {
+  inset: auto 3px 1.5px 3px;
+  height: 3px;
+}
+
+/* Shared warm paper-glass scrim */
+[data-exodus-shell] [data-ex-nav-island-scrim] {
+  position: absolute;
+  inset: 0;
+  z-index: 44;
+  background: color-mix(in srgb, var(--ex-shadow-ink) 8%, transparent);
+}
+
+/* Topbar-embedded morphing Paper Dynamic Island (2A) */
+[data-exodus-shell] [data-ex-nav-island-host][data-edge="top"] {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+[data-exodus-shell] [data-ex-nav-island-host][data-edge="top"][data-embedded="true"] {
+  position: relative;
+  top: auto;
+  left: auto;
+  transform: none;
+  height: 30px;
+}
+
+[data-exodus-shell] [data-ex-nav-island-morph] {
+  pointer-events: auto;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: fit-content;
+  min-width: 136px;
+  max-width: min(520px, calc(100vw - 260px));
+  max-height: 30px;
+  border-radius: 15px;
+  border: 1px solid color-mix(in srgb, var(--ex-glass-border, var(--ex-border)) 95%, transparent);
+  background-color: color-mix(in srgb, var(--desk-composer, var(--ex-glass-base)) 70%, transparent);
+  background-image: var(--ex-glass-sheen, none);
+  backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+  -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+  box-shadow: var(--ex-glass-specular), var(--ex-shadow-subtle);
+  overflow: hidden;
+  transition:
+    width var(--ex-duration-panel) var(--ex-ease-spatial),
+    max-width var(--ex-duration-panel) var(--ex-ease-spatial),
+    max-height var(--ex-duration-panel) var(--ex-ease-spatial),
+    border-radius var(--ex-duration-panel) var(--ex-ease-spatial),
+    background-color var(--ex-duration-panel) var(--ex-ease-smooth),
+    box-shadow var(--ex-duration-panel) var(--ex-ease-smooth),
+    border-color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-ex-nav-island-morph][data-embedded="true"] {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+[data-exodus-shell] [data-ex-nav-island-morph]:hover {
+  border-color: var(--ex-control-border);
+  box-shadow: var(--ex-glass-specular), var(--ex-shadow-raised);
+}
+
+[data-exodus-shell] [data-ex-nav-island-morph][data-open="true"] {
+  width: min(380px, calc(100vw - 32px));
+  max-width: min(380px, calc(100vw - 32px));
+  max-height: min(472px, calc(100vh - 64px));
+  border-radius: var(--ex-radius-floating);
+  border-color: color-mix(in srgb, var(--ex-accent) 24%, var(--ex-glass-border, var(--ex-border)));
+  background-color: color-mix(in srgb, var(--ex-reading-paper, var(--ex-surface)) 78%, transparent);
+  box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
+}
+
+[data-exodus-shell] [data-ex-nav-island-bar] {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  height: 30px;
+  padding: 0 5px 0 4px;
+  cursor: grab;
+}
+
+[data-exodus-shell] [data-ex-nav-island-morph][data-open="true"] [data-ex-nav-island-bar] {
+  height: 38px;
+  padding: 0 8px 0 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ex-border) 72%, transparent);
+}
+
+[data-exodus-shell] [data-ex-nav-drag-handle="island"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ex-radius-pill);
+  background: transparent;
+  color: var(--ex-text-muted);
+  cursor: grab;
+  touch-action: none;
+  flex-shrink: 0;
+  transition:
+    color var(--ex-duration-micro) var(--ex-ease-crisp),
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-ex-nav-drag-handle="island"]:hover {
+  color: var(--ex-text);
+  background: var(--ex-hover-fill);
+}
+
+[data-exodus-shell] [data-ex-nav-drag-handle="island"]:active,
+[data-exodus-shell] [data-ex-nav-drag-handle="island"][data-dragging="true"] {
+  cursor: grabbing;
+}
+
+[data-exodus-shell] [data-ex-nav-island-summary] {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+[data-exodus-shell] [data-ex-nav-island-toggle] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ex-radius-pill);
+  background: transparent;
+  color: var(--ex-text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    color var(--ex-duration-micro) var(--ex-ease-crisp),
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    transform var(--ex-duration-micro) var(--ex-ease-spatial);
+}
+
+[data-exodus-shell] [data-ex-nav-island-toggle]:hover {
+  color: var(--ex-text);
+  background: var(--ex-hover-fill);
+}
+
+[data-exodus-shell] [data-ex-nav-island-toggle][aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+[data-exodus-shell] [data-ex-nav-island-morph] [data-ex-nav-island-sheet] {
+  display: flex;
+  flex-direction: column;
+  height: min(432px, calc(100vh - 104px));
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity var(--ex-duration-card) var(--ex-ease-smooth),
+    visibility var(--ex-duration-card);
+}
+
+[data-exodus-shell] [data-ex-nav-island-morph][data-open="true"] [data-ex-nav-island-sheet] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+[data-exodus-shell] [data-ex-nav-island-body] {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+[data-exodus-shell] [data-ex-nav-island-body] [data-relation="contacts-rail"] {
+  background: transparent;
+}
+
+[data-exodus-shell] [data-ex-nav-island-footer] {
+  flex: 0 0 auto;
+  padding: 6px 8px 8px;
+  border-top: 1px solid color-mix(in srgb, var(--ex-border) 68%, transparent);
+}
+
+/* Bottom Apple macOS-style Paper Dock (3A) */
+[data-exodus-shell] [data-ex-nav-island-host][data-edge="bottom"] {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  z-index: 48;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: calc(100% - 24px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+[data-exodus-shell] [data-ex-nav-bottom-dock] {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 52px;
+  max-width: min(760px, calc(100vw - 32px));
+  padding: 0 10px 0 6px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--ex-glass-border, var(--ex-border)) 96%, transparent);
+  background-color: color-mix(in srgb, var(--desk-composer, var(--ex-glass-base)) 70%, transparent);
+  background-image: var(--ex-glass-sheen, none);
+  backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+  -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+  box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
+  cursor: grab;
+  overflow: visible;
+}
+
+[data-exodus-shell] [data-ex-nav-dock-summary] {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+[data-exodus-shell] [data-ex-nav-dock-sep] {
+  width: 1px;
+  height: 24px;
+  background: color-mix(in srgb, var(--ex-border) 92%, transparent);
+  flex-shrink: 0;
+}
+
+/* Reuse ShellBottomCluster horizontally as crisp macOS Dock utility buttons */
+[data-exodus-shell] [data-ex-nav-dock-footer] {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+[data-exodus-shell] [data-ex-nav-dock-footer] [data-ex-rail-actions] {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  padding: 0;
+}
+
+[data-exodus-shell] [data-ex-nav-dock-footer] [data-ex-bottom-cluster] {
+  --cluster-hit: 34px;
+  --cluster-row: 34px;
+  --cluster-gap: 4px;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  width: auto;
+  inline-size: auto;
+  margin: 0;
+}
+
+[data-exodus-shell] [data-ex-nav-dock-footer] [data-ex-cluster-sheen],
+[data-exodus-shell] [data-ex-nav-dock-footer] [data-ex-cluster-word] {
+  display: none;
+}
+
+[data-exodus-shell] [data-ex-nav-dock-footer] [data-ex-cluster-btn] {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  transition:
+    transform var(--ex-duration-micro) var(--ex-ease-spatial),
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-ex-nav-dock-footer] [data-ex-cluster-btn]:hover,
+[data-exodus-shell] [data-ex-nav-dock-footer] [data-ex-rail-actions] > button:hover {
+  transform: translateY(-3px) scale(1.1);
+  background: var(--ex-hover-fill);
+  color: var(--ex-text);
+}
+
+/* Upward frosted sheet above Bottom Paper Dock */
+[data-exodus-shell] [data-ex-nav-dock-sheet] {
+  display: flex;
+  flex-direction: column;
+  width: min(380px, calc(100vw - 32px));
+  height: min(440px, calc(100vh - 136px));
+  margin-bottom: 10px;
+  border-radius: var(--ex-radius-floating);
+  border: 1px solid color-mix(in srgb, var(--ex-glass-border, var(--ex-border)) 95%, transparent);
+  background-color: color-mix(in srgb, var(--ex-reading-paper, var(--ex-surface)) 78%, transparent);
+  background-image: var(--ex-glass-sheen, none);
+  backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+  -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+  box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
+  overflow: hidden;
+  transform-origin: bottom center;
+  transition:
+    opacity var(--ex-duration-panel) var(--ex-ease-spatial),
+    transform var(--ex-duration-panel) var(--ex-ease-spatial),
+    visibility var(--ex-duration-panel);
+}
+
+[data-exodus-shell] [data-ex-nav-dock-sheet][data-open="false"] {
+  position: absolute;
+  bottom: 58px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transform: translateY(10px) scale(0.95);
+}
+
+[data-exodus-shell] [data-ex-nav-dock-sheet][data-open="true"] {
+  pointer-events: auto;
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0) scale(1);
+}
+
+[data-exodus-shell] [data-ex-shell-body][data-overlay-open] [data-ex-nav-island-host],
+[data-exodus-shell] [data-ex-shell-body][data-overlay-open] [data-ex-nav-island-scrim] {
+  display: none;
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  [data-exodus-shell] [data-ex-nav-island-morph],
+  [data-exodus-shell] [data-ex-nav-island-morph][data-open="true"],
+  [data-exodus-shell] [data-ex-nav-bottom-dock],
+  [data-exodus-shell] [data-ex-nav-dock-sheet] {
+    background: var(--ex-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}

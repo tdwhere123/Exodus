@@ -325,6 +325,7 @@ export function useExodusPassivePhysicalResource(
   environmentId: EnvironmentId | null,
 ): ExodusPhysicalResourceState {
   const admission = useExodusPhysicalResourceAdmission(environmentId);
+  const waitSummary = useExodusPhysicalResourceWaitSummary(environmentId);
   const hostResources = {
     ...admission,
     state: admission.state?.hostResources ?? null,
@@ -333,7 +334,7 @@ export function useExodusPassivePhysicalResource(
     admission,
     hostResources,
     telemetry: { status: "idle", state: null, error: null },
-    waitSummary: selectPhysicalResourceWaitSummary(hostResources.state, null),
+    waitSummary,
   };
 }
 

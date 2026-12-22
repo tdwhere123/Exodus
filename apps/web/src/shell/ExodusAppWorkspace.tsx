@@ -4,7 +4,15 @@ import { TimelineBotBatchResultCard } from "@exodus/contracts/bot";
 import { type BotId, type EnvironmentId, type RoomId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import * as Schema from "effect/Schema";
-import { type ComponentProps, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  lazy,
+  Suspense,
+  type ComponentProps,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { createForkAnchorL1Registration } from "~/domains/conversation/fork/connected/ConnectedForkAnchorCard";
 import { useForkCreation } from "~/domains/conversation/fork/connected/ForkLayerView";
@@ -23,6 +31,7 @@ import {
   useInteractionOwner,
 } from "~/domains/interaction/target/useInteractionTarget";
 import type { BotConfigModalProps } from "~/domains/relations/bot-config/botConfigTypes";
+import { ContactsIslandStrip } from "~/domains/relations/contacts/ContactsView";
 import { ConnectedOnboardingFlow } from "~/domains/relations/onboarding/ConnectedOnboardingFlow";
 import { registerAutomationReportL1Card } from "~/domains/work/automation/connected/AutomationReportCardL1";
 import { PopoverCreateHandle } from "~/ui/overlays/popover";
@@ -30,15 +39,12 @@ import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
 import { useTheme } from "~/appearance/useTheme";
 import { registerExodusViewManifests } from "~/space/exodusViewManifests";
 import { ActivityColumnContext, createActivityColumn } from "~/space/layout/activityColumn";
+import { countResourceViews, getSelectedGroupView } from "~/space/spaceLayout";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { useProjects } from "~/environments/entities";
 import { useWorkspaceAvatarUrl } from "~/domains/settings/connected/ConnectedSettingsOverlay";
 import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "~/environments/environments";
-import {
-  useExodusDispatchCommand,
-  useExodusDomainProjection,
-  useExodusObservationProjection,
-} from "~/environments/exodus";
+import { useExodusDispatchCommand, useExodusDomainProjection } from "~/environments/exodus";
 import { Spinner } from "~/ui/layout/spinner";
 import { registerDefaultShellViewLoaders } from "./workspace/shellViewLoaders";
 import { LinuxWindowControls, linuxDesktopWindow } from "./LinuxWindowControls";
@@ -49,7 +55,6 @@ import {
 } from "./DesktopWindowShell";
 import { ExodusShell } from "./ExodusShell";
 import { renderWorkspaceCompanion, WorkspaceRightDock } from "./workspace/WorkspaceRightDock";
-import { WorkspaceSettingsOverlay } from "./workspace/WorkspaceSettingsOverlay";
 import {
   DEFAULT_SETTINGS_SECTION,
   useWorkspaceSurfaceNavigation,
@@ -61,9 +66,19 @@ import {
   WorkspaceSecondaryModals,
   type WorkspaceCreationKind,
 } from "./workspace/WorkspaceCreationDialogs";
-import { ConnectedExodusCommandPalette } from "./command-palette/ConnectedExodusCommandPalette";
 import { useCommandPaletteShortcut } from "./command-palette/ExodusCommandPalette";
 import { resolveNextExodusTheme } from "./command-palette/commandPaletteEntries";
+
+const LazyWorkspaceSettingsOverlay = lazy(() =>
+  import("./workspace/WorkspaceSettingsOverlay").then((mod) => ({
+    default: mod.WorkspaceSettingsOverlay,
+  })),
+);
+const LazyConnectedExodusCommandPalette = lazy(() =>
+  import("./command-palette/ConnectedExodusCommandPalette").then((mod) => ({
+    default: mod.ConnectedExodusCommandPalette,
+  })),
+);
 import {
   captureWorkspaceFocus,
   focusWorkspaceConversation,
@@ -125,8 +140,15 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
   useDesktopWindowSession(spaceId);
   const environmentId = usePrimaryEnvironmentId();
   const avatarUrl = useWorkspaceAvatarUrl(environmentId);
-  const domainProjection = useExodusDomainProjection(environmentId);
-  const observationProjection = useExodusObservationProjection(environmentId);
+  const domainProjection = useExodusDomainProjection(environmentId, [
+    "bots",
+    "conversations",
+    "bindings",
+    "currentBindings",
+    "rooms",
+    "roomMembers",
+    "forks",
+  ]);
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const activeTarget = useActiveInteractionTarget();
   const space = useSyncExternalStore(
@@ -154,6 +176,7 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
   const [automationModalState, setAutomationModalState] = useState<
     ComponentProps<typeof WorkspaceSecondaryModals>["automationModal"]
   >({ open: false, botId: null });
+  const [fullscreenMode, setFullscreenMode] = useState<"off" | "activity" | "resource">("off");
   const targetOwner = useInteractionOwner(environmentId);
   const autoSelectedOwnerRef = useRef<string | null>(null);
 
@@ -298,7 +321,6 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
       defaultSpaceStore.openResourceInTemporaryLayer({ kind: "automation", ruleId }),
   });
 
-  const observationState = observationProjection.state;
   const toggleCompanion = () =>
     setRightDockSlot((current) => (current === "companion" ? null : "companion"));
   const inboxInNavigation = effectiveLayout.navigation.view?.resource.kind === "contacts";
@@ -324,6 +346,68 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
       "command",
     );
   }, [activeTarget, targetOwner, domainProjection.state, domainProjection.status, showOnboarding]);
+
+  const activeExtraView = getSelectedGroupView(effectiveLayout.activity.extras);
+  const effectiveFullscreenMode =
+    fullscreenMode === "resource" && space.effectivePresentation !== "focus"
+      ? "off"
+      : fullscreenMode;
+  const fullscreenActive =
+    effectiveFullscreenMode !== "off" || space.effectivePresentation === "focus";
+  const fullscreenResourceActive =
+    !showOnboarding &&
+    !shellSurfaceProps.settingsOpen &&
+    !shellSurfaceProps.capabilitiesOpen &&
+    ((effectiveFullscreenMode === "activity" &&
+      activeExtraView !== null &&
+      activeExtraView.resource.kind !== "conversation") ||
+      space.effectivePresentation === "focus");
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Escape exits activity fullscreen when no modal or editor consumes it
+  useEffect(() => {
+    if (effectiveFullscreenMode !== "activity") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat)
+        return;
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest(
+          'input, textarea, [contenteditable="true"], .cm-editor, .xterm, [role="dialog"], [role="menu"], [role="listbox"], [data-slot="floating-composer"]',
+        )
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setFullscreenMode("off");
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [effectiveFullscreenMode]);
+
+  const toggleWorkspaceFullscreen = () => {
+    if (fullscreenActive) {
+      if (space.effectivePresentation === "focus") {
+        defaultSpaceStore.popTemporaryLayer();
+      }
+      setFullscreenMode("off");
+      return;
+    }
+    setRightDockSlot(null);
+    if (activeExtraView !== null && activeExtraView.resource.kind !== "conversation") {
+      setFullscreenMode("activity");
+      return;
+    }
+    if (
+      !effectiveLayout.resources.collapsed &&
+      countResourceViews(effectiveLayout.resources) > 0 &&
+      defaultSpaceStore.openFocusMode()
+    ) {
+      setFullscreenMode("resource");
+      return;
+    }
+    setFullscreenMode("activity");
+  };
 
   return (
     <WorkspaceContactActions
@@ -370,6 +454,28 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
         avatarUrl={avatarUrl}
         addableViews={addableViews}
         freeformDocking={{ ...freeformDocking, onManageViews: openViews }}
+        fullscreenMode={effectiveFullscreenMode}
+        floatingOverlaySlot={
+          showOnboarding ? null : (
+            <FloatingComposerOverlay
+              environmentId={environmentId}
+              fullscreenResourceActive={fullscreenResourceActive}
+            />
+          )
+        }
+        renderNavigationIslandSummary={({ edge, expanded, toggle, close }) => (
+          <ContactsIslandStrip
+            variant={edge === "bottom" ? "dock" : "island"}
+            environmentId={environmentId}
+            expanded={expanded}
+            onToggleExpand={toggle}
+            onSelectConversation={(conversationId) => {
+              focusWorkspaceConversation(conversationId);
+              close();
+            }}
+            onOpenInbox={() => setRightDockSlot("inbox")}
+          />
+        )}
         topBarTrailingSlot={
           <WorkspaceRightDock
             inboxInNavigation={inboxInNavigation}
@@ -384,42 +490,56 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
             conversationKind={activeConversation?.kind}
             hasProject={projectId !== null}
             resources={effectiveLayout.resources}
-            onToggleWorkbench={() => toggleWorkspaceResources(defaultSpaceStore, viewPool)}
+            fullscreenActive={fullscreenActive}
+            onToggleFullscreen={toggleWorkspaceFullscreen}
+            onToggleWorkbench={() => {
+              if (fullscreenActive) {
+                if (space.effectivePresentation === "focus") defaultSpaceStore.popTemporaryLayer();
+                setFullscreenMode("off");
+              }
+              toggleWorkspaceResources(defaultSpaceStore, viewPool);
+            }}
           />
         }
         commandPaletteSlot={
-          <ConnectedExodusCommandPalette
-            open={commandPaletteOpen && !showOnboarding}
-            onOpenChange={setCommandPaletteOpen}
-            environmentId={environmentId}
-            spaceStore={defaultSpaceStore}
-            interactionStore={defaultInteractionTargetStore}
-            currentTheme={theme}
-            shortcutEnabled={false}
-            optionalViews={optionalViews}
-            onBeforeNavigate={() => setSettingsSection(null)}
-            onSelectConversation={(conversationId) => revealWorkspaceConversation(conversationId)}
-            onCreateBot={() => setCreationDialog("bot")}
-            onCreateRoom={() => setCreationDialog("room")}
-            onOpenView={(resource) => openResource(resource)}
-            onOpenSettings={(section = DEFAULT_SETTINGS_SECTION, row) =>
-              setSettingsSection(row ? { section, row } : section)
-            }
-            onSwitchTheme={(nextTheme) => setTheme(nextTheme ?? resolveNextExodusTheme(theme))}
-          />
+          commandPaletteOpen && !showOnboarding ? (
+            <Suspense fallback={null}>
+              <LazyConnectedExodusCommandPalette
+                open
+                onOpenChange={setCommandPaletteOpen}
+                environmentId={environmentId}
+                spaceStore={defaultSpaceStore}
+                interactionStore={defaultInteractionTargetStore}
+                currentTheme={theme}
+                shortcutEnabled={false}
+                optionalViews={optionalViews}
+                onBeforeNavigate={() => setSettingsSection(null)}
+                onSelectConversation={(conversationId) =>
+                  revealWorkspaceConversation(conversationId)
+                }
+                onCreateBot={() => setCreationDialog("bot")}
+                onCreateRoom={() => setCreationDialog("room")}
+                onOpenView={(resource) => openResource(resource)}
+                onOpenSettings={(section = DEFAULT_SETTINGS_SECTION, row) =>
+                  setSettingsSection(row ? { section, row } : section)
+                }
+                onOpenCapabilities={shellSurfaceProps.onOpenCapabilities}
+                onSwitchTheme={(nextTheme) => setTheme(nextTheme ?? resolveNextExodusTheme(theme))}
+              />
+            </Suspense>
+          ) : null
         }
         renderSettingsOverlay={() => (
-          <WorkspaceSettingsOverlay
-            onManageViews={openViews}
-            environmentId={environmentId}
-            onManageSkills={(botId) => setBotConfigModal({ botId, initialSection: "skills" })}
-            activeSection={settingsSection ?? DEFAULT_SETTINGS_SECTION}
-            route={settingsRoute}
-            selectSection={setSettingsSection}
-            workspaceLoading={workspaceLoading}
-            domainState={domainState}
-            observationState={observationState}
-          />
+          <Suspense fallback={workspaceLoading}>
+            <LazyWorkspaceSettingsOverlay
+              onManageViews={openViews}
+              environmentId={environmentId}
+              activeSection={settingsSection ?? DEFAULT_SETTINGS_SECTION}
+              route={settingsRoute}
+              selectSection={setSettingsSection}
+              workspaceLoading={workspaceLoading}
+            />
+          </Suspense>
         )}
       >
         {showOnboarding ? (
@@ -461,12 +581,10 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
           />
         ) : undefined}
       </ExodusShell>
-      {showOnboarding ? null : <FloatingComposerOverlay environmentId={environmentId} />}
       <WorkspaceCreationDialogs open={creationDialog} onOpenChange={setCreationDialog} />
       <WorkspaceSecondaryModals
         environmentId={environmentId}
         domainState={domainState}
-        observationState={observationState}
         botConfigModal={botConfigModal}
         onCloseBotConfig={() => setBotConfigModal(null)}
         onOpenBotConfig={openBotConfig}

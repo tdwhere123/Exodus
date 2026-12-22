@@ -9,7 +9,7 @@
 [data-slot="git-commit-input-wrap"] {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  border-radius: var(--ex-radius-control);
+  border-radius: var(--ex-field-radius, 10.5px);
   background: var(--ex-field-bg);
   &:hover {
     background: var(--ex-field-hover-bg);
@@ -60,6 +60,7 @@
 [data-slot="git-commit-actions"] {
   display: flex;
   align-items: stretch;
+  gap: 2px;
   height: 28px;
   box-sizing: border-box;
   justify-content: flex-end;
@@ -73,9 +74,9 @@
   justify-content: center;
   gap: 6px;
   min-width: 0;
-  padding: 0 7px;
+  padding: 0 10px;
   border: 0;
-  border-radius: var(--ex-radius-inline);
+  border-radius: var(--ex-radius-pill);
   background: transparent;
   color: var(--ex-accent);
   font-family: var(--ex-font-sans);

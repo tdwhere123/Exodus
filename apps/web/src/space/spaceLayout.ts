@@ -89,12 +89,24 @@ export interface NavigationSlotLayout {
   readonly expanded: boolean;
   readonly view: ViewRef | null;
   readonly extensionSections?: readonly ExtensionNavigationRef[];
+  readonly edge?: DockEdge;
+}
+
+export function resolveNavigationEdge(navigation: NavigationSlotLayout): DockEdge {
+  return navigation.edge ?? "left";
+}
+
+export function navigationWithEdge(
+  { edge: _previous, ...rest }: NavigationSlotLayout,
+  edge: DockEdge,
+): NavigationSlotLayout {
+  return edge === "left" ? rest : { ...rest, edge };
 }
 
 // The three-way merge compares serialized slots. Returning to the original order
 // must also restore the representation of layouts saved before section editing.
 export function navigationWithSections(
-  { expanded, view, extensionSections }: NavigationSlotLayout,
+  { expanded, view, extensionSections, edge }: NavigationSlotLayout,
   sections: readonly NavigationSection[],
 ): NavigationSlotLayout {
   return {
@@ -102,6 +114,7 @@ export function navigationWithSections(
     view,
     ...(sameJson(sections, DEFAULT_NAVIGATION_SECTIONS) ? {} : { sections }),
     ...(extensionSections?.length ? { extensionSections } : {}),
+    ...(edge && edge !== "left" ? { edge } : {}),
   };
 }
 

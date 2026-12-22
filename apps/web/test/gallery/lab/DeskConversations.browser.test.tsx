@@ -382,7 +382,7 @@ it("keeps the selected collaborator and their draft separate from the focused no
     panel.querySelector(`[data-slot="${slot}"]`)!.getBoundingClientRect();
   const stage = bounds("conversation-timeline-stage");
   const input = bounds("composer-surface");
-  expect(bounds("composer-veil").width).toBeCloseTo(stage.width, 0);
+  expect(panel.querySelector('[data-slot="composer-veil"]')).toBeNull();
   expect(input.left - stage.left).toBeCloseTo(stage.right - input.right, 0);
   await editor.fill("第一行\n第二行\n第三行");
   expect(bounds("composer-surface").height).toBeGreaterThan(input.height);

@@ -16,6 +16,7 @@ import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
 import { Checkbox } from "~/ui/primitives/checkbox";
 import { withUiCleanup } from "~/ui/withUiCleanup";
@@ -63,20 +64,7 @@ type ServiceSelection = {
   readonly preset?: Pick<ExternalMcpServer, "name" | "endpoint"> | undefined;
   readonly serviceId?: string | undefined;
 };
-export function ExternalMcpHost({
-  preset,
-  serviceId,
-  environmentId,
-  title,
-  renderInventory,
-}: ServiceSelection & {
-  readonly environmentId: EnvironmentId;
-  readonly title?: ReactNode;
-  readonly renderInventory?: (inventory: ExternalMcpInventory) => ReactNode;
-}) {
-  const projects = useProjects().filter(
-    (project) => project.environmentId === environmentId && !project.isScratch,
-  );
+function useMcpServers(environmentId: EnvironmentId) {
   const t = useMessages();
   const read = useAtomCommand(listServers, { reportFailure: false });
   const write = useAtomCommand(changeServer, { reportFailure: false });
@@ -155,6 +143,25 @@ export function ExternalMcpHost({
     return () => window.clearTimeout(timer);
   }, [servers, busy]);
   const refreshInventory = useStableCallback(() => void sync());
+  return { servers, sync, busy, error, refreshInventory };
+}
+
+export function ExternalMcpHost({
+  preset,
+  serviceId,
+  environmentId,
+  title,
+  renderInventory,
+}: ServiceSelection & {
+  readonly environmentId: EnvironmentId;
+  readonly title?: ReactNode;
+  readonly renderInventory?: (inventory: ExternalMcpInventory) => ReactNode;
+}) {
+  const projects = useProjects().filter(
+    (project) => project.environmentId === environmentId && !project.isScratch,
+  );
+  const { servers, sync, busy, error, refreshInventory } = useMcpServers(environmentId);
+  const t = useMessages();
   if (renderInventory) {
     return renderInventory({
       services: servers.map(({ serverId, version, name, endpoint, state, tools, grants }) => ({
@@ -330,28 +337,19 @@ export function ExternalMcpSection({
   );
 }
 
-function McpRow({
-  server,
-  bots,
-  sources,
-  disabled,
-  edit,
-}: {
+type McpRowProps = {
   readonly server: ExternalMcpServer;
   readonly bots: readonly Bot[];
   readonly sources: readonly SecretRequestSource[];
   readonly disabled: boolean;
   readonly edit: Edit;
-}) {
+};
+type ServiceActions = Omit<McpRowProps, "sources">;
+
+function PendingCalls({ server, bots, disabled, edit }: ServiceActions) {
   const t = useMessages();
-  const [editing, setEditing] = useState(false);
-  const [botId, setBotId] = useState("");
-  const bot = bots.find((b) => b.botId === botId);
-  const grant = server.grants.find((g) => g.botId === bot?.botId);
-  const granted = grant?.tools ?? [];
-  const connected = server.state !== "disconnected";
   return (
-    <div data-slot="external-mcp-service">
+    <>
       {(server.pendingCalls ?? []).map((call) => (
         <section key={call.requestId} className="grid gap-2 py-3">
           <strong>
@@ -383,6 +381,109 @@ function McpRow({
           </div>
         </section>
       ))}
+    </>
+  );
+}
+
+function ToolPermissions({
+  server,
+  bots,
+  disabled,
+  edit,
+  botId,
+  setBotId,
+}: ServiceActions & { botId: string; setBotId: (id: string) => void }) {
+  const t = useMessages();
+  const bot = bots.find((b) => b.botId === botId);
+  const grant = server.grants.find((g) => g.botId === bot?.botId);
+  const granted = grant?.tools ?? [];
+  return server.tools.length === 0 ? (
+    <p>
+      <T>No tools were advertised.</T>
+    </p>
+  ) : (
+    <div className="flex flex-col gap-2">
+      <EditorSelectRow
+        label={<T>Tool permissions</T>}
+        ariaLabel={t(msg("MCP tool permissions for {name}"), { name: server.name })}
+        value={bot?.botId ?? ""}
+        onValueChange={setBotId}
+        items={[
+          { value: "", label: t(msg("Choose a Bot")) },
+          ...bots.map((b) => ({ value: b.botId, label: b.name })),
+        ]}
+        disabled={disabled || bots.length === 0}
+      />
+      <p role="status">
+        {bot
+          ? t(msg("{name} · {count} of {total} tools allowed"), {
+              name: bot.name,
+              count: server.tools.filter((tool) => granted.includes(tool)).length,
+              total: server.tools.length,
+            })
+          : t(msg("Select a Bot to see its tool permissions."))}
+      </p>
+      {grant && granted.length > 0 && (
+        <div className="grid gap-2 py-2">
+          {(["delegatedWorkers", "automation", "askEveryTime"] as const).map((key) => (
+            <label key={key} className="flex items-center gap-2">
+              <Checkbox
+                disabled={disabled}
+                checked={grant[key] ?? key === "delegatedWorkers"}
+                onCheckedChange={(checked) =>
+                  void edit(server, { kind: "grant", ...grant, [key]: checked })
+                }
+              />
+              {key === "delegatedWorkers"
+                ? t(msg("Delegated Workers"))
+                : key === "automation"
+                  ? t(msg("Automations"))
+                  : t(msg("Ask before every call"))}
+            </label>
+          ))}
+        </div>
+      )}
+      <ul className="max-h-60 space-y-2 overflow-y-auto">
+        {server.tools.map((tool) => (
+          <li key={tool} className="flex items-center gap-2 break-all">
+            {bot ? (
+              <Checkbox
+                aria-label={tool}
+                disabled={disabled}
+                checked={granted.includes(tool)}
+                onCheckedChange={(checked) =>
+                  void edit(server, {
+                    delegatedWorkers: false,
+                    automation: false,
+                    ...grant,
+                    kind: "grant",
+                    botId: bot.botId,
+                    tools: checked ? [...granted, tool] : granted.filter((name) => name !== tool),
+                  })
+                }
+              />
+            ) : null}
+            {tool}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function McpRow({ server, bots, sources, disabled, edit }: McpRowProps) {
+  const t = useMessages();
+  const [editing, setEditing] = useState(false);
+  const [botId, setBotId] = useState("");
+  const actions = { server, bots, disabled, edit };
+  const connected = server.state !== "disconnected";
+  const projectBound = !!server.localProjectId && connected;
+  const editReason = projectBound
+    ? t(msg("Local CodeGraph connections use the selected project and cannot be edited."))
+    : undefined;
+  return (
+    <div data-slot="external-mcp-service">
+      <PendingCalls {...actions} />
       <FormRow
         label={server.name}
         description={
@@ -405,23 +506,40 @@ function McpRow({
                 <T>Check service</T>
               </Button>
             ) : null}
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost-muted"
-              disabled={disabled || editing || (!!server.localProjectId && connected)}
-              onClick={() =>
-                server.localProjectId
-                  ? void edit(server, {
-                      kind: "configureCodeGraph",
-                      name: server.name,
-                      projectId: server.localProjectId,
-                    })
-                  : setEditing(true)
-              }
-            >
-              {connected ? <T>Edit</T> : <T>Reconnect</T>}
-            </Button>
+            {editReason ? (
+              <Tooltip>
+                <TooltipTrigger render={<span className="inline-flex" tabIndex={0} />}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost-muted"
+                    disabled
+                    aria-description={editReason}
+                  >
+                    {connected ? <T>Edit</T> : <T>Reconnect</T>}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipPopup>{editReason}</TooltipPopup>
+              </Tooltip>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost-muted"
+                disabled={disabled || editing || projectBound}
+                onClick={() =>
+                  server.localProjectId
+                    ? void edit(server, {
+                        kind: "configureCodeGraph",
+                        name: server.name,
+                        projectId: server.localProjectId,
+                      })
+                    : setEditing(true)
+                }
+              >
+                {connected ? <T>Edit</T> : <T>Reconnect</T>}
+              </Button>
+            )}
             {connected ? (
               <Button
                 type="button"
@@ -451,80 +569,7 @@ function McpRow({
         />
       </RevealDisclosure>
       {!editing && server.state === "available" ? (
-        server.tools.length === 0 ? (
-          <p>
-            <T>No tools were advertised.</T>
-          </p>
-        ) : (
-          <div className="flex flex-col gap-2">
-            <EditorSelectRow
-              label={<T>Tool permissions</T>}
-              ariaLabel={t(msg("MCP tool permissions for {name}"), { name: server.name })}
-              value={bot?.botId ?? ""}
-              onValueChange={setBotId}
-              items={[
-                { value: "", label: t(msg("Choose a Bot")) },
-                ...bots.map((b) => ({ value: b.botId, label: b.name })),
-              ]}
-              disabled={disabled || bots.length === 0}
-            />
-            <p role="status">
-              {bot
-                ? t(msg("{name} · {count} of {total} tools allowed"), {
-                    name: bot.name,
-                    count: server.tools.filter((tool) => granted.includes(tool)).length,
-                    total: server.tools.length,
-                  })
-                : t(msg("Select a Bot to see its tool permissions."))}
-            </p>
-            {grant && granted.length > 0 && (
-              <div className="grid gap-2 py-2">
-                {(["delegatedWorkers", "automation", "askEveryTime"] as const).map((key) => (
-                  <label key={key} className="flex items-center gap-2">
-                    <Checkbox
-                      disabled={disabled}
-                      checked={grant[key] ?? key === "delegatedWorkers"}
-                      onCheckedChange={(checked) =>
-                        void edit(server, { kind: "grant", ...grant, [key]: checked })
-                      }
-                    />
-                    {key === "delegatedWorkers"
-                      ? t(msg("Delegated Workers"))
-                      : key === "automation"
-                        ? t(msg("Automations"))
-                        : t(msg("Ask before every call"))}
-                  </label>
-                ))}
-              </div>
-            )}
-            <ul className="max-h-60 space-y-2 overflow-y-auto">
-              {server.tools.map((tool) => (
-                <li key={tool} className="flex items-center gap-2 break-all">
-                  {bot ? (
-                    <Checkbox
-                      aria-label={tool}
-                      disabled={disabled}
-                      checked={granted.includes(tool)}
-                      onCheckedChange={(checked) =>
-                        void edit(server, {
-                          delegatedWorkers: false,
-                          automation: false,
-                          ...grant,
-                          kind: "grant",
-                          botId: bot.botId,
-                          tools: checked
-                            ? [...granted, tool]
-                            : granted.filter((name) => name !== tool),
-                        })
-                      }
-                    />
-                  ) : null}
-                  {tool}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )
+        <ToolPermissions {...actions} botId={botId} setBotId={setBotId} />
       ) : null}
     </div>
   );

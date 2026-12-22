@@ -208,11 +208,13 @@ it("pins the chosen provider, escapes list output and clears it on switch and re
   const select = panel.getByRole("combobox", { name: "Input provider" });
   const preview = panel.getByRole("button", { name: "Run preview" });
   await panel.getByRole("textbox", { name: "Manual preview input" }).fill("original");
-  await expect.element(select).toHaveValue("");
+  await expect.element(select).toHaveTextContent("Choose a provider");
   await expect.element(preview).toBeDisabled();
-  const value = (name: RegExp) =>
-    (select.getByRole("option", { name }).element() as HTMLOptionElement).value;
-  await select.selectOptions(value(/Plain headings/));
+  const chooseProvider = async (name: RegExp) => {
+    await select.click();
+    await page.getByRole("option", { name }).click();
+  };
+  await chooseProvider(/Plain headings/);
   await expect.element(panel.getByText(/provider receives your original input/)).toBeVisible();
   respond({
     kind: "preview",
@@ -230,7 +232,7 @@ it("pins the chosen provider, escapes list output and clears it on switch and re
   expect(panel.getByRole("listitem").elements()).toHaveLength(8);
   await panel.getByText("More lines").click();
   await expect.element(panel.getByText("remaining")).toBeVisible();
-  await select.selectOptions(value(/Other tasks/));
+  await chooseProvider(/Other tasks/);
   await expect.element(panel.getByText("remaining")).not.toBeInTheDocument();
   respond({ kind: "preview", text: "new totals", workUnits: 3 });
   await preview.click();
@@ -242,7 +244,7 @@ it("pins the chosen provider, escapes list output and clears it on switch and re
   });
   respond({ kind: "catalog", extensions: [consumer, first, { ...second, revision: 6 }] });
   await screen.getByRole("button", { name: "Refresh" }).click();
-  await expect.element(select).toHaveValue("");
+  await expect.element(select).toHaveTextContent("Choose a provider");
   await expect.element(preview).toBeDisabled();
   await expect.element(panel.getByText("new totals")).not.toBeInTheDocument();
   expect(send).not.toHaveBeenCalled();

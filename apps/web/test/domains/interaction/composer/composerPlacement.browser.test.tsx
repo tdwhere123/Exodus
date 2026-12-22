@@ -3,7 +3,9 @@ import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { ComposerPlacementToggle } from "~/domains/interaction/composer/ExodusComposer";
+import { BotAvatarComposerFab } from "~/domains/interaction/composer/placement/BotAvatarComposerFab";
 import { FloatingComposerFrame } from "~/domains/interaction/composer/placement/FloatingComposerFrame";
+import { StaggeredRadialBotMenu } from "~/domains/interaction/composer/placement/StaggeredRadialBotMenu";
 import {
   setComposerMode,
   useComposerMode,
@@ -131,4 +133,54 @@ it("returns the same draft, selection and focus when its editor remounts in eith
       `exodus:interaction:v2:["draft-test","owner"]:exodus:interaction-draft:v1:${conversationId}`,
     );
   }
+});
+
+it("renders the fullscreen Bot avatar button and opens the composer on click", async () => {
+  const onOpen = vi.fn();
+  await using screen = await render(
+    <BotAvatarComposerFab
+      target={{
+        conversationId,
+        kind: "main",
+        label: "Mira",
+        avatar: null,
+      }}
+      onOpen={onOpen}
+    />,
+    { router: false },
+  );
+  const button = screen.getByRole("button", { name: "Ask Mira…" });
+  await expect.element(button).toBeVisible();
+  await button.click();
+  expect(onOpen).toHaveBeenCalledOnce();
+});
+
+it("fans out staggered radial Bot targets and selects a Bot cleanly", async () => {
+  const onSelect = vi.fn();
+  const onClose = vi.fn();
+  const mira = { conversationId, kind: "main" as const, label: "Mira", avatar: null };
+  const atlas = {
+    conversationId: ConversationId.make("atlas-conv"),
+    kind: "main" as const,
+    label: "Atlas",
+    avatar: null,
+  };
+  await using screen = await render(
+    <div style={{ position: "relative", margin: 160 }}>
+      <StaggeredRadialBotMenu
+        open
+        anchorEl={null}
+        targets={[mira, atlas]}
+        activeConversationId={mira.conversationId}
+        onSelect={onSelect}
+        onClose={onClose}
+      />
+    </div>,
+    { router: false },
+  );
+  const atlasOption = screen.getByRole("option", { name: "Atlas" });
+  await expect.element(atlasOption).toBeVisible();
+  await atlasOption.click();
+  expect(onSelect).toHaveBeenCalledWith(atlas);
+  expect(onClose).toHaveBeenCalledOnce();
 });

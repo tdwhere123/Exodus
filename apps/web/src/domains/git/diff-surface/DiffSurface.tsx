@@ -210,10 +210,10 @@ function DiffFiles({
     railToggle,
     toggleRail,
     selectFile,
-    collapsedFiles,
+    isFileCollapsed,
     toggleFile,
   } = fileNavigation;
-  function renderFile(file: DiffSurfaceFile, leadingSlot?: ReactNode) {
+  function renderFile(file: DiffSurfaceFile, index: number, leadingSlot?: ReactNode) {
     return (
       <DiffFilePanel
         file={file}
@@ -221,8 +221,8 @@ function DiffFiles({
         {...preferences}
         leadingSlot={leadingSlot}
         collapsible={navigation === "headers"}
-        collapsed={navigation === "headers" && collapsedFiles.has(file.id)}
-        onToggleCollapsed={() => toggleFile(file.id)}
+        collapsed={navigation === "headers" && isFileCollapsed(file.id, index)}
+        onToggleCollapsed={() => toggleFile(file.id, index)}
         actionsSlot={props.renderFileActions?.(file)}
         fileReferenceMenuLabel={props.fileReferenceMenuLabel}
         onBringToConversation={props.onBringToConversation}
@@ -233,9 +233,9 @@ function DiffFiles({
   }
   return navigation === "headers" ? (
     <div data-slot="diff-surface-stack">
-      {props.files.map((file) => (
+      {props.files.map((file, index) => (
         <section key={file.id} data-slot="diff-surface-section">
-          {renderFile(file)}
+          {renderFile(file, index)}
         </section>
       ))}
     </div>
@@ -254,6 +254,7 @@ function DiffFiles({
         <div data-slot="diff-surface-pane">
           {renderFile(
             activeFile,
+            0,
             navigation === "rail" && (
               <>
                 {props.files.length > 1 && (
@@ -302,13 +303,17 @@ function DiffFilePanel({
   );
 }
 
+const MAX_INITIAL_EXPANDED_HEADER_FILES = 3;
+
 function useDiffNavigation(props: DiffSurfaceProps) {
   const [internalSelected, setSelected] = useState(
     props.defaultSelectedFileId ?? props.files[0]?.id ?? null,
   );
   const selectedId = props.selectedFileId === undefined ? internalSelected : props.selectedFileId;
   const activeFile = props.files.find((file) => file.id === selectedId) ?? props.files[0];
-  const [collapsedFiles, setCollapsedFiles] = useState<ReadonlySet<string>>(() => new Set());
+  const [collapseOverrides, setCollapseOverrides] = useState<ReadonlyMap<string, boolean>>(
+    () => new Map(),
+  );
   const [railCollapsed, setRailCollapsed] = useState(false);
   const restoreRailFocus = useRef(false);
   const railToggle = (button: HTMLButtonElement | null) => {
@@ -325,11 +330,16 @@ function useDiffNavigation(props: DiffSurfaceProps) {
     if (props.selectedFileId === undefined) setSelected(id);
     props.onSelectFile?.(id);
   }
-  function toggleFile(id: string) {
-    setCollapsedFiles((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+  function isFileCollapsed(id: string, index: number): boolean {
+    const override = collapseOverrides.get(id);
+    if (override !== undefined) return override;
+    return index >= MAX_INITIAL_EXPANDED_HEADER_FILES && id !== activeFile?.id;
+  }
+  function toggleFile(id: string, index: number) {
+    const collapsed = isFileCollapsed(id, index);
+    setCollapseOverrides((current) => {
+      const next = new Map(current);
+      next.set(id, !collapsed);
       return next;
     });
   }
@@ -339,7 +349,7 @@ function useDiffNavigation(props: DiffSurfaceProps) {
     railToggle,
     toggleRail,
     selectFile,
-    collapsedFiles,
+    isFileCollapsed,
     toggleFile,
   };
 }

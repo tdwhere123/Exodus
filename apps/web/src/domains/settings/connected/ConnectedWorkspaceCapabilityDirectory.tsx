@@ -1,12 +1,10 @@
-import {
-  McpAssignmentRow,
-  SOURCES,
-  KindMark,
-  EmptyResult,
-  SkillState,
-} from "../extensions/ExtensionInventory";
+import { SOURCES, KindMark, EmptyResult, SkillState } from "../extensions/ExtensionInventory";
 import { InventoryAssignment } from "../extensions/InventoryAssignment";
-import { ConnectorDirectory } from "../extensions/ConnectorDirectory";
+import {
+  ConnectorDirectory,
+  McpShelf,
+  InstalledConnectorDetail,
+} from "../extensions/ConnectorDirectory";
 import type { ConnectorPreset } from "../extensions/connectorCatalog";
 import { SkillAudience, InstalledSkillShelves } from "../extensions/SkillAudience";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
@@ -20,7 +18,7 @@ import {
 } from "@exodus/contracts/access";
 import type { ManagedSkillPackage } from "@exodus/contracts/bot";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { T, msg, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import {
@@ -60,7 +58,6 @@ type Detail =
   | { readonly type: "add" }
   | { readonly type: "source"; readonly kind: Kind }
   | { readonly type: "skill" | "mcp"; readonly id: string; readonly name: string };
-type McpService = ExternalMcpInventory["services"][number];
 const EMPTY_BROWSE: Browse = { filter: "all", query: "" };
 
 const DISCOVERY_ORDER = ["skill", "mcp", "plugin"] as const;
@@ -83,30 +80,8 @@ interface WorkspaceCapabilityDirectoryProps {
   readonly onClose: () => void;
 }
 
-export function ConnectedWorkspaceCapabilityDirectory({
-  environmentId,
-  onMonitoring,
-  initialFilter = "all",
-  spaceStore = defaultSpaceStore,
-  onClose,
-}: WorkspaceCapabilityDirectoryProps) {
+function useDirectoryHost(environmentId: EnvironmentId | null) {
   const gt = useGT();
-  const t = useMessages();
-  const [art, setArt] = useState<number | null>(null);
-  const [botFilter, setBotFilter] = useState<BotId | null>(null);
-  const [scope, setScope] = useState<Scope>("discover");
-  const [filters, setFilters] = useState<Record<Scope, Browse>>({
-    discover: { ...EMPTY_BROWSE, filter: initialFilter },
-    installed: EMPTY_BROWSE,
-  });
-  const browse = filters[scope];
-  const updateBrowse = (patch: Partial<Browse>) =>
-    setFilters((previous) => ({ ...previous, [scope]: { ...previous[scope], ...patch } }));
-  const [detail, setDetail] = useState<Detail | null>(null);
-  const [manager, setManager] = useState<"skill" | "mcp" | null>(null);
-  const page = useRef<HTMLDivElement>(null);
-  const origin = useRef<string | null>(null);
-  const search = useRef<HTMLInputElement>(null);
   const { presentation } = useEnvironmentPresentation(environmentId);
   const liveEnvironment = presentation?.connection.phase === "connected" ? environmentId : null;
   const config = liveEnvironment === null ? null : presentation?.serverConfig;
@@ -124,29 +99,51 @@ export function ConnectedWorkspaceCapabilityDirectory({
     liveEnvironment !== null && canRead && domain.status === "ready"
       ? Object.values(domain.state.managedSkills)
       : [];
-  const hostLabel = config?.environment.label;
-  const discoverLabel = gt("Discover");
-  const installedLabel = gt("Installed & connected");
   const skillSource = (skill: ManagedSkillPackage) =>
     skill.components?.name ??
     (skill.fileCount
       ? gt("Skill folder · {count} files", { count: skill.fileCount })
       : gt("Local SKILL.md"));
+  const bots =
+    canRead && domain.status === "ready"
+      ? Object.values(domain.state.bots).filter(
+          (bot) => bot.lifecycle === "active" && !bot.deletionBarrierAt,
+        )
+      : [];
+  return {
+    liveEnvironment,
+    config,
+    canRead,
+    canManageMcp,
+    providers,
+    skillWriter,
+    domain,
+    skills,
+    skillSource,
+    bots,
+  };
+}
+
+function useDirectoryNavigation(initialFilter: Filter) {
+  const [art, setArt] = useState<number | null>(null);
+  const [botFilter, setBotFilter] = useState<BotId | null>(null);
+  const [scope, setScope] = useState<Scope>("discover");
+  const [filters, setFilters] = useState<Record<Scope, Browse>>({
+    discover: { ...EMPTY_BROWSE, filter: initialFilter },
+    installed: EMPTY_BROWSE,
+  });
+  const browse = filters[scope];
+  const updateBrowse = (patch: Partial<Browse>) =>
+    setFilters((previous) => ({ ...previous, [scope]: { ...previous[scope], ...patch } }));
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [manager, setManager] = useState<"skill" | "mcp" | null>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const origin = useRef<string | null>(null);
+  const search = useRef<HTMLInputElement>(null);
   const shown = (kind: Kind) => browse.filter === "all" || browse.filter === kind;
-  const packageFilter =
+  const packageFilter: "view" | "automation" | "all" =
     browse.filter === "view" || browse.filter === "automation" ? browse.filter : "all";
   const showPackages = shown("plugin") || packageFilter !== "all";
-  const filterNames: Record<Filter, string> = {
-    all: gt("All extensions"),
-    view: gt("Views"),
-    plugin: t(SOURCES.plugin.category),
-    skill: t(SOURCES.skill.category),
-    mcp: t(SOURCES.mcp.category),
-    automation: gt("Automations"),
-  };
-  const matchesPackage = (terms: readonly string[]) =>
-    matches(browse.query, [...terms, t(SOURCES.plugin.category)]);
-
   const [fromAdd, setFromAdd] = useState(false);
   const scroll = useRef(0);
   const category = browse.filter !== "all";
@@ -187,13 +184,129 @@ export function ConnectedWorkspaceCapabilityDirectory({
     (original ?? search.current)?.focus({ preventScroll: true });
     origin.current = null;
   }, [detail, manager, origin, scroll, page, search]);
+  function browsePlugins() {
+    setFilters((previous) => ({ ...previous, discover: { filter: "plugin", query: "" } }));
+    setScope("discover");
+    page.current?.parentElement?.scrollTo(0, 0);
+    search.current?.focus({ preventScroll: true });
+  }
+  return {
+    scope,
+    setScope,
+    browse,
+    updateBrowse,
+    detail,
+    setDetail,
+    manager,
+    setManager,
+    art,
+    page,
+    search,
+    botFilter,
+    setBotFilter,
+    fromAdd,
+    setFromAdd,
+    category,
+    selectCategory,
+    open,
+    back,
+    shown,
+    packageFilter,
+    showPackages,
+    browsePlugins,
+  };
+}
+type Directory = {
+  host: ReturnType<typeof useDirectoryHost>;
+  nav: ReturnType<typeof useDirectoryNavigation>;
+  spaceStore: SpaceStore;
+  onMonitoring: WorkspaceCapabilityDirectoryProps["onMonitoring"];
+};
 
-  const bots =
-    canRead && domain.status === "ready"
-      ? Object.values(domain.state.bots).filter(
-          (bot) => bot.lifecycle === "active" && !bot.deletionBarrierAt,
-        )
-      : [];
+function SkillDetail({ host, nav, id }: Directory & { id: string }) {
+  const item = host.skills.find((skill) => skill.skillId === id);
+  const kind = item?.source === "pi_package" ? "plugin" : "skill";
+  const { domain, skillWriter, skillSource } = host;
+  const { setManager, setDetail } = nav;
+  const gt = useGT();
+  const t = useMessages();
+  return (
+    <article data-extension-detail="" data-kind={kind}>
+      <KindMark kind={kind} />
+      <div>
+        <span data-extension-type="">{t(SOURCES[kind].category)}</span>
+        <h2 tabIndex={-1} data-extension-detail-heading="">
+          {item?.name ?? gt("Extension unavailable")}
+        </h2>
+        {!item ? (
+          <p>
+            <T>The Host no longer reports this extension.</T>
+          </p>
+        ) : (
+          <>
+            {domain.status === "ready" && (
+              <SkillAudience
+                key={item.skillId}
+                state={domain.state}
+                skill={item}
+                writer={skillWriter}
+              />
+            )}
+            <p>{item.description}</p>
+            {item.components && (
+              <details>
+                <summary>
+                  {gt("{skills} Skills · {prompts} prompts · {hooks} hooks", {
+                    skills: item.components.skills.length,
+                    prompts: item.components.prompts.length,
+                    hooks: item.components.hooks.length,
+                  })}
+                </summary>
+                <p>{item.components.skills.join(", ")}</p>
+                <p>{item.components.hooks.join(", ")}</p>
+              </details>
+            )}
+            <p>
+              {skillSource(item)} · {item.release}
+            </p>
+            <div data-extension-detail-actions="">
+              <SkillState skill={item} />
+              {item.name === skillSources[0].id && item.source !== "pi_package" && skillWriter && (
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    setDetail({
+                      type: "guide",
+                      source: skillSources[0],
+                      name: skillSources[0].name,
+                    })
+                  }
+                >
+                  {gt("Review plugin folder")}
+                </Button>
+              )}
+              <Button size="sm" variant="secondary" onClick={() => setManager("skill")}>
+                {gt("Open Skills manager")}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function InstalledPane({ directory, mcp }: { directory: Directory; mcp?: ExternalMcpInventory }) {
+  const { host, nav } = directory;
+  const { liveEnvironment, skills, bots, domain, canRead, config, skillWriter, skillSource } = host;
+  const { browse, scope, botFilter, setBotFilter, shown, open, detail } = nav;
+  const gt = useGT();
+  const t = useMessages();
+  if (detail?.type === "mcp") {
+    return (
+      <InstalledConnectorDetail mcp={mcp} id={detail.id} manage={() => nav.setManager("mcp")} />
+    );
+  }
   const selectedBot =
     scope === "installed" && browse.filter !== "view"
       ? (bots.find((bot) => bot.botId === botFilter)?.botId ?? null)
@@ -214,323 +327,142 @@ export function ConnectedWorkspaceCapabilityDirectory({
         t(SOURCES[skill.source === "pi_package" ? "plugin" : "skill"].category),
       ]),
   );
-  const guides = skillSources.filter(
-    (item) =>
-      shown(item.kind) &&
-      matches(browse.query, [
-        item.author,
-        item.name,
-        item.id,
-        t(item.summary),
-        t(SOURCES[item.kind].category),
-      ]),
-  );
-  const sources = DISCOVERY_ORDER.filter(
-    (kind) =>
-      detail?.type === "add" ||
-      (shown(kind) &&
-        matches(browse.query, [
-          t(SOURCES[kind].category),
-          t(SOURCES[kind].title),
-          t(SOURCES[kind].summary),
-          t(SOURCES[kind].source),
-          kind === "skill" ? "SKILL.md Markdown" : kind,
-        ])),
-  );
-
-  function browseDetail(kind: Kind) {
-    const source = SOURCES[kind];
-    return (
-      <article data-extension-detail="" data-kind={kind}>
-        <KindMark kind={kind} />
-        <div>
-          <span data-extension-type="">{t(source.category)}</span>
-          <h2 tabIndex={-1} data-extension-detail-heading="">
-            {t(source.title)}
-          </h2>
-          <div data-view-picture="">
-            <div data-audience-paper="">
-              <p>{t(source.details)}</p>
-            </div>
-          </div>
-          <div data-extension-detail-actions="">
-            {kind === "mcp" &&
-              (liveEnvironment !== null && canManageMcp ? (
-                <Button size="sm" onClick={() => setManager("mcp")}>
-                  {gt("Open MCP connections")}
-                </Button>
-              ) : (
-                <p>{gt("Managing MCP services requires host settings access.")}</p>
-              ))}
-            {kind === "skill" &&
-              (liveEnvironment !== null && canRead && config?.managedSkillsSupported ? (
-                <Button size="sm" onClick={() => setManager("skill")}>
-                  {gt("Open Skills manager")}
-                </Button>
-              ) : (
-                <p>
-                  {liveEnvironment === null
-                    ? gt("Connect a host to manage its skills and MCP services.")
-                    : !canRead
-                      ? gt("Reading skills requires workspace read access.")
-                      : config?.managedSkillsSupported === false
-                        ? gt("This host cannot load local Markdown skills.")
-                        : gt("Waiting for host capability information…")}
-                </p>
-              ))}
-          </div>
-        </div>
-      </article>
-    );
-  }
-
-  function itemDetail(kind: Kind, item: ManagedSkillPackage | McpService | undefined) {
-    return (
-      <article data-extension-detail="" data-kind={kind}>
-        <KindMark kind={kind} />
-        <div>
-          <span data-extension-type="">{t(SOURCES[kind].category)}</span>
-          <h2 tabIndex={-1} data-extension-detail-heading="">
-            {item?.name ?? gt("Extension unavailable")}
-          </h2>
-          {!item ? (
+  const piPlugins = skillRows.some((skill) => skill.source === "pi_package")
+    ? "visible"
+    : skills.some((skill) => skill.source === "pi_package")
+      ? "filtered"
+      : domain.status === "ready"
+        ? "none"
+        : "pending";
+  return (
+    <section role="tabpanel" aria-label={gt("Installed & connected")} data-extension-inventory="">
+      <InventoryAssignment
+        key={liveEnvironment ?? "offline"}
+        bots={browse.filter === "view" ? [] : bots}
+        selected={selectedBot}
+        select={setBotFilter}
+      >
+        {liveEnvironment === null ? (
+          <EmptyResult>
+            <strong>
+              <T>Host not connected</T>
+            </strong>
             <p>
-              <T>The Host no longer reports this extension.</T>
+              <T>Connect a host to manage its skills and MCP services.</T>
             </p>
-          ) : "release" in item ? (
-            <>
-              {domain.status === "ready" && (
-                <SkillAudience
-                  key={item.skillId}
-                  state={domain.state}
-                  skill={item}
-                  writer={skillWriter}
-                />
-              )}
-              <p>{item.description}</p>
-              {item.components && (
-                <details>
-                  <summary>
-                    {gt("{skills} Skills · {prompts} prompts · {hooks} hooks", {
-                      skills: item.components.skills.length,
-                      prompts: item.components.prompts.length,
-                      hooks: item.components.hooks.length,
-                    })}
-                  </summary>
-                  <p>{item.components.skills.join(", ")}</p>
-                  <p>{item.components.hooks.join(", ")}</p>
-                </details>
-              )}
-              <p>
-                {skillSource(item)} · {item.release}
-              </p>
-              <div data-extension-detail-actions="">
-                <SkillState skill={item} />
-                {item.name === skillSources[0].id &&
-                  item.source !== "pi_package" &&
-                  skillWriter && (
-                    <Button
-                      size="sm"
-                      onClick={() =>
-                        setDetail({
-                          type: "guide",
-                          source: skillSources[0],
-                          name: skillSources[0].name,
-                        })
-                      }
-                    >
-                      {gt("Review plugin folder")}
-                    </Button>
-                  )}
-                <Button size="sm" variant="secondary" onClick={() => setManager("skill")}>
-                  {gt("Open Skills manager")}
-                </Button>
-              </div>
-            </>
-          ) : (
-            <>
-              <div data-view-picture="">
-                <div data-audience-paper="">
-                  <p data-extension-endpoint="">{item.endpoint}</p>
-                </div>
-              </div>
-              <p>
-                {item.status}
-                {item.toolCount !== null
-                  ? " · " + t(msg("{count} advertised tools"), { count: item.toolCount })
-                  : ""}
-              </p>
-              <p>
-                <T>Finding tools does not authorize a neighbor to run them.</T>
-              </p>
-              <div data-extension-detail-actions="">
-                {canManageMcp && (
-                  <Button size="sm" variant="secondary" onClick={() => setManager("mcp")}>
-                    {gt("Open MCP connections")}
-                  </Button>
-                )}
-              </div>
-            </>
-          )}
-        </div>
-      </article>
-    );
-  }
-
-  function installedPane(mcp?: ExternalMcpInventory) {
-    if (detail?.type === "mcp") {
-      if (mcp?.busy || mcp?.error)
-        return (
-          <article data-extension-detail="" data-kind="mcp">
-            <KindMark kind="mcp" />
-            <div>
-              <h2 tabIndex={-1} data-extension-detail-heading="">
-                {t(SOURCES.mcp.title)}
-              </h2>
-              {mcp.error ? (
-                <p role="alert">{mcp.error}</p>
-              ) : (
-                <p role="status">
-                  <T>Checking host settings…</T>
-                </p>
-              )}
-              {mcp.error && (
-                <Button size="sm" variant="secondary" onClick={mcp.refresh}>
-                  {gt("Retry")}
-                </Button>
-              )}
-            </div>
-          </article>
-        );
-      return itemDetail(
-        "mcp",
-        mcp?.services.find(({ serverId }) => serverId === detail.id),
-      );
-    }
-    const services =
-      mcp?.services.filter(
-        (service) =>
-          (!selectedBot || service.botIds.includes(selectedBot)) &&
-          matches(browse.query, [service.name, service.endpoint, t(SOURCES.mcp.category)]),
-      ) ?? [];
-
-    return (
-      <section role="tabpanel" aria-label={installedLabel} data-extension-inventory="">
-        <InventoryAssignment
-          key={liveEnvironment ?? "offline"}
-          bots={browse.filter === "view" ? [] : bots}
-          selected={selectedBot}
-          select={setBotFilter}
-        >
-          {liveEnvironment === null ? (
-            <EmptyResult>
-              <strong>
-                <T>Host not connected</T>
-              </strong>
-              <p>
-                <T>Connect a host to manage its skills and MCP services.</T>
-              </p>
-            </EmptyResult>
-          ) : (
-            <>
-              <InstalledSkillShelves
-                skillRows={skillRows}
-                hasSkills={skills.some((skill) => skill.source !== "pi_package")}
-                filter={browse.filter}
-                state={domain.status === "ready" ? domain.state : undefined}
-                canRead={canRead}
-                supported={!!config?.managedSkillsSupported}
-                writer={skillWriter}
-                skillSource={skillSource}
-                open={(skill) =>
+          </EmptyResult>
+        ) : (
+          <>
+            <InstalledSkillShelves
+              skillRows={skillRows}
+              hasSkills={skills.some((skill) => skill.source !== "pi_package")}
+              filter={browse.filter}
+              state={domain.status === "ready" ? domain.state : undefined}
+              canRead={canRead}
+              supported={!!config?.managedSkillsSupported}
+              writer={skillWriter}
+              skillSource={skillSource}
+              open={(skill) =>
+                open(
+                  { type: "skill", id: skill.skillId, name: skill.name },
+                  "skill:" + skill.skillId,
+                )
+              }
+              manage={() => open({ type: "source", kind: "skill" }, "skill-manage")}
+            />
+            {shown("mcp") && (
+              <McpShelf
+                canManageMcp={host.canManageMcp}
+                bots={bots}
+                mcp={mcp}
+                selectedBot={selectedBot}
+                matches={(terms) => matches(browse.query, terms)}
+                open={(service) =>
                   open(
-                    { type: "skill", id: skill.skillId, name: skill.name },
-                    "skill:" + skill.skillId,
+                    { type: "mcp", id: service.serverId, name: service.name },
+                    "mcp:" + service.serverId,
                   )
                 }
-                manage={() => {
-                  open({ type: "source", kind: "skill" }, "skill-manage");
-                  setManager("skill");
-                }}
+                manage={() => open({ type: "source", kind: "mcp" }, "mcp-manage")}
               />
-              {shown("mcp") && (
-                <section aria-label={t(SOURCES.mcp.category)} data-extension-shelf="">
-                  <div data-extension-shelf-header="">
-                    <h2>{t(SOURCES.mcp.category)}</h2>
-                    {canManageMcp && (
-                      <Button
-                        variant="ghost-muted"
-                        size="xs"
-                        onClick={() => {
-                          open({ type: "source", kind: "mcp" }, "mcp-manage");
-                          setManager("mcp");
-                        }}
-                        data-extension-origin="mcp-manage"
-                      >
-                        {gt("Open MCP connections")}
-                      </Button>
-                    )}
-                  </div>
-                  {!canManageMcp ? (
-                    <p>
-                      <T>Managing MCP services requires host settings access.</T>
-                    </p>
-                  ) : mcp?.busy ? (
-                    <p role="status">
-                      <T>Checking host settings…</T>
-                    </p>
-                  ) : mcp?.error ? (
-                    <div data-extension-inline-error="">
-                      <p role="alert">{mcp.error}</p>
-                      <Button size="xs" variant="secondary" onClick={mcp.refresh}>
-                        {gt("Retry")}
-                      </Button>
-                    </div>
-                  ) : services.length > 0 ? (
-                    <ul>
-                      {services.map((service) => (
-                        <McpAssignmentRow
-                          key={service.serverId + ":" + service.version}
-                          service={service}
-                          bots={bots}
-                          onOpen={() =>
-                            open(
-                              { type: "mcp", id: service.serverId, name: service.name },
-                              "mcp:" + service.serverId,
-                            )
-                          }
-                        />
-                      ))}
-                    </ul>
-                  ) : (
-                    <p>
-                      {mcp?.services.length
-                        ? gt("No matching extensions.")
-                        : gt("No MCP services configured on this host.")}
-                    </p>
-                  )}
-                </section>
-              )}
-              {showPackages && liveEnvironment && (
-                <DocumentExtensions
-                  key={liveEnvironment}
-                  environmentId={liveEnvironment}
-                  spaceStore={spaceStore}
-                  matchesInstalled={matchesPackage}
-                  assignedTo={selectedBot}
-                  onSelect={(id, name) => open({ type: "package", id, name }, "package:" + id)}
-                  capability={packageFilter}
-                />
-              )}
-            </>
-          )}
-          {!selectedBot && viewList}
-        </InventoryAssignment>
-      </section>
-    );
-  }
+            )}
+            {nav.showPackages && (
+              <DirectoryPackages {...directory} installed={{ selectedBot, piPlugins }} />
+            )}
+          </>
+        )}
+        {!selectedBot && <DirectoryViews {...directory} />}
+      </InventoryAssignment>
+    </section>
+  );
+}
 
-  const sourceList = sources.length > 0 && (
+function DirectoryPackages({
+  nav,
+  host,
+  spaceStore,
+  installed,
+}: Directory & {
+  installed?: { selectedBot: BotId | null; piPlugins: "visible" | "filtered" | "none" | "pending" };
+}) {
+  const { liveEnvironment } = host;
+  const { browse, open, packageFilter, category, selectCategory } = nav;
+  const t = useMessages();
+  const matchesPackage = (terms: readonly string[]) =>
+    matches(browse.query, [...terms, t(SOURCES.plugin.category)]);
+  if (!liveEnvironment)
+    return (
+      <EmptyResult>
+        <T>Host disconnected</T>
+      </EmptyResult>
+    );
+  return (
+    <DocumentExtensions
+      key={liveEnvironment}
+      environmentId={liveEnvironment}
+      capability={packageFilter}
+      spaceStore={spaceStore}
+      onSelect={(id, name) => open({ type: "package", id, name }, "package:" + id)}
+      {...(installed
+        ? {
+            matchesInstalled: matchesPackage,
+            assignedTo: installed.selectedBot,
+            piPlugins: installed.piPlugins,
+            onBrowse: nav.browsePlugins,
+          }
+        : {
+            matchesCatalog: matchesPackage,
+            onBrowse: !category ? () => selectCategory("plugin") : undefined,
+          })}
+    />
+  );
+}
+
+function DirectoryViews({ nav, spaceStore }: Directory) {
+  const { browse, scope, category, selectCategory, open } = nav;
+  return (
+    (browse.filter === "all" || browse.filter === "view") && (
+      <WorkspaceViewDirectory
+        store={spaceStore}
+        installed={scope === "installed"}
+        compact={scope === "discover" && !category && !browse.query}
+        matches={(terms) => matches(browse.query, terms)}
+        {...(!category && { onBrowse: () => selectCategory("view") })}
+        onOpen={(id, name) => open({ type: "view", id, name }, "view:" + id)}
+      />
+    )
+  );
+}
+
+function SourceList({
+  sources,
+  open,
+}: {
+  sources: readonly Kind[];
+  open: Directory["nav"]["open"];
+}) {
+  const t = useMessages();
+  return (
     <section data-extension-add="">
       <h2>
         <T>Add from a source</T>
@@ -556,22 +488,261 @@ export function ConnectedWorkspaceCapabilityDirectory({
       </ul>
     </section>
   );
+}
+
+function Discover(directory: Directory) {
+  const { browse, shown, showPackages, open, category, selectCategory } = directory.nav;
+  const gt = useGT();
+  const t = useMessages();
+  const guides = skillSources.filter(
+    (item) =>
+      shown(item.kind) &&
+      matches(browse.query, [
+        item.author,
+        item.name,
+        item.id,
+        t(item.summary),
+        t(SOURCES[item.kind].category),
+      ]),
+  );
+  const sources = DISCOVERY_ORDER.filter(
+    (kind) =>
+      shown(kind) &&
+      matches(browse.query, [
+        t(SOURCES[kind].category),
+        t(SOURCES[kind].title),
+        t(SOURCES[kind].summary),
+        t(SOURCES[kind].source),
+        kind === "skill" ? "SKILL.md Markdown" : kind,
+      ]),
+  );
+  return (
+    <section role="tabpanel" aria-label={gt("Discover")} data-extension-discover="">
+      <DirectoryViews {...directory} />
+      <div data-extension-results="">
+        {showPackages && <DirectoryPackages {...directory} />}
+        {!showPackages && !shown("mcp") && !guides.length && sources.length === 0 && (
+          <EmptyResult>
+            <strong>
+              <T>No matching extensions.</T>
+            </strong>
+            <p>
+              <T>Try a different search or extension type.</T>
+            </p>
+          </EmptyResult>
+        )}
+      </div>
+      {shown("mcp") && (
+        <ConnectorDirectory
+          matches={(terms) => matches(browse.query, terms)}
+          compact={!category && !browse.query}
+          onBrowse={() => selectCategory("mcp")}
+          onOpen={(preset) =>
+            open({ type: "connector", preset, name: preset.name }, "connector:" + preset.id)
+          }
+        />
+      )}
+      <SkillListing
+        items={guides}
+        open={(source) => open({ type: "guide", source, name: source.name }, "guide:" + source.id)}
+      />
+      {sources.length > 0 && <SourceList sources={sources} open={open} />}
+    </section>
+  );
+}
+
+function Management({ host, nav }: Directory) {
+  const { liveEnvironment, canRead, config, domain, providers, canManageMcp, skillWriter } = host;
+  const { detail } = nav;
+  const manager = nav.manager ?? (detail?.type === "source" ? detail.kind : null);
+  const gt = useGT();
+  const t = useMessages();
+  if (manager === "plugin")
+    return (
+      <section data-extension-management="">
+        <h2 tabIndex={-1} data-extension-detail-heading="">
+          {t(SOURCES.plugin.title)}
+        </h2>
+        {liveEnvironment ? (
+          <DocumentExtensions key={liveEnvironment} environmentId={liveEnvironment} importOnly />
+        ) : (
+          <T>Host disconnected</T>
+        )}
+      </section>
+    );
+  if (
+    detail?.type === "source" &&
+    !nav.manager &&
+    (manager === "mcp"
+      ? !liveEnvironment || !canManageMcp
+      : !skillWriter || !config?.managedSkillsSupported)
+  ) {
+    const source = SOURCES[detail.kind];
+    return (
+      <article data-extension-detail="" data-kind={detail.kind}>
+        <KindMark kind={detail.kind} />
+        <div>
+          <h2 tabIndex={-1} data-extension-detail-heading="">
+            {t(source.title)}
+          </h2>
+          <p>{t(source.details)}</p>
+          <p>
+            {!liveEnvironment
+              ? gt("Connect a host to manage its skills and MCP services.")
+              : manager === "mcp"
+                ? gt("Managing MCP services requires host settings access.")
+                : !canRead
+                  ? gt("Reading skills requires workspace read access.")
+                  : config?.managedSkillsSupported === false
+                    ? gt("This host cannot load local Markdown skills.")
+                    : !config?.managedSkillsSupported
+                      ? gt("Waiting for host capability information…")
+                      : gt("You can view these skills but cannot change them.")}
+          </p>
+          {manager === "skill" && liveEnvironment && canRead && config?.managedSkillsSupported && (
+            <Button size="sm" onClick={() => nav.setManager("skill")}>
+              {gt("Open Skills manager")}
+            </Button>
+          )}
+        </div>
+      </article>
+    );
+  }
+  return manager === "mcp" ? (
+    <section data-extension-management="">
+      <h2 tabIndex={-1} data-extension-detail-heading="">
+        {gt("MCP connections")}
+      </h2>
+      {liveEnvironment !== null && canManageMcp ? (
+        <ExternalMcpHost
+          key={liveEnvironment}
+          environmentId={liveEnvironment}
+          serviceId={detail?.type === "mcp" ? detail.id : undefined}
+        />
+      ) : (
+        <p>
+          <T>Managing MCP services requires host settings access.</T>
+        </p>
+      )}
+    </section>
+  ) : (
+    <section data-extension-management="">
+      <h2 tabIndex={-1} data-extension-detail-heading="">
+        {t(SOURCES.skill.title)}
+      </h2>
+      {liveEnvironment === null || !canRead ? (
+        <p>
+          <T>Connect a host to manage its skills and MCP services.</T>
+        </p>
+      ) : domain.status !== "ready" || config?.managedSkillsSupported === undefined ? (
+        <p role="status">
+          <T>Waiting for host capability information…</T>
+        </p>
+      ) : (
+        <ConnectedBotSkillsSection
+          state={domain.state}
+          providers={providers.get(liveEnvironment) ?? []}
+          supported={config.managedSkillsSupported}
+          writer={skillWriter}
+        />
+      )}
+    </section>
+  );
+}
+
+function DirectoryContent(directory: Directory) {
+  const { nav, host, spaceStore, onMonitoring } = directory;
+  const { detail, manager, scope, shown, setManager } = nav;
+  const { liveEnvironment, canManageMcp, domain, skills, bots, config, skillWriter } = host;
+  if (manager || detail?.type === "source") return <Management {...directory} />;
+  if (detail?.type === "skill") return <SkillDetail {...directory} id={detail.id} />;
+  return detail?.type === "guide" ? (
+    <SkillSourceDetail
+      key={liveEnvironment}
+      source={detail.source}
+      skills={skills}
+      write={
+        config?.managedSkillsSupported && domain.status === "ready"
+          ? managedSkillWrite(skillWriter)
+          : undefined
+      }
+      manage={() => setManager("skill")}
+    />
+  ) : detail?.type === "connector" ? (
+    <ConnectorDirectory
+      selected={detail.preset}
+      environmentId={canManageMcp ? liveEnvironment : null}
+    />
+  ) : detail?.type === "view" ? (
+    <WorkspaceViewDirectory store={spaceStore} selected={detail.id} onMonitoring={onMonitoring} />
+  ) : detail?.type === "package" ? (
+    liveEnvironment ? (
+      <DocumentExtensions
+        environmentId={liveEnvironment}
+        spaceStore={spaceStore}
+        selectedId={detail.id}
+        onMonitoring={onMonitoring}
+      />
+    ) : (
+      <T>Host disconnected</T>
+    )
+  ) : detail?.type === "add" ? (
+    <div data-market-add="">
+      <h2 data-extension-detail-heading="" tabIndex={-1}>
+        <T>Add an extension</T>
+      </h2>
+      <SourceList sources={DISCOVERY_ORDER} open={nav.open} />
+      <aside data-extension-side="">
+        {liveEnvironment && skillWriter && (
+          <RequestPackage
+            key={liveEnvironment}
+            environmentId={liveEnvironment}
+            bots={domain.status === "ready" ? bots : null}
+          />
+        )}
+      </aside>
+    </div>
+  ) : scope === "installed" ? (
+    liveEnvironment !== null && canManageMcp && shown("mcp") ? (
+      <ExternalMcpHost
+        key={liveEnvironment}
+        environmentId={liveEnvironment}
+        renderInventory={(mcp) => <InstalledPane directory={directory} mcp={mcp} />}
+      />
+    ) : (
+      <InstalledPane directory={directory} />
+    )
+  ) : (
+    <Discover {...directory} />
+  );
+}
+
+export function ConnectedWorkspaceCapabilityDirectory({
+  environmentId,
+  onMonitoring,
+  initialFilter = "all",
+  spaceStore = defaultSpaceStore,
+  onClose,
+}: WorkspaceCapabilityDirectoryProps) {
+  const gt = useGT();
+  const t = useMessages();
+  const host = useDirectoryHost(environmentId);
+  const nav = useDirectoryNavigation(initialFilter);
+  const { detail, category, art, page, back } = nav;
+  const filterNames: Record<Filter, string> = {
+    all: gt("All extensions"),
+    view: gt("Views"),
+    plugin: t(SOURCES.plugin.category),
+    skill: t(SOURCES.skill.category),
+    mcp: t(SOURCES.mcp.category),
+    automation: gt("Automations"),
+  };
   const detailLabel =
     detail?.type === "add"
       ? gt("Add")
       : detail?.type === "source"
         ? t(SOURCES[detail.kind].title)
         : (detail?.name ?? null);
-  const viewList = (browse.filter === "all" || browse.filter === "view") && (
-    <WorkspaceViewDirectory
-      store={spaceStore}
-      installed={scope === "installed"}
-      compact={scope === "discover" && !category && !browse.query}
-      matches={(terms) => matches(browse.query, terms)}
-      {...(!category && { onBrowse: () => selectCategory("view") })}
-      onOpen={(id, name) => open({ type: "view", id, name }, "view:" + id)}
-    />
-  );
   return (
     <div
       data-art={art ?? undefined}
@@ -586,204 +757,37 @@ export function ConnectedWorkspaceCapabilityDirectory({
     >
       <div data-capabilities-page="" ref={page}>
         <ExtensionDirectoryHeader
-          scope={scope}
-          setScope={setScope}
-          search={search}
-          browse={browse}
-          updateBrowse={updateBrowse}
-          selectCategory={selectCategory}
+          scope={nav.scope}
+          setScope={nav.setScope}
+          search={nav.search}
+          browse={nav.browse}
+          updateBrowse={nav.updateBrowse}
+          selectCategory={nav.selectCategory}
           filterNames={filterNames}
           detailLabel={detailLabel}
-          fromAdd={fromAdd}
-          manager={!!manager}
+          fromAdd={nav.fromAdd}
+          manager={!!nav.manager}
           back={back}
           goTo={(target) => {
-            setManager(null);
-            setFromAdd(false);
+            nav.setManager(null);
+            nav.setFromAdd(false);
             if (target === "add") {
-              open({ type: "add" }, "add");
+              nav.open({ type: "add" }, "add");
               return;
             }
-            setDetail(null);
-            if (target === "root") selectCategory("all");
+            nav.setDetail(null);
+            if (target === "root") nav.selectCategory("all");
           }}
-          hostLabel={hostLabel}
-          connected={liveEnvironment !== null}
+          hostLabel={host.config?.environment.label}
+          connected={host.liveEnvironment !== null}
           onClose={onClose}
         />
-        {!manager && detail?.type === "guide" ? (
-          <SkillSourceDetail
-            key={liveEnvironment}
-            source={detail.source}
-            skills={skills}
-            write={
-              config?.managedSkillsSupported && domain.status === "ready"
-                ? managedSkillWrite(skillWriter)
-                : undefined
-            }
-            manage={() => setManager("skill")}
-          />
-        ) : detail?.type === "connector" ? (
-          <ConnectorDirectory
-            selected={detail.preset}
-            environmentId={canManageMcp ? liveEnvironment : null}
-          />
-        ) : detail?.type === "view" ? (
-          <WorkspaceViewDirectory
-            store={spaceStore}
-            selected={detail.id}
-            onMonitoring={onMonitoring}
-          />
-        ) : detail?.type === "package" ? (
-          liveEnvironment ? (
-            <DocumentExtensions
-              environmentId={liveEnvironment}
-              spaceStore={spaceStore}
-              selectedId={detail.id}
-              onMonitoring={onMonitoring}
-            />
-          ) : (
-            <T>Host disconnected</T>
-          )
-        ) : detail?.type === "add" ? (
-          <div data-market-add="">
-            <h2 data-extension-detail-heading="" tabIndex={-1}>
-              <T>Add an extension</T>
-            </h2>
-            {sourceList}
-            <aside data-extension-side="">
-              {liveEnvironment && canRead && canManageMcp && canOperate && (
-                <RequestPackage
-                  key={liveEnvironment}
-                  environmentId={liveEnvironment}
-                  bots={domain.status === "ready" ? bots : null}
-                />
-              )}
-            </aside>
-          </div>
-        ) : detail?.type === "source" && detail.kind === "plugin" ? (
-          <section data-extension-management="">
-            <h2 tabIndex={-1} data-extension-detail-heading="">
-              {t(SOURCES.plugin.title)}
-            </h2>
-            {liveEnvironment ? (
-              <DocumentExtensions
-                key={liveEnvironment}
-                environmentId={liveEnvironment}
-                importOnly
-              />
-            ) : (
-              <T>Host disconnected</T>
-            )}
-          </section>
-        ) : manager === "mcp" ? (
-          <section data-extension-management="">
-            <h2 tabIndex={-1} data-extension-detail-heading="">
-              {gt("MCP connections")}
-            </h2>
-            {liveEnvironment !== null && canManageMcp ? (
-              <ExternalMcpHost
-                key={liveEnvironment}
-                environmentId={liveEnvironment}
-                serviceId={detail?.type === "mcp" ? detail.id : undefined}
-              />
-            ) : (
-              <p>
-                <T>Managing MCP services requires host settings access.</T>
-              </p>
-            )}
-          </section>
-        ) : manager === "skill" ? (
-          <section data-extension-management="">
-            <h2 tabIndex={-1} data-extension-detail-heading="">
-              {t(SOURCES.skill.title)}
-            </h2>
-            {liveEnvironment === null || !canRead ? (
-              <p>
-                <T>Connect a host to manage its skills and MCP services.</T>
-              </p>
-            ) : domain.status !== "ready" || config?.managedSkillsSupported === undefined ? (
-              <p role="status">
-                <T>Waiting for host capability information…</T>
-              </p>
-            ) : (
-              <ConnectedBotSkillsSection
-                state={domain.state}
-                providers={providers.get(liveEnvironment) ?? []}
-                supported={config.managedSkillsSupported}
-                writer={skillWriter}
-              />
-            )}
-          </section>
-        ) : detail?.type === "source" ? (
-          browseDetail(detail.kind)
-        ) : detail?.type === "skill" ? (
-          itemDetail(
-            skills.some((skill) => skill.skillId === detail.id && skill.source === "pi_package")
-              ? "plugin"
-              : "skill",
-            skills.find((skill) => skill.skillId === detail.id),
-          )
-        ) : scope === "installed" ? (
-          liveEnvironment !== null && canManageMcp && shown("mcp") ? (
-            <ExternalMcpHost
-              key={liveEnvironment}
-              environmentId={liveEnvironment}
-              renderInventory={installedPane}
-            />
-          ) : (
-            installedPane()
-          )
-        ) : (
-          <section role="tabpanel" aria-label={discoverLabel} data-extension-discover="">
-            {viewList}
-            <div data-extension-results="">
-              {showPackages &&
-                (liveEnvironment ? (
-                  <DocumentExtensions
-                    key={liveEnvironment}
-                    environmentId={liveEnvironment}
-                    capability={packageFilter}
-                    spaceStore={spaceStore}
-                    onSelect={(id, name) => open({ type: "package", id, name }, "package:" + id)}
-                    onBrowse={!category ? () => selectCategory("plugin") : undefined}
-                    matchesCatalog={matchesPackage}
-                  />
-                ) : (
-                  <EmptyResult>
-                    <T>Host disconnected</T>
-                  </EmptyResult>
-                ))}
-              {!showPackages && !shown("mcp") && !guides.length && sources.length === 0 && (
-                <EmptyResult>
-                  <strong>
-                    <T>No matching extensions.</T>
-                  </strong>
-                  <p>
-                    <T>Try a different search or extension type.</T>
-                  </p>
-                </EmptyResult>
-              )}
-            </div>
-            {shown("mcp") && (
-              <ConnectorDirectory
-                matches={(terms) => matches(browse.query, terms)}
-                compact={!category && !browse.query}
-                onBrowse={() => selectCategory("mcp")}
-                onOpen={(preset) =>
-                  open({ type: "connector", preset, name: preset.name }, "connector:" + preset.id)
-                }
-              />
-            )}
-            <SkillListing
-              items={guides}
-              open={(source) =>
-                open({ type: "guide", source, name: source.name }, "guide:" + source.id)
-              }
-            />
-            {sourceList}
-          </section>
-        )}
+        <DirectoryContent
+          host={host}
+          nav={nav}
+          spaceStore={spaceStore}
+          onMonitoring={onMonitoring}
+        />
       </div>
     </div>
   );

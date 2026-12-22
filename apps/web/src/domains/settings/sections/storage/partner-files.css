@@ -27,7 +27,7 @@
     --tint: var(--ex-info);
   }
   &:nth-of-type(4n + 4) {
-    --tint: var(--ex-moss);
+    --tint: var(--ex-accent);
   }
   &::before,
   &::after,

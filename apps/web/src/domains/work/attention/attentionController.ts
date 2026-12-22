@@ -446,13 +446,20 @@ export function buildAttentionCommand(
     }
     case "project-grant": {
       if (response.kind !== "approve" && response.kind !== "deny") return null;
-      const makeEnvelope =
-        response.kind === "approve"
-          ? makeApproveProjectGrantRequestEnvelope
-          : makeRejectProjectGrantRequestEnvelope;
+      if (response.kind === "approve") {
+        return {
+          channel: "exodus",
+          envelope: makeApproveProjectGrantRequestEnvelope({
+            requestId,
+            grantRequestId: action.request.requestId,
+            expectedVersion: action.request.version,
+            ...(action.request.requestedAccess ? { access: action.request.requestedAccess } : {}),
+          }),
+        };
+      }
       return {
         channel: "exodus",
-        envelope: makeEnvelope({
+        envelope: makeRejectProjectGrantRequestEnvelope({
           requestId,
           grantRequestId: action.request.requestId,
           expectedVersion: action.request.version,

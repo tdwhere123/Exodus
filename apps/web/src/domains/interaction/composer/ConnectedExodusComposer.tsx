@@ -45,7 +45,7 @@ import { defaultSpaceStore } from "~/space/spaceStore";
 import { WarningCircle } from "~/ui/icons";
 import { ThinkingDots } from "~/ui/motion/ActivityShimmer";
 import { toastManager } from "~/ui/layout/toast";
-import { ComposerBanner, type ComposerBannerStackItem } from "~/ui/surfaces/ComposerBanner";
+import type { ComposerBannerStackItem } from "~/ui/surfaces/ComposerBanner";
 
 import { extractStructuredMentions } from "../controls/composerMentions";
 import { uploadComposerAttachment } from "../controls/attachments/uploadComposerAttachment";
@@ -61,6 +61,7 @@ import {
 } from "../voice/session/voiceRunStop";
 import { ExodusComposer } from "./ExodusComposerView";
 import { useComposerLookupTrigger } from "./useComposerLookupTrigger";
+import { changeComposerPlacement } from "./placement/composerFocus";
 import { composerSurfaceVisibility, useComposerMode } from "./placement/composerPlacement";
 import {
   deriveComposerContextUsage,
@@ -141,7 +142,10 @@ export function ConnectedExodusComposer({
   const followsExplicitTarget =
     conversationId === undefined ||
     (conversationId !== null && conversationId === activeTarget?.conversationId);
-  const visibility = composerSurfaceVisibility({ placement, mode, followsExplicitTarget });
+  const visibility =
+    placement === "float" && props.ephemeralFloat
+      ? "editor"
+      : composerSurfaceVisibility({ placement, mode, followsExplicitTarget });
   if (visibility === "hidden") return null;
   if (visibility === "restore") return <ComposerFloatingNotice />;
   if (typeof session === "string" || (session && session.environmentId !== environmentId)) {
@@ -517,47 +521,38 @@ function ConnectedExodusComposerLive({
   });
   const effectiveVoiceControl = voiceControlOverride ?? browserVoice.control;
 
-  const threadBanners: ComposerBannerStackItem[] =
-    threadLoadState.status === "error" ||
+  const handleDispatchEnvelope = (
+    envelope: Parameters<typeof dispatchCommand>[1],
+  ): Promise<ComposerDispatchResult> =>
+    resolvedEnvironmentId === null
+      ? Promise.resolve({ kind: "error", accepted: false, reason: "no_environment" })
+      : dispatchCommand(resolvedEnvironmentId, envelope);
+
+  const threadBanners: ComposerBannerStackItem[] = [
+    ...(threadLoadState.status === "error" ||
     roomRecipientQueues?.some(({ queueState }) => queueState.loadState?.status === "error")
       ? [
           {
             id: "composer-thread-load-error",
             content: (
-              <ComposerBanner.Attachment>
-                <ComposerBanner.Root variant="warning">
-                  <ComposerBanner.Row>
-                    <ComposerBanner.Icon>
-                      <WarningCircle />
-                    </ComposerBanner.Icon>
-                    <ComposerBanner.Content role="status">
-                      {threadLoadState.status === "error" && threadLoadState.message ? (
-                        threadLoadState.message
-                      ) : (
-                        <T>Conversation state unavailable. Queue actions are paused.</T>
-                      )}
-                    </ComposerBanner.Content>
-                  </ComposerBanner.Row>
-                </ComposerBanner.Root>
-              </ComposerBanner.Attachment>
+              <div data-slot="queue-status">
+                <div data-slot="queue-status-line" role="status">
+                  <WarningCircle aria-hidden />
+                  <span>
+                    {threadLoadState.status === "error" && threadLoadState.message ? (
+                      threadLoadState.message
+                    ) : (
+                      <T>Conversation state unavailable. Queue actions are paused.</T>
+                    )}
+                  </span>
+                </div>
+              </div>
             ),
           },
-          ...extraBanners,
         ]
-      : [...extraBanners];
-
-  const handleDispatchEnvelope = (
-    envelope: Parameters<typeof dispatchCommand>[1],
-  ): Promise<ComposerDispatchResult> => {
-    if (resolvedEnvironmentId === null) {
-      return Promise.resolve({
-        kind: "error",
-        accepted: false,
-        reason: "no_environment",
-      });
-    }
-    return dispatchCommand(resolvedEnvironmentId, envelope);
-  };
+      : []),
+    ...extraBanners,
+  ];
 
   const handleDispatchQueueAction = async (
     action: QueueDispatchAction,
@@ -621,38 +616,29 @@ function ConnectedExodusComposerLive({
     _selection: Parameters<NonNullable<Parameters<typeof ExodusComposer>[0]["onUpdateModel"]>>[0],
     envelope: Parameters<NonNullable<Parameters<typeof ExodusComposer>[0]["onUpdateModel"]>>[1],
   ) => {
-    if (envelope === null || resolvedEnvironmentId === null) {
-      return undefined;
-    }
+    if (envelope === null || resolvedEnvironmentId === null) return undefined;
+    const reportModelError = (description: string) =>
+      toastManager.add({ type: "error", title: gt("Could not update model"), description });
     try {
       const result = await dispatchCommand(resolvedEnvironmentId, envelope);
       if (result._tag === "Failure") {
-        toastManager.add({
-          type: "error",
-          title: gt("Could not update model"),
-          description:
-            errorDisplayMessage(result.cause, resolveMessage) ??
+        reportModelError(
+          errorDisplayMessage(result.cause, resolveMessage) ??
             gt("Could not update model. Try again."),
-        });
+        );
       } else if (result.value.outcome.kind === "error") {
         const err = result.value.outcome.error;
-        toastManager.add({
-          type: "error",
-          title: gt("Could not update model"),
-          description:
-            "message" in err && typeof err.message === "string" && err.message.trim().length > 0
-              ? err.message
-              : gt("Could not update model. Try again."),
-        });
+        reportModelError(
+          "message" in err && typeof err.message === "string" && err.message.trim().length > 0
+            ? err.message
+            : gt("Could not update model. Try again."),
+        );
       }
       return result;
     } catch (error) {
-      toastManager.add({
-        type: "error",
-        title: gt("Could not update model"),
-        description:
-          errorDisplayMessage(error, resolveMessage) ?? gt("Could not update model. Try again."),
-      });
+      reportModelError(
+        errorDisplayMessage(error, resolveMessage) ?? gt("Could not update model. Try again."),
+      );
       return undefined;
     }
   };
@@ -699,6 +685,7 @@ function ConnectedExodusComposerLive({
           target && target.kind !== "room" && resolvedEnvironmentId && location ? (
             <ConversationWorkLocation
               key={target.conversationId}
+              environmentId={resolvedEnvironmentId}
               domainState={domainState}
               projects={envProjects}
               botId={target.kind === "main" ? target.botId : null}
@@ -778,6 +765,12 @@ function ConnectedExodusComposerLive({
         onDispatchEnvelope={handleDispatchEnvelope}
         onDispatchQueueAction={handleDispatchQueueAction}
         onUpdateModel={handleUpdateModel}
+        onDetachToFloat={
+          placement === "dock" &&
+          (conversationId === undefined || conversationId === activeTarget?.conversationId)
+            ? (bounds) => changeComposerPlacement("floating", defaultSpaceStore, store, bounds)
+            : undefined
+        }
         {...(onAttachFiles === undefined ? {} : { onAttachFiles })}
         {...(onSelectMentionFile === undefined ? {} : { onSelectMentionFile })}
         {...(onSendAccepted === undefined ? {} : { onSendAccepted })}

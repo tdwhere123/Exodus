@@ -1,4 +1,5 @@
 [data-slot="background-work-workspace"] {
+  container: background-work / inline-size;
   display: flex;
   flex-direction: column;
   inline-size: 100%;
@@ -21,10 +22,17 @@
 
 [data-slot="background-work-title-row"] {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+[data-slot="background-work-heading"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 [data-slot="background-work-title"] {
@@ -37,6 +45,7 @@
 }
 
 [data-slot="background-work-count"] {
+  white-space: nowrap;
   color: var(--ex-text-muted);
   font-size: var(--ex-text-caption);
   font-variant-numeric: tabular-nums;
@@ -96,13 +105,19 @@
 
 [data-slot="background-work-bot-filter"] {
   display: inline-flex;
+  min-inline-size: 0;
   align-items: center;
   gap: 6px;
   color: var(--ex-text-muted);
   font-size: var(--ex-text-caption);
 }
 
+[data-slot="background-work-bot-filter"] label {
+  white-space: nowrap;
+}
+
 [data-slot="background-work-bot-select"] {
+  min-inline-size: 0;
   min-block-size: 28px;
   padding: 3px 10px;
   border: 0;
@@ -329,6 +344,30 @@
   font-size: var(--ex-text-caption);
 }
 
+@container background-work (max-width: 440px) {
+  [data-slot="background-work-header"],
+  [data-slot="background-work-body"] {
+    padding-inline: 12px;
+  }
+
+  [data-slot="background-work-dispatcher-group"] {
+    flex-wrap: wrap;
+    border-radius: var(--ex-radius-row);
+  }
+
+  [data-slot="background-work-filter-chip"] {
+    padding-inline: 7px;
+  }
+
+  [data-slot="background-work-bot-filter"] {
+    flex: 1 1 100%;
+  }
+
+  [data-slot="background-work-bot-select"] {
+    flex: 1 1 auto;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-slot="background-work-filter-chip"],
   [data-slot="background-work-bot-select"],
@@ -354,6 +393,7 @@
 
 [data-slot="background-work-widget"] button {
   display: grid;
+  border-radius: var(--ex-radius-row);
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: 8px;
   inline-size: 100%;

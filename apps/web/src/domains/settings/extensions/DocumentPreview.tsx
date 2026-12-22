@@ -6,6 +6,13 @@ import type {
 import { Var, T, useGT } from "gt-react";
 import { useState } from "react";
 import { Button } from "~/ui/primitives/button";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/ui/primitives/select";
 import { Textarea } from "~/ui/primitives/textarea";
 import type { Actions } from "./DocumentAuthoring";
 
@@ -41,21 +48,12 @@ function PreviewLines({ text }: { readonly text: string }) {
   );
 }
 
-export function ManualPreview({
-  entry,
-  release,
-  catalog,
-  pending,
-  request,
-}: Actions & {
-  readonly entry: DocumentExtensionState;
-  readonly release: Release;
-  readonly catalog: readonly DocumentExtensionState[];
-}) {
-  const gt = useGT();
-  const { copyToClipboard, isCopied } = useCopyToClipboard();
+function previewProviders(
+  entry: DocumentExtensionState,
+  release: Release,
+  catalog: readonly DocumentExtensionState[],
+) {
   const requirement = release.requires;
-  const [choice, setChoice] = useState("");
   const matching = requirement
     ? catalog.flatMap((candidate) => {
         if (candidate.id === entry.id) return [];
@@ -77,7 +75,95 @@ export function ManualPreview({
       })
     : [];
   const options = matching.filter((item) => item.compatible && item.available);
-  const provider = options.find((item) => item.key === choice)?.pin;
+  return { matching, options };
+}
+
+function InputProvider({
+  release,
+  providers,
+  value,
+  choose,
+}: {
+  release: Release;
+  providers: ReturnType<typeof previewProviders>;
+  value: string;
+  choose: (value: string) => void;
+}) {
+  const gt = useGT();
+  const { matching, options } = providers;
+  const requirement = release.requires;
+  if (!requirement) return null;
+  if (!options.length)
+    return (
+      <p role="status">
+        {!matching.length ? (
+          <T>
+            Install a provider for <Var>{requirement.name}</Var> v<Var>{requirement.major}</Var>.
+          </T>
+        ) : !matching.some((candidate) => candidate.compatible) ? (
+          <T>
+            Incompatible provider. This preview requires <Var>{requirement.name}</Var> v
+            <Var>{requirement.major}</Var>.
+          </T>
+        ) : (
+          <T>Enable a provider that accepts manual input directly.</T>
+        )}
+      </p>
+    );
+  const items = [
+    { value: "", label: gt("Choose a provider") },
+    ...options.map((option) => ({ value: option.key, label: option.label })),
+  ];
+  return (
+    <>
+      <div className="grid min-w-0 gap-1">
+        <T>Input provider</T>
+        <Select<string>
+          value={value}
+          items={items}
+          onValueChange={(next) => {
+            if (next !== null) choose(next);
+          }}
+        >
+          <SelectTrigger size="sm" aria-label={gt("Input provider")}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup>
+            {items.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </div>
+      <p className="text-(--ex-text-muted)">
+        <T>
+          The provider receives your original input. Only its output goes to{" "}
+          <Var>{release.title}</Var>.
+        </T>
+      </p>
+    </>
+  );
+}
+
+export function ManualPreview({
+  entry,
+  release,
+  catalog,
+  pending,
+  request,
+}: Actions & {
+  readonly entry: DocumentExtensionState;
+  readonly release: Release;
+  readonly catalog: readonly DocumentExtensionState[];
+}) {
+  const gt = useGT();
+  const { copyToClipboard, isCopied } = useCopyToClipboard();
+  const requirement = release.requires;
+  const [choice, setChoice] = useState("");
+  const providers = previewProviders(entry, release, catalog);
+  const provider = providers.options.find((item) => item.key === choice)?.pin;
   const [draft, setDraft] = useState<{
     text: string;
     result?: Extract<DocumentExtensionResponse, { kind: "preview" }>;
@@ -102,51 +188,15 @@ export function ManualPreview({
   }
   return (
     <div className="grid min-w-0 gap-2">
-      {requirement &&
-        (options.length ? (
-          <>
-            <label className="grid min-w-0 gap-1">
-              <T>Input provider</T>
-              <select
-                className="min-w-0 max-w-full"
-                value={provider ? choice : ""}
-                onChange={(event) => {
-                  setChoice(event.currentTarget.value);
-                  setDraft({ text: draft.text });
-                }}
-              >
-                <option value="">{gt("Choose a provider")}</option>
-                {options.map((option) => (
-                  <option key={option.key} value={option.key}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="text-(--ex-text-muted)">
-              <T>
-                The provider receives your original input. Only its output goes to{" "}
-                <Var>{release.title}</Var>.
-              </T>
-            </p>
-          </>
-        ) : (
-          <p role="status">
-            {!matching.length ? (
-              <T>
-                Install a provider for <Var>{requirement.name}</Var> v<Var>{requirement.major}</Var>
-                .
-              </T>
-            ) : !matching.some((candidate) => candidate.compatible) ? (
-              <T>
-                Incompatible provider. This preview requires <Var>{requirement.name}</Var> v
-                <Var>{requirement.major}</Var>.
-              </T>
-            ) : (
-              <T>Enable a provider that accepts manual input directly.</T>
-            )}
-          </p>
-        ))}
+      <InputProvider
+        release={release}
+        providers={providers}
+        value={provider ? choice : ""}
+        choose={(next) => {
+          setChoice(next);
+          setDraft({ text: draft.text });
+        }}
+      />
       <Textarea
         size="sm"
         rows={2}

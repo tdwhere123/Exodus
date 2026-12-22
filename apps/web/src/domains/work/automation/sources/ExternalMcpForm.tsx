@@ -10,21 +10,57 @@ import { EditorSelectRow } from "./automationEditorControls";
 
 type Configure = Extract<ExternalMcpChange["change"], { kind: "configure" }>;
 
-export function ExternalMcpForm({
-  server,
-  preset,
-  sources,
+function BearerReference({
+  source,
   disabled,
-  save,
-  cancel,
+  text,
+  setText,
+  invalid,
 }: {
+  source: SecretRequestSource;
+  disabled: boolean;
+  text: string;
+  setText: (value: string) => void;
+  invalid: boolean;
+}) {
+  const id = useId();
+  return (
+    <>
+      <FormRow
+        label={<T>Bearer token reference</T>}
+        htmlFor={id + "-reference"}
+        description={<T>Enter a reference from your secret provider, not the token itself.</T>}
+        control={
+          <Input
+            id={id + "-reference"}
+            size="sm"
+            disabled={disabled}
+            type="password"
+            autoComplete="off"
+            placeholder={source.referencePlaceholder}
+            maxLength={1024}
+            spellCheck={false}
+            aria-invalid={invalid}
+            value={text}
+            onValueChange={setText}
+          />
+        }
+      />
+      {invalid ? <p role="status">{source.invalidReferenceMessage}</p> : null}
+    </>
+  );
+}
+
+type FormProps = {
   readonly preset?: Pick<ExternalMcpServer, "name" | "endpoint"> | undefined;
   readonly server: ExternalMcpServer | undefined;
   readonly sources: readonly SecretRequestSource[];
   readonly disabled: boolean;
   readonly save: (change: Configure) => void;
   readonly cancel: () => void;
-}) {
+};
+
+export function ExternalMcpForm({ server, preset, sources, disabled, save, cancel }: FormProps) {
   const t = useMessages();
   const id = useId();
   const [name, setName] = useState(server?.name ?? preset?.name ?? "");
@@ -96,32 +132,22 @@ export function ExternalMcpForm({
         ]}
         disabled={disabled}
       />
+      {sources.length === 0 && (
+        <p className="text-xs text-(--ex-text-muted)">
+          <T>
+            No secret provider is configured on this host. Configure one first to use Bearer
+            authentication.
+          </T>
+        </p>
+      )}
       {source ? (
-        <>
-          <FormRow
-            label={<T>Bearer token reference</T>}
-            htmlFor={id + "-reference"}
-            description={<T>Enter a reference from your secret provider, not the token itself.</T>}
-            control={
-              <Input
-                id={id + "-reference"}
-                size="sm"
-                disabled={disabled}
-                type="password"
-                autoComplete="off"
-                placeholder={source.referencePlaceholder}
-                maxLength={1024}
-                spellCheck={false}
-                aria-invalid={text.length > 0 && !credential}
-                value={text}
-                onValueChange={setText}
-              />
-            }
-          />
-          {text.length > 0 && !credential ? (
-            <p role="status">{source.invalidReferenceMessage}</p>
-          ) : null}
-        </>
+        <BearerReference
+          source={source}
+          disabled={disabled}
+          text={text}
+          setText={setText}
+          invalid={text.length > 0 && !credential}
+        />
       ) : sourceId ? (
         <p role="alert">
           <T>Choose an available secret provider.</T>

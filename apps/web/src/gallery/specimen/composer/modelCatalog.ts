@@ -1,3 +1,8 @@
+import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+
+import type { ComposerModelSummary } from "~/domains/interaction/composer/composerTypes";
+import { pick, type SpecimenLocale } from "../i18n/localizedCopy";
+
 interface LocalizedText {
   readonly zh: string;
   readonly en: string;
@@ -356,4 +361,64 @@ export function resolveEffectiveEffort(
   return (
     best ?? model.effortLevels.find((level) => level.isDefault) ?? model.effortLevels[0] ?? null
   );
+}
+
+function sortCuratedModels(
+  models: readonly SpecimenModelEntry[],
+  favoriteSet: ReadonlySet<string>,
+): readonly SpecimenModelEntry[] {
+  return [
+    ...models.filter((entry) => favoriteSet.has(entry.slug)),
+    ...models.filter((entry) => !favoriteSet.has(entry.slug)),
+  ];
+}
+
+export function buildSpecimenModelSummary(
+  models: Pick<
+    SpecimenModelStore,
+    | "catalog"
+    | "activeSlug"
+    | "favoriteSlugs"
+    | "hiddenSlugs"
+    | "providerConnected"
+    | "effortId"
+    | "effortDisplay"
+  >,
+  locale: SpecimenLocale,
+): ComposerModelSummary {
+  const favoriteSet = new Set(models.favoriteSlugs);
+  const hiddenSet = new Set(models.hiddenSlugs);
+  const activeModel = resolveModelBySlug(models.catalog, models.activeSlug);
+  const activeEffort = resolveEffectiveEffort(activeModel, models.effortId);
+
+  const enabledCatalog = models.catalog.filter(
+    (entry) =>
+      entry.slug === activeModel.slug ||
+      ((entry.isCustom || !hiddenSet.has(entry.slug)) &&
+        models.providerConnected[entry.subProvider]),
+  );
+  const orderedModels = sortCuratedModels(enabledCatalog, favoriteSet);
+
+  const toEffortOptions = (entry: SpecimenModelEntry) =>
+    entry.effortLevels.map((level) => ({
+      id: level.id,
+      label: pick(level.name, locale),
+    }));
+
+  return {
+    selection: {
+      instanceId: ProviderInstanceId.make(activeModel.subProvider),
+      model: activeModel.slug,
+      effort: activeEffort?.id ?? null,
+    },
+    modelLabel: activeModel.name,
+    effortLevels: toEffortOptions(activeModel),
+    effortDisplay: models.effortDisplay,
+    options: orderedModels.map((entry) => ({
+      instanceId: ProviderInstanceId.make(entry.subProvider),
+      model: entry.slug,
+      label: entry.name,
+      effortLevels: toEffortOptions(entry),
+    })),
+  };
 }

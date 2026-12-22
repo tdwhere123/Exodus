@@ -333,7 +333,11 @@ export function ExodusCommandPalette({
         onBackdropPointerDown={() => handleOpenChange(false)}
       >
         <ExodusCommandPaletteBody
-          dataSource={dataSource}
+          dataSource={{
+            ...dataSource,
+            canOpenExtensions:
+              !!handlers.onOpenCapabilities && dataSource.canOpenExtensions !== false,
+          }}
           query={query}
           onQueryChange={setQuery}
           onSelectEntry={handleSelectEntry}

@@ -249,11 +249,18 @@ export interface CodeEditorSelection {
   readonly end: number;
 }
 
+export interface CodeEditorScrollTarget {
+  readonly line: number;
+  readonly nonce: number;
+}
+
 export interface CodeEditorSurfaceProps {
   readonly contents: string;
   readonly readOnly: boolean;
   readonly language: string;
   readonly label: string;
+  readonly highlightedLines?: ReadonlySet<number> | undefined;
+  readonly scrollToLine?: CodeEditorScrollTarget | null | undefined;
   readonly onChange: (contents: string) => void;
   readonly onSelection: (selection: CodeEditorSelection | null) => void;
 }

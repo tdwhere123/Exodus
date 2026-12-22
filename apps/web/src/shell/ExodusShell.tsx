@@ -32,7 +32,11 @@ import {
 } from "~/ui/theme";
 import type { ConnectedAddableView } from "../space/connected-panel/ConnectedTabBar";
 import { minimumDockWidth } from "../space/viewRegistry";
-import { PANEL_GAP_PX, PANEL_SEPARATOR_WIDTH_PX } from "../space/spaceLayout";
+import {
+  PANEL_GAP_PX,
+  PANEL_SEPARATOR_WIDTH_PX,
+  resolveNavigationEdge,
+} from "../space/spaceLayout";
 import { defaultSpaceStore, type SpaceStore } from "../space/spaceStore";
 import { SpaceWorkspace, type SpaceWorkspaceProps } from "../space/SpaceWorkspace";
 import { useMediaQuery } from "~/ui/hooks/useMediaQuery";
@@ -62,6 +66,16 @@ interface ExodusShellProps {
   readonly capabilitiesOpen?: boolean;
   readonly onOpenCapabilities?: (() => void) | undefined;
   readonly renderCapabilitiesOverlay?: () => ReactNode;
+  readonly fullscreenMode?: SpaceWorkspaceProps["fullscreenMode"];
+  readonly floatingOverlaySlot?: ReactNode;
+  readonly renderNavigationIslandSummary?:
+    | ((controls: {
+        readonly edge: "top" | "bottom";
+        readonly expanded: boolean;
+        readonly toggle: () => void;
+        readonly close: () => void;
+      }) => ReactNode)
+    | undefined;
   readonly onboardingMode?: boolean;
   readonly children?: ReactNode;
 }
@@ -87,6 +101,9 @@ export function ExodusShell({
   capabilitiesOpen = false,
   onOpenCapabilities,
   renderCapabilitiesOverlay,
+  fullscreenMode = "off",
+  floatingOverlaySlot,
+  renderNavigationIslandSummary,
   onboardingMode = false,
   children,
 }: ExodusShellProps) {
@@ -110,7 +127,12 @@ export function ExodusShell({
   const hideRail = useMediaQuery({ max: NAV_HIDE_RAIL_WIDTH });
   const [workbenchHidden, onWorkbenchHidden] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [islandOpen, setIslandOpen] = useState(false);
+  const navEdge = resolveNavigationEdge(snapshot.effectiveLayout.navigation);
+  const [prevNavEdge, setPrevNavEdge] = useState(navEdge);
+  const isIslandMode = !compact && (navEdge === "top" || navEdge === "bottom");
   const [floatingDock, setFloatingDock] = useState<HTMLDivElement | null>(null);
+  const [topIslandHost, setTopIslandHost] = useState<HTMLDivElement | null>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   const waveRef = useRef<HTMLDivElement>(null);
   const lastSpace = useRef(snapshot.activeSpaceId);
@@ -167,22 +189,46 @@ export function ExodusShell({
   const canShowDrawer = compact && !settingsOpen && !capabilitiesOpen && !onboardingMode;
   if (!canShowDrawer && drawerOpen) setDrawerOpen(false);
   const drawerVisible = canShowDrawer && drawerOpen;
+  const canShowIsland =
+    isIslandMode &&
+    !settingsOpen &&
+    !capabilitiesOpen &&
+    !onboardingMode &&
+    fullscreenMode === "off";
+  if (prevNavEdge !== navEdge) {
+    setPrevNavEdge(navEdge);
+    if (islandOpen) setIslandOpen(false);
+  } else if (!canShowIsland && islandOpen) {
+    setIslandOpen(false);
+  }
+  const islandVisible = canShowIsland && islandOpen;
+  function closeDrawer() {
+    const shell = shellRef.current;
+    const focused = shell?.ownerDocument.activeElement;
+    if (focused?.closest("[data-ex-navigation-drawer]") && shell?.contains(focused)) {
+      shell.querySelector<HTMLElement>("[data-ex-navigation-toggle]")?.focus();
+    }
+    setDrawerOpen(false);
+  }
   const navOverride = compact
     ? {
         hideRail,
         open: drawerVisible,
         show: () => setDrawerOpen(true),
-        close: () => {
-          const shell = shellRef.current;
-          const focused = shell?.ownerDocument.activeElement;
-          if (focused?.closest("[data-ex-navigation-drawer]") && shell?.contains(focused)) {
-            shell.querySelector<HTMLElement>("[data-ex-navigation-toggle]")?.focus();
-          }
-          setDrawerOpen(false);
-        },
+        close: closeDrawer,
         toggle: () => setDrawerOpen((previous) => !previous),
       }
     : null;
+  const islandNavOverride = isIslandMode
+    ? {
+        hideRail: false,
+        open: islandVisible,
+        show: () => setIslandOpen(true),
+        close: () => setIslandOpen(false),
+        toggle: () => setIslandOpen((previous) => !previous),
+      }
+    : null;
+  const activeNavOverride = compact ? navOverride : islandNavOverride;
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- owns the window Escape listener while the drawer's portal is active.
   useEffect(() => {
     if (!drawerVisible) return;
@@ -218,7 +264,7 @@ export function ExodusShell({
       <ExodusFontPreloads />
       <ExodusIconProvider>
         <TooltipProvider>
-          <CompactNavigation.Provider value={navOverride}>
+          <CompactNavigation.Provider value={activeNavOverride}>
             <div
               ref={shellRef}
               {...themeAttributes}
@@ -229,6 +275,8 @@ export function ExodusShell({
             >
               <ShellTopBar
                 floatingDockRef={setFloatingDock}
+                topIslandHostRef={setTopIslandHost}
+                hasTopIsland={isIslandMode && navEdge === "top" && fullscreenMode === "off"}
                 store={store}
                 snapshot={snapshot}
                 pendingCount={pendingCount}
@@ -252,10 +300,23 @@ export function ExodusShell({
                   <SpaceWorkspace
                     onWorkbenchHidden={onWorkbenchHidden}
                     floatingDock={floatingDock}
+                    topIslandHost={topIslandHost}
                     store={store}
                     activeConversationId={activeConversationId}
                     addableViews={addableViews}
                     freeformDocking={freeformDocking}
+                    fullscreenMode={fullscreenMode}
+                    islandNavigation={islandNavOverride}
+                    navigationIslandSummary={
+                      isIslandMode && (navEdge === "top" || navEdge === "bottom")
+                        ? renderNavigationIslandSummary?.({
+                            edge: navEdge,
+                            expanded: islandVisible,
+                            toggle: () => setIslandOpen((previous) => !previous),
+                            close: () => setIslandOpen(false),
+                          })
+                        : undefined
+                    }
                     compactNavigation={navOverride}
                     {...((onSettingsOpenChange || onOpenCapabilities || onOpenProfile) && {
                       renderRailFooter: (expanded: boolean) => (
@@ -296,6 +357,7 @@ export function ExodusShell({
 
                 {commandPaletteSlot}
               </div>
+              {floatingOverlaySlot}
               <div ref={waveRef} data-ex-space-wave="" aria-hidden="true" />
             </div>
           </CompactNavigation.Provider>

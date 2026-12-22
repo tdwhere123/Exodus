@@ -25,6 +25,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { observeResize } from "~/ui/dom/observeResize";
+import { setWorkspaceResizeActive } from "~/ui/dom/workspaceResizeSignal";
 import { useResponsiveResources } from "./layout/useResponsiveResources";
 import { registerExodusViewManifests } from "./exodusViewManifests";
 import type { ConnectedAddableView } from "./connected-panel/ConnectedTabBar";
@@ -52,10 +53,13 @@ import {
   type LayoutEngine,
   type LayoutFrame,
   type LayoutOutletSlot,
+  resolveNavigationEdge,
   resourcePanes,
   type ResourcePresentation,
   type ViewRef,
 } from "./spaceLayout";
+import { NavigationSlotHost } from "./navigation/NavigationSlotHost";
+import { useNavigationEdgeDrag } from "./navigation/useNavigationEdgeDrag";
 import { SpaceLayoutConflictNotice } from "./SpaceLayoutConflictNotice";
 import { createSpaceLayoutServerPort } from "./persistence/spaceLayoutServerPort";
 import { defaultSpaceStore, SpaceStoreContext, type SpaceStore } from "./spaceStore";
@@ -63,14 +67,25 @@ import type { ViewRegistry } from "./viewRegistry";
 
 export interface SpaceWorkspaceProps {
   readonly floatingDock?: HTMLElement | null;
+  readonly topIslandHost?: HTMLElement | null;
   readonly store?: SpaceStore;
   readonly layoutEngine?: LayoutEngine;
   readonly activeConversationId?: ConversationId | null | undefined;
   readonly addableViews?: readonly ConnectedAddableView[] | undefined;
   readonly freeformDocking?: FreeformDocking | undefined;
   readonly renderRailFooter?: (expanded: boolean) => ReactNode;
+  readonly navigationIslandSummary?: ReactNode;
   readonly stageOverlay?: ReactNode;
   readonly suppressLayoutAnimation?: boolean;
+  readonly fullscreenMode?: "off" | "activity" | "resource" | undefined;
+  readonly islandNavigation?:
+    | {
+        readonly open: boolean;
+        readonly toggle: () => void;
+        readonly close: () => void;
+      }
+    | null
+    | undefined;
   readonly compactNavigation?:
     | {
         readonly hideRail: boolean;
@@ -121,14 +136,18 @@ function dismissResourceOverlay(store: SpaceStore) {
 
 export function SpaceWorkspace({
   floatingDock,
+  topIslandHost,
   store = defaultSpaceStore,
   layoutEngine,
   activeConversationId,
   addableViews,
   freeformDocking,
   renderRailFooter,
+  navigationIslandSummary,
   stageOverlay,
   suppressLayoutAnimation: externalSuppressLayoutAnimation = false,
+  fullscreenMode = "off",
+  islandNavigation = null,
   compactNavigation = null,
   onWorkbenchHidden,
   onPresentationChange,
@@ -148,12 +167,14 @@ export function SpaceWorkspace({
     anchor && !findViewLocation(snapshot.effectiveLayout, anchor.identityKey) ? anchor : null;
   const retainedKeepAliveKeys = useRetainedKeepAliveKeys(snapshot, registry, anchorViewRef);
   const [stageWidthPx, setStageWidthPx] = useState<number>(0);
-  const [isDraggingResize, setIsDraggingResize] = useState<boolean>(false);
+  const isDraggingResizeRef = useRef<boolean>(false);
+  const baseSuppressLayoutRef = useRef<boolean>(false);
   const [contextMenu, setContextMenu] = useState<TabContextMenuState | null>(null);
   const [outlets, setOutlets] = useState<ReadonlyMap<LayoutOutletSlot, HTMLElement>>(
     () => new Map(),
   );
 
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const lastWorkspaceFocus = useRef<HTMLElement | null>(null);
   const [keepAliveController] = useState(() => createKeepAliveController());
@@ -194,18 +215,29 @@ export function SpaceWorkspace({
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- subscribes to LayoutEngine resize, width-commit, and split-commit events
   useEffect(() => {
-    return activeEngine.onChange((change) => {
-      if (change.kind === "resize") setIsDraggingResize(change.active);
-      else if (change.kind === "user-commit") {
+    const syncResizeAttr = (active: boolean) => {
+      isDraggingResizeRef.current = active;
+      setWorkspaceResizeActive(active);
+      const root = workspaceRef.current;
+      if (!root) return;
+      root.dataset.exResizeActive = active ? "true" : "false";
+      root.dataset.exLayoutAnimationSuppressed =
+        active || baseSuppressLayoutRef.current ? "true" : "false";
+    };
+    const unsubscribe = activeEngine.onChange((change) => {
+      if (change.kind === "resize") syncResizeAttr(change.active);
+      else if (change.kind === "user-commit")
         store.commitResourcesWidth(change.revision, change.preferredWidthPx);
-      } else if (change.kind === "collapse") {
+      else if (change.kind === "collapse") {
         if (change.revision === store.getSnapshot().revision) store.setResourcesCollapsed(true);
-      } else if (change.kind === "reset-width") {
-        store.resetResourcesWidth(change.revision);
-      } else if (change.kind === "split-commit") {
+      } else if (change.kind === "reset-width") store.resetResourcesWidth(change.revision);
+      else if (change.kind === "split-commit")
         store.setSplitRatio(change.splitId, change.ratio, change.revision);
-      }
     });
+    return () => {
+      unsubscribe();
+      if (isDraggingResizeRef.current) syncResizeAttr(false);
+    };
   }, [activeEngine, store]);
 
   const resourcesOpen = !effectiveLayout.resources.collapsed;
@@ -406,8 +438,31 @@ export function SpaceWorkspace({
     store.focusConversationView(view === anchorViewRef ? null : key);
   }
 
-  const suppressLayoutAnimation =
-    externalSuppressLayoutAnimation || isDraggingResize || dockDrag.isDragging;
+  const navEdge = resolveNavigationEdge(effectiveLayout.navigation);
+  const isIslandMode = !compactNavigation && (navEdge === "top" || navEdge === "bottom");
+  const navDrag = useNavigationEdgeDrag({
+    workspaceRef,
+    currentEdge: navEdge,
+    expanded: expandedNavigation ?? effectiveLayout.navigation.expanded,
+    disabled: compactNavigation !== null || fullscreenMode !== "off",
+    onCommitEdge: (edge) => {
+      islandNavigation?.close();
+      store.setNavigationEdge(edge);
+    },
+  });
+
+  const baseSuppressLayout =
+    externalSuppressLayoutAnimation || dockDrag.isDragging || navDrag.active;
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keeps DOM resize/suppression flags synced without re-rendering the workspace tree on resize start/end
+  useLayoutEffect(() => {
+    baseSuppressLayoutRef.current = baseSuppressLayout;
+    const root = workspaceRef.current;
+    if (!root) return;
+    const active = isDraggingResizeRef.current;
+    root.dataset.exResizeActive = active ? "true" : "false";
+    root.dataset.exLayoutAnimationSuppressed = active || baseSuppressLayout ? "true" : "false";
+  }, [baseSuppressLayout]);
+  const suppressLayoutAnimation = baseSuppressLayout;
   const openContextMenu = (
     viewRef: ViewRef,
     source: DockSourceLocation,
@@ -497,6 +552,7 @@ export function SpaceWorkspace({
 
   return (
     <div
+      ref={workspaceRef}
       data-ex-space-workspace=""
       onPointerDownCapture={focusConversation}
       onFocusCapture={(event) => {
@@ -504,40 +560,38 @@ export function SpaceWorkspace({
         focusConversation(event);
       }}
       data-ex-presentation={effectivePresentation}
+      data-ex-nav-edge={compactNavigation ? "left" : navEdge}
+      data-ex-nav-dragging={navDrag.active ? "true" : undefined}
       data-ex-compact-nav={
         compactNavigation ? (compactNavigation.hideRail ? "hidden" : "rail") : undefined
       }
-      data-ex-resize-active={isDraggingResize ? "true" : "false"}
+      data-ex-resize-active="false"
       data-ex-dock-dragging={dockDrag.isDragging ? "true" : "false"}
+      data-ex-fullscreen={fullscreenMode && fullscreenMode !== "off" ? fullscreenMode : undefined}
       data-ex-layout-animation-suppressed={suppressLayoutAnimation ? "true" : "false"}
       data-ex-layout-sync={snapshot.layoutSync}
     >
-      {compactNavigation?.open ? (
-        <div data-ex-navigation-scrim="" onClick={compactNavigation.close} aria-hidden="true" />
-      ) : null}
-      <aside
-        data-ex-nav-rail=""
-        data-ex-navigation-drawer={compactNavigation?.open || undefined}
-        inert={compactNavigation?.hideRail === true && !compactNavigation.open}
-        data-expanded={
-          (expandedNavigation ?? effectiveLayout.navigation.expanded) ? "true" : "false"
-        }
-        aria-label={gt("Navigation")}
-      >
-        <div data-ex-nav-rail-body="">
-          <div data-ex-outlet="navigation" ref={bindNavigation} />
-          {!effectiveLayout.navigation.view ? (
-            <div data-ex-empty-slot="">
-              <T>No navigation view</T>
-            </div>
-          ) : null}
-        </div>
-        {renderRailFooter ? (
-          <div data-ex-nav-rail-footer="">
-            {renderRailFooter(expandedNavigation ?? effectiveLayout.navigation.expanded)}
-          </div>
-        ) : null}
-      </aside>
+      <NavigationSlotHost
+        edge={navEdge}
+        isIslandMode={isIslandMode}
+        islandOpen={islandNavigation?.open === true}
+        onToggleIsland={() => islandNavigation?.toggle()}
+        onCloseIsland={() => islandNavigation?.close()}
+        topIslandHost={fullscreenMode === "off" ? topIslandHost : null}
+        islandSummary={navigationIslandSummary}
+        compactNavigation={compactNavigation}
+        expanded={expandedNavigation ?? effectiveLayout.navigation.expanded}
+        hasNavigationView={effectiveLayout.navigation.view !== null}
+        dragging={navDrag.active}
+        wasRecentlyDragging={navDrag.wasRecentlyDragging}
+        onStartDrag={navDrag.startDrag}
+        onSelectEdge={(edge) => {
+          islandNavigation?.close();
+          store.setNavigationEdge(edge);
+        }}
+        bindNavigation={bindNavigation}
+        renderRailFooter={renderRailFooter}
+      />
 
       <div ref={stageRef} data-ex-workspace-stage="">
         <SpaceLayoutConflictNotice store={store} />
@@ -589,13 +643,18 @@ export function SpaceWorkspace({
             />
           ) : null}
           {dockDrag.dragState?.fusionSource && activeGhostRect && (
-            <DockFusion source={dockDrag.dragState.fusionSource} slot={activeGhostRect} />
+            <DockFusion
+              source={dockDrag.dragState.fusionSource}
+              slot={activeGhostRect}
+              subscribeDragFrame={dockDrag.subscribeDragFrame}
+            />
           )}
           <FloatingPaneHost
             dockHost={floatingDock}
             key={snapshot.activeSpace.id}
             panes={effectiveLayout.floating}
             chrome={floatingChrome}
+            subscribeDragFrame={dockDrag.subscribeDragFrame}
             bindOutlet={bindOutlet}
             onFocus={(paneId) => store.focusFloating(paneId)}
             onBounds={(paneId, bounds) => store.updateFloatingBounds(paneId, bounds)}
@@ -629,9 +688,10 @@ export function SpaceWorkspace({
       </div>
 
       <DockGhost
-        rect={dockDrag.dragState?.fusionSource ? null : activeGhostRect}
-        settling={!dockDrag.dragState && dockDrag.settlingGhost !== null}
+        rect={navDrag.ghostRect ?? (dockDrag.dragState?.fusionSource ? null : activeGhostRect)}
+        settling={!navDrag.active && !dockDrag.dragState && dockDrag.settlingGhost !== null}
         settleKey={dockDrag.settlingGhost?.id ?? 0}
+        subscribeDragFrame={navDrag.active ? undefined : dockDrag.subscribeDragFrame}
       />
 
       {dockDrag.dragState && !moving ? (
@@ -639,6 +699,7 @@ export function SpaceWorkspace({
           title={dockDrag.dragState.title}
           icon={dockDrag.dragState.icon}
           pointer={dockDrag.dragState.pointer}
+          subscribeDragFrame={dockDrag.subscribeDragFrame}
           snapped={dockDrag.dragState.fusionSource}
           targetKind={dockDrag.dragState.command ? (dockDrag.dragState.target?.kind ?? null) : null}
         />
@@ -690,19 +751,15 @@ function ExternalLayoutHost({
   readonly bindOutlet: (slot: LayoutOutletSlot, el: HTMLElement | null) => void;
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- mounts external LayoutEngine instance into its host container
   useLayoutEffect(() => {
     const host = hostRef.current;
-    if (!host) return;
-    return engine.mount(host, bindOutlet);
+    return host ? engine.mount(host, bindOutlet) : undefined;
   }, [bindOutlet, engine]);
-
   return <div ref={hostRef} data-ex-outlet="external-engine" />;
 }
 
 const collaboration = createWorkspaceCollaborationCommands(connectionAtomRuntime);
-
 const spaceLayoutSubscription = createEnvironmentSubscriptionAtomFamily(connectionAtomRuntime, {
   label: "environment-data:workspace:space-layout",
   subscribe: () => subscribeSpaceLayout(),
@@ -713,31 +770,24 @@ function SpaceLayoutServerSync() {
   const environmentId = usePrimaryEnvironmentId();
   const readLayout = useAtomCommand(collaboration.readSpaceLayout, { reportFailure: false });
   const putLayout = useAtomCommand(collaboration.putSpaceLayout, { reportFailure: false });
-  const readRef = useRef(readLayout);
-  const putRef = useRef(putLayout);
-
+  const commandsRef = useRef({ readLayout, putLayout });
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keeps the latest layout commands for the attached server port
   useEffect(() => {
-    readRef.current = readLayout;
-    putRef.current = putLayout;
+    commandsRef.current = { readLayout, putLayout };
   });
-
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- attaches the environment layout document to the default Space store
   useEffect(() => {
     if (environmentId === null) return;
     return defaultSpaceStore.attachServer(
       createSpaceLayoutServerPort({
-        read: () => readRef.current({ environmentId, input: {} }),
-        put: (input) => putRef.current({ environmentId, input }),
-        subscribe: (onDocument) => {
-          const atom = spaceLayoutSubscription({ environmentId, input: {} });
-          return appAtomRegistry.subscribe(atom, (result) => {
-            if (AsyncResult.isSuccess(result)) onDocument(result.value);
-          });
-        },
+        read: () => commandsRef.current.readLayout({ environmentId, input: {} }),
+        put: (input) => commandsRef.current.putLayout({ environmentId, input }),
+        subscribe: (onDocument) =>
+          appAtomRegistry.subscribe(spaceLayoutSubscription({ environmentId, input: {} }), (r) => {
+            if (AsyncResult.isSuccess(r)) onDocument(r.value);
+          }),
       }),
     );
   }, [environmentId]);
-
   return null;
 }

@@ -9,10 +9,11 @@ import {
 /* oxlint-enable eslint/no-restricted-imports */
 import { i18n as diffI18n } from "@pierre/diffs";
 import { useGT, useLocale } from "gt-react";
-import { useLayoutEffect, type Ref } from "react";
+import { useLayoutEffect, useRef, type Ref } from "react";
 
 import { DIFF_SURFACE_THEME_UNSAFE_CSS, resolveDiffThemeName } from "~/ui/code/diffRendering";
 import { DiffWorkerPoolProvider } from "~/ui/code/DiffWorkerPoolProvider";
+import { useFreezeWidthDuringWorkspaceResize } from "~/ui/dom/workspaceResizeSignal";
 
 const DIFF_HEADER_HEIGHT = 32;
 const DIFF_HUNK_HEIGHT = 24;
@@ -128,17 +129,29 @@ const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
   box-shadow: inset 3px 0 color-mix(in srgb, var(--code-foreground) 24%, transparent);
 }
 
-/* Hunk separators are the way to the unchanged lines between hunks. They keep the library's
-   layout, with the expand button in its own cell, but sit one step off the code surface so they
-   read as quiet controls; hover brings them forward. */
+/* Hunk separators are the way to the unchanged lines between hunks. Keep them quiet:
+   bare muted text on the code surface without a shaded horizontal bar. */
 :is([data-separator="line-info"], [data-separator="line-info-basic"]) {
   /* Exact and margin-free: the virtualizer places rows from hunkSeparatorHeight below. */
   height: ${DIFF_HUNK_HEIGHT}px !important;
   margin-block: 0 !important;
-  --diffs-bg-separator: color-mix(in srgb, var(--code-background) 97%, var(--code-foreground));
+  background-color: transparent !important;
+  --diffs-bg-separator: transparent !important;
+  border-block: 0 !important;
+}
+
+:is([data-separator="line-info"], [data-separator="line-info-basic"]) [data-separator-wrapper],
+:is([data-separator="line-info"], [data-separator="line-info-basic"]) [data-separator-content],
+:is([data-separator="line-info"], [data-separator="line-info-basic"]) [data-expand-button] {
+  background-color: transparent !important;
+  overflow: visible !important;
 }
 
 :is([data-separator="line-info"], [data-separator="line-info-basic"]) [data-separator-content] {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  white-space: nowrap !important;
   color: color-mix(in srgb, var(--code-foreground) 50%, var(--code-background)) !important;
   font-family: var(--ex-font-sans) !important;
   font-size: var(--ex-text-micro) !important;
@@ -146,18 +159,32 @@ const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
   text-decoration: none !important;
 }
 
+:is([data-separator="line-info"], [data-separator="line-info-basic"]):not([data-expand-index])
+  [data-separator-content]::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background-color: currentColor;
+  opacity: 0.72;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 6L8 3l3 3'/%3E%3Cpath d='M5 10L8 13l3-3'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
 :is([data-separator="line-info"], [data-separator="line-info-basic"]) [data-expand-button] {
   color: color-mix(in srgb, var(--code-foreground) 50%, var(--code-background)) !important;
+  border-right-color: transparent !important;
+}
+
+:is([data-separator="line-info"], [data-separator="line-info-basic"])[data-expand-index]:hover {
+  background-color: color-mix(in srgb, var(--code-background) 96%, var(--code-foreground)) !important;
 }
 
 :is([data-separator="line-info"], [data-separator="line-info-basic"])[data-expand-index]
   :is([data-separator-content], [data-expand-button]):hover {
   color: var(--code-foreground) !important;
-  background-color: color-mix(
-    in srgb,
-    var(--code-background) 92%,
-    var(--code-foreground)
-  ) !important;
+  background-color: transparent !important;
 }
 
 [data-diffs-header] [data-header-content] {
@@ -247,6 +274,10 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
 }: StyledDiffCodeViewProps<LAnnotation>) {
   const gt = useGT();
   const locale = useLocale();
+  const hostRef = useRef<HTMLDivElement>(null);
+  useFreezeWidthDuringWorkspaceResize(() =>
+    hostRef.current?.querySelector<HTMLElement>(".diff-render-surface"),
+  );
   // Keep Pierre's count placeholder for hunk expansion inside its own shadow DOM.
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- synchronize the external viewer's message registry with the app locale before paint.
   useLayoutEffect(() => {
@@ -281,33 +312,35 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
           : undefined;
   return (
     <DiffWorkerPoolProvider appearance={appearance}>
-      <CodeView<LAnnotation>
-        {...props}
-        {...(viewerRef ? { ref: viewerRef } : {})}
-        className={
-          className
-            ? `diff-render-surface [--code-background:var(--background)] outline-none ${className}`
-            : "diff-render-surface [--code-background:var(--background)] outline-none"
-        }
-        options={{
-          ...options,
-          unsafeCSS: unsafeCSSExtra
-            ? `${DIFF_VIEW_UNSAFE_CSS}\n${lineKindCss}\n${unsafeCSSExtra}`
-            : `${DIFF_VIEW_UNSAFE_CSS}\n${lineKindCss}`,
-          itemMetrics: {
-            diffHeaderHeight: DIFF_HEADER_HEIGHT,
-            hunkSeparatorHeight: DIFF_HUNK_HEIGHT,
-            // Zero both spacing and paddingTop; Pierre's expanded-file fallback otherwise adds an 8px header
-            // gap.
-            spacing: 0,
-            paddingTop: 0,
-            // Include Pierre's 8px --diffs-gap-fallback in metrics or each expanded file loses a scrollable
-            // row.
-            paddingBottom: 8,
-          },
-          layout: { paddingTop: 0, paddingBottom: 0, gap: 0 },
-        }}
-      />
+      <div ref={hostRef} className="contents">
+        <CodeView<LAnnotation>
+          {...props}
+          {...(viewerRef ? { ref: viewerRef } : {})}
+          className={
+            className
+              ? `diff-render-surface [--code-background:var(--background)] outline-none ${className}`
+              : "diff-render-surface [--code-background:var(--background)] outline-none"
+          }
+          options={{
+            ...options,
+            unsafeCSS: unsafeCSSExtra
+              ? `${DIFF_VIEW_UNSAFE_CSS}\n${lineKindCss}\n${unsafeCSSExtra}`
+              : `${DIFF_VIEW_UNSAFE_CSS}\n${lineKindCss}`,
+            itemMetrics: {
+              diffHeaderHeight: DIFF_HEADER_HEIGHT,
+              hunkSeparatorHeight: DIFF_HUNK_HEIGHT,
+              // Zero both spacing and paddingTop; Pierre's expanded-file fallback otherwise adds an 8px header
+              // gap.
+              spacing: 0,
+              paddingTop: 0,
+              // Include Pierre's 8px --diffs-gap-fallback in metrics or each expanded file loses a scrollable
+              // row.
+              paddingBottom: 8,
+            },
+            layout: { paddingTop: 0, paddingBottom: 0, gap: 0 },
+          }}
+        />
+      </div>
     </DiffWorkerPoolProvider>
   );
 }

@@ -36,7 +36,6 @@ import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { WarningCircle } from "~/ui/icons";
 import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import { InlineButton } from "~/ui/primitives/button";
-import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
 import { TimelineUnreadDivider, type TimelineWorkerDelegationGroup } from "./TimelineRow";
 import type {
@@ -147,6 +146,7 @@ export interface TimelineSlotProps {
       }) => ReactNode)
     | undefined;
   readonly emptyState?: ReactNode;
+  readonly tailContent?: ReactNode;
   readonly bodyRef?: Ref<HTMLDivElement> | undefined;
   readonly renderRichContentSlot?: ((item: TimelineWindowItem) => ReactNode) | undefined;
   readonly renderWorkerDelegationSlot?:
@@ -212,6 +212,7 @@ function MountedTimeline({
   renderBranchRail,
   renderContainer,
   emptyState,
+  tailContent,
   bodyRef,
   renderRichContentSlot,
   renderWorkerDelegationSlot,
@@ -704,6 +705,7 @@ function MountedTimeline({
             enableMatters={enableMatters}
             sourceStatus={sourceStatus}
             emptyState={emptyState}
+            tailContent={tailContent}
             visible={visible}
             awaitingViewportMount={awaitingViewportMount}
             onAnchorRowMount={onAnchorRowMount}
@@ -764,13 +766,10 @@ function MountedTimeline({
           />
         </div>
         {hasComposer ? (
-          <>
-            <ComposerSurface.Veil />
-            <div data-slot="conversation-timeline-composer">
-              <RoomReadNow reading={reading} resolveName={resolveRoomBotName} />
-              {composerNode}
-            </div>
-          </>
+          <div data-slot="conversation-timeline-composer">
+            <RoomReadNow reading={reading} resolveName={resolveRoomBotName} />
+            {composerNode}
+          </div>
         ) : null}
       </div>
     </div>

@@ -111,10 +111,9 @@
   min-inline-size: 0;
   overflow: hidden;
   opacity: 0;
-  will-change: inline-size, opacity;
   transition:
-    inline-size 190ms var(--ex-ease-smooth),
-    opacity 130ms var(--ex-ease-exit);
+    inline-size var(--ex-duration-card) var(--ex-ease-smooth),
+    opacity var(--ex-duration-micro) var(--ex-ease-exit);
 }
 
 [data-slot="inbox-anchor"]:is(
@@ -128,7 +127,7 @@
   opacity: 1;
   transition:
     inline-size var(--ex-duration-card) var(--ex-ease-smooth),
-    opacity 180ms var(--ex-ease-smooth) 20ms;
+    opacity var(--ex-duration-card) var(--ex-ease-smooth) 20ms;
 }
 
 [data-slot="inbox-anchor-label"] {
@@ -144,7 +143,7 @@
   line-height: var(--ex-leading-ui);
   font-variant-numeric: tabular-nums;
   transform: translateX(6px);
-  transition: transform 190ms var(--ex-ease-smooth);
+  transition: transform var(--ex-duration-card) var(--ex-ease-smooth);
 }
 
 [data-slot="inbox-anchor"]:is(

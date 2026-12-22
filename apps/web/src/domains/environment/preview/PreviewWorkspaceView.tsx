@@ -344,17 +344,19 @@ function PreviewLauncher({
             <p>
               <T>Browser profiles</T>
             </p>
-            {browserProfiles?.map((profile) => (
-              <Button
-                key={profile.id}
-                type="button"
-                size="xs"
-                variant="ghost"
-                onClick={() => onClearBrowserProfile(profile.id)}
-              >
-                {gt("Clear {name}", { name: profile.name })}
-              </Button>
-            ))}
+            <div data-slot="preview-browser-profiles-list">
+              {browserProfiles?.map((profile) => (
+                <Button
+                  key={profile.id}
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => onClearBrowserProfile(profile.id)}
+                >
+                  {gt("Clear {name}", { name: profile.name })}
+                </Button>
+              ))}
+            </div>
           </div>
         ) : null}
       </div>

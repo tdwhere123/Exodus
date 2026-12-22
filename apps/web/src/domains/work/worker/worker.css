@@ -104,7 +104,7 @@
   gap: 18px;
   inline-size: min(740px, calc(100% - 80px));
   margin-inline: auto;
-  padding: 24px 0 156px;
+  padding: 24px 0 88px;
   overflow-wrap: anywhere;
 }
 
@@ -125,14 +125,6 @@
 [data-slot="worker-location"] dd {
   margin: 0;
   color: var(--ex-text);
-}
-
-[data-slot="worker-top-fade"] {
-  position: absolute;
-  inset: 0 0 auto;
-  block-size: 16px;
-  pointer-events: none;
-  background: linear-gradient(var(--ex-canvas), transparent);
 }
 
 [data-slot="worker-restriction"] {
@@ -377,31 +369,51 @@ button[data-slot="worker-artifact-chip"]:focus-visible {
   position: absolute;
   inset: auto 0 0;
   z-index: 5;
-  padding: 0 24px 18px;
+  padding: 6px 24px 12px;
+  background: var(--ex-canvas);
   pointer-events: none;
 }
 
-[data-slot="worker-dock"] > [data-slot="composer-veil"] {
-  block-size: 54px;
-}
-
-[data-slot="worker-readonly-bar"],
-[data-exodus-shell] [data-slot="worker-readonly-bar"][data-ex-glass="surface"] {
+[data-slot="worker-readonly-bar"] {
   position: relative;
   z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 12px;
+  gap: 4px 12px;
   inline-size: min(740px, 100%);
   margin-inline: auto;
-  padding: 10px 14px;
+  padding: 2px 0;
   border: 0;
-  border-radius: var(--ex-radius-floating);
-  box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
+  background: transparent;
+  box-shadow: none;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
   overflow-wrap: anywhere;
   pointer-events: auto;
+}
+
+[data-slot="worker-readonly-actions"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: end;
+  gap: 2px 8px;
+  margin-inline-start: auto;
+}
+
+[data-slot="worker-readonly-actions"] > button {
+  min-block-size: 26px;
+  padding-inline: 5px;
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+}
+
+[data-slot="worker-readonly-actions"] [data-primary] {
+  color: var(--ex-accent);
+  font-weight: 600;
 }
 
 [data-slot="worker-readonly-info"] {

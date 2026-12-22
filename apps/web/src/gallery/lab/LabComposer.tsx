@@ -13,8 +13,8 @@ import {
   createInteractionTargetStore,
   type InteractionTargetStore,
 } from "~/domains/interaction/target/interactionTargetStore";
-import { buildSpecimenModelSummary } from "../specimen/composer/SpecimenComposer";
 import {
+  buildSpecimenModelSummary,
   type EffortLevelId,
   type EffortDisplayMode,
   type SpecimenModelStore,

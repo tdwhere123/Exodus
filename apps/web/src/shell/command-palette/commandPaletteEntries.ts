@@ -357,6 +357,28 @@ function buildDefaultGlobalCommands(
       iconKind: "settings",
       action: { kind: "open-settings" },
     },
+    ...(source.canOpenExtensions
+      ? [
+          {
+            id: "command:open-extensions",
+            group: "commands",
+            title: translate(msg("Open Extensions")),
+            subtitle: translate(msg("Manage views, plugins, skills, and MCP connections")),
+            keywords: [
+              "extensions",
+              "plugins",
+              "skills",
+              "mcp",
+              "capabilities",
+              "扩展",
+              "插件",
+              "技能",
+            ],
+            iconKind: "view",
+            action: { kind: "open-extensions" },
+          } satisfies CommandPaletteEntry,
+        ]
+      : []),
     {
       id: "command:switch-theme",
       group: "commands",
@@ -461,6 +483,10 @@ export function executeCommandPaletteEntry(
           ? { responsibleBotId: action.responsibleBotId }
           : {}),
       });
+      break;
+    case "open-extensions":
+      if (!handlers.onOpenCapabilities) return false;
+      handlers.onOpenCapabilities();
       break;
     case "open-settings":
       if (action.row) handlers.onOpenSettings?.(action.section, action.row);

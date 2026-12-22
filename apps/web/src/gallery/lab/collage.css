@@ -130,7 +130,8 @@
   [data-lab-desk]
     :is([data-ex-activity-column], [data-connected="panel"]):has([data-lab-island])
     [data-slot="conversation-timeline-list"] {
-    mask-image: linear-gradient(transparent, currentColor 14px);
+    padding-block-start: 8px;
+    mask-image: linear-gradient(transparent, currentColor 24px);
   }
 }
 

@@ -346,6 +346,10 @@ function resolveThreadLoadState(input: {
     if (input.threadState.status === "deleted") {
       return { loadState: { status: "error" }, thread: undefined };
     }
+    // A pre-turn segment binding can reference a thread before its first message creates it.
+    if (input.threadState.status === "absent") {
+      return { loadState: { status: "no_thread" }, thread: undefined };
+    }
     // A cached thread cannot establish queue readiness after a disconnect.
     if (input.threadState.status !== "live") {
       return { loadState: { status: "loading" }, thread: undefined };

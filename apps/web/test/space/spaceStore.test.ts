@@ -1322,4 +1322,22 @@ describe("spaceStore", () => {
     expect(store.getSnapshot().layoutConflict).not.toBeNull();
     detach();
   });
+
+  it("updates and persists four-edge navigation docking via setNavigationEdge", () => {
+    const storage = createMemoryStorage();
+    using store = createDisposableStore({ storage, persistDebounceMs: 0 });
+    expect(store.getSnapshot().effectiveLayout.navigation.edge).toBeUndefined();
+
+    store.setNavigationEdge("top");
+    expect(store.getSnapshot().effectiveLayout.navigation.edge).toBe("top");
+
+    store.setNavigationEdge("right");
+    expect(store.getSnapshot().effectiveLayout.navigation.edge).toBe("right");
+
+    using reopened = createDisposableStore({ storage, persistDebounceMs: 0 });
+    expect(reopened.getSnapshot().effectiveLayout.navigation.edge).toBe("right");
+
+    reopened.setNavigationEdge("left");
+    expect(reopened.getSnapshot().effectiveLayout.navigation.edge).toBeUndefined();
+  });
 });

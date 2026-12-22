@@ -25,10 +25,12 @@ import "./deviceConnections.css";
 function DeviceRow({
   primary,
   icon,
+  permissions,
   ...row
 }: {
   icon: ReactNode;
   primary?: boolean;
+  permissions?: readonly string[] | undefined;
   label: ReactNode;
   description: ReactNode;
   control?: ReactNode;
@@ -36,8 +38,34 @@ function DeviceRow({
   return (
     <div data-slot="device-connection" data-primary={primary}>
       <span aria-hidden="true">{icon}</span>
-      <FormRow {...row} />
+      <div className="min-w-0">
+        <FormRow {...row} />
+        {permissions?.length ? <ClientPermissions scopes={permissions} /> : null}
+      </div>
     </div>
+  );
+}
+
+function ClientPermissions({ scopes }: { scopes: readonly string[] }) {
+  const gt = useGT();
+  return (
+    <details className="mt-1 min-w-0 text-(length:--ex-text-caption) text-(--ex-text-muted)">
+      <summary className="w-fit cursor-pointer tabular-nums">
+        {scopes.length === 1
+          ? gt("1 permission")
+          : gt("{count} permissions", { count: scopes.length })}
+      </summary>
+      <ul className="mt-1 flex flex-wrap gap-1">
+        {scopes.map((scope) => (
+          <li
+            key={scope}
+            className="rounded-(--ex-radius-row) bg-(--ex-well-bg) px-2 py-0.5 font-mono"
+          >
+            {scope}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -101,28 +129,24 @@ function GitFetchPreference({
   );
 }
 
-export function DevicesSettingsSection(
-  p: Pick<
-    SettingsSurfaceProps,
-    | "devices"
-    | "deviceHostsSlot"
-    | "onPairNewClient"
-    | "onRevokeDevice"
-    | "onRevokePairingLink"
-    | "onRevokeOtherClients"
-    | "connectDevices"
-    | "onRevokeConnectDevice"
-    | "onToggleConnectDeviceApproval"
-    | "onChangeBackgroundActivityProfile"
-    | "onChangeAutomaticGitFetch"
-  >,
-) {
+type DevicesProps = Pick<
+  SettingsSurfaceProps,
+  | "devices"
+  | "deviceHostsSlot"
+  | "onPairNewClient"
+  | "onRevokeDevice"
+  | "onRevokePairingLink"
+  | "onRevokeOtherClients"
+  | "connectDevices"
+  | "onRevokeConnectDevice"
+  | "onToggleConnectDeviceApproval"
+  | "onChangeBackgroundActivityProfile"
+  | "onChangeAutomaticGitFetch"
+>;
+
+export function DevicesSettingsSection(p: DevicesProps) {
   const gt = useGT();
   const d = p.devices;
-  const permissionsLabel = (permissions?: readonly string[]) =>
-    permissions === undefined
-      ? gt("Permissions unknown")
-      : permissions.join(" · ") || gt("No permissions");
   const hostStatus = HOST_STATUS[d.hostStatus];
   return (
     <>
@@ -168,191 +192,211 @@ export function DevicesSettingsSection(
         ) : null}
       </SettingsGroup>
 
-      <SettingsGroup
-        title={<T>Paired clients</T>}
-        description={
-          <T>Paired clients access the primary host. Execution nodes run tools for it.</T>
-        }
-        action={
-          p.onPairNewClient ? (
-            <Button
-              size="xs"
-              variant="secondary"
-              disabled={d.canPairClient === false}
-              onClick={p.onPairNewClient}
-            >
-              <Plus size={13} weight="regular" aria-hidden="true" />
-              <T>Pair new client</T>
-            </Button>
-          ) : undefined
-        }
-      >
-        {d.pairedDevices === null ? (
-          <DeviceRow
-            icon={<Monitor size={18} />}
-            label={<T>Device list unavailable</T>}
-            description={
-              <T>
-                Paired sessions, codes and Connect keys are unknown. Check the host connection and
-                access permissions.
-              </T>
-            }
-          />
-        ) : d.pairedDevices.length === 0 ? (
-          <DeviceRow
-            icon={<DeviceMobile size={18} />}
-            label={<T>No paired clients</T>}
-            description={<T>Connect another browser or mobile device to see it here.</T>}
-          />
-        ) : (
-          d.pairedDevices.map((client) => (
-            <DeviceRow
-              key={client.id}
-              icon={
-                /mobile|ios|android|iphone|ipad|tablet/iu.test(client.platform) ? (
-                  <DeviceMobile size={19} />
-                ) : (
-                  <Monitor size={19} />
-                )
-              }
-              label={
-                <span data-slot="device-identity">
-                  {client.name}
-                  {client.connected === true ? (
-                    <StatusIndicator tone="healthy" label={<T>Online</T>} />
-                  ) : client.connected === false ? (
-                    <span>
-                      <T>Disconnected</T>
-                    </span>
-                  ) : null}
-                </span>
-              }
-              description={
-                <>
-                  {[
-                    client.platform,
-                    client.connected !== true && client.lastSeen,
-                    client.expiresAt && gt("Expires {date}", { date: client.expiresAt }),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                  <span data-slot="device-permissions">
-                    <Key size={12} aria-hidden="true" />
-                    {permissionsLabel(client.permissions)}
-                  </span>
-                </>
-              }
-              control={
-                client.current ? (
-                  <Badge size="sm" variant="secondary">
-                    <T>This device</T>
-                  </Badge>
-                ) : p.onRevokeDevice ? (
-                  <Button
-                    size="xs"
-                    variant="ghost-destructive"
-                    disabled={d.canRevoke === false}
-                    onClick={() => p.onRevokeDevice?.(client.id)}
-                  >
-                    <T>Revoke session</T>
-                  </Button>
-                ) : undefined
-              }
-            />
-          ))
-        )}
-        {d.pairedDevices?.some((client) => !client.current) && p.onRevokeOtherClients ? (
-          <FormRow
-            label={<T>Other devices</T>}
-            description={<T>Revoke every paired client except this one.</T>}
-            control={
-              <Button
-                size="xs"
-                variant="ghost-destructive"
-                disabled={d.canRevoke === false}
-                onClick={p.onRevokeOtherClients}
-              >
-                <T>Revoke other devices</T>
-              </Button>
-            }
-          />
-        ) : null}
-      </SettingsGroup>
-      {d.requireConnectDeviceApproval !== undefined ||
-      (d.pairedDevices && (d.pairingLinks?.length || p.connectDevices?.length)) ? (
-        <SettingsGroup title={<T>Pairing codes and Connect keys</T>}>
-          {d.requireConnectDeviceApproval !== undefined ? (
-            <SettingsSwitchRow
-              label={<T>Require approval for new Connect device keys</T>}
-              description={
-                <T>
-                  Only Connect keys need this confirmation. Ordinary pairing codes are
-                  preauthorized.
-                </T>
-              }
-              disabled={!p.onToggleConnectDeviceApproval}
-              checked={d.requireConnectDeviceApproval}
-              onCheckedChange={(next) => p.onToggleConnectDeviceApproval?.(next)}
-            />
-          ) : null}
-          {d.pairedDevices &&
-            d.pairingLinks?.map((link) => (
-              <DeviceRow
-                icon={<Link size={18} />}
-                key={link.id}
-                label={
-                  link.connectRequest ? (
-                    <T>Connect request awaiting approval</T>
-                  ) : (
-                    <T>Preauthorized pairing code</T>
-                  )
-                }
-                description={[
-                  link.label,
-                  permissionsLabel(link.permissions),
-                  gt("Expires {date}", { date: link.expiresAt }),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-                control={
-                  p.onRevokePairingLink ? (
-                    <Button
-                      size="xs"
-                      variant="ghost-destructive"
-                      disabled={d.canRevoke === false}
-                      onClick={() => p.onRevokePairingLink?.(link.id)}
-                    >
-                      {link.connectRequest ? <T>Deny request</T> : <T>Revoke code</T>}
-                    </Button>
-                  ) : undefined
-                }
-              />
-            ))}
-          {d.pairedDevices &&
-            p.connectDevices?.map((dev) => (
-              <DeviceRow
-                icon={<Key size={18} />}
-                key={dev.id}
-                label={dev.label}
-                description={<T>Trusted Connect device key</T>}
-                control={
-                  p.onRevokeConnectDevice ? (
-                    <Button
-                      size="xs"
-                      variant="ghost-destructive"
-                      disabled={d.canRevoke === false}
-                      onClick={() => p.onRevokeConnectDevice?.(dev.id)}
-                    >
-                      <T>Revoke key</T>
-                    </Button>
-                  ) : undefined
-                }
-              />
-            ))}
-        </SettingsGroup>
-      ) : null}
+      <PairedClients {...p} />
+      <PairingCredentials {...p} />
       {p.deviceHostsSlot}
       <WindowsBackendSettingsConnection port={localWindowsBackendPort()} />
     </>
   );
+}
+
+function PairedClients(p: DevicesProps) {
+  const gt = useGT();
+  const d = p.devices;
+  return (
+    <SettingsGroup
+      title={<T>Paired clients</T>}
+      description={<T>Paired clients access the primary host. Execution nodes run tools for it.</T>}
+      action={
+        p.onPairNewClient ? (
+          <Button
+            size="xs"
+            variant="secondary"
+            disabled={d.canPairClient === false}
+            onClick={p.onPairNewClient}
+          >
+            <Plus size={13} weight="regular" aria-hidden="true" />
+            <T>Pair new client</T>
+          </Button>
+        ) : undefined
+      }
+    >
+      {d.pairedDevices === null ? (
+        <DeviceRow
+          icon={<Monitor size={18} />}
+          label={<T>Device list unavailable</T>}
+          description={
+            <T>
+              Paired sessions, codes and Connect keys are unknown. Check the host connection and
+              access permissions.
+            </T>
+          }
+        />
+      ) : d.pairedDevices.length === 0 ? (
+        <DeviceRow
+          icon={<DeviceMobile size={18} />}
+          label={<T>No paired clients</T>}
+          description={<T>Connect another browser or mobile device to see it here.</T>}
+        />
+      ) : (
+        d.pairedDevices.map((client) => (
+          <DeviceRow
+            key={client.id}
+            permissions={client.permissions}
+            icon={
+              /mobile|ios|android|iphone|ipad|tablet/iu.test(client.platform) ? (
+                <DeviceMobile size={19} />
+              ) : (
+                <Monitor size={19} />
+              )
+            }
+            label={
+              <span data-slot="device-identity">
+                {client.name}
+                {client.connected === true ? (
+                  <StatusIndicator tone="healthy" label={<T>Online</T>} />
+                ) : client.connected === false ? (
+                  <span>
+                    <T>Disconnected</T>
+                  </span>
+                ) : null}
+              </span>
+            }
+            description={
+              <>
+                {[
+                  client.platform,
+                  client.connected !== true && client.lastSeen,
+                  client.expiresAt && gt("Expires {date}", { date: client.expiresAt }),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                {!client.permissions?.length && (
+                  <span data-slot="device-permissions">
+                    <Key size={12} aria-hidden="true" />
+                    {client.permissions === undefined
+                      ? gt("Permissions unknown")
+                      : gt("No permissions")}
+                  </span>
+                )}
+              </>
+            }
+            control={
+              client.current ? (
+                <Badge size="sm" variant="secondary">
+                  <T>This device</T>
+                </Badge>
+              ) : p.onRevokeDevice ? (
+                <Button
+                  size="xs"
+                  variant="ghost-destructive"
+                  disabled={d.canRevoke === false}
+                  onClick={() => p.onRevokeDevice?.(client.id)}
+                >
+                  <T>Revoke session</T>
+                </Button>
+              ) : undefined
+            }
+          />
+        ))
+      )}
+      {d.pairedDevices?.some((client) => !client.current) && p.onRevokeOtherClients ? (
+        <FormRow
+          label={<T>Other devices</T>}
+          description={<T>Revoke every paired client except this one.</T>}
+          control={
+            <Button
+              size="xs"
+              variant="ghost-destructive"
+              disabled={d.canRevoke === false}
+              onClick={p.onRevokeOtherClients}
+            >
+              <T>Revoke other devices</T>
+            </Button>
+          }
+        />
+      ) : null}
+    </SettingsGroup>
+  );
+}
+
+function PairingCredentials(p: DevicesProps) {
+  const gt = useGT();
+  const d = p.devices;
+  const permissionsLabel = (permissions?: readonly string[]) =>
+    permissions === undefined
+      ? gt("Permissions unknown")
+      : permissions.join(" · ") || gt("No permissions");
+  return d.requireConnectDeviceApproval !== undefined ||
+    (d.pairedDevices && (d.pairingLinks?.length || p.connectDevices?.length)) ? (
+    <SettingsGroup title={<T>Pairing codes and Connect keys</T>}>
+      {d.requireConnectDeviceApproval !== undefined ? (
+        <SettingsSwitchRow
+          label={<T>Require approval for new Connect device keys</T>}
+          description={
+            <T>
+              Only Connect keys need this confirmation. Ordinary pairing codes are preauthorized.
+            </T>
+          }
+          disabled={!p.onToggleConnectDeviceApproval}
+          checked={d.requireConnectDeviceApproval}
+          onCheckedChange={(next) => p.onToggleConnectDeviceApproval?.(next)}
+        />
+      ) : null}
+      {d.pairedDevices &&
+        d.pairingLinks?.map((link) => (
+          <DeviceRow
+            icon={<Link size={18} />}
+            key={link.id}
+            label={
+              link.connectRequest ? (
+                <T>Connect request awaiting approval</T>
+              ) : (
+                <T>Preauthorized pairing code</T>
+              )
+            }
+            description={[
+              link.label,
+              permissionsLabel(link.permissions),
+              gt("Expires {date}", { date: link.expiresAt }),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            control={
+              p.onRevokePairingLink ? (
+                <Button
+                  size="xs"
+                  variant="ghost-destructive"
+                  disabled={d.canRevoke === false}
+                  onClick={() => p.onRevokePairingLink?.(link.id)}
+                >
+                  {link.connectRequest ? <T>Deny request</T> : <T>Revoke code</T>}
+                </Button>
+              ) : undefined
+            }
+          />
+        ))}
+      {d.pairedDevices &&
+        p.connectDevices?.map((dev) => (
+          <DeviceRow
+            icon={<Key size={18} />}
+            key={dev.id}
+            label={dev.label}
+            description={<T>Trusted Connect device key</T>}
+            control={
+              p.onRevokeConnectDevice ? (
+                <Button
+                  size="xs"
+                  variant="ghost-destructive"
+                  disabled={d.canRevoke === false}
+                  onClick={() => p.onRevokeConnectDevice?.(dev.id)}
+                >
+                  <T>Revoke key</T>
+                </Button>
+              ) : undefined
+            }
+          />
+        ))}
+    </SettingsGroup>
+  ) : null;
 }

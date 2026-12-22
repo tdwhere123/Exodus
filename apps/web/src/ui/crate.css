@@ -144,7 +144,7 @@
   background-image: var(--ex-glass-sheen, none);
 }
 
-/* Keep scrolling prose behind an opaque writing surface. */
+/* Translucent frosted glass writing surface over scrolling prose. */
 [data-slot="composer-surface"],
 [data-slot="composer-host"][data-context-row="true"] {
   border-color: transparent;
@@ -156,8 +156,12 @@
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background-color: var(--desk-composer, var(--ex-surface));
-  box-shadow: var(--ex-composer-shadow);
+  border: 1px solid var(--ex-glass-border, var(--ex-border));
+  background-color: color-mix(in srgb, var(--desk-composer, var(--ex-surface)) 72%, transparent);
+  background-image: var(--ex-glass-sheen, none);
+  backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+  -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+  box-shadow: var(--ex-glass-specular), var(--ex-composer-shadow);
   content: "";
   pointer-events: none;
 }
@@ -192,8 +196,33 @@
 }
 
 [data-slot="composer-context-strip"]:has(> [data-slot="composer-location"]) {
-  padding: 5px 4px 10px 0;
-  gap: 4px;
+  padding: 6px 4px 10px 4px;
+  gap: 6px;
+}
+
+/* Keep floating footer pills legible over scrolled prose without an opaque bottom veil. */
+[data-slot="conversation-timeline-composer"]
+  [data-slot="composer-context-strip"]
+  :is([data-slot="conversation-header-project"], [data-composer-context]) {
+  padding: 2px 9px;
+  border-radius: var(--ex-radius-pill);
+  border: 1px solid var(--ex-glass-border, var(--ex-border));
+  background-color: color-mix(in srgb, var(--desk-composer, var(--ex-surface)) 76%, transparent);
+  background-image: var(--ex-glass-sheen, none);
+  backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+  -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+  box-shadow: var(--ex-glass-specular);
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  [data-slot="conversation-timeline-composer"]
+    [data-slot="composer-context-strip"]
+    :is([data-slot="conversation-header-project"], [data-composer-context]) {
+    background-color: var(--ex-surface);
+    background-image: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 
 [data-slot="composer-location"] {
@@ -202,15 +231,10 @@
   flex: 1;
 }
 
-/* Ease the scroll edge into the writing surface. */
+/* Keep scrolling prose unmasked beneath the floating frosted composer. */
 [data-slot="composer-veil"] {
   pointer-events: none;
-  background: linear-gradient(
-    to top,
-    color-mix(in srgb, var(--ex-canvas) 56%, transparent) 0%,
-    color-mix(in srgb, var(--ex-canvas) 12%, transparent) 46%,
-    transparent 100%
-  );
+  background: transparent;
 }
 
 [data-slot="popover-popup"][data-variant="panel"] {
@@ -242,6 +266,7 @@
 }
 
 @supports not (backdrop-filter: blur(1px)) {
+  :is([data-slot="composer-surface"], [data-slot="composer-host"][data-context-row="true"])::before,
   [data-slot="composer-banner"][data-composer-banner-surface]::before,
   [data-slot="floating-details-card"],
   [data-slot="select-popup"],

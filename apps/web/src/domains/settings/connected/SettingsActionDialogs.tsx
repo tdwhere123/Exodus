@@ -79,7 +79,13 @@ function Modal(p: {
           <DialogTitle>{p.title}</DialogTitle>
           <DialogDescription>{p.description}</DialogDescription>
         </DialogHeader>
-        {p.onSubmit ? <form onSubmit={p.onSubmit}>{body}</form> : body}
+        {p.onSubmit ? (
+          <form className="contents" onSubmit={p.onSubmit}>
+            {body}
+          </form>
+        ) : (
+          body
+        )}
       </DialogPopup>
     </Dialog>
   );

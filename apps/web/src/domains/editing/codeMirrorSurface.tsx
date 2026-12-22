@@ -10,8 +10,9 @@ import {
   syntaxHighlighting,
 } from "@codemirror/language";
 import { searchKeymap } from "@codemirror/search";
-import { Annotation, Compartment, EditorState, Prec } from "@codemirror/state";
+import { Annotation, Compartment, EditorState, Prec, RangeSetBuilder } from "@codemirror/state";
 import {
+  Decoration,
   EditorView,
   drawSelection,
   highlightActiveLine,
@@ -39,6 +40,25 @@ const editorHighlightStyle = HighlightStyle.define([
 
 function readOnlyExtensions(readOnly: boolean): Extension {
   return [EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)];
+}
+
+const aiChangedLineDecoration = Decoration.line({ class: "ex-cm-ai-changed-line" });
+
+function buildHighlightedLinesExtension(lines: ReadonlySet<number> | undefined): Extension {
+  if (!lines || lines.size === 0) return [];
+  const sortedLines = Array.from(lines).toSorted((a, b) => a - b);
+  return EditorView.decorations.compute(["doc"], (state) => {
+    const builder = new RangeSetBuilder<Decoration>();
+    for (const lineNumber of sortedLines) {
+      if (lineNumber < 1 || lineNumber > state.doc.lines) continue;
+      builder.add(
+        state.doc.line(lineNumber).from,
+        state.doc.line(lineNumber).from,
+        aiChangedLineDecoration,
+      );
+    }
+    return builder.finish();
+  });
 }
 
 function editorNewlines(contents: string) {
@@ -166,11 +186,98 @@ async function loadLanguage(label: string): Promise<Extension | null> {
   }
 }
 
+function buildEditorExtensions({
+  label,
+  readOnly,
+  highlightedLines,
+  languageCompartment,
+  readOnlyCompartment,
+  highlightCompartment,
+  onChangeRef,
+  onSelectionRef,
+  newlineSource,
+}: {
+  readonly label: string;
+  readonly readOnly: boolean;
+  readonly highlightedLines: ReadonlySet<number> | undefined;
+  readonly languageCompartment: Compartment;
+  readonly readOnlyCompartment: Compartment;
+  readonly highlightCompartment: Compartment;
+  readonly onChangeRef: { current: CodeEditorSurfaceProps["onChange"] };
+  readonly onSelectionRef: { current: CodeEditorSurfaceProps["onSelection"] };
+  readonly newlineSource: { current: string };
+}): Extension[] {
+  const release = { tab: false };
+  return [
+    lineNumbers(),
+    highlightActiveLineGutter(),
+    highlightActiveLine(),
+    foldGutter(),
+    history(),
+    drawSelection(),
+    indentOnInput(),
+    bracketMatching(),
+    indentUnit.of("  "),
+    syntaxHighlighting(editorHighlightStyle),
+    keymap.of([...searchKeymap, ...historyKeymap, ...foldKeymap, ...defaultKeymap]),
+    Prec.highest(
+      keymap.of([
+        {
+          key: "Escape",
+          run: () => {
+            release.tab = true;
+            return false;
+          },
+        },
+        {
+          key: "Tab",
+          run: (editor) => {
+            if (release.tab) {
+              release.tab = false;
+              editor.contentDOM.blur();
+              return true;
+            }
+            editor.dispatch(editor.state.replaceSelection("  "));
+            return true;
+          },
+        },
+      ]),
+    ),
+    EditorView.lineWrapping,
+    EditorView.theme({
+      "&": { height: "100%" },
+      ".cm-scroller": { fontFamily: "inherit", lineHeight: "inherit" },
+    }),
+    languageCompartment.of([]),
+    readOnlyCompartment.of(readOnlyExtensions(readOnly)),
+    highlightCompartment.of(buildHighlightedLinesExtension(highlightedLines)),
+    EditorView.contentAttributes.of({
+      "aria-label": label,
+      "aria-keyshortcuts": "Shift+F10",
+    }),
+    EditorView.updateListener.of((update) => {
+      const userEdit = update.transactions.some(
+        (transaction) =>
+          transaction.docChanged && transaction.annotation(externalDocumentSync) !== true,
+      );
+      if (userEdit) {
+        onChangeRef.current(applyFileNewlines(newlineSource.current, update.state.doc.toString()));
+      }
+      if (update.docChanged || update.selectionSet) {
+        const range = update.state.selection.main;
+        onSelectionRef.current(range.empty ? null : { start: range.from, end: range.to });
+      }
+    }),
+  ];
+}
+
 export function CodeMirrorSurface({
   contents,
   readOnly,
   language,
   label,
+  highlightedLines,
+  scrollToLine,
   onChange,
   onSelection,
 }: CodeEditorSurfaceProps) {
@@ -181,7 +288,9 @@ export function CodeMirrorSurface({
   const newlineSource = useRef(contents);
   const languageCompartment = useRef(new Compartment());
   const readOnlyCompartment = useRef(new Compartment());
-  const initial = useRef({ contents, readOnly, label });
+  const highlightCompartment = useRef(new Compartment());
+  const lastScrollNonceRef = useRef<number | null>(null);
+  const initial = useRef({ contents, readOnly, label, highlightedLines });
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the mounted editor calls the latest change handler without being recreated.
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -192,73 +301,21 @@ export function CodeMirrorSurface({
   useLayoutEffect(() => {
     const parentEl = parent.current;
     if (!parentEl) return;
-    const release = { tab: false };
     const view = new EditorView({
       parent: parentEl,
       state: EditorState.create({
         doc: editorNewlines(initial.current.contents),
-        extensions: [
-          lineNumbers(),
-          highlightActiveLineGutter(),
-          highlightActiveLine(),
-          foldGutter(),
-          history(),
-          drawSelection(),
-          indentOnInput(),
-          bracketMatching(),
-          indentUnit.of("  "),
-          syntaxHighlighting(editorHighlightStyle),
-          keymap.of([...searchKeymap, ...historyKeymap, ...foldKeymap, ...defaultKeymap]),
-          Prec.highest(
-            keymap.of([
-              {
-                key: "Escape",
-                run: () => {
-                  release.tab = true;
-                  return false;
-                },
-              },
-              {
-                key: "Tab",
-                run: (editor) => {
-                  if (release.tab) {
-                    release.tab = false;
-                    editor.contentDOM.blur();
-                    return true;
-                  }
-                  editor.dispatch(editor.state.replaceSelection("  "));
-                  return true;
-                },
-              },
-            ]),
-          ),
-          EditorView.lineWrapping,
-          EditorView.theme({
-            "&": { height: "100%" },
-            ".cm-scroller": { fontFamily: "inherit", lineHeight: "inherit" },
-          }),
-          languageCompartment.current.of([]),
-          readOnlyCompartment.current.of(readOnlyExtensions(initial.current.readOnly)),
-          EditorView.contentAttributes.of({
-            "aria-label": initial.current.label,
-            "aria-keyshortcuts": "Shift+F10",
-          }),
-          EditorView.updateListener.of((update) => {
-            const userEdit = update.transactions.some(
-              (transaction) =>
-                transaction.docChanged && transaction.annotation(externalDocumentSync) !== true,
-            );
-            if (userEdit) {
-              onChangeRef.current(
-                applyFileNewlines(newlineSource.current, update.state.doc.toString()),
-              );
-            }
-            if (update.docChanged || update.selectionSet) {
-              const range = update.state.selection.main;
-              onSelectionRef.current(range.empty ? null : { start: range.from, end: range.to });
-            }
-          }),
-        ],
+        extensions: buildEditorExtensions({
+          label: initial.current.label,
+          readOnly: initial.current.readOnly,
+          highlightedLines: initial.current.highlightedLines,
+          languageCompartment: languageCompartment.current,
+          readOnlyCompartment: readOnlyCompartment.current,
+          highlightCompartment: highlightCompartment.current,
+          onChangeRef,
+          onSelectionRef,
+          newlineSource,
+        }),
       }),
     });
     viewRef.current = view;
@@ -268,7 +325,7 @@ export function CodeMirrorSurface({
     };
   }, []);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- CodeMirror owns the document; this keeps that document in step with the saved draft.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- CodeMirror owns the document; this keeps that document, highlights, and scroll position in step.
   useLayoutEffect(() => {
     onChangeRef.current = onChange;
     onSelectionRef.current = onSelection;
@@ -282,10 +339,19 @@ export function CodeMirrorSurface({
         annotations: externalDocumentSync.of(true),
       });
     }
-    view.dispatch({
-      effects: readOnlyCompartment.current.reconfigure(readOnlyExtensions(readOnly)),
-    });
-  }, [contents, readOnly, onChange, onSelection]);
+    const effects = [
+      readOnlyCompartment.current.reconfigure(readOnlyExtensions(readOnly)),
+      highlightCompartment.current.reconfigure(buildHighlightedLinesExtension(highlightedLines)),
+    ];
+    if (scrollToLine && scrollToLine.nonce !== lastScrollNonceRef.current) {
+      lastScrollNonceRef.current = scrollToLine.nonce;
+      const clampedLine = Math.min(Math.max(1, scrollToLine.line), view.state.doc.lines);
+      effects.push(
+        EditorView.scrollIntoView(view.state.doc.line(clampedLine).from, { y: "center" }),
+      );
+    }
+    view.dispatch({ effects });
+  }, [contents, readOnly, highlightedLines, scrollToLine, onChange, onSelection]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- language packages load after the editor frame and are dropped if the file changes.
   useEffect(() => {

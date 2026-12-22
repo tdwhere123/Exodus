@@ -172,14 +172,24 @@ export function decodeExtensionSection(raw: unknown): ExtensionNavigationRef | n
   return { environmentId: EnvironmentId.make(environmentId), extensionId, sectionId };
 }
 
+function isDockEdge(value: unknown): value is "left" | "right" | "top" | "bottom" {
+  return value === "left" || value === "right" || value === "top" || value === "bottom";
+}
+
 function decodeNavigationSlot(raw: unknown, version: number): NavigationSlotLayout | null {
   const keys =
-    version === 3 ? ["expanded", "view", "sections", "extensionSections"] : ["expanded", "view"];
+    version === 3
+      ? ["expanded", "view", "sections", "extensionSections", "edge"]
+      : ["expanded", "view"];
   if (!isPlainRecord(raw) || !hasOnlyKeys(raw, keys)) return null;
   if (typeof raw.expanded !== "boolean") return null;
   const view = raw.view === null ? null : decodeViewRef(raw.view);
   if (raw.view !== null && !view) return null;
   let slot: NavigationSlotLayout = { expanded: raw.expanded, view };
+  if ("edge" in raw) {
+    if (!isDockEdge(raw.edge)) return null;
+    if (raw.edge !== "left") slot = { ...slot, edge: raw.edge };
+  }
   if ("sections" in raw) {
     if (!Array.isArray(raw.sections) || raw.sections.length !== DEFAULT_NAVIGATION_SECTIONS.length)
       return null;

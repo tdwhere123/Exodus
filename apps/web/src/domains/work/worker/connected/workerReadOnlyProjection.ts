@@ -198,16 +198,17 @@ function projectWorkerRequests(input: {
           : grantRequest.status === "rejected"
             ? "denied"
             : "expired";
+    const projectLabel = grantRequest.requestedWorkspaceRoot ?? grantRequest.projectId ?? "";
     requests.push({
       kind: "permission_approval",
       id: grantRequest.requestId,
       scope: resolve(msg("Project access")),
-      projectName: grantRequest.projectId,
+      ...(projectLabel ? { projectName: projectLabel } : {}),
       action:
         grantRequest.reason ??
         resolve(
           msg("Allow this Worker to access project {projectId}", {
-            projectId: grantRequest.projectId,
+            projectId: projectLabel,
           }),
         ),
       status: grantStatus,

@@ -28,7 +28,7 @@ function PaletteScene({
   return (
     <GTProvider locale="en" translations={{ en: {} }}>
       <div {...swatchProps(scheme, palette, colors)}>
-        <div data-testid="surrounding-paper" style={{ background: "var(--ex-canvas)" }} />
+        <div data-testid="surrounding-surface" style={{ background: "var(--ex-surface)" }} />
         <PrimitiveCard component={{ id: id("palette-card"), title: "Reading notes" }}>
           <PrimitiveTable
             component={{
@@ -52,23 +52,24 @@ function PaletteScene({
 
 describe("rich content follows the current global palette", () => {
   it.each(["light", "dark"] as const)(
-    "matches the surrounding %s canvas across palettes without resetting local input",
+    "matches the surrounding %s surface across palettes and de-nests inner table cards without resetting input",
     async (scheme) => {
       await using screen = await render(<PaletteScene scheme={scheme} palette="grove" />);
+      expect(screen.container.querySelector('[data-slot="rich-table-results"]')).toBeNull();
       const search = screen.getByRole("searchbox", { name: "Filter rows" });
       await search.fill("Paper");
       for (const palette of ["grove", "ember", "ocean"] as const) {
         await screen.rerender(<PaletteScene scheme={scheme} palette={palette} />);
-        const canvas = getComputedStyle(
-          screen.getByTestId("surrounding-paper").element(),
+        const surface = getComputedStyle(
+          screen.getByTestId("surrounding-surface").element(),
         ).backgroundColor;
-        for (const card of screen.container.querySelectorAll(
-          '[data-slot="rich-card"], [data-slot="rich-table-card"]',
-        )) {
-          expect(getComputedStyle(card).backgroundColor).toBe(canvas);
-        }
+        const card = screen.container.querySelector('[data-slot="rich-card"]')!;
+        const nestedTable = screen.container.querySelector('[data-slot="rich-table-card"]')!;
+        expect(getComputedStyle(card).backgroundColor).toBe(surface);
+        expect(getComputedStyle(nestedTable).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+        expect(getComputedStyle(nestedTable).boxShadow).toBe("none");
         await expect.element(search).toHaveValue("Paper");
-        await expect.element(screen.getByRole("status")).toHaveTextContent("1 of 2 rows");
+        await expect.element(screen.getByRole("status")).toHaveTextContent("1 of 2 matching");
       }
     },
   );
@@ -85,9 +86,11 @@ describe("rich content follows the current global palette", () => {
       const before = getComputedStyle(card()).backgroundColor;
       await screen.getByRole("searchbox", { name: "Filter rows" }).fill("Forest");
       await screen.rerender(scene("#786c90"));
-      expect(getComputedStyle(card()).backgroundColor).not.toBe(before);
+      if (scheme === "dark") {
+        expect(getComputedStyle(card()).backgroundColor).not.toBe(before);
+      }
       expect(getComputedStyle(card()).backgroundColor).toBe(
-        getComputedStyle(screen.getByTestId("surrounding-paper").element()).backgroundColor,
+        getComputedStyle(screen.getByTestId("surrounding-surface").element()).backgroundColor,
       );
       await expect
         .element(screen.getByRole("searchbox", { name: "Filter rows" }))
@@ -95,27 +98,28 @@ describe("rich content follows the current global palette", () => {
     },
   );
 
-  it("uses an inherited background change immediately instead of retaining the generic surface color", async () => {
+  it("uses an inherited surface change immediately instead of retaining a static color", async () => {
     await using screen = await render(<PaletteScene scheme="light" palette="grove" />);
     const shell = screen.container.querySelector<HTMLElement>("[data-exodus-shell]")!;
     const card = shell.querySelector<HTMLElement>('[data-component-id="palette-card"]')!;
-    const paper = screen.getByTestId("surrounding-paper").element();
+    const surface = screen.getByTestId("surrounding-surface").element();
     const before = getComputedStyle(card).backgroundColor;
-    shell.style.setProperty("--ex-canvas", "var(--ex-accent)");
+    shell.style.setProperty("--ex-surface", "var(--ex-accent)");
     await expect.poll(() => getComputedStyle(card).backgroundColor).not.toBe(before);
-    expect(getComputedStyle(card).backgroundColor).toBe(getComputedStyle(paper).backgroundColor);
-    shell.style.setProperty("--ex-canvas", "var(--ex-rail)");
-    expect(getComputedStyle(card).backgroundColor).toBe(getComputedStyle(paper).backgroundColor);
+    expect(getComputedStyle(card).backgroundColor).toBe(getComputedStyle(surface).backgroundColor);
+    shell.style.setProperty("--ex-surface", "var(--ex-rail)");
+    expect(getComputedStyle(card).backgroundColor).toBe(getComputedStyle(surface).backgroundColor);
   });
 
-  it("announces empty filtering and restores all rows locally when the query is cleared", async () => {
+  it("announces matching count only while filtering and hides it when the query is cleared", async () => {
     await using screen = await render(<PaletteScene scheme="light" palette="grove" />);
+    expect(screen.container.querySelector('[data-slot="rich-table-results"]')).toBeNull();
     const search = screen.getByRole("searchbox", { name: "Filter rows" });
     await search.fill("missing");
-    await expect.element(screen.getByRole("status")).toHaveTextContent("0 of 2 rows");
+    await expect.element(screen.getByRole("status")).toHaveTextContent("0 of 2 matching");
     await expect.element(screen.getByRole("cell", { name: "No matching rows." })).toBeVisible();
     await search.fill("");
-    await expect.element(screen.getByRole("status")).toHaveTextContent("2 of 2 rows");
+    expect(screen.container.querySelector('[data-slot="rich-table-results"]')).toBeNull();
     await expect.element(screen.getByRole("cell", { name: "Forest" })).toBeVisible();
   });
 

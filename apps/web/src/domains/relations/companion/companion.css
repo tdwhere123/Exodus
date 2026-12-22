@@ -1,4 +1,13 @@
-/* Companion card body inside the shared frosted floating frame. */
+[data-companion-standalone="true"] {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  min-inline-size: 0;
+  block-size: 100%;
+  overflow: auto;
+  padding: 16px;
+  overscroll-behavior: contain;
+}
+
 [data-slot="companion-card"] {
   display: flex;
   flex-direction: column;

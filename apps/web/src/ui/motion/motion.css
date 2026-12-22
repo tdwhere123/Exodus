@@ -225,6 +225,15 @@
   object-position: center bottom;
 }
 
+[data-slot="portrait-stage-video"] {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
 [data-slot="portrait-stage-paint"] {
   position: relative;
   display: block;
@@ -471,5 +480,124 @@
   [data-slot="portrait-stage-image"][data-blink-strip] {
     object-fit: cover;
     image-rendering: auto;
+  }
+}
+
+/* Unified portrait state-machine poses: subtle GPU breathing, gaze, and live-activity cues. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-exodus-shell]:not([data-ex-reduced-motion="true"]) [data-slot="portrait-stage"] {
+    [data-slot="portrait-stage-paint"],
+    > [data-slot="portrait-stage-image"] {
+      transform-origin: 50% 82%;
+      transition: transform var(--ex-duration-panel) var(--ex-ease-smooth);
+    }
+
+    &:is(
+        [data-portrait-surface="island"],
+        [data-portrait-surface="welcome"]
+      )[data-portrait-activity="idle"]
+      :is([data-slot="portrait-stage-paint"], > [data-slot="portrait-stage-image"]) {
+      animation: ex-portrait-breathe 6.2s ease-in-out infinite;
+    }
+
+    &[data-portrait-activity="thinking"]
+      :is([data-slot="portrait-stage-paint"], > [data-slot="portrait-stage-image"]) {
+      animation: ex-portrait-think 3.6s ease-in-out infinite;
+    }
+
+    &:is([data-portrait-activity="reading"], [data-portrait-activity="working"])
+      :is([data-slot="portrait-stage-paint"], > [data-slot="portrait-stage-image"]) {
+      transform: rotate(2.6deg) translate3d(0, 1px, 0);
+    }
+
+    &:is([data-portrait-activity="replying"], [data-portrait-activity="speaking"])
+      :is([data-slot="portrait-stage-paint"], > [data-slot="portrait-stage-image"]) {
+      animation: ex-portrait-reply 2.4s ease-in-out infinite;
+    }
+
+    &[data-portrait-activity="waiting"]
+      :is([data-slot="portrait-stage-paint"], > [data-slot="portrait-stage-image"]) {
+      transform: rotate(1.4deg) translate3d(-0.5px, 0, 0);
+    }
+
+    &[data-portrait-gaze="left"]
+      :is([data-slot="portrait-stage-paint"], > [data-slot="portrait-stage-image"]) {
+      transform: translate3d(-1.5px, 0, 0) rotate(-1.5deg);
+    }
+
+    &[data-portrait-gaze="right"]
+      :is([data-slot="portrait-stage-paint"], > [data-slot="portrait-stage-image"]) {
+      transform: translate3d(1.5px, 0, 0) rotate(1.5deg);
+    }
+
+    &[data-portrait-gaze="up"]
+      :is([data-slot="portrait-stage-paint"], > [data-slot="portrait-stage-image"]) {
+      transform: translate3d(0, -1.5px, 0) rotate(-1deg);
+    }
+
+    &[data-portrait-gaze="down"]
+      :is([data-slot="portrait-stage-paint"], > [data-slot="portrait-stage-image"]) {
+      transform: translate3d(0, 1.5px, 0) rotate(1.4deg);
+    }
+
+    &:is([data-portrait-reaction="ack"], [data-portrait-reaction="done"])
+      :is([data-slot="portrait-stage-paint"], > [data-slot="portrait-stage-image"]) {
+      animation: ex-portrait-ack 420ms var(--ex-ease-smooth) 1;
+    }
+
+    &:is([data-portrait-reaction="warm"], [data-portrait-reaction="curious"])
+      :is([data-slot="portrait-stage-paint"], > [data-slot="portrait-stage-image"]) {
+      animation: ex-portrait-curious 520ms var(--ex-ease-smooth) 1;
+    }
+  }
+}
+
+@keyframes ex-portrait-breathe {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -1.2px, 0) rotate(-0.6deg);
+  }
+}
+
+@keyframes ex-portrait-think {
+  0%,
+  100% {
+    transform: rotate(-2.8deg) translate3d(0, -0.5px, 0);
+  }
+  50% {
+    transform: rotate(-4.2deg) translate3d(0.5px, -1.6px, 0);
+  }
+}
+
+@keyframes ex-portrait-reply {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -1.4px, 0) scale(1.018);
+  }
+}
+
+@keyframes ex-portrait-ack {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  42% {
+    transform: translate3d(0, 2px, 0) rotate(2.4deg);
+  }
+}
+
+@keyframes ex-portrait-curious {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  45% {
+    transform: rotate(-4.5deg) translate3d(0, -1px, 0);
   }
 }

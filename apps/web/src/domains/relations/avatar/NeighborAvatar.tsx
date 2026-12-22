@@ -3,7 +3,15 @@ import type { ReactNode } from "react";
 import { getNeighborAvatarById, type NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
 import { poses, type PortraitPose } from "~/assets/avatars/portraitPoses";
 import { cn } from "~/ui/cn";
-import { PortraitStage, type PortraitOpticalCenter } from "~/ui/motion/PortraitStage";
+import {
+  PortraitStage,
+  type PortraitActivity,
+  type PortraitGaze,
+  type PortraitMediaPack,
+  type PortraitOpticalCenter,
+  type PortraitReaction,
+  type PortraitSurface,
+} from "~/ui/motion/PortraitStage";
 import "./avatar.css";
 
 export type NeighborPortraitVariant = "headshot" | "half-body";
@@ -24,6 +32,11 @@ export interface NeighborAvatarProps {
   readonly decorative?: boolean;
   readonly gesture?: boolean | "interactive";
   readonly pose?: PortraitPose;
+  readonly activity?: PortraitActivity | undefined;
+  readonly gaze?: PortraitGaze | undefined;
+  readonly reaction?: PortraitReaction | undefined;
+  readonly surface?: PortraitSurface | undefined;
+  readonly mediaPack?: PortraitMediaPack | null | undefined;
   readonly badge?: ReactNode;
   readonly className?: string;
 }
@@ -75,6 +88,11 @@ export function NeighborAvatar({
   decorative = true,
   gesture,
   pose,
+  activity,
+  gaze,
+  reaction,
+  surface,
+  mediaPack,
   badge,
   className,
 }: NeighborAvatarProps) {
@@ -108,6 +126,11 @@ export function NeighborAvatar({
           fallbackLabel={name}
           shape={shape}
           gesture={gesture ?? variant === "half-body"}
+          activity={activity}
+          gaze={gaze}
+          reaction={reaction}
+          surface={surface}
+          mediaPack={mediaPack}
         />
       </span>
       {badge ? <span data-slot="neighbor-avatar-badge">{badge}</span> : null}

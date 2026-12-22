@@ -60,11 +60,13 @@ export function HeaderProjectMenuItems({
   actionPending,
   onSelectProject,
   onReturnToProjectless,
+  onAddProjectFolder,
 }: {
   readonly projection: ConversationHeaderProjection;
   readonly actionPending: boolean;
   readonly onSelectProject: (option: HeaderProjectOption) => void;
   readonly onReturnToProjectless: () => void;
+  readonly onAddProjectFolder?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const hasProject = projection.currentProject !== null;
@@ -135,6 +137,17 @@ export function HeaderProjectMenuItems({
           ))
         )}
       </MenuGroup>
+      {onAddProjectFolder ? (
+        <>
+          <MenuSeparator />
+          <MenuItem disabled={disabled} onClick={onAddProjectFolder}>
+            <Plus size={14} aria-hidden="true" />
+            <MenuItemLabel>
+              <T>Add project folder…</T>
+            </MenuItemLabel>
+          </MenuItem>
+        </>
+      ) : null}
       {hasProject ? (
         <>
           <MenuSeparator />

@@ -418,9 +418,10 @@
 }
 
 [data-inbox-pending-review-card] {
-  background: var(--ex-well-bg);
-  border-radius: var(--ex-radius-row);
-  padding: 3px 8px 6px;
+  padding: 6px 10px 11px;
+  border-radius: var(--ex-radius-floating);
+  background: light-dark(var(--ex-reading-paper), var(--ex-surface));
+  box-shadow: 0 2px 6px -2px color-mix(in srgb, var(--ex-shadow-ink) 13%, transparent);
   min-width: 0;
   overflow-wrap: anywhere;
 
@@ -442,6 +443,14 @@
     font-size: var(--ex-text-ui);
     font-weight: var(--ex-weight-regular);
   }
+  [data-inbox-text-action] {
+    white-space: nowrap;
+  }
+  [data-inbox-pending-source] span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 @media (forced-colors: active) {
@@ -459,20 +468,6 @@
   flex: none;
   background: var(--ex-error);
   border-radius: 50%;
-}
-[data-inbox-pending-review-card] {
-  padding: 6px 10px 11px;
-  border-radius: var(--ex-radius-floating);
-  background: light-dark(var(--ex-reading-paper), var(--ex-surface));
-  box-shadow: 0 2px 6px -2px color-mix(in srgb, var(--ex-shadow-ink) 13%, transparent);
-  [data-inbox-text-action] {
-    white-space: nowrap;
-  }
-  [data-inbox-pending-source] span:last-child {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
 }
 [data-inbox-pending-detail] [data-inbox-context] {
   background: var(--ex-selected-fill);

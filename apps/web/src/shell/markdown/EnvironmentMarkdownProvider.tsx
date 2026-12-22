@@ -45,7 +45,7 @@ import { primaryServerKeybindingsAtom } from "~/environments/server";
 import { useClientSettings } from "~/environments/settings/clientSettings";
 import { environmentSnapshotAtom } from "~/environments/shell";
 import { sourceControlIcon } from "~/ui/brand/sourceControlPresentation";
-import { resolveDiffThemeName } from "~/ui/code/diffRendering";
+import { resolveDiffThemeName } from "~/ui/code/diffThemeNames";
 import { Spinner } from "~/ui/layout/spinner";
 import { toastManager } from "~/ui/layout/toast";
 import { TooltipProvider } from "~/ui/overlays/tooltip";

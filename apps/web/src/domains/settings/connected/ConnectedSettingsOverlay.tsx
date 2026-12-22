@@ -1,17 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironments } from "~/environments/environments";
 import { primaryEnvironmentIdAtom } from "~/environments/primaryEnvironment";
-import { EMPTY_SERVER_PROVIDERS } from "~/environments/server";
 import { SettingsFocusBoundary } from "../focus/SettingsFocusBoundary";
 import { SettingsLayout } from "../SettingsSurface";
-import { ConnectedBotSkillsSection } from "./ConnectedBotSkillsSection";
 import {
   useSettingsHost,
   type ConnectedSettingsOverlayProps,
   type HostProps,
 } from "./controllers/useSettingsHost";
 export type { LocalGoogleAuthController } from "./controllers/useSettingsPreferences";
-import { AddProjectFolderDialog } from "../fields/WorkbenchFolderDialog";
+import { AddProjectFolderDialog } from "~/host/overlays/AddProjectFolderDialog";
 import {
   LocalGoogleSignInDialog,
   PairNewClientDialog,
@@ -31,22 +29,15 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
 function EnvironmentSettings(props: HostProps) {
   const host = useSettingsHost(props);
   const {
-    gt,
     avatarInputRef,
     envId,
     navigation,
-    domainProjection,
-    canReadOrch,
-    serverProviders,
     loadedServerSettings,
-    dispatchCommand,
     autosaveStatus,
     autosaveError,
-    canWriteSettings,
     canManageProviders,
     prefs,
     profile,
-    serverCfg,
     canOperate,
     canPairClient,
     actions,
@@ -67,30 +58,6 @@ function EnvironmentSettings(props: HostProps) {
         renderSection={(section, onOpen) => (
           <ConnectedSection host={host} section={section} onOpen={onOpen} />
         )}
-        extensionLibrary={
-          props.onManageSkills
-            ? {
-                title: gt("Skills"),
-                content: (
-                  <ConnectedBotSkillsSection
-                    state={
-                      serverCfg && domainProjection.status === "ready"
-                        ? domainProjection.state
-                        : null
-                    }
-                    providers={serverCfg ? serverProviders : EMPTY_SERVER_PROVIDERS}
-                    onManage={props.onManageSkills}
-                    supported={serverCfg?.managedSkillsSupported}
-                    writer={
-                      envId && canWriteSettings && canOperate && canReadOrch
-                        ? { environmentId: envId, dispatchCommand }
-                        : undefined
-                    }
-                  />
-                ),
-              }
-            : undefined
-        }
         rowNavigation={props.rowNavigation}
         onSelectSection={props.onSelectSection}
         onSelectNavSection={props.onSelectNavSection}

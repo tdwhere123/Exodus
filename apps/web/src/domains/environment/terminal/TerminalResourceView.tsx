@@ -46,7 +46,7 @@ import {
   terminalThreadActivity,
 } from "./terminalTakeover";
 import type { TerminalSurface, TerminalTheme } from "./terminalSurface";
-import { ArrowClockwise, TerminalWindow, WarningCircle } from "~/ui/icons";
+import { ArrowClockwise, DotsThree, TerminalWindow, WarningCircle } from "~/ui/icons";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/ui/layout/empty";
 import { Spinner } from "~/ui/layout/spinner";
 import { Menu, MenuItem, MenuPopup, MenuSeparator } from "~/ui/overlays/menu";
@@ -282,6 +282,21 @@ export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProp
         </AlertDialog>
       ) : null}
       <div data-slot="terminal-stage">
+        {props.status !== "unavailable" && (
+          <button
+            type="button"
+            data-slot="terminal-actions-trigger"
+            aria-label={gt("Terminal actions")}
+            aria-haspopup="menu"
+            aria-expanded={Boolean(menu)}
+            onClick={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              openMenu(rect.left, rect.bottom + 4);
+            }}
+          >
+            <DotsThree size={16} weight="bold" aria-hidden="true" />
+          </button>
+        )}
         {props.status === "unavailable" ? (
           <TerminalUnavailableNotice
             reason={props.unavailableReason ?? "disconnected"}
@@ -499,7 +514,7 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
   const clearTerminal = useAtomCommand(terminalEnvironment.clear, "terminal clear");
   const closeTerminal = useAtomCommand(terminalEnvironment.close, "terminal terminate");
 
-  const preliminary = resolveTerminalWorkspaceTarget({
+  const livePreliminary = resolveTerminalWorkspaceTarget({
     environmentId,
     resource: props.resource,
     knownSessions,
@@ -509,6 +524,11 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
     quietThreadShells,
     projects,
   });
+  const [frozenPreliminary, setFrozenPreliminary] = useState(livePreliminary);
+  if (props.visible && frozenPreliminary !== livePreliminary) {
+    setFrozenPreliminary(livePreliminary);
+  }
+  const preliminary = props.visible ? livePreliminary : frozenPreliminary;
   const shellDirectory = useHostUserShellDirectory(
     preliminary.kind === "user-shell" ? environmentId : null,
   );

@@ -112,21 +112,68 @@ function collectOpenResourcesFromLayout(
   return openResources;
 }
 
-export function ConnectedExodusCommandPalette({
-  open,
-  onOpenChange,
+function automationEntries(
+  domain: ReturnType<typeof useExodusDomainProjection>,
+  observation: ReturnType<typeof useExodusObservationProjection>,
+  translate: MessageResolver,
+) {
+  const automations: CommandPaletteAutomationInput[] = [
+    ...selectObservationRules(observation.state).map((rule): CommandPaletteAutomationInput => {
+      const botName = rule.responsibleBotId
+        ? (domain.state.bots[rule.responsibleBotId]?.name ?? rule.responsibleBotId)
+        : null;
+      const statusLabel =
+        rule.status === "paused"
+          ? translate(msg("Paused"))
+          : rule.status === "awaiting_approval"
+            ? translate(msg("Awaiting approval"))
+            : rule.status === "revoked" || rule.status === "unbound"
+              ? translate(msg("Inactive"))
+              : translate(msg("Active"));
+      return {
+        id: rule.ruleId,
+        kind: "rule",
+        title: rule.action.subject,
+        subtitle: botName
+          ? translate(msg("Bot: {name}", { name: botName }))
+          : translate(msg("Deterministic rule")),
+        statusLabel,
+        statusTone: rule.status === "awaiting_approval" ? "warning" : "secondary",
+        ruleId: rule.ruleId,
+        responsibleBotId: rule.responsibleBotId,
+        keywords: botName ? [botName] : [],
+      };
+    }),
+    ...selectObservationSubscriptions(observation.state).map(
+      (subscription): CommandPaletteAutomationInput => {
+        const statusLabel =
+          subscription.status === "paused"
+            ? translate(msg("Paused"))
+            : subscription.status === "revoked"
+              ? translate(msg("Revoked"))
+              : translate(msg("Active"));
+        return {
+          id: subscription.subscriptionId,
+          kind: "subscription",
+          title: `${subscription.sourceKind}: ${subscription.targetKey}`,
+          subtitle: translate(msg("Subscription · {status}", { status: statusLabel })),
+          statusLabel,
+          statusTone: "secondary",
+          subscriptionId: subscription.subscriptionId,
+          keywords: [subscription.sourceKind, subscription.targetKey],
+        };
+      },
+    ),
+  ];
+  return automations;
+}
+
+function usePaletteData({
   environmentId: environmentIdProp,
   spaceStore = defaultSpaceStore,
   interactionStore = defaultInteractionTargetStore,
-  currentTheme,
   optionalViews: optionalViewsProp,
-  extraCommands,
-  shortcutEnabled = true,
-  onBeforeNavigate,
-  className,
-  ...handlers
 }: ConnectedExodusCommandPaletteProps) {
-  const gt = useGT();
   const translate = useMessages();
   const snapshot = useSyncExternalStore(
     spaceStore.subscribe,
@@ -198,55 +245,6 @@ export function ConnectedExodusCommandPalette({
     projectTitles,
   );
 
-  const automations: CommandPaletteAutomationInput[] = [
-    ...selectObservationRules(observation.state).map((rule): CommandPaletteAutomationInput => {
-      const botName = rule.responsibleBotId
-        ? (domain.state.bots[rule.responsibleBotId]?.name ?? rule.responsibleBotId)
-        : null;
-      const statusLabel =
-        rule.status === "paused"
-          ? translate(msg("Paused"))
-          : rule.status === "awaiting_approval"
-            ? translate(msg("Awaiting approval"))
-            : rule.status === "revoked" || rule.status === "unbound"
-              ? translate(msg("Inactive"))
-              : translate(msg("Active"));
-      return {
-        id: rule.ruleId,
-        kind: "rule",
-        title: rule.action.subject,
-        subtitle: botName
-          ? translate(msg("Bot: {name}", { name: botName }))
-          : translate(msg("Deterministic rule")),
-        statusLabel,
-        statusTone: rule.status === "awaiting_approval" ? "warning" : "secondary",
-        ruleId: rule.ruleId,
-        responsibleBotId: rule.responsibleBotId,
-        keywords: botName ? [botName] : [],
-      };
-    }),
-    ...selectObservationSubscriptions(observation.state).map(
-      (subscription): CommandPaletteAutomationInput => {
-        const statusLabel =
-          subscription.status === "paused"
-            ? translate(msg("Paused"))
-            : subscription.status === "revoked"
-              ? translate(msg("Revoked"))
-              : translate(msg("Active"));
-        return {
-          id: subscription.subscriptionId,
-          kind: "subscription",
-          title: `${subscription.sourceKind}: ${subscription.targetKey}`,
-          subtitle: translate(msg("Subscription · {status}", { status: statusLabel })),
-          statusLabel,
-          statusTone: "secondary",
-          subscriptionId: subscription.subscriptionId,
-          keywords: [subscription.sourceKind, subscription.targetKey],
-        };
-      },
-    ),
-  ];
-
   const targetId = snapshot.viewConversationId ?? activeConversationId;
   const projectId = resolveWorkspaceProjectId(
     domain.state,
@@ -262,7 +260,41 @@ export function ConnectedExodusCommandPalette({
       ...view,
       enabled: true,
     }));
+  return {
+    snapshot,
+    bots,
+    rooms,
+    spaces,
+    openResources,
+    optionalViews,
+    automations: automationEntries(domain, observation, translate),
+  };
+}
 
+export function ConnectedExodusCommandPalette({
+  open,
+  onOpenChange,
+  environmentId: environmentIdProp,
+  spaceStore = defaultSpaceStore,
+  interactionStore = defaultInteractionTargetStore,
+  currentTheme,
+  optionalViews: optionalViewsProp,
+  extraCommands,
+  shortcutEnabled = true,
+  onBeforeNavigate,
+  className,
+  canOpenExtensions,
+  ...handlers
+}: ConnectedExodusCommandPaletteProps) {
+  const gt = useGT();
+  const { snapshot, ...dataSource } = usePaletteData({
+    open,
+    onOpenChange,
+    environmentId: environmentIdProp,
+    spaceStore,
+    interactionStore,
+    optionalViews: optionalViewsProp,
+  });
   const activeSpaceName = snapshot.activeSpace.isDefault
     ? gt("Default")
     : snapshot.activeSpace.name;
@@ -278,12 +310,8 @@ export function ConnectedExodusCommandPalette({
       open={open}
       onOpenChange={onOpenChange}
       dataSource={{
-        bots,
-        rooms,
-        spaces,
-        openResources,
-        automations,
-        optionalViews,
+        ...dataSource,
+        canOpenExtensions,
         canCreateBot: handlers.onCreateBot !== undefined,
         canCreateRoom: handlers.onCreateRoom !== undefined,
         ...(currentTheme !== undefined ? { currentTheme } : {}),
@@ -341,6 +369,9 @@ export function ConnectedExodusCommandPalette({
         }
         handlers.onOpenSettings?.("automations");
       })}
+      onOpenCapabilities={
+        handlers.onOpenCapabilities ? nav(handlers.onOpenCapabilities) : undefined
+      }
       onOpenSettings={handlers.onOpenSettings}
       onSwitchTheme={handlers.onSwitchTheme}
       onExecuteCustomCommand={

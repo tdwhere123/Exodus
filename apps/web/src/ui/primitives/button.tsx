@@ -50,9 +50,9 @@ const buttonVariants = cva(
         "destructive-outline":
           "border-(--ex-error)/35 bg-(--ex-surface) text-(color:--ex-error) hover:bg-(--ex-error)/8 data-pressed:bg-(--ex-error)/12",
         ghost:
-          "border-transparent bg-transparent text-(color:--ex-text) hover:bg-(--ex-hover-fill) data-pressed:bg-(--ex-hover-fill)",
+          "border-transparent bg-transparent text-(color:--ex-text) hover:bg-(--ex-hover-fill) data-pressed:bg-(--ex-hover-fill) aria-[pressed=true]:bg-(--ex-selected-fill) aria-[pressed=true]:text-(color:--ex-text)",
         "ghost-muted":
-          "border-transparent bg-transparent text-(color:--ex-text-muted) hover:bg-(--ex-hover-fill) hover:text-(color:--ex-text) data-pressed:bg-(--ex-hover-fill)",
+          "border-transparent bg-transparent text-(color:--ex-text-muted) hover:bg-(--ex-hover-fill) hover:text-(color:--ex-text) data-pressed:bg-(--ex-hover-fill) aria-[pressed=true]:bg-(--ex-selected-fill) aria-[pressed=true]:text-(color:--ex-text)",
         "text-muted":
           "border-transparent bg-transparent text-(color:--ex-text-muted) hover:text-(color:--ex-text) data-pressed:bg-(--ex-hover-fill)",
         "ghost-destructive":

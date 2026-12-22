@@ -6,7 +6,7 @@
   color: var(--ex-text);
 }
 [data-slot="dialog-popup"][data-relation="relation-dialog"][data-wide="true"] {
-  width: min(392px, calc(100vw - 32px));
+  width: min(560px, calc(100vw - 32px));
   max-height: min(84dvh, 660px);
   padding: 0;
   background: var(--ex-canvas);
@@ -143,8 +143,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
-  min-height: 0;
-  height: min(364px, 69dvh);
+  min-height: min(364px, 50dvh);
+  max-height: 74dvh;
   & [data-slot="form-section"] + [data-slot="form-section"] {
     margin-block-start: 4px;
   }
@@ -213,9 +213,8 @@
 [data-relation="relation-actions"] {
   display: flex;
   justify-content: flex-end;
-  gap: 6px;
-  padding: 10px 20px 14px;
-  border-top: 1px solid var(--ex-border);
+  gap: 8px;
+  padding: 16px 24px;
 }
 [data-relation="portrait-picker"] legend,
 [data-relation="room-members"] legend {

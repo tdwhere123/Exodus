@@ -78,11 +78,11 @@ export function RichComponentFallbackCard({
       data-compact={compact ? "" : undefined}
       role="status"
       aria-label={title}
-      aria-describedby={compact ? detailId : undefined}
+      aria-describedby={detailId}
     >
       <div data-slot="rich-fallback-main">
         <IconComponent
-          size={compact ? 13 : 15}
+          size={compact ? 13 : 14}
           weight="regular"
           aria-hidden="true"
           data-slot="rich-fallback-icon"
@@ -97,7 +97,9 @@ export function RichComponentFallbackCard({
         ) : (
           <div data-slot="rich-fallback-copy">
             <p data-slot="rich-fallback-title">{title}</p>
-            <p data-slot="rich-fallback-detail">{describeFallbackDetail(reason, gt)}</p>
+            <p id={detailId} data-slot="rich-fallback-detail">
+              {describeFallbackDetail(reason, gt)}
+            </p>
           </div>
         )}
       </div>

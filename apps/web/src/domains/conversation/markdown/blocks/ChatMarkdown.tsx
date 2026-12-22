@@ -53,7 +53,7 @@ import {
   resolveMarkdownOptions,
   withoutMath,
 } from "../pipeline/markdownRenderer";
-import { splitMarkdownBlocks } from "../pipeline/markdownStreamBlocks";
+import { splitMarkdownBlocks, stabilizeStreamingMarkdown } from "../pipeline/markdownStreamBlocks";
 import { DefaultMarkdownImageDialog, MarkdownMediaElement } from "./ChatMarkdownMedia";
 import {
   MarkdownCodeBlock,
@@ -664,6 +664,7 @@ function ChatMarkdown({
   renderInsights = false,
   ...props
 }: ChatMarkdownProps) {
+  const renderedText = props.isStreaming && !inline ? stabilizeStreamingMarkdown(text) : text;
   // Keep timeline block identity when a reply settles. Task edit offsets and
   // document-wide syntax still need the whole message.
   const streamingBlocks =
@@ -671,7 +672,7 @@ function ChatMarkdown({
     !inline &&
     extensions === NO_EXTENSIONS &&
     !props.onTaskListChange
-      ? (splitMarkdownBlocks(text) ?? [text])
+      ? (splitMarkdownBlocks(renderedText) ?? [renderedText])
       : null;
   const {
     componentState,
@@ -681,7 +682,7 @@ function ChatMarkdown({
     markdownRef,
     localMediaPreview,
     closeLocalMediaPreview,
-  } = useChatMarkdownState({ text, inline, ...props }, streamingBlocks);
+  } = useChatMarkdownState({ text: renderedText, inline, ...props }, streamingBlocks);
   const Root = inline ? "span" : "div";
   const bindMarkdownRef = (node: HTMLElement | null) => {
     markdownRef.current = node;
@@ -691,9 +692,9 @@ function ChatMarkdown({
     math: componentState.mathEnabled,
     breaks: lineBreaks,
     escapeHtml: !parseRawHtml,
-    insights: renderInsights && text.includes("★ Insight"),
+    insights: renderInsights && renderedText.includes("★ Insight"),
   });
-  const blocks = streamingBlocks ?? [text];
+  const blocks = streamingBlocks ?? [renderedText];
   const renderBlocks = (options: MarkdownHastOptions, cacheable: boolean) =>
     blocks.map((source, index) => (
       <MarkdownSource

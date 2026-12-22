@@ -45,21 +45,11 @@ function packageSummary(entry: DocumentExtensionState) {
   const installed = entry.releases.find((release) => release.digest === entry.installedDigest);
   const current =
     installed ?? entry.releases.find((release) => !release.withdrawn) ?? entry.releases[0];
-  return { installed, current };
+  const bundledMarkdown = entry.id === "exodus.markdown" && current?.source === "bundled";
+  return { installed, current, bundledMarkdown };
 }
 
-function ExtensionRow({
-  environmentId,
-  installedOnly,
-  standalone,
-  onMonitoring,
-  spaceStore,
-  entry,
-  catalog,
-  bots,
-  pending,
-  request,
-}: Actions & {
+type PackageProps = Actions & {
   readonly entry: DocumentExtensionState;
   readonly catalog: readonly DocumentExtensionState[];
   readonly installedOnly: boolean;
@@ -68,26 +58,15 @@ function ExtensionRow({
   readonly spaceStore: SpaceStore;
   readonly bots: Bots;
   readonly environmentId: EnvironmentId;
-}) {
-  const gt = useGT();
-  const target = { id: entry.id, expectedRevision: entry.revision };
-  const { installed: selected, current } = packageSummary(entry);
-  const title = current?.title ?? entry.id;
-  const Icon = current?.navigation
-    ? SidebarSimple
-    : current?.summary
-      ? Lightning
-      : current?.view === "lines"
-        ? ListBullets
-        : current?.preview
-          ? FileText
-          : PuzzlePiece;
-  const features = [
-    current?.navigation && gt("Space view"),
-    current?.preview && (current.view === "lines" ? gt("List preview") : gt("Manual input")),
-    current?.summary && gt("Event titles"),
-  ].filter(Boolean);
+};
+type PackageDetails = PackageProps & ReturnType<typeof packageSummary>;
 
+function PackagePlacement({
+  entry,
+  environmentId,
+  spaceStore,
+  installed: selected,
+}: PackageDetails) {
   const ref = {
     environmentId,
     extensionId: entry.id,
@@ -107,10 +86,8 @@ function ExtensionRow({
       !sameExtensionSection(item, ref),
   );
   const [full, setFull] = useState(false);
-  const [chosen, setChosen] = useState<NonNullable<Bots>[number]["botId"] | null>(null);
-  const recipient = bots?.find((bot) => bot.botId === chosen);
-  const body = (
-    <div data-extension-package-body="">
+  return (
+    <>
       {(added || (entry.enabled && selected?.navigation && !selected.withdrawn)) && (
         <div data-extension-placement="">
           <span>
@@ -144,6 +121,26 @@ function ExtensionRow({
           </Button>
         </div>
       ))}
+    </>
+  );
+}
+
+function PackageAudience({
+  entry,
+  standalone,
+  bots,
+  pending,
+  request,
+  installed: selected,
+  current,
+}: PackageDetails) {
+  const gt = useGT();
+  const target = { id: entry.id, expectedRevision: entry.revision };
+  const title = current?.title ?? entry.id;
+  const [chosen, setChosen] = useState<NonNullable<Bots>[number]["botId"] | null>(null);
+  const recipient = bots?.find((bot) => bot.botId === chosen);
+  return (
+    <>
       {selected ? (
         <>
           <ExtensionAudience
@@ -195,6 +192,26 @@ function ExtensionRow({
           </Button>
         </div>
       )}
+    </>
+  );
+}
+
+function PackageBody(props: PackageDetails) {
+  const {
+    entry,
+    catalog,
+    installedOnly,
+    onMonitoring,
+    request,
+    pending,
+    installed: selected,
+    current,
+  } = props;
+  const target = { id: entry.id, expectedRevision: entry.revision };
+  return (
+    <div data-extension-package-body="">
+      <PackagePlacement {...props} />
+      <PackageAudience {...props} />
       {current?.summary && onMonitoring && (
         <div>
           <Button size="sm" variant="secondary" onClick={onMonitoring}>
@@ -266,6 +283,30 @@ function ExtensionRow({
       )}
     </div>
   );
+}
+
+function ExtensionRow(props: PackageProps) {
+  const { entry, standalone } = props;
+  const gt = useGT();
+  const summary = packageSummary(entry);
+  const { installed: selected, current, bundledMarkdown } = summary;
+  const title = current?.title ?? entry.id;
+  const Icon = current?.navigation
+    ? SidebarSimple
+    : current?.summary
+      ? Lightning
+      : current?.view === "lines"
+        ? ListBullets
+        : current?.preview
+          ? FileText
+          : PuzzlePiece;
+  const features = [
+    current?.navigation && gt("Space view"),
+    current?.preview && (current.view === "lines" ? gt("List preview") : gt("Manual input")),
+    current?.summary && gt("Event titles"),
+  ].filter(Boolean);
+
+  const body = <PackageBody {...props} {...summary} />;
   return (
     <article className="min-w-0" aria-label={title}>
       {standalone ? (
@@ -294,7 +335,7 @@ function ExtensionRow({
                     : gt("Disabled")}
             </span>
           </header>
-          {entry.id === "exodus.markdown" && current?.source === "bundled" && (
+          {bundledMarkdown && (
             <p>
               <T>
                 Select a Markdown passage in the editor to extract plain text. Try a sample below,
@@ -354,29 +395,11 @@ interface DocumentExtensionsProps {
   readonly matchesInstalled?: (terms: readonly string[]) => boolean;
   readonly matchesCatalog?: (terms: readonly string[]) => boolean;
   readonly capability?: "all" | "view" | "automation";
+  readonly piPlugins?: "visible" | "filtered" | "none" | "pending";
 }
 
-function HostPackages({
-  environmentId,
-  matchesInstalled,
-  assignedTo,
-  importOnly,
-  selectedId,
-  onMonitoring,
-  spaceStore = defaultSpaceStore,
-  onSelect,
-  onBrowse,
-  matchesCatalog,
-  capability,
-}: DocumentExtensionsProps) {
+function useHostCatalog(environmentId: EnvironmentId) {
   const gt = useGT();
-  const projection = useExodusDomainProjection(environmentId, ["bots"]);
-  const bots =
-    projection.status === "ready"
-      ? Object.values(projection.state.bots).filter(
-          (bot) => bot.lifecycle === "active" && !bot.deletionBarrierAt,
-        )
-      : null;
   const invalidate = useInvalidateDocumentCatalog(environmentId);
   const run = useAtomCommand(documentExtensionsCommand, { reportFailure: false });
   const [catalog, setCatalog] = useState<readonly DocumentExtensionState[] | null>(null);
@@ -433,7 +456,140 @@ function HostPackages({
       busy.current = false;
     };
   }, [request]);
+  return { pending, error, request, catalog };
+}
 
+function PackageResults({
+  catalog,
+  pending,
+  request,
+  bots,
+  options,
+}: Actions & {
+  catalog: readonly DocumentExtensionState[];
+  bots: Bots;
+  options: DocumentExtensionsProps;
+}) {
+  const gt = useGT();
+  const { matchesInstalled, selectedId, capability, onSelect, piPlugins } = options;
+  const match = matchesInstalled ?? options.matchesCatalog;
+  const eligible = catalog.filter((entry) => {
+    const { installed, current, bundledMarkdown } = packageSummary(entry);
+    if (selectedId && entry.id !== selectedId) return false;
+    if (matchesInstalled && !installed) return false;
+    // The bundled selection example also demonstrates event titles in releases 1.2 and 1.3.
+    if (capability === "automation") return Boolean(current?.summary) && !bundledMarkdown;
+    return capability !== "view" || Boolean(current?.navigation);
+  });
+  const visible = eligible.filter((entry) => {
+    if (selectedId) return true;
+    if (options.assignedTo && !entry.botIds.includes(options.assignedTo)) return false;
+    if (!match) return true;
+    const releases = matchesInstalled
+      ? entry.releases.filter((release) => release.digest === entry.installedDigest)
+      : entry.releases;
+    return match([
+      entry.id,
+      ...releases.flatMap((release) => [
+        release.title,
+        release.version,
+        release.author ?? "",
+        release.provides.name,
+        release.origin ?? "",
+        release.source,
+        release.navigation ? gt("Space view") : "",
+        release.summary ? gt("Event titles") : "",
+        release.preview ? gt("Manual input") : "",
+        release.view === "lines" ? gt("List preview") : "",
+      ]),
+    ]);
+  });
+  const plugins = matchesInstalled && (capability ?? "all") === "all";
+  if (!visible.length && plugins && (piPlugins === "visible" || piPlugins === "pending"))
+    return null;
+  const filtered = eligible.length > 0 || (plugins && piPlugins === "filtered");
+  return (
+    <>
+      {matchesInstalled && onSelect && !(plugins && piPlugins === "visible") && (
+        <h2 data-market-more="">
+          {capability === "automation"
+            ? gt("Automations")
+            : capability === "view"
+              ? gt("Views")
+              : gt("Plugins")}
+        </h2>
+      )}
+      {!visible.length && (
+        <p>
+          {filtered ? (
+            <T>No matching extensions.</T>
+          ) : capability === "automation" ? (
+            matchesInstalled ? (
+              <T>No automations installed yet.</T>
+            ) : (
+              <T>No automations available yet.</T>
+            )
+          ) : plugins ? (
+            <>
+              <T>No plugins installed yet.</T>
+              {options.onBrowse && (
+                <Button size="xs" variant="ghost-muted" onClick={options.onBrowse}>
+                  {gt("Browse plugins")}
+                </Button>
+              )}
+            </>
+          ) : (
+            <T>No document packages yet.</T>
+          )}
+        </p>
+      )}
+      <div data-extension-packages="" data-market-grid={onSelect ? "" : undefined}>
+        {visible.map((entry) => {
+          if (onSelect) {
+            return (
+              <PackageTile
+                key={entry.id}
+                entry={entry}
+                matchesInstalled={!!matchesInstalled}
+                onSelect={onSelect}
+                request={request}
+                pending={pending}
+              />
+            );
+          }
+          return (
+            <ExtensionRow
+              spaceStore={options.spaceStore ?? defaultSpaceStore}
+              standalone={!!selectedId}
+              onMonitoring={options.onMonitoring}
+              environmentId={options.environmentId}
+              installedOnly={matchesInstalled !== undefined}
+              key={entry.id}
+              entry={entry}
+              catalog={catalog}
+              bots={bots}
+              pending={pending}
+              request={request}
+            />
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function HostPackages(options: DocumentExtensionsProps) {
+  const { environmentId, matchesInstalled, importOnly, selectedId, onBrowse, matchesCatalog } =
+    options;
+  const gt = useGT();
+  const projection = useExodusDomainProjection(environmentId, ["bots"]);
+  const bots =
+    projection.status === "ready"
+      ? Object.values(projection.state.bots).filter(
+          (bot) => bot.lifecycle === "active" && !bot.deletionBarrierAt,
+        )
+      : null;
+  const { pending, error, request, catalog } = useHostCatalog(environmentId);
   if (importOnly)
     return (
       <div data-extension-import="">
@@ -456,32 +612,6 @@ function HostPackages({
         )}
       </div>
     );
-  const match = matchesInstalled ?? matchesCatalog;
-  const visible = catalog?.filter((entry) => {
-    const { installed, current } = packageSummary(entry);
-    if (selectedId) return entry.id === selectedId;
-    if (assignedTo && !entry.botIds.includes(assignedTo)) return false;
-    if (matchesInstalled && !installed) return false;
-    if (capability === "view" && !current?.navigation) return false;
-    if (capability === "automation" && !current?.summary) return false;
-    if (!match) return true;
-    const releases = matchesInstalled && installed ? [installed] : entry.releases;
-    return match([
-      entry.id,
-      ...releases.flatMap((release) => [
-        release.title,
-        release.version,
-        release.author ?? "",
-        release.provides.name,
-        release.origin ?? "",
-        release.source,
-        release.navigation ? gt("Space view") : "",
-        release.summary ? gt("Event titles") : "",
-        release.preview ? gt("Manual input") : "",
-        release.view === "lines" ? gt("List preview") : "",
-      ]),
-    ]);
-  });
   return (
     <>
       {((!matchesInstalled && !selectedId) || pending || error) && (
@@ -524,47 +654,15 @@ function HostPackages({
           {error && <p role="alert">{error}</p>}
         </div>
       )}
-      {visible?.length === 0 && (
-        <p>
-          {match && catalog?.length ? (
-            <T>No matching extensions.</T>
-          ) : (
-            <T>No document packages yet.</T>
-          )}
-        </p>
+      {catalog && (
+        <PackageResults
+          catalog={catalog}
+          pending={pending}
+          request={request}
+          bots={bots}
+          options={options}
+        />
       )}
-      <div data-extension-packages="" data-market-grid={onSelect ? "" : undefined}>
-        {catalog &&
-          visible?.map((entry) => {
-            if (onSelect) {
-              return (
-                <PackageTile
-                  key={entry.id}
-                  entry={entry}
-                  matchesInstalled={!!matchesInstalled}
-                  onSelect={onSelect}
-                  request={request}
-                  pending={pending}
-                />
-              );
-            }
-            return (
-              <ExtensionRow
-                spaceStore={spaceStore}
-                standalone={!!selectedId}
-                onMonitoring={onMonitoring}
-                environmentId={environmentId}
-                installedOnly={matchesInstalled !== undefined}
-                key={entry.id}
-                entry={entry}
-                catalog={catalog}
-                bots={bots}
-                pending={pending}
-                request={request}
-              />
-            );
-          })}
-      </div>
       {!matchesInstalled && !matchesCatalog && !selectedId && (
         <div data-extension-create="">
           <RequestPackage environmentId={environmentId} bots={bots} />
@@ -587,22 +685,14 @@ export function DocumentExtensions(props: DocumentExtensionsProps) {
   const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   return (
     <section className="grid min-w-0 gap-3 text-xs wrap-anywhere">
-      {!matchesCatalog && !props.selectedId && !props.importOnly && (
+      {!matchesInstalled && !matchesCatalog && !props.selectedId && !props.importOnly && (
         <div className="grid gap-1">
-          {props.onSelect ? (
-            <h2 data-market-more="">
-              <T>Plugins</T>
-            </h2>
-          ) : (
-            <h3 className="font-medium">
-              <T>Document extensions</T> · {host?.label ?? environmentId}
-            </h3>
-          )}
-          {!matchesInstalled && (
-            <p className="text-(--ex-text-muted)">
-              <T>Choose an enabled extension when sharing selected text with an authorized Bot.</T>
-            </p>
-          )}
+          <h3 className="font-medium">
+            <T>Document extensions</T> · {host?.label ?? environmentId}
+          </h3>
+          <p className="text-(--ex-text-muted)">
+            <T>Choose an enabled extension when sharing selected text with an authorized Bot.</T>
+          </p>
         </div>
       )}
       {host?.connection.phase !== "connected" ? (
@@ -628,7 +718,7 @@ function PackageTile({
   onSelect: NonNullable<DocumentExtensionsProps["onSelect"]>;
 }) {
   const gt = useGT();
-  const { current, installed } = packageSummary(entry);
+  const { current, installed, bundledMarkdown } = packageSummary(entry);
   const drop = useInventoryDrop(
     entry.botIds,
     matchesInstalled && installed && !installed.withdrawn && entry.enabled && !pending
@@ -653,7 +743,7 @@ function PackageTile({
     ? gt("Withdrawn")
     : matchesInstalled && installed
       ? [installed.version, entry.enabled ? gt("Enabled") : gt("Disabled")].join(" · ")
-      : entry.id === "exodus.markdown" && current?.source === "bundled"
+      : bundledMarkdown
         ? gt("Extract readable text from Markdown selections.")
         : current?.navigation
           ? gt("Add a panel to your space")

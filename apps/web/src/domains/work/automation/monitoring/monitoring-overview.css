@@ -7,7 +7,7 @@
     min-width: 0;
   }
   & summary:hover {
-    color: var(--ex-moss);
+    color: var(--ex-accent);
   }
   & details[open] [data-slot="local-watch-disclosure-label"] svg {
     rotate: 180deg;
@@ -27,9 +27,12 @@
   }
 }
 [data-slot="monitoring-overview"] {
-  align-items: start;
+  align-items: stretch;
   gap: 16px;
   & > details {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
     background: linear-gradient(
       120deg,
       color-mix(in oklab, var(--ex-accent) 8%, var(--ex-surface)),

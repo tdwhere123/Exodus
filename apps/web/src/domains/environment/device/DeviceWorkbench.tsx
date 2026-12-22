@@ -1,5 +1,5 @@
 import { ArrowClockwise, CursorClick, Eye, Play, Stop, DotsThree } from "~/ui/icons";
-import { defaultSpaceStore } from "~/space/spaceStore";
+import { SpaceStoreContext } from "~/space/spaceStore";
 import { DeviceButton } from "./DeviceContainerView";
 import { DeviceDevelopment } from "./DeviceDevelopment";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
@@ -7,7 +7,7 @@ import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identit
 import type { DeviceResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type { DeviceControlEntry, DeviceId, DeviceServiceState } from "@exodus/contracts/workspace";
 import { T, useGT, useMessages } from "gt-react";
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import { ensureLocalApi } from "~/host/localApi";
@@ -74,12 +74,12 @@ function DeviceDetails({
       )}
       {(detail.error || operation.error) && <p role="alert">{operation.error ?? detail.error}</p>}
       {data && (
-        <dl className="space-y-1">
-          <dt>
+        <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1.5 text-(length:--ex-text-caption)">
+          <dt className="text-(color:--ex-text-muted)">
             <T>Foreground app</T>
           </dt>
-          <dd>{app?.name ?? app?.id ?? <T>Unavailable</T>}</dd>
-          <dt>
+          <dd className="min-w-0 wrap-anywhere">{app?.name ?? app?.id ?? <T>Unavailable</T>}</dd>
+          <dt className="text-(color:--ex-text-muted)">
             <T>Appearance</T>
           </dt>
           <dd>
@@ -176,6 +176,28 @@ function resolveDeviceSelection(
   };
 }
 
+function resolveDeviceSessionLabel(
+  domainState: ReturnType<typeof useExodusDomainProjection>["state"],
+  threadId: ThreadId,
+): string {
+  const fork = Object.values(domainState.forks ?? {}).find((entry) => entry.threadId === threadId);
+  if (fork?.title) return fork.title;
+  const binding = Object.values(domainState.bindings ?? {}).find(
+    (entry) => entry.threadId === threadId,
+  );
+  if (!binding) return threadId;
+  const botName = domainState.bots?.[binding.botId]?.name;
+  const conversation = binding.conversationId
+    ? domainState.conversations?.[binding.conversationId]
+    : undefined;
+  if (conversation?.kind === "room") {
+    const roomName = domainState.rooms?.[conversation.roomId]?.name;
+    if (roomName && botName) return `${roomName} · ${botName}`;
+    if (roomName) return roomName;
+  }
+  return botName ?? threadId;
+}
+
 function useDeviceControls({
   environmentId,
   resource,
@@ -236,6 +258,7 @@ function useDeviceControls({
   const canStream = usable && session && device?.booted !== false;
 
   return {
+    domainState: projection.state,
     host,
     device,
     deviceId,
@@ -340,17 +363,17 @@ function DeviceControlStatus({
   return (
     <>
       {!canOperate && (
-        <p role="status">
+        <p role="status" className="text-(length:--ex-text-caption) text-(color:--ex-text-muted)">
           <T>This connection lacks permission to operate devices.</T>
         </p>
       )}
       {ready && !complete && (
-        <p role="status">
+        <p role="status" className="text-(length:--ex-text-caption) text-(color:--ex-text-muted)">
           <T>Device discovery is incomplete. Refresh the inventory before operating this device.</T>
         </p>
       )}
       {booting && (
-        <p role="status">
+        <p role="status" className="text-(length:--ex-text-caption) text-(color:--ex-text-muted)">
           <T>Device is starting…</T>
         </p>
       )}
@@ -368,6 +391,7 @@ function DeviceControls({
   readonly state: DeviceServiceState;
 }) {
   const gt = useGT();
+  const spaceStore = useContext(SpaceStoreContext);
   const controlSnapshot = useDeviceControlSnapshot(environmentId);
   const access = useEnvironmentQuery(authEnvironment.accessChanges({ environmentId, input: null }));
   const selfSessionId = currentConnectionSessionId(
@@ -386,6 +410,7 @@ function DeviceControls({
   const [commandEntry, setCommandEntry] = useState<DeviceControlEntry | null>(null);
   const controls = useDeviceControls({ environmentId, resource, state });
   const {
+    domainState,
     host,
     device,
     deviceId,
@@ -465,15 +490,15 @@ function DeviceControls({
   const choices = state.devices.map((d) => ({ device: d, key: JSON.stringify([d.hostId, d.id]) }));
   return (
     <>
-      <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-1 pr-24">
+      <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-1 rounded-(--ex-radius-card) bg-(--ex-surface) px-1.5 py-1">
         <select
           aria-label={gt("Choose device")}
-          className="min-w-16 max-w-full flex-1 truncate rounded-lg bg-transparent p-1 font-medium"
+          className="min-w-20 max-w-full flex-1 truncate rounded-(--ex-field-radius-sm) border border-transparent bg-(--ex-field-bg) px-2 py-1 font-medium text-(color:--ex-text) outline-none hover:bg-(--ex-field-hover-bg) focus-visible:border-(--ex-focus-rim) focus-visible:bg-(--ex-field-focus-bg) focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--ex-focus-halo)"
           value={identity}
           onChange={(event) => {
             const selected = choices.find((c) => c.key === event.target.value)?.device;
             if (selected)
-              defaultSpaceStore.openResourceInTemporaryLayer({
+              spaceStore.openResourceInTemporaryLayer({
                 kind: "device",
                 hostId: selected.hostId,
                 deviceId: selected.id,
@@ -528,7 +553,7 @@ function DeviceControls({
         )}
       </div>
       {drawer === "development" && canOperate && machine && host && (
-        <div className="max-h-[50%] overflow-auto rounded-lg bg-(--ex-surface-subtle) p-3">
+        <div className="max-h-[50%] overflow-auto rounded-(--ex-radius-card) bg-(--ex-surface) p-3.5">
           <DeviceDevelopment
             key={JSON.stringify([host.id, session?.openedAt])}
             environmentId={environmentId}
@@ -538,7 +563,7 @@ function DeviceControls({
         </div>
       )}
       {(!canStream || drawer === "details") && (
-        <div className="space-y-2 overflow-auto p-2">
+        <div className="space-y-2 overflow-auto rounded-(--ex-radius-card) bg-(--ex-surface) p-3.5">
           {host ? (
             <DeviceHostReadiness host={host} state={state} />
           ) : (
@@ -580,17 +605,19 @@ function DeviceControls({
         booting={booting}
       />
       {sessions.length > 1 && (
-        <label className="flex flex-wrap items-center gap-2">
-          <T>Session conversation</T>
+        <label className="flex flex-wrap items-center gap-2 rounded-(--ex-radius-card) bg-(--ex-surface) px-3 py-2 text-(length:--ex-text-caption)">
+          <span className="text-(color:--ex-text-muted)">
+            <T>Session conversation</T>
+          </span>
           <select
-            className="rounded border border-border bg-background px-2 py-1"
+            className="min-w-24 flex-1 rounded-(--ex-field-radius-sm) border border-transparent bg-(--ex-field-bg) px-2.5 py-1 text-(color:--ex-text) outline-none hover:bg-(--ex-field-hover-bg) focus-visible:border-(--ex-focus-rim) focus-visible:bg-(--ex-field-focus-bg) focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--ex-focus-halo)"
             value={session?.threadId ?? ""}
             onChange={(event) => setSelectedThread(event.currentTarget.value)}
           >
             <option value="">{gt("Choose a session")}</option>
             {sessions.map((entry) => (
               <option key={entry.threadId} value={entry.threadId}>
-                {entry.threadId}
+                {resolveDeviceSessionLabel(domainState, entry.threadId)}
               </option>
             ))}
           </select>
@@ -618,7 +645,7 @@ function DeviceControls({
       )}
       {operation.error && <p role="alert">{operation.error}</p>}
       {canStream && !manual && (
-        <p className="text-muted-foreground">
+        <p className="px-1 text-(length:--ex-text-caption) text-(color:--ex-text-muted)">
           <T>View only</T>
         </p>
       )}

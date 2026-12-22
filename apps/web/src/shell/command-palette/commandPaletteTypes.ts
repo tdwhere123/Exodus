@@ -75,6 +75,9 @@ export type CommandPaletteAction =
       readonly row?: SettingsRowId | undefined;
     }
   | {
+      readonly kind: "open-extensions";
+    }
+  | {
       readonly kind: "open-view";
       readonly resourceKind: ResourceRefKind;
       readonly resource: ResourceRef;
@@ -212,6 +215,7 @@ export interface CommandPaletteDataSource {
   readonly includeDefaultCommands?: boolean | undefined;
   readonly canCreateBot?: boolean | undefined;
   readonly canCreateRoom?: boolean | undefined;
+  readonly canOpenExtensions?: boolean | undefined;
   readonly extraCommands?: readonly CommandPaletteCustomCommandInput[] | undefined;
 }
 
@@ -267,6 +271,7 @@ export interface CommandPaletteActionHandlers {
   readonly onOpenSettings?:
     | ((section?: SettingsSectionId, row?: SettingsRowId) => void)
     | undefined;
+  readonly onOpenCapabilities?: (() => void) | undefined;
   readonly onSwitchTheme?: ((theme?: ExodusThemeId) => void) | undefined;
   readonly onExecuteCustomCommand?: ((commandId: string) => void) | undefined;
 }
@@ -292,6 +297,7 @@ export interface ConnectedExodusCommandPaletteProps extends CommandPaletteAction
   readonly currentTheme?: ExodusThemeId | undefined;
   readonly optionalViews?: readonly CommandPaletteOptionalViewInput[] | undefined;
   readonly extraCommands?: readonly CommandPaletteCustomCommandInput[] | undefined;
+  readonly canOpenExtensions?: boolean | undefined;
   readonly shortcutEnabled?: boolean | undefined;
   readonly onBeforeNavigate?: (() => void) | undefined;
   readonly className?: string | undefined;

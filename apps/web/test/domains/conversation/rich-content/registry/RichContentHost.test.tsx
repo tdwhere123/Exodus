@@ -507,7 +507,38 @@ describe("RichContentHost", () => {
     expect(expandedHtml).toContain("2 sources");
   });
 
-  it("keeps rich-content.css strictly on --ex-* semantic tokens without hardcoded color literals or wireframe borders", () => {
+  it("suppresses the duplicate view header title when the first visible root node is a matching title text block", () => {
+    const registry = registerDefaultRichContent(createRichContentRegistry({ l3: null }));
+    const view = makeBaseView([
+      [
+        "stack",
+        { id: RichComponentId.make("root-s"), dir: "v" },
+        [
+          "text",
+          {
+            id: RichComponentId.make("lead-title"),
+            variant: "title",
+            text: "Latency Summary",
+          },
+        ],
+        [
+          "metric",
+          {
+            id: RichComponentId.make("m1"),
+            label: "P50",
+            value: 14,
+          },
+        ],
+      ],
+    ]);
+
+    const html = render(<RichContentHost registry={registry} view={view} />);
+    expect(html).not.toContain('data-slot="rich-content-view-title"');
+    expect(html).toContain('aria-label="Latency Summary"');
+    expect(html).toContain('data-variant="title"');
+  });
+
+  it("keeps rich-content.css strictly on --ex-* semantic tokens without hardcoded color literals, broken tokens, or wireframe borders", () => {
     const css = NodeFS.readFileSync(
       new URL(
         "../../../../../src/domains/conversation/rich-content/rich-content.css",
@@ -518,6 +549,8 @@ describe("RichContentHost", () => {
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(css).not.toMatch(/\b(?:rgb|rgba|hsl|hsla|oklch|oklab)\(/i);
     expect(css).not.toContain("1px solid var(--ex-border)");
+    expect(css).not.toContain("--ex-success");
+    expect(css).not.toContain("--ex-text-heading-sm");
     expect(css).toContain("--ex-well-bg");
   });
 });

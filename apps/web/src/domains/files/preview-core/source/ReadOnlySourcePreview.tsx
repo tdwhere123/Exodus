@@ -2,6 +2,7 @@ import { File, type FileOptions, Virtualizer } from "@pierre/diffs/react";
 import { type ClipboardEvent, useEffect, useRef, useState } from "react";
 
 import { DiffWorkerPoolProvider } from "~/ui/code/DiffWorkerPoolProvider";
+import { useFreezeWidthDuringWorkspaceResize } from "~/ui/dom/workspaceResizeSignal";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 import { resolveDiffThemeName } from "~/ui/code/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/ui/code/syntaxHighlighting";
@@ -35,6 +36,9 @@ export default function ReadOnlySourcePreview(props: {
   const { text, onPostRender } = props;
   const wrapper = useRef<HTMLDivElement>(null);
   const [selection] = useState(() => new SourceSelection());
+  useFreezeWidthDuringWorkspaceResize(() =>
+    wrapper.current?.querySelector<HTMLElement>(".file-preview-virtualizer"),
+  );
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- follows the document's selection, which only it reports
   useEffect(() => {
     const root = () => wrapper.current?.querySelector("diffs-container")?.shadowRoot;

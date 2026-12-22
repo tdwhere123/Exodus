@@ -16,7 +16,7 @@ const FILE_LINK_REVEAL_ATTRIBUTE = "data-file-link-reveal";
 export const FILE_LINK_REVEAL_UNSAFE_CSS = `
   ${DIFF_SURFACE_THEME_UNSAFE_CSS}
 
-  diffs-container {
+  :host {
     --diffs-bg: var(--code-background, var(--background)) !important;
     --diffs-light-bg: var(--code-background, var(--background)) !important;
     --diffs-dark-bg: var(--code-background, var(--background)) !important;

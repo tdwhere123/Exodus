@@ -2,20 +2,29 @@
   display: grid;
   place-items: center;
   align-self: center;
-  width: 40px;
-  height: 20px;
+  width: 28px;
+  height: 28px;
+  margin-top: 8px;
   flex: none;
-  border-radius: var(--ex-radius-pill);
+  border-radius: var(--ex-radius-control);
   color: var(--ex-text-muted);
   cursor: grab;
   touch-action: none;
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    color var(--ex-duration-micro) var(--ex-ease-crisp);
   svg {
     transform: rotate(90deg);
-    opacity: 0.62;
+    opacity: 0.44;
+    transition: opacity var(--ex-duration-micro) var(--ex-ease-crisp);
   }
   &:hover,
   &:focus-visible {
     background: var(--ex-hover-fill);
+    color: var(--ex-text);
+    svg {
+      opacity: 0.88;
+    }
   }
   &:active {
     cursor: grabbing;

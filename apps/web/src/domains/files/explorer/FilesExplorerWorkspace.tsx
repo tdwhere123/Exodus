@@ -17,8 +17,8 @@ import type {
 } from "~/domains/files/preview-core/previewRenderers";
 import type { ActiveFileWriter } from "~/domains/files/writer-status/FileWriterBanner";
 import { observeResize } from "~/ui/dom/observeResize";
+import { setWorkspaceResizeActive } from "~/ui/dom/workspaceResizeSignal";
 import { PierreEntryIcon } from "~/ui/file-tree/PierreEntryIcon";
-import { middleTruncateAttachmentName } from "~/ui/file-tree/attachmentName";
 import {
   areAllDirectoriesExpanded,
   setAllDirectoriesExpanded,
@@ -26,12 +26,9 @@ import {
 import {
   ArrowsInSimple,
   ArrowsOutSimple,
-  CaretDown,
-  CaretRight,
   ChatCircle,
   Eye,
   Folder,
-  FolderOpen,
   MagnifyingGlass,
   PencilSimple,
   SidebarSimple,
@@ -43,6 +40,7 @@ import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
+import { FILE_TREE_VIRTUALIZE_THRESHOLD, FileExplorerTreeRows } from "./FileExplorerTree";
 import {
   FileExplorerPreviewStage,
   type FileExplorerPreviewContent,
@@ -54,10 +52,10 @@ import {
   createFileTreeExpansionModel,
   flattenFileExplorerTree,
   normalizeExplorerPath,
+  resolveEffectiveCollapsedPaths,
   resolveFilePreviewMode,
   type ChatFileReferencePayload,
   type FileAvailabilityStatus,
-  type FlattenedFileTreeRow,
 } from "./fileExplorerProjection";
 import "./file-explorer.css";
 
@@ -101,102 +99,6 @@ export interface FilesExplorerWorkspaceProps {
   readonly sidebarExtra?: ReactNode;
 }
 
-function FileTreeRowItem({
-  row,
-  isSelected,
-  leased,
-  theme,
-  onToggleDirectory,
-  onSelectFile,
-  onOpenFileMenu,
-}: {
-  readonly row: FlattenedFileTreeRow;
-  readonly isSelected: boolean;
-  readonly leased: boolean;
-  readonly theme: "light" | "dark";
-  readonly onToggleDirectory: (path: string) => void;
-  readonly onSelectFile: (path: string) => void;
-  readonly onOpenFileMenu?: ((path: string, x: number, y: number) => void) | undefined;
-}) {
-  const { node, depth, expanded } = row;
-  const paddingInlineStart = 8 + depth * 12;
-
-  if (node.kind === "directory") {
-    const ChevronIcon = expanded ? CaretDown : CaretRight;
-    const FolderIcon = expanded ? FolderOpen : Folder;
-    return (
-      <button
-        type="button"
-        role="treeitem"
-        aria-level={depth + 1}
-        aria-description={node.path}
-        aria-label={node.name}
-        aria-expanded={expanded}
-        data-slot="file-explorer-directory-row"
-        data-ignored={node.ignored ? "true" : undefined}
-        style={{ paddingInlineStart }}
-        onClick={() => onToggleDirectory(node.path)}
-      >
-        <span data-slot="file-explorer-tree-chevron" aria-hidden="true">
-          <ChevronIcon size={12} />
-        </span>
-        <FolderIcon
-          size={14}
-          className="shrink-0 text-(color:--ex-text-muted)"
-          aria-hidden="true"
-        />
-        <span data-slot="file-explorer-tree-label">
-          {middleTruncateAttachmentName(node.name, 34)}
-        </span>
-      </button>
-    );
-  }
-
-  const letters = Array.from(node.name);
-  const suffix =
-    letters.length > 12
-      ? letters.splice(-Math.min(10, Math.floor(letters.length / 2))).join("")
-      : "";
-  return (
-    <button
-      type="button"
-      role="treeitem"
-      aria-level={depth + 1}
-      aria-description={node.path}
-      aria-label={node.name}
-      aria-selected={isSelected}
-      aria-current={isSelected ? "true" : undefined}
-      data-slot="file-explorer-file-row"
-      data-selected={isSelected ? "true" : undefined}
-      data-ignored={node.ignored ? "true" : undefined}
-      style={{ paddingInlineStart: paddingInlineStart + 18 }}
-      onClick={() => onSelectFile(node.path)}
-      onContextMenu={(event) => {
-        if (!onOpenFileMenu) return;
-        event.preventDefault();
-        onOpenFileMenu(node.path, event.clientX, event.clientY);
-      }}
-      onKeyDown={(event) => {
-        if (
-          !onOpenFileMenu ||
-          (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10"))
-        )
-          return;
-        event.preventDefault();
-        const rect = event.currentTarget.getBoundingClientRect();
-        onOpenFileMenu(node.path, rect.left + 12, rect.bottom);
-      }}
-    >
-      <PierreEntryIcon pathValue={node.path} kind="file" theme={theme} className="size-3.5" />
-      <span data-slot="file-explorer-tree-label" data-file-name="">
-        <span>{letters.join("")}</span>
-        {suffix && <span>{suffix}</span>}
-      </span>
-      {leased ? <span data-slot="file-writer-badge" aria-hidden="true" /> : null}
-    </button>
-  );
-}
-
 export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
   const gt = useGT();
   const {
@@ -208,13 +110,22 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
     ? normalizeExplorerPath(props.selectedPath)
     : null;
   const [searchQuery, setSearchQuery] = useState("");
-  const [collapsedPaths, setCollapsedPaths] = useState<ReadonlySet<string>>(() => new Set());
+  const treeScopeKey = `${props.environmentId ?? ""}:${props.projectId ?? ""}:${props.cwd ?? ""}`;
+  const [expansionState, setExpansionState] = useState<{
+    readonly scopeKey: string;
+    readonly overrides: ReadonlyMap<string, boolean>;
+  }>(() => ({ scopeKey: treeScopeKey, overrides: new Map() }));
+  if (expansionState.scopeKey !== treeScopeKey) {
+    setExpansionState({ scopeKey: treeScopeKey, overrides: new Map() });
+  }
+  const expansionOverrides = expansionState.overrides;
   const [sidebarMode, setSidebarMode] = useState<"auto" | "open" | "closed">("auto");
   const [narrowTree, setNarrowTree] = useState(false);
   const [treeWidth, setTreeWidth] = useState(256);
+  const treeDragRef = useRef<{ readonly left: number; width: number } | null>(null);
   const [toolsMounted, setToolsMounted] = useState(false);
-  const resizeTree = (width: number) =>
-    setTreeWidth(Math.min(320, Math.max(210, Math.round(width))));
+  const clampTreeWidth = (width: number) => Math.min(320, Math.max(210, Math.round(width)));
+  const resizeTree = (width: number) => setTreeWidth(clampTreeWidth(width));
   const bodyRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLElement>(null);
   const treeToggleRef = useRef<HTMLButtonElement>(null);
@@ -293,26 +204,34 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
 
   const treeNodes = buildFileExplorerTree(props.entries, { searchQuery });
   const directories = collectDirectoryPaths(treeNodes);
+  const collapsedPaths = resolveEffectiveCollapsedPaths(
+    directories,
+    normalizedSelectedPath,
+    expansionOverrides,
+  );
   const forceExpandAll = searchQuery.trim().length > 0;
   const rows = flattenFileExplorerTree(treeNodes, collapsedPaths, forceExpandAll);
+  const applyCollapsedPaths = (nextCollapsed: ReadonlySet<string>) => {
+    setExpansionState({
+      scopeKey: treeScopeKey,
+      overrides: new Map(directories.map((dir) => [dir, !nextCollapsed.has(dir)])),
+    });
+  };
   const expansionModel = createFileTreeExpansionModel(
     directories,
     collapsedPaths,
-    setCollapsedPaths,
+    applyCollapsedPaths,
   );
   const allExpanded =
     forceExpandAll ||
     (directories.length > 0 && areAllDirectoriesExpanded(expansionModel, directories));
 
   const toggleDirectory = (path: string) => {
-    setCollapsedPaths((current) => {
-      const next = new Set(current);
-      if (next.has(path)) {
-        next.delete(path);
-      } else {
-        next.add(path);
-      }
-      return next;
+    const currentlyCollapsed = collapsedPaths.has(path);
+    setExpansionState((current) => {
+      const next = new Map(current.scopeKey === treeScopeKey ? current.overrides : []);
+      next.set(path, currentlyCollapsed);
+      return { scopeKey: treeScopeKey, overrides: next };
     });
   };
 
@@ -526,7 +445,12 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
               )}
             </div>
 
-            <div data-slot="file-explorer-tree-scroll" role="tree" aria-label={gt("Files")}>
+            <div
+              data-slot="file-explorer-tree-scroll"
+              data-virtualized={rows.length > FILE_TREE_VIRTUALIZE_THRESHOLD ? "true" : undefined}
+              role="tree"
+              aria-label={gt("Files")}
+            >
               {props.entriesLoading && rows.length === 0 ? (
                 <p className="px-2 py-3 text-xs text-(color:--ex-text-muted)">
                   <T>Loading project files...</T>
@@ -544,22 +468,15 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
                   )}
                 </p>
               ) : (
-                <div data-slot="file-explorer-tree-list">
-                  {rows.map((row) => (
-                    <FileTreeRowItem
-                      key={row.node.path}
-                      row={row}
-                      isSelected={normalizedSelectedPath === row.node.path}
-                      leased={
-                        row.node.kind === "file" && (props.leasedPaths?.has(row.node.path) ?? false)
-                      }
-                      theme={resolvedTheme}
-                      onToggleDirectory={toggleDirectory}
-                      onOpenFileMenu={(path, x, y) => setFileMenu({ path, x, y })}
-                      onSelectFile={selectTreeFile}
-                    />
-                  ))}
-                </div>
+                <FileExplorerTreeRows
+                  rows={rows}
+                  selectedPath={normalizedSelectedPath}
+                  leasedPaths={props.leasedPaths}
+                  theme={resolvedTheme}
+                  onToggleDirectory={toggleDirectory}
+                  onOpenFileMenu={(path, x, y) => setFileMenu({ path, x, y })}
+                  onSelectFile={selectTreeFile}
+                />
               )}
             </div>
             {props.sidebarExtra && (
@@ -596,13 +513,43 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
                 tabIndex={0}
                 onDoubleClick={() => resizeTree(256)}
                 onPointerDown={(e) => {
-                  if (e.button !== 0) return;
+                  if (e.button !== 0 || !treeRef.current) return;
                   e.preventDefault();
                   e.currentTarget.setPointerCapture(e.pointerId);
+                  treeDragRef.current = {
+                    left: treeRef.current.getBoundingClientRect().left,
+                    width: treeWidth,
+                  };
+                  setWorkspaceResizeActive(true);
                 }}
                 onPointerMove={(e) => {
-                  if (e.currentTarget.hasPointerCapture(e.pointerId) && treeRef.current)
-                    resizeTree(e.clientX - treeRef.current.getBoundingClientRect().left);
+                  const drag = treeDragRef.current;
+                  if (!drag || !e.currentTarget.hasPointerCapture(e.pointerId) || !treeRef.current)
+                    return;
+                  const next = clampTreeWidth(e.clientX - drag.left);
+                  if (next === drag.width) return;
+                  drag.width = next;
+                  treeRef.current.style.setProperty("--tree-width", `${next}px`);
+                }}
+                onPointerUp={() => {
+                  const drag = treeDragRef.current;
+                  if (!drag) return;
+                  treeDragRef.current = null;
+                  setWorkspaceResizeActive(false);
+                  resizeTree(drag.width);
+                }}
+                onPointerCancel={() => {
+                  if (!treeDragRef.current) return;
+                  treeDragRef.current = null;
+                  setWorkspaceResizeActive(false);
+                  treeRef.current?.style.setProperty("--tree-width", `${treeWidth}px`);
+                }}
+                onLostPointerCapture={() => {
+                  const drag = treeDragRef.current;
+                  if (!drag) return;
+                  treeDragRef.current = null;
+                  setWorkspaceResizeActive(false);
+                  resizeTree(drag.width);
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {

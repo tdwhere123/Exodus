@@ -46,7 +46,7 @@ it("renders directional provider endpoints when fromModelLabel differs from mode
   expect(directional).toContain('data-slot="handoff-endpoint">Claude Opus 5.5<');
   expect(directional).toContain('data-slot="handoff-arrow" aria-hidden="true">→<');
   expect(directional).toContain('data-slot="handoff-endpoint" data-target="">GPT-6.2 Astra<');
-  expect(directional).toContain("What carried over");
+  expect(directional).toContain("Carried-over context");
   expect(directional).not.toContain("Switched to");
 
   const sameEndpoint = render(
@@ -85,8 +85,8 @@ it("offers a collapsed disclosure for a project handoff with carried-over source
       ]}
     />,
   );
-  expect(html).toContain("Switched to project Notes");
-  expect(html).toContain("What carried over");
+  expect(html).toContain("Switched to Notes");
+  expect(html).toContain("Carried-over context");
   expect(html).toContain('aria-expanded="false"');
   expect(html).not.toContain("Keep the sort stable.");
 });
@@ -101,7 +101,7 @@ it("offers a disclosure for a model handoff or compaction when summary or range 
   );
   expect(model).toContain("Switched to New model");
   expect(model).not.toContain("Continuing current context");
-  expect(model).toContain("What carried over");
+  expect(model).toContain("Carried-over context");
   expect(model).toContain('aria-expanded="false"');
 
   const modelWithItems = render(
@@ -111,7 +111,7 @@ it("offers a disclosure for a model handoff or compaction when summary or range 
       handoffItems={[{ id: "recent", kind: "recent", label: "Earlier reply" }]}
     />,
   );
-  expect(modelWithItems).toContain("What carried over");
+  expect(modelWithItems).toContain("Carried-over context");
 
   const compaction = render(
     <TimelineHandoffDivider kind="compaction" status="completed" coveredRange="Turns 1–8" />,
@@ -135,6 +135,8 @@ it("uses tapered hairlines, unboxed transparent caption typography, and a bar-fr
     '[data-slot="handoff-caption"][data-trigger][data-panel-open],\n[data-slot="turn-change-file"]:hover',
   );
   expect(handoffCss).not.toContain('[data-slot="handoff-details"]::before');
+  expect(handoffCss).toMatch(/\[data-slot="handoff-item"\][^}]*background:\s*transparent;/s);
+  expect(handoffCss).toMatch(/\[data-slot="handoff-source-jump"\][^}]*background:\s*transparent;/s);
   expect(handoffCss).toMatch(
     /\[data-slot="turn-change-files"\][^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/s,
   );

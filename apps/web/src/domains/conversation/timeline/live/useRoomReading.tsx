@@ -181,14 +181,7 @@ export function RoomReadNow({
 export const roomFadeMs = 540;
 
 function roomInkDuration(text: string) {
-  // Leave formatted content and interactive Markdown immediately usable.
-  if (/[`*_~<>[\]#]|^[-+]|^\d+\.|https?:|^ {4}/m.test(text)) return 0;
-  if (text.length > 240) return roomFadeMs;
-  return Math.min(
-    4800,
-    900 +
-      text.length * 38 +
-      (text.match(/[。！？.!?]/g)?.length ?? 0) * 130 +
-      (text.match(/\n\n/g)?.length ?? 0) * 260,
-  );
+  // Use one uniform soft optical settle for both plain prose and formatted Markdown
+  // without holding completed Room replies hostage behind multi-second character reveals.
+  return text.trim().length > 0 ? roomFadeMs : 0;
 }

@@ -272,7 +272,7 @@ it("hands every slot render function the same timeline controls", () => {
     ruler: null,
     searchTransport: null,
   });
-  expect(html).toContain('data-slot="composer-veil"');
+  expect(html).not.toContain('data-slot="composer-veil"');
   expect(html).toContain('data-slot="conversation-timeline-composer"');
 });
 

@@ -100,9 +100,8 @@
   display: grid;
   gap: 14px;
   padding: 16px;
-  background: var(--ex-surface);
+  background: var(--ex-surface-subtle);
   border-radius: var(--ex-radius-card);
-  border: 1px solid var(--ex-border);
   [role="alert"] {
     color: var(--ex-text-muted);
   }
@@ -229,7 +228,8 @@
       z-index: -1;
       border-radius: inherit;
       pointer-events: none;
-      background: url("../../../shell/paper-fiber.svg") repeat;
+      background: url("../../../shell/paper-fiber.webp") repeat;
+      background-size: 288px 216px;
       opacity: var(--desk-material, 1);
       mask-image: radial-gradient(ellipse, transparent 20%, currentColor 85%);
     }

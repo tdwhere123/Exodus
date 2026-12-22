@@ -2,11 +2,11 @@ import type { RunId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { type ReactNode, useId, useState } from "react";
 
-import { ArrowDown, ArrowUp, Paperclip, Queue } from "~/ui/icons";
+import { ArrowDown, ArrowUp, CaretDown, Paperclip, Queue } from "~/ui/icons";
+import { ScrollArea } from "~/ui/layout/scroll-area";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
-import { Button } from "~/ui/primitives/button";
+import { InlineButton } from "~/ui/primitives/button";
 import { Textarea } from "~/ui/primitives/textarea";
-import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
 
 import { QueueActionFeedback, type QueueDisclosure } from "./PausedQueueBar";
 import {
@@ -77,13 +77,11 @@ function QueuedItemRow({
   ) : null;
 
   return (
-    <li aria-busy={pending}>
-      <ComposerBanner.Row layout="wrap-actions">
-        <ComposerBanner.Icon>
-          <ComposerBanner.Dot />
-        </ComposerBanner.Icon>
-        <ComposerBanner.Content>
-          <span id={textId} className="min-w-0">
+    <li data-slot="queue-item" aria-busy={pending}>
+      <div data-slot="queue-status-line">
+        <span data-slot="queue-item-content">
+          <span data-slot="queue-item-dot" aria-hidden="true" />
+          <span id={textId} data-slot="queue-item-text">
             {item.text}
           </span>
           {item.attachmentsCount > 0 && (
@@ -95,110 +93,112 @@ function QueuedItemRow({
               {item.attachmentsCount}
             </span>
           )}
-        </ComposerBanner.Content>
+        </span>
         {supported && editText === null && (
-          <ComposerBanner.Actions>
+          <div data-slot="queue-status-actions">
             {showReorder && (
               <>
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
+                <InlineButton
+                  tone="muted"
+                  touchTarget="padded"
                   data-slot="queue-reorder-up"
                   aria-label={gt("Move queued item up")}
                   aria-describedby={textId}
                   disabled={busy || index === 0}
                   onClick={() => drawer.onReorder?.({ ...target, direction: "up" })}
                 >
-                  <ArrowUp size={13} aria-hidden />
-                </Button>
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
+                  <ArrowUp size={12} aria-hidden />
+                </InlineButton>
+                <InlineButton
+                  tone="muted"
+                  touchTarget="padded"
                   data-slot="queue-reorder-down"
                   aria-label={gt("Move queued item down")}
                   aria-describedby={textId}
                   disabled={busy || index >= totalCount - 1}
                   onClick={() => drawer.onReorder?.({ ...target, direction: "down" })}
                 >
-                  <ArrowDown size={13} aria-hidden />
-                </Button>
+                  <ArrowDown size={12} aria-hidden />
+                </InlineButton>
               </>
             )}
-            <Button
-              size="xs"
-              variant="ghost"
+            <InlineButton
+              tone="muted"
+              touchTarget="padded"
               disabled={busy || !editable.allowed}
               aria-describedby={blockReason ? blockId : textId}
               onClick={() => setEditText(item.text)}
             >
               <T>Edit</T>
-            </Button>
+            </InlineButton>
             {canSteer && (
-              <Button
-                size="xs"
-                variant="ghost"
+              <InlineButton
+                tone="default"
+                touchTarget="padded"
                 disabled={busy}
                 aria-describedby={textId}
                 onClick={() => drawer.onPromoteToSteer({ ...target, targetRunId: activeRun.runId })}
               >
                 <T>Steer</T>
-              </Button>
+              </InlineButton>
             )}
-            <Button
-              size="xs"
-              variant="ghost-destructive"
+            <InlineButton
+              tone="destructive"
+              touchTarget="padded"
               disabled={busy}
               aria-describedby={textId}
               onClick={() => drawer.onCancel(target)}
             >
               <T>Cancel queued item</T>
-            </Button>
-          </ComposerBanner.Actions>
-        )}
-      </ComposerBanner.Row>
-      <ComposerBanner.Body>
-        {supported && blockReason && (
-          <p id={blockId} data-slot="conversation-queue-detail">
-            {blockReason}
-          </p>
-        )}
-        {supported && editText !== null && (
-          <div className="grid gap-1">
-            <Textarea
-              aria-label={gt("Edit queued message")}
-              rows={2}
-              size="sm"
-              value={editText}
-              disabled={busy || !editable.allowed}
-              onChange={(event) => setEditText(event.target.value)}
-            />
-            <div className="flex flex-wrap justify-end gap-1">
-              <Button
-                size="xs"
-                variant="ghost-muted"
-                disabled={busy}
-                onClick={() => setEditText(null)}
-              >
-                <T>Discard edit</T>
-              </Button>
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={
-                  busy ||
-                  !editable.allowed ||
-                  editText.trim() === "" ||
-                  editText.trim() === item.text.trim()
-                }
-                onClick={() => drawer.onEdit({ ...target, text: editText, openQuestionCount })}
-              >
-                <T>Save edit</T>
-              </Button>
-            </div>
+            </InlineButton>
           </div>
         )}
-        <QueueActionFeedback failure={failure} />
-      </ComposerBanner.Body>
+      </div>
+      {(blockReason || editText !== null || failure) && (
+        <div data-slot="queue-item-body">
+          {supported && blockReason && (
+            <p id={blockId} data-slot="conversation-queue-detail">
+              {blockReason}
+            </p>
+          )}
+          {supported && editText !== null && (
+            <div className="grid gap-1">
+              <Textarea
+                aria-label={gt("Edit queued message")}
+                rows={2}
+                size="sm"
+                value={editText}
+                disabled={busy || !editable.allowed}
+                onChange={(event) => setEditText(event.target.value)}
+              />
+              <div data-slot="queue-status-actions">
+                <InlineButton
+                  tone="muted"
+                  touchTarget="padded"
+                  disabled={busy}
+                  onClick={() => setEditText(null)}
+                >
+                  <T>Discard edit</T>
+                </InlineButton>
+                <InlineButton
+                  tone="default"
+                  touchTarget="padded"
+                  disabled={
+                    busy ||
+                    !editable.allowed ||
+                    editText.trim() === "" ||
+                    editText.trim() === item.text.trim()
+                  }
+                  onClick={() => drawer.onEdit({ ...target, text: editText, openQuestionCount })}
+                >
+                  <T>Save edit</T>
+                </InlineButton>
+              </div>
+            </div>
+          )}
+          <QueueActionFeedback failure={failure} />
+        </div>
+      )}
     </li>
   );
 }
@@ -222,27 +222,32 @@ function QueueDrawerContent(props: QueuedItemsDrawerProps) {
     <>
       <div data-slot="queue-status" id={props.renderPause ? listId : undefined}>
         {!props.renderPause && collapsible && (
-          <ComposerBanner.Row
-            render={<button type="button" />}
-            aria-expanded={expanded}
-            aria-controls={listId}
-            onClick={toggle}
-          >
-            <ComposerBanner.Icon>
-              <Queue />
-            </ComposerBanner.Icon>
-            <ComposerBanner.Content>
-              {gt("Queued messages ({count})", { count: items.length })}
-              <ComposerBanner.ToggleIcon expanded={expanded} />
-            </ComposerBanner.Content>
-          </ComposerBanner.Row>
+          <div data-slot="queue-status-line">
+            <span role="status">
+              <Queue aria-hidden />
+              <InlineButton
+                tone="muted"
+                touchTarget="padded"
+                aria-expanded={expanded}
+                aria-controls={listId}
+                onClick={toggle}
+              >
+                {gt("Queued messages ({count})", { count: items.length })}
+                <CaretDown
+                  aria-hidden
+                  motion="crispDisclosure"
+                  className={expanded ? undefined : "rotate-180"}
+                />
+              </InlineButton>
+            </span>
+          </div>
         )}
         <RevealDisclosure
           {...(props.renderPause ? {} : { id: listId })}
           open={!collapsible || expanded}
         >
-          <ComposerBanner.Scroll>
-            <ComposerBanner.Children render={<ul />} aria-label={gt("Queued messages")}>
+          <ScrollArea radius="none" scrollFade className="h-auto max-h-64">
+            <ul data-slot="queue-item-list" aria-label={gt("Queued messages")}>
               {items.map((item, index) => (
                 <QueuedItemRow
                   key={`${item.runId}:${item.revision}`}
@@ -252,8 +257,8 @@ function QueueDrawerContent(props: QueuedItemsDrawerProps) {
                   totalCount={items.length}
                 />
               ))}
-            </ComposerBanner.Children>
-          </ComposerBanner.Scroll>
+            </ul>
+          </ScrollArea>
         </RevealDisclosure>
       </div>
       {props.renderPause?.(collapsible ? { listId, expanded, toggle } : undefined)}

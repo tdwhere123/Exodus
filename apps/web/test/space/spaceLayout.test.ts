@@ -6,17 +6,25 @@ import {
   clampResourcesWidth,
   createDefaultSpaceLayout,
   createViewRef,
+  DEFAULT_NAVIGATION_SECTIONS,
   DEFAULT_RESOURCES_PANE_ID,
   DEFAULT_SPACE_ID,
   MAX_EXTENSION_SECTIONS,
   MIN_DOCKED_WORKSPACE_WIDTH_PX,
+  navigationWithEdge,
+  navigationWithSections,
   PANEL_SEPARATOR_WIDTH_PX,
+  resolveNavigationEdge,
   RESOURCES_DEFAULT_WIDTH_PX,
   resourcePanes,
   RESOURCES_MIN_WIDTH_PX,
   shouldUseSheetPresentation,
 } from "~/space/spaceLayout";
 import { decodePersistedSpaces, decodeSpaceLayout } from "~/space/spaceLayoutCodec";
+import {
+  computeNavigationGhostRect,
+  resolveNavigationDropEdge,
+} from "~/space/navigation/useNavigationEdgeDrag";
 
 const FILE_REF = { kind: "file", projectId: "proj-1" as ProjectId, path: "README.md" } as const;
 const FILE_TWO_REF = {
@@ -322,5 +330,49 @@ describe("spaceLayout v2 and v1 migration", () => {
     });
     expect(dropped?.resources.root).toMatchObject({ kind: "pane", id: "pane-0" });
     expect(resourcePanes(dropped!.resources)).toHaveLength(1);
+  });
+
+  it("normalizes navigation edge values and preserves edge across section edits", () => {
+    const layout = createDefaultSpaceLayout();
+    expect(resolveNavigationEdge(layout.navigation)).toBe("left");
+    expect("edge" in navigationWithEdge(layout.navigation, "left")).toBe(false);
+
+    const topNav = navigationWithEdge(layout.navigation, "top");
+    expect(topNav.edge).toBe("top");
+    const edited = navigationWithSections(topNav, [...DEFAULT_NAVIGATION_SECTIONS].reverse());
+    expect(edited.edge).toBe("top");
+
+    for (const edge of ["right", "top", "bottom"] as const) {
+      const decoded = decodeSpaceLayout({
+        ...layout,
+        navigation: { ...layout.navigation, edge },
+      });
+      expect(decoded?.navigation.edge).toBe(edge);
+    }
+    const decodedLeft = decodeSpaceLayout({
+      ...layout,
+      navigation: { ...layout.navigation, edge: "left" },
+    });
+    expect(decodedLeft).toEqual(layout);
+    expect(
+      decodeSpaceLayout({ ...layout, navigation: { ...layout.navigation, edge: "center" } }),
+    ).toBeNull();
+  });
+
+  it("resolves four navigation drop edges and centered island ghost geometry", () => {
+    const rect = { left: 100, top: 50, right: 1100, bottom: 750, width: 1000, height: 700 };
+    expect(resolveNavigationDropEdge(150, 400, rect, "right")).toBe("left");
+    expect(resolveNavigationDropEdge(1050, 400, rect, "left")).toBe("right");
+    expect(resolveNavigationDropEdge(600, 90, rect, "left")).toBe("top");
+    expect(resolveNavigationDropEdge(600, 710, rect, "left")).toBe("bottom");
+    // Neutral center preserves current edge
+    expect(resolveNavigationDropEdge(600, 400, rect, "top")).toBe("top");
+
+    const topGhost = computeNavigationGhostRect("top", rect, true);
+    expect(topGhost.height).toBe(30);
+    expect(topGhost.left).toBeGreaterThan(rect.left);
+    expect(topGhost.left + topGhost.width).toBeLessThan(rect.right);
+    const bottomGhost = computeNavigationGhostRect("bottom", rect, true);
+    expect(bottomGhost.height).toBe(52);
   });
 });

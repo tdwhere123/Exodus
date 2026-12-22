@@ -594,27 +594,33 @@ export function DailyFiles({
                 )}
               </header>
               <div data-slot="daily-actions">
-                <Button
-                  variant="ghost"
-                  size="compact"
-                  aria-pressed={sort === "time"}
-                  onClick={() => setSort("time")}
-                >
-                  <T>Last edited</T>
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="compact"
-                  aria-pressed={sort === "size"}
-                  onClick={() => setSort("size")}
-                >
-                  <T>Size</T>
-                </Button>
+                <div data-slot="daily-sort-group">
+                  <Button
+                    variant="ghost"
+                    size="compact"
+                    aria-pressed={sort === "time"}
+                    data-active={sort === "time" ? "" : undefined}
+                    onClick={() => setSort("time")}
+                  >
+                    <T>Last edited</T>
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="compact"
+                    aria-pressed={sort === "size"}
+                    data-active={sort === "size" ? "" : undefined}
+                    onClick={() => setSort("size")}
+                  >
+                    <T>Size</T>
+                  </Button>
+                </div>
+                <span data-slot="daily-actions-divider" aria-hidden="true" />
                 <Button
                   variant="ghost"
                   size="compact"
                   disabled={busy}
                   aria-pressed={trash}
+                  data-active={trash ? "" : undefined}
                   onClick={() => {
                     setTrash(!trash);
                     setSelection(null);
@@ -629,6 +635,7 @@ export function DailyFiles({
                   size="compact"
                   disabled={busy}
                   aria-pressed={!!selection}
+                  data-active={selection ? "" : undefined}
                   onClick={() => setSelection(selection ? null : [])}
                 >
                   {selection ? gt("Cancel") : gt("Select")}

@@ -197,13 +197,15 @@
         inset: 0;
         z-index: -1;
         border-radius: inherit;
-        background: url("../../../shell/paper-fiber.svg") repeat;
+        background: url("../../../shell/paper-fiber.webp") repeat;
+        background-size: 288px 216px;
         opacity: calc(0.55 * var(--desk-material, 1));
         mask-image: radial-gradient(ellipse, transparent 24%, currentColor 90%);
       }
     }
     [data-preview-input]::before {
-      background-image: url("../../../shell/composer-nap.svg");
+      background-image: url("../../../shell/composer-nap.webp");
+      background-size: 192px 96px;
       mask-image: none;
     }
   }

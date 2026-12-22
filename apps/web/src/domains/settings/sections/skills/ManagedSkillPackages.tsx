@@ -75,21 +75,16 @@ async function writeIntent(
   }
 }
 
-export function ManagedSkillPackages({
-  supported,
-  includeNeighborGuide = true,
-  installed,
-  assignments,
-  bots,
-  write,
-}: {
+type SkillPackagesProps = {
   readonly supported: boolean;
   readonly includeNeighborGuide?: boolean;
   readonly installed: readonly ManagedSkillPackage[];
   readonly assignments: readonly BotSkillConfig[];
   readonly bots: readonly SkillNeighbor[];
   readonly write: Write | undefined;
-}) {
+};
+
+function usePackageChanges({ installed, write }: SkillPackagesProps) {
   const gt = useGT();
   const section = useRef<HTMLElement>(null);
   const confirmation = useRef<HTMLDivElement>(null);
@@ -161,6 +156,220 @@ export function ManagedSkillPackages({
         break;
     }
   };
+  return {
+    section,
+    confirmation,
+    action,
+    files,
+    setFiles,
+    busy,
+    pending,
+    stale,
+    error,
+    choose,
+    apply,
+  };
+}
+
+function InstalledPackages({
+  installed,
+  assignments,
+  bots,
+  supported,
+  write,
+  disabled,
+  choose,
+  apply,
+}: SkillPackagesProps & {
+  disabled: boolean;
+  choose: (action: Action) => void;
+  apply: (intent: Intent) => Promise<void>;
+}) {
+  const gt = useGT();
+  return (
+    <InsetGroup>
+      {installed.map((item) => {
+        const recipients = bots
+          .filter((bot) =>
+            assignments.some(
+              (config) => config.skillId === item.skillId && config.botId === bot.botId,
+            ),
+          )
+          .map((bot) => bot.name);
+        return (
+          <FormRow
+            key={item.skillId}
+            layout="stacked"
+            label={
+              <span data-slot="skill-package-name">
+                <strong>{item.name}</strong>
+                <span>{item.release}</span>
+                <span>{item.enabled ? gt("Enabled") : gt("Disabled")}</span>
+              </span>
+            }
+            description={
+              <>
+                {item.description}
+                <span data-slot="skill-package-assignment">
+                  {recipients.length
+                    ? gt("Assigned to {names}", { names: recipients.join(", ") })
+                    : gt("Not assigned")}
+                </span>
+                <details data-slot="skill-package-origin">
+                  <summary>
+                    {item.fileCount
+                      ? gt("Skill folder · {count} files", { count: item.fileCount })
+                      : gt("Local Markdown · file digest")}
+                  </summary>
+                  <code>SHA-256 {item.digest}</code>
+                </details>
+              </>
+            }
+            control={
+              write && (
+                <span data-slot="skill-actions">
+                  {item.enabled ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={disabled}
+                      onClick={() => choose({ operation: "disable", item })}
+                    >
+                      {gt("Disable")}
+                    </Button>
+                  ) : (
+                    supported && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={disabled}
+                        onClick={() => void apply({ operation: "enable", item })}
+                      >
+                        {gt("Enable")}
+                      </Button>
+                    )
+                  )}
+                  {supported && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={disabled}
+                      onClick={() => choose({ operation: "upgrade", item })}
+                    >
+                      {gt("Update")}
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost-destructive"
+                    size="sm"
+                    disabled={disabled}
+                    onClick={() => choose({ operation: "remove", item })}
+                  >
+                    {gt("Remove")}
+                  </Button>
+                </span>
+              )
+            }
+          />
+        );
+      })}
+    </InsetGroup>
+  );
+}
+
+function SkillFiles({
+  busy,
+  files,
+  setFiles,
+}: {
+  busy: boolean;
+  files: readonly File[];
+  setFiles: (files: File[]) => void;
+}) {
+  const gt = useGT();
+  const markdown = useRef<HTMLInputElement>(null);
+  const folder = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <p>
+        {gt("Choose SKILL.md or its folder. Review all files before sending them to this Host.")}
+      </p>
+      <span data-slot="skill-actions">
+        <Button
+          size="xs"
+          variant="secondary"
+          disabled={busy}
+          onClick={() => markdown.current?.click()}
+        >
+          {gt("Choose SKILL.md")}
+        </Button>
+        <input
+          type="file"
+          className="sr-only"
+          tabIndex={-1}
+          ref={markdown}
+          accept=".md,text/markdown"
+          disabled={busy}
+          aria-label={gt("Choose SKILL.md")}
+          onChange={(event) => {
+            setFiles(Array.from(event.currentTarget.files ?? []));
+            event.currentTarget.value = "";
+          }}
+        />
+        <Button
+          size="xs"
+          variant="secondary"
+          disabled={busy}
+          onClick={() => folder.current?.click()}
+        >
+          {gt("Choose Skill folder")}
+        </Button>
+        <input
+          type="file"
+          className="sr-only"
+          tabIndex={-1}
+          ref={(element) => {
+            folder.current = element;
+            element?.setAttribute("webkitdirectory", "");
+          }}
+          multiple
+          disabled={busy}
+          aria-label={gt("Choose Skill folder")}
+          onChange={(event) => {
+            setFiles(Array.from(event.currentTarget.files ?? []));
+            event.currentTarget.value = "";
+          }}
+        />
+      </span>
+      {files.length > 0 && (
+        <ul className="max-h-40 overflow-y-auto wrap-anywhere">
+          {files.map((file) => (
+            <li key={file.webkitRelativePath || file.name}>
+              <bdi>{file.webkitRelativePath || file.name}</bdi> · {file.size} B
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+export function ManagedSkillPackages(props: SkillPackagesProps) {
+  const { supported, includeNeighborGuide = true, installed, write } = props;
+  const gt = useGT();
+  const {
+    section,
+    confirmation,
+    action,
+    files,
+    setFiles,
+    busy,
+    pending,
+    stale,
+    error,
+    choose,
+    apply,
+  } = usePackageChanges(props);
   const needsFile = action?.operation === "install" || action?.operation === "upgrade";
   return (
     <FormSection
@@ -196,93 +405,12 @@ export function ManagedSkillPackages({
       {!installed.length ? (
         <p>{gt("No local skills installed")}</p>
       ) : (
-        <InsetGroup>
-          {installed.map((item) => {
-            const recipients = bots
-              .filter((bot) =>
-                assignments.some(
-                  (config) => config.skillId === item.skillId && config.botId === bot.botId,
-                ),
-              )
-              .map((bot) => bot.name);
-            return (
-              <FormRow
-                key={item.skillId}
-                layout="stacked"
-                label={
-                  <span data-slot="skill-package-name">
-                    <strong>{item.name}</strong>
-                    <span>{item.release}</span>
-                    <span>{item.enabled ? gt("Enabled") : gt("Disabled")}</span>
-                  </span>
-                }
-                description={
-                  <>
-                    {item.description}
-                    <span data-slot="skill-package-assignment">
-                      {recipients.length
-                        ? gt("Assigned to {names}", { names: recipients.join(", ") })
-                        : gt("Not assigned")}
-                    </span>
-                    <details data-slot="skill-package-origin">
-                      <summary>
-                        {item.fileCount
-                          ? gt("Skill folder · {count} files", { count: item.fileCount })
-                          : gt("Local Markdown · file digest")}
-                      </summary>
-                      <code>SHA-256 {item.digest}</code>
-                    </details>
-                  </>
-                }
-                control={
-                  write && (
-                    <span data-slot="skill-actions">
-                      {item.enabled ? (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          disabled={busy || action !== null}
-                          onClick={() => choose({ operation: "disable", item })}
-                        >
-                          {gt("Disable")}
-                        </Button>
-                      ) : (
-                        supported && (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            disabled={busy || action !== null}
-                            onClick={() => void apply({ operation: "enable", item })}
-                          >
-                            {gt("Enable")}
-                          </Button>
-                        )
-                      )}
-                      {supported && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={busy || action !== null}
-                          onClick={() => choose({ operation: "upgrade", item })}
-                        >
-                          {gt("Update")}
-                        </Button>
-                      )}
-                      <Button
-                        variant="ghost-destructive"
-                        size="sm"
-                        disabled={busy || action !== null}
-                        onClick={() => choose({ operation: "remove", item })}
-                      >
-                        {gt("Remove")}
-                      </Button>
-                    </span>
-                  )
-                }
-              />
-            );
-          })}
-        </InsetGroup>
+        <InstalledPackages
+          {...props}
+          disabled={busy || action !== null}
+          choose={choose}
+          apply={apply}
+        />
       )}
       {action && write && (
         <div
@@ -295,51 +423,7 @@ export function ManagedSkillPackages({
               {gt("This clears all neighbor assignments for {name}.", { name: action.item.name })}
             </p>
           )}
-          {needsFile && (
-            <>
-              {" "}
-              <label>
-                {gt(
-                  "Choose SKILL.md or its folder. Review all files before sending them to this Host.",
-                )}
-                <input
-                  type="file"
-                  accept=".md,text/markdown"
-                  disabled={busy}
-                  aria-label={gt("Choose SKILL.md")}
-                  onChange={(event) => {
-                    setFiles(Array.from(event.currentTarget.files ?? []));
-                    event.currentTarget.value = "";
-                  }}
-                />
-              </label>
-              <label>
-                {gt("Skill folder")}
-                <input
-                  type="file"
-                  ref={(element) => {
-                    element?.setAttribute("webkitdirectory", "");
-                  }}
-                  multiple
-                  disabled={busy}
-                  aria-label={gt("Choose Skill folder")}
-                  onChange={(event) => {
-                    setFiles(Array.from(event.currentTarget.files ?? []));
-                    event.currentTarget.value = "";
-                  }}
-                />
-              </label>
-              {files.length > 0 && (
-                <ul className="max-h-40 overflow-y-auto wrap-anywhere">
-                  {files.map((file) => (
-                    <li key={file.webkitRelativePath || file.name}>
-                      <bdi>{file.webkitRelativePath || file.name}</bdi> · {file.size} B
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </>
-          )}
+          {needsFile && <SkillFiles busy={busy} files={files} setFiles={setFiles} />}
           <span data-slot="skill-actions">
             <Button
               size="sm"

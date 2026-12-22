@@ -116,7 +116,10 @@ export function WorkbenchQueryFeedback({
     );
   }
   return query.isPending ? (
-    <p role="status">
+    <p
+      role="status"
+      className="px-3 py-2 text-(length:--ex-text-caption) text-(color:--ex-text-muted)"
+    >
       <T>Loading…</T>
     </p>
   ) : null;
@@ -190,7 +193,10 @@ export function WorkbenchReactions({
         const label = pullRequestReactionName(content, resolve);
         const pressed = reaction?.viewerHasReacted ?? false;
         return onToggle === undefined ? (
-          <span key={content}>
+          <span
+            key={content}
+            className="inline-flex items-center gap-1 rounded-(--ex-radius-pill) bg-(--ex-well-bg) px-2 py-0.5 text-(length:--ex-text-caption) tabular-nums text-(color:--ex-text-muted)"
+          >
             <span className="sr-only">{label}</span>
             <span aria-hidden="true">{pullRequestReactionEmoji(content)}</span> {reaction?.count}
           </span>

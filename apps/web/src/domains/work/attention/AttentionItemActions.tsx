@@ -74,11 +74,14 @@ export function AttentionItemActions({
     <div data-slot="attention-controls">
       {action?.kind === "approval" && <ApprovalDescription request={action.request} />}
       {action?.kind === "project-grant" && (
-        <p>
-          <T>
-            Project <Var>{action.request.projectId}</Var>
-          </T>
-        </p>
+        <>
+          <p>
+            <T>
+              Project <Var>{action.request.requestedWorkspaceRoot ?? action.request.projectId}</Var>
+            </T>
+          </p>
+          {action.request.reason && <p>{action.request.reason}</p>}
+        </>
       )}
       {row.item.waitingReason === "failed" && (
         <p>

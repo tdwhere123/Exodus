@@ -56,7 +56,7 @@ function renderHandoffCaption(
         <>
           <span>
             {handoff.projectName
-              ? gt("Switched to project {project}", { project: handoff.projectName })
+              ? gt("Switched to {project}", { project: handoff.projectName })
               : gt("Started a fresh segment")}
           </span>
           {handoff.reasonLabel && (
@@ -175,7 +175,7 @@ export function TimelineHandoffDivider(
                 ·
               </span>
               <span data-slot="handoff-trigger-detail">
-                <T>What carried over</T>
+                <T>Carried-over context</T>
               </span>
             </>
           )}

@@ -5,7 +5,7 @@ import {
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { MatterText, MatterCard } from "@exodus/contracts/work";
 import { T, useGT } from "gt-react";
-import { useContext, useState } from "react";
+import { Activity, useContext, useState } from "react";
 import { MarkdownHostContext } from "~/domains/conversation/markdown/pipeline/markdownHostContext";
 import { useEnvironmentScope } from "~/environments/access";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
@@ -29,18 +29,22 @@ export default function MatterResourceView({ resource, visible }: ViewProps<"mat
   const edit = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   if (!environmentId || !read)
     return (
-      <p role="alert">
-        <T>Matter unavailable.</T>
-      </p>
+      <div data-slot="matter-sheet">
+        <p role="alert" className="p-4 text-xs text-(--ex-text-muted)">
+          <T>Matter unavailable.</T>
+        </p>
+      </div>
     );
   return (
     <div data-slot="matter-sheet">
-      <Reader
-        key={JSON.stringify([environmentId, resource.matterId])}
-        environmentId={environmentId}
-        id={resource.matterId}
-        canEdit={edit && visible}
-      />
+      <Activity mode={visible ? "visible" : "hidden"}>
+        <Reader
+          key={JSON.stringify([environmentId, resource.matterId])}
+          environmentId={environmentId}
+          id={resource.matterId}
+          canEdit={edit && visible}
+        />
+      </Activity>
     </div>
   );
 }

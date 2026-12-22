@@ -24,6 +24,7 @@ import "../settings.css";
 
 const EMPTY_MSG_CLS =
   "mx-2.5 my-2 text-(length:--ex-text-caption) leading-(--ex-leading-caption) text-(--ex-text-muted)";
+const ONBOARDING_FEATURED_IDS = new Set(["anthropic", "openai", "google", "deepseek"]);
 
 interface ProviderAuthDirectoryProps {
   readonly items: ReadonlyArray<UpstreamProviderAuthItem>;
@@ -327,11 +328,15 @@ export function ProviderAuthDirectory({
   let customEndpoint;
   for (const entry of matching ?? projected) {
     const { item } = entry;
-    if (mode === "settings" && !matching && !hasConnections && item.id === "custom-endpoint") {
+    if (!matching && !hasConnections && !item.connected && item.id === "custom-endpoint") {
       customEndpoint = entry;
       continue;
     }
-    const availableToAdd = hasConnections ? item.status === "disconnected" : item.tier === "more";
+    const availableToAdd = hasConnections
+      ? item.status === "disconnected"
+      : mode === "onboarding"
+        ? !ONBOARDING_FEATURED_IDS.has(item.id)
+        : item.tier === "more";
     if (
       !matching &&
       availableToAdd &&

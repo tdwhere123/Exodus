@@ -16,7 +16,6 @@ import { useState, type ReactNode } from "react";
 import { Check, CheckCircle, Copy, Minus, TrendDown, TrendUp, WarningCircle } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "~/ui/layout/tabs";
-import { Badge } from "~/ui/primitives/badge";
 
 import { formatMetricDisplayValue } from "../display/richDisplayFormat";
 
@@ -197,24 +196,13 @@ export function PrimitiveText({
 }
 
 export function PrimitiveBadge({ component }: { readonly component: RichBadgeProps }) {
-  const variant =
-    component.tone === "success"
-      ? "success"
-      : component.tone === "warning"
-        ? "warning"
-        : component.tone === "error"
-          ? "error"
-          : component.tone === "accent"
-            ? "default"
-            : component.tone === "info"
-              ? "info"
-              : "secondary";
-
   return (
-    <span data-slot="rich-badge-wrap" data-component-id={component.id}>
-      <Badge variant={variant} size="sm">
-        {component.label}
-      </Badge>
+    <span
+      data-slot="rich-badge"
+      data-component-id={component.id}
+      data-tone={component.tone ?? "neutral"}
+    >
+      {component.label}
     </span>
   );
 }
@@ -282,32 +270,43 @@ export function PrimitiveSteps({ component }: { readonly component: RichStepsPro
         </header>
       )}
       <ol data-slot="rich-steps-list">
-        {component.steps.map((step, idx) => (
-          <li
-            key={step.stepId ?? `${step.title}-${idx}`}
-            data-slot="rich-step-item"
-            data-status={step.status}
-          >
-            <span data-slot="rich-step-node" data-status={step.status} aria-hidden="true">
-              {step.status === "done" ? (
-                <CheckCircle size={14} weight="fill" />
-              ) : step.status === "active" ? (
-                <Spinner size="sm" aria-hidden="true" />
-              ) : step.status === "failed" ? (
-                <WarningCircle size={14} weight="fill" />
-              ) : (
-                <Minus size={12} />
-              )}
-            </span>
-            <div data-slot="rich-step-body">
-              <div data-slot="rich-step-head">
-                <span data-slot="rich-step-title">{step.title}</span>
-                {step.meta && <span data-slot="rich-step-meta">{step.meta}</span>}
+        {component.steps.map((step, idx) => {
+          const isLast = idx === component.steps.length - 1;
+          return (
+            <li
+              key={step.stepId ?? `${step.title}-${idx}`}
+              data-slot="rich-step-item"
+              data-status={step.status}
+              data-last={isLast ? "true" : undefined}
+            >
+              <span data-slot="rich-step-rail" aria-hidden="true">
+                <span data-slot="rich-step-node" data-status={step.status}>
+                  {step.status === "done" ? (
+                    <CheckCircle size={15} weight="fill" />
+                  ) : step.status === "active" ? (
+                    <Spinner size="sm" aria-hidden="true" />
+                  ) : step.status === "failed" ? (
+                    <WarningCircle size={15} weight="fill" />
+                  ) : (
+                    <Minus size={12} />
+                  )}
+                </span>
+                {!isLast && <span data-slot="rich-step-connector" data-status={step.status} />}
+              </span>
+              <div data-slot="rich-step-body">
+                <div data-slot="rich-step-head">
+                  <span data-slot="rich-step-title">{step.title}</span>
+                  {step.meta && (
+                    <span data-slot="rich-step-meta" data-ex-tabular="">
+                      {step.meta}
+                    </span>
+                  )}
+                </div>
+                {step.description && <p data-slot="rich-step-desc">{step.description}</p>}
               </div>
-              {step.description && <p data-slot="rich-step-desc">{step.description}</p>}
-            </div>
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ol>
     </section>
   );

@@ -564,6 +564,7 @@
 
 [data-slot="activity-widget-row"] {
   display: grid;
+  border-radius: var(--ex-radius-row);
   grid-template-columns: minmax(0, 1fr) auto;
   width: 100%;
   padding: 7px 8px;

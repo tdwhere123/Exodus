@@ -5,6 +5,7 @@ import { portraitBlink } from "~/assets/avatars/portraitPoses";
 
 import { cn } from "../cn";
 import { UserCircle } from "../icons";
+import { useExodusReducedMotion } from "./motionTokens";
 import { PortraitEye } from "./PortraitEye";
 import "./motion.css";
 
@@ -12,6 +13,49 @@ export interface PortraitOpticalCenter {
   readonly x: number;
   readonly y: number;
 }
+
+export type PortraitActivity =
+  | "idle"
+  | "listening"
+  | "thinking"
+  | "reading"
+  | "working"
+  | "waiting"
+  | "replying"
+  | "speaking";
+
+export type PortraitGaze = "center" | "left" | "right" | "up" | "down";
+export type PortraitReaction = "none" | "ack" | "warm" | "curious" | "done";
+export type PortraitSurface = "rail" | "island" | "card" | "welcome" | "room" | "picker";
+
+export interface PortraitVideoClip {
+  readonly webm?: string | undefined;
+  readonly mp4?: string | undefined;
+  readonly animatedImage?: string | undefined;
+  readonly loop?: boolean | undefined;
+}
+
+/**
+ * Multi-format portrait pack contract supporting static portraits, state-keyed
+ * WebM/MP4/animated-WebP loops, and future Rive `.riv` state-machine packs.
+ */
+export type PortraitMediaPack =
+  | {
+      readonly kind: "static";
+      readonly posterSrc: string;
+      readonly activitySrc?: Readonly<Partial<Record<PortraitActivity, string>>> | undefined;
+    }
+  | {
+      readonly kind: "video-loop";
+      readonly posterSrc: string;
+      readonly clips: Readonly<Partial<Record<PortraitActivity, PortraitVideoClip>>>;
+    }
+  | {
+      readonly kind: "rive";
+      readonly src: string;
+      readonly stateMachine: string;
+      readonly posterSrc: string;
+    };
 
 export interface PortraitStageProps {
   readonly src?: string | null;
@@ -24,7 +68,69 @@ export interface PortraitStageProps {
   readonly fallbackLabel?: string;
   readonly shape?: "open" | "soft-round";
   readonly gesture?: boolean | "interactive";
+  readonly activity?: PortraitActivity | undefined;
+  readonly gaze?: PortraitGaze | undefined;
+  readonly reaction?: PortraitReaction | undefined;
+  readonly surface?: PortraitSurface | undefined;
+  readonly mediaPack?: PortraitMediaPack | null | undefined;
   readonly className?: string;
+}
+
+export interface ResolvedPortraitMedia {
+  readonly packKind: PortraitMediaPack["kind"];
+  readonly imageSrc: string | null;
+  readonly videoClip: PortraitVideoClip | null;
+  readonly posterSrc: string | null;
+  readonly rive?: { readonly src: string; readonly stateMachine: string } | undefined;
+}
+
+export function resolvePortraitMedia({
+  src,
+  mediaPack,
+  activity,
+  reducedMotion,
+}: {
+  readonly src?: string | null | undefined;
+  readonly mediaPack?: PortraitMediaPack | null | undefined;
+  readonly activity: PortraitActivity;
+  readonly reducedMotion: boolean;
+}): ResolvedPortraitMedia {
+  const fallbackSrc = src?.trim() || null;
+  if (!mediaPack) {
+    return { packKind: "static", imageSrc: fallbackSrc, videoClip: null, posterSrc: fallbackSrc };
+  }
+  const posterSrc = mediaPack.posterSrc.trim() || fallbackSrc;
+  if (mediaPack.kind === "static") {
+    const stateSrc = mediaPack.activitySrc?.[activity]?.trim();
+    return {
+      packKind: "static",
+      imageSrc: stateSrc || posterSrc,
+      videoClip: null,
+      posterSrc,
+    };
+  }
+  if (mediaPack.kind === "rive") {
+    return {
+      packKind: "rive",
+      imageSrc: posterSrc,
+      videoClip: null,
+      posterSrc,
+      rive: { src: mediaPack.src, stateMachine: mediaPack.stateMachine },
+    };
+  }
+  const clip = reducedMotion ? undefined : (mediaPack.clips[activity] ?? mediaPack.clips.idle);
+  if (clip?.webm || clip?.mp4) {
+    return { packKind: "video-loop", imageSrc: posterSrc, videoClip: clip, posterSrc };
+  }
+  if (clip?.animatedImage) {
+    return {
+      packKind: "video-loop",
+      imageSrc: clip.animatedImage.trim() || posterSrc,
+      videoClip: null,
+      posterSrc,
+    };
+  }
+  return { packKind: "video-loop", imageSrc: posterSrc, videoClip: null, posterSrc };
 }
 
 const DEFAULT_OPTICAL_CENTER: Readonly<Record<"headshot" | "half-body", PortraitOpticalCenter>> = {
@@ -76,19 +182,34 @@ export function PortraitStage({
   fallbackLabel,
   shape = "open",
   gesture = false,
+  activity = "idle",
+  gaze = "center",
+  reaction = "none",
+  surface,
+  mediaPack,
   className,
 }: PortraitStageProps) {
+  const reducedMotion = useExodusReducedMotion() === true;
   const imageRef = useRef<HTMLImageElement>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [failedVideoKey, setFailedVideoKey] = useState<string | null>(null);
   const [loadedArt, setLoadedArt] = useState<string | null>(null);
 
-  const normalizedSrc = src?.trim() || null;
+  const media = resolvePortraitMedia({ src, mediaPack, activity, reducedMotion });
+  const normalizedSrc = media.imageSrc;
+  const videoKey = media.videoClip
+    ? `${media.videoClip.webm ?? ""}|${media.videoClip.mp4 ?? ""}`
+    : null;
+  const activeVideoClip = videoKey && failedVideoKey !== videoKey ? media.videoClip : null;
   const resolvedHeight = height ?? size ?? (variant === "half-body" ? 152 : 38);
   const resolvedWidth =
     width ?? size ?? (variant === "half-body" ? Math.round(resolvedHeight * 0.85) : resolvedHeight);
   const resolvedCenter = opticalCenter ?? DEFAULT_OPTICAL_CENTER[variant];
-  const showFallback = !normalizedSrc || failedSrc === normalizedSrc;
-  const art = showFallback ? undefined : describePortraitDirection(normalizedSrc);
+  const showFallback = !activeVideoClip && (!normalizedSrc || failedSrc === normalizedSrc);
+  const art =
+    showFallback || activeVideoClip || !normalizedSrc
+      ? undefined
+      : describePortraitDirection(normalizedSrc);
   const interactive = gesture === "interactive" && variant === "headshot" && art !== undefined;
   const blink = interactive ? portraitBlink(art.id, resolvedHeight) : undefined;
   const expressive =
@@ -99,37 +220,63 @@ export function PortraitStage({
   const initial = resolvePortraitFallbackInitial(fallbackLabel);
   const iconSize = Math.max(16, Math.round(Math.min(resolvedWidth, resolvedHeight) * 0.56));
   const initialFontSize = Math.max(12, Math.round(Math.min(resolvedWidth, resolvedHeight) * 0.4));
-  const image = showFallback ? null : (
-    <img
-      key={normalizedSrc}
-      src={blink?.src ?? normalizedSrc}
-      srcSet={blink?.srcSet}
-      sizes={blink ? `${resolvedWidth}px` : undefined}
-      data-blink-strip={blink ? "" : undefined}
-      alt={alt}
-      draggable={false}
-      decoding="async"
-      data-slot="portrait-stage-image"
-      style={{ objectPosition: blink ? "50% 0%" : objectPosition }}
-      ref={
-        hasMotionLayer
-          ? (node) => {
-              imageRef.current = node;
-              // A regular avatar can become the prominent avatar after its image was cached.
-              if (node?.complete && node.naturalWidth > 0) setLoadedArt(normalizedSrc);
-            }
-          : undefined
-      }
-      onLoad={hasMotionLayer ? () => setLoadedArt(normalizedSrc) : undefined}
-      onError={() => setFailedSrc(normalizedSrc)}
-    />
-  );
+  const videoElement = activeVideoClip ? (
+    <video
+      key={videoKey}
+      autoPlay
+      muted
+      playsInline
+      loop={activeVideoClip.loop !== false}
+      poster={media.posterSrc ?? undefined}
+      aria-label={alt || undefined}
+      aria-hidden={alt ? undefined : true}
+      data-slot="portrait-stage-video"
+      style={{ objectPosition }}
+      onError={() => setFailedVideoKey(videoKey)}
+    >
+      {activeVideoClip.webm && <source src={activeVideoClip.webm} type="video/webm" />}
+      {activeVideoClip.mp4 && <source src={activeVideoClip.mp4} type="video/mp4" />}
+    </video>
+  ) : null;
+  const image =
+    showFallback || activeVideoClip || !normalizedSrc ? null : (
+      <img
+        key={normalizedSrc}
+        src={blink?.src ?? normalizedSrc}
+        srcSet={blink?.srcSet}
+        sizes={blink ? `${resolvedWidth}px` : undefined}
+        data-blink-strip={blink ? "" : undefined}
+        alt={alt}
+        draggable={false}
+        decoding="async"
+        data-slot="portrait-stage-image"
+        style={{ objectPosition: blink ? "50% 0%" : objectPosition }}
+        ref={
+          hasMotionLayer
+            ? (node) => {
+                imageRef.current = node;
+                // A regular avatar can become the prominent avatar after its image was cached.
+                if (node?.complete && node.naturalWidth > 0) setLoadedArt(normalizedSrc);
+              }
+            : undefined
+        }
+        onLoad={hasMotionLayer ? () => setLoadedArt(normalizedSrc) : undefined}
+        onError={() => setFailedSrc(normalizedSrc)}
+      />
+    );
 
   return (
     <span
       data-slot="portrait-stage"
       data-variant={variant}
       data-shape={shape}
+      data-portrait-activity={activity}
+      data-portrait-gaze={gaze !== "center" ? gaze : undefined}
+      data-portrait-reaction={reaction !== "none" ? reaction : undefined}
+      data-portrait-surface={surface}
+      data-portrait-pack={media.packKind}
+      data-rive-src={media.rive?.src}
+      data-rive-machine={media.rive?.stateMachine}
       data-interactive-portrait={interactive ? "" : undefined}
       data-fallback={showFallback ? "" : undefined}
       className={cn(className)}
@@ -156,6 +303,8 @@ export function PortraitStage({
             <UserCircle size={iconSize} weight="light" aria-hidden="true" />
           )}
         </span>
+      ) : videoElement ? (
+        videoElement
       ) : art ? (
         <span
           data-slot="portrait-stage-paint"

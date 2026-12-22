@@ -252,6 +252,34 @@ export function collectDirectoryPaths(
   return directories;
 }
 
+export function collectAncestorDirectoryPaths(path: string | null): ReadonlySet<string> {
+  const ancestors = new Set<string>();
+  if (!path) return ancestors;
+  const normalized = normalizeExplorerPath(path);
+  const parts = normalized.split("/").filter(Boolean);
+  let current = "";
+  for (let index = 0; index < parts.length - 1; index += 1) {
+    current = current.length === 0 ? parts[index]! : `${current}/${parts[index]!}`;
+    ancestors.add(current);
+  }
+  return ancestors;
+}
+
+export function resolveEffectiveCollapsedPaths(
+  directories: ReadonlyArray<string>,
+  selectedPath: string | null,
+  overrides: ReadonlyMap<string, boolean>,
+): ReadonlySet<string> {
+  const selectedAncestors = collectAncestorDirectoryPaths(selectedPath);
+  const collapsed = new Set<string>();
+  for (const directory of directories) {
+    const override = overrides.get(directory);
+    const expanded = override !== undefined ? override : selectedAncestors.has(directory);
+    if (!expanded) collapsed.add(directory);
+  }
+  return collapsed;
+}
+
 export function flattenFileExplorerTree(
   nodes: ReadonlyArray<FileExplorerNode>,
   collapsedPaths: ReadonlySet<string>,

@@ -7,6 +7,10 @@ import {
   moveComposer,
   setComposerMode,
 } from "~/domains/interaction/composer/placement/composerPlacement";
+import {
+  computeRadialPositions,
+  computeRadialSector,
+} from "~/domains/interaction/composer/placement/StaggeredRadialBotMenu";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import {
   createDefaultSpaceLayout,
@@ -143,5 +147,17 @@ describe("composer placement", () => {
     expect(layouts.research.composer.mode).toBe("docked");
     expect(interaction.getActiveTarget()).toEqual({ conversationId });
     expect(interaction.getDraft(conversationId)?.text).toBe("unsent note");
+  });
+
+  it("computes edge-aware staggered radial Bot switcher sectors and arrival offsets", () => {
+    expect(computeRadialSector(1100, 680, 1280, 800)).toEqual({ startDeg: 185, endDeg: 280 });
+    expect(computeRadialSector(120, 680, 1280, 800)).toEqual({ startDeg: 260, endDeg: 355 });
+    expect(computeRadialSector(1100, 120, 1280, 800)).toEqual({ startDeg: 100, endDeg: 195 });
+    const positions = computeRadialPositions(4, 185, 280);
+    expect(positions).toHaveLength(4);
+    // Arrival origin sits outside the target ring so nodes spring inward cleanly.
+    for (const pos of positions) {
+      expect(Math.hypot(pos.ox, pos.oy)).toBeGreaterThan(Math.hypot(pos.tx, pos.ty));
+    }
   });
 });

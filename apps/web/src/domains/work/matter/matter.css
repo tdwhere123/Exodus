@@ -96,11 +96,65 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  [data-slot="matter-face"] {
-    transition: transform 180ms ease;
+  [data-exodus-shell]:not([data-ex-reduced-motion="true"]) [data-slot="matter-paper"] {
+    &::before,
+    &::after,
+    [data-slot="matter-face"] {
+      transition: transform var(--ex-duration-card) var(--ex-ease-smooth);
+    }
+
+    &::before {
+      animation: ex-matter-back-left 320ms var(--ex-ease-spatial) both;
+    }
+
+    &::after {
+      animation: ex-matter-back-right 340ms var(--ex-ease-spatial) both;
+    }
+
+    [data-slot="matter-face"] {
+      animation: ex-matter-face-settle 280ms var(--ex-ease-spatial) both;
+    }
+
+    &:is(:hover, :focus-visible) {
+      &::before {
+        transform: rotate(-2.4deg) translate3d(-1px, 1px, 0);
+      }
+      &::after {
+        transform: rotate(2deg) translate3d(1px, 1px, 0);
+      }
+      [data-slot="matter-face"] {
+        transform: translate3d(0, -2.5px, 0) rotate(-0.35deg);
+      }
+    }
   }
-  [data-slot="matter-paper"]:is(:hover, :focus-visible) [data-slot="matter-face"] {
-    transform: translateY(-2px) rotate(-0.35deg);
+}
+
+@keyframes ex-matter-face-settle {
+  from {
+    opacity: 0.72;
+    transform: translate3d(0, 5px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes ex-matter-back-left {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-1.7deg);
+  }
+}
+
+@keyframes ex-matter-back-right {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(1.3deg);
   }
 }
 [data-slot="matter-link"] {
@@ -225,7 +279,7 @@
     display: grid;
     gap: 6px;
     margin-block: 22px 5px;
-    font-weight: 550;
+    font-weight: var(--ex-weight-semibold);
   }
   p {
     white-space: pre-wrap;
@@ -250,13 +304,19 @@
   align-items: center;
   gap: 2px 12px;
   margin-top: 12px;
-  padding: 10px 6px;
+  padding: 10px 8px;
   width: 100%;
   text-align: start;
+  border-radius: var(--ex-radius-row);
   cursor: pointer;
   &:hover {
     background: var(--ex-surface-subtle);
-    border-radius: var(--ex-radius-control);
+  }
+  &:focus-visible {
+    outline: none;
+    box-shadow:
+      0 0 0 1px var(--ex-focus-rim),
+      0 0 0 3px var(--ex-focus-halo);
   }
   & > span {
     grid-row: 1 / span 2;
@@ -268,7 +328,7 @@
     background: var(--ex-surface-subtle);
   }
   strong {
-    font-weight: 550;
+    font-weight: var(--ex-weight-semibold);
   }
   strong:only-of-type:last-child {
     grid-row: 1 / span 2;
@@ -299,7 +359,7 @@
     line-height: 1.6;
   }
   strong {
-    font-weight: 550;
+    font-weight: var(--ex-weight-semibold);
   }
 }
 [data-slot="matter-portraits"] {

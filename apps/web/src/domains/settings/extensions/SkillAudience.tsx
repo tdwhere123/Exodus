@@ -14,19 +14,14 @@ import type { Filter } from "./ExtensionDirectoryHeader";
 import { ExtensionRow, SkillState, SOURCES } from "./ExtensionInventory";
 import { ExtensionAudience } from "./ExtensionAudience";
 
-export function SkillAudience({
-  state,
-  skill,
-  writer,
-  row,
-}: {
+type SkillAudienceProps = {
   row?: { subtitle: string; open: () => void };
   state: DomainProjectionState;
   skill: ManagedSkillPackage;
   writer: { environmentId: EnvironmentId; dispatchCommand: SettingsDispatchCommand } | undefined;
-}) {
-  const gt = useGT();
+};
 
+function useSkillAssignment({ state, skill, writer }: SkillAudienceProps) {
   const configs = Object.values(state.skillConfigs).filter(
     (config) => config.skillId === skill.skillId,
   );
@@ -80,6 +75,13 @@ export function SkillAudience({
     }
     setBusy(false);
   }
+  return { configs, entry, disabled, update, error, waiting };
+}
+
+export function SkillAudience(props: SkillAudienceProps) {
+  const { state, skill, row } = props;
+  const gt = useGT();
+  const { configs, entry, disabled, update, error, waiting } = useSkillAssignment(props);
   const publisher = publisherForSkill(skill);
   if (row)
     return (
@@ -202,12 +204,12 @@ export function InstalledSkillShelves({
               <h2>{t(SOURCES[kind].category)}</h2>
               {kind === "skill" && canRead && supported && (
                 <Button
-                  variant="ghost-muted"
+                  variant={hasSkills ? "ghost-muted" : "secondary"}
                   size="xs"
                   data-extension-origin="skill-manage"
                   onClick={manage}
                 >
-                  {gt("Open Skills manager")}
+                  {hasSkills ? gt("Open Skills manager") : gt("Manage local skills")}
                 </Button>
               )}
             </div>

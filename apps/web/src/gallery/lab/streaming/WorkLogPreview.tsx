@@ -103,14 +103,24 @@ type ActivityProps = {
   label: ReactNode;
   target?: string;
   result?: string;
+  running?: boolean;
   pending?: boolean;
 } & ({ onOpen: () => void; children?: never } | { children: ReactNode; onOpen?: never });
 
-function ActivityRow({ icon, label, target, result, pending, children, onOpen }: ActivityProps) {
+function ActivityRow({
+  icon,
+  label,
+  target,
+  result,
+  running,
+  pending,
+  children,
+  onOpen,
+}: ActivityProps) {
   const [open, setOpen] = useState(false);
   const id = useId();
   return (
-    <div data-work-row="" data-pending={pending || undefined}>
+    <div data-work-row="" data-running={running || undefined} data-pending={pending || undefined}>
       <WorkLogButton
         data-work-step=""
         aria-haspopup={onOpen ? "dialog" : undefined}
@@ -164,6 +174,7 @@ function ToolRow({ work, step, tool }: { work: Work; step: ToolTraceStep; tool: 
         label={pick({ zh: "派发", en: "Assign" }, locale)}
         target={worker.title}
         result={result}
+        running={running}
         pending={pending}
         onOpen={() => work.open(worker.id)}
       />
@@ -184,6 +195,7 @@ function ToolRow({ work, step, tool }: { work: Work; step: ToolTraceStep; tool: 
       label={tool ? <code>{tool}</code> : step.label}
       target={tool === "read" ? file : tool ? pattern : ""}
       result={result}
+      running={step.status === "running"}
     >
       <TraceStepDetail step={step} />
     </ActivityRow>
@@ -273,6 +285,7 @@ function ActivitySummary({ work, trace }: { work: Work; trace: ProjectedToolTrac
       />
       <WorkLogButton
         data-work-summary=""
+        data-running={Boolean(running) || undefined}
         aria-label={`${calls} ${status} ${duration}`}
         aria-expanded={open}
         aria-controls={id}

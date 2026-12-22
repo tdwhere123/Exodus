@@ -47,7 +47,7 @@ export function HoverScatterStack({
   const { visible, overflowCount } = partitionScatterStackItems(items, maxVisible);
   const isScattered = engaged && !reducedMotion;
   const transition = reducedMotion ? INSTANT_TRANSITION : SCATTER_TRANSITION;
-  const stepMargin = isScattered ? scatterGapPx : -overlapPx;
+  const scatterStep = overlapPx + scatterGapPx;
 
   const handleBlur = (event: FocusEvent<HTMLDivElement>) => {
     const nextFocused = event.relatedTarget;
@@ -72,9 +72,9 @@ export function HoverScatterStack({
           key={isValidElement(item) && item.key !== null ? item.key : String(item)}
           data-slot="hover-scatter-stack-item"
           initial={false}
-          animate={{ marginLeft: index === 0 ? 0 : stepMargin }}
+          animate={{ x: isScattered ? index * scatterStep : 0 }}
           transition={transition}
-          style={{ zIndex: index + 1 }}
+          style={{ marginLeft: index === 0 ? 0 : -overlapPx, zIndex: index + 1 }}
         >
           {item}
         </motion.span>
@@ -84,9 +84,12 @@ export function HoverScatterStack({
           data-slot="hover-scatter-stack-overflow"
           aria-label={overflowLabel ?? gt("+{count} more", { count: overflowCount })}
           initial={false}
-          animate={{ marginLeft: visible.length === 0 ? 0 : stepMargin }}
+          animate={{ x: isScattered ? visible.length * scatterStep : 0 }}
           transition={transition}
-          style={{ zIndex: visible.length + 1 }}
+          style={{
+            marginLeft: visible.length === 0 ? 0 : -overlapPx,
+            zIndex: visible.length + 1,
+          }}
         >
           +{overflowCount}
         </motion.span>

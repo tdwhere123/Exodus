@@ -12,8 +12,7 @@ import { Skeleton } from "~/ui/layout/skeleton";
 import { PortraitStage } from "~/ui/motion/PortraitStage";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
-import { Button } from "~/ui/primitives/button";
-import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
+import { Button, InlineButton } from "~/ui/primitives/button";
 
 import { WorkerStatus, WorkerWorkspaceCopy } from "./WorkerDelegationCard";
 import type {
@@ -614,11 +613,8 @@ export function WorkerReadOnlyView({
           </div>
         </div>
 
-        <div aria-hidden="true" data-slot="worker-top-fade" data-ex-scroll-fade="" />
-
         <div data-slot="worker-dock">
-          <ComposerSurface.Veil />
-          <div data-slot="worker-readonly-bar" data-ex-glass="surface">
+          <div data-slot="worker-readonly-bar">
             <div data-slot="worker-readonly-info">
               <span data-slot="worker-notice">
                 <T>Read-only Worker view</T>
@@ -626,25 +622,29 @@ export function WorkerReadOnlyView({
               <span aria-hidden="true">·</span>
               <p data-slot="worker-meta">{attribution}</p>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button size="sm" variant="ghost-muted" onClick={onBack}>
-                <ArrowBendUpLeft size={14} aria-hidden="true" />
+            <div data-slot="worker-readonly-actions">
+              <InlineButton tone="muted" touchTarget="padded" onClick={onBack}>
+                <ArrowBendUpLeft size={12} aria-hidden="true" />
                 <T>Back to origin</T>
-              </Button>
+              </InlineButton>
               {isActive && onCancel && (
-                <Button size="sm" variant="secondary" onClick={onCancel}>
+                <InlineButton tone="default" touchTarget="padded" onClick={onCancel}>
                   <T>Stop</T>
-                </Button>
+                </InlineButton>
               )}
               {canRetry && onRetry && (
-                <Button size="sm" variant="default" onClick={onRetry}>
+                <InlineButton data-primary="" touchTarget="padded" onClick={onRetry}>
                   <T>Retry</T>
-                </Button>
+                </InlineButton>
               )}
               {hasResult && onBringIntoConversation && (
-                <Button size="sm" variant="default" onClick={onBringIntoConversation}>
+                <InlineButton
+                  data-primary=""
+                  touchTarget="padded"
+                  onClick={onBringIntoConversation}
+                >
                   <T>Bring into conversation</T>
-                </Button>
+                </InlineButton>
               )}
             </div>
           </div>

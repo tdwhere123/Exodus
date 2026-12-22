@@ -4,7 +4,10 @@ import katex from "katex";
 import { describe, expect, it } from "vite-plus/test";
 
 import { renderMarkdownHast } from "~/domains/conversation/markdown/syntax/markdownHast";
-import { splitMarkdownBlocks } from "~/domains/conversation/markdown/pipeline/markdownStreamBlocks";
+import {
+  splitMarkdownBlocks,
+  stabilizeStreamingMarkdown,
+} from "~/domains/conversation/markdown/pipeline/markdownStreamBlocks";
 
 installKatex(katex);
 
@@ -106,5 +109,21 @@ describe("splitMarkdownBlocks", () => {
     "a\r\n\r\nb",
   ])("keeps text with document-wide syntax whole: %j", (text) => {
     expect(splitMarkdownBlocks(text)).toBeNull();
+  });
+});
+
+describe("stabilizeStreamingMarkdown", () => {
+  it("holds back an unclosed trailing table header and partial delimiter while streaming", () => {
+    expect(stabilizeStreamingMarkdown("Intro\n\n| 周次 | 主题 | 主要来源 |")).toBe("Intro\n");
+    expect(stabilizeStreamingMarkdown("Intro\n\n| 周次 | 主题 |\n| --- |")).toBe("Intro\n");
+    const closed = "Intro\n\n| 周次 | 主题 |\n| --- | --- |\n| 1 | 简朴 |";
+    expect(stabilizeStreamingMarkdown(closed)).toBe(closed);
+  });
+
+  it("never trims pipes inside an open fenced code block or ordinary inline prose", () => {
+    const fenced = "```txt\n\n| a | b |";
+    expect(stabilizeStreamingMarkdown(fenced)).toBe(fenced);
+    const prose = "Use foo | bar for union types";
+    expect(stabilizeStreamingMarkdown(prose)).toBe(prose);
   });
 });

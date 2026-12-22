@@ -24,6 +24,7 @@ import { SpaceStoreContext } from "~/space/spaceStore";
 import { useViewAvailability } from "~/space/layout/useViewAvailability";
 import { PROJECT_FILES_ROOT_PATH, type ViewProps } from "~/space/viewRegistry";
 import { DailyFiles } from "./DailyFiles";
+import "./daily-files.css";
 
 const draftScopes = [
   AuthFilesystemReadScope,
@@ -60,15 +61,23 @@ export default function DailyFilesView({ visible, resource }: ViewProps<"daily-f
   useAtomMount(authority);
   if (!environmentId || files.isPending)
     return (
-      <p role="status">
-        <T>Loading files…</T>
-      </p>
+      <section data-slot="daily-files">
+        <div data-slot="daily-state">
+          <p role="status">
+            <T>Loading files…</T>
+          </p>
+        </div>
+      </section>
     );
   if (!files.canReadFiles || !read)
     return (
-      <p role="alert">
-        <T>This connection cannot read documents.</T>
-      </p>
+      <section data-slot="daily-files">
+        <div data-slot="daily-state">
+          <p role="alert">
+            <T>This connection cannot read documents.</T>
+          </p>
+        </div>
+      </section>
     );
   const main = selectMainBot(state);
   const bots = selectActiveBots(state)

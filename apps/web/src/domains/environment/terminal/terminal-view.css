@@ -59,6 +59,43 @@
   background-color: var(--terminal-background);
 }
 
+[data-slot="terminal-actions-trigger"] {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 10px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: var(--ex-radius-pill);
+  background: color-mix(in srgb, var(--ex-surface) 84%, transparent);
+  color: var(--ex-text-muted);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ex-border) 55%, transparent);
+  opacity: 0.55;
+  cursor: pointer;
+  transition:
+    opacity var(--ex-duration-micro) var(--ex-ease-crisp),
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-slot="terminal-stage"]:hover [data-slot="terminal-actions-trigger"],
+[data-slot="terminal-actions-trigger"]:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  opacity: 1;
+  background: var(--ex-surface);
+  color: var(--ex-text);
+}
+
+[data-slot="terminal-actions-trigger"]:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 1px var(--ex-focus-rim),
+    0 0 0 3px var(--ex-focus-halo);
+}
+
 [data-slot="terminal-surface-host"] {
   position: relative;
   flex: 1 1 auto;

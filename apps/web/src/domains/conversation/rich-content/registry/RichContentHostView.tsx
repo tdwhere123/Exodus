@@ -125,6 +125,30 @@ function blockBaseKey(block: RichContentBlock, index: number): string {
   return `l2:${block.viewId}`;
 }
 
+function hasLeadingMatchingTitle(
+  nodes: ReadonlyArray<unknown>,
+  viewTitle: string | null | undefined,
+): boolean {
+  const target = viewTitle?.trim();
+  if (!target || nodes.length === 0) return false;
+  let current: unknown = nodes[0];
+  for (let depth = 0; depth < 4; depth += 1) {
+    if (!Array.isArray(current)) return false;
+    if (current[0] === "stack" && current.length > 2) {
+      current = current[2];
+      continue;
+    }
+    if (current[0] === "text") {
+      const props = asRecord(current[1]);
+      return (
+        props?.variant === "title" && typeof props.text === "string" && props.text.trim() === target
+      );
+    }
+    return false;
+  }
+  return false;
+}
+
 function buildKeyedHostBlocks(blocks: ReadonlyArray<RichContentBlock>) {
   const counts = new Map<string, number>();
   return blocks.map((block, blockIndex) => {
@@ -504,6 +528,12 @@ function RichContentHostView(props: RichContentHostProps) {
           ...localFeedbackByView[block.viewId],
           ...props.actionFeedbackByComponentId,
         };
+        const showHeaderTitle = Boolean(
+          block.title && !hasLeadingMatchingTitle(nodesList, block.title),
+        );
+        const showToolbar = Boolean(
+          props.onSaveView || props.onReuseView || block.pinned || block.savedName,
+        );
 
         return (
           <section
@@ -512,13 +542,9 @@ function RichContentHostView(props: RichContentHostProps) {
             data-view-id={block.viewId}
             aria-label={block.title ?? undefined}
           >
-            {(block.title ||
-              props.onSaveView ||
-              props.onReuseView ||
-              block.pinned ||
-              block.savedName) && (
+            {(showHeaderTitle || showToolbar) && (
               <div data-slot="rich-view-header">
-                {block.title && <h3 data-slot="rich-content-view-title">{block.title}</h3>}
+                {showHeaderTitle && <h3 data-slot="rich-content-view-title">{block.title}</h3>}
                 <SavePinViewBar
                   view={block}
                   onSaveView={props.onSaveView}

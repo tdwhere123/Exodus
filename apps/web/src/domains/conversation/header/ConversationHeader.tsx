@@ -1,3 +1,4 @@
+import { selectPendingProjectGrantRequestForMainSwitch } from "@exodus/client-runtime/access";
 import type { selectConversationWorkLocation } from "@exodus/client-runtime/conversation";
 import type { ClientSettings } from "@exodus/contracts/host";
 import { useCopyToClipboard, namedClipboardTarget } from "~/ui/hooks/useCopyToClipboard";
@@ -6,10 +7,17 @@ import type { PopoverCreateHandle } from "~/ui/overlays/popover";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { SegmentSwitchSuccess } from "@exodus/contracts/conversation";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
-import type { BotId, EntityVersion } from "@exodus/contracts/protocol/identity";
+import type {
+  BotId,
+  EntityVersion,
+  EnvironmentId,
+  ProjectId,
+} from "@exodus/contracts/protocol/identity";
+import type { WorkbenchFolderCommand, WorkbenchFolderResult } from "@exodus/contracts/workspace";
 import { T, useGT } from "gt-react";
 import { useState, type ReactNode, type Ref } from "react";
 
+import { AddProjectFolderDialog } from "~/host/overlays/AddProjectFolderDialog";
 import { useProjects } from "~/environments/entities";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import {
@@ -17,6 +25,8 @@ import {
   useExodusDispatchCommand,
   useExodusDomainProjection,
 } from "~/environments/exodus";
+import { projectEnvironment } from "~/environments/workspace/projects";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import {
   ArrowBendUpLeft,
   CaretDown,
@@ -61,13 +71,12 @@ import type {
 import { ConversationSubject, type ConversationHeaderSubject } from "./ConversationSubject";
 import { HeaderProjectMenuItems, HeaderSegmentMenuItems } from "./HeaderSegmentMenus";
 import { MainConversationStatus } from "./MainConversationStatus";
-import { ProjectGrantConfirmDialog } from "./ProjectGrantConfirmDialog";
+import { ProjectGrantConfirmDialog, submitProjectGrantConfirm } from "./ProjectGrantConfirmDialog";
 import { RestartSegmentDialog } from "./RestartSegmentDialog";
 import "./header.css";
 
 export type { ProjectGrantConfirmDialogProps } from "./ProjectGrantConfirmDialog";
 export type { ProjectGrantRequiredOutcome } from "./headerTypes";
-
 export type { ConversationHeaderSubject } from "./ConversationSubject";
 
 export interface ConversationHeaderBackCrumb {
@@ -557,7 +566,125 @@ export function ConnectedConversationHeader({
   );
 }
 
+function useAddProjectFolderAction(input: {
+  environmentId: EnvironmentId | null;
+  botId: BotId | null;
+  domainState: DomainProjectionState;
+  projection: ConversationHeaderProjection | null;
+  onDispatchEnvelope: NonNullable<ConversationHeaderProps["onDispatchEnvelope"]>;
+  onSelectProject: (option: HeaderProjectOption) => void;
+  onError: (message: string | null) => void;
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const [added, setAdded] = useState<{ projectId: ProjectId; workspaceRoot: string } | null>(null);
+  const folderCommand = useAtomCommand(projectEnvironment.workbenchFolder, {
+    reportFailure: false,
+  });
+  const submit = async (command: WorkbenchFolderCommand): Promise<WorkbenchFolderResult> => {
+    if (!input.environmentId) return { kind: "failed" };
+    const result = await folderCommand({ environmentId: input.environmentId, input: command });
+    return result._tag === "Success" ? result.value : { kind: "failed" };
+  };
+  const onRegistered = (folder: {
+    projectId: ProjectId;
+    workspaceRoot: string;
+    access?: "read" | "work";
+  }) => {
+    setAdded(folder);
+    if (input.botId !== null && folder.access !== undefined) {
+      input.onError(null);
+      setSwitching(true);
+      const { botId, domainState, projection } = input;
+      void submitProjectGrantConfirm({
+        access: folder.access,
+        blocker: {
+          kind: "grantRequired",
+          botId,
+          projectId: folder.projectId,
+          conversationId: projection?.conversationId ?? null,
+          currentBindingId: projection?.currentSegment?.binding.bindingId ?? null,
+          pendingRequest: selectPendingProjectGrantRequestForMainSwitch(
+            domainState,
+            botId,
+            folder.projectId,
+            projection?.conversationId ?? undefined,
+          ),
+        },
+        domainState,
+        grantReason: gt("User granted project access to switch this conversation."),
+        onDispatchEnvelope: input.onDispatchEnvelope,
+        createRequestId: newExodusRequestId,
+      })
+        .then((result) => {
+          if (result.kind !== "completed") input.onError(result.message);
+        })
+        .finally(() => setSwitching(false));
+      return;
+    }
+    input.onSelectProject({
+      projectId: folder.projectId,
+      title: folder.workspaceRoot,
+      workspaceRoot: folder.workspaceRoot,
+      isCurrent: false,
+      hasGrant: false,
+      requiresGrantPrompt: true,
+      grant: null,
+      pendingGrantRequest: null,
+      existingValidBindingId: null,
+    });
+  };
+  return { open, setOpen, added, switching, submit, onRegistered };
+}
+
+function WorkLocationMenuInfo(p: {
+  host: string | null;
+  cwd: string | null;
+  label: string;
+  branch: string | null;
+  online: boolean;
+  isCopied: boolean;
+  onOpenFolder?: (() => boolean) | undefined;
+  onCopyPath: () => void;
+  onOpenFolderError: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <>
+      <div data-slot="location-info">
+        <span>
+          <T>Next message</T> · {p.host ?? gt("Controller")}
+        </span>
+        <bdi dir="ltr">{p.cwd ?? p.label}</bdi>
+        {p.branch && <span>{gt("Git branch · {branch}", { branch: p.branch })}</span>}
+        {!p.online && <span>{gt("Disconnected")}</span>}
+      </div>
+      {p.cwd && (
+        <>
+          {p.onOpenFolder && (
+            <MenuItem
+              onClick={() => {
+                if (!p.onOpenFolder?.()) p.onOpenFolderError();
+              }}
+            >
+              <MenuItemLabel>{gt("Open folder")}</MenuItemLabel>
+            </MenuItem>
+          )}
+          <MenuItem onClick={p.onCopyPath}>
+            <MenuItemLabel>{p.isCopied ? gt("Copied") : gt("Copy full path")}</MenuItemLabel>
+          </MenuItem>
+          <div data-slot="location-info">
+            <T>Location locking is unavailable. Commands and Workers cannot enforce it yet.</T>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
 export function ConversationWorkLocation({
+  environmentId = null,
   domainState,
   projects,
   botId,
@@ -568,6 +695,7 @@ export function ConversationWorkLocation({
   online,
   onDispatchEnvelope,
 }: {
+  readonly environmentId?: EnvironmentId | null | undefined;
   readonly domainState: DomainProjectionState;
   readonly projects: readonly HeaderProjectLike[];
   readonly botId: BotId | null;
@@ -598,6 +726,16 @@ export function ConversationWorkLocation({
     },
     projection,
   );
+  const addFolder = useAddProjectFolderAction({
+    environmentId,
+    botId,
+    domainState,
+    projection,
+    onDispatchEnvelope,
+    onSelectProject: handleSelectProject,
+    onError: setActionError,
+  });
+  const busy = actionPending || addFolder.switching;
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: namedClipboardTarget(gt("Full path")),
   });
@@ -607,7 +745,7 @@ export function ConversationWorkLocation({
   const branch = location.kind === "bound" ? location.branch : null;
   const label = !online
     ? gt("Disconnected")
-    : actionPending
+    : busy
       ? gt("Switching folder…")
       : location.kind === "unknown"
         ? gt("Location unknown")
@@ -633,7 +771,7 @@ export function ConversationWorkLocation({
               data-projectless={!cwd || undefined}
               aria-label={description}
               aria-description={cwd ?? undefined}
-              aria-busy={actionPending}
+              aria-busy={busy}
             />
           }
         >
@@ -642,47 +780,34 @@ export function ConversationWorkLocation({
           <span data-slot="conversation-header-project-name" dir={cwd ? "rtl" : undefined}>
             <bdi dir="ltr">{label}</bdi>
           </span>
-          {branch && online && !actionPending && (
-            <span data-slot="location-branch">· {branch}</span>
-          )}
+          {branch && online && !busy && <span data-slot="location-branch">· {branch}</span>}
           <CaretDown size={11} aria-hidden="true" />
         </MenuTrigger>
         <MenuPopup align="start" side="top" className="w-[min(22rem,calc(100vw-1rem))]">
-          <div data-slot="location-info">
-            <span>
-              <T>Next message</T> · {host ?? gt("Controller")}
-            </span>
-            <bdi dir="ltr">{cwd ?? label}</bdi>
-            {branch && <span>{gt("Git branch · {branch}", { branch })}</span>}
-            {!online && <span>{gt("Disconnected")}</span>}
-          </div>
-          {cwd && (
-            <>
-              {onOpenFolder && (
-                <MenuItem
-                  onClick={() => {
-                    if (!onOpenFolder()) setActionError(gt("Could not open folder."));
-                  }}
-                >
-                  <MenuItemLabel>{gt("Open folder")}</MenuItemLabel>
-                </MenuItem>
-              )}
-              <MenuItem onClick={() => void copyToClipboard(cwd, undefined)}>
-                <MenuItemLabel>{isCopied ? gt("Copied") : gt("Copy full path")}</MenuItemLabel>
-              </MenuItem>
-              <div data-slot="location-info">
-                <T>Location locking is unavailable. Commands and Workers cannot enforce it yet.</T>
-              </div>
-            </>
-          )}
+          <WorkLocationMenuInfo
+            host={host}
+            cwd={cwd}
+            label={label}
+            branch={branch}
+            online={online}
+            isCopied={isCopied}
+            onOpenFolder={onOpenFolder}
+            onCopyPath={() => {
+              if (cwd) void copyToClipboard(cwd, undefined);
+            }}
+            onOpenFolderError={() => setActionError(gt("Could not open folder."))}
+          />
           {projection && (
             <>
               <MenuSeparator />
               <HeaderProjectMenuItems
                 projection={projection}
-                actionPending={actionPending || !online}
+                actionPending={busy || !online}
                 onSelectProject={handleSelectProject}
                 onReturnToProjectless={handleReturnToProjectless}
+                onAddProjectFolder={
+                  environmentId && online ? () => addFolder.setOpen(true) : undefined
+                }
               />
             </>
           )}
@@ -692,11 +817,31 @@ export function ConversationWorkLocation({
       {blocker && (
         <ProjectGrantConfirmDialog
           blocker={blocker}
-          projectName={projects.find((p) => p.id === blocker.projectId)?.workspaceRoot}
+          projectName={
+            projects.find((p) => p.id === blocker.projectId)?.workspaceRoot ??
+            (addFolder.added?.projectId === blocker.projectId
+              ? addFolder.added.workspaceRoot
+              : undefined)
+          }
           domainState={domainState}
           onClose={() => setBlocker(null)}
           onDispatchEnvelope={onDispatchEnvelope}
           createRequestId={newExodusRequestId}
+        />
+      )}
+      {environmentId && (
+        <AddProjectFolderDialog
+          open={addFolder.open}
+          onOpenChange={addFolder.setOpen}
+          environmentId={environmentId}
+          grantTarget={
+            projection
+              ? { botName: projection.bot?.name ?? gt("This Bot"), defaultAccess: "work" }
+              : undefined
+          }
+          description={<T>Add a local folder on this host and switch this conversation into it.</T>}
+          onRegistered={addFolder.onRegistered}
+          onSubmit={addFolder.submit}
         />
       )}
     </>

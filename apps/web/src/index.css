@@ -283,6 +283,8 @@
   border: 0;
   border-radius: 0;
   overflow: clip;
+  --diffs-font-size: var(--ex-text-code);
+  --diffs-line-height: var(--ex-code-row-height);
   --diffs-bg: var(--code-background) !important;
   --diffs-light-bg: var(--code-background) !important;
   --diffs-dark-bg: var(--code-background) !important;

@@ -152,7 +152,7 @@ export function ActivityTabsBar({
         />
         {freeformDocking && active && (
           <PaneActions
-            icon={singleConversation ? Layout : undefined}
+            icon={Layout}
             config={freeformDocking}
             store={store}
             source={sourceFor(active)}
@@ -299,6 +299,7 @@ export function buildResourcePaneChrome({
       />
       {freeformDocking && active && presentation !== "focus" ? (
         <PaneActions
+          icon={Layout}
           config={freeformDocking}
           store={store}
           source={source}

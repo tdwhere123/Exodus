@@ -163,6 +163,7 @@ export function useForkCreation({
   const rawOriginThreadState = useEnvironmentThread(
     originThreadRef?.environmentId ?? null,
     originThreadRef?.threadId ?? null,
+    { quiet: true },
   );
   const originThreadLoadState = resolveOriginThreadLoadState(
     hasValidOriginBinding,

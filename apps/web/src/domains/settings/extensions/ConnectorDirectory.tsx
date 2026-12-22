@@ -1,5 +1,10 @@
+import type { BotId } from "@exodus/contracts/protocol/identity";
+import type { ExternalMcpInventory } from "~/domains/work/automation/sources/ExternalAccountsPanel";
+import { Button } from "~/ui/primitives/button";
+import type { Bots } from "./DocumentAuthoring";
+import { McpAssignmentRow, SOURCES, KindMark } from "./ExtensionInventory";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { T, useGT, useMessages } from "gt-react";
+import { T, msg, useGT, useMessages } from "gt-react";
 import { ExternalMcpHost } from "~/domains/work/automation/sources/ExternalAccountsPanel";
 import { ConnectorIcon } from "~/ui/brand/ConnectorIcon";
 import { Link, CaretRight, ArrowSquareOut } from "~/ui/icons";
@@ -106,6 +111,7 @@ export function ConnectorDirectory(props: Props) {
     ]),
   );
   if (!results.length) return null;
+  results.sort((a, b) => Number(a.auth === "oauth") - Number(b.auth === "oauth"));
   const list = props.compact ? results.slice(0, 6) : results;
   return (
     <section data-market-group="">
@@ -143,6 +149,161 @@ export function ConnectorDirectory(props: Props) {
           </button>
         ))}
       </div>
+    </section>
+  );
+}
+
+type McpService = ExternalMcpInventory["services"][number];
+export function InstalledConnectorDetail({
+  mcp,
+  id,
+  manage,
+}: {
+  mcp: ExternalMcpInventory | undefined;
+  id: string;
+  manage: () => void;
+}) {
+  const gt = useGT();
+  const t = useMessages();
+  if (mcp?.busy || mcp?.error)
+    return (
+      <article data-extension-detail="" data-kind="mcp">
+        <KindMark kind="mcp" />
+        <div>
+          <h2 tabIndex={-1} data-extension-detail-heading="">
+            {t(SOURCES.mcp.title)}
+          </h2>
+          {mcp.error ? (
+            <p role="alert">{mcp.error}</p>
+          ) : (
+            <p role="status">
+              <T>Checking host settings…</T>
+            </p>
+          )}
+          {mcp.error && (
+            <Button size="sm" variant="secondary" onClick={mcp.refresh}>
+              {gt("Retry")}
+            </Button>
+          )}
+        </div>
+      </article>
+    );
+  const item = mcp?.services.find((service) => service.serverId === id);
+  return (
+    <article data-extension-detail="" data-kind="mcp">
+      <KindMark kind="mcp" />
+      <div>
+        <span data-extension-type="">{t(SOURCES.mcp.category)}</span>
+        <h2 tabIndex={-1} data-extension-detail-heading="">
+          {item?.name ?? gt("Extension unavailable")}
+        </h2>
+        {!item ? (
+          <p>
+            <T>The Host no longer reports this extension.</T>
+          </p>
+        ) : (
+          <>
+            <div data-view-picture="">
+              <div data-audience-paper="">
+                <p data-extension-endpoint="">{item.endpoint}</p>
+              </div>
+            </div>
+            <p>
+              {item.status}
+              {item.toolCount !== null
+                ? " · " + t(msg("{count} advertised tools"), { count: item.toolCount })
+                : ""}
+            </p>
+            <p>
+              <T>Finding tools does not authorize a neighbor to run them.</T>
+            </p>
+            <div data-extension-detail-actions="">
+              {mcp && (
+                <Button size="sm" variant="secondary" onClick={manage}>
+                  {gt("Open MCP connections")}
+                </Button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </article>
+  );
+}
+
+export function McpShelf({
+  canManageMcp,
+  mcp,
+  bots,
+  selectedBot,
+  matches,
+  open,
+  manage,
+}: {
+  canManageMcp: boolean;
+  mcp: ExternalMcpInventory | undefined;
+  bots: Bots;
+  selectedBot: BotId | null;
+  matches: (terms: readonly string[]) => boolean;
+  open: (service: McpService) => void;
+  manage: () => void;
+}) {
+  const gt = useGT();
+  const t = useMessages();
+  const services =
+    mcp?.services.filter(
+      (service) =>
+        (!selectedBot || service.botIds.includes(selectedBot)) &&
+        matches([service.name, service.endpoint, t(SOURCES.mcp.category)]),
+    ) ?? [];
+  return (
+    <section aria-label={t(SOURCES.mcp.category)} data-extension-shelf="">
+      <div data-extension-shelf-header="">
+        <h2>{t(SOURCES.mcp.category)}</h2>
+        {canManageMcp && (
+          <Button
+            variant="ghost-muted"
+            size="xs"
+            onClick={manage}
+            data-extension-origin="mcp-manage"
+          >
+            {gt("Open MCP connections")}
+          </Button>
+        )}
+      </div>
+      {!canManageMcp ? (
+        <p>
+          <T>Managing MCP services requires host settings access.</T>
+        </p>
+      ) : mcp?.busy ? (
+        <p role="status">
+          <T>Checking host settings…</T>
+        </p>
+      ) : mcp?.error ? (
+        <div data-extension-inline-error="">
+          <p role="alert">{mcp.error}</p>
+          <Button size="xs" variant="secondary" onClick={mcp.refresh}>
+            {gt("Retry")}
+          </Button>
+        </div>
+      ) : services.length > 0 ? (
+        <ul>
+          {services.map((service) => (
+            <McpAssignmentRow
+              key={service.serverId + ":" + service.version}
+              service={service}
+              bots={bots}
+              onOpen={() => open(service)}
+            />
+          ))}
+        </ul>
+      ) : (
+        <p>
+          {mcp?.services.length
+            ? gt("No matching extensions.")
+            : gt("No MCP services configured on this host.")}
+        </p>
+      )}
     </section>
   );
 }

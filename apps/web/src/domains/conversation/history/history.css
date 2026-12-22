@@ -8,6 +8,20 @@
   pointer-events: none;
 }
 
+/* When only the compact outline trigger is shown (narrow/right conversation pane),
+   overlay it at the top-right corner instead of reserving a 26px column that shifts
+   the welcome portrait and bottom composer off-center. */
+[data-exodus-shell]
+  [data-slot="conversation-branch-history"]:has(> [data-slot="history-narrow-actions"]):not(
+    :has(> [data-slot="history-rail-frame"]:not([hidden]))
+  ) {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 6px;
+  z-index: 15;
+  height: auto;
+}
+
 [data-exodus-shell] [data-slot="history-rail-frame"] {
   display: flex;
   flex-direction: column;

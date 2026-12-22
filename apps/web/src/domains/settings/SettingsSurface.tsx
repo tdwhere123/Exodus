@@ -86,23 +86,17 @@ function revealSettingsNavItem(nav: HTMLElement, item: HTMLElement) {
   else if (bounds.right > right) nav.scrollLeft += bounds.right - right;
 }
 
-function SettingsNavigation({
-  profile,
-  libraryTitle,
-  currentSection,
-  onSelect,
-  onClose,
-}: {
+type NavigationProps = {
   readonly profile: SettingsSurfaceProps["profile"];
   readonly libraryTitle: string | undefined;
   readonly currentSection: Pane;
   readonly onSelect: (section: Pane, row?: SettingsRowId) => void;
   readonly onClose?: (() => void) | undefined;
-}) {
-  const gt = useGT();
+};
+
+function useSettingsSearch(currentSection: Pane, libraryTitle: string | undefined) {
   const translate = useMessages();
   const navRef = useRef<HTMLElement>(null);
-  const searchInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const terms = query.trim().toLowerCase().split(/\s+/u).filter(Boolean);
   const searching = terms.length > 0;
@@ -186,6 +180,15 @@ function SettingsNavigation({
     if (nav && selected) revealSettingsNavItem(nav, selected);
   }, [currentSection, currentPage, searching]);
 
+  return { navRef, query, setQuery, results, searching, currentPage, overflow };
+}
+
+function SettingsNavigation(props: NavigationProps) {
+  const { currentSection, libraryTitle, onSelect, onClose } = props;
+  const gt = useGT();
+  const searchInput = useRef<HTMLInputElement>(null);
+  const search = useSettingsSearch(currentSection, libraryTitle);
+  const { navRef, query, setQuery, results, searching, overflow } = search;
   return (
     <aside
       className="box-border flex w-62 flex-none flex-col border-0 bg-(--ex-rail) px-2.5 pt-4.5 pb-4"
@@ -271,102 +274,116 @@ function SettingsNavigation({
           revealSettingsNavItem(e.currentTarget, e.target)
         }
       >
-        {!searching && (
-          <button
-            type="button"
-            data-slot="settings-nav-item"
-            data-section="profile"
-            className="flex min-h-8 min-w-0 flex-none items-center gap-2.25 rounded-(--ex-radius-row) px-2.5 text-start text-(length:--ex-text-ui) text-(--ex-text)"
-            aria-label={gt("My profile")}
-            aria-current={currentPage === "profile" ? "page" : undefined}
-            data-active={currentPage === "profile" ? "" : undefined}
-            onClick={() => onSelect("profile")}
-          >
-            <ProfileAvatar profile={profile} />
-            <span className="truncate">{profile.displayName || gt("My profile")}</span>
-            <CaretRight className="ms-auto shrink-0" size={13} aria-hidden="true" />
-          </button>
-        )}
-        {searching ? (
-          <div data-slot="settings-find-results">
-            {!results.length ? <p role="status">{gt("No matching settings")}</p> : null}
-            {results.map(({ section, row, title, context }) => {
-              const Icon = SECTION_ICONS[section];
-              return (
-                <button
-                  type="button"
-                  key={row ?? section}
-                  data-slot="settings-nav-item"
-                  data-section={section}
-                  data-active={section === currentSection && !row ? "" : undefined}
-                  aria-current={section === currentSection && !row ? "page" : undefined}
-                  onClick={() => onSelect(section, row)}
-                >
-                  <Icon size={15} aria-hidden="true" />
-                  <span>
-                    {title}
-                    {context && <small>{context}</small>}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          SETTINGS_NAVIGATION.map((group) => (
-            <div
-              key={group.id}
-              role="group"
-              aria-label={translate(group.title)}
-              className="flex min-w-0 flex-col gap-0.5"
-              data-slot="settings-nav-group"
-              data-group={group.id}
-            >
-              <h3
-                className="m-0 px-2.5 pt-px pb-1 text-(length:--ex-text-caption) leading-(--ex-leading-caption) font-medium text-(--ex-text-muted)"
-                data-slot="settings-nav-group-title"
-                aria-hidden="true"
-              >
-                {translate(group.title)}
-              </h3>
-              <div className="flex min-w-0 flex-col gap-0.5" data-slot="settings-nav-group-items">
-                {(libraryTitle && group.id === "workspace"
-                  ? [...group.sections, { id: "extensions" as const, title: libraryTitle }]
-                  : group.sections
-                ).map((item) => {
-                  const sectionId = item.id;
-                  const active = sectionId === currentPage;
-                  const Icon = SECTION_ICONS[sectionId];
-                  return (
-                    <button
-                      key={sectionId}
-                      type="button"
-                      aria-current={active ? "page" : undefined}
-                      className="flex min-h-8 w-full items-center gap-2.25 rounded-(--ex-radius-row) px-2.5 text-start text-(length:--ex-text-ui) leading-(--ex-leading-ui) font-normal text-(--ex-text-muted) transition-[background-color,color,transform]"
-                      data-slot="settings-nav-item"
-                      data-section={sectionId}
-                      data-active={active ? "" : undefined}
-                      onClick={() => onSelect(sectionId)}
-                    >
-                      <span
-                        className="inline-flex flex-none items-center justify-center text-current"
-                        data-slot="settings-nav-icon"
-                      >
-                        <Icon size={15} weight="regular" aria-hidden="true" />
-                      </span>
-                      <span className="truncate" data-slot="settings-nav-label">
-                        {item.id === "extensions"
-                          ? item.title
-                          : translate("pageTitle" in item ? item.pageTitle : item.title)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))
-        )}
+        <NavigationItems {...props} search={search} />
       </nav>
     </aside>
+  );
+}
+
+function NavigationItems(
+  props: NavigationProps & { search: ReturnType<typeof useSettingsSearch> },
+) {
+  const { profile, currentSection, onSelect, libraryTitle, search } = props;
+  const { searching, currentPage, results } = search;
+  const gt = useGT();
+  const translate = useMessages();
+  return (
+    <>
+      {!searching && (
+        <button
+          type="button"
+          data-slot="settings-nav-item"
+          data-section="profile"
+          className="flex min-h-8 min-w-0 flex-none items-center gap-2.25 rounded-(--ex-radius-row) px-2.5 text-start text-(length:--ex-text-ui) text-(--ex-text)"
+          aria-label={gt("My profile")}
+          aria-current={currentPage === "profile" ? "page" : undefined}
+          data-active={currentPage === "profile" ? "" : undefined}
+          onClick={() => onSelect("profile")}
+        >
+          <ProfileAvatar profile={profile} />
+          <span className="truncate">{profile.displayName || gt("My profile")}</span>
+          <CaretRight className="ms-auto shrink-0" size={13} aria-hidden="true" />
+        </button>
+      )}
+      {searching ? (
+        <div data-slot="settings-find-results">
+          {!results.length ? <p role="status">{gt("No matching settings")}</p> : null}
+          {results.map(({ section, row, title, context }) => {
+            const Icon = SECTION_ICONS[section];
+            return (
+              <button
+                type="button"
+                key={row ?? section}
+                data-slot="settings-nav-item"
+                data-section={section}
+                data-active={section === currentSection && !row ? "" : undefined}
+                aria-current={section === currentSection && !row ? "page" : undefined}
+                onClick={() => onSelect(section, row)}
+              >
+                <Icon size={15} aria-hidden="true" />
+                <span>
+                  {title}
+                  {context && <small>{context}</small>}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        SETTINGS_NAVIGATION.map((group) => (
+          <div
+            key={group.id}
+            role="group"
+            aria-label={translate(group.title)}
+            className="flex min-w-0 flex-col gap-0.5"
+            data-slot="settings-nav-group"
+            data-group={group.id}
+          >
+            <h3
+              className="m-0 px-2.5 pt-px pb-1 text-(length:--ex-text-caption) leading-(--ex-leading-caption) font-medium text-(--ex-text-muted)"
+              data-slot="settings-nav-group-title"
+              aria-hidden="true"
+            >
+              {translate(group.title)}
+            </h3>
+            <div className="flex min-w-0 flex-col gap-0.5" data-slot="settings-nav-group-items">
+              {(libraryTitle && group.id === "workspace"
+                ? [...group.sections, { id: "extensions" as const, title: libraryTitle }]
+                : group.sections
+              ).map((item) => {
+                const sectionId = item.id;
+                const active = sectionId === currentPage;
+                const Icon = SECTION_ICONS[sectionId];
+                return (
+                  <button
+                    key={sectionId}
+                    type="button"
+                    aria-current={active ? "page" : undefined}
+                    className="flex min-h-8 w-full items-center gap-2.25 rounded-(--ex-radius-row) px-2.5 text-start text-(length:--ex-text-ui) leading-(--ex-leading-ui) font-normal text-(--ex-text-muted) transition-[background-color,color,transform]"
+                    data-slot="settings-nav-item"
+                    data-section={sectionId}
+                    data-active={active ? "" : undefined}
+                    onClick={() => onSelect(sectionId)}
+                  >
+                    <span
+                      className="inline-flex flex-none items-center justify-center text-current"
+                      data-slot="settings-nav-icon"
+                    >
+                      <Icon size={15} weight="regular" aria-hidden="true" />
+                    </span>
+                    <span className="truncate" data-slot="settings-nav-label">
+                      {item.id === "extensions"
+                        ? item.title
+                        : translate("pageTitle" in item ? item.pageTitle : item.title)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))
+      )}
+    </>
   );
 }
 
@@ -572,60 +589,46 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
   );
 }
 
-export function SettingsLayout(
-  settings: Pick<
-    SettingsSurfaceProps,
-    | "profile"
-    | "extensionLibrary"
-    | "autosaveError"
-    | "autosaveStatus"
-    | "onSelectSection"
-    | "onSelectNavSection"
-    | "rowNavigation"
-    | "onClose"
-    | "dialog"
-    | "dialogLabel"
-    | "status"
-    | "className"
-    | "sectionExample"
-    | "onRetry"
-    | "errorMessage"
-  > & {
-    readonly renderSection: (
-      section: SettingsNavSectionId,
-      onOpen: (section: Pane, row?: SettingsRowId) => void,
-    ) => ReactNode;
-    readonly navigation: ReturnType<typeof useSettingsNavigation>;
-  },
-) {
+type LayoutProps = Pick<
+  SettingsSurfaceProps,
+  | "profile"
+  | "extensionLibrary"
+  | "autosaveError"
+  | "autosaveStatus"
+  | "onSelectSection"
+  | "onSelectNavSection"
+  | "rowNavigation"
+  | "onClose"
+  | "dialog"
+  | "dialogLabel"
+  | "status"
+  | "className"
+  | "sectionExample"
+  | "onRetry"
+  | "errorMessage"
+> & {
+  readonly renderSection: (
+    section: SettingsNavSectionId,
+    onOpen: NavigationProps["onSelect"],
+  ) => ReactNode;
+  readonly navigation: ReturnType<typeof useSettingsNavigation>;
+};
+
+export function SettingsLayout(settings: LayoutProps) {
   const { section, setSelection } = settings.navigation;
   const gt = useGT();
-  const translate = useMessages();
-  const prefersReducedMotion = useExodusReducedMotion();
-  const {
-    onSelectSection,
-    onSelectNavSection,
-    onClose,
-    dialog = false,
-    dialogLabel,
-    status = "ready",
-  } = settings;
-
-  const page = section === "extensions" ? undefined : settingsPageFor(section);
-  const sectionTitle = page && ("pageTitle" in page ? page.pageTitle : page.title);
+  const { onClose, dialog = false, dialogLabel, status = "ready" } = settings;
   const [localJump, setLocalJump] = useState<SettingsRowNavigation | undefined>();
   const select = (next: Pane, row?: SettingsRowId) => {
     setLocalJump(next !== "extensions" && row ? { section: next, row } : undefined);
     if (section === next) return;
     setSelection(next);
     if (next === "extensions") return;
-    onSelectNavSection?.(next);
-    onSelectSection?.(next);
+    settings.onSelectNavSection?.(next);
+    settings.onSelectSection?.(next);
   };
-  const scrollKey = page?.id ?? section;
   const scrollOffsets = useRef(new Map<Pane, number>());
-  const paneTransition = prefersReducedMotion ? INSTANT_TRANSITION : PAGE_ENTER;
-
+  const pageProps = { settings, select, localJump, scrollOffsets };
   return (
     <TooltipProvider delay={180}>
       <section
@@ -666,100 +669,13 @@ export function SettingsLayout(
             onClose={onClose}
           />
           <div
-            className="mr-2 mb-2 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-(--ex-radius-floating) bg-(--ex-canvas)"
+            className="my-2 mr-2 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-(--ex-radius-floating) bg-(--ex-canvas)"
             data-slot="settings-main"
           >
             <TooltipScrollDismissArea data-slot="settings-scroll">
               <div className="mx-auto w-full max-w-3xl min-w-0" data-slot="settings-content">
                 {status === "ready" ? (
-                  <AnimatePresence mode="wait" initial={false}>
-                    <motion.div
-                      key={scrollKey}
-                      ref={(node) => {
-                        const scroll = node?.closest<HTMLElement>('[data-slot="settings-scroll"]');
-                        if (!scroll) return;
-                        if (!node?.querySelector("[data-settings-jump-active]")) {
-                          scroll.scrollTop = scrollOffsets.current.get(scrollKey) ?? 0;
-                        }
-                        return () => {
-                          scrollOffsets.current.set(scrollKey, scroll.scrollTop);
-                        };
-                      }}
-                      initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={
-                        prefersReducedMotion
-                          ? { opacity: 1, transition: INSTANT_TRANSITION }
-                          : { opacity: 0, y: -4, transition: PAGE_EXIT }
-                      }
-                      transition={paneTransition}
-                      data-slot="settings-page"
-                      data-page={page?.id ?? section}
-                    >
-                      {section !== "profile" && (
-                        <header
-                          className="mb-6.5 flex flex-wrap items-center gap-x-4 gap-y-1.5"
-                          data-slot="settings-page-header"
-                          data-save-error={settings.autosaveStatus === "error" ? "" : undefined}
-                        >
-                          <h1
-                            className="m-0 text-(length:--ex-text-display) leading-(--ex-leading-display) font-medium tracking-(--ex-tracking-display) text-(--ex-text)"
-                            data-slot="settings-page-title"
-                          >
-                            {section === "extensions"
-                              ? settings.extensionLibrary?.title
-                              : sectionTitle && translate(sectionTitle)}
-                          </h1>
-                          {page && "related" in page && section !== "extensions" && (
-                            <SegmentedControl<SettingsNavSectionId>
-                              ariaLabel={translate(page.pageTitle)}
-                              value={section}
-                              onValueChange={(next) => select(next)}
-                              items={[page, ...page.related].map((item) => ({
-                                id: item.id,
-                                label: translate(item.title),
-                              }))}
-                              variant="text"
-                            />
-                          )}
-                          <div
-                            className="ms-auto inline-flex min-w-0 items-center gap-2"
-                            data-slot="settings-page-status"
-                          >
-                            <AutosaveStatus
-                              status={settings.autosaveStatus ?? "idle"}
-                              {...(settings.autosaveError === undefined
-                                ? {}
-                                : { errorMessage: settings.autosaveError })}
-                            />
-                            {settings.autosaveStatus === "saved" && settings.autosaveError ? (
-                              <span data-slot="autosave-status-detail" role="status">
-                                {settings.autosaveError}
-                              </span>
-                            ) : null}
-                          </div>
-                        </header>
-                      )}
-                      <SettingsJumpContext
-                        value={
-                          section === localJump?.section
-                            ? localJump
-                            : section === settings.rowNavigation?.section
-                              ? settings.rowNavigation
-                              : undefined
-                        }
-                      >
-                        {section === "extensions" ? (
-                          settings.extensionLibrary?.content
-                        ) : (
-                          <>
-                            {settings.sectionExample}
-                            {settings.renderSection(section, select)}
-                          </>
-                        )}
-                      </SettingsJumpContext>
-                    </motion.div>
-                  </AnimatePresence>
+                  <SettingsPage {...pageProps} />
                 ) : (
                   <SettingsState {...settings} />
                 )}
@@ -769,5 +685,112 @@ export function SettingsLayout(
         </div>
       </section>
     </TooltipProvider>
+  );
+}
+
+function SettingsPage(props: {
+  settings: LayoutProps;
+  select: NavigationProps["onSelect"];
+  localJump: SettingsRowNavigation | undefined;
+  scrollOffsets: { current: Map<Pane, number> };
+}) {
+  const { settings, select, localJump, scrollOffsets } = props;
+  const { section } = settings.navigation;
+  const translate = useMessages();
+  const prefersReducedMotion = useExodusReducedMotion();
+  const page = section === "extensions" ? undefined : settingsPageFor(section);
+  const sectionTitle = page && ("pageTitle" in page ? page.pageTitle : page.title);
+  const scrollKey = page?.id ?? section;
+  const paneTransition = prefersReducedMotion ? INSTANT_TRANSITION : PAGE_ENTER;
+
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={scrollKey}
+        ref={(node) => {
+          const scroll = node?.closest<HTMLElement>('[data-slot="settings-scroll"]');
+          if (!scroll) return;
+          if (!node?.querySelector("[data-settings-jump-active]")) {
+            scroll.scrollTop = scrollOffsets.current.get(scrollKey) ?? 0;
+          }
+          return () => {
+            scrollOffsets.current.set(scrollKey, scroll.scrollTop);
+          };
+        }}
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={
+          prefersReducedMotion
+            ? { opacity: 1, transition: INSTANT_TRANSITION }
+            : { opacity: 0, y: -4, transition: PAGE_EXIT }
+        }
+        transition={paneTransition}
+        data-slot="settings-page"
+        data-page={scrollKey}
+      >
+        {section !== "profile" && (
+          <header
+            className="mb-6.5 flex flex-wrap items-center gap-x-4 gap-y-1.5"
+            data-slot="settings-page-header"
+            data-save-error={settings.autosaveStatus === "error" ? "" : undefined}
+          >
+            <h1
+              className="m-0 text-(length:--ex-text-display) leading-(--ex-leading-display) font-medium tracking-(--ex-tracking-display) text-(--ex-text)"
+              data-slot="settings-page-title"
+            >
+              {section === "extensions"
+                ? settings.extensionLibrary?.title
+                : sectionTitle && translate(sectionTitle)}
+            </h1>
+            {page && "related" in page && section !== "extensions" && (
+              <SegmentedControl<SettingsNavSectionId>
+                ariaLabel={translate(page.pageTitle)}
+                value={section}
+                onValueChange={(next) => select(next)}
+                items={[page, ...page.related].map((item) => ({
+                  id: item.id,
+                  label: translate(item.title),
+                }))}
+                variant="text"
+              />
+            )}
+            <div
+              className="ms-auto inline-flex min-w-0 items-center gap-2"
+              data-slot="settings-page-status"
+            >
+              <AutosaveStatus
+                status={settings.autosaveStatus ?? "idle"}
+                {...(settings.autosaveError === undefined
+                  ? {}
+                  : { errorMessage: settings.autosaveError })}
+              />
+              {settings.autosaveStatus === "saved" && settings.autosaveError ? (
+                <span data-slot="autosave-status-detail" role="status">
+                  {settings.autosaveError}
+                </span>
+              ) : null}
+            </div>
+          </header>
+        )}
+        <SettingsJumpContext
+          value={
+            section === localJump?.section
+              ? localJump
+              : section === settings.rowNavigation?.section
+                ? settings.rowNavigation
+                : undefined
+          }
+        >
+          {section === "extensions" ? (
+            settings.extensionLibrary?.content
+          ) : (
+            <>
+              {settings.sectionExample}
+              {settings.renderSection(section, select)}
+            </>
+          )}
+        </SettingsJumpContext>
+      </motion.div>
+    </AnimatePresence>
   );
 }

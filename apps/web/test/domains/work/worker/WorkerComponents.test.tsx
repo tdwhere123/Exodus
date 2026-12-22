@@ -187,7 +187,7 @@ it("shows a question answer input and separates permission decisions from expire
   expect(html).not.toContain("Add your override");
 });
 
-it("reuses ConversationToolTrace, ChatMarkdown, and the frosted read-only dock", () => {
+it("reuses ConversationToolTrace, ChatMarkdown, and the borderless read-only dock", () => {
   const props = {
     ...identity,
     brief: "Confirm **pinned contacts** stay first.",
@@ -222,7 +222,9 @@ it("reuses ConversationToolTrace, ChatMarkdown, and the frosted read-only dock",
   expect(running).toContain("4s");
   expect(running).toContain('aria-expanded="false"');
   expect(running).toContain('data-slot="worker-readonly-bar"');
-  expect(running).toContain('data-ex-glass="surface"');
+  expect(running).not.toContain('data-ex-glass="surface"');
+  expect(running).not.toContain('data-slot="worker-top-fade"');
+  expect(running).not.toContain('data-slot="composer-veil"');
   expect(running).toContain("Dispatched by Lin · Responsible: Ada");
   expect(running).toContain("Read-only Worker view");
   expect(running).toContain("Stop");

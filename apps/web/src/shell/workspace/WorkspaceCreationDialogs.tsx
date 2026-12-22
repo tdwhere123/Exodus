@@ -1,7 +1,6 @@
 import type { ContactsViewProps } from "~/domains/relations/contacts/ContactsView";
 import type { PopoverCreateHandle } from "~/ui/overlays/popover";
 import type { TimelineBotBatchResultCard } from "@exodus/contracts/bot";
-import type { ObservationProjectionState } from "@exodus/client-runtime/observation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type {
   ConversationId,
@@ -35,7 +34,11 @@ import {
 import { ConnectedAutomationEditorModal } from "~/domains/work/automation/connected/ConnectedAutomationEditorModal";
 import { m } from "~/i18n/messages";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/environments/environments";
-import { newExodusRequestId, useExodusDispatchCommand } from "~/environments/exodus";
+import {
+  newExodusRequestId,
+  useExodusDispatchCommand,
+  useExodusObservationProjection,
+} from "~/environments/exodus";
 import { toastManager } from "~/ui/layout/toast";
 
 import { WorkspaceBotAutomations } from "./WorkspaceBotAutomations";
@@ -175,11 +178,11 @@ export function WorkspaceBotBatchResultCard({
   );
 }
 
-export function WorkspaceCreationDialogs({
+function WorkspaceCreationDialogsActive({
   open,
   onOpenChange,
 }: {
-  readonly open: WorkspaceCreationKind | null;
+  readonly open: WorkspaceCreationKind;
   readonly onOpenChange: Dispatch<SetStateAction<WorkspaceCreationKind | null>>;
 }) {
   const gt = useGT();
@@ -225,10 +228,10 @@ export function WorkspaceCreationDialogs({
     if (canFocus()) focusWorkspaceConversation(outcome.conversationId);
   };
 
-  return (
-    <>
+  if (open === "bot") {
+    return (
       <CreateBotModal
-        open={open === "bot"}
+        open
         isSubmitting={creatingBot}
         errorMessage={createBotError}
         onOpenChange={(visible) => {
@@ -240,36 +243,74 @@ export function WorkspaceCreationDialogs({
           void handleCreateBot(draft);
         }}
       />
+    );
+  }
 
-      <CreateRoomModal
-        open={open === "room"}
-        onOpenChange={(visible) =>
-          onOpenChange((current) => (visible ? "room" : current === "room" ? null : current))
+  return (
+    <CreateRoomModal
+      open
+      onOpenChange={(visible) =>
+        onOpenChange((current) => (visible ? "room" : current === "room" ? null : current))
+      }
+      environmentId={environmentId}
+      onDispatchCommand={async (envelope) => {
+        if (environmentId === null) return undefined;
+        const canFocus = captureWorkspaceFocus(environmentId);
+        const result = await dispatchCommand(environmentId, envelope);
+        if (
+          result._tag === "Success" &&
+          result.value.command === "room.create" &&
+          result.value.outcome.kind === "success" &&
+          canFocus()
+        ) {
+          focusWorkspaceConversation(result.value.outcome.value.conversation.conversationId);
         }
-        environmentId={environmentId}
-        onDispatchCommand={async (envelope) => {
-          if (environmentId === null) return undefined;
-          const canFocus = captureWorkspaceFocus(environmentId);
-          const result = await dispatchCommand(environmentId, envelope);
-          if (
-            result._tag === "Success" &&
-            result.value.command === "room.create" &&
-            result.value.outcome.kind === "success" &&
-            canFocus()
-          ) {
-            focusWorkspaceConversation(result.value.outcome.value.conversation.conversationId);
-          }
-          return result;
-        }}
-      />
-    </>
+        return result;
+      }}
+    />
+  );
+}
+
+export function WorkspaceCreationDialogs({
+  open,
+  onOpenChange,
+}: {
+  readonly open: WorkspaceCreationKind | null;
+  readonly onOpenChange: Dispatch<SetStateAction<WorkspaceCreationKind | null>>;
+}) {
+  if (open === null) return null;
+  return <WorkspaceCreationDialogsActive open={open} onOpenChange={onOpenChange} />;
+}
+
+function WorkspaceAutomationModalActive({
+  environmentId,
+  domainState,
+  botId,
+  onClose,
+}: {
+  readonly environmentId: EnvironmentId | null;
+  readonly domainState: DomainProjectionState;
+  readonly botId: BotId | null;
+  readonly onClose: () => void;
+}) {
+  const observationProjection = useExodusObservationProjection(environmentId);
+  return (
+    <ConnectedAutomationEditorModal
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      defaultKind="rule"
+      {...(botId !== null ? { defaultResponsibleBotId: botId } : {})}
+      domainState={domainState}
+      observationState={observationProjection.state}
+    />
   );
 }
 
 export function WorkspaceSecondaryModals({
   environmentId,
   domainState,
-  observationState,
   botConfigModal,
   onCloseBotConfig,
   onOpenBotConfig,
@@ -280,7 +321,6 @@ export function WorkspaceSecondaryModals({
 }: {
   readonly environmentId: EnvironmentId | null;
   readonly domainState: DomainProjectionState;
-  readonly observationState: ObservationProjectionState;
   readonly botConfigModal: {
     readonly botId: BotId;
     readonly initialSection: NonNullable<BotConfigModalProps["initialSection"]>;
@@ -298,28 +338,28 @@ export function WorkspaceSecondaryModals({
 }) {
   return (
     <>
-      <ConnectedBotConfigModal
-        open={botConfigModal !== null}
-        onOpenChange={(open) => {
-          if (!open) onCloseBotConfig();
-        }}
-        environmentId={environmentId}
-        botId={botConfigModal?.botId ?? null}
-        initialSection={botConfigModal?.initialSection}
-        skillForkId={botConfigModal?.skillForkId}
-        automationsSlot={
-          botConfigModal && (
+      {botConfigModal !== null ? (
+        <ConnectedBotConfigModal
+          open
+          onOpenChange={(open) => {
+            if (!open) onCloseBotConfig();
+          }}
+          environmentId={environmentId}
+          botId={botConfigModal.botId}
+          initialSection={botConfigModal.initialSection}
+          skillForkId={botConfigModal.skillForkId}
+          automationsSlot={
             <WorkspaceBotAutomations
               botId={botConfigModal.botId}
               environmentId={environmentId}
               onNavigate={onCloseBotConfig}
             />
-          )
-        }
-      />
-      {roomManageDialog.roomId !== null ? (
+          }
+        />
+      ) : null}
+      {roomManageDialog.open && roomManageDialog.roomId !== null ? (
         <RoomManageDialog
-          open={roomManageDialog.open}
+          open
           onOpenChange={(open) => {
             if (!open) onCloseRoomManage();
           }}
@@ -329,18 +369,14 @@ export function WorkspaceSecondaryModals({
           onConfigureMember={onOpenBotConfig}
         />
       ) : null}
-      <ConnectedAutomationEditorModal
-        open={automationModal.open}
-        onOpenChange={(open) => {
-          if (!open) onCloseAutomationModal();
-        }}
-        defaultKind="rule"
-        {...(automationModal.botId !== null
-          ? { defaultResponsibleBotId: automationModal.botId }
-          : {})}
-        domainState={domainState}
-        observationState={observationState}
-      />
+      {automationModal.open ? (
+        <WorkspaceAutomationModalActive
+          environmentId={environmentId}
+          domainState={domainState}
+          botId={automationModal.botId}
+          onClose={onCloseAutomationModal}
+        />
+      ) : null}
     </>
   );
 }

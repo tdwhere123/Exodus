@@ -30,6 +30,7 @@ interface TimelineViewportProps {
   readonly enableMatters?: boolean | undefined;
   readonly sourceStatus: TimelineSourceStatus;
   readonly emptyState: ReactNode;
+  readonly tailContent?: ReactNode;
   readonly visible: boolean;
   readonly awaitingViewportMount: boolean;
   readonly onAnchorRowMount?: Ref<HTMLDivElement>;
@@ -55,11 +56,47 @@ interface TimelineViewportProps {
   readonly rowProps: TimelineRowContext;
 }
 
+function EmptyTimelinePlaceholder({
+  sourceStatus,
+  emptyState,
+}: {
+  readonly sourceStatus: TimelineSourceStatus;
+  readonly emptyState: ReactNode;
+}) {
+  if (sourceStatus === "unbound") {
+    return (
+      emptyState ?? (
+        <p data-slot="conversation-timeline-state" role="status">
+          <T>This conversation does not have an active session yet.</T>
+        </p>
+      )
+    );
+  }
+  if (sourceStatus === "valid-empty") {
+    return (
+      emptyState ?? (
+        <p data-slot="conversation-timeline-state">
+          <T>No messages yet.</T>
+        </p>
+      )
+    );
+  }
+  return (
+    <div data-slot="conversation-timeline-state">
+      <Spinner size="sm" aria-hidden="true" />
+      <span role="status">
+        <T>Loading conversation…</T>
+      </span>
+    </div>
+  );
+}
+
 /** Renders the virtual window without owning navigation, reads, or server requests. */
 function TimelineViewportContent({
   rows,
   sourceStatus,
   emptyState,
+  tailContent,
   visible,
   awaitingViewportMount,
   onAnchorRowMount,
@@ -100,32 +137,18 @@ function TimelineViewportContent({
         </div>
       ) : null}
       {rows.length === 0 ? (
-        sourceStatus === "loading" ? (
-          <div data-slot="conversation-timeline-state">
-            <Spinner size="sm" aria-hidden="true" />
-            <span role="status">
-              <T>Loading conversation…</T>
-            </span>
+        tailContent ? (
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <div className="flex flex-1 flex-col justify-center">
+              <EmptyTimelinePlaceholder sourceStatus={sourceStatus} emptyState={emptyState} />
+            </div>
+            <div data-slot="conversation-timeline-row">{tailContent}</div>
+            {hasComposer ? (
+              <div data-slot="conversation-timeline-composer-spacer" aria-hidden="true" />
+            ) : null}
           </div>
-        ) : sourceStatus === "unbound" ? (
-          (emptyState ?? (
-            <p data-slot="conversation-timeline-state" role="status">
-              <T>This conversation does not have an active session yet.</T>
-            </p>
-          ))
-        ) : sourceStatus === "valid-empty" ? (
-          (emptyState ?? (
-            <p data-slot="conversation-timeline-state">
-              <T>No messages yet.</T>
-            </p>
-          ))
         ) : (
-          <div data-slot="conversation-timeline-state">
-            <Spinner size="sm" aria-hidden="true" />
-            <span role="status">
-              <T>Loading conversation…</T>
-            </span>
-          </div>
+          <EmptyTimelinePlaceholder sourceStatus={sourceStatus} emptyState={emptyState} />
         )
       ) : (
         <LegendList<FeedRow>
@@ -136,7 +159,7 @@ function TimelineViewportContent({
           data={rows}
           estimatedItemSize={80}
           // Room's short rows need the larger buffer during scroll-to-top correction.
-          drawDistance={rows.some((row) => row.kind === "room") ? 250 : 100}
+          drawDistance={rows[0]?.kind === "room" || rows[1]?.kind === "room" ? 250 : 100}
           keyExtractor={feedRowKey}
           getItemType={timelineRowType}
           initialScrollAtEnd={anchorIndex < 0 && isLive}
@@ -167,7 +190,7 @@ function TimelineViewportContent({
             ) : undefined
           }
           ListFooterComponent={
-            hasNewer || hasComposer ? (
+            hasNewer || tailContent || hasComposer ? (
               <>
                 {hasNewer ? (
                   <TimelinePageButton
@@ -176,6 +199,9 @@ function TimelineViewportContent({
                     disabled={pendingPage !== null || !visible}
                     onLoad={() => loadPage("newer")}
                   />
+                ) : null}
+                {tailContent ? (
+                  <div data-slot="conversation-timeline-row">{tailContent}</div>
                 ) : null}
                 {hasComposer ? (
                   <div data-slot="conversation-timeline-composer-spacer" aria-hidden="true" />
@@ -213,17 +239,16 @@ function TimelineViewportContent({
     </>
   );
   if (!rowProps.environmentId || enableMatters === undefined) return contents;
-  const sources = rows.flatMap((row) => {
-    if (row.kind === "room" && row.message.publicationStatus === "committed")
-      return [{ sourceId: row.message.sourceId, revision: row.message.revision }];
-    return row.kind === "item" && row.item.sourceRef ? [row.item.sourceRef] : [];
-  });
+  const activeMatters = visible && enableMatters;
+  const sources = activeMatters
+    ? rows.flatMap((row) => {
+        if (row.kind === "room" && row.message.publicationStatus === "committed")
+          return [{ sourceId: row.message.sourceId, revision: row.message.revision }];
+        return row.kind === "item" && row.item.sourceRef ? [row.item.sourceRef] : [];
+      })
+    : [];
   return (
-    <MatterTimeline
-      environmentId={rowProps.environmentId}
-      active={visible && enableMatters}
-      sources={sources}
-    >
+    <MatterTimeline environmentId={rowProps.environmentId} active={activeMatters} sources={sources}>
       {contents}
     </MatterTimeline>
   );

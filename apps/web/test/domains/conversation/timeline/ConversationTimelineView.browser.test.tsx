@@ -512,7 +512,7 @@ it("renders rich content and opens a carried-over reference through the handoff 
     }),
   );
   await expect.element(screen.getByText("Rich card")).toBeVisible();
-  const trigger = screen.getByRole("button", { name: /What carried over/ });
+  const trigger = screen.getByRole("button", { name: /Carried-over context/ });
   await expect.element(trigger).toHaveAttribute("aria-expanded", "false");
   await trigger.click();
   await expect.element(screen.getByText("Carried notes.")).toBeVisible();

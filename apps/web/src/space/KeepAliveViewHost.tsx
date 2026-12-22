@@ -589,6 +589,15 @@ function KeepAlivePortalEntry({
   readonly onEnableKind: (kind: ResourceRefKind) => void;
 }) {
   const { viewRef, outlet, container, visible, onFloat } = placement;
+  const callbacksRef = useRef({ onFloat, onEnableKind });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keeps latest portal callbacks without breaking memoization of mounted keep-alive views
+  useLayoutEffect(() => {
+    callbacksRef.current = { onFloat, onEnableKind };
+  });
+  const [stableCallbacks] = useState(() => ({
+    onFloat: () => callbacksRef.current.onFloat?.(),
+    onEnableKind: (kind: ResourceRefKind) => callbacksRef.current.onEnableKind(kind),
+  }));
   const [portalEl] = useState<HTMLDivElement | null>(() => {
     if (typeof document === "undefined") return null;
     const el = document.createElement("div");
@@ -630,10 +639,10 @@ function KeepAlivePortalEntry({
       tabs={placement.tabs}
       container={container}
       visible={visible}
-      {...(onFloat ? { onFloat } : {})}
+      {...(onFloat ? { onFloat: stableCallbacks.onFloat } : {})}
       registry={registry}
       availabilityOverride={availabilityOverride}
-      onEnableKind={onEnableKind}
+      onEnableKind={stableCallbacks.onEnableKind}
     />,
     portalEl,
   );

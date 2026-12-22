@@ -4,7 +4,7 @@ import { useId, type ReactNode, type Ref } from "react";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { botNameLines } from "~/domains/relations/contacts/contactsTypes";
 import { RoomAvatarStack, type RoomAvatarMember } from "~/domains/relations/avatar/RoomAvatarStack";
-import { GitFork } from "~/ui/icons";
+import { CaretRight, GitFork } from "~/ui/icons";
 
 export type ConversationHeaderSubject =
   | {
@@ -36,6 +36,7 @@ function subjectAvatar(subject: ConversationHeaderSubject, island: boolean) {
           name={subject.name}
           decorative
           gesture={island ? "interactive" : false}
+          surface={island ? "island" : "card"}
         />
       );
     case "room":
@@ -71,6 +72,7 @@ export function ConversationSubject({
 }) {
   const statusId = useId();
   const island = status != null;
+  const interactive = Boolean(handle || onClick);
   const label = island && subject.kind === "bot" ? botNameLines(subject.name).name : subject.name;
   const title = <span data-slot="conversation-header-title">{label}</span>;
   const identity = (
@@ -78,7 +80,17 @@ export function ConversationSubject({
       {subjectAvatar(subject, island)}
       {island ? (
         <span data-slot="companion-island-caption">
-          {title}
+          <span data-slot="companion-island-pill">
+            {title}
+            {interactive ? (
+              <CaretRight
+                data-slot="companion-island-chevron"
+                size={11}
+                weight="bold"
+                aria-hidden="true"
+              />
+            ) : null}
+          </span>
           <span id={statusId} data-slot="companion-island-status" aria-live="polite">
             {status}
           </span>

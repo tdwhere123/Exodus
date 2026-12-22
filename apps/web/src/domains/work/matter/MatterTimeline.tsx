@@ -25,6 +25,20 @@ interface Timeline {
 }
 const Matters = createContext<Timeline | null>(null);
 
+const EMPTY_RECEIPTS_BY_SOURCE = new Map<string, Receipt[]>();
+
+function buildReceiptsBySource(items: readonly Receipt[] | null): Map<string, Receipt[]> {
+  if (!items || items.length === 0) return EMPTY_RECEIPTS_BY_SOURCE;
+  const bySource = new Map<string, Receipt[]>();
+  for (const receipt of items) {
+    const key = receipt.source.sourceId;
+    const group = bySource.get(key) ?? [];
+    group.push(receipt);
+    bySource.set(key, group);
+  }
+  return bySource;
+}
+
 export function MatterTimeline({
   environmentId,
   sources,
@@ -42,20 +56,10 @@ export function MatterTimeline({
     environmentId,
     active && read && sources.length ? { action: "receipts", sources } : null,
   );
-  const bySource = new Map<string, Receipt[]>();
-  if (query.data?.kind === "receipts" && !query.error) {
-    for (const receipt of query.data.items) {
-      const key = receipt.source.sourceId;
-      const group = bySource.get(key) ?? [];
-      group.push(receipt);
-      bySource.set(key, group);
-    }
-  }
-  return (
-    <Matters.Provider value={read && active ? { environmentId, canEdit: operate, bySource } : null}>
-      {children}
-    </Matters.Provider>
-  );
+  const receiptItems = !query.error && query.data?.kind === "receipts" ? query.data.items : null;
+  const bySource = buildReceiptsBySource(receiptItems);
+  const contextValue = read && active ? { environmentId, canEdit: operate, bySource } : null;
+  return <Matters.Provider value={contextValue}>{children}</Matters.Provider>;
 }
 
 export function MatterMessage({

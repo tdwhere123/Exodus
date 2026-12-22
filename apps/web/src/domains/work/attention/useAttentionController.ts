@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import { useLocale, useMessages } from "gt-react";
 
+import { useViewAvailability } from "~/space/layout/useViewAvailability";
 import { useEnvironment, usePrimaryEnvironmentId } from "~/environments/environments";
 import { useProjects } from "~/environments/entities";
 import { dispatchOrchestrationCommand } from "~/environments/access";
@@ -115,8 +116,11 @@ export function useAttentionController(environmentId?: EnvironmentId | null, vis
   );
   const locale = useLocale();
   const resolve = useMessages();
+  const workflowView = useViewAvailability("workflow");
   const workflows = useEnvironmentQuery(
-    target === null ? null : serverEnvironment.workflowsLive({ environmentId: target, input: {} }),
+    target === null || !workflowView.enabled
+      ? null
+      : serverEnvironment.workflowsLive({ environmentId: target, input: {} }),
     resolve,
   );
   const workflowQuestions = workflows.isSuccess ? workflows.data?.questions : undefined;

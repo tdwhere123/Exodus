@@ -9,13 +9,6 @@ export function galleryRouteOptions() {
   } as const;
 }
 
-export function specimenRouteOptions() {
-  return {
-    path: `${GALLERY_ROUTE_PATH}/specimen`,
-    component: lazyRouteComponent(() => import("./specimen/SpecimenPage"), "SpecimenPage"),
-  } as const;
-}
-
 export function labRouteOptions() {
   return {
     path: `${GALLERY_ROUTE_PATH}/lab`,

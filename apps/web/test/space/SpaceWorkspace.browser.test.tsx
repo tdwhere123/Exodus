@@ -1220,4 +1220,77 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     expect(screen.container.querySelector("[data-ex-floating-pane]")).toBeNull();
     expect(dockedPaperShadow()).toBe(originalShadow);
   });
+
+  it("switches navigation across left, right, top island, and bottom island while keeping the navigation view alive", async () => {
+    await page.viewport(1280, 800);
+    using fixture = createDisposableSpaceStore();
+    const { store } = fixture;
+    await using screen = await render(
+      <ExodusShell
+        store={store}
+        renderNavigationIslandSummary={({ expanded, toggle }) => (
+          <button type="button" data-testid="island-summary-trigger" onClick={toggle}>
+            {expanded ? "Island open" : "Island summary"}
+          </button>
+        )}
+      />,
+      { container: fullViewportContainer() },
+    );
+
+    const workspace = screen.container.querySelector("[data-ex-space-workspace]")!;
+    expect(workspace.getAttribute("data-ex-nav-edge")).toBe("left");
+    const navView = screen.getByTestId("nav-contacts");
+    await expect.element(navView).toBeVisible();
+    const navNode = navView.element();
+
+    // Open the rail's 4-edge quick menu and dock right.
+    await screen
+      .getByRole("button", { name: "Drag to move navigation, or click to choose edge" })
+      .click();
+    await page.getByRole("menuitemradio", { name: "Dock right" }).click();
+    await expect.poll(() => workspace.getAttribute("data-ex-nav-edge")).toBe("right");
+    expect(getComputedStyle(workspace).flexDirection).toBe("row-reverse");
+    expect(screen.getByTestId("nav-contacts").element()).toBe(navNode);
+
+    // Switch to Top Paper Dynamic Island.
+    store.setNavigationEdge("top");
+    await expect.poll(() => workspace.getAttribute("data-ex-nav-edge")).toBe("top");
+    const islandHost = screen.container.querySelector("[data-ex-nav-island-host]")!;
+    expect(islandHost.getAttribute("data-edge")).toBe("top");
+    expect(islandHost.getAttribute("data-open")).toBe("false");
+    await expect.element(screen.getByTestId("island-summary-trigger")).toBeVisible();
+
+    // Expand the island sheet and confirm the live navigation portal is mounted inside.
+    await screen.getByTestId("island-summary-trigger").click();
+    await expect.poll(() => islandHost.getAttribute("data-open")).toBe("true");
+    expect(screen.getByTestId("nav-contacts").element()).toBe(navNode);
+    expect(navNode.closest("[data-ex-nav-island-sheet]")).not.toBeNull();
+
+    // Switch to Bottom island and confirm it collapses cleanly on edge switch.
+    store.setNavigationEdge("bottom");
+    await expect.poll(() => workspace.getAttribute("data-ex-nav-edge")).toBe("bottom");
+    expect(
+      screen.container.querySelector("[data-ex-nav-island-host]")?.getAttribute("data-open"),
+    ).toBe("false");
+
+    // Return to Left rail.
+    store.setNavigationEdge("left");
+    await expect.poll(() => workspace.getAttribute("data-ex-nav-edge")).toBe("left");
+    expect(screen.container.querySelector("[data-ex-nav-island-host]")).toBeNull();
+    expect(screen.getByTestId("nav-contacts").element()).toBe(navNode);
+  });
+
+  it("hides navigation chrome when workspace fullscreen mode is active", async () => {
+    await page.viewport(1280, 800);
+    using fixture = createDisposableSpaceStore();
+    const { store } = fixture;
+    store.setNavigationEdge("top");
+    await using screen = await render(<ExodusShell store={store} fullscreenMode="activity" />, {
+      container: fullViewportContainer(),
+    });
+    const workspace = screen.container.querySelector("[data-ex-space-workspace]")!;
+    expect(workspace.getAttribute("data-ex-fullscreen")).toBe("activity");
+    const islandHost = screen.container.querySelector<HTMLElement>("[data-ex-nav-island-host]");
+    expect(islandHost && getComputedStyle(islandHost).display).toBe("none");
+  });
 });

@@ -22,7 +22,12 @@ import type {
   RenderMermaid,
   RenderPreviewMarkdown,
 } from "~/domains/files/preview-core/previewRenderers";
-import { ActiveWriterVeil } from "~/domains/files/writer-status/ActiveWriterVeil";
+import {
+  ActiveWriterVeil,
+  WriterEditRecap,
+  buildFileEditSummaryPatch,
+  usePreviewWriterRecap,
+} from "~/domains/files/writer-status/ActiveWriterVeil";
 import { DraftProposalReviewBar } from "~/domains/files/writer-status/DraftProposalReview";
 import {
   FileWriterBanner,
@@ -370,6 +375,11 @@ function buildResourcePreview(input: {
 export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
   const gt = useGT();
   const { wordWrap } = useContext(CodeDisplayContext);
+  const previewRecap = usePreviewWriterRecap(
+    props.selectedPath,
+    props.previewContent?.text,
+    props.activeWriter ?? null,
+  );
   const unavailable =
     props.fileStatus === "no_project" ||
     props.fileStatus === "revoked" ||
@@ -560,6 +570,7 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
             <ActiveWriterVeil
               active
               writer={props.activeWriter}
+              editSummary={previewRecap.recap?.summary}
               {...(props.onStopWriter
                 ? { onStopWriter: () => props.onStopWriter!(props.activeWriter!) }
                 : {})}
@@ -569,7 +580,30 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
                 : {})}
             />
           )}
+          {!props.activeWriter && previewRecap.recap && (
+            <WriterEditRecap
+              writer={previewRecap.recap.writer}
+              summary={previewRecap.recap.summary}
+              comparing={previewRecap.comparing}
+              onToggleCompare={previewRecap.toggleCompare}
+              onDismiss={previewRecap.dismiss}
+            />
+          )}
         </div>
+      ) : null}
+      {!props.isEditing &&
+      !props.activeWriter &&
+      previewRecap.comparing &&
+      previewRecap.recap &&
+      props.selectedPath !== null ? (
+        <section
+          aria-label={gt("Changes by {name}", { name: previewRecap.recap.writer.name })}
+          data-slot="writer-recap-diff"
+        >
+          <pre data-slot="draft-proposal-patch">
+            {buildFileEditSummaryPatch(props.selectedPath, previewRecap.recap.summary)}
+          </pre>
+        </section>
       ) : null}
       {!unavailable &&
       (props.isEditing || props.retainEditor) &&

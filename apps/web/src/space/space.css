@@ -1,6 +1,7 @@
 @import "./connected-panel/connected-panel.css";
 @import "./connected-panel/resource-pane-surface.css";
 @import "./dock/dock.css";
+@import "./navigation/navigation-island.css";
 
 [data-exodus-shell] [data-ex-space-workspace] {
   position: relative;
@@ -13,6 +14,20 @@
   overflow: hidden;
   background-color: var(--ex-rail);
   color: var(--ex-text);
+}
+
+[data-ex-space-workspace][data-ex-fullscreen] > [data-ex-nav-rail],
+[data-ex-space-workspace][data-ex-fullscreen] > [data-ex-nav-island-host] {
+  display: none;
+}
+
+[data-ex-space-workspace][data-ex-fullscreen="activity"]
+  :is([data-ex-panel-separator], [data-ex-resources-panel]) {
+  display: none !important;
+}
+
+[data-ex-space-workspace][data-ex-fullscreen="activity"] [data-ex-activity-panel] {
+  flex: 1 1 100% !important;
 }
 
 [data-exodus-shell] [data-ex-nav-rail] {
@@ -234,6 +249,7 @@
 
   > [data-ex-activity-tabs] {
     position: absolute;
+    z-index: 12;
     inset: 4px 0 auto;
     pointer-events: none;
   }
@@ -722,11 +738,15 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  [data-exodus-shell] [data-ex-widget]:not([data-moving], [data-resizing]) {
+  [data-exodus-shell]:not([data-ex-reduced-motion="true"])
+    [data-ex-widget]:not([data-moving], [data-resizing]) {
     transition:
-      width 210ms ease-out,
-      height 210ms ease-out,
-      transform 210ms ease-out;
+      transform var(--ex-duration-panel) var(--ex-ease-spatial),
+      opacity var(--ex-duration-card) var(--ex-ease-smooth);
+
+    @starting-style {
+      opacity: 0;
+    }
   }
 }
 
@@ -901,4 +921,26 @@
   border-radius: var(--ex-radius-control);
   background: var(--ex-surface);
   box-shadow: var(--ex-shadow-floating);
+}
+
+/* Keep splitter, tab, and floating-pane drags smooth: prevent embedded iframes from
+   stealing pointer events and pause live backdrop-filter re-blurring on the bottom dock. */
+[data-ex-space-workspace]:is(
+    [data-ex-resize-active="true"],
+    [data-ex-dock-dragging="true"],
+    [data-ex-nav-dragging="true"]
+  )
+  iframe {
+  pointer-events: none;
+}
+
+[data-ex-space-workspace]:is(
+    [data-ex-resize-active="true"],
+    [data-ex-dock-dragging="true"],
+    [data-ex-nav-dragging="true"]
+  )
+  [data-ex-nav-bottom-dock] {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: color-mix(in srgb, var(--ex-surface) 94%, transparent);
 }

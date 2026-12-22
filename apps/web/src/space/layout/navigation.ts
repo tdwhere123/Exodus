@@ -1,8 +1,11 @@
 import {
   DEFAULT_NAVIGATION_SECTIONS,
   MAX_EXTENSION_SECTIONS,
+  navigationWithEdge,
   navigationWithSections,
+  resolveNavigationEdge,
   sameExtensionSection,
+  type DockEdge,
   type ExtensionNavigationRef,
   type NavigationSection,
   type NavigationSlotLayout,
@@ -18,6 +21,7 @@ type NavigationChange =
 
 export interface NavigationActions {
   toggleNavigationExpanded(): void;
+  setNavigationEdge(edge: DockEdge): void;
   editNavigation(change: NavigationChange): void;
   setExtensionSection(ref: ExtensionNavigationRef, present: boolean): boolean;
 }
@@ -30,6 +34,11 @@ export function createNavigationActions(
     toggleNavigationExpanded() {
       const slot = read();
       write({ ...slot, expanded: !slot.expanded });
+    },
+    setNavigationEdge(edge) {
+      const slot = read();
+      if (resolveNavigationEdge(slot) === edge) return;
+      write(navigationWithEdge(slot, edge));
     },
     editNavigation(change) {
       const slot = read();

@@ -7,6 +7,7 @@ import type {
 import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T } from "gt-react";
 import {
+  Activity,
   use,
   useRef,
   useState,
@@ -407,12 +408,14 @@ function ForkWorkspace({
           }
           timelineSlot={timeline}
           composerSlot={
-            <TimelineComposerMount
-              showTargetStrip={multipleConversations}
-              environmentId={environmentId}
-              conversationId={conversationId}
-              notifyUserSent={controls.notifyUserSent}
-            />
+            <Activity mode={visible ? "visible" : "hidden"}>
+              <TimelineComposerMount
+                showTargetStrip={multipleConversations}
+                environmentId={environmentId}
+                conversationId={conversationId}
+                notifyUserSent={controls.notifyUserSent}
+              />
+            </Activity>
           }
         />
       )}
@@ -541,12 +544,14 @@ function TimelineWorkspace({
         />
       )}
       renderComposer={(controls) => (
-        <TimelineComposerMount
-          {...(conversation?.kind === "room" ? { showTargetStrip: multipleConversations } : {})}
-          environmentId={environmentId}
-          conversationId={conversationId}
-          notifyUserSent={controls.notifyUserSent}
-        />
+        <Activity mode={visible ? "visible" : "hidden"}>
+          <TimelineComposerMount
+            {...(conversation?.kind === "room" ? { showTargetStrip: multipleConversations } : {})}
+            environmentId={environmentId}
+            conversationId={conversationId}
+            notifyUserSent={controls.notifyUserSent}
+          />
+        </Activity>
       )}
     />
   );

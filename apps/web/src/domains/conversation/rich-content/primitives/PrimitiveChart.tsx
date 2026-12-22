@@ -2,465 +2,455 @@ import type { RichChartProps } from "@exodus/contracts/content";
 import { useGT } from "gt-react";
 import { useId, useState } from "react";
 
-import { Button } from "~/ui/primitives/button";
-import { ChartPointTargets, ChartInspection } from "./ChartInspection";
-
-const GRAPH_TONES = [
-  "var(--ex-graph-1)",
-  "var(--ex-graph-2)",
-  "var(--ex-graph-3)",
-  "var(--ex-graph-4)",
-  "var(--ex-graph-5)",
-  "var(--ex-graph-6)",
-] as const;
+import {
+  buildLineSegments,
+  ChartCardHeading,
+  ChartHeaderReadout,
+  ChartLiveRegion,
+  ChartPointTargets,
+  computeChartExtent,
+  formatChartNumber,
+  nextChartPointIndex,
+  toKeyedLabels,
+  toKeyedSeries,
+  toneOf,
+  type KeyedChartLabel,
+  type KeyedChartSeries,
+} from "./ChartInspection";
+import { DonutChart, HorizontalBarChart, SparklineChart } from "./ChartSummaryViews";
 
 const WIDTH = 520;
-const HEIGHT = 188;
-const PAD = { top: 14, right: 16, bottom: 28, left: 42 };
+const HEIGHT = 200;
+const PAD = { top: 14, right: 18, bottom: 28, left: 52 };
 const PLOT_W = WIDTH - PAD.left - PAD.right;
 const PLOT_H = HEIGHT - PAD.top - PAD.bottom;
+const LINE_INSET_X = 14;
 
-function toneOf(index: number): string {
-  return GRAPH_TONES[index % GRAPH_TONES.length]!;
-}
-
-function formatNumber(value: number, unit?: string): string {
-  const rounded = Number.isInteger(value) ? String(value) : value.toFixed(1);
-  return unit ? `${rounded} ${unit}` : rounded;
-}
-
-function computeExtent(series: RichChartProps["series"], includeZero: boolean) {
-  let min = includeZero ? 0 : Number.POSITIVE_INFINITY;
-  let max = includeZero ? 0 : Number.NEGATIVE_INFINITY;
-  for (const s of series) {
-    for (const v of s.values) {
-      if (v === null) continue;
-      if (v < min) min = v;
-      if (v > max) max = v;
-    }
-  }
-  if (!Number.isFinite(min) || !Number.isFinite(max)) return { min: 0, max: 1 };
-  if (min === max) {
-    return min === 0 ? { min: 0, max: 1 } : { min: Math.min(0, min), max: Math.max(0, max * 1.1) };
-  }
-  return { min, max };
-}
-
-function toKeyedLabels(labels: ReadonlyArray<string>) {
-  const seen = new Map<string, number>();
-  return labels.map((label, position) => {
-    const count = seen.get(label) ?? 0;
-    seen.set(label, count + 1);
-    return { label, position, key: JSON.stringify([label, count]) };
-  });
-}
-
-function toKeyedSeries(series: RichChartProps["series"]) {
-  const seen = new Map<string, number>();
-  return series.map((entry, position) => {
-    const base = entry.seriesId ?? entry.name;
-    const count = seen.get(base) ?? 0;
-    seen.set(base, count + 1);
-    return { entry, position, key: JSON.stringify([base, count]) };
-  });
-}
-
-function HorizontalBarChart({ component }: { readonly component: RichChartProps }) {
-  const [active, setActive] = useState<number | null>(null);
-  const extent = computeExtent(component.series, true);
-  const span = Math.max(1e-6, extent.max - extent.min);
-  const hasNegative = extent.min < 0;
-  const zeroPct = hasNegative ? (-extent.min / span) * 100 : 0;
-  const keyedLabels = toKeyedLabels(component.labels);
-
+function CartesianBarSeries({
+  keyedLabels,
+  keyedSeries,
+  bandW,
+  yFor,
+  zeroY,
+  activeIdx,
+}: {
+  readonly keyedLabels: ReadonlyArray<KeyedChartLabel>;
+  readonly keyedSeries: ReadonlyArray<KeyedChartSeries>;
+  readonly bandW: number;
+  readonly yFor: (val: number) => number;
+  readonly zeroY: number;
+  readonly activeIdx: number | null;
+}) {
   return (
-    <div data-slot="rich-hbar-list">
-      {keyedLabels.map(({ label, position, key }) => {
-        const value = component.series[0]?.values[position] ?? null;
-        const leftPct =
-          value === null ? zeroPct : value >= 0 ? zeroPct : ((value - extent.min) / span) * 100;
-        const widthPct = value === null ? 0 : (Math.abs(value) / span) * 100;
+    <>
+      {keyedLabels.map(({ position: idx, key }) => {
+        const slotW = bandW * 0.68;
+        const singleW = slotW / Math.max(1, keyedSeries.length);
+        const groupStart = PAD.left + idx * bandW + (bandW - slotW) / 2;
+        const dimmed = activeIdx !== null && activeIdx !== idx;
         return (
-          <button
-            key={key}
-            type="button"
-            data-slot="rich-hbar-row"
-            data-active={active === position ? "true" : undefined}
-            onMouseEnter={() => setActive(position)}
-            onMouseLeave={() => setActive(null)}
-            onFocus={() => setActive(position)}
-            onBlur={() => setActive(null)}
-          >
-            <span data-slot="rich-hbar-label">{label}</span>
-            <span data-slot="rich-hbar-track">
-              {hasNegative && (
-                <span data-slot="rich-hbar-zero" style={{ insetInlineStart: `${zeroPct}%` }} />
-              )}
-              <span
-                data-slot="rich-hbar-fill"
-                style={{
-                  insetInlineStart: `${leftPct}%`,
-                  inlineSize: `${Math.max(value === null ? 0 : 2, widthPct)}%`,
-                  background: toneOf(0),
-                }}
-              />
-            </span>
-            <span data-slot="rich-hbar-value" data-ex-tabular="">
-              {value === null ? "-" : formatNumber(value, component.unit)}
-            </span>
-          </button>
+          <g key={key} data-slot="rich-bar-group" opacity={dimmed ? 0.45 : 1}>
+            {keyedSeries.map(({ entry: s, position: sIdx, key: sKey }, visibleIdx) => {
+              const val = s.values[idx];
+              if (val === null || val === undefined) return null;
+              const yVal = yFor(val);
+              const rectY = Math.min(yVal, zeroY);
+              const rectH = Math.max(2, Math.abs(yVal - zeroY));
+              return (
+                <rect
+                  key={sKey}
+                  data-series-id={sKey}
+                  x={groupStart + visibleIdx * singleW}
+                  y={rectY}
+                  width={Math.max(3, singleW - 3)}
+                  height={rectH}
+                  rx="4"
+                  ry="4"
+                  fill={toneOf(sIdx)}
+                />
+              );
+            })}
+          </g>
         );
       })}
-    </div>
+    </>
   );
 }
 
-function buildDonutSlices(
-  keyedLabels: ReturnType<typeof toKeyedLabels>,
-  values: ReadonlyArray<number | null>,
-  total: number,
-  circumference: number,
-) {
-  let cumulative = 0;
-  return keyedLabels.map(({ key, label, position }) => {
-    const value = values[position] ?? null;
-    if (value === null || value <= 0 || total <= 0) {
-      return { key, label, position, value, dash: 0, offset: 0 };
-    }
-    const fraction = value / total;
-    const offset = -cumulative * circumference;
-    cumulative += fraction;
-    return {
-      key,
-      label,
-      position,
-      value,
-      dash: fraction * circumference,
-      offset,
-    };
-  });
-}
-
-function DonutChart({ component }: { readonly component: RichChartProps }) {
-  const gt = useGT();
-  const [active, setActive] = useState<number | null>(null);
-  const values = component.series[0]?.values ?? [];
-  const total = values.reduce<number>((sum, v) => sum + (v !== null && v > 0 ? v : 0), 0);
-  const radius = 52;
-  const circumference = 2 * Math.PI * radius;
-  const slices = buildDonutSlices(toKeyedLabels(component.labels), values, total, circumference);
+function CartesianLineSeries({
+  chartType,
+  gradUid,
+  keyedLabels,
+  keyedSeries,
+  xFor,
+  yFor,
+  zeroY,
+  activeIdx,
+}: {
+  readonly chartType: "line" | "area";
+  readonly gradUid: string;
+  readonly keyedLabels: ReadonlyArray<KeyedChartLabel>;
+  readonly keyedSeries: ReadonlyArray<KeyedChartSeries>;
+  readonly xFor: (idx: number) => number;
+  readonly yFor: (val: number) => number;
+  readonly zeroY: number;
+  readonly activeIdx: number | null;
+}) {
+  const fillOpacityTop = chartType === "area" ? "0.20" : "0.09";
+  const fillOpacityBottom = chartType === "area" ? "0.01" : "0";
 
   return (
-    <div data-slot="rich-donut-layout">
-      <svg
-        viewBox="0 0 140 140"
-        data-slot="rich-donut-svg"
-        role="img"
-        aria-label={component.title ?? gt("Donut chart")}
-      >
-        <circle cx="70" cy="70" r={radius} fill="none" stroke="var(--ex-border)" strokeWidth="18" />
-        {slices.map((slice) =>
-          slice.dash <= 0 ? null : (
-            <circle
-              key={slice.key}
-              cx="70"
-              cy="70"
-              r={radius}
-              fill="none"
-              stroke={toneOf(slice.position)}
-              strokeWidth={active === slice.position ? 21 : 18}
-              strokeDasharray={`${slice.dash} ${circumference - slice.dash}`}
-              strokeDashoffset={slice.offset}
-              transform="rotate(-90 70 70)"
-              onMouseEnter={() => setActive(slice.position)}
-              onMouseLeave={() => setActive(null)}
-            />
-          ),
-        )}
-        <text
-          x="70"
-          y="74"
-          textAnchor="middle"
-          fill="var(--ex-text)"
-          fontSize="13"
-          fontWeight="600"
-        >
-          {active !== null && values[active] != null
-            ? formatNumber(values[active]!, component.unit)
-            : formatNumber(total, component.unit)}
-        </text>
-      </svg>
-      <ul data-slot="rich-donut-legend">
-        {slices.map((slice) => (
-          <li key={slice.key} data-slot="rich-legend-item">
-            <span data-slot="rich-legend-swatch" style={{ background: toneOf(slice.position) }} />
-            <span data-slot="rich-legend-name">{slice.label}</span>
-            <span data-slot="rich-legend-val" data-ex-tabular="">
-              {slice.value == null ? "-" : formatNumber(slice.value, component.unit)}
-            </span>
-          </li>
+    <>
+      <defs>
+        {keyedSeries.map(({ position: sIdx, key: sKey }) => (
+          <linearGradient key={sKey} id={`${gradUid}-area-${sIdx}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={toneOf(sIdx)} stopOpacity={fillOpacityTop} />
+            <stop offset="100%" stopColor={toneOf(sIdx)} stopOpacity={fillOpacityBottom} />
+          </linearGradient>
         ))}
-      </ul>
-    </div>
+      </defs>
+      {keyedSeries.map(({ entry: s, position: sIdx, key: sKey }) => {
+        const segments = buildLineSegments(s.values, keyedLabels, xFor, yFor);
+        return (
+          <g key={sKey} data-series-id={sKey}>
+            {segments.map((seg) => {
+              const pathD = seg.map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.y}`).join(" ");
+              const areaD = `${pathD} L${seg[seg.length - 1]!.x},${zeroY} L${seg[0]!.x},${zeroY} Z`;
+              return (
+                <g key={seg[0]!.labelKey}>
+                  {seg.length > 1 && <path d={areaD} fill={`url(#${gradUid}-area-${sIdx})`} />}
+                  {seg.length > 1 && (
+                    <path
+                      d={pathD}
+                      fill="none"
+                      stroke={toneOf(sIdx)}
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  )}
+                  {seg.map((pt) => {
+                    const isPointActive = activeIdx === pt.idx;
+                    return (
+                      <circle
+                        key={pt.labelKey}
+                        cx={pt.x}
+                        cy={pt.y}
+                        r={isPointActive ? 5 : 2.75}
+                        fill={toneOf(sIdx)}
+                        stroke="var(--ex-surface)"
+                        strokeWidth={isPointActive ? 2 : 0}
+                      />
+                    );
+                  })}
+                </g>
+              );
+            })}
+          </g>
+        );
+      })}
+    </>
   );
 }
 
-export function PrimitiveChart({ component }: { readonly component: RichChartProps }) {
-  const gt = useGT();
-  const titleId = useId();
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const [hiddenSeries, setHiddenSeries] = useState<ReadonlyArray<string>>([]);
-  const isSparkline = component.chartType === "sparkline";
-
-  if (component.chartType === "horizontal_bar") {
-    return (
-      <section
-        data-slot="rich-chart-card"
-        data-chart-type="horizontal_bar"
-        data-component-id={component.id}
-      >
-        {(component.title || component.subtitle) && (
-          <header data-slot="rich-card-header">
-            {component.title && (
-              <h4 id={titleId} data-slot="rich-card-title">
-                {component.title}
-              </h4>
-            )}
-            {component.subtitle && <p data-slot="rich-card-subtitle">{component.subtitle}</p>}
-          </header>
-        )}
-        <HorizontalBarChart component={component} />
-      </section>
-    );
-  }
-
-  if (component.chartType === "donut") {
-    return (
-      <section data-slot="rich-chart-card" data-chart-type="donut" data-component-id={component.id}>
-        {(component.title || component.subtitle) && (
-          <header data-slot="rich-card-header">
-            {component.title && (
-              <h4 id={titleId} data-slot="rich-card-title">
-                {component.title}
-              </h4>
-            )}
-            {component.subtitle && <p data-slot="rich-card-subtitle">{component.subtitle}</p>}
-          </header>
-        )}
-        <DonutChart component={component} />
-      </section>
-    );
-  }
-
-  const allSeries = toKeyedSeries(component.series);
-  const showLegend = (component.showLegend ?? component.series.length > 1) && !isSparkline;
-  const keyedSeries = allSeries.filter(({ key }) => !showLegend || !hiddenSeries.includes(key));
-  const extent = computeExtent(
-    keyedSeries.map(({ entry }) => entry),
-    component.chartType === "bar",
+function ChartLegendStrip({
+  allSeries,
+  hiddenSeries,
+  onToggleSeries,
+}: {
+  readonly allSeries: ReadonlyArray<KeyedChartSeries>;
+  readonly hiddenSeries: ReadonlyArray<string>;
+  readonly onToggleSeries: (key: string) => void;
+}) {
+  return (
+    <ul data-slot="rich-chart-legend">
+      {allSeries.map(({ entry: s, position: idx, key }) => {
+        const isHidden = hiddenSeries.includes(key);
+        return (
+          <li key={key} data-slot="rich-legend-item">
+            <button
+              type="button"
+              data-slot="rich-legend-toggle"
+              aria-pressed={!isHidden}
+              onClick={() => onToggleSeries(key)}
+            >
+              <span data-slot="rich-legend-swatch" style={{ background: toneOf(idx) }} />
+              <span data-slot="rich-legend-name" data-hidden={isHidden ? "true" : undefined}>
+                {s.name}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
+}
+
+function CartesianAxes({
+  extent,
+  yFor,
+  zeroY,
+  keyedLabels,
+  xForLabel,
+}: {
+  readonly extent: { readonly min: number; readonly max: number };
+  readonly yFor: (val: number) => number;
+  readonly zeroY: number;
+  readonly keyedLabels: ReadonlyArray<KeyedChartLabel>;
+  readonly xForLabel: (idx: number) => number;
+}) {
+  const midVal = (extent.min + extent.max) / 2;
+  const count = keyedLabels.length;
+
+  return (
+    <>
+      {(
+        [
+          ["max", extent.max],
+          ["mid", midVal],
+        ] as const
+      ).map(([tickKey, tickVal]) => (
+        <line
+          key={tickKey}
+          x1={PAD.left}
+          x2={WIDTH - PAD.right}
+          y1={yFor(tickVal)}
+          y2={yFor(tickVal)}
+          stroke="var(--ex-border)"
+          strokeDasharray="2 3"
+          strokeWidth="1"
+        />
+      ))}
+      <line
+        x1={PAD.left}
+        x2={WIDTH - PAD.right}
+        y1={zeroY}
+        y2={zeroY}
+        stroke="var(--ex-border)"
+        strokeWidth="1"
+      />
+      {(
+        [
+          ["max", extent.max],
+          ["mid", midVal],
+          ["min", extent.min],
+        ] as const
+      ).map(([tickKey, tickVal]) => (
+        <text
+          key={tickKey}
+          x={PAD.left - 10}
+          y={yFor(tickVal)}
+          dominantBaseline="middle"
+          textAnchor="end"
+          fill="var(--ex-text-muted)"
+          fontSize="10"
+          data-ex-tabular=""
+        >
+          {formatChartNumber(tickVal)}
+        </text>
+      ))}
+      {keyedLabels.map(({ label, position: idx, key }) => {
+        if (count > 8 && idx !== 0 && idx !== count - 1 && idx % Math.ceil(count / 6) !== 0) {
+          return null;
+        }
+        return (
+          <text
+            key={`lbl:${key}`}
+            x={xForLabel(idx)}
+            y={HEIGHT - 8}
+            textAnchor="middle"
+            fill="var(--ex-text-muted)"
+            fontSize="10"
+          >
+            {label}
+          </text>
+        );
+      })}
+    </>
+  );
+}
+
+function CartesianPlotSvg({
+  chartType,
+  gradUid,
+  extent,
+  keyedLabels,
+  keyedSeries,
+  activeIdx,
+  onHover,
+  onPin,
+}: {
+  readonly chartType: "line" | "area" | "bar";
+  readonly gradUid: string;
+  readonly extent: { readonly min: number; readonly max: number };
+  readonly keyedLabels: ReadonlyArray<KeyedChartLabel>;
+  readonly keyedSeries: ReadonlyArray<KeyedChartSeries>;
+  readonly activeIdx: number | null;
+  readonly onHover: (idx: number) => void;
+  readonly onPin: (idx: number) => void;
+}) {
+  const count = keyedLabels.length;
   const span = Math.max(1e-6, extent.max - extent.min);
-  const count = component.labels.length;
-  const xFor = (idx: number) =>
-    count <= 1 ? PAD.left + PLOT_W / 2 : PAD.left + (idx / (count - 1)) * PLOT_W;
+  const bandW = count > 0 ? PLOT_W / count : PLOT_W;
+  const xForLine = (idx: number) =>
+    count <= 1
+      ? PAD.left + PLOT_W / 2
+      : PAD.left + LINE_INSET_X + (idx / (count - 1)) * (PLOT_W - LINE_INSET_X * 2);
+  const xForTarget =
+    chartType === "bar" ? (idx: number) => PAD.left + (idx + 0.5) * bandW : xForLine;
   const yFor = (val: number) => PAD.top + PLOT_H - ((val - extent.min) / span) * PLOT_H;
   const zeroY = yFor(Math.min(extent.max, Math.max(extent.min, 0)));
-  const svgH = isSparkline ? 64 : HEIGHT;
-  const bandW = count > 0 ? PLOT_W / count : PLOT_W;
+
+  return (
+    <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} data-slot="rich-chart-svg" aria-hidden="true">
+      <CartesianAxes
+        extent={extent}
+        yFor={yFor}
+        zeroY={zeroY}
+        keyedLabels={keyedLabels}
+        xForLabel={xForTarget}
+      />
+      {chartType === "bar" ? (
+        <CartesianBarSeries
+          keyedLabels={keyedLabels}
+          keyedSeries={keyedSeries}
+          bandW={bandW}
+          yFor={yFor}
+          zeroY={zeroY}
+          activeIdx={activeIdx}
+        />
+      ) : (
+        <CartesianLineSeries
+          chartType={chartType}
+          gradUid={gradUid}
+          keyedLabels={keyedLabels}
+          keyedSeries={keyedSeries}
+          xFor={xForLine}
+          yFor={yFor}
+          zeroY={zeroY}
+          activeIdx={activeIdx}
+        />
+      )}
+      {keyedSeries.length > 0 && (
+        <ChartPointTargets
+          count={count}
+          xFor={xForTarget}
+          left={PAD.left}
+          right={WIDTH - PAD.right}
+          top={PAD.top}
+          height={PLOT_H}
+          active={activeIdx}
+          onHover={onHover}
+          onPin={onPin}
+        />
+      )}
+    </svg>
+  );
+}
+
+function CartesianChart({
+  component,
+  chartType,
+}: {
+  readonly component: RichChartProps;
+  readonly chartType: "line" | "area" | "bar";
+}) {
+  const gt = useGT();
+  const titleId = useId();
+  const gradUid = useId();
+  const statusId = useId();
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [pinnedIdx, setPinnedIdx] = useState<number | null>(null);
+  const [hiddenSeries, setHiddenSeries] = useState<ReadonlyArray<string>>([]);
+
+  const allSeries = toKeyedSeries(component.series);
+  const showLegend = component.showLegend ?? component.series.length > 1;
+  const keyedSeries = allSeries.filter(({ key }) => !showLegend || !hiddenSeries.includes(key));
+  const extent = computeChartExtent(
+    keyedSeries.map(({ entry }) => entry),
+    chartType === "bar",
+  );
   const keyedLabels = toKeyedLabels(component.labels);
+  const count = keyedLabels.length;
+  const rawActive = hoveredIdx ?? pinnedIdx;
+  const activeIdx = rawActive !== null && rawActive < count ? rawActive : null;
+  const hasHeader = Boolean(component.title || component.subtitle || activeIdx !== null);
 
   return (
     <section
       data-slot="rich-chart-card"
-      data-chart-type={component.chartType}
+      data-chart-type={chartType}
       data-component-id={component.id}
       aria-labelledby={component.title ? titleId : undefined}
     >
-      {(component.title || component.subtitle || hoveredIdx !== null) && !isSparkline && (
-        <header data-slot="rich-card-header">
-          <div>
-            {component.title && (
-              <h4 id={titleId} data-slot="rich-card-title">
-                {component.title}
-              </h4>
-            )}
-            {component.subtitle && <p data-slot="rich-card-subtitle">{component.subtitle}</p>}
-          </div>
+      {hasHeader && (
+        <header data-slot="rich-chart-header">
+          <ChartCardHeading
+            titleId={titleId}
+            title={component.title}
+            subtitle={component.subtitle}
+          />
+          {keyedSeries.length > 0 && (
+            <ChartHeaderReadout
+              labels={component.labels}
+              series={keyedSeries}
+              unit={component.unit}
+              active={activeIdx}
+            />
+          )}
         </header>
       )}
-      <svg
-        viewBox={`0 0 ${WIDTH} ${svgH}`}
-        data-slot="rich-chart-svg"
-        role="img"
+      {showLegend && (
+        <ChartLegendStrip
+          allSeries={allSeries}
+          hiddenSeries={hiddenSeries}
+          onToggleSeries={(key) => {
+            setHoveredIdx(null);
+            setPinnedIdx(null);
+            setHiddenSeries((current) =>
+              current.includes(key)
+                ? current.filter((hidden) => hidden !== key)
+                : [...current, key],
+            );
+          }}
+        />
+      )}
+      <div
+        data-slot="rich-chart-plot"
+        tabIndex={count > 0 && keyedSeries.length > 0 ? 0 : undefined}
+        role="group"
         aria-label={component.title ?? gt("Chart")}
+        aria-describedby={count > 0 && keyedSeries.length > 0 ? statusId : undefined}
+        onPointerLeave={() => setHoveredIdx(null)}
+        onKeyDown={(event) => {
+          const next = nextChartPointIndex(event.key, activeIdx, count);
+          if (next === undefined) return;
+          event.preventDefault();
+          setHoveredIdx(null);
+          setPinnedIdx(next);
+        }}
       >
-        {!isSparkline && (
-          <line
-            x1={PAD.left}
-            x2={WIDTH - PAD.right}
-            y1={zeroY}
-            y2={zeroY}
-            stroke="var(--ex-border)"
-            strokeWidth="1"
-          />
-        )}
-        {!isSparkline && (
-          <>
-            <text
-              x={PAD.left - 6}
-              y={PAD.top + 8}
-              textAnchor="end"
-              fill="var(--ex-text-muted)"
-              fontSize="10"
-            >
-              {formatNumber(extent.max)}
-            </text>
-            <text
-              x={PAD.left - 6}
-              y={PAD.top + PLOT_H}
-              textAnchor="end"
-              fill="var(--ex-text-muted)"
-              fontSize="10"
-            >
-              {formatNumber(extent.min)}
-            </text>
-          </>
-        )}
-        {component.chartType === "bar" &&
-          keyedLabels.map(({ position: idx, key }) => {
-            const slotW = bandW * 0.72;
-            const singleW = slotW / Math.max(1, keyedSeries.length);
-            const groupStart = PAD.left + idx * bandW + (bandW - slotW) / 2;
-            return (
-              <g key={key}>
-                {keyedSeries.map(({ entry: s, position: sIdx, key: sKey }, visibleIdx) => {
-                  const val = s.values[idx];
-                  if (val === null || val === undefined) return null;
-                  const yVal = yFor(val);
-                  const rectY = Math.min(yVal, zeroY);
-                  const rectH = Math.max(2, Math.abs(yVal - zeroY));
-                  return (
-                    <rect
-                      key={sKey}
-                      data-series-id={sKey}
-                      x={groupStart + visibleIdx * singleW}
-                      y={rectY}
-                      width={Math.max(2, singleW - 2)}
-                      height={rectH}
-                      rx="2"
-                      fill={toneOf(sIdx)}
-                    />
-                  );
-                })}
-              </g>
-            );
-          })}
-        {component.chartType !== "bar" &&
-          keyedSeries.map(({ entry: s, position: sIdx, key: sKey }) => {
-            const segments: Array<
-              Array<{
-                readonly labelKey: string;
-                readonly idx: number;
-                readonly x: number;
-                readonly y: number;
-              }>
-            > = [];
-            let current: Array<{
-              readonly labelKey: string;
-              readonly idx: number;
-              readonly x: number;
-              readonly y: number;
-            }> = [];
-            keyedLabels.forEach(({ key: labelKey, position: idx }) => {
-              const val = s.values[idx];
-              if (val === null || val === undefined) {
-                if (current.length > 0) segments.push(current);
-                current = [];
-              } else {
-                const y = isSparkline ? 8 + (48 - ((val - extent.min) / span) * 48) : yFor(val);
-                current.push({ labelKey, idx, x: xFor(idx), y });
-              }
-            });
-            if (current.length > 0) segments.push(current);
-
-            return (
-              <g key={sKey} data-series-id={sKey}>
-                {segments.map((seg) => {
-                  const segKey = seg[0]!.labelKey;
-                  const pathD = seg.map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.y}`).join(" ");
-                  const areaBaseY = isSparkline ? 56 : zeroY;
-                  const areaD = `${pathD} L${seg[seg.length - 1]!.x},${areaBaseY} L${seg[0]!.x},${areaBaseY} Z`;
-                  return (
-                    <g key={segKey}>
-                      {component.chartType === "area" && (
-                        <path d={areaD} fill={toneOf(sIdx)} fillOpacity="0.16" />
-                      )}
-                      {seg.length > 1 && (
-                        <path
-                          d={pathD}
-                          fill="none"
-                          stroke={toneOf(sIdx)}
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      )}
-                      {!isSparkline &&
-                        seg.map((pt) => (
-                          <circle
-                            key={pt.labelKey}
-                            cx={pt.x}
-                            cy={pt.y}
-                            r={hoveredIdx === pt.idx ? 5 : 3}
-                            fill={toneOf(sIdx)}
-                          />
-                        ))}
-                    </g>
-                  );
-                })}
-              </g>
-            );
-          })}
-        {!isSparkline &&
-          keyedLabels.map(({ label, position: idx, key }) => {
-            if (count > 8 && idx !== 0 && idx !== count - 1 && idx % Math.ceil(count / 6) !== 0) {
-              return null;
-            }
-            const x =
-              component.chartType === "bar" ? PAD.left + idx * bandW + bandW / 2 : xFor(idx);
-            return (
-              <text
-                key={`lbl:${key}`}
-                x={x}
-                y={HEIGHT - 8}
-                textAnchor="middle"
-                fill="var(--ex-text-muted)"
-                fontSize="10"
-              >
-                {label}
-              </text>
-            );
-          })}
-        {!isSparkline && keyedSeries.length > 0 && (
-          <ChartPointTargets
-            count={count}
-            xFor={component.chartType === "bar" ? (idx) => PAD.left + (idx + 0.5) * bandW : xFor}
-            left={PAD.left}
-            right={WIDTH - PAD.right}
-            top={PAD.top}
-            height={PLOT_H}
-            active={hoveredIdx}
-            onSelect={setHoveredIdx}
-          />
-        )}
-      </svg>
-      {!isSparkline && keyedSeries.length > 0 && (
-        <ChartInspection
+        <CartesianPlotSvg
+          chartType={chartType}
+          gradUid={gradUid}
+          extent={extent}
+          keyedLabels={keyedLabels}
+          keyedSeries={keyedSeries}
+          activeIdx={activeIdx}
+          onHover={setHoveredIdx}
+          onPin={(idx) => {
+            setPinnedIdx(idx);
+            setHoveredIdx(null);
+          }}
+        />
+      </div>
+      {keyedSeries.length > 0 && (
+        <ChartLiveRegion
+          statusId={statusId}
           labels={component.labels}
           series={keyedSeries}
           unit={component.unit}
-          active={hoveredIdx}
-          onSelect={setHoveredIdx}
+          active={activeIdx}
         />
       )}
       {allSeries.length > 0 && keyedSeries.length === 0 && (
@@ -468,32 +458,19 @@ export function PrimitiveChart({ component }: { readonly component: RichChartPro
           {gt("Select a series to display.")}
         </p>
       )}
-      {showLegend && (
-        <ul data-slot="rich-chart-legend">
-          {allSeries.map(({ entry: s, position: idx, key }) => (
-            <li key={key} data-slot="rich-legend-item">
-              <Button
-                variant="ghost-muted"
-                size="xs"
-                aria-pressed={!hiddenSeries.includes(key)}
-                onClick={() => {
-                  setHoveredIdx(null);
-                  setHiddenSeries((current) =>
-                    current.includes(key)
-                      ? current.filter((hidden) => hidden !== key)
-                      : [...current, key],
-                  );
-                }}
-              >
-                <span data-slot="rich-legend-swatch" style={{ background: toneOf(idx) }} />
-                <span data-slot="rich-legend-name" data-hidden={hiddenSeries.includes(key)}>
-                  {s.name}
-                </span>
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
     </section>
   );
+}
+
+export function PrimitiveChart({ component }: { readonly component: RichChartProps }) {
+  if (component.chartType === "horizontal_bar") {
+    return <HorizontalBarChart component={component} />;
+  }
+  if (component.chartType === "donut") {
+    return <DonutChart component={component} />;
+  }
+  if (component.chartType === "sparkline") {
+    return <SparklineChart component={component} />;
+  }
+  return <CartesianChart component={component} chartType={component.chartType} />;
 }

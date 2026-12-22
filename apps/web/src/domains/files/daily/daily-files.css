@@ -4,11 +4,26 @@
   min-height: 0;
   font: var(--ex-text-caption)/var(--ex-leading-body) var(--ex-font-sans);
   color: var(--ex-text);
-  background: var(--ex-surface);
+  background: var(--ex-canvas);
+}
+[data-slot="daily-state"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 120px;
+  padding: 24px 20px;
+  color: var(--ex-text-muted);
+  text-align: center;
+  & [role="alert"] {
+    color: var(--ex-error);
+  }
 }
 [data-slot="daily-layout"] {
   display: flex;
   height: 100%;
+  gap: 8px;
+  padding: 8px;
   position: relative;
   --daily-narrow: 0;
   & :is(button, input):focus-visible {
@@ -46,10 +61,16 @@
     background: var(--ex-hover-fill);
   }
   & nav button[aria-pressed="true"],
-  & button[aria-pressed="true"] {
+  & button[aria-pressed="true"],
+  & button[data-active] {
     background: var(--ex-selected-fill);
     font-weight: var(--ex-weight-medium);
     color: var(--ex-text);
+  }
+  & [data-slot="daily-sort-group"] button:is([aria-pressed="true"], [data-active]) {
+    border-radius: var(--ex-radius-pill);
+    background: var(--ex-surface);
+    box-shadow: var(--ex-pill-lift-shadow);
   }
   &
     :is(
@@ -85,6 +106,8 @@
 [data-slot="daily-sidebar"] {
   width: clamp(145px, 22cqi, 184px);
   flex: none;
+  border-radius: var(--ex-radius-card);
+  overflow: hidden;
   background: var(--ex-rail);
   display: flex;
   flex-direction: column;
@@ -124,6 +147,12 @@
   display: flex;
   flex: 1;
   flex-direction: column;
+  border-radius: var(--ex-radius-card);
+  background: var(--ex-surface);
+}
+[data-slot="daily-content"] {
+  overflow: hidden;
+  box-shadow: var(--ex-card-ring-shadow);
 }
 [data-slot="daily-search"] {
   width: clamp(92px, 20cqi, 170px);
@@ -279,6 +308,7 @@
     position: absolute;
     inset: 0 auto 0 0;
     width: min(220px, 80cqi);
+    border-radius: 0 var(--ex-radius-card) var(--ex-radius-card) 0;
     z-index: 2;
     box-shadow: var(--ex-shadow-floating);
   }
@@ -322,8 +352,24 @@
 [data-slot="daily-actions"] {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  padding: 0 12px 8px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 16px 10px;
+}
+[data-slot="daily-sort-group"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-well-bg);
+}
+[data-slot="daily-actions-divider"] {
+  width: 1px;
+  height: 16px;
+  margin-inline: 2px;
+  background: var(--ex-border);
+  flex: none;
 }
 [data-slot="daily-row"]:has(small) {
   grid-template-columns: auto minmax(0, 1fr) auto;

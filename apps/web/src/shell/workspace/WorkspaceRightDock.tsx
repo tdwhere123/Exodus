@@ -6,7 +6,6 @@ import { useGT } from "gt-react";
 import { Suspense, type ComponentProps, type ReactNode } from "react";
 
 import { ConnectedRoomCompanionCard } from "~/domains/conversation/room/connected/ConnectedRoomCompanionCard";
-import { ComposerPlacementToggle } from "~/domains/interaction/composer/ExodusComposer";
 import type { BotConfigModalProps } from "~/domains/relations/bot-config/botConfigTypes";
 import {
   ConnectedInboxHost,
@@ -18,7 +17,7 @@ import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
 import { RightDockCardHost } from "~/domains/work/inbox/RightDockCardHost";
 import { countResourceViews, type ResourcesSlotLayout } from "~/space/spaceLayout";
 import { IdentificationCard } from "~/ui/icons";
-import { WorkbenchToggle } from "../ShellTopBar";
+import { WorkbenchToggle, WorkspaceFullscreenToggle } from "../ShellTopBar";
 import { WorkspaceBotCompanion } from "./WorkspaceBotCompanion";
 
 type CompanionProps = ComponentProps<typeof WorkspaceBotCompanion>;
@@ -129,6 +128,8 @@ export function WorkspaceRightDock({
   resources,
   toggleCompanion,
   onToggleWorkbench,
+  fullscreenActive = false,
+  onToggleFullscreen,
 }: Pick<ConnectedInboxHostProps, "activeSlot" | "onActiveSlotChange" | "companionContent"> & {
   readonly inboxInNavigation: boolean;
   readonly islandHandle: ReturnType<typeof PopoverCreateHandle> | undefined;
@@ -140,6 +141,8 @@ export function WorkspaceRightDock({
   readonly resources: Pick<ResourcesSlotLayout, "root" | "collapsed">;
   readonly toggleCompanion: () => void;
   readonly onToggleWorkbench: () => void;
+  readonly fullscreenActive?: boolean;
+  readonly onToggleFullscreen?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const open =
@@ -152,7 +155,9 @@ export function WorkspaceRightDock({
     conversationKind === "main" || conversationKind === "room" || hasProject || hasOpenResources;
   return (
     <>
-      {showOnboarding ? null : <ComposerPlacementToggle />}
+      {showOnboarding || !onToggleFullscreen ? null : (
+        <WorkspaceFullscreenToggle fullscreen={fullscreenActive} onToggle={onToggleFullscreen} />
+      )}
       {inboxInNavigation ? (
         <RightDockCardHost
           {...(islandHandle

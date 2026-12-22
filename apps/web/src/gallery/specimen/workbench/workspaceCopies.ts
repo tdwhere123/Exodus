@@ -6,7 +6,7 @@ import type { GitWorkspaceCopy } from "~/domains/git/workbench/gitWorkbenchTypes
 import type { SpecimenLocale } from "../i18n/localizedCopy";
 import { PATCH_FILES } from "./workbenchData";
 
-export const SORT_FILES: readonly DiffSurfaceFile[] = [
+const SORT_FILES: readonly DiffSurfaceFile[] = [
   {
     id: "src/contacts/order.ts",
     path: "src/contacts/order.ts",

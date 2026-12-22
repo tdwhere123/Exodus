@@ -1,7 +1,7 @@
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import { BindingId, BotId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { createDefaultQueueState } from "~/domains/interaction/composer/composerSendState";
 import { ExodusComposer } from "~/domains/interaction/composer/ExodusComposerView";
@@ -62,6 +62,23 @@ function fixture(a: boolean, b: boolean) {
   return { store, dispatch, renderProps };
 }
 
+async function chooseAction(
+  panel: ReturnType<typeof page.getByRole>,
+  botId: BotId,
+  optionName: "Resume" | "Clear",
+) {
+  const trigger = panel.getByRole("combobox", { name: new RegExp(botId) });
+  await trigger.click();
+  await expect.element(trigger).toHaveAttribute("aria-expanded", "true");
+  const listId = trigger.element().getAttribute("aria-controls");
+  const listEl = listId ? document.getElementById(listId) : null;
+  const option = listEl
+    ? page.elementLocator(listEl).getByRole("option", { name: optionName, exact: true })
+    : page.getByRole("option", { name: optionName, exact: true });
+  await option.click();
+  await expect.element(trigger).toHaveAttribute("aria-expanded", "false");
+}
+
 it.each([
   [true, false],
   [false, true],
@@ -77,23 +94,21 @@ it.each([
   await expect.element(panel).toBeVisible();
   const confirm = panel.getByRole("button", { name: "Send", exact: true });
   await expect.element(confirm).toBeDisabled();
-  if (a)
-    await panel
-      .getByRole("combobox", { name: new RegExp(BOT_ALPHA) })
-      .selectOptions("clear_and_send");
-  else
+  if (a) {
+    await chooseAction(panel, BOT_ALPHA, "Clear");
+  } else {
     await expect
       .element(panel.getByRole("combobox", { name: new RegExp(BOT_ALPHA) }))
       .not.toBeInTheDocument();
+  }
   if (b) {
     if (a) await expect.element(confirm).toBeDisabled();
-    await panel
-      .getByRole("combobox", { name: new RegExp(BOT_BETA) })
-      .selectOptions("resume_then_send");
-  } else
+    await chooseAction(panel, BOT_BETA, "Resume");
+  } else {
     await expect
       .element(panel.getByRole("combobox", { name: new RegExp(BOT_BETA) }))
       .not.toBeInTheDocument();
+  }
   expect(dispatch).not.toHaveBeenCalled();
   await confirm.click();
   expect(dispatch).toHaveBeenCalledTimes(1);
@@ -133,9 +148,7 @@ it("abandons an unsubmitted choice when another recipient's hold revision change
   await using screen = await render(renderProps(), { router: false });
   await screen.getByRole("button", { name: "Send", exact: true }).click();
   const panel = screen.getByRole("group", { name: BOT_ALPHA + " · " + BOT_BETA, exact: true });
-  await panel
-    .getByRole("combobox", { name: new RegExp(BOT_ALPHA) })
-    .selectOptions("clear_and_send");
+  await chooseAction(panel, BOT_ALPHA, "Clear");
   await screen.rerender(renderProps(8));
   await expect.element(panel).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Send", exact: true }).click();

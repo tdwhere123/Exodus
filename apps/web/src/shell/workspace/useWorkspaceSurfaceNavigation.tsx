@@ -1,9 +1,21 @@
 import type { SpaceStore } from "~/space/spaceStore";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import type { SettingsRowNavigation, SettingsSectionId } from "~/domains/settings/settingsTypes";
-import { WorkspaceCapabilitiesOverlay } from "./WorkspaceCapabilitiesOverlay";
+import { Spinner } from "~/ui/layout/spinner";
+
+const LazyWorkspaceCapabilitiesOverlay = lazy(() =>
+  import("./WorkspaceCapabilitiesOverlay").then((mod) => ({
+    default: mod.WorkspaceCapabilitiesOverlay,
+  })),
+);
+
+const capabilitiesFallback = (
+  <div className="flex items-center justify-center p-4">
+    <Spinner size="sm" tone="muted" />
+  </div>
+);
 
 export const DEFAULT_SETTINGS_SECTION: SettingsSectionId = "account";
 
@@ -38,14 +50,16 @@ export function useWorkspaceSurfaceNavigation(
       capabilitiesOpen: !showOnboarding && surface?.kind === "capabilities",
       onOpenCapabilities: showOnboarding ? undefined : () => setSurface({ kind: "capabilities" }),
       renderCapabilitiesOverlay: () => (
-        <WorkspaceCapabilitiesOverlay
-          key={surface?.kind === "capabilities" ? surface.filter : undefined}
-          initialFilter={surface?.kind === "capabilities" ? surface.filter : undefined}
-          spaceStore={spaceStore}
-          environmentId={environmentId}
-          onMonitoring={() => setSettingsSection("observation")}
-          onClose={() => setSurface(null)}
-        />
+        <Suspense fallback={capabilitiesFallback}>
+          <LazyWorkspaceCapabilitiesOverlay
+            key={surface?.kind === "capabilities" ? surface.filter : undefined}
+            initialFilter={surface?.kind === "capabilities" ? surface.filter : undefined}
+            spaceStore={spaceStore}
+            environmentId={environmentId}
+            onMonitoring={() => setSettingsSection("observation")}
+            onClose={() => setSurface(null)}
+          />
+        </Suspense>
       ),
     },
   };

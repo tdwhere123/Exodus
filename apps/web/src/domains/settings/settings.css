@@ -69,7 +69,7 @@
   min-width: 0;
   padding-inline: 18px 4px;
   font-size: var(--ex-text-ui);
-  border-radius: var(--ex-radius-control);
+  border-radius: var(--ex-field-radius);
   background: var(--ex-field-bg);
   > svg {
     position: absolute;
@@ -491,9 +491,19 @@
   object-fit: cover;
   object-position: center 63%;
   border-radius: var(--ex-radius-card);
-  mask-image: linear-gradient(to bottom, currentColor 34%, transparent);
+  mask-image: linear-gradient(
+    to bottom,
+    color-mix(in srgb, currentColor 94%, transparent) 0%,
+    color-mix(in srgb, currentColor 72%, transparent) 42%,
+    color-mix(in srgb, currentColor 18%, transparent) 78%,
+    transparent 100%
+  );
   opacity: 0.84;
   pointer-events: none;
+}
+[data-exodus-theme="dark"] [data-slot="personal-landscape"] {
+  opacity: 0.5;
+  filter: saturate(0.84) brightness(0.82);
 }
 [data-slot="personal-hero"] [data-slot="personal-avatar-shell"] {
   box-shadow:

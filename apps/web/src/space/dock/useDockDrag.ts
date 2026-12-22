@@ -71,16 +71,31 @@ interface UseDockDragOptions {
   readonly onCommit: (command: DockCommand, revision: number) => boolean;
 }
 
+export interface DragFrameUpdate {
+  readonly pointer: DockPoint;
+  readonly ghostRect: DockRect | null;
+  readonly fusionSource?: DockRect | undefined;
+  readonly moving?: { readonly paneId: string; readonly bounds: FloatingBounds } | undefined;
+}
+
 export interface DockDragController {
   readonly dragState: ActiveDockDrag | null;
   readonly isDragging: boolean;
   readonly settlingGhost: SettlingDockGhost | null;
+  readonly subscribeDragFrame: (listener: (frame: DragFrameUpdate) => void) => () => void;
   readonly startTabDrag: (
     input: StartTabDragInput,
     event: ReactPointerEvent<HTMLElement>,
     revision?: number,
   ) => void;
   readonly registerZone: (kind: DockZoneKind, element: HTMLElement | null) => void;
+}
+
+interface ZoneGeometryCache {
+  readonly stage: DOMRect | undefined;
+  readonly zones: readonly DockZoneRegistration[];
+  readonly splitPreviews: Map<DockZoneKind, DockRect>;
+  readonly kinds: ReadonlySet<DockZoneKind>;
 }
 
 interface DragSession extends StartTabDragInput {
@@ -91,6 +106,57 @@ interface DragSession extends StartTabDragInput {
   readonly origin: DockPoint;
   pointer: DockPoint | null;
   target: DockHitTarget | null;
+  geometryCache: ZoneGeometryCache | null;
+}
+
+function sameRect(a: DockRect | undefined | null, b: DockRect | undefined | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
+}
+
+function isSameDragStructure(prev: ActiveDockDrag | null, next: ActiveDockDrag): boolean {
+  if (!prev) return false;
+  if (prev.title !== next.title || prev.icon !== next.icon) return false;
+  if (prev.target?.kind !== next.target?.kind) return false;
+  if (prev.target?.insertIndex !== next.target?.insertIndex) return false;
+  if (prev.command?.kind !== next.command?.kind) return false;
+  if (Boolean(prev.fusionSource) !== Boolean(next.fusionSource)) return false;
+  if (prev.moving?.paneId !== next.moving?.paneId) return false;
+  // Floating preview tracks the cursor imperatively in DockGhost; only size or zone changes need a React commit.
+  if (prev.target?.kind === "workspace-float" && next.target?.kind === "workspace-float") {
+    return (
+      prev.target.previewRect.width === next.target.previewRect.width &&
+      prev.target.previewRect.height === next.target.previewRect.height
+    );
+  }
+  if (!sameRect(prev.target?.previewRect, next.target?.previewRect)) return false;
+  return true;
+}
+
+function captureZoneGeometry(
+  session: DragSession,
+  elements: ReadonlyMap<DockZoneKind, HTMLElement>,
+  { layout, registry, freeformStage }: UseDockDragOptions,
+): ZoneGeometryCache {
+  const stage = freeformStage?.current?.getBoundingClientRect();
+  const zones: DockZoneRegistration[] = [];
+  for (const [kind, element] of elements) {
+    // Direct edge splits from the main column belong to freeform workspaces.
+    if (!stage && session.source.container === "activity" && paneEdgeFromZone(kind)) continue;
+    if (stage && (kind === "workspace-float" || kind.startsWith("resources-pane-float:"))) continue;
+    if (
+      !element.isConnected ||
+      !canTargetDockZone(session.viewRef, session.source, kind, layout, registry)
+    ) {
+      continue;
+    }
+    const rect = toDockRect(element.getBoundingClientRect());
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    zones.push({ kind, rect, ...(isTabStripZone(kind) ? readTabZone(element) : {}) });
+  }
+  const kinds = new Set<DockZoneKind>(elements.keys());
+  return { stage, zones, splitPreviews: new Map(), kinds };
 }
 
 function toDockRect({ left, top, width, height }: DOMRect): DockRect {
@@ -176,30 +242,23 @@ function measureDrag(
   session: DragSession,
   pointer: DockPoint,
   elements: ReadonlyMap<DockZoneKind, HTMLElement>,
-  { layout, registry, freeformStage, reducedMotion }: UseDockDragOptions,
+  options: UseDockDragOptions,
 ): ActiveDockDrag {
-  const stage = freeformStage?.current?.getBoundingClientRect();
-  const zones: DockZoneRegistration[] = [];
-  for (const [kind, element] of elements) {
-    // Direct edge splits from the main column belong to freeform workspaces.
-    if (!stage && session.source.container === "activity" && paneEdgeFromZone(kind)) continue;
-    if (stage && (kind === "workspace-float" || kind.startsWith("resources-pane-float:"))) continue;
-    if (
-      !element.isConnected ||
-      !canTargetDockZone(session.viewRef, session.source, kind, layout, registry)
-    ) {
-      continue;
-    }
-    const rect = toDockRect(element.getBoundingClientRect());
-    if (rect.width <= 0 || rect.height <= 0) continue;
-    zones.push({ kind, rect, ...(isTabStripZone(kind) ? readTabZone(element) : {}) });
-  }
+  const { layout, registry, reducedMotion } = options;
+  const cached = (session.geometryCache ??= captureZoneGeometry(session, elements, options));
+  const { stage, zones, splitPreviews } = cached;
   let target = hitTestDockZones(pointer, zones, session.target);
   if (stage && target) {
     const edge = paneEdgeFromZone(target.kind)?.edge;
     const panel = elements.get(target.kind)?.parentElement;
-    if (edge && panel)
-      target = { ...target, previewRect: splitPreview(panel, edge, session, layout, elements) };
+    if (edge && panel) {
+      let previewRect = splitPreviews.get(target.kind);
+      if (!previewRect) {
+        previewRect = splitPreview(panel, edge, session, layout, elements);
+        splitPreviews.set(target.kind, previewRect);
+      }
+      target = { ...target, previewRect };
+    }
   }
   const bounds =
     stage &&
@@ -264,6 +323,7 @@ export function useDockDrag(options: UseDockDragOptions): DockDragController {
   const [settlingGhost, setSettlingGhost] = useState<SettlingDockGhost | null>(null);
   const zones = useRef(new Map<DockZoneKind, HTMLElement>());
   const sessionRef = useRef<DragSession | null>(null);
+  const frameListenersRef = useRef(new Set<(frame: DragFrameUpdate) => void>());
   const latest = useRef(options);
   const settleSequence = useRef(0);
 
@@ -293,18 +353,54 @@ export function useDockDrag(options: UseDockDragOptions): DockDragController {
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- owns the pointer gesture outside the originating tab, including after the pointer leaves its strip
   useEffect(() => {
     let suppressClick = false;
+    let moveFrame: number | undefined;
+    let pendingPoint: DockPoint | null = null;
+
+    const cancelFrame = () => {
+      if (moveFrame !== undefined) {
+        cancelAnimationFrame(moveFrame);
+        moveFrame = undefined;
+      }
+      pendingPoint = null;
+    };
 
     const clearSession = () => {
+      cancelFrame();
       if (!sessionRef.current) return;
       sessionRef.current = null;
       setDragState(null);
     };
 
-    const refresh = (session: DragSession, pointer: DockPoint) => {
+    const refresh = (session: DragSession, pointer: DockPoint, forceState = false) => {
       const measured = measureDrag(session, pointer, zones.current, latest.current);
       session.target = measured.target;
-      // Geometry changes can move the floating/fusion surface without changing the hit target.
-      setDragState(measured);
+      const frameUpdate: DragFrameUpdate = {
+        pointer,
+        ghostRect:
+          measured.moving && measured.command?.kind === "float-view"
+            ? null
+            : measured.command && measured.target
+              ? measured.target.previewRect
+              : null,
+        fusionSource: measured.fusionSource,
+        moving: measured.moving,
+      };
+      for (const listener of frameListenersRef.current) listener(frameUpdate);
+      // Only re-render the workspace tree when the drop zone/command/fusion mode changes,
+      // or when external layout geometry (scroll/resize) forces a fresh snapshot.
+      setDragState((prev) =>
+        !forceState && isSameDragStructure(prev, measured) ? prev : measured,
+      );
+    };
+
+    const flushPendingMove = () => {
+      moveFrame = undefined;
+      const session = sessionRef.current;
+      const point = pendingPoint;
+      pendingPoint = null;
+      if (!session || !point) return;
+      session.pointer = point;
+      refresh(session, point);
     };
 
     const pointerMove = (event: PointerEvent) => {
@@ -319,18 +415,23 @@ export function useDockDrag(options: UseDockDragOptions): DockDragController {
       if (!session.pointer) {
         suppressClick = true;
         setSettlingGhost(null);
+        session.pointer = point;
+        refresh(session, point, true);
+        return;
       }
-      session.pointer = point;
-      refresh(session, point);
+      pendingPoint = point;
+      if (moveFrame === undefined) moveFrame = requestAnimationFrame(flushPendingMove);
     };
 
     const pointerUp = (event: PointerEvent) => {
       const session = sessionRef.current;
       if (!session || event.pointerId !== session.pointerId) return;
+      const wasActive = session.pointer !== null;
       clearSession();
-      if (!session.pointer) return;
+      if (!wasActive) return;
 
       const current = latest.current;
+      session.geometryCache = null;
       const { target, command } = measureDrag(
         session,
         { x: event.clientX, y: event.clientY },
@@ -347,7 +448,9 @@ export function useDockDrag(options: UseDockDragOptions): DockDragController {
 
     const onGeometryChange = () => {
       const session = sessionRef.current;
-      if (session?.pointer) refresh(session, session.pointer);
+      if (!session) return;
+      session.geometryCache = null;
+      if (session.pointer) refresh(session, session.pointer, true);
     };
 
     const cancelPointer = (event: PointerEvent) => {
@@ -381,14 +484,37 @@ export function useDockDrag(options: UseDockDragOptions): DockDragController {
     window.addEventListener("scroll", onGeometryChange, { signal, capture: true, passive: true });
     window.addEventListener("resize", onGeometryChange, { signal });
     return () => {
+      cancelFrame();
       listeners.abort();
     };
   }, []);
+
+  const [{ subscribeDragFrame, registerZone }] = useState(() => ({
+    subscribeDragFrame: (listener: (frame: DragFrameUpdate) => void) => {
+      frameListenersRef.current.add(listener);
+      return () => {
+        frameListenersRef.current.delete(listener);
+      };
+    },
+    registerZone: (kind: DockZoneKind, element: HTMLElement | null) => {
+      const previous = zones.current.get(kind) ?? null;
+      if (previous === element) return;
+      if (element) zones.current.set(kind, element);
+      else zones.current.delete(kind);
+      const cache = sessionRef.current?.geometryCache;
+      // Only invalidate when a newly mounted zone kind appears (e.g. showDockZones turning on),
+      // never on React's ref detach/re-attach cycle for already-measured zones.
+      if (cache && element && !cache.kinds.has(kind)) {
+        sessionRef.current!.geometryCache = null;
+      }
+    },
+  }));
 
   return {
     dragState,
     isDragging: dragState !== null,
     settlingGhost,
+    subscribeDragFrame,
     startTabDrag: (input, event, revision) => {
       if (event.button !== 0 || !event.isPrimary || sessionRef.current) return;
       const rect = event.currentTarget.getBoundingClientRect();
@@ -401,11 +527,9 @@ export function useDockDrag(options: UseDockDragOptions): DockDragController {
         origin: { x: event.clientX, y: event.clientY },
         pointer: null,
         target: null,
+        geometryCache: null,
       };
     },
-    registerZone: (kind, element) => {
-      if (element) zones.current.set(kind, element);
-      else zones.current.delete(kind);
-    },
+    registerZone,
   };
 }

@@ -57,13 +57,32 @@ export function initialComposerFloatingBounds(viewportWidth: number): FloatingBo
   };
 }
 
+export function initialFullscreenComposerBounds(
+  viewportWidth: number,
+  viewportHeight: number,
+): FloatingBounds {
+  if (!Number.isFinite(viewportWidth) || viewportWidth <= 0) {
+    return DEFAULT_COMPOSER_FLOATING_BOUNDS;
+  }
+  const width = Math.min(DEFAULT_COMPOSER_FLOATING_BOUNDS.width, Math.max(1, viewportWidth - 32));
+  const height = DEFAULT_COMPOSER_FLOATING_BOUNDS.height;
+  const x = Math.max(16, Math.round(viewportWidth - width - 24));
+  const y =
+    Number.isFinite(viewportHeight) && viewportHeight > 0
+      ? Math.max(24, Math.round(viewportHeight - Math.min(260, height) - 24))
+      : DEFAULT_COMPOSER_FLOATING_BOUNDS.y;
+  return { x, y, width, height };
+}
+
 export function setComposerMode(
   mode: ComposerSlotLayout["mode"],
   store: SpaceStore = defaultSpaceStore,
+  initialBounds?: FloatingBounds,
 ) {
   const current = readSavedComposer(store);
-  if (current.mode === mode) return;
+  if (current.mode === mode && !initialBounds) return;
   const floatingBounds =
+    initialBounds ??
     current.floatingBounds ??
     (mode === "floating"
       ? initialComposerFloatingBounds(typeof window === "undefined" ? 0 : window.innerWidth)

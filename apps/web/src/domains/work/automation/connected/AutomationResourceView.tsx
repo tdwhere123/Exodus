@@ -14,15 +14,11 @@ import { resolveContinuousGrantState } from "./automationDisplayHelpers";
 import { buildWorkflowGrantPlan } from "./grantAndSubscriptionCommands";
 import type { ObservationProjectionState } from "@exodus/client-runtime/observation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import type { ObservationSubscription } from "@exodus/contracts/observation";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type {
-  AutomationGrantId,
   BotId,
-  ConversationId,
   ObservationRuleId,
   ObservationSubscriptionId,
-  SourceDisclosureId,
 } from "@exodus/contracts/protocol/identity";
 import { T, msg, useMessages } from "gt-react";
 
@@ -62,11 +58,11 @@ import {
   selectGlobalAutomationsGroupedByBot,
   type AutomationCommandPlan,
   type AutomationProjectOption,
-  type BotAutomationGroup,
-  type ProjectedAutomationRule,
-  type ProjectedObservationSubscription,
 } from "./automationProjection";
-import { useConnectedAutomationRuntime } from "./useAutomationRuntime";
+import {
+  useConnectedAutomationRuntime,
+  type ConnectedAutomationRuntime,
+} from "./useAutomationRuntime";
 import "../automation.css";
 
 export interface ConnectedGlobalAutomationsProps {
@@ -105,44 +101,10 @@ async function dispatchAutomationPlan(
   }
 }
 
-function AutomationRules({
-  openWorkflow,
-  highlightedRuleId = null,
-  defaultResponsibleBotId = null,
-  status,
-  errorMessage,
-  onRetry,
-  domainState: domainOverride,
-  observationState: observationOverride,
-  projects: projectsOverride,
-  dispatchCommand: dispatchOverride,
-  container,
-  hidden,
-  className,
-}: ConnectedGlobalAutomationsProps & { openWorkflow?: (tag: string) => void }) {
-  const t = useMessages();
-  const embeddedInSettings = useContext(AutomationSettingsContext);
-  const monitoring = embeddedInSettings === "observation";
-  const runtime = useConnectedAutomationRuntime({
-    domainState: domainOverride,
-    observationState: observationOverride,
-    projects: projectsOverride,
-    dispatchCommand: dispatchOverride,
-  });
+type RulesProps = ConnectedGlobalAutomationsProps & { openWorkflow?: (tag: string) => void };
+type GroupedRules = ReturnType<typeof selectGlobalAutomationsGroupedByBot>;
 
-  const resolvedStatus = status ?? runtime.liveStatus;
-  const resolvedError = errorMessage ?? runtime.liveErrorMessage;
-  const [search, setSearch] = useState("");
-  const grouped = selectGlobalAutomationsGroupedByBot(
-    runtime.domainState,
-    runtime.observationState,
-    {
-      resolve: t,
-      search,
-    },
-  );
-
-  const [viewTab, setViewTab] = useState<"grouped" | "directory">("grouped");
+function useAutomationCommands(runtime: ConnectedAutomationRuntime) {
   const [pendingKeys, setPendingKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [commandError, setCommandError] = useState<string | null>(null);
   const [editorState, setEditorState] = useState<{
@@ -198,7 +160,29 @@ function AutomationRules({
     });
   }
 
-  const handlers: AutomationSectionHandlers = {
+  return {
+    pendingKeys,
+    commandError,
+    setCommandError,
+    runPlan,
+    editorState,
+    setEditorState,
+    openCreateModal,
+    openEditRuleModal,
+    openEditSubscriptionModal,
+  };
+}
+
+type AutomationCommands = ReturnType<typeof useAutomationCommands>;
+
+function sectionHandlers(
+  runtime: ConnectedAutomationRuntime,
+  grouped: GroupedRules,
+  commands: AutomationCommands,
+  { openWorkflow, highlightedRuleId = null }: RulesProps,
+): AutomationSectionHandlers {
+  const { pendingKeys, runPlan, openEditRuleModal, openEditSubscriptionModal } = commands;
+  return {
     onGrantWorkflow: (item) =>
       runPlan(
         item.ruleId,
@@ -214,13 +198,13 @@ function AutomationRules({
     highlightedRuleId,
     activeBots: grouped.activeBots,
     reportTargets: grouped.reportTargets,
-    onToggleRule: (rule: ProjectedAutomationRule, enabled: boolean) => {
+    onToggleRule: (rule, enabled) => {
       void runPlan(
         rule.ruleId,
         buildToggleAutomationRulePlan(rule.rule, enabled, makeAutomationRequestId()),
       );
     },
-    onApproveProposal: (rule: ProjectedAutomationRule, grantId: AutomationGrantId) => {
+    onApproveProposal: (rule, grantId) => {
       void runPlan(
         rule.ruleId,
         buildApproveAutomationProposalPlan(
@@ -231,23 +215,12 @@ function AutomationRules({
         ),
       );
     },
-    onRejectProposal: (rule: ProjectedAutomationRule) => {
-      void runPlan(
-        rule.ruleId,
-        buildRejectAutomationProposalPlan(rule.rule, makeAutomationRequestId()),
-      );
-    },
-    onEditRule: (rule: ProjectedAutomationRule) => openEditRuleModal(rule.ruleId),
-    onDeleteRule: (rule: ProjectedAutomationRule) => {
-      void runPlan(
-        rule.ruleId,
-        buildDeleteAutomationRulePlan(rule.rule, makeAutomationRequestId()),
-      );
-    },
-    onChangeReportTarget: (
-      rule: ProjectedAutomationRule,
-      conversationId: ConversationId | null,
-    ) => {
+    onRejectProposal: ({ ruleId, rule }) =>
+      runPlan(ruleId, buildRejectAutomationProposalPlan(rule, makeAutomationRequestId())),
+    onEditRule: (rule) => openEditRuleModal(rule.ruleId),
+    onDeleteRule: ({ ruleId, rule }) =>
+      runPlan(ruleId, buildDeleteAutomationRulePlan(rule, makeAutomationRequestId())),
+    onChangeReportTarget: (rule, conversationId) => {
       void runPlan(
         rule.ruleId,
         buildUpdateReportTargetPlan(
@@ -258,7 +231,7 @@ function AutomationRules({
         ),
       );
     },
-    onApproveContinuousGrant: (group: BotAutomationGroup) => {
+    onApproveContinuousGrant: (group) => {
       void runPlan(
         `grant:${group.botId}`,
         buildApproveContinuousGrantPlan(runtime.domainState, runtime.observationState, {
@@ -268,7 +241,7 @@ function AutomationRules({
         }),
       );
     },
-    onRevokeContinuousGrant: (grantId: AutomationGrantId, group: BotAutomationGroup) => {
+    onRevokeContinuousGrant: (grantId, group) => {
       const grant = runtime.observationState.automationGrants[grantId];
       if (!grant) return;
       void runPlan(
@@ -276,11 +249,7 @@ function AutomationRules({
         buildRevokeContinuousGrantPlan(grant, makeAutomationRequestId()),
       );
     },
-    onGrantDisclosure: (
-      subOrProjected: ProjectedObservationSubscription | ObservationSubscription,
-      targetBotId: BotId,
-      ruleId?: ObservationRuleId | null,
-    ) => {
+    onGrantDisclosure: (subOrProjected, targetBotId, ruleId) => {
       const rawSub =
         "subscription" in subOrProjected ? subOrProjected.subscription : subOrProjected;
       void runPlan(
@@ -292,7 +261,7 @@ function AutomationRules({
         }),
       );
     },
-    onRevokeDisclosure: (disclosureId: SourceDisclosureId) => {
+    onRevokeDisclosure: (disclosureId) => {
       const disclosure = runtime.observationState.disclosureGrants[disclosureId];
       if (!disclosure) return;
       void runPlan(
@@ -300,7 +269,7 @@ function AutomationRules({
         buildRevokeUserPrivateDisclosurePlan(disclosure, makeAutomationRequestId()),
       );
     },
-    onToggleSubscription: (sub: ProjectedObservationSubscription, enabled: boolean) => {
+    onToggleSubscription: (sub, enabled) => {
       void runPlan(
         sub.subscriptionId,
         buildToggleObservationSubscriptionPlan(
@@ -310,16 +279,28 @@ function AutomationRules({
         ),
       );
     },
-    onEditSubscription: (sub: ProjectedObservationSubscription) =>
-      openEditSubscriptionModal(sub.subscriptionId),
-    onDeleteSubscription: (sub: ProjectedObservationSubscription) => {
+    onEditSubscription: (sub) => openEditSubscriptionModal(sub.subscriptionId),
+    onDeleteSubscription: (sub) => {
       void runPlan(
         sub.subscriptionId,
         buildDeleteObservationSubscriptionPlan(sub.subscription, makeAutomationRequestId()),
       );
     },
   };
+}
 
+function AutomationDirectory({
+  runtime,
+  grouped,
+  commands,
+}: {
+  runtime: ConnectedAutomationRuntime;
+  grouped: GroupedRules;
+  commands: AutomationCommands;
+}) {
+  const t = useMessages();
+  const { pendingKeys, runPlan, setCommandError, openEditRuleModal, openEditSubscriptionModal } =
+    commands;
   function handleDirectoryToggle(id: string, enabled: boolean) {
     const rule = runtime.observationState.rules[id];
     if (rule) {
@@ -372,13 +353,24 @@ function AutomationRules({
     );
   }
 
-  const hasAnyItems =
-    grouped.botGroups.length > 0 ||
-    grouped.unassignedGroup.deterministicRules.length > 0 ||
-    grouped.unassignedGroup.standaloneSubscriptions.length > 0;
+  return (
+    <GlobalAutomationSections
+      rules={grouped.allRuleSummaries}
+      pendingToggleIds={pendingKeys}
+      onToggleEnabled={handleDirectoryToggle}
+      onReviewApproval={handleDirectoryApprove}
+      onInspectRule={handleDirectoryInspect}
+    />
+  );
+}
 
+function automationBanners(
+  grouped: GroupedRules,
+  commandError: string | null,
+  t: ReturnType<typeof useMessages>,
+) {
   const hasBanners = Boolean(commandError || grouped.historyGaps.length > 0);
-  const banners = hasBanners ? (
+  return hasBanners ? (
     <>
       {commandError ? (
         <Alert variant="error" data-testid="automation-command-error">
@@ -410,53 +402,78 @@ function AutomationRules({
       ) : null}
     </>
   ) : undefined;
+}
 
+function automationToolbar(openCreateModal: AutomationCommands["openCreateModal"]) {
+  return {
+    title: <T>Automations & subscriptions</T>,
+    subtitle: <T>Pausing a rule stops future triggers. Cancel an active run in Run history.</T>,
+    actions: (
+      <>
+        <Button
+          type="button"
+          variant="secondary"
+          size="xs"
+          onClick={() => openCreateModal("subscription")}
+        >
+          <Plus size={12} />
+          <T>New subscription</T>
+        </Button>
+        <Button type="button" variant="default" size="xs" onClick={() => openCreateModal("rule")}>
+          <Plus size={12} />
+          <T>New automation</T>
+        </Button>
+      </>
+    ),
+  };
+}
+
+function AutomationRules(props: RulesProps) {
+  const t = useMessages();
+  const embeddedInSettings = useContext(AutomationSettingsContext);
+  const monitoring = embeddedInSettings === "observation";
+  const runtime = useConnectedAutomationRuntime(props);
+  const commands = useAutomationCommands(runtime);
+  const { commandError, openCreateModal, editorState, setEditorState } = commands;
+  const [search, setSearch] = useState("");
+  const [viewTab, setViewTab] = useState<"grouped" | "directory">("grouped");
+  const grouped = selectGlobalAutomationsGroupedByBot(
+    runtime.domainState,
+    runtime.observationState,
+    { resolve: t, search },
+  );
+  const handlers = sectionHandlers(runtime, grouped, commands, props);
+  const hasAnyItems =
+    grouped.botGroups.length > 0 ||
+    grouped.unassignedGroup.deterministicRules.length > 0 ||
+    grouped.unassignedGroup.standaloneSubscriptions.length > 0;
+  const groupedList = hasAnyItems ? (
+    <div data-slot="automation-groups">
+      {grouped.botGroups.map((group) => (
+        <BotAutomationGroupSection key={group.botId} group={group} handlers={handlers} />
+      ))}
+      <UnassignedAutomationGroupSection group={grouped.unassignedGroup} handlers={handlers} />
+    </div>
+  ) : embeddedInSettings ? (
+    <p data-slot="settings-automation-empty">
+      <T>No automations configured</T>
+    </p>
+  ) : (
+    <GlobalAutomationSections rules={[]} />
+  );
+  const directory = <AutomationDirectory runtime={runtime} grouped={grouped} commands={commands} />;
   return (
     <>
       <GlobalAutomationsList
-        className={className}
-        container={container}
-        hidden={hidden}
+        className={props.className}
+        container={props.container}
+        hidden={props.hidden}
         rules={grouped.allRuleSummaries}
-        status={resolvedStatus}
-        errorMessage={resolvedError}
-        pendingToggleIds={pendingKeys}
-        onRetry={onRetry}
-        onCreateRule={() => openCreateModal("rule")}
-        onCreateSubscription={() => openCreateModal("subscription")}
-        toolbar={
-          monitoring
-            ? undefined
-            : {
-                title: <T>Automations & subscriptions</T>,
-                subtitle: (
-                  <T>Pausing a rule stops future triggers. Cancel an active run in Run history.</T>
-                ),
-                actions: (
-                  <>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="xs"
-                      onClick={() => openCreateModal("subscription")}
-                    >
-                      <Plus size={12} />
-                      <T>New subscription</T>
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="default"
-                      size="xs"
-                      onClick={() => openCreateModal("rule")}
-                    >
-                      <Plus size={12} />
-                      <T>New automation</T>
-                    </Button>
-                  </>
-                ),
-              }
-        }
-        banners={banners}
+        status={props.status ?? runtime.liveStatus}
+        errorMessage={props.errorMessage ?? runtime.liveErrorMessage}
+        onRetry={props.onRetry}
+        toolbar={monitoring ? undefined : automationToolbar(openCreateModal)}
+        banners={automationBanners(grouped, commandError, t)}
       >
         {!monitoring && (search || grouped.allRuleSummaries.length > 0) && (
           <div className="flex flex-wrap items-center gap-2">
@@ -500,77 +517,32 @@ function AutomationRules({
           />
         ) : embeddedInSettings ? (
           <div data-slot="settings-automation-overview">
-            {hasAnyItems ? (
-              <div data-slot="automation-groups">
-                {grouped.botGroups.map((group) => (
-                  <BotAutomationGroupSection key={group.botId} group={group} handlers={handlers} />
-                ))}
-                <UnassignedAutomationGroupSection
-                  group={grouped.unassignedGroup}
-                  handlers={handlers}
-                />
-              </div>
-            ) : (
-              <p data-slot="settings-automation-empty">
-                <T>No automations configured</T>
-              </p>
-            )}
+            {groupedList}
             <details data-slot="settings-secondary-disclosure">
               <summary>
                 <T>Directory</T>
               </summary>
-              <GlobalAutomationSections
-                rules={grouped.allRuleSummaries}
-                pendingToggleIds={pendingKeys}
-                onToggleEnabled={handleDirectoryToggle}
-                onReviewApproval={handleDirectoryApprove}
-                onInspectRule={handleDirectoryInspect}
-              />
+              {directory}
             </details>
           </div>
         ) : viewTab === "grouped" ? (
-          hasAnyItems ? (
-            <div data-slot="automation-groups">
-              {grouped.botGroups.map((group) => (
-                <BotAutomationGroupSection key={group.botId} group={group} handlers={handlers} />
-              ))}
-              <UnassignedAutomationGroupSection
-                group={grouped.unassignedGroup}
-                handlers={handlers}
-              />
-            </div>
-          ) : (
-            <GlobalAutomationSections
-              rules={[]}
-              onCreateRule={() => openCreateModal("rule")}
-              onCreateSubscription={() => openCreateModal("subscription")}
-            />
-          )
+          groupedList
         ) : (
-          <GlobalAutomationSections
-            rules={grouped.allRuleSummaries}
-            pendingToggleIds={pendingKeys}
-            onToggleEnabled={handleDirectoryToggle}
-            onReviewApproval={handleDirectoryApprove}
-            onInspectRule={handleDirectoryInspect}
-            onCreateRule={() => openCreateModal("rule")}
-            onCreateSubscription={() => openCreateModal("subscription")}
-          />
+          directory
         )}
       </GlobalAutomationsList>
-
       <ConnectedAutomationEditorModal
         open={editorState.open}
         onOpenChange={(open) => setEditorState((prev) => ({ ...prev, open }))}
         defaultKind={editorState.defaultKind}
         hideWorkspaceFiles={monitoring}
-        defaultResponsibleBotId={defaultResponsibleBotId}
+        defaultResponsibleBotId={props.defaultResponsibleBotId ?? null}
         editingRuleId={editorState.editingRuleId}
         editingSubscriptionId={editorState.editingSubscriptionId}
-        domainState={domainOverride}
-        observationState={observationOverride}
+        domainState={props.domainState}
+        observationState={props.observationState}
         projects={runtime.projects}
-        dispatchCommand={dispatchOverride}
+        dispatchCommand={props.dispatchCommand}
       />
     </>
   );
@@ -631,12 +603,14 @@ export function ConnectedGlobalAutomations(props: ConnectedGlobalAutomationsProp
         </div>
       </Activity>
       {panel === "rules" ? null : !workflow.enabled ? (
-        <p>
-          <T>Enable Workflows in the view catalog to use this section.</T>
+        <div className="flex min-h-0 flex-col items-start gap-3 overflow-auto rounded-(--ex-radius-card) bg-(--ex-well-bg) p-5">
+          <p className="m-0 text-(--ex-text-muted)">
+            <T>Enable Workflows in the view catalog to use this section.</T>
+          </p>
           <Button size="compact" variant="secondary" onClick={workflow.enable}>
             <T>Enable workflow view</T>
           </Button>
-        </p>
+        </div>
       ) : !environmentId ? (
         <p>
           <T>Connect to an environment to view workflows.</T>

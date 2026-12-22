@@ -19,6 +19,7 @@ import { QueuePauseLabel } from "../queue/PausedQueueBar";
 import { isQueueStateAuthoritative, stopActiveRun } from "../queue/queueController";
 import type { QueuedSendDisposition } from "../queue/queueTypes";
 import { ComposerSendRecovery } from "../send/ComposerSendRecovery";
+import { useDockedComposerDrag } from "./placement/useDockedComposerDrag";
 import {
   executeComposerSend,
   getComposerSendScope,
@@ -110,12 +111,17 @@ export function ExodusComposer({
   onSelectMentionFile,
   onSendAccepted,
   onUpdateModel,
+  onDetachToFloat,
   createRequestId = createFallbackRequestId,
   className,
 }: ExodusComposerProps) {
   const gt = useGT();
   const inputId = useId();
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const detachDrag = useDockedComposerDrag(
+    onDetachToFloat,
+    () => hostRef.current?.getBoundingClientRect() ?? null,
+  );
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const focusInput = useStableCallback(() => textareaRef.current?.focus({ preventScroll: true }));
   const effectiveQueueState = queueStateProp ?? createDefaultQueueState(target, resourceWait);
@@ -529,7 +535,23 @@ export function ExodusComposer({
         {topSlot == null ? null : <div inert={sendUncertain}>{topSlot}</div>}
         <ComposerBanner.Stack items={stackedBanners} />
 
-        <ComposerSurface.Host ref={hostRef}>
+        <ComposerSurface.Host
+          ref={hostRef}
+          style={
+            detachDrag.pullOffsetY !== 0
+              ? { transform: `translate3d(0, ${detachDrag.pullOffsetY}px, 0)` }
+              : undefined
+          }
+        >
+          {onDetachToFloat ? (
+            <div
+              data-slot="composer-drag-handle"
+              aria-label={gt("Drag to float composer")}
+              {...detachDrag.handleProps}
+            >
+              <span data-slot="composer-drag-pill" aria-hidden="true" />
+            </div>
+          ) : null}
           <ComposerSurface.Main>
             {showTargetStrip ? (
               <ComposerTargetStrip

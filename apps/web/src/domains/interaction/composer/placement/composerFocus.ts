@@ -1,4 +1,5 @@
 import type { ConversationId } from "@exodus/contracts/protocol/identity";
+import type { FloatingBounds } from "~/space/spaceLayout";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
 import {
   defaultInteractionTargetStore,
@@ -28,9 +29,10 @@ export function changeComposerPlacement(
   mode: "docked" | "floating",
   space: SpaceStore = defaultSpaceStore,
   targetStore: InteractionTargetStore = defaultInteractionTargetStore,
+  initialBounds?: FloatingBounds,
 ) {
   const previousMode = readSavedComposer(space).mode;
-  if (previousMode === mode) return;
+  if (previousMode === mode && !initialBounds) return;
   const revision = ++latestPlacementChange;
   const target = targetStore.getActiveTarget();
   const conversationId = target?.conversationId;
@@ -41,7 +43,7 @@ export function changeComposerPlacement(
   const selection = previous
     ? ([previous.selectionStart, previous.selectionEnd, previous.selectionDirection] as const)
     : undefined;
-  setComposerMode(mode, space);
+  setComposerMode(mode, space, initialBounds);
   if (!conversationId) return;
 
   // The two placements are alternate React trees. Wait for the destination to commit.

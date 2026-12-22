@@ -47,6 +47,8 @@ import {
 } from "./useContactChatSearch";
 import "./contacts.css";
 
+export { ContactsIslandStrip } from "./ContactsIslandStrip";
+
 export interface ContactsViewProps extends ViewProps<"contacts"> {
   readonly environmentId?: EnvironmentId | null;
   readonly navigation?: ContactsRailProps["navigation"];

@@ -66,7 +66,6 @@ export interface LabUrlState {
 const COPY = {
   lab: { zh: "设计实验室", en: "Design lab" },
   gallery: { zh: "组件画廊", en: "Gallery" },
-  specimen: { zh: "整页样板", en: "Specimen" },
   experiment: { zh: "实验", en: "Experiment" },
   variant: { zh: "方案", en: "Variant" },
   layout: { zh: "布局", en: "Layout" },
@@ -432,9 +431,6 @@ function LabSession({
                   <strong data-lab-title="">{pick(COPY.lab, locale)}</strong>
                   <a data-lab-link="" href={GALLERY_ROUTE_PATH}>
                     {pick(COPY.gallery, locale)}
-                  </a>
-                  <a data-lab-link="" href={`${GALLERY_ROUTE_PATH}/specimen`}>
-                    {pick(COPY.specimen, locale)}
                   </a>
                 </nav>
                 {LAB_EXPERIMENTS.length > 1 && (

@@ -524,3 +524,361 @@
   gap: 6px;
   padding: 8px;
 }
+
+/* Paper Dynamic Island compact neighbor strip */
+[data-relation="island-strip"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+[data-relation="island-avatars"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+[data-relation="island-avatar-btn"] {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1.5px solid transparent;
+  border-radius: var(--ex-radius-pill);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    transform var(--ex-duration-micro) var(--ex-ease-crisp),
+    border-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    box-shadow var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-relation="island-avatar-btn"]:hover {
+  transform: translateY(-1px);
+  border-color: var(--ex-control-border);
+}
+
+[data-relation="island-avatar-btn"][data-active="true"] {
+  border-color: var(--ex-accent);
+  box-shadow: 0 0 0 1.5px var(--ex-focus-halo);
+}
+
+[data-relation="island-room-badge"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-surface-subtle);
+  color: var(--ex-text-muted);
+}
+
+/* macOS-style Paper Dock neighbor & tool strip (3A) */
+[data-relation="dock-strip"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+[data-relation="dock-avatars"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px;
+}
+
+[data-relation="dock-avatar-btn"] {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  transform-origin: bottom center;
+  transition: transform 180ms var(--ex-ease-spatial);
+}
+
+[data-relation="dock-avatar-frame"] {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border: 1.5px solid color-mix(in srgb, var(--ex-border) 86%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ex-surface) 92%, var(--ex-canvas));
+  box-shadow: var(--ex-shadow-subtle);
+  transition:
+    border-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    box-shadow var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-relation="dock-avatar-btn"][data-active="true"] [data-relation="dock-avatar-frame"] {
+  border-color: var(--ex-accent);
+  box-shadow:
+    0 0 0 2px var(--ex-focus-halo),
+    var(--ex-shadow-raised);
+}
+
+/* macOS Dock magnification wave on hover */
+[data-relation="dock-avatar-btn"]:hover {
+  transform: translateY(-6px) scale(1.2);
+  z-index: 2;
+}
+
+[data-relation="dock-avatar-btn"]:has(+ [data-relation="dock-avatar-btn"]:hover),
+[data-relation="dock-avatar-btn"]:hover + [data-relation="dock-avatar-btn"] {
+  transform: translateY(-2px) scale(1.07);
+}
+
+[data-ex-reduced-motion] [data-relation="dock-avatar-btn"]:hover,
+[data-ex-reduced-motion]
+  [data-relation="dock-avatar-btn"]:has(+ [data-relation="dock-avatar-btn"]:hover),
+[data-ex-reduced-motion]
+  [data-relation="dock-avatar-btn"]:hover
+  + [data-relation="dock-avatar-btn"] {
+  transform: none;
+}
+
+[data-relation="dock-room-badge"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: var(--ex-surface-subtle);
+  color: var(--ex-text-muted);
+}
+
+[data-relation="dock-active-dot"] {
+  position: absolute;
+  bottom: 0;
+  width: 4px;
+  height: 4px;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-accent);
+  opacity: 0;
+  transform: scale(0.5);
+  transition:
+    opacity var(--ex-duration-micro) var(--ex-ease-crisp),
+    transform var(--ex-duration-micro) var(--ex-ease-spatial);
+}
+
+[data-relation="dock-avatar-btn"][data-active="true"] [data-relation="dock-active-dot"] {
+  opacity: 1;
+  transform: scale(1);
+}
+
+[data-relation="dock-overflow-btn"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--ex-border) 82%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ex-surface-subtle) 84%, transparent);
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  font-weight: var(--ex-weight-medium);
+  cursor: pointer;
+  transition:
+    transform var(--ex-duration-micro) var(--ex-ease-spatial),
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-relation="dock-overflow-btn"]:hover {
+  transform: translateY(-3px) scale(1.08);
+  background: var(--ex-hover-fill-strong);
+  color: var(--ex-text);
+}
+
+[data-relation="dock-divider"] {
+  width: 1px;
+  height: 24px;
+  background: color-mix(in srgb, var(--ex-border) 92%, transparent);
+  flex-shrink: 0;
+}
+
+[data-relation="dock-tools"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+[data-relation="dock-tool-btn"] {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ex-text-muted);
+  cursor: pointer;
+  transition:
+    transform var(--ex-duration-micro) var(--ex-ease-spatial),
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-relation="dock-tool-btn"]:hover,
+[data-relation="dock-tool-btn"][data-active="true"] {
+  transform: translateY(-3px) scale(1.1);
+  background: var(--ex-hover-fill);
+  color: var(--ex-text);
+}
+
+[data-relation="dock-inbox-badge"] {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-accent);
+  color: var(--ex-action-fg);
+  font-size: 9px;
+  font-weight: var(--ex-weight-semibold);
+  line-height: 1;
+}
+
+[data-relation="island-status-dot"] {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--ex-radius-pill);
+  border: 1.5px solid var(--ex-surface);
+  background: var(--ex-accent);
+}
+
+[data-relation="island-status-dot"][data-tone="running"] {
+  background: var(--ex-moss);
+}
+
+[data-relation="island-status-dot"][data-tone="attention"] {
+  background: var(--ex-warning);
+}
+
+[data-relation="island-overflow"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-surface-subtle);
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  font-weight: var(--ex-weight-medium);
+  cursor: pointer;
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-relation="island-overflow"]:hover {
+  background: var(--ex-hover-fill-strong);
+  color: var(--ex-text);
+}
+
+[data-relation="island-divider"] {
+  width: 1px;
+  height: 16px;
+  background: var(--ex-border);
+  flex-shrink: 0;
+}
+
+[data-relation="island-live-pill"],
+[data-relation="island-title-btn"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  max-width: 180px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--ex-radius-pill);
+  background: transparent;
+  color: var(--ex-text);
+  font-size: var(--ex-text-caption);
+  font-weight: var(--ex-weight-medium);
+  cursor: pointer;
+  transition: background-color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-relation="island-title-btn"]:hover {
+  background: var(--ex-hover-fill);
+}
+
+[data-relation="island-live-pill"][data-tone="running"] {
+  background: color-mix(in srgb, var(--ex-moss) 12%, transparent);
+  color: var(--ex-moss);
+}
+
+[data-relation="island-live-pill"][data-tone="running"]:hover {
+  background: color-mix(in srgb, var(--ex-moss) 18%, transparent);
+}
+
+[data-relation="island-live-pill"][data-tone="pending"] {
+  background: color-mix(in srgb, var(--ex-warning) 14%, transparent);
+  color: var(--ex-warning-text);
+}
+
+[data-relation="island-live-pill"][data-tone="pending"]:hover {
+  background: color-mix(in srgb, var(--ex-warning) 20%, transparent);
+}
+
+[data-relation="island-live-pulse"] {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--ex-radius-pill);
+  background: currentColor;
+  flex-shrink: 0;
+  animation: ex-island-pulse 1.6s var(--ex-ease-smooth) infinite;
+}
+
+@keyframes ex-island-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+[data-ex-reduced-motion] [data-relation="island-live-pulse"] {
+  animation: none;
+}
+
+[data-relation="island-live-label"] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -1,4 +1,4 @@
-import { ProjectAccessSelect } from "../bot-config/ProjectAccessSelect";
+import { RegistryContext } from "@effect/atom-react";
 import {
   makeApproveProjectGrantRequestEnvelope,
   makeGrantBotProjectEnvelope,
@@ -17,15 +17,16 @@ import {
 } from "@exodus/client-runtime/conversation";
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { grantKey } from "@exodus/client-runtime/protocol/projection";
-import type {
-  BotId,
-  ConversationId,
-  EnvironmentId,
-  ObservationRuleId,
-  ProjectId,
+import {
+  WorkItemId,
+  type BotId,
+  type ConversationId,
+  type EnvironmentId,
+  type ObservationRuleId,
+  type ProjectId,
 } from "@exodus/contracts/protocol/identity";
 import { T, useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useContext, useState } from "react";
 
 import { withUiCleanup } from "~/ui/withUiCleanup";
 import { useProviderSkillCatalogs } from "~/environments/server";
@@ -34,10 +35,12 @@ import {
   type InteractionTargetStore,
 } from "~/domains/interaction/target/interactionTargetStore";
 import { BotAutomationsSection } from "~/domains/work/automation/BotAutomationsSection";
+import { SpaceStoreContext } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
 import { useProjects } from "~/environments/entities";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/environments/environments";
 import {
+  exodusStreams,
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
@@ -55,6 +58,9 @@ import {
 } from "~/ui/overlays/alert-dialog";
 import { Button } from "~/ui/primitives/button";
 import { NeighborAvatar } from "../avatar/NeighborAvatar";
+import { ConnectedBotConfigModal } from "../bot-config/ConnectedBotConfigModal";
+import type { BotConfigModalProps } from "../bot-config/botConfigTypes";
+import { ProjectAccessSelect } from "../bot-config/ProjectAccessSelect";
 import { resolveBotSkillScope } from "../bot-config/botSkillScope";
 import { CompanionCard } from "./CompanionCard";
 import {
@@ -96,31 +102,13 @@ export interface BotCompanionViewProps {
   readonly className?: string;
 }
 
-export function BotCompanionView({
+function useCompanionData({
   botId,
-  skillForkId,
   environmentId,
-  interactionStore = defaultInteractionTargetStore,
+  skillForkId,
+  defaultSkillsExpanded,
   personaSummary,
   contextUsage,
-  modelInComposer,
-  defaultSkillsExpanded,
-  defaultAutomationsExpanded = false,
-  onManageBot,
-  onSelectProject,
-  onBindProject,
-  onOpenWorker,
-  onSelectSkill,
-  onOpenPersona,
-  onOpenPersonaHistory,
-  onCreateFork,
-  onResetConversationView,
-  onCreateAutomation,
-  onInspectAutomationRule,
-  onOpenInboxApproval,
-  onDraftInserted,
-  onRetry,
-  className,
 }: BotCompanionViewProps) {
   const gt = useGT();
   const resolveMessage = useMessages();
@@ -131,18 +119,6 @@ export function BotCompanionView({
   const dispatchCommand = useExodusDispatchCommand();
   const providersByEnvironment = useEnvironmentProviders();
   const allProjects = useProjects();
-  const [pendingToggleIds, setPendingToggleIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [access, setAccess] = useState<"read" | "work">("read");
-  const [grantPromptProject, setGrantPromptProject] = useState<{
-    readonly revision: number | null;
-    readonly pending: ReturnType<typeof selectPendingProjectGrantRequestForMainSwitch>;
-    readonly botId: BotId;
-    readonly environmentId: EnvironmentId;
-    readonly id: ProjectId;
-    readonly name: string;
-  } | null>(null);
-  const [projectSwitching, setProjectSwitching] = useState(false);
-
   const providers =
     targetEnvironmentId === null ? undefined : providersByEnvironment.get(targetEnvironmentId);
   const projects =
@@ -228,25 +204,32 @@ export function BotCompanionView({
         }
       : mappedBot;
 
-  const automations = mapBotAutomationsForCompanion({
-    domainState: domain.state,
-    observationState: observation.state,
+  const mainConversation =
+    botId === null ? null : selectMainConversationForBot(domain.state, botId);
+
+  return {
     botId,
-    resolve: resolveMessage,
-  });
+    domain,
+    observation,
+    targetEnvironmentId,
+    dispatchCommand,
+    projects,
+    rawBot,
+    currentMainBinding,
+    companionBot,
+    status,
+    errorMessage,
+    mainConversation,
+  };
+}
 
-  const automationsStatus =
-    observation.status === "error"
-      ? "error"
-      : observation.status === "idle" || observation.status === "loading"
-        ? "loading"
-        : "ready";
+type CompanionData = ReturnType<typeof useCompanionData>;
 
-  const automationsError =
-    observation.status === "error" && observation.error instanceof Error
-      ? observation.error.message
-      : undefined;
-
+function useAutomationToggle(
+  { targetEnvironmentId, dispatchCommand }: CompanionData,
+  automations: ReturnType<typeof mapBotAutomationsForCompanion>,
+) {
+  const [pendingToggleIds, setPendingToggleIds] = useState<ReadonlySet<string>>(() => new Set());
   const handleToggleAutomationEnabled = (ruleId: string, enabled: boolean) => {
     if (targetEnvironmentId === null) return;
     const item = automations.find((entry) => entry.id === ruleId);
@@ -282,13 +265,109 @@ export function BotCompanionView({
     });
   };
 
-  const mainConversation =
-    botId === null ? null : selectMainConversationForBot(domain.state, botId);
-  const formatReceiptError = (
-    error: { readonly _tag: string; readonly message?: string },
-    fallback: string,
-  ): string =>
-    typeof error.message === "string" && error.message.trim().length > 0 ? error.message : fallback;
+  return { pendingToggleIds, handleToggleAutomationEnabled };
+}
+
+function useCompanionAutomations(data: CompanionData, props: BotCompanionViewProps) {
+  const { botId, domain, observation, mainConversation, status, companionBot } = data;
+  const {
+    interactionStore = defaultInteractionTargetStore,
+    onOpenInboxApproval,
+    onInspectAutomationRule,
+    onCreateAutomation,
+    onDraftInserted,
+    onRetry,
+  } = props;
+  const resolveMessage = useMessages();
+  const automations = mapBotAutomationsForCompanion({
+    domainState: domain.state,
+    observationState: observation.state,
+    botId,
+    resolve: resolveMessage,
+  });
+
+  const automationsStatus =
+    observation.status === "error"
+      ? "error"
+      : observation.status === "idle" || observation.status === "loading"
+        ? "loading"
+        : "ready";
+
+  const automationsError =
+    observation.status === "error" && observation.error instanceof Error
+      ? observation.error.message
+      : undefined;
+
+  const { pendingToggleIds, handleToggleAutomationEnabled } = useAutomationToggle(
+    data,
+    automations,
+  );
+  const automationsSlot =
+    status === "ready" && botId !== null && companionBot !== null ? (
+      <BotAutomationsSection
+        botId={botId}
+        botName={companionBot.displayName}
+        rules={automations}
+        status={automationsStatus}
+        {...(automationsError ? { errorMessage: automationsError } : {})}
+        defaultExpanded={true}
+        pendingToggleIds={pendingToggleIds}
+        onToggleEnabled={handleToggleAutomationEnabled}
+        {...(onOpenInboxApproval
+          ? {
+              onReviewApproval: (approvalId, ruleId) =>
+                onOpenInboxApproval(approvalId, ruleId as ObservationRuleId),
+            }
+          : {})}
+        {...(onInspectAutomationRule
+          ? {
+              onInspectRule: (ruleId) => onInspectAutomationRule(ruleId as ObservationRuleId),
+            }
+          : {})}
+        {...(onCreateAutomation ? { onCreateAutomation: () => onCreateAutomation(botId) } : {})}
+        {...(mainConversation !== null
+          ? {
+              onDraftSetupPrompt: (_targetBotId, draftText) => {
+                const insertedConversationId = insertAutomationSetupDraft({
+                  store: interactionStore,
+                  domainState: domain.state,
+                  botId,
+                  draftText,
+                });
+                if (insertedConversationId !== null) {
+                  onDraftInserted?.(insertedConversationId);
+                }
+              },
+            }
+          : {})}
+        {...(onRetry ? { onRetry } : {})}
+      />
+    ) : undefined;
+
+  return { automationsSlot, automations, automationsStatus };
+}
+
+const formatReceiptError = (
+  error: { readonly _tag: string; readonly message?: string },
+  fallback: string,
+): string =>
+  typeof error.message === "string" && error.message.trim().length > 0 ? error.message : fallback;
+
+function useProjectSelection(data: CompanionData) {
+  const { targetEnvironmentId, botId, rawBot, projects, domain, dispatchCommand } = data;
+  const gt = useGT();
+  const resolveMessage = useMessages();
+  const [access, setAccess] = useState<"read" | "work">("read");
+  const [grantPromptProject, setGrantPromptProject] = useState<{
+    readonly revision: number | null;
+    readonly pending: ReturnType<typeof selectPendingProjectGrantRequestForMainSwitch>;
+    readonly botId: BotId;
+    readonly environmentId: EnvironmentId;
+    readonly id: ProjectId;
+    readonly name: string;
+  } | null>(null);
+  const [projectSwitching, setProjectSwitching] = useState(false);
+
   const canSwitchProjects =
     targetEnvironmentId !== null &&
     botId !== null &&
@@ -300,7 +379,7 @@ export function BotCompanionView({
         return {
           id: project.id,
           name: project.title,
-          active: mappedBot?.project?.id === project.id,
+          active: data.companionBot?.project?.id === project.id,
           needsGrant: grant === null,
           access: grant ? (grant.access ?? "read") : null,
         };
@@ -318,7 +397,7 @@ export function BotCompanionView({
           requestId: newExodusRequestId(),
           botId,
           projectId: nextProjectId,
-          expectedVersion: currentMainBinding?.version ?? null,
+          expectedVersion: data.currentMainBinding?.version ?? null,
         });
         const result = await dispatchCommand(targetEnvironmentId, envelope);
         if (result._tag === "Failure") {
@@ -363,7 +442,7 @@ export function BotCompanionView({
           domain.state,
           botId,
           targetProject.id,
-          mainConversation?.conversationId,
+          data.mainConversation?.conversationId,
         ),
         id: targetProject.id,
         name: targetProject.title,
@@ -375,7 +454,33 @@ export function BotCompanionView({
     void switchToProject(targetProject.id);
   };
 
-  const handleConfirmGrantAndBind = async () => {
+  return {
+    canSwitchProjects,
+    projectOptions,
+    handleChooseProject,
+    access,
+    setAccess,
+    grantPromptProject,
+    setGrantPromptProject,
+    projectSwitching,
+    setProjectSwitching,
+  };
+}
+
+type ProjectSelection = ReturnType<typeof useProjectSelection>;
+
+function useConfirmGrant(data: CompanionData, selection: ProjectSelection) {
+  const { targetEnvironmentId, botId, dispatchCommand, currentMainBinding } = data;
+  const {
+    grantPromptProject,
+    projectSwitching,
+    setProjectSwitching,
+    setGrantPromptProject,
+    access,
+  } = selection;
+  const gt = useGT();
+  const resolveMessage = useMessages();
+  return async () => {
     if (
       grantPromptProject === null ||
       grantPromptProject.botId !== botId ||
@@ -465,49 +570,99 @@ export function BotCompanionView({
       },
     );
   };
+}
 
-  const automationsSlot =
-    status === "ready" && botId !== null && companionBot !== null ? (
-      <BotAutomationsSection
-        botId={botId}
-        botName={companionBot.displayName}
-        rules={automations}
-        status={automationsStatus}
-        {...(automationsError ? { errorMessage: automationsError } : {})}
-        defaultExpanded={true}
-        pendingToggleIds={pendingToggleIds}
-        onToggleEnabled={handleToggleAutomationEnabled}
-        {...(onOpenInboxApproval
-          ? {
-              onReviewApproval: (approvalId, ruleId) =>
-                onOpenInboxApproval(approvalId, ruleId as ObservationRuleId),
-            }
-          : {})}
-        {...(onInspectAutomationRule
-          ? {
-              onInspectRule: (ruleId) => onInspectAutomationRule(ruleId as ObservationRuleId),
-            }
-          : {})}
-        {...(onCreateAutomation ? { onCreateAutomation: () => onCreateAutomation(botId) } : {})}
-        {...(mainConversation !== null
-          ? {
-              onDraftSetupPrompt: (_targetBotId, draftText) => {
-                const insertedConversationId = insertAutomationSetupDraft({
-                  store: interactionStore,
-                  domainState: domain.state,
-                  botId,
-                  draftText,
-                });
-                if (insertedConversationId !== null) {
-                  onDraftInserted?.(insertedConversationId);
-                }
-              },
-            }
-          : {})}
-        {...(onRetry ? { onRetry } : {})}
-      />
-    ) : undefined;
+function ProjectGrantDialog({
+  data,
+  selection,
+}: {
+  data: CompanionData;
+  selection: ProjectSelection;
+}) {
+  const { botId, targetEnvironmentId, rawBot } = data;
+  const { grantPromptProject, setGrantPromptProject, access, setAccess, projectSwitching } =
+    selection;
+  const gt = useGT();
+  const handleConfirmGrantAndBind = useConfirmGrant(data, selection);
+  return (
+    <AlertDialog
+      open={
+        grantPromptProject !== null &&
+        grantPromptProject.botId === botId &&
+        grantPromptProject.environmentId === targetEnvironmentId
+      }
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !projectSwitching) setGrantPromptProject(null);
+      }}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {gt("Grant access to {project}?", {
+              project: grantPromptProject?.name ?? "",
+            })}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {gt("{bot} does not have permission for {project} yet. Grant access and attach it?", {
+              bot: rawBot?.name ?? gt("This Bot"),
+              project: grantPromptProject?.name ?? "",
+            })}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <ProjectAccessSelect
+          label={gt("Project access")}
+          value={access}
+          disabled={projectSwitching}
+          onChange={setAccess}
+        />
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button type="button" variant="outline" />}>
+            <T>Cancel</T>
+          </AlertDialogClose>
+          <Button
+            type="button"
+            disabled={projectSwitching}
+            onClick={() => void handleConfirmGrantAndBind()}
+          >
+            <T>Grant and attach</T>
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  );
+}
 
+export function BotCompanionView(props: BotCompanionViewProps) {
+  const data = useCompanionData(props);
+  const {
+    botId,
+    companionBot,
+    status,
+    errorMessage,
+    rawBot,
+    targetEnvironmentId,
+    dispatchCommand,
+  } = data;
+  const { automationsSlot, automations, automationsStatus } = useCompanionAutomations(data, props);
+  const selection = useProjectSelection(data);
+  const { canSwitchProjects, projectOptions, handleChooseProject } = selection;
+  const {
+    onInspectAutomationRule,
+    defaultAutomationsExpanded = false,
+    modelInComposer,
+    defaultSkillsExpanded,
+    onManageBot,
+    onSelectProject,
+    onBindProject,
+    onOpenWorker,
+    onSelectSkill,
+    onOpenPersona,
+    onOpenPersonaHistory,
+    onCreateFork,
+    onResetConversationView,
+    onRetry,
+    className,
+  } = props;
   return (
     <>
       <CompanionCard
@@ -570,54 +725,60 @@ export function BotCompanionView({
         {...(onRetry ? { onRetry } : {})}
         className={className}
       />
-      <AlertDialog
-        open={
-          grantPromptProject !== null &&
-          grantPromptProject.botId === botId &&
-          grantPromptProject.environmentId === targetEnvironmentId
-        }
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen && !projectSwitching) setGrantPromptProject(null);
-        }}
-      >
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {gt("Grant access to {project}?", {
-                project: grantPromptProject?.name ?? "",
-              })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {gt("{bot} does not have permission for {project} yet. Grant access and attach it?", {
-                bot: rawBot?.name ?? gt("This Bot"),
-                project: grantPromptProject?.name ?? "",
-              })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <ProjectAccessSelect
-            label={gt("Project access")}
-            value={access}
-            disabled={projectSwitching}
-            onChange={setAccess}
-          />
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button type="button" variant="outline" />}>
-              <T>Cancel</T>
-            </AlertDialogClose>
-            <Button
-              type="button"
-              disabled={projectSwitching}
-              onClick={() => void handleConfirmGrantAndBind()}
-            >
-              <T>Grant and attach</T>
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
+
+      <ProjectGrantDialog data={data} selection={selection} />
     </>
   );
 }
 
-export default function BotCompanionResourceView({ resource }: ViewProps<"bot-profile">) {
-  return <BotCompanionView botId={resource.botId} />;
+export default function BotCompanionResourceView({ resource, visible }: ViewProps<"bot-profile">) {
+  const store = useContext(SpaceStoreContext);
+  const registry = useContext(RegistryContext);
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const environmentId = visible ? primaryEnvironmentId : null;
+  const { botId } = resource;
+  const [config, setConfig] = useState<{
+    botId: BotId;
+    environmentId: EnvironmentId;
+    section: NonNullable<BotConfigModalProps["initialSection"]>;
+  }>();
+  function openConfig(section: NonNullable<BotConfigModalProps["initialSection"]>) {
+    if (environmentId !== null) setConfig({ botId, environmentId, section });
+  }
+
+  function retry() {
+    if (environmentId === null) return;
+    registry.refresh(exodusStreams.domainProjection({ environmentId, input: {} }));
+    registry.refresh(exodusStreams.observationProjection({ environmentId, input: {} }));
+  }
+
+  return (
+    <div data-companion-standalone="true">
+      <BotCompanionView
+        botId={botId}
+        environmentId={environmentId}
+        defaultSkillsExpanded
+        onOpenWorker={(workerId) =>
+          store.openResourceInTemporaryLayer({
+            kind: "background-work",
+            filter: { workItemId: WorkItemId.make(workerId) },
+          })
+        }
+        onManageBot={() => openConfig("general")}
+        onOpenPersona={() => openConfig("persona")}
+        onSelectSkill={() => openConfig("skills")}
+        onBindProject={() => openConfig("access")}
+        onRetry={retry}
+      />
+      <ConnectedBotConfigModal
+        open={config?.botId === botId && config.environmentId === environmentId}
+        environmentId={environmentId}
+        botId={botId}
+        initialSection={config?.section}
+        onOpenChange={(open) => {
+          if (!open) setConfig(undefined);
+        }}
+      />
+    </div>
+  );
 }

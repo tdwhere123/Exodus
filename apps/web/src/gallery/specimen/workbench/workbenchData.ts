@@ -1,4 +1,3 @@
-import { ProjectId } from "@exodus/contracts/protocol/identity";
 import type { DiffSurfaceFile } from "~/domains/git/diff-surface/diffSurfaceTypes";
 import type { GitCommitSummary } from "~/domains/git/workbench/gitWorkbenchTypes";
 import type { Bilingual, SpecimenLocale } from "../i18n/localizedCopy";
@@ -105,16 +104,6 @@ export const NOTES_DOC_MARKDOWN: Bilingual = {
 - Finish concurrent edge-case tests in \`mergeAnnotations.ts\`
 - Read *The Night Submarine* over the weekend and sync excerpts`,
 };
-
-const projectId = ProjectId.make("exodus");
-export const WORKBENCH_RESOURCES = [
-  { kind: "diff", projectId, scope: { kind: "working_tree" } },
-  { kind: "git", projectId },
-  { kind: "file", projectId, path: NOTES_DOC_PATH },
-  { kind: "file", projectId, path: MERGE_FILE_PATH },
-] as const;
-export const TERMINAL = { kind: "terminal", terminalId: "reader-tests" } as const;
-export const PREVIEW = { kind: "preview", sessionId: "reader-notes" } as const;
 
 const CLOCK_PATH = "src/sync/vectorClock.ts";
 

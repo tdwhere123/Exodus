@@ -181,8 +181,14 @@
 
 [data-slot="tool-trace-body"] {
   min-inline-size: 0;
+  max-block-size: min(44vh, 340px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ex-border) 90%, transparent) transparent;
   padding-block: 4px 2px;
   padding-inline-start: 0;
+  padding-inline-end: 4px;
   border-inline-start: none;
 }
 

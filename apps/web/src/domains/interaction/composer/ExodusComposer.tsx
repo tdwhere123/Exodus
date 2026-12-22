@@ -1,16 +1,18 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
-import { useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 
 import { Tooltip, TooltipTrigger, TooltipPopup } from "~/ui/overlays/tooltip";
+import { BotAvatarComposerFab } from "./placement/BotAvatarComposerFab";
 import { FloatingComposerFrame } from "./placement/FloatingComposerFrame";
+import { StaggeredRadialBotMenu } from "./placement/StaggeredRadialBotMenu";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
-import { DEFAULT_COMPOSER_FLOATING_BOUNDS } from "~/space/spaceLayout";
+import { DEFAULT_COMPOSER_FLOATING_BOUNDS, type FloatingBounds } from "~/space/spaceLayout";
 import { useProjects } from "~/environments/entities";
 import { useEnvironment } from "~/environments/environments";
 import { useExodusDomainProjection } from "~/environments/exodus";
-import { ArrowsInSimple, ArrowsOutSimple, GitFork, Monitor, UsersThree } from "~/ui/icons";
+import { ArrowsInSimple, ArrowsOutSimple, GitFork, Minus, Monitor, UsersThree } from "~/ui/icons";
 
 import { InlineSelectionHost } from "../selection/InlineSelectionHost";
 import { defaultInteractionTargetStore } from "../target/interactionTargetStore";
@@ -23,6 +25,7 @@ import {
   type ComposerSwitchTarget,
 } from "./composerProjection";
 import {
+  initialFullscreenComposerBounds,
   moveComposer,
   readSavedComposer,
   useComposerMode,
@@ -84,28 +87,173 @@ function TargetGlyph({ target }: { readonly target: ComposerSwitchTarget | null 
 export function FloatingComposerOverlay({
   environmentId,
   standalone = false,
+  fullscreenResourceActive = false,
 }: {
   readonly environmentId: EnvironmentId | null;
   readonly standalone?: boolean;
+  readonly fullscreenResourceActive?: boolean;
 }) {
   const mode = useComposerMode();
+  const [fullscreenOpen, setFullscreenOpen] = useState(false);
+  const [ephemeralBounds, setEphemeralBounds] = useState<FloatingBounds | null>(null);
+  const [prevFullscreen, setPrevFullscreen] = useState(fullscreenResourceActive);
+  if (prevFullscreen !== fullscreenResourceActive) {
+    setPrevFullscreen(fullscreenResourceActive);
+    if (!fullscreenResourceActive && fullscreenOpen) {
+      setFullscreenOpen(false);
+      setEphemeralBounds(null);
+    }
+  }
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- toggles dock and float from the window shortcut
   useLayoutEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || !isComposerShortcut(event)) return;
       event.preventDefault();
-      const mode = readSavedComposer().mode;
-      changeComposerPlacement(mode === "floating" ? "docked" : "floating");
+      const currentMode = readSavedComposer().mode;
+      changeComposerPlacement(currentMode === "floating" ? "docked" : "floating");
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  const showFullscreenFab =
+    !standalone && fullscreenResourceActive && mode !== "floating" && !fullscreenOpen;
+  const showEphemeralEditor =
+    !standalone && fullscreenResourceActive && mode !== "floating" && fullscreenOpen;
 
   return (
     <>
       <InlineSelectionHost />
       {mode === "floating" && (
         <FloatingEditor environmentId={environmentId} standalone={standalone} />
+      )}
+      {showFullscreenFab && (
+        <FullscreenBotFabHost
+          environmentId={environmentId}
+          onOpen={() => {
+            setEphemeralBounds(
+              typeof window === "undefined"
+                ? DEFAULT_COMPOSER_FLOATING_BOUNDS
+                : initialFullscreenComposerBounds(window.innerWidth, window.innerHeight),
+            );
+            setFullscreenOpen(true);
+          }}
+        />
+      )}
+      {showEphemeralEditor && (
+        <FloatingEditor
+          environmentId={environmentId}
+          standalone={false}
+          ephemeralBounds={ephemeralBounds ?? DEFAULT_COMPOSER_FLOATING_BOUNDS}
+          onCommitEphemeralBounds={setEphemeralBounds}
+          onCollapseEphemeral={() => setFullscreenOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
+function FullscreenBotFabHost({
+  environmentId,
+  onOpen,
+}: {
+  readonly environmentId: EnvironmentId | null;
+  readonly onOpen: () => void;
+}) {
+  const activeTarget = useActiveInteractionTarget();
+  const domainState = useExodusDomainProjection(environmentId, [
+    "bots",
+    "conversations",
+    "rooms",
+    "forks",
+  ]).state;
+  const targets = listComposerSwitchTargets(domainState);
+  const current =
+    targets.find((target) => target.conversationId === activeTarget?.conversationId) ??
+    targets[0] ??
+    null;
+  return <BotAvatarComposerFab target={current} onOpen={onOpen} />;
+}
+
+function FloatingEditorHeader({
+  current,
+  fallbackLabel,
+  hostLabel,
+  targets,
+  activeConversationId,
+  targetsOpen,
+  isEphemeral,
+  standalone,
+  onToggleTargets,
+  onSelectTarget,
+  onCloseTargets,
+  onCollapseEphemeral,
+}: {
+  readonly current: ComposerSwitchTarget | null;
+  readonly fallbackLabel: string;
+  readonly hostLabel: string;
+  readonly targets: readonly ComposerSwitchTarget[];
+  readonly activeConversationId: string | null | undefined;
+  readonly targetsOpen: boolean;
+  readonly isEphemeral: boolean;
+  readonly standalone: boolean;
+  readonly onToggleTargets: () => void;
+  readonly onSelectTarget: (target: ComposerSwitchTarget) => void;
+  readonly onCloseTargets: () => void;
+  readonly onCollapseEphemeral?: (() => void) | undefined;
+}) {
+  const gt = useGT();
+  const [anchorEl, setAnchorEl] = useState<HTMLButtonElement | null>(null);
+  return (
+    <>
+      <div data-slot="floating-composer-pill-group">
+        <div data-slot="floating-composer-avatar-wrap">
+          <button
+            ref={setAnchorEl}
+            type="button"
+            data-slot="floating-composer-target"
+            data-open={targetsOpen ? "true" : undefined}
+            aria-expanded={targetsOpen}
+            aria-haspopup="listbox"
+            aria-label={gt("Switch conversation")}
+            onClick={onToggleTargets}
+          >
+            <TargetGlyph target={current} />
+            <span>{current?.label ?? fallbackLabel}</span>
+          </button>
+          <StaggeredRadialBotMenu
+            open={targetsOpen}
+            anchorEl={anchorEl}
+            targets={targets}
+            activeConversationId={activeConversationId}
+            onSelect={onSelectTarget}
+            onClose={onCloseTargets}
+          />
+        </div>
+        <span data-slot="floating-composer-meta">
+          <Monitor size={12} aria-hidden="true" />
+          <span>{hostLabel}</span>
+        </span>
+      </div>
+      {isEphemeral ? (
+        <button
+          type="button"
+          data-slot="composer-placement-button"
+          aria-label={gt("Collapse composer")}
+          onClick={onCollapseEphemeral}
+        >
+          <Minus size={14} aria-hidden="true" />
+        </button>
+      ) : (
+        <button
+          type="button"
+          data-slot="composer-placement-button"
+          aria-label={gt("Dock composer")}
+          onClick={() => changeComposerPlacement("docked")}
+        >
+          <ArrowsInSimple size={14} aria-hidden="true" />
+          {standalone ? <T>Dock composer</T> : null}
+        </button>
       )}
     </>
   );
@@ -114,9 +262,15 @@ export function FloatingComposerOverlay({
 function FloatingEditor({
   environmentId,
   standalone,
+  ephemeralBounds,
+  onCommitEphemeralBounds,
+  onCollapseEphemeral,
 }: {
-  environmentId: EnvironmentId | null;
-  standalone: boolean;
+  readonly environmentId: EnvironmentId | null;
+  readonly standalone: boolean;
+  readonly ephemeralBounds?: FloatingBounds | undefined;
+  readonly onCommitEphemeralBounds?: ((bounds: FloatingBounds) => void) | undefined;
+  readonly onCollapseEphemeral?: (() => void) | undefined;
 }) {
   const spaceId = useSyncExternalStore(
     defaultSpaceStore.subscribe,
@@ -147,78 +301,68 @@ function FloatingEditor({
   const current =
     targets.find((target) => target.conversationId === activeTarget?.conversationId) ?? null;
   const hostLabel = environment?.label?.trim() || gt("Local host");
+  const isEphemeral = ephemeralBounds !== undefined && onCollapseEphemeral !== undefined;
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Escape tucks an ephemeral fullscreen composer back into its Bot avatar
+  useEffect(() => {
+    if (!isEphemeral || !onCollapseEphemeral) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat)
+        return;
+      if (targetsOpen) {
+        event.preventDefault();
+        setTargetsOpen(false);
+        return;
+      }
+      const target = event.target;
+      if (target instanceof Element && target.closest('[data-slot="floating-composer"]')) {
+        event.preventDefault();
+        onCollapseEphemeral();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isEphemeral, onCollapseEphemeral, targetsOpen]);
 
   return (
     <FloatingComposerFrame
       spaceId={spaceId}
-      saved={slot.floatingBounds ?? DEFAULT_COMPOSER_FLOATING_BOUNDS}
+      saved={ephemeralBounds ?? slot.floatingBounds ?? DEFAULT_COMPOSER_FLOATING_BOUNDS}
       onCommit={(bounds, viewport) => {
+        if (onCommitEphemeralBounds) {
+          onCommitEphemeralBounds(bounds);
+          return;
+        }
         if (defaultSpaceStore.getSnapshot().activeSpaceId === spaceId)
           moveComposer(bounds, viewport);
       }}
+      onSnapDock={!standalone && !isEphemeral ? () => changeComposerPlacement("docked") : undefined}
       header={
-        <>
-          <button
-            type="button"
-            data-slot="floating-composer-target"
-            aria-expanded={targetsOpen}
-            aria-haspopup="listbox"
-            aria-label={gt("Switch conversation")}
-            onClick={() => setTargetsOpen((open) => !open)}
-          >
-            <TargetGlyph target={current} />
-            <span>{current?.label ?? binding?.targetLabel ?? gt("No conversation selected")}</span>
-          </button>
-          <span data-slot="floating-composer-meta">
-            <Monitor size={12} aria-hidden="true" />
-            <span>{hostLabel}</span>
-          </span>
-          {standalone ? (
-            <button
-              type="button"
-              data-slot="composer-placement-button"
-              aria-label={gt("Dock composer")}
-              onClick={() => changeComposerPlacement("docked")}
-            >
-              <ArrowsInSimple size={14} aria-hidden="true" />
-              <T>Dock composer</T>
-            </button>
-          ) : null}
-          {targetsOpen ? (
-            <ul
-              role="listbox"
-              data-slot="floating-composer-targets"
-              aria-label={gt("Switch conversation")}
-            >
-              {targets.map((target) => (
-                <li key={target.conversationId}>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={target.conversationId === activeTarget?.conversationId}
-                    aria-current={
-                      target.conversationId === activeTarget?.conversationId ? "true" : undefined
-                    }
-                    onClick={() => {
-                      defaultInteractionTargetStore.setExplicitTarget(
-                        { conversationId: target.conversationId },
-                        "user-select",
-                      );
-                      setTargetsOpen(false);
-                    }}
-                  >
-                    <TargetGlyph target={target} />
-                    <span>{target.label}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </>
+        <FloatingEditorHeader
+          current={current}
+          fallbackLabel={binding?.targetLabel ?? gt("No conversation selected")}
+          hostLabel={hostLabel}
+          targets={targets}
+          activeConversationId={activeTarget?.conversationId}
+          targetsOpen={targetsOpen}
+          isEphemeral={isEphemeral}
+          standalone={standalone}
+          onToggleTargets={() => setTargetsOpen((open) => !open)}
+          onSelectTarget={(target) => {
+            defaultInteractionTargetStore.setExplicitTarget(
+              { conversationId: target.conversationId },
+              "user-select",
+            );
+            setTargetsOpen(false);
+          }}
+          onCloseTargets={() => setTargetsOpen(false)}
+          onCollapseEphemeral={onCollapseEphemeral}
+        />
       }
     >
       <ConnectedExodusComposer
         placement="float"
+        ephemeralFloat={isEphemeral}
         environmentId={environmentId}
         showTargetStrip={false}
       />

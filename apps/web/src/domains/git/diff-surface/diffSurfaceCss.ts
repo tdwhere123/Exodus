@@ -112,29 +112,59 @@ export const CURSOR_MINIMAL_DIFF_UNSAFE_CSS = `
   background-color: var(--ex-accent) !important;
 }
 
-/* The shared virtualizer reserves 24px per hunk separator. */
+/* The shared virtualizer reserves 24px per hunk separator. Keep it quiet: bare muted text
+   on the code surface without a shaded horizontal bar or top/bottom rules. */
 :is([data-separator="line-info"], [data-separator="line-info-basic"]) {
   box-sizing: border-box;
-  background-color: var(--ex-diff-hunk-bg) !important;
-  --diffs-bg-separator: var(--ex-diff-hunk-bg) !important;
-  border-block: 1px solid var(--ex-border);
+  background-color: transparent !important;
+  --diffs-bg-separator: transparent !important;
+  border-block: 0 !important;
+}
+
+:is([data-separator="line-info"], [data-separator="line-info-basic"]) [data-separator-wrapper],
+:is([data-separator="line-info"], [data-separator="line-info-basic"]) [data-separator-content],
+:is([data-separator="line-info"], [data-separator="line-info-basic"]) [data-expand-button] {
+  background-color: transparent !important;
+  overflow: visible !important;
 }
 
 :is([data-separator="line-info"], [data-separator="line-info-basic"]) [data-separator-content] {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  white-space: nowrap !important;
   color: var(--ex-text-muted) !important;
-  font-family: var(--ex-font-mono) !important;
+  font-family: var(--ex-font-sans) !important;
   font-size: var(--ex-text-micro) !important;
   font-variant-numeric: tabular-nums;
   text-decoration: none !important;
 }
 
+:is([data-separator="line-info"], [data-separator="line-info-basic"]):not([data-expand-index])
+  [data-separator-content]::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background-color: currentColor;
+  opacity: 0.72;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 6L8 3l3 3'/%3E%3Cpath d='M5 10L8 13l3-3'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
 :is([data-separator="line-info"], [data-separator="line-info-basic"]) [data-expand-button] {
   color: var(--ex-text-muted) !important;
+  border-right-color: transparent !important;
+}
+
+:is([data-separator="line-info"], [data-separator="line-info-basic"])[data-expand-index]:hover {
+  background-color: color-mix(in srgb, var(--ex-text) 3.5%, var(--ex-code-bg)) !important;
 }
 
 :is([data-separator="line-info"], [data-separator="line-info-basic"])[data-expand-index]
   :is([data-separator-content], [data-expand-button]):hover {
   color: var(--ex-text) !important;
-  background-color: var(--ex-hover-fill) !important;
+  background-color: transparent !important;
 }
 `;

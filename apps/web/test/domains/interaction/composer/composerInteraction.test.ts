@@ -581,6 +581,27 @@ describe("Composer text entry and projected queue state", () => {
         queueState: brandNew.queueState,
       }).kind,
     ).toBe("ready");
+
+    // Pre-turn segment binding whose thread has not been materialized yet (HTTP 404 -> "absent") also permits sending.
+    const unmaterializedSegment = deriveConversationQueueStateFromThread({
+      target: MAIN_TARGET,
+      threadId: ThreadId.make("thread-segment-unmaterialized"),
+      threadState: {
+        ...EMPTY_ENVIRONMENT_THREAD_STATE,
+        status: "absent",
+      },
+      resourceWait: null,
+    });
+    expect(unmaterializedSegment.threadLoadState).toEqual({ status: "no_thread" });
+    expect(unmaterializedSegment.openQuestionCount).toBe(0);
+    expect(
+      buildComposerSendEnvelope({
+        target: MAIN_TARGET,
+        requestId: REQ_1,
+        text: "First message in switched segment",
+        queueState: unmaterializedSegment.queueState,
+      }).kind,
+    ).toBe("ready");
   });
 
   it.each([MAIN_TARGET, FORK_TARGET, { ...ROOM_TARGET, recipientBotIds: [BOT_ALPHA] }])(

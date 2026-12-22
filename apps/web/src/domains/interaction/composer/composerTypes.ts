@@ -293,6 +293,9 @@ export interface ExodusComposerProps {
         envelope: CommandEnvelope | null,
       ) => void | Promise<unknown>)
     | undefined;
+  readonly onDetachToFloat?:
+    | ((bounds: { x: number; y: number; width: number; height: number }) => void)
+    | undefined;
   readonly createRequestId?: (() => RequestId) | undefined;
   readonly className?: string | undefined;
 }
@@ -302,6 +305,8 @@ export interface ConnectedExodusComposerProps {
   readonly conversationId?: ConversationId | null | undefined;
   /** Dock shares the timeline slot. Float is the single window-local island. */
   readonly placement?: "dock" | "float" | undefined;
+  /** Render the floating editor without mutating saved Space composer mode (e.g. fullscreen avatar bloom). */
+  readonly ephemeralFloat?: boolean | undefined;
   readonly store?: InteractionTargetStore | undefined;
   readonly targetOverride?: ComposerTargetBinding | null | undefined;
   readonly roomRecipientBotIds?: readonly BotId[] | undefined;

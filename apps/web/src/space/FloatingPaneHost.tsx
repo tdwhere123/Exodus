@@ -28,6 +28,7 @@ import {
   type FloatingPane,
   type LayoutOutletBinder,
 } from "./spaceLayout";
+import type { DragFrameUpdate } from "./dock/useDockDrag";
 
 const HANDLES = ["n", "ne", "e", "se", "s", "sw", "w", "nw"] as const;
 type Handle = (typeof HANDLES)[number];
@@ -45,6 +46,7 @@ export function FloatingPaneHost({
   dockHost,
   panes,
   chrome,
+  subscribeDragFrame,
   bindOutlet,
   onFocus,
   onBounds,
@@ -56,6 +58,9 @@ export function FloatingPaneHost({
   readonly dockHost?: HTMLElement | null | undefined;
   readonly panes: readonly FloatingPane[];
   readonly chrome: ReadonlyMap<string, FloatingPaneChrome>;
+  readonly subscribeDragFrame?:
+    | ((listener: (frame: DragFrameUpdate) => void) => () => void)
+    | undefined;
   readonly bindOutlet: LayoutOutletBinder;
   readonly onFocus: (paneId: string) => void;
   readonly onBounds: (paneId: string, bounds: FloatingBounds) => void;
@@ -66,6 +71,8 @@ export function FloatingPaneHost({
 }) {
   const gt = useGT();
   const layerRef = useRef<HTMLDivElement | null>(null);
+  const paneElsRef = useRef(new Map<string, HTMLElement>());
+  const frameRef = useRef<{ width: number; height: number } | null>(null);
   const gesture = useRef<{
     target: HTMLElement;
     pointerId: number;
@@ -80,6 +87,11 @@ export function FloatingPaneHost({
     readonly paneId: string;
     readonly bounds: FloatingBounds;
   } | null>(null);
+  const draftFrameRef = useRef<number | undefined>(undefined);
+  const pendingDraftRef = useRef<{
+    readonly paneId: string;
+    readonly bounds: FloatingBounds;
+  } | null>(null);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- measures the floating layer so a restored pane stays on screen without writing its stored bounds
   useLayoutEffect(() => {
     const layer = layerRef.current;
@@ -88,13 +100,35 @@ export function FloatingPaneHost({
       const rect = layer.getBoundingClientRect();
       const width = rect.width;
       const height = rect.height;
+      frameRef.current = { width, height };
       setFrame((current) =>
         current?.width === width && current.height === height ? current : { width, height },
       );
     };
     apply();
-    return observeResize(layer, apply);
-  }, []);
+    const stop = observeResize(layer, apply);
+    const stopDragFrame = subscribeDragFrame?.((update) => {
+      const moving = update.moving;
+      if (!moving) return;
+      const el = paneElsRef.current.get(moving.paneId);
+      if (!el) return;
+      const currentFrame = frameRef.current;
+      const clamped =
+        currentFrame && currentFrame.width > 0 && currentFrame.height > 0
+          ? clampFloatingBounds(moving.bounds, currentFrame)
+          : moving.bounds;
+      el.style.transform = `translate3d(${clamped.x}px, ${clamped.y}px, 0)`;
+    });
+    return () => {
+      stop();
+      stopDragFrame?.();
+      if (draftFrameRef.current !== undefined) {
+        cancelAnimationFrame(draftFrameRef.current);
+        draftFrameRef.current = undefined;
+      }
+      pendingDraftRef.current = null;
+    };
+  }, [subscribeDragFrame]);
   const ordered = [...panes].sort(
     (a, b) => Number(a.pinned) - Number(b.pinned) || a.zIndex - b.zIndex,
   );
@@ -145,9 +179,22 @@ export function FloatingPaneHost({
       ? resizeBounds(bounds, handle, dx, dy)
       : { ...bounds, x: bounds.x + dx, y: bounds.y + dy };
     if (event.type === "pointermove") {
-      setDraft({ paneId, bounds: next });
+      pendingDraftRef.current = { paneId, bounds: next };
+      if (draftFrameRef.current === undefined) {
+        draftFrameRef.current = requestAnimationFrame(() => {
+          draftFrameRef.current = undefined;
+          const pending = pendingDraftRef.current;
+          pendingDraftRef.current = null;
+          if (pending) setDraft(pending);
+        });
+      }
       return;
     }
+    if (draftFrameRef.current !== undefined) {
+      cancelAnimationFrame(draftFrameRef.current);
+      draftFrameRef.current = undefined;
+    }
+    pendingDraftRef.current = null;
     gesture.current = null;
     setDraft(null);
     if (event.type === "pointerup" && (dx || dy))
@@ -178,13 +225,17 @@ export function FloatingPaneHost({
         return (
           <section
             key={pane.paneId}
+            ref={(el) => {
+              if (el) paneElsRef.current.set(pane.paneId, el);
+              else paneElsRef.current.delete(pane.paneId);
+            }}
             data-ex-floating-pane=""
             data-ex-widget={widget ? (widget.expanded ? "expanded" : "compact") : undefined}
             data-resizing={draft?.paneId === pane.paneId ? "" : undefined}
             data-moving={controls?.movingBounds ? "" : undefined}
             data-pinned={pane.pinned ? "true" : "false"}
             style={{
-              transform: `translate(${bounds.x}px, ${bounds.y}px)`,
+              transform: `translate3d(${bounds.x}px, ${bounds.y}px, 0)`,
               width: bounds.width,
               height: bounds.height,
               zIndex: pane.pinned ? pane.zIndex + 1000 : pane.zIndex,

@@ -2,16 +2,10 @@ import { T, useGT } from "gt-react";
 import { WorkerAvatar } from "~/ui/brand/WorkerAvatar";
 import { ChatCircle, Lock, LockOpen, UserCircle, Warning } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
+import type { ActiveFileWriter } from "./fileEditHighlights";
 import "./writer-status.css";
 
-export interface ActiveFileWriter {
-  readonly kind: "bot" | "worker";
-  readonly name: string;
-  readonly model?: string | undefined;
-  readonly portraitSrc?: string;
-  readonly responsibleBotPortraitSrc?: string;
-  readonly responsibleBotName?: string;
-}
+export type { ActiveFileWriter } from "./fileEditHighlights";
 
 interface FileWriterBannerProps {
   activeWriter?: ActiveFileWriter;
@@ -28,12 +22,18 @@ interface FileWriterBannerProps {
   onBringToConversation?: () => void;
 }
 
-export function FileWriterAvatar({ writer }: { writer: ActiveFileWriter }) {
+export function FileWriterAvatar({
+  writer,
+  running = true,
+}: {
+  writer: ActiveFileWriter;
+  running?: boolean;
+}) {
   if (writer.kind === "worker") {
     return (
       <WorkerAvatar
         size="xs"
-        running
+        running={running}
         model={writer.model}
         {...(writer.responsibleBotPortraitSrc && {
           responsibleBotPortraitSrc: writer.responsibleBotPortraitSrc,

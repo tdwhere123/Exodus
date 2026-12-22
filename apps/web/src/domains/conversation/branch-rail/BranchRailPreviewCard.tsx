@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import {
   CRISP_TRANSITION,
   INSTANT_TRANSITION,
+  SPRING_SNAP,
   useExodusReducedMotion,
 } from "~/ui/motion/motionTokens";
 
@@ -43,7 +44,14 @@ export function BranchRailPreviewCard({
       }
       animate={{ opacity: 1, x: 0, scale: 1, y: top }}
       exit={reducedMotion ? { opacity: 0, y: top } : { ...CARD_ENTER_EXIT_OFFSET, y: top }}
-      transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
+      transition={
+        reducedMotion
+          ? INSTANT_TRANSITION
+          : {
+              ...CRISP_TRANSITION,
+              y: SPRING_SNAP,
+            }
+      }
     >
       <div data-branch-part="preview-head">
         <span aria-hidden data-branch-part="preview-dot" data-role={role} />

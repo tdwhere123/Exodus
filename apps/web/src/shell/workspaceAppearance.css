@@ -63,7 +63,9 @@ body:has([data-ex-desktop]) {
 [data-palette-swatch="dark"][data-exodus-shell] {
   --desk-pigment: var(--ex-info);
   --desk-tint: color-mix(in srgb, var(--desk-pigment) 65%, var(--ex-document-paper));
+  --desk-current-contact: color-mix(in srgb, var(--ex-surface) 88%, var(--ex-text) 9%);
   --desk-composer: color-mix(in srgb, var(--desk-tint) 27%, var(--ex-shadow-ink));
+  --desk-scatter: transparent;
   --desk-rim: color-mix(in srgb, var(--ex-document-paper) 11%, transparent);
   --ex-canvas: color-mix(in srgb, var(--desk-tint) 21%, var(--ex-shadow-ink));
   --ex-rail: color-mix(in srgb, var(--desk-tint) 13%, var(--ex-shadow-ink));
@@ -168,23 +170,25 @@ body[data-exodus-shell]:has(
 }
 
 @media (forced-colors: none) and (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
-  [data-ex-desktop]
+  [data-ex-desktop][data-exodus-shell]:not([data-exodus-theme="dark"])
     :is(
       [data-slot="composer-surface"],
       [data-slot="composer-host"][data-context-row="true"]
     )::before {
     --scatter: var(--desk-scatter, var(--desk-composer));
     background-image:
+      var(--ex-glass-sheen, none),
       radial-gradient(
         ellipse at 24% 20%,
-        color-mix(in srgb, var(--scatter) 71%, transparent),
+        color-mix(in srgb, var(--scatter) 22%, transparent),
         transparent 78%
       ),
-      url("./composer-nap.svg");
+      url("./composer-nap.webp");
     background-size:
+      auto,
       cover,
       192px 96px;
-    background-blend-mode: normal, multiply;
+    background-blend-mode: normal, normal, multiply;
   }
 }
 
@@ -223,20 +227,25 @@ body[data-exodus-shell]:has(
       inset: 0;
       border-radius: inherit;
       pointer-events: none;
-      background: url("./paper-fiber.svg") repeat;
+      background: url("./paper-fiber.webp") repeat;
+      background-size: 288px 216px;
       mask-image: radial-gradient(ellipse at 50% 45%, transparent 28%, currentColor 90%);
     }
   }
   [data-ex-desktop][data-exodus-shell]:not([data-exodus-theme="dark"])
     :is(
       [data-slot="settings-main"],
-      [data-ex-activity-column]:has([data-slot="conversation-timeline"]),
+      [data-ex-activity-column],
       [data-connected="panel"][data-pane-id]
     ) {
     --ex-canvas: var(--ex-reading-paper);
   }
   [data-ex-desktop][data-exodus-shell]:not([data-exodus-theme="dark"])
-    :is([data-connected="panel"][data-pane-id], [data-slot="settings-main"]) {
+    :is(
+      [data-connected="panel"][data-pane-id],
+      [data-ex-activity-column],
+      [data-slot="settings-main"]
+    ) {
     --ex-surface: var(--ex-reading-paper);
     --ex-surface-subtle: color-mix(in srgb, var(--desk-tint) 4%, var(--ex-surface));
     --ex-selected-fill: color-mix(in srgb, var(--desk-tint) 12%, var(--ex-surface));
@@ -284,7 +293,8 @@ body[data-exodus-shell]:has(
       inset: 0;
       border-radius: inherit;
       pointer-events: none;
-      background: url("./paper-fiber.svg") repeat;
+      background: url("./paper-fiber.webp") repeat;
+      background-size: 288px 216px;
       mask-image: radial-gradient(
         ellipse at 50% 47%,
         transparent 18%,
@@ -711,18 +721,6 @@ body[data-exodus-shell]:has(
     padding-block-end: 0;
     :is([data-slot="composer-input"], [data-slot="composer-mention-backdrop"]) {
       min-block-size: 44px;
-    }
-  }
-  /* Cover the footer even when a growing draft shifts the editor upward. */
-  [data-slot="conversation-timeline-stage"] > [data-slot="composer-veil"] {
-    height: calc(var(--ex-timeline-composer-block, 0px) + 24px);
-    background: linear-gradient(transparent, var(--ex-canvas) 28px);
-  }
-  /* The return arrow sits above the editor only when it has room there. */
-  @container desk-conversation (width >= 360px) {
-    [data-slot="conversation-timeline-body"]:has(> [data-slot="conversation-timeline-return"])
-      + [data-slot="composer-veil"] {
-      height: calc(var(--ex-timeline-composer-block, 0px) + 60px);
     }
   }
 }

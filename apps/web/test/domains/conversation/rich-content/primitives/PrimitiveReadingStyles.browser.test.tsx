@@ -25,6 +25,8 @@ function ReadingFixture({ theme, width }: { theme: string; width: number }) {
         data-exodus-theme={theme}
         style={{ width }}
       >
+        <span data-testid="swatch-diff-add" style={{ color: "var(--ex-diff-add)" }} />
+        <span data-testid="swatch-diff-del" style={{ color: "var(--ex-diff-del)" }} />
         <PrimitiveCard
           component={{ id: id("reading"), title: longText, subtitle: "Source notes 来源笔记" }}
         >
@@ -76,25 +78,36 @@ describe("rich reading surfaces", () => {
       [240, 640].map((width) => ({ theme, width })),
     ),
   )(
-    "keeps reading hierarchy and content contained in $theme at $width px",
+    "keeps reading hierarchy, de-nested surfaces, and semantic metric trends contained in $theme at $width px",
     async ({ theme, width }) => {
       await using screen = await render(<ReadingFixture theme={theme} width={width} />);
       const root = screen.container.querySelector<HTMLElement>("[data-exodus-shell]")!;
       const card = root.querySelector<HTMLElement>('[data-component-id="reading"]')!;
       const nested = root.querySelector<HTMLElement>('[data-component-id="nested"]')!;
+      const nestedTable = root.querySelector<HTMLElement>('[data-component-id="table"]')!;
       const header = card.querySelector<HTMLElement>('[data-slot="rich-card-header"]')!;
-      const deltas = root.querySelectorAll<HTMLElement>('[data-slot="rich-metric-delta"]');
-      const metricLabel = root.querySelector<HTMLElement>('[data-slot="rich-metric-label"]')!;
+      const metricValue = root.querySelector<HTMLElement>('[data-slot="rich-metric-value"]')!;
+      const deltaUp = root.querySelector<HTMLElement>(
+        '[data-slot="rich-metric-delta"][data-trend="up"]',
+      )!;
+      const deltaDown = root.querySelector<HTMLElement>(
+        '[data-slot="rich-metric-delta"][data-trend="down"]',
+      )!;
+      const diffAddColor = getComputedStyle(screen.getByTestId("swatch-diff-add").element()).color;
+      const diffDelColor = getComputedStyle(screen.getByTestId("swatch-diff-del").element()).color;
 
       expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
       expect(getComputedStyle(header).flexDirection).toBe("column");
-      expect(getComputedStyle(card).boxShadow).not.toContain("0px 0px 0px 1px");
+      expect(getComputedStyle(card).boxShadow).not.toBe("none");
+      expect(getComputedStyle(nested).boxShadow).toBe("none");
+      expect(getComputedStyle(nestedTable).boxShadow).toBe("none");
+      expect(getComputedStyle(nestedTable).backgroundColor).toBe("rgba(0, 0, 0, 0)");
       expect(parseFloat(getComputedStyle(nested).borderRadius)).toBeLessThan(
         parseFloat(getComputedStyle(card).borderRadius),
       );
-      for (const delta of deltas) {
-        expect(getComputedStyle(delta).color).toBe(getComputedStyle(metricLabel).color);
-      }
+      expect(parseFloat(getComputedStyle(metricValue).fontSize)).toBeGreaterThanOrEqual(22);
+      expect(getComputedStyle(deltaUp).color).toBe(diffAddColor);
+      expect(getComputedStyle(deltaDown).color).toBe(diffDelColor);
       expect(root.querySelector('[data-unknown="true"]')?.textContent).toBe("—");
       await expect.element(screen.getByRole("button", { name: "Copy value" })).toBeVisible();
       if (import.meta.env.VITE_EXODUS_RICH_CAPTURE === "1") {

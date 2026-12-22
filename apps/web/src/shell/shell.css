@@ -36,6 +36,8 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
 }
 
 [data-ex-shell-topbar] {
+  position: relative;
+  z-index: 25;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
   align-items: center;
@@ -87,8 +89,33 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   align-self: flex-start;
 }
 
+[data-ex-shell-topbar][data-has-top-island="true"] {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+[data-ex-topbar-center-slot] {
+  position: relative;
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-width: 0;
+  -webkit-app-region: no-drag;
+}
+
+[data-ex-topbar-center-slot][hidden] {
+  display: none;
+}
+
 [data-ex-shell-topbar]
-  :is([data-ex-shell-topbar-left], [data-ex-shell-topbar-right], button, [role="menu"]) {
+  :is(
+    [data-ex-shell-topbar-left],
+    [data-ex-topbar-center-slot],
+    [data-ex-shell-topbar-right],
+    button,
+    [role="menu"]
+  ) {
   -webkit-app-region: no-drag;
 }
 
@@ -596,10 +623,10 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
     );
   opacity: 0;
   scale: 0.86 0.9;
+  translate: 0 0;
   pointer-events: none;
   transition:
-    inset-inline-start var(--cluster-reveal-timing),
-    inset-block-start var(--cluster-reveal-timing),
+    translate var(--cluster-reveal-timing),
     opacity var(--cluster-reveal-timing),
     scale var(--cluster-reveal-timing);
 }
@@ -615,12 +642,12 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
 
 [data-ex-bottom-cluster][data-paired][data-expanded="true"][data-reveal="capabilities"]
   [data-ex-cluster-sheen] {
-  inset-inline-start: calc(var(--cluster-hit) + var(--cluster-gap));
+  translate: calc(var(--cluster-hit) + var(--cluster-gap)) 0;
 }
 
 [data-ex-bottom-cluster][data-paired][data-expanded="false"][data-reveal="capabilities"]
   [data-ex-cluster-sheen] {
-  inset-block-start: calc(var(--cluster-row) + var(--cluster-gap));
+  translate: 0 calc(var(--cluster-row) + var(--cluster-gap));
 }
 
 [data-ex-cluster-btn] {
@@ -801,10 +828,9 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   opacity: 0;
   background: linear-gradient(
     115deg,
-    color-mix(in srgb, var(--ex-text) 3%, transparent),
-    color-mix(in srgb, var(--ex-accent) 5%, transparent)
+    color-mix(in srgb, var(--ex-text) 1.5%, transparent),
+    color-mix(in srgb, var(--ex-accent) 3.5%, transparent)
   );
-  backdrop-filter: blur(1.6px);
   mask-image: radial-gradient(
     circle at var(--wave-origin),
     transparent calc(var(--ex-wave-radius) - var(--wave-width)),

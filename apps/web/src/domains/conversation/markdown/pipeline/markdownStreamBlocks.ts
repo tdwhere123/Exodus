@@ -98,3 +98,55 @@ export function splitMarkdownBlocks(text: string): string[] | null {
   blocks.push(text.slice(blockStart));
   return blocks;
 }
+
+const STREAM_TABLE_HEADER_LINE = /^[ \t]*\|[^|\n]+\|(?:[^|\n]*\|)*[ \t]*$/;
+const STREAM_TABLE_PARTIAL_SEP = /^[ \t]*\|[\s:|-]*$/;
+
+/**
+ * While streaming, hold back an unclosed GFM table header (1–2 lines before the
+ * separator row finishes) so raw pipe syntax does not flash as plain text before
+ * snapping into a formatted table. Never mutates settled text.
+ */
+export function stabilizeStreamingMarkdown(text: string): string {
+  if (!text.includes("|")) return text;
+  // Never trim inside an unclosed fenced code block.
+  let openFence: string | null = null;
+  const lines = text.split("\n");
+  for (const line of lines) {
+    const opener = FENCE_PATTERN.exec(line)?.[1];
+    if (openFence !== null) {
+      if (
+        opener &&
+        opener[0] === openFence[0] &&
+        opener.length >= openFence.length &&
+        line.trim() === opener
+      ) {
+        openFence = null;
+      }
+    } else if (opener) {
+      openFence = opener;
+    }
+  }
+  if (openFence !== null) return text;
+
+  const lastIndex = lines.length - 1;
+  const lastLine = lines[lastIndex] ?? "";
+  const prevLine = lastIndex > 0 ? (lines[lastIndex - 1] ?? "") : "";
+  const prevPrevLine = lastIndex > 1 ? (lines[lastIndex - 2] ?? "") : "";
+  if (
+    STREAM_TABLE_HEADER_LINE.test(lastLine) &&
+    !STREAM_TABLE_HEADER_LINE.test(prevLine) &&
+    prevLine.trim() === ""
+  ) {
+    return lines.slice(0, lastIndex).join("\n");
+  }
+  if (
+    lastIndex >= 1 &&
+    STREAM_TABLE_PARTIAL_SEP.test(lastLine) &&
+    STREAM_TABLE_HEADER_LINE.test(prevLine) &&
+    prevPrevLine.trim() === ""
+  ) {
+    return lines.slice(0, lastIndex - 1).join("\n");
+  }
+  return text;
+}

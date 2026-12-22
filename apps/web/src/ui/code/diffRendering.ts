@@ -4,19 +4,9 @@ import type { FileDiffMetadata } from "@pierre/diffs/types";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
-import { READABLE_LIGHT_THEME_NAME } from "./readableSyntaxTheme";
+import { DIFF_THEME_NAMES, resolveDiffThemeName, type DiffThemeName } from "./diffThemeNames";
 
-// Light mode uses a darker pierre-light so syntax stays readable on every code surface.
-export const DIFF_THEME_NAMES = {
-  light: READABLE_LIGHT_THEME_NAME,
-  dark: "pierre-dark",
-} as const;
-
-export type DiffThemeName = (typeof DIFF_THEME_NAMES)[keyof typeof DIFF_THEME_NAMES];
-
-export function resolveDiffThemeName(theme: "light" | "dark"): DiffThemeName {
-  return DIFF_THEME_NAMES[theme];
-}
+export { DIFF_THEME_NAMES, resolveDiffThemeName, type DiffThemeName };
 
 const FNV_OFFSET_BASIS_32 = 0x811c9dc5;
 const FNV_PRIME_32 = 0x01000193;
@@ -328,6 +318,13 @@ export function buildFileDiffEntries(files: ReadonlyArray<FileDiffMetadata>) {
 
 // oxlint-disable-next-line exodus/no-hardcoded-color-literals -- CSS relative-color syntax rgb(from var(--diffs-*)) derives from custom properties inside shadow-DOM CSS
 export const DIFF_SURFACE_THEME_UNSAFE_CSS = `
+:host {
+  /* Pierre resolves inherited code typography on :host before [data-file]/[data-diff]. */
+  --diffs-header-font-family: var(--ex-font-sans) !important;
+  --diffs-font-family: var(--ex-font-mono) !important;
+  --diffs-font-size: var(--ex-text-code);
+  --diffs-line-height: var(--ex-code-row-height);
+}
 [data-diffs-header],
 [data-diff],
 [data-file],

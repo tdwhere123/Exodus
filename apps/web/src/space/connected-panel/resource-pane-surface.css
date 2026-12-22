@@ -1,5 +1,5 @@
-/* The production resource leaves, not the component gallery or the activity strip. */
-[data-exodus-shell] [data-connected="panel"][data-pane-id] {
+/* Shared soft-paper framing for production resource views in both resource panes and the main activity column. */
+[data-exodus-shell] :is([data-connected="panel"][data-pane-id], [data-ex-activity-column]) {
   --ex-panel-tab-fill: var(--ex-canvas);
 
   background: var(--ex-canvas);
@@ -23,15 +23,29 @@
     font-weight: var(--ex-weight-semibold);
   }
 
-  [data-slot="file-explorer-toolbar"] {
+  :is(
+    [data-slot="file-explorer-toolbar"],
+    [data-slot="git-workbench-header"],
+    [data-slot="preview-toolbar"],
+    [data-slot="secondary-resource-header"],
+    [data-slot="pr-toolbar"]
+  ) {
     border-block-end: 0;
+    background: var(--ex-canvas);
+  }
+
+  :is(
+    [data-slot="git-workbench"],
+    [data-slot="secondary-resource-view"],
+    [data-slot="preview-resource-view"]
+  ) {
     background: var(--ex-canvas);
   }
 }
 
-/* Wide navigation sits on the sheet. Narrow drawers retain their opaque backing. */
+/* Wide navigation and content panes sit like rounded sheets on the canvas; narrow drawers keep opaque backing. */
 @media (forced-colors: none) and (prefers-contrast: no-preference) {
-  [data-exodus-shell] [data-connected="panel"][data-pane-id] {
+  [data-exodus-shell] :is([data-connected="panel"][data-pane-id], [data-ex-activity-column]) {
     --workbench-rail: color-mix(in srgb, var(--ex-rail) 45%, var(--ex-canvas));
 
     :is(
@@ -60,12 +74,64 @@
     ) {
       background: var(--workbench-rail);
       margin: 4px 0 10px 10px;
-      border-radius: var(--ex-radius-control);
+      border-radius: var(--ex-radius-card);
+      overflow: hidden;
+    }
+
+    :is(
+      [data-slot="file-explorer-stage"],
+      [data-slot="git-changes-diff-pane"],
+      [data-slot="diff-surface-pane"],
+      [data-slot="diff-surface-stack"],
+      [data-slot="git-graph-master"],
+      [data-slot="git-graph-detail"],
+      [data-slot="commit-detail-pane"],
+      [data-slot="daily-content"],
+      [data-slot="daily-document"]
+    ) {
+      margin: 4px 10px 10px 8px;
+      border-radius: var(--ex-radius-card);
+      overflow: hidden;
+      background: var(--ex-surface);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ex-border) 55%, transparent);
+    }
+
+    [data-slot="file-explorer-body"]:has([data-slot="file-explorer-sidebar"][data-open="false"])
+      [data-slot="file-explorer-stage"] {
+      margin-inline-start: 10px;
+    }
+
+    :is([data-slot="git-changes-diff-pane"], [data-slot="commit-detail-diff"])
+      [data-slot="diff-surface-pane"] {
+      margin: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+
+    [data-slot="diff-surface-stack"] {
+      background: transparent;
+      box-shadow: none;
+      overflow: auto;
     }
 
     @container file-explorer (width < 480px) {
       [data-slot="file-explorer-sidebar"] {
         margin: 0;
+        border-radius: 0 var(--ex-radius-card) var(--ex-radius-card) 0;
+      }
+
+      [data-slot="file-explorer-stage"] {
+        margin: 4px 8px 8px;
+      }
+    }
+
+    @container git-workbench (width < 560px) {
+      [data-slot="git-changes-sidebar"] {
+        margin: 4px 8px 8px;
+      }
+
+      [data-slot="git-changes-diff-pane"] {
+        margin: 4px 8px 8px;
       }
     }
 

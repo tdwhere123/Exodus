@@ -400,7 +400,7 @@ export function toHeaderGrantBlocker(
   outcome: Extract<SegmentDispatchOutcome, { kind: "grantRequired" | "grantPending" }>,
   conversationId: ConversationId | null = null,
 ): ProjectGrantRequiredOutcome {
-  if (outcome.kind === "grantPending") {
+  if (outcome.kind === "grantPending" && outcome.request.projectId !== null) {
     return {
       kind: "grantRequired",
       botId: outcome.request.botId,
@@ -410,13 +410,18 @@ export function toHeaderGrantBlocker(
       pendingRequest: outcome.request,
     };
   }
+  const fallbackProjectId =
+    outcome.kind === "grantPending"
+      ? (outcome.request.projectId ?? ("" as ProjectId))
+      : outcome.projectId;
   return {
     kind: "grantRequired",
-    botId: outcome.botId,
-    projectId: outcome.projectId,
-    conversationId,
+    botId: outcome.kind === "grantPending" ? outcome.request.botId : outcome.botId,
+    projectId: fallbackProjectId,
+    conversationId:
+      outcome.kind === "grantPending" ? outcome.request.conversationId : conversationId,
     currentBindingId: outcome.currentBindingId,
-    pendingRequest: null,
+    pendingRequest: outcome.kind === "grantPending" ? outcome.request : null,
   };
 }
 

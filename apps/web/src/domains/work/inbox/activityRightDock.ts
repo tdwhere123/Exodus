@@ -53,6 +53,8 @@ export function useActivityRightDock(open: boolean): {
     }
     const host = container.querySelector<HTMLElement>("[data-ex-activity-card-host]");
     const measure = () => {
+      const containerWidth = container.clientWidth;
+      const containerHeight = container.clientHeight;
       const rect = container.getBoundingClientRect();
       const header = container.querySelector("[data-slot='conversation-header']");
       const composer = container.querySelector("[data-slot='conversation-timeline-composer']");
@@ -68,24 +70,27 @@ export function useActivityRightDock(open: boolean): {
       const stage = container.querySelector<HTMLElement>(
         "[data-slot='conversation-timeline-stage']",
       );
-      if (stage && host && composer instanceof HTMLElement) {
+      const maxHeight =
+        stage && host && composer instanceof HTMLElement
+          ? Math.max(
+              0,
+              Math.floor(
+                stage.getBoundingClientRect().height +
+                  hostShift -
+                  composer.getBoundingClientRect().height -
+                  FLOW_TIMELINE_MIN_VISIBLE_PX,
+              ),
+            )
+          : null;
+      if (maxHeight !== null && host) {
         // The absolute composer does not reserve height. Budget the card against
         // the stage without that card, leaving room for both input and messages.
-        const maxHeight = Math.max(
-          0,
-          Math.floor(
-            stage.getBoundingClientRect().height +
-              hostShift -
-              composer.getBoundingClientRect().height -
-              FLOW_TIMELINE_MIN_VISIBLE_PX,
-          ),
-        );
         host.style.setProperty("--ex-activity-card-max-height", `${maxHeight}px`);
       } else {
         host?.style.removeProperty("--ex-activity-card-max-height");
       }
       const next = resolveActivityDockPlacement({
-        container: { width: container.clientWidth, height: container.clientHeight },
+        container: { width: containerWidth, height: containerHeight },
         topInset,
         blockedBottomY,
       });

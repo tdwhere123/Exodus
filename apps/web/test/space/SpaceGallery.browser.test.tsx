@@ -91,7 +91,7 @@ describe("Space gallery browser verification", () => {
   it("limits the development gallery gate to the exact path segment", () => {
     expect(isGalleryBuildEnabled()).toBe(true);
     expect(isGalleryPathname("/_gallery")).toBe(true);
-    expect(isGalleryPathname("/_gallery/specimen")).toBe(true);
+    expect(isGalleryPathname("/_gallery/lab")).toBe(true);
     expect(isGalleryPathname("/_gallery-evil")).toBe(false);
   });
 
