@@ -205,8 +205,11 @@ describe("SmartBranchRail", () => {
       await userEvent.keyboard("{" + key + "}");
       const active = document.activeElement!;
       expect(active.getAttribute("data-turn-id")).toBe(id);
-      expect(active.getBoundingClientRect().top).toBeGreaterThanOrEqual(rect.top);
-      expect(active.getBoundingClientRect().bottom).toBeLessThanOrEqual(rect.bottom);
+      await vi.waitFor(() => {
+        const activeBox = active.getBoundingClientRect();
+        expect(activeBox.top).toBeGreaterThanOrEqual(rect.top);
+        expect(activeBox.bottom).toBeLessThanOrEqual(rect.bottom);
+      });
       expect(getComputedStyle(active).outlineStyle).not.toBe("none");
     }
     await userEvent.keyboard("{Enter}");

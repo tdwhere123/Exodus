@@ -61,15 +61,35 @@ vi.mock(import("~/environments/access"), async (original) => {
   };
 });
 
-vi.mock(import("~/environments/environments"), async (original) => ({
-  ...(await original()),
-  useEnvironmentProviders: () => controls.providers,
-}));
+vi.mock(import("~/environments/environments"), async (original) => {
+  const actual = await original();
+  const { Atom: ReactivityAtom } = await import("effect/reactivity");
+  return {
+    ...actual,
+    useEnvironmentProviders: () => controls.providers,
+    environmentPresentations: {
+      ...actual.environmentPresentations,
+      providersByEnvironmentAtom: ReactivityAtom.make(() => controls.providers),
+    },
+  };
+});
 
 vi.mock(import("~/environments/entities"), async (original) => ({
   ...(await original()),
   useProjects: () => controls.projects,
 }));
+
+vi.mock(import("~/environments/workspace/projects"), async (original) => {
+  const actual = await original();
+  const { Atom: ReactivityAtom } = await import("effect/reactivity");
+  return {
+    ...actual,
+    environmentProjects: {
+      ...actual.environmentProjects,
+      projectsAtom: ReactivityAtom.make(() => controls.projects),
+    },
+  };
+});
 
 vi.mock(import("~/rpc/atomHooks"), { spy: true });
 vi.mocked(useAtomCommand).mockImplementation(

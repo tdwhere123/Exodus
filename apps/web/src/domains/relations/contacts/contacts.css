@@ -757,7 +757,7 @@
   border-radius: var(--ex-radius-pill);
   background: var(--ex-accent);
   color: var(--ex-action-fg);
-  font-size: 9px;
+  font-size: var(--ex-text-micro);
   font-weight: var(--ex-weight-semibold);
   line-height: 1;
 }

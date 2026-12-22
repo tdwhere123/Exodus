@@ -70,6 +70,41 @@ function resolveDecision(
   return localDecision;
 }
 
+async function dispatchProjectAccessDecision(input: {
+  readonly request: ProjectGrantRequest;
+  readonly access: "read" | "work";
+  readonly decision: "approve" | "deny";
+  readonly resolveMessage: ReturnType<typeof useMessages>;
+  readonly fallback: string;
+  readonly onDispatchEnvelope: (envelope: CommandEnvelope) => Promise<unknown>;
+}): Promise<{
+  readonly error: string | null;
+  readonly decision: "approved" | "declined" | null;
+}> {
+  const base = {
+    requestId: newExodusRequestId(),
+    grantRequestId: input.request.requestId,
+    expectedVersion: input.request.version,
+  };
+  const envelope =
+    input.decision === "approve"
+      ? makeApproveProjectGrantRequestEnvelope({ ...base, access: input.access })
+      : makeRejectProjectGrantRequestEnvelope(base);
+  try {
+    const failure = extractDispatchFailure(
+      await input.onDispatchEnvelope(envelope),
+      input.resolveMessage,
+      input.fallback,
+    );
+    return {
+      error: failure,
+      decision: failure !== null ? null : input.decision === "approve" ? "approved" : "declined",
+    };
+  } catch {
+    return { error: input.fallback, decision: null };
+  }
+}
+
 function AccessLevelToggle(props: {
   readonly value: "read" | "work";
   readonly disabled: boolean;
@@ -128,33 +163,22 @@ export function TimelineProjectAccessCard({
     inFlight.current = true;
     setBusy(decision);
     setError(null);
-    const base = {
-      requestId: newExodusRequestId(),
-      grantRequestId: request.requestId,
-      expectedVersion: request.version,
-    };
-    const envelope =
-      decision === "approve"
-        ? makeApproveProjectGrantRequestEnvelope({ ...base, access })
-        : makeRejectProjectGrantRequestEnvelope(base);
     const fallback =
       decision === "approve"
         ? gt("Could not approve folder access. Check that the folder is still available.")
         : gt("Could not decline folder access. Try again.");
-    try {
-      const failure = extractDispatchFailure(
-        await onDispatchEnvelope(envelope),
-        resolveMessage,
-        fallback,
-      );
-      if (failure !== null) setError(failure);
-      else setLocalDecision(decision === "approve" ? "approved" : "declined");
-    } catch {
-      setError(fallback);
-    } finally {
-      inFlight.current = false;
-      setBusy(null);
-    }
+    const result = await dispatchProjectAccessDecision({
+      request,
+      access,
+      decision,
+      resolveMessage,
+      fallback,
+      onDispatchEnvelope,
+    });
+    inFlight.current = false;
+    setBusy(null);
+    if (result.error !== null) setError(result.error);
+    else if (result.decision !== null) setLocalDecision(result.decision);
   };
 
   return (

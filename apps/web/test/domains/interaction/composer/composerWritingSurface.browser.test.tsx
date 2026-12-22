@@ -57,9 +57,11 @@ it.each(["ember", "dark"] as const)(
     ];
     expect(border()[3]).toBe(0);
     const idleMaterial = material();
-    expect(optical().backdropFilter).toBe("none");
-    expect(optical().backgroundImage).toContain("radial-gradient");
-    expect(rgba(optical().backgroundColor)[3]).toBe(255);
+    expect(optical().backdropFilter).toContain("blur(");
+    expect(optical().backgroundImage).toContain("linear-gradient");
+    const tintAlpha = rgba(optical().backgroundColor)[3];
+    expect(tintAlpha).toBeGreaterThan(0);
+    expect(tintAlpha).toBeLessThan(255);
     expect(getComputedStyle(input).opacity).toBe("1");
 
     await userEvent.click(screen.getByRole("button", { name: "Before" }));

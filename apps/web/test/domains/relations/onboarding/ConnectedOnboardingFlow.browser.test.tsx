@@ -134,6 +134,7 @@ describe("connected onboarding", () => {
     using openExternal = vi.spyOn(window, "open").mockReturnValue(null);
     await using screen = await render(onboarding(registry), { router: false });
 
+    await screen.getByRole("button", { name: /More providers/ }).click();
     const xai = screen.getByTestId("provider-row-xai");
     const skip = screen.getByRole("button", { name: skipModelLabel });
     await expect.element(screen.getByRole("tab", { name: "中文" })).toBeVisible();
@@ -202,6 +203,7 @@ describe("connected onboarding", () => {
       .mockResolvedValueOnce(AsyncResult.success({ providers: [] }))
       .mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error("fixture probe failure"))));
     await using screen = await render(onboarding(registry), { router: false });
+    await screen.getByRole("button", { name: /More providers/ }).click();
     const xai = screen.getByTestId("provider-row-xai");
     await xai.getByRole("button", { name: /xAI/ }).click();
     await xai.getByTestId("provider-method-xai-oauth-device").click();

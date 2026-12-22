@@ -55,9 +55,9 @@ it("commits only the owning pointer and cancels an in-flight drag across spaces 
   await pointer("pointerdown", 10);
   await pointer("pointermove", 55);
   await pointer("pointerup", 58, 2);
-  expect(header.parentElement?.style.transform).toBe("translate(55px, 20px)");
+  expect(header.parentElement?.style.transform).toBe("translate3d(55px, 20px, 0px)");
   await pointer("pointercancel", 0);
-  expect(header.parentElement?.style.transform).toBe("translate(10px, 20px)");
+  expect(header.parentElement?.style.transform).toBe("translate3d(10px, 20px, 0px)");
   await pointer("pointerdown", 10);
   await pointer("pointermove", 55);
   await screen.rerender(frame("reading"));

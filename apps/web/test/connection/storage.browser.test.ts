@@ -44,7 +44,10 @@ it.effect("seeds the stale command fixture in the application's current IndexedD
     const item = { id: itemId, type: "command_execution", status: "completed" };
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       Response.json({
-        projection: { turnItems: [item], visibleTurnItems: [{ item }] },
+        projection: {
+          turnItems: [item],
+          visibleTurnItems: [{ sourceThreadId: threadId, item }],
+        },
       }),
     );
     const globals = globalThis as typeof globalThis & {

@@ -59,11 +59,11 @@
   min-block-size: 0;
 }
 
-/* Center the composer and its scroll veil across the full conversation stage width
-   so right-docked or narrow panes never pull the composer off-center to the left. */
+/* The docked card reserves the stage once; the rail and both centered surfaces
+   use the same grid tracks inside the remaining conversation width. */
 [data-slot="conversation-timeline-stage"]
   > :is([data-slot="composer-veil"], [data-slot="conversation-timeline-composer"]) {
-  grid-column: 1 / -1;
+  grid-column: 1 / 2;
 }
 
 [data-slot="conversation-timeline-composer"] {

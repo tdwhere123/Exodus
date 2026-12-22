@@ -402,7 +402,9 @@ it("saves the visible layer and manages saved spaces from the narrow switcher", 
     await trigger.click();
     const more = page.getByRole("menuitem", { name: "More actions for Space 2" });
     (more.element() as HTMLElement).focus();
-    await userEvent.keyboard("{Enter}{Escape}");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
     await expect.element(more).toHaveFocus();
     await more.click();
     await page.getByRole("menuitem", { name: "Rename" }).click();

@@ -1,7 +1,7 @@
 import "./shell.css";
 
 import { T, useGT } from "gt-react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import {
   ArrowBendUpLeft,
@@ -59,10 +59,15 @@ function SpaceRenameField({
   const input = useRef<HTMLInputElement>(null);
   const resolved = useRef(false);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- selects the original name when the inline field opens
-  useLayoutEffect(() => {
-    input.current?.focus();
-    input.current?.select();
+  // Focus after the submenu that opened this field finishes its own focus cleanup,
+  // otherwise Base UI's close restores focus to the body and blurs the field at once.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- moves DOM focus into the inline rename input once it opens
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      input.current?.focus();
+      input.current?.select();
+    });
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   return (
@@ -136,8 +141,12 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
       <Menu
         modal={false}
         onOpenChangeComplete={(shown) => {
-          if (shown && !renamingId)
-            menuRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+          if (!shown || renamingId) return;
+          // Opening animation can finish after keyboard focus already moved into a
+          // submenu (or the inline rename field); do not pull it back to the radio row.
+          const active = document.activeElement;
+          if (active instanceof HTMLElement && menuRef.current?.contains(active)) return;
+          menuRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
         }}
         open={open}
         onOpenChange={(nextOpen, details) => {
@@ -213,15 +222,24 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
                     )}
 
                     {!space.isDefault && !isRenaming ? (
-                      <MenuSub>
+                      <MenuSub
+                        onOpenChange={(nextOpen, details) => {
+                          if (!nextOpen && details.reason === "escape-key") {
+                            requestAnimationFrame(() => {
+                              document.getElementById(`${switcherId}-more-${space.id}`)?.focus();
+                            });
+                          }
+                        }}
+                      >
                         <MenuSubButton
+                          id={`${switcherId}-more-${space.id}`}
                           openOnHover={false}
                           data-ex-icon-btn=""
                           aria-label={gt("More actions for {name}", { name: space.name })}
                         >
                           <DotsThree size={16} aria-hidden />
                         </MenuSubButton>
-                        <MenuPopup align="end" finalFocus={!isRenaming}>
+                        <MenuPopup align="end" finalFocus={isRenaming ? false : undefined}>
                           <MenuItem closeOnClick={false} onClick={() => setRenamingId(space.id)}>
                             <PencilSimple aria-hidden />
                             {gt("Rename")}

@@ -80,7 +80,7 @@ describe("FloatingPaneHost", () => {
 
     const paneEl = () => screen.container.querySelector("[data-ex-floating-pane]") as HTMLElement;
     const dock = () => screen.container.querySelector('[aria-label="Dock back"]') as HTMLElement;
-    await expect.poll(() => paneEl()?.style.transform).toBe("translate(0px, 0px)");
+    await expect.poll(() => paneEl()?.style.transform).toBe("translate3d(0px, 0px, 0px)");
     const shell = screen.container.getBoundingClientRect();
     const title = dock().getBoundingClientRect();
     expect(title.width).toBeGreaterThan(0);
@@ -91,13 +91,13 @@ describe("FloatingPaneHost", () => {
 
     screen.container.style.width = "2000px";
     screen.container.style.height = "1400px";
-    await expect.poll(() => paneEl().style.transform).toBe("translate(1400px, 900px)");
+    await expect.poll(() => paneEl().style.transform).toBe("translate3d(1400px, 900px, 0px)");
     expect(paneEl().style.width).toBe("480px");
     expect(onBounds).not.toHaveBeenCalled();
 
     screen.container.style.width = "360px";
     screen.container.style.height = "280px";
-    await expect.poll(() => paneEl().style.transform).toBe("translate(0px, 0px)");
+    await expect.poll(() => paneEl().style.transform).toBe("translate3d(0px, 0px, 0px)");
     const shrunk = screen.container.getBoundingClientRect();
     const titleAgain = dock().getBoundingClientRect();
     expect(titleAgain.top).toBeGreaterThanOrEqual(shrunk.top - 1);

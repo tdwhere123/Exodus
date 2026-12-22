@@ -323,7 +323,7 @@
     width: 68px;
   }
 }
-@container git-history (min-width: 600px) {
+@container git-history (min-width: 580px) {
   [data-slot="git-graph-date"] {
     display: block;
   }

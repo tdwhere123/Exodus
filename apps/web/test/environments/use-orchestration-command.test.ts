@@ -16,26 +16,32 @@ const state = vi.hoisted(() => ({
 vi.mock("react", () => ({ useCallback: (callback: unknown) => callback }));
 vi.mock("@exodus/client-runtime/access", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@exodus/client-runtime/access")>();
+  const { Atom } = await import("effect/reactivity");
   return {
     ...actual,
     createEnvironmentSessionAtoms: () => ({
-      sessionStateAtom: (environmentId: string) => environmentId,
-      preparedConnectionValueAtom: () => null,
-      initialConfigValueAtom: () => null,
+      verifiedSessionAtom: (environmentId: string) =>
+        Atom.make(() =>
+          state.allowed.has(environmentId)
+            ? { authenticated: true, permissions: [AuthOrchestrationOperateScope] }
+            : null,
+        ),
+      preparedConnectionValueAtom: () => Atom.make(() => null),
+      initialConfigValueAtom: () => Atom.make(() => null),
     }),
   };
 });
-vi.mock("~/rpc/atomRegistry", () => ({
-  appAtomRegistry: {
-    get: (environmentId: string) =>
-      state.allowed.has(environmentId)
-        ? AsyncResult.success({
-            authenticated: true,
-            scopes: [AuthOrchestrationOperateScope],
-          })
-        : AsyncResult.initial(),
-  },
-}));
+vi.mock("~/rpc/atomRegistry", () => {
+  type GetAtom = (dependency: { read: (get: GetAtom) => unknown }) => unknown;
+  return {
+    appAtomRegistry: {
+      get: (atom: { read: (get: GetAtom) => unknown }) => {
+        const get: GetAtom = (dependency) => dependency.read(get);
+        return atom.read(get);
+      },
+    },
+  };
+});
 vi.mock("~/rpc/atomHooks", () => ({ useAtomCommand: () => state.run }));
 
 import { useOrchestrationCommand } from "~/environments/access";

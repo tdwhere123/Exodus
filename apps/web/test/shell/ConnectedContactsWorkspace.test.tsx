@@ -101,7 +101,10 @@ vi.mock("~/domains/relations/bot-config/ConnectedBotConfigModal", () => ({
 }));
 
 import { ConnectedContactsWorkspace } from "~/shell/ConnectedContactsWorkspace";
-import { WorkspaceContactActions } from "~/shell/workspace/WorkspaceCreationDialogs";
+import {
+  WorkspaceContactActions,
+  WorkspaceCreationDialogs,
+} from "~/shell/workspace/WorkspaceCreationDialogs";
 
 initializeGT({
   defaultLocale: "en",
@@ -132,9 +135,7 @@ describe("ConnectedContactsWorkspace", () => {
     { navigation: "staying in the conversation", navigate: false },
     { navigation: "selecting another conversation", navigate: true },
   ])("handles a late Room receipt after $navigation", async ({ navigate }) => {
-    renderEn(
-      <ConnectedContactsWorkspace resource={{ kind: "contacts" }} container="navigation" visible />,
-    );
+    renderEn(<WorkspaceCreationDialogs open="room" onOpenChange={() => {}} />);
     const original = ConversationId.make("original-conversation");
     const selected = ConversationId.make("selected-conversation");
     const created = ConversationId.make("created-room-conversation");
@@ -178,8 +179,8 @@ describe("ConnectedContactsWorkspace", () => {
     );
 
     expect(html).toContain('data-testid="mock-contacts-view"');
-    expect(html).toContain('data-testid="mock-create-bot-modal" data-open="false"');
-    expect(html).toContain('data-testid="mock-create-room-modal" data-open="false"');
+    expect(html).not.toContain('data-testid="mock-create-bot-modal"');
+    expect(html).not.toContain('data-testid="mock-create-room-modal"');
     expect(html).toContain('data-testid="mock-bot-config-modal" data-open="false"');
 
     expect(captured.contactsProps?.onCreateBot).toBeTypeOf("function");

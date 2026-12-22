@@ -51,7 +51,7 @@ it("uses the interface size for messages, notes, drafts, settings and the contex
   await expect.poll(sizes).toEqual(["12px", "12px"]);
   await button("设置").click();
   await button("外观").click();
-  expect(size('[data-slot="settings-page-title"]')).toBe("16px");
+  await expect.poll(() => size('[data-slot="settings-page-title"]')).toBe("16px");
   await screen.getByRole("combobox", { name: "界面字号" }).click();
   await page.getByRole("option", { name: "14 px", exact: true }).click();
   await expect.poll(() => size('[data-slot="settings-page-title"]')).toBe("18px");
@@ -120,9 +120,9 @@ it("creates a theme from both current colors, cancels edits and restores only th
   const name = screen.getByRole("textbox", { name: "主题名称" });
   await button("设置").click();
   await button("外观").click();
-  expect(screen.container.querySelector('[data-font-preview="message"] strong')?.textContent).toBe(
-    "exodus",
-  );
+  await expect
+    .poll(() => screen.container.querySelector('[data-font-preview="message"] strong')?.textContent)
+    .toBe("exodus");
   await button("浅色 · 暖纸").click();
   await button("创建主题").click();
   const codes = () =>
@@ -161,6 +161,9 @@ it("imports a new pair without carrying an identity or applying colors before co
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   await button("设置").click();
   await button("外观").click();
+  await expect
+    .poll(() => screen.container.querySelector('input[type="file"][accept*="json"]'))
+    .not.toBeNull();
   const pair = {
     id: "custom-local",
     name: "藤雾",
@@ -203,12 +206,16 @@ it("changes monospace size and the default code wrap without resizing the reply"
   await using screen = await readingDesk();
   const table = screen.getByRole("table");
   await expect.element(table).toBeInTheDocument();
-  const reply = table.element().closest(".chat-markdown")!;
-  const codeBlock = reply.querySelector(".chat-markdown-codeblock")!;
-  expect(codeBlock.getAttribute("data-wrap")).toBe("true");
+  const initialReply = table.element().closest(".chat-markdown")!;
+  expect(initialReply.querySelector(".chat-markdown-codeblock")?.getAttribute("data-wrap")).toBe(
+    "true",
+  );
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   await button("设置").click();
   await button("外观").click();
+  await expect
+    .poll(() => screen.container.querySelector('[data-slot="desk-code-options"] summary'))
+    .not.toBeNull();
   await screen.container
     .querySelector<HTMLElement>('[data-slot="desk-code-options"] summary')!
     .click();
@@ -220,6 +227,13 @@ it("changes monospace size and the default code wrap without resizing the reply"
   ).toBe("false");
   await button("返回工作区").click();
   await page.viewport(850, 892);
+  const replyMarkdown = () =>
+    [...screen.container.querySelectorAll<HTMLElement>(".chat-markdown")].find(
+      (element) => element.querySelector(".chat-markdown-codeblock") !== null,
+    ) ?? null;
+  await expect.poll(replyMarkdown).not.toBeNull();
+  const reply = replyMarkdown()!;
+  const codeBlock = reply.querySelector<HTMLElement>(".chat-markdown-codeblock")!;
   await expect.poll(() => reply.clientWidth).toBeLessThan(400);
   expect(codeBlock.getAttribute("data-wrap")).toBe("false");
   for (const selector of ["pre code", ":not(pre) > code"]) {

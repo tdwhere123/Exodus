@@ -141,8 +141,11 @@ export function useNavigationEdgeDrag({
       const dx = event.clientX - session.startX;
       const dy = event.clientY - session.startY;
       if (!session.active && Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
-      const rect = (session.workspaceRect ??=
-        latestRef.current.workspaceRef.current?.getBoundingClientRect() ?? null);
+      if (session.workspaceRect === null) {
+        session.workspaceRect =
+          latestRef.current.workspaceRef.current?.getBoundingClientRect() ?? null;
+      }
+      const rect = session.workspaceRect;
       if (!rect) return;
       const wasActive = session.active;
       session.active = true;

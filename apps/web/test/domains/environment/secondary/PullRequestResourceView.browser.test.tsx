@@ -317,6 +317,7 @@ function makeConnectionFixtureLayer() {
           return HttpClientResponse.fromWeb(
             request,
             Response.json({
+              localSubjectId: "pr-fixture-subject",
               authenticated: true,
               scopes,
               permissions: scopes,
