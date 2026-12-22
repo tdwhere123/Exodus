@@ -4,7 +4,7 @@ T3 Code snapshot: `pingdotgg/t3code@b9c310971001a4b0ca3010ddb13af4d028c60acc`.
 Upstream is not tracked. Every T3/Pi core change lands in the ledger below.
 
 Toolchain pins: [`pins.json`](../../pins.json) (Node `26.13.1`, pnpm
-`12.14.0`, Pi `1.10.0` from `earendil-works/pi@23b38e60d3506a7fefc2b31db65e680f4d7a8350`,
+`12.14.0`, Pi `1.11.0` from `earendil-works/pi@968e93846beaa5c881d32ed95dd8b7be072e323f`,
 Linux x64 CLI SHA-256 `e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774`).
 
 T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**

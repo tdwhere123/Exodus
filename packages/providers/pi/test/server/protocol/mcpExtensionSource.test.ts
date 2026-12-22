@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Pi extensions run outside Effect; these tests exercise their native filesystem boundary.
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
@@ -981,7 +982,249 @@ describe("Pi server-driven progressive exposure sync", () => {
 
       const missed = await bridgeSearch!.execute!("call-2", { query: "update_self_agreement" });
       assert.deepEqual(missed.details.tools, []);
-      assert.equal(missed.content[0]?.text, "No matching tools found");
+      assert.include(
+        missed.content[0]?.text ?? "",
+        "[already active] mcp__exodus__update_self_agreement",
+      );
+
+      const trulyMissing = await bridgeSearch!.execute!("call-3", {
+        query: "nonexistent_tool_xyz",
+      });
+      assert.deepEqual(trulyMissing.details.tools, []);
+      assert.equal(trulyMissing.content[0]?.text, "No matching tools found");
+    }
+  });
+
+  it("preserves previously used allowed deferred tools when resuming a session branch", async () => {
+    const registered: Array<{ name: string }> = [];
+    let activeTools = ["read", "mcp__exodus__update_self_agreement", "mcp__exodus__exodus_ui"];
+    const handlers = new Map<string, (...args: any[]) => unknown>();
+    const source = NodeModule.stripTypeScriptTypes(
+      PI_EXODUS_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+        "export default async function",
+        "async function",
+      ),
+    );
+    await NodeVM.runInNewContext(`${source}\nexodusMcpExtension(pi)`, {
+      process: {
+        argv: ["node", "pi", "--no-extensions"],
+        env: {
+          EXODUS_MCP_URL: "http://fixture.invalid/mcp",
+          EXODUS_MCP_BEARER_TOKEN: "fixture-token",
+          EXODUS_PI_MCP_EXTENSION_PATH: "/fixture/pi-exodus-mcp-extension.ts",
+          EXODUS_PI_TOOL_CEILING: JSON.stringify([
+            "tool_search",
+            "mcp__exodus__update_self_agreement",
+            "mcp__exodus__exodus_ui",
+            "mcp__exodus__pull_request_list",
+          ]),
+        },
+      },
+      AbortSignal,
+      NodeCrypto,
+      NodePath,
+      Type: {
+        Unsafe: (schema: unknown) => schema,
+        Object: () => ({ type: "object", properties: {} }),
+      },
+      fetch: async (_url: string, init: { body: string }) => {
+        const req = JSON.parse(init.body) as { id?: number; method: string };
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: req.id,
+            result:
+              req.method === "tools/list"
+                ? {
+                    tools: [
+                      {
+                        name: "update_self_agreement",
+                        description: "Update.",
+                        inputSchema: { type: "object", properties: {} },
+                      },
+                      {
+                        name: "exodus_ui",
+                        description: "UI.",
+                        inputSchema: { type: "object", properties: {} },
+                      },
+                      {
+                        name: "pull_request_list",
+                        description: "PRs.",
+                        inputSchema: { type: "object", properties: {} },
+                      },
+                    ],
+                  }
+                : {},
+          }),
+          {
+            headers: {
+              "content-type": "application/json",
+              ...(req.method === "tools/list"
+                ? { "x-exodus-direct-tools": "update_self_agreement" }
+                : {}),
+            },
+          },
+        );
+      },
+      pi: {
+        on: (name: string, fn: (...args: any[]) => unknown) => handlers.set(name, fn),
+        registerCommand: () => {},
+        registerMcpServer: () => {},
+        registerTool: (tool: { name: string }) => {
+          const idx = registered.findIndex((t) => t.name === tool.name);
+          if (idx === -1) registered.push(tool);
+          else registered[idx] = tool;
+        },
+        getActiveTools: () => activeTools,
+        setActiveTools: (names: string[]) => {
+          activeTools = names;
+        },
+        getAllTools: () =>
+          registered.map((tool) => ({
+            name: tool.name,
+            sourceInfo: { path: "/fixture/pi-exodus-mcp-extension.ts" },
+          })),
+      },
+    });
+
+    await handlers.get("session_start")!(
+      { systemPrompt: "" },
+      {
+        model: { api: "anthropic-messages" },
+        ui: { notify: () => {} },
+        sessionManager: {
+          getBranch: () => [
+            {
+              type: "message",
+              message: {
+                role: "assistant",
+                content: [{ type: "toolCall", name: "mcp__exodus__exodus_ui" }],
+              },
+            },
+          ],
+        },
+      },
+    );
+
+    assert.include(activeTools, "mcp__exodus__exodus_ui");
+    assert.notInclude(activeTools, "mcp__exodus__pull_request_list");
+  });
+
+  it("blocks native read/grep/ls/write outside workspace cwd while allowing workspace and explicit skill files", async () => {
+    const tempRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "exodus-pi-scope-"));
+    try {
+      const workspaceDir = NodePath.join(tempRoot, "workspace");
+      const otherRepoDir = NodePath.join(tempRoot, "other-repo");
+      const skillDir = NodePath.join(tempRoot, "skills", "my-skill");
+      NodeFS.mkdirSync(workspaceDir, { recursive: true });
+      NodeFS.mkdirSync(otherRepoDir, { recursive: true });
+      NodeFS.mkdirSync(skillDir, { recursive: true });
+      const insideFile = NodePath.join(workspaceDir, "README.md");
+      const outsideFile = NodePath.join(otherRepoDir, "secret.ts");
+      const skillFile = NodePath.join(skillDir, "SKILL.md");
+      NodeFS.writeFileSync(insideFile, "hello");
+      NodeFS.writeFileSync(outsideFile, "secret");
+      NodeFS.writeFileSync(skillFile, "# skill");
+
+      const handlers = new Map<string, (...args: any[]) => unknown>();
+      const source = NodeModule.stripTypeScriptTypes(
+        PI_EXODUS_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+          "export default async function",
+          "async function",
+        ),
+      );
+      await NodeVM.runInNewContext(`${source}\nexodusMcpExtension(pi)`, {
+        process: {
+          argv: ["node", "pi"],
+          cwd: () => workspaceDir,
+          platform: "linux",
+          env: {
+            EXODUS_MCP_URL: "http://fixture.invalid/mcp",
+            EXODUS_MCP_BEARER_TOKEN: "fixture-token",
+            EXODUS_PI_REQUIRE_GUARD: "1",
+            EXODUS_PI_ALLOWED_SKILLS: JSON.stringify([{ name: "my-skill", path: skillFile }]),
+          },
+          stderr: { write: () => {} },
+          exit: () => {
+            throw new Error("unexpected exit");
+          },
+        },
+        globalThis: {
+          __exodusTransportGuard: {
+            bridgeToken: () => "fixture-token",
+            enableBridge: () => {},
+            resource: async () => ({ status: 200, reason: "ok", epoch: "1" }),
+          },
+        },
+        AbortSignal,
+        NodeCrypto,
+        NodeFS,
+        NodeFSP: NodeFS.promises,
+        NodeOS,
+        NodePath,
+        createReadToolDefinition: () => ({ name: "read", execute: async () => ({ content: [] }) }),
+        createWriteToolDefinition: () => ({
+          name: "write",
+          execute: async () => ({ content: [] }),
+        }),
+        createEditToolDefinition: () => ({ name: "edit", execute: async () => ({ content: [] }) }),
+        createLsToolDefinition: () => ({ name: "ls", execute: async () => ({ content: [] }) }),
+        createGrepToolDefinition: () => ({ name: "grep", execute: async () => ({ content: [] }) }),
+        createFindToolDefinition: () => ({ name: "find", execute: async () => ({ content: [] }) }),
+        createBashToolDefinition: () => ({ name: "bash", execute: async () => ({ content: [] }) }),
+        Type: {
+          Unsafe: (schema: unknown) => schema,
+          Object: () => ({ type: "object", properties: {} }),
+        },
+        fetch: async (_url: string, init: { body: string }) => {
+          const req = JSON.parse(init.body) as { id?: number; method: string };
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: req.id,
+              result: req.method === "tools/list" ? { tools: [] } : {},
+            }),
+            { headers: { "content-type": "application/json" } },
+          );
+        },
+        pi: {
+          on: (name: string, fn: (...args: any[]) => unknown) => handlers.set(name, fn),
+          registerCommand: () => {},
+          registerMcpServer: () => {},
+          registerTool: () => {},
+          getActiveTools: () => ["read", "grep", "ls", "write"],
+          setActiveTools: () => {},
+          getAllTools: () => [],
+        },
+      });
+
+      const toolCall = handlers.get("tool_call")!;
+      const ctx = { cwd: workspaceDir, signal: new AbortController().signal };
+
+      assert.isUndefined(await toolCall({ toolName: "read", input: { path: insideFile } }, ctx));
+      assert.isUndefined(await toolCall({ toolName: "read", input: { path: skillFile } }, ctx));
+
+      const blockedRead = (await toolCall(
+        { toolName: "read", input: { path: outsideFile } },
+        ctx,
+      )) as { block?: boolean; reason?: string };
+      assert.isTrue(blockedRead?.block);
+      assert.include(blockedRead?.reason ?? "", "exodus_request_project_access");
+
+      const blockedGrep = (await toolCall(
+        { toolName: "grep", input: { path: otherRepoDir, pattern: "secret" } },
+        ctx,
+      )) as { block?: boolean; reason?: string };
+      assert.isTrue(blockedGrep?.block);
+      assert.include(blockedGrep?.reason ?? "", "exodus_request_project_access");
+
+      const blockedSkillWrite = (await toolCall(
+        { toolName: "write", input: { path: skillFile, content: "mutated" } },
+        ctx,
+      )) as { block?: boolean; reason?: string };
+      assert.isTrue(blockedSkillWrite?.block);
+    } finally {
+      NodeFS.rmSync(tempRoot, { recursive: true, force: true });
     }
   });
 });

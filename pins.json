@@ -12,8 +12,8 @@
     }
   },
   "pi": {
-    "version": "1.10.0",
-    "source": "earendil-works/pi@23b38e60d3506a7fefc2b31db65e680f4d7a8350",
+    "version": "1.11.0",
+    "source": "earendil-works/pi@968e93846beaa5c881d32ed95dd8b7be072e323f",
     "protectedHostTargets": ["linux-x64", "win32-x64", "darwin-x64", "darwin-arm64"],
     "artifacts": {
       "linux-x64": {
@@ -24,10 +24,10 @@
         "executableSubpath": "dist/bundle/cli.js",
         "sha256": "e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774",
         "executionGuardInputs": {
-          "cli-runtime.js": "9be6705f08effa8b7e8a9ef81a4c6e4ec8f0e1aca458f2c87ced2762a078980f",
-          "chunks/chunk-NNJPE6BD.js": "6e954cae913fb5ef90ad978795aefb2e77bb974fe21d16ebad6441c01bf9e3c4",
-          "chunks/chunk-A6IMDCBN.js": "2175d4ef778df5a818e2a7a6a167f53d594c4d704a1b38a0589bee58a5f5abe6",
-          "chunks/openai-codex-responses-QDGDHVR3.js": "aab0bd81ea718d3ee04b2d17ad8c7bd6f78b98432aa3ccfd966cbd23317637b8"
+          "cli-runtime.js": "b8aaabf05a04a1c3b2cc0d0d8233f37625761914163a90e033433514ab3b1dca",
+          "chunks/chunk-3GVEFQVD.js": "add3fb9f976f4ceeb0981584e1193072bfeef357365f25930b3189f4c76761a2",
+          "chunks/chunk-MQWENWES.js": "95e8cbd2e2e44e9544f671331e5e98f44a6b62520bdaf419366a0061808be1ab",
+          "chunks/openai-codex-responses-JK6J5WHU.js": "0aaadccb23b98edbe15b685098f568feb97259ff813bf64e0230e08f3b83aeb6"
         }
       }
     }

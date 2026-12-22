@@ -285,7 +285,7 @@ export default async function exodusMcpExtension(pi: ExtensionAPI) {
 ${MANAGED_BASH_EXTENSION_SOURCE}
   if (requiresGuard && !bridgeOnly) registerManagedFilesystemTools(pi, allows, async (path, tool, file) => {
     await guard!.resource({ action: "filesystem", tool, path, file });
-  });
+  }, allowedSkills);
   pi.on("cache_warming_decision", async (event, ctx) => {
     if (
       event.action === "warm" &&
@@ -479,7 +479,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
     }
     const checkNativePath = () => requiresGuard &&
       (READ_ONLY_TOOLS.has(event.toolName) || FILE_CHANGE_TOOLS.has(event.toolName))
-      ? protectedNativeToolCall(event.input, ctx.cwd || process.cwd(), event.toolName) : undefined;
+      ? protectedNativeToolCall(event.input, ctx.cwd || process.cwd(), event.toolName, allowedSkills) : undefined;
     const blocked = checkNativePath();
     if (blocked) return blocked;
     if (
@@ -502,8 +502,8 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
       try {
         const input = event.input as { path?: unknown; content?: unknown; edits?: unknown };
         const path = FILE_CHANGE_TOOLS.has(event.toolName) && typeof input.path === "string"
-          ? assertNotProtectedHostPath(resolveNativeInput(input.path, ctx.cwd || process.cwd()),
-              ctx.cwd || process.cwd(), event.toolName) : undefined;
+          ? assertAllowedNativePath(resolveNativeInput(input.path, ctx.cwd || process.cwd()),
+              ctx.cwd || process.cwd(), event.toolName, allowedSkills) : undefined;
         const intent = path && fileIntent(event.toolCallId, event.toolName, input);
         await guard!.resource({ action: "filesystem", tool: event.toolName,
           ...(intent ? { file: { ...intent, phase: "preview" } } : {}),
@@ -579,28 +579,47 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
           typeof rawLimit === "number" && Number.isInteger(rawLimit) && rawLimit > 0 ? rawLimit : 8;
         const terms = query.toLowerCase().split(/[^a-z0-9_]+/u).filter(Boolean);
         const active = new Set(pi.getActiveTools());
+        const scoreTool = (tool: McpTool) => {
+          const fullName = TOOL_PREFIX + tool.name;
+          const lowerShort = tool.name.toLowerCase();
+          const lowerFull = fullName.toLowerCase();
+          const lowerDesc = (tool.description ?? "").toLowerCase();
+          let total = 0;
+          for (const term of terms) {
+            if (term === lowerShort || term === lowerFull) total += 100;
+            else if (lowerShort.includes(term) || lowerFull.includes(term)) total += 10;
+            else if (lowerDesc.includes(term)) total += 2;
+          }
+          const props = tool.inputSchema && typeof tool.inputSchema.properties === "object" && tool.inputSchema.properties !== null
+            ? Object.keys(tool.inputSchema.properties as Record<string, unknown>)
+            : [];
+          return { fullName, description: tool.description ?? tool.name, props, total };
+        };
         const candidates = catalog
           .filter((tool) => {
             const fullName = TOOL_PREFIX + tool.name;
             return toolExposureFor(tool.name, discoveryEnabled) === "deferred" && allows(fullName) && !active.has(fullName);
           })
-          .map((tool) => {
-            const fullName = TOOL_PREFIX + tool.name;
-            const lowerShort = tool.name.toLowerCase();
-            const lowerFull = fullName.toLowerCase();
-            const lowerDesc = (tool.description ?? "").toLowerCase();
-            let total = 0;
-            for (const term of terms) {
-              if (term === lowerShort || term === lowerFull) total += 100;
-              else if (lowerShort.includes(term) || lowerFull.includes(term)) total += 10;
-              else if (lowerDesc.includes(term)) total += 2;
-            }
-            return { fullName, description: tool.description ?? tool.name, total };
-          })
+          .map(scoreTool)
           .filter((entry) => entry.total > 0)
           .sort((a, b) => b.total - a.total)
           .slice(0, limit);
         if (candidates.length === 0) {
+          const alreadyActive = catalog
+            .filter((tool) => {
+              const fullName = TOOL_PREFIX + tool.name;
+              return allows(fullName) && active.has(fullName);
+            })
+            .map(scoreTool)
+            .filter((entry) => entry.total > 0)
+            .sort((a, b) => b.total - a.total)
+            .slice(0, limit);
+          if (alreadyActive.length > 0) {
+            const lines = alreadyActive.map((m) =>
+              \`[already active] \${m.fullName}(\${m.props.join(", ")}): \${m.description}\`,
+            );
+            return { content: [{ type: "text", text: lines.join("\\n") }], details: { tools: [] } };
+          }
           return { content: [{ type: "text", text: "No matching tools found" }], details: { tools: [] } };
         }
         const nextActive = [...active];
@@ -690,7 +709,37 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
     await ensureStarted().catch(() => undefined);
   }
 
-  const reconcileDiscovery = (_ctx: Pick<ExtensionContext, "model">) => {
+  const collectSessionDiscoveredDeferred = (
+    ctx: { readonly sessionManager?: { readonly getBranch?: () => ReadonlyArray<unknown> } } | undefined,
+    hasToolSearch: boolean,
+  ): ReadonlyArray<string> => {
+    if (!hasToolSearch || typeof ctx?.sessionManager?.getBranch !== "function") return [];
+    const discovered = new Set<string>();
+    const consider = (name: unknown) => {
+      if (typeof name !== "string" || !name.startsWith(TOOL_PREFIX) || !allows(name)) return;
+      const shortName = name.slice(TOOL_PREFIX.length);
+      if (catalog.some((t) => t.name === shortName) && toolExposureFor(shortName, hasToolSearch) === "deferred") {
+        discovered.add(name);
+      }
+    };
+    try {
+      for (const raw of ctx.sessionManager.getBranch()) {
+        const msg = (raw as { readonly type?: unknown; readonly message?: { readonly toolName?: unknown; readonly content?: unknown } })?.message;
+        if ((raw as { readonly type?: unknown })?.type !== "message" || !msg) continue;
+        consider(msg.toolName);
+        if (Array.isArray(msg.content)) {
+          for (const b of msg.content) if ((b as { readonly type?: unknown })?.type === "toolCall") consider((b as { readonly name?: unknown }).name);
+        }
+      }
+    } catch { /* Ignore unavailable session branch reads. */ }
+    return [...discovered];
+  };
+
+  const reconcileDiscovery = (
+    ctx: Pick<ExtensionContext, "model"> & {
+      readonly sessionManager?: { readonly getBranch?: () => ReadonlyArray<unknown> };
+    },
+  ) => {
     if (!supportsExposure) return;
     ensureBridgeToolSearch();
     // A disabled or replaced search builtin cannot discover deferred tools; keep search-off
@@ -702,6 +751,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
     const directNames = catalog
       .filter((tool) => toolExposureFor(tool.name, hasToolSearch) === "direct")
       .map((tool) => TOOL_PREFIX + tool.name);
+    const resumedDeferred = collectSessionDiscoveredDeferred(ctx, hasToolSearch);
     // CLI --tools seeds initialActiveToolNames before any tool_search call, so scrub all
     // non-direct MCP tools on initial session reconciliation while preserving searched ones later.
     const settledCatalog = catalog.length > 0 || serverDirectTools !== undefined;
@@ -715,7 +765,11 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
       const exposure = toolExposureFor(toolName.slice(TOOL_PREFIX.length), hasToolSearch);
       return scrubInitialDeferred ? exposure !== "direct" : exposure === "hidden";
     };
-    const required = [...(hasToolSearch ? ["tool_search"] : []), ...directNames].filter((name) => !bridgeOnly || !shouldStripTool(name));
+    const required = [
+      ...(hasToolSearch ? ["tool_search"] : []),
+      ...directNames,
+      ...resumedDeferred,
+    ].filter((name) => !bridgeOnly || !shouldStripTool(name));
     const current = pi.getActiveTools();
     const filtered = current.filter((name) => !shouldStripTool(name));
     const next = [...filtered];

@@ -119,7 +119,65 @@ function assertNotProtectedHostPath(path: string, cwd: string, tool: string): st
   return canonical;
 }
 
-function protectedNativeToolCall(input: Record<string, unknown>, cwd: string, tool: string) {
+function allowedSkillReadRoots(
+  cwd: string,
+  allowedSkills: ReadonlyArray<{ readonly path?: unknown }> | undefined,
+): ReadonlyArray<string> {
+  if (!Array.isArray(allowedSkills) || allowedSkills.length === 0) return [];
+  const roots = new Set<string>();
+  for (const entry of allowedSkills) {
+    if (typeof entry?.path !== "string" || entry.path.trim().length === 0) continue;
+    try {
+      const resolved = resolveNativeInput(entry.path, cwd);
+      const canonical = canonicalToolPath(resolved);
+      if (isProtectedNativePath(resolved, cwd, "read", canonical)) continue;
+      const stat = NodeFS.statSync(canonical, { throwIfNoEntry: false });
+      const root = stat?.isDirectory() ? canonical : NodePath.dirname(canonical);
+      if (!isProtectedNativePath(root, cwd, "read", root)) roots.add(root);
+    } catch {
+      // Ignore invalid/missing skill paths.
+    }
+  }
+  return [...roots];
+}
+
+const WORKSPACE_OUTSIDE_DENIAL =
+  "Access outside the current workspace is denied. Call mcp__exodus__exodus_request_project_access to request user approval for another local folder.";
+
+function isOutsideWorkspaceNativePath(
+  path: string,
+  cwd: string,
+  tool: string,
+  allowedSkills?: ReadonlyArray<{ readonly path?: unknown }>,
+  canonical?: string,
+): boolean {
+  const resolved = canonical ?? canonicalToolPath(path);
+  const workspace = canonicalToolPath(cwd);
+  if (isWithin(workspace, resolved)) return false;
+  if (tool === "write" || tool === "edit") return true;
+  const skillRoots = allowedSkillReadRoots(cwd, allowedSkills);
+  return !skillRoots.some((root) => isWithin(root, resolved));
+}
+
+function assertAllowedNativePath(
+  path: string,
+  cwd: string,
+  tool: string,
+  allowedSkills?: ReadonlyArray<{ readonly path?: unknown }>,
+): string {
+  const canonical = assertNotProtectedHostPath(path, cwd, tool);
+  if (isOutsideWorkspaceNativePath(path, cwd, tool, allowedSkills, canonical)) {
+    throw new Error(WORKSPACE_OUTSIDE_DENIAL);
+  }
+  return canonical;
+}
+
+function protectedNativeToolCall(
+  input: Record<string, unknown>,
+  cwd: string,
+  tool: string,
+  allowedSkills?: ReadonlyArray<{ readonly path?: unknown }>,
+) {
   try {
     const paths = [input.path, input.file_path].filter(
       (value): value is string => typeof value === "string",
@@ -128,8 +186,15 @@ function protectedNativeToolCall(input: Record<string, unknown>, cwd: string, to
       (typeof input.path !== "string" && (tool === "grep" || tool === "find" || tool === "ls"))) {
       paths.push(".");
     }
-    if (paths.some((path) => isProtectedNativePath(resolveNativeInput(path, cwd), cwd, tool))) {
-      return { block: true, reason: "Protected host paths are unavailable to Pi tools." };
+    for (const raw of paths) {
+      const resolved = resolveNativeInput(raw, cwd);
+      const canonical = canonicalToolPath(resolved);
+      if (isProtectedNativePath(resolved, cwd, tool, canonical)) {
+        return { block: true, reason: "Protected host paths are unavailable to Pi tools." };
+      }
+      if (isOutsideWorkspaceNativePath(resolved, cwd, tool, allowedSkills, canonical)) {
+        return { block: true, reason: WORKSPACE_OUTSIDE_DENIAL };
+      }
     }
   } catch {
     return { block: true, reason: "Pi could not verify the filesystem path." };

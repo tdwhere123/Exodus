@@ -17,10 +17,15 @@ function fileIntent(toolCallId: string, tool: string, input: { content?: unknown
     inputSha256: NodeCrypto.createHash("sha256").update(JSON.stringify(value)).digest("hex") };
 }
 
-function managedFilesystemOperations(cwd: string, authorizeWrite: AuthorizeWrite) {
+function managedFilesystemOperations(
+  cwd: string,
+  authorizeWrite: AuthorizeWrite,
+  allowedSkills?: ReadonlyArray<{ readonly path?: unknown }>,
+) {
   const { O_RDONLY, O_WRONLY, O_CREAT, O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK } = NodeFS.constants;
   const linux = process.platform === "linux";
-  const checked = (path: string, tool: string) => assertNotProtectedHostPath(path, cwd, tool);
+  const checked = (path: string, tool: string) =>
+    assertAllowedNativePath(path, cwd, tool, allowedSkills);
   async function openVerifiedHandle(
     path: string,
     tool: string,
@@ -109,11 +114,15 @@ function managedFilesystemOperations(cwd: string, authorizeWrite: AuthorizeWrite
   return { checked, openVerifiedHandle, withVerifiedHandle, withReadableFile, mkdir, writeFile };
 }
 
-function registerManagedFilesystemTools(pi: ExtensionAPI, allows: (name: string) => boolean,
-  authorizeWrite: AuthorizeWrite) {
+function registerManagedFilesystemTools(
+  pi: ExtensionAPI,
+  allows: (name: string) => boolean,
+  authorizeWrite: AuthorizeWrite,
+  allowedSkills?: ReadonlyArray<{ readonly path?: unknown }>,
+) {
   const cwd = process.cwd();
   const { O_RDONLY, O_DIRECTORY } = NodeFS.constants;
-  const operations = managedFilesystemOperations(cwd, authorizeWrite);
+  const operations = managedFilesystemOperations(cwd, authorizeWrite, allowedSkills);
   const { checked, openVerifiedHandle, withVerifiedHandle, withReadableFile, mkdir, writeFile } = operations;
   if (allows("read")) pi.registerTool(createReadToolDefinition(cwd, {
     operations: {
