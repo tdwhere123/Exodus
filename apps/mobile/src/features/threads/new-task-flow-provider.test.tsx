@@ -106,6 +106,45 @@ vi.mock("../../state/workspace", () => ({
 vi.mock("../../state/shell", () => ({ useEnvironmentShellReadiness: () => ({}) }));
 vi.mock("../../lib/clock", () => ({ useNowMinuteMs: () => 0 }));
 
+vi.mock(
+  "../../../../../packages/client-runtime/src/access/session/session.ts",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../../../packages/client-runtime/src/access/session/session.ts")
+      >();
+    const { AsyncResult, Atom } = await import("effect/reactivity");
+    const verifiedSessionAtom = Atom.family((_id: string) =>
+      Atom.make(() => ({
+        authenticated: true,
+        localSubjectId: "test-subject",
+        auth: {
+          policy: "loopback-browser" as const,
+          bootstrapMethods: [],
+          sessionMethods: [],
+          sessionCookieName: "test",
+        },
+        permissions: [],
+      })),
+    );
+    const sessionStateAtom = Atom.family((_id: string) =>
+      Atom.make(AsyncResult.initial<unknown>()),
+    );
+    return {
+      ...actual,
+      createEnvironmentSessionAtoms: () => ({
+        verifiedSessionAtom,
+        sessionStateAtom,
+        initialConfigAtom: Atom.family((_id: string) => Atom.make(AsyncResult.initial())),
+        initialConfigValueAtom: Atom.family((_id: string) => Atom.make(null)),
+        preparedConnectionAtom: Atom.family((_id: string) => Atom.make(AsyncResult.initial())),
+        preparedConnectionValueAtom: Atom.family((_id: string) => Atom.make(null)),
+        transportSessionAtom: Atom.family((_id: string) => Atom.make(AsyncResult.initial())),
+      }),
+    };
+  },
+);
+
 import { NewTaskFlowProvider, useNewTaskFlow } from "./new-task-flow-provider";
 
 function project(environment: string, id: string): EnvironmentProject {
