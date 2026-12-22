@@ -201,4 +201,45 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PreviewBrowser",
       );
     }),
   );
+
+  it.effect(
+    "falls back to an existing local Playwright Chromium binary with zero network downloads",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-local-browser-test-" });
+        const baseDir = path.join(root, "state");
+        const pwRoot = path.join(root, "ms-playwright");
+        const binaryRel =
+          hostPlatform === "win32"
+            ? ["chromium-1208", "chrome-win64", "chrome.exe"]
+            : ["chromium-1208", "chrome-linux64", "chrome"];
+        const binaryPath = path.join(pwRoot, ...binaryRel);
+        yield* fs.makeDirectory(path.dirname(binaryPath), { recursive: true });
+        yield* fs.writeFileString(binaryPath, "#!/bin/sh\n");
+        if (hostPlatform !== "win32") yield* fs.chmod(binaryPath, 0o755);
+
+        const requests: Array<string> = [];
+        const browser = yield* PreviewBrowser.makePreviewBrowser({ baseDir }).pipe(
+          Effect.provideService(HostProcess.Platform, hostPlatform),
+          Effect.provideService(HostProcess.Architecture, "x64"),
+          Effect.provideService(HostProcess.HomeDirectory, root),
+          Effect.provideService(HostProcess.Environment, { PLAYWRIGHT_BROWSERS_PATH: pwRoot }),
+          Effect.provideService(
+            HttpClient.HttpClient,
+            HttpClient.make((request) =>
+              Effect.sync(() => {
+                requests.push(request.url);
+                return HttpClientResponse.fromWeb(request, new Response(null, { status: 500 }));
+              }),
+            ),
+          ),
+        );
+
+        expect(yield* browser.installed).toEqual(Option.some(binaryPath));
+        expect(yield* browser.executable).toBe(binaryPath);
+        expect(requests).toEqual([]);
+      }),
+  );
 });

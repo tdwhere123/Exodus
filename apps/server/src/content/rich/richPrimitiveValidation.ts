@@ -506,6 +506,18 @@ function parseSingleNode(raw: unknown, depth: number, ctx: ParseContext): RichUi
   ) {
     normalizedRawProps.cols = Number(normalizedRawProps.cols);
   }
+  if (
+    rawTag === "field" &&
+    normalizedRawProps.fieldType === "select" &&
+    Array.isArray(normalizedRawProps.options)
+  ) {
+    normalizedRawProps.options = normalizedRawProps.options.map((opt) =>
+      typeof opt === "string" ? { value: opt, label: opt } : opt,
+    );
+  }
+  if (rawTag === "excerpt" && normalizedRawProps.author === "user") {
+    normalizedRawProps.author = { kind: "user" };
+  }
 
   const decoded = propsDecoders[rawTag](normalizedRawProps);
   if (Result.isFailure(decoded))

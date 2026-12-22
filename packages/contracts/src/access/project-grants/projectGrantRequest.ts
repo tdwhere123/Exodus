@@ -5,6 +5,7 @@ import {
   ProjectId,
   TrimmedNonEmptyString,
 } from "../../protocol/identity/baseSchemas.ts";
+import { BotProjectGrant } from "../../protocol/identity/domain.ts";
 import {
   BotId,
   ConversationId,
@@ -16,6 +17,7 @@ import {
 export const ProjectGrantRequestTargetKind = Schema.Literals([
   "worker_dispatch",
   "main_project_switch",
+  "project_access",
 ]);
 export type ProjectGrantRequestTargetKind = typeof ProjectGrantRequestTargetKind.Type;
 
@@ -31,7 +33,9 @@ export const ProjectGrantRequest = Schema.Struct({
   requestId: ProjectGrantRequestId,
   targetKind: ProjectGrantRequestTargetKind,
   botId: BotId,
-  projectId: ProjectId,
+  projectId: Schema.NullOr(ProjectId),
+  requestedWorkspaceRoot: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  requestedAccess: Schema.optionalKey(Schema.NullOr(BotProjectGrant.fields.access)),
   conversationId: Schema.NullOr(ConversationId),
   workItemId: Schema.NullOr(WorkItemId),
   status: ProjectGrantRequestStatus,
@@ -44,8 +48,15 @@ export const ProjectGrantRequest = Schema.Struct({
   Schema.makeFilter(
     (request) =>
       (request.targetKind === "worker_dispatch") === (request.workItemId !== null) &&
-      (request.status === "pending") === (request.decidedAt === null),
-    { expected: "paired worker dispatch workItemId and pending decidedAt invariants" },
+      (request.status === "pending") === (request.decidedAt === null) &&
+      (request.projectId !== null ||
+        (request.targetKind === "project_access" &&
+          request.requestedWorkspaceRoot !== null &&
+          request.requestedWorkspaceRoot !== undefined)),
+    {
+      expected:
+        "paired worker dispatch workItemId, pending decidedAt, and projectId or project_access requestedWorkspaceRoot invariants",
+    },
   ),
 );
 export type ProjectGrantRequest = typeof ProjectGrantRequest.Type;

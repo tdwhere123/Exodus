@@ -81,7 +81,13 @@ const recentExchanges = Effect.fn("SegmentHandoff.recentExchanges")(function* (i
           ? sql`1 = 1`
           : sql`(b.binding_id <> ${covered.bindingId} OR r.ordinal > ${covered.through})`
       }
-      AND r.status = 'completed' AND m.streaming = 0 AND m.role IN ('user', 'assistant')
+      AND (
+        (r.status = 'completed' AND m.role IN ('user', 'assistant'))
+        -- Mid-turn project switches (e.g. approving inline folder access) must preserve the
+        -- already-committed user instruction from the active run without leaking partial replies.
+        OR (r.status IN ('starting', 'running', 'waiting') AND m.role = 'user')
+      )
+      AND m.streaming = 0
       AND json_type(m.payload_json, '$.text') = 'text'
       AND length(json_extract(m.payload_json, '$.text')) BETWEEN 1 AND 12000
     ORDER BY m.updated_at DESC, m.message_id DESC

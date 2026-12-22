@@ -590,3 +590,77 @@ it.effect(
       );
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "carries over a committed user message from an in-flight run during a mid-turn switch without leaking partial assistant output",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const authorization = yield* SourceAuthorization;
+      yield* seedMainBot();
+      yield* grantProject("grant-midturn");
+      const target = {
+        ...mainCaller,
+        generation: 2,
+        bindingId: BindingId.make("midturn-replacement"),
+        threadId: ThreadId.make("midturn-replacement-thread"),
+      } as const;
+      yield* insertBinding(target);
+      const caller = yield* authorization.readLiveCallerByThread(target.threadId);
+      assert(caller !== undefined);
+
+      const runningRunId = RunId.make("run-in-flight");
+      const failedRunId = RunId.make("run-failed");
+      const runningUserMsg = MessageId.make("msg-in-flight-user");
+      const runningAssistantMsg = MessageId.make("msg-in-flight-assistant");
+      const failedUserMsg = MessageId.make("msg-failed-user");
+      const runningUserText = "Compare pi roam architecture with Exodus in the workspace.";
+      const failedUserText = "This failed run prompt should not carry over.";
+      const now = "2026-11-20T01:00:00.000Z";
+
+      yield* sql`
+        INSERT INTO exodus_runs (
+          run_id, thread_id, ordinal, provider, status, requested_at, completed_at, payload_json
+        ) VALUES
+          (${runningRunId}, ${mainCaller.threadId}, 1, 'pi', 'running', ${now}, NULL, '{}'),
+          (${failedRunId}, ${mainCaller.threadId}, 2, 'pi', 'failed', ${now}, ${now}, '{}')
+      `;
+      yield* sql`
+        INSERT INTO exodus_messages (
+          message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
+        ) VALUES
+          (${runningUserMsg}, ${mainCaller.threadId}, ${runningRunId}, NULL, 'user', 0, ${now}, ${now}, ${JSON.stringify({ text: runningUserText })}),
+          (${runningAssistantMsg}, ${mainCaller.threadId}, ${runningRunId}, NULL, 'assistant', 0, ${now}, ${now}, ${JSON.stringify({ text: "Partial mid-turn reply" })}),
+          (${failedUserMsg}, ${mainCaller.threadId}, ${failedRunId}, NULL, 'user', 0, ${now}, ${now}, ${JSON.stringify({ text: failedUserText })})
+      `;
+      for (const [msgId, text] of [
+        [runningUserMsg, runningUserText],
+        [failedUserMsg, failedUserText],
+      ] as const) {
+        yield* sql`
+          INSERT INTO exodus_source_refs (
+            source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+            author_kind, author_bot_id, revision, digest, publication_status, created_at
+          ) VALUES (
+            ${SourceId.make(`main-message:${msgId}`)}, 'project', ${mainCaller.projectId},
+            'thread_message', ${mainCaller.threadId}, ${msgId},
+            'user', NULL, 1, ${mainMessageDigest(text)}, 'committed', ${now}
+          )
+        `;
+      }
+
+      const selection = yield* selectSegmentHandoffInTx({
+        caller,
+        source: mainCaller,
+        authorization,
+        includeRecent: true,
+        compactionId: null,
+      });
+
+      assert.deepEqual(
+        selection.plan.references.map((ref) => ref.sourceId),
+        [SourceId.make(`main-message:${runningUserMsg}`)],
+      );
+      assert.equal(selection.recentTurnCount, 1);
+    }).pipe(Effect.provide(layer)),
+);

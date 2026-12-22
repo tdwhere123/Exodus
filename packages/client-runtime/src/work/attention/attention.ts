@@ -264,7 +264,7 @@ function collectDomainAttentionItems(
                 botName: bot?.name ?? request.botId,
               }),
             ),
-      detail: request.projectId,
+      detail: request.requestedWorkspaceRoot ?? request.projectId,
       occurredAt: request.createdAt,
       target:
         request.targetKind === "worker_dispatch" && request.workItemId !== null

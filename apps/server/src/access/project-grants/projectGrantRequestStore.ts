@@ -8,6 +8,7 @@ import { ToolId } from "@exodus/contracts/execution";
 import {
   BindingId,
   BotId,
+  BotProjectGrant,
   ConversationId,
   EntityVersion,
   ProjectGrantRequestId,
@@ -71,9 +72,28 @@ export const PendingMainProjectSwitchPayload = Schema.Struct({
 });
 export type PendingMainProjectSwitchPayload = typeof PendingMainProjectSwitchPayload.Type;
 
+export const PendingProjectAccessPayload = Schema.Struct({
+  kind: Schema.Literal("project_access"),
+  botId: BotId,
+  conversationId: ConversationId,
+  projectId: Schema.NullOr(ProjectId),
+  requestedWorkspaceRoot: TrimmedNonEmptyString,
+  requestedAccess: BotProjectGrant.fields.access,
+  switchMainConversation: Schema.Boolean,
+  target: Schema.Struct({
+    realPath: Schema.NonEmptyString,
+    device: Schema.String,
+    inode: Schema.String,
+    birthtime: Schema.NullOr(Schema.Number),
+    grantRevision: Schema.NullOr(Revision),
+  }),
+});
+export type PendingProjectAccessPayload = typeof PendingProjectAccessPayload.Type;
+
 export const PendingProjectGrantPayload = Schema.Union([
   PendingWorkerDispatchPayload,
   PendingMainProjectSwitchPayload,
+  PendingProjectAccessPayload,
 ]);
 export type PendingProjectGrantPayload = typeof PendingProjectGrantPayload.Type;
 
@@ -97,7 +117,9 @@ interface ProjectGrantRequestRow {
   readonly requestId: string;
   readonly targetKind: string;
   readonly botId: string;
-  readonly projectId: string;
+  readonly projectId: string | null;
+  readonly requestedWorkspaceRoot: string | null;
+  readonly requestedAccess: string | null;
   readonly conversationId: string | null;
   readonly workItemId: string | null;
   readonly status: string;
@@ -117,6 +139,8 @@ const REQUEST_COLUMNS = `
   target_kind AS targetKind,
   bot_id AS botId,
   project_id AS projectId,
+  requested_workspace_root AS requestedWorkspaceRoot,
+  requested_access AS requestedAccess,
   conversation_id AS conversationId,
   work_item_id AS workItemId,
   status,
@@ -192,7 +216,8 @@ const findExistingPendingRequestInTx = Effect.fn("ProjectGrantRequestStore.findE
   function* (input: {
     readonly targetKind: ProjectGrantRequestTargetKind;
     readonly botId: BotId;
-    readonly projectId: ProjectId;
+    readonly projectId: ProjectId | null;
+    readonly requestedWorkspaceRoot?: string | null;
     readonly conversationId: ConversationId | null;
     readonly workItemId: WorkItemId | null;
   }) {
@@ -205,16 +230,27 @@ const findExistingPendingRequestInTx = Effect.fn("ProjectGrantRequestStore.findE
             WHERE status = 'pending' AND work_item_id = ${input.workItemId}
             LIMIT 1
           `
-        : yield* sql<ProjectGrantRequestWithPayloadRow>`
-            SELECT ${sql.unsafe(REQUEST_WITH_PAYLOAD_COLUMNS)}
-            FROM exodus_project_grant_requests
-            WHERE status = 'pending'
-              AND target_kind = 'main_project_switch'
-              AND bot_id = ${input.botId}
-              AND project_id = ${input.projectId}
-              AND conversation_id IS ${input.conversationId}
-            LIMIT 1
-          `;
+        : input.targetKind === "project_access"
+          ? yield* sql<ProjectGrantRequestWithPayloadRow>`
+              SELECT ${sql.unsafe(REQUEST_WITH_PAYLOAD_COLUMNS)}
+              FROM exodus_project_grant_requests
+              WHERE status = 'pending'
+                AND target_kind = 'project_access'
+                AND bot_id = ${input.botId}
+                AND conversation_id IS ${input.conversationId}
+                AND requested_workspace_root IS ${input.requestedWorkspaceRoot ?? null}
+              LIMIT 1
+            `
+          : yield* sql<ProjectGrantRequestWithPayloadRow>`
+              SELECT ${sql.unsafe(REQUEST_WITH_PAYLOAD_COLUMNS)}
+              FROM exodus_project_grant_requests
+              WHERE status = 'pending'
+                AND target_kind = 'main_project_switch'
+                AND bot_id = ${input.botId}
+                AND project_id IS ${input.projectId}
+                AND conversation_id IS ${input.conversationId}
+              LIMIT 1
+            `;
     return row === undefined ? undefined : yield* toProjectGrantRequestWithPayload(row);
   },
 );
@@ -224,7 +260,10 @@ export const createProjectGrantRequestInTx = Effect.fn("ProjectGrantRequestStore
     readonly requestId?: ProjectGrantRequestId;
     readonly targetKind: ProjectGrantRequestTargetKind;
     readonly botId: BotId;
-    readonly projectId: ProjectId;
+    readonly projectId: ProjectId | null;
+    readonly requestedWorkspaceRoot?: typeof TrimmedNonEmptyString.Type | null;
+    readonly requestedAccess?: "read" | "work" | null;
+    readonly reason?: string | null;
     readonly conversationId: ConversationId | null;
     readonly workItemId: WorkItemId | null;
     readonly pendingPayload: PendingProjectGrantPayload;
@@ -240,7 +279,9 @@ export const createProjectGrantRequestInTx = Effect.fn("ProjectGrantRequestStore
   > {
     if (
       (input.targetKind === "worker_dispatch") !== (input.workItemId !== null) ||
-      input.pendingPayload.kind !== input.targetKind
+      input.pendingPayload.kind !== input.targetKind ||
+      (input.projectId === null &&
+        (input.targetKind !== "project_access" || !input.requestedWorkspaceRoot))
     ) {
       return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
     }
@@ -249,6 +290,7 @@ export const createProjectGrantRequestInTx = Effect.fn("ProjectGrantRequestStore
     );
     const existing = yield* findExistingPendingRequestInTx(input);
     const now = yield* resolveNow(input.now);
+    const normalizedReason = normalizeReason(input.reason);
     const changes: DomainProjectionChange[] = [];
     if (existing !== undefined) {
       if (
@@ -259,7 +301,10 @@ export const createProjectGrantRequestInTx = Effect.fn("ProjectGrantRequestStore
       ) {
         return yield* Effect.fail({ _tag: "target_invalidated" } as const);
       }
-      if (existing.pendingPayloadJson === rawPayloadJson) {
+      if (
+        existing.pendingPayloadJson === rawPayloadJson &&
+        existing.request.reason === normalizedReason
+      ) {
         return { request: existing.request, rawPayloadJson, changes };
       }
       if (input.targetKind === "worker_dispatch") {
@@ -269,7 +314,10 @@ export const createProjectGrantRequestInTx = Effect.fn("ProjectGrantRequestStore
         requestId: existing.request.requestId,
         expectedVersion: existing.request.version,
         status: "cancelled",
-        reason: "Superseded by updated project switch request",
+        reason:
+          input.targetKind === "project_access"
+            ? "Superseded by updated folder access request"
+            : "Superseded by updated project switch request",
         now,
       });
       changes.push(...cancelled.changes);
@@ -279,12 +327,14 @@ export const createProjectGrantRequestInTx = Effect.fn("ProjectGrantRequestStore
     const requestId = input.requestId ?? ProjectGrantRequestId.make(uuidV4Unsafe());
     const [row] = yield* sql<ProjectGrantRequestRow>`
       INSERT INTO exodus_project_grant_requests (
-        request_id, target_kind, bot_id, project_id, conversation_id, work_item_id,
-        status, pending_payload_json, reason, decided_at, version, created_at, updated_at
+        request_id, target_kind, bot_id, project_id, requested_workspace_root, requested_access,
+        conversation_id, work_item_id, status, pending_payload_json, reason, decided_at,
+        version, created_at, updated_at
       ) VALUES (
         ${requestId}, ${input.targetKind}, ${input.botId}, ${input.projectId},
+        ${input.requestedWorkspaceRoot ?? null}, ${input.requestedAccess ?? null},
         ${input.conversationId}, ${input.workItemId}, 'pending', ${rawPayloadJson},
-        NULL, NULL, 1, ${now}, ${now}
+        ${normalizedReason}, NULL, 1, ${now}, ${now}
       )
       RETURNING ${sql.unsafe(REQUEST_COLUMNS)}
     `;
@@ -302,7 +352,8 @@ const decidePendingRequestInTx = Effect.fnUntraced(function* (input: {
   readonly requestId: ProjectGrantRequestId;
   readonly expectedVersion: EntityVersion;
   readonly status: "approved" | "rejected" | "cancelled";
-  readonly reason: string | null;
+  readonly reason: string | null | undefined;
+  readonly resolvedProjectId?: ProjectId;
   readonly now?: IsoDateTime;
 }): Effect.fn.Return<
   {
@@ -326,11 +377,18 @@ const decidePendingRequestInTx = Effect.fnUntraced(function* (input: {
   }
   const sql = yield* SqlClient.SqlClient;
   const now = yield* resolveNow(input.now);
-  const normalizedReason = normalizeReason(input.reason);
+  const nextReason = input.reason === undefined ? existing.reason : normalizeReason(input.reason);
+  const nextProjectId =
+    existing.projectId === null &&
+    input.status === "approved" &&
+    input.resolvedProjectId !== undefined
+      ? input.resolvedProjectId
+      : existing.projectId;
   const [row] = yield* sql<ProjectGrantRequestRow>`
     UPDATE exodus_project_grant_requests
     SET status = ${input.status},
-        reason = ${normalizedReason},
+        project_id = ${nextProjectId},
+        reason = ${nextReason},
         decided_at = ${now},
         version = version + 1,
         updated_at = ${now}
@@ -351,12 +409,19 @@ const decidePendingRequestInTx = Effect.fnUntraced(function* (input: {
 
 export const markProjectGrantRequestApprovedInTx = Effect.fn(
   "ProjectGrantRequestStore.markApproved",
-)(function* (requestId: ProjectGrantRequestId, expectedVersion: EntityVersion, now?: IsoDateTime) {
+)(function* (
+  requestId: ProjectGrantRequestId,
+  expectedVersion: EntityVersion,
+  options?: IsoDateTime | { readonly resolvedProjectId?: ProjectId; readonly now?: IsoDateTime },
+) {
+  const now = typeof options === "string" ? options : options?.now;
+  const resolvedProjectId = typeof options === "string" ? undefined : options?.resolvedProjectId;
   return yield* decidePendingRequestInTx({
     requestId,
     expectedVersion,
     status: "approved",
-    reason: null,
+    reason: undefined,
+    ...(resolvedProjectId === undefined ? {} : { resolvedProjectId }),
     ...(now === undefined ? {} : { now }),
   });
 });

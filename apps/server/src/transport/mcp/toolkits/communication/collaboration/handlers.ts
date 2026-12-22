@@ -25,6 +25,7 @@ import * as Effect from "effect/Effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -33,6 +34,7 @@ import { ExecutionPolicy } from "../../../../../execution/binding/executionStart
 import { ProviderInstanceRegistry } from "../../../../../execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../../../execution/provider/registry/ProviderRegistry.ts";
 import { ManagedProjectFolders } from "../../../../../workspace/project/store/ManagedProjectFolders.ts";
+import { ProjectService } from "../../../../../workspace/project/store/ProjectService.ts";
 import { ProjectStoreV2 } from "../../../../../workspace/project/store/ProjectStore.ts";
 import { SecretRequests } from "../../../../../access/secrets/SecretRequests.ts";
 import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
@@ -64,7 +66,8 @@ import {
   requirePersonaCaller,
   type ToolExecutionCredential,
 } from "../../../../../source/reader/personaAccess.ts";
-import { ExodusToolkit, StartWorkerToolName } from "./tools.ts";
+import { ExodusToolkit, RequestProjectAccessToolName, StartWorkerToolName } from "./tools.ts";
+import { requestBotProjectAccess } from "../../../../../conversation/segment/projectAccessRequest.ts";
 import { BotHistoryService } from "../../../../../conversation/history/BotHistoryService.ts";
 import type {
   BotHistoryError,
@@ -267,6 +270,33 @@ const withRoomWriteCapabilities = Effect.fn("RoomMcp.withWriteCapabilities")(fun
   );
 });
 
+const withProjectAccessCapabilities = Effect.fn("ProjectAccessMcp.withCapabilities")(function* <
+  A,
+  E,
+  R,
+>(call: Effect.Effect<A, E, R>) {
+  const [admission, projects, fs, path] = yield* Effect.all([
+    Effect.serviceOption(CommandAdmission),
+    Effect.serviceOption(ProjectService),
+    Effect.serviceOption(FileSystem.FileSystem),
+    Effect.serviceOption(Path.Path),
+  ]);
+  if (
+    Option.isNone(admission) ||
+    Option.isNone(projects) ||
+    Option.isNone(fs) ||
+    Option.isNone(path)
+  ) {
+    return yield* failWrite("Folder access requests are unavailable on this host.");
+  }
+  return yield* call.pipe(
+    Effect.provideService(CommandAdmission, admission.value),
+    Effect.provideService(ProjectService, projects.value),
+    Effect.provideService(FileSystem.FileSystem, fs.value),
+    Effect.provideService(Path.Path, path.value),
+  );
+});
+
 export const layer = McpToolAccess.toLayer(ExodusToolkit, {
   [RoomInviteRosterToolName]: McpToolAccess.readsAsCaller(({ limit }) =>
     Effect.gen(function* () {
@@ -389,6 +419,49 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
             isMcpFailure(error) ? error : failWrite("Could not organize documents."),
           ),
         );
+    }),
+  ),
+  [RequestProjectAccessToolName]: McpToolAccess.actsAsCaller(({ path, access, reason }) =>
+    Effect.gen(function* () {
+      const unauthorized = new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message: "Folder access requests require a live authorized Bot Run.",
+      });
+      const credential = yield* requireExecutionCredential(
+        RequestProjectAccessToolName,
+        unauthorized,
+      );
+      const auth = yield* SourceAuthorization;
+      const caller = yield* readToolExecutionCaller(
+        auth,
+        credential,
+        RequestProjectAccessToolName,
+      ).pipe(Effect.mapError(() => unauthorized));
+      if (caller === undefined || (caller.kind !== "bot_main" && caller.kind !== "room_member")) {
+        return yield* unauthorized;
+      }
+      return yield* withProjectAccessCapabilities(
+        requestBotProjectAccess({
+          caller,
+          path,
+          access: access ?? "read",
+          reason,
+        }),
+      ).pipe(
+        Effect.mapError((error) =>
+          isMcpFailure(error)
+            ? error
+            : new OrchestratorMcpFailure({
+                code:
+                  error.code === "permission_denied"
+                    ? "capability_denied"
+                    : error.code === "invalid_request"
+                      ? "invalid_request"
+                      : "orchestration_error",
+                message: error.message,
+              }),
+        ),
+      );
     }),
   ),
   [StartWorkerToolName]: McpToolAccess.actsAsCaller(({ requestId, externalMcp, ...input }) =>

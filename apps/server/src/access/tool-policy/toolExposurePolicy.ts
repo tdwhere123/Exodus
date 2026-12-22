@@ -10,6 +10,7 @@ export const RoomInviteMemberToolName = "exodus_room_invite_member";
 export const RoomInviteRosterToolName = "exodus_room_invite_recipients";
 export const RoomReplyToInviterToolName = "exodus_room_reply_to_inviter";
 export const StartWorkerToolName = "exodus_start_worker";
+export const RequestProjectAccessToolName = "exodus_request_project_access";
 export const ExtensionAssistantToolName = "exodus_extensions";
 export const MatterToolName = "exodus_matters";
 export const ManagedSkillFileToolName = "exodus_skill_file";
@@ -249,6 +250,65 @@ export function parseMcpToolExposureMode(
   }
 }
 
+function resolveNamedToolExposureTier(
+  entry: ExodusToolCatalogEntry,
+  session: ToolExposureSessionContext,
+  toolName: string,
+): ToolExposureTier | undefined {
+  if (
+    toolName === RemoteWorkerAcceptToolName ||
+    toolName === RemoteWorkerStatusToolName ||
+    toolName === RemoteWorkerStopToolName ||
+    toolName === RemoteWorkspaceInspectToolName
+  ) {
+    return session.kind === "outside_client" ? "direct" : "forbidden";
+  }
+  if (toolName === HostsListToolName || toolName === RemoteWorkspaceReadToolName) {
+    return PERSONA_BEARING_KINDS.has(session.kind) ? "direct" : "forbidden";
+  }
+  if (toolName === RequestProjectAccessToolName) {
+    return session.kind === "bot_main" || session.kind === "room_member" ? "direct" : "forbidden";
+  }
+  if (
+    toolName === RoomInviteMemberToolName ||
+    toolName === RoomInviteRosterToolName ||
+    toolName === RoomReplyToInviterToolName
+  ) {
+    return session.kind === "room_member" && session.allowedToolIds !== undefined
+      ? "direct"
+      : "forbidden";
+  }
+  if (toolName === ExtensionAssistantToolName || toolName === MatterToolName) {
+    return session.kind === "bot_main" && session.allowedToolIds !== undefined
+      ? "deferred"
+      : "forbidden";
+  }
+  if (
+    toolName === ExternalMcpToolsName ||
+    toolName === ExternalMcpCallName ||
+    toolName === ManagedSkillFileToolName
+  ) {
+    return isExodusExecutionKind(session.kind) &&
+      session.allowedToolIds !== undefined &&
+      (session.kind !== "ephemeral_worker" || entry.allowEphemeralWorker)
+      ? "deferred"
+      : "forbidden";
+  }
+  if (toolName === OrganizeDocumentsToolName) {
+    return PERSONA_BEARING_KINDS.has(session.kind) && session.allowedToolIds !== undefined
+      ? "deferred"
+      : "forbidden";
+  }
+  if (toolName === FileDraftToolName) {
+    return PERSONA_BEARING_KINDS.has(session.kind) &&
+      session.projectId !== null &&
+      session.hasActiveProjectGrant
+      ? "deferred"
+      : "forbidden";
+  }
+  return undefined;
+}
+
 export function resolveToolExposureTier(
   catalog: ExodusToolCatalog,
   session: ToolExposureSessionContext,
@@ -276,27 +336,8 @@ export function resolveToolExposureTier(
   ) {
     return "forbidden";
   }
-  if (
-    toolName === RemoteWorkerAcceptToolName ||
-    toolName === RemoteWorkerStatusToolName ||
-    toolName === RemoteWorkerStopToolName ||
-    toolName === RemoteWorkspaceInspectToolName
-  ) {
-    return session.kind === "outside_client" ? "direct" : "forbidden";
-  }
-  if (toolName === HostsListToolName || toolName === RemoteWorkspaceReadToolName) {
-    return PERSONA_BEARING_KINDS.has(session.kind) ? "direct" : "forbidden";
-  }
-
-  if (
-    toolName === RoomInviteMemberToolName ||
-    toolName === RoomInviteRosterToolName ||
-    toolName === RoomReplyToInviterToolName
-  ) {
-    return session.kind === "room_member" && session.allowedToolIds !== undefined
-      ? "direct"
-      : "forbidden";
-  }
+  const namedTier = resolveNamedToolExposureTier(entry, session, toolName);
+  if (namedTier !== undefined) return namedTier;
   if (entry.category === "persona_self_write") {
     return PERSONA_BEARING_KINDS.has(session.kind) ? "direct" : "forbidden";
   }
@@ -305,33 +346,6 @@ export function resolveToolExposureTier(
   }
   if (entry.category === "bot_management") {
     return session.kind === "bot_main" && session.isMainBot ? "direct" : "forbidden";
-  }
-  if (toolName === ExtensionAssistantToolName || toolName === MatterToolName) {
-    return session.kind === "bot_main" && session.allowedToolIds !== undefined
-      ? "deferred"
-      : "forbidden";
-  }
-  if (
-    toolName === ExternalMcpToolsName ||
-    toolName === ExternalMcpCallName ||
-    toolName === ManagedSkillFileToolName
-  ) {
-    return isExodusExecutionKind(session.kind) &&
-      session.allowedToolIds !== undefined &&
-      (session.kind !== "ephemeral_worker" || entry.allowEphemeralWorker)
-      ? "deferred"
-      : "forbidden";
-  }
-  if (toolName === OrganizeDocumentsToolName)
-    return PERSONA_BEARING_KINDS.has(session.kind) && session.allowedToolIds !== undefined
-      ? "deferred"
-      : "forbidden";
-  if (toolName === FileDraftToolName) {
-    return PERSONA_BEARING_KINDS.has(session.kind) &&
-      session.projectId !== null &&
-      session.hasActiveProjectGrant
-      ? "deferred"
-      : "forbidden";
   }
   if (entry.category === "worker_dispatch") {
     if (!PERSONA_BEARING_KINDS.has(session.kind)) return "forbidden";

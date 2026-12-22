@@ -1,0 +1,329 @@
+import { expect, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  ApproveProjectGrantRequestCommand,
+  RejectProjectGrantRequestCommand,
+} from "@exodus/contracts/access";
+import { BindingId, ProjectId, RequestId, ThreadId } from "@exodus/contracts/protocol/identity";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { makeProjectGrantRequestDispatch } from "../../../src/composition/runtime/projectGrantRequestCommands.ts";
+import { requestBotProjectAccess } from "../../../src/conversation/segment/projectAccessRequest.ts";
+import { resolveFrozenToolIds } from "../../../src/execution/context/frozenToolAdmission.ts";
+import {
+  RequestProjectAccessToolName,
+  buildToolCatalog,
+  resolveToolExposureTier,
+} from "../../../src/access/tool-policy/toolExposurePolicy.ts";
+import { ExodusToolkit } from "../../../src/transport/mcp/toolkits/communication/collaboration/tools.ts";
+import * as RuntimeLayer from "../../../src/composition/runtime/runtimeLayer.ts";
+import * as ProjectFaviconResolver from "../../../src/workspace/project/store/ProjectFaviconResolver.ts";
+import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
+import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
+import * as RepositoryIdentityResolver from "../../../src/workspace/project/store/RepositoryIdentityResolver.ts";
+import * as WorkspacePaths from "../../../src/workspace/files/fs/WorkspacePaths.ts";
+import * as ProjectEnrichmentService from "../../../src/workspace/project/store/ProjectEnrichmentService.ts";
+import * as GitVcsDriver from "../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
+import * as VcsProcess from "../../../src/workspace/source-control/git/driver/VcsProcess.ts";
+import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
+import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
+import {
+  botId,
+  insertBot,
+  insertConversation,
+  layer as authLayer,
+  mainCaller,
+} from "../../access/session/Authorization.testkit.ts";
+
+const makeTestLayer = (baseDir: string) => {
+  const enrichmentLayer = ProjectEnrichmentService.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+          resolve: () => Effect.succeed(null),
+        }),
+        Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
+          invalidate: () => Effect.void,
+          resolvePath: () => Effect.succeed(null),
+        }),
+      ),
+    ),
+  );
+  return Layer.mergeAll(RuntimeLayer.layerProjectService, ProjectStore.layer).pipe(
+    Layer.provideMerge(enrichmentLayer),
+    Layer.provideMerge(WorkspacePaths.layer),
+    Layer.provideMerge(GitVcsDriver.layer.pipe(Layer.provide(VcsProcess.layer))),
+    Layer.provideMerge(ServerSettings.layerTest()),
+    Layer.provideMerge(ServerConfig.layerTest(baseDir, baseDir)),
+    Layer.provideMerge(authLayer),
+    Layer.provideMerge(NodeCrypto.layer),
+    Layer.provideMerge(NodeServices.layer),
+  );
+};
+
+it.effect(
+  "registers an unregistered folder, grants access, and switches Main only after human approval",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const baseDir = `${root}/state`;
+      const targetDir = `${root}/Do-SOUL-Alaya`;
+      yield* fs.makeDirectory(baseDir, { recursive: true });
+      yield* fs.makeDirectory(targetDir, { recursive: true });
+
+      yield* Effect.gen(function* () {
+        yield* insertBot(botId);
+        yield* insertConversation(mainCaller.conversationId, "main", botId, null);
+        const sql = yield* SqlClient.SqlClient;
+        const projects = yield* ProjectService.ProjectService;
+        const decide = yield* makeProjectGrantRequestDispatch();
+
+        const requested = yield* requestBotProjectAccess({
+          caller: mainCaller,
+          path: targetDir,
+          access: "read",
+          reason: "Inspect brainstorm notes",
+        });
+        expect(requested.status).toBe("pending_approval");
+        expect(requested.projectId).toBeNull();
+        expect(requested.alreadyRegistered).toBe(false);
+        expect(requested.workspaceRoot).toBe(yield* fs.realPath(targetDir));
+        expect((yield* projects.snapshot).projects).toHaveLength(0);
+
+        const [pendingRow] = yield* sql<{
+          readonly request_id: string;
+          readonly version: number;
+          readonly target_kind: string;
+          readonly project_id: string | null;
+          readonly requested_workspace_root: string | null;
+          readonly requested_access: string | null;
+          readonly reason: string | null;
+        }>`
+          SELECT request_id, version, target_kind, project_id,
+                 requested_workspace_root, requested_access, reason
+          FROM exodus_project_grant_requests
+          WHERE request_id = ${requested.requestId}
+        `;
+        expect(pendingRow).toMatchObject({
+          target_kind: "project_access",
+          project_id: null,
+          requested_workspace_root: requested.workspaceRoot,
+          requested_access: "read",
+          reason: "Inspect brainstorm notes",
+        });
+
+        const approved = yield* decide({
+          requestId: RequestId.make("approve-folder-access"),
+          command: ApproveProjectGrantRequestCommand,
+          payload: {
+            requestId: requested.requestId!,
+            expectedVersion: pendingRow!.version as never,
+            access: "work",
+          },
+        });
+        expect(approved.outcome.kind).toBe("success");
+        if (approved.outcome.kind !== "success" || !("grant" in approved.outcome.value)) return;
+
+        const resolvedProjectId = approved.outcome.value.grant.projectId;
+        expect(approved.outcome.value.request.status).toBe("approved");
+        expect(approved.outcome.value.request.projectId).toBe(resolvedProjectId);
+        expect(approved.outcome.value.grant.access).toBe("work");
+        expect(approved.outcome.value.resumedSegmentBindingId).not.toBeNull();
+
+        const activeProjects = (yield* projects.snapshot).projects;
+        expect(activeProjects).toHaveLength(1);
+        expect(activeProjects[0]?.id).toBe(resolvedProjectId);
+        expect(activeProjects[0]?.workspaceRoot).toBe(requested.workspaceRoot);
+
+        const currentBindings = yield* sql<{
+          readonly project_id: string | null;
+          readonly cwd: string;
+        }>`
+          SELECT b.project_id, b.cwd
+          FROM exodus_current_bindings c
+          JOIN exodus_execution_bindings b ON b.binding_id = c.binding_id
+          WHERE c.conversation_id = ${mainCaller.conversationId}
+        `;
+        expect(currentBindings).toEqual([
+          { project_id: resolvedProjectId, cwd: requested.workspaceRoot },
+        ]);
+
+        const alreadyAccessible = yield* requestBotProjectAccess({
+          caller: mainCaller,
+          path: targetDir,
+          access: "read",
+          reason: "Re-read notes",
+        });
+        expect(alreadyAccessible.status).toBe("already_accessible");
+        expect(alreadyAccessible.projectId).toBe(resolvedProjectId);
+      }).pipe(Effect.provide(makeTestLayer(baseDir)));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "rejects denied requests without registering folders and blocks protected/swapped paths",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* HostProcess.HomeDirectory;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const baseDir = `${root}/state`;
+      const deniedDir = `${root}/denied-folder`;
+      const swappedDir = `${root}/swapped-folder`;
+      const replacementDir = `${root}/moved-away`;
+      yield* fs.makeDirectory(baseDir, { recursive: true });
+      yield* fs.makeDirectory(deniedDir, { recursive: true });
+      yield* fs.makeDirectory(swappedDir, { recursive: true });
+
+      yield* Effect.gen(function* () {
+        yield* insertBot(botId);
+        yield* insertConversation(mainCaller.conversationId, "main", botId, null);
+        const projects = yield* ProjectService.ProjectService;
+        const decide = yield* makeProjectGrantRequestDispatch();
+
+        // Protected host/runtime state roots are rejected before creating any request.
+        const blockedBase = yield* Effect.flip(
+          requestBotProjectAccess({
+            caller: mainCaller,
+            path: baseDir,
+            access: "read",
+            reason: "Try reading Exodus runtime state",
+          }),
+        );
+        expect(blockedBase.code).toBe("permission_denied");
+
+        const blockedT3 = yield* Effect.flip(
+          requestBotProjectAccess({
+            caller: mainCaller,
+            path: path.resolve(home, ".t3"),
+            access: "read",
+            reason: "Try reading legacy T3 home",
+          }),
+        );
+        expect(blockedT3.code).toBe("permission_denied");
+
+        // Ephemeral Workers cannot nominate local folders.
+        const workerDenied = yield* Effect.flip(
+          requestBotProjectAccess({
+            caller: {
+              kind: "ephemeral_worker",
+              botId,
+              conversationId: mainCaller.conversationId,
+              bindingId: BindingId.make("worker-binding"),
+              generation: 1 as never,
+              projectId: ProjectId.make("proj-none"),
+              threadId: ThreadId.make("worker-thread"),
+            },
+            path: deniedDir,
+            access: "read",
+            reason: "Worker trying to request folder",
+          }),
+        );
+        expect(workerDenied.code).toBe("permission_denied");
+
+        // Human rejection registers zero projects and creates zero grants.
+        const toDeny = yield* requestBotProjectAccess({
+          caller: mainCaller,
+          path: deniedDir,
+          access: "work",
+          reason: "Need edit access",
+        });
+        const rejected = yield* decide({
+          requestId: RequestId.make("deny-folder-access"),
+          command: RejectProjectGrantRequestCommand,
+          payload: {
+            requestId: toDeny.requestId!,
+            expectedVersion: 1 as never,
+          },
+        });
+        expect(rejected.outcome.kind).toBe("success");
+        expect((yield* projects.snapshot).projects).toHaveLength(0);
+
+        // TOCTOU directory swap invalidates approval without registering or granting.
+        const toSwap = yield* requestBotProjectAccess({
+          caller: mainCaller,
+          path: swappedDir,
+          access: "read",
+          reason: "Check folder before swap",
+        });
+        yield* fs.rename(swappedDir, replacementDir);
+        yield* fs.makeDirectory(swappedDir);
+        const invalidated = yield* decide({
+          requestId: RequestId.make("approve-swapped-folder"),
+          command: ApproveProjectGrantRequestCommand,
+          payload: {
+            requestId: toSwap.requestId!,
+            expectedVersion: 1 as never,
+            access: "read",
+          },
+        });
+        expect(invalidated.outcome).toEqual({
+          kind: "error",
+          error: { _tag: "target_invalidated" },
+        });
+        expect((yield* projects.snapshot).projects).toHaveLength(0);
+      }).pipe(Effect.provide(makeTestLayer(baseDir)));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("exposes exodus_request_project_access directly to projectless Main/Room Bots only", () =>
+  Effect.gen(function* () {
+    const catalog = buildToolCatalog(
+      Object.values(ExodusToolkit.tools).map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        annotations: tool.annotations,
+      })),
+    );
+    const mainTools = yield* resolveFrozenToolIds({
+      kind: "bot_main",
+      grantedProjectId: null,
+      botId,
+    });
+    const workerTools = yield* resolveFrozenToolIds({
+      kind: "ephemeral_worker",
+      grantedProjectId: null,
+      botId,
+    });
+    expect(mainTools).toContain(`mcp__exodus__${RequestProjectAccessToolName}`);
+    expect(workerTools).not.toContain(`mcp__exodus__${RequestProjectAccessToolName}`);
+
+    expect(
+      resolveToolExposureTier(
+        catalog,
+        {
+          kind: "bot_main",
+          projectId: null,
+          isMainBot: false,
+          hasActiveProjectGrant: false,
+          deferredToolSearchEnabled: true,
+          allowedToolIds: new Set(mainTools),
+        },
+        RequestProjectAccessToolName,
+      ),
+    ).toBe("direct");
+
+    expect(
+      resolveToolExposureTier(
+        catalog,
+        {
+          kind: "ephemeral_worker",
+          projectId: null,
+          isMainBot: false,
+          hasActiveProjectGrant: false,
+          deferredToolSearchEnabled: true,
+          allowedToolIds: undefined,
+        },
+        RequestProjectAccessToolName,
+      ),
+    ).toBe("forbidden");
+  }),
+);

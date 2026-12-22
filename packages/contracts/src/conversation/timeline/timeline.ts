@@ -273,6 +273,7 @@ export const TimelineHandoffDetails = Schema.Struct({
       bindingId: BindingId,
       turnItemId: TurnItemId,
       author: Schema.Literals(["user", "assistant"]),
+      preview: Schema.optionalKey(Schema.String),
     }),
   ),
   hasOmissions: Schema.Boolean,

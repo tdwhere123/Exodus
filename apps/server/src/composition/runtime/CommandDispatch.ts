@@ -33,14 +33,16 @@ import {
 } from "@exodus/contracts/protocol/command";
 import { CommandDispatcher } from "../../protocol/command/CommandDispatcher.ts";
 import {
+  ApproveProjectGrantRequestCommand,
   AuthSettingsWriteScope,
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
   GrantBotProjectCommand,
   RevokeBotProjectCommand,
+  type ApproveProjectGrantRequestResult,
 } from "@exodus/contracts/access";
 import { ObservationHumanCommands } from "@exodus/contracts/observation";
-import { ReceiptId, type RequestId } from "@exodus/contracts/protocol/identity";
+import { ReceiptId, RequestId } from "@exodus/contracts/protocol/identity";
 import {
   RichViewActionCommand,
   RichViewActionCommandPayload,
@@ -508,6 +510,39 @@ const dispatchRichViewAction = Effect.fn("ExodusCommandDispatch.richViewAction")
   };
 });
 
+const triggerApprovedProjectAccessContinuation = Effect.fn(
+  "ExodusCommandDispatch.continueApprovedProjectAccess",
+)(function* (adapter: ExodusRuntimeAdapter["Service"], approved: ApproveProjectGrantRequestResult) {
+  const requestedPath = approved.request.requestedWorkspaceRoot?.trim() ?? "";
+  const folder = requestedPath
+    ? requestedPath
+        .replace(/[/\\]+$/, "")
+        .split(/[/\\]/)
+        .pop() || requestedPath
+    : "the requested folder";
+  const level = approved.grant.access === "work" ? "read & write" : "read-only";
+  const reason = approved.request.reason?.trim() ?? "";
+  const reasonNote = reason.length > 0 ? ` (${reason.slice(0, 240)})` : "";
+  yield* adapter
+    .dispatchMainCommand({
+      requestId: RequestId.make(`project-access-continue:${approved.request.requestId}`),
+      expectedVersion: null,
+      command: MainSendCommand,
+      payload: {
+        botId: approved.request.botId,
+        text: `Approved ${level} access to ${folder}${reasonNote}. Please continue.`,
+      },
+    })
+    .pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Approved project access continuation could not start automatically", {
+          requestId: approved.request.requestId,
+          cause,
+        }),
+      ),
+    );
+});
+
 export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(function* (
   principal?: VerifiedHumanPrincipal,
 ) {
@@ -560,9 +595,21 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
       return yield* Effect.fail({ _tag: "permission_denied" } as const);
     }
     if (isProjectGrantRequestCommand(envelope.command)) {
-      return yield* dispatchProjectGrantRequest(
+      const receipt = yield* dispatchProjectGrantRequest(
         envelope as CommandEnvelope<ProjectGrantRequestCommandTag>,
       );
+      if (
+        adapter !== undefined &&
+        receipt.command === ApproveProjectGrantRequestCommand &&
+        receipt.outcome.kind === "success" &&
+        "grant" in receipt.outcome.value &&
+        receipt.outcome.value.request.targetKind === "project_access" &&
+        receipt.outcome.value.resumedSegmentBindingId !== null &&
+        receipt.outcome.value.request.conversationId !== null
+      ) {
+        yield* triggerApprovedProjectAccessContinuation(adapter, receipt.outcome.value);
+      }
+      return receipt;
     }
     if (isLifecycleCommand(envelope.command)) {
       return yield* lifecycle === undefined

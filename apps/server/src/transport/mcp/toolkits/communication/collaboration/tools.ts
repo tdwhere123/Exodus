@@ -60,6 +60,8 @@ import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { RequestProjectAccessResult } from "../../../../../conversation/segment/projectAccessRequest.ts";
+
 import { RoomPublicReplyText } from "../../../../../conversation/room/admission/roomDiscussionReply.ts";
 import {
   RoomInvitationResult,
@@ -79,13 +81,14 @@ import {
   OrganizeDocumentsToolName,
   MatterToolName,
   ExodusToolExposureHintsTag,
+  RequestProjectAccessToolName,
   RoomInviteMemberToolName,
   RoomInviteRosterToolName,
   RoomReplyToInviterToolName,
   StartWorkerToolName,
 } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
 
-export { StartWorkerToolName };
+export { RequestProjectAccessToolName, StartWorkerToolName };
 
 const enabledForExecution = (toolName: string, { allowWorker }: { allowWorker: boolean }) =>
   McpToolAccess.onlyFromCallingThreadWhen(() => {
@@ -303,10 +306,10 @@ const StartWorkerTool = Tool.make(StartWorkerToolName, {
   );
 
 const EXODUS_UI_GRAMMAR = [
-  "Grammar: nodes=[[tag,props?,...children],...], state={key:val}.",
+  "Grammar: nodes=[[tag,props?,...children],...], state={key:val}. Optional props.id names a node for diagnostics.",
   `Layout: stack({dir?:"v"|"h",gap?:"xs"|"sm"|"md",align?,wrap?}), grid({cols?:1|2|3|4|"auto",gap?}), card({title?,subtitle?,tone?}), tabs({bind?,defaultTab?,items:[{id,label}]}), divider({label?}).`,
-  'Display: text({text?,bind?,label?,variant?:"body"|"muted"|"caption"|"title"|"code",mono?,copyable?}), badge({label,tone?}), metric({label,value,unit?,delta?,trend?:"up"|"down"|"neutral",baseline?,ratio?}), table({columns:[{key,label,align?,sortable?,valueType?}],rows:[{rowId,cells}],sortKey?,sortDirKey?,filterKey?,filterable?}), chart({chartType:"line"|"area"|"bar"|"horizontal_bar"|"donut"|"sparkline",labels,series:[{name,values}],unit?}), steps({title?,steps:[{title,status:"done"|"active"|"waiting"|"failed",description?,meta?}]}), excerpt({sourceRef,author,snippet,title?,range?}), artifact({sourceRef,title?,summary?,previewMode?:"file"|"diff"|"table"}).',
-  'Interactive: field({name,label,fieldType:"text"|"textarea"|"number"|"select"|"checkbox"|"toggle"|"range",bind,required?,options?,min?,max?,step?}), choice({bind,mode:"single"|"multiple",layout?:"list"|"compare",options:[{optionId,label,badge?,description?,summary?,points?,recommended?,disabled?}],min?,max?}), button({label,variant?:"primary"|"secondary"|"ghost",action}).',
+  'Display: text({text?,bind?,label?,variant?:"body"|"muted"|"caption"|"title"|"code",mono?,copyable?}), badge({label,tone?}), metric({label,value,unit?,delta?,trend?:"up"|"down"|"neutral",baseline?,ratio?}), table({columns:[{key,label,align?,sortable?,valueType?}],rows:[{rowId,cells}],sortKey?,sortDirKey?,filterKey?,filterable?}), chart({chartType:"line"|"area"|"bar"|"horizontal_bar"|"donut"|"sparkline",labels,series:[{name,values}],unit?}), steps({title?,steps:[{title,status:"done"|"active"|"waiting"|"failed",description?,meta?}]}), excerpt({sourceRef:{sourceId,revision},author:{kind:"user"}|{kind:"bot",botId},snippet,title?,range?}), artifact({sourceRef:{sourceId,revision},title?,summary?,previewMode?:"file"|"diff"|"table"}) (formal source only, not raw file paths).',
+  'Interactive: field({name,label,fieldType:"text"|"textarea"|"number"|"select"|"checkbox"|"toggle"|"range",bind,required?,options?:[{value,label}]|string[],min?,max?,step?}), choice({bind,mode:"single"|"multiple",layout?:"list"|"compare",options:[{optionId,label,badge?,description?,summary?,points?,recommended?,disabled?}],min?,max?}), button({label,variant?:"primary"|"secondary"|"ghost",action}).',
   'Actions: ["@Set",k,v]|["@Toggle",k,item?]|["@Reset",k?] (local, 0 RPCs) | ["@Submit",{include?,actionKind?:"submit"|"continue"}] | ["@OpenArtifact",{targetId?,sourceRef?,previewMode?}] | ["@JumpSource",{targetId?,sourceRef?}].',
   "Invalid views are rejected; fix the named field and retry.",
 ].join(" ");
@@ -518,6 +521,39 @@ const OrganizeDocumentsTool = Tool.make(OrganizeDocumentsToolName, {
     enabledForExecution(OrganizeDocumentsToolName, { allowWorker: false }),
   );
 
+const RequestProjectAccessTool = Tool.make(RequestProjectAccessToolName, {
+  description:
+    "Request user approval to access a local folder or project on this host (registered or unregistered). Use this instead of exodus_remote_workspace_read when the user asks you to inspect or work in a local directory you cannot read yet. Never grants access automatically; waits for user approval.",
+  parameters: Schema.Struct({
+    path: Schema.NonEmptyString.annotate({
+      description: "Absolute local directory path on this host.",
+    }),
+    access: Schema.optionalKey(Schema.Literals(["read", "work"])).annotate({
+      description: "Requested level: 'read' (default) or 'work' (read & write).",
+    }),
+    reason: Schema.NonEmptyString.annotate({
+      description: "Concise reason shown to the user in the approval prompt.",
+    }),
+  }),
+  success: RequestProjectAccessResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    SourceAuthorization.SourceAuthorization,
+    SqlClient.SqlClient,
+  ],
+})
+  .annotate(Tool.Title, "Request folder access")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(ExodusToolCategoryTag, "conversation_core")
+  .annotate(
+    McpSchema.EnabledWhen,
+    enabledForExecution(RequestProjectAccessToolName, { allowWorker: false }),
+  );
+
 export const ExodusToolkit = Toolkit.make(
   MatterTool,
   OrganizeDocumentsTool,
@@ -526,6 +562,7 @@ export const ExodusToolkit = Toolkit.make(
   CreateBotsTool,
   ListBotModelsTool,
   StartWorkerTool,
+  RequestProjectAccessTool,
   RoomInviteMemberTool,
   RoomInviteRosterTool,
   RoomReplyToInviterTool,

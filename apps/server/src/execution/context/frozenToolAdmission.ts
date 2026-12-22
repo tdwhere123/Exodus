@@ -27,6 +27,7 @@ import {
   OrganizeDocumentsToolName,
   HostsListToolName,
   RemoteWorkspaceReadToolName,
+  RequestProjectAccessToolName,
   RoomInviteMemberToolName,
   RoomInviteRosterToolName,
   RoomReplyToInviterToolName,
@@ -114,6 +115,9 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   const tools = [...discoveryTools, ...presentationTools, ...workerBaseMcpTools];
   if (!worker || input.hasConversation === true) tools.push(mcp("exodus_ui"));
   if (!worker) tools.push(...conversationTools);
+  if (input.kind === "bot_main" || input.kind === "room_member") {
+    tools.push(mcp(RequestProjectAccessToolName));
+  }
   if (input.kind === "bot_main") tools.push(mcp(ExtensionAssistantToolName), mcp(MatterToolName));
   if (input.botId) {
     const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));

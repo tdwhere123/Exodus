@@ -480,3 +480,61 @@ export const resumeSegmentProjectSwitchInTx = Effect.fn("SegmentCommands.resumeS
     };
   },
 );
+
+export const resumeProjectAccessMainSwitchInTx = Effect.fn(
+  "SegmentCommands.resumeProjectAccessSwitchInTx",
+)(function* (
+  requestId: SegmentCommand["requestId"],
+  request: ProjectGrantRequest,
+  resolvedProjectId: ProjectId,
+  target: {
+    readonly realPath: string;
+    readonly device: string;
+    readonly inode: string;
+    readonly birthtime: number | null;
+  },
+  authorization: SourceAuthorization["Service"] | undefined,
+  fileSystem: FileSystem.FileSystem | undefined,
+) {
+  if (request.targetKind !== "project_access" || request.conversationId === null) {
+    return yield* Effect.fail(invalid);
+  }
+  const current = yield* readCurrentMainBindingInTx(request.conversationId);
+  const decision = yield* inspectDecodedSegmentCommand({
+    requestId,
+    command: SegmentSwitchProjectCommand,
+    expectedVersion: current?.pointerVersion ?? null,
+    payload: {
+      botId: request.botId,
+      projectId: resolvedProjectId,
+    },
+  });
+  const { project, existing } = decision;
+  if (
+    !decision.grant ||
+    project === undefined ||
+    decision.conversationId !== request.conversationId ||
+    (existing !== undefined && existing.cwd !== project.cwd)
+  ) {
+    return yield* Effect.fail(invalid);
+  }
+  const root = yield* identifyProjectRoot(project.cwd, fileSystem);
+  if (
+    root.realPath !== target.realPath ||
+    root.device !== target.device ||
+    root.inode !== target.inode ||
+    root.birthtime !== target.birthtime
+  ) {
+    return yield* Effect.fail(invalid);
+  }
+  const workspace = existing ?? {
+    projectId: resolvedProjectId,
+    cwd: project.cwd,
+    threadId: freshSegmentThreadId(),
+  };
+  const result = yield* advanceSegment(decision, workspace, authorization);
+  return {
+    bindingId: result.value.binding.bindingId,
+    changes: result.changes,
+  };
+});

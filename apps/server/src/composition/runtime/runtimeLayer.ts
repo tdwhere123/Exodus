@@ -598,6 +598,7 @@ const layerCommandDispatcher = CommandDispatch.layerCommandDispatcher.pipe(
       RichContentService.layer,
       layerAutomationGrantsProvided,
       layerObservationCrudProvided,
+      layerProjectService,
     ),
   ),
 );

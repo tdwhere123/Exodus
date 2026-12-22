@@ -21,6 +21,32 @@ const pairKey = (left: string, right: string | number) => `${left.length}:${left
 const matchesSource = (left: SourceRevisionRef, right: SourceRevisionRef) =>
   left.sourceId === right.sourceId && left.revision === right.revision;
 
+const MAX_SOURCE_PREVIEW_CHARS = 140;
+
+const compactPreview = (raw: string | null | undefined): string | undefined => {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.replace(/\s+/g, " ").trim();
+  if (trimmed.length === 0) return undefined;
+  if (trimmed.length <= MAX_SOURCE_PREVIEW_CHARS) return trimmed;
+  const end = MAX_SOURCE_PREVIEW_CHARS - 1;
+  const last = trimmed.charCodeAt(end - 1);
+  return `${trimmed.slice(0, last >= 0xd800 && last <= 0xdbff ? end - 1 : end)}…`;
+};
+
+const readMessagePreviewInTx = Effect.fn("TimelineHandoff.readMessagePreview")(function* (
+  sql: SqlClient.SqlClient,
+  threadId: string,
+  messageId: string,
+) {
+  const [row] = yield* sql<{ readonly text: string | null }>`
+    SELECT COALESCE(NULLIF(trim(search_text), ''), json_extract(payload_json, '$.text')) AS text
+    FROM exodus_messages
+    WHERE thread_id = ${threadId} AND message_id = ${messageId}
+    LIMIT 1
+  `;
+  return compactPreview(row?.text);
+});
+
 const unavailableDetail = {
   status: "unavailable",
   summary: null,
@@ -88,10 +114,16 @@ export const readTimelineHandoffDetailsInTx = Effect.fn("TimelineHandoff.readDet
       if (source.locator.kind !== "thread_message") continue;
       const entry = mainLocators.get(pairKey(source.locator.threadId, source.locator.messageId));
       if (entry === undefined || entry.messageStreaming) continue;
+      const preview = yield* readMessagePreviewInTx(
+        sql,
+        source.locator.threadId,
+        source.locator.messageId,
+      );
       sources.push({
         bindingId: entry.bindingId,
         turnItemId: entry.turnItemId,
         author: entry.itemType === "user_message" ? "user" : "assistant",
+        ...(preview === undefined ? {} : { preview }),
       });
       if (sources.length === 8) break;
     }

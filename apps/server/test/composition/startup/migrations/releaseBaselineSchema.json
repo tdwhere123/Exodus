@@ -349,21 +349,27 @@
   },
   {
     "type": "index",
+    "name": "exodus_project_grant_requests_directory_idx",
+    "tbl_name": "exodus_project_grant_requests",
+    "sql": "CREATE INDEX exodus_project_grant_requests_directory_idx\n    ON exodus_project_grant_requests (bot_id, conversation_id, requested_workspace_root, status)\n    WHERE target_kind = 'project_access'"
+  },
+  {
+    "type": "index",
     "name": "exodus_project_grant_requests_pending_work_idx",
     "tbl_name": "exodus_project_grant_requests",
-    "sql": "CREATE UNIQUE INDEX exodus_project_grant_requests_pending_work_idx\n    ON exodus_project_grant_requests (work_item_id)\n    WHERE status = 'pending' AND work_item_id IS NOT NULL\n  "
+    "sql": "CREATE UNIQUE INDEX exodus_project_grant_requests_pending_work_idx\n    ON exodus_project_grant_requests (work_item_id)\n    WHERE status = 'pending' AND work_item_id IS NOT NULL"
   },
   {
     "type": "index",
     "name": "exodus_project_grant_requests_scope_idx",
     "tbl_name": "exodus_project_grant_requests",
-    "sql": "CREATE INDEX exodus_project_grant_requests_scope_idx\n    ON exodus_project_grant_requests (bot_id, project_id, status)\n  "
+    "sql": "CREATE INDEX exodus_project_grant_requests_scope_idx\n    ON exodus_project_grant_requests (bot_id, project_id, status)"
   },
   {
     "type": "index",
     "name": "exodus_project_grant_requests_status_idx",
     "tbl_name": "exodus_project_grant_requests",
-    "sql": "CREATE INDEX exodus_project_grant_requests_status_idx\n    ON exodus_project_grant_requests (status, updated_at)\n  "
+    "sql": "CREATE INDEX exodus_project_grant_requests_status_idx\n    ON exodus_project_grant_requests (status, updated_at)"
   },
   {
     "type": "index",
@@ -2373,7 +2379,7 @@
     "type": "table",
     "name": "exodus_project_grant_requests",
     "tbl_name": "exodus_project_grant_requests",
-    "sql": "CREATE TABLE exodus_project_grant_requests (\n      request_id TEXT PRIMARY KEY CHECK (length(trim(request_id)) > 0),\n      target_kind TEXT NOT NULL CHECK (target_kind IN ('worker_dispatch', 'main_project_switch')),\n      bot_id TEXT NOT NULL REFERENCES exodus_bots(bot_id),\n      project_id TEXT NOT NULL CHECK (length(trim(project_id)) > 0),\n      conversation_id TEXT REFERENCES exodus_conversations(conversation_id),\n      work_item_id TEXT REFERENCES exodus_work_items(work_item_id),\n      status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),\n      pending_payload_json TEXT CHECK (\n        pending_payload_json IS NULL OR (\n          json_valid(pending_payload_json) AND json_type(pending_payload_json) = 'object'\n        )\n      ),\n      reason TEXT CHECK (reason IS NULL OR length(trim(reason)) > 0),\n      decided_at TEXT CHECK (decided_at IS NULL OR length(trim(decided_at)) > 0),\n      version INTEGER NOT NULL CHECK (version >= 1),\n      created_at TEXT NOT NULL CHECK (length(trim(created_at)) > 0),\n      updated_at TEXT NOT NULL CHECK (length(trim(updated_at)) > 0),\n      CHECK ((target_kind = 'worker_dispatch') = (work_item_id IS NOT NULL)),\n      CHECK ((status = 'pending') = (decided_at IS NULL))\n    ) STRICT\n  "
+    "sql": "CREATE TABLE \"exodus_project_grant_requests\" (\n      request_id TEXT PRIMARY KEY CHECK (length(trim(request_id)) > 0),\n      target_kind TEXT NOT NULL CHECK (target_kind IN ('worker_dispatch', 'main_project_switch', 'project_access')),\n      bot_id TEXT NOT NULL REFERENCES exodus_bots(bot_id),\n      project_id TEXT CHECK (project_id IS NULL OR length(trim(project_id)) > 0),\n      requested_workspace_root TEXT CHECK (requested_workspace_root IS NULL OR length(trim(requested_workspace_root)) > 0),\n      requested_access TEXT CHECK (requested_access IS NULL OR requested_access IN ('read', 'work')),\n      conversation_id TEXT REFERENCES exodus_conversations(conversation_id),\n      work_item_id TEXT REFERENCES exodus_work_items(work_item_id),\n      status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),\n      pending_payload_json TEXT CHECK (\n        pending_payload_json IS NULL OR (\n          json_valid(pending_payload_json) AND json_type(pending_payload_json) = 'object'\n        )\n      ),\n      reason TEXT CHECK (reason IS NULL OR length(trim(reason)) > 0),\n      decided_at TEXT CHECK (decided_at IS NULL OR length(trim(decided_at)) > 0),\n      version INTEGER NOT NULL CHECK (version >= 1),\n      created_at TEXT NOT NULL CHECK (length(trim(created_at)) > 0),\n      updated_at TEXT NOT NULL CHECK (length(trim(updated_at)) > 0),\n      CHECK ((target_kind = 'worker_dispatch') = (work_item_id IS NOT NULL)),\n      CHECK ((status = 'pending') = (decided_at IS NULL)),\n      CHECK (project_id IS NOT NULL OR (target_kind = 'project_access' AND requested_workspace_root IS NOT NULL)),\n      CHECK (target_kind <> 'project_access' OR (conversation_id IS NOT NULL AND requested_workspace_root IS NOT NULL))\n    ) STRICT"
   },
   {
     "type": "table",
@@ -2901,7 +2907,7 @@
     "type": "trigger",
     "name": "exodus_project_grant_requests_preserve_invariants",
     "tbl_name": "exodus_project_grant_requests",
-    "sql": "CREATE TRIGGER exodus_project_grant_requests_preserve_invariants\n    BEFORE UPDATE ON exodus_project_grant_requests\n    WHEN NEW.request_id <> OLD.request_id\n      OR NEW.target_kind <> OLD.target_kind\n      OR NEW.bot_id <> OLD.bot_id\n      OR NEW.project_id <> OLD.project_id\n      OR NEW.conversation_id IS NOT OLD.conversation_id\n      OR NEW.work_item_id IS NOT OLD.work_item_id\n      OR NEW.created_at <> OLD.created_at\n      OR NEW.version <= OLD.version\n      OR (OLD.status <> 'pending' AND (\n        NEW.status <> OLD.status OR NEW.decided_at IS NOT OLD.decided_at\n      ))\n    BEGIN\n      SELECT RAISE(ABORT, 'Project grant request identity, version monotonicity, and terminal decision are immutable');\n    END"
+    "sql": "CREATE TRIGGER exodus_project_grant_requests_preserve_invariants\n    BEFORE UPDATE ON exodus_project_grant_requests\n    WHEN NEW.request_id <> OLD.request_id\n      OR NEW.target_kind <> OLD.target_kind\n      OR NEW.bot_id <> OLD.bot_id\n      OR (\n        NEW.project_id IS NOT OLD.project_id AND NOT (\n          OLD.target_kind = 'project_access'\n          AND OLD.project_id IS NULL\n          AND OLD.status = 'pending'\n          AND NEW.status = 'approved'\n          AND NEW.project_id IS NOT NULL\n        )\n      )\n      OR NEW.requested_workspace_root IS NOT OLD.requested_workspace_root\n      OR NEW.requested_access IS NOT OLD.requested_access\n      OR NEW.conversation_id IS NOT OLD.conversation_id\n      OR NEW.work_item_id IS NOT OLD.work_item_id\n      OR NEW.created_at <> OLD.created_at\n      OR NEW.version <= OLD.version\n      OR (OLD.status <> 'pending' AND (\n        NEW.status <> OLD.status OR NEW.decided_at IS NOT OLD.decided_at\n      ))\n    BEGIN\n      SELECT RAISE(ABORT, 'Project grant request identity, version monotonicity, and terminal decision are immutable');\n    END"
   },
   {
     "type": "trigger",

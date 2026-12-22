@@ -13,12 +13,19 @@ import type {
   CommandError,
   CommandReceipt,
 } from "@exodus/contracts/protocol/command";
-import { RequestId, TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
+import {
+  CommandId,
+  ProjectId,
+  RequestId,
+  TrimmedNonEmptyString,
+} from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
@@ -29,18 +36,25 @@ import {
   markProjectGrantRequestRejectedInTx,
   readProjectGrantRequestWithPayloadInTx,
   type PendingMainProjectSwitchPayload,
+  type PendingProjectAccessPayload,
 } from "../../access/project-grants/projectGrantRequestStore.ts";
-import { resumeSegmentProjectSwitchInTx } from "../../conversation/segment/segmentCommands.ts";
+import { validateDirectoryAccessPath } from "../../conversation/segment/projectAccessRequest.ts";
+import {
+  resumeProjectAccessMainSwitchInTx,
+  resumeSegmentProjectSwitchInTx,
+} from "../../conversation/segment/segmentCommands.ts";
 import {
   CommandAdmission,
   type PreconditionError,
 } from "../../execution/binding/CommandAdmission.ts";
+import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { readReceipt } from "../../protocol/command/CommandReceipts.ts";
 import {
   WorkService,
   rejectWorkItemForProjectGrantInTx,
   type PreparedWorkItemApprovalResume,
 } from "../../work/item/workService.ts";
+import { ProjectService } from "../../workspace/project/store/ProjectService.ts";
 
 const invalidated = { _tag: "target_invalidated" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
@@ -67,12 +81,80 @@ type PreparedApprovalPlan =
       readonly kind: "worker_dispatch";
       readonly resume: PreparedWorkItemApprovalResume;
     }
-  | PendingMainProjectSwitchPayload;
+  | PendingMainProjectSwitchPayload
+  | {
+      readonly kind: "project_access";
+      readonly pending: PendingProjectAccessPayload;
+      readonly resolvedProjectId: ProjectId;
+    };
+
+const prepareProjectAccessApproval = Effect.fn("ProjectGrantRequestCommands.prepareProjectAccess")(
+  function* (
+    pending: PendingProjectAccessPayload,
+    services: {
+      readonly projects: ProjectService["Service"] | undefined;
+      readonly fileSystem: FileSystem.FileSystem | undefined;
+      readonly path: Path.Path | undefined;
+      readonly config: ServerConfig["Service"] | undefined;
+    },
+  ): Effect.fn.Return<PreparedApprovalPlan, PreconditionError> {
+    if (services.fileSystem === undefined || services.path === undefined) {
+      return yield* Effect.fail(unavailable);
+    }
+    const baseValidation = validateDirectoryAccessPath(pending.requestedWorkspaceRoot).pipe(
+      Effect.provideService(FileSystem.FileSystem, services.fileSystem),
+      Effect.provideService(Path.Path, services.path),
+    );
+    const validated = yield* (
+      services.config !== undefined
+        ? baseValidation.pipe(Effect.provideService(ServerConfig, services.config))
+        : baseValidation
+    ).pipe(Effect.mapError(() => invalidated));
+    const { target } = pending;
+    if (
+      validated.realPath !== target.realPath ||
+      validated.device !== target.device ||
+      validated.inode !== target.inode ||
+      validated.birthtime !== target.birthtime
+    ) {
+      return yield* Effect.fail(invalidated);
+    }
+    if (pending.projectId !== null) {
+      return { kind: "project_access", pending, resolvedProjectId: pending.projectId };
+    }
+    if (services.projects === undefined) return yield* Effect.fail(unavailable);
+    const snapshot = yield* services.projects.snapshot.pipe(Effect.mapError(() => internalFault));
+    for (const existing of snapshot.projects) {
+      if (existing.deletedAt !== null) continue;
+      const root = yield* services.fileSystem
+        .realPath(existing.workspaceRoot)
+        .pipe(Effect.orElseSucceed(() => undefined));
+      if (root === validated.realPath) {
+        return { kind: "project_access", pending, resolvedProjectId: existing.id };
+      }
+    }
+    const bootstrapped = yield* services.projects
+      .bootstrap({
+        commandId: CommandId.make(uuidV4Unsafe()),
+        projectId: ProjectId.make(uuidV4Unsafe()),
+        title: services.path.basename(validated.realPath) || validated.realPath,
+        workspaceRoot: validated.realPath,
+      })
+      .pipe(Effect.mapError(() => internalFault));
+    return { kind: "project_access", pending, resolvedProjectId: bootstrapped.project.id };
+  },
+);
 
 const prepareGrantApproval = Effect.fn("ProjectGrantRequestCommands.prepareApproval")(function* (
   sql: SqlClient.SqlClient,
   rawPayload: unknown,
-  work: WorkService["Service"] | undefined,
+  services: {
+    readonly work: WorkService["Service"] | undefined;
+    readonly projects: ProjectService["Service"] | undefined;
+    readonly fileSystem: FileSystem.FileSystem | undefined;
+    readonly path: Path.Path | undefined;
+    readonly config: ServerConfig["Service"] | undefined;
+  },
 ): Effect.fn.Return<
   {
     readonly payload: ApproveProjectGrantRequestPayload;
@@ -102,13 +184,19 @@ const prepareGrantApproval = Effect.fn("ProjectGrantRequestCommands.prepareAppro
     Effect.mapError(() => internalFault),
   );
   if (pendingPayload.kind === "worker_dispatch") {
-    if (work === undefined) return yield* Effect.fail(unavailable);
+    if (services.work === undefined) return yield* Effect.fail(unavailable);
     return {
       payload,
       plan: {
         kind: "worker_dispatch",
-        resume: yield* work.prepareWorkItemApprovalResume(found.request, pendingPayload),
+        resume: yield* services.work.prepareWorkItemApprovalResume(found.request, pendingPayload),
       },
+    };
+  }
+  if (pendingPayload.kind === "project_access") {
+    return {
+      payload,
+      plan: yield* prepareProjectAccessApproval(pendingPayload, services),
     };
   }
   return { payload, plan: pendingPayload };
@@ -119,7 +207,10 @@ export const makeProjectGrantRequestDispatch = Effect.fn("ProjectGrantRequestDis
     const admission = yield* CommandAdmission;
     const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
     const work = Option.getOrUndefined(yield* Effect.serviceOption(WorkService));
+    const projects = Option.getOrUndefined(yield* Effect.serviceOption(ProjectService));
     const fileSystem = Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem));
+    const path = Option.getOrUndefined(yield* Effect.serviceOption(Path.Path));
+    const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig));
     const authorization = Option.getOrUndefined(yield* Effect.serviceOption(SourceAuthorization));
 
     const dispatchApprove = Effect.fn("ProjectGrantRequestDispatch.approve")(function* (
@@ -133,30 +224,46 @@ export const makeProjectGrantRequestDispatch = Effect.fn("ProjectGrantRequestDis
         return yield* admission.admit(envelope, Effect.fail(internalFault));
       }
 
-      const prepared = yield* Effect.result(prepareGrantApproval(sql, envelope.payload, work));
+      const prepared = yield* Effect.result(
+        prepareGrantApproval(sql, envelope.payload, { work, projects, fileSystem, path, config }),
+      );
       return yield* admission.admit(
         envelope,
         Effect.gen(function* () {
           if (Result.isFailure(prepared)) return yield* Effect.fail(prepared.failure);
           const { payload, plan } = prepared.success;
+          const resolvedProjectId =
+            plan.kind === "project_access"
+              ? plan.resolvedProjectId
+              : plan.kind === "main_project_switch"
+                ? plan.projectId
+                : null;
           if (plan.kind === "main_project_switch") {
             const prior = yield* readGrant(plan.botId, plan.projectId);
             if ((prior?.revision ?? null) !== plan.target?.grantRevision) {
+              return yield* Effect.fail(invalidated);
+            }
+          } else if (plan.kind === "project_access") {
+            const prior = yield* readGrant(plan.pending.botId, plan.resolvedProjectId);
+            if ((prior?.revision ?? null) !== plan.pending.target.grantRevision) {
               return yield* Effect.fail(invalidated);
             }
           }
           const approved = yield* markProjectGrantRequestApprovedInTx(
             payload.requestId,
             payload.expectedVersion,
+            resolvedProjectId === null ? undefined : { resolvedProjectId },
           );
-          const current = yield* readGrant(approved.request.botId, approved.request.projectId);
+          const targetProjectId = approved.request.projectId ?? resolvedProjectId;
+          if (targetProjectId === null) return yield* Effect.fail(invalidated);
+          const current = yield* readGrant(approved.request.botId, targetProjectId);
           const granted = yield* grantBotProject({
             requestId: RequestId.make(`grant-request-approval:${envelope.requestId}`),
             expectedVersion: current?.revision ?? null,
             command: GrantBotProjectCommand,
             payload: {
               botId: approved.request.botId,
-              projectId: approved.request.projectId,
+              projectId: targetProjectId,
               reason: approvalGrantReason,
               ...(payload.access ? { access: payload.access } : {}),
             },
@@ -174,6 +281,28 @@ export const makeProjectGrantRequestDispatch = Effect.fn("ProjectGrantRequestDis
               } satisfies ApproveProjectGrantRequestResult,
               changes: [...granted.changes, ...approved.changes, ...resumed.changes],
               effects: resumed.effects,
+            };
+          }
+          if (plan.kind === "project_access") {
+            const switched = plan.pending.switchMainConversation
+              ? yield* resumeProjectAccessMainSwitchInTx(
+                  envelope.requestId,
+                  approved.request,
+                  targetProjectId,
+                  plan.pending.target,
+                  authorization,
+                  fileSystem,
+                )
+              : null;
+            return {
+              value: {
+                request: approved.request,
+                grant: granted.value,
+                resumedWorkItem: null,
+                resumedSegmentBindingId: switched?.bindingId ?? null,
+              } satisfies ApproveProjectGrantRequestResult,
+              changes: [...granted.changes, ...approved.changes, ...(switched?.changes ?? [])],
+              effects: [] as const,
             };
           }
           const switched = yield* resumeSegmentProjectSwitchInTx(

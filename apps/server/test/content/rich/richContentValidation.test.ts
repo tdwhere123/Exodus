@@ -303,3 +303,47 @@ it("validates @Submit server action payloads against active field & choice bound
     expect(valid.continuation?.summaryText).toContain("Count: 4");
   }
 });
+
+it("coerces string shorthand for select field options and user excerpt author", () => {
+  const validated = validateRichViewWriteInput({
+    state: { volume: "状态篇" },
+    nodes: [
+      [
+        "field",
+        {
+          id: "f-vol",
+          name: "volume",
+          label: "卷选择",
+          fieldType: "select",
+          bind: "volume",
+          options: ["状态篇", "资源篇"],
+        },
+      ],
+      [
+        "excerpt",
+        {
+          id: "ex-1",
+          sourceRef: { sourceId: "main-message:msg-1", revision: 1 },
+          author: "user",
+          snippet: "已经授权，你去看看这些论文",
+        },
+      ],
+    ],
+  });
+  expect(validated.ok).toBe(true);
+  if (!validated.ok) return;
+  expect(validated.nodes.some((node) => node[0] === "degraded")).toBe(false);
+  const fieldNode = validated.nodes[0];
+  expect(fieldNode?.[0]).toBe("field");
+  if (fieldNode?.[0] === "field") {
+    expect(fieldNode[1].options).toEqual([
+      { value: "状态篇", label: "状态篇" },
+      { value: "资源篇", label: "资源篇" },
+    ]);
+  }
+  const excerptNode = validated.nodes[1];
+  expect(excerptNode?.[0]).toBe("excerpt");
+  if (excerptNode?.[0] === "excerpt") {
+    expect(excerptNode[1].author).toEqual({ kind: "user" });
+  }
+});

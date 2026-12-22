@@ -57,6 +57,31 @@ it("enforces ProjectGrantRequest invariants for worker dispatch and main project
   assert.throws(() => decodeRequest({ ...mainApproved, workItemId: "work-unexpected" }));
   assert.throws(() => decodeRequest({ ...workerPending, decidedAt: now }));
   assert.throws(() => decodeRequest({ ...mainApproved, decidedAt: null }));
+
+  const directoryPending = decodeRequest({
+    requestId: "grant-req-3",
+    targetKind: "project_access",
+    botId: "bot-1",
+    projectId: null,
+    requestedWorkspaceRoot: "/work/new-folder",
+    requestedAccess: "read",
+    conversationId: "conv-3",
+    workItemId: null,
+    status: "pending",
+    reason: "Inspect brainstorm notes",
+    decidedAt: null,
+    version: 1,
+    createdAt: now,
+    updatedAt: now,
+  });
+  assert.equal(directoryPending.projectId, null);
+  assert.equal(directoryPending.requestedWorkspaceRoot, "/work/new-folder");
+  assert.throws(() =>
+    decodeRequest({ ...directoryPending, projectId: null, requestedWorkspaceRoot: null }),
+  );
+  assert.throws(() =>
+    decodeRequest({ ...mainApproved, projectId: null, requestedWorkspaceRoot: "/work/x" }),
+  );
 });
 
 it("registers project-grant approval and rejection commands in CommandEnvelope", () => {

@@ -148,6 +148,98 @@ const STAGING_STALE_AFTER_MS = 60 * 60_000;
 const wrapFailure = (detail: string) => (cause: unknown) =>
   isInstallError(cause) ? cause : new PreviewBrowserInstallError({ detail, cause });
 
+const isExecutableFile = (
+  fs: FileSystem.FileSystem,
+  platform: NodeJS.Platform,
+  candidate: string,
+) =>
+  fs.stat(candidate).pipe(
+    Effect.map((info) =>
+      info.type === "File" && (platform === "win32" || (info.mode & 0o111) !== 0)
+        ? Option.some(candidate)
+        : Option.none<string>(),
+    ),
+    Effect.orElseSucceed(() => Option.none<string>()),
+  );
+
+const playwrightBrowserCandidates = (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  platform: NodeJS.Platform,
+  cacheRoot: string,
+) =>
+  fs.readDirectory(cacheRoot).pipe(
+    Effect.map((entries) => {
+      const revisions = entries
+        .filter((name) => /^(?:chromium_headless_shell|chromium)-\d+/.test(name))
+        .toSorted((left, right) => right.localeCompare(left, "en", { numeric: true }));
+      const relativePaths =
+        platform === "linux"
+          ? [
+              ["chrome-headless-shell-linux64", "chrome-headless-shell"],
+              ["chrome-linux64", "headless_shell"],
+              ["chrome-linux", "headless_shell"],
+              ["chrome-linux64", "chrome"],
+              ["chrome-linux", "chrome"],
+            ]
+          : platform === "darwin"
+            ? [
+                ["chrome-headless-shell-mac-arm64", "chrome-headless-shell"],
+                ["chrome-headless-shell-mac-x64", "chrome-headless-shell"],
+                ["chrome-mac-arm64", "Chromium.app", "Contents", "MacOS", "Chromium"],
+                ["chrome-mac", "Chromium.app", "Contents", "MacOS", "Chromium"],
+              ]
+            : [
+                ["chrome-headless-shell-win64", "chrome-headless-shell.exe"],
+                ["chrome-win64", "chrome.exe"],
+                ["chrome-win", "chrome.exe"],
+              ];
+      return revisions.flatMap((dir) =>
+        relativePaths.map((segments) => path.join(cacheRoot, dir, ...segments)),
+      );
+    }),
+    Effect.orElseSucceed((): ReadonlyArray<string> => []),
+  );
+
+const findLocalBrowserExecutable = Effect.fn("PreviewBrowser.findLocal")(function* (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  platform: NodeJS.Platform,
+  home: string,
+  envBrowsersPath: string | undefined,
+) {
+  const cacheRoots: Array<string> = [];
+  if (envBrowsersPath && envBrowsersPath !== "0") cacheRoots.push(envBrowsersPath);
+  if (platform === "linux") cacheRoots.push(path.join(home, ".cache", "ms-playwright"));
+  else if (platform === "darwin")
+    cacheRoots.push(path.join(home, "Library", "Caches", "ms-playwright"));
+  else if (platform === "win32")
+    cacheRoots.push(path.join(home, "AppData", "Local", "ms-playwright"));
+
+  const candidates: Array<string> = [];
+  for (const root of cacheRoots) {
+    candidates.push(...(yield* playwrightBrowserCandidates(fs, path, platform, root)));
+  }
+  if (platform === "linux") {
+    candidates.push(
+      "/usr/bin/chromium",
+      "/usr/bin/chromium-browser",
+      "/usr/bin/google-chrome",
+      "/usr/bin/google-chrome-stable",
+    );
+  } else if (platform === "darwin") {
+    candidates.push(
+      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    );
+  }
+  for (const candidate of candidates) {
+    const found = yield* isExecutableFile(fs, platform, candidate);
+    if (Option.isSome(found)) return found;
+  }
+  return Option.none<string>();
+});
+
 type InstallState =
   | { readonly _tag: "idle" }
   | {
@@ -167,6 +259,8 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
   const serviceScope = yield* Effect.scope;
   const platform = yield* HostProcess.Platform;
   const arch = yield* HostProcess.Architecture;
+  const home = yield* HostProcess.HomeDirectory;
+  const envBrowsersPath = (yield* HostProcess.Environment).PLAYWRIGHT_BROWSERS_PATH?.trim();
   const release =
     options.release === undefined ? previewBrowserRelease(platform, arch) : options.release;
   const wait = options.wait ?? "45 seconds";
@@ -182,17 +276,18 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
   let state: InstallState = { _tag: "idle" };
   const progress = { downloadedBytes: 0, unpacking: false };
 
+  const allowLocalFallback = options.release === undefined;
   const installedExecutable = (release: PreviewBrowserRelease) => {
     const executable = path.join(installRoot, release.version, executableName);
-    return fs.stat(executable).pipe(
-      Effect.map((info) =>
-        info.type === "File" && (platform === "win32" || (info.mode & 0o111) !== 0)
-          ? Option.some(executable)
-          : Option.none<string>(),
-      ),
-      Effect.orElseSucceed(() => Option.none<string>()),
-    );
+    return isExecutableFile(fs, platform, executable);
   };
+  const availableExecutable = Effect.fn("PreviewBrowser.availableExecutable")(function* (
+    release: PreviewBrowserRelease,
+  ) {
+    const pinned = yield* installedExecutable(release);
+    if (Option.isSome(pinned) || !allowLocalFallback) return pinned;
+    return yield* findLocalBrowserExecutable(fs, path, platform, home, envBrowsersPath);
+  });
 
   const download = Effect.fn("PreviewBrowser.download")(
     function* (release: PreviewBrowserRelease, archivePath: string) {
@@ -362,7 +457,7 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
           state = { _tag: "idle" };
           return failed;
         }
-        const installed = yield* installedExecutable(release);
+        const installed = yield* availableExecutable(release);
         if (Option.isSome(installed)) {
           state = { _tag: "installed", executable: installed.value };
           return state;
@@ -433,7 +528,7 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
     }
   }).pipe(Effect.withSpan("PreviewBrowser.executable"));
 
-  const installed = release === null ? Effect.succeedNone : installedExecutable(release);
+  const installed = release === null ? Effect.succeedNone : availableExecutable(release);
 
   return PreviewBrowser.of({ executable, installed });
 });
