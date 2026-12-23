@@ -63,6 +63,7 @@ interface TimelineRowProps {
   readonly row: TimelineDisplayRow;
   readonly visible?: boolean | undefined;
   readonly latestKey?: string | undefined;
+  readonly canRetryError?: boolean | undefined;
   readonly highlighted?: boolean | undefined;
   readonly environmentId: EnvironmentId | null;
   readonly resolveRoomBotName?: ((botId: BotId) => string | undefined) | undefined;
@@ -228,6 +229,7 @@ export function TimelineRow({
   row,
   visible = true,
   latestKey,
+  canRetryError,
   highlighted,
   environmentId,
   resolveRoomBotName,
@@ -480,7 +482,7 @@ export function TimelineRow({
             <TimelineRunNotice
               row={item}
               onRetryRun={onRetryRun}
-              canRetry={latestKey !== undefined}
+              canRetry={canRetryError === true}
             />
           )}
           {renderRichContentSlot?.(item)}

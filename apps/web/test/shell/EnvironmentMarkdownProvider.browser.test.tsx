@@ -1,4 +1,5 @@
 import "../domains/conversation/conversation.test.css";
+import { scopeProjectRef } from "@exodus/client-runtime/protocol/identity";
 import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { GTProvider } from "gt-react";
@@ -15,6 +16,7 @@ vi.mock("~/assets/assetUrls", () => ({
   useAssetUrlRefresh: () => async () => null,
 }));
 
+import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { TimelineMessage } from "~/domains/conversation/timeline/message/TimelineMessage";
 import { environmentSnapshotAtom } from "~/environments/shell";
 import { environmentProjects } from "~/environments/workspace/projects";
@@ -26,6 +28,7 @@ import { render } from "../render";
 
 const ENV_ID = EnvironmentId.make("env-pkg-f");
 const PROJECT_ID = ProjectId.make("proj-pkg-f");
+const SCRATCH_PROJECT_ID = ProjectId.make("proj-scratch-internal");
 const THREAD_ID = ThreadId.make("thread:binding-one");
 
 describe("EnvironmentMarkdownProvider + TimelineMessage real integration (CG-11 / MC-01)", () => {
@@ -38,7 +41,7 @@ describe("EnvironmentMarkdownProvider + TimelineMessage real integration (CG-11 
 
     const origGet = appAtomRegistry.get.bind(appAtomRegistry);
     const snapshotAtom = environmentSnapshotAtom(ENV_ID);
-    const projectAtom = environmentProjects.projectAtom(`${ENV_ID}:${PROJECT_ID}` as never);
+    const projectAtom = environmentProjects.projectAtom(scopeProjectRef(ENV_ID, PROJECT_ID));
     vi.spyOn(appAtomRegistry, "get").mockImplementation(((atom: unknown) => {
       if (atom === snapshotAtom) {
         return {
@@ -50,6 +53,7 @@ describe("EnvironmentMarkdownProvider + TimelineMessage real integration (CG-11 
         return {
           id: PROJECT_ID,
           workspaceRoot: "/work/repo",
+          isScratch: false,
         };
       }
       return origGet(atom as never);
@@ -110,12 +114,34 @@ describe("EnvironmentMarkdownProvider + TimelineMessage real integration (CG-11 
     });
   });
 
-  it("keeps cwd undefined in project-less sessions and opens accessible menu instead of opening file panel", async () => {
+  it("blocks file panel opening for real project-less scratch sessions (isScratch: true) and opens accessible menu instead", async () => {
     assetStateSpy.mockClear();
     using _cleanup = { [Symbol.dispose]: () => vi.restoreAllMocks() };
     const openResourceSpy = vi
       .spyOn(defaultSpaceStore, "openResourceInTemporaryLayer")
       .mockImplementation(() => true);
+
+    const origGet = appAtomRegistry.get.bind(appAtomRegistry);
+    const snapshotAtom = environmentSnapshotAtom(ENV_ID);
+    const scratchProjectAtom = environmentProjects.projectAtom(
+      scopeProjectRef(ENV_ID, SCRATCH_PROJECT_ID),
+    );
+    vi.spyOn(appAtomRegistry, "get").mockImplementation(((atom: unknown) => {
+      if (atom === snapshotAtom) {
+        return {
+          threads: [{ id: THREAD_ID, projectId: SCRATCH_PROJECT_ID }],
+          projects: [],
+        };
+      }
+      if (atom === scratchProjectAtom) {
+        return {
+          id: SCRATCH_PROJECT_ID,
+          workspaceRoot: "/home/box/.exodus/scratch/s1",
+          isScratch: true,
+        };
+      }
+      return origGet(atom as never);
+    }) as typeof appAtomRegistry.get);
 
     const row = {
       ...timelineItem("msg-projectless", 2, undefined, {
@@ -124,7 +150,7 @@ describe("EnvironmentMarkdownProvider + TimelineMessage real integration (CG-11 
       }),
       projectId: null,
       runLocation: {
-        acceptedCwd: "/tmp/scratch-should-not-leak",
+        acceptedCwd: "/home/box/.exodus/scratch/s1",
       },
     };
 
@@ -140,21 +166,29 @@ describe("EnvironmentMarkdownProvider + TimelineMessage real integration (CG-11 
               selectedCommittedTurn={null}
               selectionConversationId={undefined}
             />
+            <ChatMarkdown
+              cwd="/home/box/.exodus/scratch/s1"
+              threadRef={{ environmentId: ENV_ID, threadId: THREAD_ID }}
+              environmentId={ENV_ID}
+              text="[scratch.ts](scratch.ts)"
+            />
           </EnvironmentMarkdownProvider>
         </RegistryContext.Provider>
       </GTProvider>,
     );
 
-    // Project-less session keeps cwd={undefined}: relative workspace image must NOT probe workspace assets
+    // Project-less TimelineMessage keeps cwd={undefined}: relative image must NOT probe workspace assets
     expect(assetStateSpy).not.toHaveBeenCalled();
     expect(screen.container.querySelector("img")).toBeNull();
 
-    // File chip falls back to button-mode with real accessible menu (aria-haspopup="menu")
-    const chipButton = screen.container.querySelector(
+    // Neither TimelineMessage host link nor direct ChatMarkdown with scratch project opens the workspace file panel
+    expect(screen.container.querySelectorAll("a.chat-markdown-file-link")).toHaveLength(0);
+    const chipButtons = screen.container.querySelectorAll(
       'button.chat-markdown-file-link[aria-haspopup="menu"]',
-    ) as HTMLElement;
-    expect(chipButton).not.toBeNull();
-    await userEvent.click(chipButton);
+    );
+    expect(chipButtons.length).toBe(2);
+
+    await userEvent.click(chipButtons[0] as HTMLElement);
     await vi.waitFor(() => {
       expect(document.querySelector('[role="menu"]')).not.toBeNull();
     });

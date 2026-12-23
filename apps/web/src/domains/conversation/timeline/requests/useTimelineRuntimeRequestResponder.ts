@@ -15,6 +15,9 @@ export function useTimelineRuntimeRequestResponder(environmentId: EnvironmentId 
   const sendRuntimeCommand = useAtomCommand(dispatchOrchestrationCommand, {
     reportFailure: false,
   });
+  const sendRetryCommand = useAtomCommand(dispatchOrchestrationCommand, {
+    reportFailure: true,
+  });
 
   const respondToRuntimeRequest = async ({
     item,
@@ -39,7 +42,7 @@ export function useTimelineRuntimeRequestResponder(environmentId: EnvironmentId 
   /** Retries a failed run via manual continuation so the original user message is never duplicated. */
   const retryFailedRun = async (item: TimelineWindowItem): Promise<boolean> => {
     if (environmentId === null || item.runId === null) return false;
-    const result = await sendRuntimeCommand({
+    const result = await sendRetryCommand({
       environmentId,
       input: {
         type: "message.dispatch",

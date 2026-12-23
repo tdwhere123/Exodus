@@ -81,8 +81,8 @@ function resolveFileResourceRefForThread(
   const project = appAtomRegistry.get(
     environmentProjects.projectAtom(scopeProjectRef(threadRef.environmentId, thread.projectId)),
   );
-  // Project-less sessions have no user project entry; keep them out of workspace file opening.
-  if (project === null && cwd === undefined) return null;
+  // Project-less (scratch) sessions have no user project workspace; keep them out of workspace file opening.
+  if (project === null || project.isScratch === true) return null;
   const candidatePath = normalizeProjectRelativePath(path, project?.workspaceRoot ?? cwd);
   const decoded = decodeFileResourceRef({
     kind: "file",

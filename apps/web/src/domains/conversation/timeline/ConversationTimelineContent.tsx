@@ -55,6 +55,7 @@ import {
   roomReadAheadGap,
   roomReadAnchor,
   roomTimelineRows,
+  latestRetryableErrorKey,
   timelineItemKey,
   timelineReadAnchor,
   withTimelineViewport,
@@ -284,6 +285,8 @@ function MountedTimeline({
       ? timelineReadAnchor(latestItem)
       : null;
   const latestKey = latest ? readAnchorKey(latest) : null;
+  const retryableErrorKey =
+    source.kind === "native" ? latestRetryableErrorKey(items, timeline.hasNewer) : null;
   const gapAnchor = roomReadAheadGap(roomMessages, latest, readState);
   const committedItem =
     committed?.kind === "timeline_item"
@@ -719,6 +722,7 @@ function MountedTimeline({
             anchorIndex={anchorIndex}
             anchoredKey={anchoredKey}
             latestKey={latestKey}
+            retryableErrorKey={retryableErrorKey}
             highlightedRoomKey={highlightedRoomKey}
             listRef={attachList}
             onLayout={scrollHandoff.onLayout}
