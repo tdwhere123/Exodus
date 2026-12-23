@@ -45,8 +45,13 @@ export function toSafeThreadAttachmentSegment(threadId: string): string | null {
 
 export function attachmentFileExtension(fileName: string): string {
   const extension = NodePath.extname(fileName).toLowerCase();
-  // .part is reserved for pending uploads; the stale-upload sweep would delete stored files.
-  if (extension === ".part" || !/^\.[a-z0-9]{1,10}$/.test(extension)) {
+  // .part is reserved for pending uploads; .html/.htm are reserved for hardened HtmlRender artifacts.
+  if (
+    extension === ".part" ||
+    extension === ".html" ||
+    extension === ".htm" ||
+    !/^\.[a-z0-9]{1,10}$/.test(extension)
+  ) {
     return ".bin";
   }
   return extension;

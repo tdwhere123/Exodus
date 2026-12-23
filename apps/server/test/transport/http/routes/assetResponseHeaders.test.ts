@@ -21,8 +21,30 @@ describe("assetResponseHeaders", () => {
     ).toMatchObject({
       "Content-Type": "application/pdf",
     });
+    // Plain uploaded HTML attachments must never receive script-enabled HTML_RENDER_RESPONSE_CSP.
     expect(
       assetResponseHeaders("/attachments/upload.bin", { mimeType: "text/html", attachment: true }),
+    ).toMatchObject({
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Disposition": "inline",
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+    });
+    expect(
+      assetResponseHeaders("/attachments/evil.html", { mimeType: "text/html", attachment: true }),
+    ).toHaveProperty("Content-Security-Policy", "default-src 'none'; sandbox");
+    expect(assetResponseHeaders("/attachments/evil.htm", { attachment: true })).toHaveProperty(
+      "Content-Security-Policy",
+      "default-src 'none'; sandbox",
+    );
+    // Hardened HtmlRender artifacts use the reserved "-html.html" suffix and retain allow-scripts.
+    expect(
+      assetResponseHeaders("/attachments/thread-1-00000000-0000-4000-8000-000000000001-html.html", {
+        mimeType: "text/html",
+        attachment: true,
+      }),
     ).toMatchObject({
       "Content-Type": "text/html; charset=utf-8",
       "Content-Disposition": "inline",

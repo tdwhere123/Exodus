@@ -38,3 +38,31 @@ it("writes a new export but leaves an existing destination untouched", async () 
     await NodeFSP.rm(dir, { force: true, recursive: true });
   }
 });
+
+it("rejects source stream errors without triggering uncaughtException", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-archive-err-"));
+  const uncaught: Array<unknown> = [];
+  const onUncaught = (error: unknown) => {
+    uncaught.push(error);
+  };
+  process.on("uncaughtException", onUncaught);
+  try {
+    // Missing archive path (ENOENT on source stream open)
+    await expect(
+      readArchive(NodePath.join(dir, "missing.tar.gz"), async () => {}),
+    ).rejects.toThrow();
+
+    // Directory path (EISDIR on source stream read)
+    await expect(readArchive(dir, async () => {})).rejects.toThrow();
+
+    // Truncated gzip archive (ArchiveError / zlib error with clean stream teardown)
+    const truncated = NodePath.join(dir, "truncated.tar.gz");
+    await NodeFSP.writeFile(truncated, NodeZlib.gzipSync(Buffer.alloc(100)));
+    await expect(readArchive(truncated, async () => {})).rejects.toThrow(/archive ended early/i);
+
+    expect(uncaught).toEqual([]);
+  } finally {
+    process.off("uncaughtException", onUncaught);
+    await NodeFSP.rm(dir, { force: true, recursive: true });
+  }
+});

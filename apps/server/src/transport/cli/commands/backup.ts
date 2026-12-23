@@ -25,12 +25,11 @@ const printExpectedBackupError = (error: BackupError) =>
     ),
   );
 
-// Authentication mistakes are expected CLI failures; print only the safe guidance.
-const reportPassphraseError = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+// Expected backup failures report their safe code and detail without printing stack traces or secrets.
+const reportExpectedBackupError = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
     Effect.catchIf(
-      (error): error is E & BackupError & { readonly code: "PASSPHRASE_REJECTED" } =>
-        isBackupError(error) && error.code === "PASSPHRASE_REJECTED",
+      (error): error is E & BackupError => isBackupError(error),
       (error) => printExpectedBackupError(error),
     ),
   );
@@ -133,7 +132,7 @@ const createBackupCommand = (buildMigrationHead: number) =>
             "Credential files were left out. Pass --include-secrets and --passphrase-stdin to encrypt them.",
           );
         }
-      }).pipe(reportPassphraseError),
+      }).pipe(reportExpectedBackupError),
     ),
   );
 
@@ -157,7 +156,7 @@ const verifyBackupCommand = (buildMigrationHead: number) =>
         yield* Console.log(
           `Verified ${flags.archive} (${verified.manifest.fileCount} files, migration ${verified.manifest.databaseMigrationHead}).`,
         );
-      }).pipe(reportPassphraseError),
+      }).pipe(reportExpectedBackupError),
     ),
   );
 
@@ -206,7 +205,7 @@ const restoreBackupCommand = (buildMigrationHead: number) =>
         for (const project of restored.missingProjectPaths) {
           yield* Console.log(`  ${project.projectId} ${project.workspaceRoot}`);
         }
-      }).pipe(reportPassphraseError),
+      }).pipe(reportExpectedBackupError),
     ),
   );
 
@@ -236,7 +235,7 @@ const recoverBackupDocument = (buildMigrationHead: number) =>
         const { contents } = result;
         if (contents === null) yield* Console.log(result.versions);
         else yield* Effect.sync(() => process.stdout.write(contents));
-      }).pipe(Effect.catchIf(isBackupError, printExpectedBackupError)),
+      }).pipe(reportExpectedBackupError),
     ),
   );
 
