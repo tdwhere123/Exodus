@@ -327,9 +327,9 @@ it.effect("rechecks both the Bot and running Worker after upgrade, downgrade and
     yield* grantProject("request:work", { access: "work", expectedVersion: 1 });
     assert.deepEqual(yield* allowed, [tools, tools]);
     yield* grantProject("request:downgrade", { access: "read", expectedVersion: 2 });
-    assert.deepEqual(yield* allowed, [undefined, undefined]);
+    assert.deepEqual(yield* allowed, [readOnly, readOnly]);
     yield* grantProject("request:stale-work", { access: "work", expectedVersion: 1 });
-    assert.deepEqual(yield* allowed, [undefined, undefined]);
+    assert.deepEqual(yield* allowed, [readOnly, readOnly]);
     yield* revokeProject("request:remove", { expectedVersion: 3 });
     assert.deepEqual(yield* allowed, [undefined, undefined]);
   }).pipe(Effect.provide(personaLayer)),
@@ -360,11 +360,33 @@ it.effect("defaults project grant access to read unless work is written", () =>
 );
 
 it.effect(
-  "invalidates valid bindings on work -> read downgrade while preserving them on read -> work upgrade",
+  "preserves valid bindings on work -> read downgrade while live admission blocks write/edit/bash and revoke invalidates bindings",
   () =>
     Effect.gen(function* () {
       yield* seedMainBot();
+      yield* seedWorker();
       const sql = yield* SqlClient.SqlClient;
+      const auth = yield* SourceAuthorization;
+      const providerInstanceId = ProviderInstanceId.make("local-pi");
+      const tools = ["read", "grep", "edit", "write", "bash"].map((name) => ToolId.make(name));
+      const workerRunId = RunId.make("run-downgrade-worker");
+      yield* seedExecutionRun({
+        runId: workerRunId,
+        caller: workerCaller,
+        ordinal: 1,
+        cwd: "/workspace/project",
+        allowedToolIds: tools,
+        modelSelection: { instanceId: providerInstanceId, model: "local/fixture", effort: "off" },
+      });
+      const workerCredential = {
+        threadId: workerCaller.threadId,
+        providerInstanceId,
+        execution: {
+          runId: workerRunId,
+          bindingId: workerCaller.bindingId,
+          bindingGeneration: workerCaller.generation,
+        },
+      };
 
       const initial = yield* grantBotProject({
         requestId: RequestId.make("req-grant-initial-read"),
@@ -381,10 +403,7 @@ it.effect(
         payload: { botId, projectId: projectA, access: "work", reason: "upgrade to work" },
       });
       assert.strictEqual(upgraded.value.access, "work");
-      const [afterUpgrade] = yield* sql<{ readonly status: string }>`
-      SELECT status FROM exodus_execution_bindings WHERE binding_id = ${mainCaller.bindingId}
-    `;
-      assert.strictEqual(afterUpgrade?.status, "valid");
+      assert.deepEqual(yield* auth.readAuthorizedToolIds(workerCredential), tools);
 
       const downgraded = yield* grantBotProject({
         requestId: RequestId.make("req-grant-downgrade-read"),
@@ -397,18 +416,49 @@ it.effect(
         downgraded.changes.some(
           (change) => change.kind === "upsert" && change.entity.entity === "binding",
         ),
-        true,
+        false,
       );
 
-      const [afterDowngrade] = yield* sql<{
+      const bindingsAfterDowngrade = yield* sql<{
+        readonly bindingId: string;
         readonly status: string;
         readonly invalidationReason: string | null;
       }>`
-      SELECT status, invalidation_reason AS invalidationReason
-      FROM exodus_execution_bindings
-      WHERE binding_id = ${mainCaller.bindingId}
-    `;
-      assert.strictEqual(afterDowngrade?.status, "invalidated");
-      assert.strictEqual(afterDowngrade?.invalidationReason, "grant_revoked");
-    }).pipe(Effect.provide(layer)),
+        SELECT binding_id AS bindingId, status, invalidation_reason AS invalidationReason
+        FROM exodus_execution_bindings
+        WHERE binding_id IN (${mainCaller.bindingId}, ${workerCaller.bindingId})
+        ORDER BY binding_id
+      `;
+      assert.deepEqual(
+        bindingsAfterDowngrade.map((row) => ({
+          status: row.status,
+          reason: row.invalidationReason,
+        })),
+        [
+          { status: "valid", reason: null },
+          { status: "valid", reason: null },
+        ],
+      );
+
+      // Live admission still allows read/grep while blocking write/edit/bash.
+      const downgradedTools = yield* auth.readAuthorizedToolIds(workerCredential);
+      assert.deepEqual(downgradedTools, [ToolId.make("read"), ToolId.make("grep")]);
+
+      // Revoking the grant must still invalidate existing bindings.
+      const revoked = yield* revokeProject("req-revoke-after-downgrade", {
+        expectedVersion: downgraded.value.revision,
+      });
+      assert.strictEqual(revoked.outcome.kind, "success");
+      const [afterRevoke] = yield* sql<{
+        readonly status: string;
+        readonly invalidationReason: string | null;
+      }>`
+        SELECT status, invalidation_reason AS invalidationReason
+        FROM exodus_execution_bindings
+        WHERE binding_id = ${workerCaller.bindingId}
+      `;
+      assert.strictEqual(afterRevoke?.status, "invalidated");
+      assert.strictEqual(afterRevoke?.invalidationReason, "grant_revoked");
+      assert.strictEqual(yield* auth.readAuthorizedToolIds(workerCredential), undefined);
+    }).pipe(Effect.provide(personaLayer)),
 );
