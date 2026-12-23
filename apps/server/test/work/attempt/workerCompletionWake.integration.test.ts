@@ -147,14 +147,14 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
     runtimeMode: "full-access",
     interactionMode: "default",
     branch: null,
-    worktreePath: null,
+    worktreePath: scratchRoot,
     createdBy: "user",
     creationSource: "web",
   });
   const rawCwd = scratchRoot ?? pi.cwd;
   const workspaceIdentity = {
     cwd: yield* fs.realPath(rawCwd),
-    cwdSource: "projectRoot" as const,
+    cwdSource: projectless ? ("worktreePath" as const) : ("projectRoot" as const),
     trackedRoots: [],
     extraRoots: [],
   };
