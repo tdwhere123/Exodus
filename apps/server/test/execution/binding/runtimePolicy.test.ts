@@ -823,3 +823,63 @@ it.effect(
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect("fails closed when ManagedProjectFolders reports scratch as unavailable", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const folder = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-unavailable-scratch-" });
+
+    const layer = executionPolicyLayer.pipe(
+      Layer.provide(
+        Layer.mock(WorkspaceFolders.WorkspaceFolders)({
+          forThread: () =>
+            Effect.die("workspaceFolders.forThread must not run for scratch threads"),
+        }),
+      ),
+      Layer.provide(
+        Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+          getInstance: (instanceId) => Effect.succeed(providerInstanceFor(instanceId)),
+          listInstances: Effect.succeed([]),
+          listUnavailable: Effect.succeed([]),
+          streamChanges: Stream.empty,
+          subscribeChanges: Effect.never,
+        }),
+      ),
+      Layer.provideMerge(
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+          scratchRoot: Effect.succeedNone,
+          namedProjectsRoot: folder,
+        }),
+      ),
+      Layer.provideMerge(ProjectStore.layer),
+      Layer.provideMerge(
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-runtime-policy-unavailable-" }).pipe(
+          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+      Layer.provideMerge(SqlitePersistence.layerMemory),
+      Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    );
+
+    yield* Effect.gen(function* () {
+      const policy = yield* ExecutionPolicy;
+      const config = yield* ServerConfig.ServerConfig;
+      const now = DateTime.makeUnsafe("2026-08-01T00:00:00.000Z");
+      const fallbackChild = path.join(config.baseDir, "scratch", "thread-chat");
+      yield* fs.makeDirectory(fallbackChild, { recursive: true });
+
+      const refused = yield* Effect.flip(
+        policy.resolve({
+          thread: {
+            ...makeThread({ now, worktreePath: fallbackChild }),
+            id: ThreadId.make("thread:unavailable-scratch"),
+            projectId: null,
+          },
+          modelSelection,
+        }),
+      );
+      assert.equal(refused.reason, "missing_record");
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

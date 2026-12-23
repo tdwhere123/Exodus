@@ -107,12 +107,10 @@ const resolveScratchRoot = Effect.fn("ExecutionPolicy.resolveScratchRoot")(funct
 ) {
   if (Option.isNone(services.pathOpt)) return undefined;
   if (Option.isSome(services.managedFoldersOpt)) {
-    const located = yield* services.managedFoldersOpt.value.scratchRoot.pipe(
-      Effect.orElseSucceed(() => Option.none<string>()),
-    );
-    if (Option.isSome(located) && located.value.length > 0) {
-      return yield* canonicalizePathForScope(services.fsOpt, services.pathOpt.value, located.value);
-    }
+    // ManagedProjectFolders owns scratch placement. An unavailable scratch root stays unavailable.
+    const located = yield* services.managedFoldersOpt.value.scratchRoot;
+    if (Option.isNone(located) || located.value.length === 0) return undefined;
+    return yield* canonicalizePathForScope(services.fsOpt, services.pathOpt.value, located.value);
   }
   if (Option.isNone(services.serverConfigOpt)) return undefined;
   const baseDir = services.serverConfigOpt.value.baseDir;
@@ -324,6 +322,12 @@ export const resolveThreadWorkspace = Effect.fn("WorkspaceRuntimePolicy.resolveT
     if (projectId === null) {
       const resolvedServices = yield* resolveProjectScopeServices(services);
       const scratchRoot = yield* resolveScratchRoot(resolvedServices);
+      if (scratchRoot === undefined && Option.isSome(resolvedServices.managedFoldersOpt)) {
+        return yield* Effect.fail({
+          reason: "missing_record" as const,
+          cause: "Scratch thread workspace is unavailable.",
+        });
+      }
       if (scratchRoot !== undefined && Option.isSome(resolvedServices.pathOpt)) {
         const canonicalCwd = yield* canonicalizePathForScope(
           resolvedServices.fsOpt,
