@@ -269,10 +269,10 @@ const reauthorizePreparedSendSources = Effect.fn("ExodusExecutionPermit.reauthor
       if (material === null || (material !== undefined && assemblyIds.length !== 1)) return false;
     }
     if (prepared.sources.length === 0) return true;
-    if (Option.isNone(authorization)) return false;
-    const liveCaller = yield* authorization.value
-      .readLiveCallerByThread(caller.threadId)
-      .pipe(Effect.orElseSucceed(() => undefined));
+    if (Option.isNone(authorization)) {
+      return yield* Effect.fail({ _tag: "internal_fault" } as const);
+    }
+    const liveCaller = yield* authorization.value.readLiveCallerByThread(caller.threadId);
     if (
       liveCaller === undefined ||
       liveCaller.bindingId !== run.bindingId ||
@@ -287,15 +287,11 @@ const reauthorizePreparedSendSources = Effect.fn("ExodusExecutionPermit.reauthor
     ) {
       const key = `${sourceId}\u0000${revision}`;
       if (verifiedSources.has(key)) return true;
-      const source = yield* lookupFormalSource(sourceId).pipe(
-        Effect.orElseSucceed(() => undefined),
-      );
+      const source = yield* lookupFormalSource(sourceId);
       if (source === undefined || source.deletedAt !== null || source.revision !== revision) {
         return false;
       }
-      const decision = yield* authorization.value
-        .authorizeSourceRead(liveCaller, source)
-        .pipe(Effect.orElseSucceed(() => ({ decision: "deny" as const })));
+      const decision = yield* authorization.value.authorizeSourceRead(liveCaller, source);
       if (decision.decision !== "allow") return false;
       verifiedSources.add(key);
       return true;
@@ -306,9 +302,7 @@ const reauthorizePreparedSendSources = Effect.fn("ExodusExecutionPermit.reauthor
       const handoffId = selected.handoffId;
       if (handoffId !== undefined && !checkedHandoffs.has(handoffId)) {
         checkedHandoffs.add(handoffId);
-        const constituents = yield* readHandoffConstituentsById(handoffId).pipe(
-          Effect.orElseSucceed(() => undefined),
-        );
+        const constituents = yield* readHandoffConstituentsById(handoffId);
         if (constituents === undefined) return false;
         if (!constituents.droppedMixedSummary) {
           for (const item of constituents.constituentSources) {
@@ -318,9 +312,7 @@ const reauthorizePreparedSendSources = Effect.fn("ExodusExecutionPermit.reauthor
       }
     }
     if (checkedHandoffs.size > 0) {
-      const unsafe = yield* hasUnsafeHandoffReplay(run.bindingId).pipe(
-        Effect.orElseSucceed(() => true),
-      );
+      const unsafe = yield* hasUnsafeHandoffReplay(run.bindingId);
       if (unsafe) return false;
     }
     return true;
@@ -374,7 +366,10 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
         ...(body.action === "filesystem" && body.file ? { file: body.file } : {}),
       }).pipe(
         Effect.as(true),
-        Effect.orElseSucceed(() => false),
+        Effect.catchTags({
+          permission_denied: () => Effect.succeed(false),
+          configuration_unavailable: () => Effect.succeed(false),
+        }),
       );
       if (!locationAllowed) return forbidden;
       if (body.action === "filesystem") return HttpServerResponse.jsonUnsafe({ status: 200 });

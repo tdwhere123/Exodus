@@ -23,6 +23,7 @@ import { layer } from "../../../testkit/persona/personaRuntime.testkit.ts";
 import {
   botId,
   grantProject,
+  mainCaller,
   seedMainBot,
   threadId,
 } from "../../../access/session/Authorization.testkit.ts";
@@ -243,5 +244,156 @@ it.live(
       const evidence = yield* readContextEvidence(runId);
       expect(evidence).toHaveLength(1);
       expect(evidence[0]?.status).toBe("prepared");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.live(
+  "returns 500 on prepared source authorization internal fault while keeping refusal 403",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* grantProject("permit-source-fault");
+      const runId = RunId.make("run:permit-source-fault");
+      const instanceId = ProviderInstanceId.make("pi");
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedExecutionRun({
+        runId,
+        ordinal: 1,
+        cwd: "/workspace",
+        modelSelection: { instanceId, model: "local/fixture", effort: "off" },
+      });
+      const [snapshotRow] = yield* sql<{ readonly snapshotId: string }>`
+      SELECT snapshot_id AS snapshotId FROM exodus_execution_snapshots WHERE run_id = ${runId}
+    `;
+      const snapshotId = ExecutionSnapshotId.make(snapshotRow!.snapshotId);
+      const sourceId = SourceId.make("source:permit-source-fault");
+      const at = "2026-12-02T00:00:00.000Z";
+      yield* createFormalSource({
+        sourceId,
+        revision: Revision.make(1),
+        owner: { kind: "user_private" },
+        locator: {
+          kind: "thread_message",
+          threadId,
+          messageId: MessageId.make("message:permit-source-fault"),
+        },
+        digest: "digest-permit-source-fault",
+        author: { kind: "user" },
+        publicationStatus: "committed",
+        createdAt: at,
+      });
+      const auth = yield* SourceAuthorization;
+      let mode: "fault" | "deny" = "fault";
+      const http = yield* makeExecutionHttp(Layer.empty).pipe(
+        Effect.provideService(SourceAuthorization, {
+          ...auth,
+          authorizeSourceRead: (caller, source) =>
+            mode === "fault"
+              ? Effect.fail({ _tag: "internal_fault" } as const)
+              : auth.authorizeSourceRead(caller, source),
+        }),
+      );
+      const { config } = yield* http.issue(runId, instanceId);
+      const credential = config.execution!;
+      const assemblyId = "32345678-1234-4234-8234-123456789abc";
+      const delivery = yield* credential.armContext!("prefix", assemblyId);
+      const caller = (yield* http.registry.resolveBarrier!(credential.barrierToken))!.thread;
+      yield* http.registry.acknowledgeExecutionContext!(caller, delivery!);
+      yield* persistContextEvidence(runId, snapshotId, {
+        assemblyId,
+        status: "prepared",
+        personaVersionRefs: {
+          publicBaselineVersion: null,
+          aboutMeVersion: null,
+          selfAgreementVersion: null,
+          selfHabitsVersion: null,
+        },
+        stableSectionStatus: [],
+        selectedSources: [
+          {
+            sourceId,
+            revision: Revision.make(1),
+            category: "explicit_reference",
+            charCount: 16,
+          },
+        ],
+        excludedMaterials: [],
+        budgetSummary: {
+          totalBudget: 1000,
+          reservedOutputBudget: 200,
+          stableChars: 0,
+          currentRequestChars: 10,
+          dynamicChars: 16,
+          remainingDynamicBudget: 774,
+        },
+      });
+      const send = Effect.promise(() =>
+        fetch(credential.barrierEndpoint, {
+          method: "POST",
+          headers: {
+            authorization: "Bearer " + credential.barrierToken,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ phase: "send", assemblyIds: [assemblyId] }),
+        }),
+      );
+      expect((yield* send).status).toBe(500);
+      mode = "deny";
+      expect((yield* send).status).toBe(403);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.live(
+  "returns 500 when native tool work location check hits a SQL fault while keeping denial 403",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* grantProject("permit-loc-fault");
+      const runId = RunId.make("run:permit-loc-fault");
+      const instanceId = ProviderInstanceId.make("pi");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE exodus_bot_project_grants SET access = 'work' WHERE bot_id = ${botId}`;
+      yield* seedExecutionRun({
+        runId,
+        ordinal: 1,
+        cwd: "/workspace",
+        modelSelection: { instanceId, model: "local/fixture", effort: "off" },
+        allowedToolIds: ["read", "write"],
+      });
+      const http = yield* makeExecutionHttp(Layer.empty);
+      const { config } = yield* http.issue(runId, instanceId);
+      const credential = config.execution!;
+      const delivery = yield* credential.armContext!(
+        "prefix",
+        "42345678-1234-4234-8234-123456789abc",
+      );
+      const caller = (yield* http.registry.resolveBarrier!(credential.barrierToken))!.thread;
+      yield* http.registry.acknowledgeExecutionContext!(caller, delivery!);
+      const sendResource = Effect.promise(() =>
+        fetch(credential.barrierEndpoint, {
+          method: "POST",
+          headers: {
+            authorization: "Bearer " + credential.barrierToken,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            phase: "resource",
+            action: "filesystem",
+            tool: "write",
+          }),
+        }),
+      );
+      // Lock work location without path -> real permission_denied -> 403
+      yield* sql`
+      UPDATE exodus_work_location_policies
+      SET locked = 1, environment_id = 'local', canonical_cwd = '/workspace', version = version + 1
+      WHERE conversation_id = ${mainCaller.conversationId}
+    `;
+      expect((yield* sendResource).status).toBe(403);
+
+      // Corrupt work location table to force a real SqlError inside checkNativeToolWorkLocation -> 500
+      yield* sql`DROP TABLE exodus_work_location_confirmations`;
+      yield* sql`DROP TABLE exodus_work_location_policies`;
+      expect((yield* sendResource).status).toBe(500);
     }).pipe(Effect.provide(layer)),
 );
