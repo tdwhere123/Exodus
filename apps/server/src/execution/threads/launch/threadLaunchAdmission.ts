@@ -240,6 +240,7 @@ const claimLaunch = Effect.fnUntraced(function* (
           commandId: input.commandId,
           threadId: candidateThreadId,
           expectedEmpty: true,
+          launchHasInitialMessage: initialMessage !== undefined,
         })
       : threads.dispatch({
           ...baseThreadCreateCommand,
