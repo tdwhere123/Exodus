@@ -135,11 +135,20 @@ export function PreviewPicker({
       crop.width,
       crop.height,
     );
-    crop.toBlob((blob) => {
-      if (!live.current) return;
-      if (!blob) return pick.fail();
-      pick.attach(new File([blob], "preview.png", { type: blob.type }), label);
-    }, "image/png");
+    // Encode synchronously: Chromium may defer a toBlob callback until the page is idle,
+    // which holds the attachment back while the page stays busy.
+    let bytes: Uint8Array<ArrayBuffer>;
+    try {
+      const dataUrl = crop.toDataURL("image/png");
+      const comma = dataUrl.indexOf(",");
+      if (comma < 0 || !dataUrl.startsWith("data:image/png")) return pick.fail();
+      const binary = atob(dataUrl.slice(comma + 1));
+      bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    } catch {
+      return pick.fail();
+    }
+    if (!live.current) return;
+    pick.attach(new File([bytes], "preview.png", { type: "image/png" }), label);
   }
 
   function clearHover() {

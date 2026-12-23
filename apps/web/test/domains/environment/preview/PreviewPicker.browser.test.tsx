@@ -52,6 +52,25 @@ it("click crops the visible element without letterbox pixels", async () => {
   bitmap.close();
 });
 
+it("attaches the crop even when toBlob callbacks are deferred", async () => {
+  const { Surface, attach, response } = fixture();
+  const toBlob = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(() => {});
+  try {
+    await using screen = await render(<Surface />);
+    await screen.getByTestId("surface").click();
+    response.current?.(1, element);
+    await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(1));
+    const [file, label] = attach.mock.calls[0]!;
+    expect(label).toBe("#card");
+    expect(file.type).toBe("image/png");
+    const bitmap = await createImageBitmap(file);
+    expect([bitmap.width, bitmap.height]).toEqual([200, 100]);
+    bitmap.close();
+  } finally {
+    toBlob.mockRestore();
+  }
+});
+
 it("escape discards an outstanding hit test", async () => {
   const { Surface, attach, response } = fixture();
   await using screen = await render(<Surface />);

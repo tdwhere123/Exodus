@@ -35,6 +35,8 @@ import { mainCaller, projectA } from "../../access/session/Authorization.testkit
 import * as ExecutionPermitHttp from "../../../src/transport/http/auth/ExecutionPermitHttp.ts";
 import * as SourceAuthorization from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { PersonaDocuments } from "../../../src/bot/persona/storage/PersonaDocuments.ts";
+import { EditorTranslation } from "../../../src/execution/context/editorDisclosure.ts";
+import { CurrentFileSource } from "../../../src/workspace/files/observation/workspaceFilePreview.ts";
 import {
   associateExecutionRun,
   freezeExecutionSnapshot,
@@ -99,6 +101,7 @@ export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(functi
   readonly allowedToolIds?: readonly string[];
   readonly allowedSkillIds?: readonly string[];
   readonly caller?: ExecutionCallerContext;
+  readonly editorDisclosure?: ExecutionSnapshot["editorDisclosure"];
 }) {
   const { runId, ordinal, cwd, modelSelection } = input;
   const caller = input.caller ?? mainCaller;
@@ -140,6 +143,7 @@ export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(functi
     allowedToolIds: input.allowedToolIds ?? [],
     allowedSkillIds: input.allowedSkillIds ?? [],
     toolPolicyRevision: 1,
+    ...(input.editorDisclosure === undefined ? {} : { editorDisclosure: input.editorDisclosure }),
     createdAt: now,
   });
   if (
@@ -173,6 +177,8 @@ export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(functio
 ) {
   const authorization = yield* SourceAuthorization.SourceAuthorization;
   const documents = yield* Effect.serviceOption(PersonaDocuments);
+  const currentFile = yield* Effect.serviceOption(CurrentFileSource);
+  const editorTranslation = yield* Effect.serviceOption(EditorTranslation);
   const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
   const baseRegistry = McpSessionRegistry.layer.pipe(
     Layer.provide(
@@ -243,6 +249,12 @@ export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(functio
             Layer.succeed(SourceAuthorization.SourceAuthorization, authorization),
             ServerSettings.layerTest(),
             ...(Option.isSome(documents) ? [Layer.succeed(PersonaDocuments, documents.value)] : []),
+            ...(Option.isSome(currentFile)
+              ? [Layer.succeed(CurrentFileSource, currentFile.value)]
+              : []),
+            ...(Option.isSome(editorTranslation)
+              ? [Layer.succeed(EditorTranslation, editorTranslation.value)]
+              : []),
             ...(Option.isSome(sql) ? [Layer.succeed(SqlClient.SqlClient, sql.value)] : []),
           ),
         ),
