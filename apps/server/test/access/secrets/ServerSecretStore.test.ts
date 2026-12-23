@@ -780,56 +780,168 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
     }),
   );
 
-  it.effect("CLI first stores a fresh keyring KEK that the desktop then shares", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-secret-store-keyring-cli-" });
-      const keyring = makeFakeKeyring();
-      const desktopKek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 19 + 4) & 0xff);
-      const secret = new TextEncoder().encode("cli-first-secret");
-
-      yield* Effect.gen(function* () {
-        const store = yield* ServerSecretStore.ServerSecretStore;
-        yield* store.set("server-signing-key", secret);
-      }).pipe(Effect.provide(withKeyring(layerEncryptedServerSecretStore(baseDir), keyring.layer)));
-      assert.equal(keyring.entries.size, 1);
-      assert.isFalse(yield* fs.exists(path.join(baseDir, "userdata", "secret-store-kek")));
-
-      yield* Effect.gen(function* () {
-        const store = yield* ServerSecretStore.ServerSecretStore;
-        assert.deepEqual(yield* store.get("server-signing-key"), Option.some(secret));
-        yield* store.set("desktop-secret", secret);
-      }).pipe(
-        Effect.provide(
-          withKeyring(layerEncryptedServerSecretStore(baseDir, desktopKek), keyring.layer),
-        ),
-      );
-      // The desktop did not replace the keyring KEK with its own.
-      assert.deepEqual(Uint8Array.from([...keyring.entries.values()][0]!) === desktopKek, false);
-
-      yield* Effect.gen(function* () {
-        const store = yield* ServerSecretStore.ServerSecretStore;
-        assert.deepEqual(yield* store.get("desktop-secret"), Option.some(secret));
-      }).pipe(Effect.provide(withKeyring(layerEncryptedServerSecretStore(baseDir), keyring.layer)));
-    }),
-  );
-
   it.effect(
-    "with a keyring, the desktop does not switch to an existing plaintext local KEK file",
+    "a desktop or WSL bootstrap KEK replaces a different keyring entry and is never written to disk",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const baseDir = yield* fs.makeTempDirectoryScoped({
-          prefix: "t3-secret-store-keyring-local-",
+          prefix: "t3-secret-store-keyring-wsl-",
         });
         const keyring = makeFakeKeyring();
-        const desktopKek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 23 + 2) & 0xff);
-        const cliSecret = new TextEncoder().encode("local-kek-cli-secret");
+        const desktopKek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 19 + 4) & 0xff);
+        const cliSecret = new TextEncoder().encode("cli-first-secret");
+        const desktopSecret = new TextEncoder().encode("desktop-bootstrap-secret");
+        const userdata = path.join(baseDir, "userdata");
+
+        // The backend-side keyring (e.g. Linux inside WSL) already holds another KEK.
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          yield* store.set("server-signing-key", cliSecret);
+        }).pipe(
+          Effect.provide(withKeyring(layerEncryptedServerSecretStore(baseDir), keyring.layer)),
+        );
+        assert.equal(keyring.entries.size, 1);
+        assert.isFalse(
+          Buffer.from([...keyring.entries.values()][0]!).equals(Buffer.from(desktopKek)),
+        );
+
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          // The bootstrap KEK is used, so the envelope under the other keyring KEK is not read.
+          assert.instanceOf(
+            yield* Effect.flip(store.get("server-signing-key")),
+            ServerSecretStore.SecretStoreDecodeError,
+          );
+          yield* store.set("desktop-secret", desktopSecret);
+        }).pipe(
+          Effect.provide(
+            withKeyring(layerEncryptedServerSecretStore(baseDir, desktopKek), keyring.layer),
+          ),
+        );
+        assert.equal(keyring.entries.size, 1);
+        assert.deepEqual(Uint8Array.from([...keyring.entries.values()][0]!), desktopKek);
+
+        // Later runs without a bootstrap KEK use the desktop KEK from the keyring.
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          assert.deepEqual(yield* store.get("desktop-secret"), Option.some(desktopSecret));
+        }).pipe(
+          Effect.provide(withKeyring(layerEncryptedServerSecretStore(baseDir), keyring.layer)),
+        );
+
+        assert.isFalse(yield* fs.exists(path.join(userdata, "secret-store-kek")));
+        for (const name of yield* fs.readDirectory(userdata)) {
+          const entry = path.join(userdata, name);
+          if ((yield* fs.lstat(entry)).type !== "File") continue;
+          assert.isFalse(Buffer.from(yield* fs.readFile(entry)).includes(Buffer.from(desktopKek)));
+        }
+      }),
+  );
+
+  it.effect(
+    "with a keyring, a leftover plaintext local KEK file is deleted and never seeds or decrypts",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+
+        for (const desktopFirst of [true, false]) {
+          const baseDir = yield* fs.makeTempDirectoryScoped({
+            prefix: "t3-secret-store-keyring-leftover-",
+          });
+          const keyring = makeFakeKeyring();
+          const desktopKek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 23 + 2) & 0xff);
+          const cliSecret = new TextEncoder().encode("local-kek-cli-secret");
+          const localPath = path.join(baseDir, "userdata", "secret-store-kek");
+
+          // Earlier CLI run without a keyring created the local KEK file.
+          yield* Effect.gen(function* () {
+            const store = yield* ServerSecretStore.ServerSecretStore;
+            yield* store.set("cli-secret", cliSecret);
+          }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
+          const localBefore = Uint8Array.from(yield* fs.readFile(localPath));
+
+          const bootstrap = desktopFirst ? desktopKek : undefined;
+          yield* Effect.gen(function* () {
+            const store = yield* ServerSecretStore.ServerSecretStore;
+            // No compatibility: the leftover local-KEK envelope is not readable.
+            assert.instanceOf(
+              yield* Effect.flip(store.get("cli-secret")),
+              ServerSecretStore.SecretStoreDecodeError,
+            );
+            yield* store.set("next-secret", cliSecret);
+          }).pipe(
+            Effect.provide(
+              withKeyring(layerEncryptedServerSecretStore(baseDir, bootstrap), keyring.layer),
+            ),
+          );
+
+          assert.isFalse(yield* fs.exists(localPath));
+          assert.equal(keyring.entries.size, 1);
+          const seeded = Uint8Array.from([...keyring.entries.values()][0]!);
+          assert.isFalse(Buffer.from(seeded).equals(Buffer.from(localBefore)));
+          assert.equal(Buffer.from(seeded).equals(Buffer.from(desktopKek)), desktopFirst);
+
+          // A later CLI run with the same keyring reads the new write.
+          yield* Effect.gen(function* () {
+            const store = yield* ServerSecretStore.ServerSecretStore;
+            assert.deepEqual(yield* store.get("next-secret"), Option.some(cliSecret));
+          }).pipe(
+            Effect.provide(withKeyring(layerEncryptedServerSecretStore(baseDir), keyring.layer)),
+          );
+          assert.isFalse(yield* fs.exists(localPath));
+        }
+      }),
+  );
+
+  it.effect("with a populated keyring, a leftover plaintext local KEK file is deleted", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({
+        prefix: "t3-secret-store-keyring-populated-",
+      });
+      const keyring = makeFakeKeyring();
+      const secret = new TextEncoder().encode("keyring-secret");
+      const localPath = path.join(baseDir, "userdata", "secret-store-kek");
+      const cli = withKeyring(layerEncryptedServerSecretStore(baseDir), keyring.layer);
+
+      yield* Effect.gen(function* () {
+        const store = yield* ServerSecretStore.ServerSecretStore;
+        yield* store.set("first", secret);
+      }).pipe(Effect.provide(cli));
+      const storedKek = Uint8Array.from([...keyring.entries.values()][0]!);
+
+      // A leftover file holding a different key must not be used and is removed.
+      yield* fs.writeFile(
+        localPath,
+        Uint8Array.from({ length: 32 }, () => 7),
+      );
+      yield* fs.chmod(localPath, 0o600);
+      yield* Effect.gen(function* () {
+        const store = yield* ServerSecretStore.ServerSecretStore;
+        assert.deepEqual(yield* store.get("first"), Option.some(secret));
+      }).pipe(Effect.provide(cli));
+      assert.isFalse(yield* fs.exists(localPath));
+      assert.deepEqual(Uint8Array.from([...keyring.entries.values()][0]!), storedKek);
+    }),
+  );
+
+  it.effect(
+    "without a keyring, a bootstrap KEK ignores an existing local KEK file and never falls back to it",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({
+          prefix: "t3-secret-store-boot-local-",
+        });
+        const desktopKek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 31 + 8) & 0xff);
+        const cliSecret = new TextEncoder().encode("local-only-secret");
         const localPath = path.join(baseDir, "userdata", "secret-store-kek");
 
-        // Earlier CLI run without a keyring created the local KEK file.
         yield* Effect.gen(function* () {
           const store = yield* ServerSecretStore.ServerSecretStore;
           yield* store.set("cli-secret", cliSecret);
@@ -838,33 +950,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
 
         yield* Effect.gen(function* () {
           const store = yield* ServerSecretStore.ServerSecretStore;
-          // Old local-KEK envelope stays readable through the read fallback.
-          assert.deepEqual(yield* store.get("cli-secret"), Option.some(cliSecret));
+          assert.instanceOf(
+            yield* Effect.flip(store.get("cli-secret")),
+            ServerSecretStore.SecretStoreDecodeError,
+          );
           yield* store.set("desktop-secret", cliSecret);
-          // ...but new writes use the keyring KEK, which is the desktop KEK here.
-        }).pipe(
-          Effect.provide(
-            withKeyring(layerEncryptedServerSecretStore(baseDir, desktopKek), keyring.layer),
-          ),
-        );
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, desktopKek)));
         assert.deepEqual(Uint8Array.from(yield* fs.readFile(localPath)), localBefore);
 
-        // A later CLI run with the keyring reads the desktop write.
         yield* Effect.gen(function* () {
           const store = yield* ServerSecretStore.ServerSecretStore;
           assert.deepEqual(yield* store.get("desktop-secret"), Option.some(cliSecret));
-        }).pipe(
-          Effect.provide(withKeyring(layerEncryptedServerSecretStore(baseDir), keyring.layer)),
-        );
-        // Without the keyring, only the local KEK is available, which cannot open the desktop write.
-        yield* Effect.gen(function* () {
-          const store = yield* ServerSecretStore.ServerSecretStore;
-          assert.deepEqual(yield* store.get("cli-secret"), Option.some(cliSecret));
-          assert.instanceOf(
-            yield* Effect.flip(store.get("desktop-secret")),
-            ServerSecretStore.SecretStoreDecodeError,
-          );
-        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, desktopKek)));
+        for (const name of yield* fs.readDirectory(path.join(baseDir, "userdata"))) {
+          const entry = path.join(baseDir, "userdata", name);
+          if ((yield* fs.lstat(entry)).type !== "File") continue;
+          assert.isFalse(Buffer.from(yield* fs.readFile(entry)).includes(Buffer.from(desktopKek)));
+        }
       }),
   );
 

@@ -136,13 +136,12 @@ export const make = Effect.gen(function* () {
   );
 
   // CLI and desktop share userdata/secrets, so they share one KEK. With an OS keyring the
-  // KEK lives there, keyed by the userdata directory. Only without a keyring may a locally
-  // generated 0600 file beside secrets be used. A desktop bootstrap KEK is never written to
-  // disk; it is kept in the keyring or used in memory, and stays a read fallback.
+  // KEK lives there, keyed by the userdata directory, and any leftover plaintext
+  // secret-store-kek is deleted. Only without a keyring and without a bootstrap KEK is a
+  // locally generated 0600 file used. A desktop bootstrap KEK is never written to disk.
   const localKekPath = path.join(path.dirname(serverConfig.secretsDir), LOCAL_KEK_FILE_NAME);
   const keyringAccount = path.dirname(serverConfig.secretsDir);
   const bootstrapKek = kek;
-  const readFallbackKeks: Array<Uint8Array> = [];
   const injectedKeyring = yield* Effect.serviceOption(SecretStoreKeyring.SecretStoreKeyring);
   const keyring = Option.getOrElse(
     injectedKeyring,
@@ -227,46 +226,44 @@ export const make = Effect.gen(function* () {
       : undefined;
   });
 
-  const addFallback = (candidate: Uint8Array | undefined) => {
-    if (candidate !== undefined && kek !== undefined && candidate !== kek) {
-      readFallbackKeks.push(new Uint8Array(candidate));
-    }
-  };
+  const removeLeftoverLocalKek = fileSystem
+    .remove(localKekPath, { force: true })
+    .pipe(Effect.ignore);
 
   {
-    const local = yield* readLocalKek;
-    const localKek = local.status === "ok" ? new Uint8Array(local.kek) : undefined;
     const stored = yield* keyring.get(keyringAccount);
-    if (stored.status === "found" && stored.kek.byteLength === SECRET_STORE_KEK_BYTES) {
-      kek = new Uint8Array(stored.kek);
-    } else if (stored.status !== "unavailable") {
-      // Keyring usable but empty: seed it with the desktop KEK, else the existing local KEK,
-      // else a fresh KEK. Nothing is written to disk.
-      const candidate =
-        bootstrapKek ??
-        localKek ??
-        ((yield* secretsContainEnvelope)
-          ? undefined
-          : yield* crypto
-              .randomBytes(SECRET_STORE_KEK_BYTES)
-              .pipe(Effect.orElseSucceed(() => undefined)));
-      if (candidate !== undefined) {
-        kek = (yield* storeInKeyring(candidate)) ?? bootstrapKek;
+    if (stored.status !== "unavailable") {
+      yield* removeLeftoverLocalKek;
+      if (bootstrapKek !== undefined) {
+        // The desktop KEK wins over any other entry, e.g. a WSL backend's Linux keyring.
+        kek = bootstrapKek;
+        const same =
+          stored.status === "found" &&
+          stored.kek.byteLength === SECRET_STORE_KEK_BYTES &&
+          NodeCrypto.timingSafeEqual(stored.kek, bootstrapKek);
+        if (!same) yield* keyring.set(keyringAccount, bootstrapKek);
+      } else if (stored.status === "found" && stored.kek.byteLength === SECRET_STORE_KEK_BYTES) {
+        kek = new Uint8Array(stored.kek);
       } else {
-        kek = undefined;
+        // Keyring usable but empty: seed it with a fresh KEK.
+        const candidate = yield* crypto
+          .randomBytes(SECRET_STORE_KEK_BYTES)
+          .pipe(Effect.orElseSucceed(() => undefined));
+        kek = candidate === undefined ? undefined : yield* storeInKeyring(candidate);
       }
     } else if (bootstrapKek !== undefined) {
       // No keyring: keep the protected desktop KEK in memory only.
       kek = bootstrapKek;
-    } else if (localKek !== undefined) {
-      kek = localKek;
-    } else if (local.status === "missing" && !(yield* secretsContainEnvelope)) {
-      kek = yield* createLocalKek;
     } else {
-      kek = undefined;
+      const local = yield* readLocalKek;
+      if (local.status === "ok") {
+        kek = new Uint8Array(local.kek);
+      } else if (local.status === "missing" && !(yield* secretsContainEnvelope)) {
+        kek = yield* createLocalKek;
+      } else {
+        kek = undefined;
+      }
     }
-    if (bootstrapKek !== kek) addFallback(bootstrapKek);
-    if (localKek !== kek) addFallback(localKek);
   }
 
   // Some names carry text from outside the server; one with a separator would leave the directory.
@@ -343,8 +340,7 @@ export const make = Effect.gen(function* () {
         }),
       );
     }
-    const keys = [kek, ...readFallbackKeks].filter((key): key is Uint8Array => key !== undefined);
-    if (keys.length === 0) {
+    if (kek === undefined) {
       return Effect.fail(
         new SecretStoreDecodeError({
           resource: `secret ${name}`,
@@ -352,11 +348,9 @@ export const make = Effect.gen(function* () {
         }),
       );
     }
-    for (const key of keys) {
-      const plaintext = decryptEnvelope(name, stored, key);
-      if (plaintext !== undefined) {
-        return Effect.succeed(plaintext);
-      }
+    const plaintext = decryptEnvelope(name, stored, kek);
+    if (plaintext !== undefined) {
+      return Effect.succeed(plaintext);
     }
     return Effect.fail(
       new SecretStoreDecodeError({
