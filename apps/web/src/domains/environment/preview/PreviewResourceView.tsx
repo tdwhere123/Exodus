@@ -49,6 +49,7 @@ import { previewEnvironment } from "~/environments/workspace/collaboration";
 import { useClientSettings } from "~/environments/settings/clientSettings";
 import { refreshPreviewStreamAccess } from "~/environments/workspace/previewStream";
 import { useAtomCommand } from "~/rpc/atomHooks";
+import { getDesktopBridge } from "~/platform/platformBridge";
 
 export {
   ConnectedPreviewWorkspace,
@@ -396,7 +397,7 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
 
     if (snapshot !== null && status === "live") {
       if (runtimeTabId && typeof window !== "undefined") {
-        void window.desktopBridge?.preview.navigate(runtimeTabId, normalizedUrl);
+        void getDesktopBridge()?.preview.navigate(runtimeTabId, normalizedUrl);
         return;
       }
       const sent = streamCommandRef.current?.send({ type: "navigate", url: normalizedUrl });
@@ -413,7 +414,7 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
     setPick(null);
     if (!snapshot || !snapshot.canGoBack) return;
     if (runtimeTabId && typeof window !== "undefined") {
-      void window.desktopBridge?.preview.goBack(runtimeTabId);
+      void getDesktopBridge()?.preview.goBack(runtimeTabId);
       return;
     }
     streamCommandRef.current?.send({ type: "history", delta: -1 });
@@ -423,7 +424,7 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
     setPick(null);
     if (!snapshot || !snapshot.canGoForward) return;
     if (runtimeTabId && typeof window !== "undefined") {
-      void window.desktopBridge?.preview.goForward(runtimeTabId);
+      void getDesktopBridge()?.preview.goForward(runtimeTabId);
       return;
     }
     streamCommandRef.current?.send({ type: "history", delta: 1 });
@@ -432,7 +433,7 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
   const handleStopLoading = () => {
     if (!snapshot) return;
     if (runtimeTabId && typeof window !== "undefined") {
-      void window.desktopBridge?.preview.stopLoading(runtimeTabId);
+      void getDesktopBridge()?.preview.stopLoading(runtimeTabId);
       return;
     }
     streamCommandRef.current?.send({ type: "stopLoading" });
@@ -441,7 +442,7 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
   const handleReload = () => {
     setPick(null);
     if (runtimeTabId && typeof window !== "undefined") {
-      void window.desktopBridge?.preview.refresh(runtimeTabId);
+      void getDesktopBridge()?.preview.refresh(runtimeTabId);
     } else if (!streamCommandRef.current?.send({ type: "reload", ignoreCache: false })) {
       setReloadSignal((count) => count + 1);
     }
@@ -485,7 +486,7 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
     if (!snapshot) return;
     setActionError(null);
     if (runtimeTabId && typeof window !== "undefined") {
-      void window.desktopBridge?.preview.setColorScheme(runtimeTabId, nextScheme);
+      void getDesktopBridge()?.preview.setColorScheme(runtimeTabId, nextScheme);
     }
     const result = await adjustPreviewCmd({
       environmentId,

@@ -1,16 +1,17 @@
 import { useEffect, useState } from "react";
 
 import { DesktopWindowControls } from "./DesktopWindowControls";
+import { getDesktopBridge, getPlatformBridge } from "~/platform/platformBridge";
 
 export function linuxDesktopWindow(): boolean {
-  return typeof window !== "undefined" && window.desktopBridge?.getClientPlatform() === "linux";
+  return getPlatformBridge().getClientPlatform() === "linux";
 }
 
 export function LinuxWindowControls({
   onToggleAlwaysOnTop,
 }: { readonly onToggleAlwaysOnTop?: () => void } = {}) {
-  const command = window.desktopBridge?.windowCommand;
-  const subscribe = window.desktopBridge?.onWindowMaximizedStateChange;
+  const command = getDesktopBridge()?.windowCommand;
+  const subscribe = getDesktopBridge()?.onWindowMaximizedStateChange;
   const [maximized, setMaximized] = useState(false);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- reads the OS maximized bit the renderer cannot see

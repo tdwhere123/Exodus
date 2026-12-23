@@ -26,6 +26,7 @@ import { createBrowserPcmCapture } from "./browserPcmCapture";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
+import { getDesktopBridge, getPlatformBridge } from "~/platform/platformBridge";
 
 const isVoiceTranscriptionError = Schema.is(VoiceTranscriptionError);
 
@@ -170,10 +171,10 @@ export function createAppleSpeechVoiceInputPlatform(input: {
   readonly onError: (message: string, code?: VoiceInputErrorCode) => void;
 }) {
   return createBrowserPcmCapture(input, async ({ signal }) => {
-    const appleSpeech = window.desktopBridge?.appleSpeech;
+    const appleSpeech = getDesktopBridge()?.appleSpeech;
     const { speechLanguage } = input.getTranscriptionOptions();
     // The packaged app pins `navigator.language` to en-US, so "auto" asks the OS.
-    const system = window.desktopBridge?.getPreferredSystemLanguages?.() ?? [];
+    const system = getPlatformBridge().getPreferredSystemLanguages();
     if (!appleSpeech) throw new Error("Apple Speech is not available.");
     signal.throwIfAborted();
     const prepared = await waitForAppleSpeech(

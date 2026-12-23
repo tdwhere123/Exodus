@@ -27,6 +27,7 @@ import { environmentServerConfigsAtom } from "~/environments/server";
 import { allReachableShellsLiveAtom } from "~/environments/shell";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { toastManager } from "~/ui/layout/toast";
+import { getDesktopBridge } from "~/platform/platformBridge";
 
 const EXODUS_SCHEME_PATTERN = /^exodus(?:-[a-z]+)?:/i;
 
@@ -70,7 +71,7 @@ export function DesktopWebLinkCoordinator() {
   const connectPairingEnvironment = useAtomCommand(connectPairing, { reportFailure: false });
   const queueRef = useRef(Promise.resolve());
   const pairedUrlsRef = useRef(new Set<string>());
-  const webLinks = window.desktopBridge?.webLinks;
+  const webLinks = getDesktopBridge()?.webLinks;
   // A sync IPC read; the setting only changes across a relaunch.
   const [localEnvironmentDisabled] = useState(isLocalEnvironmentDisabled);
   // With Local environment disabled there is no primary to wait for, so links run against the

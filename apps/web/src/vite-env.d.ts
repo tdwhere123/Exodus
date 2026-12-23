@@ -4,6 +4,7 @@ import type { DesktopBridge } from "@exodus/contracts/host";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 
 interface ImportMetaEnv {
+  readonly VITE_APP_TARGET?: "desktop" | "mobile" | "web";
   readonly VITE_HTTP_URL: string;
   readonly VITE_WS_URL: string;
   readonly VITE_HOSTED_APP_URL: string;

@@ -17,6 +17,7 @@ import { openWorkspaceResource } from "./workspace/workspaceViewPool";
 
 import { DesktopWindowControls } from "./DesktopWindowControls";
 import { linuxDesktopWindow, LinuxWindowControls } from "./LinuxWindowControls";
+import { getPlatformBridge } from "~/platform/platformBridge";
 
 export type DesktopShellMode =
   | { readonly kind: "workspace" }
@@ -101,7 +102,7 @@ export function useDesktopWindowSession(spaceId: string | null): void {
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the main process asks this window to show a merged resource
   useEffect(() => {
-    const unsubscribe = window.desktopBridge?.onMenuAction((action) => {
+    const unsubscribe = getPlatformBridge().onMenuAction((action) => {
       const prefix = "merge-resource:";
       if (!action.startsWith(prefix)) return;
       let raw: string;

@@ -1,5 +1,4 @@
+import { getPlatformBridge } from "../platform/platformBridge";
 export function isLocalEnvironmentDisabled(): boolean {
-  return (
-    typeof window !== "undefined" && window.desktopBridge?.getLocalEnvironmentEnabled() === false
-  );
+  return getPlatformBridge().getLocalEnvironmentEnabled() === false;
 }

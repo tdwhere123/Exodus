@@ -128,7 +128,9 @@ const editorSender = Effect.fn("EditorDisclosureFixture.sender")(function* (
             ["completed", "failed", "interrupted", "cancelled"].includes(event.payload.status),
         ),
         Stream.runHead,
-        Effect.timeout("15 seconds"),
+        // Pre-provider disclosure rejections retry through EffectWorker (5 attempts,
+        // ~14.6s locally), leaving too little headroom under 15s on loaded runners.
+        Effect.timeout("30 seconds"),
       );
     const { event } = Option.getOrThrow(result);
     if (event.type !== "run.created" && event.type !== "run.updated")

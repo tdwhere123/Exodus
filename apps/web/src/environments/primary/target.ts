@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import { isLocalEnvironmentDisabled } from "~/host/localEnvironment";
 import { msg } from "gt-react";
 import { m } from "../../i18n/messages";
+import { getPlatformBridge } from "../../platform/platformBridge";
 
 const PrimaryEnvironmentTargetSource = Schema.Literals([
   "configured",
@@ -84,7 +85,7 @@ export interface PrimaryEnvironmentTarget {
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "localhost"]);
 
 function getDesktopLocalEnvironmentBootstrap(): DesktopEnvironmentBootstrap | null {
-  const bootstraps = window.desktopBridge?.getLocalEnvironmentBootstraps() ?? [];
+  const bootstraps = getPlatformBridge().getLocalEnvironmentBootstraps();
   return bootstraps.find((entry) => entry.id === PRIMARY_LOCAL_ENVIRONMENT_ID) ?? null;
 }
 

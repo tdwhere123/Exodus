@@ -55,6 +55,7 @@ import { GoogleConnectorHint, GoogleConnectorFields } from "./accounts/GmailSign
 import { AccountRow } from "./accounts/AccountRow";
 import { ExternalMcpHost } from "./ExternalMcpSettings";
 import { ImapAccountForm } from "./ImapAccountForm";
+import { isDesktopPlatform } from "~/platform/platformBridge";
 
 const nullConfig = Atom.make(null);
 
@@ -210,7 +211,7 @@ function ExternalAccountsForHost({
     (signIn === "desktop" || signIn === "ready");
 
   async function openConsent(url: string, popup: ReturnType<typeof reservePopup>) {
-    const api = window.desktopBridge && readLocalApi();
+    const api = isDesktopPlatform() && readLocalApi();
     const opened = popup
       ? popup.openAuthorization(url)
       : api &&
@@ -225,8 +226,8 @@ function ExternalAccountsForHost({
 
   async function reopenConsent() {
     if (busy || !handoff || waiting !== handoff.accountId) return;
-    const popup = !window.desktopBridge ? reservePopup() : null;
-    if (!window.desktopBridge && !popup) {
+    const popup = !isDesktopPlatform() ? reservePopup() : null;
+    if (!isDesktopPlatform() && !popup) {
       setActionError(t(msg("Allow pop-ups for Exodus and try signing in with Google again.")));
       return;
     }
@@ -243,7 +244,7 @@ function ExternalAccountsForHost({
   async function beginSignIn() {
     if (environmentId === null || !mayConnect) return;
     const automatic = signIn === "desktop";
-    const browserSignIn = automatic && !window.desktopBridge;
+    const browserSignIn = automatic && !isDesktopPlatform();
     const popup = browserSignIn ? reservePopup() : null;
     if (browserSignIn && !popup) {
       setActionError(t(msg("Allow pop-ups for Exodus and try signing in with Google again.")));

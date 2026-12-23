@@ -1,12 +1,13 @@
 import type { DesktopAppBranding } from "@exodus/contracts/host";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./branding.logic";
+import { getPlatformBridge } from "../platform/platformBridge";
 
 function readInjectedDesktopAppBranding(): DesktopAppBranding | null {
   if (typeof window === "undefined") {
     return null;
   }
 
-  return window.desktopBridge?.getAppBranding() ?? null;
+  return getPlatformBridge().getAppBranding();
 }
 
 const injectedDesktopAppBranding = readInjectedDesktopAppBranding();

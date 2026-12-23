@@ -2,11 +2,12 @@ import type { DesktopAppActivationRequest } from "@exodus/contracts/host";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { useOpenLocalWorkspace } from "./useOpenLocalWorkspace";
+import { getDesktopBridge } from "~/platform/platformBridge";
 
 export function DesktopAppActivationCoordinator() {
   const openLocalWorkspace = useOpenLocalWorkspace();
   const queueRef = useRef(Promise.resolve());
-  const activation = window.desktopBridge?.appActivation;
+  const activation = getDesktopBridge()?.appActivation;
   const ready = activation !== undefined && openLocalWorkspace.ready;
 
   const processRequest = useEffectEvent(async (request: DesktopAppActivationRequest) =>

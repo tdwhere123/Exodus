@@ -1,4 +1,5 @@
 import type { DesktopBridge } from "@exodus/contracts/host";
+import { getDesktopBridge } from "../../platform/platformBridge";
 
 const SNAP_SHOT_FOCUS_EVENT = "exodus:focus-composer";
 
@@ -8,5 +9,5 @@ export function dispatchSnapShotComposerFocus(): void {
 }
 
 export function getDesktopSnapShotBridge(): DesktopBridge | undefined {
-  return typeof window === "undefined" ? undefined : window.desktopBridge;
+  return getDesktopBridge();
 }

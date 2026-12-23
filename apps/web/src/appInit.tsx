@@ -24,6 +24,7 @@ import { startHostEnvironmentLookup } from "./environments/primaryEnvironment";
 import { primaryServerConfigAtom } from "./environments/server";
 import { startBrowserProfileReporting } from "./environments/settings/browserProfileReporter";
 import { getClientSettings, subscribeClientSettings } from "./environments/settings/clientSettings";
+import { getDesktopBridge, getPlatformTarget } from "./platform/platformBridge";
 
 function startDocumentTitle(): void {
   const write = () => {
@@ -65,7 +66,8 @@ export function startAppServices(): AppRouter {
     syncDocumentWindowControlsOverlayClass();
   }
 
-  installDesktopPasteAsText(window.desktopBridge, window);
+  document.documentElement.dataset.appTarget = getPlatformTarget();
+  installDesktopPasteAsText(getDesktopBridge(), window);
   guardDomAgainstPageTranslation();
 
   startAppearanceRuntime();

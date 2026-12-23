@@ -111,6 +111,9 @@
         "scripts/build-neighbor-avatars.mts",
         "src/fonts/reading-fonts.css",
         "src/fonts/ui-fonts.css",
+        // Loaded via Vite resolveId alias when VITE_APP_TARGET=mobile.
+        "src/platform/mobileStubs/*.ts",
+        "src/platform/mobileStubs/*.tsx",
         "test/fixtures/**/*.mjs",
       ],
       // Foundation font dependency imported by src/fonts/ui-fonts.css.
