@@ -77,8 +77,7 @@ const layer = Layer.mergeAll(
   Layer.mock(ProviderInstanceRegistry)({ getInstance: () => Effect.succeed(instance) }),
   Layer.mock(ManagedProjectFolders)({
     namedProjectsRoot: "/tmp",
-    ensureScratchProject: Effect.succeed({ projectId: scratchId }),
-    isScratchProject: (id) => Effect.succeed(id === scratchId),
+    ensureScratchRoot: Effect.succeed("/tmp/scratch"),
     folderForThread: () => Effect.die("Fixture folder was not set"),
   }),
   Layer.mock(ExecutionPolicy)({

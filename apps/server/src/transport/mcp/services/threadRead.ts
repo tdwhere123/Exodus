@@ -124,7 +124,7 @@ const resolveAuthorizedAncestry = Effect.fn("OrchestratorMcpService.resolveAutho
       projections.findThreadLineage(threadId).pipe(Effect.mapError(unavailable));
     const sourceVisible = ({ id, projectId }: Pick<ExecutionThreadShell, "id" | "projectId">) =>
       ExodusMcpAccess.targetVisible(scope, { threadId: id, projectId });
-    const sourceProjects = new Map<ThreadId, ProjectId>([[thread.id, thread.projectId]]);
+    const sourceProjects = new Map<ThreadId, ProjectId | null>([[thread.id, thread.projectId]]);
     const seen = new Set([thread.id]);
     let sourceId = inheritedRunFork(thread)?.threadId ?? null;
     while (sourceId !== null && !seen.has(sourceId)) {

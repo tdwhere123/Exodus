@@ -109,8 +109,6 @@ export const prepareIsolatedWorkerWorkspace = Effect.fn("WorkerAdmission.prepare
 
 export const requireActiveNonScratchProject = Effect.fn("WorkerAdmission.requireProject")(
   function* (projectId: ProjectId) {
-    const managed = yield* ManagedProjectFolders;
-    if (yield* managed.isScratchProject(projectId)) return yield* Effect.fail(invalidated);
     const projects = yield* ProjectStoreV2;
     const project = yield* projects.get(projectId).pipe(Effect.mapError(() => unavailable));
     if (Option.isNone(project) || project.value.archivedAt !== null)
@@ -130,7 +128,6 @@ export const prepareProjectWorkerWorkspace = Effect.fn("WorkerAdmission.prepareP
     readonly now: Effect.Success<typeof DateTime.now>;
     readonly botEvaluator: BotModelEvaluator;
   }) {
-    const managed = yield* ManagedProjectFolders;
     const project = yield* requireActiveNonScratchProject(input.projectId);
     const { modelSelection, instance } = yield* resolveReadyModelSelection(
       input.bot,
@@ -173,7 +170,6 @@ export const prepareProjectWorkerWorkspace = Effect.fn("WorkerAdmission.prepareP
         lastVisitedAt: null,
         deletedAt: null,
       },
-      managed.isScratchProject,
     ).pipe(Effect.mapError(() => unavailable));
     const cwd = workspace.workspaceIdentity.cwd;
     return {

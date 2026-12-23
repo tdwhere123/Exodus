@@ -102,13 +102,12 @@ const makeRuntimeTestLayer = (grantChange?: "active" | "revoked") =>
       } as unknown as ProviderInstance;
 
       const folders = Layer.mock(ManagedProjectFolders)({
-        ensureScratchProject: Effect.succeed({ projectId: scratchProjectId }),
+        ensureScratchRoot: Effect.succeed("/tmp/scratch"),
         folderForThread: Effect.fn("GrantRequestTest.folderForThread")(function* ({ threadId }) {
           const path = `${scratchRoot}/${threadId}`;
           yield* fs.makeDirectory(path, { recursive: true }).pipe(Effect.orDie);
           return Option.some(path);
         }),
-        isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
         namedProjectsRoot: projectRoot,
         scratchRoot: Effect.succeedSome(scratchRoot),
         createNamedProject: () => Effect.die("Unexpected project creation"),

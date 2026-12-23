@@ -1914,7 +1914,7 @@ layer("ProviderEventIngestorV2", (it) => {
       }
       const childThreadId = yield* idAllocator.allocate.thread({
         fixtureName: "message-child",
-        projectId: rootEvent.payload.projectId,
+        projectId: rootEvent.payload.projectId!,
       });
       const childRootNodeId = NodeId.make("node:subagent-root");
       const childThread: ExecutionAppThread = {

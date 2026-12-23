@@ -342,7 +342,6 @@ const richRuntimeLayer = Layer.unwrap(
     const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-rich-content-" });
     const managedLayer = Layer.mock(ManagedProjectFolders)({
       namedProjectsRoot: "/fixture",
-      isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
     });
     const documents = PersonaDocuments.layer;
     const snapshotPersonas = layerSnapshotPersonaVersions.pipe(Layer.provide(documents));
@@ -404,7 +403,6 @@ const makeFullMcpRegistrations = (
         Layer.mock(IssueService)({}),
         Layer.mock(ManagedProjectFolders)({
           namedProjectsRoot: "/fixture",
-          isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
         }),
         Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
         Layer.mock(ProjectionStoreV2)({ getThreadShell: mockThreadShell }),

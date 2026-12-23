@@ -137,7 +137,6 @@ const progressiveRuntimeLayer = Layer.unwrap(
     const configLayer = ServerConfig.layerTest(stateDir, { prefix: "exodus-progressive-" });
     const managedLayer = Layer.mock(ManagedProjectFolders)({
       namedProjectsRoot: "/fixture",
-      isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
     });
     const documents = PersonaDocuments.layer;
     const commands = layerCommandHandlers.pipe(
@@ -224,7 +223,6 @@ const makeFullMcpRegistrations = (
         Layer.mock(IssueService)({}),
         Layer.mock(ManagedProjectFolders)({
           namedProjectsRoot: "/fixture",
-          isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
         }),
         Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({

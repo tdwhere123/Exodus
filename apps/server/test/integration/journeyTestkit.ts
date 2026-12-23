@@ -453,8 +453,7 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
 
       const managedFoldersLayer = Layer.mock(ManagedProjectFolders)({
         scratchRoot: Effect.succeedSome(scratchDir),
-        ensureScratchProject: Effect.succeed({ projectId: SCRATCH_PROJECT_ID }),
-        isScratchProject: (id) => Effect.succeed(id === SCRATCH_PROJECT_ID),
+        ensureScratchRoot: Effect.succeed("/tmp/scratch"),
         folderForThread: ({ threadId }) =>
           fs
             .makeDirectory(path.join(scratchDir, threadId), { recursive: true })

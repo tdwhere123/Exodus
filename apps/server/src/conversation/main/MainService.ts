@@ -199,17 +199,10 @@ const make = Effect.gen(function* () {
         providers,
         read.bindingRow?.cwd ?? null,
       );
-      let bindingView: MainBindingView | null = null;
-      if (read.bindingRow !== undefined) {
-        let isScratch = false;
-        if (read.bindingRow.projectId !== null && Option.isSome(managedFolders)) {
-          isScratch = yield* managedFolders.value.isScratchProject(read.bindingRow.projectId);
-        }
-        bindingView = toMainBindingView(
-          { ...read.bindingRow, version: read.bindingRow.pointerVersion },
-          () => isScratch,
-        );
-      }
+      const bindingView: MainBindingView | null =
+        read.bindingRow === undefined
+          ? null
+          : toMainBindingView({ ...read.bindingRow, version: read.bindingRow.pointerVersion });
       return {
         bot: read.bot,
         conversationId: read.conversation.conversationId,

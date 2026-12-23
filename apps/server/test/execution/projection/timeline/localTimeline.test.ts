@@ -142,7 +142,13 @@ function createHarness(
     } as Pick<ExecutionThreadProjection, "thread" | K>);
   };
 
-  const findThreadLineage = (threadId: ThreadId) => {
+  const findThreadLineage = (
+    threadId: ThreadId,
+  ): Effect.Effect<{
+    readonly id: ThreadId;
+    readonly projectId: ProjectId | null;
+    readonly fork: { readonly threadId: ThreadId } | null;
+  } | null> => {
     const record = recordsById.get(threadId);
     if (record === undefined || record.thread.deletedAt !== null) {
       return Effect.succeed(null);

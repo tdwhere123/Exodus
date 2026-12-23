@@ -55,7 +55,6 @@ export interface SourceAccessLookupPortShape {
   readonly isPrivateObservationSourceLive: (
     subscriptionId: ObservationSubscriptionId,
   ) => Effect.Effect<boolean, SqlError, SqlClient.SqlClient>;
-  readonly isScratchProject: (projectId: ProjectId) => Effect.Effect<boolean>;
   readonly readSnapshotToolCeiling: (
     runId: RunId,
   ) => Effect.Effect<
@@ -100,7 +99,6 @@ const UNCONFIGURED_INTERNAL_FAULT: InternalFault = { _tag: "internal_fault" };
 
 export const defaultSourceAccessLookupPort: SourceAccessLookupPortShape = {
   isPrivateObservationSourceLive: () => Effect.succeed(false),
-  isScratchProject: () => Effect.succeed(false),
   readSnapshotToolCeiling: () => Effect.undefined,
   readSnapshotDisclosures: () => Effect.undefined,
   readWorkItem: () => Effect.undefined,

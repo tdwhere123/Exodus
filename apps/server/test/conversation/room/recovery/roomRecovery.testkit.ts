@@ -127,8 +127,7 @@ export function recoveryLayer(directory: string) {
       const path = yield* Path.Path;
       return Layer.mock(ManagedProjectFolders)({
         namedProjectsRoot: directory,
-        ensureScratchProject: Effect.succeed({ projectId: scratch }),
-        isScratchProject: (id) => Effect.succeed(id === scratch),
+        ensureScratchRoot: Effect.succeed("/tmp/scratch"),
         folderForThread: ({ threadId }) => {
           const folder = path.join(directory, "scratch", threadId);
           return fs

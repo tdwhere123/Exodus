@@ -137,7 +137,8 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
   const bindingKind = room === null ? "bot_main" : "room_member";
   const snapshotId = ExecutionSnapshotId.make("completion-parent-snapshot");
   const originProjectId = projectless ? null : projectId;
-  const nativeProjectId = projectless ? (yield* managed.ensureScratchProject).projectId : projectId;
+  const scratchRoot = projectless ? yield* managed.ensureScratchRoot : null;
+  const nativeProjectId = projectless ? null : projectId;
   yield* orchestration({
     type: "thread.create",
     commandId: CommandId.make("create-completion-thread"),
@@ -152,9 +153,7 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
     createdBy: "user",
     creationSource: "web",
   });
-  const rawCwd = projectless
-    ? (yield* projectStore.get(nativeProjectId).pipe(Effect.map(Option.getOrThrow))).workspaceRoot
-    : pi.cwd;
+  const rawCwd = scratchRoot ?? pi.cwd;
   const workspaceIdentity = {
     cwd: yield* fs.realPath(rawCwd),
     cwdSource: "projectRoot" as const,

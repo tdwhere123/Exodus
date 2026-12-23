@@ -57,13 +57,12 @@ const scratchFolders = Layer.effect(
       .makeTempDirectoryScoped({ prefix: "segment-fixture-" })
       .pipe(Effect.orDie);
     return ManagedProjectFolders.of({
-      ensureScratchProject: Effect.succeed({ projectId: projectB }),
+      ensureScratchRoot: Effect.succeed("/tmp/scratch"),
       folderForThread: Effect.fn("SegmentTest.folderForThread")(function* ({ threadId }) {
         const path = `${root}/${threadId}`;
         yield* fs.makeDirectory(path).pipe(Effect.orDie);
         return Option.some(path);
       }),
-      isScratchProject: () => Effect.succeed(false),
       namedProjectsRoot: root,
       scratchRoot: Effect.succeedSome(root),
       createNamedProject: () => Effect.die("Unexpected project creation"),

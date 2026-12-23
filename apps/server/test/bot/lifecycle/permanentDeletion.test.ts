@@ -94,7 +94,6 @@ const testLayer = Layer.unwrap(
     const { dbPath } = yield* ServerConfig;
     const folders = Layer.mock(ManagedProjectFolders)({
       namedProjectsRoot: "/fixture",
-      isScratchProject: () => Effect.succeed(true),
     });
     const authorization = layerSourceAuthorizationWithFolders(folders);
     const native = EventSink.layer.pipe(

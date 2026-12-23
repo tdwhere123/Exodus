@@ -53,7 +53,6 @@ const POS_TWO = PositiveInt.make(2);
 
 const noScratchFolders = Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
   namedProjectsRoot: "/fixture",
-  isScratchProject: () => Effect.succeed(false),
 });
 
 const authLayer = layerSourceAuthorizationWithFolders(noScratchFolders);

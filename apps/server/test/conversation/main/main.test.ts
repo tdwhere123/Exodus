@@ -112,8 +112,7 @@ const makeUnitLayer = (options: {
   const docsLayer = PersonaDocuments.layer.pipe(Layer.provideMerge(baseDeps));
   const managedFoldersLayer = Layer.mock(ManagedProjectFolders)({
     scratchRoot: Effect.succeedSome(options.scratchDir),
-    ensureScratchProject: Effect.succeed({ projectId: options.scratchProjectId }),
-    isScratchProject: (candidate) => Effect.succeed(candidate === options.scratchProjectId),
+    ensureScratchRoot: Effect.succeed("/tmp/scratch"),
     folderForThread: ({ threadId }) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -593,8 +592,7 @@ describe("main runtime unit and control contracts", () => {
         const docsLayer = PersonaDocuments.layer.pipe(Layer.provideMerge(baseDeps));
         const managedFoldersLayer = Layer.mock(ManagedProjectFolders)({
           scratchRoot: Effect.succeedSome(scratchDir),
-          ensureScratchProject: Effect.succeed({ projectId: scratchProjectId }),
-          isScratchProject: (candidate) => Effect.succeed(candidate === scratchProjectId),
+          ensureScratchRoot: Effect.succeed("/tmp/scratch"),
           folderForThread: ({ threadId }) =>
             Effect.gen(function* () {
               const target = `${scratchDir}/${threadId}`;

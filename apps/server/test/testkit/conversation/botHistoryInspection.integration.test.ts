@@ -120,7 +120,6 @@ const historyRuntimeLayer = Layer.unwrap(
     const configLayer = ServerConfig.layerTest(stateDir, { prefix: "exodus-bot-history-" });
     const managedLayer = Layer.mock(ManagedProjectFolders)({
       namedProjectsRoot: "/fixture",
-      isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
     });
     const documents = PersonaDocuments.layer;
     const commands = layerCommandHandlers.pipe(

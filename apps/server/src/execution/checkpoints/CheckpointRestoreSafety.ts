@@ -123,7 +123,7 @@ const checkOtherThreadOverlap = Effect.fnUntraced(function* (
       .filter((session) => session.status !== "stopped")
       .map((session) => session.cwd),
   ].filter((value): value is string => value !== null);
-  if (otherThread.worktreePath === null) {
+  if (otherThread.worktreePath === null && otherThread.projectId !== null) {
     const project = yield* projects.get(otherThread.projectId, { includeDeleted: true });
     if (Option.isNone(project)) return "missing-project";
     paths.push(project.value.workspaceRoot);

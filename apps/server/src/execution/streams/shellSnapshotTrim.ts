@@ -69,7 +69,7 @@ export function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFact
   settledTimes.sort((left, right) => right - left);
   // With fewer than 25, the oldest one is the cut, so nothing is older.
   const olderSettledBeforeMs = settledTimes[NEWEST_SETTLED_KEPT - 1] ?? settledTimes.at(-1);
-  const counts = new Map<ProjectId, number>();
+  const counts = new Map<ProjectId | null, number>();
   if (olderSettledBeforeMs !== undefined) {
     for (const row of rows) {
       if (isOlderSettledThreadShell(row, olderSettledBeforeMs)) {

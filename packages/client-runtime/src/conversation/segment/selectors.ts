@@ -148,7 +148,7 @@ export function selectConversationWorkLocation(
   conversationId: ConversationId,
   thread: {
     readonly id: string;
-    readonly projectId: string;
+    readonly projectId: string | null;
     readonly worktreePath: string | null;
     readonly branch: string | null;
   } | null,

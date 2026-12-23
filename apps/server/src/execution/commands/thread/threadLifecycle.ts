@@ -210,7 +210,10 @@ function makeDispatchThreadProjectAdoptFolder({
     if (threadHasUnfinishedWork(projection)) {
       return yield* reject("still has work in progress. Finish or stop it first.");
     }
-    const current = yield* projects.get(thread.projectId).pipe(mapDispatchError(command));
+    const current =
+      thread.projectId === null
+        ? Option.none()
+        : yield* projects.get(thread.projectId).pipe(mapDispatchError(command));
     const target = yield* projects.get(command.projectId).pipe(mapDispatchError(command));
     if (Option.isNone(target) || target.value.deletedAt !== null) {
       return yield* reject(`cannot move to missing project ${command.projectId}.`);

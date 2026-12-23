@@ -589,7 +589,7 @@ describe("projectless Main de-ADE runtime behavior", () => {
 
           // Prime the server's one-time baseDir repository safety check before timing turn probes.
           const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
-          expect(yield* managedFolders.isScratchProject(scratchProjectId)).toBe(true);
+          expect(yield* managedFolders.ensureScratchRoot).toBe(scratchRoot);
 
           // Reset probe counters cleanly before executing the turn and post-turn settlement.
           yield* Ref.set(runtime.counters.vcsExecuteCalls, []);

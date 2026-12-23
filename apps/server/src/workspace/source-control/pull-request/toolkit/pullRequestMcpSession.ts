@@ -103,7 +103,7 @@ export const makePullRequestMcpSession = Effect.gen(function* () {
       | typeof PullRequestUnlinkFailedError
       | typeof PullRequestForgeError,
   ) =>
-    projects.getShell(thread.projectId).pipe(
+    (thread.projectId === null ? Effect.succeedNone : projects.getShell(thread.projectId)).pipe(
       Effect.map(Option.getOrUndefined),
       Effect.mapError((cause) => new Failure({ cause })),
     );

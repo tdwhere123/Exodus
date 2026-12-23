@@ -3092,7 +3092,8 @@ const assertProjectScopedShells = Effect.fn("assertProjectScopedShells")(functio
   });
 
   const unscoped = yield* projectionStore.getShellSnapshot();
-  const inProject = (thread: { readonly projectId: ProjectId }) => thread.projectId === projectId;
+  const inProject = (thread: { readonly projectId: ProjectId | null }) =>
+    thread.projectId === projectId;
   const active = yield* projectionStore.getShellSnapshot({ projectId, location: "active" });
   assert.deepEqual(active.threads, unscoped.threads.filter(inProject));
   assert.deepEqual(active.archivedThreads, []);

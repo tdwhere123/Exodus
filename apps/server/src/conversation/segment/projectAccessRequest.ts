@@ -135,7 +135,6 @@ const findContainingRegisteredProject = Effect.fn("ProjectAccessRequest.findRegi
     } | null = null;
     for (const project of snapshot.projects) {
       if (project.deletedAt !== null) continue;
-      if (managed && (yield* managed.isScratchProject(project.id))) continue;
       const projectReal = yield* fs
         .realPath(project.workspaceRoot)
         .pipe(Effect.orElseSucceed(() => undefined));

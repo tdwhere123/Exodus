@@ -84,7 +84,7 @@ export interface TimelineIndexDeps {
   readonly findThreadLineage: (threadId: ThreadId) => Effect.Effect<
     {
       readonly id: ThreadId;
-      readonly projectId: ProjectId;
+      readonly projectId: ProjectId | null;
       readonly createdAt: DateTime.Utc;
       readonly parentThreadId: ThreadId | null;
       readonly fork: { readonly threadId: ThreadId; readonly runId: RunId } | null;

@@ -318,9 +318,7 @@ it.layer(Layer.mergeAll(layerTest, layerPiRegistry, NodeServices.layer))(
         const refused = yield* Effect.flip(validateExecutionStart(frozenSnapshot, thread));
         assert.include(refused, { _tag: "StartValidationFailure", reason: "thread_mismatch" });
         const promoted = yield* Effect.flip(
-          validateExecutionStart({ ...frozenSnapshot, projectId: null }, thread, () =>
-            Effect.succeed(false),
-          ),
+          validateExecutionStart({ ...frozenSnapshot, projectId: null }, thread),
         );
         assert.include(promoted, { _tag: "StartValidationFailure", reason: "thread_mismatch" });
       }),
@@ -358,17 +356,16 @@ it.layer(Layer.mergeAll(layerFolderFailure, layerPiRegistry, NodeServices.layer)
               extraRoots: [],
             },
           };
-          const scratchProbe = () => Effect.die("Isolated workers have no scratch project");
-          const started = yield* validateExecutionStart(snapshot, thread, scratchProbe);
+          const started = yield* validateExecutionStart(snapshot, thread);
           assert.deepEqual(started.workspaceIdentity, snapshot.workspaceIdentity);
           const other = { ...thread, projectId: ProjectId.make("exodus-isolated-worker:other") };
           assert.equal(
-            (yield* Effect.flip(validateExecutionStart(snapshot, other, scratchProbe))).reason,
+            (yield* Effect.flip(validateExecutionStart(snapshot, other))).reason,
             "thread_mismatch",
           );
           const missingCwd = { ...thread, worktreePath: null };
           assert.equal(
-            (yield* Effect.flip(validateExecutionStart(snapshot, missingCwd, scratchProbe))).reason,
+            (yield* Effect.flip(validateExecutionStart(snapshot, missingCwd))).reason,
             "workspace_unavailable",
           );
         }),
@@ -672,6 +669,76 @@ it.effect(
           Layer.provideMerge(ProjectStore.layer),
           Layer.provideMerge(
             ServerConfig.layerTest(process.cwd(), { prefix: "t3-runtime-policy-scratch-" }).pipe(
+              Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            ),
+          ),
+          Layer.provideMerge(SqlitePersistence.layerMemory),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "fails closed when a Scratch thread worktreePath escapes scratchRoot via .. or symlink to baseDir/secrets or SQLite DB",
+  () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const policy = yield* ExecutionPolicy;
+
+      const scratchRoot = path.join(config.baseDir, "scratch");
+      const secretsDir = path.join(config.baseDir, "secrets");
+      const dbFile = path.join(config.baseDir, "state.sqlite");
+      yield* fs.makeDirectory(scratchRoot, { recursive: true });
+      yield* fs.makeDirectory(secretsDir, { recursive: true });
+      yield* fs.writeFileString(dbFile, "sqlite-placeholder");
+
+      const symlinkToSecrets = path.join(scratchRoot, "escape-secrets");
+      const symlinkToDb = path.join(scratchRoot, "escape-db");
+      yield* fs.symlink(secretsDir, symlinkToSecrets);
+      yield* fs.symlink(dbFile, symlinkToDb);
+
+      const dotDotSecrets = path.join(scratchRoot, "..", "secrets");
+      const now = DateTime.makeUnsafe("2026-08-01T00:00:00.000Z");
+
+      for (const escapingPath of [symlinkToSecrets, symlinkToDb, dotDotSecrets]) {
+        const failure = yield* Effect.flip(
+          policy.resolve({
+            thread: {
+              ...makeThread({ now, worktreePath: escapingPath }),
+              id: ThreadId.make("thread:scratch-escape"),
+              projectId: null,
+              workspace: { kind: "scratch" },
+            },
+            modelSelection,
+          }),
+        );
+        assert.isDefined(failure);
+      }
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        executionPolicyLayer.pipe(
+          Layer.provide(
+            Layer.mock(WorkspaceFolders.WorkspaceFolders)({
+              forThread: () =>
+                Effect.die("workspaceFolders.forThread must not run for scratch threads"),
+            }),
+          ),
+          Layer.provide(
+            Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+              getInstance: (instanceId) => Effect.succeed(providerInstanceFor(instanceId)),
+              listInstances: Effect.succeed([]),
+              listUnavailable: Effect.succeed([]),
+              streamChanges: Stream.empty,
+              subscribeChanges: Effect.never,
+            }),
+          ),
+          Layer.provideMerge(ProjectStore.layer),
+          Layer.provideMerge(
+            ServerConfig.layerTest(process.cwd(), { prefix: "t3-runtime-policy-escape-" }).pipe(
               Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
             ),
           ),

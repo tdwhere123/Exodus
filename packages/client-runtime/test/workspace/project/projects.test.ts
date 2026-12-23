@@ -1,14 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isScratchProject } from "../../../src/workspace/project/projects.ts";
+import { findProjectByPath } from "../../../src/workspace/project/projects.ts";
 
-describe("isScratchProject", () => {
-  it.each([null, undefined])(
-    "recognises a loaded scratch project when its environment offers no available root (%s)",
-    (scratchWorkspaceRoot) => {
-      const project = { workspaceRoot: "/remote/scratch", isScratch: true as const };
+describe("findProjectByPath", () => {
+  it("matches projects by normalized workspace root", () => {
+    const project = { workspaceRoot: "/workspace/alpha/" };
 
-      expect(isScratchProject(project, scratchWorkspaceRoot)).toBe(true);
-    },
-  );
+    expect(findProjectByPath([project], "/workspace/alpha")).toBe(project);
+    expect(findProjectByPath([project], "/workspace/beta")).toBeUndefined();
+  });
 });

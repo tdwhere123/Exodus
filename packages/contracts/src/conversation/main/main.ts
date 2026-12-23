@@ -267,12 +267,8 @@ export function toMainBindingView(
     >,
     "conversationId"
   > & { readonly conversationId: ConversationId },
-  isInternalScratchProject?: (projectId: ProjectId) => boolean,
 ): MainBindingView {
-  const projectId =
-    binding.projectId === null || isInternalScratchProject?.(binding.projectId) === true
-      ? null
-      : binding.projectId;
+  const projectId = binding.projectId;
   return {
     botId: binding.botId,
     conversationId: binding.conversationId,

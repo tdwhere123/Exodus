@@ -24,7 +24,6 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as GitWorkflow from "../../source-control/git/workflows/GitWorkflowService.ts";
-import * as ProjectStore from "./ProjectStore.ts";
 import * as GitVcsDriver from "../../source-control/git/driver/GitVcsDriver.ts";
 import * as ProjectService from "./ProjectService.ts";
 
@@ -55,18 +54,6 @@ export class ScratchFolderError extends Schema.TaggedError<ScratchFolderError>()
   }
 }
 
-export class ScratchProjectError extends Schema.TaggedError<ScratchProjectError>()(
-  "ScratchProjectError",
-  {
-    workspaceRoot: Schema.String,
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return "Failed to create the project for threads without a project.";
-  }
-}
-
 /** Where No project threads keep their folders, whether or not this Exodus home allows them. */
 export const scratchFolderRoot = (baseDir: string, path: Path.Path) =>
   path.resolve(baseDir, "scratch");
@@ -81,7 +68,7 @@ export const scratchHomeScope = (canonicalHome: string) => {
   return hash.toString(16).padStart(16, "0");
 };
 
-export type ScratchError = ScratchUnavailableError | ScratchFolderError | ScratchProjectError;
+export type ScratchError = ScratchUnavailableError | ScratchFolderError;
 
 // The spawner checks cwd before spawning, so NotFound from spawn itself means a missing executable.
 const isMissingExecutable = (cause: unknown) =>
@@ -123,10 +110,9 @@ export class ManagedProjectFolders extends Context.Service<
   ManagedProjectFolders,
   {
     readonly scratchRoot: Effect.Effect<Option.Option<string>>;
-    readonly ensureScratchProject: Effect.Effect<{ readonly projectId: ProjectId }, ScratchError>;
-    readonly isScratchProject: (projectId: ProjectId) => Effect.Effect<boolean>;
+    readonly ensureScratchRoot: Effect.Effect<string, ScratchError>;
     readonly folderForThread: (input: {
-      readonly projectId: ProjectId;
+      readonly projectId?: ProjectId | null | undefined;
       readonly threadId: ThreadId;
       readonly text: string;
     }) => Effect.Effect<Option.Option<string>, ScratchFolderError>;
@@ -241,7 +227,6 @@ const make = Effect.gen(function* () {
   const gitWorkflow = yield* GitWorkflow.GitWorkflowService;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const projects = yield* ProjectService.ProjectService;
-  const projectStore = yield* ProjectStore.ProjectStoreV2;
   const random = yield* SecureRandom.SecureRandom;
 
   // Non-recursive mkdir atomically claims a name; racers move on after AlreadyExists.
@@ -358,23 +343,9 @@ const make = Effect.gen(function* () {
     ),
     Effect.onInterrupt(() => invalidate),
   );
-  // A symlinked scratch folder lets the No project live at either the link or its target.
-  const scratchProjectRoot = (root: string) =>
-    fileSystem.realPath(root).pipe(
-      Effect.flatMap((target) =>
-        target === root
-          ? Effect.succeed(root)
-          : projectStore
-              .findActiveByWorkspaceRoot(target)
-              .pipe(Effect.map((project) => (Option.isSome(project) ? target : root))),
-      ),
-      Effect.orElseSucceed(() => root),
-    );
   const scratchRoot = scratchProbe.pipe(
-    Effect.flatMap((probed) =>
-      Result.isSuccess(probed)
-        ? scratchProjectRoot(probed.success).pipe(Effect.asSome)
-        : Effect.succeedNone,
+    Effect.map((probed) =>
+      Result.isSuccess(probed) ? Option.some(probed.success) : Option.none(),
     ),
   );
 
@@ -383,70 +354,20 @@ const make = Effect.gen(function* () {
       .makeDirectory(folder, { recursive: true })
       .pipe(Effect.mapError((cause) => new ScratchFolderError({ folder, cause })));
 
-  const ensureScratchProject: ManagedProjectFolders["Service"]["ensureScratchProject"] = Effect.gen(
+  const ensureScratchRoot: ManagedProjectFolders["Service"]["ensureScratchRoot"] = Effect.gen(
     function* () {
       const probedRoot = yield* scratchProbe.pipe(Effect.flatMap(Effect.fromResult));
       yield* makeScratchFolder(probedRoot);
-      const workspaceRoot = yield* scratchProjectRoot(probedRoot);
-      const id = yield* random
-        .uuidV4()
-        .pipe(Effect.mapError((cause) => new ScratchProjectError({ workspaceRoot, cause })));
-      const bootstrapped = yield* projects
-        .bootstrap({
-          commandId: CommandId.make(`scratch-project:${id}`),
-          projectId: ProjectId.make(id),
-          title: "No project",
-          workspaceRoot,
-        })
-        .pipe(
-          // bootstrap reads before locking; racing creates return the winner in a conflict.
-          Effect.catchTags({
-            ProjectConflictError: (conflict) =>
-              Effect.succeed({
-                project: { id: conflict.conflictingProjectId },
-                created: false,
-              }),
-          }),
-          Effect.mapError((cause) => new ScratchProjectError({ workspaceRoot, cause })),
-        );
-      if (bootstrapped.created) {
-        // Set once at create, so a user's own icon choice is never overwritten.
-        yield* projects
-          .update({
-            commandId: CommandId.make(`scratch-project-icon:${id}`),
-            projectId: bootstrapped.project.id,
-            projectIcon: { kind: "lucide", name: "message-square-dashed", color: "gray" },
-          })
-          .pipe(Effect.mapError((cause) => new ScratchProjectError({ workspaceRoot, cause })));
-      }
-      return { projectId: bootstrapped.project.id };
+      return probedRoot;
     },
   );
-
-  const isScratchRoot = (projectId: ProjectId, root: string) =>
-    projectStore.get(projectId).pipe(
-      Effect.map(
-        Option.exists((project) => path.resolve(project.workspaceRoot) === path.resolve(root)),
-      ),
-      Effect.orElseSucceed(() => false),
-    );
-
-  const isScratchProject: ManagedProjectFolders["Service"]["isScratchProject"] = (projectId) =>
-    scratchRoot.pipe(
-      Effect.flatMap(
-        Option.match({
-          onNone: () => Effect.succeed(false),
-          onSome: (root) => isScratchRoot(projectId, root),
-        }),
-      ),
-    );
 
   const folderForThread: ManagedProjectFolders["Service"]["folderForThread"] = Effect.fn(
     "ManagedProjectFolders.folderForThread",
   )(function* (input) {
+    if (input.projectId !== null && input.projectId !== undefined) return Option.none();
     const root = yield* scratchRoot;
     if (Option.isNone(root)) return Option.none();
-    if (!(yield* isScratchRoot(input.projectId, root.value))) return Option.none();
     const date = DateTime.formatIso(yield* DateTime.now).slice(0, 10);
     const words = folderWords(input.text);
     const id = input.threadId.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -588,14 +509,11 @@ const make = Effect.gen(function* () {
 
   return ManagedProjectFolders.of({
     scratchRoot,
-    ensureScratchProject,
-    isScratchProject,
+    ensureScratchRoot,
     folderForThread,
     namedProjectsRoot,
     createNamedProject,
   });
 });
 
-export const layer = Layer.effect(ManagedProjectFolders, make).pipe(
-  Layer.provide(ProjectStore.layer),
-);
+export const layer = Layer.effect(ManagedProjectFolders, make);

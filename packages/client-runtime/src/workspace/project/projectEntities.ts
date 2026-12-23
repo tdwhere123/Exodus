@@ -5,7 +5,6 @@ import type { ScopedProjectRef, ServerConfig } from "@exodus/contracts/host";
 import { Atom } from "effect/reactivity";
 
 import { type EnvironmentProject, scopeProject } from "./projectModel.ts";
-import { isScratchProject } from "./projectPredicates.ts";
 import {
   type EnvironmentCatalogState,
   enabledEnvironmentIds,
@@ -62,30 +61,14 @@ export function createEnvironmentProjectAtoms(input: {
   const projectAtomFamily = Atom.family((key: string) => {
     const ref = parseProjectKey(key);
     let previousSource: OrchestrationProjectShell | null = null;
-    let previousIsScratch = false;
     let previousValue: EnvironmentProject | null = null;
     return Atom.make((get) => {
       const source = get(environmentProjectIndexAtom(ref.environmentId)).get(ref.projectId) ?? null;
-      const scratch =
-        source !== null &&
-        isScratchProject(
-          source,
-          input.serverConfigValueAtom
-            ? get(input.serverConfigValueAtom(ref.environmentId))?.scratchWorkspaceRoot
-            : null,
-        );
-      if (source === previousSource && scratch === previousIsScratch) {
+      if (source === previousSource) {
         return previousValue;
       }
       previousSource = source;
-      previousIsScratch = scratch;
-      previousValue =
-        source === null
-          ? null
-          : {
-              ...scopeProject(ref.environmentId, source),
-              ...(scratch ? { isScratch: true as const } : {}),
-            };
+      previousValue = source === null ? null : scopeProject(ref.environmentId, source);
       return previousValue;
     }).pipe(Atom.withLabel(`environment-project:${key}`));
   });

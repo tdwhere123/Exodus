@@ -23,7 +23,6 @@ export interface BusinessProjectScopeInput {
   readonly threadId?: ThreadId | undefined;
   readonly projectId?: ProjectId | null | undefined;
   readonly cwd?: string | undefined;
-  readonly isScratchProject?: ((projectId: ProjectId) => Effect.Effect<boolean>) | undefined;
 }
 
 export interface ProjectScopeServices {
@@ -205,13 +204,20 @@ const resolveBusinessScope = Effect.fn("ExecutionPolicy.resolveBusinessScope")(f
     }
 
     if (candidateProjectId === undefined) {
-      const threadRows = yield* sql<{ readonly projectId: string }>`
-          SELECT project_id AS projectId
+      const threadRows = yield* sql<{
+        readonly workspaceKind: string;
+        readonly projectId: string | null;
+      }>`
+          SELECT workspace_kind AS workspaceKind, project_id AS projectId
           FROM exodus_threads
           WHERE thread_id = ${input.threadId}
           LIMIT 1
         `.pipe(Effect.orElseSucceed(() => []));
-      const projectedProjectId = threadRows[0]?.projectId;
+      const threadRow = threadRows[0];
+      if (threadRow?.workspaceKind === "scratch") {
+        return null;
+      }
+      const projectedProjectId = threadRow?.projectId;
       if (typeof projectedProjectId === "string" && projectedProjectId.length > 0) {
         candidateProjectId = ProjectId.make(projectedProjectId);
       }
@@ -223,9 +229,6 @@ const resolveBusinessScope = Effect.fn("ExecutionPolicy.resolveBusinessScope")(f
     isolatedWorkerAttemptId(candidateProjectId) !== undefined
   ) {
     return null;
-  }
-  if (candidateProjectId !== undefined && input.isScratchProject !== undefined) {
-    if (yield* input.isScratchProject(candidateProjectId)) return null;
   }
 
   const scratchRoot = yield* resolveScratchRoot(services);
@@ -273,7 +276,7 @@ export const resolveThreadWorkspace = Effect.fn("WorkspaceRuntimePolicy.resolveT
   function* (
     thread: {
       readonly id: ThreadId;
-      readonly projectId: ProjectId;
+      readonly projectId: ProjectId | null;
       readonly worktreePath: string | null;
     },
     admittedCwd: string | undefined,
@@ -284,6 +287,12 @@ export const resolveThreadWorkspace = Effect.fn("WorkspaceRuntimePolicy.resolveT
     const { projectId, worktreePath } = thread;
     let cwd = worktreePath ?? admittedCwd;
     if (cwd === undefined) {
+      if (projectId === null) {
+        return yield* Effect.fail({
+          reason: "missing_record" as const,
+          cause: "Scratch thread workspace folder is missing.",
+        });
+      }
       // Only an active project can supply a missing cwd. Scope probes also inspect deleted rows.
       const project = yield* projects
         .get(projectId)
@@ -308,7 +317,7 @@ export const resolveThreadWorkspace = Effect.fn("WorkspaceRuntimePolicy.resolveT
       });
     }
     const workspace =
-      scope === null
+      scope === null || projectId === null
         ? undefined
         : yield* folders
             .forThread({ projectId, worktreePath })
@@ -324,7 +333,7 @@ export const resolveThreadWorkspace = Effect.fn("WorkspaceRuntimePolicy.resolveT
       workspace,
       multiRootDegraded: scope !== null && workspace === undefined,
       cwdSource:
-        isolatedWorkerAttemptId(projectId) !== undefined
+        projectId !== null && isolatedWorkerAttemptId(projectId) !== undefined
           ? "override"
           : worktreePath === null
             ? "projectRoot"

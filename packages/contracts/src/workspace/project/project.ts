@@ -595,7 +595,8 @@ export const ProjectWriteFileResult = Schema.Struct({
 export type ProjectWriteFileResult = typeof ProjectWriteFileResult.Type;
 
 export const ProjectEnsureScratchResult = Schema.Struct({
-  projectId: ProjectId,
+  projectId: Schema.NullOr(ProjectId),
+  scratchRoot: Schema.optional(TrimmedNonEmptyString),
 });
 export type ProjectEnsureScratchResult = typeof ProjectEnsureScratchResult.Type;
 

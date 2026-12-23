@@ -10,6 +10,7 @@ export const releaseMigrationManifest = [
   [2, "WorkLocationPolicy"],
   [3, "RetireProviderTitleEffects"],
   [4, "ProjectAccessRequestDirectory"],
+  [5, "NativeThreadWorkspace"],
 ] as const;
 export const differentProfileMessage =
   "This is not a compatible Exodus release database. Start with a new Exodus profile, or open the original profile with its matching build. No migration or reset was attempted.";

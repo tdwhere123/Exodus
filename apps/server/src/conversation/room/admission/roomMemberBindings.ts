@@ -252,17 +252,13 @@ export const prepareRoomMemberExecution = Effect.fn("RoomMemberBindings.prepareE
       Effect.mapError(() => roomModelUnavailable("model_unavailable")),
     );
 
-    let nativeProjectId = projectId;
     let cwd = target.cwd;
     let allocatedScratchDir: string | undefined;
     if (projectId === null) {
-      const scratch = yield* folders.ensureScratchProject.pipe(
-        Effect.mapError(() => roomConfigurationUnavailable),
-      );
-      nativeProjectId = scratch.projectId;
+      yield* folders.ensureScratchRoot.pipe(Effect.mapError(() => roomConfigurationUnavailable));
       if (cwd === undefined) {
         const folder = yield* folders
-          .folderForThread({ projectId: scratch.projectId, threadId, text })
+          .folderForThread({ projectId: null, threadId, text })
           .pipe(Effect.mapError(() => roomConfigurationUnavailable));
         if (Option.isNone(folder)) return yield* Effect.fail(roomConfigurationUnavailable);
         cwd = allocatedScratchDir = folder.value;
@@ -281,7 +277,7 @@ export const prepareRoomMemberExecution = Effect.fn("RoomMemberBindings.prepareE
       const now = yield* DateTime.now;
       const thread = {
         id: threadId,
-        projectId: nativeProjectId!,
+        projectId,
         title: room.name,
         createdBy: "user",
         creationSource: "web",
@@ -310,7 +306,6 @@ export const prepareRoomMemberExecution = Effect.fn("RoomMemberBindings.prepareE
           modelSelection,
         },
         thread,
-        folders.isScratchProject,
       ).pipe(Effect.mapError(() => roomConfigurationUnavailable));
       const catalog = yield* ExecutionSkillCatalog;
       const instance = yield* instances.getInstance(modelSelection.instanceId);

@@ -44,7 +44,7 @@ export interface ProjectionTimelinePageOptions {
   readonly itemId?: TurnItemId;
   readonly attachmentId?: string;
   readonly view?: "messages" | "activity";
-  readonly sourceProjects?: ReadonlyMap<ThreadId, ProjectId>;
+  readonly sourceProjects?: ReadonlyMap<ThreadId, ProjectId | null>;
   readonly limit: number;
 }
 
@@ -483,7 +483,7 @@ function makePageMaterializers({ sql, timelineIndex }: LocalTimelineDeps) {
   /* Sub-steps of `getTimelinePage`'s transaction; inner operations own their own spans. */
   const resolveWholeTimelineIndex = Effect.fnUntraced(function* (
     threadId: ThreadId,
-    sourceProjects: ReadonlyMap<ThreadId, ProjectId> | undefined,
+    sourceProjects: ReadonlyMap<ThreadId, ProjectId | null> | undefined,
   ): Effect.fn.Return<TimelineIndex, ProjectionStoreV2Error | SqlError.SqlError> {
     if (sourceProjects === undefined) {
       return yield* timelineIndex.readSnapshotTimelineIndex(threadId, false);

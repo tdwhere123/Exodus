@@ -39,6 +39,7 @@ import {
   ExecutionWorkflowOrigin,
 } from "../records/primitives.ts";
 import { ExecutionProviderThreadNativeMetadata } from "../records/runs.ts";
+import { ExecutionThreadWorkspace } from "../records/threads.ts";
 
 export const ExecutionThreadCommandMembers = [
   Schema.Struct({
@@ -46,7 +47,8 @@ export const ExecutionThreadCommandMembers = [
     ...ExecutionCreationFields,
     commandId: CommandId,
     threadId: ThreadId,
-    projectId: ProjectId,
+    projectId: Schema.NullOr(ProjectId),
+    workspace: Schema.optional(ExecutionThreadWorkspace),
     title: TrimmedNonEmptyString,
     titleRenamed: Schema.optional(Schema.Boolean),
     modelSelection: ModelSelection,

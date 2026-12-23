@@ -209,7 +209,7 @@ function buildMainSendDispatchEffect(input: {
         ? null
         : {
             type: "thread.create" as const,
-            projectId: prep.threadProjectId,
+            projectId: prep.targetProjectId,
             title: prep.bot.name,
             modelSelection: executionDispatchSelection(prep.modelSelection),
             runtimeMode: prep.runtimeMode,

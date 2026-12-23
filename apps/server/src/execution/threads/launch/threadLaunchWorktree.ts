@@ -1,4 +1,9 @@
-import { CommandId, type RunId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import {
+  CommandId,
+  type ProjectId,
+  type RunId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import { flattenTemporaryWorktreeBranchName, isTemporaryWorktreeBranch } from "@exodus/shared/git";
@@ -15,7 +20,7 @@ type LaunchDeps = Pick<
 >;
 
 type LaunchProject = {
-  readonly id: PreparationInput["projectId"];
+  readonly id: ProjectId;
   readonly title: string;
   readonly workspaceRoot: string;
 };

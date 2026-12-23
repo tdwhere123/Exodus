@@ -49,6 +49,7 @@ export const linkCreatedPullRequest: <E>(input: {
     ) {
       return;
     }
+    if (thread.value.projectId === null) return;
     const project = Option.getOrUndefined(yield* projects.getShell(thread.value.projectId));
     const key = createdPullRequestKey(
       input.result,

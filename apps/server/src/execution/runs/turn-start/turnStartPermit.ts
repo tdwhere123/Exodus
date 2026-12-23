@@ -346,11 +346,7 @@ const resolvePermitPolicyAndSkills = Effect.fnUntraced(function* ({
                   reason: "provider_unavailable",
                 }),
               )
-            : validateExecutionStart(
-                snapshot,
-                projection.thread,
-                managedFolders?.isScratchProject,
-              ).pipe(
+            : validateExecutionStart(snapshot, projection.thread).pipe(
                 Effect.provideService(ExecutionPolicy, runtimePolicy),
                 Effect.provideService(
                   ProviderInstanceRegistry.ProviderInstanceRegistry,

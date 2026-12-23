@@ -1,3 +1,4 @@
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
   PullRequestSummary,
   ThreadPullRequestKey,
@@ -139,7 +140,7 @@ export function changeRequestsCreatedBy(
 }
 
 export interface PullRequestLinkEntry {
-  readonly thread: PullRequestThreadRecord;
+  readonly thread: Omit<PullRequestThreadRecord, "projectId"> & { readonly projectId: ProjectId };
   readonly link: ThreadPullRequestLink;
 }
 

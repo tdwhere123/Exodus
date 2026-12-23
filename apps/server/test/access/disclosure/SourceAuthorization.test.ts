@@ -304,7 +304,6 @@ it.effect("denies a scratch binding after its backing thread moves even before i
         layerWithManagedFolders(
           Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
             namedProjectsRoot: "/projects",
-            isScratchProject: (id) => Effect.succeed(id === projectA),
           }),
         ),
       ),

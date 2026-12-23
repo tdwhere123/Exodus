@@ -289,7 +289,7 @@ describe("IdleCompactionService", () => {
                     },
               projectSettingsOverrides: test.projectDisabled
                 ? {
-                    [data.thread.projectId]: {
+                    [data.thread.projectId!]: {
                       providerInstances: { [selectedInstance]: { enabled: false } },
                     },
                   }

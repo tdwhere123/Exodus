@@ -148,7 +148,10 @@ const createRefreshAfterTurn = Effect.fnUntraced(function* (
   return yield* Effect.cached(
     WorkspaceRuntimePolicy.whenProjectScoped(
       { threadId: input.run.threadId, projectId: input.appThread.projectId },
-      () => finalizationObserver.refreshAfterTurn(input.appThread.projectId),
+      () =>
+        input.appThread.projectId === null
+          ? Effect.void
+          : finalizationObserver.refreshAfterTurn(input.appThread.projectId),
       scopeServices,
     ).pipe(
       Effect.catchCause((cause) =>

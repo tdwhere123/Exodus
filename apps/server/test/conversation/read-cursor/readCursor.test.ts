@@ -1984,7 +1984,6 @@ describe("conversation read cursor", () => {
             const { dbPath } = yield* ServerConfig.ServerConfig;
             const folders = Layer.mock(ManagedProjectFolders)({
               namedProjectsRoot: "/fixture",
-              isScratchProject: () => Effect.succeed(true),
             });
             const authorization = layerSourceAuthorizationWithFolders(folders);
             const native = EventSink.layer.pipe(

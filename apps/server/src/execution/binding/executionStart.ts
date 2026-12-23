@@ -10,7 +10,6 @@ import {
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import type { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
 import * as ProviderInstanceRegistry from "../provider/registry/ProviderInstanceRegistry.ts";
 import { ProjectId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
@@ -37,7 +36,7 @@ const RuntimePolicyFailureReason = Schema.Literals([
 export class RuntimePolicyResolveError extends Schema.TaggedError<RuntimePolicyResolveError>()(
   "RuntimePolicyResolveError",
   {
-    projectId: ProjectId,
+    projectId: Schema.NullOr(ProjectId),
     providerInstanceId: ProviderInstanceId,
     reason: RuntimePolicyFailureReason,
     cause: Schema.optional(Schema.Defect()),
@@ -178,17 +177,17 @@ type ExecutionTarget = Pick<
 export const resolveExecutionWorkspace = Effect.fn("ExodusExecution.resolveWorkspace")(function* (
   target: ExecutionTarget,
   thread: ExecutionAppThread,
-  isScratchProject?: ManagedProjectFolders["Service"]["isScratchProject"],
 ) {
   const { snapshotId, t3ThreadId, projectId } = target;
-  const isolatedAttemptId = isolatedWorkerAttemptId(thread.projectId);
+  const isolatedAttemptId =
+    thread.projectId === null ? undefined : isolatedWorkerAttemptId(thread.projectId);
   const matchesProject =
     isolatedAttemptId !== undefined
       ? projectId === null &&
         isolatedAttemptId.length > 0 &&
         target.bindingId === `worker-${isolatedAttemptId}`
       : projectId === null
-        ? yield* isScratchProject?.(thread.projectId) ?? Effect.succeed(false)
+        ? thread.projectId === null
         : thread.projectId === projectId;
   if (thread.id !== t3ThreadId || !matchesProject) {
     return yield* new StartValidationFailure({ snapshotId, reason: "thread_mismatch" });
@@ -224,9 +223,8 @@ export const resolveExecutionWorkspace = Effect.fn("ExodusExecution.resolveWorks
 export const validateExecutionStart = Effect.fn("ExodusExecution.validateStart")(function* (
   snapshot: ExecutionSnapshot,
   thread: ExecutionAppThread,
-  isScratchProject?: ManagedProjectFolders["Service"]["isScratchProject"],
 ) {
-  const start = yield* resolveExecutionWorkspace(snapshot, thread, isScratchProject);
+  const start = yield* resolveExecutionWorkspace(snapshot, thread);
   if (!sameWorkspace(snapshot.workspaceIdentity, start.workspaceIdentity)) {
     return yield* new StartValidationFailure({
       snapshotId: snapshot.snapshotId,

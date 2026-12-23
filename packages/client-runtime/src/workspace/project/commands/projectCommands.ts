@@ -178,18 +178,23 @@ export function createProjectEnvironmentAtoms<R, E>(
       ) =>
         request(WS_METHODS.projectsEnsureScratch, input).pipe(
           Effect.flatMap(({ projectId }) =>
-            AtomRegistry.toStream(registry, options.projectAtom({ environmentId, projectId })).pipe(
-              Stream.filter(Predicate.isNotNull),
-              Stream.runHead,
-              Effect.timeoutOption("10 seconds"),
-              Effect.map(Option.flatten),
-              Effect.flatMap(
-                Option.match({
-                  onSome: Effect.succeed,
-                  onNone: () => Effect.fail(new ScratchProjectNotLoadedError({ projectId })),
-                }),
-              ),
-            ),
+            projectId === null
+              ? Effect.succeed(null)
+              : AtomRegistry.toStream(
+                  registry,
+                  options.projectAtom({ environmentId, projectId }),
+                ).pipe(
+                  Stream.filter(Predicate.isNotNull),
+                  Stream.runHead,
+                  Effect.timeoutOption("10 seconds"),
+                  Effect.map(Option.flatten),
+                  Effect.flatMap(
+                    Option.match({
+                      onSome: Effect.succeed,
+                      onNone: () => Effect.fail(new ScratchProjectNotLoadedError({ projectId })),
+                    }),
+                  ),
+                ),
           ),
         ),
       scheduler: projectScheduler,

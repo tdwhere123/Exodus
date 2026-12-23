@@ -93,8 +93,7 @@ const baseLayer = workLayer.pipe(
       Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([PI_PROVIDER]) }),
       Layer.mock(ManagedProjectFolders)({
         namedProjectsRoot: "/tmp",
-        isScratchProject: (id) => Effect.succeed(id === SCRATCH_ID),
-        ensureScratchProject: Effect.succeed({ projectId: SCRATCH_ID }),
+        ensureScratchRoot: Effect.succeed("/tmp/scratch"),
       }),
     ),
   ),

@@ -21,6 +21,7 @@ import ExodusV010 from "./ExodusV010.ts";
 import WorkLocationPolicy from "./WorkLocationPolicy.ts";
 import RetireProviderTitleEffects from "./RetireProviderTitleEffects.ts";
 import ProjectAccessRequestDirectory from "./ProjectAccessRequestDirectory.ts";
+import NativeThreadWorkspace from "./NativeThreadWorkspace.ts";
 
 export const migrationManifest = [...releaseMigrationManifest];
 export const migrationHistoryConflicts = releaseHistoryConflicts;
@@ -30,6 +31,7 @@ const loader = Migrator.fromRecord({
   [releaseMigrationManifest[1].join("_")]: WorkLocationPolicy,
   [releaseMigrationManifest[2].join("_")]: RetireProviderTitleEffects,
   [releaseMigrationManifest[3].join("_")]: ProjectAccessRequestDirectory,
+  [releaseMigrationManifest[4].join("_")]: NativeThreadWorkspace,
 });
 const migrate = Migrator.make({});
 

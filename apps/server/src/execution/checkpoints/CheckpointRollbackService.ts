@@ -326,15 +326,16 @@ const discardRolledBackCheckpointsWith = Effect.fnUntraced(function* (input: {
       threadId: input.threadId,
     });
   }
-  const repositoryScopes = Option.isSome(input.workspaceFoldersOpt)
-    ? ((yield* loadRepositoryScopesIfReadable({
-        workspaceFolders: input.workspaceFoldersOpt.value,
-        idAllocator: input.ids,
-        rootScope: input.scope,
-        projectId: input.context.thread.projectId,
-        worktreePath: input.worktreePath,
-      })) ?? [])
-    : [];
+  const repositoryScopes =
+    Option.isSome(input.workspaceFoldersOpt) && input.context.thread.projectId !== null
+      ? ((yield* loadRepositoryScopesIfReadable({
+          workspaceFolders: input.workspaceFoldersOpt.value,
+          idAllocator: input.ids,
+          rootScope: input.scope,
+          projectId: input.context.thread.projectId,
+          worktreePath: input.worktreePath,
+        })) ?? [])
+      : [];
   yield* input.checkpoints.discardScopeSnapshots({
     scopes: repositoryScopes,
     ordinals: input.context.runsToRollback.map((run) => run.ordinal),
@@ -375,7 +376,7 @@ const restoreRollbackWorktreeWith = Effect.fnUntraced(function* <E = never>(inpu
           ),
         ),
     });
-  } else if (input.worktreePath != null && input.branch != null) {
+  } else if (input.worktreePath != null && input.branch != null && input.projectId !== null) {
     const project = yield* input.projects.get(input.projectId);
     if (Option.isSome(project)) {
       yield* recreateManagedWorktreeWithBackup({

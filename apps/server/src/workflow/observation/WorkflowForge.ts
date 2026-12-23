@@ -179,10 +179,12 @@ export const pullRequestReferenceOf = (
 
 /** The pull requests linked to a thread from `sinceMillis` on, as references of its step. */
 export const linkedPullRequestReferences = (
-  thread: Parameters<typeof threadPullRequestsOf>[0] & { readonly projectId: ProjectId },
+  thread: Parameters<typeof threadPullRequestsOf>[0] & { readonly projectId: ProjectId | null },
   sinceMillis: number | undefined,
-) =>
-  threadPullRequestsOf(thread)
+) => {
+  const { projectId } = thread;
+  if (projectId === null) return [];
+  return threadPullRequestsOf(thread)
     .filter(
       (link) =>
         link.source !== "stack-dismissed" &&
@@ -191,7 +193,7 @@ export const linkedPullRequestReferences = (
     .map((link) =>
       pullRequestReferenceOf(
         {
-          projectId: thread.projectId,
+          projectId,
           host: link.host,
           repository: link.repository,
           number: link.number,
@@ -201,6 +203,7 @@ export const linkedPullRequestReferences = (
           : { url: link.url, title: link.snapshot.title, state: link.snapshot.state },
       ),
     );
+};
 
 export class WorkflowForge extends Context.Service<
   WorkflowForge,
