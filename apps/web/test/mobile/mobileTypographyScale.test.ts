@@ -49,4 +49,42 @@ describe("mobile typography scale guard", () => {
     }
     expect(violations).toEqual([]);
   });
+  it('resolves [data-mobile-slot="diff-mono"] to 12.5px under the <=767px shared typography scale', () => {
+    const typographyCss = NodeFS.readFileSync(
+      NodePath.resolve(mobileSrcDir, "../ui/typography.css"),
+      "utf8",
+    );
+    const mobileBlock = typographyCss.match(
+      /@media\s*\(max-width:\s*767px\)\s*\{[\s\S]*?\{([\s\S]*?)\}\s*\}/u,
+    )?.[1];
+    expect(mobileBlock, "expected @media (max-width: 767px) typography scale block").toBeTruthy();
+
+    const sharedScale = new Map<string, number>();
+    for (const match of (mobileBlock ?? "").matchAll(
+      /(--ex-text-[a-z-]+):\s*(\d+(?:\.\d+)?)px;/gu,
+    )) {
+      const token = match[1];
+      const px = Number.parseFloat(match[2] ?? "NaN");
+      if (token && Number.isFinite(px)) sharedScale.set(token, px);
+    }
+
+    const mobileCss = NodeFS.readFileSync(NodePath.join(mobileSrcDir, "mobileR10.css"), "utf8");
+    const diffMonoBody = mobileCss.match(
+      /\[data-mobile-slot="diff-mono"\][^{]*\{([\s\S]*?)\}/u,
+    )?.[1];
+    expect(diffMonoBody, 'expected [data-mobile-slot="diff-mono"] rule').toBeTruthy();
+
+    const fontSizeExpr = diffMonoBody?.match(/font-size:\s*([^;]+);/u)?.[1]?.trim();
+    expect(fontSizeExpr).toBe("calc(var(--ex-text-caption) + 0.5px)");
+
+    const calcMatch = fontSizeExpr?.match(
+      /^calc\(var\((--ex-text-[a-z-]+)\)\s*([+-])\s*(\d+(?:\.\d+)?)px\)$/u,
+    );
+    expect(calcMatch).not.toBeNull();
+    const basePx = sharedScale.get(calcMatch?.[1] ?? "");
+    const deltaPx = Number.parseFloat(calcMatch?.[3] ?? "NaN");
+    const resolvedPx =
+      calcMatch?.[2] === "-" ? (basePx ?? NaN) - deltaPx : (basePx ?? NaN) + deltaPx;
+    expect(resolvedPx).toBe(12.5);
+  });
 });
