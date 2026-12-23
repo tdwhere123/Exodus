@@ -44,11 +44,12 @@ it.live("opens a managed scratch Run and issues its permit from the production r
       yield* fs.makeDirectory(cwd, { recursive: true });
       const projectId = ProjectId.make("managed-scratch-project");
       const projects = yield* ProjectService.ProjectService;
-      yield* projects.create({
+      yield* projects.bootstrap({
         commandId: CommandId.make("create-scratch"),
         projectId,
         workspaceRoot: cwd,
         title: "Scratch",
+        allowManagedScratchRoot: true,
       });
       yield* seedMainBot();
       const caller = { ...mainCaller, projectId: null };

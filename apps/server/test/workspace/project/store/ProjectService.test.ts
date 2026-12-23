@@ -1517,3 +1517,86 @@ it.effect(
       }).pipe(Effect.provide(customLayer));
     }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "allows internal scratch bootstrap for <baseDir>/scratch while rejecting create, unflagged bootstrap, and trackedFolders",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "cg12-scratch-home-" });
+      const customBaseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cg12-scratch-base-" });
+      const scratchDir = path.join(customBaseDir, "scratch");
+      const validDir = path.join(home, "projects", "valid");
+      yield* fs.makeDirectory(scratchDir, { recursive: true });
+      yield* fs.makeDirectory(validDir, { recursive: true });
+
+      const customLayer = RuntimeLayer.layerProjectService.pipe(
+        Layer.provideMerge(ProjectEnrichmentService.layer),
+        Layer.provideMerge(WorkspacePaths.layer),
+        Layer.provideMerge(layerMetadata),
+        Layer.provideMerge(SqlitePersistence.layerMemory),
+        Layer.provideMerge(ServerSettings.layerTest()),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), customBaseDir)),
+        Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        Layer.provideMerge(layerEnrichmentCompletions),
+        Layer.provideMerge(NodeServices.layer),
+      );
+
+      yield* Effect.gen(function* () {
+        const service = yield* ProjectService.ProjectService;
+
+        // Direct create and unflagged bootstrap must still reject <baseDir>/scratch.
+        const createErr = yield* service
+          .create({
+            commandId: CommandId.make("cg12:scratch:create"),
+            projectId: ProjectId.make("cg12:scratch:create-proj"),
+            title: "Direct Scratch",
+            workspaceRoot: scratchDir,
+          })
+          .pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
+        assert.instanceOf(createErr, ProjectService.ProjectInvalidError);
+
+        const unflaggedBootstrapErr = yield* service
+          .bootstrap({
+            commandId: CommandId.make("cg12:scratch:bootstrap-unflagged"),
+            projectId: ProjectId.make("cg12:scratch:bootstrap-unflagged-proj"),
+            title: "Unflagged Scratch",
+            workspaceRoot: scratchDir,
+          })
+          .pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
+        assert.instanceOf(unflaggedBootstrapErr, ProjectService.ProjectInvalidError);
+
+        // Internal scratch bootstrap succeeds for <baseDir>/scratch.
+        const bootstrapped = yield* service
+          .bootstrap({
+            commandId: CommandId.make("cg12:scratch:bootstrap-ok"),
+            projectId: ProjectId.make("cg12:scratch:bootstrap-ok-proj"),
+            title: "No project",
+            workspaceRoot: scratchDir,
+            allowManagedScratchRoot: true,
+          })
+          .pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+        assert.isTrue(bootstrapped.created);
+        assert.equal(bootstrapped.project.workspaceRoot, scratchDir);
+
+        // Tracking <baseDir>/scratch on another project is still rejected.
+        const valid = yield* service
+          .create({
+            commandId: CommandId.make("cg12:scratch:valid-create"),
+            projectId: ProjectId.make("cg12:scratch:valid-proj"),
+            title: "Valid",
+            workspaceRoot: validDir,
+          })
+          .pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+        const trackErr = yield* service
+          .update({
+            commandId: CommandId.make("cg12:scratch:track"),
+            projectId: valid.id,
+            trackFolders: [{ path: scratchDir, name: "scratch" }],
+          })
+          .pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
+        assert.instanceOf(trackErr, ProjectService.ProjectInvalidError);
+      }).pipe(Effect.provide(customLayer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);

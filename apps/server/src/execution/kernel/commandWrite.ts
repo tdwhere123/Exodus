@@ -122,7 +122,14 @@ const buildCommandResultProof = (
     outcome: { kind: "accepted" },
     queueVersion: null,
     pauseVersion: null,
-    affectedRunIds: [],
+    affectedRunIds:
+      committedCommand.type === "run.output.submit"
+        ? [committedCommand.runId]
+        : committedCommand.type === "message.dispatch" &&
+            (committedCommand.dispatchMode.type === "steer_active" ||
+              committedCommand.dispatchMode.type === "restart_active")
+          ? [committedCommand.dispatchMode.targetRunId]
+          : [],
     payloadHash,
   };
 };
