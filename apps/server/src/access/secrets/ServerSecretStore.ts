@@ -10,7 +10,10 @@ import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Semaphore from "effect/Semaphore";
 
+import * as HostProcess from "@exodus/shared/HostProcess";
+
 import * as ServerConfig from "../../platform/config/ServerConfig.ts";
+import * as SecretStoreKeyring from "./SecretStoreKeyring.ts";
 import {
   SecretStoreConcurrentReadError,
   SecretStoreDecodeError,
@@ -132,41 +135,53 @@ export const make = Effect.gen(function* () {
     ),
   );
 
-  // CLI and desktop share userdata/secrets, so they share one 0600 KEK file beside it.
-  // A desktop bootstrap KEK is published there when it can read every existing envelope;
-  // otherwise the file is used, or created when no envelope exists. The bootstrap KEK
-  // stays a read fallback for envelopes it wrote.
+  // CLI and desktop share userdata/secrets, so they share one KEK. With an OS keyring the
+  // KEK lives there, keyed by the userdata directory. Only without a keyring may a locally
+  // generated 0600 file beside secrets be used. A desktop bootstrap KEK is never written to
+  // disk; it is kept in the keyring or used in memory, and stays a read fallback.
   const localKekPath = path.join(path.dirname(serverConfig.secretsDir), LOCAL_KEK_FILE_NAME);
+  const keyringAccount = path.dirname(serverConfig.secretsDir);
   const bootstrapKek = kek;
-  let readFallbackKek: Uint8Array | undefined;
-
-  const readLocalKek: Effect.Effect<LocalKekState> = fileSystem.readFile(localKekPath).pipe(
-    Effect.map((bytes): LocalKekState =>
-      bytes.byteLength === SECRET_STORE_KEK_BYTES
-        ? { status: "ok", kek: new Uint8Array(bytes) }
-        : { status: "unusable" },
-    ),
-    Effect.catch((cause) =>
-      Effect.succeed<LocalKekState>(
-        cause.reason._tag === "NotFound" ? { status: "missing" } : { status: "unusable" },
-      ),
-    ),
+  const readFallbackKeks: Array<Uint8Array> = [];
+  const injectedKeyring = yield* Effect.serviceOption(SecretStoreKeyring.SecretStoreKeyring);
+  const keyring = Option.getOrElse(
+    injectedKeyring,
+    () => SecretStoreKeyring.defaultSecretStoreKeyring,
   );
+  const checkFilePermissions = (yield* HostProcess.Platform) !== "win32";
 
-  const listEnvelopes = Effect.gen(function* () {
+  // Accepts only a regular (non-symlink) 0600 file holding exactly one KEK.
+  const readLocalKek: Effect.Effect<LocalKekState> = Effect.gen(function* () {
+    const info = yield* fileSystem.lstat(localKekPath).pipe(
+      Effect.catchIf(
+        (cause) => cause.reason._tag === "NotFound",
+        () => Effect.undefined,
+      ),
+    );
+    if (info === undefined) {
+      return { status: "missing" } as const;
+    }
+    if (info.type !== "File") return { status: "unusable" } as const;
+    if (checkFilePermissions && (info.mode & 0o777) !== 0o600) {
+      return { status: "unusable" } as const;
+    }
+    const bytes = yield* fileSystem.readFile(localKekPath);
+    return bytes.byteLength === SECRET_STORE_KEK_BYTES
+      ? ({ status: "ok", kek: new Uint8Array(bytes) } as const)
+      : ({ status: "unusable" } as const);
+  }).pipe(Effect.orElseSucceed((): LocalKekState => ({ status: "unusable" })));
+
+  const secretsContainEnvelope = Effect.gen(function* () {
     const entries = yield* fileSystem.readDirectory(serverConfig.secretsDir);
-    const envelopes: Array<readonly [string, Uint8Array]> = [];
     for (const entry of entries) {
       if (!entry.endsWith(".bin")) continue;
       const bytes = yield* fileSystem
         .readFile(path.join(serverConfig.secretsDir, entry))
         .pipe(Effect.orElseSucceed(() => new Uint8Array()));
-      if (hasEnvelopeMagic(bytes)) {
-        envelopes.push([entry.slice(0, -4), Uint8Array.from(bytes)] as const);
-      }
+      if (hasEnvelopeMagic(bytes)) return true;
     }
-    return envelopes;
-  });
+    return false;
+  }).pipe(Effect.orElseSucceed(() => true));
 
   const persistLocalKek = (bytes: Uint8Array) =>
     crypto.uuidV4().pipe(
@@ -192,62 +207,69 @@ export const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
-  // Publishes `candidate` as the shared KEK, or adopts whatever another process published.
-  const publishSharedKek = (
-    candidate: Uint8Array,
-  ): Effect.Effect<Uint8Array<ArrayBuffer> | undefined> =>
-    persistLocalKek(candidate).pipe(
-      Effect.flatMap((persisted) =>
-        persisted
-          ? Effect.succeed<Uint8Array<ArrayBuffer> | undefined>(new Uint8Array(candidate))
-          : readLocalKek.pipe(
-              Effect.map((raced) =>
-                raced.status === "ok" ? new Uint8Array(raced.kek) : undefined,
-              ),
-            ),
-      ),
-    );
+  // Generates and persists a local KEK, or adopts whatever another process persisted.
+  const createLocalKek = Effect.gen(function* () {
+    const generated = yield* crypto
+      .randomBytes(SECRET_STORE_KEK_BYTES)
+      .pipe(Effect.orElseSucceed(() => undefined));
+    if (generated === undefined) return undefined;
+    if (yield* persistLocalKek(generated)) return new Uint8Array(generated);
+    const raced = yield* readLocalKek;
+    return raced.status === "ok" ? new Uint8Array(raced.kek) : undefined;
+  });
 
-  // Some names carry text from outside the server; one with a separator would leave the directory.
+  // Stores `candidate` in the keyring, or adopts whatever another process stored.
+  const storeInKeyring = Effect.fn("storeInKeyring")(function* (candidate: Uint8Array) {
+    if (yield* keyring.set(keyringAccount, candidate)) return new Uint8Array(candidate);
+    const raced = yield* keyring.get(keyringAccount);
+    return raced.status === "found" && raced.kek.byteLength === SECRET_STORE_KEK_BYTES
+      ? new Uint8Array(raced.kek)
+      : undefined;
+  });
+
+  const addFallback = (candidate: Uint8Array | undefined) => {
+    if (candidate !== undefined && kek !== undefined && candidate !== kek) {
+      readFallbackKeks.push(new Uint8Array(candidate));
+    }
+  };
+
   {
     const local = yield* readLocalKek;
-    if (bootstrapKek !== undefined) {
-      if (local.status === "ok") {
-        kek = new Uint8Array(local.kek);
-        readFallbackKek = bootstrapKek;
-      } else if (local.status === "missing") {
-        const envelopes = yield* listEnvelopes.pipe(Effect.orElseSucceed(() => undefined));
-        if (
-          envelopes !== undefined &&
-          envelopes.every(
-            ([name, bytes]) => decryptEnvelope(name, bytes, bootstrapKek) !== undefined,
-          )
-        ) {
-          kek = (yield* publishSharedKek(bootstrapKek)) ?? bootstrapKek;
-        } else {
-          // Envelopes exist that the desktop KEK cannot read. Do not publish a key that
-          // cannot read them.
-          kek = bootstrapKek;
-        }
-        if (kek !== bootstrapKek) readFallbackKek = bootstrapKek;
+    const localKek = local.status === "ok" ? new Uint8Array(local.kek) : undefined;
+    const stored = yield* keyring.get(keyringAccount);
+    if (stored.status === "found" && stored.kek.byteLength === SECRET_STORE_KEK_BYTES) {
+      kek = new Uint8Array(stored.kek);
+    } else if (stored.status !== "unavailable") {
+      // Keyring usable but empty: seed it with the desktop KEK, else the existing local KEK,
+      // else a fresh KEK. Nothing is written to disk.
+      const candidate =
+        bootstrapKek ??
+        localKek ??
+        ((yield* secretsContainEnvelope)
+          ? undefined
+          : yield* crypto
+              .randomBytes(SECRET_STORE_KEK_BYTES)
+              .pipe(Effect.orElseSucceed(() => undefined)));
+      if (candidate !== undefined) {
+        kek = (yield* storeInKeyring(candidate)) ?? bootstrapKek;
       } else {
-        kek = bootstrapKek;
+        kek = undefined;
       }
-    } else if (local.status === "ok") {
-      kek = new Uint8Array(local.kek);
-    } else if (local.status === "missing") {
-      const envelopes = yield* listEnvelopes.pipe(Effect.orElseSucceed(() => undefined));
-      if (envelopes !== undefined && envelopes.length === 0) {
-        const generated = yield* crypto
-          .randomBytes(SECRET_STORE_KEK_BYTES)
-          .pipe(Effect.orElseSucceed(() => undefined));
-        if (generated !== undefined) {
-          kek = yield* publishSharedKek(generated);
-        }
-      }
+    } else if (bootstrapKek !== undefined) {
+      // No keyring: keep the protected desktop KEK in memory only.
+      kek = bootstrapKek;
+    } else if (localKek !== undefined) {
+      kek = localKek;
+    } else if (local.status === "missing" && !(yield* secretsContainEnvelope)) {
+      kek = yield* createLocalKek;
+    } else {
+      kek = undefined;
     }
+    if (bootstrapKek !== kek) addFallback(bootstrapKek);
+    if (localKek !== kek) addFallback(localKek);
   }
 
+  // Some names carry text from outside the server; one with a separator would leave the directory.
   const resolveSecretPath = (name: string): Effect.Effect<string, SecretStoreNameError> =>
     /[/\\\0]/.test(name)
       ? Effect.fail(new SecretStoreNameError({ resource: `secret ${JSON.stringify(name)}` }))
@@ -321,7 +343,7 @@ export const make = Effect.gen(function* () {
         }),
       );
     }
-    const keys = [kek, readFallbackKek].filter((key): key is Uint8Array => key !== undefined);
+    const keys = [kek, ...readFallbackKeks].filter((key): key is Uint8Array => key !== undefined);
     if (keys.length === 0) {
       return Effect.fail(
         new SecretStoreDecodeError({
