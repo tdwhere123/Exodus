@@ -199,9 +199,9 @@ const makeLocalKekUnusable = (secretsDir: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    yield* fs.makeDirectory(path.join(path.dirname(secretsDir), "secret-store-kek"), {
-      recursive: true,
-    });
+    const localKekPath = path.join(path.dirname(secretsDir), "secret-store-kek");
+    yield* fs.remove(localKekPath, { force: true });
+    yield* fs.makeDirectory(localKekPath, { recursive: true });
   });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStore.layer", (it) => {
@@ -507,6 +507,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
           yield* fs.writeFile(path.join(secretsDir, "slot-a.bin"), originalBytes);
         }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, kek)));
 
+        // Without the shared KEK file, only the bootstrap KEK can decrypt.
+        yield* fs.remove(path.join(baseDir, "userdata", "secret-store-kek"));
+
         // Wrong KEK must fail cleanly without leaking keys or plaintext.
         yield* Effect.gen(function* () {
           const store = yield* ServerSecretStore.ServerSecretStore;
@@ -683,6 +686,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
         yield* store.set("slot", original);
       }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, kek)));
       const before = Uint8Array.from(yield* fs.readFile(envelopePath));
+      // Without the shared KEK file, the other KEK cannot decrypt the envelope.
+      yield* fs.remove(path.join(baseDir, "userdata", "secret-store-kek"));
 
       yield* Effect.gen(function* () {
         const store = yield* ServerSecretStore.ServerSecretStore;
@@ -698,5 +703,94 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
         assert.deepEqual(yield* store.get("slot"), Option.some(original));
       }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, kek)));
     }),
+  );
+
+  it.effect("lets a desktop backend read secrets a CLI run wrote with the shared local KEK", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-secret-store-cli-desktop-" });
+      const desktopKek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 17 + 9) & 0xff);
+      const cliSecret = new TextEncoder().encode("cli-written-session-secret");
+      const desktopSecret = new TextEncoder().encode("desktop-written-secret");
+
+      // CLI run: no bootstrap KEK, writes with the shared local KEK.
+      yield* Effect.gen(function* () {
+        const store = yield* ServerSecretStore.ServerSecretStore;
+        yield* store.set("server-signing-key", cliSecret);
+      }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
+
+      // Desktop backend on the same userdata: bootstrap KEK differs from the local KEK.
+      yield* Effect.gen(function* () {
+        const store = yield* ServerSecretStore.ServerSecretStore;
+        assert.deepEqual(yield* store.get("server-signing-key"), Option.some(cliSecret));
+        assert.deepEqual(yield* store.getOrCreateRandom("server-signing-key", 32), cliSecret);
+        yield* store.set("desktop-secret", desktopSecret);
+        const raw = yield* fs.readFile(path.join(store.directory!, "desktop-secret.bin"));
+        assert.equal(new TextDecoder().decode(raw.subarray(0, 4)), "EXS1");
+      }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, desktopKek)));
+
+      // Next CLI run reads what the desktop wrote.
+      yield* Effect.gen(function* () {
+        const store = yield* ServerSecretStore.ServerSecretStore;
+        assert.deepEqual(yield* store.get("desktop-secret"), Option.some(desktopSecret));
+        assert.deepEqual(yield* store.get("server-signing-key"), Option.some(cliSecret));
+      }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
+    }),
+  );
+
+  it.effect(
+    "publishes the desktop KEK as the shared KEK so later CLI runs read desktop secrets",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({
+          prefix: "t3-secret-store-desktop-cli-",
+        });
+        const desktopKek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 19 + 4) & 0xff);
+        const secret = new TextEncoder().encode("desktop-first-secret");
+        const sharedPath = path.join(baseDir, "userdata", "secret-store-kek");
+
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          yield* store.set("server-signing-key", secret);
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, desktopKek)));
+        assert.deepEqual(Uint8Array.from(yield* fs.readFile(sharedPath)), desktopKek);
+        if ((yield* HostProcess.Platform) !== "win32") {
+          assert.equal((yield* fs.stat(sharedPath)).mode & 0o777, 0o600);
+        }
+
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          assert.deepEqual(yield* store.get("server-signing-key"), Option.some(secret));
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
+      }),
+  );
+
+  it.effect(
+    "desktop without a bootstrap KEK shares the CLI local KEK and never writes plaintext",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-secret-store-no-os-kek-" });
+        const secret = new TextEncoder().encode("no-os-encryption-secret");
+
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          yield* store.set("first", secret);
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
+
+        // Desktop on a host without OS encryption also starts without a bootstrap KEK.
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          assert.deepEqual(yield* store.get("first"), Option.some(secret));
+          yield* store.set("second", secret);
+          const raw = yield* fs.readFile(path.join(store.directory!, "second.bin"));
+          assert.equal(new TextDecoder().decode(raw.subarray(0, 4)), "EXS1");
+          assert.isFalse(Buffer.from(raw).includes(Buffer.from("no-os-encryption-secret")));
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
+      }),
   );
 });

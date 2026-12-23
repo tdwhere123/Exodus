@@ -68,6 +68,41 @@ const hasEnvelopeMagic = (bytes: Uint8Array): boolean =>
 
 const secretEnvelopeAad = (name: string): Buffer => Buffer.from(`exodus:secret:v1:${name}`, "utf8");
 
+/** Returns the plaintext, or undefined when the envelope is malformed or fails authentication. */
+const decryptEnvelope = (
+  name: string,
+  stored: Uint8Array,
+  key: Uint8Array,
+): Uint8Array | undefined => {
+  if (
+    stored.byteLength < ENVELOPE_HEADER_BYTES ||
+    stored[ENVELOPE_MAGIC.byteLength] !== ENVELOPE_VERSION
+  ) {
+    return undefined;
+  }
+  const ivStart = ENVELOPE_MAGIC.byteLength + 1;
+  const tagStart = ivStart + ENVELOPE_IV_BYTES;
+  try {
+    const decipher = NodeCrypto.createDecipheriv(
+      "aes-256-gcm",
+      key,
+      stored.subarray(ivStart, tagStart),
+      {
+        authTagLength: ENVELOPE_TAG_BYTES,
+      },
+    );
+    decipher.setAAD(secretEnvelopeAad(name));
+    decipher.setAuthTag(stored.subarray(tagStart, ENVELOPE_HEADER_BYTES));
+    const plaintext = Buffer.concat([
+      decipher.update(stored.subarray(ENVELOPE_HEADER_BYTES)),
+      decipher.final(),
+    ]);
+    return Uint8Array.from(plaintext);
+  } catch {
+    return undefined;
+  }
+};
+
 /** @public */
 export const make = Effect.gen(function* () {
   const crypto = yield* SecureRandom.SecureRandom;
@@ -97,9 +132,13 @@ export const make = Effect.gen(function* () {
     ),
   );
 
-  // Without a bootstrap KEK (plain CLI servers), use a 0600 server-local KEK beside the
-  // secrets directory. Never create it while envelopes it could not decrypt exist.
+  // CLI and desktop share userdata/secrets, so they share one 0600 KEK file beside it.
+  // A desktop bootstrap KEK is published there when it can read every existing envelope;
+  // otherwise the file is used, or created when no envelope exists. The bootstrap KEK
+  // stays a read fallback for envelopes it wrote.
   const localKekPath = path.join(path.dirname(serverConfig.secretsDir), LOCAL_KEK_FILE_NAME);
+  const bootstrapKek = kek;
+  let readFallbackKek: Uint8Array | undefined;
 
   const readLocalKek: Effect.Effect<LocalKekState> = fileSystem.readFile(localKekPath).pipe(
     Effect.map((bytes): LocalKekState =>
@@ -114,17 +153,20 @@ export const make = Effect.gen(function* () {
     ),
   );
 
-  const secretsContainEnvelope = Effect.gen(function* () {
+  const listEnvelopes = Effect.gen(function* () {
     const entries = yield* fileSystem.readDirectory(serverConfig.secretsDir);
+    const envelopes: Array<readonly [string, Uint8Array]> = [];
     for (const entry of entries) {
       if (!entry.endsWith(".bin")) continue;
       const bytes = yield* fileSystem
         .readFile(path.join(serverConfig.secretsDir, entry))
         .pipe(Effect.orElseSucceed(() => new Uint8Array()));
-      if (hasEnvelopeMagic(bytes)) return true;
+      if (hasEnvelopeMagic(bytes)) {
+        envelopes.push([entry.slice(0, -4), Uint8Array.from(bytes)] as const);
+      }
     }
-    return false;
-  }).pipe(Effect.orElseSucceed(() => true));
+    return envelopes;
+  });
 
   const persistLocalKek = (bytes: Uint8Array) =>
     crypto.uuidV4().pipe(
@@ -150,28 +192,62 @@ export const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
-  if (kek === undefined) {
+  // Publishes `candidate` as the shared KEK, or adopts whatever another process published.
+  const publishSharedKek = (
+    candidate: Uint8Array,
+  ): Effect.Effect<Uint8Array<ArrayBuffer> | undefined> =>
+    persistLocalKek(candidate).pipe(
+      Effect.flatMap((persisted) =>
+        persisted
+          ? Effect.succeed<Uint8Array<ArrayBuffer> | undefined>(new Uint8Array(candidate))
+          : readLocalKek.pipe(
+              Effect.map((raced) =>
+                raced.status === "ok" ? new Uint8Array(raced.kek) : undefined,
+              ),
+            ),
+      ),
+    );
+
+  // Some names carry text from outside the server; one with a separator would leave the directory.
+  {
     const local = yield* readLocalKek;
-    if (local.status === "ok") {
-      kek = new Uint8Array(local.kek);
-    } else if (local.status === "missing" && !(yield* secretsContainEnvelope)) {
-      const generated = yield* crypto
-        .randomBytes(SECRET_STORE_KEK_BYTES)
-        .pipe(Effect.orElseSucceed(() => undefined));
-      if (generated !== undefined) {
-        if (yield* persistLocalKek(generated)) {
-          kek = new Uint8Array(generated);
+    if (bootstrapKek !== undefined) {
+      if (local.status === "ok") {
+        kek = new Uint8Array(local.kek);
+        readFallbackKek = bootstrapKek;
+      } else if (local.status === "missing") {
+        const envelopes = yield* listEnvelopes.pipe(Effect.orElseSucceed(() => undefined));
+        if (
+          envelopes !== undefined &&
+          envelopes.every(
+            ([name, bytes]) => decryptEnvelope(name, bytes, bootstrapKek) !== undefined,
+          )
+        ) {
+          kek = (yield* publishSharedKek(bootstrapKek)) ?? bootstrapKek;
         } else {
-          // Lost a creation race or could not persist: use whatever is on disk, never a
-          // key that was not persisted.
-          const raced = yield* readLocalKek;
-          if (raced.status === "ok") kek = new Uint8Array(raced.kek);
+          // Envelopes exist that the desktop KEK cannot read. Do not publish a key that
+          // cannot read them.
+          kek = bootstrapKek;
+        }
+        if (kek !== bootstrapKek) readFallbackKek = bootstrapKek;
+      } else {
+        kek = bootstrapKek;
+      }
+    } else if (local.status === "ok") {
+      kek = new Uint8Array(local.kek);
+    } else if (local.status === "missing") {
+      const envelopes = yield* listEnvelopes.pipe(Effect.orElseSucceed(() => undefined));
+      if (envelopes !== undefined && envelopes.length === 0) {
+        const generated = yield* crypto
+          .randomBytes(SECRET_STORE_KEK_BYTES)
+          .pipe(Effect.orElseSucceed(() => undefined));
+        if (generated !== undefined) {
+          kek = yield* publishSharedKek(generated);
         }
       }
     }
   }
 
-  // Some names carry text from outside the server; one with a separator would leave the directory.
   const resolveSecretPath = (name: string): Effect.Effect<string, SecretStoreNameError> =>
     /[/\\\0]/.test(name)
       ? Effect.fail(new SecretStoreNameError({ resource: `secret ${JSON.stringify(name)}` }))
@@ -207,7 +283,7 @@ export const make = Effect.gen(function* () {
       Effect.flatMap((iv) =>
         Effect.try({
           try: () => {
-            const cipher = NodeCrypto.createCipheriv("aes-256-gcm", kek, iv, {
+            const cipher = NodeCrypto.createCipheriv("aes-256-gcm", new Uint8Array(kek), iv, {
               authTagLength: ENVELOPE_TAG_BYTES,
             });
             cipher.setAAD(secretEnvelopeAad(name));
@@ -245,7 +321,8 @@ export const make = Effect.gen(function* () {
         }),
       );
     }
-    if (kek === undefined) {
+    const keys = [kek, readFallbackKek].filter((key): key is Uint8Array => key !== undefined);
+    if (keys.length === 0) {
       return Effect.fail(
         new SecretStoreDecodeError({
           resource: `secret ${name}`,
@@ -253,38 +330,18 @@ export const make = Effect.gen(function* () {
         }),
       );
     }
-    if (
-      stored.byteLength < ENVELOPE_HEADER_BYTES ||
-      stored[ENVELOPE_MAGIC.byteLength] !== ENVELOPE_VERSION
-    ) {
-      return Effect.fail(
-        new SecretStoreDecodeError({
-          resource: `secret ${name}`,
-          cause: new Error("Unsupported or truncated secret envelope."),
-        }),
-      );
+    for (const key of keys) {
+      const plaintext = decryptEnvelope(name, stored, key);
+      if (plaintext !== undefined) {
+        return Effect.succeed(plaintext);
+      }
     }
-    const ivStart = ENVELOPE_MAGIC.byteLength + 1;
-    const tagStart = ivStart + ENVELOPE_IV_BYTES;
-    const iv = stored.subarray(ivStart, tagStart);
-    const authTag = stored.subarray(tagStart, ENVELOPE_HEADER_BYTES);
-    const ciphertext = stored.subarray(ENVELOPE_HEADER_BYTES);
-    return Effect.try({
-      try: () => {
-        const decipher = NodeCrypto.createDecipheriv("aes-256-gcm", kek, iv, {
-          authTagLength: ENVELOPE_TAG_BYTES,
-        });
-        decipher.setAAD(secretEnvelopeAad(name));
-        decipher.setAuthTag(authTag);
-        const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-        return Uint8Array.from(plaintext);
-      },
-      catch: () =>
-        new SecretStoreDecodeError({
-          resource: `secret ${name}`,
-          cause: new Error("AES-256-GCM authentication or decryption failed."),
-        }),
-    });
+    return Effect.fail(
+      new SecretStoreDecodeError({
+        resource: `secret ${name}`,
+        cause: new Error("AES-256-GCM authentication or decryption failed."),
+      }),
+    );
   };
 
   const get: ServerSecretStore["Service"]["get"] = (name) =>

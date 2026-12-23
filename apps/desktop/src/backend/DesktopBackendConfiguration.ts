@@ -247,7 +247,7 @@ const readBackendObservabilitySettings = Effect.gen(function* () {
 interface SharedBootstrapInput {
   readonly bootstrapToken: string;
   readonly bootstrapSecret: string;
-  readonly secretStoreKek: string;
+  readonly secretStoreKek: Option.Option<string>;
   readonly observabilitySettings: BackendObservabilitySettings;
   readonly hostScope: string;
 }
@@ -530,7 +530,10 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       host: backendExposure.bindHost,
       desktopBootstrapToken: input.bootstrapToken,
       desktopBootstrapSecret: input.bootstrapSecret,
-      secretStoreKek: input.secretStoreKek,
+      ...Option.match(input.secretStoreKek, {
+        onNone: () => ({}),
+        onSome: (secretStoreKek) => ({ secretStoreKek }),
+      }),
       shellEnvironmentPrepared: input.shellEnvironmentPrepared,
       tailscaleServeEnabled: backendExposure.tailscaleServeEnabled,
       tailscaleServePort: backendExposure.tailscaleServePort,
@@ -606,7 +609,10 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
     host: wslBindHost,
     desktopBootstrapToken: input.bootstrapToken,
     desktopBootstrapSecret: input.bootstrapSecret,
-    secretStoreKek: input.secretStoreKek,
+    ...Option.match(input.secretStoreKek, {
+      onNone: () => ({}),
+      onSome: (secretStoreKek) => ({ secretStoreKek }),
+    }),
     // PortSchema rejects 0 even when Tailscale Serve is disabled.
     tailscaleServeEnabled: false,
     tailscaleServePort: 443,

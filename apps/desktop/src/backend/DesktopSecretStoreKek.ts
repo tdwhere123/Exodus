@@ -113,8 +113,8 @@ type SecretStoreKekUnavailableReason =
   | "key-persistence-failed";
 
 /**
- * Fail-closed error: without a KEK the backend would persist secrets in plaintext, so the
- * desktop refuses to start it. The message names only the reason, never key material.
+ * Fail-closed error for a desktop KEK that exists but cannot be used. The message names only
+ * the reason, never key material.
  */
 const secretStoreKekUnavailable = (reason: SecretStoreKekUnavailableReason) =>
   PlatformError.systemError({
@@ -126,11 +126,18 @@ const secretStoreKekUnavailable = (reason: SecretStoreKekUnavailableReason) =>
 
 /**
  * Resolves or lazily generates the 32-byte backend ServerSecretStore KEK protected by
- * ElectronSafeStorage. Fails when OS-backed encryption is unavailable (e.g. Linux without a
- * keyring or headless environments) or when an existing key file cannot be decrypted (never
- * overwriting it), instead of degrading to an unencrypted secret store.
+ * ElectronSafeStorage. Returns none when OS-backed encryption is unavailable (e.g. Linux
+ * without a keyring or headless environments), so the server falls back to its encrypted
+ * local KEK. Fails when an existing key file cannot be decrypted (never overwriting it).
  */
-const readOrCreateSecretStoreKek = Effect.gen(function* () {
+const readOrCreateSecretStoreKek: Effect.Effect<
+  Option.Option<string>,
+  PlatformError.PlatformError,
+  | DesktopEnvironment.DesktopEnvironment
+  | ElectronSafeStorage.ElectronSafeStorage
+  | SecureRandom.SecureRandom
+  | FileSystem.FileSystem
+> = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
   const random = yield* SecureRandom.SecureRandom;
@@ -140,18 +147,20 @@ const readOrCreateSecretStoreKek = Effect.gen(function* () {
     Effect.orElseSucceed(() => false),
   );
   if (!available) {
+    // No OS-backed KEK (e.g. Linux without a keyring). Start the backend without a bootstrap
+    // KEK; the server then encrypts with its own 0600 local KEK, never in plaintext.
     yield* Effect.logWarning(
-      "Electron safe storage encryption is unavailable; refusing to start the backend without an encrypted secret store.",
+      "Electron safe storage encryption is unavailable; backend secret store will use the server-local KEK.",
       {
         component: "desktop-secret-store-kek",
       },
     );
-    return yield* secretStoreKekUnavailable("os-encryption-unavailable");
+    return Option.none<string>();
   }
 
   const existing = yield* readExistingKek(kekPath);
   if (existing.status === "ok") {
-    return existing.kek;
+    return Option.some(existing.kek);
   }
   if (existing.status === "unreadable") {
     return yield* secretStoreKekUnavailable("persisted-key-unreadable");
@@ -173,12 +182,12 @@ const readOrCreateSecretStoreKek = Effect.gen(function* () {
 
   const persisted = yield* persistNewKek(kekPath, encrypted.value);
   if (persisted === "created") {
-    return generatedBase64;
+    return Option.some(generatedBase64);
   }
   if (persisted === "exists") {
     const raced = yield* readExistingKek(kekPath);
     return raced.status === "ok"
-      ? raced.kek
+      ? Option.some(raced.kek)
       : yield* secretStoreKekUnavailable("persisted-key-unreadable");
   }
   return yield* secretStoreKekUnavailable("key-persistence-failed");
@@ -186,14 +195,15 @@ const readOrCreateSecretStoreKek = Effect.gen(function* () {
 
 /**
  * Creates a lazily resolved, memoized accessor for the backend secret store KEK.
- * The resolved key is cached so concurrent backends share one key; failures are not cached.
+ * The resolved value (including none) is cached so concurrent backends share one decision;
+ * failures are not cached.
  */
 export const makeCachedSecretStoreKek = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
   const fileSystem = yield* FileSystem.FileSystem;
   const random = yield* SecureRandom.SecureRandom;
-  const ref = yield* SynchronizedRef.make(Option.none<string>());
+  const ref = yield* SynchronizedRef.make(Option.none<Option.Option<string>>());
   return SynchronizedRef.modifyEffect(ref, (current) =>
     Option.match(current, {
       onSome: (cached) => Effect.succeed([cached, current] as const),

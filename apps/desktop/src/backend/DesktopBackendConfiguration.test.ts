@@ -1288,7 +1288,7 @@ describe("DesktopBackendConfiguration", () => {
   );
 
   it.effect(
-    "fails backend configuration instead of degrading to plaintext when ElectronSafeStorage encryption is unavailable",
+    "starts the backend without a bootstrap secretStoreKek when ElectronSafeStorage encryption is unavailable",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -1301,15 +1301,12 @@ describe("DesktopBackendConfiguration", () => {
           const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
           const environment = yield* DesktopEnvironment.DesktopEnvironment;
 
-          const primaryError = yield* Effect.flip(configuration.resolvePrimary);
-          assert.instanceOf(primaryError, PlatformError.PlatformError);
-          assert.include(primaryError.message, "os-encryption-unavailable");
+          // The backend still starts; the server encrypts with its own 0600 local KEK.
+          const primary = yield* configuration.resolvePrimary;
+          assert.isUndefined(primary.bootstrap.secretStoreKek);
 
-          const wslError = yield* Effect.flip(
-            configuration.resolveWsl({ port: 3773, distro: null }),
-          );
-          assert.instanceOf(wslError, PlatformError.PlatformError);
-          assert.include(wslError.message, "os-encryption-unavailable");
+          const wsl = yield* configuration.resolveWsl({ port: 3773, distro: null });
+          assert.isUndefined(wsl.bootstrap.secretStoreKek);
 
           const kekPath = path.join(environment.stateDir, "secret-kek.enc");
           assert.isFalse(yield* fileSystem.exists(kekPath));
