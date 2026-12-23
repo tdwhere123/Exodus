@@ -122,7 +122,7 @@ const buildCommandResultProof = (
     outcome: { kind: "accepted" },
     queueVersion: null,
     pauseVersion: null,
-    affectedRunIds: [],
+    affectedRunIds: committedCommand.type === "run.output.submit" ? [committedCommand.runId] : [],
     payloadHash,
   };
 };
