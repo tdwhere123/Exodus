@@ -101,43 +101,34 @@ function chunksForRequest(
 
   if (bare === "command-output") {
     const toolResults = toolResultsSinceLastUser(body);
-    if (toolResults.length === 0 && tools.has("bash")) {
-      return [
-        {
-          toolCalls: [
-            {
-              id: `call_cmd_${reqSeq}`,
-              name: "bash",
-              arguments: { command: COMMAND_OUTPUT_CMD },
-            },
-          ],
-          delayMs: 20,
-        },
-      ];
+    if (toolResults.length === 0) {
+      if (tools.has("bash")) {
+        return [
+          {
+            toolCalls: [
+              {
+                id: `call_cmd_${reqSeq}`,
+                name: "bash",
+                arguments: { command: COMMAND_OUTPUT_CMD },
+              },
+            ],
+            delayMs: 20,
+          },
+        ];
+      }
+      return [{ text: "Command execution failed: bash tool is unavailable.", delayMs: 20 }];
     }
-    // On Linux container hosts without systemd cgroup v2 delegation, PhysicalResourceAdmission
-    // refuses bash with 503 containment_unavailable. Fall back to Pi's bounded_read tool on
-    // command-output.json so the UI still renders a real tool result containing the literal JSON.
     const latestResult = toolResults[0] ?? "";
-    if (
-      toolResults.length === 1 &&
-      latestResult.includes("containment_unavailable") &&
-      tools.has("read")
-    ) {
-      return [
-        {
-          toolCalls: [
-            {
-              id: `call_cmd_read_${reqSeq}`,
-              name: "read",
-              arguments: { path: "command-output.json" },
-            },
-          ],
-          delayMs: 20,
-        },
-      ];
+    const succeededWithExpectedJson =
+      latestResult.includes('"requestId":"keep-me"') &&
+      !latestResult.includes("containment_unavailable") &&
+      !latestResult.includes("Resource admission failed") &&
+      !latestResult.includes("refused the bash operation");
+    if (succeededWithExpectedJson) {
+      return [{ text: "The command printed one JSON line.", delayMs: 20 }];
     }
-    return [{ text: "The command printed one JSON line.", delayMs: 20 }];
+    const detail = latestResult.trim().slice(0, 200) || "no output";
+    return [{ text: `Command execution failed: ${detail}`, delayMs: 20 }];
   }
 
   if (bare === "approval") {

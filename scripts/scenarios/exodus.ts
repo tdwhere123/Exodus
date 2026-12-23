@@ -299,8 +299,7 @@ export const test = base.extend<{ t3: T3 }>({
         await browser
           .locator('[data-testid="exodus-debug-bar"]')
           .getByText("ready")
-          .waitFor({ timeout: 15_000 })
-          .catch(() => undefined);
+          .waitFor({ timeout: 15_000 });
         if (typeof target !== "string") {
           const environment = await runPromise(environmentId(app.baseUrl ?? ""));
           await app.open(`/${environment}/${target.threadId}`);
