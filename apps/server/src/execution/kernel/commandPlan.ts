@@ -250,8 +250,36 @@ export function isReceiptOnlyDispatchPlan(plan: CommandDispatchPlan): boolean {
   return plan.events.length === 0 && plan.effects.length === 0;
 }
 
+const normalizeMessageDispatchForDigest = (
+  command: Extract<ExecutionServerCommand, { readonly type: "message.dispatch" }>,
+) => {
+  const { attachments, context, ...rest } = command;
+  return {
+    ...rest,
+    attachments: attachments.map(({ id: _id, ...attachment }) => attachment),
+    ...(context === undefined
+      ? {}
+      : {
+          context: {
+            ...context,
+            records: context.records.map((record) =>
+              "attachmentId" in record
+                ? (({ attachmentId: _attachmentId, ...other }) => other)(record)
+                : record,
+            ),
+          },
+        }),
+  };
+};
+
 export function commandPayloadDigest(command: ExecutionServerCommand): string {
-  return canonicalJsonDigest(JSON.parse(JSON.stringify(command)));
+  const normalized =
+    command.type === "thread.create"
+      ? (({ initialMessage: _ignored, ...rest }) => rest)(command)
+      : command.type === "message.dispatch"
+        ? normalizeMessageDispatchForDigest(command)
+        : command;
+  return canonicalJsonDigest(JSON.parse(JSON.stringify(normalized)));
 }
 
 export function validateThreadCommandReceipt(

@@ -19,9 +19,9 @@ test(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        yield* fs.makeDirectory(path.join(T3_HOME, "workspaces"), { recursive: true });
+        yield* fs.makeDirectory(`${T3_HOME}-workspaces`, { recursive: true });
         const directory = yield* fs.makeTempDirectory({
-          directory: path.join(T3_HOME, "workspaces"),
+          directory: `${T3_HOME}-workspaces`,
           prefix: "demo-",
         });
         yield* fs.writeFileString(path.join(directory, "README.md"), "");

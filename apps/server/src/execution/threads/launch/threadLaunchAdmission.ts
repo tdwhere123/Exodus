@@ -292,6 +292,25 @@ const acceptInitialMessage = Effect.fnUntraced(function* (
       const messageCommandId = CommandId.make(`${input.commandId}:initial-message`);
       const messageReceipt = yield* readReceipt(input, messageCommandId);
       messageWasAlreadyAccepted = Option.isSome(messageReceipt);
+      if (
+        Option.isSome(messageReceipt) &&
+        messageReceipt.value.status === "accepted" &&
+        messageReceipt.value.commandType === "message.dispatch" &&
+        messageReceipt.value.threadId === threadId
+      ) {
+        const records = yield* threads
+          .getThreadRecords(threadId, ["runs"])
+          .pipe(Effect.mapError(mapError(input, "read-replayed-launch", threadId)));
+        const existingRun = records.runs[0];
+        if (existingRun !== undefined) {
+          return {
+            accepted,
+            acceptedRun: existingRun,
+            messageSequence: messageReceipt.value.resultSequence,
+            messageWasAlreadyAccepted: true,
+          };
+        }
+      }
       accepted = yield* threads
         .dispatch({
           ...initialMessage,
