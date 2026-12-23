@@ -259,6 +259,14 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
       assert.equal((yield* submit("asked")).runId, asked.id);
       assert.isUndefined((yield* runOf("next")).output);
 
+      // Reusing the same command id with a different payload must still be rejected.
+      const conflictingReplay = yield* submit("asked", '{"head":"different"}').pipe(Effect.flip);
+      assert.equal(conflictingReplay._tag, "OrchestratorDispatchError");
+      assert.include(
+        String("cause" in conflictingReplay ? conflictingReplay.cause : conflictingReplay),
+        "already used with a different payload",
+      );
+
       // A correction gave the result `next` owed, so a later plain turn owes nothing.
       yield* complete("next");
       yield* send("correction", { type: "object" });

@@ -269,7 +269,7 @@ describe("turn cancellation during startup", () => {
   );
 });
 
-describe("repeated Stop clear_queue on a live Pi session (D22)", () => {
+describe("repeated Stop clear_queue on a live Pi session", () => {
   it.effect(
     "sends clear_queue and returns unread steers across 3 consecutive Stops without destroying the session",
     () =>

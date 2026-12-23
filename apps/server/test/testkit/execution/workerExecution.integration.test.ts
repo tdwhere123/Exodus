@@ -347,7 +347,11 @@ it.live("runs protected Workers in a granted target project from active and idle
                   trackedRoots: [],
                   extraRoots: [],
                 },
-                allowedToolIds: [ToolId.make("read"), ToolId.make(StartWorkerToolName)],
+                allowedToolIds: [
+                  ToolId.make("read"),
+                  ToolId.make("write"),
+                  ToolId.make(StartWorkerToolName),
+                ],
                 toolPolicyRevision: Revision.make(1),
                 createdAt: timestamp,
                 allowedSkillIds: [
