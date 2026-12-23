@@ -703,12 +703,14 @@ it.effect("keeps a folder that another project owns when the create conflicts", 
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const taken = path.join(folders.namedProjectsRoot, "taken");
-        yield* projects.create({
+        yield* fileSystem.makeDirectory(taken, { recursive: true });
+        yield* projects.bootstrap({
           commandId: CommandId.make("command:owner"),
           projectId: ProjectId.make("project:owner"),
           title: "Owner",
           workspaceRoot: taken,
           createWorkspaceRootIfMissing: true,
+          allowManagedNamedProject: true,
         });
         yield* fileSystem.remove(taken, { recursive: true });
 

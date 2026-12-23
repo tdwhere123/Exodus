@@ -2430,9 +2430,10 @@ it.effect(
           command: "command:launch:accepted-before-fork",
           thread: "thread:launch:accepted-before-fork",
           message: "Resume preparation",
-          workspace: { type: "worktree", baseRef: "main" },
+          workspace: { type: "worktree", baseRef: "main", startFromOrigin: true },
         });
-        const messageId = MessageId.make("message:launch:accepted-before-fork");
+        const messageId =
+          input.initialMessage?.messageId ?? MessageId.make("message:launch:accepted-before-fork");
 
         yield* threads.dispatch({
           type: "thread.create",
@@ -3628,3 +3629,80 @@ it.effect("replays an accepted send after the project disables the instance", ()
     }
   }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerFiles)));
 });
+
+it.effect(
+  "rejects replaying a reuseExistingThread launch when the initial-message payload differs from the accepted receipt",
+  () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const empty = yield* launches.launch(
+        launchInput({
+          command: "command:launch:empty-target",
+          thread: "thread:launch:reuse-payload-check",
+        }),
+      );
+      const firstInput = {
+        ...launchInput({
+          command: "command:launch:reuse-payload-conflict",
+          thread: empty.threadId,
+          message: "Original reused initial message",
+        }),
+        reuseExistingThread: true as const,
+      };
+      const first = yield* launches.launch(firstInput);
+      assert.isFalse(first.resumed);
+
+      // Identical replay succeeds.
+      const identicalReplay = yield* launches.launch(firstInput);
+      assert.isTrue(identicalReplay.resumed);
+      assert.equal(identicalReplay.initialRun?.id, first.initialRun?.id);
+
+      // Same commandId with different initialMessage text must fail payload validation.
+      const conflictingReplay = yield* launches
+        .launch({
+          ...firstInput,
+          initialMessage: {
+            ...firstInput.initialMessage!,
+            text: "Mutated reused initial message",
+          },
+        })
+        .pipe(Effect.flip);
+      if (conflictingReplay._tag !== "ThreadLaunchError") {
+        assert.fail(`expected ThreadLaunchError, got ${conflictingReplay._tag}`);
+      }
+      assert.equal(conflictingReplay.operation, "dispatch-message");
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
+
+it.effect(
+  "rejects replaying an atomic thread.create launch when the initialMessage payload differs",
+  () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const input = launchInput({
+        command: "command:launch:atomic-payload-conflict",
+        thread: "thread:launch:atomic-payload-conflict",
+        message: "Original atomic prompt",
+      });
+      const first = yield* launches.launch(input);
+      assert.isFalse(first.resumed);
+
+      const conflicting = yield* launches
+        .launch({
+          ...input,
+          initialMessage: {
+            ...input.initialMessage!,
+            text: "Mutated atomic prompt",
+          },
+        })
+        .pipe(Effect.flip);
+      if (conflicting._tag !== "ThreadLaunchError") {
+        assert.fail(`expected ThreadLaunchError, got ${conflicting._tag}`);
+      }
+      assert.equal(conflicting.operation, "create-thread");
+    }).pipe(Effect.provide(harness.layer));
+  },
+);

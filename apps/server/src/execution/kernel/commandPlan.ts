@@ -250,10 +250,19 @@ export function isReceiptOnlyDispatchPlan(plan: CommandDispatchPlan): boolean {
   return plan.events.length === 0 && plan.effects.length === 0;
 }
 
-const normalizeMessageDispatchForDigest = (
-  command: Extract<ExecutionServerCommand, { readonly type: "message.dispatch" }>,
+const normalizeMessageAttachmentsAndContext = <
+  T extends {
+    readonly attachments: ReadonlyArray<{ readonly id: string }>;
+    readonly context?:
+      | {
+          readonly records: ReadonlyArray<Record<string, unknown>>;
+        }
+      | undefined;
+  },
+>(
+  payload: T,
 ) => {
-  const { attachments, context, ...rest } = command;
+  const { attachments, context, ...rest } = payload;
   return {
     ...rest,
     attachments: attachments.map(({ id: _id, ...attachment }) => attachment),
@@ -272,10 +281,25 @@ const normalizeMessageDispatchForDigest = (
   };
 };
 
+const normalizeMessageDispatchForDigest = (
+  command: Extract<ExecutionServerCommand, { readonly type: "message.dispatch" }>,
+) => normalizeMessageAttachmentsAndContext(command);
+
+const normalizeThreadCreateForDigest = (
+  command: Extract<ExecutionServerCommand, { readonly type: "thread.create" }>,
+) => {
+  if (command.initialMessage === undefined) return command;
+  const { messageId: _messageId, ...initialRest } = command.initialMessage;
+  return {
+    ...command,
+    initialMessage: normalizeMessageAttachmentsAndContext(initialRest),
+  };
+};
+
 export function commandPayloadDigest(command: ExecutionServerCommand): string {
   const normalized =
     command.type === "thread.create"
-      ? (({ initialMessage: _ignored, ...rest }) => rest)(command)
+      ? normalizeThreadCreateForDigest(command)
       : command.type === "message.dispatch"
         ? normalizeMessageDispatchForDigest(command)
         : command;
