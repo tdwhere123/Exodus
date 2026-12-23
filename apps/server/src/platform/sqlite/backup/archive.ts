@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as NodeStream from "node:stream";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeZlib from "node:zlib";
 
@@ -215,8 +216,10 @@ export const readArchive = async (
   archivePath: string,
   visit: (member: ArchiveMember) => Promise<void>,
 ) => {
+  const source = NodeFS.createReadStream(archivePath);
   const gunzip = NodeZlib.createGunzip();
-  NodeFS.createReadStream(archivePath).pipe(gunzip);
+  // Bind error listeners on both streams so source I/O or TOCTOU failures propagate instead of crashing the process.
+  NodeStream.pipeline(source, gunzip, () => {});
   const queue = new ByteQueue();
   const iterator = gunzip[Symbol.asyncIterator]();
   let done = false;
@@ -233,68 +236,73 @@ export const readArchive = async (
     return queue.take(size);
   };
   let pending: { readonly path: string; readonly pax: Map<string, string> } | undefined;
-  while (true) {
-    const header = await pull(BLOCK);
-    if (header === undefined) throw new ArchiveError({ message: "The archive ended early." });
-    if (header.every((byte) => byte === 0)) {
-      const next = await pull(BLOCK);
-      if (next === undefined || !next.every((byte) => byte === 0)) {
-        throw new ArchiveError({ message: "The archive is missing its end marker." });
+  try {
+    while (true) {
+      const header = await pull(BLOCK);
+      if (header === undefined) throw new ArchiveError({ message: "The archive ended early." });
+      if (header.every((byte) => byte === 0)) {
+        const next = await pull(BLOCK);
+        if (next === undefined || !next.every((byte) => byte === 0)) {
+          throw new ArchiveError({ message: "The archive is missing its end marker." });
+        }
+        return;
       }
-      return;
-    }
-    const checksumHeader = Buffer.from(header);
-    checksumHeader.fill(0x20, 148, 156);
-    let checksum = 0;
-    for (const byte of checksumHeader) checksum += byte;
-    if (checksum !== readOctal(header, 148, 8)) {
-      throw new ArchiveError({ message: "An archive header checksum does not match." });
-    }
-    const size = readOctal(header, 124, 12);
-    if (size > MAX_ENTRY_BYTES)
-      throw new ArchiveError({ message: "An archive entry is too large." });
-    const type = String.fromCharCode(header[156] ?? 0);
-    const rawName = pending?.pax.get("path") ?? headerName(header);
-    pending = undefined;
-    let consumed = 0;
-    const readBody = async function* () {
-      while (consumed < size) {
-        const chunk = await pull(Math.min(64 * 1024, size - consumed));
-        if (chunk === undefined)
-          throw new ArchiveError({ message: "The archive ended inside a file." });
-        consumed += chunk.length;
-        yield chunk;
+      const checksumHeader = Buffer.from(header);
+      checksumHeader.fill(0x20, 148, 156);
+      let checksum = 0;
+      for (const byte of checksumHeader) checksum += byte;
+      if (checksum !== readOctal(header, 148, 8)) {
+        throw new ArchiveError({ message: "An archive header checksum does not match." });
       }
-    };
-    if (type === "x" || type === "g" || type === "L") {
-      const parts: Buffer[] = [];
-      for await (const chunk of readBody()) parts.push(chunk);
-      if (type === "x") pending = { path: rawName, pax: parsePax(Buffer.concat(parts)) };
-    } else if (type === "0" || type === "\0") {
-      safeArchivePath(rawName);
-      let reading = false;
-      await visit({
-        path: rawName,
-        size,
-        async *read() {
-          if (reading) throw new ArchiveError({ message: "An archive entry was read twice." });
-          reading = true;
-          yield* readBody();
-        },
-      });
-      if (consumed !== size)
-        throw new ArchiveError({ message: `Archive entry ${rawName} was not fully read.` });
-    } else {
-      for await (const _chunk of readBody()) {
-        // Unknown entry types are skipped so a foreign tar cannot smuggle a partial read.
+      const size = readOctal(header, 124, 12);
+      if (size > MAX_ENTRY_BYTES)
+        throw new ArchiveError({ message: "An archive entry is too large." });
+      const type = String.fromCharCode(header[156] ?? 0);
+      const rawName = pending?.pax.get("path") ?? headerName(header);
+      pending = undefined;
+      let consumed = 0;
+      const readBody = async function* () {
+        while (consumed < size) {
+          const chunk = await pull(Math.min(64 * 1024, size - consumed));
+          if (chunk === undefined)
+            throw new ArchiveError({ message: "The archive ended inside a file." });
+          consumed += chunk.length;
+          yield chunk;
+        }
+      };
+      if (type === "x" || type === "g" || type === "L") {
+        const parts: Buffer[] = [];
+        for await (const chunk of readBody()) parts.push(chunk);
+        if (type === "x") pending = { path: rawName, pax: parsePax(Buffer.concat(parts)) };
+      } else if (type === "0" || type === "\0") {
+        safeArchivePath(rawName);
+        let reading = false;
+        await visit({
+          path: rawName,
+          size,
+          async *read() {
+            if (reading) throw new ArchiveError({ message: "An archive entry was read twice." });
+            reading = true;
+            yield* readBody();
+          },
+        });
+        if (consumed !== size)
+          throw new ArchiveError({ message: `Archive entry ${rawName} was not fully read.` });
+      } else {
+        for await (const _chunk of readBody()) {
+          // Unknown entry types are skipped so a foreign tar cannot smuggle a partial read.
+        }
+      }
+      const pad = paddingLength(size);
+      if (pad > 0) {
+        const skipped = await pull(pad);
+        if (skipped === undefined)
+          throw new ArchiveError({ message: "The archive ended inside padding." });
       }
     }
-    const pad = paddingLength(size);
-    if (pad > 0) {
-      const skipped = await pull(pad);
-      if (skipped === undefined)
-        throw new ArchiveError({ message: "The archive ended inside padding." });
-    }
+  } finally {
+    source.destroy();
+    gunzip.destroy();
   }
 };
 export const readMember = async (member: ArchiveMember, destination: string | undefined) => {

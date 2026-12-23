@@ -6,7 +6,11 @@ import * as NodePath from "node:path";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { AuthDefaultPairingScopes } from "@exodus/contracts/access";
+import {
+  AuthDefaultPairingScopes,
+  AuthOrchestrationReadScope,
+  AuthStandardClientScopes,
+} from "@exodus/contracts/access";
 import { ORCHESTRATION_PROTOCOL_VERSION } from "@exodus/contracts/host";
 import * as NetService from "@exodus/shared/Net";
 import * as HostProcess from "@exodus/shared/HostProcess";
@@ -318,7 +322,18 @@ describe("t3 pair", () => {
         }>;
         assert.equal(credentials.length, 1);
         assert.equal(credentials[0]?.label, "exodus pair");
-        assert.deepEqual(credentials[0]?.scopes, AuthDefaultPairingScopes);
+        assert.deepEqual(credentials[0]?.scopes, AuthStandardClientScopes);
+        assert.include(output, "Scopes: ");
+        assert.include(output, "standard client scopes");
+        // Anti-regression: global AuthDefaultPairingScopes remains read-only least-privilege.
+        assert.deepEqual(AuthDefaultPairingScopes, [AuthOrchestrationReadScope]);
+
+        // Explicit --scope orchestration:read stays read-only and prints restricted guidance.
+        const readOnlyOutput = yield* captureStdout(
+          runCli(["pair", "--base-dir", baseDir, "--scope", "orchestration:read"]),
+        );
+        assert.include(readOnlyOutput, "Scopes: orchestration:read");
+        assert.include(readOnlyOutput, "restricted scopes");
       }),
     ).pipe(
       Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),

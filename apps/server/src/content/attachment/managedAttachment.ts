@@ -118,11 +118,11 @@ export const openManagedAttachment = Effect.fn("AttachmentAccess.openManagedAtta
 
 const INLINE_VIDEO = /^video\/[\w!#$&^.+-]+$/i;
 // Inline documents use the server-assigned extension.
+// html is reserved for hardened HtmlRender artifacts (user uploads normalize .html/.htm to .bin).
 const INLINE_DOCUMENTS: Readonly<Record<string, string>> = {
   svg: "image/svg+xml",
   pdf: "application/pdf",
   html: "text/html",
-  htm: "text/html",
 };
 
 export const inspectManagedAttachment = Effect.fn("AttachmentAccess.inspectManagedAttachment")(
@@ -145,7 +145,7 @@ export const inspectManagedAttachment = Effect.fn("AttachmentAccess.inspectManag
     const declaredMime = resource.mimeType?.split(";", 1)[0]?.trim() ?? "";
     const isVideo = INLINE_VIDEO.test(declaredMime);
     const inlineMime =
-      resource.disposition === "inline" && extension !== null
+      resource.disposition === "inline" && extension !== null && extension !== "htm"
         ? (INLINE_DOCUMENTS[extension] ?? hostPreviewMimeTypeFromExtension(`.${extension}`))
         : null;
     const mimeType = inlineMime ?? (isVideo ? declaredMime : resource.mimeType);

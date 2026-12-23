@@ -13,6 +13,9 @@ const isSafeInlineMediaMimeType = (mimeType: string): boolean =>
   DOWNLOAD_MIME_TYPE_PATTERN.test(mimeType) && /^(?:audio|video)\//i.test(mimeType);
 const isSafeInlineDocumentMimeType = (mimeType: string): boolean =>
   mimeType.toLowerCase() === "application/pdf" || mimeType.toLowerCase() === "text/html";
+// Only hardened HtmlRender artifacts are stored with the reserved "-html.html" attachment suffix.
+const isHardenedHtmlRenderAttachmentPath = (lowerPath: string): boolean =>
+  /-html\.html$/.test(lowerPath);
 
 export function downloadContentDisposition(fileName?: string): string {
   if (fileName === undefined) {
@@ -45,7 +48,11 @@ export function assetResponseHeaders(
   const lowerPath = filePath.toLowerCase();
   const inlineMimeType = options?.mimeType?.split(";", 1)[0]?.trim();
   const htmlPolicy =
-    options?.renderIntent === "file-preview" ? WORKSPACE_PREVIEW_CSP : HTML_RENDER_RESPONSE_CSP;
+    options?.renderIntent === "file-preview"
+      ? WORKSPACE_PREVIEW_CSP
+      : options?.attachment && !isHardenedHtmlRenderAttachmentPath(lowerPath)
+        ? RESTRICTED_ASSET_CSP
+        : HTML_RENDER_RESPONSE_CSP;
   return {
     "Cache-Control":
       options?.protected || options?.attachment ? "private, no-store" : "private, max-age=3600",

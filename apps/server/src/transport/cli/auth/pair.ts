@@ -1,4 +1,9 @@
-import { AuthDefaultPairingScopes, type AuthEnvironmentScope } from "@exodus/contracts/access";
+import {
+  AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
+  AuthStandardClientScopes,
+  type AuthEnvironmentScope,
+} from "@exodus/contracts/access";
 import {
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_VERSION,
@@ -212,6 +217,7 @@ const formatPairOutput = (input: {
   readonly origin: string;
   readonly pairingUrl: string;
   readonly token: string;
+  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly expiresAt: DateTime.Utc;
   readonly notes: ReadonlyArray<string>;
 }): string =>
@@ -223,6 +229,7 @@ const formatPairOutput = (input: {
     `Pairing URL: ${input.pairingUrl}`,
     `App link: ${buildPairingAppLink(input.pairingUrl)}`,
     `Token: ${input.token}`,
+    `Scopes: ${input.scopes.join(", ")}`,
     `Expires: ${DateTime.formatIso(input.expiresAt)}`,
     ...input.notes.flatMap((note) => ["", `Note: ${note}`]),
     "",
@@ -525,7 +532,7 @@ const tailscaleServePortFlag = Flag.Int("tailscale-serve-port").pipe(
 
 export const pairCommand = Command.make("pair", {
   baseDir: baseDirFlag,
-  scopes: authScopesFlag(AuthDefaultPairingScopes),
+  scopes: authScopesFlag(AuthStandardClientScopes),
   ttl: ttlFlag,
   label: labelFlag,
   tailscale: tailscaleFlag,
@@ -585,6 +592,19 @@ export const pairCommand = Command.make("pair", {
         }
       }
 
+      if (
+        !flags.scopes.includes(AuthOrchestrationOperateScope) ||
+        !flags.scopes.includes(AuthProvidersManageScope)
+      ) {
+        notes.push(
+          "This pairing token grants restricted scopes; onboarding provider setup and write actions require standard client scopes. Re-run without --scope for a full client session.",
+        );
+      } else {
+        notes.push(
+          "This pairing token grants standard client scopes. Pass --scope orchestration:read for a read-only session.",
+        );
+      }
+
       const config = yield* makePairServerConfig({ target, logLevel });
       const issued = yield* mintPairingLink({
         config,
@@ -600,6 +620,7 @@ export const pairCommand = Command.make("pair", {
           origin: target.state.origin,
           pairingUrl,
           token: issued.credential,
+          scopes: flags.scopes,
           expiresAt: issued.expiresAt,
           notes,
         }),

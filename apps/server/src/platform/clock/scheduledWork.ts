@@ -52,7 +52,12 @@ export const registerInterval = Effect.fn("scheduledWork.registerInterval")(func
       const peek = hint.peekDueAtMs();
       if (peek !== null && peek > tickNow) return;
       const version = yield* hint.version;
-      yield* input.run.pipe(Effect.catchCause((cause) => reportFailure(input.name, cause)));
+      yield* input.run.pipe(
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          (cause) => reportFailure(input.name, cause),
+        ),
+      );
       const after = yield* Clock.currentTimeMillis;
       yield* hint.record(version, after + input.intervalMs, after);
     }),
@@ -78,8 +83,9 @@ export const registerDue = Effect.fn("scheduledWork.registerDue")(function* <E, 
       if (peek !== null && peek > tickNow) return;
       const version = yield* hint.version;
       const nextDueAtMs = yield* input.run.pipe(
-        Effect.catchCause((cause) =>
-          reportFailure(input.name, cause).pipe(Effect.as(tickNow + 60_000)),
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          (cause) => reportFailure(input.name, cause).pipe(Effect.as(tickNow + 60_000)),
         ),
       );
       const after = yield* Clock.currentTimeMillis;
@@ -129,7 +135,10 @@ export const registerIdle = Effect.fn("scheduledWork.registerIdle")(function* <E
       if (peek !== null && peek > tickNow) return;
       const version = yield* hint.version;
       const active = yield* input.sweep.pipe(
-        Effect.catchCause((cause) => reportFailure(input.name, cause).pipe(Effect.as(true))),
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          (cause) => reportFailure(input.name, cause).pipe(Effect.as(true)),
+        ),
       );
       const after = yield* Clock.currentTimeMillis;
       yield* hint.record(

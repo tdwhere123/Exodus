@@ -16,7 +16,11 @@ export const BACKUP_ERROR_CODES = [
 export class BackupError extends Schema.TaggedError<BackupError>()("BackupError", {
   code: Schema.Literals(BACKUP_ERROR_CODES),
   detail: Schema.String,
-}) {}
+}) {
+  override get message(): string {
+    return `${this.code}: ${this.detail}`;
+  }
+}
 
 export const BackupExclusion = Schema.Struct({
   pattern: Schema.String,

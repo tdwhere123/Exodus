@@ -10,15 +10,24 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
-import { createAttachmentId } from "../../../src/content/attachment/attachmentStore.ts";
+import {
+  attachmentFileExtension,
+  createAttachmentId,
+} from "../../../src/content/attachment/attachmentStore.ts";
 import {
   AttachmentWriteError,
   copyManagedAttachmentFile,
   deleteThreadAttachments,
   deleteThreadHtmlAttachments,
+  inspectManagedAttachment,
   writeManagedAttachmentBytes,
   writeManagedAttachmentText,
 } from "../../../src/content/attachment/managedAttachment.ts";
+import { HTML_RENDER_RESPONSE_CSP } from "../../../src/content/artifact/documentPolicy.ts";
+import {
+  assetResponseHeaders,
+  RESTRICTED_ASSET_CSP,
+} from "../../../src/transport/http/routes/assetResponseHeaders.ts";
 
 it.effect("cleans partial writes and failed promotions and preserves the published sidecar", () =>
   Effect.gen(function* () {
@@ -175,6 +184,84 @@ it.effect(
     }).pipe(
       Effect.provide(
         ServerConfig.layerTest(process.cwd(), { prefix: "exodus-html-orphan-removal-" }).pipe(
+          Layer.provideMerge(NodeServices.layer),
+          Layer.provideMerge(layerReaderDatabase),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "forces user-uploaded .html/.htm attachments to download with RESTRICTED_ASSET_CSP while preserving HtmlRender allow-scripts",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+      const thread = ThreadId.make("thread:html-boundary");
+
+      // User uploads normalize .html/.htm to .bin so they cannot impersonate hardened HtmlRender artifacts.
+      expect(attachmentFileExtension("phish.html")).toBe(".bin");
+      expect(attachmentFileExtension("phish.HTM")).toBe(".bin");
+
+      const uploadedId = createAttachmentId(thread, attachmentFileExtension("phish.html"))!;
+      const uploadedPath = path.join(attachmentsDir, `${uploadedId}.bin`);
+      yield* fs.writeFileString(
+        uploadedPath,
+        "<html><script>top.location='https://evil.test'</script></html>",
+      );
+
+      const uploaded = yield* inspectManagedAttachment({
+        _tag: "attachment",
+        attachmentId: uploadedId,
+        fileName: "phish.html",
+        mimeType: "text/html",
+        disposition: "inline",
+      });
+      expect(uploaded?.delivery.download).toBe(true);
+      const uploadedHeaders = assetResponseHeaders(uploadedPath, {
+        ...uploaded?.delivery,
+        attachment: true,
+      });
+      expect(uploadedHeaders["Content-Disposition"]).toBe('attachment; filename="phish.html"');
+      expect(uploadedHeaders["Content-Type"]).toBe("application/octet-stream");
+      expect(uploadedHeaders["Content-Security-Policy"]).toBe(RESTRICTED_ASSET_CSP);
+
+      // Even a legacy .htm attachment on disk must not render inline with script execution.
+      const legacyHtmId = createAttachmentId(thread, "htm")!;
+      const legacyHtmPath = path.join(attachmentsDir, `${legacyHtmId}.htm`);
+      yield* fs.writeFileString(legacyHtmPath, "<html><script>alert(1)</script></html>");
+      const legacyHtm = yield* inspectManagedAttachment({
+        _tag: "attachment",
+        attachmentId: legacyHtmId,
+        disposition: "inline",
+      });
+      expect(legacyHtm?.delivery.download).toBe(true);
+      expect(
+        assetResponseHeaders(legacyHtmPath, { ...legacyHtm?.delivery, attachment: true })[
+          "Content-Security-Policy"
+        ],
+      ).toBe(RESTRICTED_ASSET_CSP);
+
+      // Hardened HtmlRender artifacts keep inline text/html with HTML_RENDER_RESPONSE_CSP.
+      const renderId = createAttachmentId(thread, "html")!;
+      const renderPath = path.join(attachmentsDir, `${renderId}.html`);
+      yield* fs.writeFileString(renderPath, "<!doctype html><p>rendered</p>");
+      const render = yield* inspectManagedAttachment({
+        _tag: "attachment",
+        attachmentId: renderId,
+        disposition: "inline",
+      });
+      expect(render?.delivery.download).toBeUndefined();
+      expect(render?.delivery.mimeType).toBe("text/html");
+      expect(
+        assetResponseHeaders(renderPath, { ...render?.delivery, attachment: true })[
+          "Content-Security-Policy"
+        ],
+      ).toBe(HTML_RENDER_RESPONSE_CSP);
+    }).pipe(
+      Effect.provide(
+        ServerConfig.layerTest(process.cwd(), { prefix: "exodus-html-csp-boundary-" }).pipe(
           Layer.provideMerge(NodeServices.layer),
           Layer.provideMerge(layerReaderDatabase),
         ),
