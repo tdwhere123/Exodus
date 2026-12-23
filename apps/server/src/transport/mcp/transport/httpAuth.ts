@@ -279,7 +279,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
           .findThread(threadId)
           .pipe(
             Effect.flatMap((thread) =>
-              thread?.deletedAt !== null
+              thread?.deletedAt !== null || thread.projectId === null
                 ? Effect.undefined
                 : pullRequests.value.servesProject(thread.projectId),
             ),

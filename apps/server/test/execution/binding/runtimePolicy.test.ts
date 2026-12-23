@@ -38,6 +38,7 @@ import {
 import { dispatchFailureAction } from "../../../src/work/attempt/workReconciler.ts";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import * as ProviderInstanceRegistry from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
+import * as ManagedProjectFolders from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as WorkspaceRuntimePolicy from "../../../src/workspace/project/store/WorkspaceRuntimePolicy.ts";
 import * as WorkspaceFolders from "../../../src/workspace/files/fs/WorkspaceFolders.ts";
@@ -318,9 +319,7 @@ it.layer(Layer.mergeAll(layerTest, layerPiRegistry, NodeServices.layer))(
         const refused = yield* Effect.flip(validateExecutionStart(frozenSnapshot, thread));
         assert.include(refused, { _tag: "StartValidationFailure", reason: "thread_mismatch" });
         const promoted = yield* Effect.flip(
-          validateExecutionStart({ ...frozenSnapshot, projectId: null }, thread, () =>
-            Effect.succeed(false),
-          ),
+          validateExecutionStart({ ...frozenSnapshot, projectId: null }, thread),
         );
         assert.include(promoted, { _tag: "StartValidationFailure", reason: "thread_mismatch" });
       }),
@@ -358,17 +357,16 @@ it.layer(Layer.mergeAll(layerFolderFailure, layerPiRegistry, NodeServices.layer)
               extraRoots: [],
             },
           };
-          const scratchProbe = () => Effect.die("Isolated workers have no scratch project");
-          const started = yield* validateExecutionStart(snapshot, thread, scratchProbe);
+          const started = yield* validateExecutionStart(snapshot, thread);
           assert.deepEqual(started.workspaceIdentity, snapshot.workspaceIdentity);
           const other = { ...thread, projectId: ProjectId.make("exodus-isolated-worker:other") };
           assert.equal(
-            (yield* Effect.flip(validateExecutionStart(snapshot, other, scratchProbe))).reason,
+            (yield* Effect.flip(validateExecutionStart(snapshot, other))).reason,
             "thread_mismatch",
           );
           const missingCwd = { ...thread, worktreePath: null };
           assert.equal(
-            (yield* Effect.flip(validateExecutionStart(snapshot, missingCwd, scratchProbe))).reason,
+            (yield* Effect.flip(validateExecutionStart(snapshot, missingCwd))).reason,
             "workspace_unavailable",
           );
         }),
@@ -680,4 +678,208 @@ it.effect(
         ),
       ),
     ),
+);
+
+it.effect(
+  "fails closed when a Scratch thread worktreePath escapes scratchRoot via .. or symlink to baseDir/secrets or SQLite DB",
+  () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const policy = yield* ExecutionPolicy;
+
+      const scratchRoot = path.join(config.baseDir, "scratch");
+      const secretsDir = path.join(config.baseDir, "secrets");
+      const dbFile = path.join(config.baseDir, "state.sqlite");
+      yield* fs.makeDirectory(scratchRoot, { recursive: true });
+      yield* fs.makeDirectory(secretsDir, { recursive: true });
+      yield* fs.writeFileString(dbFile, "sqlite-placeholder");
+
+      const symlinkToSecrets = path.join(scratchRoot, "escape-secrets");
+      const symlinkToDb = path.join(scratchRoot, "escape-db");
+      yield* fs.symlink(secretsDir, symlinkToSecrets);
+      yield* fs.symlink(dbFile, symlinkToDb);
+
+      const dotDotSecrets = path.join(scratchRoot, "..", "secrets");
+      const now = DateTime.makeUnsafe("2026-08-01T00:00:00.000Z");
+
+      for (const escapingPath of [symlinkToSecrets, symlinkToDb, dotDotSecrets]) {
+        const failure = yield* Effect.flip(
+          policy.resolve({
+            thread: {
+              ...makeThread({ now, worktreePath: escapingPath }),
+              id: ThreadId.make("thread:scratch-escape"),
+              projectId: null,
+              workspace: { kind: "scratch" },
+            },
+            modelSelection,
+          }),
+        );
+        assert.isDefined(failure);
+      }
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        executionPolicyLayer.pipe(
+          Layer.provide(
+            Layer.mock(WorkspaceFolders.WorkspaceFolders)({
+              forThread: () =>
+                Effect.die("workspaceFolders.forThread must not run for scratch threads"),
+            }),
+          ),
+          Layer.provide(
+            Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+              getInstance: (instanceId) => Effect.succeed(providerInstanceFor(instanceId)),
+              listInstances: Effect.succeed([]),
+              listUnavailable: Effect.succeed([]),
+              streamChanges: Stream.empty,
+              subscribeChanges: Effect.never,
+            }),
+          ),
+          Layer.provideMerge(ProjectStore.layer),
+          Layer.provideMerge(
+            ServerConfig.layerTest(process.cwd(), { prefix: "t3-runtime-policy-escape-" }).pipe(
+              Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            ),
+          ),
+          Layer.provideMerge(SqlitePersistence.layerMemory),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "honors ManagedProjectFolders.scratchRoot when relocated outside baseDir/scratch while still failing closed on escapes",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const relocatedRoot = yield* fs.makeTempDirectoryScoped({
+        prefix: "exodus-relocated-scratch-",
+      });
+      const relocatedChild = path.join(relocatedRoot, "thread-chat");
+      const outsideDir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-outside-scratch-" });
+      yield* fs.makeDirectory(relocatedChild, { recursive: true });
+
+      const layer = executionPolicyLayer.pipe(
+        Layer.provide(
+          Layer.mock(WorkspaceFolders.WorkspaceFolders)({
+            forThread: () =>
+              Effect.die("workspaceFolders.forThread must not run for scratch threads"),
+          }),
+        ),
+        Layer.provide(
+          Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+            getInstance: (instanceId) => Effect.succeed(providerInstanceFor(instanceId)),
+            listInstances: Effect.succeed([]),
+            listUnavailable: Effect.succeed([]),
+            streamChanges: Stream.empty,
+            subscribeChanges: Effect.never,
+          }),
+        ),
+        Layer.provideMerge(
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            scratchRoot: Effect.succeedSome(relocatedRoot),
+            namedProjectsRoot: relocatedRoot,
+          }),
+        ),
+        Layer.provideMerge(ProjectStore.layer),
+        Layer.provideMerge(
+          ServerConfig.layerTest(process.cwd(), { prefix: "t3-runtime-policy-relocated-" }).pipe(
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
+        Layer.provideMerge(SqlitePersistence.layerMemory),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      );
+
+      yield* Effect.gen(function* () {
+        const policy = yield* ExecutionPolicy;
+        const now = DateTime.makeUnsafe("2026-08-01T00:00:00.000Z");
+
+        const admitted = yield* policy.resolve({
+          thread: {
+            ...makeThread({ now, worktreePath: relocatedChild }),
+            id: ThreadId.make("thread:relocated-scratch"),
+            projectId: null,
+          },
+          modelSelection,
+        });
+        assert.equal(admitted.cwd, relocatedChild);
+
+        const escaped = yield* Effect.flip(
+          policy.resolve({
+            thread: {
+              ...makeThread({ now, worktreePath: outsideDir }),
+              id: ThreadId.make("thread:relocated-scratch-escape"),
+              projectId: null,
+            },
+            modelSelection,
+          }),
+        );
+        assert.equal(escaped.reason, "missing_record");
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("fails closed when ManagedProjectFolders reports scratch as unavailable", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const folder = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-unavailable-scratch-" });
+
+    const layer = executionPolicyLayer.pipe(
+      Layer.provide(
+        Layer.mock(WorkspaceFolders.WorkspaceFolders)({
+          forThread: () =>
+            Effect.die("workspaceFolders.forThread must not run for scratch threads"),
+        }),
+      ),
+      Layer.provide(
+        Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+          getInstance: (instanceId) => Effect.succeed(providerInstanceFor(instanceId)),
+          listInstances: Effect.succeed([]),
+          listUnavailable: Effect.succeed([]),
+          streamChanges: Stream.empty,
+          subscribeChanges: Effect.never,
+        }),
+      ),
+      Layer.provideMerge(
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+          scratchRoot: Effect.succeedNone,
+          namedProjectsRoot: folder,
+        }),
+      ),
+      Layer.provideMerge(ProjectStore.layer),
+      Layer.provideMerge(
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-runtime-policy-unavailable-" }).pipe(
+          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+      Layer.provideMerge(SqlitePersistence.layerMemory),
+      Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    );
+
+    yield* Effect.gen(function* () {
+      const policy = yield* ExecutionPolicy;
+      const config = yield* ServerConfig.ServerConfig;
+      const now = DateTime.makeUnsafe("2026-08-01T00:00:00.000Z");
+      const fallbackChild = path.join(config.baseDir, "scratch", "thread-chat");
+      yield* fs.makeDirectory(fallbackChild, { recursive: true });
+
+      const refused = yield* Effect.flip(
+        policy.resolve({
+          thread: {
+            ...makeThread({ now, worktreePath: fallbackChild }),
+            id: ThreadId.make("thread:unavailable-scratch"),
+            projectId: null,
+          },
+          modelSelection,
+        }),
+      );
+      assert.equal(refused.reason, "missing_record");
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

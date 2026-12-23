@@ -46,7 +46,11 @@ const STORE_NAME_PATTERN = /^(secret-request-[0-9a-f]{32})\.bin$/;
 const FILE_NAME_PATTERN = /^[0-9a-f]{32}(\.partial)?$/;
 
 const StoredSecret = Schema.fromJsonString(
-  Schema.Struct({ projectId: Schema.String, value: Schema.String, savedAt: Schema.Number }),
+  Schema.Struct({
+    projectId: Schema.NullOr(Schema.String),
+    value: Schema.String,
+    savedAt: Schema.Number,
+  }),
 );
 const encodeStored = Schema.encodeEffect(StoredSecret);
 const decodeStored = Schema.decodeUnknownOption(StoredSecret);
@@ -90,7 +94,7 @@ export class SecretRequestThreadPortError extends Schema.TaggedError<SecretReque
 export interface SecretRequestThreadPortShape {
   readonly getSecretRequestThreadState: (threadId: ThreadId) => Effect.Effect<
     {
-      readonly projectId: ProjectId;
+      readonly projectId: ProjectId | null;
       readonly runs: ReadonlyArray<ExecutionRun>;
       readonly turnItems: ReadonlyArray<ExecutionTurnItem>;
     },
@@ -336,7 +340,7 @@ const make = Effect.gen(function* () {
   /** A live ref's value, left in the store. */
   const readRef = Effect.fn("SecretRequests.readRef")(function* (input: {
     readonly ref: SecretRef;
-    readonly projectId: ProjectId;
+    readonly projectId: ProjectId | null;
   }) {
     if (!REF_PATTERN.test(input.ref))
       return yield* new SecretRequestError({ reason: "invalid_ref" });
@@ -358,7 +362,7 @@ const make = Effect.gen(function* () {
 
   const consumeRef = Effect.fn("SecretRequests.consumeRef")(function* (input: {
     readonly ref: SecretRef;
-    readonly projectId: ProjectId;
+    readonly projectId: ProjectId | null;
   }) {
     const value = yield* readRef(input);
     // One use: the value moves into whatever consumed it. If it cannot be

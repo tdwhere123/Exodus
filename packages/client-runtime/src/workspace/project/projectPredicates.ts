@@ -13,14 +13,3 @@ export function findProjectByPath<T extends { workspaceRoot?: string; cwd?: stri
     return cwd ? normalizeProjectPathForComparison(cwd) === normalizedCandidate : false;
   });
 }
-
-export function isScratchProject(
-  project: { readonly workspaceRoot: string; readonly isScratch?: true },
-  scratchWorkspaceRoot: string | null | undefined,
-): boolean {
-  return (
-    project.isScratch === true ||
-    (scratchWorkspaceRoot != null &&
-      findProjectByPath([project], scratchWorkspaceRoot) !== undefined)
-  );
-}

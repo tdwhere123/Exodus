@@ -39,7 +39,7 @@ const makeCaptureRunBaseline = ({
     // Side chats share the parent's worktree; a snapshot would capture the parent's edits.
     if (input.appThread.lineage.sideChat === true) return;
     const repositories =
-      workspaceFolders === undefined
+      workspaceFolders === undefined || input.appThread.projectId === null
         ? []
         : yield* loadRepositoryScopes({
             workspaceFolders,

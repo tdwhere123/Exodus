@@ -51,7 +51,6 @@ export class HtmlProjectFiles extends Context.Service<
   HtmlProjectFiles,
   {
     readonly scratchRoot: string;
-    readonly isScratchProject: (projectId: ProjectId) => Effect.Effect<boolean>;
     readonly getProject: (
       projectId: ProjectId,
     ) => Effect.Effect<Option.Option<{ readonly workspaceRoot: string }>, Error>;
@@ -108,8 +107,7 @@ export const makeOpenProjectFile = Effect.gen(function* () {
     const decision = yield* sourceAuthorization
       .authorizeProjectAccess(live, projectId)
       .pipe(Effect.mapError(() => denied));
-    if (decision.decision !== "allow" || (yield* projectFiles.isScratchProject(projectId)))
-      return yield* denied;
+    if (decision.decision !== "allow") return yield* denied;
     if (
       live.kind === "room_member" &&
       (!sql ||

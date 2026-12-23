@@ -44,7 +44,10 @@ type GitDriver = GitVcsDriver.GitVcsDriver["Service"];
 export class GitWorkflowService extends Context.Service<
   GitWorkflowService,
   {
-    readonly repositoryRoot: (cwd: string) => Effect.Effect<string | null, GitManagerServiceError>;
+    readonly repositoryRoot: (
+      cwd: string,
+      options?: { readonly bypassProjectlessGuard?: boolean },
+    ) => Effect.Effect<string | null, GitManagerServiceError>;
     readonly hasCommit: (input: {
       readonly cwd: string;
       readonly refName: string;

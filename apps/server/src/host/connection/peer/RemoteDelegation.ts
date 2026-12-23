@@ -125,11 +125,14 @@ const makeRemoteTarget = ({
   const resolveRemoteProject = Effect.fn("RemoteDelegation.resolveRemoteProject")(function* (
     scope: ThreadScope,
     environmentId: EnvironmentId,
-    parentProjectId: ProjectId,
+    parentProjectId: ProjectId | null,
     requested: ProjectId | undefined,
   ) {
     if (requested !== undefined) return requested;
-    const workspaceRoot = yield* runtime.getProjectWorkspaceRoot(parentProjectId);
+    const workspaceRoot =
+      parentProjectId === null
+        ? undefined
+        : yield* runtime.getProjectWorkspaceRoot(parentProjectId);
     // The project's own identity is a one-minute cache that reads blank when
     // cold, so resolve it here, as the other side's exodus_project_list does.
     const key =

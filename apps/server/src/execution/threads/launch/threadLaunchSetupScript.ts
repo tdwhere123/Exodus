@@ -1,4 +1,9 @@
-import { CommandId, type RunId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import {
+  CommandId,
+  type ProjectId,
+  type RunId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import type { ProjectScript } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -21,7 +26,7 @@ export const runLaunchSetupScript = Effect.fnUntraced(function* (input: {
   readonly worktreePath: string | null;
   readonly workspaceRoot: string;
   readonly project: {
-    readonly id: PreparationInput["projectId"];
+    readonly id: ProjectId;
     readonly workspaceRoot: string;
     readonly scripts: ReadonlyArray<ProjectScript>;
   };
@@ -45,7 +50,7 @@ export const runLaunchSetupScript = Effect.fnUntraced(function* (input: {
       : yield* setupScripts
           .runForThread({
             threadId: input.threadId,
-            projectId: input.preparation.projectId,
+            projectId: input.project.id,
             projectCwd: input.workspaceRoot,
             worktreePath: input.worktreePath,
             ...(input.tracked

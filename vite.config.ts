@@ -15,13 +15,9 @@ const TEST_EXCLUDE = [
 
 // Directories whose tests belong to a package's own test config. desktop also
 // owns the kde-snap-shot tests through its `include`.
-const TEST_CONFIG_PACKAGES = [
-  "apps/desktop",
-  "apps/mobile",
-  "apps/server",
-  "apps/web",
-  "packages/client-runtime",
-];
+// P0-3: apps/mobile is isolated and not installed, so its test config cannot load here.
+// Re-add "apps/mobile" when it rejoins the workspace.
+const TEST_CONFIG_PACKAGES = ["apps/desktop", "apps/server", "apps/web", "packages/client-runtime"];
 
 // `vp test run <file>` from the repo root hands each file to its package's
 // config. Packages that borrow this config (`--config ../../vite.config.ts`) run
@@ -156,6 +152,9 @@ export default defineConfig({
                 exclude: [
                   ...TEST_EXCLUDE,
                   ...TEST_CONFIG_PACKAGES.map((dir) => `${dir}/**`),
+                  // P0-3: isolated packages' tests are not part of the default test run.
+                  "apps/mobile/**",
+                  "infra/relay/**",
                   "native/kde-snap-shot/**",
                 ],
               },
@@ -219,6 +218,10 @@ export default defineConfig({
       "apps/mobile/android/**",
       "apps/mobile/ios/**",
       "apps/mobile/uniwind-types.d.ts",
+      // P0-3: apps/mobile and infra/relay are isolated from the default workspace (see
+      // pnpm-workspace.yaml); sources stay in place. Remove these two patterns when re-enabled.
+      "apps/mobile/**",
+      "infra/relay/**",
     ],
     plugins: ["eslint", "oxc", "react", "unicorn", "typescript"],
     jsPlugins: [

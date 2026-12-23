@@ -40,7 +40,6 @@ import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
 import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
 import { CommandDispatcher } from "../../protocol/command/CommandDispatcher.ts";
 import { evaluateBotModelReadiness } from "../../bot/readiness/botModelReadiness.ts";
@@ -171,7 +170,6 @@ const make = Effect.gen(function* () {
   const runtime = yield* ExodusRuntimeAdapter;
   const commandDispatcher = yield* CommandDispatcher;
   const providerRegistry = yield* Effect.serviceOption(ProviderRegistry);
-  const managedFolders = yield* Effect.serviceOption(ManagedProjectFolders);
 
   const getState: MainService["Service"]["getState"] = Effect.fn("ExodusMainService.getState")(
     function* (botId) {
@@ -199,17 +197,10 @@ const make = Effect.gen(function* () {
         providers,
         read.bindingRow?.cwd ?? null,
       );
-      let bindingView: MainBindingView | null = null;
-      if (read.bindingRow !== undefined) {
-        let isScratch = false;
-        if (read.bindingRow.projectId !== null && Option.isSome(managedFolders)) {
-          isScratch = yield* managedFolders.value.isScratchProject(read.bindingRow.projectId);
-        }
-        bindingView = toMainBindingView(
-          { ...read.bindingRow, version: read.bindingRow.pointerVersion },
-          () => isScratch,
-        );
-      }
+      const bindingView: MainBindingView | null =
+        read.bindingRow === undefined
+          ? null
+          : toMainBindingView({ ...read.bindingRow, version: read.bindingRow.pointerVersion });
       return {
         bot: read.bot,
         conversationId: read.conversation.conversationId,

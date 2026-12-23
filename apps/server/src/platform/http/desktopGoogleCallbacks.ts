@@ -8,6 +8,9 @@ import * as Redacted from "effect/Redacted";
 import {
   CONTROL_MARKER,
   callbackUri,
+  encodeOpenFrame,
+  normalizeCallbackPath,
+  parseCallbackFrame,
   signFrame,
   stateDigest,
   verifyFrame,
@@ -19,6 +22,18 @@ const awaitReply = <A>(reply: Deferred.Deferred<A, "callback_unavailable">) =>
     Effect.timeout("5 seconds"),
     Effect.mapError(() => "callback_unavailable" as const),
   );
+
+export type HostOAuthProxyDelivery = {
+  readonly code: string | null;
+  readonly iss?: string;
+};
+
+export type HostOAuthProxyListenOptions = {
+  readonly provider?: string;
+  readonly callbackPath?: string;
+  readonly currentState: () => string | undefined;
+  readonly accept: (delivery: HostOAuthProxyDelivery, finish: (status: number) => void) => void;
+};
 
 export const DesktopGoogleCallbacks = Context.Reference<
   ReturnType<typeof createChannel>["listen"] | undefined
@@ -47,11 +62,11 @@ function createChannel(key: string, input: NodeStream.Readable, write: (data: st
   reader.once("error", shutdown);
   input.once("error", shutdown);
 
-  const listen = Effect.fn("DesktopGoogle.listen")(function* (
-    currentState: () => string | undefined,
-    accept: (code: string | null, finish: (status: number) => void) => void,
+  const listen = Effect.fn("HostOAuthProxy.listen")(function* (
+    options: HostOAuthProxyListenOptions,
   ) {
-    if (closed) return yield* unavailable;
+    const callbackPath = normalizeCallbackPath(options.callbackPath);
+    if (closed || !callbackPath) return yield* unavailable;
     const id = ++serial;
     const opened = yield* Deferred.make<number, "callback_unavailable">();
     const bound = yield* Deferred.make<void, "callback_unavailable">();
@@ -80,30 +95,33 @@ function createChannel(key: string, input: NodeStream.Readable, write: (data: st
       } else if (issued && data === `bound:${port}`) {
         ready = true;
         Deferred.doneUnsafe(bound, Effect.void);
-      } else if (ready && !consumed && issued && issued === currentState()) {
-        const prefix = `callback:${port}:${Buffer.from(issued).toString("base64url")}:`;
-        if (!data.startsWith(prefix)) return;
-        const value = data.slice(prefix.length);
-        const code = Buffer.from(value, "base64url");
-        if (code.toString("base64url") !== value || code.toString().length > 2048) return;
+      } else if (
+        ready &&
+        !consumed &&
+        port !== undefined &&
+        issued &&
+        issued === options.currentState()
+      ) {
+        const parsed = parseCallbackFrame(data, port, issued);
+        if (!parsed) return;
         consumed = true;
-        accept(value ? code.toString() : null, finish);
+        options.accept(parsed, finish);
       }
     };
     yield* Effect.acquireRelease(
       Effect.sync(() => active.set(id, receive)),
       () => Effect.sync(() => finish(409)),
     );
-    send("open");
+    send(encodeOpenFrame(callbackPath, options.provider));
     const actualPort = yield* awaitReply(opened);
     const bindState = (state: string) =>
       Effect.suspend(() => {
-        if (closed || !state || issued || state !== currentState()) return unavailable;
+        if (closed || !state || issued || state !== options.currentState()) return unavailable;
         issued = state;
         send(`bind:${actualPort}:${stateDigest(state)}`);
         return awaitReply(bound);
       });
-    return { redirectUri: callbackUri(actualPort), bindState };
+    return { redirectUri: callbackUri(actualPort, callbackPath), bindState };
   });
   return { listen, shutdown };
 }

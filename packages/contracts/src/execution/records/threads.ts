@@ -74,10 +74,17 @@ export const ExecutionQueuePause = Schema.Struct({
 });
 export type ExecutionQueuePause = typeof ExecutionQueuePause.Type;
 
+export const ExecutionThreadWorkspace = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("scratch") }),
+  Schema.Struct({ kind: Schema.Literal("project"), projectId: ProjectId }),
+]);
+export type ExecutionThreadWorkspace = typeof ExecutionThreadWorkspace.Type;
+
 export const ExecutionAppThread = Schema.Struct({
   ...ExecutionCreationFields,
   id: ThreadId,
-  projectId: ProjectId,
+  projectId: Schema.NullOr(ProjectId),
+  workspace: Schema.optional(ExecutionThreadWorkspace),
   title: TrimmedNonEmptyString,
   providerInstanceId: ProviderInstanceId,
   modelSelection: ModelSelection,

@@ -591,37 +591,43 @@
     "type": "index",
     "name": "exodus_threads_active_shell_idx",
     "tbl_name": "exodus_threads",
-    "sql": "CREATE INDEX exodus_threads_active_shell_idx\n    ON exodus_threads(\n      updated_at,\n      thread_id,\n      project_id,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.relationshipToParent') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.parentThreadId') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.rootThreadId') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.sideChat') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.settledOverride') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.settledAt') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.pinnedAt') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.pinOrderKey') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.snoozedUntil') END,\n      CASE WHEN json_valid(payload_json) THEN json_type(payload_json, '$.pullRequests[0]') END\n    )\n    WHERE deleted_at IS NULL AND archived_at IS NULL\n  "
+    "sql": "CREATE INDEX exodus_threads_active_shell_idx\n    ON exodus_threads(\n      updated_at,\n      thread_id,\n      project_id,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.relationshipToParent') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.parentThreadId') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.rootThreadId') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.sideChat') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.settledOverride') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.settledAt') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.pinnedAt') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.pinOrderKey') END,\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.snoozedUntil') END,\n      CASE WHEN json_valid(payload_json) THEN json_type(payload_json, '$.pullRequests[0]') END\n    )\n    WHERE deleted_at IS NULL AND archived_at IS NULL"
   },
   {
     "type": "index",
     "name": "exodus_threads_project_updated_idx",
     "tbl_name": "exodus_threads",
-    "sql": "CREATE INDEX exodus_threads_project_updated_idx ON exodus_threads(project_id, updated_at)"
+    "sql": "CREATE INDEX exodus_threads_project_updated_idx\n    ON exodus_threads(project_id, updated_at)\n    WHERE project_id IS NOT NULL"
   },
   {
     "type": "index",
     "name": "exodus_threads_root_thread_idx",
     "tbl_name": "exodus_threads",
-    "sql": "CREATE INDEX exodus_threads_root_thread_idx\n    ON exodus_threads(\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.rootThreadId') END\n    )\n  "
+    "sql": "CREATE INDEX exodus_threads_root_thread_idx\n    ON exodus_threads(\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.rootThreadId') END\n    )"
   },
   {
     "type": "index",
     "name": "exodus_threads_subagent_result_idx",
     "tbl_name": "exodus_threads",
-    "sql": "CREATE INDEX exodus_threads_subagent_result_idx\n    ON exodus_threads(\n      thread_id, json_extract(payload_json, '$.lineage.parentThreadId')\n    )\n    WHERE CASE WHEN json_valid(payload_json) THEN\n      json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'\n      AND json_extract(payload_json, '$.lineage.parentThreadId') IS NOT NULL\n      AND json_extract(payload_json, '$.forkedFrom.type') = 'node'\n      ELSE 0 END\n  "
+    "sql": "CREATE INDEX exodus_threads_subagent_result_idx\n    ON exodus_threads(\n      thread_id, json_extract(payload_json, '$.lineage.parentThreadId')\n    )\n    WHERE CASE WHEN json_valid(payload_json) THEN\n      json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'\n      AND json_extract(payload_json, '$.lineage.parentThreadId') IS NOT NULL\n      AND json_extract(payload_json, '$.forkedFrom.type') = 'node'\n      ELSE 0 END"
+  },
+  {
+    "type": "index",
+    "name": "exodus_threads_workspace_kind_updated_idx",
+    "tbl_name": "exodus_threads",
+    "sql": "CREATE INDEX exodus_threads_workspace_kind_updated_idx\n    ON exodus_threads(workspace_kind, updated_at)"
   },
   {
     "type": "index",
     "name": "exodus_threads_worktree_path_idx",
     "tbl_name": "exodus_threads",
-    "sql": "CREATE INDEX exodus_threads_worktree_path_idx\n    ON exodus_threads(\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.worktreePath') END\n    )\n  "
+    "sql": "CREATE INDEX exodus_threads_worktree_path_idx\n    ON exodus_threads(\n      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.worktreePath') END\n    )"
   },
   {
     "type": "index",
     "name": "exodus_threads_worktree_path_key_idx",
     "tbl_name": "exodus_threads",
-    "sql": "CREATE INDEX exodus_threads_worktree_path_key_idx\n    ON exodus_threads(\n      CASE WHEN json_valid(payload_json)\n        THEN lower(rtrim(replace(trim(json_extract(payload_json, '$.worktreePath')), '\\', '/'), '/'))\n      END\n    )\n  "
+    "sql": "CREATE INDEX exodus_threads_worktree_path_key_idx\n    ON exodus_threads(\n      CASE WHEN json_valid(payload_json)\n        THEN lower(rtrim(replace(trim(json_extract(payload_json, '$.worktreePath')), '\\', '/'), '/'))\n      END\n    )"
   },
   {
     "type": "index",
@@ -2511,7 +2517,7 @@
     "type": "table",
     "name": "exodus_threads",
     "tbl_name": "exodus_threads",
-    "sql": "CREATE TABLE exodus_threads (\n      thread_id TEXT PRIMARY KEY NOT NULL,\n      payload_json TEXT NOT NULL CHECK (json_extract(payload_json, '$.id') IS thread_id),\n      project_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.projectId')) STORED NOT NULL,\n      title TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.title')) STORED NOT NULL,\n      interaction_mode TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.interactionMode')) STORED NOT NULL,\n      active_provider_thread_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.activeProviderThreadId')) STORED,\n      created_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.createdAt')) STORED NOT NULL,\n      updated_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.updatedAt')) STORED NOT NULL,\n      archived_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.archivedAt')) STORED,\n      deleted_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.deletedAt')) STORED,\n      provider_instance_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerInstanceId')) STORED\n    )"
+    "sql": "CREATE TABLE \"exodus_threads\" (\n      thread_id TEXT PRIMARY KEY NOT NULL,\n      payload_json TEXT NOT NULL CHECK (json_extract(payload_json, '$.id') IS thread_id),\n      workspace_kind TEXT GENERATED ALWAYS AS (\n        COALESCE(\n          json_extract(payload_json, '$.workspace.kind'),\n          CASE WHEN json_extract(payload_json, '$.projectId') IS NULL THEN 'scratch' ELSE 'project' END\n        )\n      ) STORED NOT NULL CHECK (workspace_kind IN ('scratch', 'project')),\n      project_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.projectId')) STORED,\n      title TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.title')) STORED NOT NULL,\n      interaction_mode TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.interactionMode')) STORED NOT NULL,\n      active_provider_thread_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.activeProviderThreadId')) STORED,\n      created_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.createdAt')) STORED NOT NULL,\n      updated_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.updatedAt')) STORED NOT NULL,\n      archived_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.archivedAt')) STORED,\n      deleted_at TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.deletedAt')) STORED,\n      provider_instance_id TEXT GENERATED ALWAYS AS (json_extract(payload_json, '$.providerInstanceId')) STORED,\n      CHECK (\n        (workspace_kind = 'scratch' AND project_id IS NULL)\n        OR (workspace_kind = 'project' AND project_id IS NOT NULL AND length(trim(project_id)) > 0)\n      )\n    )"
   },
   {
     "type": "table",

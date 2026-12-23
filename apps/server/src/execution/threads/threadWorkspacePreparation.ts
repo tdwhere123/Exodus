@@ -56,10 +56,11 @@ export const makeCheckWorktreeBase = (
   Effect.fn("ThreadLaunchService.checkWorktreeBase")(function* (input) {
     const strategy = input.workspaceStrategy;
     if (strategy.type !== "worktree") return;
+    // launch() turns a Scratch worktree request into a root launch.
+    if (input.projectId === null) return;
     const commandId = input.commandId;
-    const [isScratch, receipt, projectOption] = yield* Effect.all(
+    const [receipt, projectOption] = yield* Effect.all(
       [
-        managedFolders.isScratchProject(input.projectId),
         commandId === undefined
           ? Effect.succeedNone
           : receipts.getByCommandId(commandId).pipe(Effect.orElseSucceed(() => Option.none())),
@@ -67,8 +68,6 @@ export const makeCheckWorktreeBase = (
       ],
       { concurrency: "unbounded" },
     );
-    // launch() turns a Scratch worktree request into a root launch.
-    if (isScratch) return;
     if (Option.isSome(receipt) && receipt.value.status === "accepted") return;
     const project = Option.getOrUndefined(projectOption);
     if (project === undefined) return;

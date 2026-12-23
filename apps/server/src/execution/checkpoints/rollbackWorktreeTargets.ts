@@ -87,7 +87,7 @@ export const resolveRepositoryRestoreTargetsWith = Effect.fnUntraced(function* <
   readonly ids: IdAllocator.IdAllocatorV2["Service"];
   readonly projections: ProjectionStoreV2["Service"];
   readonly threadId: ThreadId;
-  readonly projectId: Parameters<typeof loadRepositoryScopesIfReadable>[0]["projectId"];
+  readonly projectId: Parameters<typeof loadRepositoryScopesIfReadable>[0]["projectId"] | null;
   readonly worktreePath: string | null;
   readonly scope: Parameters<typeof loadRepositoryScopesIfReadable>[0]["rootScope"];
   readonly checkpoint: {
@@ -102,7 +102,7 @@ export const resolveRepositoryRestoreTargetsWith = Effect.fnUntraced(function* <
   readonly failUnreadableRepositories: () => Effect.Effect<never, E>;
 }) {
   const readable =
-    input.restoreFiles && input.taskFolder !== null
+    input.restoreFiles && input.taskFolder !== null && input.projectId !== null
       ? Option.isSome(input.workspaceFoldersOpt)
         ? yield* loadRepositoryScopesIfReadable({
             workspaceFolders: input.workspaceFoldersOpt.value,

@@ -63,7 +63,6 @@ export interface ResolvedFilePreviewMode {
 
 export interface ResolveFileAvailabilityInput {
   readonly hasProject: boolean;
-  readonly isScratchProject?: boolean;
   readonly projectAccessRevoked?: boolean;
   readonly selectedPath: string | null;
   readonly isMissing?: boolean;
@@ -335,7 +334,7 @@ export function createFileTreeExpansionModel(
 export function resolveFileAvailabilityStatus(
   input: ResolveFileAvailabilityInput,
 ): FileAvailabilityStatus {
-  if (!input.hasProject || input.isScratchProject) {
+  if (!input.hasProject) {
     return "no_project";
   }
   if (

@@ -146,10 +146,21 @@ function startApp() {
       currentApp = null;
     }
 
-    const exitedAbnormally = signal !== null || code !== 0;
-    if (!shuttingDown && !expectedExits.has(app) && exitedAbnormally) {
-      scheduleRestart();
+    if (shuttingDown || expectedExits.has(app)) {
+      return;
     }
+
+    const exitedAbnormally = signal !== null || code !== 0;
+    if (exitedAbnormally) {
+      // Crash, or the development relaunch that exits with code 75.
+      scheduleRestart();
+      return;
+    }
+
+    // The user closed the app (normal exit, code 0). Nothing upstream watches this
+    // supervisor, so end the whole dev session instead of lingering with Vite still
+    // holding the web port.
+    void stopDevSession();
   });
 }
 
@@ -232,6 +243,124 @@ function startWatchers() {
   }
 }
 
+// dev-runner exports the path of a stop-request file for desktop dev sessions. Creating it
+// asks dev-runner to tear down its process group itself and exit 0, which signalling the
+// group directly cannot guarantee (a vp killed by SIGTERM makes dev-runner fail).
+const desktopStopFile = process.env.EXODUS_DEV_DESKTOP_STOP_FILE?.trim();
+const devSessionStopGracePeriodMs = 5_000;
+
+function requestDevRunnerStop() {
+  if (!desktopStopFile) {
+    return false;
+  }
+
+  try {
+    NodeFS.writeFileSync(desktopStopFile, "stopped\n");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function signalOwnProcessGroup(signal) {
+  try {
+    // PID 0 addresses the caller's own process group: the detached vp group that also
+    // holds `vp pack --watch` and the Vite dev server.
+    process.kill(0, signal);
+  } catch {
+    // The group is already gone.
+  }
+}
+
+function findWindowsDevRunnerPid() {
+  let pid = parentPid;
+  for (let depth = 0; depth < 16 && pid > 0; depth += 1) {
+    const result = NodeChildProcess.spawnSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}"; if ($p) { ConvertTo-Json -Compress -InputObject @($p.ParentProcessId, [string]$p.CommandLine) }`,
+      ],
+      { encoding: "utf8", windowsHide: true },
+    );
+    const output = typeof result.stdout === "string" ? result.stdout.trim() : "";
+    if (result.status !== 0 || output === "") {
+      return null;
+    }
+
+    let parent;
+    let command;
+    try {
+      [parent, command] = JSON.parse(output);
+    } catch {
+      return null;
+    }
+    if (typeof command === "string" && command.includes("dev-runner.ts")) {
+      return pid;
+    }
+    pid = Number(parent);
+  }
+  return null;
+}
+
+function terminateDevSessionTree(signal) {
+  if (hostPlatform !== "win32") {
+    signalOwnProcessGroup(signal);
+    return;
+  }
+
+  // Windows has no process groups; dev-runner tears its tree down with taskkill /T.
+  const runnerPid = findWindowsDevRunnerPid();
+  if (runnerPid === null) {
+    console.warn(
+      "[dev-electron] could not find dev-runner; leaving the dev session for manual shutdown.",
+    );
+    return;
+  }
+  NodeChildProcess.spawnSync("taskkill", ["/pid", String(runnerPid), "/T", "/F"], {
+    stdio: "ignore",
+    windowsHide: true,
+  });
+}
+
+async function stopDevSession() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+
+  if (restartTimer) {
+    clearTimeout(restartTimer);
+    restartTimer = null;
+  }
+
+  for (const watcher of watchers) {
+    watcher.close();
+  }
+
+  const requestedCleanStop = requestDevRunnerStop();
+  if (!requestedCleanStop) {
+    terminateDevSessionTree("SIGTERM");
+  }
+
+  // dev-runner normally kills this process while tearing the session down.
+  // Keep this timer referenced: the watchers are already closed, so an unref'd timer would let
+  // Node exit at once and skip the fallback that ends the process group.
+  await new Promise((resolve) => {
+    setTimeout(resolve, requestedCleanStop ? devSessionStopGracePeriodMs : childTreeGracePeriodMs);
+  });
+
+  if (requestedCleanStop || hostPlatform !== "win32") {
+    terminateDevSessionTree("SIGTERM");
+    await new Promise((resolve) => {
+      setTimeout(resolve, childTreeGracePeriodMs);
+    });
+    terminateDevSessionTree("SIGKILL");
+  }
+
+  process.exit(0);
+}
+
 function killChildTree(signal) {
   if (hostPlatform === "win32") {
     return;
@@ -269,13 +398,16 @@ startWatchers();
 cleanupStaleDevApps();
 startApp();
 
-process.once("SIGINT", () => {
+// Keep these listeners for the life of the supervisor. stopDevSession signals its own process
+// group more than once, and a once() listener would be consumed by the first SIGTERM, so the
+// next SIGTERM would hit Node's default action and end the supervisor before SIGKILL.
+process.on("SIGINT", () => {
   void shutdown(130);
 });
-process.once("SIGTERM", () => {
+process.on("SIGTERM", () => {
   void shutdown(143);
 });
-process.once("SIGHUP", () => {
+process.on("SIGHUP", () => {
   void shutdown(129);
 });
 // A parent killed without forwarding a signal leaves us reparented (to a subreaper on Linux, not

@@ -174,8 +174,11 @@ const make = Effect.gen(function* () {
         return { status: "stale" as const };
       }
 
-      const project = yield* projects.get(projection.thread.projectId);
-      if (Option.isNone(project)) {
+      const project =
+        projection.thread.projectId === null
+          ? Option.none()
+          : yield* projects.get(projection.thread.projectId);
+      if (projection.thread.projectId !== null && Option.isNone(project)) {
         return { status: "failed" as const, message: "This thread's project no longer exists." };
       }
 
@@ -228,10 +231,15 @@ const make = Effect.gen(function* () {
       const worktreeExists =
         worktreePath !== null &&
         (yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => false)));
+      const fallbackCwd = Option.isSome(project) ? project.value.workspaceRoot : undefined;
+      const cwd = worktreeExists ? worktreePath : fallbackCwd;
+      if (cwd === undefined) {
+        return { status: "failed" as const, message: "This thread's workspace no longer exists." };
+      }
       const result = yield* textGeneration.generateThreadTitle({
-        cwd: worktreeExists ? worktreePath : project.value.workspaceRoot,
+        cwd,
         message: context.message,
-        projectTitle: project.value.title,
+        projectTitle: Option.isSome(project) ? project.value.title : "No project",
         attachments: context.attachments,
         ...(input.kind.type === "regenerate" ? { previousTitle: projection.thread.title } : {}),
         ...(inherited === undefined ? {} : { forkSource: inherited }),

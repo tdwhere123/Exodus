@@ -13,6 +13,7 @@ export const resolveThreadWorkspaceRoot = Effect.fn("resolveThreadWorkspaceRoot"
     const shell = yield* readThread;
     if (shell === null) return undefined;
     if (shell.worktreePath) return shell.worktreePath;
+    if (shell.projectId === null) return undefined;
     return Option.getOrUndefined(yield* projects.getById(shell.projectId))?.workspaceRoot;
   },
   Effect.orElseSucceed(() => undefined),

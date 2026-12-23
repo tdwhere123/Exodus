@@ -157,7 +157,7 @@ function threadRunStatusIsActive(status: ThreadRuntimeSummary["status"]): boolea
 export interface EnvironmentThreadShell {
   readonly environmentId: EnvironmentId;
   readonly id: ThreadId;
-  readonly projectId: ProjectId;
+  readonly projectId: ProjectId | null;
   readonly title: string;
   readonly providerInstanceId: ProviderInstanceId;
   readonly modelSelection: ExecutionThreadShell["modelSelection"];

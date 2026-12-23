@@ -173,7 +173,6 @@ const clientLaunchHarness = (input: {
     Layer.mock(PeerForwarding.PeerForwarding)({}),
     Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
       namedProjectsRoot: "/projects",
-      isScratchProject: () => Effect.succeed(false),
     }),
     DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)),
   ).pipe(
@@ -616,7 +615,7 @@ it.effect("a launch into a new worktree creates nothing when its base ref has no
           : workspaceStrategy.baseRef === "t3/renamed"
             ? Effect.fail(
                 new ThreadLaunch.ThreadLaunchBaseRefError({
-                  projectId,
+                  projectId: projectId!,
                   projectTitle: "Client target",
                   workspaceRoot: "/projects/client-target",
                   baseRef: workspaceStrategy.baseRef,
@@ -625,7 +624,7 @@ it.effect("a launch into a new worktree creates nothing when its base ref has no
             : workspaceStrategy.branch === "feature/taken"
               ? Effect.fail(
                   new ThreadLaunch.ThreadLaunchBranchExistsError({
-                    projectId,
+                    projectId: projectId!,
                     projectTitle: "Client target",
                     branch: workspaceStrategy.branch,
                   }),
@@ -835,7 +834,7 @@ it.effect("a launch into a new worktree creates nothing when its branch collides
       checkWorktreeBase: ({ projectId, workspaceStrategy }) =>
         Effect.fail(
           new ThreadLaunch.ThreadLaunchBranchConflictError({
-            projectId,
+            projectId: projectId!,
             projectTitle: "Client target",
             branch: workspaceStrategy.branch ?? "",
             conflictingBranch: "werkstatt",
@@ -910,7 +909,7 @@ it.effect("a retried worktree launch replays after its base ref is gone", () =>
           ? Effect.void
           : Effect.fail(
               new ThreadLaunch.ThreadLaunchBaseRefError({
-                projectId,
+                projectId: projectId!,
                 projectTitle: "Client target",
                 workspaceRoot: "/projects/client-target",
                 baseRef: workspaceStrategy.baseRef,
@@ -1135,45 +1134,6 @@ it.effect("deleting a project through MCP also discards its clone record", () =>
       .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
 
     expect(discarded).toEqual([harness.projectId]);
-  }),
-);
-
-it.effect("an agent cannot delete the built-in scratch project, even with force", () =>
-  Effect.gen(function* () {
-    const deleted: Array<ProjectId> = [];
-    const harness = clientLaunchHarness({ runtimeModeCeiling: "full-access", launched: [] });
-    const dependencies = Layer.merge(
-      harness.dependencies,
-      Layer.mergeAll(
-        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-          namedProjectsRoot: "/projects",
-          isScratchProject: (projectId) => Effect.succeed(projectId === harness.projectId),
-        }),
-        Layer.mock(Project.ProjectService)({
-          delete: (input) =>
-            Effect.sync(() => {
-              deleted.push(input.projectId);
-              return deletedProject(input.projectId);
-            }),
-        }),
-        Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({ discard: () => Effect.void }),
-      ),
-    );
-    const toolkit = yield* ProjectToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
-      ),
-    );
-
-    const refused = yield* toolkit
-      .handle("exodus_project_delete", { projectId: harness.projectId, force: true })
-      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
-
-    expect(deleted).toEqual([]);
-    expect(refused.at(-1)?.result).toMatchObject({
-      code: "invalid_request",
-      message: expect.stringMatching(/scratch|no project/i),
-    });
   }),
 );
 

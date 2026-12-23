@@ -929,7 +929,7 @@ const scratchFolders = Layer.effect(
     const fs = yield* FileSystem.FileSystem;
     const root = yield* fs.makeTempDirectoryScoped().pipe(Effect.orDie);
     return ManagedProjectFolders.of({
-      ensureScratchProject: Effect.succeed({ projectId: projectB }),
+      ensureScratchRoot: Effect.succeed("/tmp/scratch"),
       folderForThread: Effect.fn("ForkTest.folderForThread")(function* ({ threadId }) {
         expect(Option.isNone(yield* Effect.serviceOption(sql.transactionService))).toBe(true);
         const cwd = `${root}/${threadId}`;
@@ -941,7 +941,6 @@ const scratchFolders = Layer.effect(
         `.pipe(Effect.orDie);
         return Option.some(cwd);
       }),
-      isScratchProject: (projectId) => Effect.succeed(projectId === projectB),
       namedProjectsRoot: root,
       scratchRoot: Effect.succeedSome(root),
       createNamedProject: () => Effect.die("Unexpected named project creation"),

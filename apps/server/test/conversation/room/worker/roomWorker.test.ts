@@ -102,8 +102,7 @@ const baseLayer = Layer.mergeAll(
         Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([PI_PROVIDER]) }),
         Layer.mock(ManagedProjectFolders)({
           namedProjectsRoot: "/tmp",
-          isScratchProject: (projectId) => Effect.succeed(projectId === SCRATCH),
-          ensureScratchProject: Effect.succeed({ projectId: SCRATCH }),
+          ensureScratchRoot: Effect.succeed("/tmp/scratch"),
         }),
       ),
     ),

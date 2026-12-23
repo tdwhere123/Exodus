@@ -21,24 +21,24 @@ export const refreshPushedPullRequests = Effect.fn("refreshPushedPullRequests")(
       const engine = yield* WorkspaceThreadCommands;
       const thread = yield* engine.getThreadShell(input.threadId);
       if (thread !== null) {
-        const businessProjectId = yield* RuntimePolicy.resolveBusinessProjectId({
+        const resolvedProjectId = yield* RuntimePolicy.resolveBusinessProjectId({
           threadId: input.threadId,
           projectId: thread.projectId,
           cwd: input.cwd,
         });
-        if (businessProjectId != null) {
-          yield* pullRequests.refreshAfterTurn(businessProjectId, { pushed: true });
+        if (resolvedProjectId != null) {
+          yield* pullRequests.refreshAfterTurn(resolvedProjectId, { pushed: true });
         }
         return;
       }
     }
     if (input.projectId !== undefined) {
-      const businessProjectId = yield* RuntimePolicy.resolveBusinessProjectId({
+      const resolvedProjectId = yield* RuntimePolicy.resolveBusinessProjectId({
         projectId: input.projectId,
         cwd: input.cwd,
       });
-      if (businessProjectId != null) {
-        yield* pullRequests.refreshAfterTurn(businessProjectId, { pushed: true });
+      if (resolvedProjectId != null) {
+        yield* pullRequests.refreshAfterTurn(resolvedProjectId, { pushed: true });
       }
       return;
     }

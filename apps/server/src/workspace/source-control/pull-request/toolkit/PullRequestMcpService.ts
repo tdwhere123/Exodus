@@ -377,7 +377,7 @@ const make = Effect.gen(function* () {
       const thread = yield* requireThread(PullRequestForgeError, undefined);
       const listed = yield* pullRequests
         .list({
-          projectId: thread.projectId,
+          ...(thread.projectId === null ? {} : { projectId: thread.projectId }),
           state: input.state ?? "open",
           involvement: input.involvement ?? "all",
           limit: input.limit ?? 30,

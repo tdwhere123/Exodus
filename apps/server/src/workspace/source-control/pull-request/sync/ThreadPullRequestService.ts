@@ -382,7 +382,7 @@ export const make = Effect.gen(function* () {
   }) {
     const { key, group, projects, snapshotSequence, nowMs, refresh } = input;
     const first = group[0]!;
-    const project = projects.get(first.projectId);
+    const project = first.projectId === null ? undefined : projects.get(first.projectId);
     if (project === undefined) return finishBackfill(group);
     if (input.skipGroup) return;
     const { project: resolvedProject, repository } = yield* resolveProjectForPullRequestDiscovery(
@@ -539,7 +539,9 @@ export const make = Effect.gen(function* () {
         ? undefined
         : snapshotThreads.find((thread) => thread.id === request.threadId);
     const requestedProject =
-      requested === undefined ? undefined : projects.get(requested.projectId);
+      requested === undefined || requested.projectId === null
+        ? undefined
+        : projects.get(requested.projectId);
     if (requested !== undefined && requestedProject !== undefined) {
       yield* linkRepositoryPullRequests(requested, requestedProject, request.refresh).pipe(
         Effect.catchCauseIf(

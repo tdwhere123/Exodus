@@ -183,7 +183,6 @@ import {
 requirePinnedPiExecutable(NodeFS.existsSync);
 
 const timestamp = "2026-11-26T00:00:00.000Z";
-const scratchProjectId = ProjectId.make("project:scratch");
 const excerptSourceId = SourceId.make("source:excerpt-notes");
 const previewSourceId = SourceId.make("source:preview-report");
 const decodeCaller = Schema.decodeUnknownSync(ExecutionCallerContext);
@@ -342,7 +341,6 @@ const richRuntimeLayer = Layer.unwrap(
     const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-rich-content-" });
     const managedLayer = Layer.mock(ManagedProjectFolders)({
       namedProjectsRoot: "/fixture",
-      isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
     });
     const documents = PersonaDocuments.layer;
     const snapshotPersonas = layerSnapshotPersonaVersions.pipe(Layer.provide(documents));
@@ -404,7 +402,6 @@ const makeFullMcpRegistrations = (
         Layer.mock(IssueService)({}),
         Layer.mock(ManagedProjectFolders)({
           namedProjectsRoot: "/fixture",
-          isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
         }),
         Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
         Layer.mock(ProjectionStoreV2)({ getThreadShell: mockThreadShell }),
@@ -545,7 +542,7 @@ const startRealPiScenario = Effect.fn("RichContent.start")(function* (input: {
     const now = yield* DateTime.now;
     const appThread: ExecutionAppThread = {
       id: turnInput.caller.threadId,
-      projectId: turnInput.caller.projectId ?? scratchProjectId,
+      projectId: turnInput.caller.projectId,
       title: "Structured view scenario",
       createdBy: "user",
       creationSource: "web",
@@ -692,7 +689,7 @@ it.live(
         INSERT OR REPLACE INTO exodus_threads (thread_id, payload_json) VALUES (
           ${mainCaller.threadId}, json_object(
             'id', ${mainCaller.threadId},
-            'projectId', ${scratchProjectId},
+            'projectId', NULL,
             'title', 'Scratch Main',
             'providerInstanceId', ${scenario.harness.instanceId},
             'runtimeMode', 'full-access',

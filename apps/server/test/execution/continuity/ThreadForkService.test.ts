@@ -204,7 +204,7 @@ it.effect("starts a fork without the source thread's pending title regeneration"
       requestId: CommandId.make("command:fork-source-title"),
       startedAt: snoozedAt,
     };
-    const sourceProjection = {
+    const sourceProjection: Parameters<typeof planFork>[1] = {
       ...makeSourceProjection(sourceRun),
       thread: { ...makeSourceThread(), titleRegeneration },
     };
@@ -261,7 +261,7 @@ it.effect("preserves pull request context without inheriting any watches", () =>
       index < 2 ? { ...link, watch } : link,
     );
     const legacyLink = {
-      projectId: makeSourceThread().projectId,
+      projectId: makeSourceThread().projectId!,
       repository: "example/repo",
       number: 1,
       url: links[0]!.url,

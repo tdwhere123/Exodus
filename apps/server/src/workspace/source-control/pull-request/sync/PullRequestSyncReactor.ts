@@ -85,14 +85,23 @@ const logSkipped =
     Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.logWarning(message, fields);
 
 function groupVisibleThreadLinks(
-  threads: ReadonlyArray<PullRequestLinkEntry["thread"]>,
+  threads: ReadonlyArray<
+    Omit<PullRequestLinkEntry["thread"], "projectId"> & {
+      readonly projectId: PullRequestLinkEntry["thread"]["projectId"] | null;
+    }
+  >,
 ): Map<string, Array<PullRequestLinkEntry>> {
   const groups = new Map<string, Array<PullRequestLinkEntry>>();
   for (const thread of threads) {
+    if (thread.projectId === null) continue;
+    const projectThread: PullRequestLinkEntry["thread"] = {
+      ...thread,
+      projectId: thread.projectId,
+    };
     for (const link of visibleThreadPullRequests(thread.pullRequests ?? [])) {
       const key = `${thread.projectId}\0${threadPullRequestKeyOf(link)}`;
       const entries = groups.get(key) ?? [];
-      entries.push({ thread, link });
+      entries.push({ thread: projectThread, link });
       groups.set(key, entries);
     }
   }

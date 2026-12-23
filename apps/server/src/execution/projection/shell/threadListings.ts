@@ -27,7 +27,7 @@ function makeActiveShellIndex(sql: SqlClient.SqlClient) {
   const listActiveShellIndex = Effect.fn("ProjectionStore.listActiveShellIndex")(function* () {
     const rows = yield* sql<{
       readonly thread_id: string;
-      readonly project_id: string;
+      readonly project_id: string | null;
       readonly relationship_to_parent: string | null;
       readonly parent_thread_id: string | null;
       readonly root_thread_id: string;
@@ -98,7 +98,7 @@ function makeActiveShellIndex(sql: SqlClient.SqlClient) {
       `;
     return rows.map((row): ActiveShellIndexEntry => ({
       id: ThreadId.make(row.thread_id),
-      projectId: ProjectId.make(row.project_id),
+      projectId: row.project_id === null ? null : ProjectId.make(row.project_id),
       lineage: shellIndexLineage(row),
       settledOverride:
         row.settled_override === "settled" || row.settled_override === "active"
@@ -121,7 +121,7 @@ function makeActiveThreadListing(sql: SqlClient.SqlClient) {
   ) {
     const rows = yield* sql<{
       readonly thread_id: string;
-      readonly project_id: string;
+      readonly project_id: string | null;
       readonly title: string;
       readonly updated_at: string;
       readonly relationship_to_parent: string | null;
@@ -158,7 +158,7 @@ function makeActiveThreadListing(sql: SqlClient.SqlClient) {
       `;
     return rows.map((row): ActiveThreadListEntry => ({
       id: ThreadId.make(row.thread_id),
-      projectId: ProjectId.make(row.project_id),
+      projectId: row.project_id === null ? null : ProjectId.make(row.project_id),
       title: row.title,
       lineage: {
         ...shellIndexLineage(row),
@@ -223,7 +223,7 @@ function makeSettledThreadListing(sql: SqlClient.SqlClient) {
     const countRows =
       limit !== 0
         ? []
-        : yield* sql<{ readonly project_id: string; readonly count: number }>`
+        : yield* sql<{ readonly project_id: string | null; readonly count: number }>`
               WITH older AS (${older})
               SELECT older.project_id, COUNT(*) AS count FROM older
               WHERE ${belowCursor}
@@ -232,7 +232,7 @@ function makeSettledThreadListing(sql: SqlClient.SqlClient) {
     return {
       threadIds: pageRows.map((row) => ThreadId.make(row.thread_id)),
       counts: countRows.map((row) => ({
-        projectId: ProjectId.make(row.project_id),
+        projectId: row.project_id === null ? null : ProjectId.make(row.project_id),
         count: row.count,
       })),
     };

@@ -13,6 +13,7 @@ const cliPath = NodePath.join(ciDir, "check-repository-structure.mjs");
 const livePolicyPath = NodePath.join(ciDir, "repository-structure-policy.json");
 
 type GraphModule = {
+  discoverWorkspaces: (rootDir: string) => ReadonlyArray<{ name: string; dir: string }>;
   extractModuleDependencies: (
     filePath: string,
     sourceText: string,
@@ -188,6 +189,24 @@ const makeLongFunction = (header: string, bodyLines: number, footer = "}") =>
   ].join("\n") + "\n";
 
 describe("AST extraction and workspace resolution", () => {
+  it("honors pnpm workspace `!` exclusions when discovering workspaces", async () => {
+    const { graph } = await loadModules();
+    using fixture = createFixture({
+      "pnpm-workspace.yaml":
+        'packages:\n  - apps/*\n  - "!apps/mobile"\n  - infra/*\n  - "!infra/relay"\n  - packages/*\n',
+      "apps/mobile/package.json": JSON.stringify({ name: "@demo/mobile" }),
+      "apps/web/package.json": JSON.stringify({ name: "@demo/web" }),
+      "infra/relay/package.json": JSON.stringify({ name: "@demo/relay" }),
+      "packages/shared/package.json": JSON.stringify({ name: "@demo/shared" }),
+    });
+    expect(
+      graph
+        .discoverWorkspaces(fixture.root)
+        .map((ws) => ws.dir)
+        .sort(),
+    ).toEqual(["apps/web", "packages/shared"]);
+  });
+
   it("distinguishes static runtime/type imports, exports, dynamic imports, and require while ignoring comments and strings", async () => {
     const { graph } = await loadModules();
     const source = `

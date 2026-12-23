@@ -114,7 +114,6 @@ export const layerHtmlProjectFiles = Layer.effect(
       scratchRoot: Option.getOrElse(probedScratch, () =>
         ManagedProjectFolders.scratchFolderRoot(config.baseDir, path),
       ),
-      isScratchProject: folders.isScratchProject,
       getProject: projects.get,
     };
   }),

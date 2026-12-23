@@ -115,7 +115,7 @@ export const make = Effect.gen(function* () {
     const settings = yield* serverSettingsService.getSettings;
     if (!hasProjectSettingsOverrides(settings))
       return { settings, projectId: null as ProjectId | null };
-    const threadProjectId =
+    const shellProjectId =
       input.threadId === undefined
         ? null
         : yield* threads.getThreadShell(input.threadId).pipe(
@@ -123,7 +123,7 @@ export const make = Effect.gen(function* () {
             Effect.orElseSucceed(() => null),
           );
     const rawProjectId =
-      threadProjectId ??
+      shellProjectId ??
       input.projectId ??
       (yield* projects.findActiveByWorkspaceRoot(input.cwd).pipe(
         Effect.map((project) => Option.getOrNull(project)?.projectId ?? null),

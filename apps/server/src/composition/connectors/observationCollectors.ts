@@ -360,10 +360,14 @@ export const layerObservationCollectors = Layer.effectContext(
         continuations: number;
       }
     >();
-    const extensions = yield* makeSourceExtensions();
+    const builtInExtensions = yield* makeSourceExtensions({ namespace: "builtin" });
+    const externalExtensions = yield* makeSourceExtensions({
+      namespace: "external",
+      reservedIds: new Set([workspaceFileSourceDefinition.kind, "workspace.current-file"]),
+    });
     const executor = yield* DocumentExecutor;
-    const translation = yield* makeEditorTranslation(extensions, executor);
-    const files = extensions.register(
+    const translation = yield* makeEditorTranslation(externalExtensions, executor);
+    const files = builtInExtensions.register(
       {
         id: workspaceFileSourceDefinition.kind,
         apiVersion: 1,
@@ -372,7 +376,7 @@ export const layerObservationCollectors = Layer.effectContext(
       {},
     );
     const watch = yield* Effect.promise(files.ready);
-    const currentFile = extensions.register(
+    const currentFile = builtInExtensions.register(
       {
         id: "workspace.current-file",
         apiVersion: 1,

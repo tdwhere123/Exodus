@@ -266,7 +266,7 @@ export const ExecutionDelegationInternalCommandMembers = [
   // An explicitly selected project comes from server-side admission.
   Schema.Struct({
     ...DelegatedTaskRequestFields,
-    projectId: ProjectId,
+    projectId: Schema.NullOr(ProjectId),
     completionWake: Schema.Literals(["always", "never"]),
   }),
   /**

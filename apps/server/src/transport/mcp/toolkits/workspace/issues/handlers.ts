@@ -91,7 +91,7 @@ const make = Effect.gen(function* () {
   ) {
     // A named project skips the caller's thread, so the capability is checked here too.
     const scope = yield* McpInvocationContext.requireMcpCapability("issues");
-    const projectId = requested ?? (yield* callerThread())?.projectId;
+    const projectId = requested ?? (yield* callerThread())?.projectId ?? undefined;
     if (projectId === undefined) return yield* new IssueProjectRequiredError();
     yield* authorizeTarget(scope, { projectId });
     return yield* issues.projectScope(projectId, select).pipe(
@@ -111,7 +111,7 @@ const make = Effect.gen(function* () {
   ) {
     const caller = yield* McpInvocationContext.requireMcpCapability("issues");
     if (input.url !== undefined) {
-      const preferred = input.projectId ?? (yield* callerThread())?.projectId;
+      const preferred = input.projectId ?? (yield* callerThread())?.projectId ?? undefined;
       const resolved = yield* issues.resolveUrl(
         input.url,
         preferred,
@@ -281,7 +281,7 @@ const make = Effect.gen(function* () {
         const thread = yield* requireThread(input.threadId);
         const target: ResolvedTarget = yield* resolveTarget({
           ...input,
-          projectId: input.projectId ?? thread.projectId,
+          projectId: input.projectId ?? thread.projectId ?? undefined,
         });
         // Reading the issue proves it exists and names it for the thread's row.
         const issue = target.issue ?? (yield* issues.linkMetadata(refOf(target)));
@@ -304,7 +304,7 @@ const make = Effect.gen(function* () {
         const thread = yield* requireThread(input.threadId);
         const target = yield* resolveTarget({
           ...input,
-          projectId: input.projectId ?? thread.projectId,
+          projectId: input.projectId ?? thread.projectId ?? undefined,
         });
         const existing = (thread.issues ?? []).find((link) => threadIssueKeysEqual(link, target));
         if (existing === undefined) return { ...identityOf(target), wasLinked: false };

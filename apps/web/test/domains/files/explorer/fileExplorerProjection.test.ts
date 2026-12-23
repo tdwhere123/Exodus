@@ -181,14 +181,6 @@ describe("fileExplorerProjection", () => {
     expect(
       resolveFileAvailabilityStatus({
         hasProject: true,
-        isScratchProject: true,
-        selectedPath: "README.md",
-      }),
-    ).toBe("no_project");
-
-    expect(
-      resolveFileAvailabilityStatus({
-        hasProject: true,
         projectAccessRevoked: true,
         selectedPath: "README.md",
       }),

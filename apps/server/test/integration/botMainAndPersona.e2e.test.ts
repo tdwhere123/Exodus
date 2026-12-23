@@ -49,7 +49,6 @@ import {
   JOURNEY_TIME,
   JourneyHarness,
   PROJECT_ALPHA,
-  SCRATCH_PROJECT_ID,
   dispatchAsHuman,
   grantBotProjectInTx,
   makeJourneyLayer,
@@ -139,7 +138,7 @@ it.effect(
         INSERT OR IGNORE INTO exodus_threads (thread_id, payload_json) VALUES (
           ${initialSend.result.threadId}, json_object(
             'id', ${initialSend.result.threadId},
-            'projectId', ${SCRATCH_PROJECT_ID},
+            'projectId', NULL,
             'title', 'Main',
             'runtimeMode', 'full-access',
             'interactionMode', 'default',

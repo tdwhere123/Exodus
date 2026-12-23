@@ -18,7 +18,6 @@ import type { SourceRevisionRef } from "@exodus/contracts/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -60,11 +59,9 @@ export const allocateForkScratch = Effect.fn("ExodusForkSend.allocateScratch")(f
   managedFolders: ManagedProjectFolders["Service"] | undefined,
 ) {
   if (managedFolders === undefined) return yield* Effect.fail(unavailable);
-  const scratch = yield* managedFolders.ensureScratchProject.pipe(
-    Effect.mapError(() => unavailable),
-  );
+  yield* managedFolders.ensureScratchRoot.pipe(Effect.mapError(() => unavailable));
   const folder = yield* managedFolders
-    .folderForThread({ projectId: scratch.projectId, threadId: forkThreadId, text: "Fork" })
+    .folderForThread({ projectId: null, threadId: forkThreadId, text: "Fork" })
     .pipe(Effect.mapError(() => unavailable));
   return yield* Effect.fromOption(folder).pipe(Effect.mapError(() => unavailable));
 });
@@ -76,7 +73,6 @@ const resolveWorkspaceIdentityForSend = Effect.fn("ExodusForkSend.resolveWorkspa
       readonly snapshotId: ExecutionSnapshotId;
       readonly binding: ForkBindingRow;
       readonly projectId: ProjectId | null;
-      readonly threadProjectId: ProjectId;
       readonly title: string;
       readonly originThreadId: ThreadId;
       readonly modelSelection: ExplicitPiModelSelection;
@@ -94,7 +90,7 @@ const resolveWorkspaceIdentityForSend = Effect.fn("ExodusForkSend.resolveWorkspa
         createdBy: "user",
         creationSource: "web",
         id: input.binding.threadId,
-        projectId: input.threadProjectId,
+        projectId: input.projectId,
         title: input.title,
         providerInstanceId: input.modelSelection.instanceId,
         modelSelection: executionDispatchSelection(input.modelSelection),
@@ -117,7 +113,6 @@ const resolveWorkspaceIdentityForSend = Effect.fn("ExodusForkSend.resolveWorkspa
         lastVisitedAt: null,
         deletedAt: null,
       },
-      deps.managedFolders?.isScratchProject,
     ).pipe(
       Effect.provideService(ProviderInstanceRegistry, deps.providerInstances),
       Effect.provideService(ExecutionPolicy, deps.runtimePolicy),
@@ -160,27 +155,17 @@ export const resolveForkSendContext = Effect.fn("ExodusForkSend.resolveContext")
     ...skillInputs,
     targetProjectId: projectId,
   }).allowedSkillIds;
-  const [nativeThread] = yield* sql<{ readonly projectId: ProjectId }>`
+  const [nativeThread] = yield* sql<{ readonly projectId: ProjectId | null }>`
     SELECT project_id AS projectId FROM exodus_threads
     WHERE thread_id = ${binding.threadId} AND deleted_at IS NULL LIMIT 1
   `;
-  let threadProjectId = nativeThread?.projectId ?? projectId;
-  if (threadProjectId === null) {
-    const root = yield* deps.managedFolders?.scratchRoot ?? Effect.succeedNone;
-    if (Option.isNone(root)) return yield* Effect.fail(unavailable);
-    const scratch = yield* deps.projects.findActiveByWorkspaceRoot(root.value).pipe(
-      Effect.flatMap(Effect.fromOption),
-      Effect.mapError(() => unavailable),
-    );
-    threadProjectId = scratch.projectId;
-  }
+  const effectiveProjectId = nativeThread !== undefined ? nativeThread.projectId : projectId;
   const utcNow = yield* DateTime.now;
   const snapshotId = ExecutionSnapshotId.make(`fork-snap-${uuidV4Unsafe()}`);
   const workspaceIdentity = yield* resolveWorkspaceIdentityForSend(deps, {
     snapshotId,
     binding,
-    projectId,
-    threadProjectId,
+    projectId: effectiveProjectId,
     title,
     originThreadId,
     modelSelection,
@@ -192,10 +177,10 @@ export const resolveForkSendContext = Effect.fn("ExodusForkSend.resolveContext")
     allowedToolIds: yield* resolveFrozenToolIds({
       kind: "bot_fork",
       botId: bot.botId,
-      grantedProjectId: projectId,
+      grantedProjectId: effectiveProjectId,
     }),
     snapshotId,
-    threadProjectId,
+    projectId: effectiveProjectId,
     hasNativeThread: nativeThread !== undefined,
     workspaceIdentity,
     now: DateTime.formatIso(utcNow),
@@ -215,7 +200,7 @@ export function buildForkSendDispatch(input: {
     readonly allowedSkillIds: ReadonlyArray<SkillId>;
     readonly allowedToolIds: ReadonlyArray<ToolId>;
     readonly snapshotId: ExecutionSnapshotId;
-    readonly threadProjectId: ProjectId;
+    readonly projectId: ProjectId | null;
     readonly hasNativeThread: boolean;
     readonly workspaceIdentity: {
       readonly cwdSource: "projectRoot" | "worktreePath" | "override";
@@ -249,7 +234,7 @@ export function buildForkSendDispatch(input: {
           ? null
           : {
               type: "thread.create" as const,
-              projectId: input.context.threadProjectId,
+              projectId: input.context.projectId,
               title: input.fork.title,
               modelSelection: dispatchSelection,
               runtimeMode: "full-access" as const,

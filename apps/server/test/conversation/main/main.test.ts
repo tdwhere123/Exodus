@@ -99,7 +99,6 @@ const makeUnitLayer = (options: {
   readonly dbPath: string;
   readonly stateDir: string;
   readonly scratchDir: string;
-  readonly scratchProjectId: ProjectId;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly getProvidersAfterFirstCheck?: ProviderRegistry["Service"]["getProvidersAfterFirstCheck"];
   readonly dispatchedCommands: Array<Record<string, unknown>>;
@@ -112,8 +111,7 @@ const makeUnitLayer = (options: {
   const docsLayer = PersonaDocuments.layer.pipe(Layer.provideMerge(baseDeps));
   const managedFoldersLayer = Layer.mock(ManagedProjectFolders)({
     scratchRoot: Effect.succeedSome(options.scratchDir),
-    ensureScratchProject: Effect.succeed({ projectId: options.scratchProjectId }),
-    isScratchProject: (candidate) => Effect.succeed(candidate === options.scratchProjectId),
+    ensureScratchRoot: Effect.succeed("/tmp/scratch"),
     folderForThread: ({ threadId }) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -235,7 +233,6 @@ describe("main runtime unit and control contracts", () => {
           dbPath: path.join(stateDir, "exodus.sqlite"),
           scratchDir,
           stateDir,
-          scratchProjectId: ProjectId.make("internal-scratch-id"),
           providers: [placeholder],
           dispatchedCommands: [],
           threadProjection: () => undefined,
@@ -317,7 +314,6 @@ describe("main runtime unit and control contracts", () => {
         const stateDir = path.join(tempDir, "state");
         yield* fs.makeDirectory(scratchDir, { recursive: true });
         yield* fs.makeDirectory(stateDir, { recursive: true });
-        const scratchProjectId = ProjectId.make("internal-scratch-id");
         const dispatchedCommands: Array<Record<string, unknown>> = [];
         let liveThreadProjection: ReturnType<typeof mainControlState> | undefined;
         let unavailable = false;
@@ -328,7 +324,6 @@ describe("main runtime unit and control contracts", () => {
           dbPath: path.join(stateDir, "exodus.sqlite"),
           stateDir,
           scratchDir,
-          scratchProjectId,
           providers: [makeReadyProvider()],
           dispatchedCommands,
           threadProjection: () => {
@@ -440,7 +435,7 @@ describe("main runtime unit and control contracts", () => {
 
           const active = mainControlState(
             first.result.threadId,
-            scratchProjectId,
+            null,
             bindingRow!.cwd,
             activeRunId,
             activeAttemptId,
@@ -581,7 +576,6 @@ describe("main runtime unit and control contracts", () => {
         const stateDir = path.join(tempDir, "state");
         yield* fs.makeDirectory(scratchDir, { recursive: true });
         yield* fs.makeDirectory(stateDir, { recursive: true });
-        const scratchProjectId = ProjectId.make("internal-scratch-id");
         let liveThreadProjection: ReturnType<typeof mainControlState> | undefined;
         let currentProviders: ReadonlyArray<ServerProvider> = [makeReadyProvider()];
 
@@ -593,8 +587,7 @@ describe("main runtime unit and control contracts", () => {
         const docsLayer = PersonaDocuments.layer.pipe(Layer.provideMerge(baseDeps));
         const managedFoldersLayer = Layer.mock(ManagedProjectFolders)({
           scratchRoot: Effect.succeedSome(scratchDir),
-          ensureScratchProject: Effect.succeed({ projectId: scratchProjectId }),
-          isScratchProject: (candidate) => Effect.succeed(candidate === scratchProjectId),
+          ensureScratchRoot: Effect.succeed("/tmp/scratch"),
           folderForThread: ({ threadId }) =>
             Effect.gen(function* () {
               const target = `${scratchDir}/${threadId}`;
@@ -701,7 +694,7 @@ describe("main runtime unit and control contracts", () => {
           `;
           liveThreadProjection = mainControlState(
             first.result.threadId,
-            scratchProjectId,
+            null,
             bindingRow!.cwd,
             activeRunId,
             activeAttemptId,
@@ -1204,7 +1197,6 @@ describe("main runtime unit and control contracts", () => {
           dbPath: path.join(stateDir, "exodus.sqlite"),
           stateDir,
           scratchDir,
-          scratchProjectId: ProjectId.make("internal-scratch-id"),
           providers,
           dispatchedCommands: [],
           threadProjection: () => undefined,
