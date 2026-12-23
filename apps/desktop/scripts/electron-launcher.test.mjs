@@ -306,3 +306,168 @@ it
     );
   }
 });
+
+// Runs the real dev supervisor with Electron replaced by an emitter the test can make exit.
+async function startSupervisedSession({ platform = "linux", stopFile, writeFileSync } = {}) {
+  const clock = makeFakeClock();
+  const apps = [];
+  const groupSignals = [];
+  const syncCalls = [];
+  const stopRequests = [];
+  const exitCodes = [];
+  const watchCallbacks = [];
+  let ppid = 4242;
+  await runDevElectronStartup({
+    ...clock,
+    spawn: () => {
+      const app = new NodeEvents.EventEmitter();
+      app.pid = 5151 + apps.length;
+      app.kill = (signal) => {
+        queueMicrotask(() => app.emit("exit", null, signal));
+      };
+      apps.push(app);
+      return app;
+    },
+    spawnSync: (command, args) => {
+      syncCalls.push([command, args]);
+      return { status: 1, stdout: "" };
+    },
+    NodeFS: {
+      watch: (_directory, _options, callback) => {
+        watchCallbacks.push(callback);
+        return { close: () => undefined };
+      },
+      writeFileSync: (file, contents) => {
+        if (writeFileSync) return writeFileSync(file, contents);
+        stopRequests.push(file);
+      },
+    },
+    NodeOS: { platform: () => platform },
+    process: {
+      env: {
+        VITE_DEV_SERVER_URL: "http://localhost:1234",
+        ...(stopFile ? { EXODUS_DEV_DESKTOP_STOP_FILE: stopFile } : {}),
+      },
+      execPath: "node",
+      pid: 4343,
+      get ppid() {
+        return ppid;
+      },
+      once: () => undefined,
+      kill: (pid, signal) => {
+        groupSignals.push([pid, signal]);
+        return true;
+      },
+      exit: (code) => {
+        exitCodes.push(code);
+      },
+    },
+  });
+  return {
+    clock,
+    apps,
+    groupSignals,
+    syncCalls,
+    stopRequests,
+    exitCodes,
+    watchCallbacks,
+    reparent: () => {
+      ppid = 1;
+    },
+  };
+}
+
+const stopFile = "/tmp/exodus-dev-desktop-stop-test/stopped";
+
+it("normal app exit (code 0) asks dev-runner to stop the dev session", async () => {
+  const session = await startSupervisedSession({ stopFile });
+  assert.lengthOf(session.apps, 1);
+
+  session.apps[0].emit("exit", 0, null);
+  await session.clock.advance(1_000);
+
+  assert.deepEqual(
+    session.stopRequests,
+    [stopFile],
+    "supervisor did not request a dev session stop",
+  );
+  assert.lengthOf(session.apps, 1, "supervisor restarted Electron after the user closed it");
+  assert.deepEqual(
+    session.groupSignals,
+    [],
+    "supervisor signalled the group before the grace period",
+  );
+
+  // dev-runner did not tear the session down in time: fall back to ending the process group.
+  await session.clock.advance(5_000);
+  assert.deepEqual(session.groupSignals, [[0, "SIGTERM"]]);
+  await session.clock.advance(2_000);
+  assert.deepEqual(session.groupSignals, [
+    [0, "SIGTERM"],
+    [0, "SIGKILL"],
+  ]);
+  assert.deepEqual(session.exitCodes, [0]);
+  assert.lengthOf(session.apps, 1);
+});
+
+it("normal app exit without a dev-runner stop file ends the process group directly", async () => {
+  const session = await startSupervisedSession();
+  session.apps[0].emit("exit", 0, null);
+  await session.clock.advance(100);
+
+  assert.deepEqual(session.stopRequests, []);
+  assert.deepEqual(session.groupSignals, [[0, "SIGTERM"]]);
+  await session.clock.advance(3_000);
+  assert.deepEqual(session.groupSignals, [
+    [0, "SIGTERM"],
+    [0, "SIGTERM"],
+    [0, "SIGKILL"],
+  ]);
+  assert.deepEqual(session.exitCodes, [0]);
+  assert.lengthOf(session.apps, 1);
+});
+
+it.each([
+  [1, null],
+  [null, "SIGKILL"],
+  [75, null],
+])(
+  "app exit code=%s signal=%s restarts Electron and keeps the dev session",
+  async (code, signal) => {
+    const session = await startSupervisedSession({ stopFile });
+    session.apps[0].emit("exit", code, signal);
+    await session.clock.advance(5_000);
+
+    assert.lengthOf(session.apps, 2, "supervisor did not restart Electron");
+    assert.deepEqual(session.stopRequests, []);
+    assert.deepEqual(session.groupSignals, []);
+    assert.deepEqual(session.exitCodes, []);
+  },
+);
+
+it("rebuild restart is not mistaken for the user closing the app", async () => {
+  const session = await startSupervisedSession({ stopFile });
+  assert.isAbove(session.watchCallbacks.length, 0);
+
+  session.watchCallbacks[0]("change", "main.cjs");
+  await session.clock.advance(5_000);
+
+  assert.lengthOf(session.apps, 2, "supervisor did not restart Electron after a rebuild");
+  assert.deepEqual(session.stopRequests, []);
+  assert.deepEqual(session.groupSignals, []);
+  assert.deepEqual(session.exitCodes, []);
+
+  // The restarted app still ends the session when the user closes it.
+  session.apps[1].emit("exit", 0, null);
+  await session.clock.advance(1_000);
+  assert.deepEqual(session.stopRequests, [stopFile]);
+});
+
+it("parent process going away still stops Electron without requesting a session stop", async () => {
+  const session = await startSupervisedSession({ stopFile });
+  session.reparent();
+  await session.clock.advance(5_000);
+
+  assert.deepEqual(session.exitCodes, [129]);
+  assert.deepEqual(session.stopRequests, []);
+});

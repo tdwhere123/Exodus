@@ -438,6 +438,25 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     env,
   });
 
+  // Closing the desktop app ends Electron normally, and nothing upstream notices. The desktop
+  // supervisor then creates this file; the runner watches for it, tears its process group down
+  // through the usual scope finalizers, and exits 0.
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const desktopStopDirectory =
+    input.mode === "dev:desktop"
+      ? yield* fs.makeTempDirectory({ prefix: "exodus-dev-desktop-stop-" })
+      : undefined;
+  const desktopStopFile =
+    desktopStopDirectory === undefined ? undefined : path.join(desktopStopDirectory, "stopped");
+  if (desktopStopFile !== undefined) {
+    env[desktopStopFileEnvKey] = desktopStopFile;
+  }
+  const removeDesktopStopFile =
+    desktopStopFile === undefined
+      ? Effect.void
+      : fs.remove(desktopStopDirectory!, { recursive: true, force: true }).pipe(Effect.ignore);
+
   const args = [...(built ? BUILT_DEV_ARGS : MODE_ARGS[input.mode]), ...input.runArgs];
   const spawnCommand = yield* resolveSpawnCommand("vp", args, { env });
   const processContext = {
@@ -474,7 +493,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     input.memoryLimitGb === undefined
       ? defaultDevMemoryLimitBytes()
       : input.memoryLimitGb * 1024 ** 3;
-  const exitCode = yield* child.exitCode.pipe(
+  const outcome = yield* child.exitCode.pipe(
     Effect.mapError(
       (cause) =>
         new DevRunnerProcessError({
@@ -484,13 +503,39 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
         }),
     ),
     Effect.raceFirst(enforceDevMemoryLimit(memoryLimitBytes)),
+    Effect.raceFirst(waitForDesktopStopRequest(desktopStopFile)),
+    Effect.ensuring(removeDesktopStopFile),
   );
+  if (outcome === desktopStopped) {
+    yield* Effect.logInfo("[dev-runner] desktop app closed; stopping the dev session.");
+    return;
+  }
+  const exitCode = outcome;
   if (exitCode !== 0) {
     return yield* new DevRunnerProcessExitError({
       ...processContext,
       exitCode,
     });
   }
+});
+
+const desktopStopFileEnvKey = "EXODUS_DEV_DESKTOP_STOP_FILE";
+const desktopStopped = "desktop-stopped" as const;
+const desktopStopPollIntervalMs = 250;
+
+// Resolves once the desktop supervisor reports that the user closed the app. Never resolves
+// when no stop file was handed out (non-desktop modes).
+const waitForDesktopStopRequest = Effect.fn("dev-runner.waitForDesktopStopRequest")(function* (
+  stopFile: string | undefined,
+) {
+  if (stopFile === undefined) {
+    return yield* Effect.never;
+  }
+  const fs = yield* FileSystem.FileSystem;
+  while (!(yield* fs.exists(stopFile).pipe(Effect.orElseSucceed(() => false)))) {
+    yield* Effect.sleep(desktopStopPollIntervalMs);
+  }
+  return desktopStopped;
 });
 
 const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
