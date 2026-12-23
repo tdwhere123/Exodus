@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { MobileAppWorkspaceView } from "~/mobile/MobileAppWorkspace";
 import type { MobileNavState, MobileWorkspaceViewData } from "~/mobile/mobileState";
@@ -467,6 +467,7 @@ function makeFixtureData(): MobileWorkspaceViewData {
 function makeActions(): MobileWorkspaceActions {
   return {
     approvePending: vi.fn(),
+    rejectPending: vi.fn(),
     approveThreadDecision: vi.fn(),
     sendMessage: vi.fn(),
     selectModel: vi.fn(),
@@ -582,5 +583,100 @@ describe("MobileAppWorkspaceView (R10 14-screen reachability & pure paper materi
     expect(actions.toggleMonitoringSource).toHaveBeenCalledTimes(1);
 
     await mounted.unmount();
+  });
+  it("supports multi-grant selection and zero-grant rejection on automation_approval cards", async () => {
+    await page.viewport(412, 915);
+    const multiGrantData: MobileWorkspaceViewData = {
+      ...makeFixtureData(),
+      pendingCards: [
+        {
+          id: "automation-approval:rule:multi",
+          botId: "bot-ada",
+          botName: "Ada",
+          botAvatar: null,
+          sourceLabel: "Ada · exodus-web",
+          timestampLabel: "刚刚",
+          title: "自动分流构建失败",
+          body: "检测到 CI 失败后自动创建排查任务",
+          pathSummary: null,
+          canApprove: false,
+          canDeny: true,
+          automationGrants: [
+            { grantId: "grant:alpha", revision: 2 },
+            { grantId: "grant:beta", revision: 5 },
+          ],
+          canDismiss: true,
+          primaryActionLabel: "允许",
+          hasDiff: false,
+        },
+      ],
+      timelineItems: [
+        {
+          id: "pending-auto-zero",
+          kind: "approval",
+          approval: {
+            id: "automation-approval:rule:zero",
+            title: "无授权的自动化提议",
+            badge: "待审批",
+            command: "auto triage",
+            canApprove: false,
+            canDeny: true,
+            automationGrants: [],
+          },
+        },
+      ],
+    };
+
+    const actions = makeActions();
+    await using screen = await render(
+      <MobileAppWorkspaceView
+        data={multiGrantData}
+        actions={actions}
+        initialNavState={{ tab: "inbox", overlay: null }}
+      />,
+    );
+
+    const select = screen.getByLabelText("自动化授权");
+    await expect.element(select).toBeVisible();
+    // Before selecting a grant, approve button is not shown; reject is available.
+    expect(
+      document.querySelector('[data-mobile-slot="approval-actions"] [data-primary="true"]'),
+    ).toBeNull();
+    await userEvent.selectOptions(select, "grant:beta");
+    const approveBtn = document.querySelector<HTMLButtonElement>(
+      '[data-mobile-slot="approval-actions"] [data-primary="true"]',
+    );
+    expect(approveBtn).not.toBeNull();
+    await userEvent.click(approveBtn!);
+    expect(actions.approvePending).toHaveBeenCalledWith("automation-approval:rule:multi", {
+      grantId: "grant:beta",
+      revision: 5,
+    });
+
+    // Reject works directly on inbox card.
+    const inboxRejectBtn = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[data-mobile-slot="approval-actions"] button'),
+    ).find((b) => b.textContent?.trim() === "拒绝");
+    expect(inboxRejectBtn).not.toBeNull();
+    await userEvent.click(inboxRejectBtn!);
+    expect(actions.rejectPending).toHaveBeenCalledWith("automation-approval:rule:multi");
+
+    // Switch to chat tab with 0-grant automation approval: approve disabled, reject works.
+    await userEvent.click(document.querySelectorAll('[data-mobile-slot="nav-tab"]')[1]!);
+    const chatApproveBtn = document.querySelector<HTMLButtonElement>(
+      '[data-slot="timeline-runtime-request-actions"] [data-primary="true"]',
+    );
+    expect(chatApproveBtn?.disabled).toBe(true);
+    const chatRejectBtn = Array.from(
+      document.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="timeline-runtime-request-actions"] button',
+      ),
+    ).find((b) => b.textContent?.trim() === "拒绝");
+    expect(chatRejectBtn).not.toBeNull();
+    await userEvent.click(chatRejectBtn!);
+    expect(actions.approveThreadDecision).toHaveBeenCalledWith(
+      "automation-approval:rule:zero",
+      "decline",
+    );
   });
 });

@@ -1,4 +1,5 @@
 import { CheckCircle, Clock, Wrench } from "@phosphor-icons/react";
+import { useState } from "react";
 import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
 import { useGT } from "gt-react";
 
@@ -17,6 +18,7 @@ import {
 } from "./MobileChatOverlays";
 import { MobileDiffStageScreen } from "./MobileDiffStageScreen";
 import type {
+  MobileAutomationGrantOption,
   MobileBotSummary,
   MobileOverlay,
   MobileTab,
@@ -36,7 +38,11 @@ export interface MobileChatScreenProps {
   readonly onSelectArtifact: (index: number) => void;
   readonly onChangeDraft: (draft: string) => void;
   readonly onSendMessage: () => void;
-  readonly onApproveDecision: (requestId: string, decision: ProviderApprovalDecision) => void;
+  readonly onApproveDecision: (
+    requestId: string,
+    decision: ProviderApprovalDecision,
+    selectedGrant?: MobileAutomationGrantOption,
+  ) => void;
   readonly onSelectModel: (modelId: string, providerId: string) => void;
   readonly onSelectEffort: (effort: "off" | "low" | "medium" | "high") => void;
 }
@@ -258,17 +264,26 @@ export function MobileChatScreen({
                       </div>
                     </div>
                     <div data-slot="timeline-runtime-request-actions">
-                      <ApprovalChoices
-                        request={{
-                          options: [
-                            { decision: "acceptForSession", label: gt("本次会话允许") },
-                            { decision: "decline", label: gt("拒绝") },
-                            { decision: "accept", label: gt("允许并继续") },
-                          ],
-                        }}
-                        disabled={!req.canApprove}
-                        onChoose={(decision) => onApproveDecision(req.id, decision)}
-                      />
+                      {req.automationGrants !== undefined ? (
+                        <MobileAutomationApprovalControls
+                          requestId={req.id}
+                          grants={req.automationGrants}
+                          canDeny={req.canDeny ?? true}
+                          onDecision={onApproveDecision}
+                        />
+                      ) : (
+                        <ApprovalChoices
+                          request={{
+                            options: [
+                              { decision: "acceptForSession", label: gt("本次会话允许") },
+                              { decision: "decline", label: gt("拒绝") },
+                              { decision: "accept", label: gt("允许并继续") },
+                            ],
+                          }}
+                          disabled={!req.canApprove}
+                          onChoose={(decision) => onApproveDecision(req.id, decision)}
+                        />
+                      )}
                     </div>
                   </div>
                 </div>
@@ -358,6 +373,82 @@ export function MobileChatScreen({
           onSendMessage={onSendMessage}
         />
       ) : null}
+    </div>
+  );
+}
+
+function MobileAutomationApprovalControls({
+  requestId,
+  grants,
+  canDeny,
+  onDecision,
+}: {
+  readonly requestId: string;
+  readonly grants: readonly MobileAutomationGrantOption[];
+  readonly canDeny: boolean;
+  readonly onDecision: (
+    requestId: string,
+    decision: ProviderApprovalDecision,
+    selectedGrant?: MobileAutomationGrantOption,
+  ) => void;
+}) {
+  const gt = useGT();
+  const [selectedId, setSelectedId] = useState("");
+  const grant =
+    grants.length === 1 ? grants[0] : grants.find((candidate) => candidate.grantId === selectedId);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8, width: "100%" }}>
+      {grants.length > 1 ? (
+        <select
+          aria-label={gt("自动化授权")}
+          value={selectedId}
+          onChange={(event) => setSelectedId(event.currentTarget.value)}
+          style={{
+            width: "100%",
+            padding: "8px 10px",
+            borderRadius: 10,
+            border: "1px solid var(--ex-border)",
+            background: "var(--ex-reading-paper)",
+            color: "var(--ex-text)",
+            fontSize: "var(--ex-text-ui)",
+          }}
+        >
+          <option value="">{gt("选择自动化授权")}</option>
+          {grants.map((candidate) => (
+            <option key={candidate.grantId} value={candidate.grantId}>
+              {candidate.grantId}
+            </option>
+          ))}
+        </select>
+      ) : null}
+      {grants.length === 0 ? (
+        <div style={{ fontSize: "var(--ex-text-ui)", color: "var(--ex-text-muted)" }}>
+          {gt("需要自动化授权才能批准此提议")}
+        </div>
+      ) : null}
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+        {canDeny ? (
+          <button
+            type="button"
+            data-mobile-slot="text-action"
+            onClick={() => onDecision(requestId, "decline")}
+          >
+            {gt("拒绝")}
+          </button>
+        ) : null}
+        <button
+          type="button"
+          data-mobile-slot="text-action"
+          data-primary="true"
+          disabled={!grant}
+          onClick={() => {
+            if (grant) onDecision(requestId, "accept", grant);
+          }}
+        >
+          {gt("允许并继续")}
+        </button>
+      </div>
     </div>
   );
 }

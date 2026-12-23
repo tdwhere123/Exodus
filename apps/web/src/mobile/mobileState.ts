@@ -199,6 +199,11 @@ export interface MobileRoomSummary {
   readonly subtitle: string;
 }
 
+export interface MobileAutomationGrantOption {
+  readonly grantId: string;
+  readonly revision: number;
+}
+
 export interface MobilePendingCard {
   readonly id: string;
   readonly botId: string | null;
@@ -210,6 +215,8 @@ export interface MobilePendingCard {
   readonly body: string;
   readonly pathSummary: string | null;
   readonly canApprove: boolean;
+  readonly canDeny?: boolean;
+  readonly automationGrants?: readonly MobileAutomationGrantOption[];
   readonly canDismiss: boolean;
   readonly primaryActionLabel: string;
   readonly hasDiff: boolean;
@@ -254,6 +261,8 @@ export interface MobileChatTimelineItem {
     readonly badge: string;
     readonly command: string;
     readonly canApprove: boolean;
+    readonly canDeny?: boolean;
+    readonly automationGrants?: readonly MobileAutomationGrantOption[];
   };
 }
 

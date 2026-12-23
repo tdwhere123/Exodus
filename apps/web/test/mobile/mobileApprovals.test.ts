@@ -213,6 +213,85 @@ describe("projectMobileApprovalTurnItem & runtime approval dispatch guard", () =
       expect(command).toBeNull();
     }
   });
+
+  it("uses authoritative runtime request status to distinguish expired from cancelled even when turnItem.status is cancelled", () => {
+    const expiredId = RuntimeRequestId.make("req:server-expired");
+    const cancelledId = RuntimeRequestId.make("req:server-cancelled");
+
+    const expiredCard = projectMobileApprovalTurnItem(
+      { id: "item:exp", requestId: expiredId, status: "cancelled", title: "Run build" },
+      [],
+      labels,
+      [{ id: expiredId, status: "expired" }],
+    );
+    expect(expiredCard.badge).toBe("已过期");
+    expect(expiredCard.canApprove).toBe(false);
+
+    const cancelledCard = projectMobileApprovalTurnItem(
+      { id: "item:can", requestId: cancelledId, status: "cancelled", title: "Run deploy" },
+      [],
+      labels,
+      [{ id: cancelledId, status: "cancelled" }],
+    );
+    expect(cancelledCard.badge).toBe("已取消");
+    expect(cancelledCard.canApprove).toBe(false);
+  });
+
+  it("blocks runtime-request.respond when turn item status or runtime request status is terminal even if liveApprovals is stale", () => {
+    const completedId = RuntimeRequestId.make("req:stale-completed");
+    const expiredId = RuntimeRequestId.make("req:stale-expired");
+    const cancelledId = RuntimeRequestId.make("req:stale-cancelled");
+
+    const staleLive = [
+      { requestId: completedId, responseCapability: "live" as const },
+      { requestId: expiredId, responseCapability: "live" as const },
+      { requestId: cancelledId, responseCapability: "live" as const },
+    ];
+
+    expect(
+      buildMobileApprovalDispatch({
+        requestId: completedId,
+        decision: "accept",
+        rawPendingAttention: [],
+        domainState: emptyDomainProjectionState,
+        observationState: emptyObservationProjectionState,
+        activeThreadId,
+        liveApprovals: staleLive,
+        turnItems: [{ requestId: completedId, status: "completed" }],
+        newId: () => "cmd:blocked-completed",
+      }),
+    ).toBeNull();
+
+    expect(
+      buildMobileApprovalDispatch({
+        requestId: expiredId,
+        decision: "accept",
+        rawPendingAttention: [],
+        domainState: emptyDomainProjectionState,
+        observationState: emptyObservationProjectionState,
+        activeThreadId,
+        liveApprovals: staleLive,
+        turnItems: [{ requestId: expiredId, status: "waiting" }],
+        runtimeRequests: [{ id: expiredId, status: "expired" }],
+        newId: () => "cmd:blocked-expired",
+      }),
+    ).toBeNull();
+
+    expect(
+      buildMobileApprovalDispatch({
+        requestId: cancelledId,
+        decision: "accept",
+        rawPendingAttention: [],
+        domainState: emptyDomainProjectionState,
+        observationState: emptyObservationProjectionState,
+        activeThreadId,
+        liveApprovals: staleLive,
+        turnItems: [{ requestId: cancelledId, status: "cancelled" }],
+        runtimeRequests: [{ id: cancelledId, status: "cancelled" }],
+        newId: () => "cmd:blocked-cancelled",
+      }),
+    ).toBeNull();
+  });
 });
 
 describe("automation_approval resolution & confirm-automation dispatch", () => {

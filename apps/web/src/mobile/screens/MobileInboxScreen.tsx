@@ -13,6 +13,7 @@ import {
   getInboxCategoryIndex,
   getInboxCategoryLabel,
   groupActivityDecks,
+  type MobileAutomationGrantOption,
   type MobileBotSummary,
   type MobileInboxCategory,
   type MobileTab,
@@ -31,7 +32,8 @@ export interface MobileInboxScreenProps {
   readonly onOpenMenu: () => void;
   readonly onOpenBotChat: (botId: string) => void;
   readonly onOpenDiff: () => void;
-  readonly onApprovePending: (itemId: string) => void;
+  readonly onApprovePending: (itemId: string, selectedGrant?: MobileAutomationGrantOption) => void;
+  readonly onRejectPending?: (itemId: string) => void;
   readonly onToggleDeck: (deckId: string) => void;
 }
 
@@ -48,10 +50,12 @@ export function MobileInboxScreen({
   onOpenBotChat,
   onOpenDiff,
   onApprovePending,
+  onRejectPending,
   onToggleDeck,
 }: MobileInboxScreenProps) {
   const gt = useGT();
   const [dragOffset, setDragOffset] = useState(0);
+  const [selectedGrantId, setSelectedGrantId] = useState("");
   const [searchQuery, setSearchQuery] = useState<string | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -256,6 +260,43 @@ export function MobileInboxScreen({
                       </div>
                     ) : null}
 
+                    {primaryPending.automationGrants &&
+                    primaryPending.automationGrants.length > 1 ? (
+                      <select
+                        aria-label={gt("自动化授权")}
+                        value={selectedGrantId}
+                        onChange={(event) => setSelectedGrantId(event.currentTarget.value)}
+                        style={{
+                          width: "100%",
+                          marginTop: 8,
+                          padding: "8px 10px",
+                          borderRadius: 10,
+                          border: "1px solid var(--ex-border)",
+                          background: "var(--ex-reading-paper)",
+                          color: "var(--ex-text)",
+                          fontSize: "var(--ex-text-ui)",
+                        }}
+                      >
+                        <option value="">{gt("选择自动化授权")}</option>
+                        {primaryPending.automationGrants.map((grant) => (
+                          <option key={grant.grantId} value={grant.grantId}>
+                            {grant.grantId}
+                          </option>
+                        ))}
+                      </select>
+                    ) : primaryPending.automationGrants &&
+                      primaryPending.automationGrants.length === 0 ? (
+                      <div
+                        style={{
+                          marginTop: 6,
+                          fontSize: "var(--ex-text-ui)",
+                          color: "var(--ex-text-muted)",
+                        }}
+                      >
+                        {gt("需要自动化授权才能批准此提议")}
+                      </div>
+                    ) : null}
+
                     <div data-mobile-slot="approval-actions">
                       {primaryPending.hasDiff ? (
                         <button type="button" data-mobile-slot="text-action" onClick={onOpenDiff}>
@@ -270,16 +311,36 @@ export function MobileInboxScreen({
                           {gt("查看对话")}
                         </button>
                       ) : null}
-                      {primaryPending.canApprove ? (
+                      {primaryPending.canDeny && onRejectPending ? (
                         <button
                           type="button"
                           data-mobile-slot="text-action"
-                          data-primary="true"
-                          onClick={() => onApprovePending(primaryPending.id)}
+                          onClick={() => onRejectPending(primaryPending.id)}
                         >
-                          {primaryPending.primaryActionLabel}
+                          {gt("拒绝")}
                         </button>
                       ) : null}
+                      {(() => {
+                        const grants = primaryPending.automationGrants;
+                        const resolvedGrant = grants
+                          ? grants.length === 1
+                            ? grants[0]
+                            : grants.find((candidate) => candidate.grantId === selectedGrantId)
+                          : undefined;
+                        const canConfirm = grants
+                          ? Boolean(resolvedGrant)
+                          : primaryPending.canApprove;
+                        return canConfirm ? (
+                          <button
+                            type="button"
+                            data-mobile-slot="text-action"
+                            data-primary="true"
+                            onClick={() => onApprovePending(primaryPending.id, resolvedGrant)}
+                          >
+                            {primaryPending.primaryActionLabel}
+                          </button>
+                        ) : null;
+                      })()}
                     </div>
                   </article>
                 ) : (

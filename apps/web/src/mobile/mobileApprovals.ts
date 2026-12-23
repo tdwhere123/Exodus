@@ -12,7 +12,10 @@ import {
   type PendingAttentionItem,
 } from "@exodus/client-runtime/work";
 import type { AutomationGrant } from "@exodus/contracts/automation";
-import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
+import type {
+  ExecutionRuntimeRequest,
+  ProviderApprovalDecision,
+} from "@exodus/contracts/execution";
 import type { ObservationRule } from "@exodus/contracts/observation";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
@@ -22,7 +25,7 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 
-import type { MobileChatTimelineItem } from "./mobileState";
+import type { MobileAutomationGrantOption, MobileChatTimelineItem } from "./mobileState";
 
 export type MobileApprovalCard = NonNullable<MobileChatTimelineItem["approval"]>;
 
@@ -62,54 +65,63 @@ export type MobileApprovalDispatchCommand =
       };
     };
 
+type RuntimeRequestStatus = ExecutionRuntimeRequest["status"];
+
+function isTerminalRuntimeRequestStatus(
+  status: RuntimeRequestStatus | undefined,
+): status is "expired" | "cancelled" | "resolved" {
+  return status === "expired" || status === "cancelled" || status === "resolved";
+}
+
+function isPendingTurnItemStatus(status: string): boolean {
+  return status === "pending" || status === "running" || status === "waiting";
+}
+
 /**
  * Projects a thread `approval_request` turn item into a mobile timeline approval card.
- * Only items whose turn status is `waiting` AND whose runtime request is still `live`
- * remain actionable; completed, cancelled, and expired items show their resolved state.
+ * Mirrors desktop `TimelineRuntimeRequestCard.tsx`: checks authoritative runtime request
+ * status first so `expired` displays as expired even when the turn item status is `cancelled`.
  */
 export function projectMobileApprovalTurnItem(
   turnItem: MobileApprovalTurnItemInput,
   liveApprovals: ReadonlyArray<Pick<ThreadPendingApproval, "requestId" | "responseCapability">>,
   labels: MobileApprovalStatusLabels,
+  runtimeRequests?: ReadonlyArray<Pick<ExecutionRuntimeRequest, "id" | "status">>,
 ): MobileApprovalCard {
   const title = turnItem.title ?? labels.fallbackTitle;
   const command = turnItem.prompt ?? turnItem.title ?? turnItem.requestId;
+  const authoritativeStatus = runtimeRequests?.find(
+    (candidate) => candidate.id === turnItem.requestId,
+  )?.status;
 
-  if (turnItem.status === "completed") {
+  if (authoritativeStatus === "expired") {
+    return { id: turnItem.requestId, title, badge: labels.expired, command, canApprove: false };
+  }
+  if (authoritativeStatus === "cancelled") {
+    return { id: turnItem.requestId, title, badge: labels.cancelled, command, canApprove: false };
+  }
+  if (authoritativeStatus === "resolved") {
+    return { id: turnItem.requestId, title, badge: labels.completed, command, canApprove: false };
+  }
+
+  if (!isPendingTurnItemStatus(turnItem.status)) {
     return {
       id: turnItem.requestId,
       title,
-      badge: labels.completed,
+      badge: turnItem.status === "cancelled" ? labels.cancelled : labels.completed,
       command,
       canApprove: false,
     };
   }
-  if (turnItem.status === "cancelled") {
-    return {
-      id: turnItem.requestId,
-      title,
-      badge: labels.cancelled,
-      command,
-      canApprove: false,
-    };
-  }
-  if (turnItem.status === "waiting") {
-    const liveMatch = liveApprovals.find((candidate) => candidate.requestId === turnItem.requestId);
-    const isLive = liveMatch?.responseCapability === "live";
-    return {
-      id: turnItem.requestId,
-      title,
-      badge: isLive ? labels.pending : labels.expired,
-      command,
-      canApprove: isLive,
-    };
-  }
+
+  const liveMatch = liveApprovals.find((candidate) => candidate.requestId === turnItem.requestId);
+  const isLive = liveMatch?.responseCapability === "live";
   return {
     id: turnItem.requestId,
     title,
-    badge: labels.completed,
+    badge: isLive ? labels.pending : labels.expired,
     command,
-    canApprove: false,
+    canApprove: isLive,
   };
 }
 
@@ -147,9 +159,8 @@ export function resolveMobileAutomationApproval(
 }
 
 /**
- * Determines whether a pending attention card can be directly approved from mobile.
- * - `runtime_approval`: only when the underlying thread request is live.
- * - `automation_approval`: only when a single unambiguous eligible automation grant exists.
+ * Determines whether a pending attention card can be approved directly from mobile.
+ * For multi-grant automation approvals, approval requires selecting a grant in the UI.
  */
 export function canApproveMobilePendingItem(
   item: Pick<PendingAttentionItem, "kind" | "ruleId" | "runtimeRequestId" | "threadId">,
@@ -191,7 +202,9 @@ export function buildMobileApprovalDispatch(input: {
   readonly liveApprovals: ReadonlyArray<
     Pick<ThreadPendingApproval, "requestId" | "responseCapability">
   >;
-  readonly selectedGrant?: Pick<AutomationGrant, "grantId" | "revision"> | undefined;
+  readonly turnItems?: ReadonlyArray<Pick<MobileApprovalTurnItemInput, "requestId" | "status">>;
+  readonly runtimeRequests?: ReadonlyArray<Pick<ExecutionRuntimeRequest, "id" | "status">>;
+  readonly selectedGrant?: MobileAutomationGrantOption | undefined;
   readonly newId: () => string;
 }): MobileApprovalDispatchCommand | null {
   const {
@@ -202,6 +215,8 @@ export function buildMobileApprovalDispatch(input: {
     observationState,
     activeThreadId,
     liveApprovals,
+    turnItems,
+    runtimeRequests,
     selectedGrant,
     newId,
   } = input;
@@ -253,6 +268,20 @@ export function buildMobileApprovalDispatch(input: {
   }
 
   const runtimeRequestId = matched?.runtimeRequestId ?? requestId;
+  const authoritativeStatus = runtimeRequests?.find(
+    (candidate) => candidate.id === runtimeRequestId,
+  )?.status;
+  if (isTerminalRuntimeRequestStatus(authoritativeStatus)) {
+    return null;
+  }
+
+  const matchedTurnItem = turnItems?.findLast(
+    (candidate) => candidate.requestId === runtimeRequestId,
+  );
+  if (matchedTurnItem && !isPendingTurnItemStatus(matchedTurnItem.status)) {
+    return null;
+  }
+
   const isLiveInActiveThread = liveApprovals.some(
     (candidate) =>
       candidate.requestId === runtimeRequestId && candidate.responseCapability === "live",

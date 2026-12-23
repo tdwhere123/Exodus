@@ -124,6 +124,7 @@ function MobileWorkspaceShell({
             dispatch({ type: "open-overlay", overlay: "diff-stage" });
           }}
           onApprovePending={actions.approvePending}
+          onRejectPending={actions.rejectPending}
           onToggleDeck={(deckId) => dispatch({ type: "toggle-deck", deckId })}
         />
       )}
