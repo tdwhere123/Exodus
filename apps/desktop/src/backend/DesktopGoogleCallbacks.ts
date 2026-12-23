@@ -7,7 +7,9 @@ import * as Stream from "effect/Stream";
 import { DesktopBackendBootstrap } from "@exodus/contracts/host";
 import {
   CONTROL_MARKER,
-  openGoogleLoopback,
+  encodeCallbackFrame,
+  openOAuthLoopback,
+  parseOpenFrame,
   signFrame,
   stateDigest,
   verifyFrame,
@@ -19,8 +21,11 @@ type Attempt = {
   digest?: string;
 };
 
+const MAX_CONCURRENT_ATTEMPTS = 16;
+const MAX_CONTROL_FRAME_LENGTH = 1024;
+
 /** One instance per child process, never per application or renderer. */
-export function createGoogleRelay(
+export function createHostOAuthProxy(
   key: string,
   reply: (line: string) => void,
   makeDeadline: () => AbortSignal = () => AbortSignal.timeout(610_000),
@@ -35,24 +40,27 @@ export function createGoogleRelay(
     if (!frame) return;
     const { id, data } = frame;
     const send = (body: string) => reply(signFrame(key, "desktop", id, body) + "\n");
-    if (data === "open" && id > lastOpened) {
+    if ((data === "open" || data.startsWith("open:")) && id > lastOpened) {
       lastOpened = id;
-      if (pending.size >= 16) return send("failed");
+      const openSpec = parseOpenFrame(data);
+      if (!openSpec || pending.size >= MAX_CONCURRENT_ATTEMPTS) return send("failed");
       const close = (status?: number) => {
         if (!pending.delete(id)) return;
         deadline.removeEventListener("abort", expire);
         stop(status);
       };
       const deadline = makeDeadline();
-      const expire = () => close();
+      const expire = () => close(408);
       deadline.addEventListener("abort", expire, { once: true });
       const attempt: Attempt = { close };
       pending.set(id, attempt);
-      const stop = openGoogleLoopback({
+      const stop = openOAuthLoopback({
+        provider: openSpec.provider,
+        callbackPath: openSpec.callbackPath,
         validState: (state) => attempt.digest === stateDigest(state),
-        receive: (state, code) => {
-          const encoded = Buffer.from(code ?? "").toString("base64url");
-          send(`callback:${attempt.port}:${Buffer.from(state).toString("base64url")}:${encoded}`);
+        receive: ({ state, code, iss }) => {
+          if (attempt.port === undefined) return;
+          send(encodeCallbackFrame(attempt.port, state, code, iss));
         },
         ready: (port) => {
           attempt.port = port;
@@ -72,7 +80,7 @@ export function createGoogleRelay(
       if (!/^[a-f0-9]{64}$/.test(digest)) return;
       attempt.digest = digest;
       send(`bound:${attempt.port}`);
-    } else if (/^finish:(200|400|409|502)$/.test(data)) {
+    } else if (/^finish:(200|400|408|409|502)$/.test(data)) {
       attempt.close(Number(data.slice(7)));
     }
   }
@@ -90,7 +98,7 @@ export function createGoogleRelay(
       else if (byte === 10) {
         command(frame.replace(/\r$/, ""));
         frame = undefined;
-      } else if (frame.length < 192) frame += String.fromCharCode(byte);
+      } else if (frame.length < MAX_CONTROL_FRAME_LENGTH) frame += String.fromCharCode(byte);
     }
     return output.subarray(0, length);
   };
@@ -103,7 +111,7 @@ export function createGoogleRelay(
 
 const encode = Schema.encodeEffect(Schema.fromJsonString(DesktopBackendBootstrap));
 
-export const makeDesktopBootstrap = Effect.fn("DesktopGoogle.bootstrap")(function* (options: {
+export const makeDesktopBootstrap = Effect.fn("HostOAuthProxy.bootstrap")(function* (options: {
   readonly bootstrap: DesktopBackendBootstrap;
   readonly bootstrapDelivery: "stdin" | "fd3";
   readonly captureOutput: boolean;
@@ -124,7 +132,7 @@ export const makeDesktopBootstrap = Effect.fn("DesktopGoogle.bootstrap")(functio
     };
   const replies = yield* Queue.unbounded<string>();
   const { filterOutput } = yield* Effect.acquireRelease(
-    Effect.sync(() => createGoogleRelay(key, (line) => Queue.offerUnsafe(replies, line))),
+    Effect.sync(() => createHostOAuthProxy(key, (line) => Queue.offerUnsafe(replies, line))),
     (relay) => Effect.sync(relay.shutdown).pipe(Effect.andThen(Queue.shutdown(replies))),
   );
   return {

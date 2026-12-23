@@ -1,5 +1,4 @@
 import {
-  OAuthCallbackServer,
   discoverAuthorizationServerMetadata,
   exchangeAuthorizationCode,
   refreshAuthorization,
@@ -14,12 +13,21 @@ import type {
   ExternalMcpOAuthResponse as ResponseBody,
 } from "@exodus/contracts/protocol/mcp";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
+import { DesktopGoogleCallbacks } from "../../platform/http/desktopGoogleCallbacks.ts";
+import {
+  type OAuthCallback as LoopbackOAuthCallback,
+  listenOAuthCallback,
+  respondToOAuthCallback,
+} from "../../platform/http/googleOAuthLoopback.ts";
 import { guardCredentialEndpoint } from "../../platform/http/outboundUrlGuard.ts";
 import { ServerSecretStore } from "../../platform/secrets/ServerSecretStoreTag.ts";
 import type { DiscoveryIo } from "./discovery.ts";
@@ -73,12 +81,13 @@ function transport(io: DiscoveryIo, config: Connection, live: Live, signal: Abor
 }
 
 type Pending = {
-  server: OAuthCallbackServer;
-  verifier: string;
-  metadata: AuthorizationServerMetadata;
-  version: number;
+  readonly redirectUrl: string;
+  readonly verifier: string;
+  readonly metadata: AuthorizationServerMetadata;
+  readonly version: number;
+  readonly expires: number;
+  readonly close: Effect.Effect<void>;
   result?: OAuthCallback;
-  expires: number;
 };
 const metadataFor = async (
   config: Connection,
@@ -94,68 +103,6 @@ const metadataFor = async (
     throw new Error("OAuth issuer mismatch");
   return metadata;
 };
-const close = (server: OAuthCallbackServer) => server.close().catch(() => undefined);
-
-function loginAttempts() {
-  const pending = new Map<string, Pending>();
-  const cancel = async (id: string) => {
-    const item = pending.get(id);
-    pending.delete(id);
-    if (item && !item.result) await close(item.server);
-  };
-  const start = async (
-    config: Connection,
-    metadata: AuthorizationServerMetadata,
-    endpoint: string,
-    version: number,
-    now: number,
-    signal: AbortSignal,
-  ) => {
-    const id = config.connectionId;
-    if (pending.size >= 16) throw new Error("Too many pending logins");
-    const server = await OAuthCallbackServer.listen({
-      timeoutMs: 120_000,
-      path: "/callback",
-    });
-    try {
-      const state = uuidV4Unsafe();
-      const redirectUrl = server.redirectUrl;
-      const { authorizationUrl, codeVerifier } = await startAuthorization(config.issuer, {
-        clientInformation: { client_id: config.clientId },
-        metadata,
-        state,
-        redirectUrl,
-        resource: endpoint,
-        ...(config.scope ? { scope: config.scope } : {}),
-      });
-      signal.throwIfAborted();
-      const item: Pending = {
-        server,
-        metadata,
-        verifier: codeVerifier,
-        version,
-        expires: now + 120000,
-      };
-      pending.set(id, item);
-      void server
-        .waitForCallback(state, new URL(redirectUrl).pathname)
-        .then(
-          (result) => {
-            item.result = result;
-          },
-          () => {
-            if (pending.get(id) === item) pending.delete(id);
-          },
-        )
-        .finally(() => close(server));
-      return { kind: "redirect", authorizationUrl: authorizationUrl.href } as const;
-    } catch (error) {
-      await close(server);
-      throw error;
-    }
-  };
-  return { pending, start, cancel };
-}
 
 const save = Effect.fn("McpOAuth.save")(function* (
   store: ServerSecretStore["Service"],
@@ -199,15 +146,114 @@ const revokeTokens = Effect.fn("McpOAuth.revokeTokens")(
     }).pipe(Effect.orElseSucceed(() => false)),
 );
 
+const makeStart = (
+  scope: Scope.Scope | undefined,
+  hostCallbacks: (typeof DesktopGoogleCallbacks)["Service"],
+  pending: Map<string, Pending>,
+) =>
+  Effect.fn("McpOAuth.start")(function* (
+    config: Connection,
+    metadata: AuthorizationServerMetadata,
+    endpoint: string,
+    version: number,
+    now: number,
+  ) {
+    if (!scope || pending.size >= 16) return yield* Effect.fail(denied);
+    const id = config.connectionId;
+    const attemptScope = yield* Scope.make();
+    let registered = false;
+    return yield* Effect.gen(function* () {
+      const callbackDeferred = yield* Deferred.make<LoopbackOAuthCallback>();
+      let expectedState: string | undefined;
+      const { redirectUri, bindState } = yield* listenOAuthCallback({
+        provider: "External MCP",
+        callbackPath: "/callback",
+        timeoutMs: 120_000,
+        state: () => expectedState,
+        callback: callbackDeferred,
+      }).pipe(
+        Effect.provideService(DesktopGoogleCallbacks, hostCallbacks),
+        Scope.provide(attemptScope),
+        Effect.mapError(() => denied),
+      );
+      const state = uuidV4Unsafe();
+      expectedState = state;
+      yield* bindState(state).pipe(Effect.mapError(() => denied));
+      const { authorizationUrl, codeVerifier } = yield* oauthExchange(() =>
+        startAuthorization(config.issuer, {
+          clientInformation: { client_id: config.clientId },
+          metadata,
+          state,
+          redirectUrl: redirectUri,
+          resource: endpoint,
+          ...(config.scope ? { scope: config.scope } : {}),
+        }),
+      );
+      let waiter: Fiber.Fiber<void, never> | undefined;
+      const close = Effect.suspend(() =>
+        (waiter ? Fiber.interrupt(waiter) : Effect.void).pipe(
+          Effect.andThen(Scope.close(attemptScope, Exit.void)),
+        ),
+      );
+      const item: Pending = {
+        redirectUrl: redirectUri,
+        metadata,
+        verifier: codeVerifier,
+        version,
+        expires: now + 120_000,
+        close,
+      };
+      pending.set(id, item);
+      registered = true;
+      waiter = yield* Deferred.await(callbackDeferred).pipe(
+        Effect.timeoutOption("120 seconds"),
+        Effect.tap((received) =>
+          Effect.sync(() => {
+            if (Option.isNone(received)) {
+              if (pending.get(id) === item) pending.delete(id);
+              return;
+            }
+            const { code, iss, response } = received.value;
+            if (code) {
+              item.result = { code, state, ...(iss !== undefined ? { iss } : {}) };
+              respondToOAuthCallback(
+                response,
+                200,
+                "External MCP authorization completed. You can return to Exodus.",
+              );
+            } else {
+              respondToOAuthCallback(
+                response,
+                400,
+                "External MCP authorization was not completed. Return to Exodus to try again.",
+              );
+              if (pending.get(id) === item) pending.delete(id);
+            }
+          }),
+        ),
+        Effect.asVoid,
+        Effect.ensuring(Scope.close(attemptScope, Exit.void)),
+        Effect.forkIn(scope),
+      );
+      return { kind: "redirect", authorizationUrl: authorizationUrl.href } as const;
+    }).pipe(Effect.onExit(() => (registered ? Effect.void : Scope.close(attemptScope, Exit.void))));
+  });
+
 export const makeMcpOAuth = Effect.fn("McpOAuth.make")(function* (io: DiscoveryIo) {
   const store = Option.getOrUndefined(yield* Effect.serviceOption(ServerSecretStore));
   const scope = Option.getOrUndefined(yield* Effect.serviceOption(Scope.Scope));
+  const hostCallbacks = yield* DesktopGoogleCallbacks;
   const serial = yield* Semaphore.make(1);
-  const { pending, start, cancel } = loginAttempts();
+  const pending = new Map<string, Pending>();
+  const cancel = (id: string) => {
+    const item = pending.get(id);
+    pending.delete(id);
+    return item ? item.close : Effect.void;
+  };
   if (scope)
     yield* Scope.addFinalizer(
       scope,
-      Effect.promise(() => Promise.all([...pending.keys()].map(cancel))),
+      Effect.forEach([...pending.keys()], cancel, { discard: true }),
     );
   const read = Effect.fn("McpOAuth.read")(function* (config: Connection) {
     if (!store || !scope) return yield* Effect.fail(denied);
@@ -215,9 +261,10 @@ export const makeMcpOAuth = Effect.fn("McpOAuth.make")(function* (io: DiscoveryI
     if (Option.isSome(bytes)) return yield* decode(new TextDecoder().decode(bytes.value));
   });
   const clear = Effect.fn("McpOAuth.clear")(function* (config: Connection) {
-    yield* Effect.promise(() => cancel(config.connectionId));
+    yield* cancel(config.connectionId);
     if (store) yield* store.remove(key(config));
   });
+  const start = makeStart(scope, hostCallbacks, pending);
   const manage = Effect.fn("McpOAuth.manage")(
     function* (request: Request, endpoint: string, config: Connection, live: Live) {
       if (!store || !scope || !(yield* live)) return rejected;
@@ -232,19 +279,18 @@ export const makeMcpOAuth = Effect.fn("McpOAuth.make")(function* (io: DiscoveryI
       }
       if (request.action === "begin") {
         yield* clear(config);
-        for (const [other, item] of pending)
-          if (item.expires <= now) yield* Effect.promise(() => cancel(other));
-        return yield* oauthExchange(async (signal) => {
-          const metadata = await metadataFor(config, transport(io, config, live, signal), signal);
-          return start(config, metadata, endpoint, request.expectedVersion, now, signal);
-        });
+        for (const [other, item] of pending) if (item.expires <= now) yield* cancel(other);
+        const metadata = yield* oauthExchange((signal) =>
+          metadataFor(config, transport(io, config, live, signal), signal),
+        );
+        return yield* start(config, metadata, endpoint, request.expectedVersion, now);
       }
       const item = pending.get(id);
       if (!item || item.version !== request.expectedVersion || item.expires <= now) return rejected;
       if (!item.result) return { kind: "pending" } as const;
       pending.delete(id);
       const { code, iss } = item.result;
-      const { metadata, verifier, server } = item;
+      const { metadata, verifier, redirectUrl } = item;
       if (
         (metadata.authorization_response_iss_parameter_supported || iss !== undefined) &&
         iss !== metadata.issuer
@@ -256,7 +302,7 @@ export const makeMcpOAuth = Effect.fn("McpOAuth.make")(function* (io: DiscoveryI
           code,
           clientInformation,
           codeVerifier: verifier,
-          redirectUrl: server.redirectUrl,
+          redirectUrl,
           resource: endpoint,
           fetch: transport(io, config, live, signal),
           signal,
