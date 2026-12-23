@@ -492,7 +492,7 @@ it.live("keeps a legacy Side Chat from the latest Run working without a followin
         runtimeMode: "full-access",
         interactionMode: "default",
         branch: null,
-        worktreePath: null,
+        worktreePath: thread.worktreePath,
         createdBy: "user",
         creationSource: "web",
       });

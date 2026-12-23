@@ -13,7 +13,7 @@ import * as DateTime from "effect/DateTime";
 
 export function mainControlState(
   threadId: ThreadId,
-  projectId: ProjectId,
+  projectId: ProjectId | null,
   worktreePath: string | null,
   runId: RunId,
   activeAttemptId: RunAttemptId,

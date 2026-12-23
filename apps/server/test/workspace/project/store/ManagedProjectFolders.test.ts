@@ -774,3 +774,35 @@ it.effect("removes the folder when the create is cancelled before the project ex
     );
   }),
 );
+
+it.effect(
+  "does not re-enter ManagedProjectFolders.scratchRoot while probing Git repositoryRoot",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-managed-reentry-" });
+      const reentryGuard = Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        scratchRoot: Effect.die(
+          "ManagedProjectFolders.scratchRoot must not be re-entered during repositoryRoot probe",
+        ),
+        namedProjectsRoot: path.join(baseDir, "projects"),
+      });
+      const cyclicGitWorkflow = layerGitWorkflow().pipe(Layer.provide(reentryGuard));
+      const testLayer = ManagedProjectFolders.layer.pipe(
+        Layer.provideMerge(RuntimeLayer.layerProjectService),
+        Layer.provideMerge(layerEnrichment),
+        Layer.provideMerge(WorkspacePaths.layer),
+        Layer.provideMerge(cyclicGitWorkflow),
+        Layer.provideMerge(layerRealGit),
+        Layer.provideMerge(SqlitePersistence.layerMemory),
+        Layer.provideMerge(ServerSettings.layerTest()),
+        Layer.provideMerge(ServerConfig.layerTest(baseDir, baseDir)),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      );
+      const folders = yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
+        Effect.provide(testLayer),
+      );
+      assert.equal(Option.getOrThrow(yield* folders.scratchRoot), path.resolve(baseDir, "scratch"));
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);

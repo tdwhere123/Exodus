@@ -81,7 +81,7 @@ const activateSnapshot = Effect.fn("FrozenToolAdmissionTest.activateSnapshot")(f
   const runId = RunId.make(`run:${snapshot.snapshotId}`);
   yield* seedNativeThread({
     threadId: snapshot.t3ThreadId,
-    projectId: snapshot.projectId ?? SCRATCH_PROJECT_ID,
+    projectId: snapshot.projectId,
     cwd: snapshot.workspaceIdentity.cwd,
   });
   yield* sql`

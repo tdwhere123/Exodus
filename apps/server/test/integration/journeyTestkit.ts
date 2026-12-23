@@ -323,7 +323,7 @@ const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 export const seedNativeThread = Effect.fn("JourneyTestkit.seedNativeThread")(function* (input: {
   readonly threadId: ThreadId;
-  readonly projectId: ProjectId;
+  readonly projectId: ProjectId | null;
   readonly cwd: string;
   readonly title?: string;
   readonly runtimeMode?: string;

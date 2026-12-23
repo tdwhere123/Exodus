@@ -223,7 +223,7 @@ const make = Effect.gen(function* () {
         const parent = path.dirname(outer);
         if (parent === outer) break;
         const parentRoot = yield* gitWorkflow
-          .repositoryRoot(parent)
+          .repositoryRoot(parent, { bypassProjectlessGuard: true })
           .pipe(Effect.catchIf(isGitMissing, () => Effect.succeed(null)));
         if (parentRoot === null) break;
         outer = parentRoot;
@@ -252,7 +252,7 @@ const make = Effect.gen(function* () {
     },
   );
   const [probe, invalidate] = yield* Effect.cachedInvalidateWithTTL(
-    gitWorkflow.repositoryRoot(config.baseDir).pipe(
+    gitWorkflow.repositoryRoot(config.baseDir, { bypassProjectlessGuard: true }).pipe(
       Effect.catchIf(isGitMissing, () => Effect.succeed(null)),
       Effect.flatMap((repositoryRoot) =>
         repositoryRoot === null

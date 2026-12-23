@@ -183,7 +183,6 @@ import {
 requirePinnedPiExecutable(NodeFS.existsSync);
 
 const timestamp = "2026-11-26T00:00:00.000Z";
-const scratchProjectId = ProjectId.make("project:scratch");
 const excerptSourceId = SourceId.make("source:excerpt-notes");
 const previewSourceId = SourceId.make("source:preview-report");
 const decodeCaller = Schema.decodeUnknownSync(ExecutionCallerContext);
@@ -543,7 +542,7 @@ const startRealPiScenario = Effect.fn("RichContent.start")(function* (input: {
     const now = yield* DateTime.now;
     const appThread: ExecutionAppThread = {
       id: turnInput.caller.threadId,
-      projectId: turnInput.caller.projectId ?? scratchProjectId,
+      projectId: turnInput.caller.projectId,
       title: "Structured view scenario",
       createdBy: "user",
       creationSource: "web",
@@ -690,7 +689,7 @@ it.live(
         INSERT OR REPLACE INTO exodus_threads (thread_id, payload_json) VALUES (
           ${mainCaller.threadId}, json_object(
             'id', ${mainCaller.threadId},
-            'projectId', ${scratchProjectId},
+            'projectId', NULL,
             'title', 'Scratch Main',
             'providerInstanceId', ${scenario.harness.instanceId},
             'runtimeMode', 'full-access',
