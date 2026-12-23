@@ -20,9 +20,11 @@ import { readPrimaryEnvironmentId } from "~/environments/environments";
 import { previewEnvironment } from "~/environments/workspace/collaboration";
 import { primaryServerKeybindingsAtom } from "~/environments/server";
 import {
+  terminalEnvironment,
   useKnownTerminalSessions,
   USER_TERMINAL_THREAD_ID,
 } from "~/environments/workspace/terminalSessions";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import {
   buildWorkspaceAddableViews,
   buildWorkspaceDocking,
@@ -106,6 +108,27 @@ export function useWorkspaceViewOptions({
     onOpenResource,
     onRequireProject,
   });
+  const closeTerminal = useAtomCommand(terminalEnvironment.close, "terminal close");
+  const closeClosedTerminalTabs = useEffectEvent((views: readonly ViewRef[]) => {
+    if (environmentId === null) return;
+    const preferredThreadId = threadId ?? USER_TERMINAL_THREAD_ID;
+    for (const view of views) {
+      if (view.resource.kind !== "terminal") continue;
+      const { terminalId } = view.resource;
+      const matchingSessions =
+        terminalSessions?.filter((session) => session.target.terminalId === terminalId) ?? [];
+      const targetSession =
+        matchingSessions.find((session) => session.target.threadId === preferredThreadId) ??
+        (matchingSessions.length === 1 ? matchingSessions[0] : undefined);
+      const resolvedThreadId = targetSession?.target.threadId ?? preferredThreadId;
+      void closeTerminal({
+        environmentId,
+        input: { threadId: resolvedThreadId, terminalId },
+      });
+    }
+  });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- closes backing PTY sessions when terminal tabs are explicitly closed
+  useEffect(() => defaultSpaceStore.onViewsClosed((views) => closeClosedTerminalTabs(views)), []);
   const terminalResource = viewPool.find((view) => view.kind === "terminal")?.resource ?? null;
   const toggleTerminal = useEffectEvent((event: KeyboardEvent) => {
     if (!workspaceTerminalToggleTarget(event, keybindings, terminalResource)) return;

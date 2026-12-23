@@ -2235,6 +2235,46 @@ effectIt.effect.each([
     }),
 );
 
+effectIt.effect(
+  "manual retry of a failed run with a recorded provider turn replays the original user message",
+  () =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "",
+        manualContinuation: true,
+        sideChat: {
+          contextRun: "delivered",
+          unsentResume: true,
+          acceptedResume: true,
+        },
+      });
+      // Mark the source run and its provider turn as failed (e.g. HTTP 500 provider_error).
+      const proj = harness.projection();
+      const failedRuns = proj.runs.map((candidate) =>
+        candidate.id === RunId.make("stopped-run")
+          ? { ...candidate, status: "failed" as const }
+          : candidate,
+      );
+      const failedTurns = proj.providerTurns.map((candidate) =>
+        candidate.status === "interrupted"
+          ? { ...candidate, status: "failed" as const }
+          : candidate,
+      );
+      const mutableProj = proj as unknown as {
+        runs: typeof failedRuns;
+        providerTurns: typeof failedTurns;
+      };
+      mutableProj.runs = failedRuns;
+      mutableProj.providerTurns = failedTurns;
+
+      yield* harness.start;
+
+      expect(harness.startTurn).toHaveBeenCalledTimes(1);
+      expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe("Original request");
+      expect(harness.startTurn.mock.calls[0]?.[0].resume).toBeUndefined();
+    }),
+);
+
 effectIt.effect("a fresh run retires side chat notes from failed runs", () =>
   Effect.gen(function* () {
     const harness = makeLocalCommandHarness({

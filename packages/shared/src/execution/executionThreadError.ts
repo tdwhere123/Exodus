@@ -11,6 +11,18 @@ type FailureScanTurnItem =
   | ErrorTurnItem
   | { readonly type: Exclude<ExecutionTurnItem["type"], "error"> };
 
+export function isRetryableProviderFailure(
+  failure: Pick<ExecutionProviderFailure, "class" | "retryable"> | null | undefined,
+): boolean {
+  if (failure == null || failure.retryable === false) return false;
+  return (
+    failure.class === "provider_error" ||
+    failure.class === "transport_error" ||
+    failure.class === "usage_limit" ||
+    failure.class === "unknown"
+  );
+}
+
 export function latestRootProviderFailure(
   run: ExecutionRun | null,
   turnItems: ReadonlyArray<FailureScanTurnItem>,
