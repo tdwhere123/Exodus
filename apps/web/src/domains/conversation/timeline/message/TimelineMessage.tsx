@@ -46,6 +46,11 @@ export function TimelineMessage({
   const stream = useSmoothedStreamText(rawText, streaming, visible);
   if (item.type !== "user_message" && item.type !== "assistant_message") return null;
 
+  // Project-less sessions keep cwd undefined so markdown never triggers Git/workspace probes.
+  const messageCwd =
+    row.projectId !== null
+      ? (row.runLocation?.acceptedCwd ?? row.runLocation?.started?.cwd ?? undefined)
+      : undefined;
   const label = item.type === "user_message" ? gt("Your message") : gt("Assistant message");
   const selected =
     selectedCommittedTurn != null &&
@@ -60,7 +65,11 @@ export function TimelineMessage({
         data-selected={selected ? "true" : undefined}
         aria-label={label}
       >
-        <TimelineMessageAttachments attachments={item.attachments} environmentId={environmentId} />
+        <TimelineMessageAttachments
+          attachments={item.attachments}
+          environmentId={environmentId}
+          cwd={messageCwd}
+        />
         {rawText ? (
           <MessageText
             conversationId={selectionConversationId}
@@ -70,7 +79,7 @@ export function TimelineMessage({
             label={label}
           >
             <ChatMarkdown
-              cwd={undefined}
+              cwd={messageCwd}
               threadRef={ref ?? undefined}
               environmentId={environmentId ?? undefined}
               text={stream.text}
@@ -152,19 +161,21 @@ export function SmoothedChatMarkdown({
   text,
   streaming,
   environmentId,
+  cwd,
   visible,
 }: {
   readonly text: string;
   readonly inkDuration?: number | undefined;
   readonly streaming: boolean | undefined;
   readonly environmentId: EnvironmentId | undefined;
+  readonly cwd?: string | undefined;
   readonly visible: boolean;
 }) {
   const stream = useSmoothedStreamText(text, streaming === true, visible);
   useRoomReplyInk(stream.rootRef, inkDuration, text);
   return (
     <ChatMarkdown
-      cwd={undefined}
+      cwd={cwd}
       text={stream.text}
       rootRef={stream.rootRef}
       environmentId={environmentId}

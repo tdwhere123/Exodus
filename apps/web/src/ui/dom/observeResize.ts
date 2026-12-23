@@ -15,9 +15,30 @@ interface Target {
 
 let observer: ResizeObserver | null = null;
 const targets = new Map<Element, Target>();
+const pendingBatches = new Map<Subscription, ResizeObserverEntry[]>();
+let flushScheduled = false;
+
+function flushPending() {
+  flushScheduled = false;
+  if (pendingBatches.size === 0) return;
+  const batches = Array.from(pendingBatches.entries());
+  pendingBatches.clear();
+  flushSync(() => {
+    for (const [subscription, batch] of batches) {
+      if (!subscription.active) continue;
+      try {
+        subscription.callback(batch);
+      } catch (error) {
+        queueMicrotask(() => {
+          throw error;
+        });
+      }
+    }
+  });
+}
 
 function deliver(entries: readonly ResizeObserverEntry[]) {
-  const batches = new Map<Subscription, ResizeObserverEntry[]>();
+  let queued = false;
   for (const entry of entries) {
     const target = targets.get(entry.target);
     if (!target) continue;
@@ -35,24 +56,18 @@ function deliver(entries: readonly ResizeObserverEntry[]) {
     }
     target.last = entry;
     for (const subscription of recipients) {
-      const batch = batches.get(subscription);
+      if (!subscription.active) continue;
+      const batch = pendingBatches.get(subscription);
       if (batch) batch.push(entry);
-      else batches.set(subscription, [entry]);
+      else pendingBatches.set(subscription, [entry]);
+      queued = true;
     }
   }
-  if (batches.size === 0) return;
-  flushSync(() => {
-    for (const [subscription, batch] of batches) {
-      if (!subscription.active) continue;
-      try {
-        subscription.callback(batch);
-      } catch (error) {
-        queueMicrotask(() => {
-          throw error;
-        });
-      }
-    }
-  });
+  if (!queued || flushScheduled) return;
+  flushScheduled = true;
+  // Defer flushSync to a microtask so ResizeObserver notifications never re-enter
+  // an active React render/commit lifecycle while still flushing before paint.
+  queueMicrotask(flushPending);
 }
 
 /** Flushes callbacks together before paint; ordinary React updates would leave a stale frame. */
@@ -80,6 +95,7 @@ export function observeResize(
   return () => {
     if (!subscription.active) return;
     subscription.active = false;
+    pendingBatches.delete(subscription);
     const unobserved = observed.filter((element) => {
       const target = targets.get(element);
       if (!target?.subscriptions.delete(subscription)) return false;
@@ -89,6 +105,7 @@ export function observeResize(
     if (targets.size > 0) {
       for (const element of unobserved) shared.unobserve(element);
     } else {
+      pendingBatches.clear();
       observer?.disconnect();
       observer = null;
     }

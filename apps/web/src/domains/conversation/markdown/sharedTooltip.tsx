@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type FocusEvent,
+  type MouseEvent,
   type PointerEvent,
   type ReactElement,
   type ReactNode,
@@ -181,6 +182,7 @@ export interface SharedTooltipTriggerProps {
   onFocus: (event: FocusEvent<HTMLElement>) => void;
   onBlur: (event: FocusEvent<HTMLElement>) => void;
   onPointerDown: (event: PointerEvent<HTMLElement>) => void;
+  onContextMenu: (event: MouseEvent<HTMLElement>) => void;
 }
 
 /** Props that show `content` on the shared tooltip, or null outside a SharedTooltipProvider. */
@@ -190,8 +192,20 @@ export function useSharedTooltip(content: SharedTooltipContent): SharedTooltipTr
   const anchorRef = useRef<HTMLElement | null>(null);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- refreshes an open shared tooltip when its trigger's label changes
   useEffect(() => {
-    if (api && anchorRef.current) api.refresh(anchorRef.current, content);
+    if (!api || !anchorRef.current) return;
+    if (!anchorRef.current.isConnected) {
+      api.dismiss(anchorRef.current);
+      anchorRef.current = null;
+      return;
+    }
+    api.refresh(anchorRef.current, content);
   }, [api, content]);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- dismisses any open shared tooltip anchored to this trigger on unmount
+  useEffect(() => {
+    return () => {
+      if (api && anchorRef.current) api.dismiss(anchorRef.current);
+    };
+  }, [api]);
   if (!api) return null;
   return {
     // Touch never opens it, as Base UI's mouseOnly trigger; taps also send compatibility mouse events.
@@ -213,6 +227,7 @@ export function useSharedTooltip(content: SharedTooltipContent): SharedTooltipTr
     },
     onBlur: (event) => api.hide(event.currentTarget),
     onPointerDown: (event) => api.dismiss(event.currentTarget),
+    onContextMenu: (event) => api.dismiss(event.currentTarget),
   };
 }
 

@@ -369,6 +369,7 @@ export function ConnectedConversationTimeline({
       {...slots}
       {...(combinedTailContent !== undefined ? { tailContent: combinedTailContent } : {})}
       onRespondRuntimeRequest={slots.onRespondRuntimeRequest ?? responder.respondToRuntimeRequest}
+      onRetryRun={slots.onRetryRun ?? responder.retryFailedRun}
       conversationId={conversationId}
       environmentId={environmentId}
       visible={visible}

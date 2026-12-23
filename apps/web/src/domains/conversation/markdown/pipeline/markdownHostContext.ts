@@ -56,20 +56,6 @@ export interface MarkdownFileLinkActions {
   readonly dragProps?: Record<string, unknown> | undefined;
 }
 
-export interface MarkdownFileLinkChipBridgeProps {
-  readonly fileLinkMeta: MarkdownFileLinkMeta;
-  readonly copyMarkdown: string;
-  readonly mediaSource?: string | undefined;
-  readonly cwd: string | undefined;
-  readonly agentDirectories?: (() => ReadonlyArray<string>) | undefined;
-  readonly imageBaseDir?: string | undefined;
-  readonly threadRef?: ScopedThreadRef | undefined;
-  readonly environmentId: EnvironmentId | null;
-  readonly theme: "light" | "dark";
-  readonly fileLinkParentSuffixByPath: ReadonlyMap<string, string>;
-  readonly openMarkdownMedia: (source: string, resolvedFilePath?: string) => void;
-}
-
 export interface MarkdownExternalAnchorBridgeProps {
   readonly href: string;
   readonly host: string;
@@ -101,7 +87,6 @@ export interface MarkdownHostValue {
   readonly handleClipboardCopy?:
     | ((selection: Selection, event: ClipboardEvent) => void)
     | undefined;
-  readonly renderFileLinkChip?: ((props: MarkdownFileLinkChipBridgeProps) => ReactNode) | undefined;
   readonly renderExternalAnchor?:
     | ((props: MarkdownExternalAnchorBridgeProps) => ReactNode)
     | undefined;
@@ -113,22 +98,6 @@ export interface MarkdownHostValue {
         readonly className?: string | undefined;
       }) => ReactNode)
     | undefined;
-  readonly renderFileChip?:
-    | ((props: {
-        readonly environmentId: EnvironmentId | null;
-        readonly href: string;
-        readonly targetPath: string;
-        readonly iconPath: string;
-        readonly isAppBundle: boolean;
-        readonly label: string;
-        readonly copyMarkdown: string;
-        readonly theme: "light" | "dark";
-        readonly hasPrimaryAction: boolean;
-        readonly resolveDragPath?: (() => Promise<string>) | undefined;
-        readonly onClick: (event: ReactMouseEvent<HTMLElement>) => void;
-        readonly onContextMenu: (event: ReactMouseEvent<HTMLElement>) => void;
-      }) => ReactNode)
-    | undefined;
   readonly renderFileTooltip?:
     | ((props: {
         readonly path: string;
@@ -136,29 +105,6 @@ export interface MarkdownHostValue {
         readonly environmentId: EnvironmentId | null;
         readonly cwd?: string | undefined;
       }) => ReactNode)
-    | undefined;
-  readonly showFileContextMenu?:
-    | ((input: {
-        readonly event: ReactMouseEvent<HTMLElement>;
-        readonly position: { x: number; y: number };
-        readonly targetPath: string;
-        readonly workspaceRelativePath: string | null;
-        readonly openInEditorMenuLabel: string;
-        readonly revealLabel?: string | undefined;
-        readonly hasOpen: boolean;
-        readonly hasOpenInBrowser: boolean;
-        readonly hasOpenMedia: boolean;
-        readonly hasReveal: boolean;
-        readonly resolveCopyPaths: () => Promise<{
-          readonly relativePath: string | null;
-          readonly fullPath: string;
-        }>;
-        readonly onPreviewMedia: () => void;
-        readonly onOpenEditor: () => void;
-        readonly onOpenBrowser: () => void;
-        readonly onReveal: () => void;
-        readonly onCopyPath: (resolveValue: () => Promise<string>, title: string) => void;
-      }) => Promise<void> | void)
     | undefined;
   readonly resolveFileLinkActions?:
     | ((input: {
@@ -170,18 +116,6 @@ export interface MarkdownHostValue {
         readonly mediaPath: string;
         readonly openMarkdownMedia: (source: string, resolvedFilePath?: string) => void;
       }) => MarkdownFileLinkActions)
-    | undefined;
-  readonly resolveFileLinkMetaExtras?:
-    | ((input: {
-        readonly fileLinkMeta: MarkdownFileLinkMeta;
-        readonly cwd: string | undefined;
-        readonly imageBaseDir: string | undefined;
-        readonly isAppBundle: boolean;
-        readonly canPreviewMedia: boolean;
-      }) => {
-        readonly panelPath: string | null;
-        readonly iconPath: string;
-      })
     | undefined;
   readonly isAppBundlePath?:
     | ((path: string, environmentId: EnvironmentId | null) => boolean)

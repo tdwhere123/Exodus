@@ -24,9 +24,11 @@ const AttachmentFilePreview = lazy(() =>
 function AttachmentPreview({
   attachment,
   environmentId,
+  cwd,
 }: {
   readonly attachment: ChatAttachment;
   readonly environmentId: EnvironmentId | null;
+  readonly cwd?: string | undefined;
 }) {
   const markdown = use(MarkdownHostContext);
   const resource = {
@@ -45,7 +47,12 @@ function AttachmentPreview({
         sizeBytes={attachment.sizeBytes}
         source={{ load, download, positionKey: attachment.id }}
         renderMarkdown={({ text, className }) => (
-          <ChatMarkdown cwd={undefined} text={text} className={className} />
+          <ChatMarkdown
+            cwd={cwd}
+            environmentId={environmentId ?? undefined}
+            text={text}
+            className={className}
+          />
         )}
         renderDocumentFrame={(props) => <BrowserDocumentFrame {...props} />}
         renderExpandedImage={({ src, name, onClose }) => (
@@ -105,10 +112,12 @@ function AttachmentThumbnail({
 export function TimelineMessageAttachments({
   attachments,
   environmentId,
+  cwd,
   previewAvailable = true,
 }: {
   readonly attachments: readonly ChatAttachment[] | undefined;
   readonly environmentId: EnvironmentId | null;
+  readonly cwd?: string | undefined;
   readonly previewAvailable?: boolean;
 }) {
   const gt = useGT();
@@ -140,7 +149,11 @@ export function TimelineMessageAttachments({
               <DialogPopup className="w-full sm:max-w-4xl">
                 <DialogTitle className="sr-only">{attachment.name}</DialogTitle>
                 <div className="flex h-[65vh] min-h-0 flex-col">
-                  <AttachmentPreview attachment={attachment} environmentId={environmentId} />
+                  <AttachmentPreview
+                    attachment={attachment}
+                    environmentId={environmentId}
+                    cwd={cwd}
+                  />
                 </div>
               </DialogPopup>
             </Dialog>

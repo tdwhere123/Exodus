@@ -156,6 +156,9 @@ export interface TimelineSlotProps {
     | ((forkConversationId: ConversationId, anchor: ForkAnchorL1) => void)
     | undefined;
   readonly onRespondRuntimeRequest?: TimelineRuntimeRequestRespondHandler | undefined;
+  readonly onRetryRun?:
+    | ((item: TimelineWindowItem) => Promise<boolean> | boolean | void)
+    | undefined;
   readonly onRespondApproval?:
     | ((input: TimelineApprovalResponseInput) => Promise<boolean> | boolean | void)
     | undefined;
@@ -218,6 +221,7 @@ function MountedTimeline({
   renderWorkerDelegationSlot,
   onOpenForkLayer,
   onRespondRuntimeRequest,
+  onRetryRun,
   onRespondApproval,
   onRespondUserInput,
   selectedCommittedTurn,
@@ -751,6 +755,7 @@ function MountedTimeline({
               renderWorkerDelegationSlot,
               onOpenForkLayer,
               onRespondRuntimeRequest,
+              onRetryRun,
               onRespondApproval,
               onRespondUserInput,
               selectedCommittedTurn: selectedCommittedTurn ?? null,
