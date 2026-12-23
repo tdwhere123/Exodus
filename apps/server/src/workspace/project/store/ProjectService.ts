@@ -528,14 +528,10 @@ export const make = Effect.gen(function* () {
   ) {
     const allowManagedNamedProject =
       options?.allowManagedNamedProject ?? (yield* AllowManagedNamedProject);
-    const admissionOptions =
-      options?.allowManagedScratchRoot || allowManagedNamedProject
-        ? {
-            ...(options?.allowManagedScratchRoot ? { allowManagedScratchRoot: true } : {}),
-            ...(allowManagedNamedProject ? { allowManagedNamedProject: true } : {}),
-          }
-        : undefined;
-    yield* assertProjectWorkspaceAllowed(input.projectId, input.workspaceRoot, admissionOptions);
+    yield* assertProjectWorkspaceAllowed(input.projectId, input.workspaceRoot, {
+      ...options,
+      allowManagedNamedProject,
+    });
     const workspaceRoot = yield* normalizeWorkspaceRoot({
       projectId: input.projectId,
       workspaceRoot: input.workspaceRoot,
