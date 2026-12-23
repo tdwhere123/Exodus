@@ -452,9 +452,12 @@ describe("workspace file observation", { concurrent: false }, () => {
             yield* waitFor(readFacts(peer.subscriptionId), (facts) => facts.length > 0),
           ).toMatchObject([{ relativePath: "startup-only.txt" }]);
         }
-        expect(yield* readFacts(sub.subscriptionId)).toMatchObject([
-          { relativePath: "startup-only.txt", origin: "external" },
-        ]);
+        // On Linux with an active peer on the same root, libuv can deliver the queued
+        // inotify event to the newly mounted watcher during startup scan, deferring the
+        // fact to the debounced live flush instead of the synchronous startup commit.
+        expect(
+          yield* waitFor(readFacts(sub.subscriptionId), (facts) => facts.length > 0),
+        ).toMatchObject([{ relativePath: "startup-only.txt", origin: "external" }]);
         expect(yield* readGap(sub.subscriptionId)).toBeNull();
       }).pipe(Effect.provide(fileLedger)),
   );

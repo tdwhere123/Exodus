@@ -400,11 +400,18 @@ it("saves the visible layer and manages saved spaces from the narrow switcher", 
     await page.getByTestId("space-option-" + saved.id).click();
     expect(store.getSnapshot().effectiveLayout).toEqual(visible);
     await trigger.click();
+    // Wait for the outer menu's opening transition and initial focus to settle before
+    // opening the portaled submenu, so onOpenChangeComplete cannot pull focus back out
+    // of the submenu mid-test.
+    await expect.element(page.getByTestId("space-option-" + saved.id)).toHaveFocus();
     const more = page.getByRole("menuitem", { name: "More actions for Space 2" });
     (more.element() as HTMLElement).focus();
     await userEvent.keyboard("{Enter}");
-    await expect.element(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+    const rename = page.getByRole("menuitem", { name: "Rename" });
+    await expect.element(rename).toBeVisible();
+    await expect.element(rename).toHaveFocus();
     await userEvent.keyboard("{Escape}");
+    await expect.element(rename).not.toBeInTheDocument();
     await expect.element(more).toHaveFocus();
     await more.click();
     await page.getByRole("menuitem", { name: "Rename" }).click();
