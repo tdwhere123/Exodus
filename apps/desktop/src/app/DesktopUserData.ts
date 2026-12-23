@@ -39,8 +39,16 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     readonly appDataDirectory: string;
     readonly isDevelopment: boolean;
     readonly platform: NodeJS.Platform;
+    readonly homeDirectory?: string;
+    readonly baseDir?: string;
   }) {
     const path = yield* Path.Path;
+    if (input.baseDir !== undefined && input.homeDirectory !== undefined) {
+      const defaultReleaseBaseDir = path.resolve(path.join(input.homeDirectory, RELEASE_HOME_NAME));
+      if (path.resolve(input.baseDir) !== defaultReleaseBaseDir) {
+        return path.join(input.baseDir, "electron-userdata");
+      }
+    }
     return path.join(
       input.appDataDirectory,
       input.isDevelopment ? "exodus-dev" : RELEASE_HOME_NAME.slice(1),

@@ -93,16 +93,25 @@ describe("desktop shell windows", () => {
     assert.equal(parsePopoutResource(parsed.resource).ok, true);
   });
 
-  it("defaults to exiting Windows even with a tray unless the user opted in", () => {
-    const catalog = createShellCatalog("win32");
-    const decide = () =>
-      decideLastWindowClose({ platform: "win32", quitting: false, ...catalog.residence() });
-    catalog.setResidence({ trayReady: true });
-    assert.equal(decide(), "quit");
-    catalog.setResidence({ closeToTray: true });
-    assert.equal(decide(), "reside");
-    catalog.setResidence({ trayReady: false });
-    assert.equal(decide(), "quit");
+  it("defaults to exiting Windows and Linux even with a tray unless the user opted in, while macOS stays resident", () => {
+    for (const platform of ["win32", "linux"] as const) {
+      const catalog = createShellCatalog(platform);
+      const decide = () =>
+        decideLastWindowClose({ platform, quitting: false, ...catalog.residence() });
+      assert.equal(catalog.residence().closeToTray, false);
+      catalog.setResidence({ trayReady: true });
+      assert.equal(decide(), "quit");
+      catalog.setResidence({ closeToTray: true });
+      assert.equal(decide(), "reside");
+      catalog.setResidence({ trayReady: false });
+      assert.equal(decide(), "quit");
+    }
+
+    const macCatalog = createShellCatalog("darwin");
+    assert.equal(
+      decideLastWindowClose({ platform: "darwin", quitting: false, ...macCatalog.residence() }),
+      "stay",
+    );
   });
 
   it("keeps the server running when the tray is ready and quits otherwise", () => {
@@ -197,6 +206,74 @@ describe("desktop shell windows", () => {
     assert.deepEqual(registered, {
       accelerator: "CommandOrControl+Shift+Space",
       status: "registered",
+    });
+
+    // Replacing an active shortcut rolls back to the previous shortcut on conflict, error, or invalid length.
+    const active = new Set<string>(["CommandOrControl+Shift+Space"]);
+    const conflictRollback = applySummonShortcut({
+      previous: "CommandOrControl+Shift+Space",
+      next: "CommandOrControl+Alt+Taken",
+      register: (accelerator) => {
+        if (accelerator === "CommandOrControl+Alt+Taken") return false;
+        active.add(accelerator);
+        return true;
+      },
+      unregister: (accelerator) => {
+        active.delete(accelerator);
+      },
+      onFire: () => undefined,
+    });
+    assert.deepEqual(conflictRollback, {
+      accelerator: "CommandOrControl+Shift+Space",
+      status: "conflict",
+    });
+    assert.isTrue(active.has("CommandOrControl+Shift+Space"));
+
+    const thrownRollback = applySummonShortcut({
+      previous: "CommandOrControl+Shift+Space",
+      next: "Invalid++Shortcut",
+      register: (accelerator) => {
+        if (accelerator === "Invalid++Shortcut") throw new Error("invalid accelerator");
+        active.add(accelerator);
+        return true;
+      },
+      unregister: (accelerator) => {
+        active.delete(accelerator);
+      },
+      onFire: () => undefined,
+    });
+    assert.deepEqual(thrownRollback, {
+      accelerator: "CommandOrControl+Shift+Space",
+      status: "conflict",
+    });
+    assert.isTrue(active.has("CommandOrControl+Shift+Space"));
+
+    let unregisteredOnOverlong = false;
+    const overlongRollback = applySummonShortcut({
+      previous: "CommandOrControl+Shift+Space",
+      next: "A".repeat(65),
+      register: () => true,
+      unregister: () => {
+        unregisteredOnOverlong = true;
+      },
+      onFire: () => undefined,
+    });
+    assert.deepEqual(overlongRollback, {
+      accelerator: "CommandOrControl+Shift+Space",
+      status: "conflict",
+    });
+    assert.equal(unregisteredOnOverlong, false);
+
+    const unrecoverableRollback = applySummonShortcut({
+      previous: "CommandOrControl+Shift+Space",
+      next: "CommandOrControl+Alt+Taken",
+      register: () => false,
+      unregister: () => undefined,
+      onFire: () => undefined,
+    });
+    assert.deepEqual(unrecoverableRollback, {
+      accelerator: null,
+      status: "conflict",
     });
   });
 

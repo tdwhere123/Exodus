@@ -157,3 +157,55 @@ it.effect("prepares a fresh profile for sync GPU cache clearing", () =>
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "isolates Electron userData inside custom baseDir without touching appDataDirectory",
+  () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const appDataDirectory = "/Users/alice/.config";
+      const homeDirectory = "/Users/alice";
+      const isolatedHome = "/tmp/exodus-fix-e-home";
+
+      const devResolved = yield* resolveUserDataPath({
+        appDataDirectory,
+        isDevelopment: true,
+        platform: "linux",
+        homeDirectory,
+        baseDir: isolatedHome,
+      });
+      assert.equal(devResolved, path.join(isolatedHome, "electron-userdata"));
+
+      const releaseResolved = yield* resolveUserDataPath({
+        appDataDirectory,
+        isDevelopment: false,
+        platform: "linux",
+        homeDirectory,
+        baseDir: isolatedHome,
+      });
+      assert.equal(releaseResolved, path.join(isolatedHome, "electron-userdata"));
+
+      // Default release home must keep standard appDataDirectory paths unchanged.
+      const defaultReleaseBaseDir = path.join(homeDirectory, ".exodus-release");
+      assert.equal(
+        yield* resolveUserDataPath({
+          appDataDirectory,
+          isDevelopment: false,
+          platform: "linux",
+          homeDirectory,
+          baseDir: defaultReleaseBaseDir,
+        }),
+        path.join(appDataDirectory, "exodus-release"),
+      );
+      assert.equal(
+        yield* resolveUserDataPath({
+          appDataDirectory,
+          isDevelopment: true,
+          platform: "linux",
+          homeDirectory,
+          baseDir: defaultReleaseBaseDir,
+        }),
+        path.join(appDataDirectory, "exodus-dev"),
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+);

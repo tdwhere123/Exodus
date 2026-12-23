@@ -27,8 +27,9 @@ import {
   DEFAULT_DESKTOP_SETTINGS,
   DesktopSettingsWriteError,
 } from "../settings/DesktopAppSettings.ts";
-import { installShellHost } from "../window/DesktopWindowManager.ts";
+import { installShellHost, shellCatalog } from "../window/DesktopWindowManager.ts";
 import {
+  hasLinuxTrayHost,
   installDesktopResidence,
   saveLocalEnvironmentPreference,
   syncLocalEnvironmentPreference,
@@ -88,3 +89,36 @@ it.effect(
       assert.isDefined(disable());
     }),
 );
+
+it("detects Linux tray host availability via D-Bus StatusNotifierWatcher", () => {
+  assert.equal(hasLinuxTrayHost({ env: {} }), false);
+  assert.equal(
+    hasLinuxTrayHost({
+      env: { DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus" },
+      probeDbusName: () => false,
+    }),
+    false,
+  );
+  assert.equal(
+    hasLinuxTrayHost({
+      env: { DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus" },
+      probeDbusName: (name) => name === "org.kde.StatusNotifierWatcher",
+    }),
+    true,
+  );
+  assert.equal(
+    hasLinuxTrayHost({
+      env: { DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus" },
+      probeDbusName: (name) => name === "org.freedesktop.StatusNotifierWatcher",
+    }),
+    true,
+  );
+});
+
+it("marks trayReady false on Linux when no system tray host exists and true when one does", () => {
+  installDesktopResidence("linux", { linuxTrayHostAvailable: () => false });
+  assert.equal(shellCatalog().residence().trayReady, false);
+
+  installDesktopResidence("linux", { linuxTrayHostAvailable: () => true });
+  assert.equal(shellCatalog().residence().trayReady, true);
+});
