@@ -38,7 +38,12 @@ describe("project RPC errors", () => {
         relativePath,
       );
       expect(
-        roundTrip(ProjectWriteFileInput, { cwd, relativePath, contents: "" }).relativePath,
+        roundTrip(ProjectWriteFileInput, {
+          cwd,
+          relativePath,
+          contents: "",
+          expectedAbsent: true,
+        }).relativePath,
       ).toBe(relativePath);
       expect(
         roundTrip(ProjectReadFileResult, {
@@ -220,3 +225,62 @@ effectIt.effect("an icon kind from a newer server shows the default icon", () =>
     assert.strictEqual(broken._tag, "Failure");
   }),
 );
+
+describe("ProjectWriteFileInput CAS precondition", () => {
+  const decodeWriteInput = Schema.decodeUnknownSync(ProjectWriteFileInput);
+
+  it("rejects writes that omit CAS preconditions and forceOverwrite", () => {
+    expect(() =>
+      decodeWriteInput({
+        cwd: "/workspace",
+        relativePath: "README.md",
+        contents: "overwrite",
+      }),
+    ).toThrow(/expectedDigest|expectedMtimeNs|expectedAbsent|forceOverwrite/);
+
+    expect(() =>
+      decodeWriteInput({
+        cwd: "/workspace",
+        relativePath: "README.md",
+        contents: "overwrite",
+        expectedAbsent: false,
+        forceOverwrite: false,
+      }),
+    ).toThrow(/expectedDigest|expectedMtimeNs|expectedAbsent|forceOverwrite/);
+  });
+
+  it("accepts expectedAbsent, forceOverwrite, expectedDigest, and expectedMtimeNs", () => {
+    expect(
+      decodeWriteInput({
+        cwd: "/workspace",
+        relativePath: "new.md",
+        contents: "hello",
+        expectedAbsent: true,
+      }).expectedAbsent,
+    ).toBe(true);
+    expect(
+      decodeWriteInput({
+        cwd: "/workspace",
+        relativePath: "existing.md",
+        contents: "hello",
+        forceOverwrite: true,
+      }).forceOverwrite,
+    ).toBe(true);
+    expect(
+      decodeWriteInput({
+        cwd: "/workspace",
+        relativePath: "existing.md",
+        contents: "hello",
+        expectedDigest: "a".repeat(64),
+      }).expectedDigest,
+    ).toBe("a".repeat(64));
+    expect(
+      decodeWriteInput({
+        cwd: "/workspace",
+        relativePath: "existing.md",
+        contents: "hello",
+        expectedMtimeNs: "123456789",
+      }).expectedMtimeNs,
+    ).toBe("123456789");
+  });
+});

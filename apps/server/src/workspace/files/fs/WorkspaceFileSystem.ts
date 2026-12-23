@@ -376,7 +376,9 @@ export const make = Effect.gen(function* () {
     if (
       !isInsideRealRoot(realWorkspaceRoot, realTargetPath) ||
       (yield* inGitFolder(realTargetPath)) ||
-      (yield* inGitFolder(namedTargetPath))
+      (yield* inGitFolder(namedTargetPath)) ||
+      (yield* isServerInternalPath(realTargetPath)) ||
+      (yield* isServerInternalPath(namedTargetPath))
     ) {
       return yield* new WorkspaceFilePathEscapeError({
         workspaceRoot: input.cwd,

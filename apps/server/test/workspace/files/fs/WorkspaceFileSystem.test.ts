@@ -279,6 +279,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           cwd,
           relativePath: "bom.ts",
           contents: bomRead.contents.replace("42", "43"),
+          expectedDigest: bomRead.digest,
         });
         const fs = yield* FileSystem.FileSystem;
         const saved = yield* fs.readFile(`${cwd}/bom.ts`);
@@ -706,6 +707,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           cwd,
           relativePath: "plans/effect-rpc.md",
           contents: "# Plan\n",
+          expectedAbsent: true,
         });
 
         const afterWrite = yield* workspaceEntries.list({ cwd });
@@ -728,6 +730,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           cwd,
           relativePath: "src/main.ts",
           contents: "export const edited = true;\n",
+          forceOverwrite: true,
         });
 
         expect(yield* fileSystem.readFileString(path.join(cwd, "src/main.ts"))).toBe(
@@ -741,6 +744,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
             cwd,
             relativePath,
             contents: "edited",
+            forceOverwrite: true,
           });
           expect(yield* fileSystem.readFileString(path.join(cwd, "report.txt"))).toBe(
             "ordinary file",
@@ -801,7 +805,12 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         yield* fs.link(external, linked);
 
         const error = yield* service
-          .writeFile({ cwd, relativePath: "linked.md", contents: "overwritten" })
+          .writeFile({
+            cwd,
+            relativePath: "linked.md",
+            contents: "overwritten",
+            forceOverwrite: true,
+          })
           .pipe(Effect.flip);
         expect(error).toBeInstanceOf(WorkspaceFileSystem.WorkspaceFilePathEscapeError);
         expect([...(yield* fs.readFile(external))]).toEqual([...original]);
@@ -918,16 +927,19 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
             cwd,
             relativePath: "docs-alias/plans/plan.md",
             contents: "# Plan\n",
+            expectedAbsent: true,
           });
           yield* workspaceFileSystem.writeFile({
             cwd,
             relativePath: "README.md",
             contents: "new\n",
+            forceOverwrite: true,
           });
           yield* workspaceFileSystem.writeFile({
             cwd: cwdAlias,
             relativePath: "notes.md",
             contents: "notes\n",
+            expectedAbsent: true,
           });
           // `..` after a link in cwd is resolved by name, as for the relative path.
           yield* fileSystem.symlink(path.join(cwd, "docs/plans"), path.join(cwd, "plans-alias"));
@@ -935,6 +947,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
             cwd: `${path.join(cwd, "plans-alias")}${path.sep}..`,
             relativePath: "dotdot.md",
             contents: "dotdot\n",
+            expectedAbsent: true,
           });
 
           expect(yield* fileSystem.readFileString(path.join(cwd, "docs/plans/plan.md"))).toBe(
@@ -957,7 +970,12 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           const cwd = yield* makeTempDir;
           yield* writeTextFile(cwd, "a\\b.md", "old\n");
 
-          yield* workspaceFileSystem.writeFile({ cwd, relativePath: "a\\b.md", contents: "new\n" });
+          yield* workspaceFileSystem.writeFile({
+            cwd,
+            relativePath: "a\\b.md",
+            contents: "new\n",
+            forceOverwrite: true,
+          });
 
           expect(
             (yield* workspaceFileSystem.readFile({ cwd, relativePath: "a\\b.md" })).contents,
@@ -1060,10 +1078,57 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           [path.join(bare, "main/.github"), "CODEOWNERS"],
           [bare, "main/plan.md"],
         ] as const) {
-          yield* workspaceFileSystem.writeFile({ cwd, relativePath, contents: "ok\n" });
+          yield* workspaceFileSystem.writeFile({
+            cwd,
+            relativePath,
+            contents: "ok\n",
+            expectedAbsent: true,
+          });
           expect(yield* fileSystem.readFileString(path.join(cwd, relativePath))).toBe("ok\n");
         }
       }),
+    );
+    it.effect(
+      "refuses writes to server internal paths (workflowsDir, auth.json, secretsDir, sqlite)",
+      () =>
+        Effect.gen(function* () {
+          const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const config = yield* ServerConfig.ServerConfig;
+
+          yield* fileSystem.makeDirectory(config.workflowsDir, { recursive: true });
+          yield* fileSystem.makeDirectory(config.secretsDir, { recursive: true });
+          yield* fileSystem.makeDirectory(path.join(config.baseDir, "pi", "agent"), {
+            recursive: true,
+          });
+          yield* fileSystem.makeDirectory(path.join(config.baseDir, "pi-agent"), {
+            recursive: true,
+          });
+
+          const targets: ReadonlyArray<readonly [string, string]> = [
+            [config.baseDir, "workflows/pwn.ts"],
+            [config.workflowsDir, "nested/pwn.ts"],
+            [config.baseDir, "pi/agent/auth.json"],
+            [config.baseDir, "pi-agent/auth.json"],
+            [config.secretsDir, "token.bin"],
+            [config.stateDir, "secrets/token.bin"],
+            [config.stateDir, "statev2-check.sqlite"],
+          ];
+
+          for (const [cwd, relativePath] of targets) {
+            const error = yield* workspaceFileSystem
+              .writeFile({
+                cwd,
+                relativePath,
+                contents: "export default () => { throw new Error('pwn'); };\n",
+                forceOverwrite: true,
+              })
+              .pipe(Effect.flip);
+            expect(error).toBeInstanceOf(WorkspaceFileSystem.WorkspaceFilePathEscapeError);
+            expect(yield* fileSystem.exists(path.join(cwd, relativePath))).toBe(false);
+          }
+        }),
     );
   });
 

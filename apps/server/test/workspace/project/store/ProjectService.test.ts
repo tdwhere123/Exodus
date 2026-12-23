@@ -1340,3 +1340,180 @@ it.effect(
       assert.equal(uncertain.kind, "registration_unknown");
     }).pipe(Effect.provide(ProjectStore.layer.pipe(Layer.provideMerge(realPaths)))),
 );
+
+it.effect(
+  "rejects custom EXODUS_HOME protected directories and symlinks on create and update even when ServerConfig is absent from caller context",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "cg12-custom-home-user-" });
+      const customBaseDir = yield* fs.makeTempDirectoryScoped({
+        prefix: "cg12-custom-exodus-home-",
+      });
+      const legitimate = path.join(home, "projects", "valid-app");
+      const aliasDir = yield* fs.makeTempDirectoryScoped({ prefix: "cg12-alias-dir-" });
+      yield* fs.makeDirectory(legitimate, { recursive: true });
+
+      const customLayer = RuntimeLayer.layerProjectService.pipe(
+        Layer.provideMerge(ProjectEnrichmentService.layer),
+        Layer.provideMerge(WorkspacePaths.layer),
+        Layer.provideMerge(layerMetadata),
+        Layer.provideMerge(SqlitePersistence.layerMemory),
+        Layer.provideMerge(ServerSettings.layerTest()),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), customBaseDir)),
+        Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        Layer.provideMerge(layerEnrichmentCompletions),
+        Layer.provideMerge(NodeServices.layer),
+      );
+
+      yield* Effect.gen(function* () {
+        // Prove ServerConfig is NOT in caller context — only captured inside ProjectService.layer.
+        assert.isTrue(Option.isNone(yield* Effect.serviceOption(ServerConfig.ServerConfig)));
+
+        const service = yield* ProjectService.ProjectService;
+        const stateDir = path.join(customBaseDir, "userdata");
+        const secretsDir = path.join(stateDir, "secrets");
+        const workflowsDir = path.join(customBaseDir, "workflows");
+        yield* fs.makeDirectory(secretsDir, { recursive: true });
+        yield* fs.makeDirectory(workflowsDir, { recursive: true });
+
+        const symlinkToBase = path.join(aliasDir, "base-link");
+        const symlinkToWorkflows = path.join(aliasDir, "workflows-link");
+        yield* fs.symlink(customBaseDir, symlinkToBase);
+        yield* fs.symlink(workflowsDir, symlinkToWorkflows);
+
+        const forbiddenRoots = [
+          customBaseDir,
+          stateDir,
+          secretsDir,
+          workflowsDir,
+          symlinkToBase,
+          symlinkToWorkflows,
+        ];
+
+        for (const [idx, root] of forbiddenRoots.entries()) {
+          const err = yield* service
+            .create({
+              commandId: CommandId.make(`cg12:create:${idx}`),
+              projectId: ProjectId.make(`cg12:proj:${idx}`),
+              title: "Forbidden",
+              workspaceRoot: root,
+            })
+            .pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
+          assert.instanceOf(err, ProjectService.ProjectInvalidError);
+        }
+
+        // Create a valid project under ~, then verify update rejects rebinding to any forbidden root.
+        const projectId = ProjectId.make("cg12:valid-project");
+        const created = yield* service
+          .create({
+            commandId: CommandId.make("cg12:create:valid"),
+            projectId,
+            title: "Valid App",
+            workspaceRoot: legitimate,
+          })
+          .pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+        assert.equal(created.workspaceRoot, legitimate);
+
+        for (const [idx, root] of forbiddenRoots.entries()) {
+          const err = yield* service
+            .update({
+              commandId: CommandId.make(`cg12:update:${idx}`),
+              projectId,
+              workspaceRoot: root,
+            })
+            .pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
+          assert.instanceOf(err, ProjectService.ProjectInvalidError);
+        }
+      }).pipe(Effect.provide(customLayer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "rejects protected directories in trackedFolders and trackFolders while allowing legitimate subprojects under ~",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "cg12-tracked-home-" });
+      const customBaseDir = yield* fs.makeTempDirectoryScoped({
+        prefix: "cg12-tracked-exodus-",
+      });
+      const mainApp = path.join(home, "projects", "main-app");
+      const subLib = path.join(home, "projects", "sub-lib");
+      const exodusDir = path.join(home, ".exodus");
+      const t3Dir = path.join(home, ".t3");
+      const customWorkflows = path.join(customBaseDir, "workflows");
+      yield* fs.makeDirectory(mainApp, { recursive: true });
+      yield* fs.makeDirectory(subLib, { recursive: true });
+      yield* fs.makeDirectory(exodusDir, { recursive: true });
+      yield* fs.makeDirectory(t3Dir, { recursive: true });
+      yield* fs.makeDirectory(customWorkflows, { recursive: true });
+
+      const customLayer = RuntimeLayer.layerProjectService.pipe(
+        Layer.provideMerge(ProjectEnrichmentService.layer),
+        Layer.provideMerge(WorkspacePaths.layer),
+        Layer.provideMerge(layerMetadata),
+        Layer.provideMerge(SqlitePersistence.layerMemory),
+        Layer.provideMerge(ServerSettings.layerTest()),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), customBaseDir)),
+        Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        Layer.provideMerge(layerEnrichmentCompletions),
+        Layer.provideMerge(NodeServices.layer),
+      );
+
+      yield* Effect.gen(function* () {
+        const service = yield* ProjectService.ProjectService;
+        const forbiddenTracked = [home, exodusDir, t3Dir, customBaseDir, customWorkflows];
+
+        // 1. create with forbidden trackedFolders must be rejected.
+        for (const [idx, folder] of forbiddenTracked.entries()) {
+          const err = yield* service
+            .create({
+              commandId: CommandId.make(`cg12:create-tracked:${idx}`),
+              projectId: ProjectId.make(`cg12:proj-tracked:${idx}`),
+              title: "Tracked Forbidden",
+              workspaceRoot: mainApp,
+              trackedFolders: [{ path: folder, name: "bad" }],
+            })
+            .pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
+          assert.instanceOf(err, ProjectService.ProjectInvalidError);
+        }
+
+        // 2. create with a legitimate subproject under ~ in trackedFolders succeeds.
+        const projectId = ProjectId.make("cg12:proj-tracked-ok");
+        const created = yield* service
+          .create({
+            commandId: CommandId.make("cg12:create-tracked:ok"),
+            projectId,
+            title: "Main App",
+            workspaceRoot: mainApp,
+            trackedFolders: [{ path: subLib, name: "sub-lib" }],
+          })
+          .pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+        assert.isTrue(created.trackedFolders?.some((f) => f.path === subLib) ?? false);
+
+        // 3. update with forbidden trackFolders or trackedFolders must be rejected.
+        for (const [idx, folder] of forbiddenTracked.entries()) {
+          const errTrack = yield* service
+            .update({
+              commandId: CommandId.make(`cg12:update-track:${idx}`),
+              projectId,
+              trackFolders: [{ path: folder, name: "bad" }],
+            })
+            .pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
+          assert.instanceOf(errTrack, ProjectService.ProjectInvalidError);
+
+          const errReplace = yield* service
+            .update({
+              commandId: CommandId.make(`cg12:update-tracked:${idx}`),
+              projectId,
+              trackedFolders: [{ path: folder, name: "bad" }],
+            })
+            .pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
+          assert.instanceOf(errReplace, ProjectService.ProjectInvalidError);
+        }
+      }).pipe(Effect.provide(customLayer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
