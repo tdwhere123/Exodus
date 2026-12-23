@@ -33,8 +33,8 @@ export interface T3State {
   ) => Promise<string>;
   /**
    * Starts a thread in a project and plays one replayed turn per message before returning.
-   * `model` is a dev replay recording: showcase, todo-list, approval, question, multi-turn,
-   * command-output.
+   * `model` is a Pi RPC replay recording: showcase, todo-list, approval, question, multi-turn,
+   * command-output (prefixed with `replay/` automatically when no provider prefix is given).
    */
   readonly thread: (input: {
     readonly project: string;
@@ -194,7 +194,9 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
     const turn = (args: ReadonlyArray<string>) =>
       cli(["thread", ...args, "--wait", "--json"], [0, 2]);
     const [first = "Start", ...rest] = input.messages;
-    const replay = ["--provider", "devReplay", "--model", input.model ?? "multi-turn"];
+    const rawModel = input.model ?? "multi-turn";
+    const replayModel = rawModel.includes("/") ? rawModel : `replay/${rawModel}`;
+    const replay = ["--provider", "pi", "--model", replayModel];
     const started = yield* turn(["start", input.project, first, "--title", input.title, ...replay]);
     const { threadId } = yield* decodeLaunched(started.stdout);
     for (const message of rest) yield* turn(["send", threadId, message]);
@@ -269,7 +271,7 @@ export const rpcClient = Effect.fn("scenario.rpcClient")(function* (home: string
 });
 
 export const test = base.extend<{ t3: T3 }>({
-  t3: async ({ app, browser }, use) => {
+  t3: async ({ app, browser, screen }, use) => {
     const { state, cleanup } = makeState(T3_HOME);
     await use({
       ...state,
@@ -278,6 +280,26 @@ export const test = base.extend<{ t3: T3 }>({
         // The pairing page signs in and then leaves itself. Going anywhere before it has done
         // so cancels the sign-in, and the next page is the pairing page again.
         await expect(browser).not.toHaveURL(/\/pair(?:[?#]|$)/, { timeout: 60_000 });
+        // A fresh Exodus home requires creating an initial Bot before entering the workspace.
+        const onboarding = screen.getByRole("heading", "Connect a model");
+        const needsOnboarding = await onboarding
+          .waitFor({ timeout: 8_000 })
+          .then(() => true)
+          .catch(() => false);
+        if (needsOnboarding) {
+          await screen.getByRole("button", "Continue").tap();
+          await screen.getByRole("textbox", "Name").fill("Scenario");
+          await screen.getByRole("button", "Create Bot").tap();
+          await expect(screen.getByRole("heading", "Create your first Bot")).toBeHidden({
+            timeout: 30_000,
+          });
+        }
+        // Wait for the WebSocket domain projection to finish hydrating before tests interact,
+        // preventing sends from racing the initial subscription handshake.
+        await browser
+          .locator('[data-testid="exodus-debug-bar"]')
+          .getByText("ready")
+          .waitFor({ timeout: 15_000 });
         if (typeof target !== "string") {
           const environment = await runPromise(environmentId(app.baseUrl ?? ""));
           await app.open(`/${environment}/${target.threadId}`);

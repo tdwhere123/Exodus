@@ -96,10 +96,8 @@ sessions that hold `device` get a short block from
 [`orchestrationInstructions.ts`](../../packages/providers/core/src/server/sessions/orchestrationInstructions.ts)
 through their adapter's instruction channel. It points simulator and emulator UI
 work on local and SSH hosts at the tools; `simctl`, `adb` and ssh stay
-available for what the tools do not cover. Pi and Muse do not send it yet.
-Claude's native subagents never see the session's system prompt, so a
-`SubagentStart` hook passes them the block, where the runtime runs hooks and the
-subagent's context is not isolated.
+available for what the tools do not cover. Pi (the sole built-in runtime) does
+not send this instruction block yet.
 
 ## The viewer decodes both vendored protocols
 

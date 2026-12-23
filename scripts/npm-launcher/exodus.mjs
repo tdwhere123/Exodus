@@ -17,12 +17,65 @@ const SUPPORTED = ["darwin-arm64", "linux-arm64", "linux-x64", "win32-arm64", "w
 // Well inside launchd's 20 s ExitTimeOut, which SIGKILLs only the launcher and orphans the runtime.
 const TERMINATE_GRACE_MS = 5_000;
 
+const PROTECTED_HOME_NAMES = [".t3", ".pi", ".codex", ".claude"];
+
+function canonicalizePath(target) {
+  const resolved = path.resolve(target);
+  const missing = [];
+  let current = resolved;
+  while (true) {
+    try {
+      const real = fs.realpathSync(current);
+      return missing.length === 0 ? real : path.join(real, ...missing.reverse());
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) return resolved;
+      missing.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+function normalizeForComparison(target) {
+  const resolved = path.resolve(target);
+  return process.platform === "darwin" || process.platform === "win32"
+    ? resolved.toLowerCase()
+    : resolved;
+}
+
+function isSameOrWithin(candidate, root) {
+  const rel = path.relative(normalizeForComparison(root), normalizeForComparison(candidate));
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+function assertSafeExodusHome(home) {
+  const userHome = os.homedir();
+  const candidates = [path.resolve(home), canonicalizePath(home)];
+  for (const name of PROTECTED_HOME_NAMES) {
+    const lexicalRoot = path.join(userHome, name);
+    const roots = [lexicalRoot, canonicalizePath(lexicalRoot)];
+    for (const candidate of candidates) {
+      for (const root of roots) {
+        if (isSameOrWithin(candidate, root)) {
+          throw new Error(
+            `Refusing to use protected EXODUS_HOME directory: ${home} (protected: ${PROTECTED_HOME_NAMES.map((n) => `~/${n}`).join(", ")}).`,
+          );
+        }
+      }
+    }
+  }
+}
+
 function exodusHome() {
   const raw = (process.env.EXODUS_HOME || "").trim();
-  if (raw === "") return path.join(os.homedir(), ".exodus-release");
-  if (raw === "~") return os.homedir();
-  if (raw.startsWith("~/") || raw.startsWith("~\\")) return path.join(os.homedir(), raw.slice(2));
-  return path.resolve(raw);
+  let home;
+  if (raw === "") home = path.join(os.homedir(), ".exodus-release");
+  else if (raw === "~") home = os.homedir();
+  else if (raw.startsWith("~/") || raw.startsWith("~\\"))
+    home = path.join(os.homedir(), raw.slice(2));
+  else home = path.resolve(raw);
+  assertSafeExodusHome(home);
+  return home;
 }
 
 const isTransient = (status) => status === 408 || status === 429 || status >= 500;

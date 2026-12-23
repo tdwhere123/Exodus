@@ -2,8 +2,8 @@
 
 A scenario is an [e2e](https://e2e.com/docs) test that shows one behavior in the real app: a real
 server on its own Exodus home, real HTTP and WebSocket, and a real browser on the web client or a
-pooled iPhone simulator running the mobile app. The
-dev replay agent stands in for the model, so a run is free and repeatable. Use one as the proof
+pooled iPhone simulator running the mobile app. The real pinned `pi` driver backed by a local OpenAI-compatible replay server (`scripts/scenarios/pi-replay-server.ts`) stands in for a paid model, so a run is free and repeatable without reviving the retired ACP `devReplay`
+driver. Use one as the proof
 for a bug fix: it fails on the base commit and passes on the fix.
 
 Scenarios live in [`scripts/scenarios`](../../scripts/scenarios) as `*.e2e.ts`. e2e is the
@@ -26,7 +26,7 @@ test(
     await screen.getByRole("combobox", "Projects").tap();
     await screen.getByRole("option", "Add project").tap();
     await screen.getByText("Git URL").tap();
-    await screen.getByRole("combobox").fill("https://github.com/pingdotgg/t3code.git");
+    await screen.getByRole("combobox").fill("https://github.com/tdwhere123/Exodus.git");
     const submit = screen.getByRole("button", "Continue (Enter)");
     await expect(submit).toBeEnabled();
 
@@ -50,9 +50,9 @@ adds one fixture for what e2e cannot know about Exodus:
 State is created through the server's own CLI and HTTP API, so it is real events and works on a
 base commit whose database schema differs. Projects go through the API (`/api/projects/mutate`),
 since each CLI call starts a process that takes about 0.7 s; a base older than that endpoint
-cannot run a scenario. New threads default to the replay agent's `showcase` recording: type a
-message and send it. To play something else, add a recording to the
-[replay agent](development.md#replay-provider).
+cannot run a scenario. New threads default to the local replay server's `replay/showcase` recording: type a
+message and send it. To play something else, add a recording to
+`scripts/scenarios/pi-replay-server.ts` (see [development.md](development.md#replay-provider)).
 
 Write one test per file: a proof runs the file and needs exactly one test in it.
 
@@ -214,6 +214,6 @@ result as a pull request comment.
 ## What a scenario cannot cover
 
 - Desktop shell behavior (menus, windows, IPC), and Android.
-- Provider-specific behavior. The replay agent speaks generic ACP.
+- Live model-provider behavior. The local replay server (`scripts/scenarios/pi-replay-server.ts`) serves deterministic OpenAI-compatible SSE streams to the real pinned Pi runtime.
 - State no command can create, such as a run stopped by a usage limit.
 - Timing. Replay streaming is simulated, so a scenario cannot show a performance regression.

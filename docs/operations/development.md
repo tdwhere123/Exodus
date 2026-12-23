@@ -21,7 +21,7 @@ On Windows, clone with Git's long-path support enabled. The bundled reference re
 under `.repos/` can otherwise make checkout fail with `Filename too long`:
 
 ```powershell
-git clone -c core.longpaths=true https://github.com/pingdotgg/t3code.git
+git clone -c core.longpaths=true https://github.com/tdwhere123/Exodus.git
 ```
 
 This saves the setting in the new clone before checkout, without changing your global Git settings.
@@ -38,29 +38,13 @@ a new browser.
 
 Prefer a container? See [Dev container](../internals/devcontainer.md) for VS Code and Codespaces setup.
 
-## Forge mirror (optional)
-
-GitHub is the source of truth. [source.tanstack.com/@pingdotgg/t3code](https://source.tanstack.com/@pingdotgg/t3code)
-is a two-way synced mirror built for many agents working at once. You never need it to contribute.
-
-```sh
-git remote set-url origin https://source.tanstack.com/@pingdotgg/t3code.git
-git remote add github https://github.com/pingdotgg/t3code.git
-src auth login --web && src auth setup-git
-```
-
-With `origin` on the mirror, use `src` (it takes `gh`'s commands and flags) and its `source` agent
-skill for PRs, issues, reviews, and CI, and leave GitHub's API alone. Pull requests into `main`
-merge on GitHub, so GitHub's required checks and reviews still apply. Numbers can differ between
-the two forges; in text that reaches GitHub, use the GitHub number.
-
 ## Choosing a dev process
 
 Use `vp run dev` for server and web, or `vp run dev:desktop` for the Electron client.
 `dev:server` and `dev:web` start those processes separately.
 See the [mobile README](../../apps/mobile/README.md) for native builds and Metro.
 
-Flags go directly after the task name, for example `vp run dev --home-dir /tmp/t3code-dev`.
+Flags go directly after the task name without `--`, for example `vp run dev --home-dir /tmp/exodus-dev`. Do not write `vp run dev -- --home-dir ...`: the extra `--` forwards flags past `dev-runner` to Vite and causes `dev-runner` to fall back to the default home directory.
 Add `--browser` to open a browser automatically.
 
 To stop a worktree's dev stack when its thread settles, import the **Dev** action from
@@ -70,26 +54,23 @@ Running `vp run dev` through an agent's own shell tool does not attach it to thi
 
 ### State and ports
 
-Linked worktrees default to their own `.t3/userdata`, even when `EXODUS_HOME` is set.
+Linked worktrees default to their own `.exodus/userdata`, even when `EXODUS_HOME` is set.
 Any other checkout, including the main checkout and every plain `git clone`, uses
-`EXODUS_HOME` when it is set and otherwise `~/.t3/dev`, with default ports. Checkouts on
-`~/.t3/dev` share one database, settings, and secrets, and only one of their servers can run
-at a time. An explicit `--home-dir` wins in both cases. It and `EXODUS_HOME` store state in
-`<home>/userdata`.
-A home of `~/.t3`, from either source, still selects `~/.t3/dev`, because `~/.t3/userdata` is
-the live install.
-The first start in a worktree seeds its empty database from a read-only copy of
-`~/.t3/userdata/statev2.sqlite` if the source is at most 500 MiB. Larger sources warn
-and dev starts with an empty database. `--no-seed` or `EXODUS_DEV_SEED=0` skips seeding.
-Seeding targets only a worktree's own `.t3`, so a plain clone or a `--home-dir` outside the
-worktree starts empty. To give a clone its own seeded state, run
-`vp run migrate-dev-db --base-dir <clone>/.t3` and then `vp run dev --home-dir <clone>/.t3`.
-To copy a larger source, run `vp run migrate-dev-db` with dev stopped. It may use
-substantial disk space before pruning.
+`EXODUS_HOME` when it is set and otherwise `~/.exodus-release/dev`, with default ports
+(web `6877`, server `14877`). Checkouts on `~/.exodus-release/dev` share one database,
+settings, and secrets, and only one of their servers can run at a time. An explicit `--home-dir`
+wins in both cases. It and `EXODUS_HOME` store state in `<home>/userdata`.
+
+Exodus never reads, writes, or auto-seeds from live T3/agent directories (`~/.t3`, `~/.pi`,
+`~/.codex`, `~/.claude`). A fresh dev home starts empty. To copy a pruned snapshot from an
+existing Exodus database, run `vp run migrate-dev-db --base-dir <clone>/.exodus` with dev
+stopped and then `vp run dev --home-dir <clone>/.exodus`.
+
 The first start in any checkout also builds the native resource monitor with Cargo when
 `native/resource-monitor/target` has no binary. Without Rust, dev starts with a warning
 and no process telemetry; install Rust and run `vp run build:resource-monitor`.
-Never run a development server against the live `~/.t3/userdata`.
+Never run a development server against live `~/.exodus-release/userdata` or protected directories
+(`~/.t3`, `~/.pi`, `~/.codex`, `~/.claude`).
 See [verification and isolation rules](../../AGENTS.md#verification-isolation-and-delivery) for copying a consistent database snapshot.
 
 Read ports from the `[dev-runner]` output. Worktrees derive stable preferences from their paths,
@@ -98,21 +79,18 @@ different preference when needed.
 
 ### Replay provider
 
-`vp run dev` registers `Replay (dev)`, a local ACP agent at
-[dev-replay-agent.ts](../../apps/server/scripts/dev-replay-agent.ts). It plays recorded
-ACP transcripts with simulated streaming, so the real adapter, orchestration, and UI run
-without a paid model. Each scenario is a model, and each prompt plays the next recorded turn.
-Bundled servers, including desktop dev, skip it because they have no agent script.
-Dev servers add it back on start, so turn it off in Settings instead of removing it.
-To add a scenario, point a `SCENARIOS` entry at a generic ACP replay fixture
-(`registry_transcript.ndjson`) or a file in [dev-replay](../../apps/server/scripts/dev-replay).
-The agent replays session updates, permission requests, and questions. It drops session setup
-and vendor frames, so Grok and fx recordings lose their vendor-only behavior.
+The legacy ACP `Replay (dev)` (`devReplay`) driver is retired and is not registered by
+`vp run dev`. Pi is the sole built-in provider runtime.
+
+For zero-cost automated end-to-end testing, the scenario harness
+(`scripts/scenarios/start-app.ts`) configures the real `pi` driver to launch a local Pi RPC
+replay CLI (`scripts/scenarios/pi-replay-server.ts`). See [scenarios.md](./scenarios.md) for
+available replay models and how to run scenarios.
 
 ### Profiling dev startup
 
 Run `vp run profile:startup` to capture the first 20 seconds of inherited Node processes under
-`.t3/startup-profiles/<timestamp>`. Workers that execute the preload get separate profiles.
+`.exodus/startup-profiles/<timestamp>`. Workers that execute the preload get separate profiles.
 It starts the normal dev runner and accepts its flags.
 Stop it with Ctrl+C after the capture. Set `EXODUS_STARTUP_PROFILE_DIR` to choose another output
 directory. Profiling adds overhead, so compare readiness with an ordinary `vp run dev` run.
@@ -123,7 +101,7 @@ synchronous subprocess calls, and startup measures. Per-file records include imp
 source loading, preparation, recursive dependency linking, and top-level evaluation. Preparation
 uses synchronous loader boundaries; linking includes dependencies, and CommonJS evaluation can
 include nested `require` calls. Some ESM/CommonJS interop reports a combined stage. `.process.json` records the process, Node version, and capture window.
-The server's nested Effect and SQL spans remain in `.t3/userdata/logs/server.trace.ndjson`.
+The server's nested Effect and SQL spans remain in `.exodus/userdata/logs/server.trace.ndjson`.
 
 The preload temporarily adds module-body timing markers and uses one automatic debugger pause
 to instrument the live Node loader. The launcher adds `--no-node-snapshot` to inherited
