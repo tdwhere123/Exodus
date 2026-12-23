@@ -458,7 +458,9 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
       : fs.remove(desktopStopDirectory!, { recursive: true, force: true }).pipe(Effect.ignore);
 
   const args = [...(built ? BUILT_DEV_ARGS : MODE_ARGS[input.mode]), ...input.runArgs];
-  const spawnCommand = yield* resolveSpawnCommand("vp", args, { env });
+  const spawnCommand = yield* resolveSpawnCommand("vp", args, { env }).pipe(
+    Effect.onError(() => removeDesktopStopFile),
+  );
   const processContext = {
     mode: input.mode,
     executable: "vp" as const,
@@ -487,6 +489,8 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
           cause,
         }),
     ),
+    // The wait below owns the normal cleanup. If vp never starts, that wait is never reached.
+    Effect.onError(() => removeDesktopStopFile),
   );
 
   const memoryLimitBytes =

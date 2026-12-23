@@ -1106,6 +1106,42 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         });
       });
 
+      it.effect("removes the stop directory when vp fails to spawn", () => {
+        const cause = PlatformError.systemError({
+          _tag: "NotFound",
+          module: "ChildProcess",
+          method: "spawn",
+          description: "vp was not found",
+        });
+        let stopFile: string | undefined;
+        const spawnerLayer = Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make((command) => {
+            const spawned = command as unknown as {
+              readonly options?: { readonly env?: Record<string, string> };
+            };
+            if ((command as unknown as { readonly command: string }).command !== "vp") {
+              return Effect.succeed(mockProcess(0));
+            }
+            stopFile = spawned.options?.env?.EXODUS_DEV_DESKTOP_STOP_FILE ?? stopFile;
+            return Effect.fail(cause);
+          }),
+        );
+        return Effect.gen(function* () {
+          const error = yield* runDevRunnerWithInput(desktopInput).pipe(
+            Effect.provide(Layer.mergeAll(emptyConfigLayer, netServiceLayer, spawnerLayer)),
+            Effect.provideService(HostProcess.Platform, "linux"),
+            Effect.flip,
+          );
+          assert.equal(error._tag, "DevRunnerProcessError");
+          assert.isString(stopFile, "dev-runner did not hand out a desktop stop file");
+          assert.isFalse(
+            NodeFS.existsSync(NodePath.dirname(stopFile!)),
+            "stop directory was left behind after vp failed to spawn",
+          );
+        });
+      });
+
       it.effect("does not hand out a stop file outside desktop mode", () => {
         const envs: Array<string | undefined> = [];
         const spawnerLayer = Layer.succeed(

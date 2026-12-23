@@ -344,11 +344,10 @@ async function stopDevSession() {
   }
 
   // dev-runner normally kills this process while tearing the session down.
+  // Keep this timer referenced: the watchers are already closed, so an unref'd timer would let
+  // Node exit at once and skip the fallback that ends the process group.
   await new Promise((resolve) => {
-    setTimeout(
-      resolve,
-      requestedCleanStop ? devSessionStopGracePeriodMs : childTreeGracePeriodMs,
-    ).unref();
+    setTimeout(resolve, requestedCleanStop ? devSessionStopGracePeriodMs : childTreeGracePeriodMs);
   });
 
   if (requestedCleanStop || hostPlatform !== "win32") {
