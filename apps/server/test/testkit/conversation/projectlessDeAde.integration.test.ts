@@ -504,11 +504,12 @@ describe("projectless Main de-ADE runtime behavior", () => {
           const scratchRoot = ManagedProjectFolders.scratchFolderRoot(config.baseDir, path);
           yield* fs.makeDirectory(scratchRoot, { recursive: true });
           const scratchProjectId = ProjectId.make("project:managed-scratch-main");
-          yield* projects.create({
+          yield* projects.bootstrap({
             commandId: CommandId.make("create-managed-scratch"),
             projectId: scratchProjectId,
             workspaceRoot: scratchRoot,
             title: "Scratch",
+            allowManagedScratchRoot: true,
           });
 
           yield* seedMainBot();
