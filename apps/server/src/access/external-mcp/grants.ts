@@ -19,7 +19,9 @@ const workerGrants = (sql: Sql, runId: RunId) => sql`
   JOIN exodus_work_attempts attempt ON attempt.execution_snapshot_id=frozen.snapshot_id
     AND attempt.binding_id=frozen.binding_id AND attempt.terminal_outcome IS NULL
   JOIN exodus_work_items work ON work.current_attempt_id=attempt.attempt_id
-    AND work.responsible_bot_id=g.bot_id AND work.status IN ('open','running')
+    AND work.responsible_bot_id=g.bot_id
+    AND (work.status IN ('open','running')
+      OR (work.status='waiting' AND (work.waiting_reason IS NULL OR work.waiting_reason NOT IN ('failed','unknown_outcome'))))
     AND ((work.origin_initiator_kind='bot' AND work.origin_initiator_bot_id=g.bot_id AND g.delegated_workers=1
       AND EXISTS (
         SELECT 1 FROM exodus_execution_bindings parent
