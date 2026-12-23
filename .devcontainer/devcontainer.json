@@ -1,8 +1,8 @@
-// Dev container for T3 Code. Mirrors CI (ubuntu-24.04, Node 26, Rust stable)
+// Dev container for Exodus. Mirrors CI (ubuntu-24.04, Node 26, Rust stable)
 // and the canonical setup in docs/operations/development.md: global `vp`, `vp i`.
 // Contributor doc: docs/internals/devcontainer.md
 {
-  "name": "T3 Code",
+  "name": "Exodus",
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
   "features": {
     // nodeGypDependencies (default true) brings python3/make/g++, which Linux
@@ -39,14 +39,14 @@
   ],
   "onCreateCommand": "bash .devcontainer/on-create.sh",
   "updateContentCommand": "bash .devcontainer/update-content.sh",
-  "forwardPorts": [5733, 13773],
+  "forwardPorts": [6877, 14877],
   "portsAttributes": {
-    "5733": {
-      "label": "t3 web (open via the pairing URL, not the bare origin)",
+    "6877": {
+      "label": "exodus web (open via the pairing URL, not the bare origin)",
       "onAutoForward": "notify"
     },
-    "13773": {
-      "label": "t3 server",
+    "14877": {
+      "label": "exodus server",
       "onAutoForward": "silent"
     }
   },

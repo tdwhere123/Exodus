@@ -164,6 +164,14 @@
       "sourceUrl": "https://github.com/ryanoasis/nerd-fonts"
     },
     {
+      "bundles": ["assets", "desktop", "web"],
+      "license": "MiSans Font License",
+      "name": "MiSans VF",
+      "noticeFile": "apps/web/src/fonts/misans/LICENSE.txt",
+      "sourceUrl": "https://hyperos.mi.com/font/en/",
+      "version": "4.009"
+    },
+    {
       "bundles": ["ios", "mobile"],
       "license": "MIT",
       "name": "GhosttyKit",
@@ -186,7 +194,7 @@
       "generatedNotices": [
         {
           "licenseId": "Apache-2.0",
-          "copyrights": ["Copyright 2009, 2010, 2013 Andr\u00e9 Berg"]
+          "copyrights": ["Copyright 2009, 2010, 2013 André Berg"]
         }
       ]
     },
@@ -700,7 +708,6 @@
         "copyrights": ["Copyright (c) 2025 Dmitriy Kovalenko"]
       }
     },
-
     {
       "license": "MIT",
       "name": "noxcturnal",

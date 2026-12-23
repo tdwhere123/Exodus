@@ -47,7 +47,7 @@ pass that URL (the LAN address with `--lan`) as `--metro`.
 
 ```bash
 EXPO_PUBLIC_EXODUS_RENDER_COUNTER=1 vp run dev:client   # in apps/mobile, then pair the app
-node apps/server/src/bin.ts auth session issue --base-dir <base-dir> --token-only
+node apps/server/src/composition/startup/bin.ts auth session issue --base-dir <base-dir> --token-only
 node apps/mobile/scripts/measure-renders.mts --server <server-origin> --token <token> \
   --metro http://<metro-lan-host>:8081 --project-root <scratch-dir>
 ```

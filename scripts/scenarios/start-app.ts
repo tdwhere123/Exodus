@@ -17,23 +17,20 @@ import * as Stream from "effect/Stream";
 import { Argument, Command } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { startScenarioReplayServer } from "./pi-replay-server.ts";
 import { resolveCheckoutScript, ScenarioError } from "./shell.ts";
 
 // The dev runner's web port is 6877 plus an offset. Mirror of BASE_WEB_PORT in dev-runner.ts.
 const BASE_WEB_PORT = 6877;
-// The replay agent `vp run dev` registers: free, recorded turns through the real adapter.
-const REPLAY = { instanceId: "devReplay", model: "showcase" };
-// Generated text (titles) cannot go to the replay agent: the server swaps an ACP agent for the
-// first enabled real provider, else its default, Codex. So every provider it could fall back to
-// is off and Codex is a command that only fails: no run reaches a paid model.
-// Mirror of TEXT_GENERATION_FALLBACK_DRIVERS in shared/serverSettings.
-const REAL_PROVIDERS = [
+// Scenarios run through the real PiDriver pointed at the local Pi RPC replay CLI:
+// free, deterministic turns without reviving the retired ACP devReplay driver.
+const REPLAY = { instanceId: "pi", model: "replay/showcase" };
+const DISABLED_PROVIDERS = [
   "codex",
   "claudeAgent",
   "cursor",
   "grok",
   "muse",
-  "pi",
   "opencode",
   "antigravity",
 ];
@@ -50,7 +47,10 @@ export const SCENARIO_MACHINE_ENV = {
 
 const encodeSettings = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
-export const prepareHome = Effect.fn("startApp.prepareHome")(function* (home: string) {
+export const prepareHome = Effect.fn("startApp.prepareHome")(function* (
+  home: string,
+  replayBaseUrl = "http://127.0.0.1:1/v1",
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   yield* fs.remove(home, { recursive: true, force: true });
@@ -66,20 +66,54 @@ export const prepareHome = Effect.fn("startApp.prepareHome")(function* (home: st
   const noModel = path.join(home, "bin/no-model");
   yield* fs.writeFileString(noModel, "#!/bin/sh\necho 'scenarios run no model' >&2\nexit 1\n");
   yield* fs.chmod(noModel, 0o755);
+  const piAgentDir = path.join(home, "pi/agent");
+  yield* fs.makeDirectory(piAgentDir, { recursive: true });
+  yield* fs.writeFileString(
+    path.join(piAgentDir, "models.json"),
+    yield* encodeSettings({
+      providers: {
+        replay: {
+          baseUrl: replayBaseUrl,
+          apiKey: "scenario-replay-only",
+          api: "openai-completions",
+          models: [
+            { id: "showcase", name: "Showcase (replay)", contextWindow: 65_536 },
+            { id: "multi-turn", name: "Multi-turn (replay)", contextWindow: 65_536 },
+            { id: "approval", name: "Approval (replay)", contextWindow: 65_536 },
+            { id: "question", name: "Question (replay)", contextWindow: 65_536 },
+            { id: "todo-list", name: "Todo list (replay)", contextWindow: 65_536 },
+            { id: "command-output", name: "Command output (replay)", contextWindow: 65_536 },
+          ],
+        },
+      },
+    }),
+  );
+  yield* fs.writeFileString(
+    path.join(piAgentDir, "auth.json"),
+    yield* encodeSettings({
+      replay: { type: "api_key", key: "scenario-replay-only" },
+    }),
+  );
   yield* fs.writeFileString(
     path.join(home, "userdata/settings.json"),
     yield* encodeSettings({
       defaultModelSelection: REPLAY,
-      providerInstances: Object.fromEntries(
-        REAL_PROVIDERS.map((driver) => [
-          driver,
-          {
+      providerInstances: {
+        ...Object.fromEntries(
+          DISABLED_PROVIDERS.map((driver) => [
             driver,
-            enabled: false,
-            ...(driver === "codex" ? { config: { binaryPath: noModel } } : {}),
-          },
-        ]),
-      ),
+            {
+              driver,
+              enabled: false,
+              ...(driver === "codex" ? { config: { binaryPath: noModel } } : {}),
+            },
+          ]),
+        ),
+        pi: {
+          driver: "pi",
+          enabled: true,
+        },
+      },
     }),
   );
 });
@@ -125,7 +159,11 @@ const startApp = Effect.fn("startApp")(function* (input: {
   const node = yield* HostProcess.ExecutablePath;
   const checkout = yield* HostProcess.WorkingDirectory;
   const hostEnvironment = yield* HostProcess.Environment;
-  yield* prepareHome(input.home);
+  const replayServer = yield* Effect.acquireRelease(
+    Effect.promise(() => startScenarioReplayServer()),
+    (server) => Effect.promise(() => server.close()),
+  );
+  yield* prepareHome(input.home, replayServer.baseUrl);
   const env = {
     ...hostEnvironment,
     PATH: `${path.join(input.home, "bin")}:${hostEnvironment.PATH ?? ""}`,

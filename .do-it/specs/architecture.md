@@ -34,7 +34,7 @@ Layer 3 · 自研 Agent Runtime Protocol（极窄运行时协议层，目标 ~35
   ├── 标准归一化事件：AgentRuntimeEvent（~9 种事件，零旧编排 V2 概念）
   └── 宿主反腐口：RuntimeHostPorts（ExecutionPermitPort · ResourceTrackerPort · ModelAuthPort · McpEndpointPort）
         ▲  实现（隔离进程 + OS/ESM 安全护栏）
-Layer 2 · Runtime Drivers（当前唯一启用 Pi 1.9.0 Driver；未来 DSH / 其他 Runtime 仅实现此层）
+Layer 2 · Runtime Drivers（当前唯一启用 Pi 1.11.0 Driver；未来 DSH / 其他 Runtime 仅实现此层）
   └── PiDriver：薄 RPC 会话 + 复用 Pi 原生 JSONL 树/压缩/工具循环/多模型目录/认证 + 子进程安全/MCP 预加载扩展
         │
         v
@@ -203,10 +203,10 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 - 物理资源投影暴露 `operationId`、阶段、等待原因、请求/可用/已预约字节、队列位置、epoch/revision、实证控制级别与受权执行引用。跨段 Main 每行保留 `conversationId / bindingId / threadId / runId / messageId`。
 - `EventSink` 共享扇出保持 `PubSub.unbounded`，`publishAll` 与 SQLite 提交路径不得因慢消费者阻塞，也不得把事务内原子写入拆成提交后异步监听。每条订阅的 live 尾有界（`LIVE_STREAM_MAX_ITEMS` / 序列化字节上限）。RPC `stream({ bounded: true })`（`streamStoredEventsFrom` 默认，含 WS `threadStreams`）溢出时失败，由客户端按最后序号重连；内部 `stream` / `streamDomainEvents` / reactions 与 `ProviderContinuationService` 的 `run.updated` 监视（`bounded: false`）溢出后按已投递持久序号分页追平并无缝接上 live 尾，禁止静默丢事件、乱序或对已投递序号重复投递。退订必须释放该订阅的 PubSub 与 buffer。
 
-## 7. 自研 Agent Runtime Protocol 与 Pi 1.9.0 Driver
+## 7. 自研 Agent Runtime Protocol 与 Pi 1.11.0 Driver
 
 - **职责清晰切分（不重复造 Pi，也不保留 T3 编排双轨）**：
-  - **由 Pi 1.9.0（`@earendil-works/pi-coding-agent`）原生承担**：JSONL 会话树与分支/分叉/回溯（`SessionManager`）、自动与手动压缩（`AgentSession.compact`）、内置编码工具循环与 `tool_call`/`tool_result` 钩子、原生 MCP 客户端（`registerMcpServer`）、`prompt`/`steer`/`followUp`/`abort`/`autoRetry`、多 LLM 供应商模型目录与认证（`ModelRuntime`/`ModelRegistry`/`AuthStorage`）、Agent Skills 加载与原始用量统计（合成报错/中止零填充由 Exodus 强制映射为 `unknown`）。
+  - **由 Pi 1.11.0（`@earendil-works/pi-coding-agent`）原生承担**：JSONL 会话树与分支/分叉/回溯（`SessionManager`）、自动与手动压缩（`AgentSession.compact`）、内置编码工具循环与 `tool_call`/`tool_result` 钩子、原生 MCP 客户端（`registerMcpServer`）、`prompt`/`steer`/`followUp`/`abort`/`autoRetry`、多 LLM 供应商模型目录与认证（`ModelRuntime`/`ModelRegistry`/`AuthStorage`）、Agent Skills 加载与原始用量统计（合成报错/中止零填充由 Exodus 强制映射为 `unknown`）。
   - **由 Exodus 核心牢牢拥有**：Bot 身份与人格、Main/Room/Fork/Worker 领域真相、SQLite + `EffectOutbox` 事务回执与恢复、项目/主机/来源三权分立授权、冻结工具上限、发送屏障与执行许可、受管子进程资源归属、审批/提问屏障、真实成本归因与 Alaya `SourceRef`。
   - **由自研极窄 `AgentRuntimeProtocol`（~350–450 行）承接**：替代紧耦合 `OrchestrationV2*` 的 853 行 `ProviderAdapterV2`、8.1k `providers/core` 与 5.5k `execution/provider`：
     - **10 项会话/执行原语**：`openSession`、`startTurn`、`steer`、`abort`、`respondToInteraction`、`compact`、`forkSession`、`readTranscript`、`setModel`/`observeAdoption`、`listCatalog`/`auth`/`completeText`；
@@ -280,7 +280,7 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 
 ## 13. 本机隔离、一致备份恢复与多平台发行
 
-- 独立数据目录（`~/.exodus` / worktree `.exodus`）、独立端口、Cookie、服务标识、CLI 与锁，绝不读写用户本机正在使用的 `~/.t3`、`~/.pi`、`~/.codex`、`~/.claude` 或 `.env`。
+- 独立数据目录（`~/.exodus-release` / worktree `.exodus`）、独立端口、Cookie、服务标识、CLI 与锁，绝不读写用户本机正在使用的 `~/.t3`、`~/.pi`、`~/.codex`、`~/.claude` 或 `.env`。
 - 彻底移除上游云端遥测（PostHog）、官方反馈上报、企业 MDM 策略、上游营销站以及桌面端内嵌的死 T3 Cloud / Clerk / `cloudflared` 中继具体实现；清理发行产物、CLI/SEA、sidecar 与 SSH 引导中剩余旧品牌命名；保留本地配对、`PeerLinks` / SSH / Tailscale 跨机协议以及极窄 `RelayTransportPort` 细腰接口与 `apps/mobile` 12 项原生技术底座，供后续 **Connect + Mobile** 独立专项干净接入（桌面端不再为待重写的旧 Mobile 维护 `legacy-ade` 运行时或旧 `execution/engine` 双轨）。
 - **一致性备份与跨机恢复（D36）**：使用 SQLite `VACUUM INTO` / Online Backup 导出一致库快照，连同 `persona/`、`attachments/`、`avatars/`、`workflows/`、配置文件与服务端持久化 Space 布局、可选 Pi 会话打包并附 `manifest.json`（含迁移头与 SHA-256 清单）；敏感凭据（`secrets/*.bin`、`pi/agent/auth.json`）默认排除，仅用户显式勾选并设口令加密（Argon2id/scrypt + AES-256-GCM）时纳入，绝不导出机器绑定 OS keyring 原文；恢复前强制校验完整度与版本兼容，预留回滚快照，支持跨机项目路径重映射。
 - **多平台桌面发行**：通过标准 GitHub-hosted CI 矩阵构建 Linux（AppImage/deb）、macOS（dmg/zip）与 Windows（nsis + 嵌入式 Linux CLI/WSL runtime）及跨平台 `resource-monitor`；正式发布指向 `tdwhere123/Exodus` 镜像并支持可切换 `electron-updater`（开发模式默认关闭）；未在目标硬件/签名环境实测的项诚实标注 `NOT_VERIFIED`。
