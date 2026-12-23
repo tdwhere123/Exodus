@@ -1,0 +1,349 @@
+import { msg } from "gt-react";
+
+import { m } from "../i18n/messages";
+import type { InboxActivityEntry, InboxObservedKind } from "~/domains/work/inbox/inboxTypes";
+import { includesSource, type InboxView } from "~/domains/work/inbox/sources/InboxViews";
+import type { ProviderMarkId } from "~/ui/brand/ProviderMark";
+
+export type MobileTab = "inbox" | "chat" | "bots";
+
+export const MOBILE_INBOX_CATEGORIES: ReadonlyArray<{
+  readonly id: InboxView;
+  readonly label: string;
+}> = [
+  { id: "cards", label: m(msg("卡片")) },
+  { id: "mail", label: m(msg("邮件")) },
+  { id: "project", label: m(msg("项目")) },
+  { id: "feed", label: m(msg("订阅")) },
+  { id: "calendar", label: m(msg("日历")) },
+  { id: "timeline", label: m(msg("时间线")) },
+  { id: "archive", label: m(msg("归档")) },
+];
+
+export type MobileOverlay =
+  | null
+  | "island-expanded"
+  | "model-picker"
+  | "artifact-sheet"
+  | "diff-stage"
+  | "workspace-menu"
+  | "settings-overview"
+  | "settings-monitoring";
+
+export interface MobileNavState {
+  readonly tab: MobileTab;
+  readonly inboxCategory: InboxView;
+  readonly overlay: MobileOverlay;
+  readonly activeBotId: string | null;
+  readonly activeRoomId: string | null;
+  readonly expandedDeckIds: Readonly<Record<string, boolean>>;
+  readonly selectedArtifactIndex: number;
+  readonly composerDraft: string;
+}
+
+export const INITIAL_MOBILE_NAV_STATE: MobileNavState = {
+  tab: "inbox",
+  inboxCategory: "cards",
+  overlay: null,
+  activeBotId: null,
+  activeRoomId: null,
+  expandedDeckIds: {},
+  selectedArtifactIndex: 0,
+  composerDraft: "",
+};
+
+export type MobileNavAction =
+  | { readonly type: "select-tab"; readonly tab: MobileTab }
+  | { readonly type: "select-inbox-category"; readonly category: InboxView }
+  | { readonly type: "step-inbox-category"; readonly delta: -1 | 1 }
+  | { readonly type: "open-overlay"; readonly overlay: Exclude<MobileOverlay, null> }
+  | { readonly type: "close-overlay" }
+  | { readonly type: "open-bot-chat"; readonly botId: string }
+  | { readonly type: "open-room-chat"; readonly roomId: string }
+  | { readonly type: "toggle-deck"; readonly deckId: string }
+  | { readonly type: "select-artifact"; readonly index: number }
+  | { readonly type: "set-composer-draft"; readonly draft: string };
+
+export function getInboxCategoryIndex(category: InboxView): number {
+  const idx = MOBILE_INBOX_CATEGORIES.findIndex((entry) => entry.id === category);
+  return idx >= 0 ? idx : 0;
+}
+
+export function getInboxCategoryLabel(category: InboxView): string {
+  return MOBILE_INBOX_CATEGORIES[getInboxCategoryIndex(category)]?.label ?? "卡片";
+}
+
+export function mobileNavReducer(state: MobileNavState, action: MobileNavAction): MobileNavState {
+  switch (action.type) {
+    case "select-tab":
+      return {
+        ...state,
+        tab: action.tab,
+        overlay: null,
+      };
+    case "select-inbox-category":
+      return {
+        ...state,
+        tab: "inbox",
+        inboxCategory: action.category,
+        overlay: null,
+      };
+    case "step-inbox-category": {
+      const current = getInboxCategoryIndex(state.inboxCategory);
+      const nextIndex = Math.max(
+        0,
+        Math.min(MOBILE_INBOX_CATEGORIES.length - 1, current + action.delta),
+      );
+      const nextCategory = MOBILE_INBOX_CATEGORIES[nextIndex]?.id ?? state.inboxCategory;
+      return {
+        ...state,
+        tab: "inbox",
+        inboxCategory: nextCategory,
+      };
+    }
+    case "open-overlay":
+      return {
+        ...state,
+        overlay: action.overlay,
+      };
+    case "close-overlay":
+      if (state.overlay === "settings-monitoring") {
+        return { ...state, overlay: "settings-overview" };
+      }
+      if (state.overlay === "settings-overview") {
+        return { ...state, overlay: "workspace-menu" };
+      }
+      if (state.overlay === "diff-stage") {
+        return { ...state, tab: "chat", overlay: null };
+      }
+      return { ...state, overlay: null };
+    case "open-bot-chat":
+      return {
+        ...state,
+        tab: "chat",
+        activeBotId: action.botId,
+        activeRoomId: null,
+        overlay: null,
+      };
+    case "open-room-chat":
+      return {
+        ...state,
+        tab: "chat",
+        activeRoomId: action.roomId,
+        overlay: null,
+      };
+    case "toggle-deck": {
+      const nextExpanded = !state.expandedDeckIds[action.deckId];
+      return {
+        ...state,
+        expandedDeckIds: {
+          ...state.expandedDeckIds,
+          [action.deckId]: nextExpanded,
+        },
+      };
+    }
+    case "select-artifact":
+      return {
+        ...state,
+        selectedArtifactIndex: Math.max(0, action.index),
+      };
+    case "set-composer-draft":
+      return {
+        ...state,
+        composerDraft: action.draft,
+      };
+  }
+}
+
+export interface MobileBotSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly avatar: string | null;
+  readonly statusLabel: string;
+  readonly statusTone: "accent" | "muted";
+  readonly summary: string;
+  readonly modelLabel: string;
+  readonly timestampLabel: string;
+  readonly projectName: string | null;
+  readonly pendingCount: number;
+  readonly isRunning: boolean;
+}
+
+export interface MobileRoomSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly memberNames: readonly string[];
+  readonly memberAvatars: ReadonlyArray<{ readonly name: string; readonly avatar: string | null }>;
+  readonly subtitle: string;
+}
+
+export interface MobilePendingCard {
+  readonly id: string;
+  readonly botId: string | null;
+  readonly botName: string;
+  readonly botAvatar: string | null;
+  readonly sourceLabel: string;
+  readonly timestampLabel: string;
+  readonly title: string;
+  readonly body: string;
+  readonly pathSummary: string | null;
+  readonly canApprove: boolean;
+  readonly canDismiss: boolean;
+  readonly primaryActionLabel: string;
+  readonly hasDiff: boolean;
+}
+
+export interface MobileRunningTask {
+  readonly id: string;
+  readonly botId: string | null;
+  readonly botName: string;
+  readonly botAvatar: string | null;
+  readonly statusLabel: string;
+  readonly elapsedLabel: string;
+  readonly title: string;
+}
+
+export interface MobileNotificationDeckItem {
+  readonly id: string;
+  readonly title: string;
+  readonly body: string;
+  readonly time: string;
+}
+
+export interface MobileNotificationDeckGroup {
+  readonly id: string;
+  readonly sourceLabel: string;
+  readonly kind: InboxObservedKind;
+  readonly items: readonly MobileNotificationDeckItem[];
+}
+
+export interface MobileChatTimelineItem {
+  readonly id: string;
+  readonly kind: "assistant" | "user" | "worklog" | "approval";
+  readonly text?: string;
+  readonly workRows?: ReadonlyArray<{
+    readonly id: string;
+    readonly icon: "wrench" | "check" | "clock";
+    readonly label: string;
+  }>;
+  readonly approval?: {
+    readonly id: string;
+    readonly title: string;
+    readonly badge: string;
+    readonly command: string;
+    readonly canApprove: boolean;
+  };
+}
+
+export interface MobileModelOption {
+  readonly id: string;
+  readonly providerId: string;
+  readonly providerMark: ProviderMarkId;
+  readonly name: string;
+  readonly tag: string;
+  readonly description: string;
+  readonly isCurrent: boolean;
+}
+
+export interface MobileArtifactItem {
+  readonly id: string;
+  readonly title: string;
+  readonly heading: string;
+  readonly paragraphs: readonly string[];
+  readonly bullets: readonly string[];
+  readonly isDiffCapable: boolean;
+}
+
+export interface MobileDiffFile {
+  readonly path: string;
+  readonly additions: number;
+  readonly deletions: number;
+  readonly lines: ReadonlyArray<{
+    readonly ln: number;
+    readonly kind: "ctx" | "add" | "del";
+    readonly text: string;
+  }>;
+}
+
+export interface MobileMonitoringSource {
+  readonly id: string;
+  readonly kind: "github" | "mail" | "calendar" | "rss" | "workspace";
+  readonly title: string;
+  readonly subtitle: string;
+  readonly enabled: boolean;
+  readonly version: number | null;
+  readonly scopeLabel?: string;
+}
+
+export interface MobileWorkspaceViewData {
+  readonly workspaceName: string;
+  readonly userDisplayName: string;
+  readonly userInitials: string;
+  readonly hostStatusLabel: string;
+  readonly activeProjectName: string;
+  readonly projectCount: number;
+  readonly appVersion: string;
+  readonly themeLabel: string;
+  readonly defaultModelLabel: string;
+  readonly reasoningEffort: "off" | "low" | "medium" | "high";
+  readonly automationRuleCount: number;
+  readonly activeMonitoringCount: number;
+  readonly bots: readonly MobileBotSummary[];
+  readonly rooms: readonly MobileRoomSummary[];
+  readonly pendingCards: readonly MobilePendingCard[];
+  readonly runningTasks: readonly MobileRunningTask[];
+  readonly activityEntries: readonly InboxActivityEntry[];
+  readonly timelineItems: readonly MobileChatTimelineItem[];
+  readonly models: readonly MobileModelOption[];
+  readonly artifacts: readonly MobileArtifactItem[];
+  readonly diffFiles: readonly MobileDiffFile[];
+  readonly monitoringSources: readonly MobileMonitoringSource[];
+  readonly workspaceWatchers: readonly MobileMonitoringSource[];
+}
+
+export function groupActivityDecks(
+  entries: readonly InboxActivityEntry[],
+  category: InboxView,
+): readonly MobileNotificationDeckGroup[] {
+  const filtered = entries.filter((entry) => {
+    if (category === "cards" || category === "timeline" || category === "archive") return true;
+    const kind = entry.observedSource?.kind ?? "environment";
+    return includesSource(category, kind);
+  });
+
+  const groups = new Map<
+    string,
+    {
+      readonly id: string;
+      readonly sourceLabel: string;
+      readonly kind: InboxObservedKind;
+      readonly items: MobileNotificationDeckItem[];
+    }
+  >();
+
+  for (const entry of filtered) {
+    const kind = entry.observedSource?.kind ?? "environment";
+    const scope = entry.observedSource?.scope ?? entry.sourceLabel;
+    const key = `${kind}:${scope}`;
+    const existing = groups.get(key);
+    const [headline, ...rest] = entry.summary.split("\n");
+    const item: MobileNotificationDeckItem = {
+      id: entry.id,
+      title: headline?.trim() || entry.summary,
+      body: rest.join(" ").trim() || entry.sourceLabel,
+      time: entry.timestampLabel,
+    };
+    if (existing) {
+      existing.items.push(item);
+    } else {
+      groups.set(key, {
+        id: key,
+        sourceLabel: entry.observedSource?.label ?? entry.sourceLabel,
+        kind,
+        items: [item],
+      });
+    }
+  }
+
+  return [...groups.values()];
+}

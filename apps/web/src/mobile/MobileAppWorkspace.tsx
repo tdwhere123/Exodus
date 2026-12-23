@@ -1,0 +1,183 @@
+import { useReducer, type Dispatch } from "react";
+
+import { useTheme } from "~/appearance/useTheme";
+import "./mobileR10.css";
+import {
+  INITIAL_MOBILE_NAV_STATE,
+  mobileNavReducer,
+  type MobileNavAction,
+  type MobileNavState,
+  type MobileWorkspaceViewData,
+} from "./mobileState";
+import { MobileBotsScreen } from "./screens/MobileBotsScreen";
+import { MobileChatScreen } from "./screens/MobileChatScreen";
+import { MobileInboxScreen } from "./screens/MobileInboxScreen";
+import {
+  MobileSettingsMonitoringScreen,
+  MobileSettingsOverviewScreen,
+  MobileWorkspaceMenuScreen,
+} from "./screens/MobileWorkspaceAndSettingsScreens";
+import { useMobileWorkspaceData, type MobileWorkspaceActions } from "./useMobileWorkspaceData";
+
+function MobileWorkspaceShell({
+  nav,
+  dispatch,
+  data,
+  actions,
+  swipePreviewOffset,
+  themeId,
+}: {
+  readonly nav: MobileNavState;
+  readonly dispatch: Dispatch<MobileNavAction>;
+  readonly data: MobileWorkspaceViewData;
+  readonly actions: MobileWorkspaceActions;
+  readonly swipePreviewOffset?: number | undefined;
+  readonly themeId: string;
+}) {
+  const activeBot =
+    (nav.activeBotId ? data.bots.find((b) => b.id === nav.activeBotId) : null) ??
+    data.bots[0] ??
+    null;
+
+  const handleSend = () => {
+    const trimmed = nav.composerDraft.trim();
+    if (!trimmed) return;
+    actions.sendMessage(trimmed);
+    dispatch({ type: "set-composer-draft", draft: "" });
+  };
+
+  return (
+    <div data-mobile-slot="root" data-exodus-shell="" data-exodus-theme={themeId}>
+      {nav.overlay === "workspace-menu" ? (
+        <MobileWorkspaceMenuScreen
+          data={data}
+          onClose={() => dispatch({ type: "close-overlay" })}
+          onSelectTab={(tab) => dispatch({ type: "select-tab", tab })}
+          onSelectInboxCategory={(category) =>
+            dispatch({ type: "select-inbox-category", category })
+          }
+          onOpenOverlay={(overlay) => dispatch({ type: "open-overlay", overlay })}
+        />
+      ) : nav.overlay === "settings-overview" ? (
+        <MobileSettingsOverviewScreen
+          data={data}
+          onBack={() => dispatch({ type: "close-overlay" })}
+          onOpenMonitoring={() =>
+            dispatch({ type: "open-overlay", overlay: "settings-monitoring" })
+          }
+          onCycleTheme={actions.cycleTheme}
+          onOpenModelPicker={() => {
+            dispatch({ type: "select-tab", tab: "chat" });
+            dispatch({ type: "open-overlay", overlay: "model-picker" });
+          }}
+        />
+      ) : nav.overlay === "settings-monitoring" ? (
+        <MobileSettingsMonitoringScreen
+          data={data}
+          onBack={() => dispatch({ type: "close-overlay" })}
+          onToggleSource={actions.toggleMonitoringSource}
+        />
+      ) : nav.tab === "bots" ? (
+        <MobileBotsScreen
+          data={data}
+          activeBot={activeBot}
+          onSelectTab={(tab) => dispatch({ type: "select-tab", tab })}
+          onOpenMenu={() => dispatch({ type: "open-overlay", overlay: "workspace-menu" })}
+          onOpenBotChat={(botId) => dispatch({ type: "open-bot-chat", botId })}
+          onOpenRoomChat={(roomId) => dispatch({ type: "open-room-chat", roomId })}
+        />
+      ) : nav.tab === "chat" ? (
+        <MobileChatScreen
+          data={data}
+          activeBot={activeBot}
+          overlay={nav.overlay}
+          composerDraft={nav.composerDraft}
+          selectedArtifactIndex={nav.selectedArtifactIndex}
+          onSelectTab={(tab) => dispatch({ type: "select-tab", tab })}
+          onOpenOverlay={(overlay) => dispatch({ type: "open-overlay", overlay })}
+          onCloseOverlay={() => dispatch({ type: "close-overlay" })}
+          onSelectBot={(botId) => dispatch({ type: "open-bot-chat", botId })}
+          onSelectArtifact={(index) => dispatch({ type: "select-artifact", index })}
+          onChangeDraft={(draft) => dispatch({ type: "set-composer-draft", draft })}
+          onSendMessage={handleSend}
+          onApproveDecision={actions.approveThreadDecision}
+          onSelectModel={(modelId, providerId) => {
+            actions.selectModel(modelId, providerId);
+            dispatch({ type: "close-overlay" });
+          }}
+          onSelectEffort={actions.selectEffort}
+        />
+      ) : (
+        <MobileInboxScreen
+          data={data}
+          activeBot={activeBot}
+          category={nav.inboxCategory}
+          expandedDeckIds={nav.expandedDeckIds}
+          swipePreviewOffset={swipePreviewOffset}
+          onSelectTab={(tab) => dispatch({ type: "select-tab", tab })}
+          onSelectCategory={(category) => dispatch({ type: "select-inbox-category", category })}
+          onStepCategory={(delta) => dispatch({ type: "step-inbox-category", delta })}
+          onOpenMenu={() => dispatch({ type: "open-overlay", overlay: "workspace-menu" })}
+          onOpenBotChat={(botId) => dispatch({ type: "open-bot-chat", botId })}
+          onOpenDiff={() => {
+            dispatch({ type: "select-tab", tab: "chat" });
+            dispatch({ type: "open-overlay", overlay: "diff-stage" });
+          }}
+          onApprovePending={actions.approvePending}
+          onToggleDeck={(deckId) => dispatch({ type: "toggle-deck", deckId })}
+        />
+      )}
+    </div>
+  );
+}
+
+export interface MobileAppWorkspaceViewProps {
+  readonly data: MobileWorkspaceViewData;
+  readonly actions: MobileWorkspaceActions;
+  readonly initialNavState?: Partial<MobileNavState>;
+  readonly swipePreviewOffset?: number | undefined;
+  readonly themeId?: string;
+}
+
+export function MobileAppWorkspaceView({
+  data,
+  actions,
+  initialNavState,
+  swipePreviewOffset,
+  themeId = "grove",
+}: MobileAppWorkspaceViewProps) {
+  const [nav, dispatch] = useReducer(mobileNavReducer, {
+    ...INITIAL_MOBILE_NAV_STATE,
+    ...initialNavState,
+  });
+
+  return (
+    <MobileWorkspaceShell
+      nav={nav}
+      dispatch={dispatch}
+      data={data}
+      actions={actions}
+      swipePreviewOffset={swipePreviewOffset}
+      themeId={themeId}
+    />
+  );
+}
+
+export function MobileAppWorkspace() {
+  const { theme } = useTheme();
+  const [nav, dispatch] = useReducer(mobileNavReducer, INITIAL_MOBILE_NAV_STATE);
+  const { data, actions } = useMobileWorkspaceData({
+    activeBotId: nav.activeBotId,
+    activeRoomId: nav.activeRoomId,
+  });
+
+  return (
+    <MobileWorkspaceShell
+      nav={nav}
+      dispatch={dispatch}
+      data={data}
+      actions={actions}
+      themeId={theme}
+    />
+  );
+}
