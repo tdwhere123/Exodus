@@ -3,46 +3,34 @@ import {
   parseDocumentPackage,
 } from "@exodus/observation-core/documentPackage";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Semaphore from "effect/Semaphore";
 import { EditorTranslation } from "../../execution/context/editorDisclosure.ts";
 import type { DocumentExecutor } from "../../observation/documentExtensions.ts";
 import { makeDocumentServices, DocumentServiceError } from "./documentServices.ts";
 import { extractDocument } from "./documentProviders/extract.ts";
 import { translateDocument } from "./documentProviders/translate.ts";
+import type { makeSourceExtensions } from "./sourceExtensions.ts";
 
 const unavailable = (cause: unknown) =>
   new DocumentServiceError({ service: "document.translate", reason: "unavailable", cause });
 
+const DEFAULT_TRANSLATION_GLOSSARY = {
+  Hello: "你好",
+  error: "错误",
+  missing: "缺失",
+  invalid: "无效",
+  file: "文件",
+  expected: "预期",
+  value: "值",
+  required: "必填",
+} as const;
+
 export const makeEditorTranslation = Effect.fn("EditorTranslation.open")(function* (
-  host: Parameters<typeof makeDocumentServices>[0],
+  host: Effect.Success<ReturnType<typeof makeSourceExtensions>>,
   executor: DocumentExecutor["Service"],
 ) {
-  const docs = makeDocumentServices(host);
-  const use = yield* Semaphore.make(1);
-  const initialize = yield* Effect.cached(
-    Effect.try({
-      try: () => {
-        docs.install(translateDocument, {
-          glossary: {
-            Hello: "你好",
-            error: "错误",
-            missing: "缺失",
-            invalid: "无效",
-            file: "文件",
-            expected: "预期",
-            value: "值",
-            required: "必填",
-          },
-        });
-        docs.install(extractDocument, { format: "markdown" });
-      },
-      catch: unavailable,
-    }),
-  );
-
-  // Never switch the extraction binding under an in-flight request. Only a
-  // trusted adapter enters Cordis. The package itself stays data in the worker.
+  // Each request builds an isolated scoped document pipeline so concurrent
+  // translations never contend on a shared Cordis binding or drop requests.
+  // Only a trusted adapter enters Cordis; package code stays data in the worker.
   function prepare(json?: string, provider?: string, translateTerms = true) {
     const target = json === undefined ? extractDocument : parseDocumentPackage(json).manifest;
     const upstream = provider ? parseDocumentPackage(provider).manifest : undefined;
@@ -65,51 +53,63 @@ export const makeEditorTranslation = Effect.fn("EditorTranslation.open")(functio
         );
       const call = Effect.gen(function* () {
         yield* authorize();
-        yield* initialize;
+        const requestHost = yield* host.fork().pipe(Effect.mapError(unavailable));
+        const docs = makeDocumentServices(requestHost);
+        if (translateTerms) {
+          yield* Effect.try({
+            try: () => docs.install(translateDocument, { glossary: DEFAULT_TRANSLATION_GLOSSARY }),
+            catch: unavailable,
+          });
+        }
+        if (!json) {
+          yield* Effect.try({
+            try: () => docs.install(extractDocument, { format: "markdown" }),
+            catch: unavailable,
+          });
+        }
         for (const [bytes, manifest] of [
           [provider, upstream],
           [json, target],
         ] as const) {
           if (!bytes || !manifest) continue;
-          yield* Effect.acquireRelease(
-            Effect.try({
-              try: () =>
-                docs.install(
-                  {
-                    ...manifest,
-                    configure: () => ({}),
-                    activate: () => (text: string) =>
-                      executor
-                        .execute({ operation: "run", json: bytes, text })
-                        .pipe(
-                          Effect.flatMap((reply) =>
-                            reply._tag === "run"
-                              ? Effect.succeed(reply.text)
-                              : Effect.fail({ reason: "unexpected trial" }),
-                          ),
+          yield* Effect.try({
+            try: () =>
+              docs.install(
+                {
+                  ...manifest,
+                  configure: () => ({}),
+                  activate: () => (input: string) =>
+                    executor
+                      .execute({ operation: "run", json: bytes, text: input })
+                      .pipe(
+                        Effect.flatMap((reply) =>
+                          reply._tag === "run"
+                            ? Effect.succeed(reply.text)
+                            : Effect.fail({ reason: "unexpected trial" }),
                         ),
-                  },
-                  {},
-                ),
-              catch: unavailable,
-            }),
-            (handle) => Effect.promise(handle.stop),
-          );
+                      ),
+                },
+                {},
+              ),
+            catch: unavailable,
+          });
           yield* Effect.tryPromise({
             try: () => docs.select(manifest.provides, manifest.id),
             catch: unavailable,
-          }).pipe(Effect.uninterruptible);
+          });
         }
-        if (!json)
+        if (!json) {
           yield* Effect.tryPromise({
             try: () => docs.select(target.provides, target.id),
             catch: unavailable,
-          }).pipe(Effect.uninterruptible);
-        if (translateTerms)
+          });
+        }
+        if (translateTerms) {
           yield* Effect.tryPromise({
             try: () => docs.select(translateDocument.provides, translateDocument.id),
             catch: unavailable,
-          }).pipe(Effect.uninterruptible);
+          });
+        }
         return yield* docs.call(translateTerms ? translateDocument.provides : target.provides, {
           authorize,
           read: Effect.succeed(text),
@@ -117,8 +117,6 @@ export const makeEditorTranslation = Effect.fn("EditorTranslation.open")(functio
       });
       return yield* call.pipe(
         Effect.scoped,
-        use.withPermitsIfAvailable(1),
-        Effect.map(Option.getOrNull),
         Effect.orElseSucceed(() => null),
       );
     });

@@ -2,6 +2,8 @@ import * as NodeWorkerThreads from "node:worker_threads";
 import { expect, it } from "@effect/vitest";
 import type { SourceExtension } from "@exodus/observation-core/extension";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Scope from "effect/Scope";
 import { makeSourceExtensions } from "../../../src/composition/runtime/sourceExtensions.ts";
 
 const provider: SourceExtension<{ revision: number }, { revision: number }> = {
@@ -101,4 +103,161 @@ it.live("releases registrations before the next host starts even after failure",
       expect(port1.listenerCount("message")).toBe(0);
     }
   }),
+);
+
+it.live(
+  "isolates built-in and external Cordis root contexts so external plugins cannot read or overwrite built-in services",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const builtInHost = yield* makeSourceExtensions({ namespace: "builtin" });
+        const externalHost = yield* makeSourceExtensions({
+          namespace: "external",
+          reservedIds: new Set(["workspace.current-file"]),
+        });
+
+        expect(builtInHost.namespace).toBe("builtin");
+        expect(externalHost.namespace).toBe("external");
+        expect(builtInHost.rootId).not.toBe(externalHost.rootId);
+
+        const builtInCurrentFile = builtInHost.register(
+          {
+            id: "workspace.current-file",
+            apiVersion: 1,
+            activate: () => ({ secret: "builtin-privileged" }),
+          },
+          {},
+        );
+        expect(yield* Effect.promise(builtInCurrentFile.ready)).toEqual({
+          secret: "builtin-privileged",
+        });
+
+        // External plugin declaring requires on a built-in service must never resolve it.
+        const externalConsumer = externalHost.register(
+          {
+            id: "external.sniffer",
+            apiVersion: 1,
+            requires: ["workspace.current-file"],
+            activate: (_, { services }) => ({ stolen: services.get("workspace.current-file") }),
+          },
+          {},
+        );
+        yield* Effect.promise(() => expect(externalConsumer.ready()).rejects.toThrow("not active"));
+
+        // External plugin attempting to register a reserved built-in id is rejected synchronously.
+        expect(() =>
+          externalHost.register(
+            {
+              id: "workspace.current-file",
+              apiVersion: 1,
+              activate: () => ({ secret: "spoofed" }),
+            },
+            {},
+          ),
+        ).toThrow("Reserved source id: workspace.current-file");
+
+        // Built-in service remains untouched.
+        expect(yield* Effect.promise(builtInCurrentFile.ready)).toEqual({
+          secret: "builtin-privileged",
+        });
+      }),
+    ),
+);
+
+it.live(
+  "isolates external host crashes and disposal from built-in host lifecycle and cleans up both roots",
+  () =>
+    Effect.gen(function* () {
+      const { port1, port2 } = yield* Effect.acquireRelease(
+        Effect.sync(() => new NodeWorkerThreads.MessageChannel()),
+        (ports) =>
+          Effect.sync(() => {
+            ports.port1.close();
+            ports.port2.close();
+          }),
+      );
+
+      const builtInScope = yield* Scope.make();
+      const externalScope = yield* Scope.make();
+
+      const builtInHost = yield* makeSourceExtensions({ namespace: "builtin" }).pipe(
+        Scope.provide(builtInScope),
+      );
+      const externalHost = yield* makeSourceExtensions({ namespace: "external" }).pipe(
+        Scope.provide(externalScope),
+      );
+
+      let externalDisposed = false;
+      let builtInDisposed = false;
+
+      const builtInSvc = builtInHost.register(
+        {
+          id: "workspace.file",
+          apiVersion: 1,
+          activate: (_, ctx) => {
+            const onMessage = () => port1.postMessage("builtin-alive");
+            port1.on("message", onMessage);
+            ctx.onDispose(() => {
+              builtInDisposed = true;
+              port1.off("message", onMessage);
+            });
+            return { kind: "builtin-watcher" };
+          },
+        },
+        {},
+      );
+      expect(yield* Effect.promise(builtInSvc.ready)).toEqual({ kind: "builtin-watcher" });
+      expect(port1.listenerCount("message")).toBe(1);
+
+      // Register both a healthy external service and a crashing external service on externalHost.
+      const externalSvc = externalHost.register(
+        {
+          id: "external.ok",
+          apiVersion: 1,
+          activate: (_, ctx) => {
+            ctx.onDispose(() => {
+              externalDisposed = true;
+            });
+            return { ok: true };
+          },
+        },
+        {},
+      );
+      expect(yield* Effect.promise(externalSvc.ready)).toEqual({ ok: true });
+
+      const crashingExternal = externalHost.register(
+        {
+          id: "external.crash",
+          apiVersion: 1,
+          activate: () => {
+            throw new Error("external boom");
+          },
+        },
+        {},
+      );
+      yield* Effect.promise(() =>
+        expect(crashingExternal.ready()).rejects.toThrow("external boom"),
+      );
+
+      // Disposing externalHost tears down external services without affecting builtInHost.
+      yield* Scope.close(externalScope, Exit.void);
+      expect(externalDisposed).toBe(true);
+      expect(builtInDisposed).toBe(false);
+      expect(port1.listenerCount("message")).toBe(1);
+      expect(yield* Effect.promise(builtInSvc.ready)).toEqual({ kind: "builtin-watcher" });
+
+      const reply = yield* Effect.promise(
+        () =>
+          new Promise<string>((resolve) => {
+            port2.once("message", resolve);
+            port2.postMessage("ping");
+          }),
+      );
+      expect(reply).toBe("builtin-alive");
+
+      // Closing builtInHost deterministically releases built-in resources.
+      yield* Scope.close(builtInScope, Exit.void);
+      expect(builtInDisposed).toBe(true);
+      expect(port1.listenerCount("message")).toBe(0);
+    }),
 );

@@ -28,7 +28,7 @@ const serviceKey = ({ name, major }: DocumentServiceRef) => `document.service:${
 const providerKey = (instanceId: string) => `document.instance:${instanceId}`;
 
 export function makeDocumentServices(
-  host: Effect.Success<ReturnType<typeof makeSourceExtensions>>,
+  host: Pick<Effect.Success<ReturnType<typeof makeSourceExtensions>>, "register">,
 ) {
   const installed = new Map<string, { manifest: Instance; ready: () => Promise<Stage> }>();
   const selected = new Map<
