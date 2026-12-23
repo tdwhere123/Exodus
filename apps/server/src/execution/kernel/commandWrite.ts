@@ -1,5 +1,6 @@
 import type {
   ExecutionAppThread,
+  ExecutionDomainEvent,
   ExecutionSnapshotId,
   ExecutionServerCommand,
   ExecutionStoredEvent,
@@ -9,7 +10,11 @@ import * as Stream from "effect/Stream";
 import type { CommandJournal } from "./commandJournal.ts";
 import type { ThreadCommandExecutor } from "./ThreadCommandExecutor.ts";
 import { DispatchExecutionSnapshot } from "../binding/executionSnapshots.ts";
-import type { CommandReceipts, ThreadCommandReceipt } from "./CommandReceiptStore.ts";
+import type {
+  CommandReceipts,
+  StoredCommandReceiptResultProof,
+  ThreadCommandReceipt,
+} from "./CommandReceiptStore.ts";
 import {
   commandThreadId,
   isUnobservedAcknowledgement,
@@ -23,6 +28,7 @@ import {
 } from "./commandErrors.ts";
 import {
   buildCommandCommitInput,
+  commandPayloadDigest,
   isReceiptOnlyDispatchPlan,
   recordDispatchPlanRejection,
   resolveExecutionRunAttachment,
@@ -99,12 +105,39 @@ export function planPostCommitFollowUps(
   };
 }
 
+const buildCommandResultProof = (
+  inputCommand: ExecutionServerCommand,
+  committedCommand: ExecutionServerCommand,
+  events: readonly ExecutionDomainEvent[],
+): StoredCommandReceiptResultProof => {
+  const payloadHash = commandPayloadDigest(inputCommand);
+  const base = queueResultProof(committedCommand, events);
+  if (base !== undefined) {
+    return { ...base, payloadHash };
+  }
+  return {
+    schemaVersion: 1,
+    commandType: committedCommand.type,
+    target: { kind: "thread", threadId: commandThreadId(committedCommand) },
+    outcome: { kind: "accepted" },
+    queueVersion: null,
+    pauseVersion: null,
+    affectedRunIds: [],
+    payloadHash,
+  };
+};
+
 const validateSteerClearReceipt = Effect.fn("Orchestrator.validateSteerClearReceipt")(function* (
   command: ExecutionServerCommand,
   receipt: ThreadCommandReceipt,
   storedEvents: ReadonlyArray<ExecutionStoredEvent>,
 ) {
   if (command.type === "queue.reconcile-steer-clear") {
+    // Self-contained receipts verify interruptCommandId and outcome via payloadHash,
+    // remaining valid even after 24h event journal pruning.
+    if (receipt.resultProof?.payloadHash !== undefined) {
+      return;
+    }
     const reconciled = storedEvents.find(
       ({ sequence, event }) =>
         sequence <= receipt.resultSequence && event.type === "thread.queue-pause-updated",
@@ -216,6 +249,7 @@ export const executeCommand = Effect.fn("ExecutionKernel.executeCommand")(functi
         resultSequence: sequence,
         status: "accepted",
         error: null,
+        resultProof: buildCommandResultProof(input.command, command, []),
       })
       .pipe(mapDispatchError(command));
     if (inserted) return { sequence, storedEvents: [] };
@@ -229,7 +263,7 @@ export const executeCommand = Effect.fn("ExecutionKernel.executeCommand")(functi
         cause: "Conflicting receipt is not a thread command receipt.",
       });
     }
-    return yield* replay(command, receipt.value);
+    return yield* replay(input.command, receipt.value);
   }
 
   const acceptedAt = plan.events.at(-1)?.occurredAt ?? (yield* DateTime.now);
@@ -238,15 +272,15 @@ export const executeCommand = Effect.fn("ExecutionKernel.executeCommand")(functi
   const committed = yield* journal
     .commitCommand({
       ...buildCommandCommitInput({ command, plan, acceptedAt, execution }),
-      resultProof: queueResultProof(command, plan.events),
+      resultProof: buildCommandResultProof(input.command, command, plan.events),
     })
     .pipe(mapDispatchError(command));
   // A receipt discovered inside the transaction has the same authority as an early hit.
   // Only the winning write may initiate fresh deliveries or advance a steer follow-up.
   if (!committed.committed) {
-    return yield* replay(command, committed.receipt, committed.storedEvents);
+    return yield* replay(input.command, committed.receipt, committed.storedEvents);
   }
-  yield* validateThreadCommandReceipt(command, committed.receipt);
+  yield* validateThreadCommandReceipt(input.command, committed.receipt);
   if (
     command.type === "queued-run.start" ||
     command.type === "queue.resume" ||

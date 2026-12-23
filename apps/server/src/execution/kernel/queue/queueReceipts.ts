@@ -96,24 +96,23 @@ export function queueResultProof(
   };
 }
 
-const startQueueFromProof = Effect.fn("execution.dispatch.startQueueFromProof")(function* (
-  projectionStore: QueueControlReads,
-  queue: AcceptedQueueStarts,
+export function validateQueueResultProof(
   command: ExecutionServerCommand,
-  receipt: ThreadCommandReceipt,
+  receipt: Pick<ThreadCommandReceipt, "threadId">,
   proof: NonNullable<ThreadCommandReceipt["resultProof"]>,
-  replayingReceipt: boolean,
-) {
+): Effect.Effect<void, OrchestratorDispatchError> {
   if (
     proof.target.kind !== "thread" ||
     proof.target.threadId !== receipt.threadId ||
     proof.commandType !== command.type
   ) {
-    return yield* new OrchestratorDispatchError({
-      commandId: command.commandId,
-      commandType: command.type,
-      cause: "The receipt proof identifies a different command target.",
-    });
+    return Effect.fail(
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The receipt proof identifies a different command target.",
+      }),
+    );
   }
   if (
     (command.type === "queue.clear" ||
@@ -122,11 +121,13 @@ const startQueueFromProof = Effect.fn("execution.dispatch.startQueueFromProof")(
     (command.expectedPauseVersion === undefined ||
       proof.pauseVersion !== command.expectedPauseVersion + 1)
   ) {
-    return yield* new OrchestratorDispatchError({
-      commandId: command.commandId,
-      commandType: command.type,
-      cause: "The receipt proof identifies a different user-stop pause version.",
-    });
+    return Effect.fail(
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The receipt proof identifies a different user-stop pause version.",
+      }),
+    );
   }
   // An accepted held send can resume only its original user choice, even
   // when the command's retained events have already been pruned.
@@ -136,23 +137,52 @@ const startQueueFromProof = Effect.fn("execution.dispatch.startQueueFromProof")(
     (proof.pauseVersion !== held.expectedPauseVersion + 1 ||
       proof.outcome.kind !== (held.action === "clear_and_send" ? "cleared" : "resumed"))
   ) {
-    return yield* new OrchestratorDispatchError({
-      commandId: command.commandId,
-      commandType: command.type,
-      cause: "The receipt proof does not match the held queue choice and pause version.",
-    });
+    return Effect.fail(
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The receipt proof does not match the held queue choice and pause version.",
+      }),
+    );
   }
   if (
     command.type === "queue.resume" &&
     command.expectedPauseVersion !== undefined &&
     proof.outcome.kind !== "resumed"
   ) {
-    return yield* new OrchestratorDispatchError({
-      commandId: command.commandId,
-      commandType: command.type,
-      cause: "The receipt proof does not identify a resumed queue.",
-    });
+    return Effect.fail(
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The receipt proof does not identify a resumed queue.",
+      }),
+    );
   }
+  if (
+    command.type === "queued-run.start" &&
+    (proof.outcome.kind !== "accepted" || !proof.affectedRunIds.includes(command.runId))
+  ) {
+    return Effect.fail(
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause:
+          "The receipt does not identify the requested run as the accepted queue start target.",
+      }),
+    );
+  }
+  return Effect.void;
+}
+
+const startQueueFromProof = Effect.fn("execution.dispatch.startQueueFromProof")(function* (
+  projectionStore: QueueControlReads,
+  queue: AcceptedQueueStarts,
+  command: ExecutionServerCommand,
+  receipt: ThreadCommandReceipt,
+  proof: NonNullable<ThreadCommandReceipt["resultProof"]>,
+  replayingReceipt: boolean,
+) {
+  yield* validateQueueResultProof(command, receipt, proof);
   const outcome = proof.outcome;
   const allowedRunIds = new Set(
     command.type !== "queue.resume" && command.type !== "message.dispatch"

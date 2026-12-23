@@ -268,3 +268,156 @@ describe("turn cancellation during startup", () => {
       }),
   );
 });
+
+describe("repeated Stop clear_queue on a live Pi session (D22)", () => {
+  it.effect(
+    "sends clear_queue and returns unread steers across 3 consecutive Stops without destroying the session",
+    () =>
+      Effect.gen(function* () {
+        const events = yield* Queue.unbounded<AgentRuntimeEvent>();
+        const sentRecords: Array<PiRpcRecord> = [];
+        let pendingSend: Deferred.Deferred<PiRpcRecord> | undefined;
+        let closed = false;
+        const pendingPrompts: Array<PendingPromptSend> = [];
+        const ctx = {
+          openInput: { sessionId: "test-repeated-stop" },
+          activeTurn: { turnId: "run-1", abortRequested: false },
+          host: { resolveAttachmentPath: () => null },
+          fileSystem: {},
+          pendingPrompts,
+          promptSeq: 0,
+          events,
+          steerQueue: new PiSteerQueue(),
+          compactionPrompts: new PiCompactionPromptQueue(),
+          connection: {
+            send: (record: PiRpcRecord) =>
+              Effect.suspend(() => {
+                sentRecords.push(record);
+                const waiter = pendingSend;
+                pendingSend = undefined;
+                return waiter ? Deferred.succeed(waiter, record).pipe(Effect.asVoid) : Effect.void;
+              }),
+            close: Effect.sync(() => {
+              closed = true;
+            }),
+          },
+        } as unknown as PiRuntimeSessionCtx;
+        const session = createPiSessionOps(ctx);
+
+        const nextSent = () =>
+          Effect.gen(function* () {
+            const d = yield* Deferred.make<PiRpcRecord>();
+            pendingSend = d;
+            return d;
+          });
+
+        const stops = [
+          { turnId: "run-1", messageId: "steer-msg-1", prompt: "First unread steer" },
+          { turnId: "run-2", messageId: "steer-msg-2", prompt: "Second unread steer" },
+          { turnId: "run-3", messageId: "steer-msg-3", prompt: "Third unread steer" },
+        ] as const;
+
+        for (const step of stops) {
+          ctx.activeTurn = {
+            turnId: step.turnId,
+            abortRequested: false,
+          } as PiRuntimeSessionCtx["activeTurn"];
+
+          const promptSent = yield* nextSent();
+          const steerFiber = yield* session
+            .steer({
+              turnId: step.turnId,
+              messageId: step.messageId,
+              mode: "steer",
+              prompt: step.prompt,
+            })
+            .pipe(Effect.forkChild);
+          const promptRecord = yield* Deferred.await(promptSent);
+          yield* dispatchRpcEvent(ctx, {
+            type: "queue_update",
+            steering: [step.prompt],
+            followUp: [],
+          });
+          yield* dispatchRpcEvent(ctx, {
+            type: "response",
+            command: "prompt",
+            id: promptRecord["id"],
+            success: true,
+            data: { disposition: "queued" },
+          });
+          assert.deepStrictEqual(yield* Fiber.join(steerFiber), { status: "queued" });
+
+          const clearSent = yield* nextSent();
+          const abortFiber = yield* session
+            .abort({ turnId: step.turnId, reason: "interrupt" })
+            .pipe(Effect.forkChild);
+          const clearRecord = yield* Deferred.await(clearSent);
+          assert.strictEqual(clearRecord["type"], "clear_queue");
+          assert.isString(clearRecord["id"]);
+
+          yield* dispatchRpcEvent(ctx, {
+            type: "response",
+            command: "clear_queue",
+            id: clearRecord["id"],
+            success: true,
+            data: { steering: [step.prompt], followUp: [] },
+          });
+          const clearReceipt = yield* Fiber.join(abortFiber);
+          assert.deepStrictEqual(clearReceipt, {
+            status: "cleared",
+            unconsumedMessageIds: [step.messageId],
+          });
+          assert.isFalse(closed);
+        }
+
+        const clearQueueCommands = sentRecords.filter((r) => r["type"] === "clear_queue");
+        assert.strictEqual(clearQueueCommands.length, 3);
+        assert.strictEqual(new Set(clearQueueCommands.map((r) => r["id"])).size, 3);
+        assert.isFalse(closed);
+      }),
+  );
+
+  it.effect(
+    "resets clearing state after a clear_queue timeout so a subsequent Stop still sends clear_queue",
+    () =>
+      Effect.gen(function* () {
+        const sent: Array<PiRpcRecord> = [];
+        let replyWaiter: Deferred.Deferred<PiRpcRecord> | undefined;
+        const steerQueue = new PiSteerQueue();
+        const connection = {
+          send: (record: PiRpcRecord) =>
+            Effect.suspend(() => {
+              sent.push(record);
+              const waiter = replyWaiter;
+              replyWaiter = undefined;
+              return waiter ? Deferred.succeed(waiter, record).pipe(Effect.asVoid) : Effect.void;
+            }),
+        } as unknown as PiRuntimeSessionCtx["connection"];
+
+        const timedOutFiber = yield* steerQueue.clear(connection, "stop-1").pipe(Effect.forkChild);
+        yield* TestClock.adjust("2 seconds");
+        assert.deepStrictEqual(yield* Fiber.join(timedOutFiber), { status: "unknown" });
+
+        replyWaiter = yield* Deferred.make<PiRpcRecord>();
+        const secondFiber = yield* steerQueue.clear(connection, "stop-2").pipe(Effect.forkChild);
+        const secondRecord = yield* Deferred.await(replyWaiter);
+        assert.strictEqual(secondRecord["type"], "clear_queue");
+        yield* (
+          steerQueue.acceptClearReply(
+            {
+              id: secondRecord["id"],
+              command: "clear_queue",
+              success: true,
+              data: { steering: [], followUp: [] },
+            },
+            () => false,
+          ) ?? Effect.die("expected active clear request")
+        );
+        assert.deepStrictEqual(yield* Fiber.join(secondFiber), {
+          status: "cleared",
+          unreadMessageIds: [],
+        });
+        assert.strictEqual(sent.filter((r) => r["type"] === "clear_queue").length, 2);
+      }),
+  );
+});

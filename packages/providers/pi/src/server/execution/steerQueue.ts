@@ -139,12 +139,20 @@ export class PiSteerQueue {
   ) {
     if (this.clearing !== undefined) return unknown;
     const reply = yield* Deferred.make<PiSteerClearResult>();
-    this.clearing = { id: `clear-queue:${id}`, reply };
-    return yield* connection.send({ type: "clear_queue", id: this.clearing.id }).pipe(
+    const clearing = { id: `clear-queue:${id}`, reply };
+    this.clearing = clearing;
+    return yield* connection.send({ type: "clear_queue", id: clearing.id }).pipe(
       Effect.andThen(Deferred.await(reply)),
       Effect.timeoutOption("2 seconds"),
       Effect.map((result) => Option.getOrUndefined(result) ?? unknown),
       Effect.orElseSucceed(() => unknown),
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (this.clearing === clearing) {
+            this.clearing = undefined;
+          }
+        }),
+      ),
     );
   });
 
@@ -170,6 +178,12 @@ export class PiSteerQueue {
         );
       });
     this.removed = undefined;
+    if (proven) {
+      for (const lane of lanes) {
+        this.unread[lane].length = 0;
+      }
+      this.native = { steering: [], followUp: [] };
+    }
     return Deferred.succeed(
       clear.reply,
       proven ? ({ status: "cleared", unreadMessageIds } satisfies PiSteerClearResult) : unknown,
