@@ -305,6 +305,23 @@ export const resolveThreadWorkspace = Effect.fn("WorkspaceRuntimePolicy.resolveT
       }
       cwd = project.value.workspaceRoot;
     }
+    if (projectId === null) {
+      const resolvedServices = yield* resolveProjectScopeServices(services);
+      const scratchRoot = yield* resolveScratchRoot(resolvedServices);
+      if (scratchRoot !== undefined && Option.isSome(resolvedServices.pathOpt)) {
+        const canonicalCwd = yield* canonicalizePathForScope(
+          resolvedServices.fsOpt,
+          resolvedServices.pathOpt.value,
+          cwd,
+        );
+        if (!isWithinScopeDirectory(resolvedServices.pathOpt.value, scratchRoot, canonicalCwd)) {
+          return yield* Effect.fail({
+            reason: "missing_record" as const,
+            cause: "Scratch thread workspace escapes scratchRoot.",
+          });
+        }
+      }
+    }
     const scope = yield* resolveBusinessScope(
       { threadId: thread.id, projectId, cwd },
       services,

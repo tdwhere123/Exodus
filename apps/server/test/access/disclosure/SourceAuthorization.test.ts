@@ -276,22 +276,33 @@ it.effect("denies a scratch binding after its backing thread moves even before i
         bindingGeneration: mainCaller.generation,
       },
     };
+    yield* sql`
+      UPDATE exodus_threads
+      SET payload_json = json_set(payload_json, '$.projectId', NULL, '$.workspace', json('{"kind":"scratch"}'))
+      WHERE thread_id = ${threadId}
+    `;
     const allowed = { decision: "allow", subject: "exodus" } as const;
     const denied = { decision: "deny", reason: "binding_invalidated" } as const;
+    const scopeDenied = { decision: "deny", reason: "source_scope_denied" } as const;
     assert.deepEqual(yield* auth.authorizeExecution(credential), allowed);
     assert.deepEqual(
-      yield* auth.authorizeThreadOrProjectTool(threadId, { threadId, projectId: projectA }),
+      yield* auth.authorizeThreadOrProjectTool(threadId, { threadId, projectId: null }),
       allowed,
     );
+    assert.deepEqual(yield* auth.authorizeThreadOrProjectTool(threadId, { threadId }), allowed);
     assert.deepEqual(
       yield* auth.authorizeThreadOrProjectTool(threadId, { threadId, projectId: projectB }),
-      denied,
+      scopeDenied,
     );
-    yield* sql`UPDATE exodus_threads SET payload_json = json_set(payload_json, '$.projectId', ${projectB}) WHERE thread_id = ${threadId}`;
+    yield* sql`
+      UPDATE exodus_threads
+      SET payload_json = json_set(payload_json, '$.projectId', ${projectB}, '$.workspace', json_object('kind', 'project', 'projectId', ${projectB}))
+      WHERE thread_id = ${threadId}
+    `;
     assert.deepEqual(yield* auth.authorizeExecution(credential), denied);
     assert.deepEqual(
       yield* auth.authorizeThreadOrProjectTool(threadId, { threadId, projectId: projectB }),
-      denied,
+      scopeDenied,
     );
     assert.deepEqual(yield* auth.authorizeThreadOrProjectTool(threadId, { threadId }), denied);
   }).pipe(

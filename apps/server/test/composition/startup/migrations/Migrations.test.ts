@@ -637,16 +637,14 @@ it.effect(
           })})
       `;
       yield* sql`
-        INSERT INTO exodus_runs (run_id, thread_id, ordinal, status, payload_json)
-        VALUES ('run:scratch-1', ${scratchThreadId}, 1, 'completed', '{}')
+        INSERT INTO exodus_runs (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+        VALUES ('run:scratch-1', ${scratchThreadId}, 1, 'pi', 'completed', ${now}, '{}')
       `;
       yield* sql`
         INSERT INTO exodus_messages (
-          message_id, thread_id, run_id, node_id, turn_item_id, ordinal, role, text,
-          attachments_json, created_at, payload_json
+          message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json, search_text
         ) VALUES (
-          'msg:scratch-1', ${scratchThreadId}, 'run:scratch-1', NULL, NULL, 1, 'user',
-          'Keep my scratch history', '[]', ${now}, '{}'
+          'msg:scratch-1', ${scratchThreadId}, 'run:scratch-1', NULL, 'user', 0, ${now}, ${now}, '{}', 'Keep my scratch history'
         )
       `;
 
@@ -693,7 +691,7 @@ it.effect(
         [{ run_id: "run:scratch-1", thread_id: scratchThreadId }],
       );
       assert.deepStrictEqual(
-        yield* sql`SELECT message_id, text FROM exodus_messages WHERE thread_id = ${scratchThreadId}`,
+        yield* sql`SELECT message_id, search_text AS text FROM exodus_messages WHERE thread_id = ${scratchThreadId}`,
         [{ message_id: "msg:scratch-1", text: "Keep my scratch history" }],
       );
 
