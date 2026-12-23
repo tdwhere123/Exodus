@@ -94,6 +94,18 @@ function SpaceRenameField({
   );
 }
 
+function focusIsInsideSpaceSwitcherMenu(menu: HTMLElement | null, active: Element | null): boolean {
+  if (menu === null || !(active instanceof HTMLElement)) return false;
+  if (menu.contains(active)) return true;
+  // Submenu popups render through MenuPrimitive.Portal, so they are not descendants of menu.
+  for (const trigger of menu.querySelectorAll("[aria-controls]")) {
+    const popupId = trigger.getAttribute("aria-controls");
+    if (!popupId) continue;
+    if (document.getElementById(popupId)?.contains(active)) return true;
+  }
+  return false;
+}
+
 function formatRecoveryTime(savedAt: number): string {
   const date = new Date(savedAt);
   const clock = date.toLocaleTimeString(undefined, {
@@ -144,8 +156,7 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
           if (!shown || renamingId) return;
           // Opening animation can finish after keyboard focus already moved into a
           // submenu (or the inline rename field); do not pull it back to the radio row.
-          const active = document.activeElement;
-          if (active instanceof HTMLElement && menuRef.current?.contains(active)) return;
+          if (focusIsInsideSpaceSwitcherMenu(menuRef.current, document.activeElement)) return;
           menuRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
         }}
         open={open}
