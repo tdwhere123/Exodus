@@ -2155,7 +2155,7 @@ it.effect("an agent's launch never starts work above the modes it asks for", () 
     if (failed._tag !== "ThreadLaunchError") {
       assert.fail(`expected ThreadLaunchError, got ${failed._tag}`);
     }
-    assert.equal(failed.operation, "dispatch-message");
+    assert.equal(failed.operation, "create-thread");
     const projection = yield* threads.getThreadRecords(created.threadId, ["runs", "messages"]);
     assert.equal(projection.runs.length, 0);
     assert.equal(projection.messages.length, 0);

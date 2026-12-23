@@ -197,7 +197,7 @@ const startBot = Effect.fn("WorkerQuestionTest.startBot")(function* (pi: PiHarne
               trackedRoots: [],
               extraRoots: [],
             },
-            allowedToolIds: [],
+            allowedToolIds: [ToolId.make("read"), ToolId.make("write")],
             allowedSkillIds: [],
             toolPolicyRevision: Revision.make(1),
             createdAt: timestamp,

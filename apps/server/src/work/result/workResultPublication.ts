@@ -391,6 +391,68 @@ const verifyAndPublishWorkerArtifactInTx = Effect.fn("WorkResultPublication.veri
   },
 );
 
+const deliverAutomationWorkResultInTx = Effect.fn(
+  "WorkResultPublication.deliverAutomationWorkResultInTx",
+)(function* (input: {
+  readonly sql: SqlClient.SqlClient;
+  readonly workItem: WorkItem;
+  readonly attempt: WorkAttempt;
+  readonly artifacts: WorkItem["artifacts"];
+  readonly result: { readonly sourceId: SourceId; readonly revision: Revision };
+  readonly bodyText: string;
+  readonly now: string;
+}) {
+  const { sql, workItem, attempt, artifacts, result, bodyText, now } = input;
+  const liveWorkItem = yield* readWorkItemInTx(workItem.workItemId);
+  const isCurrentActiveAttempt =
+    attempt.workItemId === workItem.workItemId &&
+    workItem.status !== "cancelled" &&
+    workItem.status !== "rejected" &&
+    workItem.status !== "completed" &&
+    workItem.currentAttemptId === attempt.attemptId &&
+    liveWorkItem !== undefined &&
+    liveWorkItem.status !== "cancelled" &&
+    liveWorkItem.status !== "rejected" &&
+    liveWorkItem.status !== "completed" &&
+    liveWorkItem.currentAttemptId === attempt.attemptId;
+  if (!isCurrentActiveAttempt) return;
+  const participant = yield* WorkResultAutomationReportParticipant;
+  if (participant.deliverForAutomationWorkInTx === undefined) return;
+  const mergedArtifacts =
+    artifacts.length === 0
+      ? liveWorkItem.artifacts
+      : [
+          ...liveWorkItem.artifacts,
+          ...artifacts.filter(
+            (artifact) =>
+              !liveWorkItem.artifacts.some(
+                (existing) =>
+                  existing.sourceId === artifact.sourceId &&
+                  existing.revision === artifact.revision,
+              ),
+          ),
+        ];
+  const changes = yield* participant.deliverForAutomationWorkInTx({
+    workItem:
+      artifacts.length === 0 ? liveWorkItem : { ...liveWorkItem, artifacts: mergedArtifacts },
+    attempt,
+    result,
+    bodyText,
+    now,
+  });
+  if (changes.length > 0) {
+    yield* DomainEvents.append(
+      sql,
+      changes.map((change) => ({
+        eventId: EventId.make(uuidV4Unsafe()),
+        requestId: null,
+        occurredAt: now,
+        change,
+      })),
+    );
+  }
+});
+
 export const settleWorkerResultInTx = Effect.fn("WorkResultPublication.settle")(function* (
   threadId: ThreadId,
   workItem: WorkItem,
@@ -464,59 +526,15 @@ export const settleWorkerResultInTx = Effect.fn("WorkResultPublication.settle")(
     createdAt: now,
   });
   if (assessment.outcome === "completed" && workItem.origin.initiator.kind === "automation") {
-    const liveWorkItem = yield* readWorkItemInTx(workItem.workItemId);
-    const isCurrentActiveAttempt =
-      attempt !== undefined &&
-      attempt.workItemId === workItem.workItemId &&
-      workItem.status !== "cancelled" &&
-      workItem.status !== "rejected" &&
-      workItem.status !== "completed" &&
-      workItem.currentAttemptId === attempt.attemptId &&
-      liveWorkItem !== undefined &&
-      liveWorkItem.status !== "cancelled" &&
-      liveWorkItem.status !== "rejected" &&
-      liveWorkItem.status !== "completed" &&
-      liveWorkItem.currentAttemptId === attempt.attemptId;
-    if (isCurrentActiveAttempt) {
-      const participant = yield* WorkResultAutomationReportParticipant;
-      if (participant.deliverForAutomationWorkInTx !== undefined) {
-        const mergedArtifacts =
-          assessment.artifacts.length === 0
-            ? liveWorkItem.artifacts
-            : [
-                ...liveWorkItem.artifacts,
-                ...assessment.artifacts.filter(
-                  (artifact) =>
-                    !liveWorkItem.artifacts.some(
-                      (existing) =>
-                        existing.sourceId === artifact.sourceId &&
-                        existing.revision === artifact.revision,
-                    ),
-                ),
-              ];
-        const changes = yield* participant.deliverForAutomationWorkInTx({
-          workItem:
-            assessment.artifacts.length === 0
-              ? liveWorkItem
-              : { ...liveWorkItem, artifacts: mergedArtifacts },
-          attempt,
-          result: { sourceId, revision },
-          bodyText: message.text,
-          now,
-        });
-        if (changes.length > 0) {
-          yield* DomainEvents.append(
-            sql,
-            changes.map((change) => ({
-              eventId: EventId.make(uuidV4Unsafe()),
-              requestId: null,
-              occurredAt: now,
-              change,
-            })),
-          );
-        }
-      }
-    }
+    yield* deliverAutomationWorkResultInTx({
+      sql,
+      workItem,
+      attempt,
+      artifacts: assessment.artifacts,
+      result: { sourceId, revision },
+      bodyText: message.text,
+      now,
+    });
   }
   return { result: { sourceId, revision }, ...assessment };
 });
