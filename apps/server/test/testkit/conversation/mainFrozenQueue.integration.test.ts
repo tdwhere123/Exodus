@@ -24,7 +24,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
-import { ManagedProjectFolders } from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
@@ -217,7 +216,6 @@ describe("main frozen snapshot and barriers integration", () => {
           const documents = yield* PersonaDocuments;
           const orchestrator = yield* InternalCommandWrites;
           const projectionReads = yield* ProjectionStoreV2;
-          const managedFolders = yield* ManagedProjectFolders;
 
           const { bot, mainConversation, personaSeedRevision } = yield* bots.createBot({
             name: "MainIntegrationBot",

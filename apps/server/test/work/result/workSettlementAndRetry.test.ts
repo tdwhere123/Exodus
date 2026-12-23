@@ -62,7 +62,6 @@ const BINDING_ID = BindingId.make("bind-settlement-retry");
 const MAIN_THREAD_ID = ThreadId.make("thread-settlement-retry");
 const MAIN_RUN_ID = RunId.make("run-main-settlement-retry");
 const PROJECT_ID = ProjectId.make("proj-settlement-retry");
-const SCRATCH_ID = ProjectId.make("scratch-settlement-retry");
 const PI_INSTANCE_ID = ProviderInstanceId.make("pi");
 const PI_PROVIDER: ServerProvider = {
   instanceId: PI_INSTANCE_ID,

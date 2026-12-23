@@ -47,7 +47,6 @@ import {
 } from "../../../src/work/item/workStore.ts";
 import { ManagedProjectFolders } from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
-import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStore.ts";
 import { grantProject, insertBinding } from "../../access/session/Authorization.testkit.ts";
 import { productionPiLayer } from "../../testkit/execution/executionRuntime.testkit.ts";
 import {
@@ -104,7 +103,6 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
   const orchestration = yield* InternalCommandWrites;
   const bots = yield* BotService;
   const projects = yield* ProjectService;
-  const projectStore = yield* ProjectStoreV2;
   const fs = yield* FileSystem.FileSystem;
   const sql = yield* SqlClient.SqlClient;
   const managed = yield* ManagedProjectFolders;

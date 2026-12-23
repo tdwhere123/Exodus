@@ -80,16 +80,6 @@ export const ExecutionThreadWorkspace = Schema.Union([
 ]);
 export type ExecutionThreadWorkspace = typeof ExecutionThreadWorkspace.Type;
 
-export const threadWorkspaceFromProjectId = (
-  projectId: ProjectId | null,
-): ExecutionThreadWorkspace =>
-  projectId === null ? { kind: "scratch" } : { kind: "project", projectId };
-
-export const resolveThreadWorkspace = (thread: {
-  readonly projectId: ProjectId | null;
-  readonly workspace?: ExecutionThreadWorkspace | undefined;
-}): ExecutionThreadWorkspace => thread.workspace ?? threadWorkspaceFromProjectId(thread.projectId);
-
 export const ExecutionAppThread = Schema.Struct({
   ...ExecutionCreationFields,
   id: ThreadId,

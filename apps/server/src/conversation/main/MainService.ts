@@ -40,7 +40,6 @@ import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
 import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
 import { CommandDispatcher } from "../../protocol/command/CommandDispatcher.ts";
 import { evaluateBotModelReadiness } from "../../bot/readiness/botModelReadiness.ts";
@@ -171,7 +170,6 @@ const make = Effect.gen(function* () {
   const runtime = yield* ExodusRuntimeAdapter;
   const commandDispatcher = yield* CommandDispatcher;
   const providerRegistry = yield* Effect.serviceOption(ProviderRegistry);
-  const managedFolders = yield* Effect.serviceOption(ManagedProjectFolders);
 
   const getState: MainService["Service"]["getState"] = Effect.fn("ExodusMainService.getState")(
     function* (botId) {

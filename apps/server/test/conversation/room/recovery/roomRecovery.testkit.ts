@@ -4,7 +4,6 @@ import { layerOutboxEffectHandlers } from "../../../../src/composition/runtime/r
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import {
-  ProjectId,
   ProviderInstanceId,
   BotId,
   RequestId,
@@ -67,7 +66,6 @@ export const crashWindows = [
 ] as const;
 
 const pi = ProviderInstanceId.make("pi");
-const scratch = ProjectId.make("room-recovery-scratch");
 const model = "fixture/model";
 const time = "2026-11-26T00:00:00.000Z";
 

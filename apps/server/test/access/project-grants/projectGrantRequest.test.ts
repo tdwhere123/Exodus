@@ -15,7 +15,6 @@ import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
   BindingId,
   EntityVersion,
-  ProjectId,
   ProviderInstanceId,
   RequestId,
   RunId,
@@ -76,7 +75,6 @@ const makeRuntimeTestLayer = (grantChange?: "active" | "revoked") =>
       const projectRoot = yield* fs.makeTempDirectoryScoped({ prefix: "grant-req-project-" });
       const scratchRoot = yield* fs.makeTempDirectoryScoped({ prefix: "grant-req-scratch-" });
       const checkedAt = DateTime.formatIso(yield* DateTime.now);
-      const scratchProjectId = ProjectId.make("project:scratch");
 
       const piProvider = {
         provider: "pi",

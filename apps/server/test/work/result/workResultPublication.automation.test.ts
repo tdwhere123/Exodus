@@ -51,7 +51,6 @@ const BOT_ID = BotId.make("bot-auto-pub");
 const CONV_ID = ConversationId.make("conv-auto-pub");
 const BINDING_ID = BindingId.make("bind-auto-pub");
 const PROJECT_ID = ProjectId.make("proj-auto-pub");
-const SCRATCH_ID = ProjectId.make("scratch-auto-pub");
 const PI_INSTANCE_ID = ProviderInstanceId.make("pi");
 const PI_PROVIDER: ServerProvider = {
   instanceId: PI_INSTANCE_ID,

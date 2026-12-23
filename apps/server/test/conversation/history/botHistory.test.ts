@@ -43,7 +43,6 @@ const decodeSnapshotAdmission = Schema.decodeEffect(
   ExecutionSnapshot.mapFields(({ personaVersionRefs: _refs, ...fields }) => fields),
 );
 
-const PROJ_SCRATCH = ProjectId.make("proj-hist-scratch");
 const PROJ_ALPHA = ProjectId.make("proj-hist-alpha");
 const PROVIDER_INSTANCE = ProviderInstanceId.make("pi-default");
 const ALL_HISTORY_TOOLS = BotHistoryToolNames.map((name) => `mcp__exodus__${name}`);

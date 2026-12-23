@@ -25,7 +25,6 @@ import { readBotById } from "../../bot/identity/botStore.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { identifyProjectRoot } from "../../platform/filesystem/projectDirectory.ts";
-import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
 import { ProjectService } from "../../workspace/project/store/ProjectService.ts";
 import { projectWorkspaceRejection } from "../../workspace/project/store/projectWorkspaceAdmission.ts";
 import { readCurrentMainBindingInTx } from "../main/mainStore.ts";
@@ -121,7 +120,6 @@ const findContainingRegisteredProject = Effect.fn("ProjectAccessRequest.findRegi
     const path = yield* Path.Path;
     const fs = yield* FileSystem.FileSystem;
     const projects = yield* ProjectService;
-    const managed = Option.getOrUndefined(yield* Effect.serviceOption(ManagedProjectFolders));
     const snapshot = yield* projects.snapshot.pipe(
       Effect.mapError((): ProjectAccessDirectoryError => ({
         code: "unavailable",

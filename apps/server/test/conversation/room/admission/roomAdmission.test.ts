@@ -45,7 +45,6 @@ import { admitRoomMessage } from "../../../../src/conversation/room/admission/ro
 const first = BotId.make("room-first");
 const second = BotId.make("room-second");
 const pi = ProviderInstanceId.make("pi-room-test");
-const scratchId = ProjectId.make("room-scratch-project");
 const time = "2026-11-26T00:00:00.000Z";
 const model = "fixture/model";
 const encodeCommandError = Schema.encodeEffect(CommandError);

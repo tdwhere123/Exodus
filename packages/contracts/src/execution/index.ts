@@ -222,8 +222,6 @@ export {
   IDLE_COMPACTION_TEXT,
   ExecutionAppThread,
   ExecutionThreadWorkspace,
-  resolveThreadWorkspace,
-  threadWorkspaceFromProjectId,
   ExecutionCheckpoint,
   ExecutionCheckpointFileSummary,
   ExecutionCheckpointFileTotals,

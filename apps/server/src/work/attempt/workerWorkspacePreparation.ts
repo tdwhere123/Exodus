@@ -17,7 +17,6 @@ import * as Schema from "effect/Schema";
 
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { ProjectStoreV2 } from "../../workspace/project/store/ProjectStore.ts";
-import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
 import type { workerSnapshotId } from "../../execution/binding/DispatchEffect.ts";

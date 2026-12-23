@@ -314,7 +314,6 @@ const loadRunControlsForStart = Effect.fnUntraced(function* ({
 
 // Shares the enclosing turn-start permit span without allocating a separate child span.
 const resolvePermitPolicyAndSkills = Effect.fnUntraced(function* ({
-  managedFolders,
   instances,
   fileSystem,
   runtimePolicy,
