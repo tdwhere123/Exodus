@@ -4,7 +4,10 @@ import type { SourceExtension } from "@exodus/observation-core/extension";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Scope from "effect/Scope";
-import { makeSourceExtensions } from "../../../src/composition/runtime/sourceExtensions.ts";
+import {
+  makeSourceExtensions,
+  SourceExtensionHostError,
+} from "../../../src/composition/runtime/sourceExtensions.ts";
 
 const provider: SourceExtension<{ revision: number }, { revision: number }> = {
   id: "provider",
@@ -259,5 +262,67 @@ it.live(
       yield* Scope.close(builtInScope, Exit.void);
       expect(builtInDisposed).toBe(true);
       expect(port1.listenerCount("message")).toBe(0);
+    }),
+);
+
+it.live(
+  "disposes forked child Cordis roots on scope close and fails with SourceExtensionHostError when closed",
+  () =>
+    Effect.gen(function* () {
+      const parentScope = yield* Scope.make();
+      const host = yield* makeSourceExtensions({ namespace: "external" }).pipe(
+        Scope.provide(parentScope),
+      );
+      let parentDisposed = false;
+      let childDisposed = false;
+
+      const parentSvc = host.register(
+        {
+          id: "parent.svc",
+          apiVersion: 1,
+          activate: (_, ctx) => {
+            ctx.onDispose(() => {
+              parentDisposed = true;
+            });
+            return { kind: "parent" };
+          },
+        },
+        {},
+      );
+      expect(yield* Effect.promise(parentSvc.ready)).toEqual({ kind: "parent" });
+
+      const childScope = yield* Scope.make();
+      const child = yield* host.fork().pipe(Scope.provide(childScope));
+      expect(child.rootId).not.toBe(host.rootId);
+      expect(child.rootId).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+      );
+
+      const childSvc = child.register(
+        {
+          id: "child.svc",
+          apiVersion: 1,
+          activate: (_, ctx) => {
+            ctx.onDispose(() => {
+              childDisposed = true;
+            });
+            return { kind: "child" };
+          },
+        },
+        {},
+      );
+      expect(yield* Effect.promise(childSvc.ready)).toEqual({ kind: "child" });
+
+      yield* Scope.close(childScope, Exit.void);
+      expect(childDisposed).toBe(true);
+      expect(parentDisposed).toBe(false);
+
+      yield* Scope.close(parentScope, Exit.void);
+      expect(parentDisposed).toBe(true);
+
+      const closedErr = yield* Effect.flip(host.fork());
+      expect(closedErr).toBeInstanceOf(SourceExtensionHostError);
+      expect(closedErr._tag).toBe("SourceExtensionHostError");
+      expect(closedErr.reason).toBe("closed");
     }),
 );
