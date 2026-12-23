@@ -141,3 +141,20 @@ it("does not create overlays or activate after the session locks during capture"
   );
   expect(feedback).toBe(0);
 });
+
+it("allowlists Exodus production and development D-Bus snapshot names and rejects legacy T3Code names", async () => {
+  expect(CLIENT_NAMES).toEqual([
+    "com.exodus.Exodus.SnapShot",
+    "com.exodus.Exodus.Development.SnapShot",
+  ]);
+  for (const allowedName of CLIENT_NAMES) {
+    const { service } = fixture({
+      getNameOwner: async (name) => (name === allowedName ? ":1.55" : null),
+    });
+    expect(await service.capture(":1.55")).toBe("pixels");
+  }
+  const { service: legacyService } = fixture({
+    getNameOwner: async (name) => (name === "com.t3tools.T3Code.SnapShot" ? ":1.77" : null),
+  });
+  await expect(legacyService.capture(":1.77")).rejects.toThrow("Only Exodus");
+});

@@ -171,9 +171,11 @@ export function createShellCatalog(
 ): ShellCatalog {
   const records = new Map<number, ShellWindowRecord>();
   let focusedId: number | null = null;
-  // Closing the last ordinary window on Windows only leaves the app resident when opted in.
+  // Closing the last ordinary window on Windows and Linux only leaves the app resident when opted in.
   let residence =
-    platform === "win32" ? { ...DEFAULT_RESIDENCE, closeToTray: false } : DEFAULT_RESIDENCE;
+    platform === "win32" || platform === "linux"
+      ? { ...DEFAULT_RESIDENCE, closeToTray: false }
+      : DEFAULT_RESIDENCE;
   return {
     open: (record) => {
       records.set(record.id, record);
@@ -554,17 +556,45 @@ export function applySummonShortcut(input: {
   readonly unregister: (accelerator: string) => void;
   readonly onFire: () => void;
 }): { readonly accelerator: string | null; readonly status: SummonShortcutStatus } {
+  const restorePrevious = (): {
+    readonly accelerator: string | null;
+    readonly status: SummonShortcutStatus;
+  } => {
+    if (input.previous) {
+      try {
+        if (input.register(input.previous, input.onFire)) {
+          return { accelerator: input.previous, status: "conflict" };
+        }
+      } catch {
+        // Fall through when the previous shortcut can no longer be reclaimed.
+      }
+    }
+    return { accelerator: null, status: "conflict" };
+  };
+
+  if (input.next === null || input.next.trim() === "") {
+    try {
+      if (input.previous) input.unregister(input.previous);
+    } catch {
+      // Best-effort cleanup when disabling the shortcut.
+    }
+    return { accelerator: null, status: "disabled" };
+  }
+
+  if (input.next.length > 64) {
+    return input.previous
+      ? { accelerator: input.previous, status: "conflict" }
+      : { accelerator: null, status: "disabled" };
+  }
+
   try {
     if (input.previous) input.unregister(input.previous);
-    if (input.next === null || input.next.trim() === "" || input.next.length > 64) {
-      return { accelerator: null, status: "disabled" };
-    }
     if (!input.register(input.next, input.onFire)) {
-      return { accelerator: null, status: "conflict" };
+      return restorePrevious();
     }
     return { accelerator: input.next, status: "registered" };
   } catch {
-    return { accelerator: null, status: "conflict" };
+    return restorePrevious();
   }
 }
 

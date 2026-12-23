@@ -24,7 +24,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 
 import { createInitialDesktopUpdateState } from "../updates/updateMachine.ts";
-import { listen, resolveStartupRecoveryOffer } from "./DesktopStartupRecovery.ts";
+import { listen, RELEASES_URL, resolveStartupRecoveryOffer } from "./DesktopStartupRecovery.ts";
 
 const recoveryBackendLayer = Layer.mergeAll(
   DesktopShutdown.layer,
@@ -323,6 +323,100 @@ it.effect("installs the build the update action downloaded, not the one it offer
       yield* Deferred.await(shown);
       navigate!({ preventDefault: () => {} }, "https://startup-recovery.invalid/update");
       expect(yield* Deferred.await(installed)).toBe("0.1.5");
+    }),
+  ).pipe(Effect.provide(DesktopState.layer)),
+);
+
+it.effect.each([
+  {
+    name: "opens the releases page for the Releases offer while keeping JS disabled",
+    lastStartedVersion: null as string | null,
+    actionUrl: "https://startup-recovery.invalid/releases",
+    expectedUrl: RELEASES_URL,
+  },
+  {
+    name: "opens the tagged release page for the Reinstall offer while keeping JS disabled",
+    lastStartedVersion: "0.1.2" as string | null,
+    actionUrl: "https://startup-recovery.invalid/reinstall",
+    expectedUrl: `${RELEASES_URL}/tag/v0.1.2`,
+  },
+])("$name", ({ lastStartedVersion, actionUrl, expectedUrl }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      expect(RELEASES_URL).toMatch(/^https:\/\/github\.com\/.+\/releases$/);
+      const opened = yield* Deferred.make<string>();
+      const checked = yield* Deferred.make<void>();
+      let createdOptions: Electron.BrowserWindowConstructorOptions | undefined;
+      let navigate: ((event: { preventDefault: () => void }, url: string) => void) | undefined;
+      const recovery = {
+        isDestroyed: () => false,
+        close: () => {},
+        loadURL: () => Promise.resolve(),
+        once: () => {},
+        webContents: {
+          setWindowOpenHandler: () => {},
+          on: (_event: string, listener: typeof navigate) => {
+            navigate = listener;
+          },
+        },
+      } as unknown as Electron.BrowserWindow;
+      const state = yield* DesktopState.DesktopState;
+      yield* listen.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            recoveryBackendLayer,
+            FileSystem.layerNoop({
+              readFileString: () =>
+                lastStartedVersion === null
+                  ? Effect.succeed("")
+                  : Effect.succeed(lastStartedVersion),
+              writeFileString: () => Effect.void,
+            }),
+            Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+              appVersion: "0.1.3",
+              platform: "linux",
+              stateDir: "/task/state",
+              logDir: "/task/logs",
+              path: { join: (...parts: string[]) => parts.join("/") },
+            } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
+            Layer.succeed(ElectronApp.ElectronApp, {
+              on: () => Effect.void,
+            } as unknown as ElectronApp.ElectronApp["Service"]),
+            Layer.succeed(ElectronShell.ElectronShell, {
+              openExternal: (url: string) => Deferred.succeed(opened, url).pipe(Effect.asVoid),
+              copyText: () => Effect.void,
+            } as unknown as ElectronShell.ElectronShell["Service"]),
+            Layer.succeed(ElectronTheme.ElectronTheme, {
+              shouldUseDarkColors: Effect.succeed(false),
+            } as ElectronTheme.ElectronTheme["Service"]),
+            Layer.succeed(ElectronWindow.ElectronWindow, {
+              main: Effect.succeedNone,
+              create: (options: Electron.BrowserWindowConstructorOptions) =>
+                Effect.sync(() => {
+                  createdOptions = options;
+                  return recovery;
+                }),
+            } as unknown as ElectronWindow.ElectronWindow["Service"]),
+            Layer.succeed(DesktopUpdates.DesktopUpdates, {
+              subscribe: Effect.succeed({
+                latest: updateState({ status: "disabled", enabled: false }),
+                changes: Stream.empty,
+              }),
+              check: () => Deferred.succeed(checked, undefined),
+            } as unknown as DesktopUpdates.DesktopUpdates["Service"]),
+          ),
+        ),
+      );
+      yield* SubscriptionRef.set(state.primaryBackendStartup, {
+        _tag: "Failing",
+        reason: "Backend failed",
+        output: "stderr",
+      });
+      yield* Deferred.await(checked);
+      expect(createdOptions?.webPreferences?.javascript).toBe(false);
+      expect(navigate).toBeDefined();
+      navigate!({ preventDefault: () => {} }, actionUrl);
+      expect(yield* Deferred.await(opened)).toBe(expectedUrl);
     }),
   ).pipe(Effect.provide(DesktopState.layer)),
 );

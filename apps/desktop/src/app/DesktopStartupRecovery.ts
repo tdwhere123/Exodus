@@ -24,7 +24,7 @@ import * as DesktopState from "./DesktopState.ts";
 import * as DesktopLifecycle from "./DesktopLifecycle.ts";
 import { applyWindowsBackendMode } from "../wsl/applyWindowsBackendMode.ts";
 
-const RELEASES_URL = "";
+export const RELEASES_URL = "https://github.com/tdwhere123/Exodus/releases";
 const LAST_STARTED_VERSION_FILE = "desktop-last-started-version";
 // Buttons are plain links to this host; will-navigate cancels them and runs the action.
 const ACTION_ORIGIN = "https://startup-recovery.invalid";
