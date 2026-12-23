@@ -6,7 +6,7 @@ import { page } from "vite-plus/test/browser";
 
 import { render } from "../render";
 import { ExodusShell } from "~/shell/ExodusShell";
-import { OfflineNotice } from "~/shell/OfflineNotice";
+import { OfflineNotice } from "~/shell/ShellTopBar";
 import { createSpaceStore } from "~/space/spaceStore";
 
 function setOnline(online: boolean) {
