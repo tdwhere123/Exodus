@@ -1048,4 +1048,37 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       });
     }),
   );
+
+  it.effect("decodes secretStoreKek from the desktop bootstrap envelope into Redacted bytes", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-config-kek-" });
+      const rawKek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 11 + 3) & 0xff);
+      const kekBase64 = Buffer.from(rawKek).toString("base64");
+      const bootstrapFd = yield* openBootstrapFd(
+        makeDesktopBootstrap({
+          t3Home: baseDir,
+          secretStoreKek: kekBase64,
+        }),
+      );
+
+      const resolved = yield* resolveServerConfig(
+        {
+          ...minimalDesktopFlags(baseDir),
+          bootstrapFd: Option.some(bootstrapFd),
+        },
+        Option.none(),
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+            NetService.layer,
+          ),
+        ),
+      );
+
+      assert.isDefined(resolved.secretStoreKek);
+      assert.deepEqual(Array.from(Redacted.value(resolved.secretStoreKek!)), Array.from(rawKek));
+    }),
+  );
 });

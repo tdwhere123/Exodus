@@ -23,6 +23,8 @@ export const DesktopBackendBootstrap = Schema.Struct({
   desktopGoogleCallbackKey: Schema.optionalKey(
     Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
   ),
+  // Base64-encoded 32-byte KEK for ServerSecretStore AES-256-GCM envelope encryption.
+  secretStoreKek: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9+/]{43}=$/))),
   // Absent means the backend must hydrate PATH, as WSL and older desktops require.
   shellEnvironmentPrepared: Schema.optionalKey(Schema.Boolean),
   tailscaleServeEnabled: Schema.Boolean,
