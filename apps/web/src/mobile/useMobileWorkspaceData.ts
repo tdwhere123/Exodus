@@ -10,20 +10,12 @@ import {
   makePauseObservationSubscriptionEnvelope,
   makeResumeObservationSubscriptionEnvelope,
 } from "@exodus/client-runtime/observation";
-import {
-  activityFeedItems,
-  makeAnswerWorkRuntimeRequestEnvelope,
-  pendingAttentionItems,
-  selectCurrentWorkAttempt,
-} from "@exodus/client-runtime/work";
+import { activityFeedItems, pendingAttentionItems } from "@exodus/client-runtime/work";
 import { createTurnDiffQuery } from "@exodus/client-runtime/workspace";
 import type { PersonaDocumentView } from "@exodus/contracts/bot";
 import type { RichViewRecord } from "@exodus/contracts/content";
 import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
 import {
-  CommandId,
-  RequestId,
-  RuntimeRequestId,
   type BotId,
   type ObservationSubscriptionId,
   type ProviderInstanceId,
@@ -54,6 +46,12 @@ import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import { resolveNextExodusTheme } from "~/shell/command-palette/commandPaletteEntries";
 import type { ProviderMarkId } from "~/ui/brand/ProviderMark";
 import {
+  buildMobileApprovalDispatch,
+  canApproveMobilePendingItem,
+  projectMobileApprovalTurnItem,
+  resolveMobileAutomationApproval,
+} from "./mobileApprovals";
+import {
   buildMobileModelUpdateEnvelope,
   deriveUserInitials,
   mergeMobileDiffFiles,
@@ -67,6 +65,7 @@ import {
   type OptimisticUserMessage,
 } from "./mobileProjections";
 import type {
+  MobileAutomationGrantOption,
   MobileBotSummary,
   MobileChatTimelineItem,
   MobileModelOption,
@@ -115,8 +114,13 @@ function resolveObservedKind(sourceKind: string | undefined): InboxObservedKind 
 }
 
 export interface MobileWorkspaceActions {
-  readonly approvePending: (itemId: string) => void;
-  readonly approveThreadDecision: (requestId: string, decision: ProviderApprovalDecision) => void;
+  readonly approvePending: (itemId: string, selectedGrant?: MobileAutomationGrantOption) => void;
+  readonly rejectPending: (itemId: string) => void;
+  readonly approveThreadDecision: (
+    requestId: string,
+    decision: ProviderApprovalDecision,
+    selectedGrant?: MobileAutomationGrantOption,
+  ) => void;
   readonly sendMessage: (text: string) => void;
   readonly selectModel: (modelId: string, providerId: string) => void;
   readonly selectEffort: (effort: MobileEffortLevel) => void;
@@ -258,15 +262,17 @@ export function useMobileWorkspaceData(input: {
   );
 
   // Derive pending attention items & activity feed directly from @exodus/client-runtime/work
+  const activeThreadPendingRequests = projection ? derivePendingThreadRequests(projection) : null;
+  const activeLiveApprovals = activeThreadPendingRequests?.approvals ?? [];
   const activeThreadAttention =
-    activeThreadId && projection
+    activeThreadId && projection && activeThreadPendingRequests
       ? [
           {
             id: activeThreadId,
             title: activeBotRecord?.name ?? activeProjectName,
             updatedAt: String(projection.messages.at(-1)?.createdAt ?? ""),
             runtimeRequests: projection.runtimeRequests,
-            ...derivePendingThreadRequests(projection),
+            ...activeThreadPendingRequests,
           },
         ]
       : [];
@@ -328,6 +334,16 @@ export function useMobileWorkspaceData(input: {
     const sourceLabel = bot ? `${bot.name} · ${activeProjectName}` : activeProjectName;
     const summaryText = item.detail ?? item.title;
     const [firstLine, ...restLines] = summaryText.split("\n");
+    const automationContext =
+      item.kind === "automation_approval"
+        ? resolveMobileAutomationApproval(item, observation.state)
+        : null;
+    const canApprove = canApproveMobilePendingItem(
+      item,
+      observation.state,
+      activeLiveApprovals,
+      activeThreadId,
+    );
     return {
       id: item.runtimeRequestId ?? item.id,
       botId: bot?.botId ?? null,
@@ -338,7 +354,16 @@ export function useMobileWorkspaceData(input: {
       title: firstLine?.trim() || item.title,
       body: restLines.join(" ").trim() || summaryText,
       pathSummary: null,
-      canApprove: item.kind === "runtime_approval" || item.kind === "automation_approval",
+      canApprove,
+      canDeny: item.kind === "automation_approval" ? automationContext !== null : canApprove,
+      ...(automationContext
+        ? {
+            automationGrants: automationContext.grants.map((grant) => ({
+              grantId: grant.grantId,
+              revision: grant.revision,
+            })),
+          }
+        : {}),
       canDismiss: true,
       primaryActionLabel: gt("允许"),
       hasDiff: item.kind === "runtime_approval",
@@ -399,13 +424,18 @@ export function useMobileWorkspaceData(input: {
         timelineItems.push({
           id: turnItem.id,
           kind: "approval",
-          approval: {
-            id: turnItem.requestId,
-            title: turnItem.title ?? gt("等待审批确认"),
-            badge: gt("待审批"),
-            command: turnItem.title ?? turnItem.requestId,
-            canApprove: true,
-          },
+          approval: projectMobileApprovalTurnItem(
+            turnItem,
+            activeLiveApprovals,
+            {
+              pending: gt("待审批"),
+              completed: gt("已处理"),
+              cancelled: gt("已取消"),
+              expired: gt("已过期"),
+              fallbackTitle: gt("等待审批确认"),
+            },
+            projection.runtimeRequests,
+          ),
         });
       } else if (turnItem.type === "file_change") {
         workRows.push({
@@ -442,6 +472,8 @@ export function useMobileWorkspaceData(input: {
         badge: gt("待审批 1/{count}", { count: pendingCards.length }),
         command: p.pathSummary ?? p.body,
         canApprove: p.canApprove,
+        ...(p.canDeny !== undefined ? { canDeny: p.canDeny } : {}),
+        ...(p.automationGrants !== undefined ? { automationGrants: p.automationGrants } : {}),
       },
     });
   }
@@ -532,42 +564,44 @@ export function useMobileWorkspaceData(input: {
     }
   }
 
-  const dispatchApprovalDecision = (requestId: string, decision: ProviderApprovalDecision) => {
+  const approvalTurnItems = turnItems.filter((item) => item.type === "approval_request");
+
+  const dispatchApprovalDecision = (
+    requestId: string,
+    decision: ProviderApprovalDecision,
+    selectedGrant?: MobileAutomationGrantOption,
+  ) => {
     if (!environmentId) return;
-    const matched = rawPendingAttention.find(
-      (item) => item.runtimeRequestId === requestId || item.id === requestId,
-    );
-    if (matched?.workItemId && matched.runtimeRequestId) {
-      const attempt = selectCurrentWorkAttempt(domain.state, matched.workItemId);
-      if (attempt?.childThreadId) {
-        const envelope = makeAnswerWorkRuntimeRequestEnvelope({
-          requestId: RequestId.make(randomUUID()),
-          workItemId: matched.workItemId,
-          attemptId: attempt.attemptId,
-          childThreadId: attempt.childThreadId,
-          runtimeRequestId: matched.runtimeRequestId,
-          response: { kind: "approval", decision },
-        });
-        void dispatchExodus(environmentId, envelope);
-        return;
-      }
+    const command = buildMobileApprovalDispatch({
+      requestId,
+      decision,
+      rawPendingAttention,
+      domainState: domain.state,
+      observationState: observation.state,
+      activeThreadId,
+      liveApprovals: activeLiveApprovals,
+      turnItems: approvalTurnItems,
+      ...(projection ? { runtimeRequests: projection.runtimeRequests } : {}),
+      selectedGrant,
+      newId: randomUUID,
+    });
+    if (!command) return;
+    if (command.channel === "exodus") {
+      void dispatchExodus(environmentId, command.envelope);
+      return;
     }
-    const targetThreadId = matched?.threadId ?? activeThreadId;
-    if (!targetThreadId) return;
     void dispatchOrchestration({
       environmentId,
-      input: {
-        type: "runtime-request.respond",
-        commandId: CommandId.make(randomUUID()),
-        threadId: targetThreadId,
-        requestId: RuntimeRequestId.make(requestId),
-        decision,
-      },
+      input: command.input,
     });
   };
 
-  const approvePending = (itemId: string) => {
-    dispatchApprovalDecision(itemId, "accept");
+  const approvePending = (itemId: string, selectedGrant?: MobileAutomationGrantOption) => {
+    dispatchApprovalDecision(itemId, "accept", selectedGrant);
+  };
+
+  const rejectPending = (itemId: string) => {
+    dispatchApprovalDecision(itemId, "decline");
   };
 
   const sendMessage = (text: string) => {
@@ -700,6 +734,7 @@ export function useMobileWorkspaceData(input: {
     data,
     actions: {
       approvePending,
+      rejectPending,
       approveThreadDecision: dispatchApprovalDecision,
       sendMessage,
       selectModel,
