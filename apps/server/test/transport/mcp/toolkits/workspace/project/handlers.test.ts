@@ -1137,44 +1137,6 @@ it.effect("deleting a project through MCP also discards its clone record", () =>
   }),
 );
 
-it.effect("an agent cannot delete the built-in scratch project, even with force", () =>
-  Effect.gen(function* () {
-    const deleted: Array<ProjectId> = [];
-    const harness = clientLaunchHarness({ runtimeModeCeiling: "full-access", launched: [] });
-    const dependencies = Layer.merge(
-      harness.dependencies,
-      Layer.mergeAll(
-        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-          namedProjectsRoot: "/projects",
-        }),
-        Layer.mock(Project.ProjectService)({
-          delete: (input) =>
-            Effect.sync(() => {
-              deleted.push(input.projectId);
-              return deletedProject(input.projectId);
-            }),
-        }),
-        Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({ discard: () => Effect.void }),
-      ),
-    );
-    const toolkit = yield* ProjectToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
-      ),
-    );
-
-    const refused = yield* toolkit
-      .handle("exodus_project_delete", { projectId: harness.projectId, force: true })
-      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
-
-    expect(deleted).toEqual([]);
-    expect(refused.at(-1)?.result).toMatchObject({
-      code: "invalid_request",
-      message: expect.stringMatching(/scratch|no project/i),
-    });
-  }),
-);
-
 it.effect("reading a project shows the default model and actions saved in Settings", () =>
   Effect.gen(function* () {
     const overrideModel = {

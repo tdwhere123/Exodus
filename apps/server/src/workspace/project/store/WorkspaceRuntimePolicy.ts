@@ -8,6 +8,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 
 import type { WorkspaceFolders } from "../../files/fs/WorkspaceFolders.ts";
+import * as ManagedProjectFolders from "../ManagedProjectFoldersTag.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 
 export const NON_REPOSITORY_LOCAL_STATUS: VcsStatusLocalResult = {
@@ -28,6 +29,7 @@ export interface BusinessProjectScopeInput {
 export interface ProjectScopeServices {
   readonly sqlOpt: Option.Option<SqlClient.SqlClient>;
   readonly projectsOpt: Option.Option<ProjectStore.ProjectStoreV2["Service"]>;
+  readonly managedFoldersOpt: Option.Option<ManagedProjectFolders.ManagedProjectFolders["Service"]>;
   readonly serverConfigOpt: Option.Option<ServerConfig.ServerConfig["Service"]>;
   readonly pathOpt: Option.Option<Path.Path>;
   readonly fsOpt: Option.Option<FileSystem.FileSystem>;
@@ -36,6 +38,7 @@ export interface ProjectScopeServices {
 const emptyProjectScopeServices: ProjectScopeServices = {
   sqlOpt: Option.none(),
   projectsOpt: Option.none(),
+  managedFoldersOpt: Option.none(),
   serverConfigOpt: Option.none(),
   pathOpt: Option.none(),
   fsOpt: Option.none(),
@@ -46,6 +49,7 @@ export const captureProjectScopeServices = Effect.fn("ExecutionPolicy.capturePro
     return {
       sqlOpt: yield* Effect.serviceOption(SqlClient.SqlClient),
       projectsOpt: yield* Effect.serviceOption(ProjectStore.ProjectStoreV2),
+      managedFoldersOpt: yield* Effect.serviceOption(ManagedProjectFolders.ManagedProjectFolders),
       serverConfigOpt: yield* Effect.serviceOption(ServerConfig.ServerConfig),
       pathOpt: yield* Effect.serviceOption(Path.Path),
       fsOpt: yield* Effect.serviceOption(FileSystem.FileSystem),
@@ -61,6 +65,9 @@ const resolveProjectScopeServices = Effect.fn("ExecutionPolicy.resolveProjectSco
       projectsOpt: Option.isSome(live.projectsOpt)
         ? live.projectsOpt
         : (captured?.projectsOpt ?? Option.none()),
+      managedFoldersOpt: Option.isSome(live.managedFoldersOpt)
+        ? live.managedFoldersOpt
+        : (captured?.managedFoldersOpt ?? Option.none()),
       serverConfigOpt: Option.isSome(live.serverConfigOpt)
         ? live.serverConfigOpt
         : (captured?.serverConfigOpt ?? Option.none()),
@@ -98,7 +105,16 @@ const isWithinScopeDirectory = (pathService: Path.Path, parent: string, candidat
 const resolveScratchRoot = Effect.fn("ExecutionPolicy.resolveScratchRoot")(function* (
   services: ProjectScopeServices,
 ) {
-  if (Option.isNone(services.serverConfigOpt) || Option.isNone(services.pathOpt)) return undefined;
+  if (Option.isNone(services.pathOpt)) return undefined;
+  if (Option.isSome(services.managedFoldersOpt)) {
+    const located = yield* services.managedFoldersOpt.value.scratchRoot.pipe(
+      Effect.orElseSucceed(() => Option.none<string>()),
+    );
+    if (Option.isSome(located) && located.value.length > 0) {
+      return yield* canonicalizePathForScope(services.fsOpt, services.pathOpt.value, located.value);
+    }
+  }
+  if (Option.isNone(services.serverConfigOpt)) return undefined;
   const baseDir = services.serverConfigOpt.value.baseDir;
   if (typeof baseDir !== "string" || baseDir.length === 0) return undefined;
   const rawScratchRoot = services.pathOpt.value.resolve(baseDir, "scratch");

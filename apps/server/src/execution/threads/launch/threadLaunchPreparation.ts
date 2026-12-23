@@ -224,6 +224,20 @@ const prepareInBackground = Effect.fn("ThreadLaunchService.prepareInBackground")
   readonly runId: RunId | null;
 }) {
   if (input.projectId === null) {
+    // Native Scratch threads have no project setup scripts or Git worktrees;
+    // release the prepared run immediately so the turn starts in the allocated scratch folder.
+    yield* Effect.gen(function* () {
+      if (runId !== null)
+        yield* deps.threads
+          .dispatch({
+            type: "prepared-run.release",
+            commandId: CommandId.make(`${input.commandId}:release`),
+            threadId,
+            runId,
+          })
+          .pipe(Effect.mapError(deps.mapError(input, "release-run", threadId)));
+      yield* releaseWorkspace;
+    }).pipe(Effect.uninterruptible);
     return;
   }
   const project = yield* deps.projects.getById(input.projectId).pipe(

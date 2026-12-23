@@ -371,13 +371,14 @@ function makeHarness(options: HarnessOptions = {}) {
 function launchInput(input: {
   readonly command: string;
   readonly thread: string;
+  readonly projectId?: ProjectId | null;
   readonly message?: string;
   readonly workspace?: ThreadLaunch.ThreadLaunchWorkspaceStrategy;
 }) {
   return {
     commandId: CommandId.make(input.command),
     threadId: ThreadId.make(input.thread),
-    projectId,
+    projectId: input.projectId === undefined ? projectId : input.projectId,
     title: "New thread",
     modelSelection,
     runtimeMode: "full-access" as const,
@@ -994,9 +995,10 @@ function scratchHarness({ scratch = true }: { readonly scratch?: boolean } = {})
   const harness = makeHarness({
     managedFolders: Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
       namedProjectsRoot: "/projects",
+      ensureScratchRoot: Effect.succeed("/scratch"),
       folderForThread: (input) =>
         Effect.sync(() => {
-          if (!scratch || input.projectId !== projectId) return Option.none();
+          if (!scratch || input.projectId !== null) return Option.none();
           claimed.push(input.threadId);
           return Option.some(`/scratch/folder-${claimed.length}`);
         }),
@@ -1176,11 +1178,12 @@ it.effect("launches a worktree request for Scratch at the root, in its own folde
   const harness = scratchHarness();
   return Effect.gen(function* () {
     const launches = yield* ThreadLaunch.ThreadLaunchService;
-    yield* launches.checkWorktreeBase({ projectId, workspaceStrategy: worktreeStrategy });
+    yield* launches.checkWorktreeBase({ projectId: null, workspaceStrategy: worktreeStrategy });
     const launched = yield* launches.launch(
       launchInput({
         command: "command:launch:scratch-worktree",
         thread: "thread:launch:scratch-worktree",
+        projectId: null,
         message: "Tidy my notes",
         workspace: worktreeStrategy,
       }),
@@ -1193,7 +1196,7 @@ it.effect("launches a worktree request for Scratch at the root, in its own folde
       type: "existing_worktree",
       worktreePath: "/scratch/folder-1",
     });
-    assert.equal(harness.runSetup.mock.calls[0]?.[0]?.worktreePath, "/scratch/folder-1");
+    assert.equal(harness.runSetup.mock.calls.length, 0);
     assert.equal(harness.createWorktree.mock.calls.length, 0);
 
     // A Git project still gets the worktree it asked for.
