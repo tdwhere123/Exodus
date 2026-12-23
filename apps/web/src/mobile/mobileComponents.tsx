@@ -22,13 +22,13 @@ import {
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import type { InboxObservedKind } from "~/domains/work/inbox/inboxTypes";
-import type { InboxView } from "~/domains/work/inbox/sources/InboxViews";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 import {
   MOBILE_INBOX_CATEGORIES,
   getInboxCategoryIndex,
   getInboxCategoryLabel,
   type MobileBotSummary,
+  type MobileInboxCategory,
   type MobileNotificationDeckGroup,
   type MobileTab,
 } from "./mobileState";
@@ -117,8 +117,8 @@ export function MobileWhisperPagerDots({
   activeCategory,
   onSelectCategory,
 }: {
-  readonly activeCategory: InboxView;
-  readonly onSelectCategory: (category: InboxView) => void;
+  readonly activeCategory: MobileInboxCategory;
+  readonly onSelectCategory: (category: MobileInboxCategory) => void;
 }) {
   const gt = useGT();
   const activeIndex = getInboxCategoryIndex(activeCategory);
@@ -148,7 +148,7 @@ export function MobileInboxIslandHeader({
   onCycleCategory,
   onSearch,
 }: {
-  readonly category: InboxView;
+  readonly category: MobileInboxCategory;
   readonly statusText: string;
   readonly bots: ReadonlyArray<Pick<MobileBotSummary, "id" | "name" | "avatar">>;
   readonly onOpenMenu: () => void;

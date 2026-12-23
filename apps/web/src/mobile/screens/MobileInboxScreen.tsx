@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import { useGT } from "gt-react";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
-import type { InboxView } from "~/domains/work/inbox/sources/InboxViews";
 import {
   MobileInboxIslandHeader,
   MobileNotificationDeck,
@@ -15,6 +14,7 @@ import {
   getInboxCategoryLabel,
   groupActivityDecks,
   type MobileBotSummary,
+  type MobileInboxCategory,
   type MobileTab,
   type MobileWorkspaceViewData,
 } from "../mobileState";
@@ -22,11 +22,11 @@ import {
 export interface MobileInboxScreenProps {
   readonly data: MobileWorkspaceViewData;
   readonly activeBot: MobileBotSummary | null;
-  readonly category: InboxView;
+  readonly category: MobileInboxCategory;
   readonly expandedDeckIds: Readonly<Record<string, boolean>>;
   readonly swipePreviewOffset?: number | undefined;
   readonly onSelectTab: (tab: MobileTab) => void;
-  readonly onSelectCategory: (category: InboxView) => void;
+  readonly onSelectCategory: (category: MobileInboxCategory) => void;
   readonly onStepCategory: (delta: -1 | 1) => void;
   readonly onOpenMenu: () => void;
   readonly onOpenBotChat: (botId: string) => void;

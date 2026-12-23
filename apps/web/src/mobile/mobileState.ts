@@ -2,13 +2,35 @@ import { msg } from "gt-react";
 
 import { m } from "../i18n/messages";
 import type { InboxActivityEntry, InboxObservedKind } from "~/domains/work/inbox/inboxTypes";
-import { includesSource, type InboxView } from "~/domains/work/inbox/sources/InboxViews";
+export type MobileInboxCategory =
+  | "cards"
+  | "mail"
+  | "project"
+  | "feed"
+  | "calendar"
+  | "timeline"
+  | "archive";
+
+function matchesMobileInboxCategory(
+  category: MobileInboxCategory,
+  kind: InboxObservedKind | null | undefined,
+): boolean {
+  if (category === "cards" || category === "timeline" || category === "archive") return true;
+  if (!kind) return false;
+  if (category === "mail") return kind === "gmail" || kind === "imap";
+  if (category === "project") {
+    return kind === "pull-request" || kind === "issue" || kind === "environment";
+  }
+  if (category === "feed") return kind === "rss";
+  if (category === "calendar") return kind === "calendar";
+  return false;
+}
 import type { ProviderMarkId } from "~/ui/brand/ProviderMark";
 
 export type MobileTab = "inbox" | "chat" | "bots";
 
 export const MOBILE_INBOX_CATEGORIES: ReadonlyArray<{
-  readonly id: InboxView;
+  readonly id: MobileInboxCategory;
   readonly label: string;
 }> = [
   { id: "cards", label: m(msg("卡片")) },
@@ -32,7 +54,7 @@ export type MobileOverlay =
 
 export interface MobileNavState {
   readonly tab: MobileTab;
-  readonly inboxCategory: InboxView;
+  readonly inboxCategory: MobileInboxCategory;
   readonly overlay: MobileOverlay;
   readonly activeBotId: string | null;
   readonly activeRoomId: string | null;
@@ -54,7 +76,7 @@ export const INITIAL_MOBILE_NAV_STATE: MobileNavState = {
 
 export type MobileNavAction =
   | { readonly type: "select-tab"; readonly tab: MobileTab }
-  | { readonly type: "select-inbox-category"; readonly category: InboxView }
+  | { readonly type: "select-inbox-category"; readonly category: MobileInboxCategory }
   | { readonly type: "step-inbox-category"; readonly delta: -1 | 1 }
   | { readonly type: "open-overlay"; readonly overlay: Exclude<MobileOverlay, null> }
   | { readonly type: "close-overlay" }
@@ -64,12 +86,12 @@ export type MobileNavAction =
   | { readonly type: "select-artifact"; readonly index: number }
   | { readonly type: "set-composer-draft"; readonly draft: string };
 
-export function getInboxCategoryIndex(category: InboxView): number {
+export function getInboxCategoryIndex(category: MobileInboxCategory): number {
   const idx = MOBILE_INBOX_CATEGORIES.findIndex((entry) => entry.id === category);
   return idx >= 0 ? idx : 0;
 }
 
-export function getInboxCategoryLabel(category: InboxView): string {
+export function getInboxCategoryLabel(category: MobileInboxCategory): string {
   return MOBILE_INBOX_CATEGORIES[getInboxCategoryIndex(category)]?.label ?? "卡片";
 }
 
@@ -303,12 +325,12 @@ export interface MobileWorkspaceViewData {
 
 export function groupActivityDecks(
   entries: readonly InboxActivityEntry[],
-  category: InboxView,
+  category: MobileInboxCategory,
 ): readonly MobileNotificationDeckGroup[] {
   const filtered = entries.filter((entry) => {
     if (category === "cards" || category === "timeline" || category === "archive") return true;
     const kind = entry.observedSource?.kind ?? "environment";
-    return includesSource(category, kind);
+    return matchesMobileInboxCategory(category, kind);
   });
 
   const groups = new Map<

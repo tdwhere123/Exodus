@@ -27,9 +27,9 @@ import {
 import type { ReactNode } from "react";
 import { useGT } from "gt-react";
 
-import type { InboxView } from "~/domains/work/inbox/sources/InboxViews";
 import { ExodusWordmark } from "~/ui/brand/ExodusWordmark";
 import type {
+  MobileInboxCategory,
   MobileMonitoringSource,
   MobileOverlay,
   MobileTab,
@@ -46,7 +46,7 @@ export function MobileWorkspaceMenuScreen({
   readonly data: MobileWorkspaceViewData;
   readonly onClose: () => void;
   readonly onSelectTab: (tab: MobileTab) => void;
-  readonly onSelectInboxCategory: (category: InboxView) => void;
+  readonly onSelectInboxCategory: (category: MobileInboxCategory) => void;
   readonly onOpenOverlay: (overlay: Exclude<MobileOverlay, null>) => void;
 }) {
   const gt = useGT();
