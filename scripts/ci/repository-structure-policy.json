@@ -1141,6 +1141,15 @@
       "excludePaths": [],
       "includeTests": false,
       "allowedFiles": []
+    },
+    {
+      "id": "no-inmemory-applier-regression",
+      "description": "Retired in-memory dual projection applier cannot return to the server",
+      "pattern": "\\b(?:inMemoryApplier|applyToProjection|emptyProjection)\\b",
+      "paths": ["apps/server/src/**"],
+      "excludePaths": [],
+      "includeTests": false,
+      "allowedFiles": []
     }
   ],
   "cssColorTokenGuard": {

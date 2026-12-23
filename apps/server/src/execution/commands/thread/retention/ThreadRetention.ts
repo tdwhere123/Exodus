@@ -85,6 +85,7 @@ interface ThreadRetentionPlanDeps extends ThreadRetentionParticipants {
     | "findThread"
     | "getThread"
     | "getThreadRecords"
+    | "previewThreadRecords"
     | "getThreadAttachmentIds"
     | "getThreadProviderContext"
   >;

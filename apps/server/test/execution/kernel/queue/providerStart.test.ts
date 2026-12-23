@@ -2,11 +2,10 @@ import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import { assert, it } from "@effect/vitest";
-import { emptyProjection } from "../../../../src/execution/projection/apply/inMemoryApplier.ts";
+import type { ExecutionAppThread, ExecutionThreadProjection } from "@exodus/contracts/execution";
 import {
   CommandId,
   RunId,
-  EventId,
   ProjectId,
   ThreadId,
   ProviderThreadId,
@@ -47,36 +46,46 @@ function harness(transition = "restart_and_resume", busy = true) {
     createdAt: now,
     updatedAt: now,
   } as const;
-  const projection = {
-    ...emptyProjection({
-      type: "thread.created",
-      id: EventId.make("create"),
-      threadId,
-      occurredAt: now,
-      payload: {
-        createdBy: "user",
-        creationSource: "web",
-        id: threadId,
-        projectId: ProjectId.make("project:start"),
-        title: "Provider switch",
-        providerInstanceId: target,
-        modelSelection: { instanceId: target, model: "fixture" },
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-        activeProviderThreadId: activeProviderThread.id,
-        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
-        forkedFrom: null,
-        createdAt: now,
-        updatedAt: now,
-        archivedAt: null,
-        settledOverride: null,
-        settledAt: null,
-        lastVisitedAt: null,
-        deletedAt: null,
-      },
-    }),
+  const thread: ExecutionAppThread = {
+    createdBy: "user",
+    creationSource: "web",
+    id: threadId,
+    projectId: ProjectId.make("project:start"),
+    title: "Provider switch",
+    providerInstanceId: target,
+    modelSelection: { instanceId: target, model: "fixture" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    activeProviderThreadId: activeProviderThread.id,
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+    forkedFrom: null,
+    createdAt: now,
+    updatedAt: now,
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    lastVisitedAt: null,
+    deletedAt: null,
+  };
+  const projection: ExecutionThreadProjection = {
+    thread,
+    runs: [],
+    attempts: [],
+    nodes: [],
+    subagents: [],
+
+    providerTurns: [],
+    runtimeRequests: [],
+    messages: [],
+    turnItems: [],
+    visibleTurnItems: [],
+    checkpointScopes: [],
+    checkpoints: [],
+    contextHandoffs: [],
+    contextTransfers: [],
+    updatedAt: now,
     providerSessions: [
       {
         id: sessionId,

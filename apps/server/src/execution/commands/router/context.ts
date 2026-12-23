@@ -10,12 +10,10 @@ import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
-import {
-  applyToProjection,
-  emptyProjection,
-  type ProjectionRecordField,
-  type ProjectionRecordFilter,
-  type ProjectionStoreV2,
+import type {
+  ProjectionRecordField,
+  ProjectionRecordFilter,
+  ProjectionStoreV2,
 } from "../../projection/ProjectionStore.ts";
 import {
   mapDispatchError,
@@ -69,6 +67,37 @@ export const nextTurnItemOrdinalForProjection = (
     ),
   );
 
+const COMMAND_PROJECTION_FIELDS = [
+  "runs",
+  "attempts",
+  "nodes",
+  "subagents",
+  "providerSessions",
+  "providerThreads",
+  "providerTurns",
+  "runtimeRequests",
+  "messages",
+  "turnItems",
+  "checkpointScopes",
+  "contextTransfers",
+] as const;
+
+const commandProjectionFilter = (
+  recent?: ProjectionRecordFilter["sinceLastCompaction"],
+): ProjectionRecordFilter => ({
+  turnItemTypes: ["user_message", "error"],
+  messageRoles: ["user"],
+  omitSettledLeafNodes: true,
+  // Commands here read only undelivered or active tasks; a dispatcher thread keeps
+  // thousands of delivered ones, each carrying its full prompt.
+  omitSettledSubagents: true,
+  // No command reads a settled task's node or its child's provider thread.
+  omitSettledSubagentRecords: true,
+  // Commands act on pending forks and merge-backs only; consumed ones stay unread.
+  contextTransferStatuses: ["pending"],
+  ...(recent === undefined ? {} : { sinceLastCompaction: recent }),
+});
+
 // Runs in every command transaction; avoid reading thousands of finished leaf nodes.
 export const readCommandProjectionRecords = (
   projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
@@ -76,46 +105,15 @@ export const readCommandProjectionRecords = (
   recent?: ProjectionRecordFilter["sinceLastCompaction"],
 ): Effect.Effect<ExecutionThreadProjection, OrchestratorProjectionError> =>
   projectionStore
-    .getThreadRecords(
-      threadId,
-      [
-        "runs",
-        "attempts",
-        "nodes",
-        "subagents",
-        "providerSessions",
-        "providerThreads",
-        "providerTurns",
-        "runtimeRequests",
-        "messages",
-        "turnItems",
-        "checkpointScopes",
-        "contextTransfers",
-      ],
-      {
-        turnItemTypes: ["user_message", "error"],
-        messageRoles: ["user"],
-        omitSettledLeafNodes: true,
-        // Commands here read only undelivered or active tasks; a dispatcher thread keeps
-        // thousands of delivered ones, each carrying its full prompt.
-        omitSettledSubagents: true,
-        // No command reads a settled task's node or its child's provider thread.
-        omitSettledSubagentRecords: true,
-        // Commands act on pending forks and merge-backs only; consumed ones stay unread.
-        contextTransferStatuses: ["pending"],
-        ...(recent === undefined ? {} : { sinceLastCompaction: recent }),
-      },
-    )
+    .getThreadRecords(threadId, COMMAND_PROJECTION_FIELDS, commandProjectionFilter(recent))
     .pipe(
-      Effect.map((records): ExecutionThreadProjection => {
-        return {
-          ...records,
-          checkpoints: [],
-          contextHandoffs: [],
-          visibleTurnItems: [],
-          updatedAt: records.thread.updatedAt,
-        };
-      }),
+      Effect.map((records): ExecutionThreadProjection => ({
+        ...records,
+        checkpoints: [],
+        contextHandoffs: [],
+        visibleTurnItems: [],
+        updatedAt: records.thread.updatedAt,
+      })),
       mapProjectionError(threadId),
     );
 
@@ -134,30 +132,33 @@ export const loadCommandProjection = <K extends ProjectionRecordField>(
 export const getProjectionWithPendingCommandEvents =
   /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
   Effect.fnUntraced(function* (
-    projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
+    projectionStore: Pick<
+      ProjectionStoreV2["Service"],
+      "getThreadRecords" | "previewThreadRecords"
+    >,
     threadId: ThreadId,
     events: Ref.Ref<Array<ExecutionDomainEvent>>,
     recent?: ProjectionRecordFilter["sinceLastCompaction"],
   ) {
     const pending = (yield* Ref.get(events)).filter((event) => event.threadId === threadId);
-    const created = pending.find(
-      (event): event is Extract<ExecutionDomainEvent, { readonly type: "thread.created" }> =>
-        event.type === "thread.created",
-    );
-    // A thread created here has no stored row: create and fork refuse used ids, delegation derives a fresh one.
-    let projection: ExecutionThreadProjection;
-    if (created === undefined) {
-      projection = yield* readCommandProjectionRecords(projectionStore, threadId, recent);
-    } else {
-      projection = emptyProjection(created);
+    if (pending.length === 0) {
+      return yield* readCommandProjectionRecords(projectionStore, threadId, recent);
     }
-
-    for (const event of pending) {
-      if (event.type === "thread.created" && projection.thread.id === event.payload.id) {
-        projection = { ...projection, thread: event.payload, updatedAt: event.occurredAt };
-        continue;
-      }
-      projection = applyToProjection(projection, event);
-    }
-    return projection;
+    return yield* projectionStore
+      .previewThreadRecords(
+        threadId,
+        pending,
+        COMMAND_PROJECTION_FIELDS,
+        commandProjectionFilter(recent),
+      )
+      .pipe(
+        Effect.map((records): ExecutionThreadProjection => ({
+          ...records,
+          checkpoints: [],
+          contextHandoffs: [],
+          visibleTurnItems: [],
+          updatedAt: records.thread.updatedAt,
+        })),
+        mapProjectionError(threadId),
+      );
   });
