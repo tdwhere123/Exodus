@@ -156,9 +156,9 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     // Its own folder per test: the server and this home outlive one test.
-    yield* fs.makeDirectory(path.join(home, "workspaces"), { recursive: true });
+    yield* fs.makeDirectory(`${home}-workspaces`, { recursive: true });
     const parent = yield* fs.makeTempDirectory({
-      directory: path.join(home, "workspaces"),
+      directory: `${home}-workspaces`,
       prefix: "w-",
     });
     const workspace = path.join(parent, title);
