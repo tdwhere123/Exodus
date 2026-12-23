@@ -2,7 +2,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@exodus/client-runtime/transport/rpc";
-import { readPairingAppLink } from "@exodus/shared/remote";
+import { readPairingAppLink, resolveRemotePairingTarget } from "@exodus/shared/remote";
 import { useRef } from "react";
 
 import { connectPairing } from "~/connection/onboarding";
@@ -25,10 +25,29 @@ export function normalizeMobilePairingLink(input: string): string | null {
   }
 }
 
+/**
+ * Deep link arrival: returns the exodus://pair link to show on the pairing screen, or null
+ * for links that are not pairing links. Nothing is paired until the user taps 连接.
+ */
+export function readMobilePairingDeepLink(appLink: string): string | null {
+  const trimmed = appLink.trim();
+  return readPairingAppLink(trimmed) === null ? null : trimmed;
+}
+
+/** Host origin the pairing link points at, shown so the user can confirm it before connecting. */
+export function describeMobilePairingHost(link: string): string | null {
+  const pairingUrl = normalizeMobilePairingLink(link);
+  if (pairingUrl === null) return null;
+  try {
+    return new URL(resolveRemotePairingTarget({ pairingUrl }).httpBaseUrl).origin;
+  } catch {
+    return null;
+  }
+}
+
 /** Pairs through the existing remote pairing command; resolves to an error message or null. */
 export function useMobilePairingLink(): {
   readonly pairWithLink: (link: string) => Promise<string | null>;
-  readonly pairFromAppLink: (appLink: string) => Promise<void>;
 } {
   const connectPairingEnvironment = useAtomCommand(connectPairing, { reportFailure: false });
   const pairedRef = useRef(new Set<string>());
@@ -49,10 +68,5 @@ export function useMobilePairingLink(): {
     return null;
   };
 
-  const pairFromAppLink = async (appLink: string): Promise<void> => {
-    if (readPairingAppLink(appLink) === null) return;
-    await pairWithLink(appLink);
-  };
-
-  return { pairWithLink, pairFromAppLink };
+  return { pairWithLink };
 }

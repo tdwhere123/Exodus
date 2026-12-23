@@ -1,4 +1,4 @@
-import { useEffect, useReducer, type Dispatch } from "react";
+import { useEffect, useReducer, useState, type Dispatch } from "react";
 
 import { useTheme } from "~/appearance/useTheme";
 import "./mobileR10.css";
@@ -21,7 +21,7 @@ import {
 } from "./screens/MobileWorkspaceAndSettingsScreens";
 import { setBackButtonHandler, subscribeCapacitorAppLinks } from "~/platform/capacitorRuntime";
 import { isNativeCapacitorRuntime } from "~/platform/capacitorRuntime";
-import { useMobilePairingLink } from "./mobilePairing";
+import { readMobilePairingDeepLink, useMobilePairingLink } from "./mobilePairing";
 import { useMobileWorkspaceData, type MobileWorkspaceActions } from "./useMobileWorkspaceData";
 
 function MobileWorkspaceShell({
@@ -33,6 +33,7 @@ function MobileWorkspaceShell({
   themeId,
   onSubmitPairingLink,
   canPairRemotely,
+  pairingLinkDraft,
 }: {
   readonly nav: MobileNavState;
   readonly dispatch: Dispatch<MobileNavAction>;
@@ -42,6 +43,7 @@ function MobileWorkspaceShell({
   readonly themeId: string;
   readonly onSubmitPairingLink?: ((link: string) => Promise<string | null>) | undefined;
   readonly canPairRemotely?: boolean | undefined;
+  readonly pairingLinkDraft?: string | undefined;
 }) {
   const activeBot =
     (nav.activeBotId ? data.bots.find((b) => b.id === nav.activeBotId) : null) ??
@@ -90,6 +92,7 @@ function MobileWorkspaceShell({
         <MobileConnectionPairingScreen
           onBack={() => dispatch({ type: "close-overlay" })}
           onSubmitPairingLink={onSubmitPairingLink ?? (async () => "配对不可用。")}
+          initialLink={pairingLinkDraft}
         />
       ) : nav.overlay === "settings-monitoring" ? (
         <MobileSettingsMonitoringScreen
@@ -200,15 +203,19 @@ export function MobileAppWorkspace() {
   }, [nav]);
   const pairing = useMobilePairingLink();
   const canPairRemotely = isNativeCapacitorRuntime();
-  const pairFromAppLink = pairing.pairFromAppLink;
+  const [pairingLinkDraft, setPairingLinkDraft] = useState("");
   // Receives exodus://pair deep links delivered by the Android shell (native listener held until unmount).
+  // A deep link only opens the pairing screen with the link filled in; pairing waits for the user to tap 连接.
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- subscribes to native deep links while the mobile shell is mounted
   useEffect(() => {
     if (!canPairRemotely) return;
     return subscribeCapacitorAppLinks((url) => {
-      void pairFromAppLink(url);
+      const link = readMobilePairingDeepLink(url);
+      if (link === null) return;
+      setPairingLinkDraft(link);
+      dispatch({ type: "open-overlay", overlay: "settings-connection" });
     });
-  }, [canPairRemotely, pairFromAppLink]);
+  }, [canPairRemotely]);
   const { data, actions } = useMobileWorkspaceData({
     activeBotId: nav.activeBotId,
     activeRoomId: nav.activeRoomId,
@@ -223,6 +230,7 @@ export function MobileAppWorkspace() {
       themeId={theme}
       onSubmitPairingLink={pairing.pairWithLink}
       canPairRemotely={canPairRemotely}
+      pairingLinkDraft={pairingLinkDraft}
     />
   );
 }
