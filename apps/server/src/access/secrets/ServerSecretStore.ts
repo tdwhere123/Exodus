@@ -252,7 +252,8 @@ export const make = Effect.gen(function* () {
         kek = candidate === undefined ? undefined : yield* storeInKeyring(candidate);
       }
     } else if (bootstrapKek !== undefined) {
-      // No keyring: keep the protected desktop KEK in memory only.
+      // No keyring: keep the protected desktop KEK in memory only, and drop the leftover file.
+      yield* removeLeftoverLocalKek;
       kek = bootstrapKek;
     } else {
       const local = yield* readLocalKek;

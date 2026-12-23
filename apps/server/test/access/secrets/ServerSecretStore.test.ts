@@ -930,7 +930,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
   );
 
   it.effect(
-    "without a keyring, a bootstrap KEK ignores an existing local KEK file and never falls back to it",
+    "without a keyring, a bootstrap KEK deletes an existing local KEK file and never falls back to it",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -946,7 +946,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
           const store = yield* ServerSecretStore.ServerSecretStore;
           yield* store.set("cli-secret", cliSecret);
         }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
-        const localBefore = Uint8Array.from(yield* fs.readFile(localPath));
+        assert.isTrue(yield* fs.exists(localPath));
 
         yield* Effect.gen(function* () {
           const store = yield* ServerSecretStore.ServerSecretStore;
@@ -956,7 +956,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
           );
           yield* store.set("desktop-secret", cliSecret);
         }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, desktopKek)));
-        assert.deepEqual(Uint8Array.from(yield* fs.readFile(localPath)), localBefore);
+        // The leftover plaintext KEK file is deleted whenever a bootstrap KEK is present.
+        assert.isFalse(yield* fs.exists(localPath));
 
         yield* Effect.gen(function* () {
           const store = yield* ServerSecretStore.ServerSecretStore;
