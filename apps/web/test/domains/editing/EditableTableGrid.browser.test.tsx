@@ -89,8 +89,26 @@ it("keeps an offscreen draft mounted and cancels it without a phantom write", as
   const viewport = document.querySelector<HTMLElement>('[data-slot="table-structure-scroll"]');
   expect(viewport).not.toBeNull();
   if (!viewport) return;
-  viewport.scrollTop = 0;
-  viewport.dispatchEvent(new Event("scroll"));
+  // LegendList applies initialScrollIndex over several frames and scrolls back to the
+  // initial row while that bootstrap is still pending, so a single programmatic scroll
+  // can be undone. Wait for the initial scroll to land, then keep scrolling to the top
+  // until it sticks.
+  await expect.poll(() => viewport.scrollTop).toBeGreaterThan(0);
+  let stableFrames = 0;
+  await expect
+    .poll(async () => {
+      if (viewport.scrollTop !== 0) {
+        stableFrames = 0;
+        viewport.scrollTop = 0;
+        viewport.dispatchEvent(new Event("scroll"));
+        return stableFrames;
+      }
+      // Require the top position to survive a frame, so a late restore is caught.
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+      stableFrames = viewport.scrollTop === 0 ? stableFrames + 1 : 0;
+      return stableFrames;
+    })
+    .toBeGreaterThanOrEqual(3);
   await expect.element(grid.getByRole("gridcell", { name: "R0C0", exact: true })).toBeVisible();
   await expect.element(editor).toHaveValue("temporary");
   await expect.element(editor).toHaveFocus();
