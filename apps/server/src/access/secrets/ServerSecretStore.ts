@@ -447,15 +447,27 @@ export const make = Effect.gen(function* () {
         if (yield* persistLocalKek(nextKek)) yield* removeKekFile(nextKekPath);
       }
       const current = yield* readLocalKek;
-      if (current.status === "ok") {
-        kek = new Uint8Array(current.kek);
-      } else if (current.status === "missing" && !(yield* secretsContainEnvelope)) {
-        kek = yield* createLocalKek;
+      if (nextKek !== undefined && current.status === "ok" && !sameKek(nextKek, current.kek)) {
+        // The CLI cannot tell whether the local file is a plaintext desktop KEK copy. A staged
+        // KEK different from it means a case 2 rotation was interrupted: finish it instead of
+        // moving staged-KEK envelopes back onto the old local KEK.
+        kek = nextKek;
+        const result = yield* migrateEnvelopes([new Uint8Array(current.kek)], nextKek);
+        if (!result.remainingOld && (yield* writeKekFile(localKekPath, nextKek, true))) {
+          yield* removeKekFile(nextKekPath);
+        }
       } else {
-        kek = undefined;
-      }
-      if (kek !== undefined && nextKek !== undefined && !sameKek(nextKek, kek)) {
-        yield* migrateEnvelopes([nextKek], kek);
+        if (current.status === "ok") {
+          kek = new Uint8Array(current.kek);
+        } else if (current.status === "missing" && !(yield* secretsContainEnvelope)) {
+          kek = yield* createLocalKek;
+        } else {
+          kek = undefined;
+        }
+        // A staged KEK equal to the local file is not a new rotation key; it is dropped.
+        if (nextKek !== undefined && kek !== undefined && sameKek(nextKek, kek)) {
+          yield* removeKekFile(nextKekPath);
+        }
       }
     }
   }

@@ -1336,4 +1336,106 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
         }
       }),
   );
+  it.effect(
+    "without a keyring or bootstrap, a CLI finishes an interrupted case 2 rotation from the staged KEK",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+
+        for (const failMigration of [false, true]) {
+          const baseDir = yield* fs.makeTempDirectoryScoped({
+            prefix: "t3-secret-store-cli-resume-",
+          });
+          const desktopKek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 61 + 3) & 0xff);
+          const stagedKek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 67 + 11) & 0xff);
+          const oldSecret = new TextEncoder().encode("still-under-desktop-copy");
+          const newSecret = new TextEncoder().encode("already-under-staged");
+          const userdata = path.join(baseDir, "userdata");
+          const localPath = path.join(userdata, "secret-store-kek");
+          const nextPath = localPath + ".next";
+          const secretsDir = path.join(userdata, "secrets");
+
+          // Crash state of case 2: local file still holds the desktop KEK copy, the staged
+          // replacement exists, and one envelope already moved to the staged KEK.
+          let oldPath = "";
+          yield* Effect.gen(function* () {
+            const store = yield* ServerSecretStore.ServerSecretStore;
+            oldPath = path.join(store.directory!, "old.bin");
+            yield* store.set("old", oldSecret);
+          }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, desktopKek)));
+          yield* fs.writeFile(localPath, desktopKek);
+          yield* fs.chmod(localPath, 0o600);
+          const oldEnvelope = yield* Effect.promise(() =>
+            envelopeUnder("old", oldSecret, desktopKek),
+          );
+          yield* fs.writeFile(oldPath, oldEnvelope);
+          const newPath = path.join(secretsDir, "new.bin");
+          const newEnvelope = yield* Effect.promise(() =>
+            envelopeUnder("new", newSecret, stagedKek),
+          );
+          yield* fs.writeFile(newPath, newEnvelope);
+          yield* fs.writeFile(nextPath, stagedKek);
+          yield* fs.chmod(nextPath, 0o600);
+
+          const cli = layerEncryptedServerSecretStore(baseDir);
+          if (failMigration) {
+            yield* Effect.gen(function* () {
+              const store = yield* ServerSecretStore.ServerSecretStore;
+              // The staged KEK is in use; nothing is moved back onto the desktop copy.
+              assert.deepEqual(yield* store.get("new"), Option.some(newSecret));
+            }).pipe(Effect.provide(cli.pipe(Layer.provideMerge(layerBinRenameFailureFileSystem))));
+            assert.deepEqual(Uint8Array.from(yield* fs.readFile(localPath)), desktopKek);
+            assert.isTrue(yield* fs.exists(nextPath));
+            assert.deepEqual(Uint8Array.from(yield* fs.readFile(oldPath)), oldEnvelope);
+            assert.deepEqual(Uint8Array.from(yield* fs.readFile(newPath)), newEnvelope);
+          } else {
+            yield* Effect.gen(function* () {
+              const store = yield* ServerSecretStore.ServerSecretStore;
+              assert.deepEqual(yield* store.get("old"), Option.some(oldSecret));
+              assert.deepEqual(yield* store.get("new"), Option.some(newSecret));
+            }).pipe(Effect.provide(cli));
+            assert.deepEqual(Uint8Array.from(yield* fs.readFile(localPath)), stagedKek);
+            assert.isFalse(yield* fs.exists(nextPath));
+
+            // A later CLI run and a later desktop run both read both secrets.
+            for (const layer of [cli, layerEncryptedServerSecretStore(baseDir, desktopKek)]) {
+              yield* Effect.gen(function* () {
+                const store = yield* ServerSecretStore.ServerSecretStore;
+                assert.deepEqual(yield* store.get("old"), Option.some(oldSecret));
+                assert.deepEqual(yield* store.get("new"), Option.some(newSecret));
+              }).pipe(Effect.provide(layer));
+            }
+            assert.deepEqual(Uint8Array.from(yield* fs.readFile(localPath)), stagedKek);
+          }
+        }
+      }),
+  );
+
+  it.effect(
+    "without a keyring or bootstrap, a staged KEK equal to the local file is not a rotation key",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-secret-store-cli-same-" });
+        const cliSecret = new TextEncoder().encode("cli-local-secret");
+        const localPath = path.join(baseDir, "userdata", "secret-store-kek");
+
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          yield* store.set("cli-secret", cliSecret);
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
+        const localBefore = Uint8Array.from(yield* fs.readFile(localPath));
+        const nextPath = localPath + ".next";
+        yield* fs.writeFile(nextPath, localBefore);
+        yield* fs.chmod(nextPath, 0o600);
+
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          assert.deepEqual(yield* store.get("cli-secret"), Option.some(cliSecret));
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
+        assert.deepEqual(Uint8Array.from(yield* fs.readFile(localPath)), localBefore);
+      }),
+  );
 });
