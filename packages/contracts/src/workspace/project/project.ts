@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as SchemaIssue from "effect/SchemaIssue";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
 import { RepositoryIdentity, ThreadEnvMode } from "../../host/connection/environment.ts";
@@ -569,7 +570,20 @@ export const ProjectWriteFileInput = Schema.Struct({
   expectedMtimeNs: Schema.optional(Schema.String.check(Schema.isPattern(/^[0-9]+$/))),
   expectedAbsent: Schema.optional(Schema.Boolean),
   forceOverwrite: Schema.optional(Schema.Boolean),
-});
+}).check(
+  Schema.makeFilter(
+    (input) =>
+      input.forceOverwrite === true ||
+      input.expectedAbsent === true ||
+      input.expectedDigest !== undefined ||
+      input.expectedMtimeNs !== undefined ||
+      new SchemaIssue.InvalidValue({
+        message:
+          "ProjectWriteFileInput requires expectedDigest, expectedMtimeNs, expectedAbsent: true, or forceOverwrite: true",
+      }),
+    { identifier: "ProjectWriteFilePrecondition" },
+  ),
+);
 export type ProjectWriteFileInput = typeof ProjectWriteFileInput.Type;
 
 export const ProjectWriteFileResult = Schema.Struct({

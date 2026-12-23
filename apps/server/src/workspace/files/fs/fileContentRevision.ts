@@ -143,6 +143,17 @@ export const commitWorkspaceWrite = (
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
       if (named?.isSymbolicLink()) return { kind: "rejected" };
+      const hasCasPrecondition =
+        input.expectedDigest !== undefined ||
+        input.expectedMtimeNs !== undefined ||
+        input.expectedAbsent === true;
+      if (input.forceOverwrite !== true && !hasCasPrecondition) {
+        return conflict(
+          input.relativePath,
+          named?.isFile() === true ? await readContentRevision(input.absolutePath) : undefined,
+          named !== undefined,
+        );
+      }
       if (input.expectedAbsent === true && named !== undefined) {
         return conflict(input.relativePath, await readContentRevision(input.absolutePath), true);
       }

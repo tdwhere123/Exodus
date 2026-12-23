@@ -102,8 +102,29 @@ const resolveProjectFile = Effect.fn("UnifiedSourceReader.resolveProjectFile")(f
   const root = path.resolve(project.workspaceRoot);
   const candidate = path.resolve(root, relativePath);
   const relative = path.relative(root, candidate);
-  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) return undefined;
-  return candidate;
+  if (
+    relative === "" ||
+    relative === ".." ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative)
+  ) {
+    return undefined;
+  }
+  const fs = yield* FileSystem.FileSystem;
+  const realRoot = yield* fs.realPath(root).pipe(Effect.orElseSucceed(() => undefined));
+  if (realRoot === undefined) return undefined;
+  const realCandidate = yield* fs.realPath(candidate).pipe(Effect.orElseSucceed(() => undefined));
+  if (realCandidate === undefined) return undefined;
+  const realRelative = path.relative(realRoot, realCandidate);
+  if (
+    realRelative === "" ||
+    realRelative === ".." ||
+    realRelative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(realRelative)
+  ) {
+    return undefined;
+  }
+  return realCandidate;
 });
 
 const readProjectText = Effect.fn("UnifiedSourceReader.readProjectText")(function* (

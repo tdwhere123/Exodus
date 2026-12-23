@@ -190,11 +190,65 @@ it.effect("queues binary replace and create with editor writes, skipping cancell
         expect(yield* fs.exists(absolute)).toBe(kind === "write");
         if (kind === "write") expect(yield* fs.readFileString(absolute)).toBe("original");
         yield* handle[kind](Buffer.from([0xef, 0xbb, 0xbf, 65]));
-        yield* files.writeFile({ cwd, relativePath, contents: "B" });
+        yield* files.writeFile({ cwd, relativePath, contents: "B", forceOverwrite: true });
         expect(Array.from(yield* handle.read(10))).toEqual([0xef, 0xbb, 0xbf, 66]);
         yield* handle.write(Buffer.from("C"));
         expect(Array.from(yield* handle.read(10))).toEqual([67]);
       }
     }),
   ),
+);
+
+it.effect(
+  "rejects writes that omit CAS preconditions and forceOverwrite without modifying disk",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "be11-cas-required-" });
+
+        // Existing file must not be silently overwritten.
+        yield* fs.writeFileString(path.join(cwd, "existing.txt"), "original\n");
+        const existingErr = yield* files
+          .writeFile({ cwd, relativePath: "existing.txt", contents: "clobbered\n" })
+          .pipe(Effect.flip);
+        expect(isWorkspaceFileConflict(existingErr)).toBe(true);
+        if (isWorkspaceFileConflict(existingErr)) {
+          expect(existingErr.exists).toBe(true);
+          expect(existingErr.digest).toHaveLength(64);
+        }
+        expect(yield* fs.readFileString(path.join(cwd, "existing.txt"))).toBe("original\n");
+
+        // Missing file must not be silently created without expectedAbsent or forceOverwrite.
+        const missingErr = yield* files
+          .writeFile({ cwd, relativePath: "missing.txt", contents: "created\n" })
+          .pipe(Effect.flip);
+        expect(isWorkspaceFileConflict(missingErr)).toBe(true);
+        if (isWorkspaceFileConflict(missingErr)) {
+          expect(missingErr.exists).toBe(false);
+        }
+        expect(yield* fs.exists(path.join(cwd, "missing.txt"))).toBe(false);
+
+        // expectedAbsent: true creates a new file cleanly.
+        const created = yield* files.writeFile({
+          cwd,
+          relativePath: "missing.txt",
+          contents: "created\n",
+          expectedAbsent: true,
+        });
+        expect(created.digest).toHaveLength(64);
+        expect(yield* fs.readFileString(path.join(cwd, "missing.txt"))).toBe("created\n");
+
+        // Explicit forceOverwrite: true overwrites an existing file cleanly.
+        yield* files.writeFile({
+          cwd,
+          relativePath: "existing.txt",
+          contents: "forced\n",
+          forceOverwrite: true,
+        });
+        expect(yield* fs.readFileString(path.join(cwd, "existing.txt"))).toBe("forced\n");
+      }),
+    ),
 );
