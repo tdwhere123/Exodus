@@ -1,3 +1,4 @@
+import type * as Schema from "effect/Schema";
 import type { InternalCommandWrites } from "../../kernel/writeAuthority.ts";
 import type { ExecutionCommand, ExecutionTurnItem } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
@@ -31,7 +32,7 @@ type MessageDependencies = Pick<
 
 // Admission and workspace restoration share the sendToThread span.
 const prepareSend = Effect.fnUntraced(function* (
-  { getProjectThreadRecords, hasReceipt, worktreeRestore }: MessageDependencies,
+  { getProjectThreadRecords, hasReceipt, receipts, worktreeRestore }: MessageDependencies,
   input: Parameters<ThreadManagementServiceShape["sendToThread"]>[0],
 ) {
   const target = yield* getProjectThreadRecords(input, ["runs", "providerTurns"]);
@@ -58,12 +59,21 @@ const prepareSend = Effect.fnUntraced(function* (
   const explicitSteer = mode === "steer" || mode === "restart";
   const missingSteeringTarget = explicitSteer && steerableRun === undefined;
   // A command receipt outlives its target turn. Dispatch validates and replays it.
-  if (missingSteeringTarget && !(yield* hasReceipt(input.commandId))) {
+  const existingReceipt = missingSteeringTarget
+    ? yield* receipts
+        .getByCommandId(input.commandId)
+        .pipe(Effect.orElseSucceed(() => Option.none()))
+    : Option.none();
+  if (missingSteeringTarget && Option.isNone(existingReceipt)) {
     return yield* new ThreadManagementNoSteerableRunError({
       threadId: input.threadId,
       mode,
     });
   }
+  const replayedSteerTargetRunId =
+    Option.isSome(existingReceipt) && existingReceipt.value.commandType === "message.dispatch"
+      ? existingReceipt.value.resultProof?.affectedRunIds[0]
+      : undefined;
 
   let dispatchMode: Extract<
     ExecutionCommand,
@@ -73,6 +83,11 @@ const prepareSend = Effect.fnUntraced(function* (
     dispatchMode = {
       type: mode === "restart" ? "restart_active" : "steer_active",
       targetRunId: steerableRun.id,
+    };
+  } else if (missingSteeringTarget && replayedSteerTargetRunId !== undefined) {
+    dispatchMode = {
+      type: mode === "restart" ? "restart_active" : "steer_active",
+      targetRunId: replayedSteerTargetRunId,
     };
   } else {
     dispatchMode = {
@@ -186,29 +201,53 @@ export const makeThreadMessageCommands = (deps: MessageDependencies) => {
       });
     }
     // A retry of a submission already taken answers for the run it went to, which a run asked for
-    // a result since may have followed. Replaying the receipt ignores the command's run and value.
+    // a result since may have followed. Replay with the target run and validated payload so command
+    // idempotency still rejects payload mismatches.
     const receipt = yield* receipts
       .getByCommandId(input.commandId)
       .pipe(Effect.orElseSucceed(() => Option.none()));
     const anyRun = records.runs[0];
-    if (Option.isSome(receipt) && receipt.value.status === "accepted" && anyRun !== undefined) {
-      const replayed = yield* writeCommand({
-        type: "run.output.submit",
-        commandId: input.commandId,
-        threadId: input.threadId,
-        runId: anyRun.id,
-        value: null,
-      });
-      const runId = replayed.storedEvents.find(({ event }) => event.type === "run.output-submitted")
-        ?.event.runId;
-      if (runId !== undefined) {
-        if (input.expectedRunId !== undefined && runId !== input.expectedRunId) {
-          return yield* new ThreadManagementRunOutputRejectedError({
-            threadId: input.threadId,
-            problem: "This submission belongs to a different turn.",
-          });
+    if (
+      Option.isSome(receipt) &&
+      receipt.value.status === "accepted" &&
+      receipt.value.commandType === "run.output.submit" &&
+      receipt.value.threadId === input.threadId
+    ) {
+      const recordedRunId = receipt.value.resultProof?.affectedRunIds[0] ?? anyRun?.id;
+      if (recordedRunId !== undefined) {
+        const targetRun = records.runs.find((candidate) => candidate.id === recordedRunId);
+        let replayedValue: Schema.Json = null;
+        if (targetRun?.outputSchema !== undefined) {
+          const checked = yield* checkOutput(targetRun.outputSchema, input.json);
+          if (Result.isFailure(checked)) {
+            return yield* new ThreadManagementRunOutputRejectedError({
+              threadId: input.threadId,
+              problem: checked.failure.problem,
+              ...(checked.failure.cause === undefined ? {} : { cause: checked.failure.cause }),
+            });
+          }
+          replayedValue = checked.success;
         }
-        return { runId };
+        const replayed = yield* writeCommand({
+          type: "run.output.submit",
+          commandId: input.commandId,
+          threadId: input.threadId,
+          runId: recordedRunId,
+          value: replayedValue,
+          ...(input.expectedRunId === undefined ? {} : { requireActiveRun: true }),
+        });
+        const runId =
+          replayed.storedEvents.find(({ event }) => event.type === "run.output-submitted")?.event
+            .runId ?? receipt.value.resultProof?.affectedRunIds[0];
+        if (runId !== undefined) {
+          if (input.expectedRunId !== undefined && runId !== input.expectedRunId) {
+            return yield* new ThreadManagementRunOutputRejectedError({
+              threadId: input.threadId,
+              problem: "This submission belongs to a different turn.",
+            });
+          }
+          return { runId };
+        }
       }
     }
     // A turn that ended without its result still owes it: the agent may have ended it to wait

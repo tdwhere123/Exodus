@@ -162,7 +162,7 @@ describe("prove-scenario", () => {
       file.endsWith(".e2e.ts"),
     );
     // T02 retired scheduledTasks.upsert and its legacy webhook delivery-log journey.
-    expect(files).toHaveLength(113);
+    expect(files).toHaveLength(112);
     expect(files.some((file) => file.endsWith("/webhook-log-keeps-whole-emoji.e2e.ts"))).toBe(
       false,
     );
