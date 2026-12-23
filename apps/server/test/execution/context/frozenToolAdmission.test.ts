@@ -81,3 +81,56 @@ it.live(
       expect(ExecutionSnapshotId.make("snap-ok")).toBeDefined();
     }).pipe(Effect.provide(layer)),
 );
+
+it.live(
+  "preserves read-only granted project tools when a projectless parent dispatches a Worker into a granted project while keeping write/edit/bash and non-project tools intersected",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* grantProject("worker-ceiling-projectless-parent");
+      const sql = yield* SqlClient.SqlClient;
+      const runId = RunId.make("run:projectless-parent");
+      yield* seedExecutionRun({
+        runId,
+        ordinal: 2,
+        cwd: "/workspace",
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("pi"),
+          model: "local/fixture",
+          effort: "off",
+        },
+      });
+      // Simulate a projectless parent snapshot (projectId: null, no native project tools, and without html_render).
+      const projectlessParentTools = [
+        ToolId.make("mcp__exodus__tool_search"),
+        ToolId.make("mcp__exodus__exodus_submit_output"),
+        ToolId.make("mcp__exodus__request_secret"),
+      ];
+      yield* sql`
+        UPDATE exodus_execution_snapshots
+        SET snapshot_json = json_set(
+          snapshot_json,
+          '$.projectId', NULL,
+          '$.allowedToolIds', json(${JSON.stringify(projectlessParentTools)})
+        )
+        WHERE run_id = ${runId}
+      `;
+
+      const sender = { caller: mainCaller, runId };
+      const result = yield* resolveWorkerCeiling(makeWorkerPayload(), sender);
+
+      // Read-only project-scoped worker tools are admitted for the granted project.
+      expect(result.allowedToolIds).toContain(ToolId.make("read"));
+      expect(result.allowedToolIds).toContain(ToolId.make("grep"));
+      expect(result.allowedToolIds).toContain(ToolId.make("find"));
+      expect(result.allowedToolIds).toContain(ToolId.make("ls"));
+      expect(result.allowedToolIds).toContain(ToolId.make("mcp__exodus__exodus_project_read"));
+      // Mutating/execution tools remain strictly intersected with the parent's ceiling.
+      expect(result.allowedToolIds).not.toContain(ToolId.make("write"));
+      expect(result.allowedToolIds).not.toContain(ToolId.make("edit"));
+      expect(result.allowedToolIds).not.toContain(ToolId.make("bash"));
+      // Non-project tools remain strictly intersected with the parent's ceiling.
+      expect(result.allowedToolIds).toContain(ToolId.make("mcp__exodus__exodus_submit_output"));
+      expect(result.allowedToolIds).not.toContain(ToolId.make("mcp__exodus__html_render"));
+    }).pipe(Effect.provide(layer)),
+);
