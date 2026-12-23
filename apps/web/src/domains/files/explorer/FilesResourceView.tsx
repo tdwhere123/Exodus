@@ -79,10 +79,8 @@ export default function FilesResourceView({ resource, container: _container }: V
   const explicitSelectedPath =
     selectedState.resourcePath === initialPath ? selectedState.currentPath : initialPath;
 
-  const hasProject = project !== null;
-  const isScratchProject = Boolean(project?.isScratch);
-  const canQueryProject =
-    environmentId !== null && hasProject && !isScratchProject && fileAccess.canReadFiles;
+  const hasProject = project !== null && !project.isScratch;
+  const canQueryProject = environmentId !== null && hasProject && fileAccess.canReadFiles;
   const cwd = project?.workspaceRoot ?? "";
   const queryEnvironmentId = environmentId ?? FALLBACK_ENVIRONMENT_ID;
 
@@ -239,7 +237,6 @@ export default function FilesResourceView({ resource, container: _container }: V
 
   const fileStatus = resolveFileAvailabilityStatus({
     hasProject,
-    isScratchProject,
     projectAccessRevoked,
     selectedPath,
     isMissing:

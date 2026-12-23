@@ -1,5 +1,10 @@
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
-import { CommandId, type ThreadId, type RunId } from "@exodus/contracts/protocol/identity";
+import {
+  CommandId,
+  type ProjectId,
+  type ThreadId,
+  type RunId,
+} from "@exodus/contracts/protocol/identity";
 import type { ProjectScript } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -104,7 +109,7 @@ const completeLaunchWorkspace = Effect.fnUntraced(function* ({
   readonly threadId: ThreadId;
   readonly runId: RunId | null;
   readonly project: {
-    readonly id: PreparationInput["projectId"];
+    readonly id: ProjectId;
     readonly title: string;
     readonly workspaceRoot: string;
     readonly scripts: ReadonlyArray<ProjectScript>;
@@ -218,6 +223,23 @@ const prepareInBackground = Effect.fn("ThreadLaunchService.prepareInBackground")
   readonly threadId: ThreadId;
   readonly runId: RunId | null;
 }) {
+  if (input.projectId === null) {
+    // Native Scratch threads have no project setup scripts or Git worktrees;
+    // release the prepared run immediately so the turn starts in the allocated scratch folder.
+    yield* Effect.gen(function* () {
+      if (runId !== null)
+        yield* deps.threads
+          .dispatch({
+            type: "prepared-run.release",
+            commandId: CommandId.make(`${input.commandId}:release`),
+            threadId,
+            runId,
+          })
+          .pipe(Effect.mapError(deps.mapError(input, "release-run", threadId)));
+      yield* releaseWorkspace;
+    }).pipe(Effect.uninterruptible);
+    return;
+  }
   const project = yield* deps.projects.getById(input.projectId).pipe(
     Effect.mapError(deps.mapError(input, "resolve-project", threadId)),
     Effect.flatMap(

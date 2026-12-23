@@ -162,8 +162,11 @@ export function makeGitWorkflowOps(deps: GitWorkflowOpsDeps) {
   const { fileSystem, git, detectRepository } = deps;
   const guard = makeGitCommandGuard(deps);
 
-  const repositoryRoot = Effect.fn("GitService.repositoryRoot")(function* (cwd: string) {
-    if (yield* guard.isProjectlessCwd(cwd)) return null;
+  const repositoryRoot = Effect.fn("GitService.repositoryRoot")(function* (
+    cwd: string,
+    options?: { readonly bypassProjectlessGuard?: boolean },
+  ) {
+    if (!options?.bypassProjectlessGuard && (yield* guard.isProjectlessCwd(cwd))) return null;
     return yield* detectRepository(cwd).pipe(
       Effect.map((repo) => repo?.rootPath ?? null),
       Effect.mapError(

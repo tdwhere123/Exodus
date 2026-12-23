@@ -4,7 +4,6 @@ import { layerOutboxEffectHandlers } from "../../../../src/composition/runtime/r
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import {
-  ProjectId,
   ProviderInstanceId,
   BotId,
   RequestId,
@@ -67,7 +66,6 @@ export const crashWindows = [
 ] as const;
 
 const pi = ProviderInstanceId.make("pi");
-const scratch = ProjectId.make("room-recovery-scratch");
 const model = "fixture/model";
 const time = "2026-11-26T00:00:00.000Z";
 
@@ -127,8 +125,7 @@ export function recoveryLayer(directory: string) {
       const path = yield* Path.Path;
       return Layer.mock(ManagedProjectFolders)({
         namedProjectsRoot: directory,
-        ensureScratchProject: Effect.succeed({ projectId: scratch }),
-        isScratchProject: (id) => Effect.succeed(id === scratch),
+        ensureScratchRoot: Effect.succeed("/tmp/scratch"),
         folderForThread: ({ threadId }) => {
           const folder = path.join(directory, "scratch", threadId);
           return fs

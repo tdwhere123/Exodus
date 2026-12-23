@@ -47,7 +47,6 @@ import {
 } from "../../../src/work/item/workStore.ts";
 import { ManagedProjectFolders } from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
-import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStore.ts";
 import { grantProject, insertBinding } from "../../access/session/Authorization.testkit.ts";
 import { productionPiLayer } from "../../testkit/execution/executionRuntime.testkit.ts";
 import {
@@ -104,7 +103,6 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
   const orchestration = yield* InternalCommandWrites;
   const bots = yield* BotService;
   const projects = yield* ProjectService;
-  const projectStore = yield* ProjectStoreV2;
   const fs = yield* FileSystem.FileSystem;
   const sql = yield* SqlClient.SqlClient;
   const managed = yield* ManagedProjectFolders;
@@ -137,7 +135,8 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
   const bindingKind = room === null ? "bot_main" : "room_member";
   const snapshotId = ExecutionSnapshotId.make("completion-parent-snapshot");
   const originProjectId = projectless ? null : projectId;
-  const nativeProjectId = projectless ? (yield* managed.ensureScratchProject).projectId : projectId;
+  const scratchRoot = projectless ? yield* managed.ensureScratchRoot : null;
+  const nativeProjectId = projectless ? null : projectId;
   yield* orchestration({
     type: "thread.create",
     commandId: CommandId.make("create-completion-thread"),
@@ -148,16 +147,14 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
     runtimeMode: "full-access",
     interactionMode: "default",
     branch: null,
-    worktreePath: null,
+    worktreePath: scratchRoot,
     createdBy: "user",
     creationSource: "web",
   });
-  const rawCwd = projectless
-    ? (yield* projectStore.get(nativeProjectId).pipe(Effect.map(Option.getOrThrow))).workspaceRoot
-    : pi.cwd;
+  const rawCwd = scratchRoot ?? pi.cwd;
   const workspaceIdentity = {
     cwd: yield* fs.realPath(rawCwd),
-    cwdSource: "projectRoot" as const,
+    cwdSource: projectless ? ("worktreePath" as const) : ("projectRoot" as const),
     trackedRoots: [],
     extraRoots: [],
   };

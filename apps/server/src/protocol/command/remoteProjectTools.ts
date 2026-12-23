@@ -99,7 +99,7 @@ export const ThreadLaunchParameters = Schema.Struct({
 export const ThreadLaunchSuccess = Schema.Struct({
   threadId: ThreadId,
   link: Schema.optional(Schema.String),
-  projectId: ProjectId,
+  projectId: Schema.NullOr(ProjectId),
   modelSelection: ModelSelection,
   runId: Schema.NullOr(RunId),
   status: Schema.NullOr(ExecutionRunStatus),

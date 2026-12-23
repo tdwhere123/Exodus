@@ -74,6 +74,7 @@ import {
 } from "../records/runs.ts";
 import {
   ExecutionAppThread,
+  ExecutionThreadWorkspace,
   ExecutionCheckpoint,
   ExecutionCheckpointScope,
   ExecutionConversationMessage,
@@ -152,7 +153,8 @@ export type ExecutionLatestVisibleMessageSummary = typeof ExecutionLatestVisible
 export const ExecutionThreadShell = Schema.Struct({
   ...ExecutionCreationFields,
   id: ThreadId,
-  projectId: ProjectId,
+  projectId: Schema.NullOr(ProjectId),
+  workspace: Schema.optional(ExecutionThreadWorkspace),
   title: Schema.String,
   providerInstanceId: ProviderInstanceId,
   modelSelection: ModelSelection,
@@ -279,7 +281,7 @@ export function isOlderSettledThreadShell(
 }
 
 export const ExecutionOlderSettledCount = Schema.Struct({
-  projectId: ProjectId,
+  projectId: Schema.NullOr(ProjectId),
   count: NonNegativeInt,
 });
 export type ExecutionOlderSettledCount = typeof ExecutionOlderSettledCount.Type;

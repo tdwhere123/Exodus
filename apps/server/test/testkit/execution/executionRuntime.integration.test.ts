@@ -2,12 +2,7 @@ import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthor
 // @effect-diagnostics globalFetchInEffect:off nodeBuiltinImport:off - verify the real loopback permit and pinned artifact.
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
-import {
-  CommandId,
-  ProjectId,
-  ProviderSessionId,
-  RunId,
-} from "@exodus/contracts/protocol/identity";
+import { CommandId, ProviderSessionId, RunId } from "@exodus/contracts/protocol/identity";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import { EXECUTION_BOOTSTRAP_PATH } from "@exodus/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
@@ -18,7 +13,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as ProviderSessionManager from "../../../src/execution/sessions/ProviderSessionManager.ts";
 import * as ManagedProjectFolders from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
-import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
 import { mainCaller, seedMainBot, threadId } from "../../access/session/Authorization.testkit.ts";
 import * as SourceAuthorization from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { executionDispatchSelection } from "../../../src/execution/binding/executionStart.ts";
@@ -42,15 +36,8 @@ it.live("opens a managed scratch Run and issues its permit from the production r
       const fs = yield* FileSystem.FileSystem;
       const cwd = ManagedProjectFolders.scratchFolderRoot(config.baseDir, path);
       yield* fs.makeDirectory(cwd, { recursive: true });
-      const projectId = ProjectId.make("managed-scratch-project");
-      const projects = yield* ProjectService.ProjectService;
-      yield* projects.bootstrap({
-        commandId: CommandId.make("create-scratch"),
-        projectId,
-        workspaceRoot: cwd,
-        title: "Scratch",
-        allowManagedScratchRoot: true,
-      });
+      const threadCwd = path.join(cwd, "managed-scratch-thread");
+      yield* fs.makeDirectory(threadCwd, { recursive: true });
       yield* seedMainBot();
       const caller = { ...mainCaller, projectId: null };
       const sql = yield* SqlClient.SqlClient;
@@ -62,18 +49,24 @@ it.live("opens a managed scratch Run and issues its permit from the production r
         type: "thread.create",
         commandId: CommandId.make("create-scratch-thread"),
         threadId,
-        projectId,
+        projectId: null,
         title: "Scratch",
         modelSelection,
         runtimeMode: "full-access",
         interactionMode: "default",
         branch: null,
-        worktreePath: null,
+        worktreePath: threadCwd,
         createdBy: "user",
         creationSource: "web",
       });
       const runId = RunId.make("managed-scratch-run");
-      yield* seedExecutionRun({ caller, runId, ordinal: 1, cwd, modelSelection: selection });
+      yield* seedExecutionRun({
+        caller,
+        runId,
+        ordinal: 1,
+        cwd: threadCwd,
+        modelSelection: selection,
+      });
       const identity = { runId, bindingId: caller.bindingId, bindingGeneration: caller.generation };
       const credential = { threadId, providerInstanceId: pi.instanceId, execution: identity };
       const authorization = yield* SourceAuthorization.SourceAuthorization;
@@ -84,7 +77,7 @@ it.live("opens a managed scratch Run and issues its permit from the production r
       expect(
         yield* authorization.authorizeThreadOrProjectTool(
           threadId,
-          { threadId, projectId },
+          { threadId, projectId: null },
           credential,
         ),
       ).toEqual({ decision: "allow", subject: "exodus" });
@@ -93,7 +86,7 @@ it.live("opens a managed scratch Run and issues its permit from the production r
         threadId,
         providerSessionId: ProviderSessionId.make("managed-scratch-session"),
         modelSelection,
-        runtimePolicy: { cwd, runtimeMode: "full-access", interactionMode: "default" },
+        runtimePolicy: { cwd: threadCwd, runtimeMode: "full-access", interactionMode: "default" },
         execution: { identity, projectId: null, allowedToolIds: [], skills: [] },
       });
       const sessions = yield* McpProviderSessions.McpProviderSessions;

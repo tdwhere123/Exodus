@@ -65,7 +65,7 @@ export class BindingExecution extends Context.Service<
     readonly delegateWorker: (
       command: Extract<
         ExecutionServerCommand,
-        { type: "delegated_task.request"; projectId: string }
+        { type: "delegated_task.request"; completionWake: "always" | "never" }
       >,
       snapshotId: ExecutionSnapshotId,
     ) => Effect.Effect<void, Error>;

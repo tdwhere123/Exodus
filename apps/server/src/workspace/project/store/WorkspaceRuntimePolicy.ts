@@ -8,6 +8,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 
 import type { WorkspaceFolders } from "../../files/fs/WorkspaceFolders.ts";
+import * as ManagedProjectFolders from "../ManagedProjectFoldersTag.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 
 export const NON_REPOSITORY_LOCAL_STATUS: VcsStatusLocalResult = {
@@ -23,12 +24,12 @@ export interface BusinessProjectScopeInput {
   readonly threadId?: ThreadId | undefined;
   readonly projectId?: ProjectId | null | undefined;
   readonly cwd?: string | undefined;
-  readonly isScratchProject?: ((projectId: ProjectId) => Effect.Effect<boolean>) | undefined;
 }
 
 export interface ProjectScopeServices {
   readonly sqlOpt: Option.Option<SqlClient.SqlClient>;
   readonly projectsOpt: Option.Option<ProjectStore.ProjectStoreV2["Service"]>;
+  readonly managedFoldersOpt: Option.Option<ManagedProjectFolders.ManagedProjectFolders["Service"]>;
   readonly serverConfigOpt: Option.Option<ServerConfig.ServerConfig["Service"]>;
   readonly pathOpt: Option.Option<Path.Path>;
   readonly fsOpt: Option.Option<FileSystem.FileSystem>;
@@ -37,6 +38,7 @@ export interface ProjectScopeServices {
 const emptyProjectScopeServices: ProjectScopeServices = {
   sqlOpt: Option.none(),
   projectsOpt: Option.none(),
+  managedFoldersOpt: Option.none(),
   serverConfigOpt: Option.none(),
   pathOpt: Option.none(),
   fsOpt: Option.none(),
@@ -47,6 +49,7 @@ export const captureProjectScopeServices = Effect.fn("ExecutionPolicy.capturePro
     return {
       sqlOpt: yield* Effect.serviceOption(SqlClient.SqlClient),
       projectsOpt: yield* Effect.serviceOption(ProjectStore.ProjectStoreV2),
+      managedFoldersOpt: yield* Effect.serviceOption(ManagedProjectFolders.ManagedProjectFolders),
       serverConfigOpt: yield* Effect.serviceOption(ServerConfig.ServerConfig),
       pathOpt: yield* Effect.serviceOption(Path.Path),
       fsOpt: yield* Effect.serviceOption(FileSystem.FileSystem),
@@ -62,6 +65,9 @@ const resolveProjectScopeServices = Effect.fn("ExecutionPolicy.resolveProjectSco
       projectsOpt: Option.isSome(live.projectsOpt)
         ? live.projectsOpt
         : (captured?.projectsOpt ?? Option.none()),
+      managedFoldersOpt: Option.isSome(live.managedFoldersOpt)
+        ? live.managedFoldersOpt
+        : (captured?.managedFoldersOpt ?? Option.none()),
       serverConfigOpt: Option.isSome(live.serverConfigOpt)
         ? live.serverConfigOpt
         : (captured?.serverConfigOpt ?? Option.none()),
@@ -99,7 +105,14 @@ const isWithinScopeDirectory = (pathService: Path.Path, parent: string, candidat
 const resolveScratchRoot = Effect.fn("ExecutionPolicy.resolveScratchRoot")(function* (
   services: ProjectScopeServices,
 ) {
-  if (Option.isNone(services.serverConfigOpt) || Option.isNone(services.pathOpt)) return undefined;
+  if (Option.isNone(services.pathOpt)) return undefined;
+  if (Option.isSome(services.managedFoldersOpt)) {
+    // ManagedProjectFolders owns scratch placement. An unavailable scratch root stays unavailable.
+    const located = yield* services.managedFoldersOpt.value.scratchRoot;
+    if (Option.isNone(located) || located.value.length === 0) return undefined;
+    return yield* canonicalizePathForScope(services.fsOpt, services.pathOpt.value, located.value);
+  }
+  if (Option.isNone(services.serverConfigOpt)) return undefined;
   const baseDir = services.serverConfigOpt.value.baseDir;
   if (typeof baseDir !== "string" || baseDir.length === 0) return undefined;
   const rawScratchRoot = services.pathOpt.value.resolve(baseDir, "scratch");
@@ -205,13 +218,20 @@ const resolveBusinessScope = Effect.fn("ExecutionPolicy.resolveBusinessScope")(f
     }
 
     if (candidateProjectId === undefined) {
-      const threadRows = yield* sql<{ readonly projectId: string }>`
-          SELECT project_id AS projectId
+      const threadRows = yield* sql<{
+        readonly workspaceKind: string;
+        readonly projectId: string | null;
+      }>`
+          SELECT workspace_kind AS workspaceKind, project_id AS projectId
           FROM exodus_threads
           WHERE thread_id = ${input.threadId}
           LIMIT 1
         `.pipe(Effect.orElseSucceed(() => []));
-      const projectedProjectId = threadRows[0]?.projectId;
+      const threadRow = threadRows[0];
+      if (threadRow?.workspaceKind === "scratch") {
+        return null;
+      }
+      const projectedProjectId = threadRow?.projectId;
       if (typeof projectedProjectId === "string" && projectedProjectId.length > 0) {
         candidateProjectId = ProjectId.make(projectedProjectId);
       }
@@ -223,9 +243,6 @@ const resolveBusinessScope = Effect.fn("ExecutionPolicy.resolveBusinessScope")(f
     isolatedWorkerAttemptId(candidateProjectId) !== undefined
   ) {
     return null;
-  }
-  if (candidateProjectId !== undefined && input.isScratchProject !== undefined) {
-    if (yield* input.isScratchProject(candidateProjectId)) return null;
   }
 
   const scratchRoot = yield* resolveScratchRoot(services);
@@ -273,7 +290,7 @@ export const resolveThreadWorkspace = Effect.fn("WorkspaceRuntimePolicy.resolveT
   function* (
     thread: {
       readonly id: ThreadId;
-      readonly projectId: ProjectId;
+      readonly projectId: ProjectId | null;
       readonly worktreePath: string | null;
     },
     admittedCwd: string | undefined,
@@ -284,6 +301,12 @@ export const resolveThreadWorkspace = Effect.fn("WorkspaceRuntimePolicy.resolveT
     const { projectId, worktreePath } = thread;
     let cwd = worktreePath ?? admittedCwd;
     if (cwd === undefined) {
+      if (projectId === null) {
+        return yield* Effect.fail({
+          reason: "missing_record" as const,
+          cause: "Scratch thread workspace folder is missing.",
+        });
+      }
       // Only an active project can supply a missing cwd. Scope probes also inspect deleted rows.
       const project = yield* projects
         .get(projectId)
@@ -295,6 +318,29 @@ export const resolveThreadWorkspace = Effect.fn("WorkspaceRuntimePolicy.resolveT
         });
       }
       cwd = project.value.workspaceRoot;
+    }
+    if (projectId === null) {
+      const resolvedServices = yield* resolveProjectScopeServices(services);
+      const scratchRoot = yield* resolveScratchRoot(resolvedServices);
+      if (scratchRoot === undefined && Option.isSome(resolvedServices.managedFoldersOpt)) {
+        return yield* Effect.fail({
+          reason: "missing_record" as const,
+          cause: "Scratch thread workspace is unavailable.",
+        });
+      }
+      if (scratchRoot !== undefined && Option.isSome(resolvedServices.pathOpt)) {
+        const canonicalCwd = yield* canonicalizePathForScope(
+          resolvedServices.fsOpt,
+          resolvedServices.pathOpt.value,
+          cwd,
+        );
+        if (!isWithinScopeDirectory(resolvedServices.pathOpt.value, scratchRoot, canonicalCwd)) {
+          return yield* Effect.fail({
+            reason: "missing_record" as const,
+            cause: "Scratch thread workspace escapes scratchRoot.",
+          });
+        }
+      }
     }
     const scope = yield* resolveBusinessScope(
       { threadId: thread.id, projectId, cwd },
@@ -308,7 +354,7 @@ export const resolveThreadWorkspace = Effect.fn("WorkspaceRuntimePolicy.resolveT
       });
     }
     const workspace =
-      scope === null
+      scope === null || projectId === null
         ? undefined
         : yield* folders
             .forThread({ projectId, worktreePath })
@@ -324,7 +370,7 @@ export const resolveThreadWorkspace = Effect.fn("WorkspaceRuntimePolicy.resolveT
       workspace,
       multiRootDegraded: scope !== null && workspace === undefined,
       cwdSource:
-        isolatedWorkerAttemptId(projectId) !== undefined
+        projectId !== null && isolatedWorkerAttemptId(projectId) !== undefined
           ? "override"
           : worktreePath === null
             ? "projectRoot"

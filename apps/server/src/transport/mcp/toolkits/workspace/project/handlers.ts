@@ -263,21 +263,24 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             message:
               "scratch:true picks its own project and folder; omit projectId and workspaceStrategy.",
           });
-        if (input.scratch === true) yield* requireNativeProjectCreation(scope);
+        if (input.scratch === true) {
+          yield* requireNativeProjectCreation(scope);
+          yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
+            Effect.flatMap((folders) => folders.ensureScratchRoot),
+            Effect.mapError(
+              (error) =>
+                new OrchestratorMcpFailure({
+                  code: "orchestration_error",
+                  message: error.message,
+                }),
+            ),
+          );
+        }
         const projectId =
-          input.scratch === true
-            ? (yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
-                Effect.flatMap((folders) => folders.ensureScratchProject),
-                Effect.mapError(
-                  (error) =>
-                    new OrchestratorMcpFailure({
-                      code: "orchestration_error",
-                      message: error.message,
-                    }),
-                ),
-              )).projectId
-            : yield* resolveProjectId(context, input.projectId);
-        yield* authorizeTarget(scope, { projectId });
+          input.scratch === true ? null : yield* resolveProjectId(context, input.projectId);
+        if (projectId !== null) {
+          yield* authorizeTarget(scope, { projectId });
+        }
         // A retry of an accepted launch replays it: it keeps the model it started
         // with and skips the checks only a new launch needs, which the project
         // may no longer pass, such as a base branch deleted since.
@@ -294,7 +297,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             message: "A launch retry must use the original project.",
           });
         const project =
-          replaying && input.workspaceStrategy?.type !== "existing_worktree"
+          projectId === null || (replaying && input.workspaceStrategy?.type !== "existing_worktree")
             ? undefined
             : yield* Project.ProjectService.pipe(
                 Effect.flatMap((projects) => projects.getById(projectId)),
@@ -596,13 +599,6 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       yield* authorizeTarget(scope, { projectId: input.projectId });
-      const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
-      if (yield* folders.isScratchProject(input.projectId))
-        return yield* new OrchestratorMcpFailure({
-          code: "invalid_request",
-          message:
-            '"No project" is the built-in scratch project and cannot be deleted through MCP. The user can remove it in Settings.',
-        });
       const projects = yield* Project.ProjectService;
       const clones = yield* ProjectCloneTracker.ProjectCloneTracker;
       return yield* mutateProjectWithClone(projects, clones, {

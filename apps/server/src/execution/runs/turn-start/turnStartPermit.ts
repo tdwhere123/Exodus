@@ -314,7 +314,6 @@ const loadRunControlsForStart = Effect.fnUntraced(function* ({
 
 // Shares the enclosing turn-start permit span without allocating a separate child span.
 const resolvePermitPolicyAndSkills = Effect.fnUntraced(function* ({
-  managedFolders,
   instances,
   fileSystem,
   runtimePolicy,
@@ -346,11 +345,7 @@ const resolvePermitPolicyAndSkills = Effect.fnUntraced(function* ({
                   reason: "provider_unavailable",
                 }),
               )
-            : validateExecutionStart(
-                snapshot,
-                projection.thread,
-                managedFolders?.isScratchProject,
-              ).pipe(
+            : validateExecutionStart(snapshot, projection.thread).pipe(
                 Effect.provideService(ExecutionPolicy, runtimePolicy),
                 Effect.provideService(
                   ProviderInstanceRegistry.ProviderInstanceRegistry,

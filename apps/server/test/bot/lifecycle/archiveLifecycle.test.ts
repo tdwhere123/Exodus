@@ -89,7 +89,6 @@ const makeTestLayer = () =>
       const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-lifecycle-test-" });
       const foldersLayer = Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
         namedProjectsRoot: "/fixture",
-        isScratchProject: () => Effect.succeed(false),
       });
       const configLayer = Layer.mock(ServerConfig.ServerConfig)({
         stateDir,

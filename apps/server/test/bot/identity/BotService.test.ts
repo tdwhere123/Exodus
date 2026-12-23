@@ -182,7 +182,6 @@ const makeTestLayer = (
       });
       const foldersLayer = Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
         namedProjectsRoot: "/fixture",
-        isScratchProject: () => Effect.succeed(false),
       });
       const documentsLayer = PersonaDocuments.layer;
       const accessPorts = layerAccessPorts.pipe(

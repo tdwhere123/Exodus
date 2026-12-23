@@ -143,10 +143,28 @@ effectIt.effect("restores into a leftover worktree folder that cannot itself be 
 });
 
 it.each([
-  { label: "directly in the scratch root", folder: "/tmp/t3-home/scratch/notes", recreated: true },
-  { label: "below another folder", folder: "/tmp/t3-home/scratch/notes/deep", recreated: false },
+  {
+    label: "directly in the scratch root",
+    projectId: null,
+    folder: "/tmp/t3-home/scratch/notes",
+    recreated: true,
+  },
+  {
+    label: "below another folder",
+    projectId: null,
+    folder: "/tmp/t3-home/scratch/notes/deep",
+    recreated: false,
+  },
   {
     label: "in another project",
+    projectId: ProjectId.make("project_scratch_restore"),
+    folder: "/tmp/elsewhere/notes",
+    workspaceRoot: "/tmp/elsewhere",
+    recreated: false,
+  },
+  {
+    label: "outside the scratch root for a scratch thread",
+    projectId: null,
     folder: "/tmp/elsewhere/notes",
     workspaceRoot: "/tmp/elsewhere",
     recreated: false,
@@ -157,7 +175,7 @@ it.each([
     const { restore } = yield* ThreadWorktreeRestore;
     yield* restore({
       id: ThreadId.make("thread_scratch_restore"),
-      projectId: ProjectId.make("project_scratch_restore"),
+      projectId: input.projectId,
       worktreePath: input.folder,
       branch: null,
     });

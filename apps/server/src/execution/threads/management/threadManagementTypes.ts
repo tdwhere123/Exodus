@@ -80,7 +80,7 @@ export function withCreationProvenance(
 }
 
 export interface ThreadManagementSendInput {
-  readonly projectId: ProjectId;
+  readonly projectId: ProjectId | null;
   readonly commandId: CommandId;
   readonly threadId: ThreadId;
   readonly messageId: MessageId;
@@ -111,7 +111,7 @@ export interface ThreadManagementSendResult {
 }
 
 export interface ThreadManagementWaitInput {
-  readonly projectId: ProjectId;
+  readonly projectId: ProjectId | null;
   readonly threadId: ThreadId;
   readonly runId?: RunId;
   readonly timeoutMs: number;
@@ -141,7 +141,7 @@ export interface ThreadManagementWaitResult {
 }
 
 export interface ThreadManagementInterruptInput {
-  readonly projectId: ProjectId;
+  readonly projectId: ProjectId | null;
   readonly commandId: CommandId;
   readonly threadId: ThreadId;
   readonly runId?: RunId;
@@ -282,7 +282,7 @@ export interface ThreadManagementWaitForDelegatedTaskInput<E = never> {
 export class ThreadManagementThreadNotFoundError extends Schema.TaggedError<ThreadManagementThreadNotFoundError>()(
   "ThreadManagementThreadNotFoundError",
   {
-    projectId: ProjectId,
+    projectId: Schema.NullOr(ProjectId),
     threadId: ThreadId,
   },
 ) {
@@ -355,7 +355,7 @@ export class ThreadManagementThreadNotInterruptibleError extends Schema.TaggedEr
 export class ThreadManagementProjectionLoadError extends Schema.TaggedError<ThreadManagementProjectionLoadError>()(
   "ThreadManagementProjectionLoadError",
   {
-    projectId: Schema.optional(ProjectId),
+    projectId: Schema.optional(Schema.NullOr(ProjectId)),
     threadId: ThreadId,
     cause: Schema.Defect(),
   },
@@ -409,7 +409,7 @@ export class ThreadManagementWorktreeRestoreError extends Schema.TaggedError<Thr
 export class ThreadManagementProviderInstanceDisabledError extends Schema.TaggedError<ThreadManagementProviderInstanceDisabledError>()(
   "ThreadManagementProviderInstanceDisabledError",
   {
-    projectId: ProjectId,
+    projectId: Schema.NullOr(ProjectId),
     instanceId: ProviderInstanceId,
   },
 ) {
@@ -477,7 +477,7 @@ export interface ThreadManagementServiceShape {
     filter?: ProjectionRecordFilter,
   ) => Effect.Effect<ProjectionRecords<K>, CommandErrors.OrchestratorV2Error>;
   readonly getProjectThreadRecords: <K extends ProjectionRecordField>(
-    input: { readonly projectId: ProjectId; readonly threadId: ThreadId },
+    input: { readonly projectId: ProjectId | null; readonly threadId: ThreadId },
     fields: ReadonlyArray<K>,
     filter?: ProjectionRecordFilter,
   ) => Effect.Effect<
@@ -518,10 +518,10 @@ export interface ThreadManagementServiceShape {
     readonly parentThreadId?: ThreadId | undefined;
   }) => Effect.Effect<ThreadManagementReadableThread | null, ThreadManagementError>;
   readonly getTimelineMessages: (input: {
-    readonly projectId: ProjectId;
+    readonly projectId: ProjectId | null;
     readonly shellId: ThreadId;
     readonly items: ReadonlyArray<ExecutionThreadProjection["visibleTurnItems"][number]>;
-    readonly sourceProjects: ReadonlyMap<ThreadId, ProjectId> | undefined;
+    readonly sourceProjects: ReadonlyMap<ThreadId, ProjectId | null> | undefined;
   }) => Effect.Effect<
     ReadonlyMap<ThreadId, ExecutionThreadProjection["messages"]>,
     ThreadManagementError
@@ -560,7 +560,7 @@ export interface ThreadManagementServiceShape {
     readonly expectedRunId?: RunId | undefined;
   }) => Effect.Effect<{ readonly runId: RunId }, ThreadManagementFailure>;
   readonly assertProviderInstanceEnabled: (input: {
-    readonly projectId: ProjectId;
+    readonly projectId: ProjectId | null;
     readonly commandId: CommandId;
     readonly instanceId: ProviderInstanceId;
   }) => Effect.Effect<void, ThreadManagementProviderInstanceDisabledError>;
@@ -576,7 +576,7 @@ export interface ThreadManagementServiceShape {
   /** Waits for the agent's run and automatic follow-ups before settling.
    * A new user turn or an unsuccessful ending leaves the thread active. */
   readonly settleAfterRun: (input: {
-    readonly projectId: ProjectId;
+    readonly projectId: ProjectId | null;
     readonly threadId: ThreadId;
     readonly runId: RunId;
   }) => Effect.Effect<void, ThreadManagementFailure>;

@@ -33,7 +33,6 @@ import * as McpInvocationContext from "../../protocol/command/McpInvocationConte
 import { assertNotLinked } from "../../transport/mcp/access/linkOrigin.ts";
 import { readCaller } from "../../transport/mcp/access/threadAccess.ts";
 import { readWorkAttemptByChildThreadInTx, readWorkItemInTx } from "../../work/item/workStore.ts";
-import * as ManagedProjectFolders from "../../workspace/project/store/ManagedProjectFolders.ts";
 import * as ProjectService from "../../workspace/project/store/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../workspace/project/store/RepositoryIdentityResolver.ts";
 
@@ -97,12 +96,10 @@ export const layerSourceAccessLookupPort = Layer.effect(
   SourceAccessLookupPort,
   Effect.gen(function* () {
     const admission = yield* CommandAdmission;
-    const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
     return {
       isPrivateObservationSourceLive: isPrivateObservationSourceLive(
         yield* EnvironmentSourceRegistry,
       ),
-      isScratchProject: folders.isScratchProject,
       readSnapshotToolCeiling: Effect.fn("accessHostPorts.readSnapshotToolCeiling")(
         function* (runId) {
           const snapshot = yield* readExecutionSnapshot({ runId });

@@ -56,7 +56,6 @@ export const privateSourceId = SourceId.make("source:private");
 export const layerNoScratchProjects = Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
   namedProjectsRoot: "/fixture",
   scratchRoot: Effect.succeedNone,
-  isScratchProject: () => Effect.succeed(false),
 });
 
 export const layerAccessPorts = Layer.mergeAll(

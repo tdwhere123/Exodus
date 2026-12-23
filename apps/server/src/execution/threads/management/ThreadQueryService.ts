@@ -177,7 +177,7 @@ export const makeThreadListPage = ({
 }) => {
   const shellsOf = Effect.fnUntraced(function* (
     threads: ReadonlyArray<
-      Pick<{ readonly id: ThreadId; readonly projectId: ProjectId }, "id" | "projectId">
+      Pick<{ readonly id: ThreadId; readonly projectId: ProjectId | null }, "id" | "projectId">
     >,
     includeInheritedItems: boolean,
   ) {

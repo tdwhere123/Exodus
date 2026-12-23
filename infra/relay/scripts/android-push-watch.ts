@@ -168,8 +168,9 @@ const main = Effect.gen(function* () {
           }
           const next = new Map<string, RelayAgentActivityState>();
           for (const thread of threads.values()) {
+            if (!thread.projectId || thread.archivedAt) continue;
             const project = projects.get(thread.projectId);
-            if (!project || thread.archivedAt) continue;
+            if (!project) continue;
             const state = projectThreadAwarenessV2({
               environmentId: config.environment.environmentId,
               project,

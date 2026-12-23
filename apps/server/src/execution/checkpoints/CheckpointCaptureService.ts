@@ -592,13 +592,17 @@ export const layer: Layer.Layer<
       // The tracked Git folders the thread reaches now. One added since the turn began has no
       // baseline, so its first checkpoint lists no files; one removed is simply not captured.
       const repositoryScopes =
-        sideChat || context.thread === undefined || Option.isNone(workspaceFoldersOpt)
+        sideChat ||
+        context.thread === undefined ||
+        context.thread.projectId === null ||
+        Option.isNone(workspaceFoldersOpt)
           ? []
           : yield* loadRepositoryScopes({
               workspaceFolders: workspaceFoldersOpt.value,
               idAllocator: ids,
               rootScope: scope,
               ...context.thread,
+              projectId: context.thread.projectId,
             });
       const nested =
         repositoryScopes.length === 0

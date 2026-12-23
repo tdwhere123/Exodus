@@ -137,8 +137,15 @@ export const readExecutionSnapshot = Effect.fn("ExodusExecutionSnapshots.read")(
 });
 
 export const readAdmittedIsolatedCwd = Effect.fn("ExodusExecutionSnapshots.readIsolatedCwd")(
-  function* (thread: { readonly projectId: ProjectId; readonly worktreePath: string | null }) {
-    if (thread.worktreePath !== null || isolatedWorkerAttemptId(thread.projectId) === undefined) {
+  function* (thread: {
+    readonly projectId: ProjectId | null;
+    readonly worktreePath: string | null;
+  }) {
+    if (
+      thread.worktreePath !== null ||
+      thread.projectId === null ||
+      isolatedWorkerAttemptId(thread.projectId) === undefined
+    ) {
       return undefined;
     }
     const snapshotId = yield* DispatchExecutionSnapshot;

@@ -77,7 +77,7 @@ function resolveFileResourceRefForThread(
     appAtomRegistry
       .get(environmentSnapshotAtom(threadRef.environmentId))
       ?.threads.find((entry) => entry.id === threadRef.threadId) ?? null;
-  if (thread === null) return null;
+  if (thread === null || thread.projectId === null) return null;
   const project = appAtomRegistry.get(
     environmentProjects.projectAtom(scopeProjectRef(threadRef.environmentId, thread.projectId)),
   );

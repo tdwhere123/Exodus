@@ -90,7 +90,7 @@ export const ExecutionThreadLaunchInput = Schema.Struct({
   creationSource: Schema.optional(ExecutionCreationSource),
   threadId: Schema.optional(ThreadId),
   reuseExistingThread: Schema.optional(Schema.Boolean),
-  projectId: ProjectId,
+  projectId: Schema.NullOr(ProjectId),
   title: TrimmedNonEmptyString,
   generateTitle: Schema.optional(Schema.Boolean),
   modelSelection: ModelSelection,
@@ -175,7 +175,7 @@ export class ExecutionThreadLaunchError extends Schema.TaggedError<ExecutionThre
   "ExecutionThreadLaunchError",
   {
     commandId: CommandId,
-    projectId: ProjectId,
+    projectId: Schema.NullOr(ProjectId),
     message: Schema.String,
     cause: Schema.optional(Schema.Defect()),
   },

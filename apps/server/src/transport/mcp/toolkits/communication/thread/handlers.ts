@@ -227,7 +227,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   exodus_thread_search: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const { caller, scope } = yield* readCaller();
-      const projectId = input.projectId ?? caller?.projectId;
+      const projectId = input.projectId ?? caller?.projectId ?? undefined;
       if (projectId !== undefined) {
         yield* authorizeTarget(
           scope,

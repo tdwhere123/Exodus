@@ -121,7 +121,7 @@ export function resolveProjectPathForDispatch(value: string, cwd?: string | null
   );
 }
 
-export { findProjectByPath, isScratchProject } from "./projectPredicates.ts";
+export { findProjectByPath } from "./projectPredicates.ts";
 
 export function inferProjectTitleFromPath(value: string): string {
   const normalized = normalizeProjectPathForDispatch(value);

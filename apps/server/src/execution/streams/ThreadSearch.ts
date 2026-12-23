@@ -316,7 +316,7 @@ const TitleCandidateRow = Schema.Struct({
 
 export interface ThreadSearchHit {
   readonly threadId: ThreadId;
-  readonly projectId: ProjectId;
+  readonly projectId: ProjectId | null;
   readonly title: string;
   readonly source: "title" | OrchestrationThreadSearchSource;
   readonly snippet?: string;

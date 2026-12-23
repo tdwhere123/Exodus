@@ -618,7 +618,10 @@ export const make = Effect.gen(function* () {
       const worktreePath = settled.worktreePath;
       if (worktreePath === null) return;
       if (!(yield* fileSystem.exists(worktreePath))) {
-        const project = Option.getOrUndefined(yield* projectStore.getShell(settled.projectId));
+        const project =
+          settled.projectId === null
+            ? undefined
+            : Option.getOrUndefined(yield* projectStore.getShell(settled.projectId));
         if (
           project !== undefined &&
           settleProjectScript(resolveProjectScripts(yield* settingsService.getSettings, project))
@@ -645,6 +648,7 @@ export const make = Effect.gen(function* () {
         );
         if (parent?.worktreePath === worktreePath) return;
       }
+      if (thread.projectId === null) return;
       const run = yield* projectScripts.runForThread({
         threadId,
         projectId: thread.projectId,

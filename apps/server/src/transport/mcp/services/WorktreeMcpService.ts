@@ -122,6 +122,12 @@ const validateHandoffTarget = Effect.fnUntraced(function* (
       `Thread '${scope.thread.threadId}' is archived and cannot be handed off to a worktree.`,
     );
   }
+  if (projection.thread.projectId === null) {
+    return yield* failure(
+      "invalid_request",
+      "Threads without a project cannot be handed off to a worktree.",
+    );
+  }
   const project = yield* services.loadProject(scope, projection.thread.projectId);
   const projectCwd = project.workspaceRoot;
   // A project that tracks repositories moves into a task folder: its own folder, which need
@@ -347,7 +353,7 @@ const runHandoffSetupScript = (
     ? services.setupScriptRunner
         .runForThread({
           threadId: scope.thread.threadId,
-          projectId: target.projection.thread.projectId,
+          projectId: target.project.id,
           projectCwd: target.projectCwd,
           worktreePath,
           project: {
@@ -565,6 +571,12 @@ const make = Effect.gen(function* () {
       yield* requireCapability(callerScope);
       const scope = yield* requireThreadScope(callerScope);
       const projection = yield* loadThread(scope);
+      if (projection.thread.projectId === null) {
+        return yield* failure(
+          "invalid_request",
+          "Threads without a project have no worktree status.",
+        );
+      }
       const project = yield* loadProject(scope, projection.thread.projectId);
 
       const defaultStartFromOrigin = yield* readDefaultStartFromOrigin(project.id);

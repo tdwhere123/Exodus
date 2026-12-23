@@ -22,7 +22,7 @@ export function busyThreadsInCheckout<T extends CheckoutThread>(input: {
     (thread) =>
       (thread.activityRunStatus ?? null) !== null &&
       (thread.worktreePath === null
-        ? input.projectIds.has(thread.projectId)
+        ? thread.projectId !== null && input.projectIds.has(thread.projectId)
         : input.checkoutPaths.includes(thread.worktreePath)),
   );
 }

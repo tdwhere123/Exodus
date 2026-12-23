@@ -112,7 +112,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
       // Polling active branches without a connected client wastes GitHub requests.
       const thread = { ...threadShell("idle-branch-thread"), branch: "feature/idle" };
       const project: OrchestrationProjectShell = {
-        id: thread.projectId,
+        id: thread.projectId!,
         title: "Project",
         workspaceRoot: "/workspace/project",
         defaultModelSelection: null,
@@ -287,7 +287,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         branch: "t3/other-turn-end",
       };
       const project: OrchestrationProjectShell = {
-        id: thread.projectId,
+        id: thread.projectId!,
         title: "Project",
         workspaceRoot: "/workspace/project",
         defaultModelSelection: null,
@@ -452,7 +452,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
           worktreePath: "/workspace/worktree",
         };
         const project: OrchestrationProjectShell = {
-          id: thread.projectId,
+          id: thread.projectId!,
           title: "Project",
           workspaceRoot: "/workspace/project",
           defaultModelSelection: null,
@@ -555,7 +555,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
             worktreePath: branch === null ? null : checkouts,
           };
           const project: OrchestrationProjectShell = {
-            id: thread.projectId,
+            id: thread.projectId!,
             title: "Wrapper",
             workspaceRoot: "/workspace/wrapper",
             trackedFolders: ["api", "web", "docs"].map((name) => ({
@@ -721,7 +721,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         },
       };
       const project: OrchestrationProjectShell = {
-        id: parent.projectId,
+        id: parent.projectId!,
         title: "Project",
         workspaceRoot: "/workspace/project",
         defaultModelSelection: null,
@@ -976,7 +976,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
           linkedPullRequest: savedReference,
         };
         const project: OrchestrationProjectShell = {
-          id: thread.projectId,
+          id: thread.projectId!,
           title: "Project",
           workspaceRoot: "/workspace/project",
           defaultModelSelection: null,
@@ -1119,7 +1119,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         branchPullRequest: savedReference,
       };
       const project: OrchestrationProjectShell = {
-        id: thread.projectId,
+        id: thread.projectId!,
         title: "Project",
         workspaceRoot: "/workspace/project",
         defaultModelSelection: null,
@@ -1260,7 +1260,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         branchPullRequest: savedReference,
       };
       const project: OrchestrationProjectShell = {
-        id: thread.projectId,
+        id: thread.projectId!,
         title: "Project",
         workspaceRoot: "/workspace/project",
         defaultModelSelection: null,

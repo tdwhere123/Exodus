@@ -114,7 +114,6 @@ export interface PreparedMainSend {
   readonly targetProjectId: ProjectId | null;
   readonly targetThreadId: ThreadId;
   readonly targetCwd: string;
-  readonly threadProjectId: ProjectId;
   readonly allocatedScratchDir: string | null;
   readonly modelSelection: ExplicitPiModelSelection;
   readonly runtimeMode: RuntimeMode;
@@ -126,7 +125,7 @@ export interface PreparedMainSend {
 
 function buildProspectiveMainThread(input: {
   readonly threadId: ThreadId;
-  readonly projectId: ProjectId;
+  readonly projectId: ProjectId | null;
   readonly cwd: string;
   readonly title: string;
   readonly modelSelection: ExplicitPiModelSelection;
@@ -319,11 +318,10 @@ const allocateMainWorkspaceLocation = Effect.fn("ExodusMainPreflight.allocateWor
   targetThreadId: ThreadId,
   text: string,
 ) {
-  const businessProjectId = projectScope?.projectId ?? null;
-  if (businessProjectId !== null) {
+  const projectId = projectScope?.projectId ?? null;
+  if (projectId !== null) {
     return {
-      businessProjectId,
-      threadProjectId: businessProjectId,
+      projectId,
       targetCwd: projectScope!.cwd,
       allocatedScratchDir: null,
     };
@@ -333,7 +331,7 @@ const allocateMainWorkspaceLocation = Effect.fn("ExodusMainPreflight.allocateWor
       mainError("configuration_unavailable", { _tag: "configuration_unavailable" }),
     ),
   );
-  const scratch = yield* managedFolders.ensureScratchProject.pipe(
+  yield* managedFolders.ensureScratchRoot.pipe(
     Effect.mapError((cause) =>
       mainError(
         "configuration_unavailable",
@@ -346,14 +344,13 @@ const allocateMainWorkspaceLocation = Effect.fn("ExodusMainPreflight.allocateWor
   );
   if (existingBinding !== undefined) {
     return {
-      businessProjectId: null,
-      threadProjectId: scratch.projectId,
+      projectId: null,
       targetCwd: existingBinding.cwd,
       allocatedScratchDir: null,
     };
   }
   const folderOpt = yield* managedFolders
-    .folderForThread({ projectId: scratch.projectId, threadId: targetThreadId, text })
+    .folderForThread({ projectId: null, threadId: targetThreadId, text })
     .pipe(
       Effect.mapError((cause) =>
         mainError(
@@ -371,8 +368,7 @@ const allocateMainWorkspaceLocation = Effect.fn("ExodusMainPreflight.allocateWor
     ),
   );
   return {
-    businessProjectId: null,
-    threadProjectId: scratch.projectId,
+    projectId: null,
     targetCwd: folderPath,
     allocatedScratchDir: folderPath,
   };
@@ -381,9 +377,8 @@ const allocateMainWorkspaceLocation = Effect.fn("ExodusMainPreflight.allocateWor
 const resolveWorkspaceDetails = Effect.fn("ExodusMainPreflight.resolveWorkspace")(function* (
   services: AmbientRuntimeServices,
   input: {
-    readonly businessProjectId: ProjectId | null;
+    readonly projectId: ProjectId | null;
     readonly threadId: ThreadId;
-    readonly threadProjectId: ProjectId;
     readonly cwd: string;
     readonly botName: string;
     readonly modelSelection: ExplicitPiModelSelection;
@@ -391,11 +386,6 @@ const resolveWorkspaceDetails = Effect.fn("ExodusMainPreflight.resolveWorkspace"
   },
 ) {
   const providerInstances = yield* Effect.fromOption(services.providerInstances).pipe(
-    Effect.mapError(() =>
-      mainError("configuration_unavailable", { _tag: "configuration_unavailable" }),
-    ),
-  );
-  const managedFolders = yield* Effect.fromOption(services.managedFolders).pipe(
     Effect.mapError(() =>
       mainError("configuration_unavailable", { _tag: "configuration_unavailable" }),
     ),
@@ -415,7 +405,7 @@ const resolveWorkspaceDetails = Effect.fn("ExodusMainPreflight.resolveWorkspace"
     input.existingThread ??
     buildProspectiveMainThread({
       threadId: input.threadId,
-      projectId: input.threadProjectId,
+      projectId: input.projectId,
       cwd: input.cwd,
       title: input.botName,
       modelSelection: input.modelSelection,
@@ -424,12 +414,11 @@ const resolveWorkspaceDetails = Effect.fn("ExodusMainPreflight.resolveWorkspace"
   return yield* resolveExecutionWorkspace(
     {
       snapshotId: ExecutionSnapshotId.make(uuidV4Unsafe()),
-      projectId: input.businessProjectId,
+      projectId: input.projectId,
       t3ThreadId: input.threadId,
       modelSelection: input.modelSelection,
     },
     thread,
-    managedFolders.isScratchProject,
   ).pipe(
     Effect.provideService(ProviderInstanceRegistry, providerInstances),
     Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -558,9 +547,8 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
     payload.text,
   );
   const workspace = yield* resolveWorkspaceDetails(services, {
-    businessProjectId: location.businessProjectId,
+    projectId: location.projectId,
     threadId: targetThreadId,
-    threadProjectId: location.threadProjectId,
     cwd: location.targetCwd,
     botName: preRead.bot.name,
     modelSelection,
@@ -577,7 +565,7 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
     );
     const discovered = yield* discoverExecutionSkills(
       instance,
-      location.businessProjectId,
+      location.projectId,
       workspace.workspaceIdentity.cwd,
     ).pipe(
       Effect.mapError((cause) =>
@@ -592,7 +580,7 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
     allowedSkillIds = resolveBotSkills({
       discovered: mergeDiscoveredWithCatalog(discovered, services.skillCatalog),
       ...preRead.skillConfigs,
-      targetProjectId: location.businessProjectId,
+      targetProjectId: location.projectId,
     }).allowedSkillIds;
   }
   return {
@@ -602,10 +590,9 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
     replaceBinding: preRead.replaceBinding,
     targetBindingId,
     targetGeneration: preRead.targetGeneration,
-    targetProjectId: location.businessProjectId,
+    targetProjectId: location.projectId,
     targetThreadId,
     targetCwd: location.targetCwd,
-    threadProjectId: location.threadProjectId,
     allocatedScratchDir: location.allocatedScratchDir,
     modelSelection,
     runtimeMode: workspace.policy.runtimeMode,

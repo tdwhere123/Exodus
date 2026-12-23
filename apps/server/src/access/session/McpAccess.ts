@@ -84,7 +84,7 @@ export const requireNativeProjectCreation = Effect.fn(
 
 export const assertAllProjectsList = Effect.fn("ExodusMcpAccess.assertAllProjectsList")(function* (
   scope: McpInvocationScope,
-  projectId: ProjectId,
+  projectId: ProjectId | null,
 ) {
   const callerThreadId = scope.thread?.threadId;
   if (callerThreadId === undefined) return;

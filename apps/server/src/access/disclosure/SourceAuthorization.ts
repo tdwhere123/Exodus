@@ -444,33 +444,26 @@ const authorizePrincipalSourceRead = Effect.fn(
   return yield* authorizeSourceRead(principal, source, options);
 });
 
-type ScratchProjectCheck = (projectId: ProjectId) => Effect.Effect<boolean>;
-
 const authorizeScratchBinding = Effect.fn("ExodusSourceAuthorization.authorizeScratchBinding")(
-  function* (
-    threadId: ThreadId,
-    isScratchProject: ScratchProjectCheck,
-    targetProjectId?: ProjectId,
-  ) {
+  function* (threadId: ThreadId, targetProjectId?: ProjectId) {
+    if (targetProjectId !== undefined) return deny("source_scope_denied");
     const sql = yield* SqlClient.SqlClient;
-    const [thread] = yield* sql<{ projectId: ProjectId }>`
-      SELECT project_id AS projectId FROM exodus_threads
+    const [thread] = yield* sql<{
+      readonly workspaceKind: string;
+      readonly projectId: string | null;
+    }>`
+      SELECT workspace_kind AS workspaceKind, project_id AS projectId
+      FROM exodus_threads
       WHERE thread_id = ${threadId} AND deleted_at IS NULL
     `;
-    return thread !== undefined &&
-      (targetProjectId === undefined || targetProjectId === thread.projectId) &&
-      (yield* isScratchProject(thread.projectId))
+    return thread !== undefined && thread.workspaceKind === "scratch" && thread.projectId === null
       ? allowExodus
       : deny("binding_invalidated");
   },
 );
 const authorizeThreadOrProjectTool = Effect.fn(
   "ExodusSourceAuthorization.authorizeThreadOrProjectTool",
-)(function* (
-  callerThreadId: ThreadId,
-  target: ThreadOrProjectTarget,
-  isScratchProject: ScratchProjectCheck,
-) {
+)(function* (callerThreadId: ThreadId, target: ThreadOrProjectTarget) {
   if (yield* isInboundPeerWorkerThreadInTx(callerThreadId)) return deny("worker_scope_denied");
   const live = yield* loadLiveCallerByThread(callerThreadId);
   if (live === undefined) {
@@ -482,10 +475,11 @@ const authorizeThreadOrProjectTool = Effect.fn(
   if (!current.ok) return current.decision;
   if ("threadId" in target && target.threadId === callerThreadId) {
     const { projectId } = current.caller;
+    const requestedProjectId = target.projectId ?? undefined;
     if (projectId === null) {
-      return yield* authorizeScratchBinding(callerThreadId, isScratchProject, target.projectId);
+      return yield* authorizeScratchBinding(callerThreadId, requestedProjectId);
     }
-    if (target.projectId !== undefined && target.projectId !== projectId) {
+    if (requestedProjectId !== undefined && requestedProjectId !== projectId) {
       return deny("source_scope_denied");
     }
     return yield* authorizeProjectScope(current.caller, projectId);
@@ -500,14 +494,15 @@ const authorizeThreadOrProjectTool = Effect.fn(
     ) {
       return deny("cross_conversation_denied");
     }
+    const requestedProjectId = target.projectId ?? undefined;
     if (
       peer?.caller.projectId != null &&
-      target.projectId !== undefined &&
-      peer.caller.projectId !== target.projectId
+      requestedProjectId !== undefined &&
+      peer.caller.projectId !== requestedProjectId
     ) {
       return deny("source_scope_denied");
     }
-    const projectId = target.projectId ?? peer?.caller.projectId;
+    const projectId = requestedProjectId ?? peer?.caller.projectId;
     return projectId == null
       ? deny("source_scope_denied")
       : yield* authorizeProjectScope(current.caller, projectId);
@@ -520,8 +515,8 @@ type MaintenanceCredential = ExecutionCredential & {
 };
 const authorizeProjectlessWorkerBinding = Effect.fn(
   "ExodusSourceAuthorization.authorizeProjectlessWorkerBinding",
-)(function* (threadId: ThreadId, bindingId: BindingId, isScratchProject: ScratchProjectCheck) {
-  const scratch = yield* authorizeScratchBinding(threadId, isScratchProject);
+)(function* (threadId: ThreadId, bindingId: BindingId) {
+  const scratch = yield* authorizeScratchBinding(threadId);
   if (scratch.decision === "allow") return scratch;
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ readonly cwd: string | null; readonly worktreePath: string | null }>`
@@ -542,20 +537,15 @@ const authorizeProjectlessWorkerBinding = Effect.fn(
     ? allowExodus
     : deny("binding_invalidated");
 });
-const authorizeCallerScope = (
-  threadId: ThreadId,
-  caller: ExecutionCallerContext,
-  isScratchProject: ScratchProjectCheck,
-) =>
+const authorizeCallerScope = (threadId: ThreadId, caller: ExecutionCallerContext) =>
   caller.projectId === null
     ? caller.kind === "ephemeral_worker"
-      ? authorizeProjectlessWorkerBinding(threadId, caller.bindingId, isScratchProject)
-      : authorizeScratchBinding(threadId, isScratchProject)
+      ? authorizeProjectlessWorkerBinding(threadId, caller.bindingId)
+      : authorizeScratchBinding(threadId)
     : authorizeGrant(caller.botId, caller.projectId);
 const authorizeBoundRun = Effect.fn("ExodusSourceAuthorization.authorizeBoundRun")(function* (
   { threadId, providerInstanceId, execution }: ExecutionCredential,
   mode: "execution" | "maintenance",
-  isScratchProject: ScratchProjectCheck,
 ) {
   if (providerInstanceId === undefined || execution === undefined) {
     return deny("binding_invalidated");
@@ -614,11 +604,10 @@ const authorizeBoundRun = Effect.fn("ExodusSourceAuthorization.authorizeBoundRun
   if (run === undefined) return deny("binding_invalidated");
   if (!(yield* isRoomInvitationRunLiveInTx(caller.kind, run.userMessageId)))
     return deny("binding_invalidated");
-  return yield* authorizeCallerScope(threadId, caller, isScratchProject);
+  return yield* authorizeCallerScope(threadId, caller);
 });
 const authorizeExecution = Effect.fn("ExodusSourceAuthorization.authorizeExecution")(function* (
   credential: ExecutionCredential,
-  isScratchProject: ScratchProjectCheck,
 ) {
   if (credential.execution === undefined) {
     if (yield* isInboundPeerWorkerThreadInTx(credential.threadId))
@@ -627,16 +616,15 @@ const authorizeExecution = Effect.fn("ExodusSourceAuthorization.authorizeExecuti
       ? allowNative
       : deny("binding_invalidated");
   }
-  return yield* authorizeBoundRun(credential, "execution", isScratchProject);
+  return yield* authorizeBoundRun(credential, "execution");
 });
 const authorizeMaintenance = Effect.fn("ExodusSourceAuthorization.authorizeMaintenance")(function* (
   credential: MaintenanceCredential,
-  isScratchProject: ScratchProjectCheck,
 ) {
   if (credential.maintenanceOperationId.length === 0) {
     return deny("binding_invalidated");
   }
-  return yield* authorizeBoundRun(credential, "maintenance", isScratchProject);
+  return yield* authorizeBoundRun(credential, "maintenance");
 });
 export class SourceAuthorization extends Context.Service<
   SourceAuthorization,
@@ -694,12 +682,6 @@ const make = Effect.gen(function* () {
     const callLookup = yield* SourceAccessLookupPort;
     return callLookup !== defaultSourceAccessLookupPort ? callLookup : buildLookup;
   });
-  const isScratchProject: ScratchProjectCheck = Effect.fn("SourceAuthorization.isScratchProject")(
-    function* (projectId) {
-      const lookup = yield* SourceAccessLookupPort;
-      return yield* lookup.isScratchProject(projectId);
-    },
-  );
   const run = <A>(
     effect: Effect.Effect<A, SqlError | Schema.SchemaError | InternalFault, SqlClient.SqlClient>,
   ) =>
@@ -749,7 +731,7 @@ const make = Effect.gen(function* () {
           Effect.gen(function* () {
             if (credential !== undefined) {
               if (credential.threadId !== threadId) return deny("binding_invalidated");
-              const caller = yield* authorizeExecution(credential, isScratchProject);
+              const caller = yield* authorizeExecution(credential);
               if (caller.decision === "deny") return caller;
               const inbound = yield* readInboundPeerWorkerPermitInTx(credential);
               if (inbound !== undefined)
@@ -757,20 +739,20 @@ const make = Effect.gen(function* () {
                   ? allowExodus
                   : deny("worker_scope_denied");
             }
-            return yield* authorizeThreadOrProjectTool(threadId, target, isScratchProject);
+            return yield* authorizeThreadOrProjectTool(threadId, target);
           }),
         ),
     ),
     authorizeExecution: Effect.fn("SourceAuthorization.authorizeExecution")((credential) =>
-      run(authorizeExecution(credential, isScratchProject)).pipe(NodeSqliteClient.readOnly),
+      run(authorizeExecution(credential)).pipe(NodeSqliteClient.readOnly),
     ),
     authorizeMaintenance: Effect.fn("SourceAuthorization.authorizeMaintenance")((credential) =>
-      run(authorizeMaintenance(credential, isScratchProject)).pipe(NodeSqliteClient.readOnly),
+      run(authorizeMaintenance(credential)).pipe(NodeSqliteClient.readOnly),
     ),
     readAuthorizedToolIds: Effect.fn("SourceAuthorization.readAuthorizedToolIds")((credential) =>
       run(
         Effect.gen(function* () {
-          const decision = yield* authorizeExecution(credential, isScratchProject);
+          const decision = yield* authorizeExecution(credential);
           if (decision.decision === "deny") return undefined;
           const inbound = yield* readInboundPeerWorkerPermitInTx(credential);
           if (inbound !== undefined)

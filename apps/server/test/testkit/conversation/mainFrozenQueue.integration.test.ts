@@ -24,7 +24,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
-import { ManagedProjectFolders } from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
@@ -217,7 +216,6 @@ describe("main frozen snapshot and barriers integration", () => {
           const documents = yield* PersonaDocuments;
           const orchestrator = yield* InternalCommandWrites;
           const projectionReads = yield* ProjectionStoreV2;
-          const managedFolders = yield* ManagedProjectFolders;
 
           const { bot, mainConversation, personaSeedRevision } = yield* bots.createBot({
             name: "MainIntegrationBot",
@@ -291,9 +289,7 @@ describe("main frozen snapshot and barriers integration", () => {
           yield* Effect.promise(() => turn1Arrived.promise).pipe(Effect.timeout("15 seconds"));
           expect(pi.endpoint.requests.length).toBeGreaterThanOrEqual(1);
           const firstProjection = yield* projectionReads.getThreadProjection(send1.result.threadId);
-          expect(yield* managedFolders.isScratchProject(firstProjection.thread.projectId)).toBe(
-            true,
-          );
+          expect(firstProjection.thread.projectId).toBeNull();
 
           // 2. Admit Send #2 while Turn 1 is active so Turn 2 queues cleanly behind Run 1.
           const send2 = yield* main.send({

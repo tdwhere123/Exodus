@@ -43,7 +43,7 @@ const resolveAgentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAcce
       const overrides = Object.values(settings.projectSettingsOverrides);
       const browserOver = overrides.some((e) => e.enableAgentBrowserAccess !== undefined);
       const deviceOver = overrides.some((e) => e.enableAgentDeviceAccess !== undefined);
-      if (browserOver || deviceOver) {
+      if ((browserOver || deviceOver) && thread.projectId !== null) {
         const project = Option.isSome(projectService)
           ? yield* projectService.value.getById(thread.projectId)
           : Option.none();

@@ -45,7 +45,7 @@ const LEFTOVER_WORKTREE_ENTRIES = new Set(["node_modules", ".next"]);
 
 interface WorktreeThread {
   readonly id: ThreadId;
-  readonly projectId: ProjectId;
+  readonly projectId: ProjectId | null;
   readonly worktreePath: string | null;
   readonly branch: string | null;
 }
@@ -62,9 +62,11 @@ export const makeRestoreMissingWorktree = Effect.gen(function* () {
   // An empty folder, only directly inside the No project's own root, lets the thread run again.
   const recreateScratchFolder = Effect.fn("restoreMissingWorktree.recreateScratchFolder")(
     function* (thread: WorktreeThread, folder: string) {
-      if (path.resolve(folder) !== folder || (yield* fileSystem.exists(folder))) return;
-      const project = Option.getOrUndefined(yield* projects.getById(thread.projectId));
-      if (project === undefined || path.dirname(folder) !== path.resolve(project.workspaceRoot))
+      if (
+        thread.projectId !== null ||
+        path.resolve(folder) !== folder ||
+        (yield* fileSystem.exists(folder))
+      )
         return;
       const folders = yield* Effect.serviceOption(ManagedProjectFolders.ManagedProjectFolders);
       const located = Option.isNone(folders) ? Option.none() : yield* folders.value.scratchRoot;
@@ -227,6 +229,7 @@ export const makeRestoreMissingWorktree = Effect.gen(function* () {
     const exists = yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => true));
     const leftover = exists && (yield* isLeftoverFolder(worktreePath));
     if ((exists && !leftover) || !(yield* isManagedWorktreePath(worktreePath))) return;
+    if (thread.projectId === null) return;
     const project = yield* projects.getById(thread.projectId).pipe(
       Effect.map(Option.getOrUndefined),
       Effect.orElseSucceed(() => undefined),

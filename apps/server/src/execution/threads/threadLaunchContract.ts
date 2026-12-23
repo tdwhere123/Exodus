@@ -58,7 +58,7 @@ export interface ThreadLaunchInput {
   readonly commandId: CommandId;
   readonly threadId?: ThreadId;
   readonly reuseExistingThread?: boolean;
-  readonly projectId: ProjectId;
+  readonly projectId: ProjectId | null;
   readonly title: string;
   readonly generateTitle?: boolean;
   /** The caller chose `title`, so a first message keeps it. */
@@ -128,7 +128,7 @@ export class ThreadLaunchError extends Schema.TaggedError<ThreadLaunchError>()(
       "fail-run",
     ]),
     commandId: CommandId,
-    projectId: ProjectId,
+    projectId: Schema.NullOr(ProjectId),
     threadId: Schema.optional(ThreadId),
     cause: Schema.Defect(),
   },

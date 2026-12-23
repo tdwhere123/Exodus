@@ -450,7 +450,7 @@ export const hasPendingNativeForkPlanInTx = Effect.fn("ExodusForkStore.hasPendin
         AND json_extract(transfer.payload_json, '$.sourcePoint.runId') = ${input.originCutRunId}
         AND json_type(transfer.payload_json, '$.basePoint') = 'object'
         AND target.deleted_at IS NULL AND origin.deleted_at IS NULL
-        AND target.project_id = origin.project_id
+        AND target.project_id IS origin.project_id
       LIMIT 1
     `;
     return row !== undefined;

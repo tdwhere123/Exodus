@@ -591,3 +591,148 @@ it.effect(
       assert.deepEqual(yield* runMigrations(), []);
     }).pipe(Effect.provide(sqlite)),
 );
+
+it.effect(
+  "migrates historical Scratch pseudo-projects to native scratch threads idempotently while preserving history",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA foreign_keys = ON`;
+      yield* runMigrations({ toMigrationInclusive: 4 });
+
+      // Seed a historical Scratch pseudo-project and a real user project at schema v4.
+      const scratchProjectId = "project:legacy-scratch";
+      const realProjectId = "project:real-workspace";
+      const scratchThreadId = "thread:legacy-scratch-1";
+      const realThreadId = "thread:real-1";
+      yield* sql`
+        INSERT INTO exodus_projects (
+          project_id, title, workspace_root, default_model_selection_json, scripts_json,
+          created_at, updated_at
+        ) VALUES
+          (${scratchProjectId}, 'No project', '/tmp/exodus-home/scratch', NULL, '[]', ${now}, ${now}),
+          (${realProjectId}, 'Real App', '/Users/dev/real-app', NULL, '[]', ${now}, ${now})
+      `;
+      yield* sql`
+        INSERT INTO exodus_threads (thread_id, payload_json) VALUES
+          (${scratchThreadId}, ${JSON.stringify({
+            id: scratchThreadId,
+            projectId: scratchProjectId,
+            title: "Quick scratch note",
+            providerInstanceId: "pi",
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            createdAt: now,
+            updatedAt: now,
+          })}),
+          (${realThreadId}, ${JSON.stringify({
+            id: realThreadId,
+            projectId: realProjectId,
+            title: "Feature work",
+            providerInstanceId: "pi",
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            createdAt: now,
+            updatedAt: now,
+          })})
+      `;
+      yield* sql`
+        INSERT INTO exodus_runs (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+        VALUES ('run:scratch-1', ${scratchThreadId}, 1, 'pi', 'completed', ${now}, '{}')
+      `;
+      yield* sql`
+        INSERT INTO exodus_messages (
+          message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json, search_text
+        ) VALUES (
+          'msg:scratch-1', ${scratchThreadId}, 'run:scratch-1', NULL, 'user', 0, ${now}, ${now}, '{}', 'Keep my scratch history'
+        )
+      `;
+
+      // Apply Migration #5 (NativeThreadWorkspace).
+      const applied = yield* runMigrations();
+      assert.deepStrictEqual(applied, [[5, "NativeThreadWorkspace"]]);
+      assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+
+      // Historical Scratch thread becomes native scratch (project_id IS NULL, workspace_kind = 'scratch').
+      const threads = yield* sql<{
+        readonly thread_id: string;
+        readonly workspace_kind: string;
+        readonly project_id: string | null;
+        readonly workspace_json: string;
+      }>`
+        SELECT thread_id, workspace_kind, project_id, json_extract(payload_json, '$.workspace') AS workspace_json
+        FROM exodus_threads
+        ORDER BY thread_id
+      `;
+      assert.deepStrictEqual(threads, [
+        {
+          thread_id: scratchThreadId,
+          workspace_kind: "scratch",
+          project_id: null,
+          workspace_json: JSON.stringify({ kind: "scratch" }),
+        },
+        {
+          thread_id: realThreadId,
+          workspace_kind: "project",
+          project_id: realProjectId,
+          workspace_json: JSON.stringify({ kind: "project", projectId: realProjectId }),
+        },
+      ]);
+
+      // Unreferenced Scratch pseudo-project is deleted; real project stays intact.
+      const projects = yield* sql<{ readonly project_id: string }>`
+        SELECT project_id FROM exodus_projects ORDER BY project_id
+      `;
+      assert.deepStrictEqual(projects, [{ project_id: realProjectId }]);
+
+      // Runs & messages on the migrated Scratch thread are preserved intact.
+      assert.deepStrictEqual(
+        yield* sql`SELECT run_id, thread_id FROM exodus_runs WHERE thread_id = ${scratchThreadId}`,
+        [{ run_id: "run:scratch-1", thread_id: scratchThreadId }],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT message_id, search_text AS text FROM exodus_messages WHERE thread_id = ${scratchThreadId}`,
+        [{ message_id: "msg:scratch-1", text: "Keep my scratch history" }],
+      );
+
+      // CHECK constraint rejects mismatched workspace_kind / project_id combinations.
+      const badScratchWithProject = yield* Effect.flip(sql`
+        INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+          'thread:bad-scratch',
+          ${JSON.stringify({
+            id: "thread:bad-scratch",
+            projectId: realProjectId,
+            workspace: { kind: "scratch" },
+            title: "Invalid",
+            providerInstanceId: "pi",
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            createdAt: now,
+            updatedAt: now,
+          })}
+        )
+      `);
+      assert.isDefined(badScratchWithProject);
+      const badProjectWithoutId = yield* Effect.flip(sql`
+        INSERT INTO exodus_threads (thread_id, payload_json) VALUES (
+          'thread:bad-project',
+          ${JSON.stringify({
+            id: "thread:bad-project",
+            projectId: null,
+            workspace: { kind: "project", projectId: "" },
+            title: "Invalid",
+            providerInstanceId: "pi",
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            createdAt: now,
+            updatedAt: now,
+          })}
+        )
+      `);
+      assert.isDefined(badProjectWithoutId);
+
+      // Re-running migrations is completely idempotent.
+      assert.deepStrictEqual(yield* runMigrations(), []);
+      assert.deepStrictEqual(yield* readHistory, migrationManifest);
+    }).pipe(Effect.provide(sqlite)),
+);

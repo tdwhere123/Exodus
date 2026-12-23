@@ -43,7 +43,7 @@ const decodeExplicitSelection = Schema.decodeUnknownEffect(ExplicitPiModelSelect
 
 interface EmptyThreadPlan {
   readonly threadId: ThreadId;
-  readonly projectId: ProjectId;
+  readonly projectId: ProjectId | null;
   readonly cwd: string;
   readonly botId: BotId;
 }
@@ -86,12 +86,10 @@ const prepareWorkspace = Effect.fn("SegmentService.prepareWorkspace")(function* 
     };
   }
   if (managedFolders === undefined) return yield* Effect.fail(unavailable);
-  const scratch = yield* managedFolders.ensureScratchProject.pipe(
-    Effect.mapError(() => unavailable),
-  );
+  yield* managedFolders.ensureScratchRoot.pipe(Effect.mapError(() => unavailable));
   const folder = yield* managedFolders
     .folderForThread({
-      projectId: scratch.projectId,
+      projectId: null,
       threadId,
       text: "Main",
     })
@@ -102,7 +100,7 @@ const prepareWorkspace = Effect.fn("SegmentService.prepareWorkspace")(function* 
     scratch: cwd,
     orchestration: {
       threadId,
-      projectId: scratch.projectId,
+      projectId: null,
       cwd,
       botId: decision.botId,
     },

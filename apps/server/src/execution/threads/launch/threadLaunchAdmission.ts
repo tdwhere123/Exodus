@@ -1,5 +1,10 @@
 import * as ProjectCloneTracker from "../../../workspace/project/clone/ProjectCloneTracker.ts";
-import { CommandId, type ThreadId, type RunId } from "@exodus/contracts/protocol/identity";
+import {
+  CommandId,
+  ProjectId,
+  type ThreadId,
+  type RunId,
+} from "@exodus/contracts/protocol/identity";
 import type { ExecutionRun } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -89,24 +94,32 @@ const resolveLaunch = Effect.fnUntraced(function* (
 ) {
   // Scratch has no Git repository. Normalize before folder allocation so
   // durable preparation and retries use the thread's own Scratch folder.
+  const isScratchLaunch = request.projectId === null;
   const input: ThreadLaunchInput =
-    request.workspaceStrategy.type === "worktree" &&
-    (yield* managedFolders.isScratchProject(request.projectId))
+    isScratchLaunch && request.workspaceStrategy.type === "worktree"
       ? { ...request, workspaceStrategy: { type: "root" } }
       : request;
-  yield* ProjectCloneTracker.rejectCommandsDuringClone(cloneTracker, {
-    type: "thread.create",
-    projectId: input.projectId,
-  }).pipe(Effect.mapError(mapError(input, "resolve-project")));
-  const project = yield* projects.getById(input.projectId).pipe(
-    Effect.mapError(mapError(input, "resolve-project")),
-    Effect.flatMap(
-      Option.match({
-        onNone: () => Effect.fail(mapError(input, "resolve-project")("Project not found.")),
-        onSome: Effect.succeed,
-      }),
-    ),
-  );
+  let projectWorkspaceRoot: string | null = null;
+  if (input.projectId !== null) {
+    yield* ProjectCloneTracker.rejectCommandsDuringClone(cloneTracker, {
+      type: "thread.create",
+      projectId: input.projectId,
+    }).pipe(Effect.mapError(mapError(input, "resolve-project")));
+    const project = yield* projects.getById(input.projectId).pipe(
+      Effect.mapError(mapError(input, "resolve-project")),
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.fail(mapError(input, "resolve-project")("Project not found.")),
+          onSome: Effect.succeed,
+        }),
+      ),
+    );
+    projectWorkspaceRoot = project.workspaceRoot;
+  } else {
+    yield* managedFolders.ensureScratchRoot.pipe(
+      Effect.mapError((cause) => mapError(input, "resolve-project")(cause.message)),
+    );
+  }
   if (input.reuseExistingThread === true && input.threadId === undefined) {
     return yield* mapError(
       input,
@@ -132,7 +145,7 @@ const resolveLaunch = Effect.fnUntraced(function* (
     input.threadId ??
     reusableLaunchReceipt?.threadId ??
     (yield* ids.allocate
-      .thread({ projectId: input.projectId })
+      .thread({ projectId: input.projectId ?? ProjectId.make("scratch") })
       .pipe(Effect.mapError(mapError(input, "prepare-launch"))));
 
   if (reusableLaunchReceipt !== undefined) {
@@ -164,9 +177,10 @@ const resolveLaunch = Effect.fnUntraced(function* (
           },
         )
       : input.workspaceStrategy;
-  const initialBranch = yield* Effect.interruptible(
-    launchBranch(workspaceStrategy, project.workspaceRoot),
-  );
+  const initialBranch =
+    projectWorkspaceRoot === null
+      ? null
+      : yield* Effect.interruptible(launchBranch(workspaceStrategy, projectWorkspaceRoot));
   const initialWorktreePath =
     workspaceStrategy.type === "existing_worktree" ? workspaceStrategy.worktreePath : null;
   return {

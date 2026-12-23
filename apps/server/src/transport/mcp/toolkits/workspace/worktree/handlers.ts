@@ -23,6 +23,11 @@ const handlers = {
         projection: { thread },
       } = yield* readThread(threadId);
       const projects = yield* Project.ProjectService;
+      if (thread.projectId === null)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Threads without a project have no worktrees.",
+        });
       const project = yield* projects.getById(thread.projectId).pipe(Effect.mapError(unavailable));
       if (Option.isNone(project))
         return yield* new OrchestratorMcpFailure({

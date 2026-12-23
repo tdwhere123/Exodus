@@ -84,7 +84,7 @@ describe("project scratch identity", () => {
     }
   });
 
-  it("updates a loaded project when config arrives, preserving unrelated projects and snapshots", () => {
+  it("preserves loaded projects and snapshots when scratchWorkspaceRoot config arrives without tagging pseudo-scratch projects", () => {
     const { registry, projects, configAtom, snapshotAtom } = makeHarness();
     try {
       const initial = registry.get(projects.projectsAtom);
@@ -94,29 +94,16 @@ describe("project scratch identity", () => {
       });
       const next = registry.get(projects.projectsAtom);
 
-      expect(next[0]?.isScratch).toBe(true);
-      expect(next[0]).not.toBe(initial[0]);
-      expect(next.slice(1)).toEqual(initial.slice(1));
-      for (let index = 1; index < initial.length; index++) {
-        expect(next[index]).toBe(initial[index]);
-      }
+      expect(next).toBe(initial);
+      expect(next.every((project) => !("isScratch" in project))).toBe(true);
       expect(registry.get(snapshotAtom(environmentId))).toBe(source);
       expect(v2Project).not.toHaveProperty("isScratch");
 
-      registry.set(configAtom(environmentId), {
-        scratchWorkspaceRoot: v2Project.workspaceRoot,
-        revision: 1,
-      });
-      expect(registry.get(projects.projectsAtom)).toBe(next);
-
       registry.set(configAtom(environmentId), { scratchWorkspaceRoot: "/repo" });
-      const changedRoot = registry.get(projects.projectsAtom);
-      expect(changedRoot[0]).not.toHaveProperty("isScratch");
-      expect(changedRoot[1]?.isScratch).toBe(true);
-      expect(changedRoot[2]).toBe(initial[2]);
+      expect(registry.get(projects.projectsAtom)).toBe(initial);
 
       registry.set(configAtom(environmentId), null);
-      expect(registry.get(projects.projectsAtom).every((project) => !project.isScratch)).toBe(true);
+      expect(registry.get(projects.projectsAtom)).toBe(initial);
     } finally {
       registry.dispose();
     }

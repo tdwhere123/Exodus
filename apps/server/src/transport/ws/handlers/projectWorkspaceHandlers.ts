@@ -474,6 +474,9 @@ const makeCreateAssetUrlHandler = (deps: {
           }),
       ),
     );
+    if (thread.thread.projectId === null) {
+      return yield* new AssetWorkspaceContextNotFoundError({ resource: input.resource });
+    }
     const project = yield* deps.projectService.getById(thread.thread.projectId).pipe(
       Effect.mapError(
         (cause) =>
@@ -525,7 +528,8 @@ export const makeProjectWorkspaceHandlers = Effect.fn("ws.handlers.projectWorksp
         refreshGitStatus: deps.refreshGitStatus,
       }),
       [WS_METHODS.projectsEnsureScratch]: () =>
-        managedFolders.ensureScratchProject.pipe(
+        managedFolders.ensureScratchRoot.pipe(
+          Effect.map((scratchRoot) => ({ projectId: null, scratchRoot })),
           Effect.mapError(
             (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
           ),

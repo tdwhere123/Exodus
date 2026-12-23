@@ -264,7 +264,6 @@ const layerTargets = Layer.mergeAll(
   Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
   Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
     namedProjectsRoot: "/fixture",
-    isScratchProject: () => Effect.succeed(false),
   }),
   Layer.mock(SourceControlRepository.SourceControlRepositoryService)({}),
   Layer.mock(GitVcsDriver.GitVcsDriver)({

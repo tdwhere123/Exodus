@@ -503,14 +503,6 @@ describe("projectless Main de-ADE runtime behavior", () => {
           // 1. Negative control: projectless Main on managed scratch
           const scratchRoot = ManagedProjectFolders.scratchFolderRoot(config.baseDir, path);
           yield* fs.makeDirectory(scratchRoot, { recursive: true });
-          const scratchProjectId = ProjectId.make("project:managed-scratch-main");
-          yield* projects.bootstrap({
-            commandId: CommandId.make("create-managed-scratch"),
-            projectId: scratchProjectId,
-            workspaceRoot: scratchRoot,
-            title: "Scratch",
-            allowManagedScratchRoot: true,
-          });
 
           yield* seedMainBot();
           const selection = { instanceId: pi.instanceId, model: pi.model, effort: "high" } as const;
@@ -522,13 +514,13 @@ describe("projectless Main de-ADE runtime behavior", () => {
             type: "thread.create",
             commandId: CommandId.make("create-main-scratch-thread"),
             threadId,
-            projectId: scratchProjectId,
+            projectId: null,
             title: "Main",
             modelSelection,
             runtimeMode: "full-access",
             interactionMode: "default",
             branch: null,
-            worktreePath: null,
+            worktreePath: scratchRoot,
             createdBy: "user",
             creationSource: "web",
           });
@@ -540,14 +532,14 @@ describe("projectless Main de-ADE runtime behavior", () => {
             createdBy: "user" as const,
             creationSource: "web" as const,
             id: threadId,
-            projectId: scratchProjectId,
+            projectId: null,
             title: "Main",
             providerInstanceId: pi.instanceId,
             modelSelection,
             runtimeMode: "full-access" as const,
             interactionMode: "default" as const,
             branch: null,
-            worktreePath: null,
+            worktreePath: scratchRoot,
             activeProviderThreadId: null,
             lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
             forkedFrom: null,
@@ -590,7 +582,7 @@ describe("projectless Main de-ADE runtime behavior", () => {
 
           // Prime the server's one-time baseDir repository safety check before timing turn probes.
           const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
-          expect(yield* managedFolders.isScratchProject(scratchProjectId)).toBe(true);
+          expect(yield* managedFolders.ensureScratchRoot).toBe(scratchRoot);
 
           // Reset probe counters cleanly before executing the turn and post-turn settlement.
           yield* Ref.set(runtime.counters.vcsExecuteCalls, []);
@@ -659,7 +651,6 @@ describe("projectless Main de-ADE runtime behavior", () => {
           const scopeId = CheckpointScopeId.make(scopeRows[0]!.scopeId);
 
           const observer = yield* RunFinalizationService.RunFinalizationObserver;
-          yield* observer.refreshAfterTurn(scratchProjectId);
           yield* observer.refresh({
             threadId,
             runId: mainRunId,

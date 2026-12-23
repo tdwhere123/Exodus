@@ -25,6 +25,7 @@ export const forkLaunchBranchRename = Effect.fnUntraced(function* (input: {
   readonly generatedTemporaryBranch: boolean;
 }) {
   if (
+    input.preparation.projectId === null ||
     input.preparation.reusedWorktree !== undefined ||
     input.preparation.initialMessage === undefined ||
     !(input.generatedTemporaryBranch || isTemporaryWorktreeBranch(input.branch))

@@ -63,7 +63,6 @@ const dbServiceLayer = RichContentService.layer.pipe(
     layerWithManagedFolders(
       Layer.mock(ManagedProjectFolders)({
         namedProjectsRoot: "/fixture",
-        isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
       }),
     ),
   ),

@@ -81,7 +81,7 @@ const activateSnapshot = Effect.fn("FrozenToolAdmissionTest.activateSnapshot")(f
   const runId = RunId.make(`run:${snapshot.snapshotId}`);
   yield* seedNativeThread({
     threadId: snapshot.t3ThreadId,
-    projectId: snapshot.projectId ?? SCRATCH_PROJECT_ID,
+    projectId: snapshot.projectId,
     cwd: snapshot.workspaceIdentity.cwd,
   });
   yield* sql`
@@ -215,7 +215,6 @@ it.live(
               }),
               Layer.succeed(HtmlProjectFiles, {
                 scratchRoot: harness.paths.scratchDir,
-                isScratchProject: (projectId) => Effect.succeed(projectId === SCRATCH_PROJECT_ID),
                 getProject: (projectId) =>
                   Effect.succeed(
                     projectId === PROJECT_ALPHA
@@ -399,7 +398,6 @@ it.live("uses an authorized Bot MCP session to propose but not apply a real text
             }),
             Layer.mock(ManagedProjectFolders)({
               namedProjectsRoot: harness.paths.scratchDir,
-              isScratchProject: (id) => Effect.succeed(id === SCRATCH_PROJECT_ID),
             }),
             McpProviderSessions.layer,
           ),

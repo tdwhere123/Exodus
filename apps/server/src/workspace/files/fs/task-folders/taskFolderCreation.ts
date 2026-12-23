@@ -691,7 +691,12 @@ const addRepositoryFor = Effect.fn("TaskFolders.addRepository")(function* (
   const thread = yield* deps.projections
     .getThreadShell(input.threadId)
     .pipe(Effect.mapError(failTaskFolder("add-repository", "Could not read the thread")));
-  if (thread === null || thread.worktreePath === null || thread.branch === null) {
+  if (
+    thread === null ||
+    thread.projectId === null ||
+    thread.worktreePath === null ||
+    thread.branch === null
+  ) {
     return yield* new TaskFolderError({
       operation: "add-repository",
       detail: "This thread does not work in a worktree.",

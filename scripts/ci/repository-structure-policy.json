@@ -1127,6 +1127,20 @@
       "excludePaths": [],
       "includeTests": false,
       "allowedFiles": []
+    },
+    {
+      "id": "no-scratch-pseudo-project-regression",
+      "description": "Retired Scratch pseudo-project helpers and dual-track projectId variables cannot return",
+      "pattern": "\\b(?:ensureScratchProject|isScratchProject|businessProjectId|threadProjectId)\\b",
+      "paths": [
+        "apps/server/src/**",
+        "packages/contracts/src/**",
+        "packages/client-runtime/src/**",
+        "apps/web/src/**"
+      ],
+      "excludePaths": [],
+      "includeTests": false,
+      "allowedFiles": []
     }
   ],
   "cssColorTokenGuard": {

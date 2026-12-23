@@ -134,8 +134,8 @@ it.effect("places scratch beside the checkout when the data dir sits inside Git"
       assert.equal(path.basename(path.dirname(root)), ".exodus-scratch");
       assert.equal(path.dirname(path.dirname(root)), sandbox);
       assert.notEqual(path.basename(root), ".exodus-scratch");
-      const created = yield* scratch.ensureScratchProject;
-      assert.isTrue(yield* scratch.isScratchProject(created.projectId));
+      const createdRoot = yield* scratch.ensureScratchRoot;
+      assert.equal(createdRoot, root);
       assert.isFalse(root === checkout || root.startsWith(`${checkout}${path.sep}`));
     }).pipe(
       Effect.provide(
@@ -210,12 +210,11 @@ it.effect("uses a private user directory when the checkout parent is not writabl
 
     const created = yield* Effect.gen(function* () {
       const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
-      const project = yield* scratch.ensureScratchProject;
+      const ensured = yield* scratch.ensureScratchRoot;
       const root = Option.getOrThrow(yield* scratch.scratchRoot);
       return {
-        projectId: project.projectId,
+        ensured,
         root,
-        isScratch: yield* scratch.isScratchProject(project.projectId),
       };
     }).pipe(
       Effect.provide(layer(baseDir)),
@@ -230,7 +229,7 @@ it.effect("uses a private user directory when the checkout parent is not writabl
     );
     assert.isFalse(created.root === checkout || created.root.startsWith(`${checkout}${path.sep}`));
     assert.isFalse(yield* fileSystem.exists(path.join(sandbox, ".exodus-scratch")));
-    assert.isTrue(created.isScratch);
+    assert.equal(created.ensured, created.root);
     assert.isTrue(yield* fileSystem.exists(created.root));
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
@@ -257,11 +256,11 @@ it.effect(
 
       const created = yield* Effect.gen(function* () {
         const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
-        const project = yield* scratch.ensureScratchProject;
+        const ensured = yield* scratch.ensureScratchRoot;
         const root = Option.getOrThrow(yield* scratch.scratchRoot);
         return {
+          ensured,
           root,
-          isScratch: yield* scratch.isScratchProject(project.projectId),
         };
       }).pipe(
         Effect.provide(layer(baseDir)),
@@ -278,7 +277,7 @@ it.effect(
       assert.isFalse(
         created.root === checkout || created.root.startsWith(`${checkout}${path.sep}`),
       );
-      assert.isTrue(created.isScratch);
+      assert.equal(created.ensured, created.root);
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
@@ -348,33 +347,24 @@ it.effect("offers the Scratch folder once a Git check that timed out is asked ag
   ),
 );
 
-it.effect("creates one Scratch project, even for concurrent first requests", () =>
-  withScratch(() =>
-    Effect.gen(function* () {
-      const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
-      const projects = yield* ProjectService.ProjectService;
-      const racers = yield* Effect.all(
-        Array.from({ length: 8 }, () => scratch.ensureScratchProject),
-        { concurrency: "unbounded" },
-      );
-      const again = yield* scratch.ensureScratchProject;
-      assert.deepEqual(
-        new Set(racers.map((result) => result.projectId)),
-        new Set([again.projectId]),
-      );
+it.effect(
+  "ensures one Scratch root without creating any pseudo-project, even under concurrent requests",
+  () =>
+    withScratch(() =>
+      Effect.gen(function* () {
+        const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
+        const projects = yield* ProjectService.ProjectService;
+        const racers = yield* Effect.all(
+          Array.from({ length: 8 }, () => scratch.ensureScratchRoot),
+          { concurrency: "unbounded" },
+        );
+        const again = yield* scratch.ensureScratchRoot;
+        assert.deepEqual(new Set(racers), new Set([again]));
 
-      const snapshot = yield* projects.snapshot;
-      const root = yield* requireRoot;
-      const scratchProjects = snapshot.projects.filter((project) => project.workspaceRoot === root);
-      assert.lengthOf(scratchProjects, 1);
-      assert.equal(scratchProjects[0]?.title, "No project");
-      assert.deepEqual(scratchProjects[0]?.projectIcon, {
-        kind: "lucide",
-        name: "message-square-dashed",
-        color: "gray",
-      });
-    }),
-  ),
+        const snapshot = yield* projects.snapshot;
+        assert.lengthOf(snapshot.projects, 0);
+      }),
+    ),
 );
 
 it.effect("recreates the Scratch folder after it is deleted", () =>
@@ -382,16 +372,15 @@ it.effect("recreates the Scratch folder after it is deleted", () =>
     Effect.gen(function* () {
       const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
       const fileSystem = yield* FileSystem.FileSystem;
-      const { projectId } = yield* scratch.ensureScratchProject;
-      const root = yield* requireRoot;
+      const root = yield* scratch.ensureScratchRoot;
       yield* fileSystem.remove(root, { recursive: true });
 
-      assert.equal((yield* scratch.ensureScratchProject).projectId, projectId);
+      assert.equal(yield* scratch.ensureScratchRoot, root);
       assert.isTrue(yield* fileSystem.exists(root));
 
       yield* fileSystem.remove(root, { recursive: true });
       const folder = yield* scratch.folderForThread({
-        projectId,
+        projectId: null,
         threadId: ThreadId.make("thread-after-delete"),
         text: "Still works",
       });
@@ -406,19 +395,18 @@ it.effect("gives each Scratch thread its own folder, named from its message", ()
       const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const { projectId } = yield* scratch.ensureScratchProject;
-      const root = yield* requireRoot;
+      const root = yield* scratch.ensureScratchRoot;
       const text = "Convert these PNGs to WebP, please!";
       const first = Option.getOrThrow(
         yield* scratch.folderForThread({
-          projectId,
+          projectId: null,
           threadId: ThreadId.make("thread:a:0123456789abcdef"),
           text,
         }),
       );
       const second = Option.getOrThrow(
         yield* scratch.folderForThread({
-          projectId,
+          projectId: null,
           threadId: ThreadId.make("thread:b:0123456789abcdef"),
           text,
         }),
@@ -426,7 +414,7 @@ it.effect("gives each Scratch thread its own folder, named from its message", ()
 
       const third = Option.getOrThrow(
         yield* scratch.folderForThread({
-          projectId,
+          projectId: null,
           threadId: ThreadId.make("thread:b0123456789abcdef"),
           text,
         }),
@@ -441,7 +429,7 @@ it.effect("gives each Scratch thread its own folder, named from its message", ()
 
       const pasted = Option.getOrThrow(
         yield* scratch.folderForThread({
-          projectId,
+          projectId: null,
           threadId: ThreadId.make("thread-pasted"),
           text: `${"word ".repeat(10_000)}../../etc`,
         }),
@@ -451,7 +439,7 @@ it.effect("gives each Scratch thread its own folder, named from its message", ()
 
       const accented = Option.getOrThrow(
         yield* scratch.folderForThread({
-          projectId,
+          projectId: null,
           threadId: ThreadId.make("thread-diacritics"),
           text: "tìm kiếm skill",
         }),
@@ -461,55 +449,46 @@ it.effect("gives each Scratch thread its own folder, named from its message", ()
   ),
 );
 
-it.effect("leaves threads in other projects alone", () =>
+it.effect("leaves threads in real projects alone", () =>
   withScratch(() =>
     Effect.gen(function* () {
       const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
-      const projects = yield* ProjectService.ProjectService;
       const fileSystem = yield* FileSystem.FileSystem;
-      const otherRoot = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-managed-other-" });
-      const { projectId: scratchId } = yield* scratch.ensureScratchProject;
-      const other = yield* projects.create({
-        commandId: CommandId.make("command:other"),
-        projectId: ProjectId.make("project:other"),
-        title: "Other",
-        workspaceRoot: otherRoot,
-      });
+      yield* scratch.ensureScratchRoot;
 
       const folder = yield* scratch.folderForThread({
-        projectId: other.id,
+        projectId: ProjectId.make("project:other"),
         threadId: ThreadId.make("thread-other"),
         text: "Hello",
       });
       assert.isTrue(Option.isNone(folder));
       assert.deepEqual(yield* fileSystem.readDirectory(yield* requireRoot), []);
-      assert.isTrue(yield* scratch.isScratchProject(scratchId));
-      assert.isFalse(yield* scratch.isScratchProject(other.id));
     }),
   ),
 );
 
-it.effect("still knows No project when its folder is the target of a symlinked Scratch", () =>
-  withScratch(() =>
+it.effect("rejects external user projects inside baseDir while keeping scratch native", () =>
+  withScratch(({ baseDir }) =>
     Effect.gen(function* () {
       const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
       const projects = yield* ProjectService.ProjectService;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const root = yield* requireRoot;
-      const target = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "t3-managed-visible-chats-",
-      });
-      yield* fileSystem.symlink(target, root);
-      const { projectId } = yield* scratch.ensureScratchProject;
-      yield* projects.update({
-        commandId: CommandId.make("command:point-at-target"),
-        projectId,
-        workspaceRoot: target,
-      });
+      const path = yield* Path.Path;
 
-      assert.isTrue(yield* scratch.isScratchProject(projectId));
-      assert.equal((yield* scratch.ensureScratchProject).projectId, projectId);
-      assert.deepStrictEqual(yield* scratch.scratchRoot, Option.some(target));
+      // Native scratch works without creating any project row.
+      const root = yield* scratch.ensureScratchRoot;
+      assert.equal(root, path.resolve(baseDir, "scratch"));
+
+      // External user project pointing inside baseDir (e.g. secrets or state) is still rejected.
+      const rejected = yield* Effect.flip(
+        projects.create({
+          commandId: CommandId.make("command:blocked-inside-basedir"),
+          projectId: ProjectId.make("project:blocked-inside-basedir"),
+          title: "Blocked",
+          workspaceRoot: path.join(baseDir, "secrets"),
+          createWorkspaceRootIfMissing: true,
+        }),
+      );
+      assert.equal(rejected._tag, "ProjectInvalidError");
     }),
   ),
 );
@@ -794,4 +773,36 @@ it.effect("removes the folder when the create is cancelled before the project ex
       },
     );
   }),
+);
+
+it.effect(
+  "does not re-enter ManagedProjectFolders.scratchRoot while probing Git repositoryRoot",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-managed-reentry-" });
+      const reentryGuard = Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        scratchRoot: Effect.die(
+          "ManagedProjectFolders.scratchRoot must not be re-entered during repositoryRoot probe",
+        ),
+        namedProjectsRoot: path.join(baseDir, "projects"),
+      });
+      const cyclicGitWorkflow = layerGitWorkflow().pipe(Layer.provide(reentryGuard));
+      const testLayer = ManagedProjectFolders.layer.pipe(
+        Layer.provideMerge(RuntimeLayer.layerProjectService),
+        Layer.provideMerge(layerEnrichment),
+        Layer.provideMerge(WorkspacePaths.layer),
+        Layer.provideMerge(cyclicGitWorkflow),
+        Layer.provideMerge(layerRealGit),
+        Layer.provideMerge(SqlitePersistence.layerMemory),
+        Layer.provideMerge(ServerSettings.layerTest()),
+        Layer.provideMerge(ServerConfig.layerTest(baseDir, baseDir)),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      );
+      const folders = yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
+        Effect.provide(testLayer),
+      );
+      assert.equal(Option.getOrThrow(yield* folders.scratchRoot), path.resolve(baseDir, "scratch"));
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

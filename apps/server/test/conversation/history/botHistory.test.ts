@@ -43,14 +43,12 @@ const decodeSnapshotAdmission = Schema.decodeEffect(
   ExecutionSnapshot.mapFields(({ personaVersionRefs: _refs, ...fields }) => fields),
 );
 
-const PROJ_SCRATCH = ProjectId.make("proj-hist-scratch");
 const PROJ_ALPHA = ProjectId.make("proj-hist-alpha");
 const PROVIDER_INSTANCE = ProviderInstanceId.make("pi-default");
 const ALL_HISTORY_TOOLS = BotHistoryToolNames.map((name) => `mcp__exodus__${name}`);
 
 const scratchFoldersLayer = Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
   namedProjectsRoot: "/fixture",
-  isScratchProject: (projectId) => Effect.succeed(projectId === PROJ_SCRATCH),
 });
 
 const historyLayer = BotHistoryService.layer.pipe(
@@ -151,12 +149,17 @@ const seedActiveRunPrincipal = Effect.fn("BotHistoryTest.seedActiveRunPrincipal"
   const { caller, runId, ordinal } = input;
   const status = input.status ?? "running";
   const ts = isoAt(40 + ordinal);
-  const threadProjectId = caller.projectId ?? PROJ_SCRATCH;
+  const effectiveProjectId = caller.projectId ?? null;
+  const workspaceJson =
+    effectiveProjectId === null
+      ? JSON.stringify({ kind: "scratch" })
+      : JSON.stringify({ kind: "project", projectId: effectiveProjectId });
   yield* sql`
     INSERT OR IGNORE INTO exodus_threads (thread_id, payload_json) VALUES (
       ${caller.threadId}, json_object(
         'id', ${caller.threadId},
-        'projectId', ${threadProjectId},
+        'projectId', ${effectiveProjectId},
+        'workspace', json(${workspaceJson}),
         'title', 'History Test',
         'providerInstanceId', ${PROVIDER_INSTANCE},
         'runtimeMode', 'full-access',
