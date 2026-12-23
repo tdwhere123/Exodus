@@ -36,6 +36,7 @@ it("initializes React refresh before a shared UI chunk runs in bundled dev", asy
       "src/platform/desktopBridgeAdapter.ts",
       "src/platform/webBridgeAdapter.ts",
       "src/platform/platformBridge.ts",
+      "src/platform/capacitorRuntime.ts",
     ]) {
       await NodeFSP.copyFile(new URL(`../${file}`, import.meta.url), NodePath.join(root, file));
     }

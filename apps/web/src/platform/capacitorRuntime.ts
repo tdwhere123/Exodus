@@ -1,6 +1,6 @@
 /**
  * Android Capacitor shell integration. PlatformBridge stays the only platform entry:
- * this module is loaded by platformBridge/appInit and never imported by feature code.
+ * platformBridge, appInit, localApi, hostedPairing, and the mobile shell import it.
  */
 
 interface CapacitorGlobalLike {
