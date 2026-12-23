@@ -12,7 +12,7 @@ export class DocumentServiceError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("DocumentServiceError", {
   service: Schema.String,
-  reason: Schema.Literals(["missing", "incompatible", "unavailable", "changed", "failed"]),
+  reason: Schema.Literals(["missing", "incompatible", "unavailable", "changed", "busy", "failed"]),
   cause: Schema.optionalKey(Schema.Unknown),
 }) {}
 
@@ -24,11 +24,14 @@ interface Stage {
   readonly current: () => boolean;
 }
 
+const isBusyCause = (cause: unknown): boolean =>
+  typeof cause === "object" && cause !== null && "reason" in cause && cause.reason === "busy";
+
 const serviceKey = ({ name, major }: DocumentServiceRef) => `document.service:${major}:${name}`;
 const providerKey = (instanceId: string) => `document.instance:${instanceId}`;
 
 export function makeDocumentServices(
-  host: Effect.Success<ReturnType<typeof makeSourceExtensions>>,
+  host: Pick<Effect.Success<ReturnType<typeof makeSourceExtensions>>, "register">,
 ) {
   const installed = new Map<string, { manifest: Instance; ready: () => Promise<Stage> }>();
   const selected = new Map<
@@ -218,7 +221,7 @@ export function makeDocumentServices(
                 (cause) =>
                   new DocumentServiceError({
                     service: stage.manifest.provides.name,
-                    reason: "failed",
+                    reason: isBusyCause(cause) ? "busy" : "failed",
                     cause,
                   }),
               ),

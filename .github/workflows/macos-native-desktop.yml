@@ -82,7 +82,7 @@ jobs:
         run: vp test run test/testkit/pi/piBundledConversation.integration.test.ts
       - name: Verify tool admission and launch policy
         working-directory: packages/providers/pi
-        run: vp test run test/server/protocol/mcpInjection.test.ts test/server/protocol/transportGuard.test.ts test/server/session/status.test.ts
+        run: vp test run --config ../../../vite.config.ts test/server/protocol/mcpInjection.test.ts test/server/protocol/transportGuard.test.ts test/server/session/status.test.ts
       - name: Set up Rust for the required desktop helper
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable toolchain
         with:
