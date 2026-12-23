@@ -7,6 +7,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as RunFinalizationService from "../runs/RunFinalizationService.ts";
 import * as ResourceCleanupService from "../reactions/ResourceCleanupService.ts";
@@ -16,6 +17,11 @@ import * as CheckpointRollbackService from "../checkpoints/CheckpointRollbackSer
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 import * as ProviderTurnControlService from "../runs/ProviderTurnControlService.ts";
 import * as ProviderTurnStartService from "../runs/ProviderTurnStartService.ts";
+import { refusedBeforePrompt } from "../runs/turn-start/turnStartTypes.ts";
+import {
+  ProviderCompactionUnsupportedError,
+  ProviderResumeUnsupportedError,
+} from "../policy/runtime/providerRuntimeErrors.ts";
 import * as RuntimeRequestService from "../runs/RuntimeRequestService.ts";
 import * as ThreadTitleRegenerationService from "../reactions/ThreadTitleRegenerationService.ts";
 import * as ThreadManagementService from "../threads/ThreadManagementService.ts";
@@ -43,6 +49,17 @@ const isProviderTurnControlError = Schema.is(ProviderTurnControlService.Provider
 const isRejected = Schema.is(
   Schema.Union([OrchestratorCommandRejectedError, OrchestratorCommandPreviouslyRejectedError]),
 );
+const isResumeUnsupported = Schema.is(ProviderResumeUnsupportedError);
+const isCompactionUnsupported = Schema.is(ProviderCompactionUnsupportedError);
+const causeChainHas = (cause: unknown, matches: (value: unknown) => boolean): boolean =>
+  matches(cause) || (Predicate.hasProperty(cause, "cause") && causeChainHas(cause.cause, matches));
+// invariant: provider-turn.start wraps launch failures; classify the cause chain, not only the outer error.
+const isDeterministicStartRejection = (cause: unknown): boolean =>
+  refusedBeforePrompt(cause) ||
+  causeChainHas(
+    cause,
+    (value) => isRejected(value) || isResumeUnsupported(value) || isCompactionUnsupported(value),
+  );
 
 export class OrchestrationEffectExecutionError extends Schema.TaggedError<OrchestrationEffectExecutionError>()(
   "OrchestrationEffectExecutionError",
@@ -74,10 +91,12 @@ const mapEffectFailure = (effect: EffectOutbox.ExecutionEffect) => (cause: unkno
     waitingForSession ||
     EFFECT_RECOVERY_CLASS[type] === "replay_safe" ||
     type === "provider-turn.start";
+  const denied =
+    isRejected(cause) || (type === "provider-turn.start" && isDeterministicStartRejection(cause));
   return new OrchestrationEffectExecutionError({
     effectId: effect.id,
     effectType: type,
-    failureClass: isRejected(cause) ? "denied" : retryable ? "retryable" : "unknown",
+    failureClass: denied ? "denied" : retryable ? "retryable" : "unknown",
     cause,
   });
 };

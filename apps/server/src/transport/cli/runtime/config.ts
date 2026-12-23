@@ -550,6 +550,13 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     ...(bootstrapFd === 0 && bootstrap?.desktopGoogleCallbackKey
       ? { desktopGoogleCallbackKey: Redacted.make(bootstrap.desktopGoogleCallbackKey) }
       : {}),
+    ...(bootstrap?.secretStoreKek !== undefined
+      ? {
+          secretStoreKek: Redacted.make(
+            Uint8Array.from(Buffer.from(bootstrap.secretStoreKek, "base64")),
+          ),
+        }
+      : {}),
     ...(shellEnvironmentPrepared === undefined ? {} : { shellEnvironmentPrepared }),
     desktopTelemetryFd,
     desktopTelemetryControlFd,
