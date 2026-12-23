@@ -1,21 +1,16 @@
 import { stopCancelledWorker } from "./attemptDispatch.ts";
 import type { ProjectGrantRequest } from "@exodus/contracts/access";
 import {
-  BindingId,
   type BotId,
   type IsoDateTime,
   type ReceiptId,
   type RequestId,
-  ThreadId,
-  WorkAttemptId,
   type WorkItemId,
 } from "@exodus/contracts/protocol/identity";
-import { ToolId } from "@exodus/contracts/execution";
 import {
   CancelWorkPayload,
   MarkWorkDeliveryUiDeliveredPayload,
   MarkWorkDeliveryUserViewedPayload,
-  RetryWorkPayload,
   DecideHostGrantPayload,
   DecideHostGrantResult,
   SetForkRemoteFocusPayload,
@@ -29,10 +24,7 @@ import {
   WorkMarkUserViewedCommand,
   WorkRetryCommand,
   WorkSetForkRemoteFocusCommand,
-  completionWakeForInitiator,
-  hostGrantAllows,
   isRemotePlacement,
-  resolveWorkPlacement,
   type WorkAttempt,
   type WorkItem,
 } from "@exodus/contracts/work";
@@ -43,8 +35,6 @@ import type {
 } from "@exodus/contracts/protocol/command";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import * as Context from "effect/Context";
-import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -65,23 +55,13 @@ import {
   CommandAdmission,
   type PreconditionError,
 } from "../../execution/binding/CommandAdmission.ts";
-import {
-  requireActiveBot,
-  requireExpectedVersion,
-} from "../../protocol/command/CommandPreconditions.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
-import { workerDispatchId } from "../../access/external-mcp/dispatch.ts";
-import { hasExternalMcpGrant } from "../../access/external-mcp/grants.ts";
 import {
   fingerprintRequest,
   isCommandReceiptFor,
   readInternalReceipt,
   readReceipt,
 } from "../../protocol/command/CommandReceipts.ts";
-import { readFrozenWorkerPrompt } from "../result/workCompletion.ts";
-import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
-import { resolveWorkerCeiling } from "../../execution/context/frozenToolAdmission.ts";
-import { allowsAutonomousWorkerInTx } from "../../workspace/location/workLocationPolicy.ts";
 import {
   WorkBotParticipant,
   admitResumedWorkerAttemptInTx,
@@ -100,31 +80,24 @@ import {
   type PendingGrantWorkerPreflight,
 } from "./workPendingGrant.ts";
 import { answerWorkRuntimeRequest } from "./workRuntimeRequestAnswer.ts";
+import { makeRetryWork } from "./workRetry.ts";
 import {
-  RemoteDispatchCapability,
   admitRemoteStartWorker,
   decideHostGrant,
   driveRemoteAttempt,
   resolveStartPlacement,
   setForkRemoteFocus,
 } from "../remote/remoteWorkerDriver.ts";
-import { environmentIsRegistered, readGrants } from "../remote/remoteWorkerAuthorization.ts";
-import { appendRetryAttempt } from "./workState.ts";
 import {
   cancelWorkItemInTx,
-  listWorkAttemptsForItemInTx,
   markDeliveryUiDeliveredInTx,
   markDeliveryUserViewedInTx,
   readWorkAttemptInTx,
   readWorkItemInTx,
-  workAttemptChange,
 } from "./workStore.ts";
 
 export { rejectWorkItemForProjectGrantInTx } from "./workStore.ts";
 
-const encodeRemoteAllowedToolIdsJson = Schema.encodeEffect(
-  Schema.fromJsonString(Schema.Array(ToolId)),
-);
 const invalidated = { _tag: "target_invalidated" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
 const internalFault = { _tag: "internal_fault" } as const;
@@ -517,300 +490,17 @@ const make = Effect.gen(function* () {
   const answer = (envelope: CommandEnvelope<typeof WorkAnswerRuntimeRequestCommand>) =>
     answerWorkRuntimeRequest(admission, envelope);
 
-  const retryWork = Effect.fn("WorkService.retry")(function* (
-    envelope: CommandEnvelope<typeof WorkRetryCommand>,
-  ): Effect.fn.Return<CommandReceipt<typeof WorkRetryCommand>, CommandError> {
-    const replay = yield* resolveReceipt(envelope);
-    if (replay !== undefined) return replay;
-    const payload = yield* decode(RetryWorkPayload, envelope);
-    const item = yield* readWorkItemInTx(payload.workItemId).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.mapError(() => internalFault),
-    );
-    if (
-      item === undefined ||
-      item.currentAttemptId === null ||
-      (item.status === "waiting" &&
-        (item.waitingReason === "project_grant_approval" ||
-          item.waitingReason === "host_grant_approval"))
-    ) {
-      return yield* Effect.fail(invalidated);
-    }
-    if (item.origin.conversationId === null) {
-      return yield* Effect.fail({ _tag: "permission_denied" } as const);
-    }
-    const previous = yield* readWorkAttemptInTx(item.currentAttemptId).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.mapError(() => internalFault),
-    );
-    if (previous === undefined) return yield* Effect.fail(invalidated);
-    const placement = resolveWorkPlacement({
-      targetEnvironmentId: previous.targetEnvironmentId ?? item.targetEnvironmentId,
-      remoteProjectId: previous.remoteProjectId ?? item.remoteProjectId,
-      workspaceStrategy: previous.workspaceStrategy ?? item.workspaceStrategy,
-    });
-    const { targetEnvironmentId, remoteProjectId, workspaceStrategy } = placement;
-    if (isRemotePlacement({ targetEnvironmentId })) {
-      const storedPrompt = yield* sql<{ readonly prompt: string | null }>`
-        SELECT COALESCE(
-          (SELECT remote_dispatch_prompt FROM exodus_work_attempts WHERE attempt_id = ${previous.attemptId}),
-          (SELECT remote_dispatch_prompt FROM exodus_work_attempts
-           WHERE work_item_id = ${item.workItemId} AND remote_dispatch_prompt IS NOT NULL
-           ORDER BY attempt_ordinal DESC LIMIT 1)
-        ) AS prompt
-      `.pipe(
-        Effect.map((rows) => rows[0]?.prompt ?? undefined),
-        Effect.mapError(() => internalFault),
-      );
-      const prompt = payload.prompt ?? storedPrompt;
-      if (!prompt) return yield* Effect.fail(unavailable);
-      const retryStartPayload: StartWorkerPayload = {
-        origin: item.origin,
-        responsibleBotId: item.responsibleBotId,
-        projectId: item.projectId,
-        targetEnvironmentId,
-        remoteProjectId,
-        workspaceStrategy,
-        title: item.title,
-        goal: item.goal,
-        completionCondition: item.completionCondition,
-        prompt,
-        ...(payload.modelSelection === undefined ? {} : { modelSelection: payload.modelSelection }),
-        ...(previous.remoteAllowedToolIds === undefined
-          ? {}
-          : { allowedToolIds: previous.remoteAllowedToolIds }),
-      };
-      const receipt = yield* admission.admit(
-        envelope,
-        Effect.gen(function* () {
-          const currentItem = yield* readWorkItemInTx(payload.workItemId);
-          if (
-            currentItem === undefined ||
-            currentItem.currentAttemptId !== previous.attemptId ||
-            (currentItem.status === "waiting" &&
-              (currentItem.waitingReason === "project_grant_approval" ||
-                currentItem.waitingReason === "host_grant_approval"))
-          ) {
-            return yield* Effect.fail(invalidated);
-          }
-          yield* requireExpectedVersion(payload.expectedVersion, currentItem.version);
-          if (
-            currentItem.origin.conversationId === null ||
-            !(yield* allowsAutonomousWorkerInTx(currentItem.origin.conversationId))
-          ) {
-            return yield* Effect.fail({ _tag: "permission_denied" } as const);
-          }
-          yield* requireActiveBot(currentItem.responsibleBotId, null);
-          if (!(yield* environmentIsRegistered(targetEnvironmentId))) {
-            return yield* Effect.fail(invalidated);
-          }
-          const grants = yield* readGrants(currentItem.responsibleBotId);
-          if (
-            !hostGrantAllows(
-              grants,
-              currentItem.responsibleBotId,
-              targetEnvironmentId,
-              remoteProjectId,
-              "dispatch",
-            )
-          ) {
-            return yield* Effect.fail({ _tag: "permission_denied" } as const);
-          }
-          const execution = yield* RemoteDispatchCapability;
-          if (!execution.allows(targetEnvironmentId)) return yield* Effect.fail(unavailable);
-          const { allowedToolIds } = yield* resolveWorkerCeiling(retryStartPayload);
-          const now = DateTime.formatIso(yield* DateTime.now) as IsoDateTime;
-          const attemptId = WorkAttemptId.make(uuidV4Unsafe());
-          const bindingId = BindingId.make(`remote-bind:${attemptId}`);
-          const threadId = ThreadId.make(`remote:${attemptId}`);
-          const dispatchReceiptKey = `remote-worker:${attemptId}`;
-          const wake = completionWakeForInitiator(
-            currentItem.origin.initiator.kind === "bot"
-              ? "bot"
-              : currentItem.origin.initiator.kind === "workflow_step"
-                ? "workflow_step"
-                : "automation",
-          );
-          const txSql = yield* SqlClient.SqlClient;
-          yield* txSql`
-            INSERT INTO exodus_execution_bindings (
-              binding_id, conversation_id, bot_id, kind, generation, project_id, cwd, thread_id,
-              status, version, created_at, updated_at, environment_id
-            ) VALUES (
-              ${bindingId}, NULL, ${currentItem.responsibleBotId}, 'ephemeral_worker', 1, ${remoteProjectId},
-              ${`remote://${targetEnvironmentId}`}, ${threadId}, 'valid', 1, ${now}, ${now},
-              ${targetEnvironmentId}
-            )
-          `;
-          const existingAttempts = yield* listWorkAttemptsForItemInTx(currentItem.workItemId);
-          const retried = yield* appendRetryAttempt({
-            workItem: currentItem,
-            existingAttempts,
-            expectedVersion: payload.expectedVersion ?? null,
-            attemptId,
-            bindingId,
-            childThreadId: threadId,
-            launchMode: "idle_standalone",
-            parentRunId: null,
-            delegatedTaskId: null,
-            workspaceStrategy,
-            now,
-          });
-          const remoteAllowedToolIdsJson = yield* encodeRemoteAllowedToolIdsJson(allowedToolIds);
-          const nextAttempt = retried.attempt;
-          yield* txSql`
-            INSERT INTO exodus_work_attempts (
-              attempt_id, work_item_id, attempt_ordinal, binding_id, child_thread_id, launch_mode,
-              parent_run_id, delegated_task_id, run_id, execution_snapshot_id, phase, terminal_outcome,
-              result_source_id, result_source_revision, failure_reason, is_archived_late_result,
-              target_environment_id, remote_project_id, workspace_strategy, dispatch_receipt_key,
-              remote_run_json, completion_wake, remote_allowed_tool_ids_json, remote_dispatch_prompt,
-              version, created_at, updated_at
-            ) VALUES (
-              ${nextAttempt.attemptId}, ${nextAttempt.workItemId}, ${nextAttempt.attemptOrdinal},
-              ${nextAttempt.bindingId}, ${nextAttempt.childThreadId}, ${nextAttempt.launchMode},
-              ${nextAttempt.parentRunId}, ${nextAttempt.delegatedTaskId}, ${nextAttempt.runId},
-              ${nextAttempt.executionSnapshotId}, ${nextAttempt.phase}, ${nextAttempt.terminalOutcome},
-              ${nextAttempt.result?.sourceId ?? null}, ${nextAttempt.result?.revision ?? null},
-              ${nextAttempt.failureReason}, ${nextAttempt.isArchivedLateResult ? 1 : 0},
-              ${targetEnvironmentId}, ${remoteProjectId}, ${workspaceStrategy},
-              ${dispatchReceiptKey}, NULL, ${wake}, ${remoteAllowedToolIdsJson}, ${prompt},
-              ${nextAttempt.version}, ${nextAttempt.createdAt}, ${nextAttempt.updatedAt}
-            )
-          `;
-          const [updatedItem] = yield* txSql<{ readonly workItemId: string }>`
-            UPDATE exodus_work_items
-            SET status = ${retried.workItem.status},
-                waiting_reason = NULL,
-                rejection_reason = NULL,
-                current_attempt_id = ${retried.workItem.currentAttemptId},
-                version = ${retried.workItem.version},
-                updated_at = ${retried.workItem.updatedAt}
-            WHERE work_item_id = ${retried.workItem.workItemId} AND version = ${currentItem.version}
-            RETURNING work_item_id AS workItemId
-          `;
-          if (updatedItem === undefined) return yield* Effect.fail(invalidated);
-          const persistedAttempt = yield* readWorkAttemptInTx(attemptId);
-          if (persistedAttempt === undefined) return yield* Effect.fail(internalFault);
-          return {
-            value: {
-              workItem: retried.workItem,
-              attempt: persistedAttempt,
-              workerBindingId: bindingId,
-              childThreadId: threadId,
-            },
-            changes: [
-              {
-                kind: "upsert" as const,
-                entity: { entity: "work_item" as const, value: retried.workItem },
-              },
-              workAttemptChange(persistedAttempt),
-            ],
-            effects: [] as const,
-          };
-        }).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) })),
-      );
-      if (receipt.outcome.kind === "success" && remoteAttempt(receipt.outcome.value.attempt)) {
-        yield* driveRemoteAttempt(receipt.outcome.value.attempt.attemptId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.catch((cause) =>
-            Effect.logWarning(
-              "Remote worker retry dispatch will be retried by reconciliation",
-              cause,
-            ),
-          ),
-        );
-        const events = yield* Effect.serviceOption(OrchestrationEventStore);
-        if (Option.isSome(events)) {
-          yield* events.value.notifyExodusCommitted;
-        }
-      }
-      return receipt;
-    }
-    const frozen =
-      previous.executionSnapshotId == null
-        ? undefined
-        : yield* readExecutionSnapshot({ snapshotId: previous.executionSnapshotId }).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.mapError(() => internalFault),
-          );
-    if (previous.executionSnapshotId && !frozen) return yield* Effect.fail(invalidated);
-    const retryActor: WorkerActor = { kind: "retry", versions: frozen?.managedSkillVersions ?? {} };
-    const task = frozen?.externalMcp;
-    const modelSelection = payload.modelSelection ?? frozen?.modelSelection;
-    const prompt =
-      payload.prompt ??
-      (yield* readFrozenWorkerPrompt(previous, item, frozen?.workerRequiredArtifacts).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.mapError(() => internalFault),
-      ));
-    if (!prompt) return yield* Effect.fail(unavailable);
-    const retryStartPayload: StartWorkerPayload = {
-      origin: item.origin,
-      responsibleBotId: item.responsibleBotId,
-      projectId: item.projectId,
-      title: item.title,
-      goal: item.goal,
-      completionCondition: item.completionCondition,
-      prompt,
-      ...(modelSelection === undefined ? {} : { modelSelection }),
-      ...(frozen === undefined
-        ? {}
-        : {
-            allowedToolIds: frozen.allowedToolIds,
-            allowedSkillIds: frozen.allowedSkillIds,
-            ...(task ? { externalMcp: task } : {}),
-            ...(frozen.explicitSources === undefined
-              ? {}
-              : { explicitSources: frozen.explicitSources }),
-            ...(frozen.workerRequiredArtifacts === undefined
-              ? {}
-              : { requiredArtifacts: frozen.workerRequiredArtifacts }),
-          }),
-    };
-    const prepared = yield* prepareWorkerExecution(retryStartPayload, retryActor, true).pipe(
-      Effect.provide(runtime),
-      provideBotParticipant,
-      Effect.catchTags({ SqlError: () => Effect.fail(internalFault) }),
-    );
-    return yield* admission.admit(
-      envelope,
-      Effect.gen(function* () {
-        if (Result.isFailure(prepared)) return yield* Effect.fail(prepared.failure);
-        const currentItem = yield* readWorkItemInTx(payload.workItemId);
-        if (
-          currentItem === undefined ||
-          currentItem.currentAttemptId !== previous.attemptId ||
-          (currentItem.status === "waiting" &&
-            currentItem.waitingReason === "project_grant_approval")
-        ) {
-          return yield* Effect.fail(invalidated);
-        }
-        yield* requireExpectedVersion(payload.expectedVersion, currentItem.version);
-        const { responsibleBotId, workItemId, projectId } = currentItem;
-        // A claimed action may have succeeded even if its response was lost.
-        if (
-          task &&
-          (currentItem.origin.initiator.kind !== "bot" ||
-            currentItem.origin.initiator.botId !== responsibleBotId ||
-            (yield* readInternalReceipt(sql, workerDispatchId(responsibleBotId, workItemId))) ||
-            !(yield* hasExternalMcpGrant(
-              sql,
-              responsibleBotId,
-              { mode: "delegated", task },
-              projectId,
-            )))
-        )
-          return yield* Effect.fail({ _tag: "permission_denied" } as const);
-        return yield* admitWorkerAttempt(
-          retryStartPayload,
-          retryActor,
-          prepared.success.kind === "ready" ? prepared.success.attempt : undefined,
-          authorization,
-          currentItem,
-        );
-      }).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(internalFault) })),
-    );
+  const retryWork = makeRetryWork({
+    sql,
+    admission,
+    authorization,
+    resolveReceipt,
+    prepareLocalRetry: (retryStartPayload, retryActor) =>
+      prepareWorkerExecution(retryStartPayload, retryActor, true).pipe(
+        Effect.provide(runtime),
+        provideBotParticipant,
+        Effect.catchTags({ SqlError: () => Effect.fail(internalFault) }),
+      ),
   });
 
   const dispatchImpl = Effect.fn("WorkService.dispatch")(function* (
