@@ -309,6 +309,15 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
         | EnvironmentRpcUnavailableError
       >((get) => {
         const identity = get(sessions.verifiedSessionAtom(target.environmentId));
+        // Verification paused because the transport dropped: a query that already answered
+        // keeps its answer on screen (E35) instead of failing into an empty view.
+        if (
+          identity === null &&
+          Option.isSome(
+            Option.flatMap(get.self<AsyncResult.AsyncResult<A, unknown>>(), AsyncResult.value),
+          )
+        )
+          return Effect.never;
         if (
           identity === null ||
           identity === "unauthenticated" ||
@@ -472,12 +481,19 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
       string | undefined,
     ];
     const caches = new Set<QueryAtom>();
+    // Same rule as subscriptions: while verification pauses, keep showing the last subject's data.
+    let shownSubject: string | undefined;
     const result: QueryAtom = Atom.readable(
       (get) => {
         const session = get(sessions.verifiedSessionAtom(environmentId));
-        if (session === null || session === "unauthenticated" || !session.localSubjectId)
+        if (session === "unauthenticated" || (session !== null && !session.localSubjectId)) {
+          shownSubject = undefined;
           return AsyncResult.initial<A, never>(true);
-        const cache = cacheFamily(JSON.stringify([environmentId, input, session.localSubjectId]));
+        }
+        const subject = session !== null ? session.localSubjectId : shownSubject;
+        if (subject === undefined) return AsyncResult.initial<A, never>(true);
+        shownSubject = subject;
+        const cache = cacheFamily(JSON.stringify([environmentId, input, subject]));
         caches.add(cache);
         // Keep the public member reachable while its data survives the idle TTL.
         let members = membersByCache.get(cache);
