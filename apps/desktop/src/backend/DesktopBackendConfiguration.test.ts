@@ -9,6 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
+import * as PlatformError from "effect/PlatformError";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
@@ -1287,7 +1288,7 @@ describe("DesktopBackendConfiguration", () => {
   );
 
   it.effect(
-    "degrades safely without secretStoreKek when ElectronSafeStorage encryption is unavailable",
+    "fails backend configuration instead of degrading to plaintext when ElectronSafeStorage encryption is unavailable",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -1299,9 +1300,17 @@ describe("DesktopBackendConfiguration", () => {
         yield* Effect.gen(function* () {
           const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
           const environment = yield* DesktopEnvironment.DesktopEnvironment;
-          const config = yield* configuration.resolvePrimary;
 
-          assert.isUndefined(config.bootstrap.secretStoreKek);
+          const primaryError = yield* Effect.flip(configuration.resolvePrimary);
+          assert.instanceOf(primaryError, PlatformError.PlatformError);
+          assert.include(primaryError.message, "os-encryption-unavailable");
+
+          const wslError = yield* Effect.flip(
+            configuration.resolveWsl({ port: 3773, distro: null }),
+          );
+          assert.instanceOf(wslError, PlatformError.PlatformError);
+          assert.include(wslError.message, "os-encryption-unavailable");
+
           const kekPath = path.join(environment.stateDir, "secret-kek.enc");
           assert.isFalse(yield* fileSystem.exists(kekPath));
         }).pipe(
@@ -1318,38 +1327,42 @@ describe("DesktopBackendConfiguration", () => {
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
-  it.effect("does not overwrite an existing unreadable secret-kek.enc when decryption fails", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "t3-desktop-kek-corrupt-",
-      });
+  it.effect(
+    "fails without overwriting an existing unreadable secret-kek.enc when decryption fails",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-desktop-kek-corrupt-",
+        });
 
-      const sentinel = new TextEncoder().encode("existing-encrypted-kek-bytes");
+        const sentinel = new TextEncoder().encode("existing-encrypted-kek-bytes");
 
-      yield* Effect.gen(function* () {
-        const environment = yield* DesktopEnvironment.DesktopEnvironment;
-        const kekPath = path.join(environment.stateDir, "secret-kek.enc");
-        yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
-        yield* fileSystem.writeFile(kekPath, sentinel);
+        yield* Effect.gen(function* () {
+          const environment = yield* DesktopEnvironment.DesktopEnvironment;
+          const kekPath = path.join(environment.stateDir, "secret-kek.enc");
+          yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+          yield* fileSystem.writeFile(kekPath, sentinel);
 
-        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
-        const config = yield* configuration.resolvePrimary;
+          const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+          const error = yield* Effect.flip(configuration.resolvePrimary);
 
-        assert.isUndefined(config.bootstrap.secretStoreKek);
-        assert.deepEqual(Uint8Array.from(yield* fileSystem.readFile(kekPath)), sentinel);
-      }).pipe(
-        Effect.provide(
-          layerBackendConfiguration(true, { available: true, failDecrypt: true }).pipe(
-            Layer.provideMerge(layerServerExposure),
-            Layer.provideMerge(DesktopAppSettings.layerTest()),
-            Layer.provideMerge(DesktopWslServerTree.layerTest()),
-            Layer.provideMerge(DesktopWslEnvironment.layerTest()),
-            Layer.provideMerge(layerEnvironment(baseDir)),
+          assert.instanceOf(error, PlatformError.PlatformError);
+          assert.include(error.message, "persisted-key-unreadable");
+          assert.notInclude(error.message, "existing-encrypted-kek-bytes");
+          assert.deepEqual(Uint8Array.from(yield* fileSystem.readFile(kekPath)), sentinel);
+        }).pipe(
+          Effect.provide(
+            layerBackendConfiguration(true, { available: true, failDecrypt: true }).pipe(
+              Layer.provideMerge(layerServerExposure),
+              Layer.provideMerge(DesktopAppSettings.layerTest()),
+              Layer.provideMerge(DesktopWslServerTree.layerTest()),
+              Layer.provideMerge(DesktopWslEnvironment.layerTest()),
+              Layer.provideMerge(layerEnvironment(baseDir)),
+            ),
           ),
-        ),
-      );
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+        );
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 });

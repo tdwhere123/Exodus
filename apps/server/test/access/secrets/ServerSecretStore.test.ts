@@ -16,10 +16,8 @@ import * as PlatformError from "effect/PlatformError";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as ServerSecretStore from "../../../src/access/secrets/ServerSecretStore.ts";
 
-const layerServerConfig = () =>
-  ServerConfig.layerTest(process.cwd(), { prefix: "t3-secret-store-test-" });
-
-const layerServerSecretStore = () => Layer.provide(ServerSecretStore.layer, layerServerConfig());
+// Writes require a KEK (fail closed), so the general-purpose store fixtures run encrypted.
+const TEST_KEK = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 11 + 1) & 0xff);
 
 const layerServerConfigWithKek = (
   baseDirOrPrefix: string | { readonly prefix: string },
@@ -31,7 +29,8 @@ const layerServerConfigWithKek = (
       const config = yield* ServerConfig.ServerConfig;
       return ServerConfig.make({
         ...config,
-        ...(kek !== undefined ? { secretStoreKek: Redacted.make(kek) } : {}),
+        // An omitted KEK models a server started outside the desktop bootstrap.
+        secretStoreKek: kek !== undefined ? Redacted.make(kek) : undefined,
       });
     }),
   ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), baseDirOrPrefix)));
@@ -40,6 +39,9 @@ const layerEncryptedServerSecretStore = (
   baseDirOrPrefix: string | { readonly prefix: string },
   kek?: Uint8Array,
 ) => Layer.provide(ServerSecretStore.layer, layerServerConfigWithKek(baseDirOrPrefix, kek));
+
+const layerServerSecretStore = () =>
+  layerEncryptedServerSecretStore({ prefix: "t3-secret-store-test-" }, TEST_KEK);
 
 const layerPermissionDeniedFileSystem = Layer.effect(
   FileSystem.FileSystem,
@@ -64,7 +66,7 @@ const layerPermissionDeniedFileSystem = Layer.effect(
 
 const layerPermissionDeniedSecretStore = () =>
   ServerSecretStore.layer.pipe(
-    Layer.provide(layerServerConfig()),
+    Layer.provide(layerServerConfigWithKek({ prefix: "t3-secret-store-test-" }, TEST_KEK)),
     Layer.provideMerge(layerPermissionDeniedFileSystem),
   );
 
@@ -91,7 +93,7 @@ const layerRenameFailureFileSystem = Layer.effect(
 
 const layerRenameFailureSecretStore = () =>
   ServerSecretStore.layer.pipe(
-    Layer.provide(layerServerConfig()),
+    Layer.provide(layerServerConfigWithKek({ prefix: "t3-secret-store-test-" }, TEST_KEK)),
     Layer.provideMerge(layerRenameFailureFileSystem),
   );
 
@@ -133,7 +135,7 @@ const layerConcurrentReadMissFileSystem = Layer.effect(
 
 const layerConcurrentCreateSecretStore = () =>
   ServerSecretStore.layer.pipe(
-    Layer.provide(layerServerConfig()),
+    Layer.provide(layerServerConfigWithKek({ prefix: "t3-secret-store-test-" }, TEST_KEK)),
     Layer.provideMerge(layerConcurrentReadMissFileSystem),
   );
 
@@ -153,17 +155,23 @@ const layerConcurrentEmptyRepairFileSystem = (firstReturned: Deferred.Deferred<v
         ...fileSystem,
         readFile: (path) =>
           isSecretPath(path)
-            ? Ref.updateAndGet(readCountRef, (count) => count + 1).pipe(
-                Effect.flatMap((count) =>
-                  count > 2
-                    ? fileSystem.readFile(path)
-                    : Effect.gen(function* () {
-                        if (count === 2) {
-                          yield* Deferred.succeed(readBarrier, void 0);
-                        }
-                        yield* Deferred.await(readBarrier);
-                        return yield* fileSystem.readFile(path);
-                      }),
+            ? // `set` first checks the existing file; that probe sees no file yet and is not a
+              // caller read, so only successful reads take part in the barrier.
+              fileSystem.readFile(path).pipe(
+                Effect.flatMap((bytes) =>
+                  Ref.updateAndGet(readCountRef, (count) => count + 1).pipe(
+                    Effect.flatMap((count) =>
+                      count > 2
+                        ? Effect.succeed(bytes)
+                        : Effect.gen(function* () {
+                            if (count === 2) {
+                              yield* Deferred.succeed(readBarrier, void 0);
+                            }
+                            yield* Deferred.await(readBarrier);
+                            return bytes;
+                          }),
+                    ),
+                  ),
                 ),
               )
             : fileSystem.readFile(path),
@@ -182,9 +190,19 @@ const layerConcurrentEmptyRepairFileSystem = (firstReturned: Deferred.Deferred<v
 
 const layerConcurrentEmptyRepairSecretStore = (firstReturned: Deferred.Deferred<void>) =>
   ServerSecretStore.layer.pipe(
-    Layer.provide(layerServerConfig()),
+    Layer.provide(layerServerConfigWithKek({ prefix: "t3-secret-store-test-" }, TEST_KEK)),
     Layer.provideMerge(layerConcurrentEmptyRepairFileSystem(firstReturned)),
   );
+
+// Makes the server-local KEK unusable (a directory in its place) so no KEK can be resolved.
+const makeLocalKekUnusable = (secretsDir: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* fs.makeDirectory(path.join(path.dirname(secretsDir), "secret-store-kek"), {
+      recursive: true,
+    });
+  });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStore.layer", (it) => {
   it.effect("reuses an existing secret instead of regenerating it", () =>
@@ -390,12 +408,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
         const legacyPlaintext = new TextEncoder().encode("legacy-plaintext-token");
         const updatedPlaintext = new TextEncoder().encode("upgraded-secret-token");
 
-        // Write legacy plaintext without KEK.
+        // Seed a legacy plaintext .bin as older builds persisted it (writes now require a KEK).
         let secretPath = "";
         yield* Effect.gen(function* () {
           const legacyStore = yield* ServerSecretStore.ServerSecretStore;
           secretPath = path.join(legacyStore.directory!, "legacy-oauth.bin");
-          yield* legacyStore.set("legacy-oauth", legacyPlaintext);
+          yield* fs.writeFile(secretPath, legacyPlaintext);
+
+          // A server without a bootstrap KEK still reads legacy plaintext.
+          assert.deepEqual(yield* legacyStore.get("legacy-oauth"), Option.some(legacyPlaintext));
         }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
 
         const beforeUpgrade = yield* fs.readFile(secretPath);
@@ -460,7 +481,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
             yield* fs.readFile(path.join(secretsDir, "slot-a.bin")),
           );
           const tamperedCipher = Uint8Array.from(originalBytes);
-          tamperedCipher[tamperedCipher.byteLength - 1] ^= 0x01;
+          tamperedCipher[tamperedCipher.byteLength - 1]! ^= 0x01;
           yield* fs.writeFile(path.join(secretsDir, "tampered-cipher.bin"), tamperedCipher);
           yield* fs.writeFile(path.join(secretsDir, "slot-a.bin"), tamperedCipher);
           const cipherErr = yield* Effect.flip(store.get("slot-a"));
@@ -470,7 +491,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
 
           // Tamper AuthTag byte (offset 17..32).
           const tamperedTag = Uint8Array.from(originalBytes);
-          tamperedTag[20] ^= 0xff;
+          tamperedTag[20]! ^= 0xff;
           yield* fs.writeFile(path.join(secretsDir, "slot-a.bin"), tamperedTag);
           const tagErr = yield* Effect.flip(store.get("slot-a"));
           assert.instanceOf(tagErr, ServerSecretStore.SecretStoreDecodeError);
@@ -514,6 +535,161 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
         `${error.message} ${String(error.cause)}`,
         Buffer.from(shortKek).toString("base64"),
       );
+    }),
+  );
+
+  it.effect(
+    "fails set, create, and getOrCreateRandom when no KEK is available and leaves the disk unchanged",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const plaintext = new TextEncoder().encode("must-not-be-written-in-plaintext");
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-secret-store-no-kek-" });
+        yield* makeLocalKekUnusable(path.join(baseDir, "userdata", "secrets"));
+
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          const directory = store.directory!;
+
+          for (const write of [store.set, store.create]) {
+            const error = yield* Effect.flip(write("no-kek-secret", plaintext));
+            assert.instanceOf(error, ServerSecretStore.SecretStoreEncodeError);
+            assert.notInclude(`${error.message} ${String(error.cause)}`, "must-not-be-written");
+          }
+          const randomError = yield* Effect.flip(store.getOrCreateRandom("no-kek-random", 32));
+          assert.instanceOf(randomError, ServerSecretStore.SecretStoreEncodeError);
+
+          assert.deepEqual(yield* fs.readDirectory(directory), []);
+          assert.isFalse(yield* fs.exists(path.join(directory, "no-kek-secret.bin")));
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
+      }),
+  );
+
+  it.effect(
+    "does not overwrite an existing envelope or legacy plaintext when the KEK is missing",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({
+          prefix: "t3-secret-store-no-kek-keep-",
+        });
+        const kek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 9 + 2) & 0xff);
+        const original = new TextEncoder().encode("original-encrypted-secret");
+        const legacy = new TextEncoder().encode("legacy-plaintext-secret");
+        const replacement = new TextEncoder().encode("replacement-secret");
+
+        let envelopePath = "";
+        let legacyPath = "";
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          envelopePath = path.join(store.directory!, "envelope.bin");
+          legacyPath = path.join(store.directory!, "legacy.bin");
+          yield* store.set("envelope", original);
+          yield* fs.writeFile(legacyPath, legacy);
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, kek)));
+        const envelopeBefore = Uint8Array.from(yield* fs.readFile(envelopePath));
+        assert.equal(new TextDecoder().decode(envelopeBefore.subarray(0, 4)), "EXS1");
+        yield* makeLocalKekUnusable(path.dirname(envelopePath));
+
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          for (const name of ["envelope", "legacy"]) {
+            for (const write of [store.set, store.create]) {
+              const error = yield* Effect.flip(write(name, replacement));
+              assert.instanceOf(error, ServerSecretStore.SecretStoreEncodeError);
+            }
+          }
+          // Existing ciphertext cannot be read back as plaintext either.
+          assert.instanceOf(
+            yield* Effect.flip(store.get("envelope")),
+            ServerSecretStore.SecretStoreDecodeError,
+          );
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
+
+        assert.deepEqual(Uint8Array.from(yield* fs.readFile(envelopePath)), envelopeBefore);
+        assert.deepEqual(Uint8Array.from(yield* fs.readFile(legacyPath)), legacy);
+        assert.deepEqual((yield* fs.readDirectory(path.dirname(envelopePath))).sort(), [
+          "envelope.bin",
+          "legacy.bin",
+        ]);
+
+        // With the KEK restored, the untouched envelope still decrypts.
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          assert.deepEqual(yield* store.get("envelope"), Option.some(original));
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, kek)));
+      }),
+  );
+
+  it.effect(
+    "encrypts writes with a persisted server-local KEK when no bootstrap KEK is configured",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-secret-store-local-kek-" });
+        const plaintext = new TextEncoder().encode("cli-server-secret-value");
+        const localKekPath = path.join(baseDir, "userdata", "secret-store-kek");
+
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          yield* store.set("cli-secret", plaintext);
+          const raw = yield* fs.readFile(path.join(store.directory!, "cli-secret.bin"));
+          assert.equal(new TextDecoder().decode(raw.subarray(0, 4)), "EXS1");
+          assert.isFalse(Buffer.from(raw).includes(Buffer.from("cli-server-secret-value")));
+          assert.deepEqual(yield* store.get("cli-secret"), Option.some(plaintext));
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
+
+        const localKek = yield* fs.readFile(localKekPath);
+        assert.equal(localKek.byteLength, 32);
+        if ((yield* HostProcess.Platform) !== "win32") {
+          assert.equal((yield* fs.stat(localKekPath)).mode & 0o777, 0o600);
+        }
+
+        // A restart reuses the same local KEK and still decrypts.
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          assert.deepEqual(yield* store.get("cli-secret"), Option.some(plaintext));
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
+        assert.deepEqual(
+          Uint8Array.from(yield* fs.readFile(localKekPath)),
+          Uint8Array.from(localKek),
+        );
+      }),
+  );
+
+  it.effect("does not overwrite an envelope written under a different KEK", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-secret-store-other-kek-" });
+      const kek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 5 + 3) & 0xff);
+      const wrongKek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 7 + 1) & 0xff);
+      const original = new TextEncoder().encode("original-envelope-secret");
+
+      let envelopePath = "";
+      yield* Effect.gen(function* () {
+        const store = yield* ServerSecretStore.ServerSecretStore;
+        envelopePath = path.join(store.directory!, "slot.bin");
+        yield* store.set("slot", original);
+      }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, kek)));
+      const before = Uint8Array.from(yield* fs.readFile(envelopePath));
+
+      yield* Effect.gen(function* () {
+        const store = yield* ServerSecretStore.ServerSecretStore;
+        const error = yield* Effect.flip(
+          store.set("slot", new TextEncoder().encode("replacement")),
+        );
+        assert.instanceOf(error, ServerSecretStore.SecretStoreDecodeError);
+      }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, wrongKek)));
+      assert.deepEqual(Uint8Array.from(yield* fs.readFile(envelopePath)), before);
+
+      yield* Effect.gen(function* () {
+        const store = yield* ServerSecretStore.ServerSecretStore;
+        assert.deepEqual(yield* store.get("slot"), Option.some(original));
+      }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, kek)));
     }),
   );
 });

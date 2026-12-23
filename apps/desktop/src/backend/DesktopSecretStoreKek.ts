@@ -1,7 +1,9 @@
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as PlatformError from "effect/PlatformError";
 import * as Option from "effect/Option";
+import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
@@ -104,37 +106,55 @@ const persistNewKek = Effect.fn("desktop.secretStoreKek.persistNew")(function* (
   );
 });
 
+type SecretStoreKekUnavailableReason =
+  | "os-encryption-unavailable"
+  | "persisted-key-unreadable"
+  | "key-encryption-failed"
+  | "key-persistence-failed";
+
+/**
+ * Fail-closed error: without a KEK the backend would persist secrets in plaintext, so the
+ * desktop refuses to start it. The message names only the reason, never key material.
+ */
+const secretStoreKekUnavailable = (reason: SecretStoreKekUnavailableReason) =>
+  PlatformError.systemError({
+    _tag: "Unknown",
+    module: "DesktopSecretStoreKek",
+    method: "readOrCreateSecretStoreKek",
+    description: `Backend secret store encryption key is unavailable (${reason}); refusing to start the backend without encrypted secret storage.`,
+  });
+
 /**
  * Resolves or lazily generates the 32-byte backend ServerSecretStore KEK protected by
- * ElectronSafeStorage. Returns Option.none() when OS-backed encryption is unavailable
- * (e.g. Linux without a keyring or headless environments) or when an existing key file
- * cannot be decrypted (never overwriting it).
+ * ElectronSafeStorage. Fails when OS-backed encryption is unavailable (e.g. Linux without a
+ * keyring or headless environments) or when an existing key file cannot be decrypted (never
+ * overwriting it), instead of degrading to an unencrypted secret store.
  */
-export const readOrCreateSecretStoreKek = Effect.gen(function* () {
+const readOrCreateSecretStoreKek = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
   const random = yield* SecureRandom.SecureRandom;
   const kekPath = environment.path.join(environment.stateDir, SECRET_STORE_KEK_FILE_NAME);
 
   const available = yield* safeStorage.isEncryptionAvailable.pipe(
-    Effect.catch(() => Effect.succeed(false)),
+    Effect.orElseSucceed(() => false),
   );
   if (!available) {
     yield* Effect.logWarning(
-      "Electron safe storage encryption is unavailable; backend secret store will run without desktop KEK encryption.",
+      "Electron safe storage encryption is unavailable; refusing to start the backend without an encrypted secret store.",
       {
         component: "desktop-secret-store-kek",
       },
     );
-    return Option.none<string>();
+    return yield* secretStoreKekUnavailable("os-encryption-unavailable");
   }
 
   const existing = yield* readExistingKek(kekPath);
   if (existing.status === "ok") {
-    return Option.some(existing.kek);
+    return existing.kek;
   }
   if (existing.status === "unreadable") {
-    return Option.none<string>();
+    return yield* secretStoreKekUnavailable("persisted-key-unreadable");
   }
 
   const generatedBytes = yield* random.randomBytes(SECRET_STORE_KEK_BYTES);
@@ -148,16 +168,43 @@ export const readOrCreateSecretStoreKek = Effect.gen(function* () {
     ),
   );
   if (Option.isNone(encrypted)) {
-    return Option.none<string>();
+    return yield* secretStoreKekUnavailable("key-encryption-failed");
   }
 
   const persisted = yield* persistNewKek(kekPath, encrypted.value);
   if (persisted === "created") {
-    return Option.some(generatedBase64);
+    return generatedBase64;
   }
   if (persisted === "exists") {
     const raced = yield* readExistingKek(kekPath);
-    return raced.status === "ok" ? Option.some(raced.kek) : Option.none<string>();
+    return raced.status === "ok"
+      ? raced.kek
+      : yield* secretStoreKekUnavailable("persisted-key-unreadable");
   }
-  return Option.none<string>();
+  return yield* secretStoreKekUnavailable("key-persistence-failed");
 }).pipe(Effect.withSpan("desktop.secretStoreKek.readOrCreate"));
+
+/**
+ * Creates a lazily resolved, memoized accessor for the backend secret store KEK.
+ * The resolved key is cached so concurrent backends share one key; failures are not cached.
+ */
+export const makeCachedSecretStoreKek = Effect.gen(function* () {
+  const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const random = yield* SecureRandom.SecureRandom;
+  const ref = yield* SynchronizedRef.make(Option.none<string>());
+  return SynchronizedRef.modifyEffect(ref, (current) =>
+    Option.match(current, {
+      onSome: (cached) => Effect.succeed([cached, current] as const),
+      onNone: () =>
+        readOrCreateSecretStoreKek.pipe(
+          Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
+          Effect.provideService(ElectronSafeStorage.ElectronSafeStorage, safeStorage),
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(SecureRandom.SecureRandom, random),
+          Effect.map((kek) => [kek, Option.some(kek)] as const),
+        ),
+    }),
+  );
+});

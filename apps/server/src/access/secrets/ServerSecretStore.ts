@@ -52,6 +52,12 @@ const ENVELOPE_TAG_BYTES = 16;
 const ENVELOPE_HEADER_BYTES =
   ENVELOPE_MAGIC.byteLength + 1 + ENVELOPE_IV_BYTES + ENVELOPE_TAG_BYTES;
 const SECRET_STORE_KEK_BYTES = 32;
+const LOCAL_KEK_FILE_NAME = "secret-store-kek";
+
+type LocalKekState =
+  | { readonly status: "ok"; readonly kek: Uint8Array }
+  | { readonly status: "missing" }
+  | { readonly status: "unusable" };
 
 const hasEnvelopeMagic = (bytes: Uint8Array): boolean =>
   bytes.byteLength >= ENVELOPE_MAGIC.byteLength &&
@@ -78,7 +84,7 @@ export const make = Effect.gen(function* () {
       cause: new Error(`Expected a ${SECRET_STORE_KEK_BYTES}-byte encryption key.`),
     });
   }
-  const kek = configuredKek !== undefined ? Uint8Array.from(configuredKek) : undefined;
+  let kek = configuredKek !== undefined ? Uint8Array.from(configuredKek) : undefined;
 
   yield* fileSystem.makeDirectory(serverConfig.secretsDir, { recursive: true });
   yield* fileSystem.chmod(serverConfig.secretsDir, 0o700).pipe(
@@ -90,6 +96,80 @@ export const make = Effect.gen(function* () {
         }),
     ),
   );
+
+  // Without a bootstrap KEK (plain CLI servers), use a 0600 server-local KEK beside the
+  // secrets directory. Never create it while envelopes it could not decrypt exist.
+  const localKekPath = path.join(path.dirname(serverConfig.secretsDir), LOCAL_KEK_FILE_NAME);
+
+  const readLocalKek: Effect.Effect<LocalKekState> = fileSystem.readFile(localKekPath).pipe(
+    Effect.map((bytes): LocalKekState =>
+      bytes.byteLength === SECRET_STORE_KEK_BYTES
+        ? { status: "ok", kek: new Uint8Array(bytes) }
+        : { status: "unusable" },
+    ),
+    Effect.catch((cause) =>
+      Effect.succeed<LocalKekState>(
+        cause.reason._tag === "NotFound" ? { status: "missing" } : { status: "unusable" },
+      ),
+    ),
+  );
+
+  const secretsContainEnvelope = Effect.gen(function* () {
+    const entries = yield* fileSystem.readDirectory(serverConfig.secretsDir);
+    for (const entry of entries) {
+      if (!entry.endsWith(".bin")) continue;
+      const bytes = yield* fileSystem
+        .readFile(path.join(serverConfig.secretsDir, entry))
+        .pipe(Effect.orElseSucceed(() => new Uint8Array()));
+      if (hasEnvelopeMagic(bytes)) return true;
+    }
+    return false;
+  }).pipe(Effect.orElseSucceed(() => true));
+
+  const persistLocalKek = (bytes: Uint8Array) =>
+    crypto.uuidV4().pipe(
+      Effect.flatMap((uuid) => {
+        const tempPath = `${localKekPath}.${uuid}.tmp`;
+        return Effect.gen(function* () {
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const file = yield* fileSystem.open(tempPath, { flag: "wx", mode: 0o600 });
+              yield* file.writeAll(bytes);
+              yield* file.sync;
+            }),
+          );
+          yield* fileSystem.chmod(tempPath, 0o600);
+          yield* fileSystem.link(tempPath, localKekPath);
+          yield* fileSystem.chmod(localKekPath, 0o600).pipe(Effect.ignore);
+          return true;
+        }).pipe(
+          Effect.ensuring(fileSystem.remove(tempPath).pipe(Effect.ignore)),
+          Effect.orElseSucceed(() => false),
+        );
+      }),
+      Effect.orElseSucceed(() => false),
+    );
+
+  if (kek === undefined) {
+    const local = yield* readLocalKek;
+    if (local.status === "ok") {
+      kek = new Uint8Array(local.kek);
+    } else if (local.status === "missing" && !(yield* secretsContainEnvelope)) {
+      const generated = yield* crypto
+        .randomBytes(SECRET_STORE_KEK_BYTES)
+        .pipe(Effect.orElseSucceed(() => undefined));
+      if (generated !== undefined) {
+        if (yield* persistLocalKek(generated)) {
+          kek = new Uint8Array(generated);
+        } else {
+          // Lost a creation race or could not persist: use whatever is on disk, never a
+          // key that was not persisted.
+          const raced = yield* readLocalKek;
+          if (raced.status === "ok") kek = new Uint8Array(raced.kek);
+        }
+      }
+    }
+  }
 
   // Some names carry text from outside the server; one with a separator would leave the directory.
   const resolveSecretPath = (name: string): Effect.Effect<string, SecretStoreNameError> =>
@@ -105,7 +185,16 @@ export const make = Effect.gen(function* () {
     plaintext: Uint8Array,
   ): Effect.Effect<Uint8Array, SecretStoreEncodeError> => {
     if (kek === undefined) {
-      return Effect.succeed(plaintext);
+      // Fail closed: never persist a secret in plaintext, and never replace an existing
+      // envelope with plaintext, when no KEK is available.
+      return Effect.fail(
+        new SecretStoreEncodeError({
+          resource: `secret ${name}`,
+          cause: new Error(
+            "Secret store encryption key is unavailable; refusing to write an unencrypted secret.",
+          ),
+        }),
+      );
     }
     return crypto.randomBytes(ENVELOPE_IV_BYTES).pipe(
       Effect.mapError(
@@ -197,13 +286,11 @@ export const make = Effect.gen(function* () {
     resolveSecretPath(name).pipe(
       Effect.flatMap((secretPath) =>
         fileSystem.readFile(secretPath).pipe(
-          Effect.flatMap((bytes) =>
-            decryptSecret(name, Uint8Array.from(bytes)).pipe(Effect.map(Option.some)),
-          ),
-          Effect.catch((cause) =>
-            isSecretStoreError(cause)
-              ? Effect.fail(cause)
-              : cause.reason._tag === "NotFound"
+          // Decode failures propagate unchanged; only file-system failures are mapped here.
+          Effect.matchEffect({
+            onSuccess: (bytes) => decryptSecret(name, Uint8Array.from(bytes)).pipe(Effect.asSome),
+            onFailure: (cause) =>
+              cause.reason._tag === "NotFound"
                 ? Effect.succeedNone
                 : Effect.fail(
                     new SecretStoreReadError({
@@ -211,17 +298,40 @@ export const make = Effect.gen(function* () {
                       cause,
                     }),
                   ),
-          ),
+          }),
         ),
       ),
       Effect.withSpan("ServerSecretStore.get"),
+    );
+
+  // Never replace an envelope that the current key cannot authenticate (wrong KEK, or a
+  // different key than the one that wrote it).
+  const assertReplaceable = (
+    name: string,
+    secretPath: string,
+  ): Effect.Effect<void, SecretStoreReadError | SecretStoreDecodeError> =>
+    fileSystem.readFile(secretPath).pipe(
+      Effect.matchEffect({
+        onSuccess: (bytes) =>
+          hasEnvelopeMagic(bytes)
+            ? decryptSecret(name, Uint8Array.from(bytes)).pipe(Effect.asVoid)
+            : Effect.void,
+        onFailure: (cause) =>
+          cause.reason._tag === "NotFound"
+            ? Effect.void
+            : Effect.fail(new SecretStoreReadError({ resource: `secret ${name}`, cause })),
+      }),
     );
 
   const set: ServerSecretStore["Service"]["set"] = (name, value) =>
     resolveSecretPath(name).pipe(
       Effect.flatMap((secretPath) =>
         encryptSecret(name, value).pipe(
-          Effect.flatMap((payload) => setAt(name, secretPath, payload)),
+          Effect.flatMap((payload) =>
+            assertReplaceable(name, secretPath).pipe(
+              Effect.flatMap(() => setAt(name, secretPath, payload)),
+            ),
+          ),
         ),
       ),
       Effect.withSpan("ServerSecretStore.set"),
