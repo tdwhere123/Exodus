@@ -30,7 +30,7 @@ test(
     );
     await t3.open(JSON.parse(started.stdout) as { threadId: string });
 
-    const stop = screen.getByRole("button", "Stop generation");
+    const stop = screen.getByRole("button", "Stop run");
     await stop.waitFor({ timeout: 60_000 });
     await stop.tap();
     await stop.waitFor({ state: "hidden" });

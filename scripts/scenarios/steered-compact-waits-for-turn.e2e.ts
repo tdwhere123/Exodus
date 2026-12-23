@@ -40,7 +40,7 @@ test("/compact sent while the agent works waits for the turn", WEB, async ({ t3,
   await composer.tap();
   await composer.pressSequentially("Show me again");
   await composer.press("Enter");
-  await expect(screen.getByRole("button", "Stop generation")).toBeVisible();
+  await expect(screen.getByRole("button", "Stop run")).toBeVisible();
 
   // The trailing space closes the slash menu so Enter sends instead of picking a command.
   await composer.pressSequentially("/compact ");

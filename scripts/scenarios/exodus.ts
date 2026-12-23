@@ -294,6 +294,13 @@ export const test = base.extend<{ t3: T3 }>({
             timeout: 30_000,
           });
         }
+        // Wait for the WebSocket domain projection to finish hydrating before tests interact,
+        // preventing sends from racing the initial subscription handshake.
+        await browser
+          .locator('[data-testid="exodus-debug-bar"]')
+          .getByText("ready")
+          .waitFor({ timeout: 15_000 })
+          .catch(() => undefined);
         if (typeof target !== "string") {
           const environment = await runPromise(environmentId(app.baseUrl ?? ""));
           await app.open(`/${environment}/${target.threadId}`);
