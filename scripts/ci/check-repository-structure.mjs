@@ -62,7 +62,8 @@ const evaluateBannedDirectoriesAndRetiredPaths = (graph, policy) => {
     for (const dirPath of graph.directories) {
       if (
         !matchesRootSet(dirPath, dirRule.roots) ||
-        matchesAnyGlob(dirPath, dirRule.excludeDirectories)
+        matchesAnyGlob(dirPath, dirRule.excludeDirectories) ||
+        dirPath.startsWith("apps/web/android/app/src/main/java/") // Android Java package dirs mirror app id com.exodus.exodus
       )
         continue;
       const base = NodePath.posix.basename(dirPath);
