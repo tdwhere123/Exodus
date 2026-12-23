@@ -55,6 +55,7 @@ import {
   roomReadAheadGap,
   roomReadAnchor,
   roomTimelineRows,
+  latestRetryableErrorKey,
   timelineItemKey,
   timelineReadAnchor,
   withTimelineViewport,
@@ -156,6 +157,9 @@ export interface TimelineSlotProps {
     | ((forkConversationId: ConversationId, anchor: ForkAnchorL1) => void)
     | undefined;
   readonly onRespondRuntimeRequest?: TimelineRuntimeRequestRespondHandler | undefined;
+  readonly onRetryRun?:
+    | ((item: TimelineWindowItem) => Promise<boolean> | boolean | void)
+    | undefined;
   readonly onRespondApproval?:
     | ((input: TimelineApprovalResponseInput) => Promise<boolean> | boolean | void)
     | undefined;
@@ -218,6 +222,7 @@ function MountedTimeline({
   renderWorkerDelegationSlot,
   onOpenForkLayer,
   onRespondRuntimeRequest,
+  onRetryRun,
   onRespondApproval,
   onRespondUserInput,
   selectedCommittedTurn,
@@ -280,6 +285,8 @@ function MountedTimeline({
       ? timelineReadAnchor(latestItem)
       : null;
   const latestKey = latest ? readAnchorKey(latest) : null;
+  const retryableErrorKey =
+    source.kind === "native" ? latestRetryableErrorKey(items, timeline.hasNewer) : null;
   const gapAnchor = roomReadAheadGap(roomMessages, latest, readState);
   const committedItem =
     committed?.kind === "timeline_item"
@@ -715,6 +722,7 @@ function MountedTimeline({
             anchorIndex={anchorIndex}
             anchoredKey={anchoredKey}
             latestKey={latestKey}
+            retryableErrorKey={retryableErrorKey}
             highlightedRoomKey={highlightedRoomKey}
             listRef={attachList}
             onLayout={scrollHandoff.onLayout}
@@ -751,6 +759,7 @@ function MountedTimeline({
               renderWorkerDelegationSlot,
               onOpenForkLayer,
               onRespondRuntimeRequest,
+              onRetryRun,
               onRespondApproval,
               onRespondUserInput,
               selectedCommittedTurn: selectedCommittedTurn ?? null,

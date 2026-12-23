@@ -22,7 +22,7 @@ const feedRowKey = (row: FeedRow) => row.key;
 
 type TimelineRowContext = Omit<
   ComponentProps<typeof TimelineRow>,
-  "row" | "visible" | "latestKey" | "highlighted"
+  "row" | "visible" | "latestKey" | "canRetryError" | "highlighted"
 >;
 
 interface TimelineViewportProps {
@@ -40,6 +40,7 @@ interface TimelineViewportProps {
   readonly anchorIndex: number;
   readonly anchoredKey: string | null;
   readonly latestKey: string | null;
+  readonly retryableErrorKey?: string | null | undefined;
   readonly highlightedRoomKey: string | null;
   readonly listRef: Ref<LegendListRef>;
   readonly onLayout: () => void;
@@ -106,6 +107,7 @@ function TimelineViewportContent({
   anchorIndex,
   anchoredKey,
   latestKey,
+  retryableErrorKey,
   highlightedRoomKey,
   listRef,
   onLayout,
@@ -227,6 +229,7 @@ function TimelineViewportContent({
                     row={item}
                     visible={visible}
                     latestKey={item.key === latestKey ? latestKey : undefined}
+                    canRetryError={retryableErrorKey != null && item.key === retryableErrorKey}
                     highlighted={item.kind === "room" && item.key === highlightedRoomKey}
                     {...rowProps}
                   />

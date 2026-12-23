@@ -7,6 +7,8 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { FileResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type { HtmlRenderShortcut } from "@exodus/shared/htmlRender";
 import { isMacPlatform } from "@exodus/shared/keybindings";
+import { mediaMimeTypeFromExtension } from "@exodus/shared/mediaPreview";
+import { isHostPath } from "@exodus/shared/path";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -65,23 +67,36 @@ function normalizeProjectRelativePath(rawPath: string, workspaceRoot: string | u
   return slashPath.replace(/^(?:\.\/)+/, "").replace(/^\/+/, "");
 }
 
-function openMediaFileInSpace(path: string, threadRef: ScopedThreadRef): void {
+function resolveFileResourceRefForThread(
+  path: string,
+  threadRef: ScopedThreadRef,
+  cwd?: string,
+  line?: number,
+): FileResourceRef | null {
   const thread =
     appAtomRegistry
       .get(environmentSnapshotAtom(threadRef.environmentId))
       ?.threads.find((entry) => entry.id === threadRef.threadId) ?? null;
-  if (thread === null) return;
+  if (thread === null) return null;
   const project = appAtomRegistry.get(
     environmentProjects.projectAtom(scopeProjectRef(threadRef.environmentId, thread.projectId)),
   );
-  const candidatePath = normalizeProjectRelativePath(path, project?.workspaceRoot);
+  // Project-less (scratch) sessions have no user project workspace; keep them out of workspace file opening.
+  if (project === null || project.isScratch === true) return null;
+  const candidatePath = normalizeProjectRelativePath(path, project?.workspaceRoot ?? cwd);
   const decoded = decodeFileResourceRef({
     kind: "file",
     projectId: thread.projectId,
     path: candidatePath,
+    ...(line !== undefined && Number.isInteger(line) && line > 0 ? { revealLine: line } : {}),
   });
-  if (Option.isSome(decoded)) {
-    defaultSpaceStore.openResourceInTemporaryLayer(decoded.value);
+  return Option.isSome(decoded) ? decoded.value : null;
+}
+
+function openMediaFileInSpace(path: string, threadRef: ScopedThreadRef): void {
+  const ref = resolveFileResourceRefForThread(path, threadRef);
+  if (ref !== null) {
+    defaultSpaceStore.openResourceInTemporaryLayer(ref);
   }
 }
 
@@ -180,6 +195,7 @@ function EnvironmentAssetMedia(props: {
 }
 
 export function EnvironmentMarkdownProvider({ children }: { readonly children: ReactNode }) {
+  const gt = useGT();
   const m = useMessages();
   const openHistory = useOpenWorkspaceHistory();
   const { resolvedTheme } = useTheme();
@@ -248,6 +264,38 @@ export function EnvironmentMarkdownProvider({ children }: { readonly children: R
       return thrownErrorMessage(error, m) ?? undefined;
     },
     openMediaFile: openMediaFileInSpace,
+    resolveFileLinkActions: ({ meta, cwd, threadRef, mediaPath, openMarkdownMedia }) => {
+      const extIndex = meta.basename.lastIndexOf(".");
+      const canPreviewMedia =
+        extIndex >= 0 && mediaMimeTypeFromExtension(meta.basename.slice(extIndex)) !== null;
+      const panelCandidate = meta.workspaceRelativePath ?? meta.filePath;
+      const canOpenInPanel =
+        threadRef !== undefined &&
+        resolveFileResourceRefForThread(panelCandidate, threadRef, cwd, meta.line) !== null;
+      return {
+        openInEditorMenuLabel: gt("Open in file panel"),
+        ...(canOpenInPanel
+          ? {
+              onOpenInPanel: (panelPath, line) => {
+                const ref = resolveFileResourceRefForThread(panelPath, threadRef, cwd, line);
+                if (ref !== null) {
+                  defaultSpaceStore.openResourceInTemporaryLayer(ref);
+                }
+              },
+            }
+          : {}),
+        ...(canPreviewMedia && (cwd !== undefined || isHostPath(mediaPath))
+          ? {
+              onOpenMedia: () => openMarkdownMedia(mediaPath, meta.filePath),
+            }
+          : {}),
+        resolveDragPath: async () => meta.filePath,
+        resolveCopyPaths: async () => ({
+          relativePath: meta.workspaceRelativePath,
+          fullPath: meta.filePath,
+        }),
+      };
+    },
   };
 
   const htmlHost: HtmlRenderHostValue = {

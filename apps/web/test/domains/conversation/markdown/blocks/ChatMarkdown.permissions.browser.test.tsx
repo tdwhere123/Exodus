@@ -1,7 +1,7 @@
 import "../../conversation.test.css";
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { render } from "../../../../render";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -18,15 +18,15 @@ const THREAD_REF = {
 };
 
 describe("MarkdownFileLink and MarkdownHostContext permissions", () => {
-  it("distinguishes keyboard vs mouse context menu activation and preserves target coordinates", async () => {
-    const showFileContextMenu = vi.fn();
+  it("opens the accessible file options menu on mouse right-click and Shift+F10", async () => {
+    const onOpenInPanel = vi.fn();
 
     await using screen = await render(
       <MarkdownHostContext
         value={{
-          showFileContextMenu,
           resolveFileLinkActions: ({ meta }) => ({
             openInEditorMenuLabel: "Open in editor",
+            onOpenInPanel,
             resolveDragPath: async () => meta.filePath,
             resolveCopyPaths: async () => ({
               relativePath: meta.workspaceRelativePath,
@@ -39,29 +39,32 @@ describe("MarkdownFileLink and MarkdownHostContext permissions", () => {
       </MarkdownHostContext>,
     );
 
-    const trigger = screen.container.querySelector(".chat-markdown-file-link") as HTMLElement;
+    const trigger = screen.container.querySelector("a.chat-markdown-file-link") as HTMLElement;
+    await userEvent.click(trigger, { button: "right" });
+    await vi.waitFor(() => {
+      expect(document.querySelector('[role="menu"]')).not.toBeNull();
+    });
+    await expect.element(page.getByRole("menuitem", { name: "Open in file panel" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Copy relative path" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Copy full path" })).toBeVisible();
+
+    await userEvent.click(page.getByRole("menuitem", { name: "Open in file panel" }));
+    expect(onOpenInPanel).toHaveBeenCalledWith("docs/readme.md", undefined);
+
     trigger.focus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
-    await vi.waitFor(() => expect(showFileContextMenu).toHaveBeenCalledTimes(1));
-    const bounds = trigger.getBoundingClientRect();
-    expect(showFileContextMenu.mock.calls[0]![0].position).toEqual({
-      x: bounds.left,
-      y: bounds.bottom,
+    await vi.waitFor(() => {
+      expect(document.querySelector('[role="menu"]')).not.toBeNull();
     });
-
-    await userEvent.click(trigger, { button: "right" });
-    await vi.waitFor(() => expect(showFileContextMenu).toHaveBeenCalledTimes(2));
   });
 
-  it("blocks denied/revoked actions cleanly and exposes exact allowed action flags to the host menu", async () => {
+  it("blocks denied/revoked actions cleanly and omits revoked entries from the menu", async () => {
     let allowed = true;
     const onOpenEditor = vi.fn<() => Promise<MarkdownHostActionResult>>();
-    const showFileContextMenu = vi.fn();
 
     await using screen = await render(
       <MarkdownHostContext
         value={{
-          showFileContextMenu,
           resolveFileLinkActions: ({ meta }) => ({
             openInEditorMenuLabel: "Open in editor",
             onOpen: allowed ? () => onOpenEditor() : undefined,
@@ -80,17 +83,13 @@ describe("MarkdownFileLink and MarkdownHostContext permissions", () => {
 
     const anchor = screen.container.querySelector("a.chat-markdown-file-link") as HTMLElement;
     await userEvent.click(anchor, { button: "right" });
-    expect(showFileContextMenu.mock.calls[0]![0]).toMatchObject({
-      hasOpen: true,
-      hasReveal: false,
-      targetPath: "/work/docs/readme.md",
-    });
+    await expect.element(page.getByRole("menuitem", { name: "Open in editor" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
 
     allowed = false;
     await screen.rerender(
       <MarkdownHostContext
         value={{
-          showFileContextMenu,
           resolveFileLinkActions: ({ meta }) => ({
             openInEditorMenuLabel: "Open in editor",
             onOpen: allowed ? () => onOpenEditor() : undefined,
@@ -108,17 +107,16 @@ describe("MarkdownFileLink and MarkdownHostContext permissions", () => {
 
     const fallbackButton = screen.container.querySelector("button.chat-markdown-file-link")!;
     await userEvent.click(fallbackButton);
-    expect(showFileContextMenu.mock.calls[1]![0]).toMatchObject({
-      hasOpen: false,
-      hasReveal: false,
+    await vi.waitFor(() => {
+      expect(document.querySelector('[role="menu"]')).not.toBeNull();
     });
+    expect(document.body.textContent).not.toContain("Open in editor");
     expect(onOpenEditor).not.toHaveBeenCalled();
   });
 
-  it("triggers context menu actions via Enter, Space, and Click on button-mode MarkdownFileLink", async () => {
-    const showFileContextMenu = vi.fn();
+  it("opens the file options menu via Enter, Space, and Click on button-mode MarkdownFileLink", async () => {
     await using screen = await render(
-      <MarkdownHostContext value={{ showFileContextMenu }}>
+      <MarkdownHostContext value={{}}>
         <SharedTooltipProvider delay={300}>
           <MarkdownFileLink
             environmentId={null}
@@ -146,10 +144,18 @@ describe("MarkdownFileLink and MarkdownHostContext permissions", () => {
     button.focus();
     for (const key of ["{Enter}", " "]) {
       await userEvent.keyboard(key);
-      await vi.waitFor(() => expect(showFileContextMenu).toHaveBeenCalledTimes(1));
-      showFileContextMenu.mockClear();
+      await vi.waitFor(() => {
+        expect(document.querySelector('[role="menu"]')).not.toBeNull();
+      });
+      await userEvent.keyboard("{Escape}");
+      await vi.waitFor(() => {
+        expect(document.querySelector('[role="menu"]')).toBeNull();
+      });
+      button.focus();
     }
     await userEvent.click(button);
-    await vi.waitFor(() => expect(showFileContextMenu).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => {
+      expect(document.querySelector('[role="menu"]')).not.toBeNull();
+    });
   });
 });

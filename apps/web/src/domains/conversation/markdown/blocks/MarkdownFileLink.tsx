@@ -4,7 +4,7 @@ import { isHostPath } from "@exodus/shared/path";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 import { formatFilePathForClipboard } from "@exodus/client-runtime/content";
-import { memo, use, type MouseEvent as ReactMouseEvent } from "react";
+import { memo, use, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useGT } from "gt-react";
 
 import {
@@ -14,6 +14,7 @@ import {
 import { cn } from "~/ui/cn";
 import { FileText, Folder } from "~/ui/icons";
 import { stackedThreadToast, toastManager } from "~/ui/layout/toast";
+import { Menu, MenuItem, MenuPopup } from "~/ui/overlays/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 
 import { reportMarkdownActionFailure } from "../pipeline/markdownActionFailure";
@@ -96,7 +97,6 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   line,
   label,
   copyMarkdown,
-  theme,
   threadRef,
   onOpen,
   onOpenInPanel,
@@ -106,10 +106,13 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   onReveal,
   revealLabel,
   resolveCopyPaths,
-  resolveDragPath,
 }: MarkdownFileLinkProps) {
   const gt = useGT();
   const host = use(MarkdownHostContext);
+  const [menuAnchor, setMenuAnchor] = useState<{
+    readonly getBoundingClientRect: () => DOMRect;
+  } | null>(null);
+
   const tooltipContent = () =>
     host?.renderFileTooltip ? (
       host.renderFileTooltip({ path: iconPath, label: targetPath, environmentId, cwd })
@@ -229,32 +232,9 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
         })()
       : { x: event.clientX, y: event.clientY };
 
-    if (host?.showFileContextMenu) {
-      void host.showFileContextMenu({
-        event,
-        position,
-        targetPath,
-        workspaceRelativePath,
-        openInEditorMenuLabel,
-        revealLabel,
-        hasOpen: onOpen !== undefined,
-        hasOpenInBrowser: onOpenInBrowser !== undefined,
-        hasOpenMedia: onOpenMedia !== undefined,
-        hasReveal: onReveal !== undefined,
-        resolveCopyPaths,
-        onPreviewMedia: () => onOpenMedia?.(),
-        onOpenEditor: handleOpenInEditor,
-        onOpenBrowser: handleOpenInBrowser,
-        onReveal: handleRevealInFileManager,
-        onCopyPath: handleCopy,
-      });
-      return;
-    }
-
-    const defaultCopy = markdownFileCopyMenuItems({ targetPath, workspaceRelativePath })[0];
-    if (defaultCopy) {
-      handleCopy(() => Promise.resolve(defaultCopy.value), defaultCopy.title);
-    }
+    setMenuAnchor({
+      getBoundingClientRect: () => new DOMRect(position.x, position.y, 0, 0),
+    });
   };
 
   const canOpenInEditor = onOpen !== undefined;
@@ -286,23 +266,6 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     }
     handleOpenInFilePreview();
   };
-
-  if (host?.renderFileChip) {
-    return host.renderFileChip({
-      environmentId,
-      href,
-      targetPath,
-      iconPath,
-      isAppBundle,
-      label,
-      copyMarkdown,
-      theme,
-      hasPrimaryAction,
-      resolveDragPath,
-      onClick: hasPrimaryAction ? handlePrimaryClick : handleContextMenu,
-      onContextMenu: handleContextMenu,
-    });
-  }
 
   const chipContent = (
     <>
@@ -336,6 +299,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       dir="ltr"
       aria-label={gt("File options for {label}", { label })}
       aria-haspopup="menu"
+      aria-expanded={menuAnchor !== null}
       className={cn(
         MARKDOWN_FILE_LINK_CLASS_NAME,
         "inline-flex max-w-full select-text items-center gap-1 rounded-(--ex-radius-control) border border-(--ex-border) bg-(--ex-surface-subtle) px-1.5 py-0.5 align-baseline text-xs text-(color:--ex-text)",
@@ -349,15 +313,73 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     </button>
   );
 
-  if (sharedTooltip) return withSharedTooltip(chip, sharedTooltip);
+  const copyItems = markdownFileCopyMenuItems({ targetPath, workspaceRelativePath });
+  const optionsMenu =
+    menuAnchor !== null ? (
+      <Menu
+        open
+        onOpenChange={(open) => {
+          if (!open) setMenuAnchor(null);
+        }}
+      >
+        <MenuPopup anchor={menuAnchor} align="start" side="bottom">
+          {canOpenInPanel ? (
+            <MenuItem onClick={handleOpenInFilePreview}>{gt("Open in file panel")}</MenuItem>
+          ) : null}
+          {onOpenMedia ? (
+            <MenuItem onClick={() => onOpenMedia()}>{gt("Preview media")}</MenuItem>
+          ) : null}
+          {canOpenInEditor ? (
+            <MenuItem onClick={handleOpenInEditor}>
+              {openInEditorMenuLabel || gt("Open in editor")}
+            </MenuItem>
+          ) : null}
+          {canOpenInBrowser ? (
+            <MenuItem onClick={handleOpenInBrowser}>{gt("Open in browser")}</MenuItem>
+          ) : null}
+          {onReveal ? (
+            <MenuItem onClick={handleRevealInFileManager}>
+              {revealLabel ?? gt("Reveal in file manager")}
+            </MenuItem>
+          ) : null}
+          {copyItems.map((item) => (
+            <MenuItem
+              key={item.id}
+              onClick={() =>
+                handleCopy(async () => {
+                  const resolved = await resolveCopyPaths();
+                  return item.id === "copy-relative"
+                    ? (resolved.relativePath ?? item.value)
+                    : resolved.fullPath;
+                }, item.title)
+              }
+            >
+              {item.label}
+            </MenuItem>
+          ))}
+        </MenuPopup>
+      </Menu>
+    ) : null;
+
+  if (sharedTooltip) {
+    return (
+      <>
+        {withSharedTooltip(chip, sharedTooltip)}
+        {optionsMenu}
+      </>
+    );
+  }
 
   return (
-    <Tooltip>
-      <TooltipTrigger render={chip} />
-      <TooltipPopup side="top" variant="code" className="pointer-events-auto">
-        {tooltipContent()}
-      </TooltipPopup>
-    </Tooltip>
+    <>
+      <Tooltip open={menuAnchor !== null ? false : undefined}>
+        <TooltipTrigger render={chip} />
+        <TooltipPopup side="top" variant="code">
+          {tooltipContent()}
+        </TooltipPopup>
+      </Tooltip>
+      {optionsMenu}
+    </>
   );
 }, areMarkdownFileLinkPropsEqual);
 
@@ -396,7 +418,6 @@ export function MarkdownFileLinkChip({
   mediaSource,
   cwd,
   agentDirectories,
-  imageBaseDir,
   threadRef,
   environmentId,
   theme,
@@ -416,37 +437,14 @@ export function MarkdownFileLinkChip({
   readonly openMarkdownMedia: (source: string, resolvedFilePath?: string) => void;
 }) {
   const host = use(MarkdownHostContext);
-  if (host?.renderFileLinkChip) {
-    return host.renderFileLinkChip({
-      fileLinkMeta,
-      copyMarkdown,
-      mediaSource,
-      cwd,
-      agentDirectories,
-      imageBaseDir,
-      threadRef,
-      environmentId,
-      theme,
-      fileLinkParentSuffixByPath,
-      openMarkdownMedia,
-    });
-  }
   const mediaPath = mediaSource ?? fileLinkMeta.filePath;
   const canPreviewMedia =
     mediaMimeTypeFromExtension(
       fileLinkMeta.basename.slice(fileLinkMeta.basename.lastIndexOf(".")),
     ) !== null;
   const isAppBundle = host?.isAppBundlePath?.(fileLinkMeta.filePath, environmentId) ?? false;
-  const extras = host?.resolveFileLinkMetaExtras?.({
-    fileLinkMeta,
-    cwd,
-    imageBaseDir,
-    isAppBundle,
-    canPreviewMedia,
-  });
-  const iconPath = extras?.iconPath ?? fileLinkMeta.filePath;
+  const iconPath = fileLinkMeta.filePath;
   const panelPath =
-    extras?.panelPath ??
     fileLinkMeta.workspaceRelativePath ??
     (!canPreviewMedia && isHostPath(fileLinkMeta.filePath) ? fileLinkMeta.filePath : null);
   const actions = host?.resolveFileLinkActions?.({

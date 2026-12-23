@@ -63,6 +63,7 @@ interface TimelineRowProps {
   readonly row: TimelineDisplayRow;
   readonly visible?: boolean | undefined;
   readonly latestKey?: string | undefined;
+  readonly canRetryError?: boolean | undefined;
   readonly highlighted?: boolean | undefined;
   readonly environmentId: EnvironmentId | null;
   readonly resolveRoomBotName?: ((botId: BotId) => string | undefined) | undefined;
@@ -88,6 +89,9 @@ interface TimelineRowProps {
     | ((forkConversationId: ConversationId, anchor: ForkAnchorL1) => void)
     | undefined;
   readonly onRespondRuntimeRequest?: TimelineRuntimeRequestRespondHandler | undefined;
+  readonly onRetryRun?:
+    | ((item: TimelineWindowItem) => Promise<boolean> | boolean | void)
+    | undefined;
   readonly onRespondApproval?:
     | ((input: TimelineApprovalResponseInput) => Promise<boolean> | boolean | void)
     | undefined;
@@ -225,6 +229,7 @@ export function TimelineRow({
   row,
   visible = true,
   latestKey,
+  canRetryError,
   highlighted,
   environmentId,
   resolveRoomBotName,
@@ -239,6 +244,7 @@ export function TimelineRow({
   renderWorkerDelegationSlot,
   onOpenForkLayer,
   onRespondRuntimeRequest,
+  onRetryRun,
   onRespondApproval,
   onRespondUserInput,
   selectedCommittedTurn,
@@ -473,7 +479,11 @@ export function TimelineRow({
               resetValue={item}
             />
           ) : (
-            <TimelineRunNotice row={item} />
+            <TimelineRunNotice
+              row={item}
+              onRetryRun={onRetryRun}
+              canRetry={canRetryError === true}
+            />
           )}
           {renderRichContentSlot?.(item)}
         </>

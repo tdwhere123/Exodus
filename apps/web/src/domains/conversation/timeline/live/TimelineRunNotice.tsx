@@ -1,7 +1,11 @@
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
+import { useState, type ReactNode } from "react";
 
 import { GitFork } from "~/ui/icons";
+import { InlineButton } from "~/ui/primitives/button";
+
+import { isRetryableFailedTurnRow } from "../timelineState";
 
 type Failure = Extract<TimelineWindowItem["item"], { type: "error" }>["failure"];
 
@@ -36,20 +40,42 @@ function stopLabel(reason: string, gt: ReturnType<typeof useGT>) {
   }
 }
 
-function notice(label: string, detail: string) {
-  if (!detail || label === detail) {
-    return <p data-slot="conversation-timeline-notice">{label}</p>;
-  }
+function notice(label: string, detail: string, action?: ReactNode, feedback?: ReactNode) {
+  const body =
+    !detail || label === detail ? (
+      <p data-slot="conversation-timeline-notice">{label}</p>
+    ) : (
+      <details data-slot="conversation-timeline-notice">
+        <summary>{label}</summary>
+        <span className="whitespace-pre-wrap wrap-anywhere">{detail}</span>
+      </details>
+    );
+  if (!action && !feedback) return body;
   return (
-    <details data-slot="conversation-timeline-notice">
-      <summary>{label}</summary>
-      <span className="whitespace-pre-wrap wrap-anywhere">{detail}</span>
-    </details>
+    <div data-slot="conversation-timeline-notice-row" className="grid gap-1">
+      <div className="flex flex-wrap items-start gap-2">
+        <div className="min-w-0 flex-1">{body}</div>
+        {action}
+      </div>
+      {feedback}
+    </div>
   );
 }
 
-export function TimelineRunNotice({ row }: { readonly row: TimelineWindowItem }) {
+export function TimelineRunNotice({
+  row,
+  onRetryRun,
+  canRetry = false,
+}: {
+  readonly row: TimelineWindowItem;
+  readonly onRetryRun?:
+    | ((item: TimelineWindowItem) => Promise<boolean> | boolean | void)
+    | undefined;
+  readonly canRetry?: boolean | undefined;
+}) {
   const gt = useGT();
+  const [retrying, setRetrying] = useState(false);
+  const [retryFailed, setRetryFailed] = useState(false);
   const { item } = row;
   switch (item.type) {
     case "run_interrupt_request":
@@ -59,8 +85,50 @@ export function TimelineRunNotice({ row }: { readonly row: TimelineWindowItem })
       );
     case "run_interrupt_result":
       return notice(stopLabel(item.message, gt), item.message);
-    case "error":
-      return notice(failureLabel(item.failure.class, gt), item.failure.message);
+    case "error": {
+      const showRetry = canRetry && onRetryRun !== undefined && isRetryableFailedTurnRow(row);
+      const retryAction = showRetry ? (
+        <InlineButton
+          tone="muted"
+          disabled={retrying}
+          aria-busy={retrying || undefined}
+          onClick={() => {
+            if (retrying) return;
+            setRetrying(true);
+            setRetryFailed(false);
+            void Promise.resolve()
+              .then(() => onRetryRun(row))
+              .then(
+                (outcome) => {
+                  if (outcome === false) setRetryFailed(true);
+                },
+                () => {
+                  setRetryFailed(true);
+                },
+              )
+              .finally(() => setRetrying(false));
+          }}
+        >
+          <T>Retry</T>
+        </InlineButton>
+      ) : undefined;
+      const retryFeedback =
+        showRetry && retryFailed ? (
+          <p
+            role="alert"
+            data-slot="conversation-timeline-retry-error"
+            className="text-xs text-(color:--ex-text-muted)"
+          >
+            <T>Could not retry this turn. Try sending your message again.</T>
+          </p>
+        ) : undefined;
+      return notice(
+        failureLabel(item.failure.class, gt),
+        item.failure.message,
+        retryAction,
+        retryFeedback,
+      );
+    }
     case "system_notice":
       if (item.level === "error") return notice(gt("System error"), item.message);
       if (item.forkConclusion && item.title) {

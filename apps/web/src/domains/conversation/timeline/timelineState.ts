@@ -191,6 +191,45 @@ export function refreshTimelineTail(
   };
 }
 
+export function isRetryableFailedTurnRow(row: TimelineWindowItem): boolean {
+  if (row.runId === null || row.item.type !== "error") return false;
+  const { failure } = row.item;
+  if (failure.retryable === false) return false;
+  return (
+    failure.class === "provider_error" ||
+    failure.class === "transport_error" ||
+    failure.class === "usage_limit" ||
+    failure.class === "unknown"
+  );
+}
+
+/**
+ * Key of the tail error row that can still be retried in place.
+ * Returns null while viewing history (`hasNewer`) or once a newer message/interrupt supersedes it.
+ */
+export function latestRetryableErrorKey(
+  items: readonly TimelineWindowItem[],
+  hasNewer: boolean,
+): string | null {
+  if (hasNewer || items.length === 0) return null;
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const row = items[i]!;
+    const { type } = row.item;
+    if (
+      type === "user_message" ||
+      type === "assistant_message" ||
+      type === "run_interrupt_request" ||
+      type === "run_interrupt_result"
+    ) {
+      return null;
+    }
+    if (type === "error") {
+      return isRetryableFailedTurnRow(row) ? timelineItemKey(row) : null;
+    }
+  }
+  return null;
+}
+
 export function timelineReadAnchor(row: TimelineWindowItem): ConversationReadAnchor | null {
   const item = row.item;
   if (item.type !== "user_message" && item.type !== "assistant_message") return null;
