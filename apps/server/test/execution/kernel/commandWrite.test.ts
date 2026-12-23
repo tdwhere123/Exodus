@@ -4,6 +4,8 @@ import {
   EventId,
   MessageId,
   RunId,
+  ProjectId,
+  ProviderInstanceId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type { ExecutionServerCommand } from "@exodus/contracts/execution";
@@ -21,6 +23,7 @@ import * as EventSink from "../../../src/execution/commit/EventSink.ts";
 import * as Projections from "../../../src/execution/projection/ProjectionStore.ts";
 import * as Receipts from "../../../src/execution/kernel/CommandReceiptStore.ts";
 import type { CommandJournal } from "../../../src/execution/kernel/commandJournal.ts";
+import { commandPayloadDigest } from "../../../src/execution/kernel/commandPlan.ts";
 import { executeCommand } from "../../../src/execution/kernel/commandWrite.ts";
 
 const now = DateTime.makeUnsafe("2026-12-20T00:00:00Z");
@@ -462,4 +465,64 @@ it.effect(
       assert.equal(conflictingOutcome._tag, "OrchestratorDispatchError");
       assert.include(String(conflictingOutcome.cause), "different payload");
     }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "includes substantive thread.create initialMessage payload in commandPayloadDigest while ignoring server-ephemeral messageId",
+  () =>
+    Effect.sync(() => {
+      const baseCreate: Extract<ExecutionServerCommand, { readonly type: "thread.create" }> = {
+        type: "thread.create",
+        commandId: CommandId.make("cmd:thread-create-digest"),
+        threadId: message.threadId,
+        projectId: ProjectId.make("project-1"),
+        title: "Digest check",
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("pi"),
+          model: "local/fixture",
+        },
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+        initialMessage: {
+          messageId: MessageId.make("msg-initial-1"),
+          text: "First prompt",
+          attachments: [],
+          workspaceStrategy: { type: "root" },
+        },
+      };
+
+      const sameSubstantiveDifferentMessageId: typeof baseCreate = {
+        ...baseCreate,
+        initialMessage: {
+          ...baseCreate.initialMessage!,
+          messageId: MessageId.make("msg-initial-2"),
+        },
+      };
+      const mutatedInitialMessageText: typeof baseCreate = {
+        ...baseCreate,
+        initialMessage: {
+          ...baseCreate.initialMessage!,
+          text: "Mutated prompt",
+        },
+      };
+      const omittedInitialMessage: typeof baseCreate = (({ initialMessage: _omitted, ...rest }) =>
+        rest)(baseCreate);
+
+      assert.equal(
+        commandPayloadDigest(baseCreate),
+        commandPayloadDigest(sameSubstantiveDifferentMessageId),
+      );
+      assert.notEqual(
+        commandPayloadDigest(baseCreate),
+        commandPayloadDigest(mutatedInitialMessageText),
+      );
+      assert.notEqual(
+        commandPayloadDigest(baseCreate),
+        commandPayloadDigest(omittedInitialMessage),
+      );
+    }),
 );

@@ -1600,3 +1600,97 @@ it.effect(
       }).pipe(Effect.provide(customLayer));
     }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "rejects external create, update, unflagged bootstrap, and trackedFolders for <baseDir>/projects/<child> while allowing internal managed named-project bootstrap",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "cg12-named-home-" });
+      const customBaseDir = yield* fs.makeTempDirectoryScoped({ prefix: "cg12-named-base-" });
+      const managedNamedDir = path.join(customBaseDir, "projects", "demo-app");
+      const validDir = path.join(home, "projects", "external-valid");
+      yield* fs.makeDirectory(managedNamedDir, { recursive: true });
+      yield* fs.makeDirectory(validDir, { recursive: true });
+
+      const customLayer = RuntimeLayer.layerProjectService.pipe(
+        Layer.provideMerge(ProjectEnrichmentService.layer),
+        Layer.provideMerge(WorkspacePaths.layer),
+        Layer.provideMerge(layerMetadata),
+        Layer.provideMerge(SqlitePersistence.layerMemory),
+        Layer.provideMerge(ServerSettings.layerTest()),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), customBaseDir)),
+        Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        Layer.provideMerge(layerEnrichmentCompletions),
+        Layer.provideMerge(NodeServices.layer),
+      );
+
+      yield* Effect.gen(function* () {
+        const service = yield* ProjectService.ProjectService;
+
+        // External create must reject <baseDir>/projects/<child>.
+        const createErr = yield* service
+          .create({
+            commandId: CommandId.make("cg12:named:create"),
+            projectId: ProjectId.make("cg12:named:create-proj"),
+            title: "External Managed Dir",
+            workspaceRoot: managedNamedDir,
+          })
+          .pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
+        assert.instanceOf(createErr, ProjectService.ProjectInvalidError);
+
+        // Unflagged bootstrap must reject <baseDir>/projects/<child>.
+        const unflaggedErr = yield* service
+          .bootstrap({
+            commandId: CommandId.make("cg12:named:unflagged"),
+            projectId: ProjectId.make("cg12:named:unflagged-proj"),
+            title: "Unflagged Managed Dir",
+            workspaceRoot: managedNamedDir,
+          })
+          .pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
+        assert.instanceOf(unflaggedErr, ProjectService.ProjectInvalidError);
+
+        // External update (workspaceRoot + trackFolders) must reject <baseDir>/projects/<child>.
+        const valid = yield* service
+          .create({
+            commandId: CommandId.make("cg12:named:valid-create"),
+            projectId: ProjectId.make("cg12:named:valid-proj"),
+            title: "Valid External",
+            workspaceRoot: validDir,
+          })
+          .pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+
+        const updateRootErr = yield* service
+          .update({
+            commandId: CommandId.make("cg12:named:update-root"),
+            projectId: valid.id,
+            workspaceRoot: managedNamedDir,
+          })
+          .pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
+        assert.instanceOf(updateRootErr, ProjectService.ProjectInvalidError);
+
+        const trackErr = yield* service
+          .update({
+            commandId: CommandId.make("cg12:named:track"),
+            projectId: valid.id,
+            trackFolders: [{ path: managedNamedDir, name: "demo-app" }],
+          })
+          .pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
+        assert.instanceOf(trackErr, ProjectService.ProjectInvalidError);
+
+        // Internal managed named-project bootstrap succeeds.
+        const managed = yield* service
+          .bootstrap({
+            commandId: CommandId.make("cg12:named:bootstrap-ok"),
+            projectId: ProjectId.make("cg12:named:bootstrap-ok-proj"),
+            title: "Demo App",
+            workspaceRoot: managedNamedDir,
+            allowManagedNamedProject: true,
+          })
+          .pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+        assert.isTrue(managed.created);
+        assert.equal(managed.project.workspaceRoot, managedNamedDir);
+      }).pipe(Effect.provide(customLayer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);

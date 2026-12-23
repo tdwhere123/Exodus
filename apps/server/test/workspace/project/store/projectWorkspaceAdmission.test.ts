@@ -171,3 +171,41 @@ it.effect.skipIf(!symlinksSupported)(
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "allows <baseDir>/projects/<child> only when allowManagedNamedProject is set and rejects external callers and <baseDir>/projects itself",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-adm-named-home-" });
+      const customBaseDir = yield* fs.makeTempDirectoryScoped({
+        prefix: "exodus-adm-named-base-",
+      });
+      const projectsRoot = path.join(customBaseDir, "projects");
+      const namedProjectDir = path.join(projectsRoot, "demo-app");
+      yield* fs.makeDirectory(namedProjectDir, { recursive: true });
+
+      const layer = Layer.mergeAll(
+        Layer.succeed(HostProcess.HomeDirectory, homeDir),
+        ServerConfig.ServerConfig.layerTest(process.cwd(), customBaseDir).pipe(
+          Layer.provide(NodeServices.layer),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        // Without internal opt-in, <baseDir>/projects/<child> MUST be rejected.
+        expect(yield* projectWorkspaceRejection(namedProjectDir)).toBeDefined();
+        expect(yield* projectWorkspaceRejection(projectsRoot)).toBeDefined();
+
+        // With internal opt-in, strict child <baseDir>/projects/<child> is allowed,
+        // while <baseDir>/projects itself remains rejected.
+        expect(
+          yield* projectWorkspaceRejection(namedProjectDir, { allowManagedNamedProject: true }),
+        ).toBeUndefined();
+        expect(
+          yield* projectWorkspaceRejection(projectsRoot, { allowManagedNamedProject: true }),
+        ).toBeDefined();
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);

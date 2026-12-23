@@ -204,6 +204,8 @@ export const ExecutionThreadCommandMembers = [
     continuation: Schema.optional(Schema.Struct({ messageId: MessageId, text: Schema.String })),
     /** Reject unless no message or run has landed on this thread. */
     expectedEmpty: Schema.optional(Schema.Boolean),
+    /** Records whether a reused-thread launch claim includes an initialMessage. */
+    launchHasInitialMessage: Schema.optional(Schema.Boolean),
     limitRecovery: Schema.optional(Schema.NullOr(ExecutionLimitRecoveryUpdate)),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
