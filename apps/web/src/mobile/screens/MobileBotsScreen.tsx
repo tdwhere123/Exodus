@@ -113,7 +113,7 @@ export function MobileBotsScreen({
                     <span data-mobile-slot="title">{currentBot.name}</span>
                     <span
                       style={{
-                        fontSize: 13,
+                        fontSize: "var(--ex-text-ui)",
                         fontWeight: 500,
                         color:
                           currentBot.statusTone === "accent"
@@ -127,7 +127,7 @@ export function MobileBotsScreen({
                   <div
                     data-mobile-slot="body"
                     style={{
-                      fontSize: 14.5,
+                      fontSize: "var(--ex-text-body)",
                       marginTop: 2,
                       overflow: "hidden",
                       textOverflow: "ellipsis",
@@ -184,7 +184,7 @@ export function MobileBotsScreen({
                           gap: 8,
                         }}
                       >
-                        <span data-mobile-slot="title" style={{ fontSize: 16 }}>
+                        <span data-mobile-slot="title" style={{ fontSize: "var(--ex-text-title)" }}>
                           {bot.name}
                         </span>
                         <span
@@ -202,7 +202,7 @@ export function MobileBotsScreen({
                       <div
                         data-mobile-slot="body"
                         style={{
-                          fontSize: 14,
+                          fontSize: "calc(var(--ex-text-body) - 0.5px)",
                           overflow: "hidden",
                           textOverflow: "ellipsis",
                           whiteSpace: "nowrap",
@@ -265,7 +265,10 @@ export function MobileBotsScreen({
                         ))}
                       </div>
                       <div style={{ minWidth: 0 }}>
-                        <div data-mobile-slot="title" style={{ fontSize: 15.5 }}>
+                        <div
+                          data-mobile-slot="title"
+                          style={{ fontSize: "calc(var(--ex-text-title) - 0.5px)" }}
+                        >
                           {room.name}
                         </div>
                         <div data-mobile-slot="meta">{room.subtitle}</div>

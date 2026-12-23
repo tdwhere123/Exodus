@@ -400,7 +400,7 @@ export function MobilePureTextResourceBar({
           alignItems: "center",
           gap: 8,
           minWidth: 0,
-          fontSize: 13.5,
+          fontSize: "calc(var(--ex-text-ui) + 0.5px)",
           color: "var(--ex-text-muted)",
         }}
       >
@@ -426,7 +426,7 @@ export function MobilePureTextResourceBar({
           display: "inline-flex",
           alignItems: "center",
           gap: 3,
-          fontSize: 13,
+          fontSize: "var(--ex-text-ui)",
           fontWeight: 500,
           color: "var(--ex-accent)",
           flexShrink: 0,
@@ -508,7 +508,7 @@ export function MobileDynamicComposer({
                   border: "none",
                   outline: "none",
                   background: "transparent",
-                  fontSize: 16,
+                  fontSize: "var(--ex-text-title)",
                   color: "var(--ex-text)",
                   fontFamily: "inherit",
                 }}
@@ -572,7 +572,7 @@ export function MobileDynamicComposer({
                   outline: "none",
                   resize: "none",
                   background: "transparent",
-                  fontSize: 16,
+                  fontSize: "var(--ex-text-title)",
                   lineHeight: 1.56,
                   color: "var(--ex-text)",
                   fontFamily: "inherit",
@@ -687,7 +687,7 @@ export function MobileNotificationDeck({
               border: "none",
               background: "transparent",
               color: "#5e7066",
-              fontSize: 13,
+              fontSize: "var(--ex-text-ui)",
               fontWeight: 500,
               display: "inline-flex",
               alignItems: "center",
@@ -705,7 +705,10 @@ export function MobileNotificationDeck({
               <div data-mobile-slot="title" style={{ marginBottom: 4 }}>
                 {item.title}
               </div>
-              <div data-mobile-slot="body" style={{ fontSize: 14.5, marginBottom: 6 }}>
+              <div
+                data-mobile-slot="body"
+                style={{ fontSize: "var(--ex-text-body)", marginBottom: 6 }}
+              >
                 {item.body}
               </div>
               <div data-mobile-slot="meta">{item.time}</div>
@@ -779,7 +782,7 @@ export function MobileNotificationDeck({
           <div
             data-mobile-slot="body"
             style={{
-              fontSize: 14.5,
+              fontSize: "var(--ex-text-body)",
               marginBottom: 8,
               overflow: "hidden",
               textOverflow: "ellipsis",

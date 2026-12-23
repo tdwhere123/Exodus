@@ -109,10 +109,18 @@ export function MobileExpandedIslandOverlay({
             <ArrowLeft size={18} />
           </button>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-            <div style={{ fontSize: 17, fontWeight: 600, color: "var(--ex-text)" }}>{botName}</div>
             <div
               style={{
-                fontSize: 13,
+                fontSize: "calc(var(--ex-text-title) + 1px)",
+                fontWeight: 600,
+                color: "var(--ex-text)",
+              }}
+            >
+              {botName}
+            </div>
+            <div
+              style={{
+                fontSize: "var(--ex-text-ui)",
                 color: "var(--ex-accent)",
                 display: "inline-flex",
                 alignItems: "center",
@@ -172,17 +180,28 @@ export function MobileExpandedIslandOverlay({
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <ProviderMark id={currentModel.providerMark} size={18} />
               <div>
-                <div style={{ fontSize: 15, fontWeight: 600, color: "var(--ex-text)" }}>
+                <div
+                  style={{
+                    fontSize: "calc(var(--ex-text-body) + 0.5px)",
+                    fontWeight: 600,
+                    color: "var(--ex-text)",
+                  }}
+                >
                   {currentModel.name}
                 </div>
-                <div style={{ fontSize: 12.5, color: "var(--ex-text-muted)" }}>
+                <div
+                  style={{
+                    fontSize: "calc(var(--ex-text-caption) + 0.5px)",
+                    color: "var(--ex-text-muted)",
+                  }}
+                >
                   {gt("推理强度：{effort} · 切换模型", { effort: activeEffort.label })}
                 </div>
               </div>
             </div>
             <span
               style={{
-                fontSize: 13.5,
+                fontSize: "calc(var(--ex-text-ui) + 0.5px)",
                 fontWeight: 600,
                 color: "var(--ex-accent)",
                 display: "inline-flex",
@@ -239,7 +258,7 @@ export function MobileExpandedIslandOverlay({
                 />
                 <span
                   style={{
-                    fontSize: 14.5,
+                    fontSize: "var(--ex-text-body)",
                     fontWeight: 500,
                     color: "var(--ex-text)",
                     overflow: "hidden",
@@ -252,7 +271,7 @@ export function MobileExpandedIslandOverlay({
               </div>
               <span
                 style={{
-                  fontSize: 12.5,
+                  fontSize: "calc(var(--ex-text-caption) + 0.5px)",
                   fontWeight: 500,
                   color: idx === 0 ? "var(--ex-accent)" : "var(--ex-text-muted)",
                   flexShrink: 0,
@@ -296,7 +315,7 @@ export function MobileExpandedIslandOverlay({
                 />
                 <span
                   style={{
-                    fontSize: 14.5,
+                    fontSize: "var(--ex-text-body)",
                     fontWeight: 500,
                     color: "var(--ex-text)",
                     overflow: "hidden",
@@ -307,7 +326,13 @@ export function MobileExpandedIslandOverlay({
                   {task.botName} · {task.title}
                 </span>
               </div>
-              <span style={{ fontSize: 12.5, color: "var(--ex-text-muted)", flexShrink: 0 }}>
+              <span
+                style={{
+                  fontSize: "calc(var(--ex-text-caption) + 0.5px)",
+                  color: "var(--ex-text-muted)",
+                  flexShrink: 0,
+                }}
+              >
                 {task.statusLabel}
               </span>
             </button>
@@ -386,10 +411,18 @@ export function MobileModelPickerSheet({
           }}
         >
           <div>
-            <div style={{ fontSize: 18, fontWeight: 600, color: "var(--ex-text)" }}>
+            <div
+              style={{
+                fontSize: "calc(var(--ex-text-title) + 2px)",
+                fontWeight: 600,
+                color: "var(--ex-text)",
+              }}
+            >
               {gt("选择模型与推理强度")}
             </div>
-            <div style={{ fontSize: 13, color: "var(--ex-text-muted)", marginTop: 2 }}>
+            <div
+              style={{ fontSize: "var(--ex-text-ui)", color: "var(--ex-text-muted)", marginTop: 2 }}
+            >
               {gt("仅作用于当前助手 {botName}（{project}）", {
                 botName,
                 project: botProject,
@@ -442,11 +475,17 @@ export function MobileModelPickerSheet({
               <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
                 <ProviderMark id={model.providerMark} size={20} />
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 15.5, fontWeight: 600, color: "var(--ex-text)" }}>
+                  <div
+                    style={{
+                      fontSize: "calc(var(--ex-text-title) - 0.5px)",
+                      fontWeight: 600,
+                      color: "var(--ex-text)",
+                    }}
+                  >
                     {model.name}{" "}
                     <span
                       style={{
-                        fontSize: 12.5,
+                        fontSize: "calc(var(--ex-text-caption) + 0.5px)",
                         fontWeight: 500,
                         color: model.isCurrent ? "var(--ex-accent)" : "var(--ex-text-muted)",
                       }}
@@ -454,7 +493,13 @@ export function MobileModelPickerSheet({
                       · {model.isCurrent ? gt("当前") : model.tag}
                     </span>
                   </div>
-                  <div style={{ fontSize: 13, color: "var(--ex-text-muted)", marginTop: 2 }}>
+                  <div
+                    style={{
+                      fontSize: "var(--ex-text-ui)",
+                      color: "var(--ex-text-muted)",
+                      marginTop: 2,
+                    }}
+                  >
                     {model.description}
                   </div>
                 </div>
@@ -478,10 +523,18 @@ export function MobileModelPickerSheet({
             marginBottom: 8,
           }}
         >
-          <span style={{ fontSize: 14, fontWeight: 600, color: "var(--ex-text)" }}>
+          <span
+            style={{
+              fontSize: "calc(var(--ex-text-body) - 0.5px)",
+              fontWeight: 600,
+              color: "var(--ex-text)",
+            }}
+          >
             {gt("推理强度")}
           </span>
-          <span style={{ fontSize: 13, fontWeight: 500, color: "var(--ex-accent)" }}>
+          <span
+            style={{ fontSize: "var(--ex-text-ui)", fontWeight: 500, color: "var(--ex-accent)" }}
+          >
             {activeEffort.hint}
           </span>
         </div>
@@ -512,7 +565,7 @@ export function MobileModelPickerSheet({
                   border: "none",
                   background: selected ? "#ffffff" : "transparent",
                   color: selected ? "var(--ex-accent)" : "var(--ex-text-muted)",
-                  fontSize: 14,
+                  fontSize: "calc(var(--ex-text-body) - 0.5px)",
                   fontWeight: selected ? 600 : 500,
                   cursor: "pointer",
                 }}
@@ -614,7 +667,7 @@ export function MobileArtifactSheet({
                       ? "color-mix(in srgb, var(--ex-accent) 13%, var(--ex-reading-paper))"
                       : "transparent",
                     color: selected ? "var(--ex-accent)" : "var(--ex-text-muted)",
-                    fontSize: 13.5,
+                    fontSize: "calc(var(--ex-text-ui) + 0.5px)",
                     fontWeight: selected ? 600 : 500,
                     display: "inline-flex",
                     alignItems: "center",
@@ -638,7 +691,7 @@ export function MobileArtifactSheet({
               border: "none",
               background: "transparent",
               color: "var(--ex-accent)",
-              fontSize: 13.5,
+              fontSize: "calc(var(--ex-text-ui) + 0.5px)",
               fontWeight: 600,
               flexShrink: 0,
               cursor: "pointer",
@@ -654,7 +707,7 @@ export function MobileArtifactSheet({
               <h2
                 style={{
                   margin: "0 0 10px 0",
-                  fontSize: 18,
+                  fontSize: "calc(var(--ex-text-title) + 2px)",
                   fontWeight: 600,
                   color: "var(--ex-text)",
                 }}
@@ -666,7 +719,7 @@ export function MobileArtifactSheet({
                   key={p}
                   style={{
                     margin: "0 0 10px 0",
-                    fontSize: 15,
+                    fontSize: "calc(var(--ex-text-body) + 0.5px)",
                     lineHeight: 1.62,
                     color: "var(--ex-text)",
                   }}
@@ -679,7 +732,7 @@ export function MobileArtifactSheet({
                   style={{
                     margin: "0 0 12px 0",
                     paddingLeft: 18,
-                    fontSize: 15,
+                    fontSize: "calc(var(--ex-text-body) + 0.5px)",
                     lineHeight: 1.62,
                     color: "var(--ex-text)",
                   }}

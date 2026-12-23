@@ -8,17 +8,6 @@
   --ex-paper-edge: rgba(255, 255, 255, 0.78);
   --desk-tint: #21634e;
   --desk-composer: #e3ece5;
-  --ex-text-micro: 12.5px;
-  --ex-text-caption: 13px;
-  --ex-text-ui: 14px;
-
-  --m-type-display: 21px;
-  --m-type-title: 17px;
-  --m-type-body: 16px;
-  --m-type-item: 15.5px;
-  --m-type-meta: 13px;
-  --m-type-badge: 12.5px;
-
   width: 100%;
   height: 100dvh;
   max-height: 100dvh;
@@ -26,7 +15,7 @@
   background: var(--ex-rail);
   color: var(--ex-text);
   font-family: var(--ex-font-sans);
-  font-size: var(--m-type-body);
+  font-size: var(--ex-text-title);
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   touch-action: manipulation;

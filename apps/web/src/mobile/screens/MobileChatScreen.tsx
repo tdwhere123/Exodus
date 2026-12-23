@@ -164,7 +164,7 @@ export function MobileChatScreen({
             <div data-mobile-slot="title" style={{ marginBottom: 4 }}>
               {gt("与 {botName} 开始对话", { botName })}
             </div>
-            <div data-mobile-slot="body" style={{ fontSize: 14.5 }}>
+            <div data-mobile-slot="body" style={{ fontSize: "var(--ex-text-body)" }}>
               {gt("输入指令即可开始协作，文件变更与审批请求将在此时间线中呈现。")}
             </div>
           </div>
@@ -179,7 +179,7 @@ export function MobileChatScreen({
                       padding: "11px 15px",
                       borderRadius: "18px 18px 4px 18px",
                       background: "color-mix(in srgb, var(--ex-rail) 78%, var(--ex-reading-paper))",
-                      fontSize: 16,
+                      fontSize: "var(--ex-text-title)",
                       lineHeight: 1.58,
                       color: "var(--ex-text)",
                     }}
@@ -210,7 +210,11 @@ export function MobileChatScreen({
                             <Clock size={14} weight="regular" />
                           )
                         }
-                        label={<span style={{ fontSize: 13, lineHeight: 1.42 }}>{row.label}</span>}
+                        label={
+                          <span style={{ fontSize: "var(--ex-text-ui)", lineHeight: 1.42 }}>
+                            {row.label}
+                          </span>
+                        }
                       />
                     ))}
                   </WorkLogList>
@@ -276,7 +280,7 @@ export function MobileChatScreen({
                 key={item.id}
                 style={{
                   margin: 0,
-                  fontSize: 16,
+                  fontSize: "var(--ex-text-title)",
                   lineHeight: 1.62,
                   color: "var(--ex-text)",
                 }}

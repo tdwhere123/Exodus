@@ -180,7 +180,7 @@ export function MobileInboxScreen({
                 borderRadius: 14,
                 border: "1px solid rgba(24, 42, 32, 0.08)",
                 background: "#fdfcf8",
-                fontSize: 14.5,
+                fontSize: "var(--ex-text-body)",
                 color: "var(--ex-text)",
                 outline: "none",
               }}
@@ -225,7 +225,10 @@ export function MobileInboxScreen({
                           size={30}
                           decorative
                         />
-                        <span data-mobile-slot="meta" style={{ fontSize: 13.5, color: "#5e7066" }}>
+                        <span
+                          data-mobile-slot="meta"
+                          style={{ fontSize: "calc(var(--ex-text-ui) + 0.5px)", color: "#5e7066" }}
+                        >
                           {primaryPending.botName} · {primaryPending.sourceLabel}
                         </span>
                       </div>
@@ -242,7 +245,7 @@ export function MobileInboxScreen({
                       <div
                         style={{
                           fontFamily: "var(--ex-font-mono)",
-                          fontSize: 12.5,
+                          fontSize: "calc(var(--ex-text-caption) + 0.5px)",
                           color: "#6b7b72",
                           overflow: "hidden",
                           textOverflow: "ellipsis",
@@ -284,7 +287,7 @@ export function MobileInboxScreen({
                     <div data-mobile-slot="title" style={{ marginBottom: 3 }}>
                       {gt("暂无待你确认的事项")}
                     </div>
-                    <div data-mobile-slot="body" style={{ fontSize: 14.5 }}>
+                    <div data-mobile-slot="body" style={{ fontSize: "var(--ex-text-body)" }}>
                       {gt("当前所有审批与提问已处理完毕。")}
                     </div>
                   </div>
@@ -323,7 +326,10 @@ export function MobileInboxScreen({
                           size={28}
                           decorative
                         />
-                        <span data-mobile-slot="meta" style={{ fontSize: 13.5, color: "#5e7066" }}>
+                        <span
+                          data-mobile-slot="meta"
+                          style={{ fontSize: "calc(var(--ex-text-ui) + 0.5px)", color: "#5e7066" }}
+                        >
                           {item.botName} · {item.sourceLabel}
                         </span>
                       </div>
@@ -332,7 +338,7 @@ export function MobileInboxScreen({
                     <div data-mobile-slot="title" style={{ marginBottom: 3 }}>
                       {item.title}
                     </div>
-                    <div data-mobile-slot="body" style={{ fontSize: 14.5 }}>
+                    <div data-mobile-slot="body" style={{ fontSize: "var(--ex-text-body)" }}>
                       {item.body}
                     </div>
                   </button>
@@ -375,7 +381,7 @@ export function MobileInboxScreen({
                               display: "inline-flex",
                               alignItems: "center",
                               gap: 7,
-                              fontSize: 13.5,
+                              fontSize: "calc(var(--ex-text-ui) + 0.5px)",
                               color: "#5e7066",
                             }}
                           >
@@ -450,7 +456,7 @@ export function MobileInboxScreen({
                   <div data-mobile-slot="title" style={{ marginBottom: 4 }}>
                     {gt("暂无{label}通知", { label: categoryLabel })}
                   </div>
-                  <div data-mobile-slot="body" style={{ fontSize: 14.5 }}>
+                  <div data-mobile-slot="body" style={{ fontSize: "var(--ex-text-body)" }}>
                     {gt("左右滑动或点击上方页码切换其他收件箱分类。")}
                   </div>
                 </div>

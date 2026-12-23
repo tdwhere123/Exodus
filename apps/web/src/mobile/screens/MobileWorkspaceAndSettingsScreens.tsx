@@ -152,7 +152,7 @@ export function MobileWorkspaceMenuScreen({
                 borderRadius: 999,
                 background: "rgba(33, 99, 78, 0.12)",
                 color: "var(--ex-accent)",
-                fontSize: 15,
+                fontSize: "calc(var(--ex-text-body) + 0.5px)",
                 fontWeight: 500,
                 display: "inline-flex",
                 alignItems: "center",
@@ -197,7 +197,7 @@ export function MobileWorkspaceMenuScreen({
                   display: "inline-flex",
                   alignItems: "center",
                   gap: 12,
-                  fontSize: 16,
+                  fontSize: "var(--ex-text-title)",
                   fontWeight: 500,
                   color: "#15241c",
                 }}
@@ -235,7 +235,10 @@ export function MobileWorkspaceMenuScreen({
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <BellRinging size={20} style={{ color: "var(--ex-accent)" }} />
               <div>
-                <div data-mobile-slot="title" style={{ fontSize: 15.5 }}>
+                <div
+                  data-mobile-slot="title"
+                  style={{ fontSize: "calc(var(--ex-text-title) - 0.5px)" }}
+                >
                   {gt("环境监听")}
                 </div>
                 <div data-mobile-slot="meta">
@@ -267,7 +270,10 @@ export function MobileWorkspaceMenuScreen({
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <GearSix size={20} style={{ color: "var(--ex-text)" }} />
               <div>
-                <div data-mobile-slot="title" style={{ fontSize: 15.5 }}>
+                <div
+                  data-mobile-slot="title"
+                  style={{ fontSize: "calc(var(--ex-text-title) - 0.5px)" }}
+                >
                   {gt("设置")}
                 </div>
                 <div data-mobile-slot="meta">{gt("账号、外观、模型、监听与设备")}</div>
@@ -379,7 +385,12 @@ export function MobileSettingsOverviewScreen({
           </span>
         </button>
         <div
-          style={{ textAlign: "center", fontSize: 17, fontWeight: 600, color: "var(--ex-text)" }}
+          style={{
+            textAlign: "center",
+            fontSize: "calc(var(--ex-text-title) + 1px)",
+            fontWeight: 600,
+            color: "var(--ex-text)",
+          }}
         >
           {gt("设置")}
         </div>
@@ -437,7 +448,7 @@ export function MobileSettingsOverviewScreen({
                       display: "inline-flex",
                       alignItems: "center",
                       gap: 11,
-                      fontSize: 15.5,
+                      fontSize: "calc(var(--ex-text-title) - 0.5px)",
                       fontWeight: 600,
                       letterSpacing: "-0.01em",
                       color: "#15241c",
@@ -453,7 +464,7 @@ export function MobileSettingsOverviewScreen({
                       display: "inline-flex",
                       alignItems: "center",
                       gap: 4,
-                      fontSize: 13.5,
+                      fontSize: "calc(var(--ex-text-ui) + 0.5px)",
                       fontWeight: row.accent ? 500 : 400,
                       color: row.accent ? "var(--ex-accent)" : "var(--ex-text-muted)",
                     }}
@@ -523,7 +534,12 @@ export function MobileSettingsMonitoringScreen({
           </span>
         </button>
         <div
-          style={{ textAlign: "center", fontSize: 17, fontWeight: 600, color: "var(--ex-text)" }}
+          style={{
+            textAlign: "center",
+            fontSize: "calc(var(--ex-text-title) + 1px)",
+            fontWeight: 600,
+            color: "var(--ex-text)",
+          }}
         >
           {gt("环境监听")}
         </div>
@@ -567,7 +583,7 @@ export function MobileSettingsMonitoringScreen({
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 8,
-                fontSize: 16,
+                fontSize: "var(--ex-text-title)",
                 fontWeight: 500,
                 color: "var(--ex-text)",
               }}
@@ -582,11 +598,13 @@ export function MobileSettingsMonitoringScreen({
               />
               {gt("主主机监听运行中")}
             </span>
-            <span style={{ fontSize: 13, fontWeight: 500, color: "var(--ex-accent)" }}>
+            <span
+              style={{ fontSize: "var(--ex-text-ui)", fontWeight: 500, color: "var(--ex-accent)" }}
+            >
               {gt("{count} 项活跃", { count: data.activeMonitoringCount })}
             </span>
           </div>
-          <p data-mobile-slot="body" style={{ margin: 0, fontSize: 14.5 }}>
+          <p data-mobile-slot="body" style={{ margin: 0, fontSize: "var(--ex-text-body)" }}>
             {gt("只读订阅外部账号与本地工作区变更，触发的通知按来源自动归类并堆叠进首页收件箱。")}
           </p>
         </section>
@@ -612,7 +630,10 @@ export function MobileSettingsMonitoringScreen({
                   <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
                     {renderMonitoringIcon(source.kind)}
                     <div style={{ minWidth: 0 }}>
-                      <div data-mobile-slot="title" style={{ fontSize: 15.5 }}>
+                      <div
+                        data-mobile-slot="title"
+                        style={{ fontSize: "calc(var(--ex-text-title) - 0.5px)" }}
+                      >
                         {source.title}
                       </div>
                       <div data-mobile-slot="meta" style={{ marginTop: 2 }}>
@@ -635,7 +656,7 @@ export function MobileSettingsMonitoringScreen({
               ))
             ) : (
               <div data-mobile-slot="paper-card">
-                <div data-mobile-slot="body" style={{ fontSize: 14.5 }}>
+                <div data-mobile-slot="body" style={{ fontSize: "var(--ex-text-body)" }}>
                   {gt("尚未配置外部账号监听订阅。")}
                 </div>
               </div>
@@ -668,7 +689,7 @@ export function MobileSettingsMonitoringScreen({
                         display: "inline-flex",
                         alignItems: "center",
                         gap: 8,
-                        fontSize: 15.5,
+                        fontSize: "calc(var(--ex-text-title) - 0.5px)",
                         fontWeight: 500,
                         color: "var(--ex-text)",
                       }}
@@ -676,14 +697,20 @@ export function MobileSettingsMonitoringScreen({
                       <FolderOpen size={17} style={{ color: "var(--ex-accent)" }} />
                       {watcher.title}
                     </span>
-                    <span style={{ fontSize: 12.5, fontWeight: 500, color: "var(--ex-accent)" }}>
+                    <span
+                      style={{
+                        fontSize: "calc(var(--ex-text-caption) + 0.5px)",
+                        fontWeight: 500,
+                        color: "var(--ex-accent)",
+                      }}
+                    >
                       {watcher.enabled ? gt("监听中") : gt("已暂停")}
                     </span>
                   </div>
                   <div
                     style={{
                       fontFamily: "var(--ex-font-mono)",
-                      fontSize: 13,
+                      fontSize: "var(--ex-text-ui)",
                       color: "var(--ex-text-muted)",
                       marginBottom: 4,
                     }}
@@ -699,7 +726,7 @@ export function MobileSettingsMonitoringScreen({
                         border: "none",
                         background: "transparent",
                         color: "var(--ex-text-muted)",
-                        fontSize: 13.5,
+                        fontSize: "calc(var(--ex-text-ui) + 0.5px)",
                         fontWeight: 500,
                         padding: "0 8px",
                         cursor: "pointer",
@@ -712,7 +739,7 @@ export function MobileSettingsMonitoringScreen({
               ))
             ) : (
               <div data-mobile-slot="paper-card">
-                <div data-mobile-slot="body" style={{ fontSize: 14.5 }}>
+                <div data-mobile-slot="body" style={{ fontSize: "var(--ex-text-body)" }}>
                   {gt("当前无本地工作区文件监听目录。")}
                 </div>
               </div>

@@ -43,10 +43,17 @@ export function MobileDiffStageScreen({
           </span>
         </button>
         <div style={{ textAlign: "center" }}>
-          <div style={{ fontSize: 16, fontWeight: 600, color: "var(--ex-text)" }}>
+          <div
+            style={{ fontSize: "var(--ex-text-title)", fontWeight: 600, color: "var(--ex-text)" }}
+          >
             {gt("变更审阅 · {count} 份文件", { count: data.diffFiles.length })}
           </div>
-          <div style={{ fontSize: 12.5, color: "var(--ex-text-muted)" }}>
+          <div
+            style={{
+              fontSize: "calc(var(--ex-text-caption) + 0.5px)",
+              color: "var(--ex-text-muted)",
+            }}
+          >
             {botName} · {botProject} · +{totalAdd} -{totalDel}
           </div>
         </div>
@@ -92,7 +99,7 @@ export function MobileDiffStageScreen({
                     justifyContent: "space-between",
                     gap: 8,
                     fontFamily: "var(--ex-font-mono)",
-                    fontSize: 13,
+                    fontSize: "var(--ex-text-ui)",
                     fontWeight: 600,
                     color: "var(--ex-text)",
                   }}
@@ -106,7 +113,13 @@ export function MobileDiffStageScreen({
                   >
                     {file.path}
                   </span>
-                  <span style={{ fontSize: 12.5, color: "var(--ex-accent)", flexShrink: 0 }}>
+                  <span
+                    style={{
+                      fontSize: "calc(var(--ex-text-caption) + 0.5px)",
+                      color: "var(--ex-accent)",
+                      flexShrink: 0,
+                    }}
+                  >
                     +{file.additions} -{file.deletions}
                   </span>
                 </div>
@@ -130,7 +143,7 @@ export function MobileDiffStageScreen({
                 alignItems: "center",
                 gap: 6,
                 padding: "2px 6px",
-                fontSize: 13,
+                fontSize: "var(--ex-text-ui)",
                 color: "var(--ex-text-muted)",
               }}
             >
@@ -143,7 +156,7 @@ export function MobileDiffStageScreen({
             <div data-mobile-slot="title" style={{ marginBottom: 4 }}>
               {gt("当前会话暂无待审阅的代码变更")}
             </div>
-            <div data-mobile-slot="body" style={{ fontSize: 14.5 }}>
+            <div data-mobile-slot="body" style={{ fontSize: "var(--ex-text-body)" }}>
               {gt("当助手发起文件写入或工作区存在未提交改动时，Diff 将显示在此处。")}
             </div>
           </div>
@@ -169,7 +182,7 @@ export function MobileDiffStageScreen({
             border: "none",
             background: "var(--ex-accent)",
             color: "var(--ex-action-fg)",
-            fontSize: 14.5,
+            fontSize: "var(--ex-text-body)",
             fontWeight: 600,
             display: "inline-flex",
             alignItems: "center",
