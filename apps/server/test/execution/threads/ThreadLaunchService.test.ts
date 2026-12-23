@@ -2377,10 +2377,53 @@ it.effect(
       yield* Effect.gen(function* () {
         const launches = yield* ThreadLaunch.ThreadLaunchService;
         const threads = yield* ThreadManagement.ThreadManagementService;
+        const input = {
+          ...launchInput({
+            command: "command:launch:claimed-only",
+            thread: "thread:launch:claimed-only",
+            message: "Counted once",
+          }),
+          reuseExistingThread: true,
+        };
+        yield* threads.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("command:setup:claimed-only"),
+          threadId: input.threadId,
+          projectId: input.projectId,
+          title: input.title,
+          modelSelection: input.modelSelection,
+          runtimeMode: input.runtimeMode,
+          interactionMode: input.interactionMode,
+          branch: null,
+          worktreePath: null,
+          createdBy: input.createdBy,
+          creationSource: input.creationSource,
+        });
+        yield* threads.dispatch({
+          type: "thread.metadata.update",
+          commandId: input.commandId,
+          threadId: input.threadId,
+          expectedEmpty: true,
+        });
+        const retried = yield* launches.launch(input);
+        assert.isFalse(retried.resumed);
+        assert.isTrue((yield* launches.launch(input)).resumed);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect(
+  "rejects replaying an empty thread.create commandId when an initialMessage is added",
+  () =>
+    Effect.gen(function* () {
+      const harness = makeHarness();
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const threads = yield* ThreadManagement.ThreadManagementService;
         const input = launchInput({
-          command: "command:launch:claimed-only",
-          thread: "thread:launch:claimed-only",
-          message: "Counted once",
+          command: "command:launch:empty-then-initial-message",
+          thread: "thread:launch:empty-then-initial-message",
+          message: "Mutated replay with initial message",
         });
         yield* threads.dispatch({
           type: "thread.create",
@@ -2396,9 +2439,21 @@ it.effect(
           createdBy: input.createdBy,
           creationSource: input.creationSource,
         });
-        const retried = yield* launches.launch(input);
-        assert.isFalse(retried.resumed);
-        assert.isTrue((yield* launches.launch(input)).resumed);
+        const failure = yield* launches.launch(input).pipe(Effect.flip);
+        if (failure._tag !== "ThreadLaunchError") {
+          assert.fail(`expected ThreadLaunchError, got ${failure._tag}`);
+        }
+        assert.equal(failure.operation, "create-thread");
+        const innerCause =
+          failure.cause !== null && typeof failure.cause === "object" && "cause" in failure.cause
+            ? failure.cause.cause
+            : failure.cause;
+        assert.match(
+          String(innerCause ?? failure.cause ?? failure.message),
+          /CommandIdConflictError|different payload/i,
+        );
+        const records = yield* threads.getThreadRecords(input.threadId, ["runs"]);
+        assert.equal(records.runs.length, 0);
       }).pipe(Effect.provide(harness.layer));
     }),
 );
@@ -2448,21 +2503,12 @@ it.effect(
           worktreePath: null,
           createdBy: input.createdBy,
           creationSource: input.creationSource,
-        });
-        yield* threads.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make(`${input.commandId}:initial-message`),
-          threadId: input.threadId,
-          messageId,
-          text: "Resume preparation",
-          attachments: [],
-          modelSelection: input.modelSelection,
-          dispatchMode: {
-            type: "defer_start",
+          initialMessage: {
+            messageId,
+            text: "Resume preparation",
+            attachments: [],
             workspaceStrategy: { type: "worktree", baseRef: "main", startFromOrigin: true },
           },
-          createdBy: input.createdBy,
-          creationSource: input.creationSource,
         });
         const preparing = yield* threads.getThreadRecords(input.threadId, ["runs"]);
         assert.equal(preparing.runs[0]?.status, "preparing");

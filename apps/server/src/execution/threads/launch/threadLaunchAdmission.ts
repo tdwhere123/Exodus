@@ -3,7 +3,7 @@ import { CommandId, type ThreadId, type RunId } from "@exodus/contracts/protocol
 import type { ExecutionRun } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { commandPayloadDigest, validateThreadCommandReceipt } from "../../kernel/commandPlan.ts";
+import { validateThreadCommandReceipt } from "../../kernel/commandPlan.ts";
 import { DispatchModeLimit } from "../../kernel/commandScope.ts";
 import type {
   ThreadLaunchWorkspaceStrategy,
@@ -186,7 +186,6 @@ const claimLaunch = Effect.fnUntraced(function* (
   { ids, threads, mapError }: AdmissionDependencies,
   {
     input,
-    launchReceipt,
     candidateThreadId,
     workspaceStrategy,
     initialBranch,
@@ -214,12 +213,6 @@ const claimLaunch = Effect.fnUntraced(function* (
     createdBy: input.createdBy,
     creationSource: input.creationSource,
   };
-  const isClaimOnlyReplay =
-    Option.isSome(launchReceipt) &&
-    launchReceipt.value.status === "accepted" &&
-    launchReceipt.value.commandType === "thread.create" &&
-    launchReceipt.value.threadId === candidateThreadId &&
-    launchReceipt.value.resultProof?.payloadHash === commandPayloadDigest(baseThreadCreateCommand);
   const initialMessage =
     input.initialMessage === undefined
       ? undefined
@@ -250,7 +243,7 @@ const claimLaunch = Effect.fnUntraced(function* (
         })
       : threads.dispatch({
           ...baseThreadCreateCommand,
-          ...(initialMessage === undefined || isClaimOnlyReplay
+          ...(initialMessage === undefined
             ? {}
             : { initialMessage: { ...initialMessage, workspaceStrategy } }),
         });
