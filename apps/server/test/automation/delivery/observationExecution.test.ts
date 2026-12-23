@@ -19,8 +19,12 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { GrantSourceDisclosureCommand } from "@exodus/contracts/automation";
 import { ServerSettingsError } from "@exodus/contracts/host";
+import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
 import { ThinObservationWakeHeader } from "@exodus/contracts/observation";
+import { buildDocumentPackage } from "@exodus/observation-core/documentPackage";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -47,6 +51,11 @@ import {
   layerObservationCrud,
 } from "../../../src/automation/rule/observationCrudService.ts";
 import { makeObservationExecution } from "../../../src/automation/delivery/observationExecution.ts";
+import { makeDocumentExecutor } from "../../../src/observation/documentExtensions.ts";
+import {
+  changeDocumentExtension,
+  documentPackageDigest,
+} from "../../../src/observation/documentRegistry.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import { makeScheduledObservation } from "../../../src/automation/delivery/scheduledObservation.ts";
 import {
@@ -1017,5 +1026,201 @@ it.effect.each(["active", "revoked", "removed"] as const)(
         status: string;
       }>`SELECT status FROM exodus_observation_deliveries WHERE rule_id = ${rule.ruleId}`;
       expect(delivery?.status).toBe(state === "active" ? "admitted" : "denied_auth");
+    }).pipe(Effect.provide(claimRuntime)),
+);
+
+it.live(
+  "deduplicates concurrent drains of the same pending delivery under bounded DocumentExecutor concurrency",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* grantProject("grant-project-for-dedupe");
+      const pkgJson = buildDocumentPackage({
+        manifest: {
+          apiVersion: 1,
+          id: "local.summary.dedupe",
+          version: "1.0.0",
+          provides: { name: "local.summary.dedupe", major: 1 },
+          input: "document",
+        },
+        title: "Summary dedupe",
+        permissions: ["selection", "observationSummary"],
+        program: { apiVersion: 1, steps: [{ op: "uppercase" }] },
+        tests: [{ input: "hello", expected: "HELLO" }],
+      });
+      const digest = documentPackageDigest(pkgJson);
+      yield* changeDocumentExtension({
+        action: "installLocal",
+        id: "local.summary.dedupe",
+        json: pkgJson,
+        digest,
+        expectedRevision: 0,
+        acceptSummary: true,
+      });
+      yield* changeDocumentExtension({
+        action: "enable",
+        id: "local.summary.dedupe",
+        expectedRevision: 1,
+      });
+      const granted = yield* changeDocumentExtension({
+        action: "grant",
+        id: "local.summary.dedupe",
+        botId,
+        expectedRevision: 2,
+      });
+      const summaryTransform = {
+        id: "local.summary.dedupe",
+        digest,
+        revision: granted.revision,
+      };
+      const grants = yield* AutomationGrants;
+      const audience = { kind: "bot_private", botId } as const;
+      const allowedAction = {
+        schemaVersion: 1,
+        executorKind: "bot_worker",
+        toolIds: [],
+        audience,
+      } as const;
+      const grant = yield* grants.dispatchCommand({
+        command: "automation.putGrant",
+        requestId: RequestId.make("grant-automation-dedupe"),
+        expectedVersion: null,
+        payload: {
+          grantId,
+          botId,
+          projectId: projectA,
+          ceiling: {
+            schemaVersion: 1,
+            sourceSelectors: [
+              {
+                ownerKind: "project",
+                projectId: projectA,
+                sourceKind: BUILTIN_OBSERVATION_SOURCE_KINDS.workspaceFiles,
+                subscription: {
+                  subscriptionId: ObservationSubscriptionId.make("webhook-dedupe"),
+                  ruleId: ObservationRuleId.make("webhook-dedupe-rule"),
+                  targetKey: "webhook-dedupe",
+                  filterDigest: "all",
+                },
+              },
+            ],
+            triggers: [BUILTIN_OBSERVATION_SOURCE_KINDS.workspaceFiles],
+            allowedActions: [allowedAction],
+            allowedToolIds: [],
+            runtimeCeiling: { maxRuntimeMode: "approval-required" },
+            allowedAudiences: [audience],
+            summaryTransform,
+            minIntervalMs: 0,
+            quotaWindowMs: 60_000,
+            maxRunsPerWindow: 2,
+            maxCostUnitsPerWindow: null,
+            maxConcurrency: 1,
+            maxDepth: 0,
+            maxFanOut: 1,
+            allowWebhook: false,
+            allowOfflineCatchup: false,
+          },
+        },
+      });
+      expect(grant.outcome).toMatchObject({ kind: "success" });
+
+      const sql = yield* SqlClient.SqlClient;
+      const now = DateTime.formatIso(yield* DateTime.now);
+      const subscription = yield* createSubscriptionInTx({
+        subscriptionId: ObservationSubscriptionId.make("webhook-dedupe"),
+        sourceKind: BUILTIN_OBSERVATION_SOURCE_KINDS.workspaceFiles,
+        targetKey: "webhook-dedupe",
+        credentialScopeKey: "project:observation",
+        filterDigest: "all",
+        ownerKind: "project",
+        ownerId: projectA,
+        projectId: projectA,
+        exclusiveBotId: null,
+        schedule: null,
+        nextDueAt: null,
+        status: "active",
+        createdAt: now,
+        updatedAt: now,
+      });
+      const rule = yield* createRuleInTx({
+        ruleId: ObservationRuleId.make("webhook-dedupe-rule"),
+        subscriptionId: subscription.subscriptionId,
+        executorKind: "bot_worker",
+        responsibleBotId: botId,
+        targetProjectId: projectA,
+        workflowName: null,
+        creatorKind: "bot",
+        grantId,
+        grantRevision: Revision.make(1),
+        action: {
+          schemaVersion: 1,
+          executorKind: "bot_worker",
+          subject: "Inspect changes",
+          params: {},
+          toolIds: [],
+          audience,
+        },
+        pendingProposal: null,
+        resumeAfterSequence: null,
+        coalesceWindowMs: 0,
+        offlineCatchupEnabled: false,
+        maxWakesPerWindow: 2,
+        quotaWindowMs: 60_000,
+        status: "active",
+        createdAt: now,
+        updatedAt: now,
+      });
+      yield* sql.withTransaction(
+        recordScheduledObservationInTx({
+          subscription,
+          dedupeKey: "dedupe-event-1",
+          now,
+          occurredAt: now,
+          relayReceivedAt: null,
+          summaryTitle: "Changed file",
+          payload: {},
+          group: "all",
+        }),
+      );
+      yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE rule_id = ${rule.ruleId}`;
+
+      const entered = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let docExecutions = 0;
+      const documents = yield* makeDocumentExecutor({
+        maxConcurrency: 4,
+        runWorker: Effect.fn("ObservationDedupeFixture.runWorker")(function* (input) {
+          docExecutions += 1;
+          yield* Deferred.succeed(entered, undefined);
+          yield* Deferred.await(release);
+          return {
+            _tag: "run" as const,
+            text: input.operation === "run" ? input.text.toUpperCase() : "",
+            usage: { steps: 1, inputBytes: 12, outputBytes: 12, workUnits: 24 },
+          };
+        }),
+      });
+      let workerStarts = 0;
+      const work = {
+        startWorker: () =>
+          Effect.sync(() => {
+            workerStarts += 1;
+          }).pipe(Effect.andThen(Effect.fail({ _tag: "configuration_unavailable" } as const))),
+      };
+
+      // Two distinct makeObservationExecution instances sharing the same SqlClient drain concurrently.
+      const drain1 = yield* makeObservationExecution({ work, documents })
+        .drain()
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(entered).pipe(Effect.timeout("8 seconds"));
+
+      // Concurrent second drain while first is in-flight must not re-run documents.execute.
+      yield* makeObservationExecution({ work, documents }).drain();
+      expect(docExecutions).toBe(1);
+
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(drain1);
+      expect(docExecutions).toBe(1);
+      expect(workerStarts).toBe(1);
     }).pipe(Effect.provide(claimRuntime)),
 );

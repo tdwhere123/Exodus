@@ -455,25 +455,51 @@ const dispatchWorker = Effect.fn("ObservationExecution.dispatchWorker")(function
   return started.value.childThreadId;
 });
 
+const inFlightDeliveriesBySql = new WeakMap<object, Set<string>>();
+
+function getInFlightDeliveries(sql: SqlClient.SqlClient): Set<string> {
+  let set = inFlightDeliveriesBySql.get(sql);
+  if (set === undefined) {
+    set = new Set<string>();
+    inFlightDeliveriesBySql.set(sql, set);
+  }
+  return set;
+}
+
 export function makeObservationExecution(
   dependencies: typeof ObservationExecutionAdmission.Service,
 ) {
   const dispatch = Effect.fn("ObservationExecution.dispatch")(function* (deliveryId: string) {
     const sql = yield* SqlClient.SqlClient;
-    const prepared = yield* sql.withTransaction(readClaim(deliveryId));
-    if (prepared === undefined) return;
-    if (prepared.kind === "refused") {
-      yield* settleDelivery(deliveryId, prepared.status, prepared.reason);
-      return;
-    }
-    if (prepared.rule.executorKind === "deterministic_workflow") {
-      if (dependencies.workflows !== undefined) {
-        yield* dispatchWorkflow(dependencies.workflows, deliveryId, prepared);
-      }
-      return;
-    }
-    if (dependencies.work === undefined) return;
-    return yield* dispatchWorker(dependencies.work, deliveryId, prepared, dependencies.documents);
+    const inFlight = getInFlightDeliveries(sql);
+    if (inFlight.has(deliveryId)) return;
+    inFlight.add(deliveryId);
+    return yield* Effect.ensuring(
+      Effect.gen(function* () {
+        const prepared = yield* sql.withTransaction(readClaim(deliveryId));
+        if (prepared === undefined) return;
+        if (prepared.kind === "refused") {
+          yield* settleDelivery(deliveryId, prepared.status, prepared.reason);
+          return;
+        }
+        if (prepared.rule.executorKind === "deterministic_workflow") {
+          if (dependencies.workflows !== undefined) {
+            yield* dispatchWorkflow(dependencies.workflows, deliveryId, prepared);
+          }
+          return;
+        }
+        if (dependencies.work === undefined) return;
+        return yield* dispatchWorker(
+          dependencies.work,
+          deliveryId,
+          prepared,
+          dependencies.documents,
+        );
+      }),
+      Effect.sync(() => {
+        inFlight.delete(deliveryId);
+      }),
+    );
   });
 
   const drain = Effect.fn("ObservationExecution.drain")(function* () {
