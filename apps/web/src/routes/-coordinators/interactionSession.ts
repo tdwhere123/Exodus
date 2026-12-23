@@ -10,6 +10,11 @@ import {
   type DraftSession,
 } from "~/domains/interaction/target/interactionTargetStore";
 
+// Last verified draft owner per environment. A dropped connection clears the verified session
+// before the connection phase leaves "connected", so the previous atom value is already
+// "unknown" by the time the phase reports the drop.
+const lastOwners = new Map<EnvironmentId, Extract<DraftSession, object>>();
+
 const interactionSessionAtom = Atom.make((get): DraftSession => {
   const environmentId = get(primaryEnvironmentIdAtom);
   if (environmentId === null) return "unknown";
@@ -19,16 +24,28 @@ const interactionSessionAtom = Atom.make((get): DraftSession => {
   if (
     connection.value.phase === "blocked" &&
     connection.value.lastFailure?.reason === "authentication"
-  )
+  ) {
+    lastOwners.delete(environmentId);
     return "unauthenticated";
-  if (connection.value.phase !== "connected") return "disconnected";
-  if (session === "unauthenticated") return session;
-  if (!session?.localSubjectId) return "unknown";
-  return {
+  }
+  if (session === "unauthenticated") {
+    lastOwners.delete(environmentId);
+    return session;
+  }
+  if (connection.value.phase !== "connected" || !session?.localSubjectId) {
+    // E35: while the connection is down or being verified again, keep the composer's last
+    // verified draft owner so the input and its draft stay on screen.
+    const lastOwner = lastOwners.get(environmentId);
+    if (connection.value.phase !== "blocked" && lastOwner !== undefined) return lastOwner;
+    return connection.value.phase !== "connected" ? "disconnected" : "unknown";
+  }
+  const owner = {
     environmentId,
     localSubjectId: session.localSubjectId,
     canSend: sessionGrantsScope(session, AuthOrchestrationOperateScope),
   };
+  lastOwners.set(environmentId, owner);
+  return owner;
 });
 
 export function startInteractionSession() {

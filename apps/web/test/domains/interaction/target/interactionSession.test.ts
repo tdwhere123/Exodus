@@ -63,3 +63,39 @@ it("waits for local authentication and isolates the draft on revocation and host
     store.setSession("unknown");
   }
 });
+
+it("keeps the draft owner while the connection is down and drops it on revocation (E35)", () => {
+  const host = EnvironmentId.make("local");
+  const conversation = ConversationId.make("main");
+  const primary = primaryEnvironmentIdAtom as Atom.Writable<EnvironmentId | null>;
+  const connection = environmentCatalog.stateAtom(host) as unknown as Atom.Writable<unknown>;
+  const verified = environmentSession.verifiedSessionAtom(
+    host,
+  ) as unknown as Atom.Writable<unknown>;
+  const stop = startInteractionSession();
+  try {
+    appAtomRegistry.set(primary, host);
+    appAtomRegistry.set(connection, { _tag: "Success", value: { phase: "connected" } });
+    appAtomRegistry.set(verified, {
+      authenticated: true,
+      localSubjectId: "owner",
+      permissions: ["orchestration:operate"],
+    });
+    store.setDraftText(conversation, "offline draft");
+    appAtomRegistry.set(verified, null);
+    appAtomRegistry.set(connection, {
+      _tag: "Success",
+      value: { phase: "offline", lastFailure: null },
+    });
+    expect(store.getSession()).toMatchObject({ localSubjectId: "owner" });
+    expect(store.getDraft(conversation)?.text).toBe("offline draft");
+    appAtomRegistry.set(connection, {
+      _tag: "Success",
+      value: { phase: "blocked", lastFailure: { reason: "authentication" } },
+    });
+    expect(store.getSession()).toBe("unauthenticated");
+  } finally {
+    stop();
+    store.setSession("unknown");
+  }
+});

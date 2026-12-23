@@ -846,3 +846,29 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
 [data-ex-switching-space] [data-ex-empty-slot][role="status"]:not([inert] *) {
   filter: blur(0.8px);
 }
+
+/* Offline notice: same pill as the pending indicator, warning tone from the shared badge. */
+[data-ex-offline-notice] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--ex-radius-pill);
+  border: 1px solid color-mix(in srgb, var(--ex-warning) 25%, transparent);
+  background-color: color-mix(in srgb, var(--ex-warning) 12%, transparent);
+  color: var(--ex-warning);
+  font-size: var(--ex-text-micro);
+  font-weight: var(--ex-weight-medium);
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+[data-ex-offline-dot] {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--ex-radius-pill);
+  background-color: var(--ex-warning);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--ex-warning) 18%, transparent);
+  flex: 0 0 auto;
+}
