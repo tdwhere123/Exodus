@@ -1,10 +1,11 @@
+import { getDesktopBridge } from "../../platform/platformBridge";
 let desktopBearerTokenPromise: Promise<string> | null = null;
 
 export function readDesktopPrimaryBearerToken(): Promise<string | null> {
   if (typeof window === "undefined") {
     return Promise.resolve(null);
   }
-  const bridge = window.desktopBridge;
+  const bridge = getDesktopBridge();
   if (!bridge) {
     return Promise.resolve(null);
   }

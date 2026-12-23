@@ -5,11 +5,12 @@ import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from 
 
 import { readDesktopPrimaryBearerToken } from "./desktopAuth";
 import { resolvePrimaryEnvironmentHttpUrl } from "./target";
+import { isDesktopPlatform } from "../../platform/platformBridge";
 
 function isSameOriginBrowserPrimary(): boolean {
   if (
     typeof window === "undefined" ||
-    window.desktopBridge !== undefined ||
+    isDesktopPlatform() ||
     !window.location.origin.startsWith("http")
   ) {
     return false;

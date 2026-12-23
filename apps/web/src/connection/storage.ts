@@ -70,6 +70,7 @@ import {
   QUERY_STORE_NAME,
   makeQueryStore,
 } from "./connectionDatabase";
+import { getDesktopBridge } from "../platform/platformBridge";
 
 const decodeCatalog = Effect.fn("web.connectionStorage.decodeCatalog")(function* (raw: string) {
   return yield* decodeConnectionCatalogDocument(raw).pipe(
@@ -92,7 +93,7 @@ export interface CatalogBackend {
 }
 
 export function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
-  const bridge = window.desktopBridge;
+  const bridge = getDesktopBridge();
   if (bridge !== undefined) {
     return {
       read: Effect.tryPromise({

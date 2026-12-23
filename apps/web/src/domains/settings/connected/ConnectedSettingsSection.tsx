@@ -56,6 +56,7 @@ import {
 } from "./settingsProjection";
 import { createSpacesController } from "./spacesController";
 import type { SettingsHost } from "./controllers/useSettingsHost";
+import { isDesktopPlatform } from "~/platform/platformBridge";
 const DeviceHostSettingsPanel = lazy(async () =>
   (await import("~/domains/environment/device/DeviceContainerView")).loadDeviceHostSettings(),
 );
@@ -130,7 +131,7 @@ function useBackupSettingsActions(
     create: (i) => run(create, i, "Backup create failed."),
     verify: (i) => run(verify, i, "Backup verify failed."),
     manage: (i) => run(manage, i, "Backup management failed."),
-    ...(typeof window !== "undefined" && window.desktopBridge
+    ...(isDesktopPlatform()
       ? { pickFolder: () => ensureLocalApi().dialogs.pickFolder({ targetEnvironmentId: envId }) }
       : {}),
     ...(canReveal && {

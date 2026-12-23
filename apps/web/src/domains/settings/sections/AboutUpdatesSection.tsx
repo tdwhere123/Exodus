@@ -8,6 +8,7 @@ import { Button } from "~/ui/primitives/button";
 import { withUiCleanup } from "~/ui/withUiCleanup";
 import { SettingsGroup } from "../fields/SettingsFields";
 import { SettingsJumpTarget } from "../navigation/SettingsJumpTarget";
+import { getDesktopBridge } from "~/platform/platformBridge";
 
 type UpdateBridge = Pick<DesktopBridge, "getUpdateState" | "onUpdateState" | "checkForUpdate">;
 type CheckNotice = "failed" | "not-started";
@@ -197,12 +198,7 @@ export function AboutUpdatesSection({
   bridge: injectedBridge,
   development = IS_DEV,
 }: AboutUpdatesSectionProps) {
-  const native =
-    injectedBridge === undefined
-      ? typeof window === "undefined"
-        ? null
-        : (window.desktopBridge ?? null)
-      : injectedBridge;
+  const native = injectedBridge === undefined ? (getDesktopBridge() ?? null) : injectedBridge;
   const bridge = hasBridge(native) ? native : null;
   const view = useUpdateObservation(bridge);
   const canShow = !development && view.state?.enabled && view.state.status !== "disabled";

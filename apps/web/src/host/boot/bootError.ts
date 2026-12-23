@@ -1,4 +1,5 @@
 import type { DesktopBridge, DesktopUpdateState } from "@exodus/contracts/host";
+import { getDesktopBridge } from "../../platform/platformBridge";
 
 const DOWNLOAD_URL = "https://github.com/tdwhere123/Exodus/releases";
 const ISSUE_URL = "https://github.com/tdwhere123/Exodus/issues/new";
@@ -224,7 +225,7 @@ export function showBootError(error: unknown) {
   const bootShell = document.getElementById("boot-shell");
   if (!bootShell) return;
 
-  const bridge = window.desktopBridge;
+  const bridge = getDesktopBridge();
   const environment = readEnvironment(bridge);
   const offline = !bridge && navigator.onLine === false;
 

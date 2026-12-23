@@ -22,6 +22,7 @@ import {
   deriveExodusThemeTokens,
   type CustomExodusTheme,
 } from "./themeEngine";
+import { getPlatformBridge } from "../platform/platformBridge";
 
 export const PRESET_THEME_STORAGE_KEY = "exodus:settings:theme-id:v1";
 const PALETTES_KEY = "exodus:settings:palettes:v1";
@@ -175,8 +176,8 @@ export function syncBrowserChromeTheme(): void {
 
 function syncDesktopTheme(resolvedTheme: ResolvedAppearance): void {
   if (typeof window === "undefined") return;
-  const bridge = window.desktopBridge;
-  if (!bridge || typeof bridge.setTheme !== "function" || lastDesktopTheme === resolvedTheme) {
+  const bridge = getPlatformBridge();
+  if (!bridge.isDesktop || lastDesktopTheme === resolvedTheme) {
     return;
   }
   lastDesktopTheme = resolvedTheme;

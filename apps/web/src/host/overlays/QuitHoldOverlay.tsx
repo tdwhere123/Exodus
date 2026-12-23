@@ -2,6 +2,7 @@ import { useGT } from "gt-react";
 import { useSyncExternalStore } from "react";
 
 import { isMacPlatform } from "@exodus/shared/keybindings";
+import { getPlatformBridge } from "~/platform/platformBridge";
 
 const HOLD_HINT_LINGER_MS = 1200;
 
@@ -23,7 +24,7 @@ function subscribeQuitHint(listener: () => void): () => void {
   listeners.add(listener);
   if (listeners.size === 1) {
     stopBridge =
-      window.desktopBridge?.onQuitShortcut((hint) => {
+      getPlatformBridge().onQuitShortcut((hint) => {
         window.clearTimeout(hideTimer);
         if (hint.state === "down") {
           pressedMode = hint.mode;

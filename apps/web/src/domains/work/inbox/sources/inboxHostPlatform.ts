@@ -15,6 +15,7 @@ import {
 } from "~/connection/desktopLocal";
 import { environmentPresentations } from "~/environments/environments";
 import type { InboxHostPlatform } from "../inboxTypes";
+import { getPlatformBridge } from "~/platform/platformBridge";
 
 type InboxHostSource = {
   readonly entry: Pick<EnvironmentPresentation["entry"], "target" | "profile">;
@@ -93,10 +94,7 @@ const hostPlatform = Atom.family((environmentId: EnvironmentId) =>
     resolveInboxHostPlatform(
       environmentId,
       get(environmentPresentations.presentationAtom(environmentId)),
-      () =>
-        typeof window === "undefined"
-          ? []
-          : (window.desktopBridge?.getLocalEnvironmentBootstraps() ?? []),
+      () => getPlatformBridge().getLocalEnvironmentBootstraps(),
     ),
   ).pipe(Atom.setIdleTTL(0)),
 );

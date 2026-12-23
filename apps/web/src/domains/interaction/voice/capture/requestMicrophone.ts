@@ -1,3 +1,4 @@
+import { getDesktopBridge } from "~/platform/platformBridge";
 export async function requestMicrophone(
   microphoneId: string,
   signal?: AbortSignal,
@@ -23,7 +24,7 @@ export async function requestMicrophone(
   try {
     return await open();
   } catch (error) {
-    const desktop = window.desktopBridge;
+    const desktop = getDesktopBridge();
     if (
       signal?.aborted ||
       !(error instanceof DOMException) ||

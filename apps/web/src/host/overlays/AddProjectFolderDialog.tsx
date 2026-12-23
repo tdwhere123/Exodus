@@ -16,6 +16,7 @@ import { ensureLocalApi } from "~/host/localApi";
 import { HostFolderBrowser } from "~/host/overlays/HostFolderBrowser";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
+import { isDesktopPlatform } from "~/platform/platformBridge";
 
 type Preview = Extract<WorkbenchFolderResult, { kind: "preview" }>;
 type FolderFailureKind = Exclude<
@@ -254,7 +255,7 @@ export function AddProjectFolderDialog(p: {
                     setPath(event.target.value);
                   }}
                 />
-                {typeof window !== "undefined" && window.desktopBridge ? (
+                {isDesktopPlatform() ? (
                   <Button
                     type="button"
                     variant="secondary"

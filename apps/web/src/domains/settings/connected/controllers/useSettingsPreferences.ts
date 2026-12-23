@@ -53,6 +53,7 @@ import {
   feedbackForWaitPollFailure,
   type GoogleSignInPhase,
 } from "./googleSignInFeedback";
+import { isDesktopPlatform } from "~/platform/platformBridge";
 
 export interface StatusCallbacks {
   readonly setSaving: () => void;
@@ -384,7 +385,7 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
         error:
           googleAccessError ?? gt("Connect to a workspace host before signing in with Google."),
       };
-    const web = typeof window !== "undefined" && !window.desktopBridge;
+    const web = typeof window !== "undefined" && !isDesktopPlatform();
     // Both the ordinary CTA and manual ID submission need the initiating click.
     const popup = web ? reserveGoogleSignInPopup(window) : null;
     if (web && !popup)

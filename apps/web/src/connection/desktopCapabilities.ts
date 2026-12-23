@@ -27,6 +27,7 @@ import { isHostedStaticApp } from "../host/hostedPairing";
 import { randomUUID } from "../host/identity/clientIds";
 import { clientPresentationMetadata } from "./clientMetadata";
 import { m } from "../i18n/messages";
+import { getDesktopBridge } from "../platform/platformBridge";
 
 function currentNetworkStatus(): "unknown" | "offline" | "online" {
   if (typeof navigator === "undefined") {
@@ -138,7 +139,7 @@ function currentClientMetadata() {
       platform: navigator.platform,
       maxTouchPoints: navigator.maxTouchPoints,
     },
-    desktopBridge: window.desktopBridge,
+    desktopBridge: getDesktopBridge(),
   });
 }
 
@@ -343,7 +344,7 @@ const layerCapabilities = Layer.effectContext(
     const ssh = ClientCapabilities.SshEnvironmentGateway.of({
       provision: Effect.fn("web.connectionPlatform.ssh.provision")(
         function* (target, expectedEnvironmentId) {
-          const bridge = window.desktopBridge;
+          const bridge = getDesktopBridge();
           if (bridge === undefined) {
             return yield* new ConnectionBlockedError({
               reason: "unsupported",
@@ -354,7 +355,7 @@ const layerCapabilities = Layer.effectContext(
         },
       ),
       prepare: Effect.fn("web.connectionPlatform.ssh.prepare")(function* (input) {
-        const bridge = window.desktopBridge;
+        const bridge = getDesktopBridge();
         if (bridge === undefined) {
           return yield* new ConnectionBlockedError({
             reason: "unsupported",
@@ -364,7 +365,7 @@ const layerCapabilities = Layer.effectContext(
         return yield* prepareDesktopSshEnvironment(bridge, input);
       }),
       disconnect: Effect.fn("web.connectionPlatform.ssh.disconnect")(function* (target) {
-        const bridge = window.desktopBridge;
+        const bridge = getDesktopBridge();
         if (bridge === undefined) {
           return;
         }

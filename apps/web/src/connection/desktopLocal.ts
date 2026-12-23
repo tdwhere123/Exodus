@@ -4,6 +4,7 @@ import {
   type DesktopBridge,
   type DesktopEnvironmentBootstrap,
 } from "@exodus/contracts/host";
+import { getDesktopBridge } from "../platform/platformBridge";
 
 const DESKTOP_LOCAL_CONNECTION_ID_PREFIX = "local:";
 
@@ -83,8 +84,8 @@ export function createDesktopSecondaryBootstrapsReader(
   };
 }
 
-const desktopSecondaryBootstrapsReader = createDesktopSecondaryBootstrapsReader(
-  () => window.desktopBridge,
+const desktopSecondaryBootstrapsReader = createDesktopSecondaryBootstrapsReader(() =>
+  getDesktopBridge(),
 );
 
 export function readDesktopSecondaryBootstrapsResult(): DesktopSecondaryBootstrapsRead {

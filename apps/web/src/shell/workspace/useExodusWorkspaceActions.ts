@@ -30,6 +30,7 @@ import {
   workspaceTerminalToggleTarget,
   type WorkspaceRegisteredProjectOption,
 } from "./workspaceViewPool";
+import { getPlatformBridge } from "~/platform/platformBridge";
 
 const NO_PREVIEW_SESSIONS = Atom.make(AsyncResult.initial<never, never>(false));
 
@@ -256,7 +257,7 @@ export function useWorkspaceSettingsShortcut(onOpenSettings: () => void, enabled
     };
 
     window.addEventListener("keydown", handleKeyDown);
-    const unsubscribe = window.desktopBridge?.onMenuAction((action) => {
+    const unsubscribe = getPlatformBridge().onMenuAction((action) => {
       if (action === "open-settings") openSettings();
     });
     return () => {

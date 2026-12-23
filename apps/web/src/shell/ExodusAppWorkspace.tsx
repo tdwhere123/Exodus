@@ -1,6 +1,6 @@
 import { TimelineBotBatchResultCard } from "@exodus/contracts/bot";
 import * as Schema from "effect/Schema";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { createForkAnchorL1Registration } from "~/domains/conversation/fork/connected/ConnectedForkAnchorCard";
 import {
@@ -12,6 +12,7 @@ import {
   defaultRichContentRegistry,
 } from "~/domains/conversation/rich-content/registry/richContentRegistry";
 import { registerAutomationReportL1Card } from "~/domains/work/automation/connected/AutomationReportCardL1";
+import { isMobilePlatform } from "~/platform/platformBridge";
 import { ActivityColumnContext, createActivityColumn } from "~/space/layout/activityColumn";
 import { registerExodusViewManifests } from "~/space/exodusViewManifests";
 import { defaultSpaceStore } from "~/space/spaceStore";
@@ -24,6 +25,10 @@ import { resolveDefaultBotConversationId } from "./workspace/workspaceViewPool";
 export { resolveDefaultBotConversationId };
 
 const isTimelineBotBatchResultCard = Schema.is(TimelineBotBatchResultCard);
+
+const LazyMobileAppWorkspace = lazy(() =>
+  import("~/mobile/MobileAppWorkspace").then((mod) => ({ default: mod.MobileAppWorkspace })),
+);
 
 export function registerDefaultL1RichCards(
   registry: RichContentRegistry = defaultRichContentRegistry,
@@ -56,7 +61,7 @@ export function registerDefaultExodusWorkspaceResources(
 
 registerDefaultExodusWorkspaceResources();
 
-export function ExodusAppWorkspace() {
+function DesktopAppWorkspace() {
   const [column] = useState(createActivityColumn);
   const search = typeof window === "undefined" ? "" : window.location.search;
   const mode = readDesktopWindowMode(search);
@@ -68,4 +73,15 @@ export function ExodusAppWorkspace() {
       <ExodusWorkspaceSession spaceId={mode.kind === "space" ? mode.spaceId : null} />
     </ActivityColumnContext>
   );
+}
+
+export function ExodusAppWorkspace() {
+  if (isMobilePlatform()) {
+    return (
+      <Suspense fallback={null}>
+        <LazyMobileAppWorkspace />
+      </Suspense>
+    );
+  }
+  return <DesktopAppWorkspace />;
 }
