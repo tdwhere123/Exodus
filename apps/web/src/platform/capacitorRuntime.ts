@@ -62,25 +62,49 @@ function syncStatusBarStyle(): void {
   );
 }
 
+export type AppLinkListener = (url: string) => void;
+
+const appLinkListeners = new Set<AppLinkListener>();
+const pendingAppLinks: string[] = [];
+
+function deliverAppLink(url: string): void {
+  if (appLinkListeners.size === 0) {
+    pendingAppLinks.push(url);
+    return;
+  }
+  for (const listener of appLinkListeners) listener(url);
+}
+
+/** Receives exodus:// links opened into the Android shell, including the launch link. */
+export function subscribeCapacitorAppLinks(listener: AppLinkListener): () => void {
+  appLinkListeners.add(listener);
+  while (pendingAppLinks.length > 0) listener(pendingAppLinks.shift()!);
+  return () => {
+    appLinkListeners.delete(listener);
+  };
+}
+
 let installed = false;
 
 /**
- * Wires Android system behaviour once at startup: hardware back button, status bar
- * icon contrast following the app theme, and external links leaving the WebView.
- * Safe-area insets need no JS: index.html sets viewport-fit=cover and Capacitor's
- * SystemBars plugin fills env(safe-area-inset-*), which the R10 CSS already reads.
+ * Wires Android system behaviour once at startup: back button, status bar style,
+ * external links, and exodus:// deep links. Safe areas rely on viewport-fit=cover
+ * and Capacitor SystemBars filling env(safe-area-inset-*), which R10 CSS reads.
  */
 export function installCapacitorRuntime(): void {
   if (installed || !isNativeCapacitorRuntime()) return;
   installed = true;
 
-  void import("@capacitor/app").then(({ App }) =>
-    App.addListener("backButton", () => {
+  void import("@capacitor/app").then(async ({ App }) => {
+    await App.addListener("backButton", () => {
       if (dispatchBackButton() === "minimize") {
         void App.minimizeApp();
       }
-    }),
-  );
+    });
+    await App.addListener("appUrlOpen", ({ url }) => deliverAppLink(url));
+    const launch = await App.getLaunchUrl();
+    if (launch?.url) deliverAppLink(launch.url);
+  });
 
   syncStatusBarStyle();
   new MutationObserver(syncStatusBarStyle).observe(document.documentElement, {

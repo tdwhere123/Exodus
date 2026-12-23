@@ -1,0 +1,126 @@
+// @effect-diagnostics nodeBuiltinImport:off - Static guard scans packaging files in Node.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
+import { afterEach, describe, expect, it } from "vite-plus/test";
+
+import { isHostedStaticApp } from "~/host/hostedPairing";
+import { normalizeMobilePairingLink } from "~/mobile/mobilePairing";
+import { selectMobileEnvironmentId } from "~/mobile/mobileState";
+
+const WEB_ROOT = NodePath.resolve(import.meta.dirname, "../..");
+const ANDROID_ROOT = NodePath.join(WEB_ROOT, "android");
+const RES_ROOT = NodePath.join(ANDROID_ROOT, "app/src/main/res");
+
+describe("Capacitor Android branding", () => {
+  it("uses launcher icons and splash screens generated from the Exodus dev icon", () => {
+    const result = NodeChildProcess.spawnSync(
+      process.execPath,
+      [NodePath.join(WEB_ROOT, "scripts/capacitor-android-icons.mts"), "--check"],
+      { encoding: "utf8" },
+    );
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+  });
+
+  it("uses the Grove warm paper colour behind the adaptive icon", () => {
+    const colors = NodeFS.readFileSync(
+      NodePath.join(RES_ROOT, "values/ic_launcher_background.xml"),
+      "utf8",
+    );
+    expect(colors).toContain("#F6F8F5");
+    expect(NodeFS.existsSync(NodePath.join(RES_ROOT, "drawable/ic_launcher_background.xml"))).toBe(
+      false,
+    );
+    expect(NodeFS.existsSync(NodePath.join(RES_ROOT, "drawable-v24"))).toBe(false);
+  });
+
+  it("drops the Capacitor template example tests", () => {
+    expect(NodeFS.existsSync(NodePath.join(ANDROID_ROOT, "app/src/test"))).toBe(false);
+    expect(NodeFS.existsSync(NodePath.join(ANDROID_ROOT, "app/src/androidTest"))).toBe(false);
+  });
+
+  it("registers the existing exodus://pair deep link", () => {
+    const manifest = NodeFS.readFileSync(
+      NodePath.join(ANDROID_ROOT, "app/src/main/AndroidManifest.xml"),
+      "utf8",
+    );
+    expect(manifest).toContain('android:scheme="exodus" android:host="pair"');
+    expect(manifest).toContain("android.intent.category.BROWSABLE");
+  });
+});
+
+describe("Packaged Android shell connection", () => {
+  const originalWindow = globalThis.window;
+
+  afterEach(() => {
+    if (originalWindow === undefined) {
+      Reflect.deleteProperty(globalThis, "window");
+    } else {
+      Object.defineProperty(globalThis, "window", {
+        value: originalWindow,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  function stubWindow(value: Record<string, unknown>) {
+    Object.defineProperty(globalThis, "window", { value, configurable: true, writable: true });
+  }
+
+  it("treats the native Capacitor runtime as a hosted-static client", () => {
+    stubWindow({
+      location: { href: "https://localhost/" },
+      Capacitor: { isNativePlatform: () => true, getPlatform: () => "android" },
+    });
+    expect(isHostedStaticApp()).toBe(true);
+  });
+
+  it("keeps a plain browser on https://localhost as a same-origin client", () => {
+    stubWindow({ location: { href: "https://localhost/" } });
+    expect(isHostedStaticApp()).toBe(false);
+  });
+
+  it("unwraps exodus://pair links and accepts http(s) pairing URLs", () => {
+    const pairingUrl = "http://192.168.1.20:3773/pair#token=abc";
+    const appLink = `exodus://pair?${new URLSearchParams([["pairingUrl", pairingUrl]])}`;
+    expect(normalizeMobilePairingLink(appLink)).toBe(pairingUrl);
+    expect(normalizeMobilePairingLink(`  ${pairingUrl}  `)).toBe(pairingUrl);
+    expect(normalizeMobilePairingLink("exodus://pair")).toBeNull();
+    expect(normalizeMobilePairingLink("not a link")).toBeNull();
+    expect(normalizeMobilePairingLink("javascript:alert(1)")).toBeNull();
+  });
+
+  it("shows the primary environment when the host has one", () => {
+    expect(
+      selectMobileEnvironmentId({
+        primaryEnvironmentId: "primary",
+        savedEnvironments: [{ environmentId: "saved", connected: true }],
+      }),
+    ).toBe("primary");
+  });
+
+  it("shows a saved paired environment when there is no primary", () => {
+    expect(
+      selectMobileEnvironmentId({
+        primaryEnvironmentId: null,
+        savedEnvironments: [
+          { environmentId: "b-offline", connected: false },
+          { environmentId: "c-online", connected: true },
+          { environmentId: "a-online", connected: true },
+        ],
+      }),
+    ).toBe("a-online");
+    expect(
+      selectMobileEnvironmentId({
+        primaryEnvironmentId: null,
+        savedEnvironments: [{ environmentId: "only", connected: false }],
+      }),
+    ).toBe("only");
+    expect(
+      selectMobileEnvironmentId({ primaryEnvironmentId: null, savedEnvironments: [] }),
+    ).toBeNull();
+  });
+});

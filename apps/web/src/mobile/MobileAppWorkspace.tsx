@@ -13,12 +13,15 @@ import {
 import { MobileBotsScreen } from "./screens/MobileBotsScreen";
 import { MobileChatScreen } from "./screens/MobileChatScreen";
 import { MobileInboxScreen } from "./screens/MobileInboxScreen";
+import { MobileConnectionPairingScreen } from "./screens/MobileConnectionPairingScreen";
 import {
   MobileSettingsMonitoringScreen,
   MobileSettingsOverviewScreen,
   MobileWorkspaceMenuScreen,
 } from "./screens/MobileWorkspaceAndSettingsScreens";
-import { setBackButtonHandler } from "~/platform/capacitorRuntime";
+import { setBackButtonHandler, subscribeCapacitorAppLinks } from "~/platform/capacitorRuntime";
+import { isNativeCapacitorRuntime } from "~/platform/capacitorRuntime";
+import { useMobilePairingLink } from "./mobilePairing";
 import { useMobileWorkspaceData, type MobileWorkspaceActions } from "./useMobileWorkspaceData";
 
 function MobileWorkspaceShell({
@@ -28,6 +31,8 @@ function MobileWorkspaceShell({
   actions,
   swipePreviewOffset,
   themeId,
+  onSubmitPairingLink,
+  canPairRemotely,
 }: {
   readonly nav: MobileNavState;
   readonly dispatch: Dispatch<MobileNavAction>;
@@ -35,6 +40,8 @@ function MobileWorkspaceShell({
   readonly actions: MobileWorkspaceActions;
   readonly swipePreviewOffset?: number | undefined;
   readonly themeId: string;
+  readonly onSubmitPairingLink?: ((link: string) => Promise<string | null>) | undefined;
+  readonly canPairRemotely?: boolean | undefined;
 }) {
   const activeBot =
     (nav.activeBotId ? data.bots.find((b) => b.id === nav.activeBotId) : null) ??
@@ -68,10 +75,21 @@ function MobileWorkspaceShell({
             dispatch({ type: "open-overlay", overlay: "settings-monitoring" })
           }
           onCycleTheme={actions.cycleTheme}
+          {...(canPairRemotely
+            ? {
+                onOpenConnections: () =>
+                  dispatch({ type: "open-overlay", overlay: "settings-connection" }),
+              }
+            : {})}
           onOpenModelPicker={() => {
             dispatch({ type: "select-tab", tab: "chat" });
             dispatch({ type: "open-overlay", overlay: "model-picker" });
           }}
+        />
+      ) : nav.overlay === "settings-connection" ? (
+        <MobileConnectionPairingScreen
+          onBack={() => dispatch({ type: "close-overlay" })}
+          onSubmitPairingLink={onSubmitPairingLink ?? (async () => "配对不可用。")}
         />
       ) : nav.overlay === "settings-monitoring" ? (
         <MobileSettingsMonitoringScreen
@@ -180,6 +198,17 @@ export function MobileAppWorkspace() {
     });
     return () => setBackButtonHandler(null);
   }, [nav]);
+  const pairing = useMobilePairingLink();
+  const canPairRemotely = isNativeCapacitorRuntime();
+  const pairFromAppLink = pairing.pairFromAppLink;
+  // Receives exodus://pair deep links delivered by the Android shell (native listener held until unmount).
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- subscribes to native deep links while the mobile shell is mounted
+  useEffect(() => {
+    if (!canPairRemotely) return;
+    return subscribeCapacitorAppLinks((url) => {
+      void pairFromAppLink(url);
+    });
+  }, [canPairRemotely, pairFromAppLink]);
   const { data, actions } = useMobileWorkspaceData({
     activeBotId: nav.activeBotId,
     activeRoomId: nav.activeRoomId,
@@ -192,6 +221,8 @@ export function MobileAppWorkspace() {
       data={data}
       actions={actions}
       themeId={theme}
+      onSubmitPairingLink={pairing.pairWithLink}
+      canPairRemotely={canPairRemotely}
     />
   );
 }

@@ -293,12 +293,14 @@ export function MobileSettingsOverviewScreen({
   onOpenMonitoring,
   onCycleTheme,
   onOpenModelPicker,
+  onOpenConnections,
 }: {
   readonly data: MobileWorkspaceViewData;
   readonly onBack: () => void;
   readonly onOpenMonitoring: () => void;
   readonly onCycleTheme: () => void;
   readonly onOpenModelPicker: () => void;
+  readonly onOpenConnections?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const groups: ReadonlyArray<{
@@ -355,7 +357,12 @@ export function MobileSettingsOverviewScreen({
     {
       title: gt("设备与数据"),
       rows: [
-        { icon: <Desktop size={19} />, label: gt("设备与连接"), value: data.hostStatusLabel },
+        {
+          icon: <Desktop size={19} />,
+          label: gt("设备与连接"),
+          value: data.hostStatusLabel,
+          ...(onOpenConnections ? { onClick: onOpenConnections } : {}),
+        },
         { icon: <Database size={19} />, label: gt("数据与存储"), value: gt("本地缓存") },
         { icon: <Info size={19} />, label: gt("关于与诊断"), value: `v${data.appVersion}` },
       ],
