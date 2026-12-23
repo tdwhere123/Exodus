@@ -3,7 +3,11 @@ import {
   parseDocumentPackage,
 } from "@exodus/observation-core/documentPackage";
 import * as Effect from "effect/Effect";
-import { EditorTranslation } from "../../execution/context/editorDisclosure.ts";
+import * as Schema from "effect/Schema";
+import {
+  EditorTranslation,
+  EditorTranslationBusyError,
+} from "../../execution/context/editorDisclosure.ts";
 import type { DocumentExecutor } from "../../observation/documentExtensions.ts";
 import { makeDocumentServices, DocumentServiceError } from "./documentServices.ts";
 import { extractDocument } from "./documentProviders/extract.ts";
@@ -12,6 +16,9 @@ import type { makeSourceExtensions } from "./sourceExtensions.ts";
 
 const unavailable = (cause: unknown) =>
   new DocumentServiceError({ service: "document.translate", reason: "unavailable", cause });
+const isDocumentServiceError = Schema.is(DocumentServiceError);
+const isBusyError = (error: unknown): boolean =>
+  isDocumentServiceError(error) && error.reason === "busy";
 
 const DEFAULT_TRANSLATION_GLOSSARY = {
   Hello: "你好",
@@ -117,7 +124,11 @@ export const makeEditorTranslation = Effect.fn("EditorTranslation.open")(functio
       });
       return yield* call.pipe(
         Effect.scoped,
-        Effect.orElseSucceed(() => null),
+        Effect.catchIf(
+          (error) => !isBusyError(error),
+          () => Effect.succeed(null),
+        ),
+        Effect.mapError(() => new EditorTranslationBusyError({ reason: "busy" })),
       );
     });
   }

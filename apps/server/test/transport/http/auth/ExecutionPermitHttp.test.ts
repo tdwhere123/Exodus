@@ -10,7 +10,10 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import { managedSkillDigest } from "@exodus/shared/exodusSkills";
-import { EXECUTION_BOOTSTRAP_PATH } from "@exodus/provider-core/server/mcpSession";
+import {
+  EXECUTION_BOOTSTRAP_PATH,
+  EXECUTION_CONTEXT_PATH,
+} from "@exodus/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -24,6 +27,7 @@ import {
   botId,
   grantProject,
   mainCaller,
+  projectA,
   seedMainBot,
   threadId,
 } from "../../../access/session/Authorization.testkit.ts";
@@ -37,6 +41,11 @@ import {
   readContextEvidence,
 } from "../../../../src/execution/context/contextEvidence.ts";
 import { createFormalSource } from "../../../../src/source/reader/sourceStore.ts";
+import {
+  EditorTranslation,
+  EditorTranslationBusyError,
+} from "../../../../src/execution/context/editorDisclosure.ts";
+import { CurrentFileSource } from "../../../../src/workspace/files/observation/workspaceFilePreview.ts";
 
 it.live("denies a tool continuation when its Skill was revoked even after re-grant", () =>
   Effect.gen(function* () {
@@ -396,4 +405,60 @@ it.live(
       yield* sql`DROP TABLE exodus_work_location_policies`;
       expect((yield* sendResource).status).toBe(500);
     }).pipe(Effect.provide(layer)),
+);
+
+it.live("returns HTTP 503 busy when editor translation executor is saturated", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* grantProject("permit-busy");
+    const runId = RunId.make("run:permit-busy");
+    const instanceId = ProviderInstanceId.make("pi");
+    yield* seedExecutionRun({
+      runId,
+      ordinal: 1,
+      cwd: "/workspace",
+      modelSelection: { instanceId, model: "local/fixture", effort: "off" },
+      editorDisclosure: {
+        botId,
+        messageId: MessageId.make("msg:permit-busy"),
+        grantRevision: Revision.make(1),
+        target: {
+          projectId: projectA,
+          directory: "/workspace",
+          relativePath: "README.md",
+          revision: { digest: "0".repeat(64), mtimeNs: "1", byteSize: 12 },
+          includeName: true,
+          translateSelection: true,
+          selection: { from: 0, to: 12 },
+          diagnostics: false,
+        },
+      },
+    });
+    const http = yield* makeExecutionHttp(Layer.empty).pipe(
+      Effect.provideService(CurrentFileSource, {
+        read: () => Effect.succeed({ state: "unavailable" as const }),
+        readDisclosure: () =>
+          Effect.succeed({
+            relativePath: "README.md",
+            selection: "# Hello busy",
+          }),
+      }),
+      Effect.provideService(EditorTranslation, {
+        prepare: () => () => new EditorTranslationBusyError({ reason: "busy" }),
+      }),
+    );
+    const { config } = yield* http.issue(runId, instanceId);
+    const credential = config.execution!;
+    yield* credential.armContext!("prefix", "12345678-1234-4234-8234-123456789abc");
+    const response = yield* Effect.promise(() =>
+      fetch(new URL(EXECUTION_CONTEXT_PATH, config.endpoint), {
+        method: "POST",
+        headers: {
+          authorization: config.authorizationHeader,
+        },
+      }),
+    );
+    expect(response.status).toBe(503);
+    expect(yield* Effect.promise(() => response.json())).toEqual({ reason: "busy" });
+  }).pipe(Effect.provide(layer)),
 );

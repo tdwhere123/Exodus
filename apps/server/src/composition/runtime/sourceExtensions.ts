@@ -1,6 +1,15 @@
 import type { SourceExtension } from "@exodus/observation-core/extension";
 import { Context } from "cordis";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+export class SourceExtensionHostError extends Schema.TaggedError<
+  SourceExtensionHostError,
+  { readonly brand: unique symbol }
+>()("SourceExtensionHostError", {
+  reason: Schema.Literals(["closed"]),
+}) {}
 
 type SourceExtensionNamespace = "builtin" | "external";
 
@@ -18,7 +27,7 @@ export const makeSourceExtensions = Effect.fn("SourceExtensions.open")(function*
   const namespace: SourceExtensionNamespace = options?.namespace ?? "builtin";
   const reservedIds = options?.reservedIds;
   const key = makeKey(namespace);
-  const rootId = crypto.randomUUID();
+  const rootId = uuidV4Unsafe();
 
   let closed = false;
   const childRoots = new Set<Context>();
@@ -85,10 +94,10 @@ export const makeSourceExtensions = Effect.fn("SourceExtensions.open")(function*
 
   const fork = Effect.fn("SourceExtensions.fork")(function* () {
     if (closed) {
-      return yield* Effect.fail(new Error("Source host closed"));
+      return yield* new SourceExtensionHostError({ reason: "closed" });
     }
     let childClosed = false;
-    const childRootId = crypto.randomUUID();
+    const childRootId = uuidV4Unsafe();
     const childRoot = yield* Effect.acquireRelease(
       Effect.sync(() => {
         const ctx = new Context();

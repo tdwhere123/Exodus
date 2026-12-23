@@ -35,17 +35,27 @@ export class DocumentExecutor extends Context.Service<DocumentExecutor, Document
 ) {}
 
 // Workers share the host process. Bound concurrent heaps without creating a waiting queue.
-export const makeDocumentExecutor = Effect.fn("DocumentExecutor.open")(function* () {
-  const slot = yield* Semaphore.make(1);
-  return DocumentExecutor.of({
-    execute: Effect.fn("DocumentExecutor.execute")(function* (input) {
-      const result = yield* Effect.tryPromise({
+const DEFAULT_DOCUMENT_EXECUTOR_CONCURRENCY = 4;
+
+export const makeDocumentExecutor = Effect.fn("DocumentExecutor.open")(function* (options?: {
+  readonly maxConcurrency?: number;
+  readonly runWorker?: DocumentOperations["execute"];
+}) {
+  const limit = Math.max(
+    1,
+    Math.floor(options?.maxConcurrency ?? DEFAULT_DOCUMENT_EXECUTOR_CONCURRENCY),
+  );
+  const slot = yield* Semaphore.make(limit);
+  const runWorker: DocumentOperations["execute"] =
+    options?.runWorker ??
+    ((input) =>
+      Effect.tryPromise({
         try: () => import("../platform/process/documentWorker.ts"),
         catch: () => ({ reason: "unavailable" }),
-      }).pipe(
-        Effect.flatMap((worker) => worker.runDocumentWorker(input)),
-        slot.withPermitsIfAvailable(1),
-      );
+      }).pipe(Effect.flatMap((worker) => worker.runDocumentWorker(input))));
+  return DocumentExecutor.of({
+    execute: Effect.fn("DocumentExecutor.execute")(function* (input) {
+      const result = yield* runWorker(input).pipe(slot.withPermitsIfAvailable(1));
       if (Option.isNone(result)) return yield* Effect.fail({ reason: "busy" });
       return result.value;
     }),

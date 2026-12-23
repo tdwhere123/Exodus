@@ -81,6 +81,10 @@ const permitFailure = (cause: unknown) =>
   Effect.logError("Execution permit check failed", cause).pipe(Effect.as(internalFailure));
 
 const forbidden = HttpServerResponse.empty({ status: 403 });
+const serviceUnavailable = HttpServerResponse.jsonUnsafe(
+  { reason: "busy" },
+  { status: 503, headers: { "cache-control": "no-store" } },
+);
 const permitted = HttpServerResponse.empty({ status: 204 });
 const permitBody = Schema.Union([
   Schema.Struct({
@@ -265,7 +269,9 @@ const reauthorizePreparedSendSources = Effect.fn("ExodusExecutionPermit.reauthor
     // A retry may have already submitted its evidence. Revalidate the pinned file
     // and grant on every provider send, including when no prepared rows remain.
     if (assemblyIds.length > 0) {
-      const material = yield* editorMaterial(authorization, caller, run, "validate", snapshot);
+      const material = yield* editorMaterial(authorization, caller, run, "validate", snapshot).pipe(
+        Effect.catchTags({ EditorTranslationBusyError: () => Effect.succeed(null) }),
+      );
       if (material === null || (material !== undefined && assemblyIds.length !== 1)) return false;
     }
     if (prepared.sources.length === 0) return true;
@@ -431,8 +437,10 @@ const getContext = Effect.fn("ExodusExecutionPermit.getContext")(function* () {
     Option.isSome(sql) && !context.acked
       ? yield* editorMaterial(run.authorization, run.caller, run.execution, "assemble").pipe(
           Effect.provideService(SqlClient.SqlClient, sql.value),
+          Effect.catchTags({ EditorTranslationBusyError: () => Effect.succeed("busy" as const) }),
         )
       : undefined;
+  if (material === "busy") return serviceUnavailable;
   if (material === null) return forbidden;
   return HttpServerResponse.jsonUnsafe(
     {
