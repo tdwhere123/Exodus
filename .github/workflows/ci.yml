@@ -719,7 +719,10 @@ jobs:
   mobile_native_static_analysis:
     name: Mobile Native Static Analysis
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.mobile_native != 'false' }}
+    # P0-3: apps/mobile is isolated from the default workspace (see pnpm-workspace.yaml), so this
+    # mobile-only job stays off. To re-enable, restore the original condition:
+    #   if: ${{ !cancelled() && needs.changes.outputs.mobile_native != 'false' }}
+    if: false
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -807,7 +810,9 @@ jobs:
             | all(to_entries[];
                 .value.result == "success"
                 or (.value.result == "skipped"
-                  and (($renamed[.key] // [.key]) | all(.[]; $gates[.] == "false"))))' > /dev/null
+                  # P0-3: the mobile native job is disabled (if: false) while apps/mobile is isolated.
+                  and (.key == "mobile_native_static_analysis"
+                    or (($renamed[.key] // [.key]) | all(.[]; $gates[.] == "false")))))' > /dev/null
 
       # A run whose server tests succeeded must have produced the transfer budget
       # artifact from integration/transferBudgetV2.integration.test.ts.

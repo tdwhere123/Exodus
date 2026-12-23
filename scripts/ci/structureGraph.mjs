@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import ts from "typescript-legacy";
+import { matchesAnyGlob } from "./structureGlobs.mjs";
 import {
   createTsSourceFile,
   extractDependenciesFromSourceFile,
@@ -82,6 +83,7 @@ export const isGeneratedCodePath = (relPath) => GENERATED_FILE_RE.test(relPath);
 
 const parseWorkspaceGlobsFromYaml = (yamlText) => {
   const patterns = [];
+  const excluded = [];
   let inPackages = false;
   for (const line of yamlText.split(/\r?\n/)) {
     if (/^\s*(?:#.*)?$/.test(line)) continue;
@@ -92,10 +94,14 @@ const parseWorkspaceGlobsFromYaml = (yamlText) => {
     if (inPackages) {
       if (/^[^\s#]/.test(line)) break;
       const match = /^\s*-\s*["']?([^"'\s#]+)["']?/.exec(line);
-      if (match?.[1] && !match[1].startsWith("!")) patterns.push(match[1]);
+      if (!match?.[1]) continue;
+      // Honor pnpm "!" exclusions so isolated packages (P0-3: apps/mobile, infra/relay)
+      // are not treated as workspaces by the structure check.
+      if (match[1].startsWith("!")) excluded.push(match[1].slice(1));
+      else patterns.push(match[1]);
     }
   }
-  return patterns;
+  return { patterns, excluded };
 };
 
 const expandWorkspacePattern = (rootDir, pattern) => {
@@ -111,15 +117,18 @@ const expandWorkspacePattern = (rootDir, pattern) => {
 
 export const discoverWorkspaces = (rootDir) => {
   const yamlPath = NodePath.join(rootDir, "pnpm-workspace.yaml");
-  const patterns = NodeFS.existsSync(yamlPath)
+  const { patterns, excluded } = NodeFS.existsSync(yamlPath)
     ? parseWorkspaceGlobsFromYaml(NodeFS.readFileSync(yamlPath, "utf8"))
-    : ["apps/*", "packages/*", "infra/*", "evals", "oxlint-plugin-exodus", "scripts"];
+    : {
+        patterns: ["apps/*", "packages/*", "infra/*", "evals", "oxlint-plugin-exodus", "scripts"],
+        excluded: [],
+      };
 
   const seen = new Set();
   const workspaces = [];
   for (const pattern of patterns) {
     for (const relDir of expandWorkspacePattern(rootDir, pattern)) {
-      if (seen.has(relDir)) continue;
+      if (seen.has(relDir) || matchesAnyGlob(relDir, excluded)) continue;
       const manifestFile = NodePath.join(rootDir, relDir, "package.json");
       if (!NodeFS.existsSync(manifestFile)) continue;
       seen.add(relDir);

@@ -379,10 +379,28 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
 
+      # P0-3: infra/relay is isolated from the default workspace (see pnpm-workspace.yaml), so
+      # `--filter=@exodus/relay...` would match no project. Install the default workspace here;
+      # the relay dependencies are installed by the next step. To re-enable relay, restore:
+      #   with:
+      #     install-args: --filter=@exodus/relay...
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
-        with:
-          install-args: --filter=@exodus/relay...
+
+      # P0-3: install infra/relay's dependencies (alchemy) for this job only. The runner's
+      # checkout temporarily re-includes infra/relay and its two alchemy patches, resolves a
+      # lockfile for it, and installs only @exodus/relay. The committed workspace config keeps
+      # infra/relay isolated. Remove this step when infra/relay rejoins the workspace.
+      - name: Install isolated relay dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i 's|^  - "!infra/relay"$|  - "infra/relay"|' pnpm-workspace.yaml
+          sed -i -E 's|^(  )# (alchemy@2\.0\.0-beta\.85:.*)$|\1\2|; s|^(  )# ("@alchemy\.run/test@2\.0\.0-beta\.85":.*)$|\1\2|' pnpm-workspace.yaml
+          grep -q '^  - "infra/relay"$' pnpm-workspace.yaml
+          grep -q '^  alchemy@2\.0\.0-beta\.85: ' pnpm-workspace.yaml
+          vp install --lockfile-only --ignore-scripts
+          vp install --frozen-lockfile --filter=@exodus/relay
 
       # The deployed stack's outputs, read from Alchemy's state store without
       # planning or applying. Select the backend explicitly to avoid loading

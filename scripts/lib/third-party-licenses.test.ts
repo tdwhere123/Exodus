@@ -5,7 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { generateThirdPartyLicenseManifest } from "./third-party-licenses.js";
 
@@ -513,10 +513,10 @@ describe("third-party license generation", () => {
     await NodeFSP.symlink(sharedWorkspaceRoot, sharedLink);
     const sharedModule = NodePath.join(sharedLink, "package.json");
     const localFilePackage = "@exodus/mobile-terminal-native";
-    const localFileModule = NodePath.join(
-      await findInstalledPackageRoot(localFilePackage),
-      "package.json",
-    );
+    if (localFilePackageRoot === undefined) {
+      throw new Error("Local file package @exodus/mobile-terminal-native was not prepared");
+    }
+    const localFileModule = NodePath.join(localFilePackageRoot, "package.json");
     const registryRoot = NodePath.join(
       fixture.root,
       "node_modules/.pnpm/@exodus+shared@999.0.0/node_modules/@exodus/shared",
@@ -582,6 +582,51 @@ describe("third-party license generation", () => {
     }
     expect(manifest.entries.some((entry) => entry.name === "demo-dependency")).toBe(true);
   });
+});
+
+// P0-3: the isolated apps/mobile is not installed by default, so when its `file:` dependency
+// @exodus/mobile-terminal-native is missing from node_modules/.pnpm, recreate pnpm's layout
+// (store copy plus link under apps/mobile/node_modules) and remove it afterwards.
+let localFilePackageRoot = await findInstalledPackageRoot("@exodus/mobile-terminal-native").catch(
+  () => undefined,
+);
+let materializedLocalFileCleanup: (() => Promise<void>) | undefined;
+
+beforeAll(async () => {
+  if (localFilePackageRoot !== undefined) return;
+  const name = "@exodus/mobile-terminal-native";
+  const source = NodePath.join(REPOSITORY_ROOT, "apps/mobile/modules/t3-terminal");
+  const slot = NodePath.join(
+    REPOSITORY_ROOT,
+    "node_modules/.pnpm",
+    `${name.replace("/", "+")}@file+apps+mobile+modules+t3-terminal`,
+  );
+  const installed = NodePath.join(slot, "node_modules", ...name.split("/"));
+  const link = NodePath.join(REPOSITORY_ROOT, "apps/mobile/node_modules", ...name.split("/"));
+  const linkExisted = await NodeFSP.access(
+    NodePath.join(REPOSITORY_ROOT, "apps/mobile/node_modules"),
+  ).then(
+    () => true,
+    () => false,
+  );
+  await NodeFSP.cp(source, installed, { recursive: true });
+  await NodeFSP.mkdir(NodePath.dirname(link), { recursive: true });
+  await NodeFSP.symlink(installed, link);
+  materializedLocalFileCleanup = async () => {
+    await NodeFSP.rm(link, { force: true });
+    if (!linkExisted) {
+      await NodeFSP.rm(NodePath.join(REPOSITORY_ROOT, "apps/mobile/node_modules"), {
+        recursive: true,
+        force: true,
+      });
+    }
+    await NodeFSP.rm(slot, { recursive: true, force: true });
+  };
+  localFilePackageRoot = await NodeFSP.realpath(installed);
+});
+
+afterAll(async () => {
+  await materializedLocalFileCleanup?.();
 });
 
 async function findInstalledPackageRoot(name: string): Promise<string> {
