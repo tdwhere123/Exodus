@@ -195,6 +195,36 @@ const layerConcurrentEmptyRepairSecretStore = (firstReturned: Deferred.Deferred<
     Layer.provideMerge(layerConcurrentEmptyRepairFileSystem(firstReturned)),
   );
 
+// Builds an EXS1 envelope exactly as the store does, for simulating older on-disk state.
+const envelopeUnder = async (
+  name: string,
+  plaintext: Uint8Array,
+  key: Uint8Array,
+): Promise<Uint8Array> => {
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const cryptoKey = await globalThis.crypto.subtle.importKey("raw", key, "AES-GCM", false, [
+    "encrypt",
+  ]);
+  const sealed = new Uint8Array(
+    await globalThis.crypto.subtle.encrypt(
+      {
+        name: "AES-GCM",
+        iv,
+        additionalData: Buffer.from(`exodus:secret:v1:${name}`, "utf8"),
+        tagLength: 128,
+      },
+      cryptoKey,
+      plaintext,
+    ),
+  );
+  // WebCrypto appends the 16-byte tag to the ciphertext; EXS1 stores it before.
+  const tag = sealed.subarray(sealed.byteLength - 16);
+  const ciphertext = sealed.subarray(0, sealed.byteLength - 16);
+  return Uint8Array.from(
+    Buffer.concat([Buffer.from("EXS1", "latin1"), Buffer.from([1]), iv, tag, ciphertext]),
+  );
+};
+
 // In-memory stand-in for the OS keyring; tests never touch the real user keyring.
 const makeFakeKeyring = (options?: { readonly unavailable?: boolean }) => {
   const entries = new Map<string, Uint8Array>();
@@ -629,6 +659,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
         }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, kek)));
         const envelopeBefore = Uint8Array.from(yield* fs.readFile(envelopePath));
         assert.equal(new TextDecoder().decode(envelopeBefore.subarray(0, 4)), "EXS1");
+        const localKekPath = path.join(
+          path.dirname(path.dirname(envelopePath)),
+          "secret-store-kek",
+        );
+        const localKekBefore = Uint8Array.from(yield* fs.readFile(localKekPath));
         yield* makeLocalKekUnusable(path.dirname(envelopePath));
 
         yield* Effect.gen(function* () {
@@ -653,7 +688,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
           "legacy.bin",
         ]);
 
-        // With the KEK restored, the untouched envelope still decrypts.
+        // With the local KEK restored, the untouched envelope still decrypts.
+        yield* fs.remove(localKekPath, { recursive: true });
+        yield* fs.writeFile(localKekPath, localKekBefore);
+        yield* fs.chmod(localKekPath, 0o600);
         yield* Effect.gen(function* () {
           const store = yield* ServerSecretStore.ServerSecretStore;
           assert.deepEqual(yield* store.get("envelope"), Option.some(original));
@@ -714,8 +752,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
         yield* store.set("slot", original);
       }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, kek)));
       const before = Uint8Array.from(yield* fs.readFile(envelopePath));
-      // Without the shared KEK file, the other KEK cannot decrypt the envelope.
-      yield* fs.remove(path.join(baseDir, "userdata", "secret-store-kek"), { force: true });
+      // Lose the shared local KEK; neither bootstrap can decrypt the migrated envelope.
+      const localKekPath = path.join(baseDir, "userdata", "secret-store-kek");
+      const localKekBefore = Uint8Array.from(yield* fs.readFile(localKekPath));
+      yield* fs.remove(localKekPath, { force: true });
 
       yield* Effect.gen(function* () {
         const store = yield* ServerSecretStore.ServerSecretStore;
@@ -726,6 +766,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
       }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, wrongKek)));
       assert.deepEqual(Uint8Array.from(yield* fs.readFile(envelopePath)), before);
 
+      yield* fs.writeFile(localKekPath, localKekBefore);
+      yield* fs.chmod(localKekPath, 0o600);
       yield* Effect.gen(function* () {
         const store = yield* ServerSecretStore.ServerSecretStore;
         assert.deepEqual(yield* store.get("slot"), Option.some(original));
@@ -866,11 +908,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
           const bootstrap = desktopFirst ? desktopKek : undefined;
           yield* Effect.gen(function* () {
             const store = yield* ServerSecretStore.ServerSecretStore;
-            // No compatibility: the leftover local-KEK envelope is not readable.
-            assert.instanceOf(
-              yield* Effect.flip(store.get("cli-secret")),
-              ServerSecretStore.SecretStoreDecodeError,
-            );
+            // The leftover local-KEK envelope is migrated to the shared keyring KEK.
+            assert.deepEqual(yield* store.get("cli-secret"), Option.some(cliSecret));
             yield* store.set("next-secret", cliSecret);
           }).pipe(
             Effect.provide(
@@ -930,7 +969,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
   );
 
   it.effect(
-    "without a keyring, a bootstrap KEK deletes an existing local KEK file and never falls back to it",
+    "case 1: without a keyring, a bootstrap KEK keeps the CLI local KEK and migrates bootstrap envelopes",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -940,34 +979,150 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
         });
         const desktopKek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 31 + 8) & 0xff);
         const cliSecret = new TextEncoder().encode("local-only-secret");
+        const desktopSecret = new TextEncoder().encode("desktop-bootstrap-secret");
         const localPath = path.join(baseDir, "userdata", "secret-store-kek");
 
         yield* Effect.gen(function* () {
           const store = yield* ServerSecretStore.ServerSecretStore;
           yield* store.set("cli-secret", cliSecret);
         }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
-        assert.isTrue(yield* fs.exists(localPath));
+        const localBefore = Uint8Array.from(yield* fs.readFile(localPath));
+
+        // An envelope written earlier by a desktop bootstrap KEK (kept in memory).
+        const bootstrapEnvelope = yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          assert.deepEqual(yield* store.get("cli-secret"), Option.some(cliSecret));
+          yield* store.set("desktop-secret", desktopSecret);
+          return path.join(store.directory!, "desktop-secret.bin");
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, desktopKek)));
+        assert.deepEqual(Uint8Array.from(yield* fs.readFile(localPath)), localBefore);
+        const migrated = Uint8Array.from(yield* fs.readFile(bootstrapEnvelope));
+
+        // Next CLI run reads both.
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          assert.deepEqual(yield* store.get("cli-secret"), Option.some(cliSecret));
+          assert.deepEqual(yield* store.get("desktop-secret"), Option.some(desktopSecret));
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
+        // Desktop restart keeps the local file and does not rewrite an already migrated envelope.
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          assert.deepEqual(yield* store.get("desktop-secret"), Option.some(desktopSecret));
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, desktopKek)));
+        assert.deepEqual(Uint8Array.from(yield* fs.readFile(bootstrapEnvelope)), migrated);
+        assert.deepEqual(Uint8Array.from(yield* fs.readFile(localPath)), localBefore);
+        assert.isFalse(yield* fs.exists(`${localPath}.next`));
+      }),
+  );
+
+  it.effect(
+    "case 2: without a keyring, a local KEK equal to the bootstrap KEK is rotated to a new local KEK",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-secret-store-rotate-" });
+        const desktopKek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 37 + 3) & 0xff);
+        const desktopSecret = new TextEncoder().encode("bootstrap-copy-secret");
+        const userdata = path.join(baseDir, "userdata");
+        const localPath = path.join(userdata, "secret-store-kek");
+
+        let envelopePath = "";
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          envelopePath = path.join(store.directory!, "desktop-secret.bin");
+          yield* store.set("desktop-secret", desktopSecret);
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, desktopKek)));
+        // Simulate an older build that copied the desktop KEK into the local file, and an
+        // envelope still encrypted under it.
+        yield* fs.writeFile(localPath, desktopKek);
+        yield* fs.chmod(localPath, 0o600);
+        yield* fs.writeFile(
+          envelopePath,
+          yield* Effect.promise(() => envelopeUnder("desktop-secret", desktopSecret, desktopKek)),
+        );
 
         yield* Effect.gen(function* () {
           const store = yield* ServerSecretStore.ServerSecretStore;
-          assert.instanceOf(
-            yield* Effect.flip(store.get("cli-secret")),
-            ServerSecretStore.SecretStoreDecodeError,
-          );
-          yield* store.set("desktop-secret", cliSecret);
+          assert.deepEqual(yield* store.get("desktop-secret"), Option.some(desktopSecret));
         }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, desktopKek)));
-        // The leftover plaintext KEK file is deleted whenever a bootstrap KEK is present.
-        assert.isFalse(yield* fs.exists(localPath));
 
-        yield* Effect.gen(function* () {
-          const store = yield* ServerSecretStore.ServerSecretStore;
-          assert.deepEqual(yield* store.get("desktop-secret"), Option.some(cliSecret));
-        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, desktopKek)));
-        for (const name of yield* fs.readDirectory(path.join(baseDir, "userdata"))) {
-          const entry = path.join(baseDir, "userdata", name);
-          if ((yield* fs.lstat(entry)).type !== "File") continue;
-          assert.isFalse(Buffer.from(yield* fs.readFile(entry)).includes(Buffer.from(desktopKek)));
+        const rotated = Uint8Array.from(yield* fs.readFile(localPath));
+        assert.equal(rotated.byteLength, 32);
+        assert.isFalse(Buffer.from(rotated).equals(Buffer.from(desktopKek)));
+        assert.isFalse(yield* fs.exists(`${localPath}.next`));
+        if ((yield* HostProcess.Platform) !== "win32") {
+          assert.equal((yield* fs.stat(localPath)).mode & 0o777, 0o600);
         }
+
+        // CLI reads the rotated secret.
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          assert.deepEqual(yield* store.get("desktop-secret"), Option.some(desktopSecret));
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
+      }),
+  );
+
+  it.effect(
+    "case 2 is reentrant: a staged replacement KEK is resumed without losing either side",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-secret-store-resume-" });
+        const desktopKek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 41 + 5) & 0xff);
+        const stagedKek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 43 + 9) & 0xff);
+        const oldSecret = new TextEncoder().encode("still-under-bootstrap");
+        const newSecret = new TextEncoder().encode("already-under-staged");
+        const userdata = path.join(baseDir, "userdata");
+        const localPath = path.join(userdata, "secret-store-kek");
+
+        // Crash state: local file still holds the bootstrap copy, the staged key exists, and
+        // one envelope was already re-encrypted under the staged key.
+        let oldPath = "";
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          oldPath = path.join(store.directory!, "old.bin");
+          yield* store.set("old", oldSecret);
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, desktopKek)));
+        yield* fs.writeFile(localPath, desktopKek);
+        yield* fs.chmod(localPath, 0o600);
+        yield* fs.writeFile(
+          oldPath,
+          yield* Effect.promise(() => envelopeUnder("old", oldSecret, desktopKek)),
+        );
+        const newPath = path.join(path.dirname(oldPath), "new.bin");
+        yield* fs.writeFile(
+          newPath,
+          yield* Effect.promise(() => envelopeUnder("new", newSecret, stagedKek)),
+        );
+        // An envelope no key can open stays byte-for-byte unchanged.
+        const foreignPath = path.join(path.dirname(oldPath), "foreign.bin");
+        const foreign = yield* Effect.promise(() =>
+          envelopeUnder(
+            "foreign",
+            oldSecret,
+            Uint8Array.from({ length: 32 }, () => 99),
+          ),
+        );
+        yield* fs.writeFile(foreignPath, foreign);
+        yield* fs.writeFile(`${localPath}.next`, stagedKek);
+        yield* fs.chmod(`${localPath}.next`, 0o600);
+
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          assert.deepEqual(yield* store.get("old"), Option.some(oldSecret));
+          assert.deepEqual(yield* store.get("new"), Option.some(newSecret));
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, desktopKek)));
+        assert.deepEqual(Uint8Array.from(yield* fs.readFile(localPath)), stagedKek);
+        assert.isFalse(yield* fs.exists(`${localPath}.next`));
+        assert.deepEqual(Uint8Array.from(yield* fs.readFile(foreignPath)), foreign);
+
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          assert.deepEqual(yield* store.get("old"), Option.some(oldSecret));
+          assert.deepEqual(yield* store.get("new"), Option.some(newSecret));
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
       }),
   );
 
@@ -988,12 +1143,19 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
           assert.deepEqual(yield* store.get("server-signing-key"), Option.some(secret));
         }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, desktopKek)));
 
-        assert.isFalse(yield* fs.exists(path.join(userdata, "secret-store-kek")));
+        const localPath = path.join(userdata, "secret-store-kek");
+        assert.isTrue(yield* fs.exists(localPath));
+        assert.isFalse(Buffer.from(yield* fs.readFile(localPath)).equals(Buffer.from(desktopKek)));
         for (const name of yield* fs.readDirectory(userdata)) {
           if ((yield* fs.lstat(path.join(baseDir, "userdata", name))).type !== "File") continue;
           const bytes = yield* fs.readFile(path.join(userdata, name));
-          assert.isFalse(Buffer.from(bytes).includes(Buffer.from(desktopKek)));
+          assert.isFalse(Buffer.from(bytes).equals(Buffer.from(desktopKek)));
         }
+        // A later CLI run reads what the desktop wrote.
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          assert.deepEqual(yield* store.get("server-signing-key"), Option.some(secret));
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
         const raw = yield* fs.readFile(path.join(userdata, "secrets", "server-signing-key.bin"));
         assert.equal(new TextDecoder().decode(raw.subarray(0, 4)), "EXS1");
 

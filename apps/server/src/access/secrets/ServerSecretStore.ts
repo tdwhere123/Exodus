@@ -106,6 +106,30 @@ const decryptEnvelope = (
   }
 };
 
+const sameKek = (a: Uint8Array, b: Uint8Array): boolean =>
+  a.byteLength === b.byteLength && NodeCrypto.timingSafeEqual(a, b);
+
+const encryptEnvelope = (
+  name: string,
+  plaintext: Uint8Array,
+  key: Uint8Array,
+  iv: Uint8Array,
+): Uint8Array => {
+  const cipher = NodeCrypto.createCipheriv("aes-256-gcm", key, iv, {
+    authTagLength: ENVELOPE_TAG_BYTES,
+  });
+  cipher.setAAD(secretEnvelopeAad(name));
+  const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  const envelope = new Uint8Array(ENVELOPE_HEADER_BYTES + ciphertext.byteLength);
+  envelope.set(ENVELOPE_MAGIC, 0);
+  envelope[ENVELOPE_MAGIC.byteLength] = ENVELOPE_VERSION;
+  envelope.set(iv, ENVELOPE_MAGIC.byteLength + 1);
+  envelope.set(authTag, ENVELOPE_MAGIC.byteLength + 1 + ENVELOPE_IV_BYTES);
+  envelope.set(ciphertext, ENVELOPE_HEADER_BYTES);
+  return envelope;
+};
+
 /** @public */
 export const make = Effect.gen(function* () {
   const crypto = yield* SecureRandom.SecureRandom;
@@ -135,10 +159,9 @@ export const make = Effect.gen(function* () {
     ),
   );
 
-  // CLI and desktop share userdata/secrets, so they share one KEK. With an OS keyring the
-  // KEK lives there, keyed by the userdata directory, and any leftover plaintext
-  // secret-store-kek is deleted. Only without a keyring and without a bootstrap KEK is a
-  // locally generated 0600 file used. A desktop bootstrap KEK is never written to disk.
+  // CLI and desktop share one KEK: the OS keyring entry for this userdata, else a locally
+  // generated 0600 file beside secrets. Envelopes under an older KEK are re-encrypted under
+  // the shared KEK before that older key file is removed. Never write the bootstrap KEK.
   const localKekPath = path.join(path.dirname(serverConfig.secretsDir), LOCAL_KEK_FILE_NAME);
   const keyringAccount = path.dirname(serverConfig.secretsDir);
   const bootstrapKek = kek;
@@ -150,8 +173,13 @@ export const make = Effect.gen(function* () {
   const checkFilePermissions = (yield* HostProcess.Platform) !== "win32";
 
   // Accepts only a regular (non-symlink) 0600 file holding exactly one KEK.
-  const readLocalKek: Effect.Effect<LocalKekState> = Effect.gen(function* () {
-    const info = yield* fileSystem.lstat(localKekPath).pipe(
+  const readKekFile = Effect.fn("readKekFile")(function* (filePath: string) {
+    return yield* readKekFileBody(filePath).pipe(
+      Effect.orElseSucceed((): LocalKekState => ({ status: "unusable" })),
+    );
+  });
+  const readKekFileBody = Effect.fn("readKekFileBody")(function* (filePath: string) {
+    const info = yield* fileSystem.lstat(filePath).pipe(
       Effect.catchIf(
         (cause) => cause.reason._tag === "NotFound",
         () => Effect.undefined,
@@ -164,11 +192,14 @@ export const make = Effect.gen(function* () {
     if (checkFilePermissions && (info.mode & 0o777) !== 0o600) {
       return { status: "unusable" } as const;
     }
-    const bytes = yield* fileSystem.readFile(localKekPath);
+    const bytes = yield* fileSystem.readFile(filePath);
     return bytes.byteLength === SECRET_STORE_KEK_BYTES
       ? ({ status: "ok", kek: new Uint8Array(bytes) } as const)
       : ({ status: "unusable" } as const);
-  }).pipe(Effect.orElseSucceed((): LocalKekState => ({ status: "unusable" })));
+  });
+  const readLocalKek = readKekFile(localKekPath);
+  // Holds the replacement local KEK while envelopes are migrated to it (case 2).
+  const nextKekPath = `${localKekPath}.next`;
 
   const secretsContainEnvelope = Effect.gen(function* () {
     const entries = yield* fileSystem.readDirectory(serverConfig.secretsDir);
@@ -182,10 +213,12 @@ export const make = Effect.gen(function* () {
     return false;
   }).pipe(Effect.orElseSucceed(() => true));
 
-  const persistLocalKek = (bytes: Uint8Array) =>
+  // Writes a 0600 key file atomically. `replace` swaps an existing file; otherwise an
+  // existing file wins and is left untouched.
+  const writeKekFile = (filePath: string, bytes: Uint8Array, replace: boolean) =>
     crypto.uuidV4().pipe(
       Effect.flatMap((uuid) => {
-        const tempPath = `${localKekPath}.${uuid}.tmp`;
+        const tempPath = `${filePath}.${uuid}.tmp`;
         return Effect.gen(function* () {
           yield* Effect.scoped(
             Effect.gen(function* () {
@@ -195,8 +228,12 @@ export const make = Effect.gen(function* () {
             }),
           );
           yield* fileSystem.chmod(tempPath, 0o600);
-          yield* fileSystem.link(tempPath, localKekPath);
-          yield* fileSystem.chmod(localKekPath, 0o600).pipe(Effect.ignore);
+          if (replace) {
+            yield* fileSystem.rename(tempPath, filePath);
+          } else {
+            yield* fileSystem.link(tempPath, filePath);
+          }
+          yield* fileSystem.chmod(filePath, 0o600).pipe(Effect.ignore);
           return true;
         }).pipe(
           Effect.ensuring(fileSystem.remove(tempPath).pipe(Effect.ignore)),
@@ -205,12 +242,15 @@ export const make = Effect.gen(function* () {
       }),
       Effect.orElseSucceed(() => false),
     );
+  const persistLocalKek = (bytes: Uint8Array) => writeKekFile(localKekPath, bytes, false);
+
+  const generateKek = crypto
+    .randomBytes(SECRET_STORE_KEK_BYTES)
+    .pipe(Effect.orElseSucceed(() => undefined));
 
   // Generates and persists a local KEK, or adopts whatever another process persisted.
   const createLocalKek = Effect.gen(function* () {
-    const generated = yield* crypto
-      .randomBytes(SECRET_STORE_KEK_BYTES)
-      .pipe(Effect.orElseSucceed(() => undefined));
+    const generated = yield* generateKek;
     if (generated === undefined) return undefined;
     if (yield* persistLocalKek(generated)) return new Uint8Array(generated);
     const raced = yield* readLocalKek;
@@ -226,14 +266,91 @@ export const make = Effect.gen(function* () {
       : undefined;
   });
 
-  const removeLeftoverLocalKek = fileSystem
-    .remove(localKekPath, { force: true })
-    .pipe(Effect.ignore);
+  const removeKekFile = (filePath: string) =>
+    fileSystem.remove(filePath, { force: true }).pipe(Effect.ignore);
+
+  const replaceFileAtomically = (target: string, bytes: Uint8Array) =>
+    crypto.uuidV4().pipe(
+      Effect.flatMap((uuid) => {
+        const tempPath = `${target}.${uuid}.tmp`;
+        return Effect.gen(function* () {
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const file = yield* fileSystem.open(tempPath, { flag: "wx", mode: 0o600 });
+              yield* file.writeAll(bytes);
+              yield* file.sync;
+            }),
+          );
+          yield* fileSystem.rename(tempPath, target);
+          yield* fileSystem.chmod(target, 0o600).pipe(Effect.ignore);
+          return true;
+        }).pipe(
+          Effect.ensuring(fileSystem.remove(tempPath).pipe(Effect.ignore)),
+          Effect.orElseSucceed(() => false),
+        );
+      }),
+      Effect.orElseSucceed(() => false),
+    );
+
+  // Re-encrypts EXS1 envelopes that `to` cannot open but one of `from` can. Anything else
+  // (already migrated, undecryptable, or not EXS1) is left untouched. Reports whether any
+  // envelope still authenticates only with an old key afterwards.
+  const migrateEnvelopes = Effect.fn("migrateEnvelopes")(function* (
+    from: ReadonlyArray<Uint8Array>,
+    to: Uint8Array,
+  ) {
+    const entries = yield* fileSystem
+      .readDirectory(serverConfig.secretsDir)
+      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+    let remainingOld = false;
+    for (const entry of entries) {
+      if (!entry.endsWith(".bin")) continue;
+      const name = entry.slice(0, -4);
+      const filePath = path.join(serverConfig.secretsDir, entry);
+      const bytes = yield* fileSystem
+        .readFile(filePath)
+        .pipe(Effect.orElseSucceed(() => undefined));
+      if (bytes === undefined || !hasEnvelopeMagic(bytes)) continue;
+      const stored = Uint8Array.from(bytes);
+      if (decryptEnvelope(name, stored, to) !== undefined) continue;
+      let plaintext: Uint8Array | undefined;
+      for (const key of from) {
+        plaintext = decryptEnvelope(name, stored, key);
+        if (plaintext !== undefined) break;
+      }
+      if (plaintext === undefined) continue;
+      const iv = yield* crypto
+        .randomBytes(ENVELOPE_IV_BYTES)
+        .pipe(Effect.orElseSucceed(() => undefined));
+      const rewritten =
+        iv === undefined
+          ? false
+          : yield* replaceFileAtomically(filePath, encryptEnvelope(name, plaintext, to, iv)).pipe(
+              Effect.orElseSucceed(() => false),
+            );
+      if (!rewritten) remainingOld = true;
+    }
+    return { remainingOld };
+  });
 
   {
     const stored = yield* keyring.get(keyringAccount);
+    const local = yield* readLocalKek;
+    const localKek = local.status === "ok" ? new Uint8Array(local.kek) : undefined;
+    const next = yield* readKekFile(nextKekPath);
+    const nextKek = next.status === "ok" ? new Uint8Array(next.kek) : undefined;
+
+    // Migrates envelopes from `oldKeys` to `target`; removes the local file only when no
+    // envelope still needs an old key.
+    const migrateThenRemoveLocal = Effect.fn("migrateThenRemoveLocal")(function* (
+      oldKeys: ReadonlyArray<Uint8Array>,
+      target: Uint8Array,
+    ) {
+      const result = yield* migrateEnvelopes(oldKeys, target);
+      if (!result.remainingOld) yield* removeKekFile(localKekPath);
+    });
+
     if (stored.status !== "unavailable") {
-      yield* removeLeftoverLocalKek;
       if (bootstrapKek !== undefined) {
         // The desktop KEK wins over any other entry, e.g. a WSL backend's Linux keyring.
         kek = bootstrapKek;
@@ -246,23 +363,85 @@ export const make = Effect.gen(function* () {
         kek = new Uint8Array(stored.kek);
       } else {
         // Keyring usable but empty: seed it with a fresh KEK.
-        const candidate = yield* crypto
-          .randomBytes(SECRET_STORE_KEK_BYTES)
-          .pipe(Effect.orElseSucceed(() => undefined));
+        const candidate = yield* generateKek;
         kek = candidate === undefined ? undefined : yield* storeInKeyring(candidate);
       }
+      if (kek !== undefined && local.status !== "missing") {
+        const oldKeys = [
+          ...(localKek === undefined ? [] : [localKek]),
+          ...(nextKek === undefined ? [] : [nextKek]),
+        ];
+        if (oldKeys.length === 0 || oldKeys.every((key) => sameKek(key, kek!))) {
+          yield* removeKekFile(localKekPath);
+        } else {
+          yield* migrateThenRemoveLocal(oldKeys, kek);
+        }
+        if (next.status !== "missing") yield* removeKekFile(nextKekPath);
+      } else if (kek !== undefined && nextKek !== undefined) {
+        const result = yield* migrateEnvelopes([nextKek], kek);
+        if (!result.remainingOld) yield* removeKekFile(nextKekPath);
+      }
     } else if (bootstrapKek !== undefined) {
-      // No keyring: keep the protected desktop KEK in memory only, and drop the leftover file.
-      yield* removeLeftoverLocalKek;
-      kek = bootstrapKek;
+      if (nextKek !== undefined && (localKek === undefined || sameKek(localKek, bootstrapKek))) {
+        // Resume case 2 or 3 interrupted after the replacement KEK was staged.
+        kek = nextKek;
+        const result = yield* migrateEnvelopes([bootstrapKek], nextKek);
+        if (!result.remainingOld && (yield* writeKekFile(localKekPath, nextKek, true))) {
+          yield* removeKekFile(nextKekPath);
+        }
+      } else if (localKek !== undefined && !sameKek(localKek, bootstrapKek)) {
+        // Case 1: keep the CLI's local KEK and move bootstrap envelopes onto it.
+        kek = localKek;
+        yield* migrateEnvelopes([bootstrapKek], localKek);
+        if (next.status !== "missing") yield* removeKekFile(nextKekPath);
+      } else if (localKek !== undefined) {
+        // Case 2: the local file is a plaintext copy of the bootstrap KEK. Stage a new local
+        // KEK, migrate, and only then replace the file.
+        const generated = yield* generateKek;
+        if (
+          generated !== undefined &&
+          !sameKek(generated, bootstrapKek) &&
+          (yield* writeKekFile(nextKekPath, generated, false))
+        ) {
+          kek = new Uint8Array(generated);
+          const result = yield* migrateEnvelopes([bootstrapKek], generated);
+          if (!result.remainingOld && (yield* writeKekFile(localKekPath, generated, true))) {
+            yield* removeKekFile(nextKekPath);
+          }
+        } else {
+          const raced = yield* readKekFile(nextKekPath);
+          kek = raced.status === "ok" ? new Uint8Array(raced.kek) : bootstrapKek;
+        }
+      } else if (local.status === "missing") {
+        // Case 3: create a fresh local KEK, never a copy of the bootstrap KEK.
+        const generated = yield* generateKek;
+        if (generated !== undefined && (yield* persistLocalKek(generated))) {
+          kek = new Uint8Array(generated);
+        } else {
+          const raced = yield* readLocalKek;
+          kek = raced.status === "ok" ? new Uint8Array(raced.kek) : undefined;
+        }
+        if (kek !== undefined && !sameKek(kek, bootstrapKek)) {
+          yield* migrateEnvelopes([bootstrapKek], kek);
+        }
+      } else {
+        // Unusable local KEK file (symlink or wrong mode): keep the bootstrap KEK in memory.
+        kek = bootstrapKek;
+      }
     } else {
-      const local = yield* readLocalKek;
-      if (local.status === "ok") {
-        kek = new Uint8Array(local.kek);
-      } else if (local.status === "missing" && !(yield* secretsContainEnvelope)) {
+      if (nextKek !== undefined && local.status === "missing") {
+        if (yield* persistLocalKek(nextKek)) yield* removeKekFile(nextKekPath);
+      }
+      const current = yield* readLocalKek;
+      if (current.status === "ok") {
+        kek = new Uint8Array(current.kek);
+      } else if (current.status === "missing" && !(yield* secretsContainEnvelope)) {
         kek = yield* createLocalKek;
       } else {
         kek = undefined;
+      }
+      if (kek !== undefined && nextKek !== undefined && !sameKek(nextKek, kek)) {
+        yield* migrateEnvelopes([nextKek], kek);
       }
     }
   }
@@ -303,19 +482,7 @@ export const make = Effect.gen(function* () {
       Effect.flatMap((iv) =>
         Effect.try({
           try: () => {
-            const cipher = NodeCrypto.createCipheriv("aes-256-gcm", new Uint8Array(kek), iv, {
-              authTagLength: ENVELOPE_TAG_BYTES,
-            });
-            cipher.setAAD(secretEnvelopeAad(name));
-            const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
-            const authTag = cipher.getAuthTag();
-            const envelope = new Uint8Array(ENVELOPE_HEADER_BYTES + ciphertext.byteLength);
-            envelope.set(ENVELOPE_MAGIC, 0);
-            envelope[ENVELOPE_MAGIC.byteLength] = ENVELOPE_VERSION;
-            envelope.set(iv, ENVELOPE_MAGIC.byteLength + 1);
-            envelope.set(authTag, ENVELOPE_MAGIC.byteLength + 1 + ENVELOPE_IV_BYTES);
-            envelope.set(ciphertext, ENVELOPE_HEADER_BYTES);
-            return envelope;
+            return encryptEnvelope(name, plaintext, new Uint8Array(kek), iv);
           },
           catch: () =>
             new SecretStoreEncodeError({
