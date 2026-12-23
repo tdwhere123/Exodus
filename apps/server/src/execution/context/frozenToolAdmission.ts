@@ -86,6 +86,11 @@ const workerProjectReadTools = [
   "exodus_project_list",
   "exodus_project_read",
 ].map(mcp);
+const workerProjectReadOnlyTools = new Set(
+  [...["read", "grep", "find", "ls"].map((id) => ToolId.make(id)), ...workerProjectReadTools].map(
+    canonicalizeToolId,
+  ),
+);
 const conversationProjectTools = [
   ...workerProjectReadTools,
   mcp("list_thread_pull_requests"),
@@ -193,10 +198,18 @@ export const resolveWorkerCeiling = Effect.fn("FrozenToolAdmission.worker")(func
     ...(task ? { workerMcp: { mode, task } } : {}),
   });
   const parentAllowed = bound ? new Set(bound.allowedToolIds.map(canonicalizeToolId)) : undefined;
+  const parentIsProjectlessForGrantedProject =
+    bound !== undefined && bound.projectId === null && payload.projectId !== null;
   const allowedToolIds =
     parentAllowed === undefined
       ? resolvedToolIds
-      : resolvedToolIds.filter((tool) => parentAllowed.has(canonicalizeToolId(tool)));
+      : resolvedToolIds.filter((tool) => {
+          const canonical = canonicalizeToolId(tool);
+          return (
+            parentAllowed.has(canonical) ||
+            (parentIsProjectlessForGrantedProject && workerProjectReadOnlyTools.has(canonical))
+          );
+        });
   if (task && !permitsExternalMcp(allowedToolIds)) return yield* Effect.fail(denied);
   return {
     senderSkills: bound?.allowedSkillIds ?? [],

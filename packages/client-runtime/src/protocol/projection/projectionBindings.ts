@@ -3,12 +3,14 @@ import type {
   BotProjectGrant,
   CurrentBindingScope,
   CurrentExecutionBinding,
+  ExecutionBindingProjection,
 } from "@exodus/contracts/protocol/identity";
 import type { Room, RoomMember } from "@exodus/contracts/conversation";
 
 export interface RoomBindingState {
   readonly bots: Readonly<Record<string, Bot>>;
   readonly grants: Readonly<Record<string, BotProjectGrant>>;
+  readonly bindings: Readonly<Record<string, ExecutionBindingProjection>>;
   readonly currentBindings: Readonly<Record<string, CurrentExecutionBinding>>;
   readonly rooms: Readonly<Record<string, Room>>;
   readonly roomMembers: Readonly<Record<string, RoomMember>>;
@@ -50,9 +52,12 @@ export function selectRoomQueuePointer(
     room.projectId !== null && state.grants[grantKey(botId, room.projectId)]?.status === "active"
       ? room.projectId
       : null;
-  return state.currentBindings[
-    currentBindingKey({ kind: "room_member", roomId, botId, scopeProjectId })
-  ];
+  const pointer =
+    state.currentBindings[
+      currentBindingKey({ kind: "room_member", roomId, botId, scopeProjectId })
+    ];
+  if (pointer === undefined) return undefined;
+  return state.bindings[pointer.bindingId]?.status === "invalidated" ? undefined : pointer;
 }
 
 export function roomQueueVisibilityChanged(previous: RoomBindingState, next: RoomBindingState) {
@@ -60,7 +65,8 @@ export function roomQueueVisibilityChanged(previous: RoomBindingState, next: Roo
     previous.rooms === next.rooms &&
     previous.roomMembers === next.roomMembers &&
     previous.bots === next.bots &&
-    previous.grants === next.grants
+    previous.grants === next.grants &&
+    previous.bindings === next.bindings
   )
     return false;
   return Object.values(next.currentBindings).some(({ scope }) => {
