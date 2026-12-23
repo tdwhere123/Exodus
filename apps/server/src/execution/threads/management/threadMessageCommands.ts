@@ -32,7 +32,7 @@ type MessageDependencies = Pick<
 
 // Admission and workspace restoration share the sendToThread span.
 const prepareSend = Effect.fnUntraced(function* (
-  { getProjectThreadRecords, hasReceipt, worktreeRestore }: MessageDependencies,
+  { getProjectThreadRecords, hasReceipt, receipts, worktreeRestore }: MessageDependencies,
   input: Parameters<ThreadManagementServiceShape["sendToThread"]>[0],
 ) {
   const target = yield* getProjectThreadRecords(input, ["runs", "providerTurns"]);
@@ -59,12 +59,21 @@ const prepareSend = Effect.fnUntraced(function* (
   const explicitSteer = mode === "steer" || mode === "restart";
   const missingSteeringTarget = explicitSteer && steerableRun === undefined;
   // A command receipt outlives its target turn. Dispatch validates and replays it.
-  if (missingSteeringTarget && !(yield* hasReceipt(input.commandId))) {
+  const existingReceipt = missingSteeringTarget
+    ? yield* receipts
+        .getByCommandId(input.commandId)
+        .pipe(Effect.orElseSucceed(() => Option.none()))
+    : Option.none();
+  if (missingSteeringTarget && Option.isNone(existingReceipt)) {
     return yield* new ThreadManagementNoSteerableRunError({
       threadId: input.threadId,
       mode,
     });
   }
+  const replayedSteerTargetRunId =
+    Option.isSome(existingReceipt) && existingReceipt.value.commandType === "message.dispatch"
+      ? existingReceipt.value.resultProof?.affectedRunIds[0]
+      : undefined;
 
   let dispatchMode: Extract<
     ExecutionCommand,
@@ -74,6 +83,11 @@ const prepareSend = Effect.fnUntraced(function* (
     dispatchMode = {
       type: mode === "restart" ? "restart_active" : "steer_active",
       targetRunId: steerableRun.id,
+    };
+  } else if (missingSteeringTarget && replayedSteerTargetRunId !== undefined) {
+    dispatchMode = {
+      type: mode === "restart" ? "restart_active" : "steer_active",
+      targetRunId: replayedSteerTargetRunId,
     };
   } else {
     dispatchMode = {
