@@ -9,7 +9,10 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import { assert, describe, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
@@ -17,6 +20,7 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { ChildProcessSpawner } from "effect/process";
 
 import { loadRepoEnv } from "../lib/public-config.ts";
@@ -1012,6 +1016,153 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
           assert.equal(home, path.resolve("/home/user/.t3"));
         }),
       );
+    });
+
+    describe("desktop session stop", () => {
+      const desktopInput = { ...devServerInput, mode: "dev:desktop" } as const;
+
+      function hangingProcess(exit: Effect.Effect<number, PlatformError.PlatformError>) {
+        return ChildProcessSpawner.makeHandle({
+          ...mockProcess(0),
+          exitCode: exit.pipe(Effect.map(ChildProcessSpawner.ExitCode)),
+        });
+      }
+
+      it.effect("hands the desktop supervisor a stop file and exits cleanly once it appears", () =>
+        Effect.gen(function* () {
+          let stopFile: string | undefined;
+          const vpSpawned = Deferred.makeUnsafe<void>();
+          const spawnerLayer = Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make((command) => {
+              const spawned = command as unknown as {
+                readonly options?: { readonly env?: Record<string, string> };
+              };
+              if ((command as unknown as { readonly command: string }).command !== "vp") {
+                return Effect.succeed(mockProcess(0));
+              }
+              stopFile = spawned.options?.env?.EXODUS_DEV_DESKTOP_STOP_FILE ?? stopFile;
+              Deferred.doneUnsafe(vpSpawned, Effect.void);
+              return Effect.succeed(hangingProcess(Effect.never));
+            }),
+          );
+
+          const run = yield* runDevRunnerWithInput(desktopInput).pipe(
+            Effect.provide(Layer.mergeAll(emptyConfigLayer, netServiceLayer, spawnerLayer)),
+            Effect.provideService(HostProcess.Platform, "linux"),
+            Effect.forkChild,
+          );
+          // Spawning vp waits on real file-system and port checks, so wait for that milestone.
+          yield* Deferred.await(vpSpawned);
+          assert.isString(stopFile, "dev-runner did not hand out a desktop stop file");
+          assert.isUndefined(run.pollUnsafe(), "dev-runner exited before the desktop app closed");
+
+          NodeFS.writeFileSync(stopFile!, "stopped\n");
+          const exit = yield* TestClock.adjust("1 second").pipe(
+            Effect.andThen(Fiber.join(run)),
+            Effect.exit,
+          );
+          assert.isTrue(Exit.isSuccess(exit), `dev-runner did not stop cleanly: ${String(exit)}`);
+          assert.isFalse(
+            NodeFS.existsSync(NodePath.dirname(stopFile!)),
+            "stop file was left behind",
+          );
+        }),
+      );
+
+      it.effect("still fails when vp exits with a non-zero code", () => {
+        const spawnerLayer = Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() => Effect.succeed(mockProcess(1))),
+        );
+        return Effect.gen(function* () {
+          const error = yield* runDevRunnerWithInput(desktopInput).pipe(
+            Effect.provide(Layer.mergeAll(emptyConfigLayer, netServiceLayer, spawnerLayer)),
+            Effect.provideService(HostProcess.Platform, "linux"),
+            Effect.flip,
+          );
+          assert.equal(error._tag, "DevRunnerProcessExitError");
+        });
+      });
+
+      it.effect("still fails when vp is killed by a signal without a stop request", () => {
+        const cause = PlatformError.systemError({
+          _tag: "Unknown",
+          module: "ChildProcess",
+          method: "exitCode",
+          description: "Process interrupted due to receipt of signal: 'SIGTERM'",
+        });
+        const spawnerLayer = Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() => Effect.succeed(mockProcess(cause))),
+        );
+        return Effect.gen(function* () {
+          const error = yield* runDevRunnerWithInput(desktopInput).pipe(
+            Effect.provide(Layer.mergeAll(emptyConfigLayer, netServiceLayer, spawnerLayer)),
+            Effect.provideService(HostProcess.Platform, "linux"),
+            Effect.flip,
+          );
+          assert.equal(error._tag, "DevRunnerProcessError");
+        });
+      });
+
+      it.effect("removes the stop directory when vp fails to spawn", () => {
+        const cause = PlatformError.systemError({
+          _tag: "NotFound",
+          module: "ChildProcess",
+          method: "spawn",
+          description: "vp was not found",
+        });
+        let stopFile: string | undefined;
+        const spawnerLayer = Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make((command) => {
+            const spawned = command as unknown as {
+              readonly options?: { readonly env?: Record<string, string> };
+            };
+            if ((command as unknown as { readonly command: string }).command !== "vp") {
+              return Effect.succeed(mockProcess(0));
+            }
+            stopFile = spawned.options?.env?.EXODUS_DEV_DESKTOP_STOP_FILE ?? stopFile;
+            return Effect.fail(cause);
+          }),
+        );
+        return Effect.gen(function* () {
+          const error = yield* runDevRunnerWithInput(desktopInput).pipe(
+            Effect.provide(Layer.mergeAll(emptyConfigLayer, netServiceLayer, spawnerLayer)),
+            Effect.provideService(HostProcess.Platform, "linux"),
+            Effect.flip,
+          );
+          assert.equal(error._tag, "DevRunnerProcessError");
+          assert.isString(stopFile, "dev-runner did not hand out a desktop stop file");
+          assert.isFalse(
+            NodeFS.existsSync(NodePath.dirname(stopFile!)),
+            "stop directory was left behind after vp failed to spawn",
+          );
+        });
+      });
+
+      it.effect("does not hand out a stop file outside desktop mode", () => {
+        const envs: Array<string | undefined> = [];
+        const spawnerLayer = Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make((command) => {
+            const spawned = command as unknown as {
+              readonly options?: { readonly env?: Record<string, string> };
+            };
+            if ((command as unknown as { command: string }).command === "vp")
+              envs.push(spawned.options?.env?.EXODUS_DEV_DESKTOP_STOP_FILE);
+            return Effect.succeed(mockProcess(0));
+          }),
+        );
+        return Effect.gen(function* () {
+          yield* runDevRunnerWithInput(devServerInput).pipe(
+            Effect.provide(Layer.mergeAll(emptyConfigLayer, netServiceLayer, spawnerLayer)),
+            Effect.provideService(HostProcess.Platform, "linux"),
+          );
+          assert.deepStrictEqual(envs, [undefined]);
+        });
+      });
     });
   });
 });
