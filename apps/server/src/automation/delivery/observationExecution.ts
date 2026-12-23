@@ -5,6 +5,7 @@ import {
   ObservationDeliveryId,
   ObservationEventId,
   RequestId,
+  type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import { SourceRevisionRef } from "@exodus/contracts/source";
 import {
@@ -17,6 +18,7 @@ import { StartWorkerResult } from "@exodus/contracts/work";
 import type { CommandError } from "@exodus/contracts/protocol/command";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -455,15 +457,20 @@ const dispatchWorker = Effect.fn("ObservationExecution.dispatchWorker")(function
   return started.value.childThreadId;
 });
 
-const inFlightDeliveriesBySql = new WeakMap<object, Set<string>>();
+const inFlightDeliveriesBySql = new WeakMap<
+  object,
+  Map<string, Deferred.Deferred<ThreadId | undefined>>
+>();
 
-function getInFlightDeliveries(sql: SqlClient.SqlClient): Set<string> {
-  let set = inFlightDeliveriesBySql.get(sql);
-  if (set === undefined) {
-    set = new Set<string>();
-    inFlightDeliveriesBySql.set(sql, set);
+function getInFlightDeliveries(
+  sql: SqlClient.SqlClient,
+): Map<string, Deferred.Deferred<ThreadId | undefined>> {
+  let map = inFlightDeliveriesBySql.get(sql);
+  if (map === undefined) {
+    map = new Map<string, Deferred.Deferred<ThreadId | undefined>>();
+    inFlightDeliveriesBySql.set(sql, map);
   }
-  return set;
+  return map;
 }
 
 export function makeObservationExecution(
@@ -472,8 +479,13 @@ export function makeObservationExecution(
   const dispatch = Effect.fn("ObservationExecution.dispatch")(function* (deliveryId: string) {
     const sql = yield* SqlClient.SqlClient;
     const inFlight = getInFlightDeliveries(sql);
-    if (inFlight.has(deliveryId)) return;
-    inFlight.add(deliveryId);
+    const done = yield* Deferred.make<ThreadId | undefined>();
+    const existing = inFlight.get(deliveryId);
+    if (existing !== undefined) {
+      return yield* Deferred.await(existing);
+    }
+    inFlight.set(deliveryId, done);
+    let result: ThreadId | undefined;
     return yield* Effect.ensuring(
       Effect.gen(function* () {
         const prepared = yield* sql.withTransaction(readClaim(deliveryId));
@@ -489,16 +501,17 @@ export function makeObservationExecution(
           return;
         }
         if (dependencies.work === undefined) return;
-        return yield* dispatchWorker(
+        result = yield* dispatchWorker(
           dependencies.work,
           deliveryId,
           prepared,
           dependencies.documents,
         );
+        return result;
       }),
       Effect.sync(() => {
         inFlight.delete(deliveryId);
-      }),
+      }).pipe(Effect.andThen(Effect.suspend(() => Deferred.succeed(done, result)))),
     );
   });
 

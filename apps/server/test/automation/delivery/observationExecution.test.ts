@@ -1214,13 +1214,31 @@ it.live(
         .pipe(Effect.forkScoped);
       yield* Deferred.await(entered).pipe(Effect.timeout("8 seconds"));
 
-      // Concurrent second drain while first is in-flight must not re-run documents.execute.
-      yield* makeObservationExecution({ work, documents }).drain();
+      // Concurrent second drain must wait for the in-flight dispatch to finish without re-running documents.execute.
+      let drain2Done = false;
+      const drain2 = yield* makeObservationExecution({ work, documents })
+        .drain()
+        .pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              drain2Done = true;
+            }),
+          ),
+          Effect.forkScoped,
+        );
+      for (let i = 0; i < 5; i++) yield* Effect.yieldNow;
+      expect(drain2Done).toBe(false);
       expect(docExecutions).toBe(1);
 
       yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(drain2);
       yield* Fiber.join(drain1);
+      expect(drain2Done).toBe(true);
       expect(docExecutions).toBe(1);
       expect(workerStarts).toBe(1);
+      const [settled] = yield* sql<{ status: string }>`
+        SELECT status FROM exodus_observation_deliveries WHERE rule_id = ${rule.ruleId}
+      `;
+      expect(settled?.status).not.toBe("pending");
     }).pipe(Effect.provide(claimRuntime)),
 );
