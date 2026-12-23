@@ -184,7 +184,7 @@ export const resolveWorkerCeiling = Effect.fn("FrozenToolAdmission.worker")(func
     return yield* Effect.fail(denied);
   const mode =
     payload.origin.initiator.kind === "bot" ? ("delegated" as const) : ("automation" as const);
-  const allowedToolIds = yield* resolveFrozenToolIds({
+  const resolvedToolIds = yield* resolveFrozenToolIds({
     kind: "ephemeral_worker",
     botId: payload.responsibleBotId,
     grantedProjectId: payload.projectId,
@@ -192,6 +192,11 @@ export const resolveWorkerCeiling = Effect.fn("FrozenToolAdmission.worker")(func
     requestedToolIds: payload.allowedToolIds,
     ...(task ? { workerMcp: { mode, task } } : {}),
   });
+  const parentAllowed = bound ? new Set(bound.allowedToolIds.map(canonicalizeToolId)) : undefined;
+  const allowedToolIds =
+    parentAllowed === undefined
+      ? resolvedToolIds
+      : resolvedToolIds.filter((tool) => parentAllowed.has(canonicalizeToolId(tool)));
   if (task && !permitsExternalMcp(allowedToolIds)) return yield* Effect.fail(denied);
   return {
     senderSkills: bound?.allowedSkillIds ?? [],

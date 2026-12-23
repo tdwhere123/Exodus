@@ -146,14 +146,13 @@ export const grantBotProject = Effect.fn("ExodusProjectGrants.grant")(function* 
   if (envelope.expectedVersion === null && payload.access !== undefined) {
     return yield* Effect.fail({ _tag: "target_invalidated" as const });
   }
-  const grant = yield* updateGrantStatus(
-    payload.botId,
-    payload.projectId,
-    "active",
-    DateTime.formatIso(yield* DateTime.now),
-    access,
-  );
-  return { value: grant, changes: [grantChange(grant)], effects: [] as const };
+  const now = DateTime.formatIso(yield* DateTime.now);
+  const grant = yield* updateGrantStatus(payload.botId, payload.projectId, "active", now, access);
+  const bindings =
+    existing.status === "active" && existing.access === "work" && access === "read"
+      ? yield* invalidateGrantedBindings(payload.botId, payload.projectId, now)
+      : [];
+  return { value: grant, changes: [grantChange(grant), ...bindings], effects: [] as const };
 });
 
 const revokeBotProject = Effect.fn("ExodusProjectGrants.revoke")(function* (

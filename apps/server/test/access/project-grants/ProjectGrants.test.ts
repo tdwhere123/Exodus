@@ -8,6 +8,8 @@ import { ToolId, type ExecutionAppThread } from "@exodus/contracts/execution";
 import { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
   EventId,
+  RequestId,
+  Revision,
   RunId,
   ProjectId,
   ProviderInstanceId,
@@ -23,6 +25,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as EventSink from "../../../src/execution/commit/EventSink.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
+import { grantBotProject } from "../../../src/access/project-grants/ProjectGrants.ts";
 import {
   botId,
   grantProject,
@@ -324,9 +327,9 @@ it.effect("rechecks both the Bot and running Worker after upgrade, downgrade and
     yield* grantProject("request:work", { access: "work", expectedVersion: 1 });
     assert.deepEqual(yield* allowed, [tools, tools]);
     yield* grantProject("request:downgrade", { access: "read", expectedVersion: 2 });
-    assert.deepEqual(yield* allowed, [readOnly, readOnly]);
+    assert.deepEqual(yield* allowed, [undefined, undefined]);
     yield* grantProject("request:stale-work", { access: "work", expectedVersion: 1 });
-    assert.deepEqual(yield* allowed, [readOnly, readOnly]);
+    assert.deepEqual(yield* allowed, [undefined, undefined]);
     yield* revokeProject("request:remove", { expectedVersion: 3 });
     assert.deepEqual(yield* allowed, [undefined, undefined]);
   }).pipe(Effect.provide(personaLayer)),
@@ -354,4 +357,58 @@ it.effect("defaults project grant access to read unless work is written", () =>
       ],
     );
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect(
+  "invalidates valid bindings on work -> read downgrade while preserving them on read -> work upgrade",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      const sql = yield* SqlClient.SqlClient;
+
+      const initial = yield* grantBotProject({
+        requestId: RequestId.make("req-grant-initial-read"),
+        expectedVersion: null,
+        command: GrantBotProjectCommand,
+        payload: { botId, projectId: projectA, access: "read", reason: "initial read grant" },
+      });
+      assert.strictEqual(initial.value.access, "read");
+
+      const upgraded = yield* grantBotProject({
+        requestId: RequestId.make("req-grant-upgrade-work"),
+        expectedVersion: Revision.make(initial.value.revision),
+        command: GrantBotProjectCommand,
+        payload: { botId, projectId: projectA, access: "work", reason: "upgrade to work" },
+      });
+      assert.strictEqual(upgraded.value.access, "work");
+      const [afterUpgrade] = yield* sql<{ readonly status: string }>`
+      SELECT status FROM exodus_execution_bindings WHERE binding_id = ${mainCaller.bindingId}
+    `;
+      assert.strictEqual(afterUpgrade?.status, "valid");
+
+      const downgraded = yield* grantBotProject({
+        requestId: RequestId.make("req-grant-downgrade-read"),
+        expectedVersion: Revision.make(upgraded.value.revision),
+        command: GrantBotProjectCommand,
+        payload: { botId, projectId: projectA, access: "read", reason: "downgrade to read" },
+      });
+      assert.strictEqual(downgraded.value.access, "read");
+      assert.strictEqual(
+        downgraded.changes.some(
+          (change) => change.kind === "upsert" && change.entity.entity === "binding",
+        ),
+        true,
+      );
+
+      const [afterDowngrade] = yield* sql<{
+        readonly status: string;
+        readonly invalidationReason: string | null;
+      }>`
+      SELECT status, invalidation_reason AS invalidationReason
+      FROM exodus_execution_bindings
+      WHERE binding_id = ${mainCaller.bindingId}
+    `;
+      assert.strictEqual(afterDowngrade?.status, "invalidated");
+      assert.strictEqual(afterDowngrade?.invalidationReason, "grant_revoked");
+    }).pipe(Effect.provide(layer)),
 );

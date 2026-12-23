@@ -463,7 +463,7 @@ export const settleWorkerResultInTx = Effect.fn("WorkResultPublication.settle")(
     publicationStatus: "committed",
     createdAt: now,
   });
-  if (workItem.origin.initiator.kind === "automation") {
+  if (assessment.outcome === "completed" && workItem.origin.initiator.kind === "automation") {
     const liveWorkItem = yield* readWorkItemInTx(workItem.workItemId);
     const isCurrentActiveAttempt =
       attempt !== undefined &&
@@ -480,8 +480,25 @@ export const settleWorkerResultInTx = Effect.fn("WorkResultPublication.settle")(
     if (isCurrentActiveAttempt) {
       const participant = yield* WorkResultAutomationReportParticipant;
       if (participant.deliverForAutomationWorkInTx !== undefined) {
+        const mergedArtifacts =
+          assessment.artifacts.length === 0
+            ? liveWorkItem.artifacts
+            : [
+                ...liveWorkItem.artifacts,
+                ...assessment.artifacts.filter(
+                  (artifact) =>
+                    !liveWorkItem.artifacts.some(
+                      (existing) =>
+                        existing.sourceId === artifact.sourceId &&
+                        existing.revision === artifact.revision,
+                    ),
+                ),
+              ];
         const changes = yield* participant.deliverForAutomationWorkInTx({
-          workItem: liveWorkItem,
+          workItem:
+            assessment.artifacts.length === 0
+              ? liveWorkItem
+              : { ...liveWorkItem, artifacts: mergedArtifacts },
           attempt,
           result: { sourceId, revision },
           bodyText: message.text,

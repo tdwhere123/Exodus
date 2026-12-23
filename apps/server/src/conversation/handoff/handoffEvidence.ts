@@ -37,6 +37,19 @@ const decodePlan = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Array(Schema.Struct({ plan: Schema.optionalKey(StoredPlan) }))),
 );
 
+const MAX_EMPTY_HANDOFF_PLANS = 512;
+const emptyHandoffPlans = new Map<HandoffId, StoredPlan>();
+
+function rememberEmptyHandoffPlan(handoffId: HandoffId, plan: StoredPlan): void {
+  emptyHandoffPlans.delete(handoffId);
+  emptyHandoffPlans.set(handoffId, plan);
+  while (emptyHandoffPlans.size > MAX_EMPTY_HANDOFF_PLANS) {
+    const oldest = emptyHandoffPlans.keys().next().value;
+    if (oldest === undefined) break;
+    emptyHandoffPlans.delete(oldest);
+  }
+}
+
 export const readHandoffConstituentsById = Effect.fn("SegmentHandoff.readConstituentsById")(
   function* (handoffId: HandoffId) {
     const sql = yield* SqlClient.SqlClient;
@@ -54,7 +67,8 @@ export const readHandoffConstituentsById = Effect.fn("SegmentHandoff.readConstit
     if (row === undefined) return undefined;
     const plan =
       Option.getOrUndefined(decodePlan(row.included))?.[0]?.plan ??
-      Option.getOrUndefined(decodePlan(row.excluded))?.[0]?.plan;
+      Option.getOrUndefined(decodePlan(row.excluded))?.[0]?.plan ??
+      emptyHandoffPlans.get(handoffId);
     return {
       droppedMixedSummary: row.droppedMixedSummary !== 0,
       constituentSources: plan?.constituentSources ?? [],
@@ -96,6 +110,12 @@ export const persistHandoffIntentInTx = Effect.fn("SegmentHandoff.persistIntent"
     const plannedSources = [...selection.plan.constituentSources, ...selection.plan.references].map(
       ({ sourceId, revision }) => ({ sourceId, revision }),
     );
+    const storedPlan: StoredPlan = {
+      ...selection.plan,
+      initialExclusions: selection.excluded,
+      initialSummaryDroppedReason: selection.summaryDroppedReason,
+      priorAdmissions: admissions.map(({ snapshotId }) => snapshotId),
+    };
     yield* sql`
     INSERT INTO exodus_handoff_evidence (
       handoff_id, conversation_id, source_binding_id, target_binding_id, reason, compaction_id,
@@ -104,16 +124,15 @@ export const persistHandoffIntentInTx = Effect.fn("SegmentHandoff.persistIntent"
     ) VALUES (
       ${handoffId}, ${input.conversationId}, ${input.sourceBindingId}, ${input.targetBindingId},
       ${input.reason}, ${selection.compaction?.compactionId ?? null},
-      ${encodeEvidence(plannedSources, {
-        ...selection.plan,
-        initialExclusions: selection.excluded,
-        initialSummaryDroppedReason: selection.summaryDroppedReason,
-        priorAdmissions: admissions.map(({ snapshotId }) => snapshotId),
-      })}, ${encodeEvidence(selection.excluded)},
+      ${encodeEvidence(plannedSources, storedPlan)},
+      ${encodeEvidence(selection.excluded, plannedSources.length === 0 ? storedPlan : undefined)},
       ${selection.summaryDroppedReason === null ? 0 : 1}, ${selection.summaryDroppedReason},
       ${input.now}
     )
   `;
+    if (plannedSources.length === 0 && selection.excluded.length === 0) {
+      rememberEmptyHandoffPlan(handoffId, storedPlan);
+    }
     return handoffId;
   },
 );
@@ -139,7 +158,8 @@ export const readHandoffIntents = Effect.fn("SegmentHandoff.readIntents")(functi
     rows.map(({ handoffId, included, excluded }) => [
       handoffId,
       Option.getOrUndefined(decodePlan(included))?.[0]?.plan ??
-        Option.getOrUndefined(decodePlan(excluded))?.[0]?.plan,
+        Option.getOrUndefined(decodePlan(excluded))?.[0]?.plan ??
+        emptyHandoffPlans.get(handoffId),
     ]),
   );
   return evidence
@@ -251,6 +271,9 @@ export const reserveHandoffDelivery = Effect.fn("SegmentHandoff.reserveDelivery"
       RETURNING handoff_id
     `;
           if (reserved === undefined) return yield* Effect.fail("reservation_conflict" as const);
+          if (included.length === 0 && excludedSources.length === 0 && handoff.plan !== undefined) {
+            rememberEmptyHandoffPlan(handoffId, handoff.plan);
+          }
         }
         return (yield* preflight) ? true : yield* Effect.fail("reservation_conflict" as const);
       }),
@@ -274,4 +297,7 @@ export const settleHandoffDelivery = Effect.fn("SegmentHandoff.settleDelivery")(
     UPDATE exodus_handoff_evidence SET delivered_at = COALESCE(delivered_at, ${deliveredAt})
     WHERE target_run_id = ${runId} AND handoff_id IN ${sql.in(handoffs.map(({ record }) => record.handoffId))}
   `;
+  for (const { record } of handoffs) {
+    emptyHandoffPlans.delete(record.handoffId);
+  }
 });
