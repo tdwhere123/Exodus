@@ -32,6 +32,7 @@ import {
 import { ProjectCommandPersistence, WorkspaceThreadRecords } from "./workspaceThreadPorts.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import { makeIsManagedWorktreePath } from "../../files/leases/worktreesDirectory.ts";
+import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as ProcessRunner from "../../../platform/process/processRunner.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import { makeIsWorktreeContainer } from "../worktrees/worktreeContainer.ts";
@@ -192,6 +193,7 @@ export const make = Effect.gen(function* () {
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const serverConfig = yield* ServerConfig.ServerConfig;
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
   const isWorktreeContainer = yield* makeIsWorktreeContainer.pipe(
     Effect.provide(ProcessRunner.layer),
@@ -346,17 +348,28 @@ export const make = Effect.gen(function* () {
     }
     // Only a folder being added has to be there: one already tracked may have gone missing since.
     return Effect.forEach(
-      normalized.filter((folder) => !known.some((existing) => existing.path === folder.path)),
-      (folder) =>
-        fileSystem.stat(folder.path).pipe(
-          Effect.map((info) => info.type === "Directory"),
-          Effect.orElseSucceed(() => false),
-          Effect.flatMap((isFolder) =>
-            isFolder ? Effect.void : invalid(`'${folder.path}' is not a folder on this machine.`),
-          ),
-        ),
+      normalized,
+      (folder) => assertProjectWorkspaceAllowed(projectId, folder.path),
       { discard: true },
-    ).pipe(Effect.andThen(withDiscovered(workspaceRoot, normalized)));
+    ).pipe(
+      Effect.andThen(
+        Effect.forEach(
+          normalized.filter((folder) => !known.some((existing) => existing.path === folder.path)),
+          (folder) =>
+            fileSystem.stat(folder.path).pipe(
+              Effect.map((info) => info.type === "Directory"),
+              Effect.orElseSucceed(() => false),
+              Effect.flatMap((isFolder) =>
+                isFolder
+                  ? Effect.void
+                  : invalid(`'${folder.path}' is not a folder on this machine.`),
+              ),
+            ),
+          { discard: true },
+        ),
+      ),
+      Effect.andThen(withDiscovered(workspaceRoot, normalized)),
+    );
   };
 
   const assertProjectWorkspaceAllowed = Effect.fn("ProjectService.assertWorkspaceAllowed")(
@@ -364,6 +377,7 @@ export const make = Effect.gen(function* () {
       const detail = yield* projectWorkspaceRejection(workspaceRoot).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),
+        Effect.provideService(ServerConfig.ServerConfig, serverConfig),
       );
       if (detail !== undefined) return yield* new ProjectInvalidError({ projectId, detail });
     },
