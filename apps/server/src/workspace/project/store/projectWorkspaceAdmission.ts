@@ -6,6 +6,7 @@ import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { canonicalStatePath, isPathWithin, RELEASE_HOME_NAME } from "@exodus/shared/devHome";
 import { isWslSharePath } from "@exodus/shared/path";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -19,7 +20,21 @@ export interface ProjectWorkspaceAdmissionOptions {
    * Never set from external RPC or user input.
    */
   readonly allowManagedScratchRoot?: boolean | undefined;
+  /**
+   * Internal server-only opt-in for ManagedProjectFolders' controlled named-project
+   * creation under <baseDir>/projects/<child>. Never expose this to external RPC callers.
+   */
+  readonly allowManagedNamedProject?: boolean | undefined;
 }
+
+/**
+ * Internal server-only fiber opt-in set exclusively by ManagedProjectFolders.createNamedProject
+ * when registering its freshly claimed <baseDir>/projects/<child> folder via ProjectService.create.
+ */
+export class AllowManagedNamedProject extends Context.Reference<boolean>(
+  "@exodus/server/workspace/project/store/projectWorkspaceAdmission/AllowManagedNamedProject",
+  { defaultValue: () => false },
+) {}
 
 const isStrictChildOf = (path: Path.Path, parent: string, candidate: string) =>
   candidate !== parent && isPathWithin(path, parent, candidate);
@@ -64,7 +79,9 @@ export const projectWorkspaceRejection = Effect.fn("ProjectWorkspaceAdmission.ch
     isPathWithin(path, protectedRoot, candidate) || isPathWithin(path, candidate, protectedRoot);
 
   const managedProjectsRoot =
-    config === undefined ? undefined : path.resolve(config.baseDir, "projects");
+    options?.allowManagedNamedProject === true && config !== undefined
+      ? path.resolve(config.baseDir, "projects")
+      : undefined;
   const canonicalManagedProjectsRoot =
     managedProjectsRoot === undefined
       ? undefined

@@ -86,6 +86,29 @@ const workerProjectReadTools = [
   "exodus_project_list",
   "exodus_project_read",
 ].map(mcp);
+const workerProjectReadOnlyTools = new Set(
+  [...["read", "grep", "find", "ls"].map((id) => ToolId.make(id)), ...workerProjectReadTools].map(
+    canonicalizeToolId,
+  ),
+);
+const workerProjectWriteTools = new Set(
+  ["write", "edit", "bash"].map((id) => canonicalizeToolId(ToolId.make(id))),
+);
+
+const hasActiveWorkProjectGrant = Effect.fn("FrozenToolAdmission.hasActiveWorkProjectGrant")(
+  function* (botId: BotId, projectId: ProjectId) {
+    const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+    if (sql === undefined) return false;
+    const rows = yield* sql<{ readonly present: number }>`
+      SELECT 1 AS present
+      FROM exodus_bot_project_grants
+      WHERE bot_id = ${botId} AND project_id = ${projectId}
+        AND status = 'active' AND access = 'work'
+      LIMIT 1
+    `.pipe(Effect.orElseSucceed(() => []));
+    return rows.length > 0;
+  },
+);
 const conversationProjectTools = [
   ...workerProjectReadTools,
   mcp("list_thread_pull_requests"),
@@ -193,10 +216,23 @@ export const resolveWorkerCeiling = Effect.fn("FrozenToolAdmission.worker")(func
     ...(task ? { workerMcp: { mode, task } } : {}),
   });
   const parentAllowed = bound ? new Set(bound.allowedToolIds.map(canonicalizeToolId)) : undefined;
+  const parentIsProjectlessForGrantedProject =
+    bound !== undefined && bound.projectId === null && payload.projectId !== null;
+  const allowProjectWriteTools =
+    parentIsProjectlessForGrantedProject &&
+    (yield* hasActiveWorkProjectGrant(payload.responsibleBotId, payload.projectId));
   const allowedToolIds =
     parentAllowed === undefined
       ? resolvedToolIds
-      : resolvedToolIds.filter((tool) => parentAllowed.has(canonicalizeToolId(tool)));
+      : resolvedToolIds.filter((tool) => {
+          const canonical = canonicalizeToolId(tool);
+          return (
+            parentAllowed.has(canonical) ||
+            (parentIsProjectlessForGrantedProject &&
+              (workerProjectReadOnlyTools.has(canonical) ||
+                (allowProjectWriteTools && workerProjectWriteTools.has(canonical))))
+          );
+        });
   if (task && !permitsExternalMcp(allowedToolIds)) return yield* Effect.fail(denied);
   return {
     senderSkills: bound?.allowedSkillIds ?? [],

@@ -43,6 +43,7 @@ import {
 } from "../../files/fs/WorkspaceFolders.ts";
 import * as WorkspacePaths from "../../files/fs/WorkspacePaths.ts";
 import {
+  AllowManagedNamedProject,
   projectWorkspaceRejection,
   validateTrackedFolderEntries,
   type ProjectWorkspaceAdmissionOptions,
@@ -63,6 +64,7 @@ export interface ProjectUpdateInput extends ProjectUpdatePayload {
 
 export interface ProjectBootstrapInput extends ProjectCreateInput {
   readonly allowManagedScratchRoot?: boolean | undefined;
+  readonly allowManagedNamedProject?: boolean | undefined;
 }
 
 export interface ProjectDeleteInput {
@@ -524,7 +526,12 @@ export const make = Effect.gen(function* () {
     input: ProjectCreateInput,
     options?: ProjectWorkspaceAdmissionOptions,
   ) {
-    yield* assertProjectWorkspaceAllowed(input.projectId, input.workspaceRoot, options);
+    const allowManagedNamedProject =
+      options?.allowManagedNamedProject ?? (yield* AllowManagedNamedProject);
+    yield* assertProjectWorkspaceAllowed(input.projectId, input.workspaceRoot, {
+      ...options,
+      allowManagedNamedProject,
+    });
     const workspaceRoot = yield* normalizeWorkspaceRoot({
       projectId: input.projectId,
       workspaceRoot: input.workspaceRoot,
@@ -638,7 +645,13 @@ export const make = Effect.gen(function* () {
     function* (input) {
       const existing = yield* getByWorkspaceRoot(input.workspaceRoot);
       if (Option.isSome(existing)) return { project: existing.value, created: false };
-      const opts = input.allowManagedScratchRoot ? { allowManagedScratchRoot: true } : undefined;
+      const opts =
+        input.allowManagedScratchRoot || input.allowManagedNamedProject
+          ? {
+              ...(input.allowManagedScratchRoot ? { allowManagedScratchRoot: true } : {}),
+              ...(input.allowManagedNamedProject ? { allowManagedNamedProject: true } : {}),
+            }
+          : undefined;
       return { project: yield* createProject(input, opts), created: true };
     },
   );
