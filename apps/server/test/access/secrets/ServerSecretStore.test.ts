@@ -225,6 +225,28 @@ const envelopeUnder = async (
   );
 };
 
+const layerBinRenameFailureFileSystem = Layer.effect(
+  FileSystem.FileSystem,
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    return {
+      ...fileSystem,
+      rename: (from, to) =>
+        String(to).endsWith(".bin")
+          ? Effect.fail(
+              PlatformError.systemError({
+                _tag: "PermissionDenied",
+                module: "FileSystem",
+                method: "rename",
+                pathOrDescriptor: String(to),
+                description: "Permission denied while replacing secret file.",
+              }),
+            )
+          : fileSystem.rename(from, to),
+    } satisfies FileSystem.FileSystem;
+  }),
+).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+
 // In-memory stand-in for the OS keyring; tests never touch the real user keyring.
 const makeFakeKeyring = (options?: { readonly unavailable?: boolean }) => {
   const entries = new Map<string, Uint8Array>();
@@ -1206,5 +1228,112 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
         }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
       }
     }),
+  );
+  it.effect("with a keyring, the staged KEK file is deleted only after its envelopes migrate", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+
+      for (const failMigration of [false, true]) {
+        const baseDir = yield* fs.makeTempDirectoryScoped({
+          prefix: "t3-secret-store-keyring-staged-",
+        });
+        const keyring = makeFakeKeyring();
+        const stagedKek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 47 + 1) & 0xff);
+        const stagedSecret = new TextEncoder().encode("staged-key-secret");
+        const userdata = path.join(baseDir, "userdata");
+        const localPath = path.join(userdata, "secret-store-kek");
+        const cli = withKeyring(layerEncryptedServerSecretStore(baseDir), keyring.layer);
+
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          yield* store.set("seed", stagedSecret);
+        }).pipe(Effect.provide(cli));
+        // Crash state from an interrupted local-KEK rotation: a local file and a staged KEK.
+        yield* fs.writeFile(localPath, stagedKek);
+        yield* fs.chmod(localPath, 0o600);
+        yield* fs.writeFile(`${localPath}.next`, stagedKek);
+        yield* fs.chmod(`${localPath}.next`, 0o600);
+        const stagedPath = path.join(userdata, "secrets", "staged.bin");
+        const stagedEnvelope = yield* Effect.promise(() =>
+          envelopeUnder("staged", stagedSecret, stagedKek),
+        );
+        yield* fs.writeFile(stagedPath, stagedEnvelope);
+
+        if (failMigration) {
+          yield* Effect.gen(function* () {
+            const store = yield* ServerSecretStore.ServerSecretStore;
+            yield* store.get("seed");
+          }).pipe(Effect.provide(cli.pipe(Layer.provideMerge(layerBinRenameFailureFileSystem))));
+          assert.isTrue(yield* fs.exists(`${localPath}.next`));
+          assert.deepEqual(Uint8Array.from(yield* fs.readFile(stagedPath)), stagedEnvelope);
+        } else {
+          yield* Effect.gen(function* () {
+            const store = yield* ServerSecretStore.ServerSecretStore;
+            assert.deepEqual(yield* store.get("staged"), Option.some(stagedSecret));
+          }).pipe(Effect.provide(cli));
+          assert.isFalse(yield* fs.exists(`${localPath}.next`));
+        }
+      }
+    }),
+  );
+
+  it.effect(
+    "case 1: the staged KEK file is deleted only after its envelopes move to the kept local KEK",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+
+        for (const failMigration of [false, true]) {
+          const baseDir = yield* fs.makeTempDirectoryScoped({
+            prefix: "t3-secret-store-case1-staged-",
+          });
+          const desktopKek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 53 + 7) & 0xff);
+          const stagedKek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 59 + 2) & 0xff);
+          const cliSecret = new TextEncoder().encode("cli-local-secret");
+          const stagedSecret = new TextEncoder().encode("staged-key-secret");
+          const userdata = path.join(baseDir, "userdata");
+          const localPath = path.join(userdata, "secret-store-kek");
+
+          yield* Effect.gen(function* () {
+            const store = yield* ServerSecretStore.ServerSecretStore;
+            yield* store.set("cli-secret", cliSecret);
+          }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
+          const localBefore = Uint8Array.from(yield* fs.readFile(localPath));
+          yield* fs.writeFile(`${localPath}.next`, stagedKek);
+          yield* fs.chmod(`${localPath}.next`, 0o600);
+          const stagedPath = path.join(userdata, "secrets", "staged.bin");
+          const stagedEnvelope = yield* Effect.promise(() =>
+            envelopeUnder("staged", stagedSecret, stagedKek),
+          );
+          yield* fs.writeFile(stagedPath, stagedEnvelope);
+
+          const desktop = layerEncryptedServerSecretStore(baseDir, desktopKek);
+          if (failMigration) {
+            yield* Effect.gen(function* () {
+              const store = yield* ServerSecretStore.ServerSecretStore;
+              yield* store.get("cli-secret");
+            }).pipe(
+              Effect.provide(desktop.pipe(Layer.provideMerge(layerBinRenameFailureFileSystem))),
+            );
+            assert.isTrue(yield* fs.exists(`${localPath}.next`));
+            assert.deepEqual(Uint8Array.from(yield* fs.readFile(stagedPath)), stagedEnvelope);
+          } else {
+            yield* Effect.gen(function* () {
+              const store = yield* ServerSecretStore.ServerSecretStore;
+              assert.deepEqual(yield* store.get("staged"), Option.some(stagedSecret));
+              assert.deepEqual(yield* store.get("cli-secret"), Option.some(cliSecret));
+            }).pipe(Effect.provide(desktop));
+            assert.isFalse(yield* fs.exists(`${localPath}.next`));
+            // A later CLI run reads the migrated envelope.
+            yield* Effect.gen(function* () {
+              const store = yield* ServerSecretStore.ServerSecretStore;
+              assert.deepEqual(yield* store.get("staged"), Option.some(stagedSecret));
+            }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
+          }
+          assert.deepEqual(Uint8Array.from(yield* fs.readFile(localPath)), localBefore);
+        }
+      }),
   );
 });

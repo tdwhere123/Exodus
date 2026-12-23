@@ -376,7 +376,14 @@ export const make = Effect.gen(function* () {
         } else {
           yield* migrateThenRemoveLocal(oldKeys, kek);
         }
-        if (next.status !== "missing") yield* removeKekFile(nextKekPath);
+        // migrateThenRemoveLocal already migrated staged-KEK envelopes; if any remain, or the
+        // staged file is unreadable, keep it so the next start can retry.
+        if (
+          nextKek !== undefined &&
+          (sameKek(nextKek, kek) || !(yield* migrateEnvelopes([nextKek], kek)).remainingOld)
+        ) {
+          yield* removeKekFile(nextKekPath);
+        }
       } else if (kek !== undefined && nextKek !== undefined) {
         const result = yield* migrateEnvelopes([nextKek], kek);
         if (!result.remainingOld) yield* removeKekFile(nextKekPath);
@@ -393,7 +400,14 @@ export const make = Effect.gen(function* () {
         // Case 1: keep the CLI's local KEK and move bootstrap envelopes onto it.
         kek = localKek;
         yield* migrateEnvelopes([bootstrapKek], localKek);
-        if (next.status !== "missing") yield* removeKekFile(nextKekPath);
+        // Move envelopes under a staged KEK onto the kept local KEK before dropping the stage.
+        if (
+          nextKek !== undefined &&
+          (sameKek(nextKek, localKek) ||
+            !(yield* migrateEnvelopes([nextKek], localKek)).remainingOld)
+        ) {
+          yield* removeKekFile(nextKekPath);
+        }
       } else if (localKek !== undefined) {
         // Case 2: the local file is a plaintext copy of the bootstrap KEK. Stage a new local
         // KEK, migrate, and only then replace the file.
