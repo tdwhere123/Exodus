@@ -8,6 +8,8 @@
     "dev:built": "vp build --watch",
     "build": "vp build",
     "build:mobile": "VITE_APP_TARGET=mobile vp build",
+    "cap:sync:android": "pnpm build:mobile && cap sync android",
+    "cap:apk:debug": "pnpm cap:sync:android && cd android && ./gradlew assembleDebug",
     "i18n:generate": "gt generate",
     "preview": "vp preview",
     "test": "vp test run --passWithNoTests --project unit --project browser",
@@ -15,6 +17,11 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
+    "@capacitor/android": "8.7.1",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/browser": "8.0.5",
+    "@capacitor/core": "8.7.1",
+    "@capacitor/status-bar": "8.0.4",
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-css": "^6.3.1",
     "@codemirror/lang-go": "^6.0.1",
@@ -81,6 +88,7 @@
     "use-sync-external-store": "^1.6.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "8.7.1",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@tailwindcss/vite": "^4.0.0",

@@ -1,10 +1,11 @@
-import { useReducer, type Dispatch } from "react";
+import { useEffect, useReducer, type Dispatch } from "react";
 
 import { useTheme } from "~/appearance/useTheme";
 import "./mobileR10.css";
 import {
   INITIAL_MOBILE_NAV_STATE,
   mobileNavReducer,
+  resolveMobileBackAction,
   type MobileNavAction,
   type MobileNavState,
   type MobileWorkspaceViewData,
@@ -17,6 +18,7 @@ import {
   MobileSettingsOverviewScreen,
   MobileWorkspaceMenuScreen,
 } from "./screens/MobileWorkspaceAndSettingsScreens";
+import { setBackButtonHandler } from "~/platform/capacitorRuntime";
 import { useMobileWorkspaceData, type MobileWorkspaceActions } from "./useMobileWorkspaceData";
 
 function MobileWorkspaceShell({
@@ -167,6 +169,17 @@ export function MobileAppWorkspaceView({
 export function MobileAppWorkspace() {
   const { theme } = useTheme();
   const [nav, dispatch] = useReducer(mobileNavReducer, INITIAL_MOBILE_NAV_STATE);
+  // Registers the mounted mobile shell as the Android hardware-back handler (a native listener held until unmount).
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keeps the native back-button handler pointed at the current nav state
+  useEffect(() => {
+    setBackButtonHandler(() => {
+      const action = resolveMobileBackAction(nav);
+      if (action === null) return false;
+      dispatch(action);
+      return true;
+    });
+    return () => setBackButtonHandler(null);
+  }, [nav]);
   const { data, actions } = useMobileWorkspaceData({
     activeBotId: nav.activeBotId,
     activeRoomId: nav.activeRoomId,

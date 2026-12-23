@@ -3,16 +3,26 @@ import type { DesktopBridge } from "@exodus/contracts/host";
 import { createDesktopBridgeAdapter, readWindowDesktopBridge } from "./desktopBridgeAdapter";
 import type { PlatformBridge, PlatformTarget } from "./types";
 import { createWebBridgeAdapter } from "./webBridgeAdapter";
+import {
+  isCapacitorRuntime,
+  isNativeCapacitorRuntime,
+  openExternalInCapacitor,
+} from "./capacitorRuntime";
 
 const defaultDesktopBridge = createDesktopBridgeAdapter();
 const defaultWebBridge = createWebBridgeAdapter("web");
-const defaultMobileBridge = createWebBridgeAdapter("mobile");
+const webMobileBridge = createWebBridgeAdapter("mobile");
+// Android Capacitor shell: same mobile target, external links open in the system browser.
+const capacitorMobileBridge: PlatformBridge = {
+  ...webMobileBridge,
+  openExternal: openExternalInCapacitor,
+};
+
+function defaultMobileBridge(): PlatformBridge {
+  return isNativeCapacitorRuntime() ? capacitorMobileBridge : webMobileBridge;
+}
 
 let overrideBridge: PlatformBridge | null = null;
-
-function isCapacitorRuntime(): boolean {
-  return typeof window !== "undefined" && "Capacitor" in window;
-}
 
 function isMobileBuildTarget(): boolean {
   return import.meta.env.VITE_APP_TARGET === "mobile" || isCapacitorRuntime();
@@ -35,7 +45,7 @@ export function getPlatformBridge(): PlatformBridge {
   if (readWindowDesktopBridge() !== undefined) {
     return defaultDesktopBridge;
   }
-  return isMobileBuildTarget() ? defaultMobileBridge : defaultWebBridge;
+  return isMobileBuildTarget() ? defaultMobileBridge() : defaultWebBridge;
 }
 
 export function isDesktopPlatform(): boolean {

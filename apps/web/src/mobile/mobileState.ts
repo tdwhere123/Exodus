@@ -378,3 +378,18 @@ export function groupActivityDecks(
 
   return [...groups.values()];
 }
+
+/**
+ * Android hardware back: close the open overlay first (settings sub-pages step back
+ * through close-overlay), then leave a non-inbox tab for the inbox. null means the
+ * app is at its root and the shell may minimize it.
+ */
+export function resolveMobileBackAction(state: MobileNavState): MobileNavAction | null {
+  if (state.overlay !== null) {
+    return { type: "close-overlay" };
+  }
+  if (state.tab !== "inbox") {
+    return { type: "select-tab", tab: "inbox" };
+  }
+  return null;
+}
