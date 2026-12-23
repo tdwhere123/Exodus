@@ -1,6 +1,5 @@
 import { CommandId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
-  PROJECT_TRACKED_FOLDERS_MAX,
   type OrchestrationProjectShell,
   type Project,
   type ProjectCreatePayload,
@@ -36,7 +35,6 @@ import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as ProcessRunner from "../../../platform/process/processRunner.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import { makeIsWorktreeContainer } from "../worktrees/worktreeContainer.ts";
-import { isWithinRoot } from "../../files/fs/KnownWorkspaces.ts";
 import {
   discoverFolders,
   mergeProjectFolders,
@@ -44,7 +42,12 @@ import {
   sameProjectFolders,
 } from "../../files/fs/WorkspaceFolders.ts";
 import * as WorkspacePaths from "../../files/fs/WorkspacePaths.ts";
-import { projectWorkspaceRejection } from "./projectWorkspaceAdmission.ts";
+import {
+  AllowManagedNamedProject,
+  projectWorkspaceRejection,
+  validateTrackedFolderEntries,
+  type ProjectWorkspaceAdmissionOptions,
+} from "./projectWorkspaceAdmission.ts";
 
 export interface ProjectCreateInput extends ProjectCreatePayload {
   readonly commandId: CommandId;
@@ -59,7 +62,10 @@ export interface ProjectUpdateInput extends ProjectUpdatePayload {
   readonly untrackFolders?: ReadonlyArray<string> | undefined;
 }
 
-export interface ProjectBootstrapInput extends ProjectCreateInput {}
+export interface ProjectBootstrapInput extends ProjectCreateInput {
+  readonly allowManagedScratchRoot?: boolean | undefined;
+  readonly allowManagedNamedProject?: boolean | undefined;
+}
 
 export interface ProjectDeleteInput {
   readonly commandId: CommandId;
@@ -322,30 +328,9 @@ export const make = Effect.gen(function* () {
     known: ReadonlyArray<ProjectTrackedFolder> = [],
   ) => {
     const invalid = (detail: string) => Effect.fail(new ProjectInvalidError({ projectId, detail }));
-    const normalized: Array<ProjectTrackedFolder> = [];
-    // The server finds the repositories inside the project folder itself; callers add the rest.
-    for (const folder of folders.filter((entry) => entry.discovered !== true)) {
-      if (!path.isAbsolute(folder.path)) {
-        return invalid(`Tracked folder '${folder.path}' must be an absolute path.`);
-      }
-      const folderPath = path.resolve(folder.path);
-      if (isWithinRoot(path, workspaceRoot, folderPath)) {
-        return invalid(
-          folderPath === workspaceRoot
-            ? "The project's own folder is always part of it; track other folders."
-            : `Tracked folder '${folderPath}' contains the project's own folder.`,
-        );
-      }
-      if (normalized.some((existing) => existing.path === folderPath)) {
-        return invalid(`Tracked folder '${folderPath}' is listed twice.`);
-      }
-      normalized.push({ path: folderPath, name: folder.name });
-    }
-    if (normalized.length > PROJECT_TRACKED_FOLDERS_MAX) {
-      return invalid(
-        `A project tracks at most ${PROJECT_TRACKED_FOLDERS_MAX} added folders; ${normalized.length} were given.`,
-      );
-    }
+    const checked = validateTrackedFolderEntries(path, workspaceRoot, folders);
+    if (!checked.ok) return invalid(checked.detail);
+    const { normalized } = checked;
     // Only a folder being added has to be there: one already tracked may have gone missing since.
     return Effect.forEach(
       normalized,
@@ -373,8 +358,12 @@ export const make = Effect.gen(function* () {
   };
 
   const assertProjectWorkspaceAllowed = Effect.fn("ProjectService.assertWorkspaceAllowed")(
-    function* (projectId: ProjectId, workspaceRoot: string) {
-      const detail = yield* projectWorkspaceRejection(workspaceRoot).pipe(
+    function* (
+      projectId: ProjectId,
+      workspaceRoot: string,
+      options?: ProjectWorkspaceAdmissionOptions,
+    ) {
+      const detail = yield* projectWorkspaceRejection(workspaceRoot, options).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),
         Effect.provideService(ServerConfig.ServerConfig, serverConfig),
@@ -533,33 +522,39 @@ export const make = Effect.gen(function* () {
     return Option.isNone(row) ? Option.none() : Option.some(yield* hydrate(row.value));
   });
 
-  const create: ProjectService["Service"]["create"] = Effect.fn("ProjectService.create")(
-    function* (input) {
-      yield* assertProjectWorkspaceAllowed(input.projectId, input.workspaceRoot);
-      const workspaceRoot = yield* normalizeWorkspaceRoot({
-        projectId: input.projectId,
-        workspaceRoot: input.workspaceRoot,
-        createIfMissing: input.createWorkspaceRootIfMissing ?? false,
-      });
-      yield* rejectWorktreeContainer(input.projectId, workspaceRoot);
-      const trackedFolders = yield* normalizeTrackedFolders(
-        input.projectId,
-        workspaceRoot,
-        input.trackedFolders ?? [],
-      );
-      yield* commit({
-        type: "project.create",
-        commandId: input.commandId,
-        projectId: input.projectId,
-        title: input.title,
-        workspaceRoot,
-        ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
-        trackedFolders,
-      });
-      yield* projectEnrichment.invalidate([workspaceRoot]);
-      return yield* readCommitted(input.projectId);
-    },
-  );
+  const createProject = Effect.fn("ProjectService.create")(function* (
+    input: ProjectCreateInput,
+    options?: ProjectWorkspaceAdmissionOptions,
+  ) {
+    const allowManagedNamedProject =
+      options?.allowManagedNamedProject ?? (yield* AllowManagedNamedProject);
+    yield* assertProjectWorkspaceAllowed(input.projectId, input.workspaceRoot, {
+      ...options,
+      allowManagedNamedProject,
+    });
+    const workspaceRoot = yield* normalizeWorkspaceRoot({
+      projectId: input.projectId,
+      workspaceRoot: input.workspaceRoot,
+      createIfMissing: input.createWorkspaceRootIfMissing ?? false,
+    });
+    yield* rejectWorktreeContainer(input.projectId, workspaceRoot);
+    const trackedFolders = yield* normalizeTrackedFolders(
+      input.projectId,
+      workspaceRoot,
+      input.trackedFolders ?? [],
+    );
+    yield* commit({
+      type: "project.create",
+      commandId: input.commandId,
+      projectId: input.projectId,
+      title: input.title,
+      workspaceRoot,
+      ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
+      trackedFolders,
+    });
+    yield* projectEnrichment.invalidate([workspaceRoot]);
+    return yield* readCommitted(input.projectId);
+  });
 
   const update: ProjectService["Service"]["update"] = Effect.fn("ProjectService.update")(
     function* (input) {
@@ -650,7 +645,14 @@ export const make = Effect.gen(function* () {
     function* (input) {
       const existing = yield* getByWorkspaceRoot(input.workspaceRoot);
       if (Option.isSome(existing)) return { project: existing.value, created: false };
-      return { project: yield* create(input), created: true };
+      const opts =
+        input.allowManagedScratchRoot || input.allowManagedNamedProject
+          ? {
+              ...(input.allowManagedScratchRoot ? { allowManagedScratchRoot: true } : {}),
+              ...(input.allowManagedNamedProject ? { allowManagedNamedProject: true } : {}),
+            }
+          : undefined;
+      return { project: yield* createProject(input, opts), created: true };
     },
   );
 
@@ -781,7 +783,7 @@ export const make = Effect.gen(function* () {
   );
 
   return ProjectService.of({
-    create,
+    create: createProject,
     bootstrap,
     update,
     delete: deleteProject,

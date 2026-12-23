@@ -250,8 +250,60 @@ export function isReceiptOnlyDispatchPlan(plan: CommandDispatchPlan): boolean {
   return plan.events.length === 0 && plan.effects.length === 0;
 }
 
+const normalizeMessageAttachmentsAndContext = <
+  T extends {
+    readonly attachments: ReadonlyArray<{ readonly id: string }>;
+    readonly context?:
+      | {
+          readonly records: ReadonlyArray<Record<string, unknown>>;
+        }
+      | undefined;
+  },
+>(
+  payload: T,
+) => {
+  const { attachments, context, ...rest } = payload;
+  return {
+    ...rest,
+    attachments: attachments.map(({ id: _id, ...attachment }) => attachment),
+    ...(context === undefined
+      ? {}
+      : {
+          context: {
+            ...context,
+            records: context.records.map((record) =>
+              "attachmentId" in record
+                ? (({ attachmentId: _attachmentId, ...other }) => other)(record)
+                : record,
+            ),
+          },
+        }),
+  };
+};
+
+const normalizeMessageDispatchForDigest = (
+  command: Extract<ExecutionServerCommand, { readonly type: "message.dispatch" }>,
+) => normalizeMessageAttachmentsAndContext(command);
+
+const normalizeThreadCreateForDigest = (
+  command: Extract<ExecutionServerCommand, { readonly type: "thread.create" }>,
+) => {
+  if (command.initialMessage === undefined) return command;
+  const { messageId: _messageId, ...initialRest } = command.initialMessage;
+  return {
+    ...command,
+    initialMessage: normalizeMessageAttachmentsAndContext(initialRest),
+  };
+};
+
 export function commandPayloadDigest(command: ExecutionServerCommand): string {
-  return canonicalJsonDigest(JSON.parse(JSON.stringify(command)));
+  const normalized =
+    command.type === "thread.create"
+      ? normalizeThreadCreateForDigest(command)
+      : command.type === "message.dispatch"
+        ? normalizeMessageDispatchForDigest(command)
+        : command;
+  return canonicalJsonDigest(JSON.parse(JSON.stringify(normalized)));
 }
 
 export function validateThreadCommandReceipt(

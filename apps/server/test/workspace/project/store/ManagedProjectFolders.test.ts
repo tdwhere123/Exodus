@@ -462,19 +462,18 @@ it.effect("gives each Scratch thread its own folder, named from its message", ()
 );
 
 it.effect("leaves threads in other projects alone", () =>
-  withScratch(({ baseDir }) =>
+  withScratch(() =>
     Effect.gen(function* () {
       const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
       const projects = yield* ProjectService.ProjectService;
       const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
+      const otherRoot = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-managed-other-" });
       const { projectId: scratchId } = yield* scratch.ensureScratchProject;
       const other = yield* projects.create({
         commandId: CommandId.make("command:other"),
         projectId: ProjectId.make("project:other"),
         title: "Other",
-        workspaceRoot: path.join(baseDir, "other"),
-        createWorkspaceRootIfMissing: true,
+        workspaceRoot: otherRoot,
       });
 
       const folder = yield* scratch.folderForThread({
@@ -491,15 +490,15 @@ it.effect("leaves threads in other projects alone", () =>
 );
 
 it.effect("still knows No project when its folder is the target of a symlinked Scratch", () =>
-  withScratch(({ baseDir }) =>
+  withScratch(() =>
     Effect.gen(function* () {
       const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
       const projects = yield* ProjectService.ProjectService;
       const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
       const root = yield* requireRoot;
-      const target = path.join(baseDir, "visible-chats");
-      yield* fileSystem.makeDirectory(target);
+      const target = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-managed-visible-chats-",
+      });
       yield* fileSystem.symlink(target, root);
       const { projectId } = yield* scratch.ensureScratchProject;
       yield* projects.update({
@@ -704,12 +703,14 @@ it.effect("keeps a folder that another project owns when the create conflicts", 
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const taken = path.join(folders.namedProjectsRoot, "taken");
-        yield* projects.create({
+        yield* fileSystem.makeDirectory(taken, { recursive: true });
+        yield* projects.bootstrap({
           commandId: CommandId.make("command:owner"),
           projectId: ProjectId.make("project:owner"),
           title: "Owner",
           workspaceRoot: taken,
           createWorkspaceRootIfMissing: true,
+          allowManagedNamedProject: true,
         });
         yield* fileSystem.remove(taken, { recursive: true });
 

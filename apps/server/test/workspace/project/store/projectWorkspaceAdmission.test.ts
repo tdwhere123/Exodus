@@ -85,3 +85,127 @@ it.effect.skipIf(!symlinksSupported)("rejects symlinks that resolve to ~ or ~/.e
     }).pipe(Effect.provideService(HostProcess.HomeDirectory, homeDir));
   }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "allows <baseDir>/scratch only when allowManagedScratchRoot is set and still rejects sibling/sensitive directories",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-adm-scratch-home-" });
+      const customBaseDir = yield* fs.makeTempDirectoryScoped({
+        prefix: "exodus-adm-scratch-base-",
+      });
+      const scratchDir = path.join(customBaseDir, "scratch");
+      const siblingDir = path.join(customBaseDir, "other");
+      yield* fs.makeDirectory(scratchDir, { recursive: true });
+      yield* fs.makeDirectory(siblingDir, { recursive: true });
+
+      const layer = Layer.mergeAll(
+        Layer.succeed(HostProcess.HomeDirectory, homeDir),
+        ServerConfig.ServerConfig.layerTest(process.cwd(), customBaseDir).pipe(
+          Layer.provide(NodeServices.layer),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        yield* fs.makeDirectory(config.secretsDir, { recursive: true });
+        yield* fs.makeDirectory(config.workflowsDir, { recursive: true });
+
+        // Without internal opt-in, <baseDir>/scratch is still rejected.
+        expect(yield* projectWorkspaceRejection(scratchDir)).toBeDefined();
+
+        // With internal opt-in, exact <baseDir>/scratch is allowed.
+        expect(
+          yield* projectWorkspaceRejection(scratchDir, { allowManagedScratchRoot: true }),
+        ).toBeUndefined();
+
+        // Even with internal opt-in, baseDir, sensitive dirs, siblings, and ~ remain rejected.
+        expect(
+          yield* projectWorkspaceRejection(config.baseDir, { allowManagedScratchRoot: true }),
+        ).toBeDefined();
+        expect(
+          yield* projectWorkspaceRejection(config.stateDir, { allowManagedScratchRoot: true }),
+        ).toBeDefined();
+        expect(
+          yield* projectWorkspaceRejection(config.secretsDir, { allowManagedScratchRoot: true }),
+        ).toBeDefined();
+        expect(
+          yield* projectWorkspaceRejection(config.workflowsDir, { allowManagedScratchRoot: true }),
+        ).toBeDefined();
+        expect(
+          yield* projectWorkspaceRejection(siblingDir, { allowManagedScratchRoot: true }),
+        ).toBeDefined();
+        expect(
+          yield* projectWorkspaceRejection(homeDir, { allowManagedScratchRoot: true }),
+        ).toBeDefined();
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect.skipIf(!symlinksSupported)(
+  "rejects <baseDir>/scratch when symlinked to a sensitive directory even with allowManagedScratchRoot",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-adm-slink-home-" });
+      const customBaseDir = yield* fs.makeTempDirectoryScoped({
+        prefix: "exodus-adm-slink-base-",
+      });
+      const layer = Layer.mergeAll(
+        Layer.succeed(HostProcess.HomeDirectory, homeDir),
+        ServerConfig.ServerConfig.layerTest(process.cwd(), customBaseDir).pipe(
+          Layer.provide(NodeServices.layer),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        yield* fs.makeDirectory(config.secretsDir, { recursive: true });
+        const scratchLink = path.join(config.baseDir, "scratch");
+        yield* fs.symlink(config.secretsDir, scratchLink);
+        expect(
+          yield* projectWorkspaceRejection(scratchLink, { allowManagedScratchRoot: true }),
+        ).toBeDefined();
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "allows <baseDir>/projects/<child> only when allowManagedNamedProject is set and rejects external callers and <baseDir>/projects itself",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-adm-named-home-" });
+      const customBaseDir = yield* fs.makeTempDirectoryScoped({
+        prefix: "exodus-adm-named-base-",
+      });
+      const projectsRoot = path.join(customBaseDir, "projects");
+      const namedProjectDir = path.join(projectsRoot, "demo-app");
+      yield* fs.makeDirectory(namedProjectDir, { recursive: true });
+
+      const layer = Layer.mergeAll(
+        Layer.succeed(HostProcess.HomeDirectory, homeDir),
+        ServerConfig.ServerConfig.layerTest(process.cwd(), customBaseDir).pipe(
+          Layer.provide(NodeServices.layer),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        // Without internal opt-in, <baseDir>/projects/<child> MUST be rejected.
+        expect(yield* projectWorkspaceRejection(namedProjectDir)).toBeDefined();
+        expect(yield* projectWorkspaceRejection(projectsRoot)).toBeDefined();
+
+        // With internal opt-in, strict child <baseDir>/projects/<child> is allowed,
+        // while <baseDir>/projects itself remains rejected.
+        expect(
+          yield* projectWorkspaceRejection(namedProjectDir, { allowManagedNamedProject: true }),
+        ).toBeUndefined();
+        expect(
+          yield* projectWorkspaceRejection(projectsRoot, { allowManagedNamedProject: true }),
+        ).toBeDefined();
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);

@@ -3,6 +3,7 @@ import { CommandId, type ThreadId, type RunId } from "@exodus/contracts/protocol
 import type { ExecutionRun } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import { validateThreadCommandReceipt } from "../../kernel/commandPlan.ts";
 import { DispatchModeLimit } from "../../kernel/commandScope.ts";
 import type {
   ThreadLaunchWorkspaceStrategy,
@@ -191,6 +192,27 @@ const claimLaunch = Effect.fnUntraced(function* (
     initialWorktreePath,
   }: ResolvedLaunch,
 ) {
+  const baseThreadCreateCommand = {
+    type: "thread.create" as const,
+    commandId: input.commandId,
+    threadId: candidateThreadId,
+    projectId: input.projectId,
+    title: input.title,
+    ...(input.titleRenamed === true ? { titleRenamed: true as const } : {}),
+    modelSelection: input.modelSelection,
+    runtimeMode: input.runtimeMode,
+    interactionMode: input.interactionMode,
+    branch: initialBranch,
+    worktreePath: initialWorktreePath,
+    ...(input.importedNativeThread === undefined
+      ? {}
+      : { importedNativeThread: input.importedNativeThread }),
+    ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
+    ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
+    ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
+    createdBy: input.createdBy,
+    creationSource: input.creationSource,
+  };
   const initialMessage =
     input.initialMessage === undefined
       ? undefined
@@ -218,27 +240,10 @@ const claimLaunch = Effect.fnUntraced(function* (
           commandId: input.commandId,
           threadId: candidateThreadId,
           expectedEmpty: true,
+          launchHasInitialMessage: initialMessage !== undefined,
         })
       : threads.dispatch({
-          type: "thread.create",
-          commandId: input.commandId,
-          threadId: candidateThreadId,
-          projectId: input.projectId,
-          title: input.title,
-          ...(input.titleRenamed === true ? { titleRenamed: true } : {}),
-          modelSelection: input.modelSelection,
-          runtimeMode: input.runtimeMode,
-          interactionMode: input.interactionMode,
-          branch: initialBranch,
-          worktreePath: initialWorktreePath,
-          ...(input.importedNativeThread === undefined
-            ? {}
-            : { importedNativeThread: input.importedNativeThread }),
-          ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
-          ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
-          ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
-          createdBy: input.createdBy,
-          creationSource: input.creationSource,
+          ...baseThreadCreateCommand,
           ...(initialMessage === undefined
             ? {}
             : { initialMessage: { ...initialMessage, workspaceStrategy } }),
@@ -292,6 +297,39 @@ const acceptInitialMessage = Effect.fnUntraced(function* (
       const messageCommandId = CommandId.make(`${input.commandId}:initial-message`);
       const messageReceipt = yield* readReceipt(input, messageCommandId);
       messageWasAlreadyAccepted = Option.isSome(messageReceipt);
+      if (
+        Option.isSome(messageReceipt) &&
+        messageReceipt.value.status === "accepted" &&
+        messageReceipt.value.commandType === "message.dispatch" &&
+        messageReceipt.value.threadId === threadId
+      ) {
+        const records = yield* threads
+          .getThreadRecords(threadId, ["runs"])
+          .pipe(Effect.mapError(mapError(input, "read-replayed-launch", threadId)));
+        const existingRun = records.runs[0];
+        if (existingRun !== undefined) {
+          const replayMessageCommand = {
+            ...initialMessage,
+            messageId: input.initialMessage?.messageId ?? existingRun.userMessageId,
+            type: "message.dispatch" as const,
+            commandId: messageCommandId,
+            threadId,
+            modelSelection: input.modelSelection,
+            dispatchMode: { type: "defer_start" as const, workspaceStrategy },
+            createdBy: input.createdBy,
+            creationSource: input.creationSource,
+          };
+          yield* validateThreadCommandReceipt(replayMessageCommand, messageReceipt.value).pipe(
+            Effect.mapError(mapError(input, "dispatch-message", threadId)),
+          );
+          return {
+            accepted,
+            acceptedRun: existingRun,
+            messageSequence: messageReceipt.value.resultSequence,
+            messageWasAlreadyAccepted: true,
+          };
+        }
+      }
       accepted = yield* threads
         .dispatch({
           ...initialMessage,
