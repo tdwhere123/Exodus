@@ -219,6 +219,10 @@ export default defineConfig({
       "apps/mobile/android/**",
       "apps/mobile/ios/**",
       "apps/mobile/uniwind-types.d.ts",
+      // P0-3: apps/mobile and infra/relay are isolated from the default workspace (see
+      // pnpm-workspace.yaml); sources stay in place. Remove these two patterns when re-enabled.
+      "apps/mobile/**",
+      "infra/relay/**",
     ],
     plugins: ["eslint", "oxc", "react", "unicorn", "typescript"],
     jsPlugins: [

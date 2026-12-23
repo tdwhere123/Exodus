@@ -1,7 +1,12 @@
 packages:
   - apps/*
+  - "!apps/mobile"
   - evals
   - infra/*
+  # P0-3: apps/mobile (not yet designed) and infra/relay (T3 Connect legacy) are isolated from the
+  # default workspace; their sources stay in place. pnpm and vp both honor these negations (the
+  # infra/relay negation must follow `infra/*`). Re-enable by removing both "!" entries.
+  - "!infra/relay"
   - oxlint-plugin-exodus
   - packages/*
   - packages/connectors/*
