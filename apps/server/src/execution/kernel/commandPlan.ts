@@ -21,8 +21,10 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
+import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
 import { runtimeResponseMessageId, workerOverrideMessageId } from "../binding/executionDispatch.ts";
 import type { ThreadCommandReceipt } from "./CommandReceiptStore.ts";
+import { validateQueueResultProof } from "./queue/queueReceipts.ts";
 import type { ExecutionEffectRequest, PendingExecutionEffect } from "../outbox/EffectOutbox.ts";
 import type { CommandJournal } from "./commandJournal.ts";
 import {
@@ -248,9 +250,16 @@ export function isReceiptOnlyDispatchPlan(plan: CommandDispatchPlan): boolean {
   return plan.events.length === 0 && plan.effects.length === 0;
 }
 
+export function commandPayloadDigest(command: ExecutionServerCommand): string {
+  return canonicalJsonDigest(JSON.parse(JSON.stringify(command)));
+}
+
 export function validateThreadCommandReceipt(
   command: ExecutionServerCommand,
-  receipt: Pick<ThreadCommandReceipt, "status" | "error" | "threadId" | "commandType">,
+  receipt: Pick<
+    ThreadCommandReceipt,
+    "status" | "error" | "threadId" | "commandType" | "resultProof"
+  >,
 ): Effect.Effect<
   void,
   | OrchestratorCommandPreviouslyRejectedError
@@ -275,6 +284,22 @@ export function validateThreadCommandReceipt(
         commandType: command.type,
         cause: `The command id was already used for ${receipt.commandType}.`,
       }),
+    );
+  }
+  const payloadMismatch =
+    receipt.resultProof?.payloadHash !== undefined &&
+    receipt.resultProof.payloadHash !== commandPayloadDigest(command);
+  if (receipt.resultProof != null && payloadMismatch) {
+    return validateQueueResultProof(command, receipt, receipt.resultProof).pipe(
+      Effect.andThen(
+        Effect.fail(
+          new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "The command id was already used with a different payload.",
+          }),
+        ),
+      ),
     );
   }
   if (receipt.status === "rejected") {

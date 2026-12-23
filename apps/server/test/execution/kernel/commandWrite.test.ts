@@ -14,6 +14,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as EventSink from "../../../src/execution/commit/EventSink.ts";
@@ -274,5 +275,191 @@ it.effect.each(["ordinary", "steer", "opening", "continuation", "failed-commit"]
             ? ["prepare", "before-commit", "commit", "advance"]
             : ["prepare", "before-commit", "commit"],
       );
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "rejects same-commandId same-thread same-type replays with a different payload while replaying identical payloads via real SQLite",
+  () =>
+    Effect.gen(function* () {
+      const receipts = yield* Receipts.CommandReceipts;
+      const journal = yield* EventSink.EventSinkV2;
+      const cmdId = CommandId.make("cmd:payload-digest-message");
+      const firstCommand: ExecutionServerCommand = {
+        ...message,
+        commandId: cmdId,
+        text: "original message body",
+      };
+      const committed = yield* executeCommand({
+        ...noFollowUps,
+        catchUpBeforeSend: () => Effect.void,
+        command: firstCommand,
+        journal,
+        receipts,
+        prepare: Effect.succeed({
+          command: firstCommand,
+          opening: false,
+          snapshotId: undefined,
+          plan: Effect.succeed({ events: [queueEvent], effects: [] }),
+          beforeCommit: () => Effect.void,
+        }),
+      });
+      assert.isUndefined(committed.replayed);
+
+      // Identical payload replays idempotently.
+      const replayed = yield* executeCommand({
+        ...noFollowUps,
+        command: { ...firstCommand },
+        journal,
+        receipts,
+        prepare: Effect.die("identical replay must not re-prepare"),
+      });
+      assert.equal(replayed.replayed, true);
+      assert.equal(replayed.sequence, committed.sequence);
+
+      // Different text with the same commandId, threadId, and command type must conflict.
+      const differentText = yield* executeCommand({
+        ...noFollowUps,
+        command: { ...firstCommand, text: "mutated message body" },
+        journal,
+        receipts,
+        prepare: Effect.die("conflicting replay must not prepare"),
+      }).pipe(Effect.flip);
+      assert.equal(differentText._tag, "OrchestratorDispatchError");
+      assert.include(String(differentText.cause), "different payload");
+
+      // Different messageId with the same commandId, threadId, and command type must conflict.
+      const differentMessageId = yield* executeCommand({
+        ...noFollowUps,
+        command: { ...firstCommand, messageId: MessageId.make("message-different") },
+        journal,
+        receipts,
+        prepare: Effect.die("conflicting replay must not prepare"),
+      }).pipe(Effect.flip);
+      assert.equal(differentMessageId._tag, "OrchestratorDispatchError");
+      assert.include(String(differentMessageId.cause), "different payload");
+
+      // Receipt-only command with different payload must also conflict.
+      const visitCmdId = CommandId.make("cmd:payload-digest-visit");
+      const firstVisit: ExecutionServerCommand = {
+        ...visit,
+        commandId: visitCmdId,
+        visitedAt: "2026-12-20T00:00:00.000Z",
+      };
+      yield* executeCommand({
+        ...noFollowUps,
+        owner: "organization",
+        command: firstVisit,
+        journal,
+        receipts,
+        prepare: Effect.succeed({
+          command: firstVisit,
+          opening: false,
+          snapshotId: undefined,
+          plan: Effect.succeed({ events: [], effects: [] }),
+          beforeCommit: () => Effect.void,
+        }),
+      });
+      const differentVisit = yield* executeCommand({
+        ...noFollowUps,
+        owner: "organization",
+        command: { ...firstVisit, visitedAt: "2026-12-20T01:00:00.000Z" },
+        journal,
+        receipts,
+        prepare: Effect.die("conflicting receipt-only replay must not prepare"),
+      }).pipe(Effect.flip);
+      assert.equal(differentVisit._tag, "OrchestratorDispatchError");
+      assert.include(String(differentVisit.cause), "different payload");
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "replays queue.reconcile-steer-clear after 24h event pruning via self-contained payloadHash and rejects conflicting payloads",
+  () =>
+    Effect.gen(function* () {
+      const receipts = yield* Receipts.CommandReceipts;
+      const journal = yield* EventSink.EventSinkV2;
+      const sql = yield* SqlClient.SqlClient;
+      const steerClearCommand: ExecutionServerCommand = {
+        type: "queue.reconcile-steer-clear",
+        commandId: CommandId.make("cmd:steer-clear-self-contained"),
+        threadId: message.threadId,
+        interruptCommandId: CommandId.make("cmd:interrupt-1"),
+        outcome: {
+          status: "cleared",
+          unreadMessageIds: [MessageId.make("steer-1")],
+        },
+      };
+      const committed = yield* executeCommand({
+        ...noFollowUps,
+        owner: "steerClear",
+        command: steerClearCommand,
+        journal,
+        receipts,
+        prepare: Effect.succeed({
+          command: steerClearCommand,
+          opening: false,
+          snapshotId: undefined,
+          plan: Effect.succeed({
+            events: [
+              {
+                type: "thread.queue-pause-updated",
+                id: EventId.make("pause-steer-clear"),
+                threadId: message.threadId,
+                occurredAt: now,
+                payload: {
+                  version: 1,
+                  hold: {
+                    reason: "user_stop",
+                    runId: RunId.make("run-stopped-1"),
+                    pausedAt: now,
+                    interruptCommandId: steerClearCommand.interruptCommandId,
+                    steerClear: {
+                      status: "reconciled",
+                      messageIds: [MessageId.make("steer-1")],
+                    },
+                  },
+                },
+              },
+            ],
+            effects: [],
+          }),
+          beforeCommit: () => Effect.void,
+        }),
+      });
+
+      // Simulate 24h event retention pruning deleting all domain events for this command.
+      yield* sql`DELETE FROM exodus_domain_events WHERE command_id = ${steerClearCommand.commandId}`;
+      const remainingEvents = yield* journal
+        .readByCommandId({ commandId: steerClearCommand.commandId })
+        .pipe(Stream.runCollect);
+      assert.equal(Array.from(remainingEvents).length, 0);
+
+      // Identical payload must still replay cleanly after event pruning.
+      const replayed = yield* executeCommand({
+        ...noFollowUps,
+        owner: "steerClear",
+        command: { ...steerClearCommand },
+        journal,
+        receipts,
+        prepare: Effect.die("replayed steer-clear must not re-prepare"),
+      });
+      assert.equal(replayed.replayed, true);
+      assert.equal(replayed.sequence, committed.sequence);
+
+      // Conflicting outcome after event pruning must still be rejected.
+      const conflictingOutcome = yield* executeCommand({
+        ...noFollowUps,
+        owner: "steerClear",
+        command: {
+          ...steerClearCommand,
+          outcome: { status: "unknown" },
+        },
+        journal,
+        receipts,
+        prepare: Effect.die("conflicting steer-clear must not prepare"),
+      }).pipe(Effect.flip);
+      assert.equal(conflictingOutcome._tag, "OrchestratorDispatchError");
+      assert.include(String(conflictingOutcome.cause), "different payload");
     }).pipe(Effect.provide(testLayer)),
 );

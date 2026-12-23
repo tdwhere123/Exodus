@@ -4,7 +4,7 @@ import {
   ProjectId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import { CommandReceiptResultProofJson } from "@exodus/contracts/execution";
+import { CommandReceiptResultProof } from "@exodus/contracts/execution";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -38,6 +38,13 @@ export class CommandReceiptStoreReadError extends Schema.TaggedError<CommandRece
   }
 }
 
+const StoredCommandReceiptResultProof = Schema.Struct({
+  ...CommandReceiptResultProof.fields,
+  payloadHash: Schema.optionalKey(Schema.String),
+});
+export type StoredCommandReceiptResultProof = typeof StoredCommandReceiptResultProof.Type;
+const StoredCommandReceiptResultProofJson = Schema.fromJsonString(StoredCommandReceiptResultProof);
+
 const receiptFields = {
   commandId: CommandId,
   commandType: Schema.String,
@@ -45,7 +52,7 @@ const receiptFields = {
   resultSequence: NonNegativeInt,
   status: Schema.Literals(["accepted", "rejected"]),
   error: Schema.NullOr(Schema.String),
-  resultProof: Schema.optionalKey(Schema.NullOr(CommandReceiptResultProofJson)),
+  resultProof: Schema.optionalKey(Schema.NullOr(StoredCommandReceiptResultProofJson)),
 };
 const StoredReceipt = Schema.Union([
   Schema.Struct({

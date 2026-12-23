@@ -32,6 +32,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as CheckpointRollbackService from "../../../src/execution/checkpoints/CheckpointRollbackService.ts";
 import { CheckpointRestoreError } from "../../../src/workspace/source-control/git/gitCheckpointRestore.ts";
+import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
 import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
@@ -852,5 +853,166 @@ it.effect.each(["turnCompleted", "steerDeclined"] as const)(
         steerFollowUpOfRunId: runId,
         dispatchMode: { type: "queue_after_active" },
       });
+    }),
+);
+
+it.effect.each(["unexpected-failure", "request-not-resumable"] as const)(
+  "dispatches runtime-request.delivery.fail on first-attempt %s via real SQLite outbox and holds unknown without retrying",
+  (reason) =>
+    Effect.gen(function* () {
+      const requestId = RuntimeRequestId.make(`runtime-request:sqlite-${reason}`);
+      const effectId = `effect:sqlite-respond-${reason}`;
+      const commandId = CommandId.make(`command:sqlite-respond-${reason}`);
+      const dispatched = yield* Ref.make<ReadonlyArray<Record<string, unknown>>>([]);
+      const respondCalls = yield* Ref.make(0);
+
+      const executorLayer = layerExecutorFor({
+        events: yield* Ref.make<ReadonlyArray<string>>([]),
+        respond: () =>
+          Ref.update(respondCalls, (n) => n + 1).pipe(
+            Effect.andThen(
+              Effect.fail(
+                new RuntimeRequestService.RuntimeRequestResponseExecutionError({
+                  threadId,
+                  providerSessionId: oldSessionId,
+                  requestId,
+                  reason,
+                  cause: `simulated ${reason}`,
+                }),
+              ),
+            ),
+          ),
+        threads: {
+          dispatch: (command) =>
+            Ref.update(dispatched, (list) => [...list, command as Record<string, unknown>]).pipe(
+              Effect.as({ sequence: 1, storedEvents: [] }),
+            ),
+        },
+      });
+      const outboxLayer = EffectOutbox.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
+      const workerLayer = EffectWorker.layerWithOptions({
+        workerId: `worker:sqlite-${reason}`,
+        maxAttempts: 5,
+      }).pipe(Layer.provideMerge(outboxLayer), Layer.provideMerge(executorLayer));
+
+      yield* Effect.gen(function* () {
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        yield* outbox.enqueue([
+          {
+            id: effectId,
+            commandId,
+            threadId,
+            request: {
+              type: "runtime-request.respond",
+              providerSessionId: oldSessionId,
+              requestId,
+              answers: { next: "Ship it" },
+            },
+          },
+        ]);
+
+        const handled = yield* worker.runOnce();
+        assert.isTrue(handled);
+        assert.equal(yield* Ref.get(respondCalls), 1);
+
+        const deliveryFailures = (yield* Ref.get(dispatched)).filter(
+          (cmd) => cmd["type"] === "runtime-request.delivery.fail",
+        );
+        assert.equal(deliveryFailures.length, 1);
+        assert.equal(deliveryFailures[0]?.["requestId"], requestId);
+        assert.equal(deliveryFailures[0]?.["threadId"], threadId);
+
+        const stored = Option.getOrUndefined(yield* outbox.get(effectId));
+        assert.isDefined(stored);
+        assert.equal(stored?.status, "cancelled");
+        assert.equal(stored?.outcomeCode, "unknown_native_effect");
+        assert.equal(stored?.attemptCount, 1);
+
+        // Process-bound effect must never be blind-retried after holdUnknown.
+        yield* TestClock.adjust(Duration.seconds(60));
+        assert.isFalse(yield* worker.runOnce());
+        assert.equal(yield* Ref.get(respondCalls), 1);
+      }).pipe(Effect.provide(workerLayer));
+    }),
+);
+
+it.effect(
+  "retries runtime-request.respond when provider-session-not-active and dispatches delivery.fail only on final attempt via real SQLite outbox",
+  () =>
+    Effect.gen(function* () {
+      const requestId = RuntimeRequestId.make("runtime-request:sqlite-session-not-active");
+      const effectId = "effect:sqlite-respond-session-not-active";
+      const commandId = CommandId.make("command:sqlite-respond-session-not-active");
+      const dispatched = yield* Ref.make<ReadonlyArray<Record<string, unknown>>>([]);
+      const respondCalls = yield* Ref.make(0);
+
+      const executorLayer = layerExecutorFor({
+        events: yield* Ref.make<ReadonlyArray<string>>([]),
+        respond: () =>
+          Ref.update(respondCalls, (n) => n + 1).pipe(
+            Effect.andThen(
+              Effect.fail(
+                new RuntimeRequestService.RuntimeRequestResponseExecutionError({
+                  threadId,
+                  providerSessionId: oldSessionId,
+                  requestId,
+                  reason: "provider-session-not-active",
+                  cause: "session not active yet",
+                }),
+              ),
+            ),
+          ),
+        threads: {
+          dispatch: (command) =>
+            Ref.update(dispatched, (list) => [...list, command as Record<string, unknown>]).pipe(
+              Effect.as({ sequence: 1, storedEvents: [] }),
+            ),
+        },
+      });
+      const outboxLayer = EffectOutbox.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
+      const workerLayer = EffectWorker.layerWithOptions({
+        workerId: "worker:sqlite-session-not-active",
+        maxAttempts: 2,
+      }).pipe(Layer.provideMerge(outboxLayer), Layer.provideMerge(executorLayer));
+
+      yield* Effect.gen(function* () {
+        const outbox = yield* EffectOutbox.ExecutionOutbox;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        yield* outbox.enqueue([
+          {
+            id: effectId,
+            commandId,
+            threadId,
+            request: {
+              type: "runtime-request.respond",
+              providerSessionId: oldSessionId,
+              requestId,
+              answers: { next: "Wait for session" },
+            },
+          },
+        ]);
+
+        // Attempt 1 of 2: retryable waiting-for-session must NOT dispatch delivery.fail yet.
+        assert.isTrue(yield* worker.runOnce());
+        assert.equal(yield* Ref.get(respondCalls), 1);
+        assert.deepEqual(yield* Ref.get(dispatched), []);
+        const afterFirst = Option.getOrUndefined(yield* outbox.get(effectId));
+        assert.equal(afterFirst?.status, "pending");
+        assert.equal(afterFirst?.attemptCount, 1);
+
+        // Attempt 2 of 2 (final attempt): must dispatch delivery.fail and fail the effect.
+        yield* TestClock.adjust(Duration.seconds(1));
+        assert.isTrue(yield* worker.runOnce());
+        assert.equal(yield* Ref.get(respondCalls), 2);
+        const deliveryFailures = (yield* Ref.get(dispatched)).filter(
+          (cmd) => cmd["type"] === "runtime-request.delivery.fail",
+        );
+        assert.equal(deliveryFailures.length, 1);
+        assert.equal(deliveryFailures[0]?.["requestId"], requestId);
+        const afterFinal = Option.getOrUndefined(yield* outbox.get(effectId));
+        assert.equal(afterFinal?.status, "failed");
+        assert.equal(afterFinal?.attemptCount, 2);
+      }).pipe(Effect.provide(workerLayer));
     }),
 );

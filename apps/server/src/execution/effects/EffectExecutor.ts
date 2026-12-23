@@ -55,6 +55,14 @@ export class OrchestrationEffectExecutionError extends Schema.TaggedError<Orches
 ) {}
 
 export const isOrchestrationEffectExecutionError = Schema.is(OrchestrationEffectExecutionError);
+const failureWillBeRetried = (
+  willRetry: boolean,
+  cause: Cause.Cause<OrchestrationEffectExecutionError>,
+): boolean => {
+  if (!willRetry) return false;
+  const failure = Option.getOrUndefined(Cause.findErrorOption(cause));
+  return isOrchestrationEffectExecutionError(failure) && failure.failureClass === "retryable";
+};
 const mapEffectFailure = (effect: EffectOutbox.ExecutionEffect) => (cause: unknown) => {
   const type = effect.request.type;
   // A missing session is detected before dispatch. A failed provider call may have taken effect.
@@ -397,8 +405,9 @@ const respondRuntimeRequest = Effect.fn("EffectExecutor.respondRuntimeRequest")(
       ...(effect.request.answers === undefined ? {} : { answers: effect.request.answers }),
     })
     .pipe(
+      Effect.mapError(mapEffectFailure(effect)),
       Effect.tapCause((cause) =>
-        willRetry || Cause.hasInterruptsOnly(cause)
+        failureWillBeRetried(willRetry, cause) || Cause.hasInterruptsOnly(cause)
           ? Effect.void
           : threads
               .dispatch({
@@ -416,7 +425,6 @@ const respondRuntimeRequest = Effect.fn("EffectExecutor.respondRuntimeRequest")(
                 ),
               ),
       ),
-      Effect.mapError(mapEffectFailure(effect)),
     );
 });
 
