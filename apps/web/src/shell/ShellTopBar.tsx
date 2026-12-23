@@ -22,6 +22,7 @@ interface ShellTopBarProps {
   readonly trailingSlot?: ReactNode | undefined;
   readonly navigationToggleSlot?: ReactNode;
   readonly windowControlsSlot?: ReactNode;
+  readonly statusSlot?: ReactNode;
 }
 
 export const RevealWorkbench = createContext<(() => void) | null>(null);
@@ -103,6 +104,7 @@ export function ShellTopBar({
   trailingSlot,
   navigationToggleSlot,
   windowControlsSlot,
+  statusSlot,
 }: ShellTopBarProps) {
   const gt = useGT();
   const compactNavigation = useContext(CompactNavigation);
@@ -146,6 +148,7 @@ export function ShellTopBar({
           <ExodusWordmark variant={wordmarkVariant} size="compact" />
         </span>
         {!overlayMode && <SpaceSwitcher store={store} snapshot={snapshot} />}
+        {statusSlot}
       </div>
 
       {topIslandHostRef ? (

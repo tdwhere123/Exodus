@@ -512,15 +512,26 @@ export function createEnvironmentSubscriptionAtomFamily<R, ER, Input, A, E>(
   const visible = <Failure>(
     source: (key: string) => Atom.Atom<AsyncResult.AsyncResult<A, Failure>>,
   ) => {
+    // Subject whose data this view last showed. While verification pauses (the transport
+    // dropped and no new subject is verified yet) the view keeps showing that subject's data;
+    // the host saying no, or another subject being verified, drops it.
+    const shownSubjects = new Map<string, string>();
     const family = Atom.family((key: string) =>
       Atom.make((get) => {
         const target = parseEnvironmentRpcKey<Input>(key);
         const session = get(sessions.verifiedSessionAtom(target.environmentId));
-        if (session === null || session === "unauthenticated" || !session.localSubjectId)
+        if (session === "unauthenticated") {
+          shownSubjects.delete(key);
           return AsyncResult.initial<A, Failure>(true);
-        return get(
-          source(JSON.stringify([target.environmentId, target.input, session.localSubjectId])),
-        );
+        }
+        if (session !== null && !session.localSubjectId) {
+          shownSubjects.delete(key);
+          return AsyncResult.initial<A, Failure>(true);
+        }
+        const subject = session !== null ? session.localSubjectId : shownSubjects.get(key);
+        if (subject === undefined) return AsyncResult.initial<A, Failure>(true);
+        shownSubjects.set(key, subject);
+        return get(source(JSON.stringify([target.environmentId, target.input, subject])));
       }),
     );
     return (target: { readonly environmentId: EnvironmentIdType; readonly input: Input }) =>

@@ -51,6 +51,7 @@ interface ExodusShellProps {
   readonly wordmarkVariant?: ExodusWordmarkVariant | undefined;
   readonly topBarTrailingSlot?: ReactNode | undefined;
   readonly navigationToggleSlot?: ReactNode;
+  readonly topBarStatusSlot?: ReactNode;
   readonly windowControlsSlot?: ReactNode;
   readonly activeConversationId?: ConversationId | null | undefined;
   readonly addableViews?: readonly ConnectedAddableView[] | undefined;
@@ -86,6 +87,7 @@ export function ExodusShell({
   wordmarkVariant = "l2",
   topBarTrailingSlot,
   navigationToggleSlot,
+  topBarStatusSlot,
   windowControlsSlot,
   activeConversationId,
   addableViews,
@@ -292,6 +294,7 @@ export function ExodusShell({
                   )
                 }
                 navigationToggleSlot={compact ? undefined : navigationToggleSlot}
+                statusSlot={topBarStatusSlot}
                 windowControlsSlot={windowControlsSlot}
               />
 
