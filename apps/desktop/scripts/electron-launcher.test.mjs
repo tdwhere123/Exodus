@@ -148,6 +148,7 @@ async function runDevElectronStartup({
         execPath: "node",
         ppid: 1,
         once: () => undefined,
+        on: () => undefined,
       },
       ...context,
     },
@@ -229,6 +230,7 @@ it("dev supervisor stops Electron and exits once its parent process goes away", 
         return ppid;
       },
       once: () => undefined,
+      on: () => undefined,
       exit: (code) => {
         exitCodes.push(code);
       },
@@ -354,6 +356,7 @@ async function startSupervisedSession({ platform = "linux", stopFile, writeFileS
         return ppid;
       },
       once: () => undefined,
+      on: () => undefined,
       kill: (pid, signal) => {
         groupSignals.push([pid, signal]);
         return true;
@@ -471,3 +474,257 @@ it("parent process going away still stops Electron without requesting a session 
   assert.deepEqual(session.exitCodes, [129]);
   assert.deepEqual(session.stopRequests, []);
 });
+
+// The fake-clock tests above cannot see an unref'd timer or a consumed signal listener. This
+// runs the real supervisor in a real Node process. The sibling in that process group ignores
+// SIGTERM, so only the SIGKILL fallback can end it.
+async function runRealNodeStop({ withStopFile }) {
+  const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "exodus-dev-electron-grace-"));
+  const desktopDir = NodePath.join(root, "apps", "desktop");
+  const scriptsDir = NodePath.join(desktopDir, "scripts");
+  const appMarker = NodePath.join(root, "app-exited");
+  const termMarker = NodePath.join(root, "sibling-sigterm");
+  const readyMarker = NodePath.join(root, "sibling-ready");
+  const siblingPidFile = NodePath.join(root, "sibling-pid");
+  const reportPath = NodePath.join(root, "report.json");
+  const stopFilePath = NodePath.join(root, "stopped");
+  const supervisorPath = NodePath.join(scriptsDir, "dev-electron.mjs");
+  const driverPath = NodePath.join(root, "driver.mjs");
+  let driver;
+  try {
+    for (const directory of [
+      "dist-electron",
+      "dist-electron/electron",
+      "dist-electron/snapShot",
+      "scripts",
+    ]) {
+      NodeFS.mkdirSync(NodePath.join(desktopDir, directory), { recursive: true });
+    }
+    NodeFS.mkdirSync(NodePath.join(root, "apps", "server", "dist"), { recursive: true });
+    // The desktop unit project times out at 15s, so the isolated copy shortens only the two
+    // grace periods. The timers and signal listeners themselves are the production ones.
+    const supervisorSource = NodeFS.readFileSync(
+      new URL("./dev-electron.mjs", import.meta.url),
+      "utf8",
+    );
+    const childGraceMs = withStopFile ? 300 : 800;
+    const shortenedSource = supervisorSource
+      .replace(
+        "const devSessionStopGracePeriodMs = 5_000;",
+        "const devSessionStopGracePeriodMs = 1_500;",
+      )
+      .replace(
+        "const childTreeGracePeriodMs = 1_200;",
+        `const childTreeGracePeriodMs = ${childGraceMs};`,
+      );
+    assert.include(shortenedSource, "const devSessionStopGracePeriodMs = 1_500;");
+    assert.include(shortenedSource, `const childTreeGracePeriodMs = ${childGraceMs};`);
+    NodeFS.writeFileSync(supervisorPath, shortenedSource);
+    NodeFS.writeFileSync(NodePath.join(scriptsDir, "build-browser-secret.mjs"), "");
+    NodeFS.writeFileSync(NodePath.join(scriptsDir, "build-apple-speech.mjs"), "");
+    NodeFS.writeFileSync(
+      NodePath.join(scriptsDir, "wait-for-resources.mjs"),
+      "export async function waitForResources() {}\n",
+    );
+    const fakeElectron = NodePath.join(scriptsDir, "fake-electron.mjs");
+    NodeFS.writeFileSync(
+      fakeElectron,
+      `import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+const sibling = NodeChildProcess.spawn(
+  process.execPath,
+  [
+    "--input-type=module",
+    "-e",
+    ${JSON.stringify(`import * as NodeFS from "node:fs";
+process.on("SIGTERM", () => NodeFS.writeFileSync(${JSON.stringify(termMarker)}, "SIGTERM\\n"));
+NodeFS.writeFileSync(${JSON.stringify(readyMarker)}, "ready\\n");
+setInterval(() => {}, 1000);`)},
+  ],
+  { stdio: "ignore" },
+);
+NodeFS.writeFileSync(${JSON.stringify(siblingPidFile)}, String(sibling.pid));
+sibling.unref();
+const readyFile = ${JSON.stringify(readyMarker)};
+const started = Date.now();
+while (!NodeFS.existsSync(readyFile) && Date.now() - started < 5_000) {
+  await new Promise((resolve) => setTimeout(resolve, 10));
+}
+NodeFS.writeFileSync(${JSON.stringify(appMarker)}, "exited\\n");
+`,
+    );
+    NodeFS.writeFileSync(
+      NodePath.join(scriptsDir, "electron-launcher.mjs"),
+      `import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+export const desktopDir = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "..");
+export function resolveDevProtocolClient() { return null; }
+export function resolveElectronLaunchCommand() {
+  return { electronPath: process.execPath, args: [${JSON.stringify(fakeElectron)}] };
+}
+`,
+    );
+    // Without a stop file the first group SIGTERM is immediate, the second follows after
+    // childGraceMs, and SIGKILL follows after another childGraceMs. With a stop file the
+    // first group SIGTERM waits for the 1_500ms stop grace.
+    const duringGraceMs = withStopFile ? 500 : childGraceMs + 300;
+    const afterFallbackMs = withStopFile ? 2_600 : childGraceMs * 2 + 1_200;
+    NodeFS.writeFileSync(
+      driverPath,
+      `import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+
+const [supervisorScript, reportFile, appFile, termFile, siblingFile] = process.argv.slice(2);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function waitFile(file, timeoutMs) {
+  const started = Date.now();
+  while (!NodeFS.existsSync(file)) {
+    if (Date.now() - started > timeoutMs) return false;
+    await sleep(20);
+  }
+  return true;
+}
+function siblingAlive() {
+  if (!NodeFS.existsSync(siblingFile)) return false;
+  const pid = Number(NodeFS.readFileSync(siblingFile, "utf8"));
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  try {
+    const stat = NodeFS.readFileSync("/proc/" + pid + "/stat", "utf8");
+    const state = stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3);
+    return state !== "Z";
+  } catch {
+    return true;
+  }
+}
+
+const supervisor = NodeChildProcess.spawn(process.execPath, [supervisorScript], {
+  detached: true,
+  stdio: ["ignore", "inherit", "inherit"],
+});
+let supervisorExit = null;
+supervisor.once("exit", (code, signal) => {
+  supervisorExit = { code, signal };
+});
+
+const appExited = await waitFile(appFile, 6_000);
+const appExitAt = Date.now();
+await sleep(${duringGraceMs});
+const aliveDuringGrace = supervisorExit === null;
+const siblingAliveDuringGrace = siblingAlive();
+await sleep(Math.max(0, ${afterFallbackMs} - (Date.now() - appExitAt)));
+const siblingSignaled = NodeFS.existsSync(termFile);
+const siblingAliveAfterFallback = siblingAlive();
+NodeFS.writeFileSync(
+  reportFile,
+  JSON.stringify({
+    appExited,
+    aliveDuringGrace,
+    siblingAliveDuringGrace,
+    siblingSignaled,
+    siblingAliveAfterFallback,
+    supervisorExit,
+  }),
+);
+try { process.kill(-supervisor.pid, "SIGKILL"); } catch {}
+try { process.kill(Number(NodeFS.readFileSync(siblingFile, "utf8")), "SIGKILL"); } catch {}
+process.exit(0);
+`,
+    );
+
+    const env = {
+      ...process.env,
+      VITE_DEV_SERVER_URL: "http://127.0.0.1:9",
+    };
+    if (withStopFile) {
+      env.EXODUS_DEV_DESKTOP_STOP_FILE = stopFilePath;
+    } else {
+      delete env.EXODUS_DEV_DESKTOP_STOP_FILE;
+    }
+    driver = NodeChildProcess.spawn(
+      process.execPath,
+      [driverPath, supervisorPath, reportPath, appMarker, termMarker, siblingPidFile],
+      {
+        stdio: ["ignore", "pipe", "pipe"],
+        env,
+      },
+    );
+    let output = "";
+    driver.stdout.on("data", (chunk) => {
+      output += chunk;
+    });
+    driver.stderr.on("data", (chunk) => {
+      output += chunk;
+    });
+    const [code] = await NodeEvents.once(driver, "exit");
+    assert.equal(code, 0, output);
+    const report = JSON.parse(NodeFS.readFileSync(reportPath, "utf8"));
+    return { ...report, output, stopRequested: NodeFS.existsSync(stopFilePath) };
+  } finally {
+    if (NodeFS.existsSync(siblingPidFile)) {
+      try {
+        process.kill(Number(NodeFS.readFileSync(siblingPidFile, "utf8")), "SIGKILL");
+      } catch {
+        // The sibling is already gone.
+      }
+    }
+    if (driver?.pid !== undefined && driver.exitCode === null && driver.signalCode === null) {
+      driver.kill("SIGKILL");
+    }
+    NodeFS.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+it
+  // oxlint-disable-next-line exodus/no-global-process-runtime -- POSIX process groups are the fallback under test.
+  .skipIf(NodeOS.platform() === "win32")(
+  "real Node keeps the supervisor alive through the stop grace period",
+  async () => {
+    const report = await runRealNodeStop({ withStopFile: true });
+    assert.isTrue(report.appExited, `fake Electron did not exit: ${report.output}`);
+    assert.isTrue(report.stopRequested, "supervisor did not request a dev session stop");
+    assert.isTrue(
+      report.aliveDuringGrace,
+      `supervisor exited before the stop grace period ended: ${JSON.stringify(report)}`,
+    );
+    assert.isTrue(
+      report.siblingSignaled,
+      `fallback did not signal the process group after the grace period: ${JSON.stringify(report)}`,
+    );
+  },
+);
+
+it
+  // oxlint-disable-next-line exodus/no-global-process-runtime -- POSIX process groups are the fallback under test.
+  .skipIf(NodeOS.platform() === "win32")(
+  "real Node reaches SIGKILL without a stop file when a group sibling ignores SIGTERM",
+  async () => {
+    const report = await runRealNodeStop({ withStopFile: false });
+    assert.isTrue(report.appExited, `fake Electron did not exit: ${report.output}`);
+    assert.isFalse(report.stopRequested, "supervisor requested a stop without a stop file");
+    assert.isTrue(
+      report.siblingSignaled,
+      `fallback did not SIGTERM the process group: ${JSON.stringify(report)}`,
+    );
+    assert.isTrue(
+      report.siblingAliveDuringGrace,
+      `sibling did not ignore SIGTERM: ${JSON.stringify(report)}`,
+    );
+    assert.isTrue(
+      report.aliveDuringGrace,
+      `supervisor exited before the SIGKILL fallback: ${JSON.stringify(report)}`,
+    );
+    assert.isFalse(
+      report.siblingAliveAfterFallback,
+      `SIGKILL fallback did not end the SIGTERM-ignoring sibling: ${JSON.stringify(report)}`,
+    );
+    assert.notEqual(
+      report.supervisorExit?.signal,
+      "SIGTERM",
+      `supervisor was killed by SIGTERM before SIGKILL: ${JSON.stringify(report)}`,
+    );
+  },
+);

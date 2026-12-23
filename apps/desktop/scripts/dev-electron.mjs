@@ -344,11 +344,10 @@ async function stopDevSession() {
   }
 
   // dev-runner normally kills this process while tearing the session down.
+  // Keep this timer referenced: the watchers are already closed, so an unref'd timer would let
+  // Node exit at once and skip the fallback that ends the process group.
   await new Promise((resolve) => {
-    setTimeout(
-      resolve,
-      requestedCleanStop ? devSessionStopGracePeriodMs : childTreeGracePeriodMs,
-    ).unref();
+    setTimeout(resolve, requestedCleanStop ? devSessionStopGracePeriodMs : childTreeGracePeriodMs);
   });
 
   if (requestedCleanStop || hostPlatform !== "win32") {
@@ -399,13 +398,16 @@ startWatchers();
 cleanupStaleDevApps();
 startApp();
 
-process.once("SIGINT", () => {
+// Keep these listeners for the life of the supervisor. stopDevSession signals its own process
+// group more than once, and a once() listener would be consumed by the first SIGTERM, so the
+// next SIGTERM would hit Node's default action and end the supervisor before SIGKILL.
+process.on("SIGINT", () => {
   void shutdown(130);
 });
-process.once("SIGTERM", () => {
+process.on("SIGTERM", () => {
   void shutdown(143);
 });
-process.once("SIGHUP", () => {
+process.on("SIGHUP", () => {
   void shutdown(129);
 });
 // A parent killed without forwarding a signal leaves us reparented (to a subreaper on Linux, not
