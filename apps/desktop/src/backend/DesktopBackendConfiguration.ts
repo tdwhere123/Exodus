@@ -21,8 +21,8 @@ import serverPackageJson from "../../../server/package.json" with { type: "json"
 
 import * as DesktopBackendManager from "./DesktopBackendManager.ts";
 import { desktopGoogleClients } from "./desktopGoogleClients.ts";
-import { readOrCreateSecretStoreKek } from "./DesktopSecretStoreKek.ts";
-import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
+import { makeCachedSecretStoreKek } from "./DesktopSecretStoreKek.ts";
+import { buildObservabilityFragment } from "./DesktopBackendObservabilityFragment.ts";
 import * as DesktopCliShim from "../app/DesktopCliShim.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopState from "../app/DesktopState.ts";
@@ -505,21 +505,6 @@ const isLocalHostIpv4 = (ip: string): boolean => {
   return false;
 };
 
-const buildObservabilityFragment = (observabilitySettings: BackendObservabilitySettings) => ({
-  ...Option.match(observabilitySettings.otlpTracesUrl, {
-    onNone: () => ({}),
-    onSome: (otlpTracesUrl) => ({ otlpTracesUrl }),
-  }),
-  ...Option.match(observabilitySettings.otlpMetricsUrl, {
-    onNone: () => ({}),
-    onSome: (otlpMetricsUrl) => ({ otlpMetricsUrl }),
-  }),
-  ...Option.match(observabilitySettings.otlpLogsUrl, {
-    onNone: () => ({}),
-    onSome: (otlpLogsUrl) => ({ otlpLogsUrl }),
-  }),
-});
-
 const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolvePrimary")(
   function* (
     input: SharedBootstrapInput & {
@@ -792,25 +777,11 @@ export const make = Effect.gen(function* () {
   const wslServerTree = yield* DesktopWslServerTree.DesktopWslServerTree;
   const settings = yield* DesktopAppSettings.DesktopAppSettings;
   const desktopState = yield* DesktopState.DesktopState;
-  const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
   const mac = yield* Mac.Mac;
   const random = yield* SecureRandom.SecureRandom;
   // Random generation yields; serialize it so concurrent backends cannot capture distinct bootstrap secrets.
   const secretRef = yield* SynchronizedRef.make(Option.none<string>());
-  const secretStoreKekRef = yield* SynchronizedRef.make(Option.none<Option.Option<string>>());
-  const getOrCreateSecretStoreKek = SynchronizedRef.modifyEffect(secretStoreKekRef, (current) =>
-    Option.match(current, {
-      onSome: (cached) => Effect.succeed([cached, current] as const),
-      onNone: () =>
-        readOrCreateSecretStoreKek.pipe(
-          Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
-          Effect.provideService(ElectronSafeStorage.ElectronSafeStorage, safeStorage),
-          Effect.provideService(FileSystem.FileSystem, fileSystem),
-          Effect.provideService(SecureRandom.SecureRandom, random),
-          Effect.map((kek) => [kek, Option.some(kek)] as const),
-        ),
-    }),
-  );
+  const getOrCreateSecretStoreKek = yield* makeCachedSecretStoreKek;
   const hostScope = yield* Effect.cached(
     readOrCreateHostScope.pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
