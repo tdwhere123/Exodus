@@ -26,6 +26,7 @@ import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as GitWorkflow from "../../source-control/git/workflows/GitWorkflowService.ts";
 import * as GitVcsDriver from "../../source-control/git/driver/GitVcsDriver.ts";
 import * as ProjectService from "./ProjectService.ts";
+import { AllowManagedNamedProject } from "./projectWorkspaceAdmission.ts";
 
 export class ScratchUnavailableError extends Schema.TaggedError<ScratchUnavailableError>()(
   "ScratchUnavailableError",
@@ -489,6 +490,7 @@ const make = Effect.gen(function* () {
         workspaceRoot,
       })
       .pipe(
+        Effect.provideService(AllowManagedNamedProject, true),
         // Re-check ownership before deleting rejected creations; interruption after commit or conflicts can leave an owner.
         Effect.tapError((error) =>
           error._tag === "ProjectConflictError"

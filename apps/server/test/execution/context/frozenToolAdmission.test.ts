@@ -134,3 +134,120 @@ it.live(
       expect(result.allowedToolIds).not.toContain(ToolId.make("mcp__exodus__html_render"));
     }).pipe(Effect.provide(layer)),
 );
+
+it.live(
+  "admits write/edit/bash for a projectless parent only when the bot has an active work grant, and denies them on revoked/missing grants or project-bound narrowed parents",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* grantProject("worker-ceiling-work-grant");
+      const sql = yield* SqlClient.SqlClient;
+      const projectlessRunId = RunId.make("run:projectless-work-parent");
+      yield* seedExecutionRun({
+        runId: projectlessRunId,
+        ordinal: 3,
+        cwd: "/workspace",
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("pi"),
+          model: "local/fixture",
+          effort: "off",
+        },
+      });
+      const projectlessParentTools = [
+        ToolId.make("mcp__exodus__tool_search"),
+        ToolId.make("mcp__exodus__exodus_submit_output"),
+        ToolId.make("mcp__exodus__request_secret"),
+      ];
+      yield* sql`
+        UPDATE exodus_execution_snapshots
+        SET snapshot_json = json_set(
+          snapshot_json,
+          '$.projectId', NULL,
+          '$.allowedToolIds', json(${JSON.stringify(projectlessParentTools)})
+        )
+        WHERE run_id = ${projectlessRunId}
+      `;
+
+      const projectlessSender = { caller: mainCaller, runId: projectlessRunId };
+
+      // 1. Active "read" grant: write/edit/bash must NOT be admitted.
+      yield* sql`
+        UPDATE exodus_bot_project_grants
+        SET status = 'active', access = 'read'
+        WHERE bot_id = ${botId} AND project_id = ${projectA}
+      `;
+      const underRead = yield* resolveWorkerCeiling(makeWorkerPayload(), projectlessSender);
+      expect(underRead.allowedToolIds).toContain(ToolId.make("read"));
+      expect(underRead.allowedToolIds).not.toContain(ToolId.make("write"));
+      expect(underRead.allowedToolIds).not.toContain(ToolId.make("edit"));
+      expect(underRead.allowedToolIds).not.toContain(ToolId.make("bash"));
+
+      // 2. Active "work" grant: write/edit/bash ARE admitted, non-project tools still intersected.
+      yield* sql`
+        UPDATE exodus_bot_project_grants
+        SET status = 'active', access = 'work'
+        WHERE bot_id = ${botId} AND project_id = ${projectA}
+      `;
+      const underWork = yield* resolveWorkerCeiling(makeWorkerPayload(), projectlessSender);
+      expect(underWork.allowedToolIds).toContain(ToolId.make("read"));
+      expect(underWork.allowedToolIds).toContain(ToolId.make("write"));
+      expect(underWork.allowedToolIds).toContain(ToolId.make("edit"));
+      expect(underWork.allowedToolIds).toContain(ToolId.make("bash"));
+      expect(underWork.allowedToolIds).not.toContain(ToolId.make("mcp__exodus__html_render"));
+
+      // 3. Project-bound narrowed parent even with active "work" grant: MUST still intersect all tools.
+      const narrowedRunId = RunId.make("run:project-bound-work-narrow");
+      yield* seedExecutionRun({
+        runId: narrowedRunId,
+        ordinal: 4,
+        cwd: "/workspace",
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("pi"),
+          model: "local/fixture",
+          effort: "off",
+        },
+      });
+      const narrowedParentTools = [
+        ToolId.make("read"),
+        ToolId.make("mcp__exodus__tool_search"),
+        ToolId.make("mcp__exodus__exodus_submit_output"),
+      ];
+      yield* sql`
+        UPDATE exodus_execution_snapshots
+        SET snapshot_json = json_set(
+          snapshot_json,
+          '$.allowedToolIds', json(${JSON.stringify(narrowedParentTools)})
+        )
+        WHERE run_id = ${narrowedRunId}
+      `;
+      const projectBoundUnderWork = yield* resolveWorkerCeiling(makeWorkerPayload(), {
+        caller: mainCaller,
+        runId: narrowedRunId,
+      });
+      expect(projectBoundUnderWork.allowedToolIds).toContain(ToolId.make("read"));
+      expect(projectBoundUnderWork.allowedToolIds).not.toContain(ToolId.make("write"));
+      expect(projectBoundUnderWork.allowedToolIds).not.toContain(ToolId.make("edit"));
+      expect(projectBoundUnderWork.allowedToolIds).not.toContain(ToolId.make("bash"));
+
+      // 4. Revoked grant (even if access column were 'work'): write/edit/bash must NOT be admitted.
+      yield* sql`
+        UPDATE exodus_bot_project_grants
+        SET status = 'revoked', access = 'work'
+        WHERE bot_id = ${botId} AND project_id = ${projectA}
+      `;
+      const underRevoked = yield* resolveWorkerCeiling(makeWorkerPayload(), projectlessSender);
+      expect(underRevoked.allowedToolIds).not.toContain(ToolId.make("write"));
+      expect(underRevoked.allowedToolIds).not.toContain(ToolId.make("edit"));
+      expect(underRevoked.allowedToolIds).not.toContain(ToolId.make("bash"));
+
+      // 5. Missing grant: write/edit/bash must NOT be admitted.
+      yield* sql`
+        DELETE FROM exodus_bot_project_grants
+        WHERE bot_id = ${botId} AND project_id = ${projectA}
+      `;
+      const underMissing = yield* resolveWorkerCeiling(makeWorkerPayload(), projectlessSender);
+      expect(underMissing.allowedToolIds).not.toContain(ToolId.make("write"));
+      expect(underMissing.allowedToolIds).not.toContain(ToolId.make("edit"));
+      expect(underMissing.allowedToolIds).not.toContain(ToolId.make("bash"));
+    }).pipe(Effect.provide(layer)),
+);
