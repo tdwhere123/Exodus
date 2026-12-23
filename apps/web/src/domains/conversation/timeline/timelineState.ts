@@ -12,6 +12,7 @@ import type {
   TimelineWindowItem,
 } from "@exodus/contracts/conversation";
 import type { BindingId } from "@exodus/contracts/protocol/identity";
+import { isRetryableProviderFailure } from "@exodus/shared/executionThreadError";
 import * as DateTime from "effect/DateTime";
 
 import type { TimelineHandoff } from "../handoff/handoffTypes";
@@ -193,14 +194,7 @@ export function refreshTimelineTail(
 
 export function isRetryableFailedTurnRow(row: TimelineWindowItem): boolean {
   if (row.runId === null || row.item.type !== "error") return false;
-  const { failure } = row.item;
-  if (failure.retryable === false) return false;
-  return (
-    failure.class === "provider_error" ||
-    failure.class === "transport_error" ||
-    failure.class === "usage_limit" ||
-    failure.class === "unknown"
-  );
+  return isRetryableProviderFailure(row.item.failure);
 }
 
 /**

@@ -1340,4 +1340,46 @@ describe("spaceStore", () => {
     reopened.setNavigationEdge("left");
     expect(reopened.getSnapshot().effectiveLayout.navigation.edge).toBeUndefined();
   });
+
+  it("notifies onViewsClosed on explicit tab close but not on collapse or space switch", () => {
+    using store = createDisposableStore({
+      storage: null,
+      viewManifests: EXODUS_VIEW_MANIFESTS,
+    });
+    const terminalA = { kind: "terminal" as const, terminalId: "term-a" };
+    const terminalB = { kind: "terminal" as const, terminalId: "term-b" };
+    store.addViewToResources(terminalA);
+    store.addViewToResources(terminalB);
+
+    const closed: string[] = [];
+    const unsubscribe = store.onViewsClosed((views) => {
+      for (const view of views) {
+        if (view.resource.kind === "terminal") closed.push(view.resource.terminalId);
+      }
+    });
+
+    // Hiding the resource panel or switching spaces must not emit close events.
+    store.setResourcesCollapsed(true);
+    store.setResourcesCollapsed(false);
+    store.createSpace({ name: "Other", mode: "blank" });
+    store.switchSpace(DEFAULT_SPACE_ID);
+    expect(closed).toEqual([]);
+
+    // Explicit closeView emits the closed terminal view.
+    store.closeView("resources", resourceRefIdentityKey(terminalA));
+    expect(closed).toEqual(["term-a"]);
+
+    // Explicit close-tab dock command emits the closed terminal view.
+    const { revision } = store.getSnapshot();
+    store.applyDockCommand(
+      {
+        kind: "close-tab",
+        location: { container: "resources", paneIndex: 0 },
+        identityKey: resourceRefIdentityKey(terminalB),
+      },
+      revision,
+    );
+    expect(closed).toEqual(["term-a", "term-b"]);
+    unsubscribe();
+  });
 });

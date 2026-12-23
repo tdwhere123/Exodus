@@ -31,7 +31,7 @@ import {
 } from "./spaceLayout";
 import {
   activateViewInLayout,
-  closeViewInLayout,
+  closeViewsInLayout,
   focusFloatingPane,
   placeViewInActivityLayout,
   placeViewInResourcesLayout,
@@ -178,6 +178,7 @@ export interface SpaceStore extends NavigationActions {
     keys: string | readonly string[],
     paneIndex?: number,
   ): void;
+  onViewsClosed(listener: (views: readonly ViewRef[]) => void): () => void;
   setResourcesCollapsed(collapsed: boolean): void;
   setViewKindEnabled(kind: ResourceRefKind, enabled: boolean): boolean;
   flushPersistence(): void;
@@ -199,6 +200,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     debounceMs: options?.persistDebounceMs ?? 150,
   });
   const listeners = new Set<() => void>();
+  const closeListeners = new Set<(views: readonly ViewRef[]) => void>();
 
   let spaces: SpaceRecord[] = [defaultSpaceRecord(m(msg("Default")))];
   let activeSpaceId = DEFAULT_SPACE_ID;
@@ -460,28 +462,28 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     keys: string | readonly string[],
     paneIndex?: number,
   ) => {
-    let next = snapshot.effectiveLayout;
-    let becameEmpty = false;
-    for (const key of typeof keys === "string" ? [keys] : keys) {
-      const result = closeViewInLayout(next, group, key, paneIndex);
-      if (!result) continue;
-      next = result.layout;
-      becameEmpty = result.becameEmpty;
-    }
-    if (next === snapshot.effectiveLayout) return false;
+    const res = closeViewsInLayout(snapshot.effectiveLayout, group, keys, paneIndex);
+    if (!res) return false;
     const layer = snapshot.temporaryStack.at(-1);
     const owner = layer?.openedTimelineKey ?? layer?.openedResourceKey;
-    if (owner) {
-      if (!findViewLocation(next, owner)) return popTemporaryLayer();
-    } else if (becameEmpty && popTemporaryLayer()) return true;
-    // Closing the focused tab selects its successor in the same surviving pane.
-    const focused = focusedPaneKey && findViewLocation(snapshot.effectiveLayout, focusedPaneKey);
-    const successor =
-      focused && focused.container === "resources"
-        ? resourcePanes(next.resources).find((pane) => pane.id === focused.paneId)?.activeKey
-        : undefined;
-    updateCurrentLayerLayout(() => next, successor);
-    return true;
+    const pop = owner ? !findViewLocation(res.layout, owner) : res.becameEmpty;
+    let changed = true;
+    if (pop && (popTemporaryLayer() || owner)) changed = !owner;
+    else {
+      const f = focusedPaneKey ? findViewLocation(snapshot.effectiveLayout, focusedPaneKey) : null;
+      const successor =
+        f?.container === "resources"
+          ? resourcePanes(res.layout.resources).find((p) => p.id === f.paneId)?.activeKey
+          : undefined;
+      updateCurrentLayerLayout(() => res.layout, successor);
+    }
+    if (closeListeners.size > 0) {
+      const gone = res.closed.filter(
+        (v) => !findViewLocation(snapshot.effectiveLayout, v.identityKey),
+      );
+      if (gone.length > 0) for (const fn of closeListeners) fn(gone);
+    }
+    return changed;
   };
 
   const updateResources = (
@@ -758,6 +760,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
         group === "activity" || identityKey !== null ? identityKey : undefined,
       ),
     closeView,
+    onViewsClosed: (fn) => (closeListeners.add(fn), () => void closeListeners.delete(fn)),
     ...createNavigationActions(
       () => snapshot.effectiveLayout.navigation,
       (navigation) => updateCurrentLayerLayout((layout) => ({ ...layout, navigation })),
@@ -787,6 +790,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       sync.dispose();
       persistence.dispose();
       listeners.clear();
+      closeListeners.clear();
     },
   };
 }
