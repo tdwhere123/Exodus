@@ -1,4 +1,4 @@
-package dev.exodusapp.mobile;
+package com.exodus.exodus;
 
 import com.getcapacitor.BridgeActivity;
 
