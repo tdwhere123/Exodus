@@ -146,32 +146,12 @@ const revokeTokens = Effect.fn("McpOAuth.revokeTokens")(
     }).pipe(Effect.orElseSucceed(() => false)),
 );
 
-export const makeMcpOAuth = Effect.fn("McpOAuth.make")(function* (io: DiscoveryIo) {
-  const store = Option.getOrUndefined(yield* Effect.serviceOption(ServerSecretStore));
-  const scope = Option.getOrUndefined(yield* Effect.serviceOption(Scope.Scope));
-  const hostCallbacks = yield* DesktopGoogleCallbacks;
-  const serial = yield* Semaphore.make(1);
-  const pending = new Map<string, Pending>();
-  const cancel = (id: string) => {
-    const item = pending.get(id);
-    pending.delete(id);
-    return item ? item.close : Effect.void;
-  };
-  if (scope)
-    yield* Scope.addFinalizer(
-      scope,
-      Effect.forEach([...pending.keys()], cancel, { discard: true }),
-    );
-  const read = Effect.fn("McpOAuth.read")(function* (config: Connection) {
-    if (!store || !scope) return yield* Effect.fail(denied);
-    const bytes = yield* store.get(key(config));
-    if (Option.isSome(bytes)) return yield* decode(new TextDecoder().decode(bytes.value));
-  });
-  const clear = Effect.fn("McpOAuth.clear")(function* (config: Connection) {
-    yield* cancel(config.connectionId);
-    if (store) yield* store.remove(key(config));
-  });
-  const start = Effect.fn("McpOAuth.start")(function* (
+const makeStart = (
+  scope: Scope.Scope | undefined,
+  hostCallbacks: (typeof DesktopGoogleCallbacks)["Service"],
+  pending: Map<string, Pending>,
+) =>
+  Effect.fn("McpOAuth.start")(function* (
     config: Connection,
     metadata: AuthorizationServerMetadata,
     endpoint: string,
@@ -235,7 +215,7 @@ export const makeMcpOAuth = Effect.fn("McpOAuth.make")(function* (io: DiscoveryI
             }
             const { code, iss, response } = received.value;
             if (code) {
-              item.result = { code, ...(iss !== undefined ? { iss } : {}) };
+              item.result = { code, state, ...(iss !== undefined ? { iss } : {}) };
               respondToOAuthCallback(
                 response,
                 200,
@@ -258,6 +238,33 @@ export const makeMcpOAuth = Effect.fn("McpOAuth.make")(function* (io: DiscoveryI
       return { kind: "redirect", authorizationUrl: authorizationUrl.href } as const;
     }).pipe(Effect.onExit(() => (registered ? Effect.void : Scope.close(attemptScope, Exit.void))));
   });
+
+export const makeMcpOAuth = Effect.fn("McpOAuth.make")(function* (io: DiscoveryIo) {
+  const store = Option.getOrUndefined(yield* Effect.serviceOption(ServerSecretStore));
+  const scope = Option.getOrUndefined(yield* Effect.serviceOption(Scope.Scope));
+  const hostCallbacks = yield* DesktopGoogleCallbacks;
+  const serial = yield* Semaphore.make(1);
+  const pending = new Map<string, Pending>();
+  const cancel = (id: string) => {
+    const item = pending.get(id);
+    pending.delete(id);
+    return item ? item.close : Effect.void;
+  };
+  if (scope)
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.forEach([...pending.keys()], cancel, { discard: true }),
+    );
+  const read = Effect.fn("McpOAuth.read")(function* (config: Connection) {
+    if (!store || !scope) return yield* Effect.fail(denied);
+    const bytes = yield* store.get(key(config));
+    if (Option.isSome(bytes)) return yield* decode(new TextDecoder().decode(bytes.value));
+  });
+  const clear = Effect.fn("McpOAuth.clear")(function* (config: Connection) {
+    yield* cancel(config.connectionId);
+    if (store) yield* store.remove(key(config));
+  });
+  const start = makeStart(scope, hostCallbacks, pending);
   const manage = Effect.fn("McpOAuth.manage")(
     function* (request: Request, endpoint: string, config: Connection, live: Live) {
       if (!store || !scope || !(yield* live)) return rejected;

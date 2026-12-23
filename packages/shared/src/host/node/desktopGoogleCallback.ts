@@ -188,6 +188,7 @@ export function openOAuthLoopback(options: {
     const address = server.address();
     if (address && typeof address !== "string") {
       if (options.timeoutMs !== undefined && options.timeoutMs > 0) {
+        // @effect-diagnostics-next-line globalTimers:off - Native loopback server deadline outside Effect.
         timer = setTimeout(() => close(408), options.timeoutMs);
         timer.unref?.();
       }
