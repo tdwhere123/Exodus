@@ -1,9 +1,19 @@
 // @effect-diagnostics nodeBuiltinImport:off -- verify the protocol challenge using Node's SHA-256.
 import * as NodeCrypto from "node:crypto";
+import * as NodeStream from "node:stream";
+import * as Redacted from "effect/Redacted";
+import {
+  encodeCallbackFrame,
+  signFrame,
+  stateDigest,
+  verifyFrame,
+} from "@exodus/shared/desktopGoogleCallback";
+import { withDesktopGoogleCallbacks } from "../../../src/platform/http/desktopGoogleCallbacks.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { RequestId } from "@exodus/contracts/protocol/identity";
 import { EXODUS_EXTERNAL_MCP_METHODS } from "@exodus/contracts/protocol/rpc";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -200,4 +210,64 @@ it.live(
         ),
       ),
     ),
+);
+
+it.live("routes External MCP OAuth callbacks through HostOAuthProxy when negotiated (WSL2)", () =>
+  Effect.gen(function* () {
+    const proxySecret = "e".repeat(64);
+    const input = new NodeStream.PassThrough();
+    const controls: string[] = [];
+    const finished = yield* Deferred.make<void>();
+    const reply = (id: number, data: string) =>
+      input.write(signFrame(proxySecret, "desktop", id, data) + "\n");
+    const { io, trace } = provider();
+
+    yield* withDesktopGoogleCallbacks(
+      Effect.gen(function* () {
+        const host = yield* connect(io);
+        yield* host[methods.change]({
+          serverId,
+          requestId: RequestId.make("configure-wsl"),
+          expectedVersion: 0,
+          change: { kind: "configure", name: "Books", endpoint, oauth: settings, credential: null },
+        });
+        const target = { serverId, expectedVersion: 1 };
+        const begin = yield* host[methods.oauth]({ ...target, action: "begin" });
+        if (begin.kind !== "redirect") throw new Error("Expected an authorization redirect");
+        const url = new URL(begin.authorizationUrl);
+        trace.challenge = url.searchParams.get("code_challenge")!;
+        trace.redirect = url.searchParams.get("redirect_uri")!;
+        expect(trace.redirect).toBe("http://127.0.0.1:47123/callback");
+        const state = url.searchParams.get("state")!;
+        expect(controls).toContain(`bind:47123:${stateDigest(state)}`);
+
+        reply(1, encodeCallbackFrame(47123, state, "synthetic"));
+        yield* Deferred.await(finished);
+        expect(yield* host[methods.oauth]({ ...target, action: "finish" })).toEqual({
+          kind: "authorized",
+        });
+      }),
+      Redacted.make(proxySecret),
+      input,
+      (line) => {
+        const frame = verifyFrame(proxySecret, "host", line.slice(1).trim())!;
+        controls.push(frame.data);
+        if (frame.data === "open" || frame.data.startsWith("open:")) {
+          reply(frame.id, "port:47123");
+        } else if (frame.data.startsWith("bind:47123:")) {
+          reply(frame.id, "bound:47123");
+        } else if (frame.data === "finish:200") {
+          Deferred.doneUnsafe(finished, Effect.void);
+        }
+      },
+    );
+
+    expect(controls).toContain("finish:200");
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(Sqlite.layerMemory, secrets).pipe(
+        Layer.provideMerge(SecureRandom.layerWebCrypto),
+      ),
+    ),
+  ),
 );
