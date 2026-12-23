@@ -379,10 +379,14 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
 
+      # P0-3: infra/relay is isolated from the default workspace (see pnpm-workspace.yaml), so
+      # `--filter=@exodus/relay...` would match no project and infra/relay's dependencies
+      # (alchemy) are not installed. Install the default workspace instead; the public config
+      # below needs no relay dependencies. To re-enable relay, restore:
+      #   with:
+      #     install-args: --filter=@exodus/relay...
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
-        with:
-          install-args: --filter=@exodus/relay...
 
       # The deployed stack's outputs, read from Alchemy's state store without
       # planning or applying. Select the backend explicitly to avoid loading
@@ -390,7 +394,12 @@ jobs:
       # and strip the credential-refresh progress prefix before parsing JSON.
       # Redacted values are persisted as
       # {"__redacted__": "<value>"}; the token is masked before it is written.
+      # P0-3: reading the deployed relay state needs infra/relay's alchemy, which the isolated
+      # workspace no longer installs. While relay is isolated, publish an empty tracing config;
+      # the build treats missing tracing values as empty. To re-enable, drop `if: false` here
+      # and on the empty-config step below.
       - name: Read production relay tracing config
+        if: false
         shell: bash
         working-directory: infra/relay
         run: |
@@ -409,6 +418,11 @@ jobs:
             echo "EXODUS_RELAY_CLIENT_OTLP_TRACES_DATASET=$dataset"
             echo "EXODUS_RELAY_CLIENT_OTLP_TRACES_TOKEN=$token"
           } > "$RUNNER_TEMP/relay-client-tracing.env"
+
+      - name: Write empty relay client tracing config (P0-3 isolation)
+        shell: bash
+        run: |
+          printf 'EXODUS_RELAY_CLIENT_OTLP_TRACES_URL=\nEXODUS_RELAY_CLIENT_OTLP_TRACES_DATASET=\nEXODUS_RELAY_CLIENT_OTLP_TRACES_TOKEN=\n' > "$RUNNER_TEMP/relay-client-tracing.env"
 
       - name: Upload relay client tracing config
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
