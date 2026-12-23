@@ -4,8 +4,16 @@ import type { ExecutionSnapshot } from "@exodus/contracts/execution";
 import type { BotId, ProjectId, Revision } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
+
+export class EditorTranslationBusyError extends Schema.TaggedError<
+  EditorTranslationBusyError,
+  { readonly brand: unique symbol }
+>()("EditorTranslationBusyError", {
+  reason: Schema.Literal("busy"),
+}) {}
 
 export class EditorTranslation extends Context.Service<
   EditorTranslation,
@@ -19,7 +27,7 @@ export class EditorTranslation extends Context.Service<
       | (<E, R>(
           text: string,
           authorized: Effect.Effect<boolean, E, R>,
-        ) => Effect.Effect<string | null, E, R>);
+        ) => Effect.Effect<string | null, E | EditorTranslationBusyError, R>);
   }
 >()("@exodus/server/execution/context/editorDisclosure/EditorTranslation") {}
 
