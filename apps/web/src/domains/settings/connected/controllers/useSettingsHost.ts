@@ -44,6 +44,7 @@ import {
   resolveHostConnectionStatus,
 } from "../settingsProjection";
 import { type SpacesController } from "../spacesController";
+import { isDesktopPlatform } from "~/platform/platformBridge";
 const IDLE_READ = Atom.make(null);
 const EMPTY_SERVER_SETTINGS_ATOM = Atom.make<ServerSettings | null>(null).pipe(
   Atom.withLabel("web-connected-settings:empty-server-settings"),
@@ -161,7 +162,7 @@ export function useSettingsHost(props: HostProps) {
     clientSettings,
     serverSettings: loadedServerSettings,
     canWriteSettings,
-    isDesktop: typeof window !== "undefined" && Boolean(window.desktopBridge),
+    isDesktop: isDesktopPlatform(),
   });
   const prefs = useSettingsPreferences({
     googleHostAccess:

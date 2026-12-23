@@ -1,3 +1,4 @@
+import { getDesktopBridge } from "~/platform/platformBridge";
 const emptyLocales: readonly string[] = [];
 let locales = emptyLocales;
 let availability: Promise<boolean> | null = null;
@@ -17,7 +18,7 @@ export function appleSpeechAvailability(): Promise<boolean> {
 }
 
 async function probeAppleSpeech(): Promise<boolean> {
-  const bridge = typeof window === "undefined" ? undefined : window.desktopBridge?.appleSpeech;
+  const bridge = getDesktopBridge()?.appleSpeech;
   if (!bridge) {
     rememberAppleSpeechLocales([]);
     return false;

@@ -3,6 +3,7 @@ import { Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { getDesktopBridge } from "../platform/platformBridge";
 
 export const primaryEnvironmentIdAtom = Atom.make((get) => {
   for (const [environmentId, entry] of get(environmentCatalog.catalogValueAtom).entries) {
@@ -42,7 +43,7 @@ export const localEnvironmentIdAtom = createLocalEnvironmentIdAtom({
 });
 
 export function startHostEnvironmentLookup(): void {
-  void window.desktopBridge
+  void getDesktopBridge()
     ?.getHostEnvironmentId?.()
     .then((environmentId) => appAtomRegistry.set(hostEnvironmentIdAtom, environmentId))
     .catch(() => {});

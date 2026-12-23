@@ -20,6 +20,7 @@ import {
 } from "~/ui/overlays/dialog";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
+import { getDesktopBridge } from "~/platform/platformBridge";
 
 function describeSshTarget(request: DesktopSshPasswordPromptRequest): string {
   return request.username ? `${request.username}@${request.destination}` : request.destination;
@@ -49,7 +50,7 @@ function setPromptQueue(next: readonly DesktopSshPasswordPromptRequest[]) {
  * that arrives while no dialog is mounted still waits for one.
  */
 export function startSshPasswordPromptQueue(): () => void {
-  const bridge = window.desktopBridge;
+  const bridge = getDesktopBridge();
   if (!bridge) return () => undefined;
   const stopPrompts = bridge.onSshPasswordPrompt((request) => {
     if (promptQueue.some((queued) => queued.requestId === request.requestId)) return;
@@ -130,7 +131,7 @@ function ActiveSshPasswordPrompt({
     setIsResponding(true);
     setResponseError(null);
     const result = await settlePromise(async () =>
-      window.desktopBridge?.resolveSshPasswordPrompt(requestId, nextPassword),
+      getDesktopBridge()?.resolveSshPasswordPrompt(requestId, nextPassword),
     );
     if (AsyncResult.isSuccess(result) || nextPassword === null) {
       removeSshPasswordPrompt(requestId);

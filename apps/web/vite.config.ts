@@ -23,6 +23,7 @@ import {
 import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
+import { mobileHeavyDepsStubPlugin, resolveAppBuildTarget } from "./vite/mobileTarget";
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/host/branding.logic";
@@ -428,6 +429,8 @@ const configuredAllowedHosts = (process.env.EXODUS_DEV_ALLOWED_HOSTS ?? "")
 const allowedHosts = [".ts.net", ...configuredAllowedHosts];
 
 export default defineConfig(({ command }) => {
+  const appBuildTarget = resolveAppBuildTarget(process.env.VITE_APP_TARGET);
+  const isMobileTarget = appBuildTarget === "mobile";
   // `vp dev` and `--built` dev pair this client with a server run from source, which reports the
   // manifest version. Only a production build is paired with a packed server.
   const configuredAppVersion =
@@ -448,6 +451,7 @@ export default defineConfig(({ command }) => {
     },
     assetsInclude: ["**/*.wasm"],
     plugins: [
+      isMobileTarget ? mobileHeavyDepsStubPlugin(import.meta.dirname) : undefined,
       bootstrapTitlePlugin(),
       devCompressionPlugin(),
       chunkCycleGuardPlugin(),
@@ -553,7 +557,7 @@ export default defineConfig(({ command }) => {
       devSourcemap: buildSourcemap !== false,
     },
     build: {
-      outDir: "dist",
+      outDir: isMobileTarget ? "dist-mobile" : "dist",
       emptyOutDir: true,
       manifest: true,
       sourcemap: buildSourcemap,

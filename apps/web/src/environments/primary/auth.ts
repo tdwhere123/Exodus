@@ -26,6 +26,7 @@ import { PrimaryEnvironmentHttpClient } from "./httpClient";
 import { runPrimaryHttp } from "../../connection/effectRuntime";
 import { msg } from "gt-react";
 import { m } from "../../i18n/messages";
+import { getPlatformBridge } from "../../platform/platformBridge";
 
 const PrimaryEnvironmentRequestOperation = Schema.Literals([
   "fetch-session-state",
@@ -176,7 +177,7 @@ export function takePairingTokenFromUrl(): string | null {
 
 function getDesktopBootstrapCredential(): string | null {
   // DesktopBackendConfiguration gives primary and WSL the same bootstrap token.
-  const bootstraps = window.desktopBridge?.getLocalEnvironmentBootstraps() ?? [];
+  const bootstraps = getPlatformBridge().getLocalEnvironmentBootstraps();
   const primary = bootstraps.find((entry) => entry.id === PRIMARY_LOCAL_ENVIRONMENT_ID);
   return typeof primary?.bootstrapToken === "string" && primary.bootstrapToken.length > 0
     ? primary.bootstrapToken

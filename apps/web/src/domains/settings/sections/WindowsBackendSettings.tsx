@@ -14,6 +14,7 @@ import {
   SettingsSegmentedRow,
   SettingsSelectRow,
 } from "../fields/SettingsFields";
+import { getDesktopBridge } from "~/platform/platformBridge";
 
 export type WindowsBackendSettingsState = Pick<
   DesktopWslState,
@@ -31,7 +32,7 @@ type BackendPort = Pick<DesktopBridge, "getWslState" | "setWindowsBackendMode">;
 
 export function localWindowsBackendPort(): BackendPort | null {
   if (typeof window === "undefined") return null;
-  const b = window.desktopBridge;
+  const b = getDesktopBridge();
   return b && typeof b.getWslState === "function" && typeof b.setWindowsBackendMode === "function"
     ? b
     : null;

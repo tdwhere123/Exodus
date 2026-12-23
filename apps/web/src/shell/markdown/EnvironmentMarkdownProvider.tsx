@@ -52,6 +52,7 @@ import { Spinner } from "~/ui/layout/spinner";
 import { toastManager } from "~/ui/layout/toast";
 import { TooltipProvider } from "~/ui/overlays/tooltip";
 import { useHtmlRenderTheme } from "./useHtmlRenderTheme";
+import { isDesktopPlatform } from "~/platform/platformBridge";
 
 const decodeFileResourceRef = Schema.decodeUnknownOption(FileResourceRef);
 const LazyPdfViewer = lazy(() => import("~/domains/files/preview-core/documents/pdf/PdfViewer"));
@@ -303,7 +304,7 @@ export function EnvironmentMarkdownProvider({ children }: { readonly children: R
     theme: htmlTheme,
     shortcuts,
     blockedShortcuts,
-    isElectron: typeof window !== "undefined" && window.desktopBridge !== undefined,
+    isElectron: isDesktopPlatform(),
     pdfLoadingFallback: <Spinner size="sm" tone="muted" />,
     renderPdf: (pdfProps) => (
       <Suspense
