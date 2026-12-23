@@ -236,9 +236,14 @@ export const make = Effect.gen(function* () {
     stored: Uint8Array,
   ): Effect.Effect<Uint8Array, SecretStoreDecodeError> => {
     if (!hasEnvelopeMagic(stored)) {
-      // Legacy plaintext .bin compatibility: return as-is without mutating disk on read;
-      // the next write automatically upgrades the secret to an EXS1 encrypted envelope.
-      return Effect.succeed(Uint8Array.from(stored));
+      // No legacy plaintext compatibility: anything that is not an EXS1 envelope is rejected
+      // instead of being returned as a secret. The file is left untouched.
+      return Effect.fail(
+        new SecretStoreDecodeError({
+          resource: `secret ${name}`,
+          cause: new Error("Secret file is not an EXS1 envelope; refusing to read it."),
+        }),
+      );
     }
     if (kek === undefined) {
       return Effect.fail(

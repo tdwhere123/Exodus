@@ -396,49 +396,56 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
   );
 
   it.effect(
-    "reads legacy plaintext .bin without mutating disk and upgrades to EXS1 envelope on next write",
+    "rejects legacy plaintext .bin instead of reading it and leaves the file untouched",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const baseDir = yield* fs.makeTempDirectoryScoped({
-          prefix: "t3-secret-store-migrate-",
+          prefix: "t3-secret-store-legacy-reject-",
         });
         const kek = Uint8Array.from({ length: 32 }, (_, idx) => (idx * 13 + 5) & 0xff);
         const legacyPlaintext = new TextEncoder().encode("legacy-plaintext-token");
-        const updatedPlaintext = new TextEncoder().encode("upgraded-secret-token");
+        const replacement = new TextEncoder().encode("replacement-secret-token");
 
-        // Seed a legacy plaintext .bin as older builds persisted it (writes now require a KEK).
+        // Seed a legacy plaintext .bin as older builds persisted it.
         let secretPath = "";
         yield* Effect.gen(function* () {
-          const legacyStore = yield* ServerSecretStore.ServerSecretStore;
-          secretPath = path.join(legacyStore.directory!, "legacy-oauth.bin");
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          secretPath = path.join(store.directory!, "legacy-oauth.bin");
           yield* fs.writeFile(secretPath, legacyPlaintext);
+        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, kek)));
 
-          // A server without a bootstrap KEK still reads legacy plaintext.
-          assert.deepEqual(yield* legacyStore.get("legacy-oauth"), Option.some(legacyPlaintext));
-        }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir)));
+        // Neither a store with a KEK nor one without a bootstrap KEK returns the plaintext.
+        for (const layer of [
+          layerEncryptedServerSecretStore(baseDir, kek),
+          layerEncryptedServerSecretStore(baseDir),
+        ]) {
+          yield* Effect.gen(function* () {
+            const store = yield* ServerSecretStore.ServerSecretStore;
+            const error = yield* Effect.flip(store.get("legacy-oauth"));
+            assert.instanceOf(error, ServerSecretStore.SecretStoreDecodeError);
+            const text = `${error.message} ${String(error.cause)}`;
+            assert.notInclude(text, "legacy-plaintext-token");
+            assert.notInclude(text, Buffer.from(kek).toString("base64"));
 
-        const beforeUpgrade = yield* fs.readFile(secretPath);
-        assert.deepEqual(Uint8Array.from(beforeUpgrade), legacyPlaintext);
+            // getOrCreateRandom must not treat the rejected file as missing and replace it.
+            assert.instanceOf(
+              yield* Effect.flip(store.getOrCreateRandom("legacy-oauth", 32)),
+              ServerSecretStore.SecretStoreDecodeError,
+            );
+          }).pipe(Effect.provide(layer));
+          assert.deepEqual(Uint8Array.from(yield* fs.readFile(secretPath)), legacyPlaintext);
+        }
 
-        // Read with KEK enabled: transparent read compatibility, no write on read.
+        // An explicit set with a KEK replaces the rejected file with an EXS1 envelope.
         yield* Effect.gen(function* () {
-          const encryptedStore = yield* ServerSecretStore.ServerSecretStore;
-          const loadedLegacy = yield* encryptedStore.get("legacy-oauth");
-          assert.deepEqual(loadedLegacy, Option.some(legacyPlaintext));
-
-          const afterReadOnly = yield* fs.readFile(secretPath);
-          assert.deepEqual(Uint8Array.from(afterReadOnly), legacyPlaintext);
-
-          // Next write upgrades to EXS1 envelope.
-          yield* encryptedStore.set("legacy-oauth", updatedPlaintext);
-          const afterUpgrade = yield* fs.readFile(secretPath);
-          assert.equal(new TextDecoder().decode(afterUpgrade.subarray(0, 4)), "EXS1");
-          assert.isFalse(Buffer.from(afterUpgrade).includes(Buffer.from("upgraded-secret-token")));
-
-          const loadedUpgraded = yield* encryptedStore.get("legacy-oauth");
-          assert.deepEqual(loadedUpgraded, Option.some(updatedPlaintext));
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          yield* store.set("legacy-oauth", replacement);
+          const afterSet = yield* fs.readFile(secretPath);
+          assert.equal(new TextDecoder().decode(afterSet.subarray(0, 4)), "EXS1");
+          assert.isFalse(Buffer.from(afterSet).includes(Buffer.from("replacement-secret-token")));
+          assert.deepEqual(yield* store.get("legacy-oauth"), Option.some(replacement));
         }).pipe(Effect.provide(layerEncryptedServerSecretStore(baseDir, kek)));
       }),
   );
