@@ -2377,10 +2377,158 @@ it.effect(
       yield* Effect.gen(function* () {
         const launches = yield* ThreadLaunch.ThreadLaunchService;
         const threads = yield* ThreadManagement.ThreadManagementService;
+        const input = {
+          ...launchInput({
+            command: "command:launch:claimed-only",
+            thread: "thread:launch:claimed-only",
+            message: "Counted once",
+          }),
+          reuseExistingThread: true,
+        };
+        yield* threads.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("command:setup:claimed-only"),
+          threadId: input.threadId,
+          projectId: input.projectId,
+          title: input.title,
+          modelSelection: input.modelSelection,
+          runtimeMode: input.runtimeMode,
+          interactionMode: input.interactionMode,
+          branch: null,
+          worktreePath: null,
+          createdBy: input.createdBy,
+          creationSource: input.creationSource,
+        });
+        yield* threads.dispatch({
+          type: "thread.metadata.update",
+          commandId: input.commandId,
+          threadId: input.threadId,
+          expectedEmpty: true,
+          launchHasInitialMessage: true,
+        });
+        const retried = yield* launches.launch(input);
+        assert.isFalse(retried.resumed);
+        assert.isTrue((yield* launches.launch(input)).resumed);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect(
+  "rejects replaying an empty reuseExistingThread launch commandId when an initialMessage is added",
+  () =>
+    Effect.gen(function* () {
+      const harness = makeHarness();
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const withMessage = {
+          ...launchInput({
+            command: "command:launch:reuse-empty-then-message",
+            thread: "thread:launch:reuse-empty-then-message",
+            message: "Appended after empty reuse launch",
+          }),
+          reuseExistingThread: true,
+        };
+        const { initialMessage: _omitted, ...emptyLaunch } = withMessage;
+        yield* threads.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("command:setup:reuse-empty-then-message"),
+          threadId: withMessage.threadId,
+          projectId: withMessage.projectId,
+          title: withMessage.title,
+          modelSelection: withMessage.modelSelection,
+          runtimeMode: withMessage.runtimeMode,
+          interactionMode: withMessage.interactionMode,
+          branch: null,
+          worktreePath: null,
+          createdBy: withMessage.createdBy,
+          creationSource: withMessage.creationSource,
+        });
+        const first = yield* launches.launch(emptyLaunch);
+        assert.isFalse(first.resumed);
+
+        const failure = yield* launches.launch(withMessage).pipe(Effect.flip);
+        if (failure._tag !== "ThreadLaunchError") {
+          assert.fail(`expected ThreadLaunchError, got ${failure._tag}`);
+        }
+        assert.equal(failure.operation, "prepare-launch");
+        const innerCause =
+          failure.cause !== null && typeof failure.cause === "object" && "cause" in failure.cause
+            ? failure.cause.cause
+            : failure.cause;
+        assert.match(
+          String(innerCause ?? failure.cause ?? failure.message),
+          /CommandIdConflictError|different payload/i,
+        );
+        const records = yield* threads.getThreadRecords(withMessage.threadId, ["runs"]);
+        assert.equal(records.runs.length, 0);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect(
+  "rejects replaying a reuseExistingThread launch with initialMessage when initialMessage is omitted",
+  () =>
+    Effect.gen(function* () {
+      const harness = makeHarness();
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const withMessage = {
+          ...launchInput({
+            command: "command:launch:reuse-message-then-empty",
+            thread: "thread:launch:reuse-message-then-empty",
+            message: "Original reuse launch message",
+          }),
+          reuseExistingThread: true,
+        };
+        const { initialMessage: _omitted, ...emptyReplay } = withMessage;
+        yield* threads.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("command:setup:reuse-message-then-empty"),
+          threadId: withMessage.threadId,
+          projectId: withMessage.projectId,
+          title: withMessage.title,
+          modelSelection: withMessage.modelSelection,
+          runtimeMode: withMessage.runtimeMode,
+          interactionMode: withMessage.interactionMode,
+          branch: null,
+          worktreePath: null,
+          createdBy: withMessage.createdBy,
+          creationSource: withMessage.creationSource,
+        });
+        const first = yield* launches.launch(withMessage);
+        assert.isFalse(first.resumed);
+
+        const failure = yield* launches.launch(emptyReplay).pipe(Effect.flip);
+        if (failure._tag !== "ThreadLaunchError") {
+          assert.fail(`expected ThreadLaunchError, got ${failure._tag}`);
+        }
+        assert.equal(failure.operation, "prepare-launch");
+        const innerCause =
+          failure.cause !== null && typeof failure.cause === "object" && "cause" in failure.cause
+            ? failure.cause.cause
+            : failure.cause;
+        assert.match(
+          String(innerCause ?? failure.cause ?? failure.message),
+          /CommandIdConflictError|different payload/i,
+        );
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect(
+  "rejects replaying an empty thread.create commandId when an initialMessage is added",
+  () =>
+    Effect.gen(function* () {
+      const harness = makeHarness();
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const threads = yield* ThreadManagement.ThreadManagementService;
         const input = launchInput({
-          command: "command:launch:claimed-only",
-          thread: "thread:launch:claimed-only",
-          message: "Counted once",
+          command: "command:launch:empty-then-initial-message",
+          thread: "thread:launch:empty-then-initial-message",
+          message: "Mutated replay with initial message",
         });
         yield* threads.dispatch({
           type: "thread.create",
@@ -2396,9 +2544,21 @@ it.effect(
           createdBy: input.createdBy,
           creationSource: input.creationSource,
         });
-        const retried = yield* launches.launch(input);
-        assert.isFalse(retried.resumed);
-        assert.isTrue((yield* launches.launch(input)).resumed);
+        const failure = yield* launches.launch(input).pipe(Effect.flip);
+        if (failure._tag !== "ThreadLaunchError") {
+          assert.fail(`expected ThreadLaunchError, got ${failure._tag}`);
+        }
+        assert.equal(failure.operation, "create-thread");
+        const innerCause =
+          failure.cause !== null && typeof failure.cause === "object" && "cause" in failure.cause
+            ? failure.cause.cause
+            : failure.cause;
+        assert.match(
+          String(innerCause ?? failure.cause ?? failure.message),
+          /CommandIdConflictError|different payload/i,
+        );
+        const records = yield* threads.getThreadRecords(input.threadId, ["runs"]);
+        assert.equal(records.runs.length, 0);
       }).pipe(Effect.provide(harness.layer));
     }),
 );
@@ -2430,9 +2590,10 @@ it.effect(
           command: "command:launch:accepted-before-fork",
           thread: "thread:launch:accepted-before-fork",
           message: "Resume preparation",
-          workspace: { type: "worktree", baseRef: "main" },
+          workspace: { type: "worktree", baseRef: "main", startFromOrigin: true },
         });
-        const messageId = MessageId.make("message:launch:accepted-before-fork");
+        const messageId =
+          input.initialMessage?.messageId ?? MessageId.make("message:launch:accepted-before-fork");
 
         yield* threads.dispatch({
           type: "thread.create",
@@ -2447,21 +2608,12 @@ it.effect(
           worktreePath: null,
           createdBy: input.createdBy,
           creationSource: input.creationSource,
-        });
-        yield* threads.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make(`${input.commandId}:initial-message`),
-          threadId: input.threadId,
-          messageId,
-          text: "Resume preparation",
-          attachments: [],
-          modelSelection: input.modelSelection,
-          dispatchMode: {
-            type: "defer_start",
+          initialMessage: {
+            messageId,
+            text: "Resume preparation",
+            attachments: [],
             workspaceStrategy: { type: "worktree", baseRef: "main", startFromOrigin: true },
           },
-          createdBy: input.createdBy,
-          creationSource: input.creationSource,
         });
         const preparing = yield* threads.getThreadRecords(input.threadId, ["runs"]);
         assert.equal(preparing.runs[0]?.status, "preparing");
@@ -3628,3 +3780,80 @@ it.effect("replays an accepted send after the project disables the instance", ()
     }
   }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerFiles)));
 });
+
+it.effect(
+  "rejects replaying a reuseExistingThread launch when the initial-message payload differs from the accepted receipt",
+  () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const empty = yield* launches.launch(
+        launchInput({
+          command: "command:launch:empty-target",
+          thread: "thread:launch:reuse-payload-check",
+        }),
+      );
+      const firstInput = {
+        ...launchInput({
+          command: "command:launch:reuse-payload-conflict",
+          thread: empty.threadId,
+          message: "Original reused initial message",
+        }),
+        reuseExistingThread: true as const,
+      };
+      const first = yield* launches.launch(firstInput);
+      assert.isFalse(first.resumed);
+
+      // Identical replay succeeds.
+      const identicalReplay = yield* launches.launch(firstInput);
+      assert.isTrue(identicalReplay.resumed);
+      assert.equal(identicalReplay.initialRun?.id, first.initialRun?.id);
+
+      // Same commandId with different initialMessage text must fail payload validation.
+      const conflictingReplay = yield* launches
+        .launch({
+          ...firstInput,
+          initialMessage: {
+            ...firstInput.initialMessage!,
+            text: "Mutated reused initial message",
+          },
+        })
+        .pipe(Effect.flip);
+      if (conflictingReplay._tag !== "ThreadLaunchError") {
+        assert.fail(`expected ThreadLaunchError, got ${conflictingReplay._tag}`);
+      }
+      assert.equal(conflictingReplay.operation, "dispatch-message");
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
+
+it.effect(
+  "rejects replaying an atomic thread.create launch when the initialMessage payload differs",
+  () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const input = launchInput({
+        command: "command:launch:atomic-payload-conflict",
+        thread: "thread:launch:atomic-payload-conflict",
+        message: "Original atomic prompt",
+      });
+      const first = yield* launches.launch(input);
+      assert.isFalse(first.resumed);
+
+      const conflicting = yield* launches
+        .launch({
+          ...input,
+          initialMessage: {
+            ...input.initialMessage!,
+            text: "Mutated atomic prompt",
+          },
+        })
+        .pipe(Effect.flip);
+      if (conflicting._tag !== "ThreadLaunchError") {
+        assert.fail(`expected ThreadLaunchError, got ${conflicting._tag}`);
+      }
+      assert.equal(conflicting.operation, "create-thread");
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
