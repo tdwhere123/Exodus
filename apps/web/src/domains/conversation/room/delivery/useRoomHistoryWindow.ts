@@ -90,6 +90,25 @@ function mergeDeliveries(
   return [...byId.values()];
 }
 
+function contiguousLiveNewestSeq(
+  baseSeq: number | null,
+  roomId: RoomId,
+  liveRoomMessages: Readonly<Record<string, RoomMessage>> | undefined,
+): number {
+  let cursor = baseSeq ?? 0;
+  if (liveRoomMessages === undefined) return cursor;
+  const seqs = new Set<number>();
+  for (const message of Object.values(liveRoomMessages)) {
+    if (message.roomId === roomId && message.seq > cursor) {
+      seqs.add(message.seq);
+    }
+  }
+  while (seqs.has(cursor + 1)) {
+    cursor += 1;
+  }
+  return cursor;
+}
+
 export interface RoomHistoryWindowResult {
   readonly mode: "live" | "anchored";
   readonly messages: ReadonlyArray<RoomMessage>;
@@ -110,13 +129,22 @@ export function useRoomHistoryWindow(input: {
   readonly environmentId: EnvironmentId;
   readonly roomId: RoomId | null;
   readonly roomNextSeq: number | null;
+  readonly liveRoomMessages?: Readonly<Record<string, RoomMessage>> | undefined;
   readonly streamId: string | null;
   readonly retentionKey: string | null;
   readonly visible: boolean;
   readonly readRoomHistory: TimelineQueries["roomHistory"];
 }): RoomHistoryWindowResult {
-  const { environmentId, roomId, roomNextSeq, streamId, retentionKey, visible, readRoomHistory } =
-    input;
+  const {
+    environmentId,
+    roomId,
+    roomNextSeq,
+    liveRoomMessages,
+    streamId,
+    retentionKey,
+    visible,
+    readRoomHistory,
+  } = input;
   const scopeKey =
     roomId !== null && retentionKey !== null
       ? JSON.stringify([roomId, retentionKey, streamId ?? ""])
@@ -130,6 +158,7 @@ export function useRoomHistoryWindow(input: {
     readonly token: number;
   } | null>(null);
   const tokenCounter = useRef(0);
+  const lastSyncedNextSeqRef = useRef<number | null>(null);
   const cancelInFlight = useStableCallback(() => {
     activeRequest.current?.controller.abort();
     activeRequest.current = null;
@@ -143,6 +172,7 @@ export function useRoomHistoryWindow(input: {
         previous: RoomHistoryState,
         response: TimelineRoomHistoryResponse,
       ) => RoomHistoryState,
+      syncedNextSeq: number | null = null,
     ) => {
       if (scopeKey === null || !readRoomHistory) return;
       cancelInFlight();
@@ -158,21 +188,14 @@ export function useRoomHistoryWindow(input: {
         const response = await readRoomHistory(request, controller.signal);
         if (controller.signal.aborted || activeRequest.current?.token !== token) return;
         activeRequest.current = null;
-        let published: RoomHistoryState | null = null;
+        if (syncedNextSeq !== null) {
+          lastSyncedNextSeqRef.current = Math.max(lastSyncedNextSeqRef.current ?? 0, syncedNextSeq);
+        }
         setRawState((previous) => {
           const base =
             previous.scopeKey === scopeKey ? previous : { ...EMPTY_ROOM_HISTORY, scopeKey };
-          published = apply(base, response);
-          return published;
+          return apply(base, response);
         });
-        if (roomId !== null && published !== null) {
-          const next: RoomHistoryState = published;
-          publishRoomHistoryOverlay(environmentId, roomId, {
-            messages: next.messages,
-            recipientDeliveries: next.recipientDeliveries,
-            mode: next.mode,
-          });
-        }
       } catch {
         if (controller.signal.aborted || activeRequest.current?.token !== token) return;
         activeRequest.current = null;
@@ -187,6 +210,7 @@ export function useRoomHistoryWindow(input: {
 
   const loadLatest = useStableCallback(() => {
     if (roomId === null) return;
+    const targetNextSeq = roomNextSeq;
     void execute(
       { kind: "latest" },
       makeTimelineRoomHistoryRequest({ roomId, limit: ROOM_HISTORY_PAGE_SIZE }),
@@ -203,6 +227,7 @@ export function useRoomHistoryWindow(input: {
         failed: null,
         settled: true,
       }),
+      targetNextSeq,
     );
   });
 
@@ -242,20 +267,13 @@ export function useRoomHistoryWindow(input: {
     );
   });
 
-  const loadNewer = useStableCallback(() => {
-    const current = state;
-    if (
-      roomId === null ||
-      current.pending !== null ||
-      !current.hasNewer ||
-      current.newestSeq === null
-    )
-      return;
+  const syncTailAfter = useStableCallback((afterSeq: number, targetNextSeq: number | null) => {
+    if (roomId === null) return;
     void execute(
       { kind: "newer" },
       makeTimelineRoomHistoryRequest({
         roomId,
-        afterSeq: current.newestSeq,
+        afterSeq,
         limit: ROOM_HISTORY_PAGE_SIZE,
       }),
       (previous, response) => {
@@ -276,11 +294,25 @@ export function useRoomHistoryWindow(input: {
           settled: true,
         };
       },
+      targetNextSeq,
     );
+  });
+
+  const loadNewer = useStableCallback(() => {
+    const current = state;
+    if (
+      roomId === null ||
+      current.pending !== null ||
+      !current.hasNewer ||
+      current.newestSeq === null
+    )
+      return;
+    syncTailAfter(current.newestSeq, roomNextSeq);
   });
 
   const jumpToSeq = useStableCallback((seq: number) => {
     if (roomId === null) return;
+    const targetNextSeq = roomNextSeq;
     void execute(
       { kind: "jump", seq },
       makeTimelineRoomHistoryRequest({
@@ -302,6 +334,7 @@ export function useRoomHistoryWindow(input: {
         failed: null,
         settled: true,
       }),
+      targetNextSeq,
     );
   });
 
@@ -323,7 +356,8 @@ export function useRoomHistoryWindow(input: {
         loadOlder();
         break;
       case "newer":
-        loadNewer();
+        if (state.newestSeq === null) loadLatest();
+        else syncTailAfter(state.newestSeq, roomNextSeq);
         break;
       case "jump":
         if (failed.seq !== undefined) jumpToSeq(failed.seq);
@@ -334,63 +368,92 @@ export function useRoomHistoryWindow(input: {
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- loads the Room history RPC window for the mounted Room and connection scope
   useEffect(() => {
+    lastSyncedNextSeqRef.current = null;
     if (!visible || scopeKey === null || !readRoomHistory) return;
     loadLatest();
     return cancelInFlight;
   }, [visible, scopeKey, readRoomHistory, loadLatest, cancelInFlight]);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- publishes the settled Room history window into the shared roomDeliveryProjection atom overlay
+  useEffect(() => {
+    if (roomId === null) return;
+    if (
+      !visible ||
+      scopeKey === null ||
+      !state.settled ||
+      (state.failed !== null && state.messages.length === 0)
+    ) {
+      publishRoomHistoryOverlay(environmentId, roomId, null);
+      return;
+    }
+    publishRoomHistoryOverlay(environmentId, roomId, {
+      messages: state.messages,
+      recipientDeliveries: state.recipientDeliveries,
+      mode: state.mode,
+    });
+  }, [
+    environmentId,
+    roomId,
+    visible,
+    scopeKey,
+    state.settled,
+    state.failed,
+    state.messages,
+    state.recipientDeliveries,
+    state.mode,
+  ]);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- clears the shared Room history overlay on unmount or when switching environment/room
+  useEffect(() => {
+    if (roomId === null) return;
+    return () => {
+      publishRoomHistoryOverlay(environmentId, roomId, null);
+    };
+  }, [environmentId, roomId]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- refreshes the live Room history tail over RPC after a snapshot resync advances nextSeq
   useEffect(() => {
     if (
       !visible ||
       scopeKey === null ||
+      roomId === null ||
       !readRoomHistory ||
       !state.settled ||
       state.pending !== null ||
+      state.failed !== null ||
       state.mode !== "live" ||
-      roomNextSeq === null ||
-      state.newestSeq === null
+      roomNextSeq === null
     ) {
       return;
     }
-    if (roomNextSeq > state.newestSeq + 1) {
-      void execute(
-        { kind: "newer" },
-        makeTimelineRoomHistoryRequest({
-          roomId: roomId!,
-          afterSeq: state.newestSeq,
-          limit: ROOM_HISTORY_PAGE_SIZE,
-        }),
-        (previous, response) => {
-          const messages = mergeMessages(previous.messages, response.messages);
-          return {
-            ...previous,
-            messages,
-            recipientDeliveries: mergeDeliveries(
-              previous.recipientDeliveries,
-              response.recipientDeliveries,
-            ),
-            hasNewer: response.hasNewer,
-            oldestSeq: messages[0]?.seq ?? previous.oldestSeq,
-            newestSeq: messages.at(-1)?.seq ?? previous.newestSeq,
-            pending: null,
-            failed: null,
-            settled: true,
-          };
-        },
-      );
+    if (lastSyncedNextSeqRef.current !== null && roomNextSeq <= lastSyncedNextSeqRef.current) {
+      return;
     }
+    const coveredSeq = contiguousLiveNewestSeq(state.newestSeq, roomId, liveRoomMessages);
+    if (roomNextSeq <= coveredSeq + 1) {
+      lastSyncedNextSeqRef.current = roomNextSeq;
+      return;
+    }
+    lastSyncedNextSeqRef.current = roomNextSeq;
+    if (state.newestSeq === null) {
+      loadLatest();
+      return;
+    }
+    syncTailAfter(state.newestSeq, roomNextSeq);
   }, [
     visible,
     scopeKey,
+    roomId,
     readRoomHistory,
     state.settled,
     state.pending,
+    state.failed,
     state.mode,
     state.newestSeq,
     roomNextSeq,
-    roomId,
-    execute,
+    liveRoomMessages,
+    loadLatest,
+    syncTailAfter,
   ]);
 
   return {

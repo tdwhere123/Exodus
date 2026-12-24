@@ -217,6 +217,7 @@ export function ConnectedConversationTimeline({
     roomId: activeRoomId,
     roomNextSeq:
       activeRoomId !== null && roomState ? (roomState.rooms[activeRoomId]?.nextSeq ?? null) : null,
+    liveRoomMessages: roomState?.roomMessages,
     streamId: roomState?.cursor?.streamId ?? null,
     retentionKey,
     visible: visible && ready,

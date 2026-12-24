@@ -84,6 +84,10 @@ import {
   readWorkAttemptProjectionPageInTx,
   readWorkItemPageInTx,
 } from "../../../../src/work/item/workReads.ts";
+import {
+  buildGlobalSnapshotRecipientDeliveriesQuery,
+  buildGlobalSnapshotRoomMessagesQuery,
+} from "../../../../src/protocol/projection/ProjectionSnapshot.ts";
 import { makeProjectionSubscription } from "../../../../src/transport/ws/streams/ProjectionStream.ts";
 
 const testLayer = Layer.merge(admissionLayer, EventRetention.layer).pipe(
@@ -1877,5 +1881,72 @@ it.effect("keeps Main global initial snapshot bytes constant as unrelated Room h
         .map((m) => m.seq)
         .toSorted((a, b) => a - b),
     ).toEqual([50, 1000]);
+
+    // reply_to parent of a pending delivery, publishing message, and active native_accepted run are included.
+    yield* sql`
+        UPDATE exodus_room_messages
+        SET reply_to_message_id = 'room-msg:0010'
+        WHERE message_id = 'room-msg:0050'
+      `;
+    yield* sql`
+        UPDATE exodus_room_messages
+        SET publication_status = 'publishing'
+        WHERE message_id = 'room-msg:0020'
+      `;
+    yield* sql`
+        UPDATE exodus_runs
+        SET status = 'running',
+            completed_at = NULL,
+            payload_json = ${'{"id":"run:room:0030","threadId":"thread:room","ordinal":30,"provider":"pi","providerThreadId":"pt:room","userMessageId":"u30","activeAttemptId":null,"status":"running","queueRevision":1,"queueHeld":false,"requestedAt":"2026-11-20T00:00:00.000Z","startedAt":"2026-11-20T00:00:00.000Z","freshContext":false}'}
+        WHERE run_id = 'run:room:0030'
+      `;
+    const withExtrasPages = yield* collectSnapshot();
+    expect(
+      withExtrasPages
+        .flatMap(({ snapshot }) => snapshot.recipientDeliveries ?? [])
+        .map((d) => d.deliveryId)
+        .toSorted(),
+    ).toEqual(["room-del:0030", "room-del:0050"]);
+    expect(
+      withExtrasPages
+        .flatMap(({ snapshot }) => snapshot.roomMessages ?? [])
+        .map((m) => m.seq)
+        .toSorted((a, b) => a - b),
+    ).toEqual([10, 20, 30, 50, 1000]);
+
+    // Verify EXPLAIN QUERY PLAN uses indexed CTE lookups with no full-table correlated scan
+    // on exodus_room_messages or exodus_recipient_deliveries.
+    const msgQuery = buildGlobalSnapshotRoomMessagesQuery(sql, undefined, 100);
+    const [msgSql, msgParams] = msgQuery.compile();
+    const msgPlan = yield* sql<{ readonly detail: string }>`
+        EXPLAIN QUERY PLAN ${sql.unsafe(msgSql, msgParams)}
+      `;
+    const msgPlanDetails = msgPlan.map((row) => row.detail);
+    const delQuery = buildGlobalSnapshotRecipientDeliveriesQuery(sql, undefined, 100);
+    const [delSql, delParams] = delQuery.compile();
+    const delPlan = yield* sql<{ readonly detail: string }>`
+        EXPLAIN QUERY PLAN ${sql.unsafe(delSql, delParams)}
+      `;
+    const delPlanDetails = delPlan.map((row) => row.detail);
+
+    // No bare full-table scans on room_messages or recipient_deliveries
+    // (only the partial publishing index is allowed to SCAN m).
+    for (const detail of [...msgPlanDetails, ...delPlanDetails]) {
+      if (detail === "SCAN m USING COVERING INDEX exodus_room_messages_publishing_idx") continue;
+      expect(detail).not.toMatch(
+        /^SCAN (?:m|d|newer|child|exodus_room_messages|exodus_recipient_deliveries)(?:\s|$)/,
+      );
+    }
+    expect(msgPlanDetails.some((d) => d.includes("exodus_recipient_deliveries_status_idx"))).toBe(
+      true,
+    );
+    expect(msgPlanDetails.some((d) => d.includes("exodus_runs_recovery_idx"))).toBe(true);
+    expect(msgPlanDetails.some((d) => d.includes("exodus_room_messages_publishing_idx"))).toBe(
+      true,
+    );
+    expect(delPlanDetails.some((d) => d.includes("exodus_recipient_deliveries_status_idx"))).toBe(
+      true,
+    );
+    expect(delPlanDetails.some((d) => d.includes("exodus_runs_recovery_idx"))).toBe(true);
   }).pipe(Effect.provide(testLayer)),
 );

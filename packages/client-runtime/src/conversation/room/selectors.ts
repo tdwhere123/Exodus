@@ -361,9 +361,13 @@ export function mergeRoomHistoryIntoProjection(
   for (const [id, message] of Object.entries(state.roomMessages)) {
     if (message.roomId !== roomId) roomMessages[id] = message;
   }
+  let oldestSeq: number | null = null;
   const windowMessageIds = new Set<string>();
   for (const message of history.messages) {
     if (message.roomId !== roomId) continue;
+    if (oldestSeq === null || message.seq < oldestSeq) {
+      oldestSeq = message.seq;
+    }
     windowMessageIds.add(message.messageId);
     const live = state.roomMessages[message.messageId];
     roomMessages[message.messageId] =
@@ -372,6 +376,9 @@ export function mergeRoomHistoryIntoProjection(
   if (history.mode === "live") {
     for (const [id, message] of Object.entries(state.roomMessages)) {
       if (message.roomId !== roomId) continue;
+      // Avoid silently stitching out-of-window historical snapshot messages before oldestSeq
+      // into the live window (which would create a silent history gap).
+      if (oldestSeq !== null && message.seq < oldestSeq) continue;
       const existing = roomMessages[id];
       if (existing === undefined || message.revision >= existing.revision) {
         roomMessages[id] = message;

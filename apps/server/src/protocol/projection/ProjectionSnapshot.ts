@@ -483,20 +483,93 @@ const readRoomEntityPages = Effect.fn("ExodusProjection.readRoomEntityPages")(fu
   );
 });
 
-const pendingRecipientDeliveryWhere = (sql: SqlClient.SqlClient) => sql`(
-  d.status IN ('accepted', 'dispatching', 'rejected', 'unknown')
-  OR (
-    d.status = 'native_accepted'
-    AND (
-      d.native_run_id IS NULL
-      OR EXISTS (
-        SELECT 1 FROM exodus_runs AS run
-        WHERE run.run_id = d.native_run_id
-          AND run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
-      )
-    )
+const pendingRecipientDeliveriesCte = (sql: SqlClient.SqlClient) => sql`
+  pending_deliveries AS (
+    SELECT d.delivery_id, d.message_id
+    FROM exodus_recipient_deliveries AS d
+    WHERE d.status IN ('accepted', 'dispatching', 'rejected', 'unknown')
+    UNION
+    SELECT d.delivery_id, d.message_id
+    FROM exodus_recipient_deliveries AS d
+    WHERE d.status = 'native_accepted' AND d.native_run_id IS NULL
+    UNION
+    SELECT d.delivery_id, d.message_id
+    FROM exodus_runs AS run
+    CROSS JOIN exodus_recipient_deliveries AS d
+      ON d.native_run_id = run.run_id
+     AND d.status = 'native_accepted'
+     AND d.native_run_id IS NOT NULL
+    WHERE run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
   )
-)`;
+`;
+
+export const buildGlobalSnapshotRoomMessagesQuery = (
+  sql: SqlClient.SqlClient,
+  afterMessageId: string | undefined,
+  pageSize: number,
+) => sql<RoomMessageSnapshotRow>`
+  WITH ${pendingRecipientDeliveriesCte(sql)},
+  candidate_messages AS (
+    SELECT latest_id AS message_id
+    FROM (
+      SELECT (
+        SELECT latest.message_id
+        FROM exodus_room_messages AS latest
+        WHERE latest.room_id = r.room_id
+          AND latest.publication_status = 'committed'
+          AND TRIM(latest.body_text) <> ''
+        ORDER BY latest.seq DESC
+        LIMIT 1
+      ) AS latest_id
+      FROM exodus_rooms AS r
+    )
+    WHERE latest_id IS NOT NULL
+    UNION
+    SELECT m.message_id
+    FROM exodus_room_messages AS m
+    WHERE m.publication_status = 'publishing'
+    UNION
+    SELECT pd.message_id
+    FROM pending_deliveries AS pd
+    UNION
+    SELECT child.reply_to_message_id AS message_id
+    FROM pending_deliveries AS pd
+    JOIN exodus_room_messages AS child
+      ON child.message_id = pd.message_id
+    WHERE child.reply_to_message_id IS NOT NULL
+  )
+  SELECT m.message_id AS messageId, m.room_id AS roomId, m.seq,
+         m.author_kind AS authorKind, m.author_bot_id AS authorBotId,
+         m.source_id AS sourceId, m.revision, m.publication_status AS publicationStatus,
+         m.reply_to_message_id AS replyToMessageId, m.mentions_json AS mentionsJson,
+         m.body_text AS bodyText, m.native_thread_id AS nativeThreadId,
+         m.native_run_id AS nativeRunId, m.native_message_id AS nativeMessageId,
+         m.created_at AS createdAt, m.updated_at AS updatedAt
+  FROM candidate_messages AS cm
+  CROSS JOIN exodus_room_messages AS m ON m.message_id = cm.message_id
+  ${afterMessageId === undefined ? sql`` : sql`WHERE cm.message_id > ${afterMessageId}`}
+  ORDER BY m.message_id LIMIT ${pageSize}
+`;
+
+export const buildGlobalSnapshotRecipientDeliveriesQuery = (
+  sql: SqlClient.SqlClient,
+  afterDeliveryId: string | undefined,
+  pageSize: number,
+) => sql<RecipientDeliverySnapshotRow>`
+  WITH ${pendingRecipientDeliveriesCte(sql)}
+  SELECT d.delivery_id AS deliveryId, d.room_id AS roomId, d.message_id AS messageId,
+         d.message_revision AS messageRevision, d.recipient_bot_id AS recipientBotId,
+         d.binding_id AS bindingId, d.binding_generation AS bindingGeneration,
+         d.command_id AS commandId, d.status, d.frozen_input_json AS frozenInputJson,
+         d.native_thread_id AS nativeThreadId, d.native_run_id AS nativeRunId,
+         d.error_code AS errorCode, d.error_message AS errorMessage,
+         d.retry_count AS retryCount, d.version,
+         d.created_at AS createdAt, d.updated_at AS updatedAt
+  FROM pending_deliveries AS pd
+  CROSS JOIN exodus_recipient_deliveries AS d ON d.delivery_id = pd.delivery_id
+  ${afterDeliveryId === undefined ? sql`` : sql`WHERE pd.delivery_id > ${afterDeliveryId}`}
+  ORDER BY d.delivery_id LIMIT ${pageSize}
+`;
 
 // Global snapshot stays bounded to room summaries (at most one latest committed non-empty
 // preview per room), in-flight publishing replies, and pending/unresolved deliveries plus
@@ -510,44 +583,7 @@ const readRoomMessageAndDeliveryPages = Effect.fn(
   stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
 ) {
   yield* readPages<RoomMessageSnapshotRow>(
-    (after) => sql<RoomMessageSnapshotRow>`
-      SELECT m.message_id AS messageId, m.room_id AS roomId, m.seq,
-             m.author_kind AS authorKind, m.author_bot_id AS authorBotId,
-             m.source_id AS sourceId, m.revision, m.publication_status AS publicationStatus,
-             m.reply_to_message_id AS replyToMessageId, m.mentions_json AS mentionsJson,
-             m.body_text AS bodyText, m.native_thread_id AS nativeThreadId,
-             m.native_run_id AS nativeRunId, m.native_message_id AS nativeMessageId,
-             m.created_at AS createdAt, m.updated_at AS updatedAt
-      FROM exodus_room_messages AS m
-      WHERE (
-        (
-          m.publication_status = 'committed'
-          AND TRIM(m.body_text) <> ''
-          AND NOT EXISTS (
-            SELECT 1 FROM exodus_room_messages AS newer
-            WHERE newer.room_id = m.room_id
-              AND newer.publication_status = 'committed'
-              AND TRIM(newer.body_text) <> ''
-              AND newer.seq > m.seq
-          )
-        )
-        OR m.publication_status = 'publishing'
-        OR EXISTS (
-          SELECT 1 FROM exodus_recipient_deliveries AS d
-          WHERE ${pendingRecipientDeliveryWhere(sql)}
-            AND (
-              d.message_id = m.message_id
-              OR EXISTS (
-                SELECT 1 FROM exodus_room_messages AS child
-                WHERE child.message_id = d.message_id
-                  AND child.reply_to_message_id = m.message_id
-              )
-            )
-        )
-      )
-      ${after === undefined ? sql`` : sql`AND m.message_id > ${after.messageId}`}
-      ORDER BY m.message_id LIMIT ${pageSize}
-    `,
+    (after) => buildGlobalSnapshotRoomMessagesQuery(sql, after?.messageId, pageSize),
     pageSize,
     Effect.fn("ExodusProjection.stageRoomMessages")(function* (rows) {
       const roomMessages = yield* Effect.forEach(rows, (row) =>
@@ -583,20 +619,7 @@ const readRoomMessageAndDeliveryPages = Effect.fn(
     }),
   );
   yield* readPages<RecipientDeliverySnapshotRow>(
-    (after) => sql<RecipientDeliverySnapshotRow>`
-      SELECT d.delivery_id AS deliveryId, d.room_id AS roomId, d.message_id AS messageId,
-             d.message_revision AS messageRevision, d.recipient_bot_id AS recipientBotId,
-             d.binding_id AS bindingId, d.binding_generation AS bindingGeneration,
-             d.command_id AS commandId, d.status, d.frozen_input_json AS frozenInputJson,
-             d.native_thread_id AS nativeThreadId, d.native_run_id AS nativeRunId,
-             d.error_code AS errorCode, d.error_message AS errorMessage,
-             d.retry_count AS retryCount, d.version,
-             d.created_at AS createdAt, d.updated_at AS updatedAt
-      FROM exodus_recipient_deliveries AS d
-      WHERE ${pendingRecipientDeliveryWhere(sql)}
-      ${after === undefined ? sql`` : sql`AND d.delivery_id > ${after.deliveryId}`}
-      ORDER BY d.delivery_id LIMIT ${pageSize}
-    `,
+    (after) => buildGlobalSnapshotRecipientDeliveriesQuery(sql, after?.deliveryId, pageSize),
     pageSize,
     Effect.fn("ExodusProjection.stageRecipientDeliveries")(function* (rows) {
       const recipientDeliveries = yield* Effect.forEach(rows, (row) =>
