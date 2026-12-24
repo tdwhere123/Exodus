@@ -13,13 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import {
-  calDavPropfindBody,
-  calDavSyncBody,
-  calDavSyncTokenExpired,
-  parseCalDavReport,
-  sameOriginHref,
-} from "./caldav.ts";
+import { readWebDav } from "./caldav.ts";
 import {
   resolveCalendarPollIntervalMs,
   CALENDAR_MAX_RESPONSE_BYTES,
@@ -182,130 +176,6 @@ const readGoogle = Effect.fn("CalendarCollector.readGoogle")(function* (
     modified: null,
     ctag: null,
     gap: "sync_token_gone",
-  } satisfies CalendarRead;
-});
-
-const readWebDav = Effect.fn("CalendarCollector.readWebDav")(function* (
-  exchange: CalendarReadExchange,
-  config: CalendarSubscriptionConfig,
-  previousSync: string | null,
-  previousCtag: string | null,
-  previousHrefs: ReadonlyArray<{ readonly href: string; readonly key: string }>,
-  window: CalendarWindow,
-) {
-  const url = normalizeCalendarTarget(config);
-  const username = config.username;
-  const credential = config.credential;
-  if (username === undefined || credential === undefined)
-    return yield* Effect.fail(invalidConfig("credential"));
-  const propfind = yield* exchange
-    .perform({
-      kind: "webdav",
-      url,
-      method: "PROPFIND",
-      username,
-      credential,
-      body: calDavPropfindBody(),
-      headers: { depth: "0", "content-type": "application/xml; charset=utf-8" },
-    })
-    .pipe(Effect.mapError((error) => transportError(error, "calendarUrl")));
-  if (propfind.status === 401 || propfind.status === 403)
-    return yield* Effect.fail(authFailed(`HTTP ${propfind.status}`));
-  const probed =
-    propfind.status === 207 || propfind.status === 200
-      ? parseCalDavReport(propfind.body)
-      : undefined;
-  const ctag = probed?.incomplete === false ? probed.ctag : null;
-  if (ctag !== null && ctag === previousCtag && previousSync !== null) {
-    return {
-      mode: "incremental",
-      unchanged: true,
-      events: [],
-      removedKeys: [],
-      sync: previousSync,
-      etag: null,
-      modified: null,
-      ctag,
-      gap: null,
-    } satisfies CalendarRead;
-  }
-  const reportOnce = (token: string | null) =>
-    exchange.perform({
-      kind: "webdav",
-      url,
-      method: "REPORT",
-      username,
-      credential,
-      body: calDavSyncBody(token),
-      headers: { depth: "0", "content-type": "application/xml; charset=utf-8" },
-    });
-  let gap: CalendarRead["gap"] = null;
-  let token = previousSync;
-  let report = yield* reportOnce(token).pipe(
-    Effect.mapError((error) => transportError(error, "calendarUrl")),
-  );
-  if (token !== null && calDavSyncTokenExpired(report.status, report.body)) {
-    gap = "sync_token_gone";
-    token = null;
-    report = yield* reportOnce(null).pipe(
-      Effect.mapError((error) => transportError(error, "calendarUrl")),
-    );
-  }
-  if (report.status === 401 || report.status === 403)
-    return yield* Effect.fail(authFailed(`HTTP ${report.status}`));
-  if (report.status !== 207 && report.status !== 200) return yield* Effect.fail(transient());
-  const parsed = parseCalDavReport(report.body);
-  // A truncated collection cannot authorize a replacement or promote its sync token.
-  if (parsed === undefined || parsed.incomplete || parsed.syncToken === null)
-    return yield* Effect.fail(transient());
-  const keysForHref = (target: string, raw: string): string[] => {
-    const keys = previousHrefs
-      .filter((item) => item.href === target || item.href === raw)
-      .map((item) => item.key);
-    return [...new Set(keys)];
-  };
-  const events: CalendarEvent[] = [];
-  const removedKeys: string[] = [];
-  for (const entry of parsed.entries) {
-    const target = sameOriginHref(url, entry.href);
-    if (target === undefined) continue;
-    if (entry.status === 404) {
-      removedKeys.push(...keysForHref(target, entry.href));
-      continue;
-    }
-    const fetched = yield* exchange
-      .perform({
-        kind: "webdav",
-        url: target,
-        method: "GET",
-        username,
-        credential,
-        headers: { accept: "text/calendar" },
-      })
-      .pipe(Effect.mapError((error) => transportError(error, "calendarUrl")));
-    if (fetched.status === 401 || fetched.status === 403)
-      return yield* Effect.fail(authFailed(`HTTP ${fetched.status}`));
-    if (fetched.status === 404) {
-      removedKeys.push(...keysForHref(target, target));
-      continue;
-    }
-    if (fetched.status !== 200) return yield* Effect.fail(transient());
-    const document = parseIcsDocument(new TextDecoder().decode(fetched.body), window);
-    if (document._tag === "unsupported_datetime")
-      return yield* Effect.fail(invalidConfig("datetime"));
-    if (document._tag !== "events") return yield* Effect.fail(transient());
-    for (const event of document.events) events.push({ ...event, href: target });
-  }
-  return {
-    mode: token === null || gap !== null ? "snapshot" : "incremental",
-    unchanged: false,
-    events,
-    removedKeys,
-    sync: parsed.syncToken,
-    etag: null,
-    modified: null,
-    ctag: ctag ?? parsed.ctag,
-    gap,
   } satisfies CalendarRead;
 });
 
@@ -690,9 +560,16 @@ export function makeCalendarCollectorDriver(exchange: CalendarReadExchange) {
     );
     // A legacy compressed cursor may have already forgotten events. Keep the
     // identities it still has, but reconcile once without old validators.
+    const { calDavExpandedUntil: _droppedCalDavWindow, ...storedWithoutCalDavWindow } = stored;
     const previous =
       durable && checkpoint === null && stored.trimmed
-        ? { ...stored, sync: null, etag: null, modified: null, ctag: null }
+        ? {
+            ...storedWithoutCalDavWindow,
+            sync: null,
+            etag: null,
+            modified: null,
+            ctag: null,
+          }
         : stored;
     if (durable && config.access === "google")
       return yield* collectGoogleCheckpoint({
@@ -707,12 +584,13 @@ export function makeCalendarCollectorDriver(exchange: CalendarReadExchange) {
         maxFacts: budget.maxFacts,
         authorityGeneration,
       });
-    const refreshWindow =
-      config.access === "ics" &&
-      (previous.icsExpandedUntil === undefined ||
-        nowMs + window.reminderLeadMs + resolveCalendarPollIntervalMs(config) >=
-          previous.icsExpandedUntil ||
-        window.endMs - previous.icsExpandedUntil >= 12 * 60 * 60_000);
+    const windowNeedsRefresh = (expandedUntil: number | undefined) =>
+      expandedUntil === undefined ||
+      nowMs + window.reminderLeadMs + resolveCalendarPollIntervalMs(config) >= expandedUntil ||
+      window.endMs - expandedUntil >= 12 * 60 * 60_000;
+    const refreshWindow = config.access === "ics" && windowNeedsRefresh(previous.icsExpandedUntil);
+    const refreshCalDavWindow =
+      config.access === "caldav" && windowNeedsRefresh(previous.calDavExpandedUntil);
     const read = yield* config.access === "google"
       ? readGoogle(
           exchange,
@@ -723,7 +601,16 @@ export function makeCalendarCollectorDriver(exchange: CalendarReadExchange) {
           subscription.hostScope.credentialScopeKey,
         )
       : config.access === "caldav"
-        ? readWebDav(exchange, config, previous.sync, previous.ctag, previous.hrefs, window)
+        ? readWebDav(
+            exchange,
+            config,
+            previous.sync,
+            previous.ctag,
+            previous.hrefs,
+            previous.calDavExpandedUntil,
+            refreshCalDavWindow,
+            window,
+          )
         : readIcs(
             exchange,
             normalizeCalendarTarget(config),
