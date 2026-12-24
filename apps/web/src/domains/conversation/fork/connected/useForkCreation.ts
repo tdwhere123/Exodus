@@ -85,6 +85,60 @@ function showOriginForkError(description: string) {
   });
 }
 
+type ForkCreateEnvelope = Parameters<ReturnType<typeof useExodusDispatchCommand>>[1];
+
+function forkCreateNativeIntentKey(
+  environmentId: EnvironmentId,
+  originConversationId: ConversationId,
+  originBindingId: string,
+  originCutRunId: string | null | undefined,
+  targetProjectId: ProjectId | null | undefined,
+): string {
+  return JSON.stringify([
+    environmentId,
+    "fork.createNative",
+    originConversationId,
+    originBindingId,
+    originCutRunId ?? null,
+    targetProjectId ?? null,
+  ]);
+}
+
+function forkCreateSummaryIntentKey(
+  environmentId: EnvironmentId,
+  originConversationId: ConversationId,
+  originBindingId: string,
+  targetProjectId: ProjectId | null | undefined,
+): string {
+  return JSON.stringify([
+    environmentId,
+    "fork.createSummaryContinuation",
+    originConversationId,
+    originBindingId,
+    targetProjectId ?? null,
+  ]);
+}
+
+function isConfirmedForkCreateResult(
+  result: Awaited<ReturnType<ReturnType<typeof useExodusDispatchCommand>>>,
+  envelope: ForkCreateEnvelope,
+): boolean {
+  if (result._tag !== "Success") return false;
+  const { command, requestId, outcome } = result.value;
+  if (
+    (command !== "fork.createNative" && command !== "fork.createSummaryContinuation") ||
+    command !== envelope.command ||
+    requestId !== envelope.requestId
+  ) {
+    return false;
+  }
+  if (outcome.kind === "success") {
+    return true;
+  }
+  const errorTag: string = outcome.error._tag;
+  return errorTag !== "unknown_outcome" && errorTag !== "internal_fault";
+}
+
 async function dispatchOriginForkCreation(input: {
   readonly environmentId: EnvironmentId;
   readonly dispatchCommand: ReturnType<typeof useExodusDispatchCommand>;
@@ -92,8 +146,12 @@ async function dispatchOriginForkCreation(input: {
   readonly canFocus: () => boolean;
   readonly onFocusConversation: (conversationId: ConversationId) => void;
   readonly onOfferContinuation: (description: string, targetProjectId: ProjectId | null) => void;
+  readonly onConfirmed: () => void;
 }) {
   const result = await input.dispatchCommand(input.environmentId, input.envelope);
+  if (isConfirmedForkCreateResult(result, input.envelope)) {
+    input.onConfirmed();
+  }
   if (result._tag === "Failure") {
     showOriginForkError(formatBotConfigFailureCause(result.cause));
     return;
@@ -140,6 +198,7 @@ export function useForkCreation({
   const defaultDispatch = useExodusDispatchCommand({ reportFailure: false });
   const dispatchCommand = dispatchCommandOverride ?? defaultDispatch;
   const forkInFlight = useRef(false);
+  const pendingEnvelopesRef = useRef<Map<string, ForkCreateEnvelope>>(new Map());
   const originFork =
     activeConversation?.kind === "fork"
       ? selectForkById(domainState, activeConversation.conversationId)
@@ -254,26 +313,51 @@ export function useForkCreation({
       return;
     }
 
-    const requestId = newExodusRequestId();
-    let envelope: Parameters<typeof dispatchCommand>[1] | undefined =
-      cut && !continuation
-        ? makeCreateNativeForkEnvelope({ ...origin, originCutRunId: cut.id, requestId })
-        : undefined;
-    if (continuation) {
-      const plan = buildSummaryContinuationEnvelope({
-        ...origin,
-        ...continuation,
-        domainState,
-        requestId,
-      });
-      if (plan.kind !== "envelope") {
-        showOriginForkError(plan.message);
-        return;
+    let intentKey: string | null = null;
+    let envelope: ForkCreateEnvelope | undefined;
+    if (cut && !continuation) {
+      intentKey = forkCreateNativeIntentKey(
+        environmentId,
+        origin.originConversationId,
+        origin.originBindingId,
+        cut.id,
+        undefined,
+      );
+      envelope =
+        pendingEnvelopesRef.current.get(intentKey) ??
+        makeCreateNativeForkEnvelope({
+          ...origin,
+          originCutRunId: cut.id,
+          requestId: newExodusRequestId(),
+        });
+    } else if (continuation) {
+      intentKey = forkCreateSummaryIntentKey(
+        environmentId,
+        origin.originConversationId,
+        origin.originBindingId,
+        continuation.targetProjectId,
+      );
+      const pending = pendingEnvelopesRef.current.get(intentKey);
+      if (pending !== undefined) {
+        envelope = pending;
+      } else {
+        const plan = buildSummaryContinuationEnvelope({
+          ...origin,
+          ...continuation,
+          domainState,
+          requestId: newExodusRequestId(),
+        });
+        if (plan.kind !== "envelope") {
+          showOriginForkError(plan.message);
+          return;
+        }
+        envelope = plan.envelope;
       }
-      envelope = plan.envelope;
     }
-    if (!envelope) return;
+    if (!envelope || intentKey === null) return;
 
+    const activeIntentKey = intentKey;
+    pendingEnvelopesRef.current.set(activeIntentKey, envelope);
     forkInFlight.current = true;
     void dispatchOriginForkCreation({
       environmentId,
@@ -282,6 +366,11 @@ export function useForkCreation({
       canFocus,
       onFocusConversation,
       onOfferContinuation: offerContinuation,
+      onConfirmed: () => {
+        if (pendingEnvelopesRef.current.get(activeIntentKey) === envelope) {
+          pendingEnvelopesRef.current.delete(activeIntentKey);
+        }
+      },
     })
       .catch(() => showOriginForkError(m(msg("Could not create Fork. Try again."))))
       .finally(() => {
@@ -304,6 +393,7 @@ async function runForkFromTimelineItem(input: {
   readonly domainState: DomainProjectionState;
   readonly item: TimelineWindowItem;
   readonly inFlightRef: RefObject<boolean>;
+  readonly pendingEnvelopesRef: RefObject<Map<string, ForkCreateEnvelope>>;
   readonly dispatch: ReturnType<typeof useExodusDispatchCommand>;
   readonly captureFocus: (environmentId: EnvironmentId) => () => boolean;
   readonly onFocusConversation: (conversationId: ConversationId) => void;
@@ -311,13 +401,21 @@ async function runForkFromTimelineItem(input: {
   readonly genericFailureDescription: string;
 }) {
   if (input.inFlightRef.current) return;
+  const intentKey = forkCreateNativeIntentKey(
+    input.environmentId,
+    input.conversationId,
+    input.item.bindingId,
+    input.item.runId,
+    input.item.projectId,
+  );
+  const pending = input.pendingEnvelopesRef.current.get(intentKey);
   const built = buildNativeForkEnvelope({
     domainState: input.domainState,
     originConversationId: input.conversationId,
     originBindingId: input.item.bindingId,
     item: input.item,
     targetProjectId: input.item.projectId,
-    requestId: newExodusRequestId(),
+    requestId: pending?.requestId ?? newExodusRequestId(),
   });
   if (built.kind !== "envelope") {
     toastManager.add({
@@ -327,11 +425,13 @@ async function runForkFromTimelineItem(input: {
     });
     return;
   }
+  const envelope = pending ?? built.envelope;
+  input.pendingEnvelopesRef.current.set(intentKey, envelope);
   const isFocusCurrent = input.captureFocus(input.environmentId);
   input.inFlightRef.current = true;
   let dispatchResult: Awaited<ReturnType<typeof input.dispatch>>;
   try {
-    dispatchResult = await input.dispatch(input.environmentId, built.envelope);
+    dispatchResult = await input.dispatch(input.environmentId, envelope);
   } catch {
     input.inFlightRef.current = false;
     toastManager.add({
@@ -342,6 +442,11 @@ async function runForkFromTimelineItem(input: {
     return;
   }
   input.inFlightRef.current = false;
+  if (isConfirmedForkCreateResult(dispatchResult, envelope)) {
+    if (input.pendingEnvelopesRef.current.get(intentKey) === envelope) {
+      input.pendingEnvelopesRef.current.delete(intentKey);
+    }
+  }
   const outcome = classifyForkCreateOutcome(dispatchResult);
   if (outcome.kind === "created") {
     if (isFocusCurrent()) {
@@ -352,7 +457,7 @@ async function runForkFromTimelineItem(input: {
   const receipt = dispatchResult._tag === "Success" ? dispatchResult.value : null;
   const guidance =
     receipt?.command === "fork.createNative" &&
-    receipt.requestId === built.envelope.requestId &&
+    receipt.requestId === envelope.requestId &&
     receipt.outcome.kind === "success"
       ? receipt.outcome.value
       : null;
@@ -396,6 +501,7 @@ export function useForkFromTimelineItem({
   const gt = useGT();
   const dispatch = useExodusDispatchCommand({ reportFailure: false });
   const inFlightRef = useRef(false);
+  const pendingEnvelopesRef = useRef<Map<string, ForkCreateEnvelope>>(new Map());
   if (!enabled) return undefined;
 
   const resolvedCaptureFocus =
@@ -410,6 +516,7 @@ export function useForkFromTimelineItem({
       domainState: readDomainState(),
       item,
       inFlightRef,
+      pendingEnvelopesRef,
       dispatch,
       captureFocus: resolvedCaptureFocus,
       onFocusConversation,

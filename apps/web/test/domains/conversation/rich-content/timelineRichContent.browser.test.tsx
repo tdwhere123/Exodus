@@ -14,6 +14,7 @@ import {
   ProjectId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
+import * as Cause from "effect/Cause";
 import { GTProvider } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -985,4 +986,178 @@ it("ignores a late response and old replay receipts after a view advances its so
   await act(async () => pending.resolve(receiptResult(old)));
   await expect.element(screen.getByRole("button", { name: "Submit", exact: true })).toBeEnabled();
   expect(mocked.dispatch).toHaveBeenCalledTimes(1);
+});
+
+it("C5: preserves sibling card unsubmitted form on temporary background receipt refresh failure and lets the failing card retry", async () => {
+  vi.useFakeTimers();
+  try {
+    registerDefaultRichContent();
+    const viewA = evidenceView("evidence-c5-a");
+    const viewB = evidenceView("evidence-c5-b");
+    const rowA = makeExodusUiRow(viewA.viewId);
+    const rowB = makeExodusUiRow(viewB.viewId);
+    const queuedReceipt: RichViewActionReceipt = {
+      actionId: RichActionId.make("act-c5-queued"),
+      viewId: viewA.viewId,
+      componentId: RichComponentId.make("submit-evidence-c5-a"),
+      sourceVersion: viewA.sourceVersion,
+      actionKind: "submit",
+      status: "committed",
+      acceptedAt: ISO_NOW as RichViewActionReceipt["acceptedAt"],
+      continuation: null,
+      continuationDispatch: "queued",
+    };
+    const dispatchedReceipt: RichViewActionReceipt = {
+      ...queuedReceipt,
+      continuationDispatch: "sent",
+    };
+
+    mocked.listViews
+      .mockReset()
+      .mockResolvedValueOnce({
+        _tag: "Success",
+        value: { views: [viewA, viewB], actionReceipts: [queuedReceipt] },
+      })
+      .mockResolvedValueOnce({
+        _tag: "Failure",
+        cause: Cause.fail({ _tag: "EnvironmentRpcUnavailableError" }),
+      })
+      .mockResolvedValueOnce({
+        _tag: "Success",
+        value: { views: [viewA, viewB], actionReceipts: [dispatchedReceipt] },
+      });
+
+    function SiblingHarness() {
+      const richViews = useConversationRichViews(ENV_ID, CONV_ID);
+      return (
+        <div>
+          <div data-testid="card-a">
+            {renderTimelineRichContent({
+              row: rowA,
+              environmentId: ENV_ID,
+              conversationId: CONV_ID,
+              persistedViewsById: richViews.viewsById,
+              persistedViewsStatus: richViews.status,
+              actionReceipts: richViews.actionReceipts,
+              onReconcileActionReceipts: richViews.reloadActionReceipts,
+              replayingViewIds: richViews.replayingViewIds,
+              failedViewIds: richViews.failedViewIds,
+              onRequestViewReplay: richViews.requestReplay,
+              onSaveView: richViews.saveView,
+            })}
+          </div>
+          <div data-testid="card-b">
+            {renderTimelineRichContent({
+              row: rowB,
+              environmentId: ENV_ID,
+              conversationId: CONV_ID,
+              persistedViewsById: richViews.viewsById,
+              persistedViewsStatus: richViews.status,
+              actionReceipts: richViews.actionReceipts,
+              onReconcileActionReceipts: richViews.reloadActionReceipts,
+              replayingViewIds: richViews.replayingViewIds,
+              failedViewIds: richViews.failedViewIds,
+              onRequestViewReplay: richViews.requestReplay,
+              onSaveView: richViews.saveView,
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    await using screen = await render(<SiblingHarness />);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const cardA = screen.getByTestId("card-a");
+    const cardB = screen.getByTestId("card-b");
+    const siblingInput = cardB.getByRole("textbox", { name: "Answer" });
+    await siblingInput.fill("Unsaved sibling draft");
+    await expect.element(siblingInput).toHaveValue("Unsaved sibling draft");
+
+    // Trigger the first background refresh timer (700ms), which temporarily fails.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(750);
+    });
+
+    // Card A shows a retryable refresh error; Card B keeps its unsubmitted form input intact and shows no error.
+    await expect.element(cardA.getByText("Could not refresh action status")).toBeVisible();
+    expect(cardB.element().querySelector('[data-slot="rich-receipt-refresh-error"]')).toBeNull();
+    await expect.element(siblingInput).toHaveValue("Unsaved sibling draft");
+
+    // Retrying on Card A succeeds, clears the refresh error, and still preserves Card B's draft.
+    await cardA.getByRole("button", { name: "Retry", exact: true }).click();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(cardA.element().querySelector('[data-slot="rich-receipt-refresh-error"]')).toBeNull();
+    await expect.element(siblingInput).toHaveValue("Unsaved sibling draft");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("C5: clears cached rich views when background refresh fails with explicit authorization revocation", async () => {
+  vi.useFakeTimers();
+  try {
+    registerDefaultRichContent();
+    const viewA = evidenceView("evidence-c5-auth");
+    const rowA = makeExodusUiRow(viewA.viewId);
+    const queuedReceipt: RichViewActionReceipt = {
+      actionId: RichActionId.make("act-c5-auth"),
+      viewId: viewA.viewId,
+      componentId: RichComponentId.make("submit-evidence-c5-auth"),
+      sourceVersion: viewA.sourceVersion,
+      actionKind: "submit",
+      status: "committed",
+      acceptedAt: ISO_NOW as RichViewActionReceipt["acceptedAt"],
+      continuation: null,
+      continuationDispatch: "queued",
+    };
+
+    mocked.listViews
+      .mockReset()
+      .mockResolvedValueOnce({
+        _tag: "Success",
+        value: { views: [viewA], actionReceipts: [queuedReceipt] },
+      })
+      .mockResolvedValueOnce({
+        _tag: "Failure",
+        cause: Cause.fail({ _tag: "EnvironmentAuthorizationError" }),
+      });
+
+    function AuthHarness() {
+      const richViews = useConversationRichViews(ENV_ID, CONV_ID);
+      return (
+        <div data-status={richViews.status}>
+          {renderTimelineRichContent({
+            row: rowA,
+            environmentId: ENV_ID,
+            conversationId: CONV_ID,
+            persistedViewsById: richViews.viewsById,
+            persistedViewsStatus: richViews.status,
+            actionReceipts: richViews.actionReceipts,
+            onReconcileActionReceipts: richViews.reloadActionReceipts,
+          })}
+        </div>
+      );
+    }
+
+    await using screen = await render(<AuthHarness />);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await expect.element(screen.getByRole("textbox", { name: "Answer" })).toBeVisible();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(750);
+    });
+    await expect.element(screen.getByText("Could not load interactive view")).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
 });

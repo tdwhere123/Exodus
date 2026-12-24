@@ -5,7 +5,11 @@ import type {
   RoomSendMessageResult,
 } from "@exodus/contracts/conversation";
 import { isCompactionCommandMessage } from "@exodus/contracts/execution";
-import { CommandError, type CommandReceipt } from "@exodus/contracts/protocol/command";
+import {
+  CommandError,
+  type CommandEnvelope,
+  type CommandReceipt,
+} from "@exodus/contracts/protocol/command";
 import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
@@ -327,6 +331,55 @@ export function retryComposerSend(
   return dispatchFrozenComposerSend(state.submission, store, scope, dispatch, true);
 }
 
+const PERSISTED_BUSINESS_REJECTION_TAGS = new Set<CommandError["_tag"]>([
+  "configuration_unavailable",
+  "target_invalidated",
+  "version_conflict",
+  "PersonaDocumentTooLargeError",
+  "PersonaIntegrityError",
+]);
+
+function extractCorrelatedCommandReceipt(
+  result: ComposerDispatchResult,
+  envelope: CommandEnvelope,
+): CommandReceipt | null {
+  const receipt = isCommandReceiptValue(result)
+    ? result
+    : typeof result === "object" &&
+        result !== null &&
+        "_tag" in result &&
+        result._tag === "Success" &&
+        isCommandReceiptValue(result.value)
+      ? result.value
+      : null;
+  if (
+    receipt === null ||
+    receipt.requestId !== envelope.requestId ||
+    receipt.command !== envelope.command
+  ) {
+    return null;
+  }
+  return receipt;
+}
+
+function isPersistedBusinessRejectionReceipt(receipt: CommandReceipt): boolean {
+  if (receipt.outcome.kind === "error") {
+    return PERSISTED_BUSINESS_REJECTION_TAGS.has(receipt.outcome.error._tag);
+  }
+  if (receipt.command === "fork.sendMessage") {
+    const value = receipt.outcome.value as ForkSendMessageResult;
+    return value.kind === "project_grant_required";
+  }
+  if (receipt.command === "room.sendMessage") {
+    const value = receipt.outcome.value as RoomSendMessageResult;
+    return (
+      value.deliveries.length > 0 &&
+      value.deliveries.every((delivery) => delivery.status === "rejected")
+    );
+  }
+  return false;
+}
+
 async function dispatchFrozenComposerSend(
   submission: FrozenComposerSubmission,
   store: InteractionTargetStore,
@@ -338,9 +391,11 @@ async function dispatchFrozenComposerSend(
   const { envelope, conversationId, submittedDraft } = submission;
   const origin = store.getSession();
   const { requestId } = envelope;
+  let rawResult: ComposerDispatchResult | undefined;
   let classification: ComposerSendReceiptClassification;
   try {
-    classification = classifyComposerDispatchResult(await dispatch(envelope), submission);
+    rawResult = await dispatch(envelope);
+    classification = classifyComposerDispatchResult(rawResult, submission);
   } catch {
     classification = { kind: "unknown", accepted: false, requestId };
   }
@@ -370,7 +425,17 @@ async function dispatchFrozenComposerSend(
         ? { phase: "accepted_running", requestId, compaction }
         : { phase: classification.kind, requestId },
     );
-  } else if (classification.kind === "unknown" || reconciling) {
+  } else if (
+    classification.kind === "unknown" ||
+    (reconciling &&
+      !(
+        rawResult !== undefined &&
+        (() => {
+          const receipt = extractCorrelatedCommandReceipt(rawResult, envelope);
+          return receipt !== null && isPersistedBusinessRejectionReceipt(receipt);
+        })()
+      ))
+  ) {
     store.markFrozenSubmissionUnknown(scope);
   } else {
     store.setComposerSendState(scope, {

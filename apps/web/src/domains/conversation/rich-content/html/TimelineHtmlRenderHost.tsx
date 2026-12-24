@@ -1,6 +1,9 @@
 import type { RichArtifactPreviewSelection } from "@exodus/client-runtime/content";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { TimelineWindowItem } from "@exodus/contracts/conversation";
 import type { HtmlRenderReference } from "@exodus/shared/htmlRender";
+import { htmlRenderFromToolItem } from "@exodus/shared/toolOutput";
+import { unwrapToolOutput } from "../richActionFeedback";
 
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 
@@ -84,4 +87,38 @@ export function ConnectedHtmlRenderHost({
       {...(actionFeedbackByComponentId === undefined ? {} : { actionFeedbackByComponentId })}
     />
   );
+}
+
+/** Reads an L3 html_render host attachment reference from a verified html_render tool item. Explicit raw `src` URLs are never accepted. */
+export function extractL3HtmlRenderRef(row: TimelineWindowItem): ExtractedL3HtmlRender | null {
+  const { item } = row;
+  if (item.type !== "dynamic_tool") return null;
+
+  const fromTool = htmlRenderFromToolItem(item);
+  if (fromTool === undefined) return null;
+
+  const output = unwrapToolOutput(item.output);
+  const viewId =
+    output !== null && typeof output.viewId === "string" && output.viewId.trim().length > 0
+      ? output.viewId.trim()
+      : row.turnItemId;
+  const status =
+    output !== null &&
+    (output.status === "ready" ||
+      output.status === "loading" ||
+      output.status === "unavailable" ||
+      output.status === "blocked" ||
+      output.status === "invalidated")
+      ? output.status
+      : undefined;
+  const failed = output !== null && output.failed === true ? true : undefined;
+  const reason = output !== null && typeof output.reason === "string" ? output.reason : undefined;
+
+  return {
+    viewId,
+    htmlRender: fromTool,
+    ...(status === undefined ? {} : { status }),
+    ...(failed === undefined ? {} : { failed }),
+    ...(reason === undefined ? {} : { reason }),
+  };
 }

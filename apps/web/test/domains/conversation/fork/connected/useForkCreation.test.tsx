@@ -50,6 +50,7 @@ const mocked = vi.hoisted(() => ({
   refreshedAtoms: [] as unknown[],
   stateAtomSpy: vi.fn((ref: unknown) => ({ ref })),
   canFocus: true,
+  nextRequestId: null as (() => RequestId) | null,
 }));
 
 vi.mock("~/environments/environments", () => ({
@@ -72,7 +73,8 @@ vi.mock("~/rpc/atomRegistry", () => ({
   },
 }));
 vi.mock("~/environments/exodus", () => ({
-  newExodusRequestId: () => RequestId.make("req-fork-test"),
+  newExodusRequestId: () =>
+    mocked.nextRequestId ? mocked.nextRequestId() : RequestId.make("req-fork-test"),
   useExodusDispatchCommand: () => mocked.dispatch,
 }));
 vi.mock("~/ui/layout/toast", () => ({
@@ -331,6 +333,7 @@ beforeEach(() => {
   mocked.refreshedAtoms = [];
   mocked.stateAtomSpy.mockClear();
   mocked.canFocus = true;
+  mocked.nextRequestId = null;
 });
 
 describe("useForkCreation thread load state and focus guards", () => {
@@ -768,5 +771,159 @@ describe("useForkCreation thread load state and focus guards", () => {
     await Promise.resolve();
 
     expect(onFocusConversation).toHaveBeenCalledExactlyOnceWith(FORK_CREATED_ID);
+  });
+});
+
+describe("C6 fork creation request envelope reuse and reconciliation", () => {
+  it("reuses the original requestId after a dropped response on timeline fork, reconciles without duplicating, and allows a fresh intentional fork afterwards", async () => {
+    let seq = 0;
+    const reqFactory = vi.fn(() => RequestId.make(`req-c6-tl-${++seq}`));
+    mocked.nextRequestId = reqFactory;
+
+    // 1st click: network drop (reject)
+    mocked.dispatch.mockRejectedValueOnce(new Error("Connection dropped after host committed"));
+    // 2nd click: host reconciles same requestId and returns persisted created fork
+    mocked.dispatch.mockImplementationOnce(async (_env, envelope: { requestId: RequestId }) => ({
+      _tag: "Success",
+      value: {
+        requestId: envelope.requestId,
+        receiptId: ReceiptId.make("rcpt-c6-reconciled"),
+        command: "fork.createNative",
+        createdAt: NOW_ISO,
+        outcome: {
+          kind: "success",
+          value: { kind: "created", fork: { forkConversationId: FORK_CREATED_ID } },
+        },
+      },
+    }));
+    // 3rd click: explicit new intentional fork at the same cut point
+    const SECOND_FORK_ID = ConversationId.make("conv-fork-created-2");
+    mocked.dispatch.mockImplementationOnce(async (_env, envelope: { requestId: RequestId }) => ({
+      _tag: "Success",
+      value: {
+        requestId: envelope.requestId,
+        receiptId: ReceiptId.make("rcpt-c6-second"),
+        command: "fork.createNative",
+        createdAt: NOW_ISO,
+        outcome: {
+          kind: "success",
+          value: { kind: "created", fork: { forkConversationId: SECOND_FORK_ID } },
+        },
+      },
+    }));
+
+    const onFocusConversation = vi.fn();
+    const forkFromHere = mountTimelineForkHook(true, onFocusConversation);
+    const item = makeTimelineItem();
+
+    forkFromHere?.(item);
+    await vi.waitFor(() => expect(mocked.toasts).toHaveLength(1));
+    expect(mocked.dispatch).toHaveBeenCalledTimes(1);
+    const firstEnvelope = mocked.dispatch.mock.calls[0]?.[1];
+    expect(firstEnvelope.requestId).toBe("req-c6-tl-1");
+
+    // Re-trigger same item: must reuse exact original envelope & requestId
+    forkFromHere?.(item);
+    await vi.waitFor(() => expect(onFocusConversation).toHaveBeenCalledWith(FORK_CREATED_ID));
+    expect(mocked.dispatch).toHaveBeenCalledTimes(2);
+    expect(mocked.dispatch.mock.calls[1]?.[1]).toEqual(firstEnvelope);
+    expect(reqFactory).toHaveBeenCalledTimes(1);
+
+    // After confirmed creation, pending envelope is cleared so another intentional fork gets a fresh requestId
+    forkFromHere?.(item);
+    await vi.waitFor(() => expect(onFocusConversation).toHaveBeenCalledWith(SECOND_FORK_ID));
+    expect(mocked.dispatch).toHaveBeenCalledTimes(3);
+    expect(mocked.dispatch.mock.calls[2]?.[1].requestId).toBe("req-c6-tl-2");
+    expect(reqFactory).toHaveBeenCalledTimes(2);
+  });
+
+  it("clears the pending envelope after a terminal business rejection so the next attempt uses a new requestId", async () => {
+    let seq = 0;
+    mocked.nextRequestId = () => RequestId.make(`req-c6-term-${++seq}`);
+
+    mocked.dispatch.mockImplementationOnce(async (_env, envelope: { requestId: RequestId }) => ({
+      _tag: "Success",
+      value: {
+        requestId: envelope.requestId,
+        receiptId: ReceiptId.make("rcpt-c6-term-1"),
+        command: "fork.createNative",
+        createdAt: NOW_ISO,
+        outcome: { kind: "error", error: { _tag: "target_invalidated" } },
+      },
+    }));
+    mocked.dispatch.mockImplementationOnce(async (_env, envelope: { requestId: RequestId }) => ({
+      _tag: "Success",
+      value: {
+        requestId: envelope.requestId,
+        receiptId: ReceiptId.make("rcpt-c6-term-2"),
+        command: "fork.createNative",
+        createdAt: NOW_ISO,
+        outcome: {
+          kind: "success",
+          value: { kind: "created", fork: { forkConversationId: FORK_CREATED_ID } },
+        },
+      },
+    }));
+
+    const onFocusConversation = vi.fn();
+    const forkFromHere = mountTimelineForkHook(true, onFocusConversation);
+    const item = makeTimelineItem();
+
+    forkFromHere?.(item);
+    await vi.waitFor(() => expect(mocked.toasts).toHaveLength(1));
+    expect(mocked.dispatch.mock.calls[0]?.[1].requestId).toBe("req-c6-term-1");
+
+    forkFromHere?.(item);
+    await vi.waitFor(() => expect(onFocusConversation).toHaveBeenCalledWith(FORK_CREATED_ID));
+    expect(mocked.dispatch.mock.calls[1]?.[1].requestId).toBe("req-c6-term-2");
+  });
+
+  it("keeps the pending envelope on unknown_outcome and reuses it on retry in useForkCreation", async () => {
+    let seq = 0;
+    mocked.nextRequestId = () => RequestId.make(`req-c6-origin-${++seq}`);
+    mocked.threadState = {
+      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+      status: "live",
+      data: Option.some(makeProjection(true)),
+      error: Option.none(),
+    };
+
+    mocked.dispatch.mockImplementationOnce(async (_env, envelope: { requestId: RequestId }) => ({
+      _tag: "Success",
+      value: {
+        requestId: envelope.requestId,
+        receiptId: ReceiptId.make("rcpt-c6-unk"),
+        command: "fork.createNative",
+        createdAt: NOW_ISO,
+        outcome: {
+          kind: "error",
+          error: { _tag: "unknown_outcome", requestId: envelope.requestId },
+        },
+      },
+    }));
+    mocked.dispatch.mockImplementationOnce(async (_env, envelope: { requestId: RequestId }) => ({
+      _tag: "Success",
+      value: {
+        requestId: envelope.requestId,
+        receiptId: ReceiptId.make("rcpt-c6-ok"),
+        command: "fork.createNative",
+        createdAt: NOW_ISO,
+        outcome: {
+          kind: "success",
+          value: { kind: "created", fork: { forkConversationId: FORK_CREATED_ID } },
+        },
+      },
+    }));
+
+    const onFocusConversation = vi.fn();
+    const hook = mountHook(mocked.dispatch, onFocusConversation);
+
+    hook.handleCreateFork();
+    await vi.waitFor(() => expect(mocked.toasts).toHaveLength(1));
+    expect(mocked.dispatch.mock.calls[0]?.[1].requestId).toBe("req-c6-origin-1");
+
+    hook.handleCreateFork();
+    await vi.waitFor(() => expect(onFocusConversation).toHaveBeenCalledWith(FORK_CREATED_ID));
+    expect(mocked.dispatch.mock.calls[1]?.[1].requestId).toBe("req-c6-origin-1");
   });
 });

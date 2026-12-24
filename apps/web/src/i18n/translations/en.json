@@ -3091,6 +3091,8 @@
   "156e2a65eddc5eab": "Waiting for verified view replay from the server…",
   "73d02bf727905393": "Could not verify this interactive view with the server.",
   "0bf9d8b5c4942b8c": "This interactive view is not available in persisted replay.",
+  "5125682dea19b3e0": "Could not refresh action status",
+  "a97e3bb340114e88": "Temporary refresh failure. Retry to check the latest action status.",
   "26aeccb614ec69f1": "Accepted",
   "b76f47bcbb2442a3": "Dispatching",
   "2a1419da20c2bb27": "Queued",

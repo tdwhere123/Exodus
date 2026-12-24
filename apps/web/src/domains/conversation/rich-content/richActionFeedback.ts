@@ -1,3 +1,7 @@
+import type { RichAnyView } from "@exodus/client-runtime/content";
+import type { TimelineWindowItem } from "@exodus/contracts/conversation";
+import { resolveExodusMcpToolId } from "@exodus/shared/exodusMcpToolPresentation";
+import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import {
@@ -52,4 +56,67 @@ export function feedbackWithReceipts(
     next[receipt.componentId] = { status: "committed", receipt };
   }
   return next;
+}
+
+function asRecord(value: unknown): Readonly<Record<string, unknown>> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Readonly<Record<string, unknown>>)
+    : null;
+}
+
+export function unwrapToolOutput(output: unknown): Readonly<Record<string, unknown>> | null {
+  const root = asRecord(output);
+  if (root === null) return null;
+  const nestedData = asRecord(root.data);
+  if (nestedData !== null) return nestedData;
+  const structured = asRecord(root.structuredContent);
+  if (structured !== null) return structured;
+  return root;
+}
+
+function readL2ViewId(output: Readonly<Record<string, unknown>>): string | null {
+  if (typeof output.viewId === "string" && output.viewId.trim().length > 0) {
+    return output.viewId.trim();
+  }
+  const nestedView = asRecord(output.view);
+  if (
+    nestedView !== null &&
+    typeof nestedView.viewId === "string" &&
+    nestedView.viewId.trim().length > 0
+  ) {
+    return nestedView.viewId.trim();
+  }
+  return null;
+}
+
+/** A tool result identifies a view; only the current conversation's persisted replay supplies its contents. */
+export function resolveTimelineRichView(
+  row: TimelineWindowItem,
+  persistedViewsById?: ReadonlyMap<string, RichAnyView>,
+): RichAnyView | string | null {
+  const { item } = row;
+  if (item.type !== "dynamic_tool" || resolveExodusMcpToolId(item.toolName) !== "exodus_ui") {
+    return null;
+  }
+  const output = unwrapToolOutput(item.output);
+  const id = output === null ? null : readL2ViewId(output);
+  return id === null ? null : (persistedViewsById?.get(id) ?? id);
+}
+
+export function isAuthorizationFailure(result: unknown): boolean {
+  if (
+    typeof result !== "object" ||
+    result === null ||
+    !("_tag" in result) ||
+    result._tag !== "Failure" ||
+    !("cause" in result)
+  )
+    return false;
+  const failure = Cause.isCause(result.cause) ? Cause.squash(result.cause) : result.cause;
+  return (
+    typeof failure === "object" &&
+    failure !== null &&
+    "_tag" in failure &&
+    (failure._tag === "EnvironmentAuthorizationError" || failure._tag === "permission_denied")
+  );
 }
