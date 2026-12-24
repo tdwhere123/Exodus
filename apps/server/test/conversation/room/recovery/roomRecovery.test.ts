@@ -10,6 +10,7 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import {
+  RoomRetryDeliveryCommand,
   RoomStopMemberRunCommand,
   type SendRoomMessagePayload,
 } from "@exodus/contracts/conversation";
@@ -37,6 +38,8 @@ import { admitRoomMessage } from "../../../../src/conversation/room/admission/ro
 import { dispatchRoomDeliveryCommand } from "../../../../src/conversation/room/delivery/roomDeliveryCommands.ts";
 import {
   dispatchRoomDelivery,
+  markRoomDeliveryAcceptedByNativeRun,
+  markRoomDeliveryRejectedByRun,
   readRoomDelivery,
 } from "../../../../src/conversation/room/delivery/roomDeliveryControl.ts";
 import { removeRoomMemberInTx } from "../../../../src/conversation/room/crud/roomStore.ts";
@@ -288,7 +291,10 @@ it.effect("settles a timed-out native Room effect as unknown without resubmittin
     const directory = yield* makeRecoveryDirectory;
     yield* Effect.gen(function* () {
       const roomId = yield* seedRoom();
-      yield* admitRoomMessage(roomSend(roomId));
+      yield* admitRoomMessage({
+        ...roomSend(roomId),
+        payload: { ...roomSend(roomId).payload, mentions: [{ kind: "bot", botId: cedar }] },
+      });
       const entered = yield* Deferred.make<void>();
       const worker = yield* runRoomEffect({
         beforeSend: () => Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
@@ -635,4 +641,231 @@ it.live("recovers reply and run interruption after removal commits before cleanu
       );
     }).pipe(Effect.provide(recoveryLayer(directory)));
   }),
+);
+
+it.live(
+  "reconciles a persisted failed native run after crash before observer writes, allows retry, and ignores late old attempt updates",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* makeRecoveryDirectory;
+      let roomId!: Effect.Success<ReturnType<typeof seedRoom>>;
+      let deliveryId!: NonNullable<
+        Effect.Success<ReturnType<typeof readRoomDelivery>>
+      >["deliveryId"];
+      let oldCommandId!: CommandId;
+      let oldRunId!: RunId;
+      let threadId!: ThreadId;
+      let dispatchEffectsBeforeRestart = 0;
+
+      // Phase 1: Deliver message so native run is accepted and outbox effect is succeeded,
+      // then persist run.failed + error timeline item WITHOUT RoomEventObserver running (simulating crash before observer write).
+      yield* Effect.gen(function* () {
+        roomId = yield* seedRoom();
+        yield* admitRoomMessage(roomSend(roomId));
+        yield* runRoomEffect();
+        const sql = yield* SqlClient.SqlClient;
+        const [row] = yield* sql<{ commandId: CommandId }>`
+        SELECT command_id AS commandId FROM exodus_recipient_deliveries WHERE recipient_bot_id = ${cedar}
+      `;
+        oldCommandId = row!.commandId;
+        const delivery = (yield* readRoomDelivery({ commandId: oldCommandId }))!;
+        assert.equal(delivery.status, "native_accepted");
+        assert.isString(delivery.nativeRunId);
+        deliveryId = delivery.deliveryId;
+        oldRunId = delivery.nativeRunId!;
+        threadId = delivery.threadId;
+
+        const [beforeCounts] = yield* sql<{ count: number }>`
+        SELECT count(*) AS count FROM exodus_effect_outbox WHERE effect_type = 'exodus.native.dispatch'
+      `;
+        dispatchEffectsBeforeRestart = beforeCounts!.count;
+
+        const projections = yield* ProjectionStoreV2;
+        const beforeProjection = yield* projections.getThreadProjection(threadId);
+        const storedRun = beforeProjection.runs.find((candidate) => candidate.id === oldRunId)!;
+        const failedAt = storedRun.requestedAt;
+        yield* projections.apply({
+          id: "event:h1:run-failed" as never,
+          type: "run.updated",
+          threadId,
+          runId: oldRunId,
+          providerInstanceId: storedRun.providerInstanceId,
+          occurredAt: failedAt,
+          payload: {
+            ...storedRun,
+            status: "failed",
+            completedAt: failedAt,
+          },
+        });
+        yield* projections.apply({
+          id: "event:h1:run-error-item" as never,
+          type: "turn-item.updated",
+          threadId,
+          runId: oldRunId,
+          providerInstanceId: storedRun.providerInstanceId,
+          occurredAt: failedAt,
+          payload: {
+            id: "error-item-h1" as never,
+            threadId,
+            runId: oldRunId,
+            nodeId: storedRun.rootNodeId,
+            providerThreadId: storedRun.providerThreadId,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: PositiveInt.make(99),
+            type: "error",
+            status: "failed",
+            title: "Native failure",
+            startedAt: failedAt,
+            completedAt: failedAt,
+            updatedAt: failedAt,
+            failure: {
+              class: "unknown",
+              message: "Native provider execution failed",
+              code: null,
+              retryable: false,
+            },
+          },
+        });
+      }).pipe(Effect.provide(recoveryLayer(directory)));
+
+      // Phase 2: Simulate restart with a fresh layer, run startup reconciliation, verify rejection without re-dispatch,
+      // verify retry succeeds, and verify late old-attempt updates cannot overwrite the new state.
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const reconciled = yield* (yield* RoomRecoveryService).reconcile({ processLost: true });
+        assert.equal(reconciled.deliveriesChanged, 1);
+        assert.equal(reconciled.effectsRequeued, 0);
+
+        const rejected = (yield* readRoomDelivery({ roomId, deliveryId }))!;
+        assert.equal(rejected.status, "rejected");
+        assert.equal(rejected.errorCode, "native_rejected");
+        assert.equal(rejected.errorMessage, "Native provider execution failed");
+
+        // Must NOT re-dispatch on recovery.
+        const [afterCounts] = yield* sql<{ count: number }>`
+        SELECT count(*) AS count FROM exodus_effect_outbox WHERE effect_type = 'exodus.native.dispatch'
+      `;
+        assert.equal(afterCounts!.count, dispatchEffectsBeforeRestart);
+
+        // Late run.created for the already-rejected old attempt must not flip it back to native_accepted.
+        const lateAcceptBeforeRetry = yield* markRoomDeliveryAcceptedByNativeRun({
+          commandId: oldCommandId,
+          threadId,
+          runId: oldRunId,
+        });
+        assert.isUndefined(lateAcceptBeforeRetry);
+        assert.equal((yield* readRoomDelivery({ roomId, deliveryId }))?.status, "rejected");
+
+        // Retry after restart must succeed and create a new attempt.
+        const retryReceipt = yield* dispatchRoomDeliveryCommand({
+          command: RoomRetryDeliveryCommand,
+          requestId: RequestId.make("retry-after-h1-recovery"),
+          payload: { roomId, deliveryId, expectedVersion: rejected.version },
+        });
+        assert.equal(retryReceipt.outcome.kind, "success");
+
+        const retrying = (yield* readRoomDelivery({ roomId, deliveryId }))!;
+        assert.equal(retrying.status, "accepted");
+        assert.equal(retrying.retryCount, 1);
+        assert.notEqual(retrying.commandId, oldCommandId);
+        assert.isNull(retrying.nativeRunId);
+
+        // Dispatch the retried attempt.
+        const sendBinding = yield* BindingSend;
+        const [retryEffect] = yield* sql<{ id: string; threadId: ThreadId; payload: string }>`
+        SELECT effect_id AS id, thread_id AS threadId, payload_json AS payload
+        FROM exodus_effect_outbox
+        WHERE effect_type = 'exodus.native.dispatch'
+          AND json_extract(payload_json, '$.message.messageId') = ${retrying.commandId}
+      `;
+        assert.isDefined(retryEffect);
+        const retryRequest = yield* decodeRoomEffect(retryEffect!.payload);
+        yield* dispatchRoomDelivery(
+          { ...retryEffect!, request: retryRequest },
+          sendBinding,
+          "5 seconds",
+        );
+        const retriedAccepted = (yield* readRoomDelivery({ roomId, deliveryId }))!;
+        assert.equal(retriedAccepted.status, "native_accepted");
+        assert.isString(retriedAccepted.nativeRunId);
+        assert.notEqual(retriedAccepted.nativeRunId, oldRunId);
+
+        // Late failure / acceptance from old attempt 0 must NOT overwrite attempt 1's state.
+        const lateReject = yield* markRoomDeliveryRejectedByRun({
+          threadId,
+          runId: oldRunId,
+          userMessageId: MessageId.make(oldCommandId),
+          errorCode: "native_rejected",
+          errorMessage: "Stale failure from attempt 0",
+        });
+        assert.equal(lateReject, 0);
+
+        const lateAccept = yield* markRoomDeliveryAcceptedByNativeRun({
+          commandId: oldCommandId,
+          threadId,
+          runId: oldRunId,
+        });
+        assert.isUndefined(lateAccept);
+
+        // Re-running startup recovery must also NOT let old failed run_0 reject new attempt 1.
+        const secondReconcile = yield* (yield* RoomRecoveryService).reconcile({
+          processLost: true,
+        });
+        assert.equal(secondReconcile.deliveriesChanged, 0);
+
+        const finalDelivery = (yield* readRoomDelivery({ roomId, deliveryId }))!;
+        assert.equal(finalDelivery.status, "native_accepted");
+        assert.equal(finalDelivery.retryCount, 1);
+        assert.equal(finalDelivery.commandId, retriedAccepted.commandId);
+        assert.equal(finalDelivery.nativeRunId, retriedAccepted.nativeRunId);
+      }).pipe(Effect.provide(recoveryLayer(directory)));
+    }),
+);
+
+it.live(
+  "reconciles a dispatching delivery directly to rejected when its native run already persisted failed",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* makeRecoveryDirectory;
+      let roomId!: Effect.Success<ReturnType<typeof seedRoom>>;
+      let deliveryId!: NonNullable<
+        Effect.Success<ReturnType<typeof readRoomDelivery>>
+      >["deliveryId"];
+      yield* Effect.gen(function* () {
+        roomId = yield* seedRoom();
+        yield* admitRoomMessage({
+          ...roomSend(roomId),
+          payload: { ...roomSend(roomId).payload, mentions: [{ kind: "bot", botId: cedar }] },
+        });
+        yield* runRoomEffect();
+        const sql = yield* SqlClient.SqlClient;
+        const [row] = yield* sql<{ commandId: CommandId }>`
+        SELECT command_id AS commandId FROM exodus_recipient_deliveries WHERE recipient_bot_id = ${cedar}
+      `;
+        const delivery = (yield* readRoomDelivery(row!))!;
+        deliveryId = delivery.deliveryId;
+        // Simulate process crash while delivery row was still dispatching (before settle) and run already persisted failed.
+        yield* sql`
+        UPDATE exodus_recipient_deliveries
+        SET status = 'dispatching', native_thread_id = NULL, native_run_id = NULL
+        WHERE delivery_id = ${deliveryId}
+      `;
+        yield* sql`
+        UPDATE exodus_runs
+        SET status = 'failed', payload_json = json_set(payload_json, '$.status', 'failed')
+        WHERE run_id = ${delivery.nativeRunId!} AND thread_id = ${delivery.threadId}
+      `;
+      }).pipe(Effect.provide(recoveryLayer(directory)));
+
+      yield* Effect.gen(function* () {
+        const reconciled = yield* (yield* RoomRecoveryService).reconcile({ processLost: true });
+        assert.equal(reconciled.deliveriesChanged, 1);
+        assert.equal(reconciled.effectsRequeued, 0);
+        const rejected = (yield* readRoomDelivery({ roomId, deliveryId }))!;
+        assert.equal(rejected.status, "rejected");
+        assert.equal(rejected.errorCode, "native_rejected");
+      }).pipe(Effect.provide(recoveryLayer(directory)));
+    }),
 );

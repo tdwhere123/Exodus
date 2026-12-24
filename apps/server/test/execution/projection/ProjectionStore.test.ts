@@ -30,6 +30,9 @@ import {
 import {
   isLiveSubagentShell,
   isListedThreadLineage,
+  mergeExecutionRunUpsert,
+  type ExecutionDomainEvent,
+  type ExecutionRun,
   type ModelSelection,
   type ExecutionProviderThread,
   type ExecutionTurnItem,
@@ -8058,6 +8061,257 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         [],
       );
     }),
+  );
+
+  it.effect(
+    "matches persistent snapshot, incremental projection, and full event replay for run output, delegatedCompletion, and restartCancelledBackgroundWork",
+    () =>
+      Effect.gen(function* () {
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const now = DateTime.makeUnsafe("2026-12-24T00:00:00.000Z");
+        const later = DateTime.makeUnsafe("2026-12-24T00:01:00.000Z");
+        const evenLater = DateTime.makeUnsafe("2026-12-24T00:02:00.000Z");
+        const threadId = ThreadId.make("thread:projection-run-field-diff");
+        const runId = RunId.make("run:projection-run-field-diff");
+        const rootNodeId = NodeId.make("node:projection-run-field-diff:root");
+        const userMessageId = MessageId.make("message:projection-run-field-diff:user");
+
+        yield* projectionStore.apply({
+          id: EventId.make("event:run-field-diff:thread"),
+          type: "thread.created",
+          threadId,
+          occurredAt: now,
+          payload: {
+            createdBy: "user",
+            creationSource: "web",
+            id: threadId,
+            projectId: ProjectId.make("project:projection-run-field-diff"),
+            title: "Run projection field differential test",
+            providerInstanceId,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: null,
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+            forkedFrom: null,
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: null,
+          },
+        });
+
+        const baseRun: ExecutionRun = {
+          id: runId,
+          threadId,
+          ordinal: 1,
+          providerInstanceId,
+          modelSelection,
+          providerThreadId: null,
+          userMessageId,
+          rootNodeId,
+          activeAttemptId: null,
+          status: "running",
+          requestedAt: now,
+          startedAt: now,
+          completedAt: null,
+          checkpointId: null,
+          contextHandoffId: null,
+        };
+        const initialOutput = {
+          value: { verdict: "merge", round: 1 },
+          submittedAt: "2026-12-24T00:00:10.000Z",
+        };
+        const updatedOutput = {
+          value: { verdict: "merge", round: 2 },
+          submittedAt: "2026-12-24T00:02:10.000Z",
+        };
+        const initialCohort = {
+          disposition: "open" as const,
+          nextGeneration: 2 as ExecutionRun["ordinal"],
+          delivery: {
+            generation: 1 as ExecutionRun["ordinal"],
+            messageId: MessageId.make("message:run-field-diff:wake-1"),
+            taskIds: [NodeId.make("node:run-field-diff:task-1")],
+          },
+        };
+        const disposedCohort = {
+          disposition: "disposed" as const,
+          nextGeneration: 2 as ExecutionRun["ordinal"],
+          delivery: null,
+        };
+        const cancelledWork = [
+          { kind: "shell" as const, label: "pnpm test", awaited: true as const },
+        ];
+
+        type RunEvent = Extract<
+          ExecutionDomainEvent,
+          {
+            readonly type:
+              | "run.created"
+              | "run.updated"
+              | "run.output-submitted"
+              | "run.background-work-cancelled";
+          }
+        >;
+        const applyToRuns = (
+          runs: ReadonlyArray<ExecutionRun>,
+          event: RunEvent,
+        ): ReadonlyArray<ExecutionRun> => {
+          if (event.type === "run.output-submitted") {
+            return runs.map((r) =>
+              r.id === event.payload.runId ? { ...r, output: event.payload.output } : r,
+            );
+          }
+          if (event.type === "run.background-work-cancelled") {
+            return runs.map((r) =>
+              r.id === event.payload.runId
+                ? {
+                    ...r,
+                    restartCancelledBackgroundWork: event.payload.restartCancelledBackgroundWork,
+                  }
+                : r,
+            );
+          }
+          const known = runs.find((r) => r.id === event.payload.id);
+          const merged = mergeExecutionRunUpsert(known, event.payload);
+          return known === undefined
+            ? [...runs, merged]
+            : runs.map((r) => (r.id === merged.id ? merged : r));
+        };
+
+        const sequence: ReadonlyArray<RunEvent> = [
+          {
+            id: EventId.make("event:run-field-diff:1"),
+            type: "run.created",
+            threadId,
+            runId,
+            nodeId: rootNodeId,
+            providerInstanceId,
+            occurredAt: now,
+            payload: baseRun,
+          },
+          {
+            id: EventId.make("event:run-field-diff:2"),
+            type: "run.output-submitted",
+            threadId,
+            runId,
+            nodeId: rootNodeId,
+            providerInstanceId,
+            occurredAt: now,
+            payload: { runId, output: initialOutput },
+          },
+          {
+            id: EventId.make("event:run-field-diff:3"),
+            type: "run.updated",
+            threadId,
+            runId,
+            nodeId: rootNodeId,
+            providerInstanceId,
+            occurredAt: now,
+            payload: { ...baseRun, delegatedCompletion: initialCohort },
+          },
+          {
+            id: EventId.make("event:run-field-diff:4"),
+            type: "run.background-work-cancelled",
+            threadId,
+            runId,
+            nodeId: rootNodeId,
+            providerInstanceId,
+            occurredAt: now,
+            payload: { runId, restartCancelledBackgroundWork: cancelledWork },
+          },
+          {
+            id: EventId.make("event:run-field-diff:5"),
+            type: "run.updated",
+            threadId,
+            runId,
+            nodeId: rootNodeId,
+            providerInstanceId,
+            occurredAt: later,
+            payload: {
+              ...baseRun,
+              status: "completed",
+              completedAt: later,
+              output: { value: { verdict: "stale" }, submittedAt: "2026-12-24T00:00:01.000Z" },
+            },
+          },
+          {
+            id: EventId.make("event:run-field-diff:6"),
+            type: "run.updated",
+            threadId,
+            runId,
+            nodeId: rootNodeId,
+            providerInstanceId,
+            occurredAt: evenLater,
+            payload: {
+              ...baseRun,
+              status: "completed",
+              completedAt: evenLater,
+              delegatedCompletion: disposedCohort,
+            },
+          },
+          {
+            id: EventId.make("event:run-field-diff:7"),
+            type: "run.background-work-cancelled",
+            threadId,
+            runId,
+            nodeId: rootNodeId,
+            providerInstanceId,
+            occurredAt: evenLater,
+            payload: { runId, restartCancelledBackgroundWork: [] },
+          },
+          {
+            id: EventId.make("event:run-field-diff:8"),
+            type: "run.updated",
+            threadId,
+            runId,
+            nodeId: rootNodeId,
+            providerInstanceId,
+            occurredAt: evenLater,
+            payload: {
+              ...baseRun,
+              status: "completed",
+              completedAt: evenLater,
+            },
+          },
+          {
+            id: EventId.make("event:run-field-diff:9"),
+            type: "run.output-submitted",
+            threadId,
+            runId,
+            nodeId: rootNodeId,
+            providerInstanceId,
+            occurredAt: evenLater,
+            payload: { runId, output: updatedOutput },
+          },
+        ];
+
+        let replayedRuns: ReadonlyArray<ExecutionRun> = [];
+        let incrementalRuns: ReadonlyArray<ExecutionRun> | undefined;
+        for (let i = 0; i < sequence.length; i++) {
+          const event = sequence[i]!;
+          yield* projectionStore.apply(event);
+          replayedRuns = applyToRuns(replayedRuns, event);
+          const persisted = (yield* projectionStore.getThreadProjection(threadId)).runs;
+          assert.deepEqual(replayedRuns, persisted);
+          if (i === 3) {
+            // Hydrate incremental path from the persistent SQLite snapshot mid-sequence.
+            incrementalRuns = persisted;
+          } else if (incrementalRuns !== undefined) {
+            incrementalRuns = applyToRuns(incrementalRuns, event);
+            assert.deepEqual(incrementalRuns, persisted);
+          }
+        }
+        assert.deepEqual(incrementalRuns?.[0]?.output, updatedOutput);
+        assert.deepEqual(incrementalRuns?.[0]?.delegatedCompletion, disposedCohort);
+        assert.deepEqual(incrementalRuns?.[0]?.restartCancelledBackgroundWork, []);
+      }),
   );
 
   it.effect.each([

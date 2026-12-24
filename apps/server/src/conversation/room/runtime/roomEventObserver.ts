@@ -24,6 +24,7 @@ import { isRoomDeliveryMessage } from "../../../execution/binding/DispatchEffect
 import {
   markRoomDeliveryAcceptedByNativeRun,
   markRoomDeliveryRejectedByRun,
+  readRunErrorDetail,
 } from "../delivery/roomDeliveryControl.ts";
 import {
   beginRoomReply,
@@ -85,26 +86,6 @@ const lookupReplyTargetForRun = Effect.fn("RoomEventObserver.lookupReplyTarget")
     LIMIT 1
   `;
   return delivery?.messageId ?? null;
-});
-
-const readRunErrorDetail = Effect.fn("RoomEventObserver.readRunErrorDetail")(function* (
-  threadId: ThreadId,
-  runId: RunId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [item] = yield* sql<{ readonly detail: string | null }>`
-    SELECT COALESCE(
-      json_extract(payload_json, '$.detail'),
-      json_extract(payload_json, '$.title'),
-      json_extract(payload_json, '$.message')
-    ) AS detail
-    FROM exodus_timeline_items
-    WHERE thread_id = ${threadId} AND run_id = ${runId} AND type = 'error'
-    ORDER BY ordinal DESC, updated_at DESC
-    LIMIT 1
-  `;
-  const text = item?.detail?.trim();
-  return text === undefined || text.length === 0 ? null : text;
 });
 
 const runHasFinishedCleanly = Effect.fn("RoomEventObserver.runHasFinishedCleanly")(function* (

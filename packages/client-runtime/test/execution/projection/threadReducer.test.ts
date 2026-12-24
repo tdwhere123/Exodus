@@ -8,6 +8,7 @@ import type {
   ExecutionTurnItem,
 } from "@exodus/contracts/execution";
 import {
+  EventId,
   MessageId,
   ProjectId,
   ProviderInstanceId,
@@ -968,5 +969,165 @@ describe("table-driven threadReducer fail-closed guard", () => {
         payload: {},
       } as never),
     ).toThrow(/Unhandled execution domain event type: thread\.unknown-future-event/);
+  });
+});
+
+describe("run projection field preservation across live incremental and replay", () => {
+  it("preserves, replaces, and clears output, delegatedCompletion, and restartCancelledBackgroundWork consistently across incremental and replay", () => {
+    const later = DateTime.makeUnsafe("2026-06-20T00:01:00.000Z");
+    const evenLater = DateTime.makeUnsafe("2026-06-20T00:02:00.000Z");
+    const baseRun: ExecutionRun = {
+      ...run,
+      status: "running",
+      completedAt: null,
+      checkpointId: null,
+    };
+    const initialOutput = {
+      value: { verdict: "merge", score: 1 },
+      submittedAt: "2026-06-20T00:00:10.000Z",
+    };
+    const updatedOutput = {
+      value: { verdict: "merge", score: 2 },
+      submittedAt: "2026-06-20T00:02:10.000Z",
+    };
+    const initialCohort = {
+      disposition: "open" as const,
+      nextGeneration: 2 as ExecutionRun["ordinal"],
+      delivery: {
+        generation: 1 as ExecutionRun["ordinal"],
+        messageId: MessageId.make("wake-1"),
+        taskIds: [NodeId.make("task-1")],
+      },
+    };
+    const clearedDeliveryCohort = {
+      disposition: "disposed" as const,
+      nextGeneration: 2 as ExecutionRun["ordinal"],
+      delivery: null,
+    };
+    const cancelledWork = [{ kind: "shell" as const, label: "npm test", awaited: true as const }];
+
+    const events: ReadonlyArray<ExecutionDomainEvent> = [
+      {
+        id: EventId.make("ev-1"),
+        type: "run.created",
+        threadId,
+        runId,
+        occurredAt: now,
+        payload: baseRun,
+      },
+      {
+        id: EventId.make("ev-2"),
+        type: "run.output-submitted",
+        threadId,
+        runId,
+        occurredAt: now,
+        payload: { runId, output: initialOutput },
+      },
+      {
+        id: EventId.make("ev-3"),
+        type: "run.updated",
+        threadId,
+        runId,
+        occurredAt: now,
+        payload: { ...baseRun, delegatedCompletion: initialCohort },
+      },
+      {
+        id: EventId.make("ev-4"),
+        type: "run.background-work-cancelled",
+        threadId,
+        runId,
+        occurredAt: now,
+        payload: { runId, restartCancelledBackgroundWork: cancelledWork },
+      },
+      // Checkpoint / terminal lifecycle update omits delegatedCompletion, restartCancelledBackgroundWork,
+      // and may carry an older or omitted output.
+      {
+        id: EventId.make("ev-5"),
+        type: "run.updated",
+        threadId,
+        runId,
+        occurredAt: later,
+        payload: {
+          ...baseRun,
+          status: "completed",
+          completedAt: later,
+          output: { value: { verdict: "stale" }, submittedAt: "2026-06-20T00:00:01.000Z" },
+        },
+      },
+      // Explicit replacement of delegatedCompletion (clearing delivery) and explicit clear of background work.
+      {
+        id: EventId.make("ev-6"),
+        type: "run.updated",
+        threadId,
+        runId,
+        occurredAt: evenLater,
+        payload: {
+          ...baseRun,
+          status: "completed",
+          completedAt: evenLater,
+          delegatedCompletion: clearedDeliveryCohort,
+        },
+      },
+      {
+        id: EventId.make("ev-7"),
+        type: "run.background-work-cancelled",
+        threadId,
+        runId,
+        occurredAt: evenLater,
+        payload: { runId, restartCancelledBackgroundWork: [] },
+      },
+      // Another lifecycle update omitting all three fields must preserve cleared [] and disposed cohort.
+      {
+        id: EventId.make("ev-8"),
+        type: "run.updated",
+        threadId,
+        runId,
+        occurredAt: evenLater,
+        payload: {
+          ...baseRun,
+          status: "completed",
+          completedAt: evenLater,
+        },
+      },
+      // Explicit output replacement via run.output-submitted.
+      {
+        id: EventId.make("ev-9"),
+        type: "run.output-submitted",
+        threadId,
+        runId,
+        occurredAt: evenLater,
+        payload: { runId, output: updatedOutput },
+      },
+    ];
+
+    // Path 1: Full replay from empty projection
+    let replayed = emptyProjection;
+    for (const ev of events) {
+      replayed = applyExecutionProjectionEvent(replayed, ev)!;
+    }
+
+    // After ev-5 (mid-sequence), all three fields must be preserved
+    let mid = emptyProjection;
+    for (const ev of events.slice(0, 5)) {
+      mid = applyExecutionProjectionEvent(mid, ev)!;
+    }
+    expect(mid.runs[0]?.output).toEqual(initialOutput);
+    expect(mid.runs[0]?.delegatedCompletion).toEqual(initialCohort);
+    expect(mid.runs[0]?.restartCancelledBackgroundWork).toEqual(cancelledWork);
+
+    // Path 2: Live incremental starting from hydrated snapshot after ev-4
+    let hydratedSnapshot = emptyProjection;
+    for (const ev of events.slice(0, 4)) {
+      hydratedSnapshot = applyExecutionProjectionEvent(hydratedSnapshot, ev)!;
+    }
+    let live = structuredClone(hydratedSnapshot);
+    for (const ev of events.slice(4)) {
+      live = applyExecutionProjectionEvent(live, ev)!;
+    }
+
+    expect(live.runs).toEqual(replayed.runs);
+    expect(replayed.runs[0]?.output).toEqual(updatedOutput);
+    expect(replayed.runs[0]?.delegatedCompletion).toEqual(clearedDeliveryCohort);
+    expect(replayed.runs[0]?.restartCancelledBackgroundWork).toEqual([]);
   });
 });

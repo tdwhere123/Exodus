@@ -36,6 +36,36 @@ export interface DesktopTabKey {
 
 const keyOf = ({ threadId, tabId }: DesktopTabKey) => `${threadId}\u0000${tabId}`;
 
+// Guard against concurrent or re-entrant wraps of the same OS input fd.
+const activeInputFds = new Set<number>();
+
+const makeUnavailableChannel = () =>
+  DesktopBrowserChannel.of({
+    available: false,
+    awaitAttached: Effect.fn("DesktopBrowserChannel.awaitAttached")(function () {
+      return Effect.succeed(false);
+    }),
+    detached: Stream.empty,
+    attached: Stream.empty,
+    isAttached: Effect.fn("DesktopBrowserChannel.isAttached")(function () {
+      return Effect.succeed(false);
+    }),
+    endpoint: Effect.fn("DesktopBrowserChannel.endpoint")(function () {
+      return Effect.die("No desktop app is attached to this server.");
+    }),
+    turn: Effect.fn("DesktopBrowserChannel.turn")(function () {
+      return Effect.void;
+    }),
+    pointer: Effect.fn("DesktopBrowserChannel.pointer")(function () {
+      return Effect.void;
+    }),
+    isShown: () => false,
+    awaitShown: Effect.fn("DesktopBrowserChannel.awaitShown")(function () {
+      return Effect.succeed(false);
+    }),
+    loadFailure: () => undefined,
+  });
+
 export class DesktopBrowserChannel extends Context.Service<
   DesktopBrowserChannel,
   {
@@ -75,32 +105,52 @@ const make = Effect.gen(function* () {
   const writeLock = yield* Semaphore.make(1);
 
   if (inputFd === undefined || controlFd === undefined) {
-    return DesktopBrowserChannel.of({
-      available: false,
-      awaitAttached: Effect.fn("DesktopBrowserChannel.awaitAttached")(function () {
-        return Effect.succeed(false);
-      }),
-      detached: Stream.empty,
-      attached: Stream.empty,
-      isAttached: Effect.fn("DesktopBrowserChannel.isAttached")(function () {
-        return Effect.succeed(false);
-      }),
-      endpoint: Effect.fn("DesktopBrowserChannel.endpoint")(function () {
-        return Effect.die("No desktop app is attached to this server.");
-      }),
-      turn: Effect.fn("DesktopBrowserChannel.turn")(function () {
-        return Effect.void;
-      }),
-      pointer: Effect.fn("DesktopBrowserChannel.pointer")(function () {
-        return Effect.void;
-      }),
-      isShown: () => false,
-      awaitShown: Effect.fn("DesktopBrowserChannel.awaitShown")(function () {
-        return Effect.succeed(false);
-      }),
-      loadFailure: () => undefined,
-    });
+    return makeUnavailableChannel();
   }
+
+  // Use cancellable socket reads; filesystem pipe reads keep Node alive after scope shutdown.
+  const openResult = yield* Effect.acquireRelease(
+    Effect.sync(
+      ():
+        | { readonly _tag: "ok"; readonly socket: NodeNet.Socket }
+        | { readonly _tag: "err"; readonly cause: unknown } => {
+        if (activeInputFds.has(inputFd)) {
+          return {
+            _tag: "err",
+            cause: new Error(`Desktop browser input fd ${inputFd} is already active.`),
+          };
+        }
+        activeInputFds.add(inputFd);
+        try {
+          return {
+            _tag: "ok",
+            socket: new NodeNet.Socket({ fd: inputFd, readable: true, writable: false }),
+          };
+        } catch (cause) {
+          activeInputFds.delete(inputFd);
+          return { _tag: "err", cause };
+        }
+      },
+    ),
+    (result) =>
+      result._tag === "ok"
+        ? Effect.sync(() => {
+            try {
+              result.socket.destroy();
+            } finally {
+              activeInputFds.delete(inputFd);
+            }
+          })
+        : Effect.void,
+  );
+  if (openResult._tag === "err") {
+    yield* Effect.logWarning("desktop browser channel unavailable; failed to open input fd", {
+      inputFd,
+      cause: openResult.cause,
+    });
+    return makeUnavailableChannel();
+  }
+  const readable = openResult.socket;
 
   const command = (message: DesktopBrowserCommandType) =>
     writeLock.withPermits(1)(
@@ -111,12 +161,6 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
-
-  // Use cancellable socket reads; filesystem pipe reads keep Node alive after scope shutdown.
-  const readable = yield* Effect.acquireRelease(
-    Effect.sync(() => new NodeNet.Socket({ fd: inputFd, readable: true, writable: false })),
-    (stream) => Effect.sync(() => stream.destroy()),
-  );
   yield* NodeStream.fromReadable<Uint8Array, Error>({
     evaluate: () => readable,
     closeOnDone: true,
