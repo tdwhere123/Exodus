@@ -322,7 +322,30 @@ against the installed directory and the build's independently recorded archive d
 Repeat after restarting the app and after installing a changed archive at the
 same app version; the recorded live Linux executable must agree with the
 selected artifact. A wrong or missing sidecar must fail before a WSL Host is
-accepted. A completed conversation, callback, or real provider test is separate
+accepted.
+
+The dispatch-only
+[`installed-windows-wsl-journey.yml`](../../.github/workflows/installed-windows-wsl-journey.yml)
+workflow automates that witness for the dispatched revision. It cross-packages
+the unsigned x64 NSIS twice with the same app version: the candidate embedding
+the Linux CLI archive, and a replacement embedding that archive with one extra
+file. The build records each installer's SHA-256, the embedded archive's
+SHA-256, and the SHA-256 of the archive's unique `<stem>/exodus` CLI entry
+([`wsl_release_witness.py expect`](../../.github/scripts/wsl_release_witness.py)).
+On `windows-2025` it imports a dedicated `ExodusFixture-release` WSL2 distro,
+then installs and launches the candidate (cold install), relaunches it
+(restart), and installs the replacement over it (same-version replacement).
+After each launch, `probe` runs inside the distro: it requires the live Host
+(`/proc/<pid>/exe` from `userdata/server-runtime.json`) to run from
+`wsl-cli-runtime/sha256-<archive digest>/exodus` and requires the running
+image's SHA-256 to equal the CLI entry digest computed from the verified
+archive. The installer's `.exodus-wsl-runtime-ready` marker is not used as
+evidence. Each phase writes `wsl-<phase>.json`; restart must reuse the cold
+archive, and replacement must change the archive while keeping the server
+version. The receipts are uploaded as `wsl-release-receipts-<attempt>`. Any
+missing prerequisite, mismatch, or missing receipt fails the job as
+`NOT_VERIFIED`. Run the workflow on the exact release candidate revision and
+keep its receipts with the release evidence. A completed conversation, callback, or real provider test is separate
 from this installed backend witness.
 
 Protected local Pi support is owned by the pinned [Host target list](../../pins.json),
