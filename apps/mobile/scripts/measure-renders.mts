@@ -4,35 +4,19 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeWS from "@effect/platform-node/NodeWS";
-import {
-  CommandId,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@exodus/contracts/protocol/identity";
-import {
-  ExecutionEnvironmentDescriptor,
-  ORCHESTRATION_PROTOCOL_HEADER,
-  ORCHESTRATION_PROTOCOL_VERSION,
-} from "@exodus/contracts/host";
-import {
-  ExecutionShellSnapshot,
-  type ExecutionThreadProjection,
-} from "@exodus/contracts/execution";
-import { WsRpcGroup } from "@exodus/contracts/protocol/rpc";
+import { CommandId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { type ExecutionThreadProjection } from "@exodus/contracts/execution";
 import { threadProjections } from "@exodus/client-runtime/execution/thread-stream";
 import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { Command, Flag } from "effect/cli";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { RpcClient, RpcSerialization } from "effect/rpc";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import { connectMeasureServer } from "./measure-renders-negotiation.mts";
 import { Socket } from "effect/socket";
 
 const RenderReport = Schema.Struct({
@@ -121,64 +105,6 @@ const connectInspector = Effect.fn("measure.connectInspector")(function* (metro:
   });
 });
 
-const connectServer = Effect.fn("measure.connectServer")(function* (options: Options) {
-  const http = (yield* HttpClient.HttpClient).pipe(
-    HttpClient.mapRequest((request) =>
-      request.pipe(
-        HttpClientRequest.bearerToken(options.token),
-        HttpClientRequest.setHeader(
-          ORCHESTRATION_PROTOCOL_HEADER,
-          String(ORCHESTRATION_PROTOCOL_VERSION),
-        ),
-      ),
-    ),
-    HttpClient.filterStatusOk,
-  );
-  const descriptor = yield* http
-    .get(`${options.server}/.well-known/t3/environment`)
-    .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(ExecutionEnvironmentDescriptor)));
-  const shell = yield* http
-    .get(`${options.server}/api/execution/shell`)
-    .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(ExecutionShellSnapshot)));
-  let projectId = shell.projects.find(
-    (project) => project.workspaceRoot === options.projectRoot,
-  )?.id;
-  // A project record outlives its folder, and turns fail without it.
-  yield* (yield* FileSystem.FileSystem).makeDirectory(options.projectRoot, { recursive: true });
-  if (!projectId) {
-    projectId = ProjectId.make(yield* uuid);
-    yield* http.execute(
-      HttpClientRequest.post(`${options.server}/api/projects/mutate`).pipe(
-        HttpClientRequest.bodyJsonUnsafe({
-          type: "project.create",
-          commandId: yield* uuid,
-          projectId,
-          title: "Render measurement",
-          workspaceRoot: options.projectRoot,
-        }),
-      ),
-    );
-  }
-  const ticket = yield* http
-    .execute(HttpClientRequest.post(`${options.server}/api/auth/websocket-ticket`))
-    .pipe(
-      Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Struct({ ticket: Schema.String }))),
-    );
-  // Built into the caller's scope: `Effect.provide` would close the socket once `make` returns.
-  const protocol = yield* Layer.build(
-    RpcClient.layerProtocolSocket().pipe(
-      Layer.provide(
-        Socket.layerWebSocket(
-          `${options.server.replace(/^http/, "ws")}/ws?orchestrationProtocol=${ORCHESTRATION_PROTOCOL_VERSION}&wsTicket=${encodeURIComponent(ticket.ticket)}`,
-        ),
-      ),
-      Layer.provide(RpcSerialization.layerJson),
-    ),
-  );
-  const client = yield* RpcClient.make(WsRpcGroup).pipe(Effect.provideContext(protocol));
-  return { client, environmentId: EnvironmentId.make(descriptor.environmentId), projectId };
-});
-
 // Some providers stream only reasoning, so any streaming text item counts.
 const streamingItem = (projection: ExecutionThreadProjection) =>
   projection.turnItems.find(
@@ -192,7 +118,7 @@ const measureStreamReply = Effect.fn("measure.streamReply")(function* (
 ) {
   if (Option.isSome(route)) yield* reloadAndOpen(options, route.value);
   const evaluate = yield* connectInspector(options.metro);
-  const { client, environmentId, projectId } = yield* connectServer(options);
+  const { client, environmentId, projectId } = yield* connectMeasureServer(options);
   const threadId = ThreadId.make(yield* uuid);
   yield* client["execution.launchThread"]({
     commandId: CommandId.make(yield* uuid),
