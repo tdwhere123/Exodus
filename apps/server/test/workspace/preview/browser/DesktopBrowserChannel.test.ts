@@ -2,18 +2,28 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Context from "effect/Context";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { vi } from "vite-plus/test";
 
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as DesktopBrowserChannel from "../../../../src/workspace/preview/browser/DesktopBrowserChannel.ts";
 
+const { mockSocketCtor } = vi.hoisted(() => ({
+  mockSocketCtor: vi.fn((_options?: unknown) => {}),
+}));
+
 vi.mock("@effect/platform-node/NodeStream", () => ({ fromReadable: vi.fn() }));
 vi.mock("node:net", () => ({
   Socket: class {
+    constructor(options?: unknown) {
+      mockSocketCtor(options);
+    }
     destroy() {}
   },
 }));
@@ -103,6 +113,95 @@ it.live("closes a tab's relay connection when the desktop detaches the tab", () 
         ),
       ),
     );
+  }).pipe(
+    Effect.provide(
+      ServerConfig.layerTest(process.cwd(), { prefix: "desktop-browser-channel-" }).pipe(
+        Layer.provide(NodeServices.layer),
+      ),
+    ),
+  ),
+);
+
+it.effect("refuses concurrent double-wrap of the same input fd and recovers after release", () =>
+  Effect.gen(function* () {
+    mockSocketCtor.mockReset();
+    const input = yield* Queue.unbounded<Uint8Array>();
+    vi.mocked(NodeStream.fromReadable).mockReturnValue(Stream.fromQueue(input));
+    const config = yield* ServerConfig.ServerConfig;
+    const channelLayer = DesktopBrowserChannel.layer.pipe(
+      Layer.provide(
+        ServerConfig.layer({ ...config, desktopBrowserFd: 61, desktopBrowserControlFd: 62 }),
+      ),
+    );
+
+    const firstScope = yield* Scope.make();
+    const firstCtx = yield* Layer.buildWithScope(channelLayer, firstScope);
+    const first = Context.get(firstCtx, DesktopBrowserChannel.DesktopBrowserChannel);
+    expect(first.available).toBe(true);
+    expect(mockSocketCtor).toHaveBeenCalledTimes(1);
+
+    const secondScope = yield* Scope.make();
+    const secondCtx = yield* Layer.buildWithScope(channelLayer, secondScope);
+    const second = Context.get(secondCtx, DesktopBrowserChannel.DesktopBrowserChannel);
+    expect(second.available).toBe(false);
+    expect(mockSocketCtor).toHaveBeenCalledTimes(1);
+
+    yield* Scope.close(secondScope, Exit.void);
+    yield* Scope.close(firstScope, Exit.void);
+
+    const thirdScope = yield* Scope.make();
+    const thirdCtx = yield* Layer.buildWithScope(channelLayer, thirdScope);
+    const third = Context.get(thirdCtx, DesktopBrowserChannel.DesktopBrowserChannel);
+    expect(third.available).toBe(true);
+    expect(mockSocketCtor).toHaveBeenCalledTimes(2);
+    yield* Scope.close(thirdScope, Exit.void);
+  }).pipe(
+    Effect.provide(
+      ServerConfig.layerTest(process.cwd(), { prefix: "desktop-browser-channel-" }).pipe(
+        Layer.provide(NodeServices.layer),
+      ),
+    ),
+  ),
+);
+
+it.effect("degrades to unavailable without defecting when opening the input fd throws", () =>
+  Effect.gen(function* () {
+    mockSocketCtor.mockReset();
+    const input = yield* Queue.unbounded<Uint8Array>();
+    vi.mocked(NodeStream.fromReadable).mockReturnValue(Stream.fromQueue(input));
+    const config = yield* ServerConfig.ServerConfig;
+    const channelLayer = DesktopBrowserChannel.layer.pipe(
+      Layer.provide(
+        ServerConfig.layer({ ...config, desktopBrowserFd: 63, desktopBrowserControlFd: 64 }),
+      ),
+    );
+
+    mockSocketCtor.mockImplementationOnce(() => {
+      throw new TypeError("Unsupported fd type: UNKNOWN");
+    });
+    const first = yield* Effect.scoped(
+      Layer.build(channelLayer).pipe(
+        Effect.map((ctx) => Context.get(ctx, DesktopBrowserChannel.DesktopBrowserChannel)),
+      ),
+    );
+    expect(first.available).toBe(false);
+
+    mockSocketCtor.mockImplementationOnce(() => {
+      throw Object.assign(new Error("open EEXIST"), { code: "EEXIST" });
+    });
+    const second = yield* Effect.scoped(
+      Layer.build(channelLayer).pipe(
+        Effect.map((ctx) => Context.get(ctx, DesktopBrowserChannel.DesktopBrowserChannel)),
+      ),
+    );
+    expect(second.available).toBe(false);
+
+    const third = yield* Effect.scoped(
+      Layer.build(channelLayer).pipe(
+        Effect.map((ctx) => Context.get(ctx, DesktopBrowserChannel.DesktopBrowserChannel)),
+      ),
+    );
+    expect(third.available).toBe(true);
   }).pipe(
     Effect.provide(
       ServerConfig.layerTest(process.cwd(), { prefix: "desktop-browser-channel-" }).pipe(

@@ -79,7 +79,6 @@ const descriptorPreview: BundledDescriptor<"preview"> = {
       layerManager,
       layerBroker,
       layerPreviewBrowser,
-      layerDesktopChannel,
       layerServerBrowserBase,
       layerPreviewTunnel,
     ] = await Promise.all([
@@ -87,14 +86,12 @@ const descriptorPreview: BundledDescriptor<"preview"> = {
       import("../../../workspace/preview/session/Manager.ts").then((m) => m.layer),
       import("../../../workspace/preview/session/PreviewAutomationBroker.ts").then((m) => m.layer),
       import("../../../workspace/preview/browser/PreviewBrowser.ts").then((m) => m.layer),
-      import("../../../workspace/preview/browser/DesktopBrowserChannel.ts").then((m) => m.layer),
       import("../../../workspace/preview/browser/ServerBrowser.ts").then((m) => m.layer),
       import("../../../transport/http/preview/PreviewTunnel.ts").then((m) => m.layer),
     ]);
     const layerServerBrowser = layerServerBrowserBase.pipe(
       Layer.provideMerge(layerManager),
       Layer.provideMerge(layerBroker),
-      Layer.provideMerge(layerDesktopChannel),
       Layer.provideMerge(layerPreviewBrowser),
     );
     return Layer.mergeAll(layerPortScanner, layerPreviewTunnel, layerServerBrowser);
