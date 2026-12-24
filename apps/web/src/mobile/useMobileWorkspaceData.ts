@@ -30,7 +30,12 @@ import { connectionAtomRuntime } from "~/connection/runtime";
 import type { InboxActivityEntry, InboxObservedKind } from "~/domains/work/inbox/inboxTypes";
 import { dispatchOrchestrationCommand } from "~/environments/access";
 import { useProjects } from "~/environments/entities";
-import { useEnvironment, usePrimaryEnvironmentId } from "~/environments/environments";
+import {
+  useEnvironment,
+  useEnvironmentProviders,
+  useEnvironments,
+  usePrimaryEnvironmentId,
+} from "~/environments/environments";
 import {
   exodusStreams,
   useExodusDispatchCommand,
@@ -64,6 +69,7 @@ import {
   type MobileEffortLevel,
   type OptimisticUserMessage,
 } from "./mobileProjections";
+import { selectMobileEnvironmentId } from "./mobileState";
 import type {
   MobileAutomationGrantOption,
   MobileBotSummary,
@@ -137,12 +143,21 @@ export function useMobileWorkspaceData(input: {
 } {
   const gt = useGT();
   const resolveMessages = useMessages();
-  const environmentId = usePrimaryEnvironmentId();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const { environments } = useEnvironments();
+  const environmentId = selectMobileEnvironmentId({
+    primaryEnvironmentId,
+    savedEnvironments: environments.map((entry) => ({
+      environmentId: entry.environmentId,
+      connected: entry.connection.phase === "connected",
+    })),
+  });
   const environment = useEnvironment(environmentId);
   const domain = useExodusDomainProjection(environmentId);
   const observation = useExodusObservationProjection(environmentId);
   const projects = useProjects();
   const serverConfig = useAtomValue(primaryServerConfigAtom);
+  const providersByEnvironment = useEnvironmentProviders();
   const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
   const dispatchOrchestration = useAtomCommand(dispatchOrchestrationCommand, {
     reportFailure: false,
@@ -496,7 +511,10 @@ export function useMobileWorkspaceData(input: {
     workItems: relevantWorkItems,
   });
 
-  const providers = serverConfig?.providers ?? [];
+  const providers =
+    primaryEnvironmentId === null && environmentId !== null
+      ? (providersByEnvironment.get(environmentId) ?? [])
+      : (serverConfig?.providers ?? []);
   const serverBotModel = activeBotRecord?.defaultModel?.model ?? null;
   const activeModelOverride =
     selectedModelOverride &&

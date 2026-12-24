@@ -50,7 +50,8 @@ export type MobileOverlay =
   | "diff-stage"
   | "workspace-menu"
   | "settings-overview"
-  | "settings-monitoring";
+  | "settings-monitoring"
+  | "settings-connection";
 
 export interface MobileNavState {
   readonly tab: MobileTab;
@@ -134,6 +135,9 @@ export function mobileNavReducer(state: MobileNavState, action: MobileNavAction)
       }
       if (state.overlay === "settings-overview") {
         return { ...state, overlay: "workspace-menu" };
+      }
+      if (state.overlay === "settings-connection") {
+        return { ...state, overlay: "settings-overview" };
       }
       if (state.overlay === "diff-stage") {
         return { ...state, tab: "chat", overlay: null };
@@ -377,4 +381,38 @@ export function groupActivityDecks(
   }
 
   return [...groups.values()];
+}
+
+/**
+ * Android hardware back: close the open overlay first (settings sub-pages step back
+ * through close-overlay), then leave a non-inbox tab for the inbox. null means the
+ * app is at its root and the shell may minimize it.
+ */
+export function resolveMobileBackAction(state: MobileNavState): MobileNavAction | null {
+  if (state.overlay !== null) {
+    return { type: "close-overlay" };
+  }
+  if (state.tab !== "inbox") {
+    return { type: "select-tab", tab: "inbox" };
+  }
+  return null;
+}
+
+/**
+ * Environment the R10 shell shows. Hosts with a primary environment keep it. The packaged
+ * Android shell has no primary (hosted-static), so it shows a saved paired environment,
+ * preferring a connected one, then the lowest id for a stable choice.
+ */
+export function selectMobileEnvironmentId<Id extends string>(input: {
+  readonly primaryEnvironmentId: Id | null;
+  readonly savedEnvironments: ReadonlyArray<{
+    readonly environmentId: Id;
+    readonly connected: boolean;
+  }>;
+}): Id | null {
+  if (input.primaryEnvironmentId !== null) return input.primaryEnvironmentId;
+  const sorted = [...input.savedEnvironments].sort((a, b) =>
+    a.environmentId < b.environmentId ? -1 : a.environmentId > b.environmentId ? 1 : 0,
+  );
+  return (sorted.find((entry) => entry.connected) ?? sorted[0])?.environmentId ?? null;
 }

@@ -25,6 +25,7 @@ import { primaryServerConfigAtom } from "./environments/server";
 import { startBrowserProfileReporting } from "./environments/settings/browserProfileReporter";
 import { getClientSettings, subscribeClientSettings } from "./environments/settings/clientSettings";
 import { getDesktopBridge, getPlatformTarget } from "./platform/platformBridge";
+import { installCapacitorRuntime } from "./platform/capacitorRuntime";
 
 function startDocumentTitle(): void {
   const write = () => {
@@ -67,6 +68,7 @@ export function startAppServices(): AppRouter {
   }
 
   document.documentElement.dataset.appTarget = getPlatformTarget();
+  installCapacitorRuntime();
   installDesktopPasteAsText(getDesktopBridge(), window);
   guardDomAgainstPageTranslation();
 

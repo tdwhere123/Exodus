@@ -109,6 +109,7 @@
       "entry": [
         "scripts/warm-dep-cache.ts",
         "scripts/build-neighbor-avatars.mts",
+        "scripts/capacitor-android-icons.mts",
         "src/fonts/reading-fonts.css",
         "src/fonts/ui-fonts.css",
         // Loaded via Vite resolveId alias when VITE_APP_TARGET=mobile.

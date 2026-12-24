@@ -1,5 +1,7 @@
 import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@exodus/shared/remote";
 
+import { isNativeCapacitorRuntime } from "../platform/capacitorRuntime";
+
 export interface HostedPairingRequest {
   readonly host: string;
   readonly token: string;
@@ -32,6 +34,11 @@ function originFromUrl(value: string): string | null {
 export function isHostedStaticApp(url?: URL): boolean {
   if (configuredBackendUrl()) {
     return false;
+  }
+
+  // The packaged Android shell serves bundled assets from https://localhost, which is not a backend.
+  if (isNativeCapacitorRuntime()) {
+    return true;
   }
 
   if (configuredHostedAppChannel()) {

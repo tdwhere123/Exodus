@@ -12,6 +12,7 @@ import { dismissContextMenu, showContextMenuFallback } from "./contextMenuFallba
 import { readBrowserClientSettings, writeBrowserClientSettings } from "./clientPersistenceStorage";
 import { m } from "../i18n/messages";
 import { getDesktopBridge, getPlatformBridge } from "../platform/platformBridge";
+import { isNativeCapacitorRuntime } from "../platform/capacitorRuntime";
 
 let cachedApi: LocalApi | undefined;
 
@@ -28,7 +29,7 @@ export function createLocalApi(): LocalApi {
     shell: {
       openExternal: async (url) => {
         const platformBridge = getPlatformBridge();
-        if (platformBridge.isDesktop) {
+        if (platformBridge.isDesktop || isNativeCapacitorRuntime()) {
           const opened = await platformBridge.openExternal(url);
           if (!opened) {
             throw new Error(m(msg("Unable to open link.")));
