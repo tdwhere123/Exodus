@@ -184,6 +184,16 @@ describe("commands/contextTransfer & recordCommands", () => {
             turnItems: [],
           });
         },
+        previewThreadRecords(
+          this: {
+            readonly getThreadRecords: (id: ThreadId, fields: ReadonlyArray<string>) => unknown;
+          },
+          id: ThreadId,
+          _pending: ReadonlyArray<ExecutionDomainEvent>,
+          fields: ReadonlyArray<string>,
+        ) {
+          return this.getThreadRecords(id, fields);
+        },
       } as never;
 
       const threadForkService = {

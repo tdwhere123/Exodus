@@ -233,13 +233,25 @@ it.effect.each(["provider", "mcp"] as const)(
 );
 
 function taskFixture() {
-  const projection = ProjectionStore.emptyProjection({
-    type: "thread.created",
-    id: EventId.make("task-fixture"),
-    threadId: parentThreadId,
-    occurredAt: parentCreatedAt,
-    payload: makeParentThread(),
-  });
+  const projection = {
+    thread: makeParentThread(),
+    runs: [],
+    attempts: [],
+    nodes: [],
+    subagents: [],
+    providerSessions: [],
+    providerThreads: [],
+    providerTurns: [],
+    runtimeRequests: [],
+    messages: [],
+    turnItems: [],
+    visibleTurnItems: [],
+    checkpointScopes: [],
+    checkpoints: [],
+    contextHandoffs: [],
+    contextTransfers: [],
+    updatedAt: parentCreatedAt,
+  };
   const run: ExecutionRun = {
     id: RunId.make("initial"),
     threadId: parentThreadId,

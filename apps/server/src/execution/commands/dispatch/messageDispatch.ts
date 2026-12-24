@@ -21,7 +21,7 @@ import * as Ref from "effect/Ref";
 import { type CommandPolicyV2, isNativeMaintenanceCommand } from "../../policy/CommandPolicy.ts";
 import { isActiveRun } from "../../kernel/queue/queueOrder.ts";
 import { bindingQueueBarrier, hasUserStopHold } from "../../kernel/queue/queuePolicy.ts";
-import { applyToProjection, type ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
+import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { emitCommandEvent } from "../router/context.ts";
 import type {
   CommandDispatchContext,
@@ -214,6 +214,16 @@ type MessageDispatchDependencies = Parameters<typeof makeMessageAdmission>[0] &
     ) => Effect.Effect<CancelUnsettledEffectsSpec | undefined, OrchestratorDispatchError>;
   };
 
+const withUpdatedThread = (
+  projection: ExecutionThreadProjection,
+  thread: ExecutionAppThread,
+  occurredAt: DateTime.Utc,
+): ExecutionThreadProjection => ({
+  ...projection,
+  thread,
+  updatedAt: occurredAt,
+});
+
 const prepareDispatchTitle = Effect.fnUntraced(function* (
   command: MessageDispatchCommand,
   effects: CommandDispatchContext["effects"],
@@ -263,7 +273,7 @@ const prepareDispatchTitle = Effect.fnUntraced(function* (
       titleRegeneration: { requestId: command.commandId, startedAt: now },
       updatedAt: now,
     };
-    const event = yield* emitEvent({
+    yield* emitEvent({
       type: "thread.metadata-updated",
       threadId: command.threadId,
       providerInstanceId: thread.providerInstanceId,
@@ -277,7 +287,7 @@ const prepareDispatchTitle = Effect.fnUntraced(function* (
         messageId: command.messageId,
       }),
     ]);
-    projection = applyToProjection(projection, event);
+    projection = withUpdatedThread(projection, thread, now);
   }
 
   return { projection };
@@ -295,17 +305,18 @@ const prepareDispatchThread = Effect.fnUntraced(function* (
   projection = yield* admitMissingWorkerWorktree(projection, command.threadId, emitEvent);
   if (projection.thread.lastVisitedAt === null && !isNativeMaintenanceCommand(command)) {
     const now = yield* DateTime.now;
-    const event = yield* emitEvent({
+    const thread: ExecutionAppThread = {
+      ...projection.thread,
+      lastVisitedAt: DateTime.subtract(now, { milliseconds: 1 }),
+    };
+    yield* emitEvent({
       type: "thread.metadata-updated",
       threadId: command.threadId,
-      providerInstanceId: projection.thread.providerInstanceId,
+      providerInstanceId: thread.providerInstanceId,
       occurredAt: now,
-      payload: {
-        ...projection.thread,
-        lastVisitedAt: DateTime.subtract(now, { milliseconds: 1 }),
-      },
+      payload: thread,
     });
-    projection = applyToProjection(projection, event);
+    projection = withUpdatedThread(projection, thread, now);
   }
 
   // A run the thread queues for itself continues the task of the run that sent it.
@@ -327,14 +338,14 @@ const prepareDispatchThread = Effect.fnUntraced(function* (
           : now,
       updatedAt: now,
     };
-    const event = yield* emitEvent({
+    yield* emitEvent({
       type: "thread.unsettled",
       threadId: command.threadId,
       providerInstanceId: thread.providerInstanceId,
       occurredAt: now,
       payload: thread,
     });
-    projection = applyToProjection(projection, event);
+    projection = withUpdatedThread(projection, thread, now);
   }
   // Background wakes and delegated completions continue work the user already snoozed, so
   // only a message someone actually sent ends the snooze.
@@ -348,14 +359,14 @@ const prepareDispatchThread = Effect.fnUntraced(function* (
       snoozedAt: null,
       updatedAt: now,
     };
-    const event = yield* emitEvent({
+    yield* emitEvent({
       type: "thread.unsnoozed",
       threadId: command.threadId,
       providerInstanceId: thread.providerInstanceId,
       occurredAt: now,
       payload: thread,
     });
-    projection = applyToProjection(projection, event);
+    projection = withUpdatedThread(projection, thread, now);
   }
   const titlePrepared = yield* prepareDispatchTitle(
     command,
