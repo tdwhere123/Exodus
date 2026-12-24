@@ -2,6 +2,8 @@ import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_SCHEMA_FINGERPRINT,
+  SERVER_SELF_UPDATE_CHANNEL_QUERY_PARAM,
+  SERVER_SELF_UPDATE_CHANNEL_VERSION,
   type DesktopSshEnvironmentTarget,
 } from "@exodus/contracts/host";
 import { describe, expect, it } from "@effect/vitest";
@@ -63,6 +65,7 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
   readonly primaryBearerToken?: string;
   readonly prepareSsh?: ClientCapabilities.SshEnvironmentGateway["Service"]["prepare"];
   readonly descriptorProtocolVersion?: number | null | undefined;
+  readonly descriptorCapabilities?: Record<string, unknown>;
 }) => {
   const profiles = new Map(
     (options?.profiles ?? []).map((profile) => [profile.connectionId, profile]),
@@ -147,7 +150,7 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
             : options.descriptorProtocolVersion === null
               ? {}
               : { orchestrationProtocolVersion: options.descriptorProtocolVersion }),
-          capabilities: { repositoryIdentity: true },
+          capabilities: { repositoryIdentity: true, ...options?.descriptorCapabilities },
         }),
       )) satisfies typeof fetch),
     Layer.succeed(
@@ -360,6 +363,53 @@ describe("ConnectionResolver", () => {
           );
         }
         expect(yield* permissions.get(entry)).toBe(scenario === "changed" ? "off" : "read-write");
+      }),
+  );
+
+  it.effect(
+    "prepareForUpdate appends serverSelfUpdateChannel only when the host advertises a compatible channel",
+    () =>
+      Effect.gen(function* () {
+        const target = new PrimaryConnectionTarget({
+          environmentId: ENVIRONMENT_ID,
+          label: "Primary",
+          httpBaseUrl: "http://127.0.0.1:3777",
+          wsBaseUrl: "ws://127.0.0.1:3777",
+        });
+
+        const withChannelBroker = yield* ConnectionResolver.ConnectionResolver.pipe(
+          Effect.provide(
+            yield* makeDependencies({
+              descriptorProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION - 1,
+              descriptorCapabilities: {
+                serverSelfUpdate: "boot-service",
+                serverSelfUpdateChannel: SERVER_SELF_UPDATE_CHANNEL_VERSION,
+              },
+            }),
+          ),
+        );
+        const withChannel = yield* withChannelBroker.prepareForUpdate(catalogEntry(target));
+        const withChannelUrl = new URL(withChannel.prepared.socketUrl);
+        expect(withChannelUrl.searchParams.get(SERVER_SELF_UPDATE_CHANNEL_QUERY_PARAM)).toBe(
+          String(SERVER_SELF_UPDATE_CHANNEL_VERSION),
+        );
+        expect(withChannelUrl.searchParams.get("orchestrationProtocol")).toBeNull();
+        expect(withChannelUrl.searchParams.get("schemaFingerprint")).toBeNull();
+
+        const withoutChannelBroker = yield* ConnectionResolver.ConnectionResolver.pipe(
+          Effect.provide(
+            yield* makeDependencies({
+              descriptorProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION - 1,
+              descriptorCapabilities: { serverSelfUpdate: "boot-service" },
+            }),
+          ),
+        );
+        const withoutChannel = yield* withoutChannelBroker.prepareForUpdate(catalogEntry(target));
+        const withoutChannelUrl = new URL(withoutChannel.prepared.socketUrl);
+        expect(
+          withoutChannelUrl.searchParams.get(SERVER_SELF_UPDATE_CHANNEL_QUERY_PARAM),
+        ).toBeNull();
+        expect(withoutChannelUrl.searchParams.get("orchestrationProtocol")).toBeNull();
       }),
   );
 });

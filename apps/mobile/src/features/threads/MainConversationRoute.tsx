@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { sessionDeniesScope } from "@exodus/client-runtime/access";
 import { selectMainBot } from "@exodus/client-runtime/bot";
 import {
-  makeMainSendEnvelope,
   selectMainSendEligibility,
   type MainSendEligibility,
 } from "@exodus/client-runtime/conversation";
@@ -19,7 +18,7 @@ import type { StaticScreenProps } from "@react-navigation/native";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText } from "../../components/ui/AppText";
@@ -28,7 +27,7 @@ import { connectionAtomRuntime } from "../../connection/runtime";
 import { uuidv4 } from "../../lib/uuid";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { environmentSession, sessionHasScope, useEnvironmentScope } from "../../state/session";
-import { useEnvironmentThread } from "../../state/threads";
+import { environmentThreads, useEnvironmentThread } from "../../state/threads";
 import {
   claimMainSend,
   composerDraftsLoadedAtom,
@@ -40,6 +39,12 @@ import {
 } from "../../state/use-composer-drafts";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { appAtomRegistry } from "../../state/atom-registry";
+import {
+  readMainQueuePauseState,
+  submitMainSend,
+  type MainPausedSendChoice,
+  type MainPausedSendPrompt,
+} from "./mainPausedSend";
 
 const streams = getExodusEnvironmentStreams(connectionAtomRuntime);
 
@@ -128,18 +133,51 @@ function MainChat({
   const { bottom } = useSafeAreaInsets();
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const binding = target.binding;
-  const messages = Option.getOrNull(
-    useEnvironmentThread(
-      environmentId,
-      canRead && binding?.status === "valid" ? binding.threadId : null,
-    ).data,
-  )?.messages;
+  const threadState = useEnvironmentThread(
+    environmentId,
+    canRead && binding?.status === "valid" ? binding.threadId : null,
+  );
+  const messages = Option.getOrNull(threadState.data)?.messages;
   const dispatch = useAtomCommand(streams.dispatchCommand, { reportFailure: false });
   const { text, mainSend: pending } = useComposerDraft(draftKey);
   const draftsLoaded = useAtomValue(composerDraftsLoadedAtom);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const [prompt, setPrompt] = useState<MainPausedSendPrompt | null>(null);
   const sending = useRef(false);
+
+  const readQueue = () => {
+    const currentBinding = target.binding;
+    if (currentBinding === null || currentBinding.status !== "valid")
+      return readMainQueuePauseState(currentBinding, null);
+    const latest = AsyncResult.getOrElse(
+      appAtomRegistry.get(environmentThreads.stateAtom(environmentId, currentBinding.threadId)),
+      () => null,
+    );
+    return readMainQueuePauseState(
+      currentBinding,
+      latest === null ? null : Option.getOrNull(latest.data),
+      latest?.status,
+    );
+  };
+  const queue = readMainQueuePauseState(
+    binding,
+    Option.getOrNull(threadState.data),
+    threadState.status,
+  );
+  const queuePaused = queue.status === "loaded" && queue.paused;
+  const queuePauseVersion = queue.status === "loaded" ? queue.pauseVersion : null;
+  const queueHeldCount = queue.status === "loaded" ? queue.heldCount : 0;
+
+  // The queue changed while a choice was open: show the latest pause and ask again.
+  useEffect(() => {
+    setPrompt((current) => {
+      if (current === null) return current;
+      if (!queuePaused) return null;
+      if (queuePauseVersion === null || current.pauseVersion === queuePauseVersion) return current;
+      return { pauseVersion: queuePauseVersion, heldCount: queueHeldCount, changed: true };
+    });
+  }, [queuePaused, queuePauseVersion, queueHeldCount]);
 
   const readSendSession = () => {
     const proof = appAtomRegistry.get(environmentSession.verifiedSessionAtom(environmentId));
@@ -156,7 +194,7 @@ function MainChat({
     return transport._tag === "Success" ? Option.getOrNull(transport.value) : null;
   };
 
-  async function send() {
+  async function send(choice?: MainPausedSendChoice) {
     if (sending.current || !draftsLoaded) return;
     const connection = readSendSession();
     if (connection === null) return;
@@ -167,23 +205,45 @@ function MainChat({
     sending.current = true;
     setBusy(true);
     const submit = async () => {
-      const attempt = claimMainSend(draftKey, {
-        requestId: uuidv4(),
-        expectedVersion: binding?.status === "valid" ? binding.version : null,
-      });
-      // Do not send until the same request can be reconstructed even if the app dies.
-      await flushComposerDrafts();
-      if (!maySend(connection)) return;
-      const input = { ...makeMainSendEnvelope({ ...attempt, botId: target.botId }), maySend };
-      const result = await dispatch({ environmentId, input });
-      if (result._tag === "Success") {
-        const accepted = result.value.outcome.kind !== "error";
-        settleMainSend(draftKey, attempt.requestId, accepted);
-        setFeedback(
-          accepted ? "" : gt("The Host did not accept this message. Your draft is still here."),
-        );
-      } else {
-        setFeedback(gt("Could not confirm delivery. Retry this message to use the same request."));
+      const outcome = await submitMainSend(
+        {
+          botId: target.botId,
+          claim: (next) => claimMainSend(draftKey, next),
+          flush: flushComposerDrafts,
+          settle: (requestId, accepted) => settleMainSend(draftKey, requestId, accepted),
+          readQueue,
+          maySend: () => maySend(connection),
+          dispatch: (envelope) => dispatch({ environmentId, input: { ...envelope, maySend } }),
+        },
+        choice,
+        {
+          requestId: uuidv4(),
+          expectedVersion: binding?.status === "valid" ? binding.version : null,
+        },
+      );
+      switch (outcome.kind) {
+        case "accepted":
+          setPrompt(null);
+          setFeedback("");
+          return;
+        case "disposition_required":
+          setPrompt(outcome.prompt);
+          setFeedback("");
+          return;
+        case "queue_unknown":
+          setFeedback(gt("The queue state is still loading. Your draft is still here."));
+          return;
+        case "abandoned":
+          return;
+        case "rejected":
+          setPrompt(null);
+          setFeedback(gt("The Host did not accept this message. Your draft is still here."));
+          return;
+        case "unconfirmed":
+          setFeedback(
+            gt("Could not confirm delivery. Retry this message to use the same request."),
+          );
+          return;
       }
     };
     await submit().catch(() => {
@@ -229,6 +289,39 @@ function MainChat({
           <AppText className="text-foreground" accessibilityLiveRegion="polite">
             {feedback}
           </AppText>
+        ) : null}
+        {canOperate && prompt !== null ? (
+          <View className="gap-2 rounded-xl bg-subtle px-3 py-2">
+            <AppText className="text-foreground" accessibilityLiveRegion="polite">
+              {prompt.changed
+                ? gt(
+                    "The paused queue changed ({count} held). Choose again. Your draft is still here.",
+                    { count: prompt.heldCount },
+                  )
+                : gt("The queue is paused ({count} held). Choose how to send your message.", {
+                    count: prompt.heldCount,
+                  })}
+            </AppText>
+            <Button
+              tone="secondary"
+              label={gt("Resume queue and send")}
+              disabled={busy}
+              onPress={() =>
+                void send({
+                  action: "resume_then_send",
+                  expectedPauseVersion: prompt.pauseVersion,
+                })
+              }
+            />
+            <Button
+              tone="danger"
+              label={gt("Clear queue and send")}
+              disabled={busy}
+              onPress={() =>
+                void send({ action: "clear_and_send", expectedPauseVersion: prompt.pauseVersion })
+              }
+            />
+          </View>
         ) : null}
         {!canOperate ? (
           <AppText className="text-foreground-muted">{gt("This connection is read-only.")}</AppText>

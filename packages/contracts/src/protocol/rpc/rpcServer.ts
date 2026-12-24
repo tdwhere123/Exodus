@@ -497,6 +497,12 @@ const WsBackupRestoreRpc = Rpc.make(WS_METHODS.backupRestore, {
   error: Schema.Union([BackupError, EnvironmentAuthorizationError]),
 });
 
+export const serverSelfUpdateRpcs = [
+  WsServerUpdateServerRpc,
+  WsServerUpdateServerWithProgressRpc,
+  WsServerCommitDesktopUpdateRpc,
+] as const;
+
 export const serverRpcs = [
   WsServerProbeRpc,
   WsServerGetConfigRpc,
@@ -510,10 +516,8 @@ export const serverRpcs = [
   WsProviderAuthRemoveMethodRpc,
   WsProviderAuthLogoutRpc,
   WsProviderAuthSubscribeRpc,
-  WsServerUpdateServerRpc,
+  ...serverSelfUpdateRpcs,
   WsServerGetNpmReleaseRpc,
-  WsServerUpdateServerWithProgressRpc,
-  WsServerCommitDesktopUpdateRpc,
   WsServerUpsertKeybindingRpc,
   WsServerRemoveKeybindingRpc,
   WsServerRunStorageCleanupRpc,

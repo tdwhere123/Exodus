@@ -1,0 +1,222 @@
+name: Installed Windows x64 + WSL2 release witness
+
+# Release acceptance for I5: the native Windows journey intentionally omits the WSL
+# archive, so this workflow builds the exact candidate WITH the Linux CLI archive
+# embedded and leaves independent WSL2 receipts for cold install, app restart and
+# same-version replacement with a changed WSL archive.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package-windows-wsl-x64:
+    if: github.repository == 'tdwhere123/Exodus' && github.actor == github.repository_owner
+    name: Cross-package Windows x64 with WSL runtime
+    outputs:
+      artifact: unsigned-windows-wsl-x64-${{ github.run_attempt }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out exact product
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+
+      - name: Verify the exact product SHA and Linux x64 runner
+        env:
+          EXPECTED_PRODUCT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_PRODUCT"
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+
+      - name: Setup pinned Vite+, Node and pnpm
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: false
+
+      - name: Install Ubuntu packaging prerequisites
+        run: |
+          set -euo pipefail
+          sudo apt-get update -o Acquire::Languages=none
+          sudo apt-get install -y --no-install-recommends clang lld llvm libsecret-1-dev pkg-config patchelf
+
+      - name: Install locked product dependencies
+        timeout-minutes: 12
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: vp install --frozen-lockfile
+
+      - name: Test the independent WSL witness
+        run: python3 .github/scripts/wsl_release_witness_test.py
+
+      - name: Install release-pinned cargo-xwin
+        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: cargo-xwin@0.23.1
+
+      - name: Build candidate and same-version replacement with the WSL runtime
+        timeout-minutes: 45
+        env:
+          EXODUS_DESKTOP_SIGNED: "false"
+          EXODUS_DESKTOP_REUSE_RESOURCE_MONITOR: "true"
+          RUSTUP_TOOLCHAIN: "1.100.1"
+          CARGO_INCREMENTAL: "0"
+          EXPECTED_PRODUCT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+          cargo xwin build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target x86_64-pc-windows-msvc
+          vp run build:desktop:bundle
+          version="$(node -p 'require("./apps/desktop/package.json").version')"
+          cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target x86_64-unknown-linux-gnu
+          monitor_dir="$RUNNER_TEMP/wsl-monitor"
+          install -D native/resource-monitor/target/x86_64-unknown-linux-gnu/release/t3-resource-monitor "$monitor_dir/linux-x64/t3-resource-monitor"
+          node apps/server/scripts/cli.ts build-exe --verbose
+          node scripts/distribution/build-cli-archive.ts --platform linux --arch x64 --version "$version" --resource-monitor-dir "$monitor_dir" --output-dir "$RUNNER_TEMP/wsl-dist"
+          runtime=("$RUNNER_TEMP"/wsl-dist/exodus-*-linux-x64.tar.gz)
+          test "${#runtime[@]}" -eq 1 && test -s "${runtime[0]}"
+          node scripts/distribution/smoke-cli-archive.ts --archive "${runtime[0]}" --expect-version "$version"
+
+          # Same app version, different archive bytes: add one inert file beside the CLI entry.
+          repack="$RUNNER_TEMP/wsl-replacement"
+          mkdir -p "$repack/tree" "$repack/out"
+          tar -xzf "${runtime[0]}" -C "$repack/tree"
+          printf 'same-version replacement witness\n' > "$repack/tree/exodus-$version-linux-x64/.exodus-replacement-witness"
+          tar -czf "$repack/out/exodus-$version-linux-x64.tar.gz" -C "$repack/tree" "exodus-$version-linux-x64"
+          ! cmp -s "${runtime[0]}" "$repack/out/exodus-$version-linux-x64.tar.gz"
+
+          export TMPDIR="$RUNNER_TEMP/exodus-win-build-stage"
+          mkdir -p "$TMPDIR"
+          transfer="$RUNNER_TEMP/exodus-wsl-transfer"
+          mkdir -p "$transfer"
+          package() {
+            local name="$1" archive="$2" out="$RUNNER_TEMP/exodus-win-output-$1"
+            vp run dist:desktop:artifact --platform win --target nsis --arch x64 --skip-build --wsl-runtime "$archive" --output-dir "$out"
+            shopt -s nullglob
+            local candidates=("$out"/Exodus-*-x64.exe)
+            test "${#candidates[@]}" -eq 1
+            local installer="${candidates[0]}"
+            test -f "$installer" && test ! -L "$installer"
+            mkdir -p "$transfer/$name"
+            cp "$installer" "$transfer/$name/"
+            cp "$archive" "$transfer/$name/wsl-runtime.tar.gz"
+            python3 - "$transfer/$name" "$(basename "$installer")" "$EXPECTED_PRODUCT" "$archive" <<'PY'
+          import hashlib, json, pathlib, subprocess, sys
+          directory, installer, product, archive = sys.argv[1:5]
+          root = pathlib.Path(directory)
+          sha = lambda p: hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
+          archive_sha = sha(archive)
+          expected = json.loads(subprocess.run(
+              [sys.executable, ".github/scripts/wsl_release_witness.py", "expect",
+               "--archive", str(root / "wsl-runtime.tar.gz"), "--expected-archive-sha", archive_sha],
+              check=True, capture_output=True, text=True).stdout)
+          (root / "nsis-witness.json").write_text(json.dumps({
+              "file": installer,
+              "sha256": sha(root / installer),
+              "size": (root / installer).stat().st_size,
+              "product": product,
+              "archiveSha256": archive_sha,
+              "cliEntry": expected["cliEntry"],
+              "cliEntrySha256": expected["cliEntrySha256"],
+          }, sort_keys=True) + "\n")
+          print(json.dumps(expected, sort_keys=True))
+          PY
+          }
+          package candidate "${runtime[0]}"
+          package replacement "$repack/out/exodus-$version-linux-x64.tar.gz"
+
+      - name: Fetch an Ubuntu WSL rootfs for the fixture distro
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/exodus-wsl-transfer/rootfs"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/exodus-wsl-transfer/rootfs/ubuntu-rootfs.tar.gz" \
+            https://cloud-images.ubuntu.com/wsl/releases/24.04/current/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz
+          tar -tzf "$RUNNER_TEMP/exodus-wsl-transfer/rootfs/ubuntu-rootfs.tar.gz" >/dev/null
+
+      - name: Transfer candidates and receipts within this Actions run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-windows-wsl-x64-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/exodus-wsl-transfer/*
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  installed-windows-wsl:
+    needs: [package-windows-wsl-x64]
+    if: github.repository == 'tdwhere123/Exodus' && github.actor == github.repository_owner
+    name: Installed Windows x64 + WSL2
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out exact product
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify product checkout and Windows x64 runner
+        env:
+          EXPECTED_PRODUCT: ${{ github.sha }}
+        run: |
+          if ((git rev-parse HEAD) -ne $env:EXPECTED_PRODUCT) { throw 'Unexpected product SHA.' }
+          if ($env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Unexpected runner.' }
+
+      - name: Setup pinned Vite+ and Node
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: false
+
+      - name: Install locked product dependencies
+        timeout-minutes: 12
+        run: vp install --frozen-lockfile
+
+      - name: Download the candidate, replacement and rootfs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.package-windows-wsl-x64.outputs.artifact }}
+          path: ${{ runner.temp }}/exodus-wsl-artifact
+
+      - name: Prepare the WSL rootfs location
+        run: |
+          $rootfs = New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'wsl-rootfs')
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'exodus-wsl-artifact/rootfs/*') -Destination $rootfs.FullName
+
+      - name: Cold install, restart and same-version replacement WSL2 receipts
+        timeout-minutes: 25
+        env:
+          EXPECTED_PRODUCT: ${{ github.sha }}
+        run: |
+          & .github/scripts/run-installed-wsl-journey.ps1 -ProductSha $env:EXPECTED_PRODUCT `
+            -ArtifactDirectory (Join-Path $env:RUNNER_TEMP 'exodus-wsl-artifact') `
+            -ReceiptDirectory (Join-Path $env:RUNNER_TEMP 'exodus-wsl-receipts')
+          exit $LASTEXITCODE
+
+      - name: Keep the WSL release receipts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wsl-release-receipts-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/exodus-wsl-receipts/*
+          if-no-files-found: warn
+          retention-days: 30

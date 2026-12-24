@@ -360,11 +360,11 @@ export function makeTerminalProcessControl(input: {
     });
 
     yield* clearKillFiber(process);
+    yield* startKillEscalation(process, session.threadId, session.terminalId);
     yield* unregisterTerminal({
       threadId: session.threadId,
       terminalId: session.terminalId,
     });
-    yield* startKillEscalation(process, session.threadId, session.terminalId);
     yield* evictInactiveSessionsIfNeeded();
   });
 

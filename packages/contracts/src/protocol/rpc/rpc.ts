@@ -17,6 +17,7 @@ import {
   WsSubscribeServerConfigRpc,
   accountRpcs,
   serverRpcs,
+  serverSelfUpdateRpcs,
 } from "./rpcServer.ts";
 
 export {
@@ -51,6 +52,10 @@ export const AccountRpcGroup = RpcGroup.make(...accountRpcs).middleware(RpcScope
 export const WorkspaceCollaborationRpcGroup = RpcGroup.make(
   ...workspaceCollaborationRpcs,
 ).middleware(RpcScopeAuthorization);
+
+export const ServerSelfUpdateRpcGroup = RpcGroup.make(...serverSelfUpdateRpcs).middleware(
+  RpcScopeAuthorization,
+);
 
 export const SystemDevicePreviewRpcGroup = RpcGroup.make(
   ...serverRpcs,

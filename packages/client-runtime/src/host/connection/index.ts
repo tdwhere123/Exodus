@@ -23,7 +23,10 @@ export {
 } from "./supervisor/registry.ts";
 export * as EnvironmentSupervisor from "./supervisor/supervisor.ts";
 export * as Wakeups from "./supervisor/wakeups.ts";
-export { orchestrationProtocolCompatibilityError } from "./model/compatibility.ts";
+export {
+  appendOrchestrationProtocol,
+  orchestrationProtocolCompatibilityError,
+} from "./model/compatibility.ts";
 export { OutdatedHostUpdateError } from "./lifecycle/outdatedHostUpdate.ts";
 export * from "./descriptor.ts";
 export * from "./endpoint.ts";
