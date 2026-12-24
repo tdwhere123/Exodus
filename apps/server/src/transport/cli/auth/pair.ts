@@ -7,6 +7,7 @@ import {
 import {
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_VERSION,
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
 } from "@exodus/contracts/host";
 import { PortSchema } from "@exodus/contracts/protocol/identity";
 import { resolveWorktreeT3Home } from "@exodus/shared/devHome";
@@ -552,7 +553,10 @@ export const pairCommand = Command.make("pair", {
       // for another protocol's server would never be accepted by it. Refuse
       // before any local layer opens (and migrates) that database.
       const serverProtocolVersion = target.descriptor.orchestrationProtocolVersion ?? 1;
-      if (serverProtocolVersion !== ORCHESTRATION_PROTOCOL_VERSION) {
+      if (
+        serverProtocolVersion !== ORCHESTRATION_PROTOCOL_VERSION ||
+        target.descriptor.schemaFingerprint !== ORCHESTRATION_SCHEMA_FINGERPRINT
+      ) {
         const platform = yield* HostProcess.Platform;
         const baseDirArgs =
           explicitBaseDir !== undefined && explicitBaseDir.trim().length > 0

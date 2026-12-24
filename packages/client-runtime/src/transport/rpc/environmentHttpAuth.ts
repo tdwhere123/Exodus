@@ -5,6 +5,8 @@ import * as Option from "effect/Option";
 import {
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
+  SCHEMA_FINGERPRINT_HEADER,
 } from "@exodus/contracts/host";
 import * as Result from "effect/Result";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -36,10 +38,12 @@ export function withOrchestrationProtocolHeader(
   headers: EnvironmentHttpAuthHeaders,
 ): EnvironmentHttpAuthHeaders & {
   readonly [ORCHESTRATION_PROTOCOL_HEADER]: typeof ORCHESTRATION_PROTOCOL_VERSION_TEXT;
+  readonly [SCHEMA_FINGERPRINT_HEADER]: typeof ORCHESTRATION_SCHEMA_FINGERPRINT;
 } {
   return {
     ...headers,
     [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+    [SCHEMA_FINGERPRINT_HEADER]: ORCHESTRATION_SCHEMA_FINGERPRINT,
   };
 }
 

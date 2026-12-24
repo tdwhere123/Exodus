@@ -1,7 +1,6 @@
 import { msg } from "gt-i18n";
 import { MarkedText, translatableMessage } from "../../diagnostics/translatable.ts";
 import {
-  ORCHESTRATION_PROTOCOL_VERSION,
   type ExecutionEnvironmentDescriptor,
   type ServerSelfUpdateInput,
   type ServerSelfUpdateResult,
@@ -23,6 +22,7 @@ import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as Socket from "effect/socket/Socket";
 
 import { fetchRemoteEnvironmentDescriptor } from "../descriptor.ts";
+import { orchestrationProtocolCompatibilityError } from "../model/compatibility.ts";
 import { makeWsRpcProtocolClient, PING_TIMEOUT } from "../../../transport/rpc/protocol.ts";
 import {
   isLegacyUpdateHandoffLoss,
@@ -253,6 +253,8 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
   },
 );
 
+// Same verdict as the session gate: protocol version and schema fingerprint must both match,
+// otherwise clearing the block here would loop back into a fingerprint rejection.
 function isCompatibleDescriptor(descriptor: ExecutionEnvironmentDescriptor): boolean {
-  return (descriptor.orchestrationProtocolVersion ?? 1) === ORCHESTRATION_PROTOCOL_VERSION;
+  return orchestrationProtocolCompatibilityError(descriptor) === null;
 }

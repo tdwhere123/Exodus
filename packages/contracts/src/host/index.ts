@@ -784,3 +784,10 @@ export {
   BackupVerifyResult,
   MissingProjectPath,
 } from "./backup.ts";
+
+export {
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
+  SCHEMA_FINGERPRINT_HEADER,
+  SCHEMA_FINGERPRINT_QUERY_PARAM,
+  computeSchemaFingerprint,
+} from "./connection/schemaFingerprint.ts";

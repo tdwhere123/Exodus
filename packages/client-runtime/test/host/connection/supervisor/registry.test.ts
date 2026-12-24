@@ -1,5 +1,6 @@
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
   type DesktopSshEnvironmentTarget,
   type ExecutionEnvironmentDescriptor,
   type ServerConfig,
@@ -709,6 +710,7 @@ describe("EnvironmentRegistry", () => {
         platform: { os: "linux", arch: "x64" },
         serverVersion: "1.0.0",
         orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+        schemaFingerprint: ORCHESTRATION_SCHEMA_FINGERPRINT,
         capabilities: { repositoryIdentity: true },
       });
       const discovered = (

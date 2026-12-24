@@ -20,6 +20,9 @@ import {
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION,
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
+  SCHEMA_FINGERPRINT_HEADER,
+  SCHEMA_FINGERPRINT_QUERY_PARAM,
 } from "@exodus/contracts/host";
 import {
   ExecutionShellSnapshot,
@@ -193,6 +196,7 @@ export const startEnvironment = Effect.fn("environment.start")(function* (input:
           ORCHESTRATION_PROTOCOL_HEADER,
           String(ORCHESTRATION_PROTOCOL_VERSION),
         ),
+        HttpClientRequest.setHeader(SCHEMA_FINGERPRINT_HEADER, ORCHESTRATION_SCHEMA_FINGERPRINT),
       ),
     ),
     HttpClient.filterStatusOk,
@@ -233,7 +237,7 @@ export const startEnvironment = Effect.fn("environment.start")(function* (input:
     RpcClient.layerProtocolSocket().pipe(
       Layer.provide(
         Socket.layerWebSocket(
-          `${origin.replace(/^http/, "ws")}/ws?orchestrationProtocol=${ORCHESTRATION_PROTOCOL_VERSION}&wsTicket=${encodeURIComponent(ticket.ticket)}`,
+          `${origin.replace(/^http/, "ws")}/ws?orchestrationProtocol=${ORCHESTRATION_PROTOCOL_VERSION}&${SCHEMA_FINGERPRINT_QUERY_PARAM}=${encodeURIComponent(ORCHESTRATION_SCHEMA_FINGERPRINT)}&wsTicket=${encodeURIComponent(ticket.ticket)}`,
         ),
       ),
       Layer.provide(RpcSerialization.layerJson),

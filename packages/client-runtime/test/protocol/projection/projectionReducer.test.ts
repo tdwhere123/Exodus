@@ -37,6 +37,7 @@ import {
 
 import {
   applyDomainProjectionStreamItem,
+  dispatchDomainProjectionStreamItem,
   currentBindingKey,
   domainProjectionSubscribeRequest,
   emptyDomainProjectionState,
@@ -1556,4 +1557,50 @@ it("rebuilds a Room queue when visibility changes even without a binding event",
     }),
   );
   expect(rejoined.resync).toEqual({ reason: "gap" });
+});
+
+describe("table-driven projectionReducer fail-closed guards", () => {
+  it("fails closed on unknown stream item kind when dispatched directly", () => {
+    expect(() =>
+      dispatchDomainProjectionStreamItem(emptyDomainProjectionState, {
+        kind: "unknown_future_item",
+      } as never),
+    ).toThrow(/Unhandled domain projection stream item kind: unknown_future_item/);
+  });
+
+  it("fails closed on unknown delta entity type when dispatched directly", () => {
+    const bootstrapped = applyDomainProjectionStreamItem(
+      emptyDomainProjectionState,
+      decodeItem({
+        kind: "snapshot",
+        page: 0,
+        last: true,
+        snapshot: {
+          cursor: { streamId: "stream-1", sequence: 1 },
+          bots: [],
+          grants: [],
+          conversations: [],
+          bindings: [],
+          currentBindings: [],
+        },
+      }),
+    );
+    expect(() =>
+      dispatchDomainProjectionStreamItem(bootstrapped, {
+        kind: "delta",
+        delta: {
+          cursor: { streamId: "stream-1", sequence: 2 },
+          event: {
+            eventId: "evt-unknown-entity",
+            occurredAt: "2026-01-01T00:00:00.000Z",
+            change: {
+              kind: "remove",
+              key: { entity: "unknown_future_entity" },
+              version: 1,
+            },
+          },
+        },
+      } as never),
+    ).toThrow(/Unhandled domain projection entity: unknown_future_entity/);
+  });
 });

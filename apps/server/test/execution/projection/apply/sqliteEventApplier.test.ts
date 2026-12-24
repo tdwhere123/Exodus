@@ -25,6 +25,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { getProjectionWithPendingCommandEvents } from "../../../../src/execution/commands/router/context.ts";
 import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
 import {
+  makeSqliteEventApplier,
   recordThreadTouch,
   writeThreadTouches,
 } from "../../../../src/execution/projection/apply/sqliteEventApplier.ts";
@@ -374,4 +375,27 @@ it.effect(
       assert.equal(newPreview.thread.title, "Initial");
       assert.isNull(yield* projections.findThread(newThreadId));
     }).pipe(Effect.provide(applierLayer)),
+);
+
+it.effect("fails closed with ProjectionStoreApplyEventError on unknown event type", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const applier = makeSqliteEventApplier({
+      sql,
+      getThread: () => Effect.die("should not be called"),
+      invalidateThread: () => {},
+    });
+    const error = yield* Effect.flip(
+      applier.apply({
+        type: "thread.unknown-future-event",
+        threadId: ThreadId.make("thread-unknown"),
+        occurredAt: DateTime.makeUnsafe("2026-06-20T00:00:00.000Z"),
+        payload: {},
+      } as never),
+    );
+    expect(error._tag).toBe("ProjectionStoreApplyEventError");
+    if (error._tag === "ProjectionStoreApplyEventError") {
+      expect(error.eventType).toBe("thread.unknown-future-event");
+    }
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );

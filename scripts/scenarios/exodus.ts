@@ -6,7 +6,12 @@ import * as NodeWS from "@effect/platform-node/NodeWS";
 import { test as base } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { CommandId, ProjectId } from "@exodus/contracts/protocol/identity";
-import { EnvironmentHttpApi, ORCHESTRATION_PROTOCOL_VERSION } from "@exodus/contracts/host";
+import {
+  EnvironmentHttpApi,
+  ORCHESTRATION_PROTOCOL_VERSION,
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
+  SCHEMA_FINGERPRINT_QUERY_PARAM,
+} from "@exodus/contracts/host";
 import type { ProjectMutation } from "@exodus/contracts/workspace";
 import { WsRpcGroup } from "@exodus/contracts/protocol/rpc";
 import * as HostProcess from "@exodus/shared/HostProcess";
@@ -260,7 +265,7 @@ export const rpcClient = Effect.fn("scenario.rpcClient")(function* (home: string
     RpcClient.layerProtocolSocket().pipe(
       Layer.provide(
         Socket.layerWebSocket(
-          `${origin.replace(/^http/, "ws")}/ws?orchestrationProtocol=${ORCHESTRATION_PROTOCOL_VERSION}&wsTicket=${encodeURIComponent(ticket)}`,
+          `${origin.replace(/^http/, "ws")}/ws?orchestrationProtocol=${ORCHESTRATION_PROTOCOL_VERSION}&${SCHEMA_FINGERPRINT_QUERY_PARAM}=${encodeURIComponent(ORCHESTRATION_SCHEMA_FINGERPRINT)}&wsTicket=${encodeURIComponent(ticket)}`,
         ),
       ),
       Layer.provide(RpcSerialization.layerJson),

@@ -38,6 +38,7 @@ export { currentBindingKey, grantKey, roomMemberKey, skillConfigKey };
 const isDomainProjectionStreamItem = Schema.is(DomainProjectionStreamItem);
 
 type DomainProjectionUpsert = Extract<DomainProjectionChange, { kind: "upsert" }>["entity"];
+type DomainProjectionEntityType = DomainProjectionUpsert["entity"];
 type SnapshotPage = Extract<DomainProjectionStreamItem, { kind: "snapshot" }>;
 type PendingSnapshot = {
   readonly page: SnapshotPage;
@@ -119,6 +120,34 @@ export function foldDomainProjectionStream(
   return state;
 }
 
+type DomainProjectionStreamItemHandler<K extends DomainProjectionStreamItem["kind"]> = (
+  state: DomainProjectionState,
+  item: Extract<DomainProjectionStreamItem, { kind: K }>,
+) => DomainProjectionState;
+
+const domainProjectionStreamItemHandlers = {
+  snapshot: (state, item) => applySnapshotPage(state, item),
+  snapshot_required: (state, item) => requireSnapshot(state, item.reason),
+  synchronized: (state, item) =>
+    adoptCursor(state.replaying ? { ...state, replaying: false } : state, item.cursor),
+  delta: (state, item) => applyDelta(state, item.delta.cursor, item.delta.event.change),
+} satisfies {
+  readonly [K in DomainProjectionStreamItem["kind"]]: DomainProjectionStreamItemHandler<K>;
+};
+
+export function dispatchDomainProjectionStreamItem(
+  state: DomainProjectionState,
+  item: DomainProjectionStreamItem,
+): DomainProjectionState {
+  if (!Object.hasOwn(domainProjectionStreamItemHandlers, item.kind)) {
+    throw new Error(`Unhandled domain projection stream item kind: ${String(item.kind)}`);
+  }
+  const handler = domainProjectionStreamItemHandlers[
+    item.kind
+  ] as DomainProjectionStreamItemHandler<typeof item.kind>;
+  return handler(state, item);
+}
+
 export function applyDomainProjectionStreamItem(
   state: DomainProjectionState,
   item: DomainProjectionStreamItem,
@@ -126,16 +155,7 @@ export function applyDomainProjectionStreamItem(
   if (!isDomainProjectionStreamItem(item)) {
     return requireSnapshot(state, "gap");
   }
-  switch (item.kind) {
-    case "snapshot":
-      return applySnapshotPage(state, item);
-    case "snapshot_required":
-      return requireSnapshot(state, item.reason);
-    case "synchronized":
-      return adoptCursor(state.replaying ? { ...state, replaying: false } : state, item.cursor);
-    case "delta":
-      return applyDelta(state, item.delta.cursor, item.delta.event.change);
-  }
+  return dispatchDomainProjectionStreamItem(state, item);
 }
 
 function requireSnapshot(
@@ -180,219 +200,6 @@ function applySnapshotPage(
     pages.push(pending.page.snapshot);
   }
   return replaceWithSnapshot(cursor, pages.reverse()) ?? requireSnapshot(state, "gap");
-}
-
-function replaceWithSnapshot(
-  cursor: ProjectionCursor,
-  pages: readonly DomainProjectionSnapshot[],
-): DomainProjectionState | null {
-  const watermarks: Record<string, number> = {};
-  function indexBy<T>(
-    entity: keyof typeof projectionTables,
-    select: (page: DomainProjectionSnapshot) => readonly T[] | undefined,
-    keyOf: (item: T) => string,
-    versionOfItem: ((item: T) => number) | null,
-    merge?: (existing: T, incoming: T) => T,
-  ): Readonly<Record<string, T>> {
-    const result = new Map<string, T>();
-    for (const page of pages) {
-      const items = select(page);
-      if (!items) continue;
-      for (const item of items) {
-        const key = keyOf(item);
-        const existing = result.get(key);
-        if (existing !== undefined) {
-          if (merge) {
-            result.set(key, merge(existing, item));
-            continue;
-          }
-          if (versionOfItem && versionOfItem(item) < versionOfItem(existing)) continue;
-        }
-        result.set(key, item);
-      }
-    }
-    // Watermark the final winner, not a later stale duplicate from another page.
-    if (versionOfItem) {
-      for (const [key, record] of result) {
-        watermarks[watermarkKey(entity, key)] = versionOfItem(record);
-      }
-    }
-    return Object.fromEntries(result);
-  }
-
-  let protocolError = false;
-  const bots = indexBy(
-    "bot",
-    (page) => page.bots,
-    (bot) => bot.botId,
-    versionOf,
-  );
-  const executionRuns = indexBy(
-    "execution_run",
-    (page) => page.executionRuns,
-    (item) => item.run.id,
-    versionOf,
-  );
-  const botReadiness = indexBy(
-    "bot_readiness",
-    (page) => page.botReadiness,
-    (entry) => entry.botId,
-    null,
-  );
-  const grants = indexBy(
-    "grant",
-    (page) => page.grants,
-    (grant) => grantKey(grant.botId, grant.projectId),
-    revisionOf,
-  );
-  const conversations = indexBy(
-    "conversation",
-    (page) => page.conversations,
-    (conversation) => conversation.conversationId,
-    versionOf,
-  );
-  const bindings = indexBy(
-    "binding",
-    (page) => page.bindings,
-    (binding) => binding.bindingId,
-    versionOf,
-  );
-  const currentBindings = indexBy(
-    "current_binding",
-    (page) => page.currentBindings,
-    (binding) => currentBindingKey(binding.scope),
-    versionOf,
-  );
-  const managedSkills = indexBy(
-    "managed_skill",
-    (page) => page.managedSkills,
-    (item) => item.skillId,
-    versionOf,
-  );
-  const skillConfigs = indexBy(
-    "skill_config",
-    (page) => page.skillConfigs,
-    (config) => skillConfigKey(config.botId, config.skillId),
-    versionOf,
-  );
-  const workItems = indexBy(
-    "work_item",
-    (page) => page.workItems,
-    (item) => item.workItemId,
-    versionOf,
-  );
-  const workAttempts = indexBy(
-    "work_attempt",
-    (page) => page.workAttempts,
-    (attempt) => attempt.attemptId,
-    versionOf,
-  );
-  const workDeliveries = indexBy(
-    "work_delivery",
-    (page) => page.workDeliveries,
-    (delivery) => delivery.deliveryId,
-    versionOf,
-  );
-  const chapterAnchors = indexBy(
-    "chapter_anchor",
-    (page) => page.chapterAnchors,
-    (anchor) => anchor.anchorId,
-    versionOf,
-  );
-  const forks = indexBy(
-    "fork",
-    (page) => page.forks,
-    (fork) => fork.forkConversationId,
-    versionOf,
-  );
-  const conversationReadStates = indexBy(
-    "conversation_read_state",
-    (page) => page.conversationReadStates,
-    (readState) => readState.conversationId,
-    versionOf,
-  );
-  const rooms = indexBy(
-    "room",
-    (page) => page.rooms,
-    (room) => room.roomId,
-    revisionOf,
-  );
-  const roomMembers = indexBy(
-    "room_member",
-    (page) => page.roomMembers,
-    (member) => roomMemberKey(member.roomId, member.botId),
-    revisionOf,
-  );
-  const roomMessages = indexBy(
-    "room_message",
-    (page) => page.roomMessages,
-    (message) => message.messageId,
-    revisionOf,
-    (existing, incoming) => {
-      const merged = mergeRoomMessage(existing, incoming);
-      if (merged.kind === "violation") {
-        protocolError = true;
-        return existing;
-      }
-      return merged.kind === "accept" ? merged.value : existing;
-    },
-  );
-  const recipientDeliveries = indexBy(
-    "recipient_delivery",
-    (page) => page.recipientDeliveries,
-    (delivery) => delivery.deliveryId,
-    deliveryVersionOf,
-    (existing, incoming) => {
-      const merged = resolveRecipientDelivery(existing, incoming, true);
-      if (merged.kind === "violation") {
-        protocolError = true;
-        return existing;
-      }
-      return merged.kind === "accept" ? merged.value : existing;
-    },
-  );
-  const projectGrantRequests = indexBy(
-    "project_grant_request",
-    (page) => page.projectGrantRequests,
-    (request) => request.requestId,
-    versionOf,
-  );
-  const automationReports = indexBy(
-    "automation_report",
-    (page) => page.automationReports,
-    (report) => report.reportId,
-    versionOf,
-  );
-  if (protocolError) return null;
-  return {
-    mattersRevision: cursor.sequence,
-    cursor,
-    pendingSnapshot: null,
-    resync: null,
-    bots,
-    executionRuns,
-    replaying: false,
-    botReadiness,
-    grants,
-    conversations,
-    bindings,
-    currentBindings,
-    managedSkills,
-    skillConfigs,
-    workItems,
-    workAttempts,
-    workDeliveries,
-    chapterAnchors,
-    forks,
-    conversationReadStates,
-    rooms,
-    roomMembers,
-    roomMessages,
-    recipientDeliveries,
-    projectGrantRequests,
-    automationReports,
-    watermarks,
-  };
 }
 
 function adoptCursor(
@@ -615,137 +422,353 @@ function applyRecipientDeliveryUpsert(
   };
 }
 
-function applyChange(
+function applyRoomMessageUpsert(
   state: DomainProjectionState,
-  change: Exclude<DomainProjectionChange, { kind: "invalidate" }>,
+  id: string,
+  key: string,
+  incoming: RoomMessage,
+  version: number,
 ): DomainProjectionState | null {
-  const entity = change.kind === "upsert" ? change.entity : change.key;
-  const id = entityKey(entity);
-  const key = watermarkKey(entity.entity, id);
-  if (change.kind === "upsert" && change.entity.entity === "recipient_delivery") {
-    return applyRecipientDeliveryUpsert(state, id, key, change.entity.value);
+  const existing = state.roomMessages[id];
+  if (existing === undefined) {
+    if (version <= (state.watermarks[key] ?? 0)) return state;
+    return {
+      ...state,
+      roomMessages: { ...state.roomMessages, [id]: incoming },
+      watermarks: { ...state.watermarks, [key]: version },
+    };
   }
-  const version = change.kind === "upsert" ? upsertVersion(change.entity) : change.version;
-  if (change.kind === "upsert" && change.entity.entity === "room_message") {
-    const existing = state.roomMessages[id];
-    if (existing !== undefined) {
-      const merged = mergeRoomMessage(existing, change.entity.value);
-      if (merged.kind === "violation") return null;
-      if (version <= (state.watermarks[key] ?? 0) || merged.kind === "stale") return state;
-      return {
-        ...state,
-        roomMessages: { ...state.roomMessages, [id]: merged.value },
-        watermarks: { ...state.watermarks, [key]: version },
-      };
-    }
-  }
-  if (version <= (state.watermarks[key] ?? 0)) return state;
-
-  const upsertValue = change.kind === "upsert" ? change.entity.value : undefined;
-  const table = projectionTables[entity.entity];
-  const records =
-    change.kind === "upsert" ? { ...state[table], [id]: upsertValue } : { ...state[table] };
-  if (change.kind === "remove") delete records[id];
+  const merged = mergeRoomMessage(existing, incoming);
+  if (merged.kind === "violation") return null;
+  if (version <= (state.watermarks[key] ?? 0) || merged.kind === "stale") return state;
   return {
     ...state,
-    [table]: records,
-    ...(entity.entity === "bot"
-      ? { botReadiness: updateReadinessOnBotChange(state.botReadiness, id, change) }
-      : {}),
+    roomMessages: { ...state.roomMessages, [id]: merged.value },
     watermarks: { ...state.watermarks, [key]: version },
   };
 }
 
-const projectionTables = {
-  execution_run: "executionRuns",
-  bot: "bots",
-  bot_readiness: "botReadiness",
-  grant: "grants",
-  conversation: "conversations",
-  binding: "bindings",
-  current_binding: "currentBindings",
-  managed_skill: "managedSkills",
-  skill_config: "skillConfigs",
-  work_item: "workItems",
-  work_attempt: "workAttempts",
-  work_delivery: "workDeliveries",
-  chapter_anchor: "chapterAnchors",
-  fork: "forks",
-  conversation_read_state: "conversationReadStates",
-  room: "rooms",
-  room_member: "roomMembers",
-  room_message: "roomMessages",
-  recipient_delivery: "recipientDeliveries",
-  project_grant_request: "projectGrantRequests",
-  automation_report: "automationReports",
-} as const;
+type EntityTableKey = Exclude<
+  keyof DomainProjectionState,
+  "replaying" | "mattersRevision" | "cursor" | "pendingSnapshot" | "resync" | "watermarks"
+>;
 
-function entityKey(entity: DomainProjectionUpsert | DomainProjectionKey): string {
-  switch (entity.entity) {
-    case "execution_run":
-      return "value" in entity ? entity.value.run.id : entity.runId;
-    case "bot":
-    case "bot_readiness":
-      return ("value" in entity ? entity.value : entity).botId;
-    case "grant": {
-      const { botId, projectId } = "value" in entity ? entity.value : entity;
-      return grantKey(botId, projectId);
-    }
-    case "conversation":
-      return ("value" in entity ? entity.value : entity).conversationId;
-    case "binding":
-      return ("value" in entity ? entity.value : entity).bindingId;
-    case "current_binding":
-      return currentBindingKey(("value" in entity ? entity.value : entity).scope);
-    case "managed_skill":
-      return ("value" in entity ? entity.value : entity).skillId;
-    case "skill_config": {
-      const { botId, skillId } = "value" in entity ? entity.value : entity;
-      return skillConfigKey(botId, skillId);
-    }
-    case "work_item":
-      return ("value" in entity ? entity.value : entity).workItemId;
-    case "work_attempt":
-      return ("value" in entity ? entity.value : entity).attemptId;
-    case "work_delivery":
-      return ("value" in entity ? entity.value : entity).deliveryId;
-    case "chapter_anchor":
-      return ("value" in entity ? entity.value : entity).anchorId;
-    case "fork":
-      return ("value" in entity ? entity.value : entity).forkConversationId;
-    case "conversation_read_state":
-      return ("value" in entity ? entity.value : entity).conversationId;
-    case "room":
-      return ("value" in entity ? entity.value : entity).roomId;
-    case "room_member": {
-      const { roomId, botId } = "value" in entity ? entity.value : entity;
-      return roomMemberKey(roomId, botId);
-    }
-    case "room_message":
-      return ("value" in entity ? entity.value : entity).messageId;
-    case "recipient_delivery":
-      return ("value" in entity ? entity.value : entity).deliveryId;
-    case "project_grant_request":
-      return ("value" in entity ? entity.value : entity).requestId;
-    case "automation_report":
-      return ("value" in entity ? entity.value : entity).reportId;
+type UpsertFor<E extends DomainProjectionEntityType> = Extract<
+  DomainProjectionUpsert,
+  { readonly entity: E }
+>;
+type RemoveKeyFor<E extends DomainProjectionEntityType> = Extract<
+  DomainProjectionKey,
+  { readonly entity: E }
+>;
+type ValueFor<E extends DomainProjectionEntityType> = UpsertFor<E>["value"];
+
+type DomainProjectionEntitySpec<E extends DomainProjectionEntityType> = {
+  readonly table: EntityTableKey;
+  readonly snapshotSelect: (page: DomainProjectionSnapshot) => readonly ValueFor<E>[] | undefined;
+  readonly keyOfValue: (value: ValueFor<E>) => string;
+  readonly keyOfRemove: (key: RemoveKeyFor<E>) => string;
+  readonly versionOfUpsert: (upsert: UpsertFor<E>) => number;
+  readonly snapshotVersion: ((value: ValueFor<E>) => number) | null;
+  readonly mergeSnapshot?: (
+    existing: ValueFor<E>,
+    incoming: ValueFor<E>,
+  ) => EntityMergeOutcome<ValueFor<E>>;
+  readonly applyUpsert?: (
+    state: DomainProjectionState,
+    id: string,
+    key: string,
+    upsert: UpsertFor<E>,
+  ) => DomainProjectionState | null;
+  readonly afterChange?: (
+    state: DomainProjectionState,
+    id: string,
+    change: Exclude<DomainProjectionChange, { kind: "invalidate" }>,
+  ) => Partial<DomainProjectionState>;
+};
+
+const domainProjectionEntitySpecs = {
+  execution_run: {
+    table: "executionRuns",
+    snapshotSelect: (page) => page.executionRuns,
+    keyOfValue: (item) => item.run.id,
+    keyOfRemove: (key) => key.runId,
+    versionOfUpsert: (upsert) => versionOf(upsert.value),
+    snapshotVersion: versionOf,
+  },
+  bot: {
+    table: "bots",
+    snapshotSelect: (page) => page.bots,
+    keyOfValue: (bot) => bot.botId,
+    keyOfRemove: (key) => key.botId,
+    versionOfUpsert: (upsert) => versionOf(upsert.value),
+    snapshotVersion: versionOf,
+    afterChange: (state, id, change) => ({
+      botReadiness: updateReadinessOnBotChange(state.botReadiness, id, change),
+    }),
+  },
+  bot_readiness: {
+    table: "botReadiness",
+    snapshotSelect: (page) => page.botReadiness,
+    keyOfValue: (entry) => entry.botId,
+    keyOfRemove: (key) => key.botId,
+    versionOfUpsert: (upsert) => upsert.version,
+    snapshotVersion: null,
+  },
+  grant: {
+    table: "grants",
+    snapshotSelect: (page) => page.grants,
+    keyOfValue: (grant) => grantKey(grant.botId, grant.projectId),
+    keyOfRemove: (key) => grantKey(key.botId, key.projectId),
+    versionOfUpsert: (upsert) => revisionOf(upsert.value),
+    snapshotVersion: revisionOf,
+  },
+  conversation: {
+    table: "conversations",
+    snapshotSelect: (page) => page.conversations,
+    keyOfValue: (conversation) => conversation.conversationId,
+    keyOfRemove: (key) => key.conversationId,
+    versionOfUpsert: (upsert) => versionOf(upsert.value),
+    snapshotVersion: versionOf,
+  },
+  binding: {
+    table: "bindings",
+    snapshotSelect: (page) => page.bindings,
+    keyOfValue: (binding) => binding.bindingId,
+    keyOfRemove: (key) => key.bindingId,
+    versionOfUpsert: (upsert) => versionOf(upsert.value),
+    snapshotVersion: versionOf,
+  },
+  current_binding: {
+    table: "currentBindings",
+    snapshotSelect: (page) => page.currentBindings,
+    keyOfValue: (binding) => currentBindingKey(binding.scope),
+    keyOfRemove: (key) => currentBindingKey(key.scope),
+    versionOfUpsert: (upsert) => versionOf(upsert.value),
+    snapshotVersion: versionOf,
+  },
+  managed_skill: {
+    table: "managedSkills",
+    snapshotSelect: (page) => page.managedSkills,
+    keyOfValue: (item) => item.skillId,
+    keyOfRemove: (key) => key.skillId,
+    versionOfUpsert: (upsert) => versionOf(upsert.value),
+    snapshotVersion: versionOf,
+  },
+  skill_config: {
+    table: "skillConfigs",
+    snapshotSelect: (page) => page.skillConfigs,
+    keyOfValue: (config) => skillConfigKey(config.botId, config.skillId),
+    keyOfRemove: (key) => skillConfigKey(key.botId, key.skillId),
+    versionOfUpsert: (upsert) => versionOf(upsert.value),
+    snapshotVersion: versionOf,
+  },
+  work_item: {
+    table: "workItems",
+    snapshotSelect: (page) => page.workItems,
+    keyOfValue: (item) => item.workItemId,
+    keyOfRemove: (key) => key.workItemId,
+    versionOfUpsert: (upsert) => versionOf(upsert.value),
+    snapshotVersion: versionOf,
+  },
+  work_attempt: {
+    table: "workAttempts",
+    snapshotSelect: (page) => page.workAttempts,
+    keyOfValue: (attempt) => attempt.attemptId,
+    keyOfRemove: (key) => key.attemptId,
+    versionOfUpsert: (upsert) => versionOf(upsert.value),
+    snapshotVersion: versionOf,
+  },
+  work_delivery: {
+    table: "workDeliveries",
+    snapshotSelect: (page) => page.workDeliveries,
+    keyOfValue: (delivery) => delivery.deliveryId,
+    keyOfRemove: (key) => key.deliveryId,
+    versionOfUpsert: (upsert) => versionOf(upsert.value),
+    snapshotVersion: versionOf,
+  },
+  chapter_anchor: {
+    table: "chapterAnchors",
+    snapshotSelect: (page) => page.chapterAnchors,
+    keyOfValue: (anchor) => anchor.anchorId,
+    keyOfRemove: (key) => key.anchorId,
+    versionOfUpsert: (upsert) => versionOf(upsert.value),
+    snapshotVersion: versionOf,
+  },
+  fork: {
+    table: "forks",
+    snapshotSelect: (page) => page.forks,
+    keyOfValue: (fork) => fork.forkConversationId,
+    keyOfRemove: (key) => key.forkConversationId,
+    versionOfUpsert: (upsert) => versionOf(upsert.value),
+    snapshotVersion: versionOf,
+  },
+  conversation_read_state: {
+    table: "conversationReadStates",
+    snapshotSelect: (page) => page.conversationReadStates,
+    keyOfValue: (readState) => readState.conversationId,
+    keyOfRemove: (key) => key.conversationId,
+    versionOfUpsert: (upsert) => versionOf(upsert.value),
+    snapshotVersion: versionOf,
+  },
+  room: {
+    table: "rooms",
+    snapshotSelect: (page) => page.rooms,
+    keyOfValue: (room) => room.roomId,
+    keyOfRemove: (key) => key.roomId,
+    versionOfUpsert: (upsert) => revisionOf(upsert.value),
+    snapshotVersion: revisionOf,
+  },
+  room_member: {
+    table: "roomMembers",
+    snapshotSelect: (page) => page.roomMembers,
+    keyOfValue: (member) => roomMemberKey(member.roomId, member.botId),
+    keyOfRemove: (key) => roomMemberKey(key.roomId, key.botId),
+    versionOfUpsert: (upsert) => revisionOf(upsert.value),
+    snapshotVersion: revisionOf,
+  },
+  room_message: {
+    table: "roomMessages",
+    snapshotSelect: (page) => page.roomMessages,
+    keyOfValue: (message) => message.messageId,
+    keyOfRemove: (key) => key.messageId,
+    versionOfUpsert: (upsert) => revisionOf(upsert.value),
+    snapshotVersion: revisionOf,
+    mergeSnapshot: mergeRoomMessage,
+    applyUpsert: (state, id, key, upsert) =>
+      applyRoomMessageUpsert(state, id, key, upsert.value, revisionOf(upsert.value)),
+  },
+  recipient_delivery: {
+    table: "recipientDeliveries",
+    snapshotSelect: (page) => page.recipientDeliveries,
+    keyOfValue: (delivery) => delivery.deliveryId,
+    keyOfRemove: (key) => key.deliveryId,
+    versionOfUpsert: (upsert) => deliveryVersionOf(upsert.value),
+    snapshotVersion: deliveryVersionOf,
+    mergeSnapshot: (existing, incoming) => resolveRecipientDelivery(existing, incoming, true),
+    applyUpsert: (state, id, key, upsert) =>
+      applyRecipientDeliveryUpsert(state, id, key, upsert.value),
+  },
+  project_grant_request: {
+    table: "projectGrantRequests",
+    snapshotSelect: (page) => page.projectGrantRequests,
+    keyOfValue: (request) => request.requestId,
+    keyOfRemove: (key) => key.requestId,
+    versionOfUpsert: (upsert) => versionOf(upsert.value),
+    snapshotVersion: versionOf,
+  },
+  automation_report: {
+    table: "automationReports",
+    snapshotSelect: (page) => page.automationReports,
+    keyOfValue: (report) => report.reportId,
+    keyOfRemove: (key) => key.reportId,
+    versionOfUpsert: (upsert) => versionOf(upsert.value),
+    snapshotVersion: versionOf,
+  },
+} satisfies { readonly [E in DomainProjectionEntityType]: DomainProjectionEntitySpec<E> };
+
+const DOMAIN_PROJECTION_ENTITY_TYPES = Object.keys(
+  domainProjectionEntitySpecs,
+) as ReadonlyArray<DomainProjectionEntityType>;
+
+function getEntitySpec<E extends DomainProjectionEntityType>(
+  entityType: E,
+): DomainProjectionEntitySpec<E> {
+  if (!Object.hasOwn(domainProjectionEntitySpecs, entityType)) {
+    throw new Error(`Unhandled domain projection entity: ${String(entityType)}`);
   }
+  return domainProjectionEntitySpecs[entityType] as DomainProjectionEntitySpec<E>;
 }
 
-function upsertVersion(entity: DomainProjectionUpsert): number {
-  switch (entity.entity) {
-    case "bot_readiness":
-      return entity.version;
-    case "grant":
-    case "room":
-    case "room_member":
-    case "room_message":
-      return entity.value.revision;
-    case "recipient_delivery":
-      return deliveryVersionOf(entity.value);
-    default:
-      return entity.value.version;
+function replaceWithSnapshot(
+  cursor: ProjectionCursor,
+  pages: readonly DomainProjectionSnapshot[],
+): DomainProjectionState | null {
+  const watermarks: Record<string, number> = {};
+  let protocolError = false;
+  const tables: Record<string, Readonly<Record<string, unknown>>> = {};
+
+  for (const entity of DOMAIN_PROJECTION_ENTITY_TYPES) {
+    const spec = getEntitySpec(entity) as DomainProjectionEntitySpec<DomainProjectionEntityType>;
+    const result = new Map<string, unknown>();
+    for (const page of pages) {
+      const items = spec.snapshotSelect(page);
+      if (!items) continue;
+      for (const item of items) {
+        const key = spec.keyOfValue(item as never);
+        const existing = result.get(key);
+        if (existing !== undefined) {
+          if (spec.mergeSnapshot) {
+            const merged = spec.mergeSnapshot(existing as never, item as never);
+            if (merged.kind === "violation") {
+              protocolError = true;
+            } else if (merged.kind === "accept") {
+              result.set(key, merged.value);
+            }
+            continue;
+          }
+          if (
+            spec.snapshotVersion &&
+            spec.snapshotVersion(item as never) < spec.snapshotVersion(existing as never)
+          ) {
+            continue;
+          }
+        }
+        result.set(key, item);
+      }
+    }
+    // Watermark the final winner, not a later stale duplicate from another page.
+    if (spec.snapshotVersion) {
+      for (const [key, record] of result) {
+        watermarks[watermarkKey(entity, key)] = spec.snapshotVersion(record as never);
+      }
+    }
+    tables[spec.table] = Object.fromEntries(result);
   }
+
+  if (protocolError) return null;
+  return {
+    ...(tables as unknown as Pick<DomainProjectionState, EntityTableKey>),
+    mattersRevision: cursor.sequence,
+    cursor,
+    pendingSnapshot: null,
+    resync: null,
+    replaying: false,
+    watermarks,
+  };
+}
+
+function applyChange(
+  state: DomainProjectionState,
+  change: Exclude<DomainProjectionChange, { kind: "invalidate" }>,
+): DomainProjectionState | null {
+  const entityType = change.kind === "upsert" ? change.entity.entity : change.key.entity;
+  const spec = getEntitySpec(entityType) as DomainProjectionEntitySpec<typeof entityType>;
+  const id =
+    change.kind === "upsert"
+      ? spec.keyOfValue(change.entity.value as never)
+      : spec.keyOfRemove(change.key as never);
+  const key = watermarkKey(entityType, id);
+
+  if (change.kind === "upsert" && spec.applyUpsert !== undefined) {
+    return spec.applyUpsert(state, id, key, change.entity as never);
+  }
+
+  const version =
+    change.kind === "upsert" ? spec.versionOfUpsert(change.entity as never) : change.version;
+  if (version <= (state.watermarks[key] ?? 0)) return state;
+
+  const records =
+    change.kind === "upsert"
+      ? { ...state[spec.table], [id]: change.entity.value }
+      : { ...state[spec.table] };
+  if (change.kind === "remove") delete (records as Record<string, unknown>)[id];
+  return {
+    ...state,
+    [spec.table]: records,
+    ...(spec.afterChange ? spec.afterChange(state, id, change) : {}),
+    watermarks: { ...state.watermarks, [key]: version },
+  };
 }
 
 function revisionOf(entity: { readonly revision: number }): number {

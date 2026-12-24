@@ -52,6 +52,8 @@ import {
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
+  SCHEMA_FINGERPRINT_QUERY_PARAM,
   type ServerConfig,
   type ServerConfigStreamEvent,
   type ServerProvider,
@@ -1076,7 +1078,7 @@ it.live.each([
         Effect.sync(
           () =>
             new NodeWS.WebSocket(
-              `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}${framed ? `&${SOCKET_FRAME_PARTS_QUERY_PARAM}=1` : ""}`,
+              `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}&${SCHEMA_FINGERPRINT_QUERY_PARAM}=${encodeURIComponent(ORCHESTRATION_SCHEMA_FINGERPRINT)}${framed ? `&${SOCKET_FRAME_PARTS_QUERY_PARAM}=1` : ""}`,
               {
                 origin: "exodus://app",
               },
@@ -1092,6 +1094,47 @@ it.live.each([
           }),
       );
       assert.equal(socket.extensions, extensions);
+      const httpOrigin = HttpServer.formatAddress(server.address);
+      const httpGetJson = (url: string) =>
+        new Promise<{ readonly status: number; readonly body: unknown }>((resolve, reject) => {
+          NodeHttp.get(url, (res) => {
+            const chunks: Buffer[] = [];
+            res.on("data", (chunk: Buffer) => chunks.push(chunk));
+            res.on("end", () => {
+              resolve({
+                status: res.statusCode ?? 0,
+                body: JSON.parse(Buffer.concat(chunks).toString("utf8")),
+              });
+            });
+          }).on("error", reject);
+        });
+      const missingRes = yield* Effect.promise(() =>
+        httpGetJson(
+          `${httpOrigin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`,
+        ),
+      );
+      assert.equal(missingRes.status, 426);
+      assert.deepEqual(missingRes.body, {
+        code: "schema_fingerprint_missing",
+        message: `Missing required ${SCHEMA_FINGERPRINT_QUERY_PARAM} handshake parameter (expected ${ORCHESTRATION_SCHEMA_FINGERPRINT}). Update this client to match the server schema.`,
+        orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+        expectedSchemaFingerprint: ORCHESTRATION_SCHEMA_FINGERPRINT,
+        receivedSchemaFingerprint: null,
+      });
+      const mismatchRes = yield* Effect.promise(() =>
+        httpGetJson(
+          `${httpOrigin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}&${SCHEMA_FINGERPRINT_QUERY_PARAM}=sf1:0000000000000000`,
+        ),
+      );
+      assert.equal(mismatchRes.status, 426);
+      const mismatchBody = mismatchRes.body as {
+        readonly code: string;
+        readonly expectedSchemaFingerprint: string;
+        readonly receivedSchemaFingerprint: string | null;
+      };
+      assert.equal(mismatchBody.code, "schema_fingerprint_mismatch");
+      assert.equal(mismatchBody.expectedSchemaFingerprint, ORCHESTRATION_SCHEMA_FINGERPRINT);
+      assert.equal(mismatchBody.receivedSchemaFingerprint, "sf1:0000000000000000");
     }).pipe(Effect.scoped),
 );
 
@@ -2734,7 +2777,7 @@ it.live("Ws.layer routes PR and Git history RPCs after cancellation", () =>
       RpcClient.layerProtocolSocket().pipe(
         Layer.provide(
           Socket.layerWebSocket(
-            `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`,
+            `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}&${SCHEMA_FINGERPRINT_QUERY_PARAM}=${encodeURIComponent(ORCHESTRATION_SCHEMA_FINGERPRINT)}`,
             { openTimeout: "5 seconds" },
           ).pipe(Layer.provide(NodeWS.layerWebSocketConstructor)),
         ),
@@ -2786,7 +2829,7 @@ const pairedSocket = Effect.fn("PairedSocket.open")(function* (origin: string, t
     Effect.sync(
       () =>
         new NodeWS.WebSocket(
-          `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`,
+          `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}&${SCHEMA_FINGERPRINT_QUERY_PARAM}=${encodeURIComponent(ORCHESTRATION_SCHEMA_FINGERPRINT)}`,
           { origin: "exodus://app", headers: { authorization: `Bearer ${token}` } },
         ),
     ),

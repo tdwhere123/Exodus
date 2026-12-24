@@ -2,6 +2,7 @@ import { AuthStandardClientScopes } from "@exodus/contracts/access";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
   type ExecutionEnvironmentDescriptor,
 } from "@exodus/contracts/host";
 import type { RelayEnvironmentConnectResponse } from "@exodus/contracts/host/relay";
@@ -315,6 +316,7 @@ describe("RemoteEnvironmentAuthorization", () => {
           Response.json({
             ...DESCRIPTOR,
             orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+            schemaFingerprint: ORCHESTRATION_SCHEMA_FINGERPRINT,
           }),
           websocketTicket("cold-ticket"),
         ],
@@ -432,6 +434,7 @@ describe("RemoteEnvironmentAuthorization", () => {
       const descriptor = {
         ...DESCRIPTOR,
         orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+        schemaFingerprint: ORCHESTRATION_SCHEMA_FINGERPRINT,
       } as ExecutionEnvironmentDescriptor;
       const harness = yield* makeHarness({
         responses: [
@@ -511,12 +514,14 @@ describe("RemoteEnvironmentAuthorization", () => {
           Response.json({
             ...DESCRIPTOR,
             orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+            schemaFingerprint: ORCHESTRATION_SCHEMA_FINGERPRINT,
           }),
           websocketTicket("first-ticket"),
           Response.json({
             ...DESCRIPTOR,
             environmentId: "another-environment",
             orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+            schemaFingerprint: ORCHESTRATION_SCHEMA_FINGERPRINT,
           }),
         ],
       });

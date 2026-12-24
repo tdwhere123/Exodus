@@ -18,6 +18,10 @@ import {
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
 } from "../environment.ts";
+import {
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
+  SCHEMA_FINGERPRINT_HEADER,
+} from "../schemaFingerprint.ts";
 
 export const OptionalBearerHeaders = Schema.Struct({
   authorization: Schema.optionalKey(Schema.String),
@@ -28,6 +32,7 @@ export const ExecutionProtocolHeaders = Schema.Struct({
   authorization: Schema.optionalKey(Schema.String),
   dpop: Schema.optionalKey(Schema.String),
   [ORCHESTRATION_PROTOCOL_HEADER]: Schema.Literal(ORCHESTRATION_PROTOCOL_VERSION_TEXT),
+  [SCHEMA_FINGERPRINT_HEADER]: Schema.Literal(ORCHESTRATION_SCHEMA_FINGERPRINT),
 });
 
 export const OptionalDpopProofHeaders = Schema.Struct({

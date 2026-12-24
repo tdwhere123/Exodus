@@ -14,6 +14,8 @@ import {
   CLIENT_CAPABILITIES_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
+  SCHEMA_FINGERPRINT_QUERY_PARAM,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
 } from "@exodus/contracts/host";
 import * as Context from "effect/Context";
@@ -164,11 +166,52 @@ export function assembleWsRpcHandlers<
   return mergeBoundHandlerContexts(bindings);
 }
 
+export type OrchestrationHandshakeResult =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly code:
+        | "orchestration_protocol_incompatible"
+        | "schema_fingerprint_missing"
+        | "schema_fingerprint_mismatch";
+      readonly message: string;
+      readonly receivedSchemaFingerprint: string | null;
+    };
+
 export function hasCompatibleOrchestrationProtocol(url: URL): boolean {
   return (
     url.searchParams.get(ORCHESTRATION_PROTOCOL_QUERY_PARAM) ===
     String(ORCHESTRATION_PROTOCOL_VERSION)
   );
+}
+
+export function validateOrchestrationHandshake(url: URL): OrchestrationHandshakeResult {
+  if (!hasCompatibleOrchestrationProtocol(url)) {
+    return {
+      ok: false,
+      code: "orchestration_protocol_incompatible",
+      message: `Update this client to one that supports orchestration protocol ${ORCHESTRATION_PROTOCOL_VERSION}.`,
+      receivedSchemaFingerprint: url.searchParams.get(SCHEMA_FINGERPRINT_QUERY_PARAM),
+    };
+  }
+  const received = url.searchParams.get(SCHEMA_FINGERPRINT_QUERY_PARAM)?.trim() ?? "";
+  if (received.length === 0) {
+    return {
+      ok: false,
+      code: "schema_fingerprint_missing",
+      message: `Missing required ${SCHEMA_FINGERPRINT_QUERY_PARAM} handshake parameter (expected ${ORCHESTRATION_SCHEMA_FINGERPRINT}). Update this client to match the server schema.`,
+      receivedSchemaFingerprint: null,
+    };
+  }
+  if (received !== ORCHESTRATION_SCHEMA_FINGERPRINT) {
+    return {
+      ok: false,
+      code: "schema_fingerprint_mismatch",
+      message: `Schema fingerprint mismatch (received ${received}, expected ${ORCHESTRATION_SCHEMA_FINGERPRINT}). Update this client or server so both share the same contract schema.`,
+      receivedSchemaFingerprint: received,
+    };
+  }
+  return { ok: true };
 }
 
 export function readSettingsClient(url: URL) {

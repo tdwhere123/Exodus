@@ -10,6 +10,8 @@ import {
   EnvironmentAuthenticatedPrincipal,
   EnvironmentHttpApi,
   ORCHESTRATION_PROTOCOL_HEADER,
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
+  SCHEMA_FINGERPRINT_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
 } from "@exodus/contracts/host";
 import {
@@ -186,7 +188,10 @@ it.effect("exports full history with size, scope, and missing-thread checks", ()
       Effect.promise(() =>
         handler(
           new Request(`http://localhost/api/execution/threads/${threadId}/transcript`, {
-            headers: { [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT },
+            headers: {
+              [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+              [SCHEMA_FINGERPRINT_HEADER]: ORCHESTRATION_SCHEMA_FINGERPRINT,
+            },
           }),
         ),
       );
@@ -202,7 +207,10 @@ it.effect("exports full history with size, scope, and missing-thread checks", ()
     const retired = yield* Effect.promise(() =>
       handler(
         new Request(`http://localhost/api/orchestration/threads/${thread.id}/transcript`, {
-          headers: { [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT },
+          headers: {
+            [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+            [SCHEMA_FINGERPRINT_HEADER]: ORCHESTRATION_SCHEMA_FINGERPRINT,
+          },
         }),
       ),
     );
@@ -358,7 +366,10 @@ it.effect("leaves older settled threads out of the HTTP shell only when asked", 
       Effect.promise(async () => {
         const response = await handler(
           new Request(`http://localhost/api/execution/shell${query}`, {
-            headers: { [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT },
+            headers: {
+              [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+              [SCHEMA_FINGERPRINT_HEADER]: ORCHESTRATION_SCHEMA_FINGERPRINT,
+            },
           }),
         );
         return (await response.json()) as {
@@ -450,4 +461,55 @@ it.effect(
         expect(yield* Queue.size(started)).toBe(0);
       }).pipe(Effect.provide(layerTest));
     }),
+);
+
+it.effect("rejects every execution snapshot endpoint without a matching schema fingerprint", () =>
+  Effect.gen(function* () {
+    const { handler } = yield* serveExecutionHttp(() => true);
+    const endpoints = [
+      { path: "/api/execution/shell", acceptedStatus: 200 },
+      { path: "/api/execution/threads/source-thread/transcript", acceptedStatus: 200 },
+      { path: "/api/execution/threads/source-thread/bounded", acceptedStatus: 200 },
+      // An invalid cursor proves a matching fingerprint reaches cursor decoding.
+      {
+        path: "/api/execution/threads/source-thread/history?cursor=invalid",
+        acceptedStatus: 400,
+      },
+    ];
+    const matchingHeaders = {
+      [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+      [SCHEMA_FINGERPRINT_HEADER]: ORCHESTRATION_SCHEMA_FINGERPRINT,
+    };
+    const rejectedHeaders: ReadonlyArray<readonly [name: string, headers: Record<string, string>]> =
+      [
+        ["missing", { [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT }],
+        [
+          "mismatched",
+          {
+            [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+            [SCHEMA_FINGERPRINT_HEADER]: "sf1:0000000000000000",
+          },
+        ],
+      ];
+    const send = (path: string, headers: Record<string, string>) =>
+      Effect.promise(() => handler(new Request("http://localhost" + path, { headers })));
+
+    for (const { path, acceptedStatus } of endpoints) {
+      const accepted = yield* send(path, matchingHeaders);
+      expect(accepted.status, path).toBe(acceptedStatus);
+      if (path.includes("/history")) {
+        expect(yield* Effect.promise(() => accepted.json())).toMatchObject({
+          _tag: "EnvironmentRequestInvalidError",
+          reason: "invalid_history_cursor",
+        });
+      }
+
+      for (const [name, headers] of rejectedHeaders) {
+        const response = yield* send(path, headers);
+        // Header decoding fails closed before the handler or scope check runs.
+        expect(response.status, path + " " + name).toBe(400);
+        expect(yield* Effect.promise(() => response.text()), path + " " + name).toBe("");
+      }
+    }
+  }),
 );

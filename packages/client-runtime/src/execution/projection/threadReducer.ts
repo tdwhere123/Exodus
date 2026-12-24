@@ -293,203 +293,283 @@ export function applyExecutionProjectionEvent(
 ): ExecutionThreadProjection | null {
   if (projection === null || event.threadId !== projection.thread.id) return projection;
 
-  const partialTimeline = options?.partialTimeline === true;
-  const latestLocalTurnOrdinal = options?.latestLocalTurnOrdinal;
-  const base = { ...projection, updatedAt: event.occurredAt };
-  const { queuePause } = projection.thread;
-  const queuePauseField = queuePause === undefined ? {} : { queuePause };
-  switch (event.type) {
-    case "thread.queue-pause-updated":
-      return {
-        ...base,
-        thread: { ...projection.thread, queuePause: event.payload, updatedAt: event.occurredAt },
-      };
-    case "thread.pull-request-link-updated":
-      return {
-        ...base,
-        thread: applyThreadPullRequestLinkUpdate(projection.thread, event.payload),
-      };
-    case "thread.created":
-    case "thread.archived":
-    case "thread.unarchived":
-    case "thread.deleted":
-    case "thread.settled":
-    case "thread.unsettled":
-    case "thread.snoozed":
-    case "thread.unsnoozed":
-    case "thread.auto-settle-set":
-    case "thread.pinned":
-    case "thread.unpinned":
-    case "thread.pin-reordered":
-    case "thread.active-reordered":
-    case "thread.metadata-updated":
-    case "thread.pull-request-synced":
-    case "thread.issue-synced":
-    case "thread.runtime-mode-updated":
-    case "thread.interaction-mode-updated":
-    case "thread.model-selection-updated":
-    case "thread.provider-switched":
-      return { ...base, thread: { ...event.payload, ...queuePauseField } };
-    // Visited tracking and tags are not activity: skip the updatedAt bump.
-    case "thread.visited":
-    case "thread.tags-updated":
-    case "thread.marked-unread":
-      return { ...projection, thread: { ...event.payload, ...queuePauseField } };
-    case "thread.visit-recorded":
-      return {
-        ...projection,
-        thread: applyExecutionThreadVisit(projection.thread, event.payload),
-      };
-    case "run.created":
-    case "run.updated": {
-      // Lifecycle updates carry the run as it was when the turn started. What the run returned
-      // is written by its own event, and an update without it must not take it away.
-      const known = base.runs.find((run) => run.id === event.payload.id);
-      const run =
-        event.payload.output === undefined && known?.output !== undefined
-          ? { ...event.payload, output: known.output }
-          : event.payload;
-      const next = { ...base, runs: upsertEntity(base.runs, run) };
-      const visible = { ...next, visibleTurnItems: activeVisibleTurnItems(next) };
-      const wasQueued = known?.status === "queued";
-      return wasQueued && event.payload.status !== "queued"
-        ? { ...visible, visibleTurnItems: restoreQueuedUserItems(visible, event.payload.id) }
-        : visible;
+  return dispatchThreadEvent(projection, event, options);
+}
+
+type ThreadEventContext = {
+  readonly projection: ExecutionThreadProjection;
+  readonly base: ExecutionThreadProjection;
+  readonly queuePauseField:
+    | { readonly queuePause: NonNullable<ExecutionThreadProjection["thread"]["queuePause"]> }
+    | Record<never, never>;
+  readonly partialTimeline: boolean;
+  readonly latestLocalTurnOrdinal: number | null | undefined;
+};
+
+type ThreadEventHandler<T extends ExecutionDomainEvent["type"]> = (
+  ctx: ThreadEventContext,
+  event: Extract<ExecutionDomainEvent, { type: T }>,
+) => ExecutionThreadProjection;
+
+type ThreadEventHandlerTable = {
+  readonly [K in ExecutionDomainEvent["type"]]: ThreadEventHandler<K>;
+};
+
+const replaceThreadPayload = (
+  ctx: ThreadEventContext,
+  event: { readonly payload: ExecutionThreadProjection["thread"] },
+): ExecutionThreadProjection => ({
+  ...ctx.base,
+  thread: { ...event.payload, ...ctx.queuePauseField },
+});
+
+// Visited tracking and tags are not activity: skip the updatedAt bump.
+const replaceQuietThreadPayload = (
+  ctx: ThreadEventContext,
+  event: { readonly payload: ExecutionThreadProjection["thread"] },
+): ExecutionThreadProjection => ({
+  ...ctx.projection,
+  thread: { ...event.payload, ...ctx.queuePauseField },
+});
+
+const applyRunUpsert = (
+  ctx: ThreadEventContext,
+  event: Extract<ExecutionDomainEvent, { type: "run.created" | "run.updated" }>,
+): ExecutionThreadProjection => {
+  // Lifecycle updates carry the run as it was when the turn started. What the run returned
+  // is written by its own event, and an update without it must not take it away.
+  const known = ctx.base.runs.find((run) => run.id === event.payload.id);
+  const run =
+    event.payload.output === undefined && known?.output !== undefined
+      ? { ...event.payload, output: known.output }
+      : event.payload;
+  const next = { ...ctx.base, runs: upsertEntity(ctx.base.runs, run) };
+  const visible = { ...next, visibleTurnItems: activeVisibleTurnItems(next) };
+  const wasQueued = known?.status === "queued";
+  return wasQueued && event.payload.status !== "queued"
+    ? { ...visible, visibleTurnItems: restoreQueuedUserItems(visible, event.payload.id) }
+    : visible;
+};
+
+const applyRunAttemptUpsert = (
+  ctx: ThreadEventContext,
+  event: Extract<ExecutionDomainEvent, { type: "run-attempt.created" | "run-attempt.updated" }>,
+): ExecutionThreadProjection => {
+  const next = { ...ctx.base, attempts: upsertEntity(ctx.base.attempts, event.payload) };
+  return { ...next, visibleTurnItems: activeVisibleTurnItems(next) };
+};
+
+const applyProviderSessionUpsert = (
+  ctx: ThreadEventContext,
+  event: Extract<
+    ExecutionDomainEvent,
+    { type: "provider-session.attached" | "provider-session.updated" }
+  >,
+): ExecutionThreadProjection => ({
+  ...ctx.base,
+  providerSessions: upsertEntity(ctx.base.providerSessions, event.payload),
+});
+
+const applyContextTransferUpsert = (
+  ctx: ThreadEventContext,
+  event: Extract<
+    ExecutionDomainEvent,
+    { type: "context-transfer.created" | "context-transfer.updated" }
+  >,
+): ExecutionThreadProjection => ({
+  ...ctx.base,
+  contextTransfers: upsertEntity(ctx.base.contextTransfers, event.payload),
+});
+
+const threadEventHandlers = {
+  "thread.queue-pause-updated": (ctx, event) => ({
+    ...ctx.base,
+    thread: { ...ctx.projection.thread, queuePause: event.payload, updatedAt: event.occurredAt },
+  }),
+  "thread.pull-request-link-updated": (ctx, event) => ({
+    ...ctx.base,
+    thread: applyThreadPullRequestLinkUpdate(ctx.projection.thread, event.payload),
+  }),
+  "thread.created": replaceThreadPayload,
+  "thread.archived": replaceThreadPayload,
+  "thread.unarchived": replaceThreadPayload,
+  "thread.deleted": replaceThreadPayload,
+  "thread.settled": replaceThreadPayload,
+  "thread.unsettled": replaceThreadPayload,
+  "thread.snoozed": replaceThreadPayload,
+  "thread.unsnoozed": replaceThreadPayload,
+  "thread.auto-settle-set": replaceThreadPayload,
+  "thread.pinned": replaceThreadPayload,
+  "thread.unpinned": replaceThreadPayload,
+  "thread.pin-reordered": replaceThreadPayload,
+  "thread.active-reordered": replaceThreadPayload,
+  "thread.metadata-updated": replaceThreadPayload,
+  "thread.pull-request-synced": replaceThreadPayload,
+  "thread.issue-synced": replaceThreadPayload,
+  "thread.runtime-mode-updated": replaceThreadPayload,
+  "thread.interaction-mode-updated": replaceThreadPayload,
+  "thread.model-selection-updated": replaceThreadPayload,
+  "thread.provider-switched": replaceThreadPayload,
+  "thread.visited": replaceQuietThreadPayload,
+  "thread.tags-updated": replaceQuietThreadPayload,
+  "thread.marked-unread": replaceQuietThreadPayload,
+  "thread.visit-recorded": (ctx, event) => ({
+    ...ctx.projection,
+    thread: applyExecutionThreadVisit(ctx.projection.thread, event.payload),
+  }),
+  "run.created": applyRunUpsert,
+  "run.updated": applyRunUpsert,
+  "run.background-work-cancelled": (ctx, event) => ({
+    ...ctx.base,
+    runs: ctx.base.runs.map((run) =>
+      run.id === event.payload.runId
+        ? {
+            ...run,
+            restartCancelledBackgroundWork: event.payload.restartCancelledBackgroundWork,
+          }
+        : run,
+    ),
+  }),
+  "run.output-submitted": (ctx, event) => ({
+    ...ctx.base,
+    runs: ctx.base.runs.map((run) =>
+      run.id === event.payload.runId ? { ...run, output: event.payload.output } : run,
+    ),
+  }),
+  "run-attempt.created": applyRunAttemptUpsert,
+  "run-attempt.updated": applyRunAttemptUpsert,
+  "node.updated": (ctx, event) => ({
+    ...ctx.base,
+    nodes: upsertEntity(ctx.base.nodes, event.payload),
+  }),
+  "subagent.updated": (ctx, event) => {
+    const task = restoreSubagentBodies(
+      event.payload,
+      ctx.base.subagents.find((subagent) => subagent.id === event.payload.id),
+    );
+    return {
+      ...ctx.base,
+      ...projectDelegatedTask(ctx.base, {
+        ...task,
+        result: task.result === null ? null : (truncateDetail(task.result) ?? null),
+      }),
+      subagents: upsertEntity(ctx.base.subagents, task),
+    };
+  },
+  "provider-session.attached": applyProviderSessionUpsert,
+  "provider-session.updated": applyProviderSessionUpsert,
+  "provider-session.detached": (ctx, event) => ({
+    ...ctx.base,
+    providerSessions: ctx.base.providerSessions.filter(
+      (session) => session.id !== event.payload.providerSessionId,
+    ),
+  }),
+  "provider-thread.updated": (ctx, event) => ({
+    ...ctx.base,
+    thread:
+      event.payload.appThreadId === ctx.base.thread.id &&
+      !isQueuedProviderThreadPlaceholder(event.payload)
+        ? { ...ctx.base.thread, activeProviderThreadId: event.payload.id }
+        : ctx.base.thread,
+    providerThreads: upsertEntity(ctx.base.providerThreads, event.payload),
+  }),
+  "provider-turn.updated": (ctx, event) => ({
+    ...ctx.base,
+    providerTurns: upsertEntity(ctx.base.providerTurns, {
+      ...event.payload,
+      ...((event.payload.tokenUsage ??
+        ctx.base.providerTurns.find((turn) => turn.id === event.payload.id)?.tokenUsage) ===
+      undefined
+        ? {}
+        : {
+            tokenUsage:
+              event.payload.tokenUsage ??
+              ctx.base.providerTurns.find((turn) => turn.id === event.payload.id)?.tokenUsage,
+          }),
+    }),
+  }),
+  "runtime-request.updated": (ctx, event) => ({
+    ...ctx.base,
+    runtimeRequests: upsertEntity(ctx.base.runtimeRequests, event.payload),
+  }),
+  "message.updated": (ctx, event) => ({
+    ...ctx.base,
+    messages: upsertEntity(ctx.base.messages, event.payload),
+  }),
+  "turn-item.updated": (ctx, event) => {
+    let payload = restoreTurnItemBodies(event.payload, latestBodies(ctx.projection));
+    // Streamed updates land on the newest items, so search from the end.
+    let itemIndex = ctx.projection.turnItems.length - 1;
+    while (itemIndex >= 0 && ctx.projection.turnItems[itemIndex]!.id !== payload.id) {
+      itemIndex -= 1;
     }
-    case "run.background-work-cancelled":
-      return {
-        ...base,
-        runs: base.runs.map((run) =>
-          run.id === event.payload.runId
-            ? {
-                ...run,
-                restartCancelledBackgroundWork: event.payload.restartCancelledBackgroundWork,
-              }
-            : run,
-        ),
-      };
-    case "run.output-submitted":
-      return {
-        ...base,
-        runs: base.runs.map((run) =>
-          run.id === event.payload.runId ? { ...run, output: event.payload.output } : run,
-        ),
-      };
-    case "run-attempt.created":
-    case "run-attempt.updated": {
-      const next = { ...base, attempts: upsertEntity(base.attempts, event.payload) };
-      return { ...next, visibleTurnItems: activeVisibleTurnItems(next) };
+    const deferredWork =
+      itemIndex === -1 ? undefined : ctx.projection.turnItems[itemIndex]?.deferredWork;
+    if (deferredWork !== undefined) payload = { ...payload, deferredWork };
+    if (
+      ctx.partialTimeline &&
+      itemIndex === -1 &&
+      shouldDropMissingPartialTurnItem(ctx.projection, payload, ctx.latestLocalTurnOrdinal)
+    ) {
+      return ctx.projection;
     }
-    case "node.updated":
-      return { ...base, nodes: upsertEntity(base.nodes, event.payload) };
-    case "subagent.updated": {
-      const task = restoreSubagentBodies(
-        event.payload,
-        base.subagents.find((subagent) => subagent.id === event.payload.id),
-      );
-      return {
-        ...base,
-        ...projectDelegatedTask(base, {
-          ...task,
-          result: task.result === null ? null : (truncateDetail(task.result) ?? null),
-        }),
-        subagents: upsertEntity(base.subagents, task),
-      };
-    }
-    case "provider-session.attached":
-    case "provider-session.updated":
-      return {
-        ...base,
-        providerSessions: upsertEntity(base.providerSessions, event.payload),
-      };
-    case "provider-session.detached":
-      return {
-        ...base,
-        providerSessions: base.providerSessions.filter(
-          (session) => session.id !== event.payload.providerSessionId,
-        ),
-      };
-    case "provider-thread.updated":
-      return {
-        ...base,
-        thread:
-          event.payload.appThreadId === base.thread.id &&
-          !isQueuedProviderThreadPlaceholder(event.payload)
-            ? { ...base.thread, activeProviderThreadId: event.payload.id }
-            : base.thread,
-        providerThreads: upsertEntity(base.providerThreads, event.payload),
-      };
-    case "provider-turn.updated":
-      return {
-        ...base,
-        providerTurns: upsertEntity(base.providerTurns, {
-          ...event.payload,
-          ...((event.payload.tokenUsage ??
-            base.providerTurns.find((turn) => turn.id === event.payload.id)?.tokenUsage) ===
-          undefined
-            ? {}
-            : {
-                tokenUsage:
-                  event.payload.tokenUsage ??
-                  base.providerTurns.find((turn) => turn.id === event.payload.id)?.tokenUsage,
-              }),
-        }),
-      };
-    case "runtime-request.updated":
-      return { ...base, runtimeRequests: upsertEntity(base.runtimeRequests, event.payload) };
-    case "message.updated":
-      return { ...base, messages: upsertEntity(base.messages, event.payload) };
-    case "turn-item.updated": {
-      let payload = restoreTurnItemBodies(event.payload, latestBodies(projection));
-      // Streamed updates land on the newest items, so search from the end.
-      let itemIndex = projection.turnItems.length - 1;
-      while (itemIndex >= 0 && projection.turnItems[itemIndex]!.id !== payload.id) {
-        itemIndex -= 1;
-      }
-      const deferredWork =
-        itemIndex === -1 ? undefined : projection.turnItems[itemIndex]?.deferredWork;
-      if (deferredWork !== undefined) payload = { ...payload, deferredWork };
-      if (
-        partialTimeline &&
-        itemIndex === -1 &&
-        shouldDropMissingPartialTurnItem(projection, payload, latestLocalTurnOrdinal)
-      ) {
-        return projection;
-      }
-      const turnItems =
-        itemIndex === -1
-          ? [...projection.turnItems, payload]
-          : replaceProjectionArrayItem(projection.turnItems, itemIndex, payload);
-      const next = { ...base, turnItems };
-      // Only interrupt requests can change another item's visibility. Streaming
-      // text/tool updates must not recheck every row against every run.
-      const previous = itemIndex === -1 ? undefined : projection.turnItems[itemIndex];
-      const visible =
-        payload.type === "run_interrupt_request" || previous?.type === "run_interrupt_request"
-          ? { ...next, visibleTurnItems: activeVisibleTurnItems(next) }
-          : next;
-      return {
-        ...next,
-        visibleTurnItems: shouldShowLocalTurnItem(next, payload)
-          ? upsertVisibleTurnItem(
-              visible,
-              payload,
-              partialTimeline && itemIndex !== -1,
-              latestLocalTurnOrdinal,
-            )
-          : removeVisibleItem(visible.visibleTurnItems, payload),
-      };
-    }
-    case "checkpoint-scope.created":
-      return { ...base, checkpointScopes: upsertEntity(base.checkpointScopes, event.payload) };
-    case "checkpoint.captured":
-      return { ...base, checkpoints: upsertEntity(base.checkpoints, event.payload) };
-    case "checkpoint.rollback-requested":
-      return base;
-    case "context-handoff.updated":
-      return { ...base, contextHandoffs: upsertEntity(base.contextHandoffs, event.payload) };
-    case "context-transfer.created":
-    case "context-transfer.updated":
-      return { ...base, contextTransfers: upsertEntity(base.contextTransfers, event.payload) };
+    const turnItems =
+      itemIndex === -1
+        ? [...ctx.projection.turnItems, payload]
+        : replaceProjectionArrayItem(ctx.projection.turnItems, itemIndex, payload);
+    const next = { ...ctx.base, turnItems };
+    // Only interrupt requests can change another item's visibility. Streaming
+    // text/tool updates must not recheck every row against every run.
+    const previous = itemIndex === -1 ? undefined : ctx.projection.turnItems[itemIndex];
+    const visible =
+      payload.type === "run_interrupt_request" || previous?.type === "run_interrupt_request"
+        ? { ...next, visibleTurnItems: activeVisibleTurnItems(next) }
+        : next;
+    return {
+      ...next,
+      visibleTurnItems: shouldShowLocalTurnItem(next, payload)
+        ? upsertVisibleTurnItem(
+            visible,
+            payload,
+            ctx.partialTimeline && itemIndex !== -1,
+            ctx.latestLocalTurnOrdinal,
+          )
+        : removeVisibleItem(visible.visibleTurnItems, payload),
+    };
+  },
+  "checkpoint-scope.created": (ctx, event) => ({
+    ...ctx.base,
+    checkpointScopes: upsertEntity(ctx.base.checkpointScopes, event.payload),
+  }),
+  "checkpoint.captured": (ctx, event) => ({
+    ...ctx.base,
+    checkpoints: upsertEntity(ctx.base.checkpoints, event.payload),
+  }),
+  "checkpoint.rollback-requested": (ctx) => ctx.base,
+  "context-handoff.updated": (ctx, event) => ({
+    ...ctx.base,
+    contextHandoffs: upsertEntity(ctx.base.contextHandoffs, event.payload),
+  }),
+  "context-transfer.created": applyContextTransferUpsert,
+  "context-transfer.updated": applyContextTransferUpsert,
+} satisfies ThreadEventHandlerTable;
+
+function dispatchThreadEvent(
+  projection: ExecutionThreadProjection,
+  event: ExecutionDomainEvent,
+  options?: ApplyExecutionProjectionEventOptions,
+): ExecutionThreadProjection {
+  if (!Object.hasOwn(threadEventHandlers, event.type)) {
+    throw new Error(`Unhandled execution domain event type: ${String(event.type)}`);
   }
+  const { queuePause } = projection.thread;
+  const ctx: ThreadEventContext = {
+    projection,
+    base: { ...projection, updatedAt: event.occurredAt },
+    queuePauseField: queuePause === undefined ? {} : { queuePause },
+    partialTimeline: options?.partialTimeline === true,
+    latestLocalTurnOrdinal: options?.latestLocalTurnOrdinal,
+  };
+  const handler = threadEventHandlers[event.type] as ThreadEventHandler<typeof event.type>;
+  return handler(ctx, event);
 }

@@ -1,5 +1,8 @@
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
-import { ORCHESTRATION_PROTOCOL_VERSION } from "@exodus/contracts/host";
+import {
+  ORCHESTRATION_PROTOCOL_VERSION,
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
+} from "@exodus/contracts/host";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
   SOCKET_FRAME_PARTS_QUERY_PARAM,
@@ -78,7 +81,7 @@ import {
   ServerWsRpcGroup,
   assembleWsRpcHandlers,
   bindWsRpcHandlers,
-  hasCompatibleOrchestrationProtocol,
+  validateOrchestrationHandshake,
   readSettingsClient,
 } from "./session/rpcSessionSetup.ts";
 import { subscribeExecutionShell } from "./streams/shellStreams.ts";
@@ -187,12 +190,27 @@ export const layer = Layer.unwrap(
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;
         const url = requestUrl(request);
-        if (Option.isNone(url) || !hasCompatibleOrchestrationProtocol(url.value)) {
+        if (Option.isNone(url)) {
           return HttpServerResponse.jsonUnsafe(
             {
               code: "orchestration_protocol_incompatible",
               message: `Update this client to one that supports orchestration protocol ${ORCHESTRATION_PROTOCOL_VERSION}.`,
               orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+              expectedSchemaFingerprint: ORCHESTRATION_SCHEMA_FINGERPRINT,
+              receivedSchemaFingerprint: null,
+            },
+            { status: 426 },
+          );
+        }
+        const handshake = validateOrchestrationHandshake(url.value);
+        if (!handshake.ok) {
+          return HttpServerResponse.jsonUnsafe(
+            {
+              code: handshake.code,
+              message: handshake.message,
+              orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+              expectedSchemaFingerprint: ORCHESTRATION_SCHEMA_FINGERPRINT,
+              receivedSchemaFingerprint: handshake.receivedSchemaFingerprint,
             },
             { status: 426 },
           );

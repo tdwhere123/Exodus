@@ -4,6 +4,8 @@ import {
   CLIENT_CAPABILITIES_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
+  SCHEMA_FINGERPRINT_QUERY_PARAM,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   type ExecutionEnvironmentDescriptor,
 } from "@exodus/contracts/host";
@@ -16,7 +18,29 @@ export function orchestrationProtocolCompatibilityError(
   // Servers shipped before negotiation use the original wire protocol.
   const serverProtocolVersion = descriptor.orchestrationProtocolVersion ?? 1;
   if (serverProtocolVersion === ORCHESTRATION_PROTOCOL_VERSION) {
-    return null;
+    const serverFingerprint = descriptor.schemaFingerprint;
+    if (serverFingerprint === ORCHESTRATION_SCHEMA_FINGERPRINT) {
+      return null;
+    }
+    return new ConnectionBlockedError({
+      reason: "unsupported",
+      ...translatableDetail(
+        serverFingerprint === undefined
+          ? msg(
+              "This server did not report a schema fingerprint. Update T3 Code on {host} to connect.",
+              { host: descriptor.label },
+            )
+          : msg(
+              "This client and {host} use incompatible contract schemas ({serverFingerprint} vs {clientFingerprint}). Update your app or server so both match.",
+              {
+                host: descriptor.label,
+                serverFingerprint,
+                clientFingerprint: ORCHESTRATION_SCHEMA_FINGERPRINT,
+              },
+            ),
+      ),
+      ...(canSelfUpdate(descriptor) ? { serverUpdateRequired: true } : {}),
+    });
   }
   return serverProtocolVersion > ORCHESTRATION_PROTOCOL_VERSION
     ? new ConnectionBlockedError({
@@ -50,6 +74,7 @@ function canSelfUpdate(descriptor: ExecutionEnvironmentDescriptor): boolean {
 export function appendOrchestrationProtocol(socketUrl: string): string {
   const url = new URL(socketUrl);
   url.searchParams.set(ORCHESTRATION_PROTOCOL_QUERY_PARAM, String(ORCHESTRATION_PROTOCOL_VERSION));
+  url.searchParams.set(SCHEMA_FINGERPRINT_QUERY_PARAM, ORCHESTRATION_SCHEMA_FINGERPRINT);
   url.searchParams.set(CLIENT_CAPABILITIES_QUERY_PARAM, SETTINGS_SECRET_REFERENCES_CAPABILITY);
   return url.toString();
 }

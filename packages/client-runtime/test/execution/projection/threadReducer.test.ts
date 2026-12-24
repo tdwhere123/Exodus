@@ -956,3 +956,17 @@ describe("provider-thread.updated", () => {
     ]);
   });
 });
+
+describe("table-driven threadReducer fail-closed guard", () => {
+  it("fails closed on unknown execution domain event type instead of silently ignoring it", () => {
+    const projection = emptyProjection;
+    expect(() =>
+      applyExecutionProjectionEvent(projection, {
+        type: "thread.unknown-future-event",
+        threadId: projection.thread.id,
+        occurredAt: now,
+        payload: {},
+      } as never),
+    ).toThrow(/Unhandled execution domain event type: thread\.unknown-future-event/);
+  });
+});

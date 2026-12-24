@@ -7,6 +7,8 @@ import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   ORCHESTRATION_PROTOCOL_HEADER,
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
+  SCHEMA_FINGERPRINT_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION,
   EnvironmentHttpApi,
   EnvironmentAuthenticatedAuth,
@@ -302,7 +304,10 @@ it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
           const base = `http://127.0.0.1:${address.port}`;
           const threadSnapshot = yield* measureHttpGet({
             url: `${base}/api/execution/threads/${THREAD_ID}/bounded?${CLIENT_BOUNDED_QUERY}`,
-            headers: { [ORCHESTRATION_PROTOCOL_HEADER]: String(ORCHESTRATION_PROTOCOL_VERSION) },
+            headers: {
+              [ORCHESTRATION_PROTOCOL_HEADER]: String(ORCHESTRATION_PROTOCOL_VERSION),
+              [SCHEMA_FINGERPRINT_HEADER]: ORCHESTRATION_SCHEMA_FINGERPRINT,
+            },
           });
           assert.equal(
             threadSnapshot.status,
@@ -324,7 +329,10 @@ it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
           assert.notInclude(Buffer.from(threadSnapshot.decodedBody).toString(), "digest=");
           const shellSnapshot = yield* measureHttpGet({
             url: `${base}/api/execution/shell`,
-            headers: { [ORCHESTRATION_PROTOCOL_HEADER]: String(ORCHESTRATION_PROTOCOL_VERSION) },
+            headers: {
+              [ORCHESTRATION_PROTOCOL_HEADER]: String(ORCHESTRATION_PROTOCOL_VERSION),
+              [SCHEMA_FINGERPRINT_HEADER]: ORCHESTRATION_SCHEMA_FINGERPRINT,
+            },
           });
           assert.equal(shellSnapshot.status, 200);
           const decodedShell = yield* decodeShellSnapshot(
@@ -403,7 +411,10 @@ it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
           const get = (path: string) =>
             measureHttpGet({
               url: `${base}${path}`,
-              headers: { [ORCHESTRATION_PROTOCOL_HEADER]: String(ORCHESTRATION_PROTOCOL_VERSION) },
+              headers: {
+                [ORCHESTRATION_PROTOCOL_HEADER]: String(ORCHESTRATION_PROTOCOL_VERSION),
+                [SCHEMA_FINGERPRINT_HEADER]: ORCHESTRATION_SCHEMA_FINGERPRINT,
+              },
             }).pipe(Effect.tap((http) => Effect.sync(() => assert.equal(http.status, 200))));
           const decoded = (http: HttpTransferMeasurement) =>
             Buffer.from(http.decodedBody).toString();
