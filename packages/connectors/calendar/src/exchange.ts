@@ -130,3 +130,52 @@ export function transportError(error: CalendarExchangeError, field: string) {
   }
   return transient();
 }
+
+/** Classifies a Google API HTTP 403 by its structured error reasons. Google answers 403 both for
+ * quota/rate limits and for credential or permission failures, so the status alone proves neither. */
+export type GoogleForbidden = "rate_limited" | "auth_failed" | "unclassified";
+
+const RATE_REASONS = new Set([
+  "ratelimitexceeded",
+  "userratelimitexceeded",
+  "quotaexceeded",
+  "dailylimitexceeded",
+]);
+const CREDENTIAL_REASONS = new Set([
+  "insufficientpermissions",
+  "autherror",
+  "forbidden",
+  "accessdenied",
+  "accessnotconfigured",
+  "domainpolicy",
+]);
+
+function reasons(body: Uint8Array): string[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+  } catch {
+    return [];
+  }
+  if (typeof parsed !== "object" || parsed === null) return [];
+  const error = (parsed as { error?: unknown }).error;
+  if (typeof error !== "object" || error === null) return [];
+  const found: string[] = [];
+  for (const key of ["errors", "details"]) {
+    const list = (error as Record<string, unknown>)[key];
+    if (!Array.isArray(list)) continue;
+    for (const entry of list) {
+      const reason = (entry as { reason?: unknown } | null)?.reason;
+      if (typeof reason === "string") found.push(reason.toLowerCase().replaceAll("_", ""));
+    }
+  }
+  return found;
+}
+
+export function classifyGoogleForbidden(body: Uint8Array): GoogleForbidden {
+  const found = reasons(body);
+  // A quota reason wins: Google reports rate limits with status PERMISSION_DENIED as well.
+  if (found.some((reason) => RATE_REASONS.has(reason))) return "rate_limited";
+  if (found.some((reason) => CREDENTIAL_REASONS.has(reason))) return "auth_failed";
+  return "unclassified";
+}

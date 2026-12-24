@@ -31,6 +31,7 @@ import {
   transportError,
   validator,
   type CalendarReadExchange,
+  classifyGoogleForbidden,
 } from "./exchange.ts";
 import {
   calendarBatch,
@@ -63,6 +64,7 @@ export {
   type CalendarReadExchange,
   type CalendarReadRequest,
 } from "./exchange.ts";
+export { classifyGoogleForbidden } from "./exchange.ts";
 
 const decodeSubscriptionConfig = makeSubscriptionConfigDecoder(calendarSourceDefinition);
 const decodeInstant = Schema.decodeUnknownOption(ObservationInstant);
@@ -106,12 +108,15 @@ const readGooglePage = Effect.fn("CalendarCollector.googlePage")(function* (
     })
     .pipe(Effect.mapError((error) => transportError(error, "accountId")));
   if (response.status === 410) return { gone: true as const };
-  if (response.status === 401 || response.status === 403)
-    return yield* Effect.fail(authFailed(`HTTP ${response.status}`));
-  if (response.status === 429)
+  if (response.status === 401) return yield* Effect.fail(authFailed("HTTP 401"));
+  // Google also answers 403 for quota limits; only a structured credential reason is auth_failed.
+  const forbidden = response.status === 403 ? classifyGoogleForbidden(response.body) : undefined;
+  if (forbidden === "auth_failed") return yield* Effect.fail(authFailed("HTTP 403"));
+  if (response.status === 429 || forbidden === "rate_limited")
     return yield* Effect.fail(
       transient(retryAfterMs(header(response.headers, "retry-after"), nowMs)),
     );
+  if (forbidden !== undefined) return yield* Effect.fail(transient());
   if (response.status !== 200 || (strict && response.body.byteLength > CALENDAR_MAX_RESPONSE_BYTES))
     return yield* Effect.fail(transient());
   const page = parseGoogleEventPage(response.body, strict);

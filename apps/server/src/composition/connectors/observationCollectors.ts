@@ -261,7 +261,6 @@ const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <
         return (
           continueCollection ||
           (definition.kind === mailSourceDefinition.kind &&
-            gmailConfigFromRecord(sub) !== undefined &&
             batch.nextCursor.coveredThroughAt === null &&
             batch.nextCursor.cursorToken !== cursor?.cursorToken)
         );
@@ -629,7 +628,7 @@ export const layerObservationCollectors = Layer.effectContext(
         (cursor !== null &&
           cursor.coveredThroughAt === null &&
           driver.definition.kind === mailSourceDefinition.kind &&
-          gmailConfigFromRecord(sub) !== undefined)
+          (gmailConfigFromRecord(sub) !== undefined || imapConfigFromRecord(sub) !== undefined))
           ? CATCHUP_INTERVAL_MS
           : interval);
       const dueAt = observationPollDueAt(last, pace, backoff?.notBefore);

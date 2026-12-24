@@ -281,10 +281,14 @@ const googleToken = Effect.fn("CalendarObservation.googleToken")(function* (inpu
   }
   return yield* tokens.accessToken(input.accountId).pipe(
     Effect.mapError((error) =>
-      exchangeFailure({
-        _tag: "auth_failed",
-        reason: error.reason === "revoked" ? "revoked" : "oauth_unavailable",
-      }),
+      // A refresh that could not reach the token endpoint (5xx/503, network) is retried;
+      // only a rejected or revoked grant asks for reauthorization.
+      error.reason === "connection_failed"
+        ? ({ _tag: "transport", reason: "deadline" } as const)
+        : exchangeFailure({
+            _tag: "auth_failed",
+            reason: error.reason === "revoked" ? "revoked" : "oauth_unavailable",
+          }),
     ),
   );
 });
