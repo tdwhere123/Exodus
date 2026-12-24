@@ -64,13 +64,19 @@ interface RemoteProgress {
   readonly lease: RemoteLease;
   readonly environmentId: string;
   readonly now: IsoDateTime;
+  readonly botQuestionAudience: boolean;
 }
 
 const writeRemoteProgress = Effect.fn("RemoteWorker.writeProgress")(function* (
   input: RemoteProgress,
 ) {
   const { attemptId, dispatchReceiptKey } = input.attempt;
-  const locator = locatorFromLease(input.environmentId, input.lease, dispatchReceiptKey);
+  const locator = locatorFromLease(
+    input.environmentId,
+    input.lease,
+    dispatchReceiptKey,
+    input.botQuestionAudience,
+  );
   const remoteRunJson =
     locator === null ? null : yield* encodeRemoteRunJson(locator).pipe(Effect.orDie);
   const sql = yield* SqlClient.SqlClient;
@@ -351,7 +357,13 @@ export const applyLease = Effect.fn("RemoteWorker.applyLease")(function* (input:
     canPublish,
     noticeGrants: input.noticeGrants,
     now,
-    receipt: { attempt, lease, environmentId, now },
+    receipt: {
+      attempt,
+      lease,
+      environmentId,
+      now,
+      botQuestionAudience: input.workItem.origin.initiator.kind === "bot",
+    },
     ...(lease.phase === "running" ? {} : { outcome: lease.phase }),
   });
 });

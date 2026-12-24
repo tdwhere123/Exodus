@@ -292,7 +292,7 @@ it.effect("probes pending acceptance on retry and keeps an absent receipt unknow
       acceptRemoteWorkerLease(baseInput, "2026-01-01", peer).pipe(
         Effect.provideService(RemoteWorkerExecutor, executor),
       );
-    assert.equal((yield* accept().pipe(Effect.result))._tag, "Failure");
+    assert.equal((yield* accept()).phase, "unknown");
     assert.equal((yield* accept()).phase, "unknown");
     available = true;
     assert.equal((yield* accept()).phase, "running");

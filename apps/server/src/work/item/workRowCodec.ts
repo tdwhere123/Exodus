@@ -199,19 +199,28 @@ export const toWorkAttempt = Effect.fn("ExodusWorkStore.toWorkAttempt")(function
 }, Effect.orDie);
 
 export function projectWorkAttempt({ remoteRun, ...attempt }: WorkAttempt): WorkAttemptProjection {
-  // A late or unrelated peer receipt cannot supply a location for this attempt.
-  if (
-    remoteRun?.workspacePath &&
+  // A late or unrelated peer receipt cannot supply a location or interaction for this attempt.
+  const verifiedRemote =
+    remoteRun !== undefined &&
+    remoteRun !== null &&
     remoteRun.environmentId === attempt.targetEnvironmentId &&
     remoteRun.remoteProjectId === (attempt.remoteProjectId ?? null) &&
     remoteRun.runId !== null &&
     remoteRun.runId === attempt.runId &&
     remoteRun.threadId !== null &&
-    remoteRun.bindingId !== null
-  ) {
-    return { ...attempt, remoteWorkspacePath: remoteRun.workspacePath };
-  }
-  return attempt;
+    remoteRun.bindingId !== null;
+  if (!verifiedRemote) return attempt;
+  const pendingInteractions =
+    attempt.phase !== "result_committed" &&
+    remoteRun.pendingInteractions !== undefined &&
+    remoteRun.pendingInteractions.length > 0
+      ? remoteRun.pendingInteractions
+      : undefined;
+  return {
+    ...attempt,
+    ...(remoteRun.workspacePath ? { remoteWorkspacePath: remoteRun.workspacePath } : {}),
+    ...(pendingInteractions ? { remotePendingInteractions: pendingInteractions } : {}),
+  };
 }
 
 export const toWorkDelivery = (row: WorkDeliveryRow) =>

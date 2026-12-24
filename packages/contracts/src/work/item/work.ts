@@ -45,6 +45,7 @@ import {
 import {
   ForkRemoteFocus,
   HostGrantRequest,
+  RemotePendingInteraction,
   RemoteRunLocator,
   WorkCompletionWake,
   WorkTargetEnvironmentId,
@@ -246,6 +247,7 @@ export const WorkAttemptProjection = WorkAttempt.mapFields(
   ({ remoteRun: _receipt, ...fields }) => ({
     ...fields,
     remoteWorkspacePath: Schema.optionalKey(TrimmedNonEmptyString),
+    remotePendingInteractions: Schema.optionalKey(Schema.Array(RemotePendingInteraction)),
   }),
   { unsafePreserveChecks: true },
 );

@@ -19,6 +19,7 @@ import {
   isRemotePlacement,
   resolveWorkPlacement,
   visibleHostProfiles,
+  type AnswerWorkRuntimeRequestPayload,
   type StartWorkerPayload,
   type WorkOrigin,
   type WorkPlacement,
@@ -47,12 +48,13 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
+  answerRemoteAttempt,
   dispatchRemoteAttempt,
   stopRemoteAttempt,
   type PeerCallFailure,
   type RemoteWorkerPeerShape,
 } from "./remoteWorkerDispatch.ts";
-import { RemoteLeaseView } from "./remoteLease.ts";
+import { RemoteLeaseView, RemoteWorkerAnswerResult } from "./remoteLease.ts";
 
 import { environmentIsRegistered, readGrants } from "./remoteWorkerAuthorization.ts";
 
@@ -108,6 +110,8 @@ const defaultPeer: RemoteWorkerPeerShape = {
     callPeer(environmentId, "exodus_remote_worker_status", { receiptKey }, RemoteLeaseView),
   stop: (environmentId, receiptKey) =>
     callPeer(environmentId, "exodus_remote_worker_stop", { receiptKey }, RemoteLeaseView),
+  answer: (environmentId, input) =>
+    callPeer(environmentId, "exodus_remote_worker_answer", { ...input }, RemoteWorkerAnswerResult),
   inspect: (environmentId, input) =>
     callPeer(environmentId, "exodus_remote_workspace_inspect", { ...input }, RemoteWorkspaceText),
 };
@@ -681,4 +685,14 @@ export const readRemoteWorkspace = Effect.fn("RemoteWorker.readWorkspace")(funct
       port: input.port,
     })
     .pipe(Effect.mapError((reason) => (reason === "denied" ? denied : unavailable)));
+});
+
+export const answerRemoteWorkerAttempt = Effect.fn("RemoteWorker.answerAttempt")(function* (
+  payload: AnswerWorkRuntimeRequestPayload,
+) {
+  return yield* answerRemoteAttempt({
+    payload,
+    peer: yield* RemoteWorkerPeer,
+    now: yield* nowIso,
+  });
 });

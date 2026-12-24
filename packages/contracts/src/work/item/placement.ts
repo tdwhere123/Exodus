@@ -37,6 +37,14 @@ export const RemoteUsageReport = Schema.Struct({
 });
 export type RemoteUsageReport = typeof RemoteUsageReport.Type;
 
+export const RemotePendingInteraction = Schema.Struct({
+  returnId: TrimmedNonEmptyString,
+  kind: Schema.Literals(["approval", "question"]),
+  audience: Schema.Literals(["user", "bot"]),
+  prompt: TrimmedNonEmptyString,
+});
+export type RemotePendingInteraction = typeof RemotePendingInteraction.Type;
+
 export const RemoteRunLocator = Schema.Struct({
   environmentId: EnvironmentId,
   workspacePath: Schema.optionalKey(TrimmedNonEmptyString),
@@ -48,6 +56,7 @@ export const RemoteRunLocator = Schema.Struct({
   commitRef: Schema.NullOr(TrimmedNonEmptyString),
   resultText: Schema.NullOr(TrimmedNonEmptyString),
   usage: Schema.NullOr(RemoteUsageReport),
+  pendingInteractions: Schema.optionalKey(Schema.Array(RemotePendingInteraction)),
 });
 export type RemoteRunLocator = typeof RemoteRunLocator.Type;
 

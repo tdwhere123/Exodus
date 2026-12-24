@@ -21,6 +21,7 @@ export const RemoteWorkspaceInspectToolName = "exodus_remote_workspace_inspect";
 export const RemoteWorkerAcceptToolName = "exodus_remote_worker_accept";
 export const RemoteWorkerStatusToolName = "exodus_remote_worker_status";
 export const RemoteWorkerStopToolName = "exodus_remote_worker_stop";
+export const RemoteWorkerAnswerToolName = "exodus_remote_worker_answer";
 export const EXODUS_DIRECT_TOOLS_HEADER = "x-exodus-direct-tools";
 
 export const EXODUS_TOOL_CATEGORIES = [

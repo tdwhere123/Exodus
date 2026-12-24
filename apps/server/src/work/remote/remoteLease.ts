@@ -3,6 +3,8 @@ export {
   RemoteWorkerReturn,
   RemoteLeaseView,
   RemoteWorkerAcceptInput,
+  RemoteWorkerAnswerInput,
+  RemoteWorkerAnswerResult,
   type RemotePeerCaller,
   type ExecutorReceipt,
 } from "./remoteLeaseStorage.ts";
@@ -11,6 +13,7 @@ import type {
   RemoteLeaseView,
   RemotePeerCaller,
   RemoteWorkerAcceptInput,
+  RemoteWorkerAnswerInput,
 } from "./remoteLeaseStorage.ts";
 import {
   type LeaseRow,
@@ -84,12 +87,19 @@ export interface RemoteWorkerExecutorShape {
   ) => Effect.Effect<ExecutorReceipt, "unavailable" | "denied">;
   readonly read: (receiptKey: string) => Effect.Effect<ExecutorReceipt | null, "unavailable">;
   readonly stop: (receiptKey: string) => Effect.Effect<ExecutorReceipt, "unavailable" | "unknown">;
+  readonly answer?: (
+    input: RemoteWorkerAnswerInput,
+  ) => Effect.Effect<
+    { readonly receipt: ExecutorReceipt; readonly alreadyResolved: boolean },
+    "denied" | "unavailable" | "unknown"
+  >;
 }
 
 const unavailableExecutor: RemoteWorkerExecutorShape = {
   accept: () => Effect.fail("unavailable"),
   read: () => Effect.fail("unavailable"),
   stop: () => Effect.fail("unavailable"),
+  answer: () => Effect.fail("unavailable"),
 };
 
 export const RemoteWorkerExecutor = Context.Reference<RemoteWorkerExecutorShape>(
@@ -424,10 +434,12 @@ export const acceptRemoteWorkerLease = Effect.fn("RemoteWorkerLease.accept")(fun
     }),
   );
   // The transaction must commit a known rejection before returning it as a failure.
-  if (typeof settled === "string" && attempted._tag === "Success") {
+  if (settled === "denied" && attempted._tag === "Success") {
     // Revocation can win while native acceptance is in flight. Stop again after its receipt exists.
     yield* executor.stop(input.receiptKey).pipe(Effect.result);
   }
+  // A claim was already committed: post-claim unavailability is an unknown outcome, not non-acceptance.
+  if (settled === "unavailable") return yield* unknownView(input.receiptKey);
   if (typeof settled === "string") return yield* Effect.fail(settled);
   return settled;
 });
@@ -472,6 +484,33 @@ export const stopRemoteWorkerLease = Effect.fn("RemoteWorkerLease.stop")(functio
   const executor = yield* RemoteWorkerExecutor;
   const receipt = yield* executor.stop(receiptKey);
   return yield* updateVerifiedReceipt(access.row, receipt, peer, "dispatch", access.grant, now);
+});
+
+export const answerRemoteWorkerLease = Effect.fn("RemoteWorkerLease.answer")(function* (
+  input: RemoteWorkerAnswerInput,
+  now: string,
+  peer: RemotePeerCaller,
+) {
+  if (!writable(peer)) return yield* Effect.fail("denied" as const);
+  const access = yield* authorizeLease(input.receiptKey, peer, "dispatch");
+  if (access === undefined || access.row === undefined) {
+    return yield* Effect.fail("denied" as const);
+  }
+  if (access.row.phase !== "running" || access.row.run_id !== input.runId) {
+    return yield* Effect.fail("denied" as const);
+  }
+  const executor = yield* RemoteWorkerExecutor;
+  if (!executor.answer) return yield* Effect.fail("unavailable" as const);
+  const answered = yield* executor.answer(input);
+  const lease = yield* updateVerifiedReceipt(
+    access.row,
+    answered.receipt,
+    peer,
+    "dispatch",
+    access.grant,
+    now,
+  );
+  return { lease, alreadyResolved: answered.alreadyResolved };
 });
 
 const relativeWorkspacePath = (path: string | null) => {
@@ -549,6 +588,7 @@ export const locatorFromLease = (
   environmentId: string,
   lease: RemoteLeaseView,
   receiptKey: string | null | undefined,
+  botQuestionAudience = false,
 ): RemoteRunLocator | null => {
   if (
     lease.phase === "unknown" ||
@@ -559,6 +599,16 @@ export const locatorFromLease = (
   ) {
     return null;
   }
+  const pendingInteractions =
+    lease.phase === "running" && lease.returns.length > 0
+      ? lease.returns.map((item) => ({
+          returnId: item.returnId,
+          kind: item.kind,
+          audience:
+            item.kind === "question" && botQuestionAudience ? ("bot" as const) : ("user" as const),
+          prompt: item.prompt,
+        }))
+      : undefined;
   return {
     environmentId: environmentId as RemoteRunLocator["environmentId"],
     ...(lease.receiptKey === receiptKey && lease.workspacePath?.trim()
@@ -575,6 +625,7 @@ export const locatorFromLease = (
     commitRef: lease.commitRef,
     resultText: lease.resultText,
     usage: lease.usage,
+    ...(pendingInteractions ? { pendingInteractions } : {}),
   };
 };
 

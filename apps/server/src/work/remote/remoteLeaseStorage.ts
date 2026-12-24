@@ -1,6 +1,6 @@
 import type { AuthMcpClientAccess } from "@exodus/contracts/access";
 import { ToolId } from "@exodus/contracts/execution";
-import type { RemoteUsageReport } from "@exodus/contracts/work";
+import { WorkRuntimeRequestResponse, type RemoteUsageReport } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -17,6 +17,14 @@ export const RemoteWorkerAcceptInput = Schema.Struct({
   completionWake: Schema.Literals(["origin", "never"]),
 });
 export type RemoteWorkerAcceptInput = typeof RemoteWorkerAcceptInput.Type;
+
+export const RemoteWorkerAnswerInput = Schema.Struct({
+  receiptKey: Schema.String,
+  returnId: Schema.String,
+  runId: Schema.String,
+  response: WorkRuntimeRequestResponse,
+});
+export type RemoteWorkerAnswerInput = typeof RemoteWorkerAnswerInput.Type;
 
 /** A paired host, taken from its verified MCP session. The receipt key is not this identity. */
 export interface RemotePeerCaller {
@@ -83,6 +91,12 @@ export const RemoteLeaseView = Schema.Struct({
   reused: Schema.Boolean,
 });
 export type RemoteLeaseView = typeof RemoteLeaseView.Type;
+
+export const RemoteWorkerAnswerResult = Schema.Struct({
+  lease: RemoteLeaseView,
+  alreadyResolved: Schema.Boolean,
+});
+export type RemoteWorkerAnswerResult = typeof RemoteWorkerAnswerResult.Type;
 
 export interface LeaseRow {
   readonly receipt_key: string;

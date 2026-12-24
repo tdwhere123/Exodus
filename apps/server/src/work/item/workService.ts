@@ -488,7 +488,9 @@ const make = Effect.gen(function* () {
   );
 
   const answer = (envelope: CommandEnvelope<typeof WorkAnswerRuntimeRequestCommand>) =>
-    answerWorkRuntimeRequest(admission, envelope);
+    answerWorkRuntimeRequest(admission, envelope).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
 
   const retryWork = makeRetryWork({
     sql,

@@ -13,6 +13,7 @@ import {
   OrganizeDocumentsToolName,
   RemoteWorkerAcceptToolName,
   RemoteWorkerStatusToolName,
+  RemoteWorkerAnswerToolName,
   RemoteWorkerStopToolName,
   RemoteWorkspaceInspectToolName,
   RemoteWorkspaceReadToolName,
@@ -86,6 +87,7 @@ function resolveNamedToolExposureTier(
     toolName === RemoteWorkerAcceptToolName ||
     toolName === RemoteWorkerStatusToolName ||
     toolName === RemoteWorkerStopToolName ||
+    toolName === RemoteWorkerAnswerToolName ||
     toolName === RemoteWorkspaceInspectToolName
   ) {
     return session.kind === "outside_client" ? "direct" : "forbidden";
