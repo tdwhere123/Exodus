@@ -84,3 +84,30 @@ export function UnresolvedL2ViewCard({
     </div>
   );
 }
+
+export function RichReceiptRefreshErrorCard({
+  retrying,
+  onRetry,
+}: {
+  readonly retrying: boolean;
+  readonly onRetry: () => void;
+}) {
+  return (
+    <div data-slot="rich-receipt-refresh-error" data-tone="error" role="alert">
+      <div data-slot="rich-fallback-main">
+        <Info size={15} weight="regular" aria-hidden="true" data-slot="rich-fallback-icon" />
+        <div data-slot="rich-fallback-copy">
+          <p data-slot="rich-fallback-title">
+            <T>Could not refresh action status</T>
+          </p>
+          <p data-slot="rich-fallback-detail">
+            <T>Temporary refresh failure. Retry to check the latest action status.</T>
+          </p>
+        </div>
+        <Button size="compact" variant="secondary" disabled={retrying} onClick={onRetry}>
+          <T>Retry</T>
+        </Button>
+      </div>
+    </div>
+  );
+}

@@ -683,3 +683,145 @@ it("quarantines in-flight sends through disconnect and requires explicit recover
   expect(dispatchEnvelope).toHaveBeenCalledTimes(2);
   expect(dispatchEnvelope.mock.calls[1]).toEqual(dispatchEnvelope.mock.calls[0]);
 });
+
+describe("C4 recovery reconciliation for persisted business rejections", () => {
+  it("unfreezes, preserves draft, and surfaces the error when retry returns a correlated persisted business rejection receipt", async () => {
+    const storage = makeMemoryStorage();
+    const store = createInteractionTargetStore({ storage });
+    const scope = getComposerSendScope(null, CONV_MAIN);
+    const queueState = createDefaultQueueState(MAIN_TARGET);
+    store.setDraftText(CONV_MAIN, "Draft that must survive rejection");
+
+    const initialDispatch = vi.fn(async (_envelope: CommandEnvelope) => {
+      throw new Error("Connection dropped before response");
+    });
+    await executeComposerSend({
+      target: MAIN_TARGET,
+      store,
+      requestId: REQ_1,
+      queueState,
+      dispatchEnvelope: initialDispatch,
+    });
+    expect(store.getComposerSendState(scope)?.phase).toBe("unknown");
+
+    const persistedRejectionReceipt = {
+      receiptId: ReceiptId.make("receipt-persisted-reject"),
+      requestId: REQ_1,
+      command: "main.send" as const,
+      createdAt: "2026-11-30T00:00:00.000Z",
+      outcome: {
+        kind: "error" as const,
+        error: {
+          _tag: "configuration_unavailable" as const,
+          message: "Model is unavailable in this workspace.",
+          detail: { _tag: "model_readiness" as const, reason: "model_unavailable" as const },
+        },
+      },
+    };
+    const retryDispatch = vi.fn(async () => AsyncResult.success(persistedRejectionReceipt));
+    const retryClassification = await retryComposerSend(store, scope, retryDispatch);
+
+    expect(retryClassification).toEqual({
+      kind: "error",
+      accepted: false,
+      reason: "model_unavailable",
+      message: "Model is unavailable in this workspace.",
+    });
+    expect(store.getComposerSendState(scope)).toEqual({
+      phase: "error",
+      requestId: REQ_1,
+      reason: "model_unavailable",
+      message: "Model is unavailable in this workspace.",
+    });
+    expect(store.getDraft(CONV_MAIN)?.text).toBe("Draft that must survive rejection");
+    // Reloading from storage confirms the frozen submission record was cleared.
+    const reloaded = createInteractionTargetStore({ storage });
+    expect(reloaded.getComposerSendState(scope)).toBeUndefined();
+    expect(reloaded.getDraft(CONV_MAIN)?.text).toBe("Draft that must survive rejection");
+  });
+
+  it("stays unknown during retry for transport, permission, internal_fault, mismatched requestId, or non-receipt failures", async () => {
+    const cases: ReadonlyArray<{
+      readonly name: string;
+      readonly result: () => Promise<Parameters<typeof classifyComposerDispatchResult>[0]>;
+    }> = [
+      {
+        name: "transport failure",
+        result: async () => {
+          throw new Error("socket closed");
+        },
+      },
+      {
+        name: "EnvironmentAuthorizationError without receipt",
+        result: async () =>
+          AsyncResult.fail({ _tag: "EnvironmentAuthorizationError" } as unknown as CommandError),
+      },
+      {
+        name: "bare CommandError failure without CommandReceipt",
+        result: async () =>
+          AsyncResult.fail({ _tag: "target_invalidated" } as unknown as CommandError),
+      },
+      {
+        name: "permission_denied receipt",
+        result: async () =>
+          AsyncResult.success({
+            receiptId: ReceiptId.make("receipt-perm"),
+            requestId: REQ_1,
+            command: "main.send" as const,
+            createdAt: "2026-11-30T00:00:00.000Z",
+            outcome: { kind: "error" as const, error: { _tag: "permission_denied" as const } },
+          }),
+      },
+      {
+        name: "internal_fault receipt",
+        result: async () =>
+          AsyncResult.success({
+            receiptId: ReceiptId.make("receipt-fault"),
+            requestId: REQ_1,
+            command: "main.send" as const,
+            createdAt: "2026-11-30T00:00:00.000Z",
+            outcome: { kind: "error" as const, error: { _tag: "internal_fault" as const } },
+          }),
+      },
+      {
+        name: "mismatched requestId receipt",
+        result: async () =>
+          AsyncResult.success({
+            receiptId: ReceiptId.make("receipt-mismatch"),
+            requestId: RequestId.make("other-request-id"),
+            command: "main.send" as const,
+            createdAt: "2026-11-30T00:00:00.000Z",
+            outcome: { kind: "error" as const, error: { _tag: "target_invalidated" as const } },
+          }),
+      },
+      {
+        name: "unverified raw classification error",
+        result: async () => ({
+          kind: "error" as const,
+          accepted: false as const,
+          reason: "target_invalidated",
+        }),
+      },
+    ];
+
+    for (const testCase of cases) {
+      const storage = makeMemoryStorage();
+      const store = createInteractionTargetStore({ storage });
+      const scope = getComposerSendScope(null, CONV_MAIN);
+      store.setDraftText(CONV_MAIN, `Draft for ${testCase.name}`);
+      await executeComposerSend({
+        target: MAIN_TARGET,
+        store,
+        requestId: REQ_1,
+        queueState: createDefaultQueueState(MAIN_TARGET),
+        dispatchEnvelope: vi.fn(async () => ({
+          kind: "unknown" as const,
+          accepted: false as const,
+        })),
+      });
+      await retryComposerSend(store, scope, vi.fn(testCase.result));
+      expect(store.getComposerSendState(scope)?.phase, testCase.name).toBe("unknown");
+      expect(store.getDraft(CONV_MAIN)?.text, testCase.name).toBe(`Draft for ${testCase.name}`);
+    }
+  });
+});
