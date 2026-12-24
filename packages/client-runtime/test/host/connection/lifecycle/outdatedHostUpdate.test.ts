@@ -1,11 +1,14 @@
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
   ExecutionEnvironmentDescriptor,
 } from "@exodus/contracts/host";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -32,15 +35,23 @@ const TARGET = new PrimaryConnectionTarget({
   wsBaseUrl: "wss://build.example.test",
 });
 
-const descriptor = (protocol: number | undefined, serverVersion: string) =>
-  ({
-    environmentId: TARGET.environmentId,
-    label: TARGET.label,
-    platform: { os: "darwin", arch: "arm64" },
-    serverVersion,
-    ...(protocol === undefined ? {} : { orchestrationProtocolVersion: protocol }),
-    capabilities: { repositoryIdentity: true, serverSelfUpdate: "boot-service" },
-  }) satisfies ExecutionEnvironmentDescriptor;
+const descriptor = (
+  protocol: number | undefined,
+  serverVersion: string,
+  schemaFingerprint?: string,
+): ExecutionEnvironmentDescriptor => ({
+  environmentId: TARGET.environmentId,
+  label: TARGET.label,
+  platform: { os: "darwin", arch: "arm64" },
+  serverVersion,
+  ...(protocol === undefined ? {} : { orchestrationProtocolVersion: protocol }),
+  ...(schemaFingerprint === undefined ? {} : { schemaFingerprint }),
+  capabilities: { repositoryIdentity: true, serverSelfUpdate: "boot-service" },
+});
+
+const updatedDescriptor = (
+  schemaFingerprint: string | undefined = ORCHESTRATION_SCHEMA_FINGERPRINT,
+) => descriptor(ORCHESTRATION_PROTOCOL_VERSION, "0.0.46", schemaFingerprint);
 
 const RpcRequest = Schema.TaggedStruct("Request", {
   id: Schema.Union([Schema.String, Schema.Number]),
@@ -244,7 +255,7 @@ describe("updateOutdatedHost", () => {
             Layer.succeed(HttpClient.HttpClient, httpClient),
             Layer.succeed(Socket.WebSocketConstructor, (url) => {
               const socket = new OutdatedHostSocket(url, () => {
-                served = descriptor(ORCHESTRATION_PROTOCOL_VERSION, "0.0.46");
+                served = updatedDescriptor();
               });
               sockets.push(socket);
               return socket as unknown as globalThis.WebSocket;
@@ -420,7 +431,7 @@ describe("updateOutdatedHost", () => {
             Layer.succeed(HttpClient.HttpClient, httpClient),
             Layer.succeed(Socket.WebSocketConstructor, (url) => {
               const socket = new OutdatedHostSocket(url, () => {
-                served = descriptor(ORCHESTRATION_PROTOCOL_VERSION, "0.0.46");
+                served = updatedDescriptor();
               });
               sockets.push(socket);
               return socket as unknown as globalThis.WebSocket;
@@ -437,5 +448,200 @@ describe("updateOutdatedHost", () => {
       expect(result.targetVersion).toBe("0.0.46");
       expect(calls).toEqual(["compatibility:clear", "enabled:true"]);
     }),
+  );
+
+  it.effect.each([
+    { name: "missing", schemaFingerprint: undefined },
+    { name: "mismatched", schemaFingerprint: "sf1:0000000000000000" },
+  ])(
+    "updates a same-protocol host whose schema fingerprint is $name instead of switching it back on",
+    ({ schemaFingerprint }) =>
+      Effect.gen(function* () {
+        const stale = descriptor(ORCHESTRATION_PROTOCOL_VERSION, "0.0.45", schemaFingerprint);
+        const blocked = orchestrationProtocolCompatibilityError(stale);
+        expect(blocked).toMatchObject({ serverUpdateRequired: true });
+
+        const sockets: Array<OutdatedHostSocket> = [];
+        let served: ExecutionEnvironmentDescriptor = stale;
+        // After the update restarts, the host first answers on the same protocol with the
+        // stale fingerprint, and only later with the matching one.
+        let polls = 0;
+        const entries = yield* SubscriptionRef.make<
+          ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
+        >(
+          new Map([
+            [
+              TARGET.environmentId,
+              {
+                target: TARGET,
+                profile: Option.none(),
+                enabled: false,
+                unsupportedReason: blocked?.message ?? "",
+                serverUpdateRequired: true,
+              },
+            ],
+          ]),
+        );
+        const calls: Array<string> = [];
+        const registry = EnvironmentRegistry.EnvironmentRegistry.of({
+          entries,
+          setCompatibility: (_environmentId: EnvironmentId, error: unknown) =>
+            Effect.sync(() => calls.push(`compatibility:${error === null ? "clear" : "block"}`)),
+          setEnabled: (_environmentId: EnvironmentId, enabled: boolean) =>
+            Effect.sync(() => calls.push(`enabled:${enabled}`)),
+        } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+        const resolver = ConnectionResolver.ConnectionResolver.of({
+          prepare: () => Effect.die(new Error("The update must bypass the protocol gate.")),
+          prepareForUpdate: () =>
+            Effect.succeed({
+              descriptor: stale,
+              prepared: {
+                environmentId: TARGET.environmentId,
+                label: TARGET.label,
+                httpBaseUrl: TARGET.httpBaseUrl,
+                socketUrl: "wss://build.example.test/ws?wsTicket=ticket",
+                httpAuthorization: null,
+                target: TARGET,
+              },
+            }),
+        });
+        const httpClient = HttpClient.make((request) =>
+          Effect.sync(() => {
+            polls += 1;
+            const current =
+              polls <= 4
+                ? schemaFingerprint === undefined
+                  ? descriptor(ORCHESTRATION_PROTOCOL_VERSION, "0.0.46")
+                  : updatedDescriptor(schemaFingerprint)
+                : served;
+            return HttpClientResponse.fromWeb(request, new Response(encodeDescriptor(current)));
+          }),
+        );
+
+        const fiber = yield* updateOutdatedHost(
+          TARGET.environmentId,
+          { targetVersion: "0.0.46" },
+          () => Effect.void,
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, registry),
+              Layer.succeed(ConnectionResolver.ConnectionResolver, resolver),
+              Layer.succeed(
+                RelayEnvironmentDiscovery.RelayEnvironmentDiscovery,
+                RelayEnvironmentDiscovery.RelayEnvironmentDiscovery.of({
+                  state: yield* SubscriptionRef.make(
+                    RelayEnvironmentDiscovery.EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE,
+                  ),
+                  refresh: Effect.void,
+                }),
+              ),
+              Layer.succeed(HttpClient.HttpClient, httpClient),
+              Layer.succeed(Socket.WebSocketConstructor, (url) => {
+                const socket = new OutdatedHostSocket(url, () => {
+                  served = updatedDescriptor();
+                });
+                sockets.push(socket);
+                return socket as unknown as globalThis.WebSocket;
+              }),
+            ),
+          ),
+          Effect.forkChild,
+        );
+        // The stale same-protocol host must be updated, not switched back on as compatible.
+        yield* TestClock.adjust("2 seconds");
+        expect(sockets).toHaveLength(1);
+        expect(calls).toEqual([]);
+        yield* TestClock.adjust("10 seconds");
+        const result = yield* Fiber.join(fiber);
+
+        expect(sockets).toHaveLength(1);
+        expect(sockets[0]?.requests.map((request) => request.tag)).toEqual([
+          WS_METHODS.serverUpdateServer,
+        ]);
+        expect(polls).toBeGreaterThan(4);
+        expect(result.targetVersion).toBe("0.0.46");
+        expect(calls).toEqual(["compatibility:clear", "enabled:true"]);
+      }),
+  );
+
+  it.effect(
+    "switches a same-protocol host with the matching schema fingerprint back on without updating",
+    () =>
+      Effect.gen(function* () {
+        const sockets: Array<OutdatedHostSocket> = [];
+        const calls: Array<string> = [];
+        const current = updatedDescriptor();
+        const result = yield* updateOutdatedHost(
+          TARGET.environmentId,
+          { targetVersion: "0.0.46" },
+          () => Effect.void,
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(
+                EnvironmentRegistry.EnvironmentRegistry,
+                EnvironmentRegistry.EnvironmentRegistry.of({
+                  entries: yield* SubscriptionRef.make<
+                    ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
+                  >(
+                    new Map([
+                      [
+                        TARGET.environmentId,
+                        { target: TARGET, profile: Option.none(), enabled: false },
+                      ],
+                    ]),
+                  ),
+                  setCompatibility: (_environmentId: EnvironmentId, error: unknown) =>
+                    Effect.sync(() =>
+                      calls.push(`compatibility:${error === null ? "clear" : "block"}`),
+                    ),
+                  setEnabled: (_environmentId: EnvironmentId, enabled: boolean) =>
+                    Effect.sync(() => calls.push(`enabled:${enabled}`)),
+                } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]),
+              ),
+              Layer.succeed(
+                ConnectionResolver.ConnectionResolver,
+                ConnectionResolver.ConnectionResolver.of({
+                  prepare: () => Effect.die(new Error("unused")),
+                  prepareForUpdate: () =>
+                    Effect.succeed({
+                      descriptor: current,
+                      prepared: {
+                        environmentId: TARGET.environmentId,
+                        label: TARGET.label,
+                        httpBaseUrl: TARGET.httpBaseUrl,
+                        socketUrl: "wss://build.example.test/ws",
+                        httpAuthorization: null,
+                        target: TARGET,
+                      },
+                    }),
+                }),
+              ),
+              Layer.succeed(
+                RelayEnvironmentDiscovery.RelayEnvironmentDiscovery,
+                RelayEnvironmentDiscovery.RelayEnvironmentDiscovery.of({
+                  state: yield* SubscriptionRef.make(
+                    RelayEnvironmentDiscovery.EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE,
+                  ),
+                  refresh: Effect.void,
+                }),
+              ),
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make(() => Effect.die(new Error("unused"))),
+              ),
+              Layer.succeed(Socket.WebSocketConstructor, (url) => {
+                const socket = new OutdatedHostSocket(url, () => {});
+                sockets.push(socket);
+                return socket as unknown as globalThis.WebSocket;
+              }),
+            ),
+          ),
+        );
+        expect(sockets).toHaveLength(0);
+        expect(result.targetVersion).toBe("0.0.46");
+        expect(calls).toEqual(["compatibility:clear", "enabled:true"]);
+      }),
   );
 });
