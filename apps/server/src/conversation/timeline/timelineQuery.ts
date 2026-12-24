@@ -1,13 +1,14 @@
 import {
   PositiveInt,
   type MessageId,
-  type ThreadId,
   type ConversationId,
 } from "@exodus/contracts/protocol/identity";
 import {
   type ChapterAnchor,
   type TimelineAnchorL1,
   type TimelineQueryError,
+  type TimelineRoomHistoryRequest,
+  type TimelineRoomHistoryResponse,
   type TimelineRulerRequest,
   type TimelineRulerResponse,
   type TimelineSearchRequest,
@@ -55,7 +56,12 @@ import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization
 import { readTimelineHandoffDetailsInTx } from "../handoff/timelineHandoffDetails.ts";
 import { computeRulerBuckets } from "./rulerBuckets.ts";
 import { readRoomTimelineContentInTx } from "../room/timeline/roomTimelineContent.ts";
-import { decodeTimelineWindowCursor, encodeTimelineWindowCursor } from "./timelineCursor.ts";
+import { readRoomHistoryWindowInTx } from "../room/timeline/roomHistoryQuery.ts";
+import {
+  decodeTimelineWindowCursor,
+  encodeTimelineWindowCursor,
+  readTimelineSnapshotVersionInTx,
+} from "./timelineCursor.ts";
 
 const DEFAULT_RULER_BUCKETS = 64;
 const DEFAULT_BEFORE_COUNT = 20;
@@ -84,15 +90,6 @@ const decodeRuntimeRequestStatus = Schema.decodeUnknownOption(
   ExecutionRuntimeRequest.fields.status,
 );
 
-interface SnapshotVersionRow {
-  readonly exodus_seq: number;
-  readonly thread_seq: number;
-  readonly binding_versions: number;
-  readonly anchor_versions: number;
-  readonly fork_versions: number;
-  readonly work_versions: number;
-}
-
 interface ResolvedWindowSlice {
   readonly anchor: TimelineAnchorL1 | null;
   readonly targetIndex: number;
@@ -107,7 +104,8 @@ const isTimelineQueryError = (error: unknown): error is TimelineQueryError =>
   (error._tag === "anchor_not_found" ||
     error._tag === "conversation_not_found" ||
     error._tag === "turn_item_not_found" ||
-    error._tag === "invalid_timeline_cursor");
+    error._tag === "invalid_timeline_cursor" ||
+    error._tag === "room_not_found");
 
 const mapUnexpectedToInternalFault = <A, E, R>(
   effect: Effect.Effect<A, E | TimelineQueryError, R>,
@@ -117,50 +115,6 @@ const mapUnexpectedToInternalFault = <A, E, R>(
       isTimelineQueryError(error) ? error : { _tag: "internal_fault" },
     ),
   );
-
-const readTimelineSnapshotVersionInTx = Effect.fn("ExodusTimelineQuery.readSnapshotVersionInTx")(
-  function* (
-    sql: SqlClient.SqlClient,
-    conversationId: ConversationId,
-    threadIds: ReadonlyArray<ThreadId>,
-  ) {
-    const encodedThreads = encodeIdList([...new Set(threadIds)]);
-    const [row] = yield* sql<SnapshotVersionRow>`
-    SELECT
-      COALESCE((SELECT MAX(sequence) FROM exodus_domain_events WHERE aggregate_kind = 'exodus'), 0) AS exodus_seq,
-      COALESCE((
-        SELECT MAX(sequence) FROM exodus_domain_events
-        WHERE aggregate_kind = 'thread'
-          AND stream_id IN (SELECT value FROM json_each(${encodedThreads}))
-      ), 0) AS thread_seq,
-      COALESCE((
-        SELECT SUM(version) FROM exodus_execution_bindings
-        WHERE conversation_id = ${conversationId}
-      ), 0) AS binding_versions,
-      COALESCE((
-        SELECT SUM(version) FROM exodus_chapter_anchors
-        WHERE conversation_id = ${conversationId}
-      ), 0) AS anchor_versions,
-      COALESCE((
-        SELECT SUM(version) FROM exodus_forks
-        WHERE origin_conversation_id = ${conversationId}
-      ), 0) AS fork_versions,
-      COALESCE((
-        SELECT SUM(version) FROM exodus_work_items
-        WHERE origin_conversation_id = ${conversationId}
-      ), 0) AS work_versions
-  `;
-    if (row === undefined) return 0;
-    return (
-      row.exodus_seq +
-      row.thread_seq +
-      row.binding_versions +
-      row.anchor_versions +
-      row.fork_versions +
-      row.work_versions
-    );
-  },
-);
 
 function resolveAnchorEntryIndex(
   entries: ReadonlyArray<ConversationTimelineEntry>,
@@ -624,14 +578,17 @@ export class TimelineQuery extends Context.Service<
   TimelineQuery,
   {
     readonly readRuler: (
-      request: TimelineRulerRequest,
+      req: TimelineRulerRequest,
     ) => Effect.Effect<TimelineRulerResponse, TimelineQueryError | InternalFault>;
     readonly windowAround: (
-      request: TimelineWindowAroundRequest,
+      req: TimelineWindowAroundRequest,
     ) => Effect.Effect<TimelineWindowAroundResponse, TimelineQueryError | InternalFault>;
     readonly searchHistory: (
-      request: TimelineSearchRequest,
+      req: TimelineSearchRequest,
     ) => Effect.Effect<TimelineSearchResponse, TimelineQueryError | InternalFault>;
+    readonly readRoomHistory: (
+      req: TimelineRoomHistoryRequest,
+    ) => Effect.Effect<TimelineRoomHistoryResponse, TimelineQueryError | InternalFault>;
   }
 >()("@exodus/server/conversation/timeline/timelineQuery") {}
 
@@ -787,7 +744,15 @@ const make = Effect.gen(function* () {
     );
   });
 
-  return TimelineQuery.of({ readRuler, windowAround, searchHistory });
+  const readRoomHistory = Effect.fn("ExodusTimelineQuery.readRoomHistory")(function* (
+    request: TimelineRoomHistoryRequest,
+  ) {
+    return yield* mapUnexpectedToInternalFault(
+      sql.withTransaction(readRoomHistoryWindowInTx(sql, request)).pipe(NodeSqliteClient.readOnly),
+    );
+  });
+
+  return TimelineQuery.of({ readRuler, windowAround, searchHistory, readRoomHistory });
 });
 
 export const layer = Layer.effect(TimelineQuery, make);
@@ -796,4 +761,5 @@ export const makeTimelineRpcHandlers = (service: TimelineQuery["Service"]) => ({
   [EXODUS_TIMELINE_QUERY_METHODS.ruler]: service.readRuler,
   [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: service.windowAround,
   [EXODUS_TIMELINE_QUERY_METHODS.search]: service.searchHistory,
+  [EXODUS_TIMELINE_QUERY_METHODS.roomHistory]: service.readRoomHistory,
 });

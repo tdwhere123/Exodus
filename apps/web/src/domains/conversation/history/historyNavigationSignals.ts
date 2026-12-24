@@ -130,6 +130,27 @@ export function resolveHistoryJumpPlan({
         anchor: { roomMessageKey: roomTimelineMessageKey(conversation.roomId, matched.seq) },
       };
     }
+    const room = domainState.rooms[conversation.roomId];
+    const loadedAtSeq =
+      roomSeq === undefined
+        ? undefined
+        : Object.values(domainState.roomMessages).find(
+            (message) => message.roomId === conversation.roomId && message.seq === roomSeq,
+          );
+    const loadedById = messageId === undefined ? undefined : domainState.roomMessages[messageId];
+    if (
+      roomSeq !== undefined &&
+      room !== undefined &&
+      roomSeq < room.nextSeq &&
+      loadedAtSeq === undefined &&
+      loadedById === undefined
+    ) {
+      return {
+        kind: "anchor",
+        conversationId,
+        anchor: { roomMessageKey: roomTimelineMessageKey(conversation.roomId, roomSeq) },
+      };
+    }
   } else if (conversation.kind === "main" || conversation.kind === "fork") {
     if (bindingId && turnItemId) {
       return {

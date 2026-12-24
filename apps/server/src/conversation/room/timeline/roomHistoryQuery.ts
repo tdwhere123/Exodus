@@ -1,5 +1,12 @@
-import type { MessageId, RoomMessage } from "@exodus/contracts/conversation";
-import type { RoomId, SourceId } from "@exodus/contracts/protocol/identity";
+import {
+  RecipientDelivery,
+  type MessageId,
+  type RoomMessage,
+  type TimelineRoomHistoryRequest,
+  type TimelineRoomHistoryResponse,
+  type TimelineRoomNotFoundError,
+} from "@exodus/contracts/conversation";
+import { PositiveInt, type RoomId, type SourceId } from "@exodus/contracts/protocol/identity";
 import { SourceRef, type SourceRevisionRef } from "@exodus/contracts/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
@@ -458,3 +465,218 @@ export const selectOfficialRoomHistoryForContext = Effect.fn(
     .withTransaction(selectOfficialRoomHistoryForContextInTx(input))
     .pipe(NodeSqliteClient.readOnly, Effect.provideService(SqlClient.SqlClient, sql));
 });
+
+interface RoomMetaRow {
+  readonly roomId: string;
+  readonly nextSeq: number;
+}
+
+interface RoomSeqRow {
+  readonly seq: number;
+}
+
+interface RoomDeliveryRow {
+  readonly deliveryId: string;
+  readonly roomId: string;
+  readonly messageId: string;
+  readonly messageRevision: number;
+  readonly recipientBotId: string;
+  readonly bindingId: string;
+  readonly bindingGeneration: number;
+  readonly commandId: string;
+  readonly status: string;
+  readonly frozenInputJson: string;
+  readonly nativeThreadId: string | null;
+  readonly nativeRunId: string | null;
+  readonly errorCode: string | null;
+  readonly errorMessage: string | null;
+  readonly retryCount: number;
+  readonly version: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+const decodeFrozenInputJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+const decodeRecipientDelivery = Schema.decodeUnknownEffect(RecipientDelivery);
+const decodePositiveInt = Schema.decodeSync(PositiveInt);
+
+const DEFAULT_ROOM_HISTORY_LIMIT = 50;
+const DEFAULT_ROOM_HISTORY_BEFORE = 20;
+const DEFAULT_ROOM_HISTORY_AFTER = 20;
+
+const decodeRoomDeliveryRow = Effect.fn("RoomHistoryQuery.decodeDeliveryRow")(function* (
+  row: RoomDeliveryRow,
+) {
+  const frozenInput = yield* decodeFrozenInputJson(row.frozenInputJson);
+  return yield* decodeRecipientDelivery({
+    deliveryId: row.deliveryId,
+    roomId: row.roomId,
+    messageId: row.messageId,
+    messageRevision: row.messageRevision,
+    recipientBotId: row.recipientBotId,
+    bindingId: row.bindingId,
+    frozenInput: {
+      ...frozenInput,
+      bindingGeneration: frozenInput["bindingGeneration"] ?? row.bindingGeneration,
+    },
+    commandId: row.commandId,
+    status: row.status,
+    nativeAcceptance:
+      (row.status === "native_accepted" || row.status === "cancelled") &&
+      row.nativeThreadId !== null
+        ? { threadId: row.nativeThreadId, runId: row.nativeRunId }
+        : null,
+    errorCode: row.errorCode,
+    errorMessage: row.errorMessage,
+    retryCount: row.retryCount,
+    version: row.version,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  });
+});
+
+const roomHistoryStatusFilter = (sql: SqlClient.SqlClient, includeDeleted?: boolean) =>
+  includeDeleted
+    ? sql`publication_status IN ('committed', 'publishing', 'interrupted', 'deleted')`
+    : sql`publication_status IN ('committed', 'publishing', 'interrupted')`;
+
+const selectRoomHistoryRowsInTx = Effect.fn("RoomHistoryQuery.selectHistoryRowsInTx")(function* (
+  sql: SqlClient.SqlClient,
+  request: TimelineRoomHistoryRequest,
+): Effect.fn.Return<ReadonlyArray<RoomMessageRow> | null, SqlError> {
+  const statusFilter = roomHistoryStatusFilter(sql, request.includeDeleted);
+  if (request.aroundSeq !== undefined || request.messageId !== undefined) {
+    let targetSeq = request.aroundSeq;
+    if (targetSeq === undefined && request.messageId !== undefined) {
+      const [found] = yield* sql<RoomSeqRow>`
+        SELECT seq FROM exodus_room_messages
+        WHERE room_id = ${request.roomId} AND message_id = ${request.messageId} AND ${statusFilter}
+        LIMIT 1
+      `;
+      targetSeq = found === undefined ? undefined : decodePositiveInt(found.seq);
+    }
+    if (targetSeq === undefined) return null;
+    const beforeCount = request.beforeCount ?? DEFAULT_ROOM_HISTORY_BEFORE;
+    const afterCount = request.afterCount ?? DEFAULT_ROOM_HISTORY_AFTER;
+    const beforeRows = yield* sql<RoomMessageRow>`
+      SELECT ${sql.unsafe(ROOM_MESSAGE_COLUMNS)} FROM exodus_room_messages
+      WHERE room_id = ${request.roomId} AND ${statusFilter} AND seq <= ${targetSeq}
+      ORDER BY seq DESC, message_id DESC LIMIT ${beforeCount + 1}
+    `;
+    const afterRows =
+      afterCount === 0
+        ? []
+        : yield* sql<RoomMessageRow>`
+            SELECT ${sql.unsafe(ROOM_MESSAGE_COLUMNS)} FROM exodus_room_messages
+            WHERE room_id = ${request.roomId} AND ${statusFilter} AND seq > ${targetSeq}
+            ORDER BY seq ASC, message_id ASC LIMIT ${afterCount}
+          `;
+    return [...[...beforeRows].reverse(), ...afterRows];
+  }
+  const limit = request.limit ?? DEFAULT_ROOM_HISTORY_LIMIT;
+  if (request.afterSeq !== undefined) {
+    return yield* sql<RoomMessageRow>`
+      SELECT ${sql.unsafe(ROOM_MESSAGE_COLUMNS)} FROM exodus_room_messages
+      WHERE room_id = ${request.roomId} AND ${statusFilter} AND seq > ${request.afterSeq}
+      ORDER BY seq ASC, message_id ASC LIMIT ${limit}
+    `;
+  }
+  const descRows = yield* sql<RoomMessageRow>`
+    SELECT ${sql.unsafe(ROOM_MESSAGE_COLUMNS)} FROM exodus_room_messages
+    WHERE room_id = ${request.roomId} AND ${statusFilter}
+      ${request.beforeSeq === undefined ? sql`` : sql`AND seq < ${request.beforeSeq}`}
+    ORDER BY seq DESC, message_id DESC LIMIT ${limit}
+  `;
+  return [...descRows].reverse();
+});
+
+const readRoomDeliveriesForMessagesInTx = Effect.fn("RoomHistoryQuery.readDeliveriesForMessages")(
+  function* (
+    sql: SqlClient.SqlClient,
+    roomId: RoomId,
+    messageIds: ReadonlyArray<MessageId>,
+  ): Effect.fn.Return<ReadonlyArray<RecipientDelivery>, SqlError | Schema.SchemaError> {
+    if (messageIds.length === 0) return [];
+    const deliveryRows = yield* sql<RoomDeliveryRow>`
+      SELECT delivery_id AS deliveryId, room_id AS roomId, message_id AS messageId,
+             message_revision AS messageRevision, recipient_bot_id AS recipientBotId,
+             binding_id AS bindingId, binding_generation AS bindingGeneration,
+             command_id AS commandId, status, frozen_input_json AS frozenInputJson,
+             native_thread_id AS nativeThreadId, native_run_id AS nativeRunId,
+             error_code AS errorCode, error_message AS errorMessage,
+             retry_count AS retryCount, version,
+             created_at AS createdAt, updated_at AS updatedAt
+      FROM exodus_recipient_deliveries
+      WHERE room_id = ${roomId} AND message_id IN ${sql.in(messageIds)}
+      ORDER BY created_at ASC, delivery_id ASC
+    `;
+    return yield* Effect.forEach(deliveryRows, decodeRoomDeliveryRow);
+  },
+);
+
+/** Reads a paginated or anchored Room history window plus its deliveries by room and sequence. */
+export const readRoomHistoryWindowInTx = Effect.fn("RoomHistoryQuery.readHistoryWindowInTx")(
+  function* (
+    sql: SqlClient.SqlClient,
+    request: TimelineRoomHistoryRequest,
+  ): Effect.fn.Return<
+    TimelineRoomHistoryResponse,
+    TimelineRoomNotFoundError | SqlError | Schema.SchemaError
+  > {
+    const [room] = yield* sql<RoomMetaRow>`
+      SELECT room_id AS roomId, next_seq AS nextSeq FROM exodus_rooms
+      WHERE room_id = ${request.roomId} LIMIT 1
+    `;
+    if (room === undefined) {
+      return yield* Effect.fail({ _tag: "room_not_found", roomId: request.roomId } as const);
+    }
+    const statusFilter = roomHistoryStatusFilter(sql, request.includeDeleted);
+    const rows = yield* selectRoomHistoryRowsInTx(sql, request);
+    if (rows === null) {
+      return {
+        roomId: request.roomId,
+        nextSeq: decodePositiveInt(room.nextSeq),
+        messages: [],
+        recipientDeliveries: [],
+        hasOlder: false,
+        hasNewer: false,
+        oldestSeq: null,
+        newestSeq: null,
+      };
+    }
+
+    const messages = yield* Effect.forEach(rows, decodeRoomMessageRow);
+    const oldestSeq = messages[0]?.seq ?? null;
+    const newestSeq = messages.at(-1)?.seq ?? null;
+    const [olderCheck, newerCheck] =
+      oldestSeq === null || newestSeq === null
+        ? [[], []]
+        : yield* Effect.all([
+            sql<{ readonly hit: number }>`
+              SELECT 1 AS hit FROM exodus_room_messages
+              WHERE room_id = ${request.roomId} AND ${statusFilter} AND seq < ${oldestSeq} LIMIT 1
+            `,
+            sql<{ readonly hit: number }>`
+              SELECT 1 AS hit FROM exodus_room_messages
+              WHERE room_id = ${request.roomId} AND ${statusFilter} AND seq > ${newestSeq} LIMIT 1
+            `,
+          ]);
+    const recipientDeliveries = yield* readRoomDeliveriesForMessagesInTx(
+      sql,
+      request.roomId,
+      messages.map((message) => message.messageId),
+    );
+    return {
+      roomId: request.roomId,
+      nextSeq: decodePositiveInt(room.nextSeq),
+      messages,
+      recipientDeliveries,
+      hasOlder: olderCheck.length > 0,
+      hasNewer: newerCheck.length > 0,
+      oldestSeq,
+      newestSeq,
+    };
+  },
+);

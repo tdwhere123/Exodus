@@ -391,6 +391,12 @@
   },
   {
     "type": "index",
+    "name": "exodus_recipient_deliveries_status_idx",
+    "tbl_name": "exodus_recipient_deliveries",
+    "sql": "CREATE INDEX exodus_recipient_deliveries_status_idx\n    ON exodus_recipient_deliveries (status, native_run_id, delivery_id, message_id)"
+  },
+  {
+    "type": "index",
     "name": "exodus_remote_worker_notices_pending_idx",
     "tbl_name": "exodus_remote_worker_notices",
     "sql": "CREATE INDEX exodus_remote_worker_notices_pending_idx ON exodus_remote_worker_notices(created_at, notice_id) WHERE delivered_at IS NULL"
@@ -400,6 +406,12 @@
     "name": "exodus_room_members_bot_idx",
     "tbl_name": "exodus_room_members",
     "sql": "CREATE INDEX exodus_room_members_bot_idx\n    ON exodus_room_members (bot_id, status, room_id)\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_room_messages_publishing_idx",
+    "tbl_name": "exodus_room_messages",
+    "sql": "CREATE INDEX exodus_room_messages_publishing_idx\n    ON exodus_room_messages (message_id)\n    WHERE publication_status = 'publishing'"
   },
   {
     "type": "index",

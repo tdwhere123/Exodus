@@ -84,6 +84,10 @@ import {
   readWorkAttemptProjectionPageInTx,
   readWorkItemPageInTx,
 } from "../../../../src/work/item/workReads.ts";
+import {
+  buildGlobalSnapshotRecipientDeliveriesQuery,
+  buildGlobalSnapshotRoomMessagesQuery,
+} from "../../../../src/protocol/projection/ProjectionSnapshot.ts";
 import { makeProjectionSubscription } from "../../../../src/transport/ws/streams/ProjectionStream.ts";
 
 const testLayer = Layer.merge(admissionLayer, EventRetention.layer).pipe(
@@ -327,6 +331,7 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
       [EXODUS_TIMELINE_QUERY_METHODS.ruler]: unavailable,
       [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: unavailable,
       [EXODUS_TIMELINE_QUERY_METHODS.search]: unavailable,
+      [EXODUS_TIMELINE_QUERY_METHODS.roomHistory]: unavailable,
       [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: unavailable,
       [EXODUS_RICH_CONTENT_QUERY_METHODS.replay]: unavailable,
       [EXODUS_RICH_CONTENT_QUERY_METHODS.listSaved]: unavailable,
@@ -656,6 +661,13 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
       modelSelection: { instanceId: "pi", model: "anthropic/claude-sonnet", effort: "high" },
       sources: [{ sourceId: "source:room:1", revision: 1 }],
     });
+    yield* sql`
+      INSERT INTO exodus_runs
+        (run_id, thread_id, ordinal, provider, provider_thread_id, status, requested_at, completed_at, payload_json, provider_instance_id)
+      VALUES ('run:room:1', 'thread:member', 1, 'pi', 'pt:room:1', 'running', ${now}, NULL,
+              '{"id":"run:room:1","threadId":"thread:member","ordinal":1,"provider":"pi","providerThreadId":"pt:room:1","userMessageId":"u1","activeAttemptId":null,"status":"running","queueRevision":1,"queueHeld":false,"requestedAt":"2026-11-20T00:00:00.000Z","startedAt":"2026-11-20T00:00:00.000Z","freshContext":false}',
+              'pi')
+    `;
     yield* sql`
       INSERT INTO exodus_recipient_deliveries
         (delivery_id, room_id, message_id, message_revision, recipient_bot_id, binding_id,
@@ -1698,4 +1710,243 @@ it.live(
         });
       }).pipe(Effect.provide(Layer.merge(testLayer, providerLayer)));
     }),
+);
+
+it.effect("keeps Main global initial snapshot bytes constant as unrelated Room history grows", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const subscribe = yield* makeProjectionSubscription();
+    const now = "2026-11-20T00:00:00.000Z";
+
+    yield* sql`
+        INSERT INTO exodus_bots
+          (bot_id, name, avatar, identity_color, lifecycle, is_main,
+           version, created_at, updated_at)
+        VALUES ('bot:main', 'Main Bot', NULL, '#336699', 'active', 1, 1, ${now}, ${now})
+      `;
+    yield* sql`
+        INSERT INTO exodus_conversations (conversation_id, kind, bot_id, room_id, version, created_at, updated_at)
+        VALUES ('main:1', 'main', 'bot:main', NULL, 1, ${now}, ${now}),
+               ('room:conv:unrelated', 'room', NULL, 'room:unrelated', 1, ${now}, ${now})
+      `;
+    yield* sql`
+        INSERT INTO exodus_execution_bindings
+          (binding_id, conversation_id, bot_id, kind, generation, project_id, cwd, thread_id,
+           status, version, created_at, updated_at)
+        VALUES ('binding:main', 'main:1', 'bot:main', 'bot_main', 1, NULL, '/workspace', 'thread:main', 'valid', 1, ${now}, ${now}),
+               ('binding:room', 'room:conv:unrelated', 'bot:main', 'room_member', 1, NULL, '/workspace', 'thread:room', 'valid', 1, ${now}, ${now})
+      `;
+    yield* sql`
+        INSERT INTO exodus_current_bindings
+          (binding_id, conversation_id, bot_id, binding_kind, scope_project_id, version, updated_at)
+        VALUES ('binding:main', 'main:1', 'bot:main', 'bot_main', NULL, 1, ${now}),
+               ('binding:room', 'room:conv:unrelated', 'bot:main', 'room_member', NULL, 1, ${now})
+      `;
+    yield* sql`
+        INSERT INTO exodus_rooms
+          (room_id, conversation_id, name, coordinator_bot_id, project_id, next_seq, revision, created_at, updated_at)
+        VALUES ('room:unrelated', 'room:conv:unrelated', 'Busy Room', 'bot:main', NULL, 1001, 1, ${now}, ${now})
+      `;
+    yield* sql`
+        INSERT INTO exodus_room_members
+          (room_id, bot_id, status, revision, joined_at, removed_at, updated_at)
+        VALUES ('room:unrelated', 'bot:main', 'active', 1, ${now}, NULL, ${now})
+      `;
+
+    const insertHistoricalTurn = (
+      seq: number,
+      bodyText: string,
+      deliveryStatus: "completed" | "cancelled",
+    ) =>
+      Effect.gen(function* () {
+        const msgId = `room-msg:${String(seq).padStart(4, "0")}`;
+        const srcId = `source:room:${String(seq).padStart(4, "0")}`;
+        const delId = `room-del:${String(seq).padStart(4, "0")}`;
+        const runId = `run:room:${String(seq).padStart(4, "0")}`;
+        yield* sql`
+            INSERT INTO exodus_source_refs
+              (source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+               author_kind, author_bot_id, revision, digest, publication_status, created_at)
+            VALUES (${srcId}, 'room', 'room:unrelated', 'room_message', 'room:unrelated', ${msgId},
+                    'user', NULL, 1, ${`digest-${seq}`}, 'committed', ${now})
+          `;
+        yield* sql`
+            INSERT INTO exodus_room_messages
+              (message_id, room_id, seq, author_kind, author_bot_id, source_id, revision,
+               publication_status, reply_to_message_id, mentions_json, body_text,
+               native_thread_id, native_run_id, native_message_id, created_at, updated_at)
+            VALUES (${msgId}, 'room:unrelated', ${seq}, 'user', NULL, ${srcId}, 1,
+                    'committed', NULL, '[{"kind":"bot","botId":"bot:main"}]', ${bodyText},
+                    NULL, NULL, NULL, ${now}, ${now})
+          `;
+        const frozen = JSON.stringify({
+          bindingGeneration: 1,
+          modelSelection: { instanceId: "pi", model: "example", effort: null },
+          sources: [{ sourceId: srcId, revision: 1 }],
+        });
+        if (deliveryStatus === "completed") {
+          yield* sql`
+              INSERT INTO exodus_runs
+                (run_id, thread_id, ordinal, provider, provider_thread_id, status, requested_at, completed_at, payload_json, provider_instance_id)
+              VALUES (${runId}, 'thread:room', ${seq}, 'pi', 'pt:room', 'completed', ${now}, ${now},
+                      ${JSON.stringify({ id: runId, threadId: "thread:room", ordinal: seq, status: "completed" })}, 'pi')
+            `;
+          yield* sql`
+              INSERT INTO exodus_recipient_deliveries
+                (delivery_id, room_id, message_id, message_revision, recipient_bot_id, binding_id,
+                 binding_generation, command_id, status, frozen_input_json, native_thread_id,
+                 native_run_id, error_code, error_message, retry_count, version, created_at, updated_at)
+              VALUES (${delId}, 'room:unrelated', ${msgId}, 1, 'bot:main', 'binding:room',
+                      1, ${`cmd:${seq}`}, 'native_accepted', ${frozen}, 'thread:room',
+                      ${runId}, NULL, NULL, 0, 2, ${now}, ${now})
+            `;
+        } else {
+          yield* sql`
+              INSERT INTO exodus_recipient_deliveries
+                (delivery_id, room_id, message_id, message_revision, recipient_bot_id, binding_id,
+                 binding_generation, command_id, status, frozen_input_json, native_thread_id,
+                 native_run_id, error_code, error_message, retry_count, version, created_at, updated_at)
+              VALUES (${delId}, 'room:unrelated', ${msgId}, 1, 'bot:main', 'binding:room',
+                      1, ${`cmd:${seq}`}, 'cancelled', ${frozen}, NULL,
+                      NULL, NULL, NULL, 0, 2, ${now}, ${now})
+            `;
+        }
+      });
+
+    const bigBody = "Historical room discussion payload ".repeat(30);
+    for (let seq = 1; seq <= 3; seq++) {
+      yield* insertHistoricalTurn(seq, bigBody, "completed");
+    }
+    // Latest committed summary message at seq 1000
+    yield* insertHistoricalTurn(1000, "Latest room summary", "completed");
+
+    const collectSnapshot = () =>
+      subscribe({ after: null }).pipe(
+        Stream.takeUntil((item) => item.kind === "synchronized"),
+        Stream.runCollect,
+        Effect.map((items) => items.filter((item) => item.kind === "snapshot")),
+      );
+
+    const beforePages = yield* collectSnapshot();
+    const beforeBytes = JSON.stringify(beforePages).length;
+    const beforeMessages = beforePages.flatMap(({ snapshot }) => snapshot.roomMessages ?? []);
+    const beforeDeliveries = beforePages.flatMap(
+      ({ snapshot }) => snapshot.recipientDeliveries ?? [],
+    );
+    expect(beforeMessages.map((message) => message.seq)).toEqual([1000]);
+    expect(beforeDeliveries).toEqual([]);
+
+    // Add 150 more historical committed messages + 120 completed + 30 cancelled deliveries (~150KB+)
+    for (let seq = 4; seq <= 153; seq++) {
+      yield* insertHistoricalTurn(seq, bigBody, seq <= 123 ? "completed" : "cancelled");
+    }
+
+    const afterPages = yield* collectSnapshot();
+    const afterBytes = JSON.stringify(afterPages).length;
+    const afterMessages = afterPages.flatMap(({ snapshot }) => snapshot.roomMessages ?? []);
+    const afterDeliveries = afterPages.flatMap(
+      ({ snapshot }) => snapshot.recipientDeliveries ?? [],
+    );
+
+    // Main's global initial snapshot byte size does NOT grow with unrelated Room history.
+    expect(afterBytes).toBe(beforeBytes);
+    expect(afterMessages.map((message) => message.seq)).toEqual([1000]);
+    expect(afterDeliveries).toEqual([]);
+    expect(
+      afterPages.flatMap(({ snapshot }) => snapshot.rooms ?? []).map((r) => r.nextSeq),
+    ).toEqual([1001]);
+
+    // Pending / rejected deliveries and their referenced messages remain included.
+    yield* sql`
+        UPDATE exodus_recipient_deliveries
+        SET status = 'rejected',
+            native_thread_id = NULL,
+            native_run_id = NULL,
+            error_code = 'rate_limited',
+            error_message = 'Try again',
+            retry_count = 1,
+            version = 3
+        WHERE delivery_id = 'room-del:0050'
+      `;
+
+    const withPendingPages = yield* collectSnapshot();
+    expect(
+      withPendingPages
+        .flatMap(({ snapshot }) => snapshot.recipientDeliveries ?? [])
+        .map((d) => d.deliveryId),
+    ).toEqual(["room-del:0050"]);
+    expect(
+      withPendingPages
+        .flatMap(({ snapshot }) => snapshot.roomMessages ?? [])
+        .map((m) => m.seq)
+        .toSorted((a, b) => a - b),
+    ).toEqual([50, 1000]);
+
+    // reply_to parent of a pending delivery, publishing message, and active native_accepted run are included.
+    yield* sql`
+        UPDATE exodus_room_messages
+        SET reply_to_message_id = 'room-msg:0010'
+        WHERE message_id = 'room-msg:0050'
+      `;
+    yield* sql`
+        UPDATE exodus_room_messages
+        SET publication_status = 'publishing'
+        WHERE message_id = 'room-msg:0020'
+      `;
+    yield* sql`
+        UPDATE exodus_runs
+        SET status = 'running',
+            completed_at = NULL,
+            payload_json = ${'{"id":"run:room:0030","threadId":"thread:room","ordinal":30,"provider":"pi","providerThreadId":"pt:room","userMessageId":"u30","activeAttemptId":null,"status":"running","queueRevision":1,"queueHeld":false,"requestedAt":"2026-11-20T00:00:00.000Z","startedAt":"2026-11-20T00:00:00.000Z","freshContext":false}'}
+        WHERE run_id = 'run:room:0030'
+      `;
+    const withExtrasPages = yield* collectSnapshot();
+    expect(
+      withExtrasPages
+        .flatMap(({ snapshot }) => snapshot.recipientDeliveries ?? [])
+        .map((d) => d.deliveryId)
+        .toSorted(),
+    ).toEqual(["room-del:0030", "room-del:0050"]);
+    expect(
+      withExtrasPages
+        .flatMap(({ snapshot }) => snapshot.roomMessages ?? [])
+        .map((m) => m.seq)
+        .toSorted((a, b) => a - b),
+    ).toEqual([10, 20, 30, 50, 1000]);
+
+    // Verify EXPLAIN QUERY PLAN uses indexed CTE lookups with no full-table correlated scan
+    // on exodus_room_messages or exodus_recipient_deliveries.
+    const msgQuery = buildGlobalSnapshotRoomMessagesQuery(sql, undefined, 100);
+    const [msgSql, msgParams] = msgQuery.compile();
+    const msgPlan = yield* sql<{ readonly detail: string }>`
+        EXPLAIN QUERY PLAN ${sql.unsafe(msgSql, msgParams)}
+      `;
+    const msgPlanDetails = msgPlan.map((row) => row.detail);
+    const delQuery = buildGlobalSnapshotRecipientDeliveriesQuery(sql, undefined, 100);
+    const [delSql, delParams] = delQuery.compile();
+    const delPlan = yield* sql<{ readonly detail: string }>`
+        EXPLAIN QUERY PLAN ${sql.unsafe(delSql, delParams)}
+      `;
+    const delPlanDetails = delPlan.map((row) => row.detail);
+
+    // No bare full-table scans on room_messages or recipient_deliveries
+    // (only the partial publishing index is allowed to SCAN m).
+    for (const detail of [...msgPlanDetails, ...delPlanDetails]) {
+      if (detail === "SCAN m USING COVERING INDEX exodus_room_messages_publishing_idx") continue;
+      expect(detail).not.toMatch(
+        /^SCAN (?:m|d|newer|child|exodus_room_messages|exodus_recipient_deliveries)(?:\s|$)/,
+      );
+    }
+    expect(msgPlanDetails.some((d) => d.includes("exodus_recipient_deliveries_status_idx"))).toBe(
+      true,
+    );
+    expect(msgPlanDetails.some((d) => d.includes("exodus_runs_recovery_idx"))).toBe(true);
+    expect(msgPlanDetails.some((d) => d.includes("exodus_room_messages_publishing_idx"))).toBe(
+      true,
+    );
+    expect(delPlanDetails.some((d) => d.includes("exodus_recipient_deliveries_status_idx"))).toBe(
+      true,
+    );
+    expect(delPlanDetails.some((d) => d.includes("exodus_runs_recovery_idx"))).toBe(true);
+  }).pipe(Effect.provide(testLayer)),
 );

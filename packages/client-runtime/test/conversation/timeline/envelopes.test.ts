@@ -7,6 +7,7 @@ import {
   BindingId,
   ConversationId,
   EntityVersion,
+  RoomId,
 } from "@exodus/contracts/protocol/identity";
 import {
   ChapterCreateMarkCommand,
@@ -26,6 +27,7 @@ import {
   makeChapterCreateMarkEnvelope,
   makeChapterDeleteMarkEnvelope,
   makeChapterRenameMarkEnvelope,
+  makeTimelineRoomHistoryRequest,
   makeTimelineRulerRequest,
   makeTimelineSearchRequest,
   makeTimelineWindowAroundAnchorRequest,
@@ -129,12 +131,25 @@ describe("Exodus client-runtime timeline", () => {
         order: "chronological",
       });
 
+      yield* invoker.roomHistory(
+        makeTimelineRoomHistoryRequest({
+          roomId: RoomId.make("room-1"),
+          beforeSeq: 42,
+          limit: 25,
+        }),
+      );
+      expect(recordedCalls.at(-1)?.payload).toEqual({
+        roomId: "room-1",
+        beforeSeq: 42,
+        limit: 25,
+      });
       expect(recordedCalls.map((call) => call.method)).toEqual([
         EXODUS_TIMELINE_QUERY_METHODS.ruler,
         EXODUS_TIMELINE_QUERY_METHODS.windowAround,
         EXODUS_TIMELINE_QUERY_METHODS.windowAround,
         EXODUS_TIMELINE_QUERY_METHODS.windowAround,
         EXODUS_TIMELINE_QUERY_METHODS.search,
+        EXODUS_TIMELINE_QUERY_METHODS.roomHistory,
       ]);
     }),
   );

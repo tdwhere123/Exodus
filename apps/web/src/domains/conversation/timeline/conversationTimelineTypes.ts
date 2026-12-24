@@ -48,6 +48,16 @@ export type TimelineSource =
       readonly messages: readonly RoomMessage[];
       readonly resolveBotName?: ((botId: BotId) => string | undefined) | undefined;
       readonly renderContent?: ((message: RoomMessage) => ReactNode) | undefined;
+      readonly hasOlder?: boolean | undefined;
+      readonly hasNewer?: boolean | undefined;
+      readonly isAnchored?: boolean | undefined;
+      readonly pendingPage?: "older" | "newer" | "latest" | "jump" | null | undefined;
+      readonly failedPage?: boolean | undefined;
+      readonly onLoadOlder?: (() => void) | undefined;
+      readonly onLoadNewer?: (() => void) | undefined;
+      readonly onJumpToRoomSeq?: ((seq: number) => void) | undefined;
+      readonly onReturnToLatest?: (() => void) | undefined;
+      readonly onRetryHistory?: (() => void) | undefined;
       readonly searchTransport?: TimelineSearchTransport | undefined;
     }
   | {

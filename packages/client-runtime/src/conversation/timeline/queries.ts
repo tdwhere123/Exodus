@@ -19,5 +19,10 @@ export function createTimelineCommands<R, E>(
     label: "conversation-timeline-search",
     tag: methods.search,
   });
-  return { readRuler, readWindow, readSearch };
+
+  const readRoomHistory = createEnvironmentRpcCommand(runtime, {
+    label: "conversation-timeline-room-history",
+    tag: methods.roomHistory,
+  });
+  return { readRuler, readWindow, readSearch, readRoomHistory };
 }

@@ -6,6 +6,8 @@ import {
   type TimelineQueryTransport,
 } from "@exodus/client-runtime/conversation/timeline";
 import type {
+  TimelineRoomHistoryRequest,
+  TimelineRoomHistoryResponse,
   TimelineRulerRequest,
   TimelineRulerResponse,
   TimelineSearchRequest,
@@ -33,7 +35,8 @@ export class TimelineQueryTransportError extends Schema.TaggedError<TimelineQuer
   }
 }
 
-const { readRuler, readWindow, readSearch } = createTimelineCommands(connectionAtomRuntime);
+const { readRuler, readWindow, readSearch, readRoomHistory } =
+  createTimelineCommands(connectionAtomRuntime);
 
 export { readSearch as readTimelineSearch };
 
@@ -54,6 +57,10 @@ export interface TimelineQueries {
     request: TimelineWindowAroundRequest,
     signal: AbortSignal,
   ) => Promise<TimelineWindowAroundResponse>;
+  readonly roomHistory?: (
+    request: TimelineRoomHistoryRequest,
+    signal: AbortSignal,
+  ) => Promise<TimelineRoomHistoryResponse>;
   readonly searchTransport?: TimelineSearchTransport | undefined;
 }
 
@@ -66,6 +73,7 @@ export function useTimelineQueries(
   const ruler = useAtomCommand(readRuler, { reportFailure: false });
   const windowAround = useAtomCommand(readWindow, { reportFailure: false });
   const search = useAtomCommand(readSearch, { reportFailure: false });
+  const roomHistory = useAtomCommand(readRoomHistory, { reportFailure: false });
   const queries = createTimelineQueryInvoker(<Req, Res>(method: string, input: Req) =>
     Effect.tryPromise({
       try: async (signal) => {
@@ -79,7 +87,12 @@ export function useTimelineQueries(
                 )
               : method === methods.search
                 ? await search({ environmentId, input: input as TimelineSearchRequest }, { signal })
-                : undefined;
+                : method === methods.roomHistory
+                  ? await roomHistory(
+                      { environmentId, input: input as TimelineRoomHistoryRequest },
+                      { signal },
+                    )
+                  : undefined;
         if (!result) throw new Error(`Unsupported timeline query ${method}`);
         if (result._tag === "Failure") throw Cause.squash(result.cause);
         return result.value as Res;
@@ -113,6 +126,7 @@ export function useTimelineQueries(
 
   return {
     windowAround: (request, signal) => Effect.runPromise(queries.windowAround(request), { signal }),
+    roomHistory: (request, signal) => Effect.runPromise(queries.roomHistory(request), { signal }),
     latestSnapshot,
     latest: async (signal) => (await latestSnapshot(signal)).window,
     searchTransport: { search: queries.search },

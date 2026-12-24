@@ -1,6 +1,13 @@
-import { makeTimelineWindowAroundTurnItemRequest } from "@exodus/client-runtime/conversation/timeline";
+import {
+  makeTimelineRoomHistoryRequest,
+  makeTimelineWindowAroundTurnItemRequest,
+} from "@exodus/client-runtime/conversation/timeline";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import type { TimelineWindowItem } from "@exodus/contracts/conversation";
+import {
+  MessageId,
+  type RoomMessage,
+  type TimelineWindowItem,
+} from "@exodus/contracts/conversation";
 import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 
 import type { TimelineQueries } from "../timeline/timelineQueries";
@@ -57,11 +64,41 @@ export async function readHistoryPreview(
   readWindow: TimelineQueries["windowAround"],
   target: HistoryLinkTarget,
   signal: AbortSignal,
+  readRoomHistory?: TimelineQueries["roomHistory"],
 ): Promise<HistoryPreview | null> {
   const conversation = domainState.conversations[target.conversationId];
   if (!conversation) return null;
   if (conversation.kind === "room") {
-    const location = resolveRoomCitation(domainState, target);
+    let location = resolveRoomCitation(domainState, target);
+    if (
+      !location &&
+      readRoomHistory &&
+      (target.roomSeq !== undefined || target.messageId !== undefined)
+    ) {
+      const response = await readRoomHistory(
+        makeTimelineRoomHistoryRequest({
+          roomId: conversation.roomId,
+          ...(target.roomSeq !== undefined ? { aroundSeq: target.roomSeq } : {}),
+          ...(target.messageId !== undefined
+            ? { messageId: MessageId.make(target.messageId) }
+            : {}),
+          beforeCount: 1,
+          afterCount: 1,
+        }),
+        signal,
+      );
+      const committed: Array<RoomMessage> = response.messages.filter(
+        (message) => message.publicationStatus === "committed",
+      );
+      const index = committed.findIndex(
+        (message) =>
+          (target.roomSeq === undefined || message.seq === target.roomSeq) &&
+          (target.messageId === undefined || message.messageId === target.messageId) &&
+          (target.sourceId === undefined || message.sourceId === target.sourceId) &&
+          (target.revision === undefined || message.revision === target.revision),
+      );
+      if (index >= 0) location = { messages: committed, index };
+    }
     if (!location) return null;
     const { messages, index } = location;
     const at = (position: number): HistoryExcerpt | undefined => {

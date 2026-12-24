@@ -340,3 +340,76 @@ export function canCancelDelivery(
   }
   return false;
 }
+
+function deliveryVersion(delivery: RecipientDelivery): number {
+  return delivery.version ?? delivery.messageRevision;
+}
+
+/** Overlays on-demand Room history pages with live projection deltas for one Room. */
+export function mergeRoomHistoryIntoProjection(
+  state: DomainProjectionState,
+  roomId: RoomId,
+  history: {
+    readonly messages: ReadonlyArray<RoomMessage>;
+    readonly recipientDeliveries: ReadonlyArray<RecipientDelivery>;
+    readonly mode: "live" | "anchored";
+  },
+): DomainProjectionState {
+  const roomMessages: Record<string, RoomMessage> = {};
+  const recipientDeliveries: Record<string, RecipientDelivery> = {};
+
+  for (const [id, message] of Object.entries(state.roomMessages)) {
+    if (message.roomId !== roomId) roomMessages[id] = message;
+  }
+  let oldestSeq: number | null = null;
+  const windowMessageIds = new Set<string>();
+  for (const message of history.messages) {
+    if (message.roomId !== roomId) continue;
+    if (oldestSeq === null || message.seq < oldestSeq) {
+      oldestSeq = message.seq;
+    }
+    windowMessageIds.add(message.messageId);
+    const live = state.roomMessages[message.messageId];
+    roomMessages[message.messageId] =
+      live !== undefined && live.revision >= message.revision ? live : message;
+  }
+  if (history.mode === "live") {
+    for (const [id, message] of Object.entries(state.roomMessages)) {
+      if (message.roomId !== roomId) continue;
+      // Avoid silently stitching out-of-window historical snapshot messages before oldestSeq
+      // into the live window (which would create a silent history gap).
+      if (oldestSeq !== null && message.seq < oldestSeq) continue;
+      const existing = roomMessages[id];
+      if (existing === undefined || message.revision >= existing.revision) {
+        roomMessages[id] = message;
+        windowMessageIds.add(id);
+      }
+    }
+  }
+
+  for (const [id, delivery] of Object.entries(state.recipientDeliveries)) {
+    const deliveryRoomId = resolveDeliveryRoomId(state, delivery);
+    if (deliveryRoomId !== roomId) recipientDeliveries[id] = delivery;
+  }
+  for (const delivery of history.recipientDeliveries) {
+    if (delivery.roomId !== undefined && delivery.roomId !== roomId) continue;
+    const live = state.recipientDeliveries[delivery.deliveryId];
+    recipientDeliveries[delivery.deliveryId] =
+      live !== undefined && deliveryVersion(live) >= deliveryVersion(delivery) ? live : delivery;
+  }
+  for (const [id, delivery] of Object.entries(state.recipientDeliveries)) {
+    const deliveryRoomId = resolveDeliveryRoomId(state, delivery);
+    if (deliveryRoomId !== roomId) continue;
+    if (history.mode === "anchored" && !windowMessageIds.has(delivery.messageId)) continue;
+    const existing = recipientDeliveries[id];
+    if (existing === undefined || deliveryVersion(delivery) >= deliveryVersion(existing)) {
+      recipientDeliveries[id] = delivery;
+    }
+  }
+
+  return {
+    ...state,
+    roomMessages,
+    recipientDeliveries,
+  };
+}

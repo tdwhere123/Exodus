@@ -8,8 +8,8 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 
-import { readHistoryPreview } from "~/domains/conversation/history/historyCitation";
 import * as legacy from "~/domains/conversation/history/historyNavigation";
+import { readHistoryPreview } from "~/domains/conversation/history/historyCitation";
 import * as signals from "~/domains/conversation/history/historyNavigationSignals";
 import { roomTimelineMessageKey as timelineRoomKey } from "~/domains/conversation/timeline/timelineState";
 
@@ -222,4 +222,50 @@ it("shares search query, focus requests, and subscriptions across both entries",
     unsubscribe();
     legacy.publishConversationSearchQuery(originalQuery);
   }
+});
+
+it("resolves an unloaded historical Room citation by roomSeq when roomSeq < room.nextSeq", () => {
+  const base = makeWorkspaceDomainState();
+  const domainState = {
+    ...base,
+    rooms: {
+      ...base.rooms,
+      [roomId]: { ...base.rooms[roomId]!, nextSeq: PositiveInt.make(10) },
+    },
+  };
+  // Room exists with nextSeq = 10, but roomMessages does not contain seq 1 (bounded global snapshot).
+  expect(
+    legacy.resolveHistoryJumpPlan({
+      domainState,
+      target: { conversationId: roomConversationId, roomSeq: PositiveInt.make(1) },
+    }),
+  ).toEqual({
+    kind: "anchor",
+    conversationId: roomConversationId,
+    anchor: { roomMessageKey: signals.roomTimelineMessageKey(roomId, 1) },
+  });
+});
+
+it("fetches an unloaded historical Room citation preview via readRoomHistory fallback", async () => {
+  const domainState = makeWorkspaceDomainState();
+  const original = roomHistoryMessage();
+  const readRoomHistory = vi.fn(async () => ({
+    roomId,
+    nextSeq: PositiveInt.make(10),
+    messages: [original],
+    recipientDeliveries: [],
+    hasOlder: true,
+    hasNewer: true,
+    oldestSeq: original.seq,
+    newestSeq: original.seq,
+  }));
+  const preview = await readHistoryPreview(
+    domainState,
+    vi.fn(),
+    { conversationId: roomConversationId, roomSeq: original.seq },
+    new AbortController().signal,
+    readRoomHistory,
+  );
+  expect(readRoomHistory).toHaveBeenCalledTimes(1);
+  expect(preview?.original.text).toBe(original.bodyText);
 });

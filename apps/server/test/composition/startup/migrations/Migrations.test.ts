@@ -649,7 +649,7 @@ it.effect(
       `;
 
       // Apply Migration #5 (NativeThreadWorkspace).
-      const applied = yield* runMigrations();
+      const applied = yield* runMigrations({ toMigrationInclusive: 5 });
       assert.deepStrictEqual(applied, [[5, "NativeThreadWorkspace"]]);
       assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
 
@@ -730,6 +730,23 @@ it.effect(
         )
       `);
       assert.isDefined(badProjectWithoutId);
+
+      // Apply Migration #6 (RoomSnapshotIndexes) and verify new indexes.
+      const applied6 = yield* runMigrations();
+      assert.deepStrictEqual(applied6, [[6, "RoomSnapshotIndexes"]]);
+      const snapshotIndexes = yield* sql<{ readonly name: string }>`
+        SELECT name FROM sqlite_master
+        WHERE type = 'index'
+          AND name IN (
+            'exodus_recipient_deliveries_status_idx',
+            'exodus_room_messages_publishing_idx'
+          )
+        ORDER BY name
+      `;
+      assert.deepStrictEqual(
+        snapshotIndexes.map((row) => row.name),
+        ["exodus_recipient_deliveries_status_idx", "exodus_room_messages_publishing_idx"],
+      );
 
       // Re-running migrations is completely idempotent.
       assert.deepStrictEqual(yield* runMigrations(), []);

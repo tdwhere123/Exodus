@@ -145,7 +145,10 @@ function MountedTimeline({
       ? resolveWindowChapters(baseWindow, source.chapterAnchors)
       : baseWindow.anchors;
   const timeline = withTimelineViewport({ ...baseWindow, items, anchors }, atEnd);
-  const isViewingHistory = source.kind === "room" ? roomJump !== null : timeline.isViewingHistory;
+  const isViewingHistory =
+    source.kind === "room"
+      ? roomJump !== null || Boolean(source.isAnchored) || Boolean(source.hasNewer)
+      : timeline.isViewingHistory;
   const showReturnToLatest = isViewingHistory || (source.kind === "room" && !atEnd);
 
   const roomMessages = source.kind === "room" ? source.messages : [];
@@ -277,6 +280,19 @@ function MountedTimeline({
       if (source.kind !== "room") return;
       scrollHandoff.cancel();
       setOrigin(options?.returnTo);
+      if (
+        source.onJumpToRoomSeq &&
+        !rows.some((row) => row.kind === "room" && row.key === target.roomMessageKey)
+      ) {
+        try {
+          const parsed: unknown = JSON.parse(target.roomMessageKey);
+          if (Array.isArray(parsed) && typeof parsed[1] === "number" && parsed[1] >= 1) {
+            source.onJumpToRoomSeq(parsed[1]);
+          }
+        } catch {
+          // Ignore malformed key
+        }
+      }
       setRoomJump({ key: target.roomMessageKey });
       onOpenAnchor?.(target);
       return;
@@ -303,6 +319,7 @@ function MountedTimeline({
       setRoomJump(null);
       setRoomScrollVersion(nextVersion);
       setPosition({ version: nextVersion, atEnd: true });
+      source.onReturnToLatest?.();
     } else {
       setPosition((previous) => ({ ...previous, atEnd: true }));
       void history.run({ kind: "latest" });
@@ -338,16 +355,20 @@ function MountedTimeline({
     source.kind !== "native" ||
     (nativeHasActiveBinding &&
       (activeThreadState?.kind === "ready" || activeThreadState?.kind === "absent"));
-  const historyError = source.kind === "native" && history.failed !== null;
+  const historyError =
+    (source.kind === "native" && history.failed !== null) ||
+    (source.kind === "room" && Boolean(source.failedPage));
   const historyLoading = source.kind === "native" && !history.settled && !historyError;
   const hasError = source.kind === "error" || historyError || activeThreadError;
   const canRetry =
     Boolean(history.failed) ||
+    (source.kind === "room" && Boolean(source.failedPage) && Boolean(source.onRetryHistory)) ||
     (source.kind === "error" && Boolean(source.onRetry)) ||
     (source.kind === "native" && activeThreadError && Boolean(source.onRetryActiveThread));
 
   const handleRetry = () => {
     if (history.failed) void history.run(history.failed);
+    if (source.kind === "room" && source.failedPage) source.onRetryHistory?.();
     if (source.kind === "error") source.onRetry?.();
     if (source.kind === "native" && activeThreadError) source.onRetryActiveThread?.();
   };
@@ -606,15 +627,28 @@ function MountedTimeline({
             }}
             measureViewport={measureViewport}
             onVisibleRangeChange={publishVisibleRange}
-            hasOlder={timeline.hasOlder}
-            hasNewer={timeline.hasNewer}
+            hasOlder={source.kind === "room" ? Boolean(source.hasOlder) : timeline.hasOlder}
+            hasNewer={source.kind === "room" ? Boolean(source.hasNewer) : timeline.hasNewer}
             prefetchCursor={
               source.kind === "native" && history.settled && !isAnchoring
                 ? timeline.olderCursor
                 : null
             }
-            pendingPage={history.pending}
-            loadPage={(kind) => void history.run({ kind })}
+            pendingPage={
+              source.kind === "room"
+                ? source.pendingPage === "older" || source.pendingPage === "newer"
+                  ? source.pendingPage
+                  : null
+                : history.pending
+            }
+            loadPage={(kind) => {
+              if (source.kind === "room") {
+                if (kind === "older") source.onLoadOlder?.();
+                else source.onLoadNewer?.();
+              } else {
+                void history.run({ kind });
+              }
+            }}
             markAllRead={() => void markAllRead()}
             markAllDisabled={markingAll || !visible}
             rowProps={{

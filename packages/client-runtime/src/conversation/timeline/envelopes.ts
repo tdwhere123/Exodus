@@ -6,12 +6,16 @@ import type {
   ConversationId,
   EntityVersion,
   IsoDateTime,
+  RoomId,
 } from "@exodus/contracts/protocol/identity";
 import {
   ChapterCreateMarkCommand,
   ChapterDeleteMarkCommand,
   ChapterRenameMarkCommand,
+  type MessageId,
   type TimelineQueryError,
+  type TimelineRoomHistoryRequest,
+  type TimelineRoomHistoryResponse,
   type TimelineRulerRequest,
   type TimelineRulerResponse,
   type TimelineSearchRequest,
@@ -140,6 +144,28 @@ export const makeTimelineSearchRequest = (input: {
   ...(input.order === undefined ? {} : { order: input.order }),
 });
 
+export const makeTimelineRoomHistoryRequest = (input: {
+  readonly roomId: RoomId;
+  readonly beforeSeq?: number;
+  readonly afterSeq?: number;
+  readonly aroundSeq?: number;
+  readonly messageId?: MessageId;
+  readonly limit?: number;
+  readonly beforeCount?: number;
+  readonly afterCount?: number;
+  readonly includeDeleted?: boolean;
+}): TimelineRoomHistoryRequest => ({
+  roomId: input.roomId,
+  ...(input.beforeSeq === undefined ? {} : { beforeSeq: input.beforeSeq }),
+  ...(input.afterSeq === undefined ? {} : { afterSeq: input.afterSeq }),
+  ...(input.aroundSeq === undefined ? {} : { aroundSeq: input.aroundSeq }),
+  ...(input.messageId === undefined ? {} : { messageId: input.messageId }),
+  ...(input.limit === undefined ? {} : { limit: input.limit }),
+  ...(input.beforeCount === undefined ? {} : { beforeCount: input.beforeCount }),
+  ...(input.afterCount === undefined ? {} : { afterCount: input.afterCount }),
+  ...(input.includeDeleted === undefined ? {} : { includeDeleted: input.includeDeleted }),
+});
+
 export type TimelineQueryRpcFailure =
   | TimelineQueryError
   | EnvironmentAuthorizationError
@@ -151,6 +177,9 @@ export interface TimelineQueryTransport<E = TimelineQueryRpcFailure> {
     request: TimelineWindowAroundRequest,
   ) => Effect.Effect<TimelineWindowAroundResponse, E>;
   readonly search: (request: TimelineSearchRequest) => Effect.Effect<TimelineSearchResponse, E>;
+  readonly roomHistory: (
+    request: TimelineRoomHistoryRequest,
+  ) => Effect.Effect<TimelineRoomHistoryResponse, E>;
 }
 
 export function createTimelineQueryInvoker<E = TimelineQueryRpcFailure>(
@@ -160,5 +189,6 @@ export function createTimelineQueryInvoker<E = TimelineQueryRpcFailure>(
     ruler: (payload) => request(EXODUS_TIMELINE_QUERY_METHODS.ruler, payload),
     windowAround: (payload) => request(EXODUS_TIMELINE_QUERY_METHODS.windowAround, payload),
     search: (payload) => request(EXODUS_TIMELINE_QUERY_METHODS.search, payload),
+    roomHistory: (payload) => request(EXODUS_TIMELINE_QUERY_METHODS.roomHistory, payload),
   };
 }

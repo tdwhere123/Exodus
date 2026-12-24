@@ -50,6 +50,11 @@ export const EXODUS_RPC_BINDING_MATRIX = {
     binding: "createTimelineQueryInvoker",
     member: "search",
   },
+  "exodus.timeline.roomHistory": {
+    kind: "client_runtime",
+    binding: "createTimelineQueryInvoker",
+    member: "roomHistory",
+  },
   "exodus.richContent.list": {
     kind: "client_runtime",
     binding: "createExodusRichContentListCommand",
