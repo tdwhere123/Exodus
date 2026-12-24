@@ -6,7 +6,7 @@ import {
   type ServerSelfUpdateResult,
 } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import { ServerSelfUpdateRpcGroup, WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -22,8 +22,12 @@ import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as Socket from "effect/socket/Socket";
 
 import { fetchRemoteEnvironmentDescriptor } from "../descriptor.ts";
-import { orchestrationProtocolCompatibilityError } from "../model/compatibility.ts";
-import { makeWsRpcProtocolClient, PING_TIMEOUT } from "../../../transport/rpc/protocol.ts";
+import {
+  appendServerSelfUpdateChannel,
+  classifyOrchestrationProtocolCompatibility,
+  orchestrationProtocolCompatibilityError,
+} from "../model/compatibility.ts";
+import { PING_TIMEOUT } from "../../../transport/rpc/protocol.ts";
 import {
   isLegacyUpdateHandoffLoss,
   localizeServerSelfUpdateError,
@@ -75,9 +79,9 @@ export const describeOutdatedHost = (environmentId: EnvironmentId) =>
   reachOutdatedHost(environmentId).pipe(Effect.map(({ descriptor }) => descriptor));
 
 /**
- * The normal session refuses to open against such a host, so this opens a bare
- * socket and calls only the self-update RPCs, whose wire shape has not changed
- * across protocol versions.
+ * The normal session refuses to open against an outdated host, so this opens
+ * the host's dedicated self-update management channel (when advertised) and
+ * calls only the self-update RPCs.
  */
 export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutdatedHost")(
   function* (
@@ -100,19 +104,38 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
       yield* registry.setEnabled(environmentId, true);
     });
 
-    // A host updated by hand is already compatible, and a bare socket would be
-    // rejected with 426, so there is nothing to update.
-    if (isCompatibleDescriptor(descriptor)) {
+    const compatibility = classifyOrchestrationProtocolCompatibility(descriptor);
+    // A host updated by hand is already compatible, so there is nothing to update.
+    if (compatibility.status === "compatible") {
       yield* switchBackOn;
       return { targetVersion: descriptor.serverVersion };
     }
-
-    const capabilities = descriptor.capabilities;
-    if (
-      capabilities.serverSelfUpdate === undefined ||
-      (capabilities.serverSelfUpdate === "desktop-managed" &&
-        capabilities.desktopAppUpdate !== true)
-    ) {
+    if (compatibility.status === "client-outdated") {
+      return yield* new OutdatedHostUpdateError({
+        environmentId,
+        ...translatableMessage(
+          msg("This client is not supported by {host}. Update your app manually to connect.", {
+            host: descriptor.label,
+          }),
+        ),
+      });
+    }
+    if (compatibility.status === "direction-unknown") {
+      return yield* new OutdatedHostUpdateError({
+        environmentId,
+        ...translatableMessage(
+          msg(
+            "This client and {host} use incompatible contract schemas ({serverFingerprint} vs {clientFingerprint}) and the newer side cannot be determined. Update your app or {host} manually so both match.",
+            {
+              host: descriptor.label,
+              serverFingerprint: compatibility.serverFingerprint,
+              clientFingerprint: compatibility.clientFingerprint,
+            },
+          ),
+        ),
+      });
+    }
+    if (!compatibility.canAutoUpdate) {
       return yield* new OutdatedHostUpdateError({
         environmentId,
         ...translatableMessage(
@@ -122,6 +145,9 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
         ),
       });
     }
+
+    const capabilities = descriptor.capabilities;
+    const updateSocketUrl = appendServerSelfUpdateChannel(prepared.socketUrl);
 
     const result = yield* Effect.scoped(
       Effect.gen(function* () {
@@ -136,7 +162,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
           ).pipe(
             Layer.provide(
               Layer.mergeAll(
-                Socket.layerWebSocket(prepared.socketUrl, {
+                Socket.layerWebSocket(updateSocketUrl, {
                   openTimeout: SOCKET_OPEN_TIMEOUT,
                 }).pipe(
                   Layer.provide(Layer.succeed(Socket.WebSocketConstructor, webSocketConstructor)),
@@ -146,7 +172,9 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
             ),
           ),
         );
-        const client = yield* makeWsRpcProtocolClient.pipe(Effect.provide(protocolContext));
+        const client = yield* RpcClient.make(ServerSelfUpdateRpcGroup).pipe(
+          Effect.provide(protocolContext),
+        );
 
         const updateResult: ServerSelfUpdateResult =
           capabilities.serverSelfUpdateProgress === true

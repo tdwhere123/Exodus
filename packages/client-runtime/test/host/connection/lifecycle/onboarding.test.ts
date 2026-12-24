@@ -3,6 +3,7 @@ import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_SCHEMA_FINGERPRINT,
+  SERVER_SELF_UPDATE_CHANNEL_VERSION,
 } from "@exodus/contracts/host";
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -94,7 +95,12 @@ function layerPairingHttp(
           ORCHESTRATION_SCHEMA_FINGERPRINT,
           capabilities: {
             repositoryIdentity: true,
-            ...(options?.selfUpdate === true ? { serverSelfUpdate: "boot-service" } : {}),
+            ...(options?.selfUpdate === true
+              ? {
+                  serverSelfUpdate: "boot-service",
+                  serverSelfUpdateChannel: SERVER_SELF_UPDATE_CHANNEL_VERSION,
+                }
+              : {}),
             ...(options?.accessTokenRenewal === true ? { accessTokenRenewal: true } : {}),
           },
         }),

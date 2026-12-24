@@ -14,6 +14,9 @@ export const ORCHESTRATION_PROTOCOL_VERSION = 5;
 export const ORCHESTRATION_PROTOCOL_VERSION_TEXT = "5";
 export const ORCHESTRATION_PROTOCOL_QUERY_PARAM = "orchestrationProtocol";
 export const ORCHESTRATION_PROTOCOL_HEADER = "x-t3-orchestration-protocol";
+/** Dedicated narrow WS management channel for self-updating an outdated host without relaxing the orchestration handshake. */
+export const SERVER_SELF_UPDATE_CHANNEL_QUERY_PARAM = "serverSelfUpdateChannel";
+export const SERVER_SELF_UPDATE_CHANNEL_VERSION = 1;
 
 /** Wire shapes a client understands, comma-separated; a client that omits one gets the older shape. */
 export const CLIENT_CAPABILITIES_QUERY_PARAM = "clientCapabilities";
@@ -148,6 +151,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadPullRequestWatch: Schema.optionalKey(Schema.Boolean),
   pullRequestStackActions: Schema.optionalKey(Schema.Boolean),
   serverSelfUpdate: Schema.optionalKey(ServerSelfUpdateCapability),
+  /** Dedicated self-update WS management channel version supported by this host. */
+  serverSelfUpdateChannel: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   /** Server answers server.getNpmRelease using its configured npm registry. */
   npmReleaseLookup: Schema.optionalKey(Schema.Boolean),
   /** Manual commands must update this install, not the host's default global prefix. */
