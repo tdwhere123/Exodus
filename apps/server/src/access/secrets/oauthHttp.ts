@@ -44,8 +44,10 @@ export class ExternalAccountHttp extends Context.Service<
 
 const isOutboundRejection = Schema.is(OutboundUrlRejected);
 
-const asRejectedUrl = (error: unknown) =>
-  isOutboundRejection(error) ? rejected("url_rejected") : rejected("connection_failed");
+export const mapOutboundError = (error: unknown) =>
+  isOutboundRejection(error) && error.reason !== "dns" && error.reason !== "deadline"
+    ? rejected("url_rejected")
+    : rejected("connection_failed");
 
 const makeGuardedHttp = (
   lookup: (typeof OutboundDnsLookup)["Service"]["resolve"],
@@ -63,7 +65,7 @@ const makeGuardedHttp = (
         body: request.body,
         lookup,
         fetchImpl: perform,
-      }).pipe(Effect.mapError(asRejectedUrl));
+      }).pipe(Effect.mapError(mapOutboundError));
       return { status: response.status, bodyText: new TextDecoder().decode(response.body) };
     }),
     get: Effect.fn("ExternalAccountHttp.get")(function* (request: CredentialGetRequest) {
@@ -74,7 +76,7 @@ const makeGuardedHttp = (
         headers: request.headers,
         lookup,
         fetchImpl: perform,
-      }).pipe(Effect.mapError(asRejectedUrl));
+      }).pipe(Effect.mapError(mapOutboundError));
       return {
         status: response.status,
         bodyText: request.statusOnly ? "" : new TextDecoder().decode(response.body),

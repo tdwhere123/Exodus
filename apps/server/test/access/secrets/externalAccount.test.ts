@@ -42,8 +42,24 @@ import { publishLegacyExternalAccountCredentials } from "../../../src/access/sec
 import * as ServerSecretStoreLayer from "../../../src/access/secrets/ServerSecretStore.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import {
+  CALENDAR_GOOGLE_CONNECTOR_KIND,
+  CALENDAR_GOOGLE_READONLY_SCOPE,
+  calendarSourceDefinition,
+  normalizeCalendarFilterDigest,
+  normalizeCalendarTarget,
+} from "@exodus/connector-calendar/definition";
+import { GMAIL_CONNECTOR_KIND, GMAIL_READONLY_SCOPE } from "@exodus/connector-mail/definition";
+import { PositiveInt } from "@exodus/contracts/protocol/identity";
+import { ScopedObservationSubscription } from "@exodus/observation-core/collector";
+import * as Schema from "effect/Schema";
+
+const decodeScopedSubscription = Schema.decodeSync(ScopedObservationSubscription);
+import { makeCalendarObservationDriver } from "../../../src/composition/connectors/calendarObservationCollector.ts";
+import { makeGmailObservationExchange } from "../../../src/composition/connectors/gmailObservationExchange.ts";
+import {
   OutboundDnsLookup,
   OutboundHttpExchange,
+  OutboundUrlRejected,
 } from "../../../src/platform/http/outboundUrlGuard.ts";
 import {
   SecretStorePersistError,
@@ -2101,5 +2117,224 @@ it.effect(
           "token_rejected",
         );
       }).pipe(Effect.provide(overlapRuntime(http, "gmail-mailbox-")));
+    }),
+);
+
+it.effect(
+  "maps guardedHttpLayer deadline and dns refresh failures to connection_failed (retryable) while keeping URL policy rejections as url_rejected",
+  () =>
+    Effect.gen(function* () {
+      let dnsMode: "ok" | "dns_error" | "private_ip" = "ok";
+      let exchangeMode: "ok" | "deadline" | "dns_error" | "redirect" = "ok";
+
+      const dns = Layer.succeed(OutboundDnsLookup, {
+        resolve: () => {
+          if (dnsMode === "dns_error") {
+            return Effect.fail(new OutboundUrlRejected({ reason: "dns" }));
+          }
+          if (dnsMode === "private_ip") {
+            return Effect.succeed(["127.0.0.1"]);
+          }
+          return Effect.succeed(["1.1.1.1"]);
+        },
+      });
+
+      const exchange = Layer.succeed(OutboundHttpExchange, {
+        perform: (request) => {
+          if (request.method === "POST") {
+            if (exchangeMode === "deadline") {
+              return Effect.fail(new OutboundUrlRejected({ reason: "deadline" }));
+            }
+            if (exchangeMode === "dns_error") {
+              return Effect.fail(new OutboundUrlRejected({ reason: "dns" }));
+            }
+            if (exchangeMode === "redirect") {
+              return Effect.succeed({
+                status: 302,
+                headers: { location: "https://evil.example/token" },
+                body: new Uint8Array(),
+              });
+            }
+            return Effect.succeed({
+              status: 200,
+              headers: { "content-type": "application/json" },
+              body: new TextEncoder().encode(
+                JSON.stringify({
+                  access_token: "initial-access",
+                  refresh_token: "initial-refresh",
+                  expires_in: 1,
+                  scope: request.body?.includes("calendar")
+                    ? CALENDAR_GOOGLE_READONLY_SCOPE
+                    : GMAIL_READONLY_SCOPE,
+                }),
+              ),
+            });
+          }
+          return Effect.succeed({
+            status: 200,
+            headers: { "content-type": "application/json" },
+            body: new TextEncoder().encode('{"emailAddress":"ada@example.test","id":"primary"}'),
+          });
+        },
+      });
+
+      const config = ServerConfig.layerTest(process.cwd(), {
+        prefix: "guarded-oauth-refresh-",
+      }).pipe(Layer.provide(NodeServices.layer));
+      const secrets = ServerSecretStoreLayer.layer.pipe(
+        Layer.provide(config),
+        Layer.provide(EffectNodeCrypto.layer),
+        Layer.provide(NodeServices.layer),
+      );
+      const tokens = tokenLayer.pipe(
+        Layer.provide(guardedHttpLayer),
+        Layer.provide(exchange),
+        Layer.provide(dns),
+      );
+      const runtime = externalAccountLayer.pipe(
+        Layer.provideMerge(tokens),
+        Layer.provide(dns),
+        Layer.provideMerge(secrets),
+        Layer.provideMerge(SqlitePersistence.layerMemory),
+        Layer.provide(NodeServices.layer),
+      );
+
+      yield* Effect.gen(function* () {
+        const accounts = yield* ExternalAccountRegistry;
+        const tokenManager = yield* OAuthTokenManager;
+
+        // 1. Seed active Google Calendar account with short-lived access token.
+        const calAccountId = "cal-guarded-refresh";
+        yield* accounts.create({
+          accountId: calAccountId,
+          connectorKind: CALENDAR_GOOGLE_CONNECTOR_KIND,
+          subject: "Calendar",
+          authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+          tokenUrl: "https://oauth2.googleapis.com/token",
+          scopes: [CALENDAR_GOOGLE_READONLY_SCOPE],
+        });
+        const calBegun = yield* accounts.beginAuthorization({
+          accountId: calAccountId,
+          authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+          tokenUrl: "https://oauth2.googleapis.com/token",
+          clientId: "calendar-client",
+          redirectUri: "http://127.0.0.1/callback",
+          scopes: [CALENDAR_GOOGLE_READONLY_SCOPE],
+        });
+        yield* accounts.completeAuthorization({
+          accountId: calAccountId,
+          code: "grant-calendar",
+          state: calBegun.state,
+        });
+
+        // 2. Seed active Gmail account with short-lived access token.
+        const gmailAccountId = "gmail-guarded-refresh";
+        yield* accounts.create({
+          accountId: gmailAccountId,
+          connectorKind: GMAIL_CONNECTOR_KIND,
+          subject: "Gmail",
+          authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+          tokenUrl: "https://oauth2.googleapis.com/token",
+          scopes: [GMAIL_READONLY_SCOPE],
+        });
+        const gmailBegun = yield* accounts.beginAuthorization({
+          accountId: gmailAccountId,
+          authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+          tokenUrl: "https://oauth2.googleapis.com/token",
+          clientId: "gmail-client",
+          redirectUri: "http://127.0.0.1/callback",
+          scopes: [GMAIL_READONLY_SCOPE],
+        });
+        yield* accounts.completeAuthorization({
+          accountId: gmailAccountId,
+          code: "grant-gmail",
+          state: gmailBegun.state,
+        });
+
+        // Advance clock past access_token expiry so every subsequent accessToken() refreshes via guardedHttpLayer.
+        yield* TestClock.adjust("5 seconds");
+
+        const calConfig = {
+          access: "google",
+          accountId: calAccountId,
+          reminderLeadMinutes: 0,
+        } as const;
+        const calScope = decodeScopedSubscription({
+          subscriptionId: "sub-cal-guarded-refresh",
+          sourceKind: calendarSourceDefinition.kind,
+          configVersion: 1,
+          trustTier: "external_untrusted",
+          config: calConfig,
+          normalizedTarget: normalizeCalendarTarget(calConfig),
+          normalizedFilter: normalizeCalendarFilterDigest(calConfig),
+          audience: { kind: "user_private" },
+          cursor: null,
+          version: 1,
+          hostScope: {
+            owner: { kind: "user_private" },
+            credentialScopeKey: externalAccountCredentialScopeKey(
+              CALENDAR_GOOGLE_CONNECTOR_KIND,
+              calAccountId,
+            ),
+            projectId: null,
+            exclusiveBotId: null,
+          },
+        });
+        const calBudget = { maxFacts: PositiveInt.make(20), timeoutMs: PositiveInt.make(30_000) };
+        const calDriver = makeCalendarObservationDriver();
+        const gmailExchange = makeGmailObservationExchange();
+        const gmailConfig = { accountId: gmailAccountId, label: "INBOX" } as const;
+        const gmailScopeKey = externalAccountCredentialScopeKey(
+          GMAIL_CONNECTOR_KIND,
+          gmailAccountId,
+        );
+
+        // A. Refresh timeout (deadline) -> connection_failed -> Calendar & Gmail treat as transient, NOT auth_failed.
+        dnsMode = "ok";
+        exchangeMode = "deadline";
+        const deadlineErr = yield* tokenManager.accessToken(calAccountId).pipe(Effect.flip);
+        assert.equal(deadlineErr.reason, "connection_failed");
+        const calDeadline = yield* calDriver.collect(calScope, null, calBudget).pipe(Effect.flip);
+        assert.equal(calDeadline._tag, "transient_unavailable");
+        const gmailDeadline = yield* gmailExchange(gmailConfig, gmailScopeKey, {
+          kind: "list",
+          limit: 5,
+        }).pipe(Effect.flip);
+        assert.equal(gmailDeadline._tag, "transient_unavailable");
+
+        // B. Refresh network/DNS failure from exchange -> connection_failed -> transient, NOT auth_failed.
+        dnsMode = "ok";
+        exchangeMode = "dns_error";
+        const exchangeDnsErr = yield* tokenManager.accessToken(calAccountId).pipe(Effect.flip);
+        assert.equal(exchangeDnsErr.reason, "connection_failed");
+        const calExchangeDns = yield* calDriver
+          .collect(calScope, null, calBudget)
+          .pipe(Effect.flip);
+        assert.equal(calExchangeDns._tag, "transient_unavailable");
+
+        // C. Refresh DNS lookup failure from OutboundDnsLookup -> connection_failed -> transient, NOT auth_failed.
+        dnsMode = "dns_error";
+        exchangeMode = "ok";
+        const lookupDnsErr = yield* tokenManager.accessToken(calAccountId).pipe(Effect.flip);
+        assert.equal(lookupDnsErr.reason, "connection_failed");
+        const calLookupDns = yield* calDriver.collect(calScope, null, calBudget).pipe(Effect.flip);
+        assert.equal(calLookupDns._tag, "transient_unavailable");
+        const gmailLookupDns = yield* gmailExchange(gmailConfig, gmailScopeKey, {
+          kind: "list",
+          limit: 5,
+        }).pipe(Effect.flip);
+        assert.equal(gmailLookupDns._tag, "transient_unavailable");
+
+        // D. True URL policy rejections (private IP address / redirect) still map to url_rejected.
+        dnsMode = "private_ip";
+        exchangeMode = "ok";
+        const privateIpErr = yield* tokenManager.accessToken(calAccountId).pipe(Effect.flip);
+        assert.equal(privateIpErr.reason, "url_rejected");
+
+        dnsMode = "ok";
+        exchangeMode = "redirect";
+        const redirectErr = yield* tokenManager.accessToken(calAccountId).pipe(Effect.flip);
+        assert.equal(redirectErr.reason, "url_rejected");
+      }).pipe(Effect.provide(runtime));
     }),
 );

@@ -26,6 +26,7 @@ import {
   authFailed,
   header,
   invalidConfig,
+  rateLimited,
   retryAfterMs,
   transient,
   transportError,
@@ -114,7 +115,7 @@ const readGooglePage = Effect.fn("CalendarCollector.googlePage")(function* (
   if (forbidden === "auth_failed") return yield* Effect.fail(authFailed("HTTP 403"));
   if (response.status === 429 || forbidden === "rate_limited")
     return yield* Effect.fail(
-      transient(retryAfterMs(header(response.headers, "retry-after"), nowMs)),
+      rateLimited(retryAfterMs(header(response.headers, "retry-after"), nowMs)),
     );
   if (forbidden !== undefined) return yield* Effect.fail(transient());
   if (response.status !== 200 || (strict && response.body.byteLength > CALENDAR_MAX_RESPONSE_BYTES))
@@ -223,7 +224,7 @@ const readIcs = Effect.fn("CalendarCollector.readIcs")(function* (
     return yield* Effect.fail(authFailed(`HTTP ${response.status}`));
   if (response.status === 429)
     return yield* Effect.fail(
-      transient(retryAfterMs(header(response.headers, "retry-after"), nowMs)),
+      rateLimited(retryAfterMs(header(response.headers, "retry-after"), nowMs)),
     );
   if (response.status === 404) return yield* Effect.fail(invalidConfig("feedUrl"));
   if (response.status !== 200) return yield* Effect.fail(transient());

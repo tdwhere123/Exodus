@@ -109,9 +109,17 @@ export function authFailed(reason: string) {
   });
 }
 
+export function rateLimited(retryAfter?: number) {
+  return decodeCollectorError({
+    _tag: "rate_limited",
+    sourceKind: calendarSourceDefinition.kind,
+    ...(retryAfter === undefined ? {} : { retryAfterMs: retryAfter }),
+  });
+}
+
 export function transient(retryAfter?: number) {
   return decodeCollectorError({
-    _tag: retryAfter === undefined ? "transient_unavailable" : "rate_limited",
+    _tag: "transient_unavailable",
     sourceKind: calendarSourceDefinition.kind,
     ...(retryAfter === undefined ? {} : { retryAfterMs: retryAfter }),
   });
@@ -148,6 +156,8 @@ const CREDENTIAL_REASONS = new Set([
   "accessdenied",
   "accessnotconfigured",
   "domainpolicy",
+  "accesstokenscopeinsufficient",
+  "servicedisabled",
 ]);
 
 function reasons(body: Uint8Array): string[] {

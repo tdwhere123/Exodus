@@ -3078,3 +3078,525 @@ it.effect(
       });
     }),
 );
+
+it("preserves per-line TZID and UTC params across multiple EXDATE lines", () => {
+  const window = {
+    nowMs: Date.parse("2026-12-09T00:00:00.000Z"),
+    startMs: Date.parse("2026-12-09T00:00:00.000Z"),
+    endMs: Date.parse("2026-12-16T00:00:00.000Z"),
+    reminderLeadMs: 0,
+  };
+  const tzThenUtc = [
+    "BEGIN:VCALENDAR",
+    "BEGIN:VEVENT",
+    "UID:multi-exdate-1",
+    "DTSTART;TZID=Asia/Shanghai:20261210T090000",
+    "DTEND;TZID=Asia/Shanghai:20261210T100000",
+    "RRULE:FREQ=DAILY;COUNT=4",
+    "EXDATE;TZID=Asia/Shanghai:20261211T090000",
+    "EXDATE:20261212T010000Z",
+    "SUMMARY:Daily",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const first = parseIcsDocument(tzThenUtc, window);
+  expect(first._tag).toBe("events");
+  if (first._tag === "events") {
+    expect(first.events.map((event) => event.startsAt)).toEqual([
+      "2026-12-10T01:00:00.000Z",
+      "2026-12-13T01:00:00.000Z",
+    ]);
+  }
+
+  const utcThenTz = [
+    "BEGIN:VCALENDAR",
+    "BEGIN:VEVENT",
+    "UID:multi-exdate-2",
+    "DTSTART;TZID=America/New_York:20261210T090000",
+    "DTEND;TZID=America/New_York:20261210T100000",
+    "RRULE:FREQ=DAILY;COUNT=4",
+    "EXDATE:20261211T140000Z",
+    "EXDATE;TZID=America/New_York:20261212T090000",
+    "SUMMARY:Daily NY",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const second = parseIcsDocument(utcThenTz, window);
+  expect(second._tag).toBe("events");
+  if (second._tag === "events") {
+    expect(second.events.map((event) => event.startsAt)).toEqual([
+      "2026-12-10T14:00:00.000Z",
+      "2026-12-13T14:00:00.000Z",
+    ]);
+  }
+});
+
+it("supports DATE and floating RRULE UNTIL and rejects unknown UNTIL formats", () => {
+  const window = {
+    nowMs: Date.parse("2026-12-09T00:00:00.000Z"),
+    startMs: Date.parse("2026-12-09T00:00:00.000Z"),
+    endMs: Date.parse("2026-12-20T00:00:00.000Z"),
+    reminderLeadMs: 0,
+  };
+  const allDayUntil = [
+    "BEGIN:VCALENDAR",
+    "BEGIN:VEVENT",
+    "UID:until-date",
+    "DTSTART;VALUE=DATE:20261210",
+    "DTEND;VALUE=DATE:20261211",
+    "RRULE:FREQ=DAILY;UNTIL=20261212",
+    "SUMMARY:All day",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const dateResult = parseIcsDocument(allDayUntil, window);
+  expect(dateResult._tag).toBe("events");
+  if (dateResult._tag === "events") {
+    expect(dateResult.events.map((event) => event.startsAt)).toEqual([
+      "2026-12-10T00:00:00.000Z",
+      "2026-12-11T00:00:00.000Z",
+      "2026-12-12T00:00:00.000Z",
+    ]);
+  }
+
+  const floatingUntil = [
+    "BEGIN:VCALENDAR",
+    "BEGIN:VEVENT",
+    "UID:until-floating",
+    "DTSTART;TZID=Asia/Shanghai:20261210T090000",
+    "DTEND;TZID=Asia/Shanghai:20261210T100000",
+    "RRULE:FREQ=DAILY;UNTIL=20261212T090000",
+    "SUMMARY:Floating until",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const floatingResult = parseIcsDocument(floatingUntil, window);
+  expect(floatingResult._tag).toBe("events");
+  if (floatingResult._tag === "events") {
+    expect(floatingResult.events.map((event) => event.startsAt)).toEqual([
+      "2026-12-10T01:00:00.000Z",
+      "2026-12-11T01:00:00.000Z",
+      "2026-12-12T01:00:00.000Z",
+    ]);
+  }
+
+  const unknownUntil = [
+    "BEGIN:VCALENDAR",
+    "BEGIN:VEVENT",
+    "UID:until-unknown",
+    "DTSTART:20261210T090000Z",
+    "DTEND:20261210T100000Z",
+    "RRULE:FREQ=DAILY;UNTIL=2026-12-12",
+    "SUMMARY:Bad until",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  expect(parseIcsDocument(unknownUntil, window)).toEqual({ _tag: "unsupported_datetime" });
+});
+
+it("supports RRULE BYMONTHDAY and rejects unsupported RRULE parts explicitly", () => {
+  const window = {
+    nowMs: Date.parse("2026-01-01T00:00:00.000Z"),
+    startMs: Date.parse("2026-01-01T00:00:00.000Z"),
+    endMs: Date.parse("2026-07-01T00:00:00.000Z"),
+    reminderLeadMs: 0,
+  };
+  const endOfMonth = [
+    "BEGIN:VCALENDAR",
+    "BEGIN:VEVENT",
+    "UID:bymonthday-neg",
+    "DTSTART:20260131T090000Z",
+    "DTEND:20260131T100000Z",
+    "RRULE:FREQ=MONTHLY;BYMONTHDAY=-1;COUNT=4",
+    "SUMMARY:Month end",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const negResult = parseIcsDocument(endOfMonth, window);
+  expect(negResult._tag).toBe("events");
+  if (negResult._tag === "events") {
+    expect(negResult.events.map((event) => event.startsAt)).toEqual([
+      "2026-01-31T09:00:00.000Z",
+      "2026-02-28T09:00:00.000Z",
+      "2026-03-31T09:00:00.000Z",
+      "2026-04-30T09:00:00.000Z",
+    ]);
+  }
+
+  const thirtyFirst = [
+    "BEGIN:VCALENDAR",
+    "BEGIN:VEVENT",
+    "UID:bymonthday-31",
+    "DTSTART:20260131T090000Z",
+    "DTEND:20260131T100000Z",
+    "RRULE:FREQ=MONTHLY;BYMONTHDAY=31;COUNT=3",
+    "SUMMARY:31st",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const day31Result = parseIcsDocument(thirtyFirst, window);
+  expect(day31Result._tag).toBe("events");
+  if (day31Result._tag === "events") {
+    expect(day31Result.events.map((event) => event.startsAt)).toEqual([
+      "2026-01-31T09:00:00.000Z",
+      "2026-03-31T09:00:00.000Z",
+      "2026-05-31T09:00:00.000Z",
+    ]);
+  }
+
+  const multiMonthDay = [
+    "BEGIN:VCALENDAR",
+    "BEGIN:VEVENT",
+    "UID:bymonthday-multi",
+    "DTSTART:20260115T090000Z",
+    "DTEND:20260115T100000Z",
+    "RRULE:FREQ=MONTHLY;BYMONTHDAY=28,-1,1,15;COUNT=5",
+    "SUMMARY:Multi",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const multiResult = parseIcsDocument(multiMonthDay, window);
+  expect(multiResult._tag).toBe("events");
+  if (multiResult._tag === "events") {
+    expect(multiResult.events.map((event) => event.startsAt)).toEqual([
+      "2026-01-15T09:00:00.000Z",
+      "2026-01-28T09:00:00.000Z",
+      "2026-01-31T09:00:00.000Z",
+      "2026-02-01T09:00:00.000Z",
+      "2026-02-15T09:00:00.000Z",
+    ]);
+  }
+
+  for (const unsupportedRule of [
+    "FREQ=MONTHLY;BYMONTH=1,6;COUNT=3",
+    "FREQ=MONTHLY;BYMONTHDAY=1,15;BYSETPOS=-1;COUNT=3",
+    "FREQ=MONTHLY;BYDAY=2MO;COUNT=3",
+    "FREQ=YEARLY;BYDAY=1SU;COUNT=2",
+    "FREQ=WEEKLY;BYDAY=2MO;COUNT=2",
+  ]) {
+    const icsDoc = [
+      "BEGIN:VCALENDAR",
+      "BEGIN:VEVENT",
+      "UID:unsupported-rrule",
+      "DTSTART:20260105T090000Z",
+      "DTEND:20260105T100000Z",
+      `RRULE:${unsupportedRule}`,
+      "SUMMARY:Unsupported",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+    expect(parseIcsDocument(icsDoc, window)).toEqual({ _tag: "unsupported_datetime" });
+  }
+});
+
+it.effect(
+  "upgrades a legacy CalDAV checkpoint missing calDavExpandedUntil on first poll and persists the horizon",
+  () =>
+    Effect.gen(function* () {
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      const day = 86_400_000;
+      const nearStart = now + 2 * day;
+      const futureStart = now + 10 * day;
+      const nearHref = "https://127.0.0.1/cal/near.ics";
+      const futureHref = "https://127.0.0.1/cal/future.ics";
+      const ctag = "ctag-legacy";
+      const syncToken = "sync-legacy";
+      const calls: string[] = [];
+      const prop = () =>
+        `<?xml version="1.0" encoding="utf-8"?><d:multistatus xmlns:d="DAV:" xmlns:cs="http://calendarserver.org/ns/"><d:response><d:propstat><d:prop><cs:getctag>${ctag}</cs:getctag></d:prop></d:propstat></d:response></d:multistatus>`;
+      const multi = (entries: ReadonlyArray<string>, includeToken: boolean) =>
+        [
+          '<?xml version="1.0" encoding="utf-8"?>',
+          '<d:multistatus xmlns:d="DAV:">',
+          ...entries.map(
+            (href) =>
+              `<d:response><d:href>${href}</d:href><d:status>HTTP/1.1 200 OK</d:status></d:response>`,
+          ),
+          ...(includeToken ? [`<d:sync-token>${syncToken}</d:sync-token>`] : []),
+          "</d:multistatus>",
+        ].join("");
+      const makeIcs = (uid: string, startMs: number) =>
+        [
+          "BEGIN:VCALENDAR",
+          "BEGIN:VEVENT",
+          `UID:${uid}`,
+          `DTSTART:${stamp(startMs)}`,
+          `DTEND:${stamp(startMs + 3_600_000)}`,
+          `SUMMARY:${uid}`,
+          "END:VEVENT",
+          "END:VCALENDAR",
+        ].join("\r\n");
+
+      const exchange: CalendarReadExchange = {
+        perform: (request) => {
+          if (request.kind !== "webdav") return Effect.die("unexpected protocol");
+          if (request.method === "PROPFIND") {
+            calls.push("PROPFIND");
+            return Effect.succeed({
+              status: 207,
+              headers: {},
+              body: new TextEncoder().encode(prop()),
+            });
+          }
+          if (request.method === "REPORT") {
+            if (request.body?.includes("calendar-query") === true) {
+              calls.push("REPORT:calendar-query");
+              return Effect.succeed({
+                status: 207,
+                headers: {},
+                body: new TextEncoder().encode(multi([nearHref, futureHref], false)),
+              });
+            }
+            calls.push("REPORT:sync-collection");
+            return Effect.succeed({
+              status: 207,
+              headers: {},
+              body: new TextEncoder().encode(multi([nearHref], true)),
+            });
+          }
+          calls.push(`GET:${request.url}`);
+          const body =
+            request.url === nearHref ? makeIcs("near", nearStart) : makeIcs("future", futureStart);
+          return Effect.succeed({
+            status: 200,
+            headers: {},
+            body: new TextEncoder().encode(body),
+          });
+        },
+      };
+      const config = decodeConfig({
+        access: "caldav",
+        calendarUrl: "https://127.0.0.1/cal/",
+        username: "ada",
+        credential: { provider: "fixture", reference: "caldav/fixture" },
+        pollIntervalSeconds: 900,
+        reminderLeadMinutes: 30,
+        futureDays: 14,
+      });
+      const driver = makeCalendarCollectorDriver(exchange);
+      const scope = scoped(config, "caldav-legacy-checkpoint");
+
+      // Seed a checkpoint, then strip calDavExpandedUntil to simulate a pre-upgrade checkpoint.
+      const seed = yield* driver.collectCheckpoint(scope, null, budget, null);
+      expect(seed.checkpoint).not.toBeNull();
+      const parsedLegacy = JSON.parse(seed.checkpoint!) as Record<string, unknown>;
+      delete parsedLegacy.calDavExpandedUntil;
+      const legacyCheckpoint = JSON.stringify(parsedLegacy);
+      expect(legacyCheckpoint).not.toContain("calDavExpandedUntil");
+
+      // First poll after upgrade: ctag is unchanged, but missing calDavExpandedUntil forces
+      // a window-gap calendar-query so unmodified future events are discovered and horizon is saved.
+      calls.length = 0;
+      const upgraded = yield* driver.collectCheckpoint(
+        scope,
+        seed.batch.nextCursor,
+        budget,
+        legacyCheckpoint,
+      );
+      expect(calls).toContain("REPORT:calendar-query");
+      expect(upgraded.batch.facts).toHaveLength(1);
+      expect(upgraded.batch.facts[0]?.payload).toMatchObject({
+        factKind: "event_created",
+        uid: "future",
+      });
+      const upgradedState = JSON.parse(upgraded.checkpoint!) as { calDavExpandedUntil?: number };
+      expect(upgradedState.calDavExpandedUntil).toBe(now + 14 * day);
+
+      // Next poll shortly after: horizon is now persisted -> PROPFIND only, no extra REPORT.
+      calls.length = 0;
+      yield* TestClock.adjust("1 hour");
+      const idle = yield* driver.collectCheckpoint(
+        scope,
+        upgraded.batch.nextCursor,
+        budget,
+        upgraded.checkpoint,
+      );
+      expect(calls).toEqual(["PROPFIND"]);
+      expect(idle.batch.facts).toEqual([]);
+    }),
+);
+
+const reviewDoc = (uid: string, start: string, rule: string) =>
+  [
+    "BEGIN:VCALENDAR",
+    "BEGIN:VEVENT",
+    `UID:${uid}`,
+    start,
+    `RRULE:${rule}`,
+    "SUMMARY:Review",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+const reviewStarts = (
+  doc: string,
+  window: { nowMs: number; startMs: number; endMs: number; reminderLeadMs: number },
+) => {
+  const result = parseIcsDocument(doc, window);
+  return result._tag === "events" ? result.events.map((event) => event.startsAt) : result._tag;
+};
+
+it("rejects FREQ=YEARLY with BYMONTHDAY while keeping MONTHLY BYMONTHDAY supported", () => {
+  const window = {
+    nowMs: Date.parse("2026-01-01T00:00:00.000Z"),
+    startMs: Date.parse("2026-01-01T00:00:00.000Z"),
+    endMs: Date.parse("2028-01-01T00:00:00.000Z"),
+    reminderLeadMs: 0,
+  };
+  expect(
+    reviewStarts(
+      reviewDoc("yearly-bymonthday", "DTSTART:20260110T090000Z", "FREQ=YEARLY;BYMONTHDAY=15"),
+      window,
+    ),
+  ).toBe("unsupported_datetime");
+  expect(
+    reviewStarts(
+      reviewDoc("yearly-bymonthday-neg", "DTSTART:20260110T090000Z", "FREQ=YEARLY;BYMONTHDAY=-1"),
+      window,
+    ),
+  ).toBe("unsupported_datetime");
+  expect(
+    reviewStarts(
+      reviewDoc("yearly-plain", "DTSTART:20260110T090000Z", "FREQ=YEARLY;COUNT=2"),
+      window,
+    ),
+  ).toEqual(["2026-01-10T09:00:00.000Z", "2027-01-10T09:00:00.000Z"]);
+  expect(
+    reviewStarts(
+      reviewDoc(
+        "monthly-bymonthday",
+        "DTSTART:20260110T090000Z",
+        "FREQ=MONTHLY;BYMONTHDAY=15;COUNT=3",
+      ),
+      window,
+    ),
+  ).toEqual(["2026-01-15T09:00:00.000Z", "2026-02-15T09:00:00.000Z", "2026-03-15T09:00:00.000Z"]);
+});
+
+it("aligns WEEKLY interval weeks on WKST (default MO) and rejects invalid WKST", () => {
+  const window = {
+    nowMs: Date.parse("2026-01-01T00:00:00.000Z"),
+    startMs: Date.parse("2026-01-01T00:00:00.000Z"),
+    endMs: Date.parse("2026-03-01T00:00:00.000Z"),
+    reminderLeadMs: 0,
+  };
+  // 2026-01-05 is a Monday.
+  const moWe = (wkst: string) =>
+    reviewDoc(
+      "weekly-wkst",
+      "DTSTART:20260105T090000Z",
+      `FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE${wkst}`,
+    );
+  const expectedMoWe = [
+    "2026-01-05T09:00:00.000Z",
+    "2026-01-07T09:00:00.000Z",
+    "2026-01-19T09:00:00.000Z",
+    "2026-01-21T09:00:00.000Z",
+    "2026-02-02T09:00:00.000Z",
+    "2026-02-04T09:00:00.000Z",
+    "2026-02-16T09:00:00.000Z",
+    "2026-02-18T09:00:00.000Z",
+  ];
+  expect(reviewStarts(moWe(";WKST=MO"), window)).toEqual(expectedMoWe);
+  expect(reviewStarts(moWe(""), window)).toEqual(expectedMoWe);
+
+  // 2026-01-04 is a Sunday. With WKST=MO the Sunday ends the Monday-started week, so the
+  // following Monday belongs to the next (skipped) week; with WKST=SU both share one week.
+  const suMo = (wkst: string) =>
+    reviewDoc(
+      "weekly-boundary",
+      "DTSTART:20260104T090000Z",
+      `FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO${wkst}`,
+    );
+  expect(reviewStarts(suMo(";WKST=MO"), window)).toEqual([
+    "2026-01-04T09:00:00.000Z",
+    "2026-01-12T09:00:00.000Z",
+    "2026-01-18T09:00:00.000Z",
+    "2026-01-26T09:00:00.000Z",
+    "2026-02-01T09:00:00.000Z",
+    "2026-02-09T09:00:00.000Z",
+    "2026-02-15T09:00:00.000Z",
+    "2026-02-23T09:00:00.000Z",
+  ]);
+  // Omitting WKST uses the RFC 5545 default MO.
+  expect(reviewStarts(suMo(""), window)).toEqual(reviewStarts(suMo(";WKST=MO"), window));
+  expect(reviewStarts(suMo(";WKST=SU"), window)).toEqual([
+    "2026-01-04T09:00:00.000Z",
+    "2026-01-05T09:00:00.000Z",
+    "2026-01-18T09:00:00.000Z",
+    "2026-01-19T09:00:00.000Z",
+    "2026-02-01T09:00:00.000Z",
+    "2026-02-02T09:00:00.000Z",
+    "2026-02-15T09:00:00.000Z",
+    "2026-02-16T09:00:00.000Z",
+  ]);
+  expect(reviewStarts(moWe(";WKST=XX"), window)).toBe("unsupported_datetime");
+  expect(reviewStarts(moWe(";WKST=1MO"), window)).toBe("unsupported_datetime");
+});
+
+it("rejects UNTIL values with non-existent calendar dates", () => {
+  const window = {
+    nowMs: Date.parse("2026-01-01T00:00:00.000Z"),
+    startMs: Date.parse("2026-01-01T00:00:00.000Z"),
+    endMs: Date.parse("2026-12-01T00:00:00.000Z"),
+    reminderLeadMs: 0,
+  };
+  for (const until of [
+    "20260231T090000Z",
+    "20260230",
+    "20260229",
+    "20260229T090000Z",
+    "20260431T090000Z",
+    "20260101T096000Z",
+  ]) {
+    expect(
+      reviewStarts(
+        reviewDoc("bad-until", "DTSTART:20260110T090000Z", `FREQ=DAILY;UNTIL=${until}`),
+        window,
+      ),
+    ).toBe("unsupported_datetime");
+  }
+  // 2024-02-29 exists in a leap year.
+  expect(
+    reviewStarts(
+      reviewDoc("leap-until", "DTSTART:20240227T090000Z", "FREQ=DAILY;UNTIL=20240229T090000Z"),
+      {
+        ...window,
+        nowMs: Date.parse("2024-02-01T00:00:00.000Z"),
+        startMs: Date.parse("2024-02-01T00:00:00.000Z"),
+        endMs: Date.parse("2024-04-01T00:00:00.000Z"),
+      },
+    ),
+  ).toEqual(["2024-02-27T09:00:00.000Z", "2024-02-28T09:00:00.000Z", "2024-02-29T09:00:00.000Z"]);
+});
+
+it("rejects floating UNTIL on UTC and all-day DTSTART without using the host time zone", () => {
+  const window = {
+    nowMs: Date.parse("2026-12-01T00:00:00.000Z"),
+    startMs: Date.parse("2026-12-01T00:00:00.000Z"),
+    endMs: Date.parse("2026-12-20T00:00:00.000Z"),
+    reminderLeadMs: 0,
+  };
+  expect(
+    reviewStarts(
+      reviewDoc("utc-floating", "DTSTART:20261210T090000Z", "FREQ=DAILY;UNTIL=20261212T090000"),
+      window,
+    ),
+  ).toBe("unsupported_datetime");
+  expect(
+    reviewStarts(
+      reviewDoc("date-floating", "DTSTART;VALUE=DATE:20261210", "FREQ=DAILY;UNTIL=20261212T000000"),
+      window,
+    ),
+  ).toBe("unsupported_datetime");
+  // TZID and floating DTSTART still resolve a floating UNTIL in the event's own zone.
+  expect(
+    reviewStarts(
+      reviewDoc(
+        "tzid-floating",
+        "DTSTART;TZID=Asia/Shanghai:20261210T090000",
+        "FREQ=DAILY;UNTIL=20261212T090000",
+      ),
+      window,
+    ),
+  ).toEqual(["2026-12-10T01:00:00.000Z", "2026-12-11T01:00:00.000Z", "2026-12-12T01:00:00.000Z"]);
+});

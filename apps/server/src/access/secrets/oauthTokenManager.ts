@@ -31,7 +31,7 @@ import { GOOGLE_AUTHORIZE_URL, GOOGLE_TOKEN_URL } from "../../platform/http/goog
 import { ServerSecretStore } from "../../platform/secrets/ServerSecretStoreTag.ts";
 
 import { publishLegacyExternalAccountCredentials } from "./legacyExternalAccountCredentials.ts";
-import { ExternalAccountHttp, guardedHttpLayer } from "./oauthHttp.ts";
+import { ExternalAccountHttp, guardedHttpLayer, mapOutboundError } from "./oauthHttp.ts";
 
 export { ExternalAccountHttp, guardedHttpLayer };
 
@@ -197,7 +197,7 @@ const make = Effect.gen(function* () {
   const inflight = new Map<string, Deferred.Deferred<string, ExternalAccountRejected>>();
 
   const requireCredentialUrl = (url: string) =>
-    guardCredentialEndpoint(url, lookup).pipe(Effect.mapError(() => rejected("url_rejected")));
+    guardCredentialEndpoint(url, lookup).pipe(Effect.mapError(mapOutboundError));
 
   const writeNamed = (name: string, text: string) =>
     secrets
