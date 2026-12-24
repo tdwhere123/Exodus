@@ -531,8 +531,6 @@
   "1bcea09b72b2376e": "This client and {host} use incompatible contract schemas ({serverFingerprint} vs {clientFingerprint}) and the newer side cannot be determined. Update your app or {host} manually so both match.",
   "3aa15bfbe1920376": "Update T3 Code on {host} manually; it cannot update itself.",
   "71907f57b7ec64d5": "{host} did not come back on a compatible T3 Code version.",
-  "74133f3dcfef24be": "This server did not report a schema fingerprint. Update T3 Code on {host} to connect.",
-  "35f7845d30f4325d": "This client and {host} use incompatible contract schemas ({serverFingerprint} vs {clientFingerprint}). Update your app or server so both match.",
   "5f68899450a25421": "This client is not supported by this server. Update your app or use a compatible release to connect to {host}.",
   "74133f3dcfef24be": "This server did not report a schema fingerprint. Update T3 Code on {host} to connect.",
   "64d380898f3dc4ee": "This client requires a newer server. Update T3 Code on {host} to connect.",
