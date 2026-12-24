@@ -277,8 +277,32 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     options.maxRetainedInactiveSessions ?? DEFAULT_MAX_RETAINED_INACTIVE_SESSIONS;
   const inactiveHistoryPoolBytes =
     options.inactiveHistoryPoolBytes ?? DEFAULT_INACTIVE_HISTORY_POOL_BYTES;
-  const registerTerminalProcesses = options.registerTerminalProcesses ?? (() => Effect.void);
-  const unregisterTerminal = options.unregisterTerminal ?? (() => Effect.void);
+  const rawRegisterTerminalProcesses = options.registerTerminalProcesses ?? (() => Effect.void);
+  const registerTerminalProcesses: NonNullable<
+    TerminalManagerOptions["registerTerminalProcesses"]
+  > = (registration) =>
+    rawRegisterTerminalProcesses(registration).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("failed to register terminal processes with port discovery", {
+          threadId: registration.threadId,
+          terminalId: registration.terminalId,
+          cause,
+        }),
+      ),
+    );
+  const rawUnregisterTerminal = options.unregisterTerminal ?? (() => Effect.void);
+  const unregisterTerminal: NonNullable<TerminalManagerOptions["unregisterTerminal"]> = (
+    registration,
+  ) =>
+    rawUnregisterTerminal(registration).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("failed to unregister terminal from port discovery", {
+          threadId: registration.threadId,
+          terminalId: registration.terminalId,
+          cause,
+        }),
+      ),
+    );
 
   yield* fileSystem.makeDirectory(logsDir, { recursive: true }).pipe(Effect.orDie);
 

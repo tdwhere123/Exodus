@@ -13,7 +13,6 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
-import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import type * as DocumentText from "../../../content/attachment/DocumentText.ts";
 import type * as SpeechService from "../../../content/media/speech/engine/SpeechService.ts";
@@ -26,7 +25,6 @@ import type * as PortScanner from "../../../workspace/preview/session/PortScanne
 import type * as PreviewManager from "../../../workspace/preview/session/Manager.ts";
 import type * as PreviewAutomationBroker from "../../../workspace/preview/session/PreviewAutomationBroker.ts";
 import type * as PreviewBrowser from "../../../workspace/preview/browser/PreviewBrowser.ts";
-import type * as DesktopBrowserChannel from "../../../workspace/preview/browser/DesktopBrowserChannel.ts";
 import type * as ServerBrowser from "../../../workspace/preview/browser/ServerBrowser.ts";
 import type * as PreviewTunnel from "../../../transport/http/preview/PreviewTunnel.ts";
 import type * as KnownWorkspaces from "../../../workspace/files/fs/KnownWorkspaces.ts";
@@ -80,9 +78,6 @@ const PreviewAutomationBrokerTag = serviceTag<
 >("@exodus/server/workspace/preview/session/PreviewAutomationBroker");
 const PreviewBrowserTag = serviceTag<typeof PreviewBrowser.PreviewBrowser>(
   "@exodus/server/workspace/preview/browser/PreviewBrowser",
-);
-const DesktopBrowserChannelTag = serviceTag<typeof DesktopBrowserChannel.DesktopBrowserChannel>(
-  "@exodus/server/workspace/preview/browser/DesktopBrowserChannel",
 );
 const ServerBrowserTag = serviceTag<typeof ServerBrowser.ServerBrowser>(
   "@exodus/server/workspace/preview/browser/ServerBrowser",
@@ -390,7 +385,6 @@ export const layerLazyTerminalManager = Layer.effect(
 export const layerLazyPreview = Layer.effectContext(
   Effect.gen(function* () {
     const registry = yield* BuiltInAppRegistry;
-    const config = yield* ServerConfig.ServerConfig;
     const scope = yield* Effect.scope;
 
     // Pi connections can outlive a scanner generation or start before the first one.
@@ -440,6 +434,22 @@ export const layerLazyPreview = Layer.effectContext(
           .acquireService("preview", PortDiscoveryTag)
           .pipe(Effect.flatMap((svc) => svc.subscribe(input, listener))),
       retain: lazyScopedEffectValue(registry, "preview", PortDiscoveryTag, (svc) => svc.retain),
+      registerTerminalProcesses: (input) =>
+        dormantNoOpEffect(
+          registry,
+          "preview",
+          PortDiscoveryTag,
+          () => Effect.void,
+          (svc) => svc.registerTerminalProcesses(input),
+        ),
+      unregisterTerminal: (input) =>
+        dormantNoOpEffect(
+          registry,
+          "preview",
+          PortDiscoveryTag,
+          () => Effect.void,
+          (svc) => svc.unregisterTerminal(input),
+        ),
       trackAgent: () => {
         const active = registry.peekSync("preview", PortDiscoveryTag);
         const agent = { release: Option.isSome(active) ? active.value.trackAgent() : undefined };
@@ -527,28 +537,6 @@ export const layerLazyPreview = Layer.effectContext(
       },
     );
 
-    const desktopChannelAvailable =
-      config.desktopBrowserFd !== undefined && config.desktopBrowserControlFd !== undefined;
-    const desktopChannel = createLazyServiceFacade(registry, "preview", DesktopBrowserChannelTag, {
-      available: desktopChannelAvailable,
-      detached: registry.passiveStream("preview", DesktopBrowserChannelTag, (svc) => svc.detached),
-      attached: registry.passiveStream("preview", DesktopBrowserChannelTag, (svc) => svc.attached),
-      isShown: (key) =>
-        Option.match(registry.peekSync("preview", DesktopBrowserChannelTag), {
-          onNone: () => false,
-          onSome: (svc) => svc.isShown(key),
-        }),
-      loadFailure: (key) =>
-        Option.match(registry.peekSync("preview", DesktopBrowserChannelTag), {
-          onNone: () => undefined,
-          onSome: (svc) => svc.loadFailure(key),
-        }),
-      endpoint: (key) =>
-        registry
-          .acquireService("preview", DesktopBrowserChannelTag)
-          .pipe(Effect.flatMap((svc) => svc.endpoint(key))),
-    });
-
     const serverBrowser = createLazyServiceFacade(registry, "preview", ServerBrowserTag, {
       attachViewer: (input) =>
         registry
@@ -600,7 +588,6 @@ export const layerLazyPreview = Layer.effectContext(
       Context.add(PreviewTunnelTag, previewTunnel),
       Context.add(PreviewBrowserTag, previewBrowser),
       Context.add(PreviewAutomationBrokerTag, automationBroker),
-      Context.add(DesktopBrowserChannelTag, desktopChannel),
       Context.add(ServerBrowserTag, serverBrowser),
     );
   }),
