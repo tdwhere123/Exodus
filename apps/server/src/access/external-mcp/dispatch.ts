@@ -11,7 +11,7 @@ import {
   fingerprintRequest,
   insertInternalReceipt,
   readInternalReceipt,
-} from "../../protocol/command/CommandReceipts.ts";
+} from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import { useGrantedTool, type DiscoveryIo } from "./discovery.ts";
 import { activeGrants } from "./grants.ts";
 import { useGraph } from "./codeGraph.ts";

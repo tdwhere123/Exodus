@@ -41,7 +41,7 @@ import {
   fingerprintRequest,
   isCommandReceiptFor,
   readReceipt,
-} from "../../../protocol/command/CommandReceipts.ts";
+} from "../../../protocol/command/UnifiedCommandReceiptStore.ts";
 import { executionDispatchSelection } from "../../../execution/binding/executionStart.ts";
 import { mainMessageDigest } from "../../../source/reader/mainMessageSources.ts";
 import { readRoomByIdInTx } from "../crud/roomStore.ts";

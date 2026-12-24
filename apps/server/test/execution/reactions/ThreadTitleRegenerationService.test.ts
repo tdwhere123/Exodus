@@ -31,7 +31,7 @@ import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import * as TextGeneration from "../../../src/execution/provider/text-generation/TextGeneration.ts";
 import { mainCaller, seedMainBot } from "../../access/session/Authorization.testkit.ts";
 
-import * as CommandReceiptStore from "../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as EventSink from "../../../src/execution/commit/EventSink.ts";
 import * as TestProviderAdapterRegistry from "../../testkit/provider/ProviderAdapterRegistry.testkit.ts";

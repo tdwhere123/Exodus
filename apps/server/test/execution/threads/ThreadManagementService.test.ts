@@ -36,7 +36,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
-import * as CommandReceiptStore from "../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import { restartContinuationEffectId } from "../../../src/execution/outbox/effectRequests.ts";
 import * as EventSink from "../../../src/execution/commit/EventSink.ts";
@@ -327,7 +327,7 @@ it.effect(
     )(dispatched);
 
     return Effect.gen(function* () {
-      const receipts = yield* CommandReceiptStore.CommandReceipts;
+      const receipts = yield* CommandReceiptStore.UnifiedCommandReceiptStore;
       yield* receipts.insertIfAbsent({
         commandId,
         threadId,

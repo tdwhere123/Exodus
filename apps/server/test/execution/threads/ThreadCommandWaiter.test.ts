@@ -21,7 +21,7 @@ import type { ExecutionRun } from "@exodus/contracts/execution";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as CommandReceiptStore from "../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 import * as TestProviderAdapterRegistry from "../../testkit/provider/ProviderAdapterRegistry.testkit.ts";

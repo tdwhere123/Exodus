@@ -9,7 +9,7 @@ import type * as DateTime from "effect/DateTime";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 import type { PendingExecutionEffect, ExecutionOutboxShape } from "../outbox/EffectOutbox.ts";
-import type { ThreadCommandReceipt } from "./CommandReceiptStore.ts";
+import type { ThreadCommandReceipt } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 
 export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>()(
   "EventSinkWriteError",

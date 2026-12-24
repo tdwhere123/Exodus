@@ -10,7 +10,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { BindingExecution } from "../../../src/execution/kernel/BindingExecution.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import * as Fixture from "../../access/session/Authorization.testkit.ts";
-import { readReceipt } from "../../../src/protocol/command/CommandReceipts.ts";
+import { readReceipt } from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import { makeMainControlHandlers } from "../../../src/conversation/main/mainControl.ts";
 
 it.effect("reserves a stop before native dispatch and recovers after a lost result", () =>

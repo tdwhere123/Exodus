@@ -50,7 +50,6 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { BindingExecution } from "../../execution/kernel/BindingExecution.ts";
 import { EventSinkV2 } from "../../execution/commit/EventSink.ts";
-import * as NativeReceipts from "../../execution/kernel/CommandReceiptStore.ts";
 import * as TurnItemPositions from "../../execution/kernel/TurnItemPositionStore.ts";
 import { ExecutionPolicy } from "../../execution/binding/executionStart.ts";
 import { ProjectStoreV2 } from "../../workspace/project/store/ProjectStore.ts";
@@ -65,10 +64,12 @@ import {
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";
 import {
+  UnifiedCommandReceiptStore,
   fingerprintRequest,
   isCommandReceiptFor,
+  layer as unifiedCommandReceiptStoreLayer,
   readReceipt,
-} from "../../protocol/command/CommandReceipts.ts";
+} from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import { ExecutionSkillCatalog } from "../../execution/binding/skillResolution.ts";
 import { writeBringBackConclusionInTx } from "./forkBringBack.ts";
 import {
@@ -210,7 +211,7 @@ const make = Effect.gen(function* () {
   const admission = yield* CommandAdmission;
   const threads = yield* BindingExecution;
   const controlDeps = { sql, admission, threads };
-  const nativeReceipts = yield* NativeReceipts.CommandReceipts;
+  const nativeReceipts = yield* UnifiedCommandReceiptStore;
   const nativeCreation = yield* Semaphore.make(1);
   const authorization = yield* SourceAuthorization;
   const eventSink = yield* EventSinkV2;
@@ -719,5 +720,5 @@ export class ForkService extends Context.Service<
 >()("@exodus/server/conversation/fork/forkService") {}
 
 export const layer = Layer.effect(ForkService, make).pipe(
-  Layer.provide(Layer.merge(NativeReceipts.layer, TurnItemPositions.layer)),
+  Layer.provide(Layer.merge(unifiedCommandReceiptStoreLayer, TurnItemPositions.layer)),
 );

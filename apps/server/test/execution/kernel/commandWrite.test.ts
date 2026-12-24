@@ -21,7 +21,7 @@ import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as EventSink from "../../../src/execution/commit/EventSink.ts";
 import * as Projections from "../../../src/execution/projection/ProjectionStore.ts";
-import * as Receipts from "../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as Receipts from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import type { CommandJournal } from "../../../src/execution/kernel/commandJournal.ts";
 import { commandPayloadDigest } from "../../../src/execution/kernel/commandPlan.ts";
 import { executeCommand } from "../../../src/execution/kernel/commandWrite.ts";
@@ -65,7 +65,7 @@ const noFollowUps = {
 
 it.effect("rejects a misrouted send before queue catch-up or planning", () =>
   Effect.gen(function* () {
-    const receipts = yield* Receipts.CommandReceipts;
+    const receipts = yield* Receipts.UnifiedCommandReceiptStore;
     const journal = yield* EventSink.EventSinkV2;
     const denied = yield* executeCommand({
       ...noFollowUps,
@@ -91,7 +91,7 @@ it.effect(
   "rejects a dedicated writer command before shared preparation and replays its denial",
   () =>
     Effect.gen(function* () {
-      const receipts = yield* Receipts.CommandReceipts;
+      const receipts = yield* Receipts.UnifiedCommandReceiptStore;
       const journal = yield* EventSink.EventSinkV2;
       const input = { command: visit, journal, receipts, ...noFollowUps };
       const denied = yield* executeCommand({
@@ -122,7 +122,7 @@ it.effect(
   "persists an empty visit receipt and replays it without preparing or accepting another target",
   () =>
     Effect.gen(function* () {
-      const receipts = yield* Receipts.CommandReceipts;
+      const receipts = yield* Receipts.UnifiedCommandReceiptStore;
       const journal = yield* EventSink.EventSinkV2;
       const input = {
         command: visit,
@@ -164,7 +164,7 @@ it.effect(
 
 it.effect("replays a steer receipt won during planning without advancing the queue again", () =>
   Effect.gen(function* () {
-    const receipts = yield* Receipts.CommandReceipts;
+    const receipts = yield* Receipts.UnifiedCommandReceiptStore;
     const journal = yield* EventSink.EventSinkV2;
     const command = { ...message, steerFollowUpOfRunId: RunId.make("previous") };
     const advances = yield* Ref.make(0);
@@ -218,7 +218,7 @@ it.effect.each(["ordinary", "steer", "opening", "continuation", "failed-commit"]
           : kind === "continuation"
             ? { ...message, restartContinuationOfRunId: RunId.make("previous") }
             : message;
-      const receipts = yield* Receipts.CommandReceipts;
+      const receipts = yield* Receipts.UnifiedCommandReceiptStore;
       const journal: CommandJournal = {
         commitCommand: () =>
           record("commit").pipe(
@@ -285,7 +285,7 @@ it.effect(
   "rejects same-commandId same-thread same-type replays with a different payload while replaying identical payloads via real SQLite",
   () =>
     Effect.gen(function* () {
-      const receipts = yield* Receipts.CommandReceipts;
+      const receipts = yield* Receipts.UnifiedCommandReceiptStore;
       const journal = yield* EventSink.EventSinkV2;
       const cmdId = CommandId.make("cmd:payload-digest-message");
       const firstCommand: ExecutionServerCommand = {
@@ -380,7 +380,7 @@ it.effect(
   "replays queue.reconcile-steer-clear after 24h event pruning via self-contained payloadHash and rejects conflicting payloads",
   () =>
     Effect.gen(function* () {
-      const receipts = yield* Receipts.CommandReceipts;
+      const receipts = yield* Receipts.UnifiedCommandReceiptStore;
       const journal = yield* EventSink.EventSinkV2;
       const sql = yield* SqlClient.SqlClient;
       const steerClearCommand: ExecutionServerCommand = {

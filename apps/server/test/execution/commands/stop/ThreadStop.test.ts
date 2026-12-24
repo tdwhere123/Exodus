@@ -52,7 +52,7 @@ import * as ResourceWriterLease from "../../../../src/workspace/files/leases/res
 import * as BindingFixture from "../../../access/session/Authorization.testkit.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import { CodexProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
-import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import { ExecutionEffectRequest } from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as EffectOutbox from "../../../../src/execution/outbox/EffectOutbox.ts";
 import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";

@@ -10,7 +10,10 @@ import {
 } from "../../../execution/outbox/EffectOutbox.ts";
 import { OrchestrationEventStore } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { admissionEffectCommandId } from "../../../execution/binding/DispatchEffect.ts";
-import { readInternalReceipt, readReceipt } from "../../../protocol/command/CommandReceipts.ts";
+import {
+  readInternalReceipt,
+  readReceipt,
+} from "../../../protocol/command/UnifiedCommandReceiptStore.ts";
 import { roomNativeMessageId } from "../admission/roomAdmission.ts";
 import {
   projectRoomDelivery,

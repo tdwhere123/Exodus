@@ -60,7 +60,7 @@ import * as DatabaseStorage from "../../../src/composition/runtime/maintenance/D
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 
-import * as CommandReceiptStore from "../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
 import * as EventSink from "../../../src/execution/commit/EventSink.ts";
@@ -1180,7 +1180,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
         const eventStore = yield* EventStore.OrchestrationEventStore;
-        const receipts = yield* CommandReceiptStore.CommandReceipts;
+        const receipts = yield* CommandReceiptStore.UnifiedCommandReceiptStore;
         const outbox = yield* EffectOutbox.ExecutionOutbox;
         const sql = yield* SqlClient.SqlClient;
         const now = yield* DateTime.now;

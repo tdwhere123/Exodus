@@ -25,7 +25,7 @@ import {
   insertReceipt,
   isCommandReceiptFor,
   readReceipt,
-} from "../../protocol/command/CommandReceipts.ts";
+} from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 
 type Reservation = {
   readonly intent: Schema.Json;

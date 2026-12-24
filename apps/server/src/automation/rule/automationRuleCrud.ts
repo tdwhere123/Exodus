@@ -28,7 +28,7 @@ import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
+import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import {
   appendObservationChangeInTx,
   createRuleInTx,

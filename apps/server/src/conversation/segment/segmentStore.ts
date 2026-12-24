@@ -4,7 +4,7 @@ import type { CompactionId } from "@exodus/contracts/conversation";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { fingerprintRequest } from "../../protocol/command/CommandReceipts.ts";
+import { fingerprintRequest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 
 export const readSegmentProjectInTx = Effect.fn("SegmentStore.readProject")(function* (
   projectId: ProjectId,

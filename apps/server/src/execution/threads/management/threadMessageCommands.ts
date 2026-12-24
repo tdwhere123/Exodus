@@ -4,7 +4,7 @@ import type { ExecutionCommand, ExecutionTurnItem } from "@exodus/contracts/exec
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
-import type * as CommandReceiptStore from "../../kernel/CommandReceiptStore.ts";
+import type * as CommandReceiptStore from "../../../protocol/command/UnifiedCommandReceiptStore.ts";
 import { DispatchTargetProject } from "../../kernel/commandScope.ts";
 import { cancelledBeforeStart } from "../../policy/messages/RestartBackgroundNote.ts";
 import { contextBoundaryOrdinal } from "../../policy/messages/contextBoundary.ts";
@@ -26,7 +26,7 @@ type MessageDependencies = Pick<
   "getThreadRecords" | "getProjectThreadRecords" | "hasReceipt" | "dispatch"
 > & {
   readonly writeCommand: InternalCommandWrites["Service"];
-  readonly receipts: CommandReceiptStore.CommandReceipts["Service"];
+  readonly receipts: CommandReceiptStore.UnifiedCommandReceiptStore["Service"];
   readonly worktreeRestore: ThreadWorktreeRestore["Service"];
 };
 

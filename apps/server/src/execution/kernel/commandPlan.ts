@@ -21,10 +21,12 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
-import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
+import {
+  canonicalJsonDigest,
+  type ThreadCommandReceipt,
+} from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import { runtimeResponseMessageId, workerOverrideMessageId } from "../binding/executionDispatch.ts";
-import type { ThreadCommandReceipt } from "./CommandReceiptStore.ts";
-import { validateQueueResultProof } from "./queue/queueReceipts.ts";
+import { validateQueueResultProof } from "./queueProof.ts";
 import type { ExecutionEffectRequest, PendingExecutionEffect } from "../outbox/EffectOutbox.ts";
 import type { CommandJournal } from "./commandJournal.ts";
 import {

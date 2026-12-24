@@ -53,7 +53,7 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../src/platform/config/ServerConfig.ts";
 import * as EventSink from "../../src/execution/commit/EventSink.ts";
-import * as CommandReceiptStore from "../../src/execution/kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import * as EffectOutbox from "../../src/execution/outbox/EffectOutbox.ts";
 import * as TurnItemPositionStore from "../../src/execution/kernel/TurnItemPositionStore.ts";
 import * as ProjectStore from "../../src/workspace/project/store/ProjectStore.ts";

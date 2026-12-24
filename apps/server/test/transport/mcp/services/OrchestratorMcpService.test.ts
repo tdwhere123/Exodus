@@ -44,7 +44,7 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
-import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import * as EventSink from "../../../../src/execution/commit/EventSink.ts";
 import * as EffectWorker from "../../../../src/execution/effects/EffectWorker.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";

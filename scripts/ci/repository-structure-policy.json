@@ -1150,6 +1150,15 @@
       "excludePaths": [],
       "includeTests": false,
       "allowedFiles": []
+    },
+    {
+      "id": "no-legacy-command-receipt-stores",
+      "description": "Retired split command receipt modules (CommandReceipts, CommandReceiptStore, queueReceipts) cannot return to the server",
+      "pattern": "(?:protocol/command/CommandReceipts|execution/kernel/CommandReceiptStore|queue/queueReceipts)\\b",
+      "paths": ["apps/server/src/**"],
+      "excludePaths": [],
+      "includeTests": false,
+      "allowedFiles": []
     }
   ],
   "cssColorTokenGuard": {
@@ -1208,7 +1217,10 @@
     "packages/contracts/src/execution/engine",
     "apps/server/test/execution/engine",
     "packages/client-runtime/test/execution/engine",
-    "packages/contracts/test/execution/engine"
+    "packages/contracts/test/execution/engine",
+    "apps/server/src/protocol/command/CommandReceipts.ts",
+    "apps/server/src/execution/kernel/CommandReceiptStore.ts",
+    "apps/server/src/execution/kernel/queue/queueReceipts.ts"
   ],
   "sizeBudgets": {
     "roots": [

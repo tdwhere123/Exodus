@@ -61,7 +61,7 @@ import {
   isCommandReceiptFor,
   readInternalReceipt,
   readReceipt,
-} from "../../protocol/command/CommandReceipts.ts";
+} from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import {
   WorkBotParticipant,
   admitResumedWorkerAttemptInTx,

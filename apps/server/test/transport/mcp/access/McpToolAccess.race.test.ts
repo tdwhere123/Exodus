@@ -19,7 +19,7 @@ import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import { DispatchModeLimit } from "../../../../src/execution/kernel/commandScope.ts";
 
-import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
 import * as TestProviderAdapterRegistry from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ThreadManagement from "../../../../src/execution/threads/ThreadManagementService.ts";

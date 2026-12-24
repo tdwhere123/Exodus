@@ -6,7 +6,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import { identifyProjectRoot } from "../../platform/filesystem/projectDirectory.ts";
-import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
+import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import { validDocumentName } from "../../platform/filesystem/documentPath.ts";
 import { projectWorkspaceRejection } from "./store/projectWorkspaceAdmission.ts";
 import { ProjectService } from "./store/ProjectService.ts";

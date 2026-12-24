@@ -34,7 +34,7 @@ import * as TestProviderAdapterRegistry from "../provider/ProviderAdapterRegistr
 import * as ProviderReplayHarness from "../provider/ProviderReplayHarness.ts";
 import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
 import * as ThreadManagement from "../../../src/execution/threads/ThreadManagementService.ts";
-import * as CommandReceiptStore from "../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpInvocationContext from "../../../src/protocol/command/McpInvocationContext.ts";

@@ -1,7 +1,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as CommandReceiptStore from "../kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import {
   InternalCommandWrites,
   DelegatedTaskRequests,
@@ -86,7 +86,7 @@ const make = Effect.gen(function* () {
     projections.getRunCount(threadId).pipe(mapProjectionError(threadId));
   const layerScope = yield* Effect.scope;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
-  const receipts = yield* CommandReceiptStore.CommandReceipts;
+  const receipts = yield* CommandReceiptStore.UnifiedCommandReceiptStore;
   const worktreeRestore = yield* ThreadWorktreeRestore;
   const {
     getProjectThreadRecords,
@@ -206,7 +206,7 @@ export const layerWithWorktreeRestore: Layer.Layer<
   | EventSinkV2
   | ExecutionOutbox
   | ServerSettings.ServerSettingsService
-  | CommandReceiptStore.CommandReceipts
+  | CommandReceiptStore.UnifiedCommandReceiptStore
 > = Layer.effect(ThreadManagementService, make);
 
 export const layer = layerWithWorktreeRestore.pipe(Layer.provide(layerThreadWorktreeRestoreNoop));

@@ -55,7 +55,7 @@ import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplay
 import * as ThreadManagementService from "../../../../src/execution/threads/ThreadManagementService.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
-import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import { userFacingDispatchErrorMessage } from "../../../../src/execution/policy/messages/UserFacingErrors.ts";
 import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
 import {
@@ -1047,7 +1047,7 @@ it.effect.each(
         const promotionId = CommandId.make(
           `command:deferred-steer:${queued.id}:${run.id}:${turn.runAttemptId}`,
         );
-        const receipts = yield* CommandReceiptStore.CommandReceipts;
+        const receipts = yield* CommandReceiptStore.UnifiedCommandReceiptStore;
         assert.include(Option.getOrThrow(yield* receipts.getByCommandId(promotionId)), {
           status: "accepted",
           commandType: "queued-message.promote-to-steer",

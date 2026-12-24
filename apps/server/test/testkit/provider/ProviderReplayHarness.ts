@@ -59,7 +59,7 @@ import * as GitTurnCheckpointService from "../../../src/workspace/source-control
 import * as CheckpointCaptureService from "../../../src/execution/checkpoints/CheckpointCaptureService.ts";
 import * as CheckpointRollbackService from "../../../src/execution/checkpoints/CheckpointRollbackService.ts";
 import * as CommandPolicy from "../../../src/execution/policy/CommandPolicy.ts";
-import * as CommandReceiptStore from "../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import * as ContextHandoffService from "../../../src/execution/continuity/ContextHandoffService.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";
 import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";

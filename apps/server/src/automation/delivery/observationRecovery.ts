@@ -45,7 +45,7 @@ import { makeScheduledObservation } from "./scheduledObservation.ts";
 import {
   readInternalReceipt,
   type InternalCommandReceipt,
-} from "../../protocol/command/CommandReceipts.ts";
+} from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 
 const BucketJson = Schema.fromJsonString(
   Schema.Struct({

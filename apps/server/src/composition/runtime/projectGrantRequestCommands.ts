@@ -48,7 +48,7 @@ import {
   type PreconditionError,
 } from "../../execution/binding/CommandAdmission.ts";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
-import { readReceipt } from "../../protocol/command/CommandReceipts.ts";
+import { readReceipt } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import {
   WorkService,
   rejectWorkItemForProjectGrantInTx,

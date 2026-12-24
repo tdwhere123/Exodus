@@ -28,7 +28,7 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as DomainEvents from "../../platform/sqlite/DomainEvents.ts";
 import type { DocumentExecutor } from "../../observation/documentExtensions.ts";
 import { ObservationExecutionDueHint } from "../../platform/clock/SchedulerDueHints.ts";
-import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
+import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import type { WorkService } from "../../work/item/workService.ts";
 import { reconcileDeterministicWorkflowReportsInTx } from "./automationReportDelivery.ts";
 import {

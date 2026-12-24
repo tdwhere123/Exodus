@@ -29,7 +29,7 @@ import {
   insertForkConversationAndBindingInTx,
   insertForkRowAndBuildChangesInTx,
 } from "../../../src/conversation/fork/forkStore.ts";
-import * as NativeReceipts from "../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as NativeReceipts from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import { layerFromAdapters } from "../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ThreadManagement from "../../../src/execution/threads/ThreadManagementService.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
