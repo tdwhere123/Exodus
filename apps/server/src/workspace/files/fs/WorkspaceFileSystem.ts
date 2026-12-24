@@ -27,7 +27,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { makeIsServerInternalPath } from "../../../access/session/serverInternalPaths.ts";
+import { makeIsServerInternalPath } from "../../../access/policy/PolicyEngine.ts";
 import * as KnownWorkspaces from "./KnownWorkspaces.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";

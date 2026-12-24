@@ -23,8 +23,8 @@ import * as RpcTest from "effect/rpc/RpcTest";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
-import * as RpcAuthorization from "../../../src/access/session/RpcAuthorization.ts";
-import { ExtensionAssistantToolName } from "../../../src/access/tool-policy/toolExposurePolicy.ts";
+import { PolicyEngine } from "../../../src/access/policy/PolicyEngine.ts";
+import { ExtensionAssistantToolName } from "../../../src/access/tool-policy/toolCatalog.ts";
 import * as Timeline from "../../../src/conversation/timeline/timelineQuery.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import { TurnItemId, ConversationId } from "@exodus/contracts/protocol/identity";
@@ -67,7 +67,7 @@ const connect = Effect.fn("ExtensionRequestTest.connect")(function* (withSetting
   ).pipe(Effect.provide(Layer.mock(ObservationQuery)({})));
   const client = yield* RpcTest.makeClient(group).pipe(
     Effect.provide(
-      Layer.merge(group.toLayer({ [method]: handlers[method] }), RpcAuthorization.layer(scopes)),
+      Layer.merge(group.toLayer({ [method]: handlers[method] }), PolicyEngine.rpc.layer(scopes)),
     ),
   );
   return client[method];

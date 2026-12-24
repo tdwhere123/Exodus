@@ -6,11 +6,9 @@ import {
   RequestId,
   TrimmedNonEmptyString,
 } from "@exodus/contracts/protocol/identity";
-import * as HostProcess from "@exodus/shared/HostProcess";
-import { isPathWithin, isProtectedStatePath, RELEASE_HOME_NAME } from "@exodus/shared/devHome";
+import { isPathWithin } from "@exodus/shared/devHome";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
@@ -23,10 +21,9 @@ import {
 } from "../../access/project-grants/projectGrantRequestStore.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
-import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { identifyProjectRoot } from "../../platform/filesystem/projectDirectory.ts";
 import { ProjectService } from "../../workspace/project/store/ProjectService.ts";
-import { projectWorkspaceRejection } from "../../workspace/project/store/projectWorkspaceAdmission.ts";
+import { checkProjectAccessDirectory } from "../../access/policy/PolicyEngine.ts";
 import { readCurrentMainBindingInTx } from "../main/mainStore.ts";
 
 export const RequestProjectAccessResult = Schema.Struct({
@@ -49,25 +46,6 @@ const encodeRequestResult = Schema.encodeEffect(RequestProjectAccessResult);
 const decodeRequestResult = Schema.decodeUnknownEffect(RequestProjectAccessResult);
 const decodeTrimmed = Schema.decodeUnknownSync(TrimmedNonEmptyString);
 
-const checkStateDirProtection = Effect.fn("ProjectAccessRequest.checkStateDirProtection")(
-  function* (candidatePath: string) {
-    const path = yield* Path.Path;
-    const home = yield* HostProcess.HomeDirectory;
-    if (yield* isProtectedStatePath(candidatePath, home, true)) {
-      return "Protected host state directories cannot be requested.";
-    }
-    const releaseHome = path.resolve(home, RELEASE_HOME_NAME);
-    if (isPathWithin(path, releaseHome, candidatePath)) {
-      return "Protected Exodus state directories cannot be requested.";
-    }
-    const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig));
-    if (config && isPathWithin(path, config.baseDir, candidatePath)) {
-      return "Active Exodus runtime state directories cannot be requested.";
-    }
-    return undefined;
-  },
-);
-
 export const validateDirectoryAccessPath = Effect.fn("ProjectAccessRequest.validateDirectoryPath")(
   function* (rawPath: string) {
     const path = yield* Path.Path;
@@ -79,12 +57,11 @@ export const validateDirectoryAccessPath = Effect.fn("ProjectAccessRequest.valid
         message: "Provide an absolute local directory path.",
       });
     }
-    const initialRejection =
-      (yield* projectWorkspaceRejection(trimmed)) ?? (yield* checkStateDirProtection(trimmed));
-    if (initialRejection !== undefined) {
+    const initialDecision = yield* checkProjectAccessDirectory(trimmed);
+    if (initialDecision.effect === "deny") {
       return yield* Effect.fail<ProjectAccessDirectoryError>({
         code: "permission_denied",
-        message: initialRejection,
+        message: initialDecision.reason,
       });
     }
     const target = yield* identifyProjectRoot(trimmed, fs).pipe(
@@ -102,13 +79,11 @@ export const validateDirectoryAccessPath = Effect.fn("ProjectAccessRequest.valid
         message: "Choose a specific project folder instead of the filesystem root.",
       });
     }
-    const canonicalRejection =
-      (yield* projectWorkspaceRejection(target.realPath)) ??
-      (yield* checkStateDirProtection(target.realPath));
-    if (canonicalRejection !== undefined) {
+    const canonicalDecision = yield* checkProjectAccessDirectory(target.realPath);
+    if (canonicalDecision.effect === "deny") {
       return yield* Effect.fail<ProjectAccessDirectoryError>({
         code: "permission_denied",
-        message: canonicalRejection,
+        message: canonicalDecision.reason,
       });
     }
     return target;

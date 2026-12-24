@@ -4,7 +4,7 @@ import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
-import { ExodusToolCategoryTag } from "../../../src/access/tool-policy/toolExposurePolicy.ts";
+import { ExodusToolCategoryTag } from "../../../src/access/tool-policy/toolCatalog.ts";
 import * as McpToolAccess from "../../../src/transport/mcp/access/McpToolAccess.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 

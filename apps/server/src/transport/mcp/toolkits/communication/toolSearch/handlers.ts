@@ -1,9 +1,7 @@
 import * as Effect from "effect/Effect";
 
-import {
-  isToolSearchableByPolicy,
-  TOOL_SEARCH_NAME,
-} from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+import { isToolSearchableByPolicy } from "../../../../../access/policy/PolicyEngine.ts";
+import { TOOL_SEARCH_NAME } from "../../../../../access/tool-policy/toolCatalog.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../access/McpToolAccess.ts";
 import * as McpToolExposure from "../../../access/McpToolExposure.ts";

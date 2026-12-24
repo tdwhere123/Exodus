@@ -6,7 +6,7 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import {
   ExodusToolCategoryTag,
   ExodusToolExposureHintsTag,
-} from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+} from "../../../../../access/tool-policy/toolCatalog.ts";
 import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 

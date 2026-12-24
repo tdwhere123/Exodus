@@ -1,3 +1,12 @@
+import {
+  isToolCallableByPolicy,
+  isToolListedByPolicy,
+  isToolSearchableByPolicy,
+  listDirectToolNamesForSession,
+  parseMcpToolExposureMode,
+  resolveToolExposureTier,
+  type ToolExposureSessionContext,
+} from "../../../src/access/policy/PolicyEngine.ts";
 import { ProjectId } from "@exodus/contracts/protocol/identity";
 import { resolveToolCeiling } from "@exodus/provider-core/server/toolCeiling";
 import { describe, expect, it } from "@effect/vitest";
@@ -22,14 +31,8 @@ import {
   ExternalMcpCallName,
   ManagedSkillFileToolName,
   getCatalogToolCategory,
-  isToolCallableByPolicy,
-  isToolListedByPolicy,
-  isToolSearchableByPolicy,
   isValidExodusToolCategory,
-  listDirectToolNamesForSession,
-  parseMcpToolExposureMode,
   readDeclaredExodusToolCategory,
-  resolveToolExposureTier,
   RoomInviteMemberToolName,
   RoomInviteRosterToolName,
   RoomReplyToInviterToolName,
@@ -38,8 +41,7 @@ import {
   validateToolCatalog,
   type ExodusToolCategory,
   type ExodusToolRegistrationDescriptor,
-  type ToolExposureSessionContext,
-} from "../../../src/access/tool-policy/toolExposurePolicy.ts";
+} from "../../../src/access/tool-policy/toolCatalog.ts";
 import { AttachmentToolkit } from "../../../src/transport/mcp/toolkits/content/attachment/tools.ts";
 import { DeviceToolkit } from "../../../src/transport/mcp/toolkits/environment/device/tools.ts";
 import { RemoteHostToolkit } from "../../../src/transport/mcp/toolkits/environment/remoteHost/tools.ts";

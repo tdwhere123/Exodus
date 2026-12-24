@@ -40,7 +40,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as EnvironmentAuth from "../../../src/access/session/EnvironmentAuth.ts";
-import * as RpcAuthorization from "../../../src/access/session/RpcAuthorization.ts";
+import { PolicyEngine } from "../../../src/access/policy/PolicyEngine.ts";
 import * as SessionStore from "../../../src/access/session/store/SessionStore.ts";
 import * as ServerSecretStore from "../../../src/access/secrets/ServerSecretStore.ts";
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
@@ -141,7 +141,7 @@ const ownerClient = Effect.fn("InboxArchiveTest.ownerClient")(function* (
 ) {
   const handlers = yield* makeInboxNotificationArchiveHandlers(Effect.succeed(session));
   return yield* RpcTest.makeClient(group).pipe(
-    Effect.provide(Layer.merge(group.toLayer(handlers), RpcAuthorization.layer(session.scopes))),
+    Effect.provide(Layer.merge(group.toLayer(handlers), PolicyEngine.rpc.layer(session.scopes))),
   );
 });
 

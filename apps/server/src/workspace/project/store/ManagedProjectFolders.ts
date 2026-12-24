@@ -21,7 +21,7 @@ import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as GitWorkflow from "../../source-control/git/workflows/GitWorkflowService.ts";
 import * as GitVcsDriver from "../../source-control/git/driver/GitVcsDriver.ts";
 import * as ProjectService from "./ProjectService.ts";
-import { AllowManagedNamedProject } from "./projectWorkspaceAdmission.ts";
+import { AllowManagedNamedProject } from "../../../access/policy/PolicyEngine.ts";
 
 import {
   ManagedProjectFolders,

@@ -27,7 +27,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { restrictLiveTools } from "../tool-policy/liveToolAccess.ts";
+import { restrictLiveTools } from "../policy/internal/toolAccess.ts";
 import {
   readInboundPeerWorkerPermitInTx,
   readInboundPeerWorkerToolIdsInTx,

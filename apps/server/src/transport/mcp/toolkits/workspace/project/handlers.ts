@@ -45,9 +45,9 @@ import {
 import { ProjectToolkit } from "./tools.ts";
 import {
   assertAllProjectsList,
-  authorizeTarget,
+  authorizeMcpTarget,
   requireNativeProjectCreation,
-} from "../../../../../access/session/McpAccess.ts";
+} from "../../../../../access/policy/PolicyEngine.ts";
 
 function projectFailure(error: Project.ProjectServiceError) {
   if (error._tag === "ProjectOperationError") return unavailable();
@@ -279,7 +279,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         const projectId =
           input.scratch === true ? null : yield* resolveProjectId(context, input.projectId);
         if (projectId !== null) {
-          yield* authorizeTarget(scope, { projectId });
+          yield* authorizeMcpTarget(scope, { projectId });
         }
         // A retry of an accepted launch replays it: it keeps the model it started
         // with and skips the checks only a new launch needs, which the project
@@ -516,7 +516,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   exodus_project_read: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
-      yield* authorizeTarget(scope, { projectId: input.projectId });
+      yield* authorizeMcpTarget(scope, { projectId: input.projectId });
       const projects = yield* access;
       const result = yield* projects.getById(input.projectId).pipe(Effect.mapError(unavailable));
       if (Option.isNone(result))
@@ -587,7 +587,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   exodus_project_update: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
-      yield* authorizeTarget(scope, { projectId: input.projectId });
+      yield* authorizeMcpTarget(scope, { projectId: input.projectId });
       const projects = yield* Project.ProjectService;
       const updated = yield* projects
         .update({ ...input, commandId: yield* newCommandId() })
@@ -598,7 +598,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   exodus_project_delete: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
-      yield* authorizeTarget(scope, { projectId: input.projectId });
+      yield* authorizeMcpTarget(scope, { projectId: input.projectId });
       const projects = yield* Project.ProjectService;
       const clones = yield* ProjectCloneTracker.ProjectCloneTracker;
       return yield* mutateProjectWithClone(projects, clones, {

@@ -14,7 +14,7 @@ import { Tool, Toolkit } from "effect/ai";
 import * as ServerSecretStore from "../../../../../access/secrets/ServerSecretStore.ts";
 import * as ServerConfig from "../../../../../platform/config/ServerConfig.ts";
 import * as DocumentText from "../../../../../content/attachment/DocumentText.ts";
-import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolCatalog.ts";
 import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 

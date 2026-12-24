@@ -43,7 +43,7 @@ import * as RpcTest from "effect/rpc/RpcTest";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-import * as RpcAuthorization from "../../../src/access/session/RpcAuthorization.ts";
+import { PolicyEngine } from "../../../src/access/policy/PolicyEngine.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import {
   botId,
@@ -133,13 +133,13 @@ const clients = Effect.fn("PersonaRpc.clients")(function* () {
     [EXODUS_MILESTONE_DEEP_LINK_METHODS.open]: unavailable,
   });
   const readOnly = yield* RpcTest.makeClient(group).pipe(
-    Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
+    Effect.provide(Layer.merge(handlers, PolicyEngine.rpc.layer([AuthOrchestrationReadScope]))),
   );
   const operator = yield* RpcTest.makeClient(group).pipe(
     Effect.provide(
       Layer.merge(
         handlers,
-        RpcAuthorization.layer([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]),
+        PolicyEngine.rpc.layer([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]),
       ),
     ),
   );

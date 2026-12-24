@@ -69,7 +69,7 @@ import * as Stream from "effect/Stream";
 const decodeObservationCursor = Schema.decodeUnknownSync(ObservationCursor);
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
-import * as RpcAuthorization from "../../../../src/access/session/RpcAuthorization.ts";
+import { PolicyEngine } from "../../../../src/access/policy/PolicyEngine.ts";
 import * as EventSink from "../../../../src/execution/commit/EventSink.ts";
 import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
 import * as OrchestrationEventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -267,7 +267,7 @@ const buildRpcClients = Effect.fn("ExodusQueryHandlersTest.clients")(function* (
       Effect.provide(
         Layer.mergeAll(
           handlers.pipe(Layer.provide(sessionLayer)),
-          RpcAuthorization.layer([...scopes]),
+          PolicyEngine.rpc.layer([...scopes]),
         ),
       ),
     );
@@ -313,7 +313,7 @@ const buildRpcClients = Effect.fn("ExodusQueryHandlersTest.clients")(function* (
         Effect.provide(
           Layer.mergeAll(
             handlers.pipe(Layer.provide(sessionLayer)),
-            RpcAuthorization.layer([...scopes]),
+            PolicyEngine.rpc.layer([...scopes]),
           ),
         ),
         Effect.provideService(RpcServer.Protocol, protocol),

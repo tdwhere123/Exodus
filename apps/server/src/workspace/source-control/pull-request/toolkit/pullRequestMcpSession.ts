@@ -11,7 +11,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
-import { authorizeTarget } from "../../../../access/session/McpAccess.ts";
+import { authorizeMcpTarget } from "../../../../access/policy/PolicyEngine.ts";
 import * as McpInvocationContext from "../../../../protocol/command/McpInvocationContext.ts";
 import * as ProjectService from "../../../project/store/ProjectService.ts";
 import { sourceControlDefinitions } from "../../forge/sourceControlDefinitions.ts";
@@ -92,7 +92,7 @@ export const makePullRequestMcpSession = Effect.gen(function* () {
         `Thread ${threadId} was not found.`,
       );
     }
-    yield* authorizeTarget(scope, { threadId, projectId: thread.value.projectId });
+    yield* authorizeMcpTarget(scope, { threadId, projectId: thread.value.projectId });
     return thread.value;
   });
 
@@ -120,7 +120,7 @@ export const makePullRequestMcpSession = Effect.gen(function* () {
     const project = projectForPullRequest(known, target, preferred);
     if (project === undefined)
       return yield* new PullRequestProjectNotFoundError({ repository: target.repository });
-    yield* authorizeTarget(scope, { projectId: project.id });
+    yield* authorizeMcpTarget(scope, { projectId: project.id });
   });
 
   const dispatchFailure =
@@ -162,7 +162,7 @@ export const makePullRequestMcpSession = Effect.gen(function* () {
         Effect.flatMap(
           Effect.fn("PullRequestMcpService.authorizeLocatedProject")(function* (target) {
             const project = projectForPullRequest(known, target, callerProject);
-            if (project !== undefined) yield* authorizeTarget(scope, { projectId: project.id });
+            if (project !== undefined) yield* authorizeMcpTarget(scope, { projectId: project.id });
             else if (scope.thread?.execution !== undefined)
               return yield* new PullRequestProjectNotFoundError({ repository: target.repository });
             return {

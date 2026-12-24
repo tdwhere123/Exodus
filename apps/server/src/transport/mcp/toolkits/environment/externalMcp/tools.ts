@@ -9,7 +9,7 @@ import {
   ExodusToolCategoryTag,
   ExternalMcpToolsName,
   ExternalMcpCallName,
-} from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+} from "../../../../../access/tool-policy/toolCatalog.ts";
 import { ThreadManagementService } from "../../../../../execution/threads/ThreadManagementService.ts";
 import {
   McpInvocationContext,

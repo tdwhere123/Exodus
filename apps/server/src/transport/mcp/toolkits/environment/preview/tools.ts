@@ -25,7 +25,7 @@ import * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
-import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolCatalog.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../../../../../workspace/preview/session/PreviewAutomationBroker.ts";
 import * as ServerConfig from "../../../../../platform/config/ServerConfig.ts";

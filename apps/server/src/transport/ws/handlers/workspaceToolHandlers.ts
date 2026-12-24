@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 import type { RpcGroup } from "effect/rpc";
 
 import type { AuthenticatedSession } from "../../../access/session/EnvironmentAuth.ts";
-import { requiredScopeForDeviceList } from "../../../access/session/RpcAuthorization.ts";
+import { requiredScopeForDeviceList } from "../../../access/policy/PolicyEngine.ts";
 import {
   convertAuthorized,
   probeConverters,

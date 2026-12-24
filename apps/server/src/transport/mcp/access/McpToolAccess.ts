@@ -24,7 +24,7 @@ import {
   type DispatchModeRefusal,
 } from "../../../execution/kernel/commandScope.ts";
 import * as PeerForwarding from "../../../host/connection/peer/PeerForwarding.ts";
-import { authorizeTarget } from "../../../access/session/McpAccess.ts";
+import { authorizeMcpTarget } from "../../../access/policy/PolicyEngine.ts";
 import {
   assertFullAccessNamingLink,
   assertNotLinked,
@@ -220,7 +220,7 @@ export const writesThreads = <P, A, E, R>(
             .getThreadShell(threadId)
             .pipe(Effect.mapError(unavailable));
           if (target !== null && target.deletedAt === null) {
-            yield* authorizeTarget(caller.scope, { threadId, projectId: target.projectId });
+            yield* authorizeMcpTarget(caller.scope, { threadId, projectId: target.projectId });
             yield* assertTargetWithinLimits(caller.limits, target);
             yield* assertSameLink(caller, target);
           }

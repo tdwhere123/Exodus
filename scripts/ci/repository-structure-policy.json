@@ -1116,6 +1116,17 @@
       "includeTests": false,
       "forbidTargetPaths": ["apps/server/src/execution/engine/**"],
       "allowedEdges": []
+    },
+    {
+      "id": "no-policy-internal-imports-outside-policy",
+      "description": "Server modules must call the single PolicyEngine PDP facade instead of importing policy internals directly",
+      "from": ["apps/server/src/**", "apps/server/scripts/**"],
+      "excludeFrom": ["apps/server/src/access/policy/**"],
+      "includeTests": false,
+      "forbidTargetPaths": ["apps/server/src/access/policy/internal/**"],
+      "allowedEdges": [
+        "apps/server/src/access/disclosure/SourceAuthorization.ts -> apps/server/src/access/policy/internal/toolAccess.ts"
+      ]
     }
   ],
   "contentGuards": [
@@ -1159,6 +1170,30 @@
       "excludePaths": [],
       "includeTests": false,
       "allowedFiles": []
+    },
+    {
+      "id": "no-legacy-split-policy-modules",
+      "description": "Retired split policy modules cannot return to the server; route policy decisions through access/policy/PolicyEngine.ts",
+      "pattern": "(?:projectWorkspaceAdmission|serverInternalPaths|tool-policy/liveToolAccess|project-grants/projectTools|session/McpAccess|session/EnvironmentAuthPolicy|session/RpcAuthorization|tool-policy/toolExposurePolicy)\\b",
+      "paths": ["apps/server/src/**"],
+      "excludePaths": [],
+      "includeTests": false,
+      "allowedFiles": []
+    },
+    {
+      "id": "no-direct-project-grant-sql-outside-access",
+      "description": "Execution layer must evaluate project grant policy via access/policy/PolicyEngine.ts instead of querying exodus_bot_project_grants directly",
+      "pattern": "FROM\\s+exodus_bot_project_grants\\b",
+      "paths": ["apps/server/src/execution/**"],
+      "excludePaths": [],
+      "includeTests": false,
+      "allowedFiles": [
+        "apps/server/src/execution/binding/executionDispatch.ts",
+        "apps/server/src/execution/binding/systemWakeSnapshot.ts",
+        "apps/server/src/execution/binding/workerCausality.ts",
+        "apps/server/src/execution/context/editorDisclosure.ts",
+        "apps/server/src/execution/recovery/startupBarriers.ts"
+      ]
     }
   ],
   "cssColorTokenGuard": {
@@ -1220,7 +1255,15 @@
     "packages/contracts/test/execution/engine",
     "apps/server/src/protocol/command/CommandReceipts.ts",
     "apps/server/src/execution/kernel/CommandReceiptStore.ts",
-    "apps/server/src/execution/kernel/queue/queueReceipts.ts"
+    "apps/server/src/execution/kernel/queue/queueReceipts.ts",
+    "apps/server/src/workspace/project/store/projectWorkspaceAdmission.ts",
+    "apps/server/src/access/session/serverInternalPaths.ts",
+    "apps/server/src/access/tool-policy/liveToolAccess.ts",
+    "apps/server/src/access/project-grants/projectTools.ts",
+    "apps/server/src/access/session/McpAccess.ts",
+    "apps/server/src/access/session/EnvironmentAuthPolicy.ts",
+    "apps/server/src/access/session/RpcAuthorization.ts",
+    "apps/server/src/access/tool-policy/toolExposurePolicy.ts"
   ],
   "sizeBudgets": {
     "roots": [

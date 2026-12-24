@@ -61,7 +61,7 @@ import * as Stream from "effect/Stream";
 
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 
-import * as RpcAuthorization from "../../../../src/access/session/RpcAuthorization.ts";
+import { PolicyEngine } from "../../../../src/access/policy/PolicyEngine.ts";
 import * as EventRetention from "../../../../src/platform/sqlite/EventRetention.ts";
 import { OrchestrationEventStore } from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { layerReaderDatabase, traceSqlRouting } from "../../../testkit/sqlite/SqliteRouting.ts";
@@ -374,7 +374,7 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
       [EXODUS_MILESTONE_DEEP_LINK_METHODS.open]: unavailable,
     });
     const readOnly = yield* RpcTest.makeClient(group).pipe(
-      Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
+      Effect.provide(Layer.merge(handlers, PolicyEngine.rpc.layer([AuthOrchestrationReadScope]))),
     );
     const [fresh] = yield* readOnly[EXODUS_WS_METHODS.subscribeProjection]({ after: null }).pipe(
       Stream.take(1),
@@ -400,7 +400,7 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
       Effect.provide(
         Layer.merge(
           handlers,
-          RpcAuthorization.layer([AuthOrchestrationOperateScope, AuthDiagnosticsReadScope]),
+          PolicyEngine.rpc.layer([AuthOrchestrationOperateScope, AuthDiagnosticsReadScope]),
         ),
       ),
     );
@@ -432,7 +432,7 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
     );
 
     const noScopes = yield* RpcTest.makeClient(group).pipe(
-      Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([]))),
+      Effect.provide(Layer.merge(handlers, PolicyEngine.rpc.layer([]))),
     );
     const deniedStream = yield* noScopes[EXODUS_WS_METHODS.subscribeProjection]({
       after: null,

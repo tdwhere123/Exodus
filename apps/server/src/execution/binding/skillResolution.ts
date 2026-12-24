@@ -21,7 +21,7 @@ import {
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
-import { ManagedSkillFileToolName } from "../../access/tool-policy/toolExposurePolicy.ts";
+import { ManagedSkillFileToolName } from "../../access/tool-policy/toolCatalog.ts";
 import {
   managedSkillsSupported,
   readNativePackage,

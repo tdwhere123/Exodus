@@ -31,7 +31,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { base64UrlDecodeUtf8 } from "../../access/session/sessionCookie.ts";
-import { makeIsServerInternalPath } from "../../access/session/serverInternalPaths.ts";
+import { makeIsServerInternalPath } from "../../access/policy/PolicyEngine.ts";
 import { isWithinRoot } from "../../platform/filesystem/rootPath.ts";
 import { optionOnNotFound } from "../../platform/filesystem/optionOnNotFound.ts";
 import { AssetTurnItems, AssetWorkspace } from "./assetWorkspace.ts";

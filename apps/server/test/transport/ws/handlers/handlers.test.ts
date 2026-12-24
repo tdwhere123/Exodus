@@ -57,7 +57,7 @@ import * as AssetSigner from "../../../../src/content/media/AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "../../../../src/content/media/WorkspacePreviewRevisions.ts";
 import * as EnvironmentAuth from "../../../../src/access/session/EnvironmentAuth.ts";
 import * as PairingGrantStore from "../../../../src/access/session/store/PairingGrantStore.ts";
-import * as RpcAuthorization from "../../../../src/access/session/RpcAuthorization.ts";
+import { PolicyEngine } from "../../../../src/access/policy/PolicyEngine.ts";
 import { GoogleProfileAuth } from "../../../../src/host/connection/auth/GoogleProfileAuth.ts";
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
 import * as SessionStore from "../../../../src/access/session/store/SessionStore.ts";
@@ -295,13 +295,13 @@ const testSession: EnvironmentAuth.AuthenticatedSession = {
 };
 
 const omitAllExcept = <
-  const Tags extends ReadonlyArray<keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES>,
+  const Tags extends ReadonlyArray<keyof typeof PolicyEngine.rpc.REQUIRED_SCOPES>,
 >(
   keep: Tags,
 ) =>
   ServerWsRpcGroup.omit(
     ...[...WsRpcGroup.requests.keys()].filter(
-      (tag): tag is Exclude<keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES, Tags[number]> =>
+      (tag): tag is Exclude<keyof typeof PolicyEngine.rpc.REQUIRED_SCOPES, Tags[number]> =>
         !(keep as ReadonlyArray<string>).includes(tag),
     ),
   );
@@ -324,7 +324,7 @@ it.effect(
           Effect.provide(
             makeComposedHandlersLayer({ ...testSession, scopes }).pipe(
               Layer.provide(admissionLayer),
-              Layer.merge(RpcAuthorization.layer(scopes)),
+              Layer.merge(PolicyEngine.rpc.layer(scopes)),
               Layer.merge(rpcInstrumentationLayer),
             ),
           ),
@@ -381,7 +381,7 @@ it.effect(
 it("partitions WebSocket RPCs and applies both middleware services per domain", () => {
   const contractTags = WS_DOMAIN_RPC_GROUPS.flatMap((group) => [...group.requests.keys()]);
   const serverTags = SERVER_WS_DOMAIN_RPC_GROUPS.flatMap((group) => [...group.requests.keys()]);
-  const expected = new Set(Object.keys(RpcAuthorization.RPC_REQUIRED_SCOPES));
+  const expected = new Set(Object.keys(PolicyEngine.rpc.REQUIRED_SCOPES));
 
   assert.lengthOf(contractTags, expected.size);
   assert.lengthOf(serverTags, expected.size);
@@ -488,7 +488,7 @@ it.effect("projectWorkspaceHandlers maps workspace entry, file, and browse error
       Effect.provide(
         makeComposedHandlersLayer(testSession).pipe(
           Layer.provide(handlers),
-          Layer.merge(RpcAuthorization.layer([AuthFilesystemReadScope])),
+          Layer.merge(PolicyEngine.rpc.layer([AuthFilesystemReadScope])),
           Layer.merge(rpcInstrumentationLayer),
         ),
       ),
@@ -591,7 +591,7 @@ it.effect(
           Effect.provide(
             makeComposedHandlersLayer({ ...testSession, scopes: [...scopes] }).pipe(
               Layer.provide(services),
-              Layer.merge(RpcAuthorization.layer(scopes)),
+              Layer.merge(PolicyEngine.rpc.layer(scopes)),
               Layer.merge(rpcInstrumentationLayer),
             ),
           ),
@@ -701,7 +701,7 @@ it.effect("legacy wire title completion requires operate and reaches the typed w
         Effect.provide(
           makeComposedHandlersLayer({ ...testSession, scopes }).pipe(
             Layer.provide(services),
-            Layer.merge(RpcAuthorization.layer(scopes)),
+            Layer.merge(PolicyEngine.rpc.layer(scopes)),
             Layer.merge(rpcInstrumentationLayer),
           ),
         ),
@@ -745,7 +745,7 @@ it.effect("legacy wire organization dispatch requires operate and calls the type
         Effect.provide(
           makeComposedHandlersLayer({ ...testSession, scopes }).pipe(
             Layer.provide(services),
-            Layer.merge(RpcAuthorization.layer(scopes)),
+            Layer.merge(PolicyEngine.rpc.layer(scopes)),
             Layer.merge(rpcInstrumentationLayer),
           ),
         ),
@@ -788,7 +788,7 @@ it.effect("legacy wire thread retention requires operate and enters the typed wr
         Effect.provide(
           makeComposedHandlersLayer({ ...testSession, scopes }).pipe(
             Layer.provide(services),
-            Layer.merge(RpcAuthorization.layer(scopes)),
+            Layer.merge(PolicyEngine.rpc.layer(scopes)),
             Layer.merge(rpcInstrumentationLayer),
           ),
         ),
@@ -815,7 +815,7 @@ it.effect(
         RpcTest.makeClient(omitAllExcept([read, write])).pipe(
           Effect.provide(
             makeComposedHandlersLayer({ ...testSession, scopes }).pipe(
-              Layer.merge(RpcAuthorization.layer(scopes)),
+              Layer.merge(PolicyEngine.rpc.layer(scopes)),
               Layer.merge(rpcInstrumentationLayer),
             ),
           ),
@@ -916,7 +916,7 @@ it.effect(
         Effect.provide(
           makeComposedHandlersLayer({ ...testSession, scopes }).pipe(
             Layer.provide(catalog),
-            Layer.merge(RpcAuthorization.layer(scopes)),
+            Layer.merge(PolicyEngine.rpc.layer(scopes)),
             Layer.merge(rpcInstrumentationLayer),
           ),
         ),

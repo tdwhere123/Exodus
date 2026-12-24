@@ -10,7 +10,7 @@ import { mapProjectionError } from "../../../../../execution/kernel/commandError
 import { ProjectionStoreV2 } from "../../../../../execution/projection/ProjectionStore.ts";
 import * as ThreadIssueService from "../../../../../workspace/source-control/issue/ThreadIssueService.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
-import { authorizeTarget } from "../../../../../access/session/McpAccess.ts";
+import { authorizeMcpTarget } from "../../../../../access/policy/PolicyEngine.ts";
 import * as McpToolAccess from "../../../access/McpToolAccess.ts";
 import {
   IssueLinkFailedError,
@@ -80,7 +80,7 @@ const make = Effect.gen(function* () {
     if (Option.isNone(thread) || thread.value.deletedAt !== null) {
       return yield* new IssueThreadNotFoundError({ threadId });
     }
-    yield* authorizeTarget(scope, { threadId, projectId: thread.value.projectId });
+    yield* authorizeMcpTarget(scope, { threadId, projectId: thread.value.projectId });
     return thread.value;
   });
 
@@ -93,7 +93,7 @@ const make = Effect.gen(function* () {
     const scope = yield* McpInvocationContext.requireMcpCapability("issues");
     const projectId = requested ?? (yield* callerThread())?.projectId ?? undefined;
     if (projectId === undefined) return yield* new IssueProjectRequiredError();
-    yield* authorizeTarget(scope, { projectId });
+    yield* authorizeMcpTarget(scope, { projectId });
     return yield* issues.projectScope(projectId, select).pipe(
       Effect.catchTags({
         IssueUnavailableError: () => Effect.fail(new IssueProjectNotFoundError({ projectId })),
@@ -118,13 +118,13 @@ const make = Effect.gen(function* () {
         caller.thread?.execution === undefined
           ? undefined
           : Effect.fn("IssuesToolkit.allowResolutionProject")((projectId: ProjectId) =>
-              authorizeTarget(caller, { projectId }).pipe(
+              authorizeMcpTarget(caller, { projectId }).pipe(
                 Effect.as(true),
                 Effect.orElseSucceed(() => false),
               ),
             ),
       );
-      yield* authorizeTarget(caller, { projectId: resolved.projectId });
+      yield* authorizeMcpTarget(caller, { projectId: resolved.projectId });
       return { ...resolved, url: input.url } satisfies ResolvedTarget;
     }
     if (input.key === undefined) return yield* new IssueTargetIncompleteError();

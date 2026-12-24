@@ -39,7 +39,7 @@ import * as Stream from "effect/Stream";
 
 import * as SourceAuthorization from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { SourceAccessLookupPort } from "../../../src/access/disclosure/sourceAccessPorts.ts";
-import { McpObservationRuleAuthorizer } from "../../../src/access/session/McpAccess.ts";
+import { McpObservationRuleAuthorizer } from "../../../src/access/policy/PolicyEngine.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import * as PersonaLoader from "../../../src/bot/persona/service/personaLoader.ts";
 import * as PersonaDocuments from "../../../src/bot/persona/storage/PersonaDocuments.ts";

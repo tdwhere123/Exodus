@@ -54,7 +54,7 @@ import {
   RoomInviteMemberToolName,
   RoomInviteRosterToolName,
   RoomReplyToInviterToolName,
-} from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+} from "../../../../../access/tool-policy/toolCatalog.ts";
 import { SourceAuthorization } from "../../../../../access/disclosure/SourceAuthorization.ts";
 import { BotService } from "../../../../../bot/identity/BotService.ts";
 import * as PersonaDocuments from "../../../../../bot/persona/storage/PersonaDocuments.ts";

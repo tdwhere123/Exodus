@@ -17,7 +17,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import * as EnvironmentAuthPolicy from "../../../../src/access/session/EnvironmentAuthPolicy.ts";
+import { PolicyEngine } from "../../../../src/access/policy/PolicyEngine.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as DirectEndpoints from "../../../../src/host/connection/endpoints/DirectEndpoints.ts";
 import * as ServerEnvironment from "../../../../src/host/connection/endpoints/ServerEnvironment.ts";
@@ -482,7 +482,7 @@ const readFailedInterfaceConfig = (patch: {
   Effect.gen(function* () {
     interfaceRead.calls = 0;
     const context = yield* Layer.build(
-      EnvironmentAuthPolicy.layer.pipe(
+      PolicyEngine.auth.layer.pipe(
         Layer.provideMerge(
           Layer.mergeAll(layerDirectConfig(patch), layerTailscaleUp, layerServeProbe(200)),
         ),
@@ -492,9 +492,7 @@ const readFailedInterfaceConfig = (patch: {
     const available = yield* service.resolveAvailable();
     const resolved = yield* service.resolve();
     const descriptor = yield* Effect.provide(
-      Effect.flatMap(EnvironmentAuthPolicy.EnvironmentAuthPolicy, (policy) =>
-        policy.getDescriptor(),
-      ),
+      Effect.flatMap(PolicyEngine.auth.EnvironmentAuthPolicy, (policy) => policy.getDescriptor()),
       context,
     );
     const serverConfig = yield* Effect.provide(ServerConfig.ServerConfig, context);

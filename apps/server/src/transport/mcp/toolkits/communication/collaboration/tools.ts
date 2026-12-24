@@ -86,7 +86,7 @@ import {
   RoomInviteRosterToolName,
   RoomReplyToInviterToolName,
   StartWorkerToolName,
-} from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+} from "../../../../../access/tool-policy/toolCatalog.ts";
 
 export { RequestProjectAccessToolName, StartWorkerToolName };
 

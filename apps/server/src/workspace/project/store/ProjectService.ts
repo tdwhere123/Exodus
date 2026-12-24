@@ -47,7 +47,7 @@ import {
   projectWorkspaceRejection,
   validateTrackedFolderEntries,
   type ProjectWorkspaceAdmissionOptions,
-} from "./projectWorkspaceAdmission.ts";
+} from "../../../access/policy/PolicyEngine.ts";
 
 export interface ProjectCreateInput extends ProjectCreatePayload {
   readonly commandId: CommandId;

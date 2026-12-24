@@ -8,7 +8,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
-import { projectWorkspaceRejection } from "../../../../src/workspace/project/store/projectWorkspaceAdmission.ts";
+import { projectWorkspaceRejection } from "../../../../src/access/policy/PolicyEngine.ts";
 
 it.effect(
   "rejects home directory, ~/.exodus, ~/.t3, and active ServerConfig directories while allowing subprojects under ~",

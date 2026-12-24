@@ -14,7 +14,7 @@ import * as Path from "effect/Path";
 import * as ServerConfig from "../../../../../platform/config/ServerConfig.ts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
-import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolCatalog.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import * as DeviceService from "../../../../../workspace/device/service/DeviceService.ts";
 import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";

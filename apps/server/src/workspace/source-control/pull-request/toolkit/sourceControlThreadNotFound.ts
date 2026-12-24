@@ -8,7 +8,7 @@ import {
 } from "@exodus/shared/threadLinks";
 import * as Effect from "effect/Effect";
 
-import { targetVisible } from "../../../../access/session/McpAccess.ts";
+import { isMcpTargetVisible } from "../../../../access/policy/PolicyEngine.ts";
 import { fencingLinkOrigin } from "../../../../protocol/command/linkOriginPolicy.ts";
 import type * as McpInvocationContext from "../../../../protocol/command/McpInvocationContext.ts";
 import type { SourceControlThreadPort } from "../../thread/SourceControlThreadPort.ts";
@@ -54,7 +54,7 @@ export const sourceControlThreadNotFound = Effect.fn("PullRequestMcpService.thre
       if (
         shell !== null &&
         shell.deletedAt === null &&
-        (yield* targetVisible(scope, {
+        (yield* isMcpTargetVisible(scope, {
           threadId: candidate,
           projectId: shell.projectId,
         }))

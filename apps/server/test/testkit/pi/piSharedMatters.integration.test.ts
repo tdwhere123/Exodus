@@ -12,7 +12,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
-import { MatterToolName } from "../../../src/access/tool-policy/toolExposurePolicy.ts";
+import { MatterToolName } from "../../../src/access/tool-policy/toolCatalog.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";

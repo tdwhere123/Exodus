@@ -21,7 +21,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import {
   RoomInviteMemberToolName,
   RoomInviteRosterToolName,
-} from "../../../src/access/tool-policy/toolExposurePolicy.ts";
+} from "../../../src/access/tool-policy/toolCatalog.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { RoomCrudService } from "../../../src/conversation/room/crud/roomCrudService.ts";

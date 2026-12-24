@@ -50,11 +50,11 @@ import * as Stream from "effect/Stream";
 import * as RpcTest from "effect/rpc/RpcTest";
 
 import {
+  PolicyEngine,
   RPC_REQUIRED_SCOPES,
   requiredScopeForRpcMethod,
   requiredScopeForDeviceList,
-} from "../../../src/access/session/RpcAuthorization.ts";
-import * as RpcAuthorization from "../../../src/access/session/RpcAuthorization.ts";
+} from "../../../src/access/policy/PolicyEngine.ts";
 
 describe("RPC authorization scopes", () => {
   it("declares exactly one scope for every RPC in the server group", () => {
@@ -275,7 +275,7 @@ describe("RPC scope middleware", () => {
             group.toLayerHandler(WS_METHODS.serverRetryResourceTelemetry, () =>
               Effect.sync(() => handled.push("retry")).pipe(Effect.andThen(Effect.never)),
             ),
-            RpcAuthorization.layer(scopes),
+            PolicyEngine.rpc.layer(scopes),
           ),
         ),
       );
@@ -313,7 +313,7 @@ it.effect("allows issue reads but requires a source-control grant before comment
       ),
     );
     const reader = yield* RpcTest.makeClient(group).pipe(
-      Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
+      Effect.provide(Layer.merge(handlers, PolicyEngine.rpc.layer([AuthOrchestrationReadScope]))),
     );
     const comment = {
       projectId: ProjectId.make("web"),
@@ -334,7 +334,7 @@ it.effect("allows issue reads but requires a source-control grant before comment
       Effect.provide(
         Layer.merge(
           handlers,
-          RpcAuthorization.layer([AuthOrchestrationReadScope, AuthSourceControlWriteScope]),
+          PolicyEngine.rpc.layer([AuthOrchestrationReadScope, AuthSourceControlWriteScope]),
         ),
       ),
     );
@@ -385,7 +385,7 @@ it.effect("reads a linked environment's thread only for a client that may read t
       Effect.provide(
         Layer.merge(
           handlers,
-          RpcAuthorization.layer([AuthAccessWriteScope, AuthSettingsWriteScope]),
+          PolicyEngine.rpc.layer([AuthAccessWriteScope, AuthSettingsWriteScope]),
         ),
       ),
     );
@@ -416,7 +416,7 @@ it.effect("reads a linked environment's thread only for a client that may read t
     });
 
     const reader = yield* RpcTest.makeClient(group).pipe(
-      Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
+      Effect.provide(Layer.merge(handlers, PolicyEngine.rpc.layer([AuthOrchestrationReadScope]))),
     );
     expect(
       Array.from(yield* reader[WS_METHODS.peerLinksSubscribeThread](input).pipe(Stream.runCollect)),
@@ -459,7 +459,7 @@ it.effect("pairs a client with a linked environment only for one that may hand o
       Effect.provide(
         Layer.merge(
           handlers,
-          RpcAuthorization.layer([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]),
+          PolicyEngine.rpc.layer([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]),
         ),
       ),
     );
@@ -472,7 +472,7 @@ it.effect("pairs a client with a linked environment only for one that may hand o
     expect(asked).toBe(0);
 
     const manager = yield* RpcTest.makeClient(group).pipe(
-      Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthAccessWriteScope]))),
+      Effect.provide(Layer.merge(handlers, PolicyEngine.rpc.layer([AuthAccessWriteScope]))),
     );
     expect((yield* manager[WS_METHODS.peerLinksPairClient]({ environmentId })).type).toBe(
       "unsupported",
@@ -514,7 +514,7 @@ it.effect.each([WS_METHODS.subscribeVcsBranch, WS_METHODS.subscribeVcsStatus] as
         ),
       );
       const denied = yield* RpcTest.makeClient(group).pipe(
-        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([]))),
+        Effect.provide(Layer.merge(handlers, PolicyEngine.rpc.layer([]))),
       );
       expect(
         yield* Stream.runDrain(
@@ -525,7 +525,7 @@ it.effect.each([WS_METHODS.subscribeVcsBranch, WS_METHODS.subscribeVcsStatus] as
       ).toMatchObject({ requiredPermission: AuthOrchestrationReadScope });
       expect(handled).toBe(0);
       const granted = yield* RpcTest.makeClient(group).pipe(
-        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
+        Effect.provide(Layer.merge(handlers, PolicyEngine.rpc.layer([AuthOrchestrationReadScope]))),
       );
       yield* Stream.runDrain(
         method === WS_METHODS.subscribeVcsBranch
@@ -562,7 +562,7 @@ describe("settings mutation authorization", () => {
                 return DEFAULT_SERVER_SETTINGS;
               }),
             ),
-            RpcAuthorization.layer([AuthProvidersManageScope]),
+            PolicyEngine.rpc.layer([AuthProvidersManageScope]),
           ),
         ),
       );
@@ -619,7 +619,7 @@ describe("settings mutation authorization", () => {
                   return DEFAULT_SERVER_SETTINGS;
                 }),
               ),
-              RpcAuthorization.layer([AuthSettingsWriteScope]),
+              PolicyEngine.rpc.layer([AuthSettingsWriteScope]),
             ),
           ),
         );
@@ -690,7 +690,7 @@ describe("settings mutation authorization", () => {
                 };
               }),
             ),
-            RpcAuthorization.layer([AuthSettingsWriteScope]),
+            PolicyEngine.rpc.layer([AuthSettingsWriteScope]),
           ),
         ),
       );
@@ -734,7 +734,7 @@ it.effect("requires task permission before attaching a prepared worktree to a th
               handled = true;
             }).pipe(Effect.andThen(Effect.never)),
           ),
-          RpcAuthorization.layer([AuthSourceControlWriteScope]),
+          PolicyEngine.rpc.layer([AuthSourceControlWriteScope]),
         ),
       ),
     );
@@ -770,7 +770,7 @@ describe("thread context authorization", () => {
         );
         const client = yield* RpcTest.makeClient(group).pipe(
           Effect.provide(
-            Layer.merge(handler, RpcAuthorization.layer([AuthSourceControlWriteScope])),
+            Layer.merge(handler, PolicyEngine.rpc.layer([AuthSourceControlWriteScope])),
           ),
         );
         const input = { actionId: "without-thread", cwd: "/repo", action };
@@ -791,7 +791,7 @@ describe("thread context authorization", () => {
           Effect.provide(
             Layer.merge(
               handler,
-              RpcAuthorization.layer([AuthSourceControlWriteScope, AuthOrchestrationReadScope]),
+              PolicyEngine.rpc.layer([AuthSourceControlWriteScope, AuthOrchestrationReadScope]),
             ),
           ),
         );
@@ -823,7 +823,7 @@ it.effect("separates host file URLs from readable attachment URLs", () =>
               return { relativeUrl: "/api/assets/file", expiresAt: 1 };
             }),
           ),
-          RpcAuthorization.layer([AuthOrchestrationReadScope]),
+          PolicyEngine.rpc.layer([AuthOrchestrationReadScope]),
         ),
       ),
     );
@@ -880,7 +880,7 @@ it.effect("denies manual cleanup before the handler without settings permission"
               };
             }),
           ),
-          RpcAuthorization.layer([AuthOrchestrationReadScope]),
+          PolicyEngine.rpc.layer([AuthOrchestrationReadScope]),
         ),
       ),
     );
@@ -934,7 +934,7 @@ it.effect("requires provider management to send /logout through chat", () =>
       { type: "image" as const, id: "shot", name: "shot.png", mimeType: "image/png", sizeBytes: 1 },
     ];
     const operator = yield* RpcTest.makeClient(group).pipe(
-      Effect.provide(Layer.merge(handler, RpcAuthorization.layer([AuthOrchestrationOperateScope]))),
+      Effect.provide(Layer.merge(handler, PolicyEngine.rpc.layer([AuthOrchestrationOperateScope]))),
     );
     const dispatch = operator[EXECUTION_WS_METHODS.dispatchCommand];
     yield* dispatch(message("hello", "hello"));
@@ -948,7 +948,7 @@ it.effect("requires provider management to send /logout through chat", () =>
       Effect.provide(
         Layer.merge(
           handler,
-          RpcAuthorization.layer([AuthOrchestrationOperateScope, AuthProvidersManageScope]),
+          PolicyEngine.rpc.layer([AuthOrchestrationOperateScope, AuthProvidersManageScope]),
         ),
       ),
     );
