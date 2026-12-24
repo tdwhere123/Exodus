@@ -184,6 +184,9 @@ interface Contribution {
 }
 
 /** Deduplicates across the whole scan; Claude copies records into resumed/forked transcripts. */
+// Providers may read one directory, so incompleteness is attributed per provider and directory.
+const sourceKey = (provider: string, sourcePath: string) => provider + "\0" + sourcePath;
+
 export class UsageAggregator {
   readonly #buckets = new Map<string, MutableBucket>();
   readonly #seen = new Map<string, Contribution>();
@@ -200,7 +203,7 @@ export class UsageAggregator {
   } | null = null;
   #duplicatesDropped = 0;
   #outOfWindow = 0;
-  // Incomplete records among those finish() counts, keyed by the source path passed to add().
+  // Incomplete records among those finish() counts, keyed by the provider and source path of add().
   readonly #incompleteBySource = new Map<string, number>();
 
   constructor(options: AggregateOptions) {
@@ -235,13 +238,18 @@ export class UsageAggregator {
 
     const bucket = this.#placeInWindow(record, sourcePath ?? "");
     if (record.dedupeKey !== null)
-      this.#seen.set(record.dedupeKey, { record, bucket, source: sourcePath ?? "" });
+      this.#seen.set(record.dedupeKey, {
+        record,
+        bucket,
+        source: sourceKey(record.provider, sourcePath ?? ""),
+      });
     if (bucket === null) {
       this.#outOfWindow += 1;
       return false;
     }
     // Keyed usage is counted in finish(), once all its copies are merged.
-    if (record.dedupeKey === null) this.#accumulate(bucket, record, sourcePath ?? "");
+    if (record.dedupeKey === null)
+      this.#accumulate(bucket, record, sourceKey(record.provider, sourcePath ?? ""));
     if (record.sessionId.length > 0) bucket.sessions.add(record.sessionId);
     return true;
   }
@@ -274,8 +282,8 @@ export class UsageAggregator {
    * Incomplete records this source contributed to the finished result: after model filtering, window
    * placement and merging duplicate copies. Call after finish().
    */
-  incompleteRecordsOf(sourcePath: string): number {
-    return this.#incompleteBySource.get(sourcePath) ?? 0;
+  incompleteRecordsOf(provider: UsageRecord["provider"], sourcePath: string): number {
+    return this.#incompleteBySource.get(sourceKey(provider, sourcePath)) ?? 0;
   }
 
   #accumulate(bucket: MutableBucket, record: UsageRecord, source: string): void {

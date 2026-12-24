@@ -307,3 +307,55 @@ it.effect(
       }),
     ),
 );
+
+it.effect(
+  "H3: a transcript directory whose own mode denies reading is partial for saved answers and drops its coverage",
+  () =>
+    withUsage(
+      Effect.gen(function* () {
+        const { dir, fs, write } = yield* setup;
+        const usage = yield* UsageService.UsageService;
+        yield* write("session.jsonl", line({ id: "one", timestamp: TODAY }));
+
+        // A complete scan establishes coverage, so a saved answer may serve the window.
+        const warm = yield* usage.readSummary(today);
+        assert.deepEqual(
+          statuses(warm),
+          statuses(warm).map(() => "ok"),
+        );
+        const warmSaved = yield* usage.readSummary({ ...today, provisional: true });
+        assert.deepEqual(
+          statuses(warmSaved),
+          statuses(warmSaved).map(() => "ok"),
+        );
+
+        yield* fs.chmod(dir, 0o000);
+        const outcome = yield* Effect.gen(function* () {
+          const saved = yield* usage.readSummary({ ...today, provisional: true });
+          const full = yield* usage.readSummary(today);
+          return { saved, full };
+        }).pipe(Effect.ensuring(fs.chmod(dir, 0o700).pipe(Effect.ignore)));
+
+        assert.deepEqual(
+          statuses(outcome.saved),
+          statuses(outcome.saved).map(() => "partial"),
+        );
+        assert.equal(countedTokens(outcome.saved), 15);
+        assert.deepEqual(
+          statuses(outcome.full),
+          statuses(outcome.full).map(() => "partial"),
+        );
+        assert.equal(countedTokens(outcome.full), 15);
+
+        // Readable again. A transcript written meanwhile is only seen if the unreadable scans dropped
+        // the old coverage, so a saved answer must scan instead of serving the stale records.
+        yield* write("later.jsonl", line({ id: "two", timestamp: TODAY }));
+        const restored = yield* usage.readSummary({ ...today, provisional: true });
+        assert.equal(countedTokens(restored), 30);
+        assert.deepEqual(
+          statuses(restored),
+          statuses(restored).map(() => "ok"),
+        );
+      }),
+    ),
+);
