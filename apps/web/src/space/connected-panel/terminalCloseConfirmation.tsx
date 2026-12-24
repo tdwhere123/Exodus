@@ -77,6 +77,7 @@ export function TerminalCloseConfirmDialog(props: {
 interface PendingTerminalClose {
   readonly group: "activity" | "resources";
   readonly keys: string | readonly string[];
+  readonly identityKeys: readonly string[];
   readonly paneIndex?: number | undefined;
   readonly expectedRevision?: number | undefined;
   readonly label: string;
@@ -105,7 +106,8 @@ export function useSpaceViewCloseConfirmation(input: {
       const label = activeTerminals
         .map((view) => resolveViewTitle(view, store.registry, translate, freeformDocking))
         .join(", ");
-      setPending({ group, keys, paneIndex, expectedRevision, label });
+      const identityKeys = typeof keys === "string" ? [keys] : [...keys];
+      setPending({ group, keys, identityKeys, paneIndex, expectedRevision, label });
       return false;
     }
     store.closeView(group, keys, paneIndex);
@@ -132,13 +134,22 @@ export function useSpaceViewCloseConfirmation(input: {
     if (!pending) return;
     const target = pending;
     setPending(null);
-    if (
-      target.expectedRevision !== undefined &&
-      target.expectedRevision !== store.getSnapshot().revision
-    ) {
+    const latest = store.getSnapshot();
+    if (target.expectedRevision === undefined || target.expectedRevision === latest.revision) {
+      store.closeView(target.group, target.keys, target.paneIndex);
       return;
     }
-    store.closeView(target.group, target.keys, target.paneIndex);
+    for (const identityKey of target.identityKeys) {
+      const location = findViewLocation(store.getSnapshot().effectiveLayout, identityKey);
+      if (location === null || location.container === "navigation") continue;
+      if (location.container === "floating") {
+        store.closeView("resources", identityKey);
+      } else if (location.container === "resources") {
+        store.closeView("resources", identityKey, location.paneIndex);
+      } else {
+        store.closeView("activity", identityKey);
+      }
+    }
   };
 
   const dialog = pending ? (

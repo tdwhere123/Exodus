@@ -561,6 +561,30 @@ export function subscribe<TTag extends EnvironmentSubscriptionRpcTag>(
   return subscribeDynamic(tag, () => Effect.succeed(input), options);
 }
 
+/**
+ * Opens a single-attempt subscription against the current connected session without
+ * waiting across session replacements or durable retries.
+ */
+export function subscribeOnce<TTag extends EnvironmentSubscriptionRpcTag>(
+  tag: TTag,
+  input: EnvironmentRpcInput<TTag>,
+): Stream.Stream<
+  EnvironmentRpcStreamValue<TTag>,
+  EnvironmentRpcStreamFailure<TTag> | EnvironmentRpcUnavailableError,
+  EnvironmentSupervisor.EnvironmentSupervisor
+> {
+  return Stream.unwrap(
+    currentSession().pipe(
+      Effect.map((session) => {
+        const method = session.client[tag] as (
+          payload: EnvironmentRpcInput<TTag>,
+        ) => Stream.Stream<EnvironmentRpcStreamValue<TTag>, EnvironmentRpcStreamFailure<TTag>>;
+        return method(input);
+      }),
+    ),
+  );
+}
+
 export const subscribeVcsBranch = (
   input: EnvironmentRpcInput<typeof WS_METHODS.subscribeVcsBranch>,
 ) =>

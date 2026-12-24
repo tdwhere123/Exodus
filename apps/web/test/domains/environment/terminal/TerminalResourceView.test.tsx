@@ -82,6 +82,7 @@ vi.mock("~/environments/workspace/terminalSessions", () => ({
     clear: vi.fn(),
     close: vi.fn(),
     observe: vi.fn(),
+    observeSnapshot: vi.fn(),
   },
   useKnownTerminalSessions: () => mockHooks.knownSessions,
   attachedTerminalSessionAtom: vi.fn(),

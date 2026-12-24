@@ -236,30 +236,42 @@ function TerminationHarness(props: {
     },
     call?: { readonly signal?: AbortSignal | undefined },
   ) => Promise<AtomCommandResult<unknown, unknown>>;
-  readonly observeTerminal: (value: {
-    readonly environmentId: EnvironmentId;
-    readonly input: { readonly threadId: ThreadId; readonly terminalId: string };
-  }) => Promise<AtomCommandResult<TerminalBufferState, unknown>>;
+  readonly observeTerminal: (
+    value: {
+      readonly environmentId: EnvironmentId;
+      readonly input: { readonly threadId: ThreadId; readonly terminalId: string };
+    },
+    call?: { readonly signal?: AbortSignal | undefined },
+  ) => Promise<AtomCommandResult<TerminalBufferState, unknown>>;
   readonly connect: () => TerminalSurfaceConnection;
   readonly closeTimeoutMs?: number;
+  readonly observeTimeoutMs?: number;
+  readonly terminalId?: string;
 }) {
-  const [commandError, setCommandError] = useState<string | null>(null);
+  const activeTerminalId = props.terminalId ?? resource.terminalId;
+  const targetKey = JSON.stringify(["env-1", "thread-1", activeTerminalId]);
+  const [commandErrorRecord, setCommandErrorRecord] = useState<{
+    readonly key: string;
+    readonly message: string;
+  } | null>(null);
+  const commandError = commandErrorRecord?.key === targetKey ? commandErrorRecord.message : null;
   const termination = useTerminalTermination({
     target: {
-      key: JSON.stringify(["env-1", "thread-1", resource.terminalId]),
+      key: targetKey,
       environmentId: EnvironmentId.make("env-1"),
       threadId: ThreadId.make("thread-1"),
-      terminalId: resource.terminalId,
+      terminalId: activeTerminalId,
     },
     closeTerminal: props.closeTerminal,
     observeTerminal: props.observeTerminal,
-    onCloseFailed: setCommandError,
+    onCloseFailed: (message, key) => setCommandErrorRecord({ key, message }),
     messages: {
       timedOut: "Termination request timed out.",
       stillRunning: "Termination timed out. The original session is still running.",
       unableToConfirm: "Could not verify whether the terminal exited.",
     },
     closeTimeoutMs: props.closeTimeoutMs,
+    observeTimeoutMs: props.observeTimeoutMs,
   });
 
   const status: TerminalWorkspaceStatus =
@@ -294,15 +306,15 @@ function TerminationHarness(props: {
       }
       onCheckCloseStatus={termination.checkStatus}
       onReconnect={() => {
-        setCommandError(null);
+        setCommandErrorRecord(null);
         termination.reset();
       }}
       onRestart={() => {
-        setCommandError(null);
+        setCommandErrorRecord(null);
         termination.reset();
       }}
       onTerminate={() => {
-        setCommandError(null);
+        setCommandErrorRecord(null);
         termination.terminate();
       }}
       fontFamily="monospace"
@@ -403,7 +415,7 @@ it("queries the original session on timeout without opening a new shell and conf
     >()
     // 1st probe: original session is still running after timeout
     .mockResolvedValueOnce(
-      AsyncResult.success({ ...EMPTY_TERMINAL_BUFFER_STATE, status: "running" }),
+      AsyncResult.success({ ...EMPTY_TERMINAL_BUFFER_STATE, status: "running", version: 1 }),
     )
     // 2nd probe: host unreachable -> stays unconfirmed with Check status action
     .mockResolvedValueOnce(
@@ -458,4 +470,161 @@ it("queries the original session on timeout without opening a new shell and conf
   await expect.element(screen.getByText(/Session exited./i)).toBeVisible();
   expect(observeTerminal).toHaveBeenCalledTimes(3);
   expect(lifecycle.attach).toBe(1);
+});
+
+it("stays in unknown state without re-attaching when retrying Terminate from unknown fails definitively", async ({
+  onTestFinished,
+}) => {
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, confirmTerminalClose: false });
+  onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+  const closeTerminal = vi
+    .fn<
+      (
+        value: {
+          readonly environmentId: EnvironmentId;
+          readonly input: { readonly threadId: ThreadId; readonly terminalId: string };
+        },
+        call?: { readonly signal?: AbortSignal | undefined },
+      ) => Promise<AtomCommandResult<unknown, unknown>>
+    >()
+    .mockImplementationOnce(
+      (_value, call) =>
+        new Promise((resolve) => {
+          call?.signal?.addEventListener("abort", () => {
+            resolve(AsyncResult.failure(Cause.interrupt(1)));
+          });
+        }),
+    )
+    .mockResolvedValueOnce(AsyncResult.fail(new Error("Host refused retry close")));
+
+  const observeTerminal = vi
+    .fn<
+      (
+        value: {
+          readonly environmentId: EnvironmentId;
+          readonly input: { readonly threadId: ThreadId; readonly terminalId: string };
+        },
+        call?: { readonly signal?: AbortSignal | undefined },
+      ) => Promise<AtomCommandResult<TerminalBufferState, unknown>>
+    >()
+    .mockResolvedValueOnce(
+      AsyncResult.success({ ...EMPTY_TERMINAL_BUFFER_STATE, status: "running", version: 1 }),
+    );
+
+  const lifecycle = { attach: 0, dispose: 0 };
+  await using screen = await render(
+    <TerminationHarness
+      closeTerminal={closeTerminal}
+      observeTerminal={observeTerminal}
+      connect={stubConnection(lifecycle)}
+      closeTimeoutMs={25}
+    />,
+  );
+
+  expect(lifecycle.attach).toBe(1);
+  const terminal = screen.getByRole("region", { name: /Interactive shell/ });
+  await terminal.click({ button: "right" });
+  await screen.getByRole("menuitem", { name: "Terminate session" }).click();
+
+  await expect.element(screen.getByText(/Terminal still running/i)).toBeVisible();
+  expect(lifecycle.attach).toBe(1);
+
+  // Retry Terminate from unknown -> definitive host failure -> must stay in unknown, NOT return to idle/attach.
+  await screen.getByRole("button", { name: "Terminate session" }).click();
+  await expect.element(screen.getByText(/Host refused retry close/i)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Return to session" }).query()).not.toBeNull();
+  expect(lifecycle.attach).toBe(1);
+});
+
+it("shows timedOut message while verifying and aborts hanging observe probe on timeout", async ({
+  onTestFinished,
+}) => {
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, confirmTerminalClose: false });
+  onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+  const closeTerminal = vi.fn(
+    (
+      _value: {
+        readonly environmentId: EnvironmentId;
+        readonly input: { readonly threadId: ThreadId; readonly terminalId: string };
+      },
+      call?: { readonly signal?: AbortSignal | undefined },
+    ) =>
+      new Promise<AtomCommandResult<unknown, unknown>>((resolve) => {
+        call?.signal?.addEventListener("abort", () => {
+          resolve(AsyncResult.failure(Cause.interrupt(1)));
+        });
+      }),
+  );
+
+  let observeAborted = false;
+  const observeTerminal = vi.fn(
+    (
+      _value: {
+        readonly environmentId: EnvironmentId;
+        readonly input: { readonly threadId: ThreadId; readonly terminalId: string };
+      },
+      call?: { readonly signal?: AbortSignal | undefined },
+    ) =>
+      new Promise<AtomCommandResult<TerminalBufferState, unknown>>((resolve) => {
+        call?.signal?.addEventListener("abort", () => {
+          observeAborted = true;
+          resolve(AsyncResult.failure(Cause.interrupt(1)));
+        });
+      }),
+  );
+
+  const lifecycle = { attach: 0, dispose: 0 };
+  await using screen = await render(
+    <TerminationHarness
+      closeTerminal={closeTerminal}
+      observeTerminal={observeTerminal}
+      connect={stubConnection(lifecycle)}
+      closeTimeoutMs={20}
+      observeTimeoutMs={60}
+    />,
+  );
+
+  const terminal = screen.getByRole("region", { name: /Interactive shell/ });
+  await terminal.click({ button: "right" });
+  await screen.getByRole("menuitem", { name: "Terminate session" }).click();
+
+  // timedOut message is visible during checking and persists if observe also times out.
+  await expect.element(screen.getByText("Termination request timed out.")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Check status" })).toBeVisible();
+  expect(observeAborted).toBe(true);
+  await expect.element(screen.getByText("Termination request timed out.")).toBeVisible();
+});
+
+it("isolates commandError per targetKey when switching terminal targets", async ({
+  onTestFinished,
+}) => {
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, confirmTerminalClose: false });
+  onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+  const closeTerminal = vi.fn(async () => AsyncResult.fail(new Error("Target A close failed")));
+  const observeTerminal = vi.fn();
+  const lifecycle = { attach: 0, dispose: 0 };
+
+  await using screen = await render(
+    <TerminationHarness
+      terminalId="term-a"
+      closeTerminal={closeTerminal}
+      observeTerminal={observeTerminal}
+      connect={stubConnection(lifecycle)}
+    />,
+  );
+
+  const terminal = screen.getByRole("region", { name: /Interactive shell/ });
+  await terminal.click({ button: "right" });
+  await screen.getByRole("menuitem", { name: "Terminate session" }).click();
+  await expect.element(screen.getByText(/Target A close failed/i)).toBeVisible();
+
+  await screen.rerender(
+    <TerminationHarness
+      terminalId="term-b"
+      closeTerminal={closeTerminal}
+      observeTerminal={observeTerminal}
+      connect={stubConnection(lifecycle)}
+    />,
+  );
+  expect(screen.getByText(/Target A close failed/i).query()).toBeNull();
 });

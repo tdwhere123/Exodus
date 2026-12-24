@@ -436,6 +436,7 @@ async function dispatchFrozenComposerSend(
         })()
       ))
   ) {
+    classification = { kind: "unknown", accepted: false, requestId };
     store.markFrozenSubmissionUnknown(scope);
   } else {
     store.setComposerSendState(scope, {

@@ -819,9 +819,115 @@ describe("C4 recovery reconciliation for persisted business rejections", () => {
           accepted: false as const,
         })),
       });
-      await retryComposerSend(store, scope, vi.fn(testCase.result));
+      const retryResult = await retryComposerSend(store, scope, vi.fn(testCase.result));
+      expect(retryResult, testCase.name).toEqual({
+        kind: "unknown",
+        accepted: false,
+        requestId: REQ_1,
+      });
       expect(store.getComposerSendState(scope)?.phase, testCase.name).toBe("unknown");
       expect(store.getDraft(CONV_MAIN)?.text, testCase.name).toBe(`Draft for ${testCase.name}`);
+    }
+  });
+
+  it("reconciles fork.sendMessage and room.sendMessage persisted rejections and normalizes unknown retries", async () => {
+    const targets = [
+      {
+        name: "fork.sendMessage",
+        target: FORK_TARGET,
+        conversationId: CONV_FORK,
+        command: "fork.sendMessage" as const,
+      },
+      {
+        name: "room.sendMessage",
+        target: {
+          ...ROOM_TARGET,
+          explicitRecipientBotIds: [BOT_ALPHA],
+          recipientBotIds: [BOT_ALPHA],
+        },
+        conversationId: CONV_ROOM,
+        command: "room.sendMessage" as const,
+        draftText: "Ask @{bot:bot-alpha:Alpha} for room.sendMessage",
+      },
+    ];
+
+    for (const entry of targets) {
+      const storage = makeMemoryStorage();
+      const store = createInteractionTargetStore({ storage });
+      const scope = getComposerSendScope(null, entry.conversationId);
+      const draftText =
+        "draftText" in entry && entry.draftText ? entry.draftText : "Draft for " + entry.name;
+      store.setDraftText(entry.conversationId, draftText);
+
+      await executeComposerSend({
+        target: entry.target,
+        store,
+        requestId: REQ_1,
+        botLabelsById: { [BOT_ALPHA]: "Alpha", [BOT_BETA]: "Beta" },
+        queueState: makePausedQueueState(entry.target),
+        dispatchEnvelope: vi.fn(async () => ({
+          kind: "unknown" as const,
+          accepted: false as const,
+        })),
+      });
+      expect(store.getComposerSendState(scope)?.phase, entry.name).toBe("unknown");
+
+      const mismatchedResult = await retryComposerSend(
+        store,
+        scope,
+        vi.fn(async () =>
+          AsyncResult.success({
+            receiptId: ReceiptId.make("rcpt-mismatch-" + entry.name),
+            requestId: RequestId.make("req-other"),
+            command: entry.command,
+            createdAt: "2026-11-30T00:00:00.000Z",
+            outcome: {
+              kind: "error" as const,
+              error: { _tag: "target_invalidated" as const },
+            },
+          }),
+        ),
+      );
+      expect(mismatchedResult, entry.name).toEqual({
+        kind: "unknown",
+        accepted: false,
+        requestId: REQ_1,
+      });
+      expect(store.getComposerSendState(scope)?.phase, entry.name).toBe("unknown");
+
+      const persistedRejection = await retryComposerSend(
+        store,
+        scope,
+        vi.fn(async () =>
+          AsyncResult.success({
+            receiptId: ReceiptId.make("rcpt-reject-" + entry.name),
+            requestId: REQ_1,
+            command: entry.command,
+            createdAt: "2026-11-30T00:00:00.000Z",
+            outcome: {
+              kind: "error" as const,
+              error: {
+                _tag: "configuration_unavailable" as const,
+                reason: "model_unavailable" as const,
+                message: entry.name + " model unavailable",
+              },
+            },
+          }),
+        ),
+      );
+      expect(persistedRejection, entry.name).toEqual({
+        kind: "error",
+        accepted: false,
+        reason: "configuration_unavailable",
+        message: entry.name + " model unavailable",
+      });
+      expect(store.getComposerSendState(scope), entry.name).toEqual({
+        phase: "error",
+        requestId: REQ_1,
+        reason: "configuration_unavailable",
+        message: entry.name + " model unavailable",
+      });
+      expect(store.getDraft(entry.conversationId)?.text, entry.name).toBe(draftText);
     }
   });
 });

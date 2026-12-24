@@ -119,8 +119,9 @@ export function useWorkspaceViewOptions({
   };
   const isTerminalActive = (id: string) => {
     if (environmentId === null) return false;
+    if (terminalSessions === null) return true;
     const targetSession = resolveTerminalSession(id);
-    if (!targetSession) return true;
+    if (!targetSession) return false;
     return targetSession.state.status === "running" || targetSession.state.status === "starting";
   };
   const closeClosedTerminalTabs = useEffectEvent((views: readonly ViewRef[]) => {

@@ -1,6 +1,6 @@
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { CompactionId, ForkCreateSuccess } from "@exodus/contracts/conversation";
-import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
 import type {
   BindingId,
   BotId,
@@ -9,8 +9,9 @@ import type {
   ProjectId,
 } from "@exodus/contracts/protocol/identity";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
-import { T, Var, useGT } from "gt-react";
-import { useId, useState } from "react";
+import { T, Var, msg, useGT } from "gt-react";
+import { useId, useRef, useState } from "react";
+import { m } from "~/i18n/messages";
 
 import { randomUUID } from "~/host/identity/clientIds";
 import { WarningCircle } from "~/ui/icons";
@@ -36,6 +37,47 @@ import {
 } from "./forkController";
 import "../fork.css";
 
+function extractContinuationReceipt(dispatchResult: ForkDispatchInput): CommandReceipt | null {
+  if (dispatchResult === undefined) return null;
+  if ("_tag" in dispatchResult) {
+    return dispatchResult._tag === "Success" ? dispatchResult.value : null;
+  }
+  return dispatchResult;
+}
+
+function isConfirmedSummaryContinuationReceipt(
+  receipt: CommandReceipt | null,
+  envelope: CommandEnvelope,
+): boolean {
+  if (receipt === null) return false;
+  if (receipt.command !== envelope.command || receipt.requestId !== envelope.requestId) {
+    return false;
+  }
+  if (receipt.outcome.kind === "success") return true;
+  const errorTag: string = receipt.outcome.error._tag;
+  return errorTag !== "unknown_outcome" && errorTag !== "internal_fault";
+}
+
+function summaryContinuationIntentKey(input: {
+  readonly originConversationId: ConversationId;
+  readonly originBindingId: BindingId;
+  readonly targetProjectId: ProjectId | null;
+  readonly trimmedTitle: string | undefined;
+  readonly modelOverride?: PiModelSelection | null | undefined;
+  readonly explicitSources?: ReadonlyArray<SourceRevisionRef> | undefined;
+  readonly confirmedCompactionId?: CompactionId | null | undefined;
+}): string {
+  return JSON.stringify([
+    input.originConversationId,
+    input.originBindingId,
+    input.targetProjectId ?? null,
+    input.trimmedTitle ?? "",
+    input.modelOverride ?? null,
+    input.explicitSources ?? null,
+    input.confirmedCompactionId ?? null,
+  ]);
+}
+
 export async function submitForkSummaryContinuation(input: {
   readonly domainState?: DomainProjectionState | undefined;
   readonly originConversationId: ConversationId;
@@ -47,6 +89,7 @@ export async function submitForkSummaryContinuation(input: {
   readonly confirmedCompactionId?: CompactionId | null | undefined;
   readonly onDispatchEnvelope: (envelope: CommandEnvelope) => Promise<ForkDispatchInput>;
   readonly createRequestId: () => string;
+  readonly pendingEnvelopes?: Map<string, CommandEnvelope> | undefined;
 }): Promise<
   | { readonly ok: true; readonly result: ForkCreateSuccess }
   | {
@@ -56,47 +99,73 @@ export async function submitForkSummaryContinuation(input: {
     }
 > {
   const trimmedTitle = input.title?.trim();
-  let envelope: CommandEnvelope;
-  if (input.domainState !== undefined) {
-    const built = buildSummaryContinuationEnvelope({
-      domainState: input.domainState,
-      originConversationId: input.originConversationId,
-      originBindingId: input.originBindingId,
-      targetProjectId: input.targetProjectId,
-      title: trimmedTitle,
-      modelOverride: input.modelOverride,
-      explicitSources: input.explicitSources,
-      confirmedCompactionId: input.confirmedCompactionId,
-      requestId: input.createRequestId(),
-    });
-    if (built.kind === "grant_required") {
-      return {
-        ok: false,
-        message: built.message,
-        grantRequired: { botId: built.botId, projectId: built.projectId },
-      };
+  const intentKey = summaryContinuationIntentKey({
+    originConversationId: input.originConversationId,
+    originBindingId: input.originBindingId,
+    targetProjectId: input.targetProjectId,
+    trimmedTitle,
+    modelOverride: input.modelOverride,
+    explicitSources: input.explicitSources,
+    confirmedCompactionId: input.confirmedCompactionId,
+  });
+  let envelope = input.pendingEnvelopes?.get(intentKey);
+  if (envelope === undefined) {
+    if (input.domainState !== undefined) {
+      const built = buildSummaryContinuationEnvelope({
+        domainState: input.domainState,
+        originConversationId: input.originConversationId,
+        originBindingId: input.originBindingId,
+        targetProjectId: input.targetProjectId,
+        title: trimmedTitle,
+        modelOverride: input.modelOverride,
+        explicitSources: input.explicitSources,
+        confirmedCompactionId: input.confirmedCompactionId,
+        requestId: input.createRequestId(),
+      });
+      if (built.kind === "grant_required") {
+        return {
+          ok: false,
+          message: built.message,
+          grantRequired: { botId: built.botId, projectId: built.projectId },
+        };
+      }
+      if (built.kind === "unavailable") {
+        return { ok: false, message: built.message };
+      }
+      envelope = built.envelope;
+    } else {
+      envelope = makeCreateSummaryContinuationEnvelope({
+        requestId: input.createRequestId(),
+        originConversationId: input.originConversationId,
+        originBindingId: input.originBindingId,
+        targetProjectId: input.targetProjectId,
+        ...(trimmedTitle ? { title: trimmedTitle } : {}),
+        ...(input.modelOverride === undefined ? {} : { modelOverride: input.modelOverride }),
+        ...(input.explicitSources === undefined ? {} : { explicitSources: input.explicitSources }),
+        ...(input.confirmedCompactionId === undefined
+          ? {}
+          : { confirmedCompactionId: input.confirmedCompactionId }),
+      });
     }
-    if (built.kind === "unavailable") {
-      return { ok: false, message: built.message };
-    }
-    envelope = built.envelope;
-  } else {
-    envelope = makeCreateSummaryContinuationEnvelope({
-      requestId: input.createRequestId(),
-      originConversationId: input.originConversationId,
-      originBindingId: input.originBindingId,
-      targetProjectId: input.targetProjectId,
-      ...(trimmedTitle ? { title: trimmedTitle } : {}),
-      ...(input.modelOverride === undefined ? {} : { modelOverride: input.modelOverride }),
-      ...(input.explicitSources === undefined ? {} : { explicitSources: input.explicitSources }),
-      ...(input.confirmedCompactionId === undefined
-        ? {}
-        : { confirmedCompactionId: input.confirmedCompactionId }),
-    });
+    input.pendingEnvelopes?.set(intentKey, envelope);
   }
 
   try {
-    const outcome = classifyForkCreateOutcome(await input.onDispatchEnvelope(envelope));
+    const dispatchResult = await input.onDispatchEnvelope(envelope);
+    const receipt = extractContinuationReceipt(dispatchResult);
+    if (isConfirmedSummaryContinuationReceipt(receipt, envelope)) {
+      input.pendingEnvelopes?.delete(intentKey);
+    }
+    if (
+      receipt !== null &&
+      (receipt.command !== envelope.command || receipt.requestId !== envelope.requestId)
+    ) {
+      return {
+        ok: false,
+        message: m(msg("Unexpected command receipt received.")),
+      };
+    }
+    const outcome = classifyForkCreateOutcome(dispatchResult);
     if (outcome.kind === "created") {
       return { ok: true, result: outcome.result };
     }
@@ -198,6 +267,7 @@ function ForkFailureContinuationDialogContent({
   const [title, setTitle] = useState(suggestedTitle);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const pendingEnvelopesRef = useRef<Map<string, CommandEnvelope>>(new Map());
 
   const isCrossProject = failure?.kind === "cross_project_requires_summary";
   const canContinue = failure?.canContinueWithSummary !== false;
@@ -223,6 +293,7 @@ function ForkFailureContinuationDialogContent({
       confirmedCompactionId,
       onDispatchEnvelope,
       createRequestId,
+      pendingEnvelopes: pendingEnvelopesRef.current,
     });
     setSubmitting(false);
     onBusyChange(false);

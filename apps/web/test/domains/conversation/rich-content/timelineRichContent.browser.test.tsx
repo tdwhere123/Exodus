@@ -1161,3 +1161,96 @@ it("C5: clears cached rich views when background refresh fails with explicit aut
     vi.useRealTimers();
   }
 });
+
+it("single-flights concurrent reloadActionReceipts and keeps refresh error when an aborted outcome arrives", async () => {
+  registerDefaultRichContent();
+  const viewA = evidenceView("evidence-c5-race");
+  const rowA = makeExodusUiRow(viewA.viewId);
+  const queuedReceipt: RichViewActionReceipt = {
+    actionId: RichActionId.make("act-c5-race"),
+    viewId: viewA.viewId,
+    componentId: RichComponentId.make("submit-evidence-c5-race"),
+    sourceVersion: viewA.sourceVersion,
+    actionKind: "submit",
+    status: "committed",
+    acceptedAt: ISO_NOW as RichViewActionReceipt["acceptedAt"],
+    continuation: null,
+    continuationDispatch: "queued",
+  };
+
+  let resolveSecondListViews!: (value: unknown) => void;
+  mocked.listViews
+    .mockReset()
+    .mockResolvedValueOnce({
+      _tag: "Success",
+      value: { views: [viewA], actionReceipts: [queuedReceipt] },
+    })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSecondListViews = resolve;
+        }),
+    );
+
+  let reloadFn: (() => Promise<"ok" | "error" | "aborted">) | null = null;
+  function SingleFlightHarness() {
+    const richViews = useConversationRichViews(ENV_ID, CONV_ID);
+    reloadFn = richViews.reloadActionReceipts;
+    return (
+      <div>
+        {renderTimelineRichContent({
+          row: rowA,
+          environmentId: ENV_ID,
+          conversationId: CONV_ID,
+          persistedViewsById: richViews.viewsById,
+          persistedViewsStatus: richViews.status,
+          actionReceipts: richViews.actionReceipts,
+          onReconcileActionReceipts: richViews.reloadActionReceipts,
+        })}
+      </div>
+    );
+  }
+
+  await using screen = await render(<SingleFlightHarness />);
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  await expect.element(screen.getByRole("textbox", { name: "Answer" })).toBeVisible();
+  expect(mocked.listViews).toHaveBeenCalledTimes(1);
+
+  const p1 = reloadFn!();
+  const p2 = reloadFn!();
+  expect(p1).toBe(p2);
+  expect(mocked.listViews).toHaveBeenCalledTimes(2);
+
+  resolveSecondListViews({
+    _tag: "Failure",
+    cause: Cause.fail(new Error("Temporary network hiccup")),
+  });
+  await expect(p1).resolves.toBe("error");
+  await expect(p2).resolves.toBe("error");
+
+  const reconcileMock = vi
+    .fn<() => Promise<"ok" | "error" | "aborted">>()
+    .mockResolvedValueOnce("error")
+    .mockResolvedValueOnce("aborted");
+
+  await using screen2 = await render(
+    <div>
+      {renderTimelineRichContent({
+        row: rowA,
+        environmentId: ENV_ID,
+        conversationId: CONV_ID,
+        persistedViewsById: new Map([[viewA.viewId, viewA]]),
+        persistedViewsStatus: "ready",
+        actionReceipts: [queuedReceipt],
+        onReconcileActionReceipts: reconcileMock,
+      })}
+    </div>,
+  );
+  await expect.element(screen2.getByRole("button", { name: "Retry" })).toBeVisible();
+  await screen2.getByRole("button", { name: "Retry" }).click();
+  await vi.waitFor(() => expect(reconcileMock).toHaveBeenCalledTimes(2));
+  await expect.element(screen2.getByRole("button", { name: "Retry" })).toBeVisible();
+});
