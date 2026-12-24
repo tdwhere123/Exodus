@@ -1415,3 +1415,109 @@ it.effect(
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "P2-H2: a stop whose fence meets a concurrently persisted running lease stops that lease instead of reporting unknown",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "rev-h2-reverse-" });
+        const receiptKey = "remote-worker:reverse-race";
+        const receipts = new Map<string, ExecutorReceipt>();
+        const stops: string[] = [];
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const leasePersisted = yield* Deferred.make<void>();
+
+        const fakeExecutor: RemoteWorkerExecutorShape = {
+          accept: (input, scope) =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(started, undefined);
+              yield* Deferred.await(release);
+              const receipt: ExecutorReceipt = {
+                phase: "running",
+                threadId: `remote-thread:${input.receiptKey}`,
+                bindingId: `remote-binding:${input.receiptKey}`,
+                runId: `remote-run:${input.receiptKey}`,
+                workspacePath: scope.projectRoot,
+                projectRoot: scope.projectRoot,
+                resultText: null,
+                diffRef: null,
+                commitRef: null,
+                usage: null,
+                returns: [],
+              };
+              receipts.set(input.receiptKey, receipt);
+              return receipt;
+            }),
+          read: (key) => Effect.succeed(receipts.get(key) ?? null),
+          stop: (key) =>
+            Effect.suspend(() => {
+              stops.push(key);
+              const current = receipts.get(key);
+              if (stops.length === 1) {
+                // Reverse interleaving: the in-flight accept persists its running lease
+                // after this stop probe found nothing and before the fence transaction.
+                return Deferred.succeed(release, undefined).pipe(
+                  Effect.andThen(Deferred.await(leasePersisted)),
+                  Effect.andThen(Effect.fail("unknown" as const)),
+                );
+              }
+              if (!current) return Effect.fail("unknown" as const);
+              const cancelled: ExecutorReceipt = { ...current, phase: "cancelled", returns: [] };
+              receipts.set(key, cancelled);
+              return Effect.succeed(cancelled);
+            }),
+        };
+
+        const receiverDb = NodeSqliteClient.layer({ filename: ":memory:" });
+        const receiverLayer = Layer.mergeAll(
+          AuthSessions.layer.pipe(Layer.provideMerge(receiverDb)),
+          Layer.succeed(RemoteWorkerExecutor, fakeExecutor),
+        );
+        const receiverCtx = yield* Layer.build(receiverLayer);
+        const runReceiver = <A, E>(
+          eff: Effect.Effect<A, E, SqlClient.SqlClient | AuthSessions.AuthSessionRepository>,
+        ) => eff.pipe(Effect.provide(receiverCtx));
+        yield* runReceiver(seedReceiver(workspaceRoot));
+
+        const input = {
+          receiptKey,
+          delegatedBotId: BOT_ID,
+          workspaceStrategy: "project_root" as const,
+          projectId: PROJECT_ID,
+          prompt: "Run remote task",
+          allowedToolIds: [ToolId.make("read")],
+          completionWake: "origin" as const,
+        };
+        const accepting = yield* Effect.forkChild(
+          runReceiver(acceptRemoteWorkerLease(input, T1, PEER)).pipe(
+            Effect.result,
+            // The lease row is committed before acceptance returns.
+            Effect.tap(() => Deferred.succeed(leasePersisted, undefined)),
+          ),
+        );
+        yield* Deferred.await(started);
+
+        const stopped = yield* runReceiver(stopRemoteWorkerLease(receiptKey, T1, PEER));
+        const accepted = yield* Fiber.join(accepting);
+        assert.equal(accepted._tag, "Success");
+        assert.equal(stopped.phase, "cancelled");
+        assert.deepEqual(stops, [receiptKey, receiptKey]);
+        assert.equal(receipts.get(receiptKey)?.phase, "cancelled");
+        const leases = yield* runReceiver(
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            return yield* sql<{ readonly phase: string }>`
+              SELECT phase FROM exodus_remote_worker_leases WHERE receipt_key = ${receiptKey}
+            `;
+          }),
+        );
+        assert.deepEqual(
+          leases.map((row) => row.phase),
+          ["cancelled"],
+        );
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+);

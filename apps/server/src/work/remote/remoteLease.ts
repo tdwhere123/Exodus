@@ -527,11 +527,13 @@ export const stopRemoteWorkerLease = Effect.fn("RemoteWorkerLease.stop")(functio
       }
       if (stopped.failure === "unavailable") return yield* Effect.fail("unavailable" as const);
       const { claim, acceptance } = active;
-      if (claim !== undefined && acceptance !== null) {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql.withTransaction(
-          Effect.gen(function* () {
-            if ((yield* readLease(receiptKey)) !== undefined) return;
+      const sql = yield* SqlClient.SqlClient;
+      // A concurrent accept may persist a running lease before this fence commits.
+      const appeared = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const existing = yield* readLease(receiptKey);
+          if (existing !== undefined) return existing;
+          if (claim !== undefined && acceptance !== null) {
             yield* rejectRemoteAcceptClaim(
               {
                 receiptKey,
@@ -544,10 +546,16 @@ export const stopRemoteWorkerLease = Effect.fn("RemoteWorkerLease.stop")(functio
               },
               "denied",
             );
-          }),
-        );
+          }
+          return undefined;
+        }),
+      );
+      if (appeared === undefined) return yield* unknownView(receiptKey);
+      const refreshed = yield* authorizeLease(receiptKey, peer, "dispatch");
+      if (refreshed === undefined || refreshed.row === undefined) {
+        return yield* Effect.fail("unavailable" as const);
       }
-      return yield* unknownView(receiptKey);
+      active = refreshed;
     }
   }
   const row = active.row;
