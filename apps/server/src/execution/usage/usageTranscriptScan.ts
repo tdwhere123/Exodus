@@ -477,7 +477,14 @@ function makeFileReader(fileCache: ScanCache) {
   return readFileRecords;
 }
 
-function makeDirectoryScanner({ fileCache, fileSystem, cache, cover }: ScanContext) {
+function makeDirectoryScanner({
+  fileCache,
+  fileSystem,
+  cache,
+  cover,
+  coveredSince,
+  coverageKey,
+}: ScanContext) {
   const readFileRecords = makeFileReader(fileCache);
   const scanTranscriptDir = Effect.fn("UsageService.scanTranscriptDir")(function* (
     source: TranscriptSource,
@@ -491,11 +498,17 @@ function makeDirectoryScanner({ fileCache, fileSystem, cache, cover }: ScanConte
       volumeId,
       ...(physicalSourceId === undefined ? {} : { physicalSourceId }),
     };
+    // A saved answer no longer describes a directory this scan could not read completely, so drop its
+    // coverage and let the next scan read it again.
+    const uncover = () => {
+      if (coveredSince.delete(coverageKey(source))) cache.dirty = true;
+    };
     // Only a directory that is really absent is missing. Any other failure to look it up (permissions,
     // I/O) leaves its usage unknown: report partial, keep saved records, and do not mark the window
     // covered, so the next scan reads the directory again once it is accessible.
-    const presence = yield* fileSystem.exists(dir).pipe(
-      Effect.map((exists): "present" | "missing" => (exists ? "present" : "missing")),
+    // Read access is required as well: a directory whose own mode denies reading still exists.
+    const presence = yield* fileSystem.access(dir, { readable: true }).pipe(
+      Effect.as("present" as const),
       Effect.catchIf(
         (error) => error.reason._tag === "NotFound",
         () => Effect.succeed("missing" as const),
@@ -507,6 +520,7 @@ function makeDirectoryScanner({ fileCache, fileSystem, cache, cover }: ScanConte
       return { ...identity, files: null } satisfies ScannedDir;
     }
     if (presence === "unreadable") {
+      uncover();
       return {
         ...identity,
         files: [],
@@ -552,6 +566,7 @@ function makeDirectoryScanner({ fileCache, fileSystem, cache, cover }: ScanConte
     }
     const unread = failedPaths + read.filter((file) => file.failed).length;
     if (unread === 0) cover(source, windowStartMs);
+    else uncover();
     yield* Effect.annotateCurrentSpan({
       "usage.files": files.length,
       "usage.files_parsed": read.filter((file) => file.update !== undefined).length,

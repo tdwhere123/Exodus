@@ -310,7 +310,10 @@ function aggregateSources(
   const sources = pending.map((entry) => {
     // Accounting quality comes from the records this query finally counts for the source, after
     // model filtering, window placement and duplicate merging.
-    const incompleteRecords = aggregator.incompleteRecordsOf(entry.dir);
+    const incompleteRecords = aggregator.incompleteRecordsOf(
+      entry.source.fingerprint.provider,
+      entry.dir,
+    );
     const warnings = [
       ...entry.warnings,
       incompleteRecords > 0
