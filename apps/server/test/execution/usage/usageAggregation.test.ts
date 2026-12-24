@@ -308,6 +308,30 @@ describe("UsageAggregator", () => {
   });
 });
 
+describe("UsageAggregator incomplete records per source", () => {
+  const make = () =>
+    new UsageAggregator({
+      timeZone: "UTC",
+      sinceDay: "2026-08-01",
+      untilDay: "2026-08-31",
+      resolution: "day",
+      rates,
+    });
+  // Only "pi" exists today; a second provider name stands in for another provider reading the same directory.
+  const otherProvider = "other" as UsageRecord["provider"];
+  const dir = "/shared/sessions";
+
+  it("H4: attributes incomplete records to the provider that read the directory", () => {
+    const aggregator = make();
+    aggregator.add(record({ provider: otherProvider, incomplete: true }), dir);
+    aggregator.add(record({ provider: otherProvider, incomplete: true, dedupeKey: "keyed" }), dir);
+    aggregator.add(record({ sessionId: "session-b" }), dir);
+    aggregator.finish();
+    expect(aggregator.incompleteRecordsOf(otherProvider, dir)).toBe(2);
+    expect(aggregator.incompleteRecordsOf("pi", dir)).toBe(0);
+  });
+});
+
 describe("resolveModelAliases", () => {
   it("follows chains to the final model and drops chains that enter a loop", () => {
     expect([
