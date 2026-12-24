@@ -78,6 +78,7 @@ const CursorState = Schema.Struct({
   tail: Schema.optionalKey(Schema.String),
   at: Schema.optionalKey(Schema.Number),
   icsExpandedUntil: Schema.optionalKey(Schema.Finite),
+  calDavExpandedUntil: Schema.optionalKey(Schema.Finite),
   revisions: Schema.optionalKey(
     Schema.Array(Schema.Struct({ key: Schema.String, revision: Schema.String })),
   ),
@@ -89,10 +90,12 @@ export interface CalendarRead {
   readonly unchanged: boolean;
   readonly events: ReadonlyArray<CalendarEvent>;
   readonly removedKeys: ReadonlyArray<string>;
+  readonly reconciledHrefs?: ReadonlyArray<string>;
   readonly sync: string | null;
   readonly etag: string | null;
   readonly modified: string | null;
   readonly ctag: string | null;
+  readonly calDavExpandedUntil?: number;
   readonly gap: "sync_token_gone" | null;
 }
 
@@ -244,6 +247,9 @@ export function encodeCalendarCheckpoint(
     modified: state.modified,
     ctag: state.ctag,
     ...(state.icsExpandedUntil === undefined ? {} : { icsExpandedUntil: state.icsExpandedUntil }),
+    ...(state.calDavExpandedUntil === undefined
+      ? {}
+      : { calDavExpandedUntil: state.calDavExpandedUntil }),
     known: state.known,
     reminded: state.reminded,
     owedReminders: state.owedReminders,
@@ -372,6 +378,18 @@ function indexTracked(item: {
 function storedOverlaps(item: TrackedCalendarEvent, window: CalendarWindow): boolean | null {
   if (item.startsAt === null || item.endsAt === null) return null;
   return overlapsWindow(eventFromTracked(item), window);
+}
+
+/** Matches parseIcsDocument's strict authoritative window bounds so window-edge items are not treated as deleted. */
+function strictlyInsideAuthoritativeWindow(
+  item: TrackedCalendarEvent,
+  window: CalendarWindow,
+): boolean {
+  if (item.startsAt === null || item.endsAt === null) return false;
+  const start = Date.parse(item.startsAt);
+  const end = Date.parse(item.endsAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return false;
+  return start < window.endMs && end > window.startMs;
 }
 
 function owedHeld(ids: ReadonlySet<string>, key: string, startsAt: string | null): boolean {
@@ -506,6 +524,19 @@ export function diffCalendarEvents(input: {
       }
     }
     for (const key of input.read.removedKeys) if (base.has(key)) doomed.add(key);
+    if (
+      input.read.mode === "incremental" &&
+      input.read.reconciledHrefs !== undefined &&
+      input.read.reconciledHrefs.length > 0
+    ) {
+      const reconciled = new Set(input.read.reconciledHrefs);
+      for (const [key, item] of base) {
+        if (seen.has(key) || doomed.has(key)) continue;
+        const itemHref = hrefByKey.get(key);
+        if (itemHref === undefined || !reconciled.has(itemHref)) continue;
+        if (strictlyInsideAuthoritativeWindow(item, input.window)) doomed.add(key);
+      }
+    }
     if (input.read.mode === "snapshot") {
       for (const [key, item] of base) {
         if (seen.has(key) || doomed.has(key)) continue;
@@ -664,6 +695,12 @@ export function diffCalendarEvents(input: {
       ...(input.previous.icsExpandedUntil === undefined
         ? {}
         : { icsExpandedUntil: input.previous.icsExpandedUntil }),
+      ...(() => {
+        const calDavExpandedUntil = owed
+          ? input.previous.calDavExpandedUntil
+          : (input.read.calDavExpandedUntil ?? input.previous.calDavExpandedUntil);
+        return calDavExpandedUntil === undefined ? {} : { calDavExpandedUntil };
+      })(),
     },
     baseline,
     gapReason,

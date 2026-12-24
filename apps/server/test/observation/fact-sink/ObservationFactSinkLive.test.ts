@@ -6,11 +6,32 @@ import {
   RequestId,
 } from "@exodus/contracts/protocol/identity";
 import { ObservationChangeFeed, ObservationTruthQuery } from "@exodus/observation-core/feed";
-import { ObservationFactSink } from "@exodus/observation-core/sink";
+import { ObservationFactSink, type ObservationCommitReceipt } from "@exodus/observation-core/sink";
+import {
+  makeCalendarCollectorDriver,
+  type CalendarReadExchange,
+} from "@exodus/connector-calendar/collector";
+import { calendarSourceDefinition } from "@exodus/connector-calendar/definition";
+import {
+  ScopedObservationSubscription,
+  type ObservationFactBatch,
+} from "@exodus/observation-core/collector";
 import {
   BUILTIN_OBSERVATION_SOURCE_KINDS as builtins,
+  layerFromDefinitions,
   ObservationSourceKind,
+  type ObservationCursor,
 } from "@exodus/observation-core/source";
+import * as DateTime from "effect/DateTime";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
+import * as ObservationFeedLive from "../../../src/observation/feed/ObservationFeedLive.ts";
+import * as EventStoreLive from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
+import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
+
+const decodeCalendarConfig = Schema.decodeUnknownSync(calendarSourceDefinition.configSchema);
+const decodeScopedSubscription = Schema.decodeUnknownSync(ScopedObservationSubscription);
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -470,4 +491,165 @@ it.effect("preserves distinct reported and interval gaps at the same cursor vers
     );
     assert.deepEqual(coverage.latestGap, historyGap);
   }).pipe(Effect.provide(memoryLedger)),
+);
+
+it.effect(
+  "keeps calendar entity aligned across incremental A->B->A->B edits and deduplicates replays (I6)",
+  () => {
+    const calendarLedger = Layer.merge(
+      ObservationFactSinkLive.layer,
+      ObservationFeedLive.layer,
+    ).pipe(
+      Layer.provideMerge(EventStoreLive.layer),
+      Layer.provide(layerFromDefinitions([calendarSourceDefinition])),
+      Layer.provideMerge(SqlitePersistence.layerMemory),
+    );
+    return Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const sink = yield* ObservationFactSink;
+      const query = yield* ObservationTruthQuery;
+      const calSubId = ObservationSubscriptionId.make("calendar-i6");
+      yield* seedSubscription(calSubId, calendarSourceDefinition.kind);
+
+      const now = yield* DateTime.now;
+      const startsAt = DateTime.formatIso(DateTime.add(now, { days: 2 }));
+      const endsAt = DateTime.formatIso(DateTime.add(now, { days: 2, hours: 1 }));
+      const states = [
+        { summary: "State A", token: "sync-1" },
+        { summary: "State B", token: "sync-2" },
+        { summary: "State A", token: "sync-3" },
+        { summary: "State B", token: "sync-4" },
+        // Unchanged replay of State B on the next poll
+        { summary: "State B", token: "sync-5" },
+      ] as const;
+      let stepIndex = 0;
+      const exchange: CalendarReadExchange = {
+        perform: () => {
+          const current = states[stepIndex]!;
+          return Effect.succeed({
+            status: 200,
+            headers: {},
+            body: new TextEncoder().encode(
+              JSON.stringify({
+                items: [
+                  {
+                    id: "g-1",
+                    iCalUID: "uid-i6",
+                    status: "confirmed",
+                    summary: current.summary,
+                    start: { dateTime: startsAt },
+                    end: { dateTime: endsAt },
+                  },
+                ],
+                nextSyncToken: current.token,
+              }),
+            ),
+          });
+        },
+      };
+      const driver = makeCalendarCollectorDriver(exchange);
+      const config = decodeCalendarConfig({
+        access: "google",
+        accountId: "gcal-i6",
+        reminderLeadMinutes: 0,
+      });
+      const scope = decodeScopedSubscription({
+        subscriptionId: calSubId,
+        hostScope: {
+          owner: { kind: "user_private", id: "user" },
+          credentialScopeKey: "credentials",
+          projectId: null,
+          exclusiveBotId: null,
+        },
+        sourceKind: calendarSourceDefinition.kind,
+        trustTier: calendarSourceDefinition.trustTier,
+        configVersion: calendarSourceDefinition.configVersion,
+        config,
+        normalizedTarget: calendarSourceDefinition.normalizeTarget(config),
+        normalizedFilter: calendarSourceDefinition.normalizeFilter(config),
+        audience: { kind: "user_private", id: "user" },
+        version: PositiveInt.make(1),
+        cursor: null,
+      });
+      const collectBudget = { maxFacts: PositiveInt.make(16), timeoutMs: PositiveInt.make(5_000) };
+
+      let cursor: ObservationCursor | null = null;
+      let checkpoint: string | null = null;
+      let lastBatch: ObservationFactBatch | null = null;
+      const revisions: string[] = [];
+
+      // Commit 4 distinct transitions: A -> B -> A -> B
+      for (stepIndex = 0; stepIndex < 4; stepIndex += 1) {
+        const collected: {
+          readonly batch: ObservationFactBatch;
+          readonly checkpoint: string | null;
+        } = yield* driver.collectCheckpoint(scope, cursor, collectBudget, checkpoint, 1);
+        const receipt: ObservationCommitReceipt = yield* sink.commit(
+          collected.batch,
+          cursor?.version ?? null,
+        );
+        assert.equal(receipt.recordedCount, 1);
+        assert.equal(receipt.duplicateCount, 0);
+        const stateSnapshot = collected.batch.facts[0]?.stateSnapshot as
+          | { readonly revision?: string }
+          | undefined;
+        assert.isString(stateSnapshot?.revision);
+        revisions.push(stateSnapshot!.revision!);
+        if (stepIndex === 3) lastBatch = collected.batch;
+        cursor = receipt.cursor;
+        checkpoint = collected.checkpoint;
+      }
+
+      // A and B revisions alternate: rev[0] === rev[2] (A), rev[1] === rev[3] (B), rev[0] !== rev[1]
+      assert.equal(revisions[0], revisions[2]);
+      assert.equal(revisions[1], revisions[3]);
+      assert.notEqual(revisions[0], revisions[1]);
+
+      // Entity must reflect final State B, NOT stuck at State A.
+      const truthAfterB = yield* query.readTruthSnapshot({ subscriptionId: calSubId });
+      assert.equal(truthAfterB.cursor?.version, 4);
+      assert.equal(truthAfterB.entities.length, 1);
+      assert.deepEqual(
+        (truthAfterB.entities[0]!.state as { readonly revision?: string }).revision,
+        revisions[3],
+      );
+
+      // Replaying batch 4 (duplicate batch) fails with cursor_version_conflict without duplicating events.
+      const replayError = yield* sink.commit(lastBatch!, EntityVersion.make(3)).pipe(Effect.flip);
+      assert.equal(replayError._tag, "cursor_version_conflict");
+
+      // Next upstream poll returning unchanged State B records 0 new facts and keeps entity at B.
+      stepIndex = 4;
+      const unchanged = yield* driver.collectCheckpoint(
+        scope,
+        cursor,
+        collectBudget,
+        checkpoint,
+        1,
+      );
+      const unchangedReceipt = yield* sink.commit(unchanged.batch, cursor?.version ?? null);
+      assert.equal(unchangedReceipt.recordedCount, 0);
+      assert.equal(unchangedReceipt.duplicateCount, 0);
+
+      // Exactly 4 non-baseline events recorded (1 created + 3 updated), no duplicate notifications.
+      const events = yield* sql<{ summaryTitle: string; factKind: string }>`
+        SELECT summary_title AS summaryTitle, json_extract(payload_json, '$.factKind') AS factKind
+        FROM exodus_observation_events
+        WHERE subscription_id = ${calSubId} AND is_baseline = 0
+        ORDER BY rowid ASC
+      `;
+      assert.deepEqual(events, [
+        { summaryTitle: "State A", factKind: "event_created" },
+        { summaryTitle: "State B", factKind: "event_updated" },
+        { summaryTitle: "State A", factKind: "event_updated" },
+        { summaryTitle: "State B", factKind: "event_updated" },
+      ]);
+
+      const finalTruth = yield* query.readTruthSnapshot({ subscriptionId: calSubId });
+      assert.deepEqual(
+        (finalTruth.entities[0]!.state as { readonly revision?: string }).revision,
+        revisions[3],
+      );
+    }).pipe(Effect.provide(calendarLedger));
+  },
 );

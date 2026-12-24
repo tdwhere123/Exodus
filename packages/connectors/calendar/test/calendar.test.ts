@@ -1,3 +1,4 @@
+import { ObservationInstant } from "@exodus/contracts/observation";
 // @effect-diagnostics globalDate:off globalDateInEffect:off -- Fixtures place events inside the default collection window.
 import { expect, it } from "@effect/vitest";
 import { EntityVersion, PositiveInt } from "@exodus/contracts/protocol/identity";
@@ -2513,4 +2514,567 @@ it.effect("extends an unchanged ICS feed into the moving window and keys distinc
     batch = yield* driver.collect(scope, batch.nextCursor, budget);
     expect(factKinds(batch.facts)).toEqual(["upcoming_reminder"]);
   }),
+);
+
+it("expands monthly 31st and leap-day recurrences from fixed start anchor in UTC and TZID (I3)", () => {
+  const window = {
+    startMs: Date.parse("2024-01-01T00:00:00.000Z"),
+    endMs: Date.parse("2029-01-01T00:00:00.000Z"),
+    nowMs: Date.parse("2026-01-01T00:00:00.000Z"),
+    reminderLeadMs: 0,
+  };
+  const utc31 = parseIcsDocument(
+    [
+      "BEGIN:VCALENDAR",
+      "BEGIN:VEVENT",
+      "UID:utc-31",
+      "DTSTART:20260131T090000Z",
+      "DTEND:20260131T100000Z",
+      "RRULE:FREQ=MONTHLY;COUNT=3",
+      "SUMMARY:Month end UTC",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n"),
+    window,
+  );
+  expect(utc31._tag).toBe("events");
+  if (utc31._tag === "events") {
+    expect(utc31.events.map((event) => event.startsAt)).toEqual([
+      "2026-01-31T09:00:00.000Z",
+      "2026-03-31T09:00:00.000Z",
+      "2026-05-31T09:00:00.000Z",
+    ]);
+  }
+
+  const shanghai31 = parseIcsDocument(
+    [
+      "BEGIN:VCALENDAR",
+      "BEGIN:VEVENT",
+      "UID:shanghai-31",
+      "DTSTART;TZID=Asia/Shanghai:20260131T090000",
+      "DTEND;TZID=Asia/Shanghai:20260131T100000",
+      "RRULE:FREQ=MONTHLY;COUNT=3",
+      "SUMMARY:Month end Shanghai",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n"),
+    window,
+  );
+  expect(shanghai31._tag).toBe("events");
+  if (shanghai31._tag === "events") {
+    expect(shanghai31.events.map((event) => event.startsAt)).toEqual([
+      "2026-01-31T01:00:00.000Z",
+      "2026-03-31T01:00:00.000Z",
+      "2026-05-31T01:00:00.000Z",
+    ]);
+  }
+
+  const regular = parseIcsDocument(
+    [
+      "BEGIN:VCALENDAR",
+      "BEGIN:VEVENT",
+      "UID:regular-utc",
+      "DTSTART:20260115T090000Z",
+      "DTEND:20260115T100000Z",
+      "RRULE:FREQ=MONTHLY;COUNT=3",
+      "SUMMARY:Mid month UTC",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:regular-shanghai",
+      "DTSTART;TZID=Asia/Shanghai:20260115T090000",
+      "DTEND;TZID=Asia/Shanghai:20260115T100000",
+      "RRULE:FREQ=MONTHLY;COUNT=3",
+      "SUMMARY:Mid month Shanghai",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:leap-day",
+      "DTSTART:20240229T090000Z",
+      "DTEND:20240229T100000Z",
+      "RRULE:FREQ=YEARLY;COUNT=2",
+      "SUMMARY:Leap day",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n"),
+    window,
+  );
+  expect(regular._tag).toBe("events");
+  if (regular._tag === "events") {
+    expect(
+      regular.events.filter((event) => event.uid === "regular-utc").map((event) => event.startsAt),
+    ).toEqual(["2026-01-15T09:00:00.000Z", "2026-02-15T09:00:00.000Z", "2026-03-15T09:00:00.000Z"]);
+    expect(
+      regular.events
+        .filter((event) => event.uid === "regular-shanghai")
+        .map((event) => event.startsAt),
+    ).toEqual(["2026-01-15T01:00:00.000Z", "2026-02-15T01:00:00.000Z", "2026-03-15T01:00:00.000Z"]);
+    expect(
+      regular.events.filter((event) => event.uid === "leap-day").map((event) => event.startsAt),
+    ).toEqual(["2024-02-29T09:00:00.000Z", "2028-02-29T09:00:00.000Z"]);
+  }
+});
+
+it.effect(
+  "cancels CalDAV instances excluded by EXDATE on 200 update without touching other hrefs or partial reads (I2)",
+  () =>
+    Effect.gen(function* () {
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      const day = 86_400_000;
+      const d1 = now + day;
+      const d2 = now + 2 * day;
+      const d3 = now + 3 * day;
+      const otherStart = now + 2 * day + 3_600_000;
+      const seriesHref = "https://127.0.0.1/cal/series.ics";
+      const otherHref = "https://127.0.0.1/cal/other.ics";
+      let ctag = "ctag-1";
+      let syncToken = "sync-1";
+      let excludeSecond = false;
+      let failSeries = false;
+      const multi = (entries: ReadonlyArray<string>, token: string) =>
+        [
+          '<?xml version="1.0" encoding="utf-8"?>',
+          '<d:multistatus xmlns:d="DAV:" xmlns:cs="http://calendarserver.org/ns/">',
+          ...entries.map(
+            (href) =>
+              `<d:response><d:href>${href}</d:href><d:status>HTTP/1.1 200 OK</d:status></d:response>`,
+          ),
+          `<d:sync-token>${token}</d:sync-token></d:multistatus>`,
+        ].join("");
+      const prop = () =>
+        `<?xml version="1.0" encoding="utf-8"?><d:multistatus xmlns:d="DAV:" xmlns:cs="http://calendarserver.org/ns/"><d:response><d:propstat><d:prop><cs:getctag>${ctag}</cs:getctag></d:prop></d:propstat></d:response></d:multistatus>`;
+      const seriesIcs = () =>
+        [
+          "BEGIN:VCALENDAR",
+          "BEGIN:VEVENT",
+          "UID:standup",
+          `DTSTART:${stamp(d1)}`,
+          `DTEND:${stamp(d1 + 1_800_000)}`,
+          "RRULE:FREQ=DAILY;COUNT=3",
+          ...(excludeSecond ? [`EXDATE:${stamp(d2)}`] : []),
+          "SUMMARY:Daily Standup",
+          "END:VEVENT",
+          "END:VCALENDAR",
+        ].join("\r\n");
+      const otherIcs = () =>
+        [
+          "BEGIN:VCALENDAR",
+          "BEGIN:VEVENT",
+          "UID:other-evt",
+          `DTSTART:${stamp(otherStart)}`,
+          `DTEND:${stamp(otherStart + 3_600_000)}`,
+          "SUMMARY:Untouched",
+          "END:VEVENT",
+          "END:VCALENDAR",
+        ].join("\r\n");
+
+      const exchange: CalendarReadExchange = {
+        perform: (request) => {
+          if (request.kind !== "webdav") return Effect.die("unexpected protocol");
+          if (request.method === "PROPFIND")
+            return Effect.succeed({
+              status: 207,
+              headers: {},
+              body: new TextEncoder().encode(prop()),
+            });
+          if (request.method === "REPORT") {
+            const initial = request.body?.includes("<d:sync-token/>") === true;
+            const entries = initial ? [seriesHref, otherHref] : [seriesHref];
+            return Effect.succeed({
+              status: 207,
+              headers: {},
+              body: new TextEncoder().encode(multi(entries, syncToken)),
+            });
+          }
+          if (request.url === seriesHref) {
+            if (failSeries) {
+              return Effect.succeed({
+                status: 500,
+                headers: {},
+                body: new Uint8Array(),
+              });
+            }
+            return Effect.succeed({
+              status: 200,
+              headers: {},
+              body: new TextEncoder().encode(seriesIcs()),
+            });
+          }
+          return Effect.succeed({
+            status: 200,
+            headers: {},
+            body: new TextEncoder().encode(otherIcs()),
+          });
+        },
+      };
+      const config = decodeConfig({
+        access: "caldav",
+        calendarUrl: "https://127.0.0.1/cal/",
+        username: "ada",
+        credential: { provider: "fixture", reference: "caldav/fixture" },
+        pollIntervalSeconds: 900,
+        reminderLeadMinutes: 30,
+      });
+      const driver = makeCalendarCollectorDriver(exchange);
+      const scope = scoped(config, "caldav-exdate");
+
+      // 1. Initial snapshot seeds 3 standup instances + 1 other event.
+      const seed = yield* driver.collectCheckpoint(scope, null, budget, null);
+      expect(factKinds(seed.batch.facts)).toEqual([
+        "event_created",
+        "event_created",
+        "event_created",
+        "event_created",
+      ]);
+
+      // 2. Transient failure on series.ics must NOT cancel any instance.
+      ctag = "ctag-2";
+      syncToken = "sync-2";
+      excludeSecond = true;
+      failSeries = true;
+      const failed = yield* driver
+        .collectCheckpoint(scope, seed.batch.nextCursor, budget, seed.checkpoint)
+        .pipe(Effect.flip);
+      expect(failed._tag).toBe("transient_unavailable");
+
+      // 3. Successful 200 update with EXDATE cancels ONLY the excluded 2nd instance;
+      //    other instances on series.ics and other.ics remain intact.
+      failSeries = false;
+      const updated = yield* driver.collectCheckpoint(
+        scope,
+        seed.batch.nextCursor,
+        budget,
+        seed.checkpoint,
+      );
+      expect(updated.batch.facts).toHaveLength(1);
+      expect(updated.batch.facts[0]?.payload).toMatchObject({
+        factKind: "event_cancelled",
+        uid: "standup",
+        startsAt: new Date(d2).toISOString(),
+      });
+
+      // 4. Advancing clock to d2's reminder lead produces NO reminder for the excluded d2.
+      yield* TestClock.adjust(`${2 * day - 10 * 60_000} millis`);
+      const atD2 = yield* driver.collectCheckpoint(
+        scope,
+        updated.batch.nextCursor,
+        budget,
+        updated.checkpoint,
+      );
+      expect(
+        atD2.batch.facts.some(
+          (fact) =>
+            (fact.payload as { readonly factKind?: string; readonly startsAt?: string })
+              .factKind === "upcoming_reminder" &&
+            (fact.payload as { readonly startsAt?: string }).startsAt ===
+              new Date(d2).toISOString(),
+        ),
+      ).toBe(false);
+
+      // 5. Advancing clock to d3's reminder lead still reminds for un-excluded d3.
+      yield* TestClock.adjust(`${day} millis`);
+      const atD3 = yield* driver.collectCheckpoint(
+        scope,
+        atD2.batch.nextCursor,
+        budget,
+        atD2.checkpoint,
+      );
+      expect(
+        atD3.batch.facts.some(
+          (fact) =>
+            (fact.payload as { readonly factKind?: string; readonly startsAt?: string })
+              .factKind === "upcoming_reminder" &&
+            (fact.payload as { readonly startsAt?: string }).startsAt ===
+              new Date(d3).toISOString(),
+        ),
+      ).toBe(true);
+    }),
+);
+
+it.effect(
+  "expands unmodified CalDAV events entering the moving window even when ctag stays constant (I1)",
+  () =>
+    Effect.gen(function* () {
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      const day = 86_400_000;
+      const nearStart = now + 2 * day;
+      const farStart = now + 15 * day;
+      const nearHref = "https://127.0.0.1/cal/near.ics";
+      const farHref = "https://127.0.0.1/cal/far.ics";
+      const ctag = "ctag-constant";
+      const syncToken = "sync-constant";
+      const calls: string[] = [];
+      const prop = () =>
+        `<?xml version="1.0" encoding="utf-8"?><d:multistatus xmlns:d="DAV:" xmlns:cs="http://calendarserver.org/ns/"><d:response><d:propstat><d:prop><cs:getctag>${ctag}</cs:getctag></d:prop></d:propstat></d:response></d:multistatus>`;
+      const multi = (entries: ReadonlyArray<string>, includeToken: boolean) =>
+        [
+          '<?xml version="1.0" encoding="utf-8"?>',
+          '<d:multistatus xmlns:d="DAV:">',
+          ...entries.map(
+            (href) =>
+              `<d:response><d:href>${href}</d:href><d:status>HTTP/1.1 200 OK</d:status></d:response>`,
+          ),
+          ...(includeToken ? [`<d:sync-token>${syncToken}</d:sync-token>`] : []),
+          "</d:multistatus>",
+        ].join("");
+      const makeIcs = (uid: string, startMs: number) =>
+        [
+          "BEGIN:VCALENDAR",
+          "BEGIN:VEVENT",
+          `UID:${uid}`,
+          `DTSTART:${stamp(startMs)}`,
+          `DTEND:${stamp(startMs + 3_600_000)}`,
+          `SUMMARY:${uid}`,
+          "END:VEVENT",
+          "END:VCALENDAR",
+        ].join("\r\n");
+
+      const exchange: CalendarReadExchange = {
+        perform: (request) => {
+          if (request.kind !== "webdav") return Effect.die("unexpected protocol");
+          if (request.method === "PROPFIND") {
+            calls.push("PROPFIND");
+            return Effect.succeed({
+              status: 207,
+              headers: {},
+              body: new TextEncoder().encode(prop()),
+            });
+          }
+          if (request.method === "REPORT") {
+            if (request.body?.includes("calendar-query") === true) {
+              calls.push("REPORT:calendar-query");
+              return Effect.succeed({
+                status: 207,
+                headers: {},
+                body: new TextEncoder().encode(multi([farHref], false)),
+              });
+            }
+            calls.push("REPORT:sync-collection");
+            const initial = request.body?.includes("<d:sync-token/>") === true;
+            return Effect.succeed({
+              status: 207,
+              headers: {},
+              body: new TextEncoder().encode(multi(initial ? [nearHref, farHref] : [], true)),
+            });
+          }
+          calls.push(`GET:${request.url}`);
+          const body =
+            request.url === nearHref ? makeIcs("near", nearStart) : makeIcs("far", farStart);
+          return Effect.succeed({
+            status: 200,
+            headers: {},
+            body: new TextEncoder().encode(body),
+          });
+        },
+      };
+      const config = decodeConfig({
+        access: "caldav",
+        calendarUrl: "https://127.0.0.1/cal/",
+        username: "ada",
+        credential: { provider: "fixture", reference: "caldav/fixture" },
+        pollIntervalSeconds: 900,
+        reminderLeadMinutes: 30,
+        futureDays: 14,
+      });
+      const driver = makeCalendarCollectorDriver(exchange);
+      const scope = scoped(config, "caldav-window-gap");
+
+      // 1. Initial sync: near is inside [t0-1d, t0+14d], far (t0+15d) is outside.
+      const seed = yield* driver.collectCheckpoint(scope, null, budget, null);
+      expect(seed.batch.facts.map((f) => (f.payload as { readonly uid?: string }).uid)).toEqual([
+        "near",
+      ]);
+
+      // 2. 1 hour later, ctag unchanged and no window gap -> PROPFIND only, no REPORT/GET.
+      calls.length = 0;
+      yield* TestClock.adjust("1 hour");
+      const idle = yield* driver.collectCheckpoint(
+        scope,
+        seed.batch.nextCursor,
+        budget,
+        seed.checkpoint,
+      );
+      expect(idle.batch.facts).toEqual([]);
+      expect(calls).toEqual(["PROPFIND"]);
+
+      // 3. 2 days later, ctag STILL unchanged, but window moved to t0+16d -> calendar-query
+      //    rebuilds ONLY the gap resource (far.ics), not near.ics!
+      calls.length = 0;
+      yield* TestClock.adjust("2 days");
+      const caughtUp = yield* driver.collectCheckpoint(
+        scope,
+        idle.batch.nextCursor,
+        budget,
+        idle.checkpoint,
+      );
+      expect(calls).toEqual(["PROPFIND", "REPORT:calendar-query", `GET:${farHref}`]);
+      expect(caughtUp.batch.facts).toHaveLength(1);
+      expect(caughtUp.batch.facts[0]?.payload).toMatchObject({
+        factKind: "event_created",
+        uid: "far",
+      });
+
+      // 4. Advance to 10m before farStart (ctag still unchanged) -> upcoming_reminder fires for far!
+      yield* TestClock.adjust(`${13 * day - 60 * 60_000 - 10 * 60_000} millis`);
+      const reminded = yield* driver.collectCheckpoint(
+        scope,
+        caughtUp.batch.nextCursor,
+        budget,
+        caughtUp.checkpoint,
+      );
+      expect(
+        reminded.batch.facts.some(
+          (fact) =>
+            (fact.payload as { readonly factKind?: string; readonly uid?: string }).factKind ===
+              "upcoming_reminder" && (fact.payload as { readonly uid?: string }).uid === "far",
+        ),
+      ).toBe(true);
+    }),
+);
+
+it("does not cancel window-edge items when reconciling an updated CalDAV href (I2)", () => {
+  const nowMs = Date.parse("2026-06-10T12:00:00.000Z");
+  const window = {
+    startMs: nowMs - 86_400_000,
+    endMs: nowMs + 14 * 86_400_000,
+    nowMs,
+    reminderLeadMs: 0,
+  };
+  const href = "https://127.0.0.1/cal/edge.ics";
+  const edgeStart = new Date(window.startMs).toISOString();
+  const insideStart = new Date(nowMs + 3_600_000).toISOString();
+  const insideEnd = new Date(nowMs + 7_200_000).toISOString();
+  const previous = {
+    sync: "sync-1",
+    etag: null,
+    modified: null,
+    ctag: "ctag-1",
+    known: [
+      {
+        key: "edge\t",
+        revision: "aaaaaaaaaaaa",
+        startsAt: edgeStart,
+        endsAt: edgeStart,
+        summary: "Zero-duration on window.startMs edge",
+        allDay: false,
+        location: null,
+        sourceId: null,
+      },
+      {
+        key: "inside\t",
+        revision: "bbbbbbbbbbbb",
+        startsAt: insideStart,
+        endsAt: insideEnd,
+        summary: "Inside window",
+        allDay: false,
+        location: null,
+        sourceId: null,
+      },
+    ],
+    reminded: [],
+    owedReminders: [],
+    hrefs: [
+      { href, key: "edge\t" },
+      { href, key: "inside\t" },
+    ],
+    trimmed: false,
+    sourceIndex: [],
+  };
+  const diff = diffCalendarEvents({
+    previous,
+    read: {
+      mode: "incremental",
+      unchanged: false,
+      events: [],
+      removedKeys: [],
+      reconciledHrefs: [href],
+      sync: "sync-2",
+      etag: null,
+      modified: null,
+      ctag: "ctag-2",
+      gap: null,
+    },
+    window,
+    observedAt: ObservationInstant.make(new Date(nowMs).toISOString()),
+    maxFacts: 16,
+    durable: true,
+  });
+  expect(diff.facts.map((fact) => (fact.payload as { readonly uid?: string }).uid)).toEqual([
+    "inside",
+  ]);
+  expect(factKinds(diff.facts)).toEqual(["event_cancelled"]);
+});
+
+it.effect(
+  "falls back to full sync-collection when CalDAV server returns 501 for calendar-query (I1)",
+  () =>
+    Effect.gen(function* () {
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      const day = 86_400_000;
+      const farStart = now + 15 * day;
+      const farHref = "https://127.0.0.1/cal/far.ics";
+      const prop =
+        '<?xml version="1.0" encoding="utf-8"?><d:multistatus xmlns:d="DAV:" xmlns:cs="http://calendarserver.org/ns/"><d:response><d:propstat><d:prop><cs:getctag>ctag-1</cs:getctag></d:prop></d:propstat></d:response></d:multistatus>';
+      const multi = [
+        '<?xml version="1.0" encoding="utf-8"?>',
+        '<d:multistatus xmlns:d="DAV:">',
+        `<d:response><d:href>${farHref}</d:href><d:status>HTTP/1.1 200 OK</d:status></d:response>`,
+        "<d:sync-token>sync-1</d:sync-token></d:multistatus>",
+      ].join("");
+      const farIcs = [
+        "BEGIN:VCALENDAR",
+        "BEGIN:VEVENT",
+        "UID:far-fallback",
+        `DTSTART:${stamp(farStart)}`,
+        `DTEND:${stamp(farStart + 3_600_000)}`,
+        "SUMMARY:Far fallback",
+        "END:VEVENT",
+        "END:VCALENDAR",
+      ].join("\r\n");
+      const exchange: CalendarReadExchange = {
+        perform: (request) => {
+          if (request.kind !== "webdav") return Effect.die("unexpected protocol");
+          if (request.method === "PROPFIND")
+            return Effect.succeed({
+              status: 207,
+              headers: {},
+              body: new TextEncoder().encode(prop),
+            });
+          if (request.method === "REPORT" && request.body?.includes("calendar-query") === true)
+            return Effect.succeed({ status: 501, headers: {}, body: new Uint8Array() });
+          if (request.method === "REPORT")
+            return Effect.succeed({
+              status: 207,
+              headers: {},
+              body: new TextEncoder().encode(multi),
+            });
+          return Effect.succeed({
+            status: 200,
+            headers: {},
+            body: new TextEncoder().encode(farIcs),
+          });
+        },
+      };
+      const config = decodeConfig({
+        access: "caldav",
+        calendarUrl: "https://127.0.0.1/cal/",
+        username: "ada",
+        credential: { provider: "fixture", reference: "caldav/fixture" },
+        futureDays: 14,
+      });
+      const driver = makeCalendarCollectorDriver(exchange);
+      const scope = scoped(config, "caldav-501-fallback");
+      const seed = yield* driver.collectCheckpoint(scope, null, budget, null);
+      expect(seed.batch.facts).toEqual([]);
+      yield* TestClock.adjust("2 days");
+      const next = yield* driver.collectCheckpoint(
+        scope,
+        seed.batch.nextCursor,
+        budget,
+        seed.checkpoint,
+      );
+      expect(next.batch.facts).toHaveLength(1);
+      expect(next.batch.facts[0]?.payload).toMatchObject({
+        factKind: "event_created",
+        uid: "far-fallback",
+      });
+    }),
 );
