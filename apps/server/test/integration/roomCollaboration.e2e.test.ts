@@ -417,13 +417,17 @@ it.effect(
       yield* sql`
         INSERT INTO exodus_runs (
           run_id, thread_id, ordinal, provider, status, requested_at, completed_at, payload_json, provider_instance_id
-        ) VALUES (${acceptedRunId}, ${retried!.threadId}, 1, 'pi', 'failed', ${JOURNEY_TIME}, ${JOURNEY_TIME},
+        ) VALUES (${acceptedRunId}, ${retried!.threadId}, 1, 'pi', 'running', ${JOURNEY_TIME}, NULL,
           json_object('userMessageId', ${retried!.commandId}), ${DEFAULT_PI_INSTANCE})
       `;
       yield* recovery.reconcile({ roomId: room.room.roomId });
       expect((yield* readRoomDelivery({ commandId: retried!.commandId }))?.status).toBe(
         "native_accepted",
       );
+      yield* sql`
+        UPDATE exodus_runs SET status = 'failed', completed_at = ${JOURNEY_TIME}
+        WHERE run_id = ${acceptedRunId} AND thread_id = ${retried!.threadId}
+      `;
       const transitionedCount = yield* markRoomDeliveryRejectedByRun({
         threadId: row!.threadId as never,
         runId: acceptedRunId,
