@@ -14,17 +14,21 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { ExecutionRun, ExecutionThreadProjection } from "@exodus/contracts/execution";
+import type {
+  ExecutionAppThread,
+  ExecutionDomainEvent,
+  ExecutionRun,
+  ExecutionThreadProjection,
+} from "@exodus/contracts/execution";
 import { CodexProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import {
-  applyToProjection,
-  emptyProjection,
-} from "../../../../src/execution/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
 import { planThreadDeletion } from "../../../../src/execution/commands/thread/ThreadDeletion.ts";
+import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 
 const threadId = ThreadId.make("thread:delete-plan");
 const providerInstanceId = ProviderInstanceId.make("codex");
@@ -39,35 +43,56 @@ const command = {
   threadId,
 };
 
+const testLayer = Layer.mergeAll(
+  IdAllocator.layer,
+  ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+);
+
+function makeEmptyProjection(thread: ExecutionAppThread): ExecutionThreadProjection {
+  return {
+    thread,
+    runs: [],
+    attempts: [],
+    nodes: [],
+    subagents: [],
+    providerSessions: [],
+    providerThreads: [],
+    providerTurns: [],
+    runtimeRequests: [],
+    messages: [],
+    turnItems: [],
+    visibleTurnItems: [],
+    checkpointScopes: [],
+    checkpoints: [],
+    contextHandoffs: [],
+    contextTransfers: [],
+    updatedAt: thread.updatedAt,
+  };
+}
+
 function makeProjection(): ExecutionThreadProjection {
-  const base = emptyProjection({
-    id: EventId.make("event:delete-plan-created"),
-    type: "thread.created",
-    threadId,
-    occurredAt: createdAt,
-    payload: {
-      id: threadId,
-      createdBy: "user",
-      creationSource: "web",
-      projectId: ProjectId.make("project:delete-plan"),
-      title: "Delete the thread",
-      providerInstanceId,
-      modelSelection,
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      branch: "feature",
-      worktreePath: "/workspace/feature",
-      activeProviderThreadId: null,
-      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
-      forkedFrom: null,
-      createdAt,
-      updatedAt: createdAt,
-      archivedAt: null,
-      settledOverride: null,
-      settledAt: null,
-      lastVisitedAt: null,
-      deletedAt: null,
-    },
+  const base = makeEmptyProjection({
+    id: threadId,
+    createdBy: "user",
+    creationSource: "web",
+    projectId: ProjectId.make("project:delete-plan"),
+    title: "Delete the thread",
+    providerInstanceId,
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: "feature",
+    worktreePath: "/workspace/feature",
+    activeProviderThreadId: null,
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+    forkedFrom: null,
+    createdAt,
+    updatedAt: createdAt,
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    lastVisitedAt: null,
+    deletedAt: null,
   });
   const runs: Array<ExecutionRun> = (
     ["preparing", "queued", "starting", "running", "waiting", "completed"] as const
@@ -136,6 +161,96 @@ function makeProjection(): ExecutionThreadProjection {
   };
 }
 
+const seedAndApplyPlan = Effect.fnUntraced(function* (
+  projection: ExecutionThreadProjection,
+  planEvents: ReadonlyArray<ExecutionDomainEvent>,
+) {
+  const store = yield* ProjectionStore.ProjectionStoreV2;
+  let seq = 0;
+  const nextId = () => EventId.make(`seed:${++seq}`);
+  yield* store.apply({
+    id: nextId(),
+    type: "thread.created",
+    threadId: projection.thread.id,
+    occurredAt: createdAt,
+    payload: projection.thread,
+  });
+  for (const run of projection.runs) {
+    yield* store.apply({
+      id: nextId(),
+      type: "run.created",
+      threadId: projection.thread.id,
+      runId: run.id,
+      occurredAt: createdAt,
+      payload: run,
+    });
+  }
+  for (const attempt of projection.attempts) {
+    yield* store.apply({
+      id: nextId(),
+      type: "run-attempt.created",
+      threadId: projection.thread.id,
+      runId: attempt.runId,
+      occurredAt: createdAt,
+      payload: attempt,
+    });
+  }
+  for (const node of projection.nodes) {
+    yield* store.apply({
+      id: nextId(),
+      type: "node.updated",
+      threadId: projection.thread.id,
+      ...(node.runId === null ? {} : { runId: node.runId }),
+      nodeId: node.id,
+      occurredAt: createdAt,
+      payload: node,
+    });
+  }
+  for (const subagent of projection.subagents) {
+    yield* store.apply({
+      id: nextId(),
+      type: "subagent.updated",
+      threadId: projection.thread.id,
+      ...(subagent.runId === null ? {} : { runId: subagent.runId }),
+      nodeId: subagent.id,
+      occurredAt: createdAt,
+      payload: subagent,
+    });
+  }
+  for (const session of projection.providerSessions) {
+    yield* store.apply({
+      id: nextId(),
+      type: "provider-session.attached",
+      threadId: projection.thread.id,
+      occurredAt: createdAt,
+      payload: session,
+    });
+  }
+  for (const request of projection.runtimeRequests) {
+    yield* store.apply({
+      id: nextId(),
+      type: "runtime-request.updated",
+      threadId: projection.thread.id,
+      nodeId: request.nodeId,
+      occurredAt: createdAt,
+      payload: request,
+    });
+  }
+  for (const message of projection.messages) {
+    yield* store.apply({
+      id: nextId(),
+      type: "message.updated",
+      threadId: projection.thread.id,
+      occurredAt: createdAt,
+      payload: message,
+    });
+  }
+  for (const event of planEvents) {
+    yield* store.apply(event);
+  }
+  return yield* store.getThreadProjection(projection.thread.id);
+});
+
 it.effect("cancels active work without reviving a run while disposing delegated completion", () =>
   Effect.gen(function* () {
     const base = makeProjection();
@@ -189,7 +304,7 @@ it.effect("cancels active work without reviving a run while disposing delegated 
       now: deletedAt,
       idAllocator: yield* IdAllocator.IdAllocatorV2,
     });
-    const deleted = plan.events.reduce(applyToProjection, projection);
+    const deleted = yield* seedAndApplyPlan(projection, plan.events);
     assert.deepEqual(deleted.thread.deletedAt, deletedAt);
     assert.equal(deleted.thread.worktreePath, "/workspace/feature");
     assert.isNull(projection.thread.deletedAt);
@@ -212,7 +327,10 @@ it.effect("cancels active work without reviving a run while disposing delegated 
       type: "not_resumable",
       reason: "The thread was deleted.",
     });
-    assert.deepEqual(deleted.runtimeRequests[1], projection.runtimeRequests[1]);
+    assert.deepEqual(
+      deleted.runtimeRequests.find((request) => request.id.endsWith(":resolved")),
+      projection.runtimeRequests[1],
+    );
     assert.deepEqual(deleted.runs.find((run) => run.id === parentRun.id)?.delegatedCompletion, {
       disposition: "disposed",
       nextGeneration: 3,
@@ -223,7 +341,7 @@ it.effect("cancels active work without reviving a run while disposing delegated 
       (event) => event.type === "run.updated" && event.payload.id === queuedRun.id,
     );
     assert.lengthOf(queuedRunUpdates, 1);
-  }).pipe(Effect.provide(IdAllocator.layer)),
+  }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect("queues provider and resource cleanup and preserves an earlier deletion timestamp", () =>
@@ -276,7 +394,7 @@ it.effect("queues provider and resource cleanup and preserves an earlier deletio
       now: deletedAt,
       idAllocator: yield* IdAllocator.IdAllocatorV2,
     });
-    const deleted = plan.events.reduce(applyToProjection, projection);
+    const deleted = yield* seedAndApplyPlan(projection, plan.events);
     assert.deepEqual(deleted.thread.deletedAt, createdAt);
     assert.deepEqual(
       deleted.providerSessions.map((session) => session.status),
@@ -302,5 +420,5 @@ it.effect("queues provider and resource cleanup and preserves an earlier deletio
         { type: "attachment.cleanup", attachmentIds: ["shared_file"] },
       ],
     );
-  }).pipe(Effect.provide(IdAllocator.layer)),
+  }).pipe(Effect.provide(testLayer)),
 );

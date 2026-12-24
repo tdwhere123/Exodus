@@ -19,7 +19,7 @@ import {
   encodeSubagentPayload,
   type PayloadRow,
 } from "../codecs.ts";
-import { attributePendingBackgroundTasks, upsertProviderTurn } from "./inMemoryApplier.ts";
+import { attributePendingBackgroundTasks, upsertProviderTurn } from "./providerRunHelpers.ts";
 
 export type ExecutionProjectionEvent = Extract<
   ExecutionDomainEvent,

@@ -3,7 +3,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { readAdmittedIsolatedCwd } from "../../binding/executionSnapshots.ts";
-import { applyToProjection } from "../../projection/ProjectionStore.ts";
 import { emitCommandEvent } from "../router/context.ts";
 
 type EmitDispatchEvent = ReturnType<typeof emitCommandEvent>;
@@ -19,12 +18,13 @@ export const admitMissingWorkerWorktree = Effect.fn("admitMissingWorkerWorktree"
   );
   if (admittedCwd === undefined) return projection;
   const now = yield* DateTime.now;
-  const event = yield* emitEvent({
+  const thread = { ...projection.thread, worktreePath: admittedCwd, updatedAt: now };
+  yield* emitEvent({
     type: "thread.metadata-updated",
     threadId,
     providerInstanceId: projection.thread.providerInstanceId,
     occurredAt: now,
-    payload: { ...projection.thread, worktreePath: admittedCwd, updatedAt: now },
+    payload: thread,
   });
-  return applyToProjection(projection, event);
+  return { ...projection, thread, updatedAt: now };
 });

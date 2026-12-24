@@ -222,6 +222,171 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
       }),
   );
 
+  it.effect(
+    "admits manual retry for a failed provider_error run without duplicating user messages and rejects non-retryable failures",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* InternalCommandWrites;
+        const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
+        const events = yield* EventSink.EventSinkV2;
+        const threadId = ThreadId.make("manual-retry:provider-error");
+        const projectId = ProjectId.make("manual-retry:project:provider-error");
+        const createdAt = DateTime.formatIso(yield* DateTime.now);
+        yield* seedProject({
+          projectId,
+          title: "Manual retry project",
+          workspaceRoot: `${process.cwd()}/manual-retry-provider-error`,
+          defaultModelSelection: modelSelection,
+          createdAt,
+        });
+        yield* orchestrator({
+          type: "thread.create",
+          commandId: CommandId.make("manual-retry:create"),
+          threadId,
+          projectId,
+          title: "Provider error retry",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* orchestrator({
+          type: "message.dispatch",
+          commandId: CommandId.make("manual-retry:send-1"),
+          threadId,
+          messageId: MessageId.make("manual-retry:msg-1"),
+          text: "ERR500 E36R",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const before = yield* projectionReads.getThreadProjection(threadId);
+        const source = before.runs[0]!;
+        const now = yield* DateTime.now;
+        yield* events.write({
+          events: [
+            {
+              id: EventId.make("manual-retry:fail-run"),
+              type: "run.updated",
+              threadId,
+              occurredAt: now,
+              payload: { ...source, status: "failed", completedAt: now },
+            },
+            {
+              id: EventId.make("manual-retry:fail-item"),
+              type: "turn-item.updated",
+              threadId,
+              occurredAt: now,
+              payload: {
+                id: TurnItemId.make("manual-retry:error-item"),
+                type: "error",
+                threadId,
+                runId: source.id,
+                nodeId: source.rootNodeId,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 2,
+                status: "failed",
+                title: "Model service error",
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+                failure: {
+                  class: "provider_error",
+                  message: "500 Internal Server Error",
+                  code: "500",
+                  retryable: true,
+                },
+              },
+            },
+          ],
+        });
+
+        yield* orchestrator({
+          type: "message.dispatch",
+          commandId: CommandId.make("manual-retry:retry-1"),
+          threadId,
+          messageId: MessageId.make("manual-retry:msg-retry-1"),
+          manualContinuationOfRunId: source.id,
+          text: "",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const after = yield* projectionReads.getThreadProjection(threadId);
+        assert.lengthOf(after.runs, 2);
+        assert.equal(after.runs[1]?.status, "starting");
+        assert.equal(after.runs[1]?.manualContinuationOfRunId, source.id);
+        assert.lengthOf(
+          after.turnItems.filter((item) => item.type === "user_message"),
+          1,
+        );
+
+        // A non-retryable validation_error must still be rejected.
+        const secondRun = after.runs[1]!;
+        yield* events.write({
+          events: [
+            {
+              id: EventId.make("manual-retry:fail-run-2"),
+              type: "run.updated",
+              threadId,
+              occurredAt: now,
+              payload: { ...secondRun, status: "failed", completedAt: now },
+            },
+            {
+              id: EventId.make("manual-retry:fail-item-2"),
+              type: "turn-item.updated",
+              threadId,
+              occurredAt: now,
+              payload: {
+                id: TurnItemId.make("manual-retry:error-item-2"),
+                type: "error",
+                threadId,
+                runId: secondRun.id,
+                nodeId: secondRun.rootNodeId,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 3,
+                status: "failed",
+                title: "Request validation failed",
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+                failure: {
+                  class: "validation_error",
+                  message: "Invalid request",
+                  code: "400",
+                  retryable: false,
+                },
+              },
+            },
+          ],
+        });
+        const rejected = yield* orchestrator({
+          type: "message.dispatch",
+          commandId: CommandId.make("manual-retry:retry-2"),
+          threadId,
+          messageId: MessageId.make("manual-retry:msg-retry-2"),
+          manualContinuationOfRunId: secondRun.id,
+          text: "",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        }).pipe(Effect.exit);
+        assert.equal(rejected._tag, "Failure");
+      }),
+  );
+
   it.effect.each([
     "resume",
     "resume-started",

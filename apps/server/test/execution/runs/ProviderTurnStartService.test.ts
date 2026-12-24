@@ -121,6 +121,75 @@ import { ExecutionSkillCatalog } from "../../../src/execution/binding/skillResol
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 import { ProviderInstanceRegistry } from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 
+function upsertMockById<T extends { readonly id: string }>(
+  items: ReadonlyArray<T>,
+  next: T,
+): Array<T> {
+  const index = items.findIndex((item) => item.id === next.id);
+  if (index === -1) return [...items, next];
+  const updated = [...items];
+  updated[index] = next;
+  return updated;
+}
+
+function applyMockProjectionEvent(
+  projection: ExecutionThreadProjection,
+  event: ExecutionDomainEvent,
+): ExecutionThreadProjection {
+  const base: ExecutionThreadProjection = {
+    ...projection,
+    thread: { ...projection.thread, updatedAt: event.occurredAt },
+    updatedAt: event.occurredAt,
+  };
+  switch (event.type) {
+    case "thread.metadata-updated":
+    case "thread.runtime-mode-updated":
+    case "thread.interaction-mode-updated":
+    case "thread.model-selection-updated":
+    case "thread.provider-switched":
+      return { ...base, thread: event.payload };
+    case "run.created":
+    case "run.updated":
+      return { ...base, runs: upsertMockById(base.runs, event.payload) };
+    case "run-attempt.created":
+    case "run-attempt.updated":
+      return { ...base, attempts: upsertMockById(base.attempts, event.payload) };
+    case "node.updated":
+      return { ...base, nodes: upsertMockById(base.nodes, event.payload) };
+    case "subagent.updated":
+      return { ...base, subagents: upsertMockById(base.subagents, event.payload) };
+    case "provider-session.attached":
+    case "provider-session.updated":
+      return { ...base, providerSessions: upsertMockById(base.providerSessions, event.payload) };
+    case "provider-session.detached":
+      return {
+        ...base,
+        providerSessions: base.providerSessions.filter(
+          (session) => session.id !== event.payload.providerSessionId,
+        ),
+      };
+    case "provider-thread.updated":
+      return { ...base, providerThreads: upsertMockById(base.providerThreads, event.payload) };
+    case "provider-turn.updated":
+      return { ...base, providerTurns: upsertMockById(base.providerTurns, event.payload) };
+    case "runtime-request.updated":
+      return { ...base, runtimeRequests: upsertMockById(base.runtimeRequests, event.payload) };
+    case "message.updated":
+      return { ...base, messages: upsertMockById(base.messages, event.payload) };
+    case "turn-item.updated":
+      return { ...base, turnItems: upsertMockById(base.turnItems, event.payload) };
+    case "checkpoint-scope.created":
+      return { ...base, checkpointScopes: upsertMockById(base.checkpointScopes, event.payload) };
+    case "context-handoff.updated":
+      return { ...base, contextHandoffs: upsertMockById(base.contextHandoffs, event.payload) };
+    case "context-transfer.created":
+    case "context-transfer.updated":
+      return { ...base, contextTransfers: upsertMockById(base.contextTransfers, event.payload) };
+    default:
+      return base;
+  }
+}
+
 const isDomainEvent = Schema.is(ExecutionDomainEvent);
 
 const managedWorktreesDir = "/tmp/provider-turn-start-worktrees";
@@ -1125,7 +1194,7 @@ function makeLocalCommandHarness(input: {
               for (const event of incoming) {
                 expect(isDomainEvent(event)).toBe(true);
                 events.push(event);
-                projection = ProjectionStore.applyToProjection(projection, event);
+                projection = applyMockProjectionEvent(projection, event);
               }
             }
             return { committed, storedEvents: [] };
@@ -1202,7 +1271,7 @@ function makeLocalCommandHarness(input: {
             Effect.sync(() => {
               for (const event of incoming) {
                 events.push(event);
-                projection = ProjectionStore.applyToProjection(projection, event);
+                projection = applyMockProjectionEvent(projection, event);
               }
               return [];
             }),
@@ -2232,6 +2301,46 @@ effectIt.effect.each([
           delivery: { nativeThreadId: "side-chat-native", status: "inline" },
         },
       ]);
+    }),
+);
+
+effectIt.effect(
+  "manual retry of a failed run with a recorded provider turn replays the original user message",
+  () =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "",
+        manualContinuation: true,
+        sideChat: {
+          contextRun: "delivered",
+          unsentResume: true,
+          acceptedResume: true,
+        },
+      });
+      // Mark the source run and its provider turn as failed (e.g. HTTP 500 provider_error).
+      const proj = harness.projection();
+      const failedRuns = proj.runs.map((candidate) =>
+        candidate.id === RunId.make("stopped-run")
+          ? { ...candidate, status: "failed" as const }
+          : candidate,
+      );
+      const failedTurns = proj.providerTurns.map((candidate) =>
+        candidate.status === "interrupted"
+          ? { ...candidate, status: "failed" as const }
+          : candidate,
+      );
+      const mutableProj = proj as unknown as {
+        runs: typeof failedRuns;
+        providerTurns: typeof failedTurns;
+      };
+      mutableProj.runs = failedRuns;
+      mutableProj.providerTurns = failedTurns;
+
+      yield* harness.start;
+
+      expect(harness.startTurn).toHaveBeenCalledTimes(1);
+      expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe("Original request");
+      expect(harness.startTurn.mock.calls[0]?.[0].resume).toBeUndefined();
     }),
 );
 
@@ -3392,7 +3501,7 @@ effectIt.effect(
               writeIfRunCurrent: ({ events: incoming }) =>
                 Effect.sync(() => {
                   for (const event of incoming) {
-                    projection = ProjectionStore.applyToProjection(projection, event);
+                    projection = applyMockProjectionEvent(projection, event);
                   }
                   return { committed: true, storedEvents: [] };
                 }),

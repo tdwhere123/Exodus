@@ -36,6 +36,7 @@ import { resolveNextExodusTheme } from "./command-palette/commandPaletteEntries"
 import { useCommandPaletteShortcut } from "./command-palette/ExodusCommandPalette";
 import { useDesktopWindowSession } from "./DesktopWindowShell";
 import { ExodusShell } from "./ExodusShell";
+import { OfflineNotice } from "./ShellTopBar";
 import { LinuxWindowControls, linuxDesktopWindow } from "./LinuxWindowControls";
 import {
   captureWorkspaceFocus,
@@ -395,6 +396,7 @@ export function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string |
       <ExodusShell
         theme={theme}
         windowControlsSlot={linuxDesktopWindow() ? <LinuxWindowControls /> : undefined}
+        topBarStatusSlot={<OfflineNotice />}
         activeConversationId={activeConversationId}
         {...shellSurfaceProps}
         avatarUrl={avatarUrl}

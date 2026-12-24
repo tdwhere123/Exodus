@@ -162,7 +162,7 @@ describe("environment session state", () => {
     }),
   );
   it.effect(
-    "quarantines queries, persisted caches and subscriptions until the new subject is verified",
+    "keeps the last subject's queries and subscriptions on screen until a new subject is verified, and partitions persisted caches",
     () =>
       Effect.gen(function* () {
         const answer = Promise.withResolvers<Response>();
@@ -199,11 +199,13 @@ describe("environment session state", () => {
         expect(harness.registry.get(subscription)).toMatchObject({ _tag: "Success", value: 1 });
         yield* SubscriptionRef.set(harness.transport, Option.none());
         yield* TestClock.adjust(1);
-        expect(harness.registry.get(query)._tag).toBe("Initial");
-        expect(harness.registry.get(subscription)._tag).toBe("Initial");
+        expect(harness.registry.get(query)).toMatchObject({ _tag: "Success", value: 1 });
+        // E35: a dropped transport keeps the projection on screen instead of blanking it.
+        expect(harness.registry.get(subscription)).toMatchObject({ _tag: "Success", value: 1 });
         yield* SubscriptionRef.set(harness.transport, Option.some(rpcSession()));
         yield* TestClock.adjust(1);
-        expect(harness.registry.get(query)._tag).toBe("Initial");
+        expect(harness.registry.get(query)).toMatchObject({ _tag: "Success", value: 1 });
+        expect(harness.registry.get(subscription)).toMatchObject({ _tag: "Success", value: 1 });
         expect(reads).toBe(1);
         answer.resolve(Response.json({ ...SESSION, localSubjectId: "second" }));
         yield* harness.nextSettled();

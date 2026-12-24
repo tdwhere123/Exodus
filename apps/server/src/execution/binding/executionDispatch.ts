@@ -295,6 +295,63 @@ const freezeReturnedSteer = Effect.fn("ExodusExecution.freezeReturnedSteer")(fun
   return snapshotId;
 });
 
+const freezeManualContinuation = Effect.fn("ExodusExecution.freezeManualContinuation")(function* (
+  sql: SqlClient.SqlClient,
+  command: Extract<ExecutionServerCommand, { type: "message.dispatch" }>,
+  runId: RunId,
+) {
+  const snapshot = yield* readExecutionSnapshot({ runId }).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+  );
+  if (snapshot === undefined) return undefined;
+  if (
+    snapshot.t3ThreadId !== command.threadId ||
+    command.dispatchMode.type !== "start_immediately"
+  ) {
+    return yield* Effect.fail("The failed execution cannot be retried by this dispatch.");
+  }
+  const snapshotId = ExecutionSnapshotId.make(`snapshot:${command.commandId}`);
+  const rows = yield* sql`
+    INSERT INTO exodus_execution_snapshots (snapshot_id, snapshot_json)
+    SELECT ${snapshotId}, json_set(source.snapshot_json, '$.snapshotId', ${snapshotId})
+    FROM exodus_execution_snapshots AS source
+    JOIN exodus_execution_bindings AS binding ON binding.binding_id = source.binding_id
+      AND binding.generation = source.binding_generation
+      AND binding.thread_id = source.thread_id
+      AND binding.status = 'valid'
+      AND binding.kind IN ('bot_main', 'bot_fork', 'room_member')
+    JOIN exodus_bots AS bot ON bot.bot_id = binding.bot_id
+      AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
+    JOIN exodus_conversations AS conversation ON conversation.conversation_id = binding.conversation_id
+    JOIN exodus_threads AS thread ON thread.thread_id = source.thread_id
+      AND thread.deleted_at IS NULL AND thread.archived_at IS NULL
+    WHERE source.run_id = ${runId}
+      AND binding.project_id IS json_extract(source.snapshot_json, '$.projectId')
+      AND (binding.kind <> 'bot_fork' OR EXISTS (
+        SELECT 1 FROM exodus_forks AS fork
+        WHERE fork.fork_conversation_id = conversation.conversation_id
+          AND fork.binding_id = binding.binding_id AND fork.status = 'active'
+      ))
+      AND (binding.kind <> 'room_member' OR EXISTS (
+        SELECT 1 FROM exodus_room_members AS member
+        WHERE member.room_id = conversation.room_id
+          AND member.bot_id = binding.bot_id AND member.status = 'active'
+      ))
+      AND (binding.project_id IS NULL OR EXISTS (
+        SELECT 1 FROM exodus_bot_project_grants AS grant_row
+        WHERE grant_row.bot_id = binding.bot_id AND grant_row.project_id = binding.project_id
+          AND grant_row.status = 'active'
+      ))
+    ON CONFLICT(snapshot_id) DO UPDATE SET snapshot_json = excluded.snapshot_json
+      WHERE exodus_execution_snapshots.snapshot_json = excluded.snapshot_json
+    RETURNING snapshot_id
+  `;
+  if (rows.length !== 1) {
+    return yield* Effect.fail("The failed execution is no longer valid for manual retry.");
+  }
+  return snapshotId;
+});
+
 const prepareDelegatedTaskDispatch = Effect.fn("ExodusExecution.prepareDelegatedTaskDispatch")(
   function* (
     command: Extract<ExecutionServerCommand, { type: "delegated_task.request" }>,
@@ -403,6 +460,14 @@ export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispat
       : sql === undefined
         ? undefined
         : yield* freezeReturnedSteer(sql, command, returnRunId);
+  if (
+    sql !== undefined &&
+    returnRunId === undefined &&
+    snapshotId === undefined &&
+    command.manualContinuationOfRunId !== undefined
+  ) {
+    snapshotId = yield* freezeManualContinuation(sql, command, command.manualContinuationOfRunId);
+  }
   if (sql !== undefined && returnRunId === undefined && isServerWorkerWake(command)) {
     const wakeSnapshot = yield* prepareSystemWakeExecutionSnapshot(command).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
