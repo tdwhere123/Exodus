@@ -6,7 +6,7 @@ import {
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
-import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolCatalog.ts";
 import * as EnvironmentTheme from "../../../../../host/settings/environmentTheme.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import * as ThreadCommandExecutor from "../../../../../execution/kernel/ThreadCommandExecutor.ts";

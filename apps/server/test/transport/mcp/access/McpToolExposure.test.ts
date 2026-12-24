@@ -1,3 +1,4 @@
+import { resolveToolExposureTier } from "../../../../src/access/policy/PolicyEngine.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import {
   EnvironmentId,
@@ -27,10 +28,9 @@ import {
   buildToolCatalog,
   ExodusToolCategoryTag,
   ExodusToolExposureHintsTag,
-  resolveToolExposureTier,
   TOOL_SEARCH_NAME,
   type ExodusToolCategory,
-} from "../../../../src/access/tool-policy/toolExposurePolicy.ts";
+} from "../../../../src/access/tool-policy/toolCatalog.ts";
 import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";
 import * as McpSessionRegistry from "../../../../src/transport/mcp/server/McpSessionRegistry.ts";

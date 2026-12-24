@@ -9,7 +9,7 @@ import { SourceAuthorization } from "../../../../../access/disclosure/SourceAuth
 import {
   ExodusToolCategoryTag,
   ExtensionAssistantToolName,
-} from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+} from "../../../../../access/tool-policy/toolCatalog.ts";
 import { ThreadManagementService } from "../../../../../execution/threads/ThreadManagementService.ts";
 import { DocumentExecutor } from "../../../../../observation/documentExtensions.ts";
 import { extensionAssistant } from "../../../../../observation/extensionRequests.ts";

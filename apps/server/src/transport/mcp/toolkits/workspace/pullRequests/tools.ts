@@ -26,7 +26,7 @@ import * as McpSchema from "effect/ai/McpSchema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 
-import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolCatalog.ts";
 import { callerDependencies } from "../../../access/threadAccess.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import { PullRequestMcpService } from "../../../../../workspace/source-control/pull-request/toolkit/PullRequestMcpService.ts";

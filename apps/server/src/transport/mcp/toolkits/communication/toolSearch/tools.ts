@@ -5,7 +5,7 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import {
   ExodusToolCategoryTag,
   TOOL_SEARCH_NAME,
-} from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+} from "../../../../../access/tool-policy/toolCatalog.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import * as McpToolExposure from "../../../access/McpToolExposure.ts";
 

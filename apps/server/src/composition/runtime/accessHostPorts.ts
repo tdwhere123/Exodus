@@ -10,7 +10,7 @@ import { layerObservationSources } from "../connectors/observationCollectors.ts"
 import { SourceAccessLookupPort } from "../../access/disclosure/sourceAccessPorts.ts";
 import * as SecretCheck from "../../access/secrets/SecretCheck.ts";
 import * as SecretRequests from "../../access/secrets/SecretRequests.ts";
-import { McpObservationRuleAuthorizer } from "../../access/session/McpAccess.ts";
+import { McpObservationRuleAuthorizer } from "../../access/policy/PolicyEngine.ts";
 import { authorizeObservationRuleTarget } from "../../automation/delivery/observationClaim.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";

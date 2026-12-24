@@ -52,7 +52,7 @@ import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";
-import { ExodusToolCategoryTag } from "../../../../src/access/tool-policy/toolExposurePolicy.ts";
+import { ExodusToolCategoryTag } from "../../../../src/access/tool-policy/toolCatalog.ts";
 import * as McpToolAccess from "../../../../src/transport/mcp/access/McpToolAccess.ts";
 import {
   idleThreadProjection,

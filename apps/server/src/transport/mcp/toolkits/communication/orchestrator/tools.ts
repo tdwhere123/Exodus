@@ -27,7 +27,7 @@ import * as Struct from "effect/Struct";
 import {
   ExodusToolCategoryTag,
   ExodusToolExposureHintsTag,
-} from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+} from "../../../../../access/tool-policy/toolCatalog.ts";
 import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
 import * as PeerForwarding from "../../../../../host/connection/peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../../../host/connection/peer/PeerLinkRequests.ts";

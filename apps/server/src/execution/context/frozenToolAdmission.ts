@@ -1,4 +1,3 @@
-import { projectWorkTools } from "../../access/project-grants/projectTools.ts";
 import {
   CreateBotsToolName,
   ListBotModelsToolName,
@@ -19,6 +18,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { hasExternalMcpGrant, type WorkerMcpAdmission } from "../../access/external-mcp/grants.ts";
 import {
+  applyWorkerToolCeiling,
+  projectWorkTools,
+  workerProjectReadTools,
+} from "../../access/policy/PolicyEngine.ts";
+import {
   ExtensionAssistantToolName,
   MatterToolName,
   ManagedSkillFileToolName,
@@ -33,7 +37,7 @@ import {
   RoomReplyToInviterToolName,
   StartWorkerToolName,
   TOOL_SEARCH_NAME,
-} from "../../access/tool-policy/toolExposurePolicy.ts";
+} from "../../access/tool-policy/toolCatalog.ts";
 import { ServerSettingsService } from "../../host/settings/serverSettings.ts";
 import { hasManagedSkillFiles } from "../../host/settings/managedSkillPackages.ts";
 
@@ -69,46 +73,6 @@ const conversationTools = [
   mcp(RemoteWorkspaceReadToolName),
   ...conversationCoreAndAttachmentTools,
 ];
-const workerProjectReadTools = [
-  "pull_request_read",
-  "pull_request_list",
-  "ci_logs",
-  "read_pull_request_guide",
-  "list_issues",
-  "read_issue",
-  "preview_status",
-  "preview_snapshot",
-  "exodus_preview_list",
-  "device_list",
-  "device_screenshot",
-  "exodus_worktree_status",
-  "exodus_worktree_list",
-  "exodus_project_list",
-  "exodus_project_read",
-].map(mcp);
-const workerProjectReadOnlyTools = new Set(
-  [...["read", "grep", "find", "ls"].map((id) => ToolId.make(id)), ...workerProjectReadTools].map(
-    canonicalizeToolId,
-  ),
-);
-const workerProjectWriteTools = new Set(
-  ["write", "edit", "bash"].map((id) => canonicalizeToolId(ToolId.make(id))),
-);
-
-const hasActiveWorkProjectGrant = Effect.fn("FrozenToolAdmission.hasActiveWorkProjectGrant")(
-  function* (botId: BotId, projectId: ProjectId) {
-    const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
-    if (sql === undefined) return false;
-    const rows = yield* sql<{ readonly present: number }>`
-      SELECT 1 AS present
-      FROM exodus_bot_project_grants
-      WHERE bot_id = ${botId} AND project_id = ${projectId}
-        AND status = 'active' AND access = 'work'
-      LIMIT 1
-    `.pipe(Effect.orElseSucceed(() => []));
-    return rows.length > 0;
-  },
-);
 const conversationProjectTools = [
   ...workerProjectReadTools,
   mcp("list_thread_pull_requests"),
@@ -215,24 +179,13 @@ export const resolveWorkerCeiling = Effect.fn("FrozenToolAdmission.worker")(func
     requestedToolIds: payload.allowedToolIds,
     ...(task ? { workerMcp: { mode, task } } : {}),
   });
-  const parentAllowed = bound ? new Set(bound.allowedToolIds.map(canonicalizeToolId)) : undefined;
-  const parentIsProjectlessForGrantedProject =
-    bound !== undefined && bound.projectId === null && payload.projectId !== null;
-  const allowProjectWriteTools =
-    parentIsProjectlessForGrantedProject &&
-    (yield* hasActiveWorkProjectGrant(payload.responsibleBotId, payload.projectId));
-  const allowedToolIds =
-    parentAllowed === undefined
-      ? resolvedToolIds
-      : resolvedToolIds.filter((tool) => {
-          const canonical = canonicalizeToolId(tool);
-          return (
-            parentAllowed.has(canonical) ||
-            (parentIsProjectlessForGrantedProject &&
-              (workerProjectReadOnlyTools.has(canonical) ||
-                (allowProjectWriteTools && workerProjectWriteTools.has(canonical))))
-          );
-        });
+  const allowedToolIds = yield* applyWorkerToolCeiling({
+    resolvedToolIds,
+    parentAllowedToolIds: bound?.allowedToolIds,
+    parentProjectId: bound?.projectId,
+    targetProjectId: payload.projectId,
+    responsibleBotId: payload.responsibleBotId,
+  });
   if (task && !permitsExternalMcp(allowedToolIds)) return yield* Effect.fail(denied);
   return {
     senderSkills: bound?.allowedSkillIds ?? [],

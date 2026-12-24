@@ -64,7 +64,7 @@ import {
   type ExodusToolCategory,
   ExodusToolCategoryTag,
   ExodusToolExposureHintsTag,
-} from "../../../../src/access/tool-policy/toolExposurePolicy.ts";
+} from "../../../../src/access/tool-policy/toolCatalog.ts";
 import { advertisedJsonSchema } from "../../../../src/transport/mcp/server/advertisedJsonSchema.ts";
 import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpToolAccess from "../../../../src/transport/mcp/access/McpToolAccess.ts";

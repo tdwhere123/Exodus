@@ -20,7 +20,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { type Rpc, RpcGroup } from "effect/rpc";
 
-import { rpcAuthorizationError } from "../../../access/session/RpcAuthorization.ts";
+import { rpcAuthorizationError } from "../../../access/policy/PolicyEngine.ts";
 import { RpcInstrumentation } from "../../../host/diagnostics/tracing/RpcInstrumentation.ts";
 
 // Middleware added later wraps earlier middleware, so instrumentation records rejected calls too.

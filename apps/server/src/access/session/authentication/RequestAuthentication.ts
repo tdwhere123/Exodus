@@ -11,7 +11,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
-import * as EnvironmentAuthPolicy from "../EnvironmentAuthPolicy.ts";
+import { PolicyEngine } from "../../policy/PolicyEngine.ts";
 import {
   EnvironmentAuth,
   ServerAuthBootstrapCredentialValidationError,
@@ -165,7 +165,7 @@ function isBrowserOriginAllowed(
 // Untraced setup runs once during service construction.
 export const makeAuthContext = Effect.fnUntraced(function* () {
   const localSubjectId = yield* readLocalSubjectId();
-  const policy = yield* EnvironmentAuthPolicy.EnvironmentAuthPolicy;
+  const policy = yield* PolicyEngine.auth.EnvironmentAuthPolicy;
   const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;
   const sessions = yield* SessionStore.SessionStore;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;

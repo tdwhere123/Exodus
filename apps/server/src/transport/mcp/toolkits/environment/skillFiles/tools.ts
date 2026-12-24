@@ -8,7 +8,7 @@ import { SourceAuthorization } from "../../../../../access/disclosure/SourceAuth
 import {
   ExodusToolCategoryTag,
   ManagedSkillFileToolName,
-} from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+} from "../../../../../access/tool-policy/toolCatalog.ts";
 import { readExecutionSnapshot } from "../../../../../execution/binding/executionSnapshots.ts";
 import { readManagedSkillFile } from "../../../../../execution/binding/skillResolution.ts";
 import { ThreadManagementService } from "../../../../../execution/threads/ThreadManagementService.ts";

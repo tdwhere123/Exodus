@@ -1,3 +1,4 @@
+import { type ToolExposureSessionContext } from "../../../access/policy/PolicyEngine.ts";
 import { CreateBotsToolName } from "@exodus/contracts/bot";
 import { isExodusMcpToolAllowed } from "@exodus/provider-core/server/toolCeiling";
 import * as Context from "effect/Context";
@@ -10,8 +11,7 @@ import {
   TOOL_SEARCH_NAME,
   type ExodusToolCatalog,
   type ExodusToolCatalogEntry,
-  type ToolExposureSessionContext,
-} from "../../../access/tool-policy/toolExposurePolicy.ts";
+} from "../../../access/tool-policy/toolCatalog.ts";
 import type * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
 
 const MAX_RESULTS = 10;

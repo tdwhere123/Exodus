@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 
-import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolCatalog.ts";
 import * as IssueService from "../../../../../workspace/source-control/issue/IssueService.ts";
 import { ProjectionStoreV2 } from "../../../../../execution/projection/ProjectionStore.ts";
 import * as ThreadIssueService from "../../../../../workspace/source-control/issue/ThreadIssueService.ts";

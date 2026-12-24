@@ -47,7 +47,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
-import * as RpcAuthorization from "../../../src/access/session/RpcAuthorization.ts";
+import { PolicyEngine } from "../../../src/access/policy/PolicyEngine.ts";
 import * as CheckpointDiffQuery from "../../../src/workspace/source-control/git/checkpoint/CheckpointDiffQuery.ts";
 import * as ServerRuntimeStartup from "../../../src/composition/startup/serverRuntimeStartup.ts";
 import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
@@ -146,7 +146,7 @@ const makeRpcClient = Effect.fn("SegmentsCompactionE2e.makeRpcClient")(function*
     AuthorizedExodusQueryRpcGroup.toLayer(queryHandlers),
   );
   return yield* RpcTest.makeClient(group).pipe(
-    Effect.provide(Layer.merge(layer, RpcAuthorization.layer(scopes))),
+    Effect.provide(Layer.merge(layer, PolicyEngine.rpc.layer(scopes))),
   );
 });
 

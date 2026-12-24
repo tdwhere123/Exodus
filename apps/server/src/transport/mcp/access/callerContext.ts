@@ -2,7 +2,7 @@ import type { ExecutionThreadProjection } from "@exodus/contracts/execution";
 import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 
-import { authorizeTarget } from "../../../access/session/McpAccess.ts";
+import { authorizeMcpTarget } from "../../../access/policy/PolicyEngine.ts";
 import type {
   ProjectionRecordField,
   ProjectionRecordFilter,
@@ -116,7 +116,7 @@ const fetchTargetThread = Effect.fnUntraced(function* (
       `Thread ${threadId} was not found.`,
     );
   }
-  yield* authorizeTarget(scope, { threadId, projectId: shell.projectId });
+  yield* authorizeMcpTarget(scope, { threadId, projectId: shell.projectId });
   return yield* threadManagement
     .getProjectThreadRecords({ projectId: shell.projectId, threadId }, [])
     .pipe(Effect.mapError(threadManagementFailure));
@@ -175,7 +175,7 @@ export const makeCallerContext = (threadManagement: CallerThreadManagement) => {
       caller.parent !== undefined && threadId === caller.parent.thread.id
         ? caller.parent
         : yield* loadTargetThread(scope, threadId);
-    yield* authorizeTarget(scope, { threadId, projectId: target.thread.projectId });
+    yield* authorizeMcpTarget(scope, { threadId, projectId: target.thread.projectId });
     return { ...caller, target } as const;
   });
 

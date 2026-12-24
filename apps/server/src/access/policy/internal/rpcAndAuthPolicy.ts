@@ -1,3 +1,8 @@
+import { type ServerAuthDescriptor, type ServerAuthPolicy } from "@exodus/contracts/access";
+import * as Context from "effect/Context";
+import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
+import * as ServerEnvironment from "../../../platform/identity/ServerEnvironmentTag.ts";
+import { isRemoteReachableHost, resolveSessionCookieName } from "../../session/sessionCookie.ts";
 import {
   CLIENT_GUARDED_RPC_SCOPES,
   clientRpcRequiredScopes,
@@ -36,7 +41,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
-import { isProviderSignOutPrompt } from "../../protocol/command/rpcCommandPolicy.ts";
+import { isProviderSignOutPrompt } from "../../../protocol/command/rpcCommandPolicy.ts";
 
 type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 
@@ -308,7 +313,7 @@ const requiredScopesForRpcCall = (
  * RPC, that is when the stream completes. Every RPC passes through here, so it
  * is the one place to observe requests without wrapping each handler.
  */
-export const layer = (
+export const rpcAuthorizationLayer = (
   scopes: ReadonlyArray<AuthEnvironmentScope>,
   onAuthorized?: (method: string, payload: unknown) => Effect.Effect<void>,
 ) =>
@@ -326,3 +331,58 @@ export const requiredScopeForDeviceList = (input: DeviceListInput): AuthEnvironm
   input.development || input.retryHostId || input.updateTool
     ? AuthOrchestrationOperateScope
     : AuthOrchestrationReadScope;
+
+export class EnvironmentAuthPolicy extends Context.Service<
+  EnvironmentAuthPolicy,
+  {
+    readonly getDescriptor: () => Effect.Effect<ServerAuthDescriptor>;
+  }
+>()("@exodus/server/access/policy/internal/rpcAndAuthPolicy/EnvironmentAuthPolicy") {}
+
+/** The auth policy a server started with `config` runs under. */
+function resolveServerAuthPolicy(
+  config: Pick<ServerConfig.ServerConfig["Service"], "mode" | "host">,
+): ServerAuthPolicy {
+  if (isRemoteReachableHost(config.host)) return "remote-reachable";
+  return config.mode === "desktop" ? "desktop-managed-local" : "loopback-browser";
+}
+
+/** @public */
+export const makeEnvironmentAuthPolicy = Effect.gen(function* () {
+  const config = yield* ServerConfig.ServerConfig;
+  const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
+  const policy = resolveServerAuthPolicy(config);
+
+  const bootstrapMethods: ServerAuthDescriptor["bootstrapMethods"] =
+    policy === "desktop-managed-local"
+      ? ["desktop-bootstrap"]
+      : config.mode === "desktop" && policy === "remote-reachable"
+        ? ["desktop-bootstrap", "one-time-token"]
+        : ["one-time-token"];
+
+  const descriptor: ServerAuthDescriptor = {
+    policy,
+    bootstrapMethods,
+    sessionMethods: ["browser-session-cookie", "bearer-access-token", "dpop-access-token"],
+    serverUpdateScope: AuthEnvironmentMaintainScope,
+    sessionCookieName: resolveSessionCookieName({
+      mode: config.mode,
+      port: config.port,
+      host: config.host,
+      instanceKey: config.stateDir,
+      environmentId: yield* serverEnvironment.getEnvironmentId,
+      development: config.devUrl !== undefined,
+    }),
+  };
+
+  return EnvironmentAuthPolicy.of({
+    getDescriptor: Effect.fn("EnvironmentAuthPolicy.getDescriptor")(function () {
+      return Effect.succeed(descriptor);
+    }),
+  });
+});
+
+export const environmentAuthPolicyLayer = Layer.effect(
+  EnvironmentAuthPolicy,
+  makeEnvironmentAuthPolicy,
+);

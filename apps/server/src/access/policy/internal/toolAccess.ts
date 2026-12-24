@@ -1,0 +1,158 @@
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import { CreateBotsToolName } from "@exodus/contracts/bot";
+import { ToolId } from "@exodus/contracts/execution";
+import type { BotId, BotProjectGrant, ProjectId } from "@exodus/contracts/protocol/identity";
+import { canonicalizeToolId } from "@exodus/provider-core/server/toolCeiling";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { readGrant } from "../../project-grants/ProjectGrants.ts";
+import { FileDraftToolName } from "../../tool-policy/toolCatalog.ts";
+
+const mcp = (name: string) => ToolId.make(`mcp__exodus__${name}`);
+
+export const projectWorkTools = [
+  mcp(FileDraftToolName),
+  ...[
+    "pull_request_create",
+    "pull_request_update",
+    "pull_request_respond",
+    "pull_request_review",
+    "pull_request_merge",
+    "ci_rerun",
+    "link_pull_request",
+    "link_pull_requests",
+    "unlink_pull_request",
+    "unlink_pull_requests",
+    "write_pull_request_guides",
+    "create_issue",
+    "comment_on_issue",
+    "set_issue_state",
+    "link_issue",
+    "unlink_issue",
+    "preview_open",
+    "preview_dialog",
+    "preview_navigate",
+    "preview_resize",
+    "preview_set_appearance",
+    "preview_act",
+    "preview_evaluate",
+    "preview_wait_for",
+    "preview_recording_start",
+    "preview_recording_stop",
+    "exodus_preview_close",
+    "device_open",
+    "device_close",
+    "exodus_worktree_handoff",
+  ].map(mcp),
+];
+
+export const workerProjectReadTools = [
+  "pull_request_read",
+  "pull_request_list",
+  "ci_logs",
+  "read_pull_request_guide",
+  "list_issues",
+  "read_issue",
+  "preview_status",
+  "preview_snapshot",
+  "exodus_preview_list",
+  "device_list",
+  "device_screenshot",
+  "exodus_worktree_status",
+  "exodus_worktree_list",
+  "exodus_project_list",
+  "exodus_project_read",
+].map(mcp);
+
+const projectEdits = new Set<string>(["edit", "write", mcp(FileDraftToolName)]);
+const projectExecution = new Set<string>([
+  "bash",
+  ...projectWorkTools.filter((tool) => !projectEdits.has(tool)),
+]);
+
+const workerProjectReadOnlyTools = new Set(
+  [...["read", "grep", "find", "ls"].map((id) => ToolId.make(id)), ...workerProjectReadTools].map(
+    canonicalizeToolId,
+  ),
+);
+const workerProjectWriteTools = new Set(
+  ["write", "edit", "bash"].map((id) => canonicalizeToolId(ToolId.make(id))),
+);
+
+export function restrictProjectTools(tools: readonly ToolId[], grant: BotProjectGrant | undefined) {
+  if (grant?.status !== "active") return [];
+  const canEdit = grant.access === "work";
+  const canExecute = grant.access === "work";
+  return tools.filter((tool) => {
+    const id = canonicalizeToolId(tool);
+    if (projectEdits.has(id)) return canEdit;
+    if (projectExecution.has(id)) return canExecute;
+    return true;
+  });
+}
+
+export const restrictLiveTools = Effect.fn("PolicyEngine.restrictLiveTools")(function* (
+  frozen: readonly ToolId[],
+  live: {
+    readonly caller: ExecutionCallerContext;
+    readonly isMain: number;
+    readonly deletionBarrierAt: string | null;
+  },
+) {
+  const tools =
+    live.caller.projectId === null
+      ? frozen
+      : restrictProjectTools(frozen, yield* readGrant(live.caller.botId, live.caller.projectId));
+  const createBotsId = canonicalizeToolId(CreateBotsToolName);
+  if (!tools.some((id) => canonicalizeToolId(id) === createBotsId)) {
+    return tools;
+  }
+  return live.isMain === 1 &&
+    live.deletionBarrierAt === null &&
+    live.caller.kind !== "ephemeral_worker"
+    ? tools
+    : tools.filter((id) => canonicalizeToolId(id) !== createBotsId);
+});
+
+const hasActiveWorkProjectGrant = Effect.fn("PolicyEngine.hasActiveWorkProjectGrant")(function* (
+  botId: BotId,
+  projectId: ProjectId,
+) {
+  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+  if (sql === undefined) return false;
+  const grant = yield* readGrant(botId, projectId).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.orElseSucceed(() => undefined),
+  );
+  return grant?.status === "active" && grant.access === "work";
+});
+
+/** Worker ceiling option 1: project-bound parents intersect strictly; projectless parents add read-only tools (plus write/edit/bash only on active "work" grant). */
+export const applyWorkerToolCeiling = Effect.fn("PolicyEngine.applyWorkerToolCeiling")(
+  function* (input: {
+    readonly resolvedToolIds: ReadonlyArray<ToolId>;
+    readonly parentAllowedToolIds: ReadonlyArray<ToolId> | undefined;
+    readonly parentProjectId: ProjectId | null | undefined;
+    readonly targetProjectId: ProjectId | null;
+    readonly responsibleBotId: BotId;
+  }) {
+    if (input.parentAllowedToolIds === undefined) return [...input.resolvedToolIds];
+    const parentAllowed = new Set(input.parentAllowedToolIds.map(canonicalizeToolId));
+    const parentIsProjectlessForGrantedProject =
+      input.parentProjectId === null && input.targetProjectId !== null;
+    const allowProjectWriteTools =
+      parentIsProjectlessForGrantedProject &&
+      (yield* hasActiveWorkProjectGrant(input.responsibleBotId, input.targetProjectId));
+    return input.resolvedToolIds.filter((tool) => {
+      const canonical = canonicalizeToolId(tool);
+      return (
+        parentAllowed.has(canonical) ||
+        (parentIsProjectlessForGrantedProject &&
+          (workerProjectReadOnlyTools.has(canonical) ||
+            (allowProjectWriteTools && workerProjectWriteTools.has(canonical))))
+      );
+    });
+  },
+);

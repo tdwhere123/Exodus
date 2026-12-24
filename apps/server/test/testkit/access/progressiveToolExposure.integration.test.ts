@@ -58,7 +58,7 @@ import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import { PreviewManager } from "../../../src/workspace/preview/session/Manager.ts";
 import { ManagedProjectFolders } from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { SourceAccessLookupPort } from "../../../src/access/disclosure/sourceAccessPorts.ts";
-import { McpObservationRuleAuthorizer } from "../../../src/access/session/McpAccess.ts";
+import { McpObservationRuleAuthorizer } from "../../../src/access/policy/PolicyEngine.ts";
 import {
   layerMcpObservationRuleAuthorizer,
   layerSourceAccessLookupPort,

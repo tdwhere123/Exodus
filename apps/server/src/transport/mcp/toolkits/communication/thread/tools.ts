@@ -27,7 +27,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
-import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolCatalog.ts";
 import * as ThreadSearch from "../../../../../execution/streams/ThreadSearch.ts";
 import { ProjectionStoreV2 } from "../../../../../execution/projection/ProjectionStore.ts";
 import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";

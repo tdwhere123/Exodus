@@ -23,7 +23,7 @@ import * as Stream from "effect/Stream";
 import * as CheckpointDiffQuery from "../../../workspace/source-control/git/checkpoint/CheckpointDiffQuery.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import type * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
-import { rpcAuthorizationError } from "../../../access/session/RpcAuthorization.ts";
+import { rpcAuthorizationError } from "../../../access/policy/PolicyEngine.ts";
 import { CommandDispatcher } from "../../../protocol/command/CommandDispatcher.ts";
 import {
   verifyHumanOperatePrincipal,

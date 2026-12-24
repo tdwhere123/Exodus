@@ -10,7 +10,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import { GitCommandError } from "@exodus/contracts/workspace";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { PhysicalResourceAdmission } from "../../../../host/admission/resourceAdmission.ts";
-import { makeIsServerInternalPath } from "../../../../access/session/serverInternalPaths.ts";
+import { makeIsServerInternalPath } from "../../../../access/policy/PolicyEngine.ts";
 import * as ServerConfig from "../../../../platform/config/ServerConfig.ts";
 import { VcsAutomaticFetchInterval } from "../status/VcsAutomaticFetchInterval.ts";
 import * as GitVcsDriver from "./GitVcsDriverContract.ts";

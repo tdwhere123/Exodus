@@ -35,7 +35,7 @@ import {
   mcpFailure,
   type McpCallerLimits,
 } from "../../../protocol/command/McpInvocationContext.ts";
-import { authorizeTarget, targetVisible } from "../../../access/session/McpAccess.ts";
+import { authorizeMcpTarget, isMcpTargetVisible } from "../../../access/policy/PolicyEngine.ts";
 
 const delegatedTaskPrefix = "thread:delegated-task:";
 
@@ -82,7 +82,7 @@ export const threadNotFound = Effect.fn("OrchestratorMcpService.threadNotFound")
     if (
       shell !== null &&
       shell.deletedAt === null &&
-      (yield* targetVisible(scope, {
+      (yield* isMcpTargetVisible(scope, {
         threadId: candidate,
         projectId: shell.projectId,
       }))
@@ -314,7 +314,7 @@ export const readThread = Effect.fn("mcp.readThread")(function* <
       "The thread was not found.",
     );
   }
-  yield* authorizeTarget(context.scope, { threadId: targetId, projectId: shell.projectId });
+  yield* authorizeMcpTarget(context.scope, { threadId: targetId, projectId: shell.projectId });
   const projection = yield* context.threads
     .getProjectThreadRecords({ projectId: shell.projectId, threadId: targetId }, fields, {
       turnItemTypes: ["user_input_request"],

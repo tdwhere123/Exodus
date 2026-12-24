@@ -39,7 +39,7 @@ import { listExecutionAdoptions } from "../../../src/execution/binding/execution
 import { ProviderSessionManagerV2 } from "../../../src/execution/sessions/ProviderSessionManager.ts";
 import { layerReaderDatabase } from "../sqlite/SqliteRouting.ts";
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
-import { ManagedSkillFileToolName } from "../../../src/access/tool-policy/toolExposurePolicy.ts";
+import { ManagedSkillFileToolName } from "../../../src/access/tool-policy/toolCatalog.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";

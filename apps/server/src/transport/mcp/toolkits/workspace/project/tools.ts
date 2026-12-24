@@ -24,7 +24,7 @@ import * as ProjectCloneTracker from "../../../../../workspace/project/clone/Pro
 import * as ManagedProjectFolders from "../../../../../workspace/project/store/ManagedProjectFolders.ts";
 import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
 import * as SourceControlRepositoryService from "../../../../../workspace/source-control/forge/SourceControlRepositoryService.ts";
-import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolCatalog.ts";
 import * as GitVcsDriver from "../../../../../workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import {

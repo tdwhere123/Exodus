@@ -16,7 +16,7 @@ import * as ProjectService from "../../../../../workspace/project/store/ProjectS
 import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
-import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolCatalog.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import * as WorktreeMcpService from "../../../services/WorktreeMcpService.ts";
 

@@ -10,7 +10,7 @@ import { SourceAuthorization } from "../../../../../access/disclosure/SourceAuth
 import {
   ExodusToolCategoryTag,
   FileDraftToolName,
-} from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+} from "../../../../../access/tool-policy/toolCatalog.ts";
 import { readBotById } from "../../../../../bot/identity/botStore.ts";
 import { ThreadManagementService } from "../../../../../execution/threads/ThreadManagementService.ts";
 import {

@@ -11,7 +11,7 @@ import type {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
-import * as ExodusMcpAccess from "../../../access/session/McpAccess.ts";
+import { PolicyEngine } from "../../../access/policy/PolicyEngine.ts";
 import {
   inheritedRunFork,
   type ProjectionStoreV2,
@@ -90,7 +90,7 @@ const loadAuthorizedReadableThread = Effect.fn(
       `Thread ${threadId} is no longer available.`,
     );
   }
-  yield* ExodusMcpAccess.authorizeTarget(scope, {
+  yield* PolicyEngine.mcp.authorizeTarget(scope, {
     threadId: threadId,
     projectId: metadata.projectId,
   });
@@ -123,7 +123,7 @@ const resolveAuthorizedAncestry = Effect.fn("OrchestratorMcpService.resolveAutho
     const readAncestor = (threadId: ThreadId) =>
       projections.findThreadLineage(threadId).pipe(Effect.mapError(unavailable));
     const sourceVisible = ({ id, projectId }: Pick<ExecutionThreadShell, "id" | "projectId">) =>
-      ExodusMcpAccess.targetVisible(scope, { threadId: id, projectId });
+      PolicyEngine.mcp.isTargetVisible(scope, { threadId: id, projectId });
     const sourceProjects = new Map<ThreadId, ProjectId | null>([[thread.id, thread.projectId]]);
     const seen = new Set([thread.id]);
     let sourceId = inheritedRunFork(thread)?.threadId ?? null;
@@ -162,10 +162,10 @@ const listScopedThreads = (deps: ThreadReadDependencies) =>
     }
     if (input.allProjects) {
       if (parent !== undefined) {
-        yield* ExodusMcpAccess.assertAllProjectsList(scope, parent.thread.projectId);
+        yield* PolicyEngine.mcp.assertAllProjectsList(scope, parent.thread.projectId);
       }
     } else if (projectId !== null) {
-      yield* ExodusMcpAccess.authorizeTarget(scope, { projectId });
+      yield* PolicyEngine.mcp.authorizeTarget(scope, { projectId });
     }
     const nowMs = yield* Clock.currentTimeMillis;
     const { page, total, cursor, limit } = yield* deps.threadManagement
@@ -181,7 +181,7 @@ const listScopedThreads = (deps: ThreadReadDependencies) =>
         nowMs,
         includeInheritedItems: scope.thread === undefined,
         isVisible: ({ id, projectId: listedProjectId }) =>
-          ExodusMcpAccess.targetVisible(scope, { threadId: id, projectId: listedProjectId }),
+          PolicyEngine.mcp.isTargetVisible(scope, { threadId: id, projectId: listedProjectId }),
       })
       .pipe(
         Effect.mapError((error) =>

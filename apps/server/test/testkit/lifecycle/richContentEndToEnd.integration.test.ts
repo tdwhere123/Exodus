@@ -129,7 +129,7 @@ import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import { layerCommandHandlers } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { SourceAccessLookupPort } from "../../../src/access/disclosure/sourceAccessPorts.ts";
-import { McpObservationRuleAuthorizer } from "../../../src/access/session/McpAccess.ts";
+import { McpObservationRuleAuthorizer } from "../../../src/access/policy/PolicyEngine.ts";
 import {
   botId,
   grantProject,

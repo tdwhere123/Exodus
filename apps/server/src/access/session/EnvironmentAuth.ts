@@ -19,7 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as ServerEnvironment from "../../platform/identity/ServerEnvironmentTag.ts";
-import * as EnvironmentAuthPolicy from "./EnvironmentAuthPolicy.ts";
+import { PolicyEngine } from "../policy/PolicyEngine.ts";
 import {
   CLOUD_CONNECT_SUBJECT,
   EnvironmentAuth,
@@ -765,7 +765,7 @@ export const make = Effect.gen(function* () {
 export const layer = Layer.effect(EnvironmentAuth, make).pipe(
   Layer.provideMerge(PairingGrantStore.layer),
   Layer.provideMerge(SessionStore.layer),
-  Layer.provideMerge(EnvironmentAuthPolicy.layer),
+  Layer.provideMerge(PolicyEngine.auth.layer),
 );
 
 const layerStorage = Layer.mergeAll(ServerSecretStore.layer, SqlitePersistence.layerCliConfig);

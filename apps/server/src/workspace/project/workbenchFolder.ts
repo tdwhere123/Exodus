@@ -8,7 +8,7 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import { identifyProjectRoot } from "../../platform/filesystem/projectDirectory.ts";
 import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import { validDocumentName } from "../../platform/filesystem/documentPath.ts";
-import { projectWorkspaceRejection } from "./store/projectWorkspaceAdmission.ts";
+import { projectWorkspaceRejection } from "../../access/policy/PolicyEngine.ts";
 import { ProjectService } from "./store/ProjectService.ts";
 import { ProjectStoreV2 } from "./store/ProjectStore.ts";
 

@@ -9,7 +9,7 @@ import {
   type RoomInvitationOrigin,
 } from "../../../access/disclosure/roomInvitationAuthority.ts";
 import { SourceAuthorization } from "../../../access/disclosure/SourceAuthorization.ts";
-import { RoomReplyToInviterToolName } from "../../../access/tool-policy/toolExposurePolicy.ts";
+import { RoomReplyToInviterToolName } from "../../../access/tool-policy/toolCatalog.ts";
 import { CommandAdmission } from "../../../execution/binding/CommandAdmission.ts";
 import { mainMessageDigest } from "../../../source/reader/mainMessageSources.ts";
 import {

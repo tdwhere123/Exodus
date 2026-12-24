@@ -16,7 +16,7 @@ import type { RoomInvitationOrigin } from "../../../access/disclosure/roomInvita
 import {
   RoomInviteMemberToolName,
   RoomInviteRosterToolName,
-} from "../../../access/tool-policy/toolExposurePolicy.ts";
+} from "../../../access/tool-policy/toolCatalog.ts";
 import { CommandAdmission } from "../../../execution/binding/CommandAdmission.ts";
 import { readInternalReceipt } from "../../../protocol/command/UnifiedCommandReceiptStore.ts";
 import { mainMessageDigest } from "../../../source/reader/mainMessageSources.ts";

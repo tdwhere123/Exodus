@@ -16,7 +16,10 @@ import { topOfPinnedRunOrderKey } from "@exodus/shared/pinOrderKey";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../access/McpToolAccess.ts";
 import { assertSameLink } from "../../../access/linkOrigin.ts";
-import { authorizeTarget, targetVisible } from "../../../../../access/session/McpAccess.ts";
+import {
+  authorizeMcpTarget,
+  isMcpTargetVisible,
+} from "../../../../../access/policy/PolicyEngine.ts";
 import {
   assertLiveCaller,
   assertTargetWithinLimits,
@@ -229,7 +232,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       const { caller, scope } = yield* readCaller();
       const projectId = input.projectId ?? caller?.projectId ?? undefined;
       if (projectId !== undefined) {
-        yield* authorizeTarget(
+        yield* authorizeMcpTarget(
           scope,
           input.projectId === undefined && caller !== undefined
             ? { projectId, threadId: caller.id }
@@ -241,7 +244,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         .searchThreads({ ...input, projectId })
         .pipe(Effect.mapError(unavailable));
       const visible = yield* Effect.filter(matches, (match) =>
-        targetVisible(scope, { projectId: match.projectId, threadId: match.threadId }),
+        isMcpTargetVisible(scope, { projectId: match.projectId, threadId: match.threadId }),
       );
       return {
         currentThreadId: scope.thread?.threadId ?? null,

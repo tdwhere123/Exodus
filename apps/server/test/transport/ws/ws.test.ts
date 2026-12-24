@@ -1,3 +1,4 @@
+import { PolicyEngine } from "../../../src/access/policy/PolicyEngine.ts";
 import { insertBot, insertConversation } from "../../access/session/Authorization.testkit.ts";
 import { ConversationId } from "@exodus/contracts/protocol/identity";
 import { EXODUS_WS_METHODS } from "@exodus/contracts/protocol/rpc";
@@ -120,7 +121,7 @@ import * as ModelManifest from "../../../src/execution/provider/catalog/ModelMan
 import { ThreadLinkWrites } from "../../../src/execution/commands/thread/threadLinks.ts";
 import * as OtlpEndpointCheck from "../../../src/host/diagnostics/tracing/OtlpEndpointCheck.ts";
 import * as PairingGrantStore from "../../../src/access/session/store/PairingGrantStore.ts";
-import * as RpcAuthorization from "../../../src/access/session/RpcAuthorization.ts";
+
 import * as PeerLinkRequests from "../../../src/host/connection/peer/PeerLinkRequests.ts";
 import * as PeerThreadRelay from "../../../src/host/connection/peer/PeerThreadRelay.ts";
 import * as PeerClientPairing from "../../../src/host/connection/peer/PeerClientPairing.ts";
@@ -1386,7 +1387,7 @@ it.effect("access changes made while the snapshot loads reach the client after i
           () => Effect.void,
           { secretReferences: true },
         ).pipe(
-          Layer.merge(RpcAuthorization.layer([AuthAccessReadScope])),
+          Layer.merge(PolicyEngine.rpc.layer([AuthAccessReadScope])),
           Layer.provide(
             Layer.mergeAll(
               layerUnusedConfigRpcServices,
@@ -2026,7 +2027,7 @@ it.effect("a git action that fails partway still refreshes the repository status
           { secretReferences: true },
         ).pipe(
           Layer.provide(services),
-          Layer.merge(RpcAuthorization.layer([AuthSourceControlWriteScope])),
+          Layer.merge(PolicyEngine.rpc.layer([AuthSourceControlWriteScope])),
         ),
       ),
     );
@@ -2103,7 +2104,7 @@ it.effect("a publish whose push fails still refreshes the new remote", () =>
           { secretReferences: true },
         ).pipe(
           Layer.provide(services),
-          Layer.merge(RpcAuthorization.layer([AuthSourceControlWriteScope])),
+          Layer.merge(PolicyEngine.rpc.layer([AuthSourceControlWriteScope])),
         ),
       ),
     );
@@ -2402,7 +2403,7 @@ const workflowRpcs = WsRpcGroup.omit(
     (
       tag,
     ): tag is Exclude<
-      keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+      keyof typeof PolicyEngine.rpc.REQUIRED_SCOPES,
       (typeof workflowTags)[number]
     > => !(workflowTags as ReadonlyArray<string>).includes(tag),
   ),
@@ -2487,7 +2488,7 @@ const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
         yield* ServerBrowser.ServerBrowser,
         () => Effect.void,
         { secretReferences: true },
-      ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+      ).pipe(Layer.provide(services), Layer.merge(PolicyEngine.rpc.layer(scopes))),
     ),
   );
 });

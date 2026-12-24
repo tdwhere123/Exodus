@@ -30,7 +30,7 @@ import type * as RpcGroup from "effect/rpc/RpcGroup";
 import * as SqlClient from "effect/sql/SqlClient";
 import { vi } from "vite-plus/test";
 
-import * as RpcAuthorization from "../../../../src/access/session/RpcAuthorization.ts";
+import { PolicyEngine } from "../../../../src/access/policy/PolicyEngine.ts";
 import { ObservationQuery } from "../../../../src/observation/awareness/observationQuery.ts";
 import { readWorkspaceFileWatchStatus } from "../../../../src/observation/awareness/workspaceFileWatchStatus.ts";
 import { setSubscriptionStatus } from "../../../../src/observation/subscription/subscriptionCrud.ts";
@@ -556,7 +556,7 @@ it.live("binds the public read-only RPCs to this Host and requires the equivalen
     const preview = { config: { projectId }, relativePath: "sample.txt" } as const;
     const target = { projectId, directory: root, relativePath: "sample.txt" };
     const observationOnly = yield* RpcTest.makeClient(group).pipe(
-      Effect.provide(Layer.merge(fixture, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
+      Effect.provide(Layer.merge(fixture, PolicyEngine.rpc.layer([AuthOrchestrationReadScope]))),
     );
     expect(
       yield* observationOnly[methods.workspaceFilePreview](preview).pipe(Effect.flip),
@@ -574,7 +574,7 @@ it.live("binds the public read-only RPCs to this Host and requires the equivalen
     });
 
     const filesystemOnly = yield* RpcTest.makeClient(group).pipe(
-      Effect.provide(Layer.merge(fixture, RpcAuthorization.layer([AuthFilesystemReadScope]))),
+      Effect.provide(Layer.merge(fixture, PolicyEngine.rpc.layer([AuthFilesystemReadScope]))),
     );
     const current = filesystemOnly[methods.currentFile];
     expect(yield* current(target)).toEqual({

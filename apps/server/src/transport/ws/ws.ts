@@ -19,7 +19,7 @@ import { RpcSerialization, RpcServer } from "effect/rpc";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EnvironmentAuth from "../../access/session/EnvironmentAuth.ts";
-import * as RpcAuthorization from "../../access/session/RpcAuthorization.ts";
+import { PolicyEngine } from "../../access/policy/PolicyEngine.ts";
 import * as SessionStore from "../../access/session/store/SessionStore.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "../http/auth/authHttp.ts";
 import * as NpmRelease from "../../host/connection/update/npmRelease.ts";
@@ -222,7 +222,7 @@ export const layer = Layer.unwrap(
           yield* RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
             Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol)),
             Effect.provide(
-              Layer.merge(RpcAuthorization.layer(session.scopes), rpcInstrumentationLayer),
+              Layer.merge(PolicyEngine.rpc.layer(session.scopes), rpcInstrumentationLayer),
             ),
             Effect.forkScoped,
           );

@@ -1,3 +1,4 @@
+import { resolveToolExposureTier } from "../../../src/access/policy/PolicyEngine.ts";
 import { expect, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -19,8 +20,7 @@ import { resolveFrozenToolIds } from "../../../src/execution/context/frozenToolA
 import {
   RequestProjectAccessToolName,
   buildToolCatalog,
-  resolveToolExposureTier,
-} from "../../../src/access/tool-policy/toolExposurePolicy.ts";
+} from "../../../src/access/tool-policy/toolCatalog.ts";
 import { ExodusToolkit } from "../../../src/transport/mcp/toolkits/communication/collaboration/tools.ts";
 import * as RuntimeLayer from "../../../src/composition/runtime/runtimeLayer.ts";
 import * as ProjectFaviconResolver from "../../../src/workspace/project/store/ProjectFaviconResolver.ts";

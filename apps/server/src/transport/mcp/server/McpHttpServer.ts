@@ -1,6 +1,14 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import {
+  isExodusExecutionKind,
+  isToolCallableByPolicy,
+  isToolListedByPolicy,
+  listDirectToolNamesForSession,
+  parseMcpToolExposureMode,
+  type ToolExposureSessionContext,
+} from "../../../access/policy/PolicyEngine.ts";
 import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -29,16 +37,10 @@ import { FileDraftToolkit, layerFileDraftHandlers } from "../toolkits/workspace/
 import {
   buildToolCatalog,
   EXODUS_DIRECT_TOOLS_HEADER,
-  isExodusExecutionKind,
-  isToolCallableByPolicy,
-  isToolListedByPolicy,
-  listDirectToolNamesForSession,
-  parseMcpToolExposureMode,
   TOOL_SEARCH_NAME,
   validateToolCatalogEntry,
   type ExodusToolCatalog,
-  type ToolExposureSessionContext,
-} from "../../../access/tool-policy/toolExposurePolicy.ts";
+} from "../../../access/tool-policy/toolCatalog.ts";
 import * as HtmlRender from "../../../content/artifact/HtmlRender.ts";
 import { MCP_HTTP_PATH } from "../../../platform/http/httpCors.ts";
 import * as ThreadCommandExecutor from "../../../execution/kernel/ThreadCommandExecutor.ts";

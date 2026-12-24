@@ -32,7 +32,7 @@ import {
   HttpServerResponse,
 } from "effect/http";
 
-import { ExodusToolCategoryTag } from "../../../../src/access/tool-policy/toolExposurePolicy.ts";
+import { ExodusToolCategoryTag } from "../../../../src/access/tool-policy/toolCatalog.ts";
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
 import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";
