@@ -41,7 +41,18 @@ interface RecurrenceRule {
   readonly count: number | undefined;
   readonly untilMs: number | undefined;
   readonly byDay: ReadonlyArray<(typeof WEEKDAYS)[number]>;
+  readonly byMonthDay: ReadonlyArray<number>;
 }
+
+const SUPPORTED_RULE_KEYS = new Set([
+  "FREQ",
+  "INTERVAL",
+  "COUNT",
+  "UNTIL",
+  "BYDAY",
+  "BYMONTHDAY",
+  "WKST",
+]);
 
 function unescapeText(value: string): string {
   let out = "";
@@ -120,13 +131,38 @@ function utcMillis(match: RegExpMatchArray): number {
   );
 }
 
-/** UNTIL and legacy UTC stamps. Local and TZID forms are placed by parseStamp. */
-function parseUtcStamp(raw: string): { readonly ms: number } | undefined {
+/**
+ * RFC 5545 §3.3.10 UNTIL supports UTC DATE-TIME, DATE (inclusive through day end),
+ * and floating DATE-TIME (interpreted in the master event's zone or host zone).
+ * Unrecognized formats fail explicitly instead of silently dropping the bound.
+ */
+function parseUntil(raw: string, toUtc: RawEvent["toUtc"]): number | "unsupported" {
   const value = raw.trim();
-  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(value);
-  if (match === null) return undefined;
-  const ms = utcMillis(match);
-  return Number.isFinite(ms) ? { ms } : undefined;
+  const utc = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(value);
+  if (utc !== null) {
+    if (parseCivil(value.slice(0, 15)) === undefined) return "unsupported";
+    const ms = utcMillis(utc);
+    return Number.isFinite(ms) ? ms : "unsupported";
+  }
+  if (/^\d{8}$/.test(value)) {
+    const civil = parseCivil(value);
+    if (civil === undefined) return "unsupported";
+    const ms = Date.UTC(civil.year, civil.month - 1, civil.day, 23, 59, 59, 999);
+    return Number.isFinite(ms) ? ms : "unsupported";
+  }
+  if (/^\d{8}T\d{6}$/.test(value)) {
+    const civil = parseCivil(value);
+    if (civil === undefined) return "unsupported";
+    if (toUtc !== null) {
+      const ms = toUtc(civil);
+      return ms !== undefined && Number.isFinite(ms) ? ms : "unsupported";
+    }
+    const host = hostTimeZone();
+    if (host === undefined) return "unsupported";
+    const ms = ianaCivilToUtc(host, civil);
+    return ms !== undefined && Number.isFinite(ms) ? ms : "unsupported";
+  }
+  return "unsupported";
 }
 
 /**
@@ -185,34 +221,70 @@ function instantIso(ms: number): string {
   return new Date(ms).toISOString();
 }
 
-function parseRule(raw: string): RecurrenceRule | undefined {
+function parseRule(raw: string, toUtc: RawEvent["toUtc"]): RecurrenceRule | "unsupported" {
   const parts = new Map<string, string>();
-  for (const part of raw.split(";")) {
+  for (const segment of raw.split(";")) {
+    const part = segment.trim();
+    if (part.length === 0) continue;
     const eq = part.indexOf("=");
-    if (eq <= 0) continue;
-    parts.set(part.slice(0, eq).toUpperCase(), part.slice(eq + 1).toUpperCase());
+    if (eq <= 0 || eq === part.length - 1) return "unsupported";
+    const key = part.slice(0, eq).trim().toUpperCase();
+    const value = part
+      .slice(eq + 1)
+      .trim()
+      .toUpperCase();
+    if (!SUPPORTED_RULE_KEYS.has(key) || value.length === 0) return "unsupported";
+    parts.set(key, value);
   }
   const freq = parts.get("FREQ");
   if (freq !== "DAILY" && freq !== "WEEKLY" && freq !== "MONTHLY" && freq !== "YEARLY")
-    return undefined;
+    return "unsupported";
   const interval = Number(parts.get("INTERVAL") ?? "1");
-  if (!Number.isInteger(interval) || interval < 1 || interval > 366) return undefined;
+  if (!Number.isInteger(interval) || interval < 1 || interval > 366) return "unsupported";
   const countRaw = parts.get("COUNT");
   const count = countRaw === undefined ? undefined : Number(countRaw);
   if (count !== undefined && (!Number.isInteger(count) || count < 1 || count > 10_000))
-    return undefined;
-  const until = parts.get("UNTIL");
-  const untilParsed = until === undefined ? undefined : parseUtcStamp(until);
-  const byDay = (parts.get("BYDAY") ?? "")
-    .split(",")
-    .map((day) => day.replace(/^[+-]?\d+/, ""))
-    .filter((day): day is (typeof WEEKDAYS)[number] => WEEKDAYS.some((item) => item === day));
+    return "unsupported";
+  const untilRaw = parts.get("UNTIL");
+  const untilMs = untilRaw === undefined ? undefined : parseUntil(untilRaw, toUtc);
+  if (untilMs === "unsupported") return "unsupported";
+  const byDayRaw = parts.get("BYDAY");
+  const byDay: Array<(typeof WEEKDAYS)[number]> = [];
+  if (byDayRaw !== undefined) {
+    if (freq !== "WEEKLY") return "unsupported";
+    for (const token of byDayRaw.split(",")) {
+      const weekday = WEEKDAYS.find((item) => item === token);
+      if (weekday === undefined) return "unsupported";
+      byDay.push(weekday);
+    }
+    if (byDay.length === 0) return "unsupported";
+  }
+  const byMonthDayRaw = parts.get("BYMONTHDAY");
+  const byMonthDay: number[] = [];
+  if (byMonthDayRaw !== undefined) {
+    if (freq === "WEEKLY") return "unsupported";
+    for (const token of byMonthDayRaw.split(",")) {
+      if (!/^[+-]?\d+$/.test(token)) return "unsupported";
+      const day = Number(token);
+      if (!Number.isInteger(day) || day === 0 || day < -31 || day > 31) return "unsupported";
+      byMonthDay.push(day);
+    }
+    if (byMonthDay.length === 0) return "unsupported";
+  }
+  const wkst = parts.get("WKST");
+  if (wkst !== undefined) {
+    if (!WEEKDAYS.some((item) => item === wkst)) return "unsupported";
+    if (freq === "WEEKLY" && interval > 1 && byDay.length > 0 && wkst !== "SU") {
+      return "unsupported";
+    }
+  }
   return {
     freq,
     interval,
     count,
-    untilMs: untilParsed?.ms,
+    untilMs,
     byDay,
+    byMonthDay,
   };
 }
 
@@ -253,20 +325,32 @@ function civilWeekIndex(start: Civil, cursor: Civil): number {
   return Math.round((civilSundayDayNumber(cursor) - civilSundayDayNumber(start)) / 7);
 }
 
-function monthStartCivil(anchor: Civil, months: number): Civil {
+function periodYearMonth(
+  anchor: Civil,
+  months: number,
+): { readonly year: number; readonly month: number } {
   const monthIndex = anchor.month - 1 + months;
   const year = anchor.year + Math.floor(monthIndex / 12);
-  const month = ((monthIndex % 12) + 12) % 12;
-  return { ...anchor, year, month: month + 1, day: 1 };
+  const month = (((monthIndex % 12) + 12) % 12) + 1;
+  return { year, month };
 }
 
-function addCivilMonths(anchor: Civil, months: number): Civil | undefined {
-  const monthIndex = anchor.month - 1 + months;
-  const year = anchor.year + Math.floor(monthIndex / 12);
-  const month = ((monthIndex % 12) + 12) % 12;
-  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  if (anchor.day > last) return undefined;
-  return { ...anchor, year, month: month + 1 };
+function daysInCivilMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function resolveMonthDays(
+  year: number,
+  month: number,
+  specs: ReadonlyArray<number>,
+): ReadonlyArray<number> {
+  const last = daysInCivilMonth(year, month);
+  const unique = new Set<number>();
+  for (const spec of specs) {
+    const day = spec > 0 ? spec : last + 1 + spec;
+    if (day >= 1 && day <= last) unique.add(day);
+  }
+  return [...unique].sort((a, b) => a - b);
 }
 
 /**
@@ -289,6 +373,7 @@ function expandOccurrences(
 
   if (rule.freq === "MONTHLY" || rule.freq === "YEARLY") {
     const monthsPerPeriod = rule.freq === "YEARLY" ? rule.interval * 12 : rule.interval;
+    const monthDaySpecs = rule.byMonthDay.length > 0 ? rule.byMonthDay : [anchor.day];
     let period = 0;
     const lookbackMs = Math.max(14 * DAY_MS, duration + 2 * DAY_MS);
     if (rule.count === undefined && master.startMs < window.startMs - lookbackMs) {
@@ -300,9 +385,10 @@ function expandOccurrences(
     for (; ; period += 1) {
       if (steps++ >= MAX_STEPS) return "incomplete";
       const offsetMonths = period * monthsPerPeriod;
-      const candidate = addCivilMonths(anchor, offsetMonths);
-      if (candidate === undefined) {
-        const monthStartMs = toUtc(monthStartCivil(anchor, offsetMonths));
+      const { year, month } = periodYearMonth(anchor, offsetMonths);
+      const days = resolveMonthDays(year, month, monthDaySpecs);
+      if (days.length === 0) {
+        const monthStartMs = toUtc({ ...anchor, year, month, day: 1 });
         if (
           monthStartMs !== undefined &&
           (monthStartMs >= window.endMs ||
@@ -312,15 +398,18 @@ function expandOccurrences(
         }
         continue;
       }
-      const ms = toUtc(candidate);
-      if (ms === undefined) return "unsupported";
-      if (ms >= window.endMs || (rule.untilMs !== undefined && ms > rule.untilMs)) return points;
-      seen += 1;
-      if (ms + Math.max(duration, 1) > window.startMs && !excluded.has(ms)) {
-        if (points.length === MAX_EVENTS) return "incomplete";
-        points.push(ms);
+      for (const day of days) {
+        const ms = toUtc({ ...anchor, year, month, day });
+        if (ms === undefined) return "unsupported";
+        if (ms < master.startMs) continue;
+        if (ms >= window.endMs || (rule.untilMs !== undefined && ms > rule.untilMs)) return points;
+        seen += 1;
+        if (ms + Math.max(duration, 1) > window.startMs && !excluded.has(ms)) {
+          if (points.length === MAX_EVENTS) return "incomplete";
+          points.push(ms);
+        }
+        if (rule.count !== undefined && seen >= rule.count) return points;
       }
-      if (rule.count !== undefined && seen >= rule.count) return points;
     }
   }
 
@@ -342,12 +431,15 @@ function expandOccurrences(
     if (ms === undefined) return "unsupported";
     if (ms >= window.endMs || (rule.untilMs !== undefined && ms > rule.untilMs)) return points;
     if (steps++ >= MAX_STEPS) return "incomplete";
+    const monthDayHit =
+      rule.byMonthDay.length === 0 ||
+      resolveMonthDays(cursor.year, cursor.month, rule.byMonthDay).includes(cursor.day);
     const weekdayHit =
       rule.freq !== "WEEKLY" ||
       rule.byDay.length === 0 ||
       (rule.byDay.some((day) => day === weekdayName(cursor)) &&
         civilWeekIndex(anchor, cursor) % rule.interval === 0);
-    if (weekdayHit) {
+    if (weekdayHit && monthDayHit) {
       seen += 1;
       if (ms + Math.max(duration, 1) > window.startMs && !excluded.has(ms)) {
         if (points.length === MAX_EVENTS) return "incomplete";
@@ -414,6 +506,7 @@ function collectRaw(text: string): RawCollect {
   const zones = new Map<string, ReadonlyArray<ZoneObservance>>();
   let depth = 0;
   let fields: Map<string, { readonly params: string; readonly value: string }> | undefined;
+  let exdateLines: Array<{ readonly params: string; readonly value: string }> = [];
   let attendees: Array<{ readonly name: string }> = [];
   let calendarMethod = "";
   let zone: ZoneDraft | undefined;
@@ -428,6 +521,7 @@ function collectRaw(text: string): RawCollect {
       if (depth > 8) return { _tag: "malformed" };
       if (marker === "VEVENT") {
         fields = new Map();
+        exdateLines = [];
         attendees = [];
       } else if (marker === "VTIMEZONE") {
         zone = { id: "", observances: [], current: undefined };
@@ -438,7 +532,7 @@ function collectRaw(text: string): RawCollect {
     }
     if (property.name === "END") {
       if (marker === "VEVENT" && fields !== undefined) {
-        const raw = finishRaw(fields, attendees, calendarMethod === "CANCEL", zones);
+        const raw = finishRaw(fields, exdateLines, attendees, calendarMethod === "CANCEL", zones);
         if (raw === "unsupported") return { _tag: "unsupported" };
         if (raw !== undefined) {
           if (events.length === MAX_EVENTS * 2) return { _tag: "incomplete" };
@@ -484,18 +578,12 @@ function collectRaw(text: string): RawCollect {
       }
       continue;
     }
-    if (!fields.has(property.name) || property.name === "EXDATE") {
-      const previous = fields.get(property.name);
-      fields.set(
-        property.name,
-        property.name === "EXDATE" || property.name === "ATTENDEE"
-          ? {
-              params: property.params,
-              value:
-                previous === undefined ? property.value : `${previous.value},${property.value}`,
-            }
-          : property,
-      );
+    if (property.name === "EXDATE") {
+      exdateLines.push({ params: property.params, value: property.value });
+      continue;
+    }
+    if (!fields.has(property.name)) {
+      fields.set(property.name, property);
     }
   }
   return { _tag: "events", events };
@@ -511,6 +599,7 @@ function placed(
 
 function finishRaw(
   fields: ReadonlyMap<string, { readonly params: string; readonly value: string }>,
+  exdateLines: ReadonlyArray<{ readonly params: string; readonly value: string }>,
   attendees: ReadonlyArray<{ readonly name: string }>,
   forceCancelled: boolean,
   zones: ReadonlyMap<string, ReadonlyArray<ZoneObservance>>,
@@ -531,8 +620,7 @@ function finishRaw(
     recurrence === undefined ? undefined : placed(recurrence.value, recurrence.params, zones);
   if (recurrenceParsed === "unsupported") return "unsupported";
   const exdates: number[] = [];
-  const exdate = fields.get("EXDATE");
-  if (exdate !== undefined) {
+  for (const exdate of exdateLines) {
     for (const part of exdate.value.split(",")) {
       const parsed = placed(part, exdate.params, zones);
       if (parsed === "unsupported") return "unsupported";
@@ -620,7 +708,8 @@ export function parseIcsDocument(text: string, window: CalendarWindow): IcsDocum
       }
       continue;
     }
-    const rule = master.rrule === null ? undefined : parseRule(master.rrule);
+    const rule = master.rrule === null ? undefined : parseRule(master.rrule, master.toUtc);
+    if (rule === "unsupported") return { _tag: "unsupported_datetime" };
     const starts = rule === undefined ? [master.startMs] : expandOccurrences(master, rule, window);
     if (starts === "unsupported") return { _tag: "unsupported_datetime" };
     if (starts === "incomplete") return { _tag: "incomplete" };
