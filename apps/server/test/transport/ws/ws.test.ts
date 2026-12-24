@@ -1203,6 +1203,212 @@ it.live.each([
     }).pipe(Effect.scoped),
 );
 
+interface SelfUpdateChannelUpgradeRejection {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+/** Opens a real WebSocket upgrade to the self-update channel and reports the HTTP rejection. */
+const rejectSelfUpdateChannelUpgrade = (
+  url: string,
+  headers: Record<string, string>,
+): Promise<SelfUpdateChannelUpgradeRejection> =>
+  new Promise((resolve, reject) => {
+    const socket = new NodeWS.WebSocket(url, { origin: "exodus://app", headers });
+    socket.once("unexpected-response", (_request, response) => {
+      const chunks: Buffer[] = [];
+      response.on("data", (chunk: Buffer) => chunks.push(chunk));
+      response.on("end", () => {
+        socket.terminate();
+        const text = Buffer.concat(chunks).toString("utf8");
+        resolve({
+          status: response.statusCode ?? 0,
+          body: text.length > 0 ? JSON.parse(text) : null,
+        });
+      });
+    });
+    socket.once("open", () => {
+      socket.terminate();
+      reject(new Error("self-update channel upgrade was accepted without valid credentials"));
+    });
+    socket.once("error", () => undefined);
+  });
+
+const selfUpdateChannelCalls: string[] = [];
+
+it.live(
+  "self-update channel rejects missing and invalid credentials with 401 and denies all self-update RPCs without AuthEnvironmentMaintainScope",
+  () =>
+    Effect.gen(function* () {
+      selfUpdateChannelCalls.length = 0;
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "self-update-channel-auth-" });
+      const storage = Layer.mergeAll(
+        SqlitePersistence.layerConfig.pipe(Layer.provide(layerSqliteMigrator)),
+        ServerSecretStore.layer,
+        ServerEnvironment.layerIdentity,
+      ).pipe(
+        Layer.provideMerge(ServerConfigModule.layerTest(process.cwd(), baseDir)),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      );
+      const live = Layer.mergeAll(
+        EnvironmentAuth.layer,
+        OrchestrationEventStore.layer,
+        Keybindings.layer,
+        AssetSigner.layer,
+        WorkspacePreviewRevisions.layer,
+        ServerSettings.layer,
+      ).pipe(Layer.provideMerge(storage));
+      const services = Layer.mergeAll(
+        socketTestServices,
+        live,
+        // Record every self-update call so a denied RPC can be shown not to reach the service.
+        Layer.mock(ServerSelfUpdate.ServerSelfUpdate)({
+          update: ({ targetVersion }, reportProgress) =>
+            Effect.sync(() => {
+              selfUpdateChannelCalls.push(
+                reportProgress === undefined ? "update" : "updateWithProgress",
+              );
+              return { targetVersion, method: "boot-service" as const };
+            }),
+          commitDesktopUpdate: () =>
+            Effect.sync(() => {
+              selfUpdateChannelCalls.push("commitDesktopUpdate");
+              return undefined as never;
+            }),
+        }),
+      );
+      const context = yield* Layer.build(
+        HttpRouter.serve(Ws.layer, { disableListenLog: true }).pipe(
+          Layer.provideMerge(
+            NodeHttpServer.layer(NodeHttp.createServer, { host: "127.0.0.1", port: 0 }),
+          ),
+          Layer.provideMerge(services),
+        ),
+      );
+      const address = HttpServer.formatAddress(Context.get(context, HttpServer.HttpServer).address);
+      const channelUrl = `${address.replace(/^http/, "ws")}/ws?${SERVER_SELF_UPDATE_CHANNEL_QUERY_PARAM}=${SERVER_SELF_UPDATE_CHANNEL_VERSION}`;
+
+      // 1. No credentials: rejected by authenticateWebSocketUpgrade during the real WS upgrade.
+      const missing = yield* Effect.promise(() => rejectSelfUpdateChannelUpgrade(channelUrl, {}));
+      assert.equal(missing.status, 401);
+      assert.equal((missing.body as { readonly code: string }).code, "auth_invalid");
+      assert.equal((missing.body as { readonly reason: string }).reason, "missing_credential");
+
+      // 2. Invalid bearer credential: same 401 rejection.
+      const invalid = yield* Effect.promise(() =>
+        rejectSelfUpdateChannelUpgrade(channelUrl, {
+          authorization: "Bearer invalid-self-update-token",
+        }),
+      );
+      assert.equal(invalid.status, 401);
+      assert.equal((invalid.body as { readonly code: string }).code, "auth_invalid");
+      assert.equal((invalid.body as { readonly reason: string }).reason, "invalid_credential");
+
+      // 3. Authenticated session without AuthEnvironmentMaintainScope.
+      const auth = Context.get(context, EnvironmentAuth.EnvironmentAuth);
+      const grant = yield* auth.issuePairingCredential({
+        label: "self-update-channel-reader",
+        scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+      });
+      const reader = yield* auth.exchangeBootstrapCredentialForAccessToken(
+        grant.credential,
+        undefined,
+        { deviceType: "desktop" },
+      );
+      assert.isFalse((reader.scope ?? "").split(" ").includes(AuthEnvironmentMaintainScope));
+
+      const protocol = yield* Layer.build(
+        Layer.effect(
+          RpcClient.Protocol,
+          RpcClient.makeProtocolSocket({ retryTransientErrors: false }),
+        ).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Socket.layerWebSocket(channelUrl).pipe(
+                Layer.provide(
+                  Layer.succeed(
+                    Socket.WebSocketConstructor,
+                    (url) =>
+                      new NodeWS.WebSocket(url, {
+                        origin: "exodus://app",
+                        headers: { authorization: `Bearer ${reader.access_token}` },
+                      }) as unknown as globalThis.WebSocket,
+                  ),
+                ),
+              ),
+              RpcSerialization.layerJson,
+            ),
+          ),
+        ),
+      );
+      const client = yield* RpcClient.make(WsRpcGroup).pipe(Effect.provide(protocol));
+      const failureOf = <A, E>(exit: Exit.Exit<A, E>) =>
+        Exit.isFailure(exit) ? Cause.squash(exit.cause) : exit;
+      const expectedDenial = {
+        _tag: "EnvironmentAuthorizationError",
+        message: `The authenticated token is missing required scope: ${AuthEnvironmentMaintainScope}.`,
+        // `requiredScope` carries the legacy parent scope; `requiredPermission` names the exact scope.
+        requiredPermission: AuthEnvironmentMaintainScope,
+      };
+
+      const updateExit = yield* Effect.exit(
+        client[WS_METHODS.serverUpdateServer]({ targetVersion: "9.9.9" }),
+      );
+      assert.include(failureOf(updateExit), expectedDenial);
+
+      const progressExit = yield* Effect.exit(
+        client[WS_METHODS.serverUpdateServerWithProgress]({ targetVersion: "9.9.9" }).pipe(
+          Stream.runCollect,
+        ),
+      );
+      assert.include(failureOf(progressExit), expectedDenial);
+
+      const commitExit = yield* Effect.exit(
+        client[WS_METHODS.serverCommitDesktopUpdate]({ requestId: "self-update-request" }),
+      );
+      assert.include(failureOf(commitExit), expectedDenial);
+
+      assert.deepEqual(selfUpdateChannelCalls, []);
+
+      // Positive control: a session holding AuthEnvironmentMaintainScope reaches the service.
+      const owner = yield* auth.issueSession({ label: "self-update-channel-owner" });
+      const ownerProtocol = yield* Layer.build(
+        Layer.effect(
+          RpcClient.Protocol,
+          RpcClient.makeProtocolSocket({ retryTransientErrors: false }),
+        ).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Socket.layerWebSocket(channelUrl).pipe(
+                Layer.provide(
+                  Layer.succeed(
+                    Socket.WebSocketConstructor,
+                    (url) =>
+                      new NodeWS.WebSocket(url, {
+                        origin: "exodus://app",
+                        headers: { authorization: `Bearer ${owner.token}` },
+                      }) as unknown as globalThis.WebSocket,
+                  ),
+                ),
+              ),
+              RpcSerialization.layerJson,
+            ),
+          ),
+        ),
+      );
+      const ownerClient = yield* RpcClient.make(WsRpcGroup).pipe(Effect.provide(ownerProtocol));
+      assert.deepEqual(
+        yield* ownerClient[WS_METHODS.serverUpdateServer]({ targetVersion: "9.9.9" }),
+        {
+          targetVersion: "9.9.9",
+          method: "boot-service",
+        },
+      );
+      assert.deepEqual(selfUpdateChannelCalls, ["update"]);
+    }).pipe(Effect.timeout("30 seconds"), Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect.each([
   "pending",
   "cached",
