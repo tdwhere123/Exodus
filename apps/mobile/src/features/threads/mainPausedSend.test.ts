@@ -20,13 +20,16 @@ const paused = (pauseVersion: number, heldCount = 2): MainQueuePauseState => ({
   paused: true,
   pauseVersion,
   heldCount,
+  settled: true,
 });
 const open: MainQueuePauseState = {
   status: "loaded",
   paused: false,
   pauseVersion: 3,
   heldCount: 0,
+  settled: false,
 };
+const settledOpen: MainQueuePauseState = { ...open, settled: true };
 
 type Frozen = {
   requestId: string;
@@ -40,8 +43,9 @@ type Sent = { requestId: string; payload: Record<string, unknown> };
  * use-composer-drafts: a claim keeps an existing frozen request, settling releases it and
  * clears the text only when accepted.
  */
-function draftStore(text: string) {
-  let draft: { text: string; mainSend?: Frozen } = { text };
+function draftStore(text: string, frozen?: Frozen) {
+  let draft: { text: string; mainSend?: Frozen } =
+    frozen === undefined ? { text } : { text, mainSend: frozen };
   const calls = { claim: 0, flush: 0 };
   return {
     calls,
@@ -59,13 +63,13 @@ function draftStore(text: string) {
   };
 }
 
-function harness(text: string, queue: () => MainQueuePauseState) {
-  const store = draftStore(text);
+function harness(text: string, queue: () => MainQueuePauseState, frozen?: Frozen) {
+  const store = draftStore(text, frozen);
   const sent: Array<Sent> = [];
   let reply: (sent: Sent) => Awaited<ReturnType<MainSendSubmissionDeps["dispatch"]>> = () =>
     AsyncResult.success({ outcome: { kind: "success" } });
   let ids = 0;
-  const deps: MainSendSubmissionDeps = {
+  const deps: { -readonly [K in keyof MainSendSubmissionDeps]: MainSendSubmissionDeps[K] } = {
     botId,
     pending: () => store.snapshot().mainSend,
     draftText: () => store.snapshot().text,
@@ -114,13 +118,20 @@ describe("mobile Main paused queue send", () => {
           runs: [{ status: "queued" }, { status: "completed" }, { status: "queued" }],
         },
       ),
-    ).toEqual(paused(4, 2));
+    ).toEqual({ ...paused(4, 2), settled: false });
     expect(
       readMainQueuePauseState(
         { status: "valid", threadId },
         { thread: { queuePause: { version: 5, hold: null } }, runs: [] },
       ),
-    ).toEqual({ status: "loaded", paused: false, pauseVersion: 5, heldCount: 0 });
+    ).toEqual({ status: "loaded", paused: false, pauseVersion: 5, heldCount: 0, settled: false });
+    expect(
+      readMainQueuePauseState(
+        { status: "valid", threadId },
+        { thread: { queuePause: { version: 5, hold: null } }, runs: [] },
+        "live",
+      ),
+    ).toEqual({ status: "loaded", paused: false, pauseVersion: 5, heldCount: 0, settled: true });
   });
 
   it("treats a missing projection as unknown unless the Host says the thread is absent or deleted", () => {
@@ -315,5 +326,90 @@ describe("mobile Main paused queue send", () => {
     expect(await h.submit()).toEqual({ kind: "rejected" });
     expect(h.store.snapshot().text).toBe("ordinary");
     expect(h.store.snapshot().mainSend).toBeUndefined();
+  });
+
+  it("treats a non-pause refusal as ordinary once the live projection shows no pause", async () => {
+    for (const tag of ["version_conflict", "configuration_unavailable"]) {
+      const h = harness("live open " + tag, () => settledOpen);
+      h.replyWith(() => refused(tag));
+      expect(await h.submit()).toEqual({ kind: "rejected" });
+      expect(h.store.snapshot()).toEqual({ text: "live open " + tag });
+    }
+    // A cached projection may still lag behind the Host, so it keeps waiting.
+    const lagging = harness("cached open", () => open);
+    lagging.replyWith(() => refused("version_conflict"));
+    expect(await lagging.submit()).toEqual({ kind: "queue_refresh" });
+  });
+
+  it("releases a legacy frozen request that conflicts and asks for the choice again", async () => {
+    let queue: MainQueuePauseState = paused(4);
+    const h = harness("legacy paused", () => queue, { requestId: "legacy-1", expectedVersion: 7 });
+    h.replyWith(() => refused("request_conflict"));
+    expect(await h.submit()).toEqual({
+      kind: "disposition_required",
+      prompt: { pauseVersion: 4, heldCount: 2, changed: true },
+    });
+    expect(h.sent[0]!.requestId).toBe("legacy-1");
+    expect(h.store.snapshot()).toEqual({ text: "legacy paused" });
+
+    h.replyWith(() => AsyncResult.success({ outcome: { kind: "success" } }));
+    expect(await h.submit({ action: "resume_then_send", expectedPauseVersion: 4 })).toEqual({
+      kind: "accepted",
+    });
+    expect(h.sent[1]!.requestId).not.toBe("legacy-1");
+    expect(h.sent[1]!.payload.heldQueueDisposition).toEqual({
+      action: "resume_then_send",
+      expectedPauseVersion: 4,
+    });
+
+    queue = settledOpen;
+    const plain = harness("legacy open", () => queue, {
+      requestId: "legacy-2",
+      expectedVersion: 7,
+    });
+    // The Host reports a request conflict as a failed command, not an error receipt.
+    plain.replyWith(
+      () =>
+        AsyncResult.failure(
+          Cause.fail({ _tag: "request_conflict", requestId: "legacy-2" }),
+        ) as Awaited<ReturnType<MainSendSubmissionDeps["dispatch"]>>,
+    );
+    expect(await plain.submit()).toEqual({ kind: "legacy_conflict" });
+    expect(plain.store.snapshot()).toEqual({ text: "legacy open" });
+  });
+
+  it("keeps a conflicting request that recorded its disposition unconfirmed", async () => {
+    const h = harness("recorded", () => paused(4), {
+      requestId: "frozen-1",
+      expectedVersion: 7,
+      heldQueueDisposition: { action: "resume_then_send", expectedPauseVersion: 4 },
+    });
+    h.replyWith(() => refused("request_conflict"));
+    expect(await h.submit()).toEqual({ kind: "rejected" });
+  });
+
+  it("releases a request frozen by this call when the session ends before dispatch", async () => {
+    const h = harness("abandoned", () => open);
+    let checks = 0;
+    h.deps.maySend = () => ++checks > 1;
+    // Gate passes, claim + flush happen, then the session is gone before dispatch.
+    h.deps.flush = async () => {
+      h.store.calls.flush += 1;
+      h.deps.maySend = () => false;
+    };
+    expect(await h.submit()).toEqual({ kind: "abandoned" });
+    expect(h.store.calls).toEqual({ claim: 1, flush: 1 });
+    expect(h.sent).toEqual([]);
+    expect(h.store.snapshot()).toEqual({ text: "abandoned" });
+  });
+
+  it("keeps an existing unconfirmed request when the session ends before its replay", async () => {
+    const h = harness("retry later", () => open, { requestId: "frozen-2", expectedVersion: 7 });
+    h.deps.maySend = () => false;
+    expect(await h.submit()).toEqual({ kind: "unconfirmed" });
+    expect(h.store.snapshot()).toEqual({
+      text: "retry later",
+      mainSend: { requestId: "frozen-2", expectedVersion: 7 },
+    });
   });
 });

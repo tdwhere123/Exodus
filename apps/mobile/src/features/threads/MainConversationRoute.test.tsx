@@ -207,7 +207,7 @@ function setThread(view: ThreadView, id = "thread-main") {
     AsyncResult.success({
       status: view.status,
       data:
-        view.status === "live"
+        view.status === "live" || view.status === "cached"
           ? Option.some({
               messages: [],
               runs: Array.from({ length: view.held }, () => ({ status: "queued" })),
@@ -330,7 +330,7 @@ describe("MainConversationRoute paused queue", () => {
   });
 
   it("waits for the projection when the Host refuses for a pause it does not show yet", async () => {
-    await act(async () => setThread({ status: "live", held: 0 }));
+    await act(async () => setThread({ status: "cached", held: 0 }));
     h.reply = () =>
       AsyncResult.success({
         outcome: { kind: "error", error: { _tag: "configuration_unavailable" } },
@@ -368,7 +368,7 @@ describe("MainConversationRoute paused queue", () => {
       h.bindingThread = "thread-next";
       // The thread the send started on now shows a pause; the new binding's thread does not.
       setThread(pausedThread(5, 2), "thread-main");
-      setThread({ status: "live", held: 0 }, "thread-next");
+      setThread({ status: "cached", held: 0 }, "thread-next");
       setAtom(h.projection, AsyncResult.success({ revision: 1 }));
     });
     await act(async () => {
@@ -378,6 +378,84 @@ describe("MainConversationRoute paused queue", () => {
     expect(cardText()).toContain("Waiting for the latest queue state");
     expect(cardText()).not.toContain("held)");
     expect(button("Resume queue and send")).toBeUndefined();
+  });
+
+  it("closes the waiting state on Cancel and keeps the draft editable", async () => {
+    await act(async () => setThread({ status: "cached", held: 0 }));
+    h.reply = () =>
+      AsyncResult.success({
+        outcome: { kind: "error", error: { _tag: "configuration_unavailable" } },
+      });
+    await click("Send");
+    expect(cardText()).toContain("Waiting for the latest queue state");
+    expect(button("Send")!.disabled).toBe(true);
+    await click("Cancel");
+    expect(cardText()).not.toContain("Waiting for the latest queue state");
+    expect(button("Cancel")).toBeUndefined();
+    expect(input().disabled).toBe(false);
+    expect(button("Send")!.disabled).toBe(false);
+    expect(draftOf(draftKey)).toEqual({ text: "hello main" });
+  });
+
+  it("stops waiting and reports the refusal when the queue becomes unbound", async () => {
+    await act(async () => setThread({ status: "cached", held: 0 }));
+    h.reply = () =>
+      AsyncResult.success({ outcome: { kind: "error", error: { _tag: "version_conflict" } } });
+    await click("Send");
+    expect(cardText()).toContain("Waiting for the latest queue state");
+    await act(async () => setThread({ status: "deleted", held: 0 }));
+    expect(cardText()).not.toContain("Waiting for the latest queue state");
+    expect(cardText()).toContain("The Host did not accept this message.");
+    expect(button("Cancel")).toBeUndefined();
+    expect(input().disabled).toBe(false);
+    expect(draftOf(draftKey)).toEqual({ text: "hello main" });
+  });
+
+  it("does not wait when the Host refuses and the live projection shows no pause", async () => {
+    for (const tag of ["version_conflict", "configuration_unavailable"]) {
+      h.reply = () => AsyncResult.success({ outcome: { kind: "error", error: { _tag: tag } } });
+      await click("Send");
+      expect(cardText()).not.toContain("Waiting for the latest queue state");
+      expect(cardText()).toContain("The Host did not accept this message.");
+      expect(button("Send")!.disabled).toBe(false);
+    }
+    expect(draftOf(draftKey)).toEqual({ text: "hello main" });
+  });
+
+  it("stops waiting when the projection becomes live and still shows no pause", async () => {
+    await act(async () => setThread({ status: "cached", held: 0 }));
+    h.reply = () =>
+      AsyncResult.success({ outcome: { kind: "error", error: { _tag: "version_conflict" } } });
+    await click("Send");
+    expect(cardText()).toContain("Waiting for the latest queue state");
+    await act(async () => setThread({ status: "live", held: 0 }));
+    expect(cardText()).not.toContain("Waiting for the latest queue state");
+    expect(cardText()).toContain("The Host did not accept this message.");
+    expect(button("Send")!.disabled).toBe(false);
+    expect(draftOf(draftKey)).toEqual({ text: "hello main" });
+  });
+
+  it("releases a legacy unconfirmed request on a request conflict and asks again", async () => {
+    await act(async () => setThread(pausedThread(4, 2)));
+    await act(async () =>
+      setDraft(draftKey, {
+        text: "hello main",
+        mainSend: { requestId: "legacy-1", expectedVersion: 4 },
+      }),
+    );
+    h.reply = () =>
+      AsyncResult.success({ outcome: { kind: "error", error: { _tag: "request_conflict" } } });
+    await click("Retry");
+    expect(h.dispatched[0]!.requestId).toBe("legacy-1");
+    expect(draftOf(draftKey)).toEqual({ text: "hello main" });
+    expect(cardText()).toContain("The paused queue changed (2 held).");
+    h.reply = () => AsyncResult.success({ outcome: { kind: "success" } });
+    await click("Resume queue and send");
+    expect(h.dispatched[1]!.requestId).not.toBe("legacy-1");
+    expect(h.dispatched[1]!.payload.heldQueueDisposition).toEqual({
+      action: "resume_then_send",
+      expectedPauseVersion: 4,
+    });
   });
 
   it("replays an unconfirmed paused send with its frozen disposition", async () => {

@@ -147,13 +147,17 @@ function MainChat({
   // The Host refused a send for a pause the local projection has not shown yet.
   const [awaitingQueue, setAwaitingQueue] = useState(false);
   const sending = useRef(false);
-  // Async sends re-read the queue after awaiting the Host; use the binding of the latest render,
-  // not the one captured when the send started.
-  const targetRef = useRef(target);
-  targetRef.current = target;
-
+  // Async sends re-read the queue after awaiting the Host; derive the binding from the live
+  // projection instead of the one captured when the send started.
+  const botId = target.botId;
+  const renderedBinding = target.binding;
   const readQueue = () => {
-    const currentBinding = targetRef.current.binding;
+    const projection = AsyncResult.getOrElse(
+      appAtomRegistry.get(streams.domainProjection({ environmentId, input: {} })),
+      () => null,
+    );
+    const currentBinding =
+      projection === null ? renderedBinding : selectMainSendEligibility(projection, botId).binding;
     if (currentBinding === null || currentBinding.status !== "valid")
       return readMainQueuePauseState(currentBinding, null);
     const latest = AsyncResult.getOrElse(
@@ -172,6 +176,7 @@ function MainChat({
     threadState.status,
   );
   const queuePaused = queue.status === "loaded" && queue.paused;
+  const queueSettledOpen = queue.status === "loaded" && !queue.paused && queue.settled;
   const queuePauseVersion = queue.status === "loaded" ? queue.pauseVersion : null;
   const queueHeldCount = queue.status === "loaded" ? queue.heldCount : 0;
 
@@ -196,10 +201,13 @@ function MainChat({
       setPrompt({ pauseVersion: queue.pauseVersion, heldCount: queue.heldCount, changed: true });
       setAwaitingQueue(false);
       setFeedback("");
-    } else if (queue.status === "unbound") {
+    } else if (queue.status === "unbound" || queueSettledOpen) {
+      // The queue is gone or the live projection shows no pause: stop waiting and report the
+      // refusal instead of waiting for a pause that will not appear.
       setAwaitingQueue(false);
+      setFeedback(gt("The Host did not accept this message. Your draft is still here."));
     }
-  }, [awaitingQueue, queue]);
+  }, [awaitingQueue, queue, queueSettledOpen, gt]);
 
   const readSendSession = () => {
     const proof = appAtomRegistry.get(environmentSession.verifiedSessionAtom(environmentId));
@@ -267,6 +275,11 @@ function MainChat({
               "The Host reported a paused queue. Waiting for the latest queue state. Your draft is still here.",
             ),
           );
+          return;
+        case "legacy_conflict":
+          // The released legacy request is retried through the normal gate on the next send.
+          setPrompt(null);
+          setFeedback(gt("The Host did not accept this message. Your draft is still here."));
           return;
         case "abandoned":
           return;

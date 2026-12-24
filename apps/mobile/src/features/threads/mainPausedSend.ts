@@ -20,6 +20,11 @@ export type MainQueuePauseState =
       readonly paused: boolean;
       readonly pauseVersion: number;
       readonly heldCount: number;
+      /**
+       * The thread projection is live, so it reflects the Host now. A cached or still
+       * synchronizing projection may lag behind a pause the Host already applied.
+       */
+      readonly settled: boolean;
     };
 
 export interface MainQueueThreadProjection {
@@ -48,6 +53,7 @@ export function readMainQueuePauseState(
     heldCount:
       thread.thread.pausedQueuedCount ??
       thread.runs.filter((run) => run.status === "queued").length,
+    settled: threadStatus === "live",
   };
 }
 
@@ -108,6 +114,11 @@ export type MainSendSubmissionResult =
   | { readonly kind: "unconfirmed" }
   | { readonly kind: "abandoned" }
   | { readonly kind: "queue_unknown" }
+  /**
+   * A legacy frozen request (no recorded disposition) hit a request conflict. Its requestId is
+   * released and the draft kept; the caller re-evaluates the queue and asks again if needed.
+   */
+  | { readonly kind: "legacy_conflict" }
   /** The Host refused because of a pause the local projection does not show yet. */
   | { readonly kind: "queue_refresh" }
   | { readonly kind: "disposition_required"; readonly prompt: MainPausedSendPrompt };
@@ -212,8 +223,12 @@ export async function submitMainSend(
     // Do not send until the same request can be reconstructed even if the app dies.
     await deps.flush();
   }
-  if (!deps.maySend())
-    return frozen !== undefined ? { kind: "unconfirmed" } : { kind: "abandoned" };
+  if (!deps.maySend()) {
+    if (frozen !== undefined) return { kind: "unconfirmed" };
+    // This call froze the request but never dispatched it; do not leave it frozen.
+    deps.settle(attempt.requestId, false);
+    return { kind: "abandoned" };
+  }
 
   const result = await deps.dispatch(
     makeMainSendEnvelope({
@@ -235,18 +250,33 @@ export async function submitMainSend(
   } else {
     refusal = tagOf(Cause.squash(result.cause));
     // Transport, permission and unknown failures stay conservative: keep the frozen request.
-    if (refusal === null || !PAUSE_REFUSAL_TAGS.has(refusal)) return { kind: "unconfirmed" };
+    // A request conflict is definitive: the Host already recorded this requestId. Only a
+    // legacy frozen request (no recorded disposition) is recovered from it.
+    const legacyConflictFailure =
+      refusal === "request_conflict" &&
+      frozen !== undefined &&
+      frozen.heldQueueDisposition === undefined;
+    if (!legacyConflictFailure && (refusal === null || !PAUSE_REFUSAL_TAGS.has(refusal)))
+      return { kind: "unconfirmed" };
   }
 
-  if (refusal !== null && PAUSE_REFUSAL_TAGS.has(refusal)) {
+  // A request frozen by an older build has no recorded disposition, but it may have been sent
+  // with one; replaying it without that disposition conflicts with the recorded payload.
+  const legacyConflict =
+    refusal === "request_conflict" &&
+    frozen !== undefined &&
+    frozen.heldQueueDisposition === undefined;
+  if (legacyConflict || (refusal !== null && PAUSE_REFUSAL_TAGS.has(refusal))) {
     const latest = deps.readQueue();
     const prompt = promptFrom(latest, true);
     deps.settle(attempt.requestId, false);
     if (prompt !== null) return prompt;
+    if (legacyConflict) return { kind: "legacy_conflict" };
     if (latest.status === "unknown") return { kind: "queue_unknown" };
-    // The local projection has not caught up with the pause the Host refused for. Do not
-    // report an ordinary refusal; wait for the live projection to show the latest queue.
-    if (refusal !== "target_invalidated") return { kind: "queue_refresh" };
+    // Only a lagging projection can still turn out to be paused. Once the live projection
+    // shows no pause, the refusal was not a pause the client has yet to see.
+    if (refusal !== "target_invalidated" && !(latest.status === "loaded" && latest.settled))
+      return { kind: "queue_refresh" };
     return { kind: "rejected" };
   }
   deps.settle(attempt.requestId, false);
