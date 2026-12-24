@@ -216,6 +216,7 @@ export {
   isQueuedProviderThreadPlaceholder,
   latestProviderTurnForAttempt,
   executionRunWorkStartedAt,
+  mergeExecutionRunUpsert,
 } from "./records/runs.ts";
 
 export {

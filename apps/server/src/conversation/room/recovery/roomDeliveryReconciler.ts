@@ -60,6 +60,19 @@ const reconcileDeliveryInTx = Effect.fn("RoomDeliveryReconciler.reconcileDeliver
   // A live lease still owns both dispatch and settlement.
   if (effect?.status === "running" && !processLost) return {};
   if (delivery.status === "native_accepted") {
+    const outcome = yield* reconcileRoomNativeDelivery(delivery);
+    if (
+      outcome.kind === "failed" &&
+      (delivery.nativeThreadId === null || delivery.nativeThreadId === delivery.threadId) &&
+      (delivery.nativeRunId === null || delivery.nativeRunId === outcome.runId)
+    ) {
+      const updated = yield* updateRoomDeliveryStatus(delivery, "rejected", {
+        runId: outcome.runId,
+        errorCode: "native_rejected",
+        ...(outcome.error === null ? {} : { errorMessage: outcome.error }),
+      });
+      return { updated, settled: yield* settleRecoveredDispatchInTx(effect, settledDelivery) };
+    }
     return { settled: yield* settleRecoveredDispatchInTx(effect, settledDelivery) };
   }
 
@@ -67,6 +80,14 @@ const reconcileDeliveryInTx = Effect.fn("RoomDeliveryReconciler.reconcileDeliver
   if (outcome.kind === "accepted") {
     const updated = yield* updateRoomDeliveryStatus(delivery, "native_accepted", {
       runId: outcome.runId,
+    });
+    return { updated, settled: yield* settleRecoveredDispatchInTx(effect, settledDelivery) };
+  }
+  if (outcome.kind === "failed") {
+    const updated = yield* updateRoomDeliveryStatus(delivery, "rejected", {
+      runId: outcome.runId,
+      errorCode: "native_rejected",
+      ...(outcome.error === null ? {} : { errorMessage: outcome.error }),
     });
     return { updated, settled: yield* settleRecoveredDispatchInTx(effect, settledDelivery) };
   }
@@ -198,6 +219,25 @@ export const reconcileRoomDeliveries = Effect.fn("RoomDeliveryReconciler.reconci
         effect.status IN ('pending', 'running') OR
         (effect.status = 'cancelled' AND effect.outcome_code = 'unknown_native_effect'))
         AND delivery.status = 'native_accepted' ${roomFilter}
+      UNION
+      SELECT delivery.command_id AS commandId
+      FROM exodus_recipient_deliveries AS delivery
+      JOIN exodus_execution_bindings AS binding
+        ON binding.binding_id = delivery.binding_id
+        AND binding.generation = delivery.binding_generation
+      JOIN exodus_runs AS run
+        ON run.thread_id = binding.thread_id
+        AND run.status = 'failed'
+        AND (
+          (delivery.native_run_id IS NOT NULL AND run.run_id = delivery.native_run_id)
+          OR (
+            delivery.native_run_id IS NULL
+            AND json_valid(run.payload_json) = 1
+            AND json_extract(run.payload_json, '$.userMessageId') = delivery.command_id
+          )
+        )
+      WHERE delivery.status = 'native_accepted'
+        ${input.roomId === undefined ? sql`` : sql`AND delivery.room_id = ${input.roomId}`}
     `;
     let deliveriesChanged = 0;
     let effectsSettled = 0;

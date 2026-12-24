@@ -113,6 +113,33 @@ export function executionRunWorkStartedAt(
   return run.workStartedAt ?? run.startedAt ?? run.requestedAt;
 }
 
+/**
+ * Preserves independently owned run fields across whole-row upserts:
+ * output (owned by run.output-submitted), delegatedCompletion (omitted => keep, provided => replace),
+ * and restartCancelledBackgroundWork (omitted => keep, provided or [] => replace/clear).
+ */
+export function mergeExecutionRunUpsert(
+  known: ExecutionRun | undefined,
+  incoming: ExecutionRun,
+): ExecutionRun {
+  if (known === undefined) return incoming;
+  const output = known.output !== undefined ? known.output : incoming.output;
+  const delegatedCompletion =
+    incoming.delegatedCompletion !== undefined
+      ? incoming.delegatedCompletion
+      : known.delegatedCompletion;
+  const restartCancelledBackgroundWork =
+    incoming.restartCancelledBackgroundWork !== undefined
+      ? incoming.restartCancelledBackgroundWork
+      : known.restartCancelledBackgroundWork;
+  return {
+    ...incoming,
+    ...(output === undefined ? {} : { output }),
+    ...(delegatedCompletion === undefined ? {} : { delegatedCompletion }),
+    ...(restartCancelledBackgroundWork === undefined ? {} : { restartCancelledBackgroundWork }),
+  };
+}
+
 export const ExecutionRunAttempt = Schema.Struct({
   id: RunAttemptId,
   // Provider-thread rows can be reused after recovery; retain the native input destination.
