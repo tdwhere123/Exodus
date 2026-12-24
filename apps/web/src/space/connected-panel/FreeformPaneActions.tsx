@@ -23,11 +23,18 @@ import {
 import type { SpaceStore } from "../spaceStore";
 import type { ConnectedAddableView, ConnectedTabBarProps } from "./ConnectedTabBar";
 import { resolveViewTitle } from "./groupResourceTabs";
+export type SpaceCloseViewsHandler = (
+  group: "activity" | "resources",
+  keys: string | readonly string[],
+  paneIndex?: number,
+  expectedRevision?: number,
+) => boolean;
 
 export interface FreeformDocking {
   readonly onManageViews?: () => void;
   readonly moreViewsLabel?: string;
   readonly terminalDirectories?: ReadonlyMap<string, string>;
+  readonly isTerminalActive?: ((terminalId: string) => boolean) | undefined;
   readonly projectTitles?: ReadonlyMap<string, string>;
   readonly textOnly: boolean;
   readonly groupLabel?: string;
@@ -115,6 +122,7 @@ interface PaneActionsProps {
   readonly source: Exclude<DockSourceLocation, { container: "floating" }>;
   readonly view: ViewRef;
   readonly views: readonly ViewRef[];
+  readonly onCloseViews?: SpaceCloseViewsHandler | undefined;
 }
 
 export function PaneActions(props: PaneActionsProps) {
@@ -124,11 +132,21 @@ export function PaneActions(props: PaneActionsProps) {
   const name = resolveViewTitle(props.view, props.store.registry, translate, props.config);
   const label = gt("More actions for {name}", { name });
   const closeLabel = gt("Close {title}", { title: name });
-  const closeTab = (revision?: number) =>
+  const closeTab = (revision?: number) => {
+    if (props.onCloseViews) {
+      props.onCloseViews(
+        props.source.container,
+        props.view.identityKey,
+        props.source.container === "resources" ? props.source.paneIndex : undefined,
+        revision,
+      );
+      return;
+    }
     props.store.applyDockCommand(
       { kind: "close-tab", location: props.source, identityKey: props.view.identityKey },
       revision,
     );
+  };
   return (
     <div data-connected="actions">
       <Menu>
@@ -171,6 +189,7 @@ function PaneActionItems({
   title,
   closeLabel,
   closeTab,
+  onCloseViews,
 }: PaneActionsProps & { title: string; closeLabel: string; closeTab: (revision: number) => void }) {
   const translate = useMessages();
   const { effectiveLayout: layout, revision } = store.getSnapshot();
@@ -224,13 +243,12 @@ function PaneActionItems({
       )}
       {views.length > 1 && !(source.container === "activity" && source.anchor) && (
         <MenuItem
-          onClick={() =>
-            store.closeView(
-              source.container,
-              views.map((v) => v.identityKey),
-              source.container === "resources" ? source.paneIndex : undefined,
-            )
-          }
+          onClick={() => {
+            const keys = views.map((v) => v.identityKey);
+            const paneIndex = source.container === "resources" ? source.paneIndex : undefined;
+            if (onCloseViews) onCloseViews(source.container, keys, paneIndex);
+            else store.closeView(source.container, keys, paneIndex);
+          }}
         >
           {config.closeLabel}
           <MenuItemDetail>{views.length}</MenuItemDetail>

@@ -2689,6 +2689,16 @@
   "007d08f888400696": "Collapse resources",
   "611fb8823b02ec42": "Activity views",
   "1ac00660fda06b33": "Files · {count}",
+  "1a08acc693046927": "Terminate session",
+  "3c3482b8a20a8252": [
+    "Terminating ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " will stop any running processes."
+  ],
   "baf0b287d20d192a": "Tab layout actions",
   "22ae56c572965b8a": "Dock into pane {index}",
   "3b4725431ee4c7c4": "Move to activity",
@@ -3784,6 +3794,9 @@
   "91df5a4ebc153f68": "Terminal actions",
   "73d52d160e29a6f0": "Unable to start terminal session.",
   "ec217f2e60293d0d": "Terminal session failed.",
+  "517438259b86446f": "Termination request timed out.",
+  "bc4877455b47a3a3": "Termination timed out. The original session is still running.",
+  "79fb35c3c1340705": "Could not verify whether the terminal exited.",
   "bb4caa9edf6f052c": "Unable to restart terminal without a workspace directory.",
   "49dcd6f8e01852ce": "Failed to restart terminal session.",
   "84e10ecabbbd97dc": "Terminal session unavailable",
@@ -3791,16 +3804,6 @@
   "cd9be949077ee9cc": "The host could not open your home directory.",
   "d0300c567ddf840a": "This terminal session has ended.",
   "bf664a0f642fe38c": "Interrupt terminal process",
-  "1a08acc693046927": "Terminate session",
-  "3c3482b8a20a8252": [
-    "Terminating ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " will stop any running processes."
-  ],
   "dde140cf9a96efb0": "Terminal error",
   "bd90fd96c98e9c6f": "Restart",
   "28b3f05410f16298": "Session exited.",
@@ -3824,7 +3827,16 @@
   ],
   "2e9ba0553179e8cd": "Connecting terminal",
   "dc15009ae96e7bc7": "Opening shell…",
+  "35db66806f893bf1": "Closing terminal session…",
   "d5ef094f40aedece": "Terminal input",
+  "27b9824f50ba84d7": "Checking terminal status",
+  "e77f5f6606c99d02": "Terminal still running",
+  "ea598a7d04548b8b": "Unable to confirm terminal exit",
+  "385ebf125a3e88b4": "Verifying whether the original session exited…",
+  "662e3a827fd6e9fb": "Return to session",
+  "6000065dab7815ee": "Check status",
+  "104c54ee5a793006": "Closing terminal",
+  "4ff4a2ac8dd55b1f": "Waiting for host to confirm termination…",
   "e5641be847382f0f": "Revision",
   "29aa0288ba3a9731": "Id",
   "00513a3b28638818": "View",
@@ -8113,7 +8125,6 @@
       "v": "v"
     }
   ],
-  "6000065dab7815ee": "Check status",
   "8ccea9885323890a": "Pause, then resume this listener to try again.",
   "c29f56e9ec252df2": "The listener waits for changes in the selected folder.",
   "7f12f9cddbe5eefb": "Only this directory is watched. Subfolders are not covered.",

@@ -206,7 +206,7 @@ export interface ConnectedTabBarProps {
   readonly tabs: readonly ConnectedPanelTab[];
   readonly activeTabId: string;
   readonly onActiveTabChange: (tabId: string) => void;
-  readonly onCloseTab?: ((tabId: string) => void) | undefined;
+  readonly onCloseTab?: ((tabId: string) => boolean | void) | undefined;
   readonly idBase: string;
   readonly panelId: string;
   readonly ariaLabel: string;
@@ -285,10 +285,12 @@ export function ConnectedTabBar({
       if (event.repeat) return;
       // The pane owns successor selection (the visible tabs can group several resources).
       // Don't activate a second neighbor or dispatch into a restored temporary layer.
-      flushSync(() => onCloseTab(tab.id));
-      scroller
-        ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
-        ?.focus({ preventScroll: true });
+      const closed = flushSync(() => onCloseTab(tab.id));
+      if (closed !== false) {
+        scroller
+          ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+          ?.focus({ preventScroll: true });
+      }
       return;
     }
     const rtl = scroller && getComputedStyle(scroller).direction === "rtl";

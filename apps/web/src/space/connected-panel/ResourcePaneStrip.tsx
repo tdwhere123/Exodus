@@ -18,7 +18,11 @@ import {
 import type { SpaceStore } from "../spaceStore";
 import type { ViewRegistry } from "../viewRegistry";
 import { type ConnectedAddableView, ConnectedTabBar } from "./ConnectedTabBar";
-import { PaneActions, type FreeformDocking } from "./FreeformPaneActions";
+import {
+  PaneActions,
+  type FreeformDocking,
+  type SpaceCloseViewsHandler,
+} from "./FreeformPaneActions";
 import {
   resolveViewTitle,
   resolveViewIcon,
@@ -38,6 +42,7 @@ export interface ActivityTabsBarProps {
   readonly dockDrag: DockDragController;
   readonly addableViews?: readonly ConnectedAddableView[] | undefined;
   readonly suppressLayoutAnimation: boolean;
+  readonly onCloseViews?: SpaceCloseViewsHandler | undefined;
   readonly onContextMenu: (
     viewRef: ViewRef,
     source: DockSourceLocation,
@@ -58,6 +63,7 @@ export function ActivityTabsBar({
   dockDrag,
   addableViews,
   suppressLayoutAnimation,
+  onCloseViews,
   onContextMenu,
 }: ActivityTabsBarProps) {
   const gt = useGT();
@@ -118,7 +124,10 @@ export function ActivityTabsBar({
             store.activateView("activity", tabId === ANCHOR_TAB_ID ? null : tabId)
           }
           onCloseTab={(tabId) => {
-            if (tabId !== ANCHOR_TAB_ID) store.closeView("activity", tabId);
+            if (tabId === ANCHOR_TAB_ID) return false;
+            return onCloseViews
+              ? onCloseViews("activity", tabId)
+              : store.closeView("activity", tabId);
           }}
           idBase={`${idBase}-activity`}
           panelId={`${idBase}-activity-panel`}
@@ -158,6 +167,7 @@ export function ActivityTabsBar({
             source={sourceFor(active)}
             view={active}
             views={extraViews}
+            onCloseViews={onCloseViews}
           />
         )}
       </div>
@@ -182,6 +192,7 @@ export interface ResourcePaneChromeInput {
   readonly addableViews?: readonly ConnectedAddableView[] | undefined;
   readonly gt: ReturnType<typeof useGT>;
   readonly translate: MessageResolver;
+  readonly onCloseViews?: SpaceCloseViewsHandler | undefined;
   readonly onContextMenu: (
     viewRef: ViewRef,
     source: DockSourceLocation,
@@ -203,6 +214,7 @@ export function buildResourcePaneChrome({
   addableViews,
   gt,
   translate,
+  onCloseViews,
   onContextMenu,
 }: ResourcePaneChromeInput): PaneChrome {
   const foldFiles = !freeformDocking;
@@ -275,12 +287,11 @@ export function buildResourcePaneChrome({
         }}
         onCloseTab={(tabId) => {
           const item = grouped.find((entry) => entry.id === tabId);
-          if (!item) return;
-          store.closeView(
-            "resources",
-            item.viewRefs.map((view) => view.identityKey),
-            paneIndex,
-          );
+          if (!item) return false;
+          const keys = item.viewRefs.map((view) => view.identityKey);
+          return onCloseViews
+            ? onCloseViews("resources", keys, paneIndex)
+            : store.closeView("resources", keys, paneIndex);
         }}
         idBase={`${idBase}-resources-${paneIndex}-${variant}`}
         panelId={`${idBase}-resources-panel-${paneIndex}`}
@@ -305,6 +316,7 @@ export function buildResourcePaneChrome({
           source={source}
           view={active}
           views={pane.views}
+          onCloseViews={onCloseViews}
         />
       ) : paneIndex === 0 ? (
         <div data-connected="actions">

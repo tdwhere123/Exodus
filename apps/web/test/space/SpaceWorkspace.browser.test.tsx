@@ -1,4 +1,6 @@
+import { DEFAULT_CLIENT_SETTINGS } from "@exodus/contracts/host";
 import { type ConversationId, type ProjectId, Revision } from "@exodus/contracts/protocol/identity";
+import { __setClientSettingsForTests } from "~/environments/settings/clientSettings";
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
 import { useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
@@ -1292,5 +1294,177 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     expect(workspace.getAttribute("data-ex-fullscreen")).toBe("activity");
     const islandHost = screen.container.querySelector<HTMLElement>("[data-ex-nav-island-host]");
     expect(islandHost && getComputedStyle(islandHost).display).toBe("none");
+  });
+
+  it("confirms before closing the last active terminal tab via ×, middle-click, and Delete with zero side effects on cancel", async ({
+    onTestFinished,
+  }) => {
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, confirmTerminalClose: true });
+    onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+    await page.viewport(1400, 900);
+    using fixture = createDisposableSpaceStore();
+    const { store } = fixture;
+    store.setViewKindEnabled("terminal", true);
+    const termA = createViewRef({ kind: "terminal", terminalId: "term-confirm-x" });
+    const termB = createViewRef({ kind: "terminal", terminalId: "term-confirm-mid" });
+    const termC = createViewRef({ kind: "terminal", terminalId: "term-confirm-del" });
+    store.updateSavedLayout((layout) => ({
+      ...layout,
+      resources: {
+        ...layout.resources,
+        collapsed: false,
+        root: {
+          kind: "pane",
+          id: "term-confirm-pane",
+          views: [termA, termB, termC],
+          activeKey: termA.identityKey,
+        },
+      },
+    }));
+
+    const closedTerminals: string[] = [];
+    const unsub = store.onViewsClosed((views) => {
+      for (const v of views) {
+        if (v.resource.kind === "terminal") closedTerminals.push(v.resource.terminalId);
+      }
+    });
+    onTestFinished(unsub);
+
+    await using screen = await render(<ExodusShell store={store} />, {
+      container: fullViewportContainer(),
+    });
+
+    // 1) × button: opens confirm dialog, cancel has zero side effects, confirm closes & emits onViewsClosed
+    await screen.getByRole("button", { name: "Close term-confirm-x" }).click();
+    await expect.element(screen.getByRole("alertdialog")).toBeVisible();
+    expect(closedTerminals).toEqual([]);
+    expect(store.getSnapshot().effectiveLayout.resources.root).toMatchObject({
+      views: [termA, termB, termC],
+    });
+    await screen.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(screen.getByRole("alertdialog")).not.toBeInTheDocument();
+    expect(closedTerminals).toEqual([]);
+    expect(store.getSnapshot().effectiveLayout.resources.root).toMatchObject({
+      views: [termA, termB, termC],
+    });
+
+    await screen.getByRole("button", { name: "Close term-confirm-x" }).click();
+    await screen.getByRole("button", { name: "Terminate session" }).click();
+    await expect.element(screen.getByRole("alertdialog")).not.toBeInTheDocument();
+    expect(closedTerminals).toEqual(["term-confirm-x"]);
+    expect(store.getSnapshot().effectiveLayout.resources.root).toMatchObject({
+      views: [termB, termC],
+    });
+
+    // 2) Middle-click: opens confirm dialog, cancel keeps layout/PTY, confirm closes
+    const midTab = screen.getByRole("tab", { name: "term-confirm-mid" });
+    midTab
+      .element()
+      .dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true }));
+    await expect.element(screen.getByRole("alertdialog")).toBeVisible();
+    await screen.getByRole("button", { name: "Cancel" }).click();
+    expect(closedTerminals).toEqual(["term-confirm-x"]);
+    expect(store.getSnapshot().effectiveLayout.resources.root).toMatchObject({
+      views: [termB, termC],
+    });
+
+    midTab
+      .element()
+      .dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true }));
+    await screen.getByRole("button", { name: "Terminate session" }).click();
+    expect(closedTerminals).toEqual(["term-confirm-x", "term-confirm-mid"]);
+    expect(store.getSnapshot().effectiveLayout.resources.root).toMatchObject({
+      views: [termC],
+    });
+
+    // 3) Delete key on the last remaining terminal tab: opens confirm dialog, cancel keeps tab & focus
+    const delTab = screen.getByRole("tab", { name: "term-confirm-del" });
+    await userEvent.click(delTab);
+    await expect.element(delTab).toHaveFocus();
+    await userEvent.keyboard("{Delete}");
+    await expect.element(screen.getByRole("alertdialog")).toBeVisible();
+    expect(closedTerminals).toEqual(["term-confirm-x", "term-confirm-mid"]);
+    await screen.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(screen.getByRole("alertdialog")).not.toBeInTheDocument();
+    expect(closedTerminals).toEqual(["term-confirm-x", "term-confirm-mid"]);
+    expect(store.getSnapshot().effectiveLayout.resources.root).toMatchObject({
+      views: [termC],
+    });
+
+    await userEvent.click(delTab);
+    await userEvent.keyboard("{Delete}");
+    await screen.getByRole("button", { name: "Terminate session" }).click();
+    expect(closedTerminals).toEqual(["term-confirm-x", "term-confirm-mid", "term-confirm-del"]);
+  });
+
+  it("preserves ordinary hide, sibling/underlying view semantics, and direct close when confirmTerminalClose is false", async ({
+    onTestFinished,
+  }) => {
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, confirmTerminalClose: true });
+    onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+    await page.viewport(1400, 900);
+    using fixture = createDisposableSpaceStore();
+    const { store } = fixture;
+    store.setViewKindEnabled("terminal", true);
+    const termRef = { kind: "terminal" as const, terminalId: "term-sibling" };
+    const siblingFile = createViewRef({
+      kind: "file",
+      projectId: "proj" as ProjectId,
+      path: "sibling.txt",
+    });
+    const termView = createViewRef(termRef);
+    store.updateSavedLayout((layout) => ({
+      ...layout,
+      resources: {
+        ...layout.resources,
+        collapsed: false,
+        root: {
+          kind: "pane",
+          id: "sib-pane",
+          views: [termView, siblingFile],
+          activeKey: termView.identityKey,
+        },
+      },
+    }));
+
+    const closedTerminals: string[] = [];
+    const unsub = store.onViewsClosed((views) => {
+      for (const v of views) {
+        if (v.resource.kind === "terminal") closedTerminals.push(v.resource.terminalId);
+      }
+    });
+    onTestFinished(unsub);
+
+    await using screen = await render(<ExodusShell store={store} />, {
+      container: fullViewportContainer(),
+    });
+
+    // Ordinary collapse / tab switch does not confirm or close PTY.
+    await screen.getByRole("tab", { name: "sibling.txt" }).click();
+    await screen.getByRole("button", { name: "Collapse resources" }).click();
+    expect(screen.getByRole("alertdialog").query()).toBeNull();
+    expect(closedTerminals).toEqual([]);
+    store.setResourcesCollapsed(false);
+
+    // Closing a non-terminal sibling view closes immediately without confirmation.
+    await screen.getByRole("button", { name: "Close sibling.txt" }).click();
+    expect(screen.getByRole("alertdialog").query()).toBeNull();
+    expect(closedTerminals).toEqual([]);
+
+    // Closing a temporary focus layer when the same terminal remains in the saved layout underneath
+    // pops the layer immediately without confirmation or PTY termination.
+    store.openFocusMode(termRef);
+    await screen.getByRole("button", { name: "Close term-sibling" }).click();
+    expect(screen.getByRole("alertdialog").query()).toBeNull();
+    expect(closedTerminals).toEqual([]);
+    await expect.element(screen.getByRole("tab", { name: "term-sibling" })).toBeVisible();
+
+    // Disabling confirmTerminalClose closes the last remaining terminal view immediately without dialog.
+    flushSync(() => {
+      __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, confirmTerminalClose: false });
+    });
+    await screen.getByRole("button", { name: "Close term-sibling" }).click();
+    expect(screen.getByRole("alertdialog").query()).toBeNull();
+    expect(closedTerminals).toEqual(["term-sibling"]);
   });
 });

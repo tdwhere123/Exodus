@@ -52,6 +52,7 @@ import {
   useEnvironmentScope,
 } from "../access";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { registerConfirmTerminalCloseReader } from "./confirmTerminalClosePreference";
 
 type UnifiedSettingsPatch = ServerSettingsPatch & ClientSettingsPatch;
 const {
@@ -70,6 +71,8 @@ const {
   setClientSettings: (settings) => ensureLocalApi().persistence.setClientSettings(settings),
   subscribe: (listener) => subscribeBrowserClientSettingsWrites(listener),
 });
+
+registerConfirmTerminalCloseReader(() => getClientSettings().confirmTerminalClose);
 
 // Command-only updates (for example a single project preference) have no read-model key.
 const SERVER_PATCH_KEYS = new Set<string>(Struct.keys(ServerSettingsPatch.fields));
