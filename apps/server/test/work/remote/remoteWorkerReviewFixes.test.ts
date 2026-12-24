@@ -27,6 +27,8 @@ import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -1061,6 +1063,355 @@ it.effect(
         // After answering, question is gone from list while approval remains hidden from Bot.
         const listedAfter = yield* callAs(originBot, { action: "list", threadId: childThreadId });
         expect(listedAfter.structuredContent).toEqual({ requestIds: [] });
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "P2-H5: escalating a remote question survives the next reconcile and publishes an attempt event",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "rev-h5-esc-" });
+        const questionId = RuntimeRequestId.make("req-esc-question");
+        const receipts = new Map<string, ExecutorReceipt>();
+
+        const fakeExecutor: RemoteWorkerExecutorShape = {
+          accept: (input, scope) =>
+            Effect.sync(() => {
+              const receipt: ExecutorReceipt = {
+                phase: "running",
+                threadId: `remote-thread:${input.receiptKey}`,
+                bindingId: `remote-binding:${input.receiptKey}`,
+                runId: `remote-run:${input.receiptKey}`,
+                workspacePath: scope.projectRoot,
+                projectRoot: scope.projectRoot,
+                resultText: null,
+                diffRef: null,
+                commitRef: null,
+                usage: null,
+                returns: [
+                  {
+                    returnId: questionId,
+                    kind: "question",
+                    audience: "user",
+                    prompt: "Which branch?",
+                  },
+                ],
+              };
+              receipts.set(input.receiptKey, receipt);
+              return receipt;
+            }),
+          read: (key) => Effect.succeed(receipts.get(key) ?? null),
+          stop: (key) => Effect.succeed({ ...receipts.get(key)!, phase: "cancelled", returns: [] }),
+        };
+
+        const receiverDb = NodeSqliteClient.layer({ filename: ":memory:" });
+        const receiverLayer = Layer.mergeAll(
+          AuthSessions.layer.pipe(Layer.provideMerge(receiverDb)),
+          Layer.succeed(RemoteWorkerExecutor, fakeExecutor),
+        );
+        const receiverCtx = yield* Layer.build(receiverLayer);
+        const runReceiver = <A, E>(
+          eff: Effect.Effect<A, E, SqlClient.SqlClient | AuthSessions.AuthSessionRepository>,
+        ) => eff.pipe(Effect.provide(receiverCtx));
+        yield* runReceiver(seedReceiver(workspaceRoot));
+        const peer = makeReceiverPeer(runReceiver);
+
+        const mockAuthLayer = Layer.mock(SourceAuthorization)({
+          authorizeExecution: () =>
+            Effect.succeed({ decision: "allow" as const, subject: "exodus" as const }),
+          readLiveCallerByThread: (id) =>
+            Effect.succeed(
+              id === MAIN_THREAD_ID
+                ? {
+                    botId: BOT_ID,
+                    bindingId: MAIN_BINDING_ID,
+                    generation: 1,
+                    conversationId: CONV_ID,
+                    threadId: MAIN_THREAD_ID,
+                    projectId: null,
+                    kind: "bot_main" as const,
+                  }
+                : undefined,
+            ),
+          isWorkerThread: () => Effect.succeed(false),
+        });
+        const sqliteLayer = NodeSqliteClient.layer({ filename: ":memory:" });
+        const mockThreads = Layer.mock(ThreadManagementService)(
+          McpToolAccessTestkit.withThreadOwnerQueries({
+            getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+            getThreadRecords: (id) =>
+              Effect.succeed(
+                McpToolAccessTestkit.idleThreadProjection(
+                  McpToolAccessTestkit.liveThreadShell(id),
+                ) as never,
+              ),
+          }),
+        );
+        const mcpLayer = McpHttpServer.layerThreadToolkit.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provideMerge(OrchestrationEventStore.layer),
+          Layer.provideMerge(sqliteLayer),
+          Layer.provide(NodeServices.layer),
+          Layer.provide(NodeCrypto.layer),
+          Layer.provide(ThreadCommandExecutor.layer),
+          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(mockThreads),
+          Layer.provide(Layer.mock(ProjectionStoreV2)({})),
+          Layer.provide(Layer.mock(ThreadSearch.ThreadSearch)({})),
+          Layer.provide(mockAuthLayer),
+        );
+        const mcpCtx = yield* Layer.build(mcpLayer);
+
+        const workItemId = WorkItemId.make("work-rev-h5-esc");
+        const attemptId = WorkAttemptId.make("att-rev-h5-esc");
+        const { childThreadId } = yield* Effect.gen(function* () {
+          yield* seedSenderBase();
+          const inserted = yield* insertRemoteAttempt({ workItemId, attemptId });
+          yield* driveRemoteAttempt(attemptId);
+          return inserted;
+        }).pipe(
+          Effect.provideService(RemoteDispatchCapability, { allows: () => true }),
+          Effect.provideService(RemoteWorkerPeer, peer),
+          Effect.provide(mcpCtx),
+        );
+
+        const audienceOf = Effect.gen(function* () {
+          const attempt = yield* readWorkAttemptInTx(attemptId);
+          return attempt?.remoteRun?.pendingInteractions?.find(
+            (item) => item.returnId === questionId,
+          )?.audience;
+        }).pipe(Effect.provide(mcpCtx));
+        assert.equal(yield* audienceOf, "bot");
+
+        const client = McpSchema.McpServerClient.of({
+          clientId: 1,
+          protocolVersion: "2025-06-18",
+          clientCapabilities: {},
+          clientInfo: { name: "agent", version: "1.0.0" },
+          initializePayload: {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            clientInfo: { name: "agent", version: "1.0.0" },
+          },
+          getClient: Effect.die("unused"),
+        });
+        const eventsBefore = yield* Effect.gen(function* () {
+          const events = yield* OrchestrationEventStore.OrchestrationEventStore;
+          return yield* events.latestExodusSequence;
+        }).pipe(Effect.provide(mcpCtx));
+
+        const escalated = yield* Effect.gen(function* () {
+          const server = yield* McpServer.McpServer;
+          return yield* server.callTool({
+            name: "exodus_pending_request",
+            arguments: { action: "escalate", threadId: childThreadId, requestId: questionId },
+          });
+        }).pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            sessionId: "mcp-session",
+            environmentId: "local",
+            executionKind: "bot_main",
+            capabilities: new Set(["orchestration" as const]),
+            issuedAt: 0,
+            client: undefined,
+            thread: {
+              threadId: MAIN_THREAD_ID,
+              providerSessionId: "session_mcp_test",
+              providerInstanceId: ProviderInstanceId.make("codex"),
+              execution: {
+                runId: RunId.make("run-origin"),
+                bindingId: MAIN_BINDING_ID,
+                bindingGeneration: 1,
+              },
+            },
+          } as never),
+          Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.provideService(RemoteWorkerPeer, peer),
+          Effect.provide(mcpCtx),
+        );
+        expect(escalated.isError).not.toBe(true);
+        assert.equal(yield* audienceOf, "user");
+
+        const storedAudience = yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<{ readonly audience: string }>`
+            SELECT audience FROM exodus_remote_worker_returns
+            WHERE return_id = ${remoteReturnStorageId(attemptId, questionId)}
+          `;
+          return row?.audience;
+        }).pipe(Effect.provide(mcpCtx));
+        assert.equal(storedAudience, "user");
+
+        const published = yield* Effect.gen(function* () {
+          const events = yield* OrchestrationEventStore.OrchestrationEventStore;
+          const page = yield* events.readExodusEventsPage({
+            afterSequence: eventsBefore,
+            throughSequence: yield* events.latestExodusSequence,
+            limit: 100,
+          });
+          return page.map((entry) => entry.event.change);
+        }).pipe(Effect.provide(mcpCtx));
+        assert.isTrue(
+          published.some(
+            (change) =>
+              change.kind === "upsert" &&
+              change.entity.entity === "work_attempt" &&
+              change.entity.value.attemptId === attemptId,
+          ),
+        );
+
+        // The next reconcile re-projects the remote lease; escalation must survive it.
+        yield* reconcileRemoteWorkers().pipe(
+          Effect.provideService(RemoteDispatchCapability, { allows: () => true }),
+          Effect.provideService(RemoteWorkerPeer, peer),
+          Effect.provide(mcpCtx),
+        );
+        assert.equal(yield* audienceOf, "user");
+        yield* reconcileRemoteWorkers().pipe(
+          Effect.provideService(RemoteDispatchCapability, { allows: () => true }),
+          Effect.provideService(RemoteWorkerPeer, peer),
+          Effect.provide(mcpCtx),
+        );
+        assert.equal(yield* audienceOf, "user");
+
+        // Escalated question is no longer answerable by the origin Bot.
+        const listed = yield* Effect.gen(function* () {
+          const server = yield* McpServer.McpServer;
+          return yield* server.callTool({
+            name: "exodus_pending_request",
+            arguments: { action: "list", threadId: childThreadId },
+          });
+        }).pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            sessionId: "mcp-session",
+            environmentId: "local",
+            executionKind: "bot_main",
+            capabilities: new Set(["orchestration" as const]),
+            issuedAt: 0,
+            client: undefined,
+            thread: {
+              threadId: MAIN_THREAD_ID,
+              providerSessionId: "session_mcp_test",
+              providerInstanceId: ProviderInstanceId.make("codex"),
+              execution: {
+                runId: RunId.make("run-origin"),
+                bindingId: MAIN_BINDING_ID,
+                bindingGeneration: 1,
+              },
+            },
+          } as never),
+          Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.provideService(RemoteWorkerPeer, peer),
+          Effect.provide(mcpCtx),
+        );
+        expect(listed.structuredContent).toEqual({ requestIds: [] });
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "P2-H2: a stop that fences a claim while accept is in flight rejects the late acceptance and stops the remote run",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "rev-h2-race-" });
+        const receiptKey = "remote-worker:race";
+        const receipts = new Map<string, ExecutorReceipt>();
+        const stops: string[] = [];
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+
+        const fakeExecutor: RemoteWorkerExecutorShape = {
+          accept: (input, scope) =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(started, undefined);
+              yield* Deferred.await(release);
+              const receipt: ExecutorReceipt = {
+                phase: "running",
+                threadId: `remote-thread:${input.receiptKey}`,
+                bindingId: `remote-binding:${input.receiptKey}`,
+                runId: `remote-run:${input.receiptKey}`,
+                workspacePath: scope.projectRoot,
+                projectRoot: scope.projectRoot,
+                resultText: null,
+                diffRef: null,
+                commitRef: null,
+                usage: null,
+                returns: [],
+              };
+              receipts.set(input.receiptKey, receipt);
+              return receipt;
+            }),
+          // The in-flight run is not observable until acceptance returns.
+          read: (key) => Effect.succeed(receipts.get(key) ?? null),
+          stop: (key) =>
+            Effect.suspend(() => {
+              stops.push(key);
+              const current = receipts.get(key);
+              if (!current) return Effect.fail("unknown" as const);
+              const cancelled: ExecutorReceipt = { ...current, phase: "cancelled", returns: [] };
+              receipts.set(key, cancelled);
+              return Effect.succeed(cancelled);
+            }),
+        };
+
+        const receiverDb = NodeSqliteClient.layer({ filename: ":memory:" });
+        const receiverLayer = Layer.mergeAll(
+          AuthSessions.layer.pipe(Layer.provideMerge(receiverDb)),
+          Layer.succeed(RemoteWorkerExecutor, fakeExecutor),
+        );
+        const receiverCtx = yield* Layer.build(receiverLayer);
+        const runReceiver = <A, E>(
+          eff: Effect.Effect<A, E, SqlClient.SqlClient | AuthSessions.AuthSessionRepository>,
+        ) => eff.pipe(Effect.provide(receiverCtx));
+        yield* runReceiver(seedReceiver(workspaceRoot));
+
+        const input = {
+          receiptKey,
+          delegatedBotId: BOT_ID,
+          workspaceStrategy: "project_root" as const,
+          projectId: PROJECT_ID,
+          prompt: "Run remote task",
+          allowedToolIds: [ToolId.make("read")],
+          completionWake: "origin" as const,
+        };
+        const accepting = yield* Effect.forkChild(
+          runReceiver(acceptRemoteWorkerLease(input, T1, PEER)).pipe(Effect.result),
+        );
+        yield* Deferred.await(started);
+
+        const stopped = yield* runReceiver(stopRemoteWorkerLease(receiptKey, T1, PEER));
+        assert.equal(stopped.phase, "unknown");
+        const fenced = yield* runReceiver(
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const [row] = yield* sql<{ readonly rejection: string | null }>`
+              SELECT rejection FROM remote_worker_accept_claims WHERE receipt_key = ${receiptKey}
+            `;
+            return row?.rejection;
+          }),
+        );
+        assert.equal(fenced, "denied");
+
+        yield* Deferred.succeed(release, undefined);
+        const accepted = yield* Fiber.join(accepting);
+        assert.equal(accepted._tag, "Failure");
+        if (accepted._tag === "Failure") assert.equal(accepted.failure, "denied");
+        assert.deepEqual(stops, [receiptKey, receiptKey]);
+        assert.equal(receipts.get(receiptKey)?.phase, "cancelled");
+        const leases = yield* runReceiver(
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            return yield* sql<{ readonly phase: string }>`
+              SELECT phase FROM exodus_remote_worker_leases WHERE receipt_key = ${receiptKey}
+            `;
+          }),
+        );
+        assert.equal(leases.length, 0);
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
 );

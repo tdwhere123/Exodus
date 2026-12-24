@@ -406,6 +406,10 @@ export const acceptRemoteWorkerLease = Effect.fn("RemoteWorkerLease.accept")(fun
   );
   const settled = yield* sql.withTransaction(
     Effect.gen(function* () {
+      // A concurrent stop may fence the claim while native acceptance is in flight.
+      if ((yield* readRemoteAcceptClaim(input.receiptKey))?.rejection != null) {
+        return "denied" as const;
+      }
       const current = yield* assertCurrent.pipe(Effect.result);
       if (current._tag === "Failure") {
         if (current.failure === "denied")

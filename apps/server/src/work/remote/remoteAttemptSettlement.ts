@@ -71,12 +71,34 @@ const writeRemoteProgress = Effect.fn("RemoteWorker.writeProgress")(function* (
   input: RemoteProgress,
 ) {
   const { attemptId, dispatchReceiptKey } = input.attempt;
-  const locator = locatorFromLease(
+  const projected = locatorFromLease(
     input.environmentId,
     input.lease,
     dispatchReceiptKey,
     input.botQuestionAudience,
   );
+  const sqlClient = yield* SqlClient.SqlClient;
+  // An origin Bot may have escalated a question to the user; keep that stored audience.
+  const escalated = new Set(
+    (projected?.pendingInteractions ?? []).length === 0
+      ? []
+      : (yield* sqlClient<{ readonly return_id: string }>`
+          SELECT return_id FROM exodus_remote_worker_returns
+          WHERE attempt_id = ${attemptId} AND kind = 'question' AND audience = 'user'
+        `).map((row) => row.return_id),
+  );
+  const locator =
+    projected?.pendingInteractions === undefined || escalated.size === 0
+      ? projected
+      : {
+          ...projected,
+          pendingInteractions: projected.pendingInteractions.map((item) =>
+            item.audience === "bot" &&
+            escalated.has(remoteReturnStorageId(attemptId, item.returnId))
+              ? { ...item, audience: "user" as const }
+              : item,
+          ),
+        };
   const remoteRunJson =
     locator === null ? null : yield* encodeRemoteRunJson(locator).pipe(Effect.orDie);
   const sql = yield* SqlClient.SqlClient;

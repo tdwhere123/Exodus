@@ -1,13 +1,17 @@
 import { isProviderSignOutPrompt } from "../../../../../execution/policy/CommandPolicy.ts";
 import {
+  EventId,
   NonNegativeInt,
   RuntimeRequestId,
   ThreadId,
+  type WorkAttemptId,
   type CommandId,
   type RunId,
 } from "@exodus/contracts/protocol/identity";
 import { LOCAL_TARGET_ENVIRONMENT } from "@exodus/contracts/work";
+import * as DateTime from "effect/DateTime";
 import * as SqlClient from "effect/sql/SqlClient";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import type { ExecutionThreadProjection, ExecutionCommand } from "@exodus/contracts/execution";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import * as Effect from "effect/Effect";
@@ -56,8 +60,11 @@ import { queuedRunsInDeliveryOrder } from "../../../../../execution/kernel/queue
 import { encodeRemoteRunJson } from "../../../../../work/item/workRowCodec.ts";
 import {
   readWorkAttemptByChildThreadInTx,
+  readWorkAttemptInTx,
   readWorkItemInTx,
+  workAttemptChange,
 } from "../../../../../work/item/workStore.ts";
+import { OrchestrationEventStore } from "../../../../../platform/sqlite/OrchestrationEventStore.ts";
 import { remoteReturnStorageId } from "../../../../../work/remote/remoteAttemptSettlement.ts";
 import { answerRemoteWorkerAttempt } from "../../../../../work/remote/remoteWorkerDriver.ts";
 import { ThreadToolkit } from "./tools.ts";
@@ -291,7 +298,90 @@ const readQuestion = Effect.fn("mcp.readQuestion")(function* (
     });
   return { request, item };
 });
-/** A field the chosen action needs. */
+/** Escalate a remote worker question to the user under an optimistic version lock. */
+const escalateRemoteQuestion = Effect.fn("mcp.escalateRemoteQuestion")(function* (
+  sql: SqlClient.SqlClient,
+  attemptId: WorkAttemptId,
+  requestId: RuntimeRequestId,
+) {
+  const storageReturnId = remoteReturnStorageId(attemptId, requestId);
+  const events = Option.getOrUndefined(yield* Effect.serviceOption(OrchestrationEventStore));
+  // Optimistic version lock: a concurrent reconcile may rewrite remote_run_json.
+  const escalated = yield* sql
+    .withTransaction(
+      Effect.gen(function* () {
+        for (let tries = 0; tries < 5; tries++) {
+          const current = yield* readWorkAttemptInTx(attemptId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          );
+          if (current === undefined || current.phase === "result_committed") return false;
+          const base = current.remoteRun;
+          if (
+            !(base?.pendingInteractions ?? []).some(
+              (candidate) =>
+                candidate.returnId === requestId &&
+                candidate.kind === "question" &&
+                candidate.audience === "bot",
+            )
+          ) {
+            return false;
+          }
+          const nextRun =
+            base == null
+              ? null
+              : {
+                  ...base,
+                  ...(base.pendingInteractions === undefined
+                    ? {}
+                    : {
+                        pendingInteractions: base.pendingInteractions.map((candidate) =>
+                          candidate.returnId === requestId
+                            ? { ...candidate, audience: "user" as const }
+                            : candidate,
+                        ),
+                      }),
+                };
+          const nextJson =
+            nextRun === null
+              ? null
+              : yield* encodeRemoteRunJson(nextRun).pipe(Effect.mapError(unavailable));
+          const updated = yield* sql`
+                  UPDATE exodus_work_attempts
+                  SET remote_run_json = ${nextJson}, version = version + 1
+                  WHERE attempt_id = ${attemptId} AND phase <> 'result_committed'
+                    AND version = ${current.version}
+                  RETURNING attempt_id
+                `;
+          if (updated.length === 0) continue;
+          yield* sql`
+                  UPDATE exodus_remote_worker_returns
+                  SET audience = 'user'
+                  WHERE return_id = ${storageReturnId} AND attempt_id = ${attemptId}
+                `;
+          const stored = yield* readWorkAttemptInTx(attemptId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          );
+          if (events !== undefined && stored !== undefined) {
+            yield* events.appendExodusEvents([
+              {
+                eventId: EventId.make(uuidV4Unsafe()),
+                requestId: null,
+                occurredAt: DateTime.formatIso(yield* DateTime.now),
+                change: workAttemptChange(stored),
+              },
+            ]);
+          }
+          return true;
+        }
+        return false;
+      }),
+    )
+    .pipe(Effect.mapError(unavailable));
+  if (!escalated) return yield* workerQuestionDenied;
+  if (events !== undefined) yield* events.notifyExodusCommitted;
+  return { sequence: NonNegativeInt.make(0) };
+});
+
 const required = <A>(value: A | undefined, name: string) =>
   value === undefined
     ? Effect.fail(
@@ -483,49 +573,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         const context = yield* readPendingRequestThread(input.threadId, true);
         if (context === undefined) return yield* workerQuestionDenied;
         if (context.kind === "remote") {
-          const pending = (context.attempt.remoteRun?.pendingInteractions ?? []).find(
-            (candidate) =>
-              candidate.returnId === requestId &&
-              candidate.kind === "question" &&
-              candidate.audience === "bot",
-          );
-          if (pending === undefined) return yield* workerQuestionDenied;
           if (input.action === "escalate") {
-            const storageReturnId = remoteReturnStorageId(context.attempt.attemptId, requestId);
-            const currentRemoteRun = context.attempt.remoteRun;
-            const nextPending = currentRemoteRun?.pendingInteractions?.map((candidate) =>
-              candidate.returnId === requestId
-                ? { ...candidate, audience: "user" as const }
-                : candidate,
-            );
-            const updatedRemoteRun =
-              currentRemoteRun == null
-                ? null
-                : {
-                    ...currentRemoteRun,
-                    ...(nextPending === undefined ? {} : { pendingInteractions: nextPending }),
-                  };
-            const remoteRunJson =
-              updatedRemoteRun === null
-                ? null
-                : yield* encodeRemoteRunJson(updatedRemoteRun).pipe(Effect.mapError(unavailable));
-            yield* context.sql
-              .withTransaction(
-                Effect.gen(function* () {
-                  yield* context.sql`
-                    UPDATE exodus_remote_worker_returns
-                    SET audience = 'user'
-                    WHERE return_id = ${storageReturnId} AND attempt_id = ${context.attempt.attemptId}
-                  `;
-                  yield* context.sql`
-                    UPDATE exodus_work_attempts
-                    SET remote_run_json = ${remoteRunJson}, version = version + 1
-                    WHERE attempt_id = ${context.attempt.attemptId} AND phase <> 'result_committed'
-                  `;
-                }),
-              )
-              .pipe(Effect.mapError(unavailable));
-            return { sequence: NonNegativeInt.make(0) };
+            return yield* escalateRemoteQuestion(context.sql, context.attempt.attemptId, requestId);
           }
           const answers = yield* required(input.answers, "answers");
           yield* answerRemoteWorkerAttempt({
