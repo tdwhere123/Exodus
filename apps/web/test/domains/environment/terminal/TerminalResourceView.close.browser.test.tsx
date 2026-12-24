@@ -97,6 +97,7 @@ vi.mock("~/environments/workspace/terminalSessions", () => ({
     write: mocks.noopToken,
     resize: mocks.noopToken,
     clear: mocks.noopToken,
+    observe: mocks.noopToken,
   },
   useKnownTerminalSessions: () => mocks.knownSessions,
   attachedTerminalSessionAtom: (
@@ -127,6 +128,7 @@ vi.mock("~/rpc/atomHooks", () => ({
     if (token === mocks.openToken) return mocks.openSpy;
     return mocks.noopSpy;
   },
+  useAtomQueryRunner: () => mocks.noopSpy,
 }));
 
 function makeDomainState(): DomainProjectionState {
@@ -241,10 +243,13 @@ describe("E25 terminal close and terminate regressions", () => {
     await screen.getByRole("button", { name: "Terminate session" }).click();
 
     expect(mocks.closeSpy).toHaveBeenCalledTimes(1);
-    expect(mocks.closeSpy).toHaveBeenCalledWith({
-      environmentId: ENV_ID,
-      input: { threadId: THREAD_ID, terminalId: TERMINAL_ID },
-    });
+    expect(mocks.closeSpy).toHaveBeenCalledWith(
+      {
+        environmentId: ENV_ID,
+        input: { threadId: THREAD_ID, terminalId: TERMINAL_ID },
+      },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
 
     const attachCallsBeforeRemoval = mocks.attachAtomCalls.length;
     // Simulate server metadata removing the terminated session.

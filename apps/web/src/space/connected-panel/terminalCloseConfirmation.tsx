@@ -1,7 +1,7 @@
 import { T, Var } from "gt-react";
 import { useState } from "react";
 import type { MessageResolver } from "~/i18n/messages";
-import { getClientSettings } from "~/environments/settings/clientSettings";
+import { readConfirmTerminalCloseSetting } from "~/environments/settings/confirmTerminalClosePreference";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -101,7 +101,7 @@ export function useSpaceViewCloseConfirmation(input: {
           ? freeformDocking.isTerminalActive(view.resource.terminalId)
           : true),
     );
-    if (getClientSettings().confirmTerminalClose && activeTerminals.length > 0) {
+    if (readConfirmTerminalCloseSetting() && activeTerminals.length > 0) {
       const label = activeTerminals
         .map((view) => resolveViewTitle(view, store.registry, translate, freeformDocking))
         .join(", ");
