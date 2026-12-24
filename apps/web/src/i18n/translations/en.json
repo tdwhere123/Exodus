@@ -8424,5 +8424,7 @@
   "abef3fd1a7d6db7b": "Account label",
   "abd96624cd4597fd": "Open this sign-in URL, then paste the returned code. The token is not shown here.",
   "ec5755d23202a41c": "Authorization code",
-  "59116b1e47062611": "Complete sign-in"
+  "59116b1e47062611": "Complete sign-in",
+  "74133f3dcfef24be": "This server did not report a schema fingerprint. Update T3 Code on {host} to connect.",
+  "35f7845d30f4325d": "This client and {host} use incompatible contract schemas ({serverFingerprint} vs {clientFingerprint}). Update your app or server so both match."
 }
