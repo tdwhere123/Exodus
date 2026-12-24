@@ -1,6 +1,7 @@
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_SCHEMA_FINGERPRINT,
+  SERVER_SELF_UPDATE_CHANNEL_VERSION,
   type ExecutionEnvironmentDescriptor,
 } from "@exodus/contracts/host";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@exodus/contracts/content";
@@ -170,6 +171,9 @@ export const make = Effect.gen(function* () {
       voiceTranscription: isSpeechPlatformSupported(hostPlatform, hostArchitecture, hostLibc),
       cloudVoiceTranscription: true,
       ...(serverSelfUpdate === null ? {} : { serverSelfUpdate }),
+      ...(serverSelfUpdate !== null && (serverSelfUpdate !== "desktop-managed" || desktopAppUpdate)
+        ? { serverSelfUpdateChannel: SERVER_SELF_UPDATE_CHANNEL_VERSION }
+        : {}),
       ...(serverInstallation === null ? {} : { serverInstallation }),
       ...(serverSelfUpdate === "boot-service" || desktopAppUpdate
         ? { serverSelfUpdateProgress: true }

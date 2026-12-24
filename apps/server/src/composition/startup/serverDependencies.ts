@@ -104,6 +104,7 @@ import * as WebhookRoute from "../../transport/http/routes/webhookRoute.ts";
 import * as McpHttpServer from "../../transport/mcp/server/McpHttpServer.ts";
 import * as Ws from "../../transport/ws/ws.ts";
 import * as TaskFolderStore from "../../workspace/files/fs/TaskFolderStore.ts";
+import * as DesktopBrowserChannel from "../../workspace/preview/browser/DesktopBrowserChannel.ts";
 import * as TaskFolders from "../../workspace/files/fs/TaskFolders.ts";
 import * as DraftProposalStore from "../../workspace/files/leases/draftProposalStore.ts";
 import * as ResourceWriterLease from "../../workspace/files/leases/resourceWriterLease.ts";
@@ -252,6 +253,9 @@ const layerOnDemandAutoPullHook = Layer.effect(
   ),
 );
 
+// Process-lifetime owner of desktopBrowserFd/desktopBrowserControlFd; must not be closed by preview idle eviction.
+const layerDesktopBrowserChannel = DesktopBrowserChannel.layer;
+
 const layerBuiltInApps = Layer.mergeAll(
   layerLazyDeviceService,
   layerLazyTerminalManager,
@@ -261,6 +265,7 @@ const layerBuiltInApps = Layer.mergeAll(
   layerLazySpeechRoutes,
 ).pipe(
   Layer.provideMerge(layerBuiltInAppRegistry),
+  Layer.provideMerge(layerDesktopBrowserChannel),
   Layer.provide(layerOnDemandAutoPullHook),
   Layer.provide(
     Layer.mergeAll(

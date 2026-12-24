@@ -411,6 +411,7 @@ export interface CalendarCursorState {
   readonly retainKeys?: ReadonlyArray<string>;
   readonly pageAt?: number;
   readonly icsExpandedUntil?: number;
+  readonly calDavExpandedUntil?: number;
   readonly seenRevisions?: ReadonlyArray<{ readonly key: string; readonly revision: string }>;
 }
 
@@ -428,6 +429,7 @@ function safeToken(value: string | null, maxLength: number): string | null {
 
 function packCursor(input: {
   readonly icsExpandedUntil?: number;
+  readonly calDavExpandedUntil?: number;
   readonly sync: string | null;
   readonly etag: string | null;
   readonly modified: string | null;
@@ -469,6 +471,9 @@ function packCursor(input: {
     modified: input.modified,
     ctag: input.ctag,
     ...(input.icsExpandedUntil === undefined ? {} : { icsExpandedUntil: input.icsExpandedUntil }),
+    ...(input.calDavExpandedUntil === undefined
+      ? {}
+      : { calDavExpandedUntil: input.calDavExpandedUntil }),
     known: input.known.map((item) => packEvent(item, input.detail)),
     reminded: input.reminded,
     owedReminders: input.owedReminders,
@@ -618,6 +623,9 @@ export function encodeCalendarCursor(state: CalendarCursorState): string {
       ...(keepTokens ? tokens : cleared),
       ...(keepTokens && state.icsExpandedUntil !== undefined
         ? { icsExpandedUntil: state.icsExpandedUntil }
+        : {}),
+      ...(keepTokens && state.calDavExpandedUntil !== undefined
+        ? { calDavExpandedUntil: state.calDavExpandedUntil }
         : {}),
       known,
       reminded: keepReminded ? reminded : [],

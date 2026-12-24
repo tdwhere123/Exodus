@@ -272,6 +272,72 @@ describe("BuiltInAppRegistry lazy activation & idle TTL", () => {
     }),
   );
 
+  it.effect(
+    "keeps preview dormant when terminals register or unregister processes and forwards when active",
+    () =>
+      Effect.gen(function* () {
+        const registered: Array<{
+          threadId: string;
+          terminalId: string;
+          processIds: ReadonlyArray<number>;
+        }> = [];
+        const unregistered: Array<{ threadId: string; terminalId: string }> = [];
+        const registry = yield* makeBuiltInAppRegistry([
+          {
+            id: "preview",
+            idleTtl: Duration.minutes(1),
+            lazyLayer: wrapLazyAppLayer(async () =>
+              Layer.mock(PortScanner.PortDiscovery)({
+                trackAgent: () => () => {},
+                registerTerminalProcesses: (input) =>
+                  Effect.sync(() => {
+                    registered.push(input);
+                  }),
+                unregisterTerminal: (input) =>
+                  Effect.sync(() => {
+                    unregistered.push(input);
+                  }),
+              }),
+            ),
+          },
+        ]);
+        const ctx = yield* Layer.build(layerLazyPreview).pipe(
+          Effect.provideService(BuiltInAppRegistry, registry),
+        );
+        const discovery = Context.get(ctx, PortScanner.PortDiscovery);
+
+        yield* discovery.registerTerminalProcesses({
+          threadId: "thread-1",
+          terminalId: "term-1",
+          processIds: [101],
+        });
+        yield* discovery.unregisterTerminal({
+          threadId: "thread-1",
+          terminalId: "term-1",
+        });
+        expect((yield* registry.stats("preview")).activations).toBe(0);
+        expect(registered).toEqual([]);
+        expect(unregistered).toEqual([]);
+
+        yield* Effect.scoped(registry.acquire("preview"));
+        expect((yield* registry.stats("preview")).activations).toBe(1);
+
+        yield* discovery.registerTerminalProcesses({
+          threadId: "thread-1",
+          terminalId: "term-1",
+          processIds: [101],
+        });
+        yield* discovery.unregisterTerminal({
+          threadId: "thread-1",
+          terminalId: "term-1",
+        });
+        expect(registered).toEqual([
+          { threadId: "thread-1", terminalId: "term-1", processIds: [101] },
+        ]);
+        expect(unregistered).toEqual([{ threadId: "thread-1", terminalId: "term-1" }]);
+      }),
+  );
+
   it.effect("recovers a failed workflow startup and holds the lease until disabled", () =>
     Effect.gen(function* () {
       let builds = 0;
