@@ -3415,3 +3415,188 @@ it.effect(
       expect(idle.batch.facts).toEqual([]);
     }),
 );
+
+const reviewDoc = (uid: string, start: string, rule: string) =>
+  [
+    "BEGIN:VCALENDAR",
+    "BEGIN:VEVENT",
+    `UID:${uid}`,
+    start,
+    `RRULE:${rule}`,
+    "SUMMARY:Review",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+const reviewStarts = (
+  doc: string,
+  window: { nowMs: number; startMs: number; endMs: number; reminderLeadMs: number },
+) => {
+  const result = parseIcsDocument(doc, window);
+  return result._tag === "events" ? result.events.map((event) => event.startsAt) : result._tag;
+};
+
+it("rejects FREQ=YEARLY with BYMONTHDAY while keeping MONTHLY BYMONTHDAY supported", () => {
+  const window = {
+    nowMs: Date.parse("2026-01-01T00:00:00.000Z"),
+    startMs: Date.parse("2026-01-01T00:00:00.000Z"),
+    endMs: Date.parse("2028-01-01T00:00:00.000Z"),
+    reminderLeadMs: 0,
+  };
+  expect(
+    reviewStarts(
+      reviewDoc("yearly-bymonthday", "DTSTART:20260110T090000Z", "FREQ=YEARLY;BYMONTHDAY=15"),
+      window,
+    ),
+  ).toBe("unsupported_datetime");
+  expect(
+    reviewStarts(
+      reviewDoc("yearly-bymonthday-neg", "DTSTART:20260110T090000Z", "FREQ=YEARLY;BYMONTHDAY=-1"),
+      window,
+    ),
+  ).toBe("unsupported_datetime");
+  expect(
+    reviewStarts(
+      reviewDoc("yearly-plain", "DTSTART:20260110T090000Z", "FREQ=YEARLY;COUNT=2"),
+      window,
+    ),
+  ).toEqual(["2026-01-10T09:00:00.000Z", "2027-01-10T09:00:00.000Z"]);
+  expect(
+    reviewStarts(
+      reviewDoc(
+        "monthly-bymonthday",
+        "DTSTART:20260110T090000Z",
+        "FREQ=MONTHLY;BYMONTHDAY=15;COUNT=3",
+      ),
+      window,
+    ),
+  ).toEqual(["2026-01-15T09:00:00.000Z", "2026-02-15T09:00:00.000Z", "2026-03-15T09:00:00.000Z"]);
+});
+
+it("aligns WEEKLY interval weeks on WKST (default MO) and rejects invalid WKST", () => {
+  const window = {
+    nowMs: Date.parse("2026-01-01T00:00:00.000Z"),
+    startMs: Date.parse("2026-01-01T00:00:00.000Z"),
+    endMs: Date.parse("2026-03-01T00:00:00.000Z"),
+    reminderLeadMs: 0,
+  };
+  // 2026-01-05 is a Monday.
+  const moWe = (wkst: string) =>
+    reviewDoc(
+      "weekly-wkst",
+      "DTSTART:20260105T090000Z",
+      `FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE${wkst}`,
+    );
+  const expectedMoWe = [
+    "2026-01-05T09:00:00.000Z",
+    "2026-01-07T09:00:00.000Z",
+    "2026-01-19T09:00:00.000Z",
+    "2026-01-21T09:00:00.000Z",
+    "2026-02-02T09:00:00.000Z",
+    "2026-02-04T09:00:00.000Z",
+    "2026-02-16T09:00:00.000Z",
+    "2026-02-18T09:00:00.000Z",
+  ];
+  expect(reviewStarts(moWe(";WKST=MO"), window)).toEqual(expectedMoWe);
+  expect(reviewStarts(moWe(""), window)).toEqual(expectedMoWe);
+
+  // 2026-01-04 is a Sunday. With WKST=MO the Sunday ends the Monday-started week, so the
+  // following Monday belongs to the next (skipped) week; with WKST=SU both share one week.
+  const suMo = (wkst: string) =>
+    reviewDoc(
+      "weekly-boundary",
+      "DTSTART:20260104T090000Z",
+      `FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO${wkst}`,
+    );
+  expect(reviewStarts(suMo(";WKST=MO"), window)).toEqual([
+    "2026-01-04T09:00:00.000Z",
+    "2026-01-12T09:00:00.000Z",
+    "2026-01-18T09:00:00.000Z",
+    "2026-01-26T09:00:00.000Z",
+    "2026-02-01T09:00:00.000Z",
+    "2026-02-09T09:00:00.000Z",
+    "2026-02-15T09:00:00.000Z",
+    "2026-02-23T09:00:00.000Z",
+  ]);
+  // Omitting WKST uses the RFC 5545 default MO.
+  expect(reviewStarts(suMo(""), window)).toEqual(reviewStarts(suMo(";WKST=MO"), window));
+  expect(reviewStarts(suMo(";WKST=SU"), window)).toEqual([
+    "2026-01-04T09:00:00.000Z",
+    "2026-01-05T09:00:00.000Z",
+    "2026-01-18T09:00:00.000Z",
+    "2026-01-19T09:00:00.000Z",
+    "2026-02-01T09:00:00.000Z",
+    "2026-02-02T09:00:00.000Z",
+    "2026-02-15T09:00:00.000Z",
+    "2026-02-16T09:00:00.000Z",
+  ]);
+  expect(reviewStarts(moWe(";WKST=XX"), window)).toBe("unsupported_datetime");
+  expect(reviewStarts(moWe(";WKST=1MO"), window)).toBe("unsupported_datetime");
+});
+
+it("rejects UNTIL values with non-existent calendar dates", () => {
+  const window = {
+    nowMs: Date.parse("2026-01-01T00:00:00.000Z"),
+    startMs: Date.parse("2026-01-01T00:00:00.000Z"),
+    endMs: Date.parse("2026-12-01T00:00:00.000Z"),
+    reminderLeadMs: 0,
+  };
+  for (const until of [
+    "20260231T090000Z",
+    "20260230",
+    "20260229",
+    "20260229T090000Z",
+    "20260431T090000Z",
+    "20260101T096000Z",
+  ]) {
+    expect(
+      reviewStarts(
+        reviewDoc("bad-until", "DTSTART:20260110T090000Z", `FREQ=DAILY;UNTIL=${until}`),
+        window,
+      ),
+    ).toBe("unsupported_datetime");
+  }
+  // 2024-02-29 exists in a leap year.
+  expect(
+    reviewStarts(
+      reviewDoc("leap-until", "DTSTART:20240227T090000Z", "FREQ=DAILY;UNTIL=20240229T090000Z"),
+      {
+        ...window,
+        nowMs: Date.parse("2024-02-01T00:00:00.000Z"),
+        startMs: Date.parse("2024-02-01T00:00:00.000Z"),
+        endMs: Date.parse("2024-04-01T00:00:00.000Z"),
+      },
+    ),
+  ).toEqual(["2024-02-27T09:00:00.000Z", "2024-02-28T09:00:00.000Z", "2024-02-29T09:00:00.000Z"]);
+});
+
+it("rejects floating UNTIL on UTC and all-day DTSTART without using the host time zone", () => {
+  const window = {
+    nowMs: Date.parse("2026-12-01T00:00:00.000Z"),
+    startMs: Date.parse("2026-12-01T00:00:00.000Z"),
+    endMs: Date.parse("2026-12-20T00:00:00.000Z"),
+    reminderLeadMs: 0,
+  };
+  expect(
+    reviewStarts(
+      reviewDoc("utc-floating", "DTSTART:20261210T090000Z", "FREQ=DAILY;UNTIL=20261212T090000"),
+      window,
+    ),
+  ).toBe("unsupported_datetime");
+  expect(
+    reviewStarts(
+      reviewDoc("date-floating", "DTSTART;VALUE=DATE:20261210", "FREQ=DAILY;UNTIL=20261212T000000"),
+      window,
+    ),
+  ).toBe("unsupported_datetime");
+  // TZID and floating DTSTART still resolve a floating UNTIL in the event's own zone.
+  expect(
+    reviewStarts(
+      reviewDoc(
+        "tzid-floating",
+        "DTSTART;TZID=Asia/Shanghai:20261210T090000",
+        "FREQ=DAILY;UNTIL=20261212T090000",
+      ),
+      window,
+    ),
+  ).toEqual(["2026-12-10T01:00:00.000Z", "2026-12-11T01:00:00.000Z", "2026-12-12T01:00:00.000Z"]);
+});

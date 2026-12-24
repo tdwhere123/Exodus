@@ -42,6 +42,7 @@ interface RecurrenceRule {
   readonly untilMs: number | undefined;
   readonly byDay: ReadonlyArray<(typeof WEEKDAYS)[number]>;
   readonly byMonthDay: ReadonlyArray<number>;
+  readonly wkst: (typeof WEEKDAYS)[number];
 }
 
 const SUPPORTED_RULE_KEYS = new Set([
@@ -131,35 +132,38 @@ function utcMillis(match: RegExpMatchArray): number {
   );
 }
 
+/** A civil stamp whose calendar date exists (leap-aware) and whose clock fields are in range. */
+function parseRealCivil(value: string): Civil | undefined {
+  const civil = parseCivil(value);
+  if (civil === undefined) return undefined;
+  if (civil.day > daysInCivilMonth(civil.year, civil.month)) return undefined;
+  if (civil.second > 59) return undefined;
+  return civil;
+}
+
 /**
- * RFC 5545 §3.3.10 UNTIL supports UTC DATE-TIME, DATE (inclusive through day end),
- * and floating DATE-TIME (interpreted in the master event's zone or host zone).
- * Unrecognized formats fail explicitly instead of silently dropping the bound.
+ * RFC 5545 §3.3.10 UNTIL: UTC DATE-TIME, DATE (through day end), or floating DATE-TIME in the
+ * event's own zone. Floating UNTIL needs a TZID/floating DTSTART; UTC and all-day DATE DTSTART
+ * reject it. Non-existent dates and unknown formats return "unsupported".
  */
 function parseUntil(raw: string, toUtc: RawEvent["toUtc"]): number | "unsupported" {
   const value = raw.trim();
   const utc = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(value);
   if (utc !== null) {
-    if (parseCivil(value.slice(0, 15)) === undefined) return "unsupported";
+    if (parseRealCivil(value.slice(0, 15)) === undefined) return "unsupported";
     const ms = utcMillis(utc);
     return Number.isFinite(ms) ? ms : "unsupported";
   }
   if (/^\d{8}$/.test(value)) {
-    const civil = parseCivil(value);
+    const civil = parseRealCivil(value);
     if (civil === undefined) return "unsupported";
     const ms = Date.UTC(civil.year, civil.month - 1, civil.day, 23, 59, 59, 999);
     return Number.isFinite(ms) ? ms : "unsupported";
   }
   if (/^\d{8}T\d{6}$/.test(value)) {
-    const civil = parseCivil(value);
-    if (civil === undefined) return "unsupported";
-    if (toUtc !== null) {
-      const ms = toUtc(civil);
-      return ms !== undefined && Number.isFinite(ms) ? ms : "unsupported";
-    }
-    const host = hostTimeZone();
-    if (host === undefined) return "unsupported";
-    const ms = ianaCivilToUtc(host, civil);
+    const civil = parseRealCivil(value);
+    if (civil === undefined || toUtc === null) return "unsupported";
+    const ms = toUtc(civil);
     return ms !== undefined && Number.isFinite(ms) ? ms : "unsupported";
   }
   return "unsupported";
@@ -262,7 +266,7 @@ function parseRule(raw: string, toUtc: RawEvent["toUtc"]): RecurrenceRule | "uns
   const byMonthDayRaw = parts.get("BYMONTHDAY");
   const byMonthDay: number[] = [];
   if (byMonthDayRaw !== undefined) {
-    if (freq === "WEEKLY") return "unsupported";
+    if (freq === "WEEKLY" || freq === "YEARLY") return "unsupported";
     for (const token of byMonthDayRaw.split(",")) {
       if (!/^[+-]?\d+$/.test(token)) return "unsupported";
       const day = Number(token);
@@ -271,13 +275,9 @@ function parseRule(raw: string, toUtc: RawEvent["toUtc"]): RecurrenceRule | "uns
     }
     if (byMonthDay.length === 0) return "unsupported";
   }
-  const wkst = parts.get("WKST");
-  if (wkst !== undefined) {
-    if (!WEEKDAYS.some((item) => item === wkst)) return "unsupported";
-    if (freq === "WEEKLY" && interval > 1 && byDay.length > 0 && wkst !== "SU") {
-      return "unsupported";
-    }
-  }
+  const wkstRaw = parts.get("WKST");
+  const wkst = WEEKDAYS.find((item) => item === (wkstRaw ?? "MO"));
+  if (wkst === undefined) return "unsupported";
   return {
     freq,
     interval,
@@ -285,6 +285,7 @@ function parseRule(raw: string, toUtc: RawEvent["toUtc"]): RecurrenceRule | "uns
     untilMs,
     byDay,
     byMonthDay,
+    wkst,
   };
 }
 
@@ -315,14 +316,18 @@ function weekdayName(civil: Civil): (typeof WEEKDAYS)[number] {
   return WEEKDAYS[new Date(Date.UTC(civil.year, civil.month - 1, civil.day)).getUTCDay()] ?? "SU";
 }
 
-function civilSundayDayNumber(civil: Civil): number {
+/** Day number of the first day of the WKST-aligned week containing the civil date. */
+function civilWeekStartDayNumber(civil: Civil, wkst: (typeof WEEKDAYS)[number]): number {
   const dayMs = Date.UTC(civil.year, civil.month - 1, civil.day);
   const dow = new Date(dayMs).getUTCDay();
-  return Math.floor(dayMs / DAY_MS) - dow;
+  const offset = (dow - WEEKDAYS.indexOf(wkst) + 7) % 7;
+  return Math.floor(dayMs / DAY_MS) - offset;
 }
 
-function civilWeekIndex(start: Civil, cursor: Civil): number {
-  return Math.round((civilSundayDayNumber(cursor) - civilSundayDayNumber(start)) / 7);
+function civilWeekIndex(start: Civil, cursor: Civil, wkst: (typeof WEEKDAYS)[number]): number {
+  return Math.round(
+    (civilWeekStartDayNumber(cursor, wkst) - civilWeekStartDayNumber(start, wkst)) / 7,
+  );
 }
 
 function periodYearMonth(
@@ -438,7 +443,7 @@ function expandOccurrences(
       rule.freq !== "WEEKLY" ||
       rule.byDay.length === 0 ||
       (rule.byDay.some((day) => day === weekdayName(cursor)) &&
-        civilWeekIndex(anchor, cursor) % rule.interval === 0);
+        civilWeekIndex(anchor, cursor, rule.wkst) % rule.interval === 0);
     if (weekdayHit && monthDayHit) {
       seen += 1;
       if (ms + Math.max(duration, 1) > window.startMs && !excluded.has(ms)) {
