@@ -27,6 +27,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
 } from "@exodus/contracts/content";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
+import { MainHeldQueueDisposition } from "@exodus/contracts/conversation";
 import * as Schema from "effect/Schema";
 import { useEffect, useState } from "react";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
@@ -37,7 +38,6 @@ import type {
   EnvironmentThreadShell,
 } from "@exodus/client-runtime/execution";
 import { draftModelPickMatchesThread } from "@exodus/shared/model";
-
 import { writeFileAtomically } from "../lib/atomic-file";
 import { createComposerContextHistory, referencedComposerContext } from "../lib/composerContext";
 import { isQueuedEditDraftKey } from "./queued-edit-draft-key";
@@ -101,8 +101,7 @@ interface ComposerDraftSelection {
   readonly end: number;
 }
 
-// Keyed by draft so a caret move in one composer neither replaces another draft's caret
-// nor notifies its readers. Kept alive so the caret survives the composer unmounting.
+// Keyed by draft; kept alive so the caret survives the composer unmounting.
 const composerDraftSelectionAtom = Atom.family((_draftKey: string) =>
   Atom.make<ComposerDraftSelection | null>(null).pipe(
     Atom.keepAlive,
@@ -447,6 +446,7 @@ const isComposerDraftPersistenceError = Schema.is(ComposerDraftPersistenceError)
 const MainSendAttempt = Schema.Struct({
   requestId: Schema.String,
   expectedVersion: Schema.NullOr(Schema.Number),
+  heldQueueDisposition: Schema.optionalKey(MainHeldQueueDisposition),
 });
 
 export interface ComposerDraft {

@@ -5,7 +5,6 @@ import { withOrchestrationProtocolHeader } from "@exodus/client-runtime/transpor
 import {
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_HEADER,
-  ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_SCHEMA_FINGERPRINT,
   SCHEMA_FINGERPRINT_HEADER,
 } from "@exodus/contracts/host";
@@ -42,12 +41,15 @@ export const negotiateHttpClient = (http: HttpClient.HttpClient, token: string) 
     HttpClient.filterStatusOk,
   );
 
+/** The Host origin without trailing slashes, so paths never start with "//". */
+export const measureServerOrigin = (server: string): string => server.replace(/\/+$/, "");
+
 /**
  * WebSocket URL negotiated through the shared builder (protocol version, schema fingerprint
  * and client capabilities). The one-time WS ticket is kept as a query parameter.
  */
 export const measureSocketUrl = (server: string, ticket: string): string => {
-  const url = new URL(server.replace(/\/+$/, "").replace(/^http/, "ws") + "/ws");
+  const url = new URL(measureServerOrigin(server).replace(/^http/, "ws") + "/ws");
   url.searchParams.set("wsTicket", ticket);
   return appendOrchestrationProtocol(url.toString());
 };
@@ -61,11 +63,12 @@ export const connectMeasureServer = Effect.fn("measure.connectServer")(function*
   readonly projectRoot: string;
 }) {
   const http = negotiateHttpClient(yield* HttpClient.HttpClient, options.token);
+  const server = measureServerOrigin(options.server);
   const descriptor = yield* http
-    .get(options.server + "/.well-known/t3/environment")
+    .get(server + "/.well-known/t3/environment")
     .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(ExecutionEnvironmentDescriptor)));
   const shell = yield* http
-    .get(options.server + "/api/execution/shell")
+    .get(server + "/api/execution/shell")
     .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(ExecutionShellSnapshot)));
   let projectId = shell.projects.find(
     (project) => project.workspaceRoot === options.projectRoot,
@@ -75,7 +78,7 @@ export const connectMeasureServer = Effect.fn("measure.connectServer")(function*
   if (!projectId) {
     projectId = ProjectId.make(yield* uuid);
     yield* http.execute(
-      HttpClientRequest.post(options.server + "/api/projects/mutate").pipe(
+      HttpClientRequest.post(server + "/api/projects/mutate").pipe(
         HttpClientRequest.bodyJsonUnsafe({
           type: "project.create",
           commandId: yield* uuid,
@@ -87,14 +90,14 @@ export const connectMeasureServer = Effect.fn("measure.connectServer")(function*
     );
   }
   const ticket = yield* http
-    .execute(HttpClientRequest.post(options.server + "/api/auth/websocket-ticket"))
+    .execute(HttpClientRequest.post(server + "/api/auth/websocket-ticket"))
     .pipe(
       Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Struct({ ticket: Schema.String }))),
     );
   // Built into the caller's scope: Effect.provide would close the socket once make returns.
   const protocol = yield* Layer.build(
     RpcClient.layerProtocolSocket().pipe(
-      Layer.provide(Socket.layerWebSocket(measureSocketUrl(options.server, ticket.ticket))),
+      Layer.provide(Socket.layerWebSocket(measureSocketUrl(server, ticket.ticket))),
       Layer.provide(RpcSerialization.layerJson),
     ),
   );
