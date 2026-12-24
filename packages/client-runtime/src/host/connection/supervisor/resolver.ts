@@ -46,6 +46,8 @@ import { ConnectionBlockedError, type ConnectionAttemptError } from "../model/mo
 import * as ConnectionProfileStore from "../storage/profileStore.ts";
 import {
   appendOrchestrationProtocol,
+  appendServerSelfUpdateChannel,
+  hasCompatibleServerSelfUpdateChannel,
   orchestrationProtocolCompatibilityError,
 } from "../model/compatibility.ts";
 import { credentialConnectionId } from "../model/routes.ts";
@@ -339,7 +341,19 @@ export const make = Effect.gen(function* () {
     };
   });
 
-  return ConnectionResolver.of({ prepare, prepareForUpdate: authorize });
+  const prepareForUpdate = Effect.fn("clientRuntime.connection.broker.prepareForUpdate")(function* (
+    entry: ConnectionCatalogEntry,
+  ) {
+    const { prepared, descriptor } = yield* authorize(entry);
+    return {
+      descriptor,
+      prepared: hasCompatibleServerSelfUpdateChannel(descriptor)
+        ? { ...prepared, socketUrl: appendServerSelfUpdateChannel(prepared.socketUrl) }
+        : prepared,
+    };
+  });
+
+  return ConnectionResolver.of({ prepare, prepareForUpdate });
 });
 
 export const layer = Layer.effect(ConnectionResolver, make);

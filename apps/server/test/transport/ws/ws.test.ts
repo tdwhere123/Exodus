@@ -29,6 +29,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   AuthAccessReadScope,
+  AuthEnvironmentMaintainScope,
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -54,6 +55,8 @@ import {
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_SCHEMA_FINGERPRINT,
   SCHEMA_FINGERPRINT_QUERY_PARAM,
+  SERVER_SELF_UPDATE_CHANNEL_QUERY_PARAM,
+  SERVER_SELF_UPDATE_CHANNEL_VERSION,
   type ServerConfig,
   type ServerConfigStreamEvent,
   type ServerProvider,
@@ -959,7 +962,9 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(SecretResolver.SecretResolver)({}),
   Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({}),
   Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({}),
-  Layer.mock(ServerSelfUpdate.ServerSelfUpdate)({}),
+  Layer.mock(ServerSelfUpdate.ServerSelfUpdate)({
+    update: ({ targetVersion }) => Effect.succeed({ targetVersion, method: "boot-service" }),
+  }),
   Layer.mock(NpmRelease.NpmRelease)({}),
   Layer.mock(SessionStore.SessionStore)({ cookieName: "config-test", legacyCookieName: undefined }),
   Layer.mock(SourceControlDiscovery.SourceControlDiscovery)({}),
@@ -1048,7 +1053,7 @@ it.live.each([
               sessionId: AuthSessionId.make("compression-test"),
               subject,
               method: "bearer-access-token",
-              scopes: [],
+              scopes: [AuthEnvironmentMaintainScope],
             }),
         }),
         Layer.mock(SessionStore.SessionStore)({
@@ -1135,6 +1140,66 @@ it.live.each([
       assert.equal(mismatchBody.code, "schema_fingerprint_mismatch");
       assert.equal(mismatchBody.expectedSchemaFingerprint, ORCHESTRATION_SCHEMA_FINGERPRINT);
       assert.equal(mismatchBody.receivedSchemaFingerprint, "sf1:0000000000000000");
+
+      // Bare /ws without protocol or self-update channel must still be rejected with 426.
+      const bareRes = yield* Effect.promise(() => httpGetJson(`${httpOrigin}/ws`));
+      assert.equal(bareRes.status, 426);
+      assert.equal(
+        (bareRes.body as { readonly code: string }).code,
+        "orchestration_protocol_incompatible",
+      );
+
+      // Unsupported self-update channel version must be rejected with 426.
+      const badChannelRes = yield* Effect.promise(() =>
+        httpGetJson(
+          `${httpOrigin}/ws?${SERVER_SELF_UPDATE_CHANNEL_QUERY_PARAM}=${SERVER_SELF_UPDATE_CHANNEL_VERSION + 1}`,
+        ),
+      );
+      assert.equal(badChannelRes.status, 426);
+      assert.equal(
+        (badChannelRes.body as { readonly code: string }).code,
+        "server_self_update_channel_incompatible",
+      );
+
+      // Valid self-update management channel opens without orchestrationProtocol/schemaFingerprint,
+      // serves self-update RPCs, and does NOT expose normal business RPCs.
+      const updateChannelProtocol = yield* Layer.build(
+        Layer.effect(
+          RpcClient.Protocol,
+          RpcClient.makeProtocolSocket({ retryTransientErrors: false }),
+        ).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Socket.layerWebSocket(
+                `${origin}/ws?${SERVER_SELF_UPDATE_CHANNEL_QUERY_PARAM}=${SERVER_SELF_UPDATE_CHANNEL_VERSION}`,
+              ).pipe(
+                Layer.provide(
+                  Layer.succeed(
+                    Socket.WebSocketConstructor,
+                    (url) =>
+                      new NodeWS.WebSocket(url, {
+                        origin: "exodus://app",
+                      }) as unknown as globalThis.WebSocket,
+                  ),
+                ),
+              ),
+              RpcSerialization.layerJson,
+            ),
+          ),
+        ),
+      );
+      const updateChannelClient = yield* RpcClient.make(WsRpcGroup).pipe(
+        Effect.provide(updateChannelProtocol),
+      );
+      const updateResult = yield* updateChannelClient[WS_METHODS.serverUpdateServer]({
+        targetVersion: "9.9.9",
+      });
+      assert.deepEqual(updateResult, {
+        targetVersion: "9.9.9",
+        method: "boot-service",
+      });
+      const probeExit = yield* Effect.exit(updateChannelClient[WS_METHODS.serverProbe]({}));
+      assert.isTrue(Exit.isFailure(probeExit));
     }).pipe(Effect.scoped),
 );
 

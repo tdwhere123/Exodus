@@ -75,6 +75,7 @@ import {
   ServerGitTerminalRpcGroup,
   ServerExecutionRpcGroup,
   ServerProjectWorkspaceRpcGroup,
+  ServerSelfUpdateWsRpcGroup,
   ServerSystemDevicePreviewRpcGroup,
   ServerWorkspaceCollaborationRpcGroup,
   ServerAccountRpcGroup,
@@ -234,10 +235,9 @@ export const layer = Layer.unwrap(
             "sec-websocket-extensions"
           ];
         }
-        const reportProfiles = yield* serverBrowser.profileReporter;
-        const rpcWebSocketHttpEffect = yield* Effect.gen(function* () {
+        const buildSelfUpdateRpcEffect = Effect.gen(function* () {
           const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
-          yield* RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
+          yield* RpcServer.make(ServerSelfUpdateWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
             Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol)),
             Effect.provide(
               Layer.merge(PolicyEngine.rpc.layer(session.scopes), rpcInstrumentationLayer),
@@ -247,61 +247,96 @@ export const layer = Layer.unwrap(
           return httpEffect;
         }).pipe(
           Effect.provide(
-            layerWsRpc(session, serverBrowser, reportProfiles, readSettingsClient(url.value)).pipe(
-              Layer.provideMerge(RpcSerialization.layerJson),
-              // Handler-context reporters see only request defects, not server-wide defects.
-              Layer.provide(DefectReporter.layer),
-              Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
-              Layer.provide(
-                Layer.mergeAll(
-                  Layer.succeed(ResourceWriterLease.ResourceWriterLease, writerLeases),
-                  Layer.succeed(DraftProposalStore.DraftProposalStore, draftProposals),
-                  Layer.succeed(SpaceLayoutStore.SpaceLayoutStore, spaceLayout),
-                  Layer.succeed(DeviceService.DeviceService, devices),
+            Layer.effectContext(
+              ServerSelfUpdateWsRpcGroup.toHandlers({
+                [WS_METHODS.serverUpdateServer]: (input) => serverSelfUpdate.update(input),
+                [WS_METHODS.serverUpdateServerWithProgress]: (input) =>
+                  ServerSelfUpdate.updateProgressStream(serverSelfUpdate, input),
+                [WS_METHODS.serverCommitDesktopUpdate]: (input) =>
+                  serverSelfUpdate.commitDesktopUpdate(input.requestId),
+              }),
+            ).pipe(Layer.provideMerge(RpcSerialization.layerJson)),
+          ),
+        );
+        const buildOrchestrationRpcEffect = Effect.gen(function* () {
+          const reportProfiles = yield* serverBrowser.profileReporter;
+          return yield* Effect.gen(function* () {
+            const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
+            yield* RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
+              Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol)),
+              Effect.provide(
+                Layer.merge(PolicyEngine.rpc.layer(session.scopes), rpcInstrumentationLayer),
+              ),
+              Effect.forkScoped,
+            );
+            return httpEffect;
+          }).pipe(
+            Effect.provide(
+              layerWsRpc(
+                session,
+                serverBrowser,
+                reportProfiles,
+                readSettingsClient(url.value),
+              ).pipe(
+                Layer.provideMerge(RpcSerialization.layerJson),
+                // Handler-context reporters see only request defects, not server-wide defects.
+                Layer.provide(DefectReporter.layer),
+                Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
+                Layer.provide(
+                  Layer.mergeAll(
+                    Layer.succeed(ResourceWriterLease.ResourceWriterLease, writerLeases),
+                    Layer.succeed(DraftProposalStore.DraftProposalStore, draftProposals),
+                    Layer.succeed(SpaceLayoutStore.SpaceLayoutStore, spaceLayout),
+                    Layer.succeed(DeviceService.DeviceService, devices),
+                  ),
                 ),
-              ),
-              Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
-              Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
-              // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
-              Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
-              Layer.provide(
-                Layer.succeed(
-                  PullRequestMutationCoordinator.PullRequestMutationCoordinator,
-                  pullRequestCoordinator,
+                Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
+                Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
+                // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
+                Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
+                Layer.provide(
+                  Layer.succeed(
+                    PullRequestMutationCoordinator.PullRequestMutationCoordinator,
+                    pullRequestCoordinator,
+                  ),
                 ),
-              ),
-              Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
-              Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),
-              Layer.provide(
-                Layer.succeed(IssueTrackerConnections.IssueTrackerConnections, issueTrackers),
-              ),
-              Layer.provide(OtlpEndpointCheck.layer),
-              Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
-              Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
-              Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
-              Layer.provide(
-                Layer.mergeAll(
-                  Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing),
-                  Layer.succeed(SshManagedPeer.SshManagedPeer, sshPeers),
-                  Layer.succeed(ExecutionHostRegistry.ExecutionHostRegistry, executionHosts),
-                  Layer.succeed(BotHostGrants.BotHostGrants, botHostGrants),
+                Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
+                Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),
+                Layer.provide(
+                  Layer.succeed(IssueTrackerConnections.IssueTrackerConnections, issueTrackers),
                 ),
-              ),
-              Layer.provide(
-                SourceControlDiscovery.layer.pipe(
-                  Layer.provide(
-                    SourceControlProviderRegistry.layer.pipe(
-                      Layer.provideMerge(GitVcsDriver.layer),
-                      Layer.provide(
-                        VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer)),
+                Layer.provide(OtlpEndpointCheck.layer),
+                Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
+                Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
+                Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
+                Layer.provide(
+                  Layer.mergeAll(
+                    Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing),
+                    Layer.succeed(SshManagedPeer.SshManagedPeer, sshPeers),
+                    Layer.succeed(ExecutionHostRegistry.ExecutionHostRegistry, executionHosts),
+                    Layer.succeed(BotHostGrants.BotHostGrants, botHostGrants),
+                  ),
+                ),
+                Layer.provide(
+                  SourceControlDiscovery.layer.pipe(
+                    Layer.provide(
+                      SourceControlProviderRegistry.layer.pipe(
+                        Layer.provideMerge(GitVcsDriver.layer),
+                        Layer.provide(
+                          VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer)),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-        );
+          );
+        });
+        const rpcWebSocketHttpEffect =
+          handshake.channel === "server-self-update"
+            ? yield* buildSelfUpdateRpcEffect
+            : yield* buildOrchestrationRpcEffect;
         const splitFrames = url.value.searchParams.has(SOCKET_FRAME_PARTS_QUERY_PARAM);
         const framedRpcWebSocketHttpEffect = rpcWebSocketHttpEffect.pipe(
           Effect.provideService(
