@@ -39,7 +39,7 @@ import {
   terminalEnvironment,
   useKnownTerminalSessions,
 } from "~/environments/workspace/terminalSessions";
-import { useAtomCommand } from "~/rpc/atomHooks";
+import { useAtomCommand, useAtomQueryRunner } from "~/rpc/atomHooks";
 import {
   TERMINAL_INTERRUPT,
   terminalInterruptOffer,
@@ -52,18 +52,23 @@ import { Spinner } from "~/ui/layout/spinner";
 import { Menu, MenuItem, MenuPopup, MenuSeparator } from "~/ui/overlays/menu";
 import { Button } from "~/ui/primitives/button";
 import { useClientSettings } from "~/environments/settings/clientSettings";
+import { TerminalCloseConfirmDialog } from "~/space/connected-panel/terminalCloseConfirmation";
 import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from "~/ui/overlays/alert-dialog";
+  TerminalCloseUnknownState,
+  TerminalClosingState,
+  useTerminalTermination,
+  type TerminalCloseCheckResult,
+} from "./terminalTermination";
 import "./terminal-view.css";
 
-export type TerminalWorkspaceStatus = "connecting" | "live" | "exited" | "unavailable" | "error";
+export type TerminalWorkspaceStatus =
+  | "connecting"
+  | "live"
+  | "closing"
+  | "close_unknown"
+  | "exited"
+  | "unavailable"
+  | "error";
 
 export type TerminalUnavailableReason = "shell_directory" | "disconnected" | "missing_environment";
 
@@ -87,6 +92,10 @@ export interface ConnectedTerminalWorkspaceProps {
       ) => TerminalSurfaceConnection | Promise<TerminalSurfaceConnection>)
     | null;
   readonly onClear?: () => void;
+  readonly checkingCloseStatus?: boolean | undefined;
+  readonly closeCheckResult?: TerminalCloseCheckResult | undefined;
+  readonly onCheckCloseStatus?: () => void;
+  readonly onReconnect?: () => void;
   readonly onRestart?: () => void;
   readonly onTerminate?: () => void;
   readonly onInterrupt?: () => void;
@@ -161,7 +170,10 @@ export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProp
     store.applyDockCommand({ kind: "split-terminal", identityKey, edge }, revision);
   const canClear = props.onClear && (props.status === "live" || props.status === "connecting");
   const canTerminate =
-    props.onTerminate && props.status !== "unavailable" && props.status !== "exited";
+    props.onTerminate &&
+    props.status !== "unavailable" &&
+    props.status !== "exited" &&
+    props.status !== "closing";
   const canRestart = props.onRestart && (props.status === "exited" || props.status === "error");
   const canInterrupt = props.status === "live" && props.onInterrupt;
   const hasActions = canClear || canInterrupt || canTerminate || canRestart;
@@ -255,32 +267,12 @@ export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProp
         </Menu>
       )}
 
-      {confirming && canTerminate && props.visible ? (
-        <AlertDialog open onOpenChange={setConfirming}>
-          <AlertDialogPopup>
-            <AlertDialogHeader>
-              <AlertDialogTitle>
-                <T>Terminate session</T>
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                <T>
-                  Terminating <Var>{displayLabel}</Var> will stop any running processes.
-                </T>
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogClose render={<Button variant="outline" />}>
-                <T>Cancel</T>
-              </AlertDialogClose>
-              <AlertDialogClose
-                render={<Button variant="destructive" onClick={props.onTerminate} />}
-              >
-                <T>Terminate session</T>
-              </AlertDialogClose>
-            </AlertDialogFooter>
-          </AlertDialogPopup>
-        </AlertDialog>
-      ) : null}
+      <TerminalCloseConfirmDialog
+        open={confirming && Boolean(canTerminate) && props.visible}
+        label={displayLabel}
+        onOpenChange={setConfirming}
+        onConfirm={() => props.onTerminate?.()}
+      />
       <div data-slot="terminal-stage">
         {props.status !== "unavailable" && (
           <button
@@ -324,6 +316,17 @@ export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProp
               )}
             </Empty>
           </div>
+        ) : props.status === "close_unknown" ? (
+          <TerminalCloseUnknownState
+            checking={props.checkingCloseStatus}
+            checkResult={props.closeCheckResult}
+            errorMessage={props.errorMessage}
+            onReconnect={props.onReconnect}
+            onCheckCloseStatus={props.onCheckCloseStatus}
+            onTerminate={props.onTerminate}
+          />
+        ) : props.connect === null && props.status === "closing" ? (
+          <TerminalClosingState />
         ) : props.connect === null && props.status === "exited" ? (
           <div data-slot="terminal-centered-state" role="status">
             <Empty>
@@ -377,12 +380,25 @@ export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProp
             <KeepAliveTerminalSurface
               resource={props.resource}
               visible={props.visible}
-              readOnly={Boolean(props.readOnly) || props.status === "exited"}
+              readOnly={
+                Boolean(props.readOnly) || props.status === "exited" || props.status === "closing"
+              }
               fontFamily={props.fontFamily}
               fontSize={props.fontSize}
               getTheme={props.getTheme ?? resolveTerminalThemeFromTokens}
               connect={props.connect}
             />
+          </div>
+        )}
+
+        {props.status === "closing" && props.connect !== null && (
+          <div data-slot="terminal-state-banner" role="status">
+            <div data-slot="terminal-state-banner-copy">
+              <Spinner size="xs" />
+              <span>
+                <T>Closing terminal session…</T>
+              </span>
+            </div>
           </div>
         )}
 
@@ -512,7 +528,15 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
     reportFailure: false,
   });
   const clearTerminal = useAtomCommand(terminalEnvironment.clear, "terminal clear");
-  const closeTerminal = useAtomCommand(terminalEnvironment.close, "terminal terminate");
+  const closeTerminal = useAtomCommand(terminalEnvironment.close, {
+    label: "terminal terminate",
+    reportFailure: false,
+  });
+  const observeTerminal = useAtomQueryRunner(terminalEnvironment.observe, {
+    label: "terminal observe",
+    refresh: true,
+    reportFailure: false,
+  });
 
   const livePreliminary = resolveTerminalWorkspaceTarget({
     environmentId,
@@ -538,17 +562,46 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
     environmentId !== null && resolution.kind === "resolved"
       ? JSON.stringify([environmentId, resolution.threadId, resolution.terminalId])
       : null;
-  const [terminatedTargetKey, setTerminatedTargetKey] = useState<string | null>(null);
-  const isTerminated = targetKey !== null && terminatedTargetKey === targetKey;
+  const [commandError, setCommandError] = useState<string | null>(null);
+  const terminationTarget =
+    environmentId !== null && resolution.kind === "resolved" && targetKey !== null
+      ? {
+          key: targetKey,
+          environmentId,
+          threadId: resolution.threadId,
+          terminalId: resolution.terminalId,
+        }
+      : null;
+  const termination = useTerminalTermination({
+    target: terminationTarget,
+    closeTerminal,
+    observeTerminal,
+    onCloseFailed: setCommandError,
+    messages: {
+      timedOut: gt("Termination request timed out."),
+      stillRunning: gt("Termination timed out. The original session is still running."),
+      unableToConfirm: gt("Could not verify whether the terminal exited."),
+    },
+  });
 
   const attachInput =
-    !isTerminated && resolution.kind === "resolved" ? resolution.attachInput : null;
+    resolution.kind === "resolved" &&
+    (termination.phase.kind === "idle" ||
+      (termination.phase.kind === "closing" && !termination.phase.fromUnknown))
+      ? resolution.attachInput
+      : null;
   const currentAttached = useAttachedTerminalStatus({ registry, environmentId, attachInput });
-  if (!isTerminated && targetKey !== null && currentAttached?.status === "closed") {
-    setTerminatedTargetKey(targetKey);
+  const knownSessionStatus =
+    resolution.kind === "resolved" ? (resolution.knownSession?.state.status ?? null) : null;
+  const hostConfirmedEnded =
+    currentAttached?.status === "closed" ||
+    ((termination.phase.kind === "closing" || termination.phase.kind === "unknown") &&
+      (currentAttached?.status === "exited" ||
+        knownSessionStatus === "closed" ||
+        knownSessionStatus === "exited"));
+  if (termination.phase.kind !== "exited" && hostConfirmedEnded) {
+    termination.confirmExited();
   }
-
-  const [commandError, setCommandError] = useState<string | null>(null);
   const liveSurfaceRef = useRef<TerminalSurface | null>(null);
   const registerLiveSurface = useStableCallback((surface: TerminalSurface | null) => {
     liveSurfaceRef.current = surface;
@@ -601,9 +654,16 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
   const sessionState = resolution.knownSession?.state ?? null;
   const effectiveSessionStatus = currentAttached?.status ?? sessionState?.status;
   const effectiveError = commandError ?? currentAttached?.error ?? sessionState?.error ?? null;
-  const effectiveStatus = isTerminated
-    ? "exited"
-    : statusFromSession(effectiveSessionStatus, effectiveError);
+  const effectiveStatus: TerminalWorkspaceStatus =
+    termination.phase.kind === "exited"
+      ? "exited"
+      : termination.phase.kind === "closing"
+        ? "closing"
+        : termination.phase.kind === "unknown"
+          ? "close_unknown"
+          : statusFromSession(effectiveSessionStatus, effectiveError);
+  const displayError =
+    termination.phase.kind === "unknown" ? termination.phase.message : effectiveError;
   const effectiveLabel =
     currentAttached?.label && currentAttached.label.trim().length > 0
       ? currentAttached.label
@@ -626,7 +686,7 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
       setCommandError(gt("Unable to restart terminal without a workspace directory."));
       return;
     }
-    setTerminatedTargetKey(null);
+    termination.reset();
     setCommandError(null);
     void openTerminal({
       environmentId,
@@ -644,15 +704,12 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
   };
 
   const handleTerminate = () => {
-    if (environmentId === null) return;
-    if (targetKey !== null) setTerminatedTargetKey(targetKey);
-    void closeTerminal({
-      environmentId,
-      input: {
-        threadId: resolution.threadId,
-        terminalId: resolution.terminalId,
-      },
-    });
+    setCommandError(null);
+    termination.terminate();
+  };
+  const handleReconnect = () => {
+    setCommandError(null);
+    termination.reset();
   };
 
   const threadRunActive = terminalThreadActivity(quietThreadShells, resolution.threadId).active;
@@ -683,7 +740,15 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
       keybindings={keybindings}
       exitCode={exitCode}
       exitSignal={exitSignal}
-      errorMessage={effectiveError}
+      errorMessage={displayError}
+      checkingCloseStatus={
+        termination.phase.kind === "unknown" ? termination.phase.checking : undefined
+      }
+      closeCheckResult={
+        termination.phase.kind === "unknown" ? termination.phase.checkResult : undefined
+      }
+      onCheckCloseStatus={termination.checkStatus}
+      onReconnect={handleReconnect}
       fontFamily={fonts.fontFamily}
       fontSize={fonts.fontSize}
       connect={connect}

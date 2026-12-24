@@ -81,6 +81,7 @@ vi.mock("~/environments/workspace/terminalSessions", () => ({
     resize: vi.fn(),
     clear: vi.fn(),
     close: vi.fn(),
+    observe: vi.fn(),
   },
   useKnownTerminalSessions: () => mockHooks.knownSessions,
   attachedTerminalSessionAtom: vi.fn(),
@@ -106,6 +107,7 @@ vi.mock("~/environments/entities", () => ({
 
 vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: () => mockHooks.commandSpy,
+  useAtomQueryRunner: () => mockHooks.commandSpy,
 }));
 
 initializeGT({

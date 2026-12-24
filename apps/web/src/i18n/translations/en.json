@@ -529,6 +529,8 @@
   "51b0133f1ed3cf5c": "Environment label cannot be empty.",
   "3aa15bfbe1920376": "Update T3 Code on {host} manually; it cannot update itself.",
   "71907f57b7ec64d5": "{host} did not come back on a compatible T3 Code version.",
+  "74133f3dcfef24be": "This server did not report a schema fingerprint. Update T3 Code on {host} to connect.",
+  "35f7845d30f4325d": "This client and {host} use incompatible contract schemas ({serverFingerprint} vs {clientFingerprint}). Update your app or server so both match.",
   "5f68899450a25421": "This client is not supported by this server. Update your app or use a compatible release to connect to {host}.",
   "64d380898f3dc4ee": "This client requires a newer server. Update T3 Code on {host} to connect.",
   "b7554d48eece78bf": "This device is offline",
@@ -1599,6 +1601,7 @@
   "23e555951a6c8c03": "{count} pending items",
   "00471beeea9a2d65": "Collapse navigation",
   "2c72da14c368cae8": "Expand navigation",
+  "5b2287f7b10cfa2f": "Offline",
   "1d62dab6fb962276": "Space name",
   "e40e6d4ec89b5365": "Default",
   "bc0b212d46a89917": "Spaces",
@@ -1981,7 +1984,6 @@
   "d15f079ebaf277ae": "Never",
   "1032241751c37825": "Healthy",
   "4080d9d089cbe331": "Degraded",
-  "5b2287f7b10cfa2f": "Offline",
   "3dbcedef709ffe10": "Model providers",
   "d503602265b51a01": "No model providers configured",
   "2839caaf91c11d1a": "No matching models",
@@ -2684,6 +2686,16 @@
   "007d08f888400696": "Collapse resources",
   "611fb8823b02ec42": "Activity views",
   "1ac00660fda06b33": "Files · {count}",
+  "1a08acc693046927": "Terminate session",
+  "3c3482b8a20a8252": [
+    "Terminating ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " will stop any running processes."
+  ],
   "baf0b287d20d192a": "Tab layout actions",
   "22ae56c572965b8a": "Dock into pane {index}",
   "3b4725431ee4c7c4": "Move to activity",
@@ -3779,6 +3791,9 @@
   "91df5a4ebc153f68": "Terminal actions",
   "73d52d160e29a6f0": "Unable to start terminal session.",
   "ec217f2e60293d0d": "Terminal session failed.",
+  "517438259b86446f": "Termination request timed out.",
+  "bc4877455b47a3a3": "Termination timed out. The original session is still running.",
+  "79fb35c3c1340705": "Could not verify whether the terminal exited.",
   "bb4caa9edf6f052c": "Unable to restart terminal without a workspace directory.",
   "49dcd6f8e01852ce": "Failed to restart terminal session.",
   "84e10ecabbbd97dc": "Terminal session unavailable",
@@ -3786,16 +3801,6 @@
   "cd9be949077ee9cc": "The host could not open your home directory.",
   "d0300c567ddf840a": "This terminal session has ended.",
   "bf664a0f642fe38c": "Interrupt terminal process",
-  "1a08acc693046927": "Terminate session",
-  "3c3482b8a20a8252": [
-    "Terminating ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " will stop any running processes."
-  ],
   "dde140cf9a96efb0": "Terminal error",
   "bd90fd96c98e9c6f": "Restart",
   "28b3f05410f16298": "Session exited.",
@@ -3819,7 +3824,16 @@
   ],
   "2e9ba0553179e8cd": "Connecting terminal",
   "dc15009ae96e7bc7": "Opening shell…",
+  "35db66806f893bf1": "Closing terminal session…",
   "d5ef094f40aedece": "Terminal input",
+  "27b9824f50ba84d7": "Checking terminal status",
+  "e77f5f6606c99d02": "Terminal still running",
+  "ea598a7d04548b8b": "Unable to confirm terminal exit",
+  "385ebf125a3e88b4": "Verifying whether the original session exited…",
+  "662e3a827fd6e9fb": "Return to session",
+  "6000065dab7815ee": "Check status",
+  "104c54ee5a793006": "Closing terminal",
+  "4ff4a2ac8dd55b1f": "Waiting for host to confirm termination…",
   "e5641be847382f0f": "Revision",
   "29aa0288ba3a9731": "Id",
   "00513a3b28638818": "View",
@@ -8108,7 +8122,6 @@
       "v": "v"
     }
   ],
-  "6000065dab7815ee": "Check status",
   "8ccea9885323890a": "Pause, then resume this listener to try again.",
   "c29f56e9ec252df2": "The listener waits for changes in the selected folder.",
   "7f12f9cddbe5eefb": "Only this directory is watched. Subfolders are not covered.",
@@ -8424,7 +8437,5 @@
   "abef3fd1a7d6db7b": "Account label",
   "abd96624cd4597fd": "Open this sign-in URL, then paste the returned code. The token is not shown here.",
   "ec5755d23202a41c": "Authorization code",
-  "59116b1e47062611": "Complete sign-in",
-  "74133f3dcfef24be": "This server did not report a schema fingerprint. Update T3 Code on {host} to connect.",
-  "35f7845d30f4325d": "This client and {host} use incompatible contract schemas ({serverFingerprint} vs {clientFingerprint}). Update your app or server so both match."
+  "59116b1e47062611": "Complete sign-in"
 }

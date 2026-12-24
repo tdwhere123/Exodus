@@ -109,18 +109,27 @@ export function useWorkspaceViewOptions({
     onRequireProject,
   });
   const closeTerminal = useAtomCommand(terminalEnvironment.close, "terminal close");
+  const preferredTerminalThreadId = threadId ?? USER_TERMINAL_THREAD_ID;
+  const resolveTerminalSession = (id: string) => {
+    const matching = terminalSessions?.filter((session) => session.target.terminalId === id) ?? [];
+    return (
+      matching.find((session) => session.target.threadId === preferredTerminalThreadId) ??
+      (matching.length === 1 ? matching[0] : undefined)
+    );
+  };
+  const isTerminalActive = (id: string) => {
+    if (environmentId === null) return false;
+    const targetSession = resolveTerminalSession(id);
+    if (!targetSession) return true;
+    return targetSession.state.status === "running" || targetSession.state.status === "starting";
+  };
   const closeClosedTerminalTabs = useEffectEvent((views: readonly ViewRef[]) => {
     if (environmentId === null) return;
-    const preferredThreadId = threadId ?? USER_TERMINAL_THREAD_ID;
     for (const view of views) {
       if (view.resource.kind !== "terminal") continue;
       const { terminalId } = view.resource;
-      const matchingSessions =
-        terminalSessions?.filter((session) => session.target.terminalId === terminalId) ?? [];
-      const targetSession =
-        matchingSessions.find((session) => session.target.threadId === preferredThreadId) ??
-        (matchingSessions.length === 1 ? matchingSessions[0] : undefined);
-      const resolvedThreadId = targetSession?.target.threadId ?? preferredThreadId;
+      const targetSession = resolveTerminalSession(terminalId);
+      const resolvedThreadId = targetSession?.target.threadId ?? preferredTerminalThreadId;
       void closeTerminal({
         environmentId,
         input: { threadId: resolvedThreadId, terminalId },
@@ -148,6 +157,7 @@ export function useWorkspaceViewOptions({
     freeformDocking: {
       ...docking,
       terminalDirectories,
+      isTerminalActive,
       startDragRef,
       projectTitles: new Map(registeredProjects.map(({ id, title }) => [id, title])),
     },

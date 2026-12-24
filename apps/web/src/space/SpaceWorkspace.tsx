@@ -32,6 +32,7 @@ import type { ConnectedAddableView } from "./connected-panel/ConnectedTabBar";
 import { ActivityTabsBar, buildResourcePaneChrome } from "./connected-panel/ResourcePaneStrip";
 import { buildPaneMenu, type FreeformDocking } from "./connected-panel/FreeformPaneActions";
 import { resolveViewTitle } from "./connected-panel/groupResourceTabs";
+import { useSpaceViewCloseConfirmation } from "./connected-panel/terminalCloseConfirmation";
 import { DockContextMenu } from "./dock/DockContextMenu";
 import { type DockSourceLocation, getDockMoveActions } from "./dock/dockCommands";
 import { FloatingPaneHost, type FloatingPaneChrome } from "./FloatingPaneHost";
@@ -477,6 +478,7 @@ export function SpaceWorkspace({
       trigger: event.currentTarget.querySelector<HTMLElement>('[role="tab"]'),
     });
 
+  const closeConfirm = useSpaceViewCloseConfirmation({ store, freeformDocking, translate });
   const sharedPaneArgs = {
     freeformDocking,
     idBase,
@@ -487,6 +489,7 @@ export function SpaceWorkspace({
     suppressLayoutAnimation,
     gt,
     translate,
+    onCloseViews: closeConfirm.requestCloseViews,
     onContextMenu: openContextMenu,
   };
   const paneVariant = effectivePresentation === "sheet" ? "sheet" : "connected";
@@ -621,6 +624,7 @@ export function SpaceWorkspace({
                   store={store}
                   dockDrag={dockDrag}
                   suppressLayoutAnimation={suppressLayoutAnimation}
+                  onCloseViews={closeConfirm.requestCloseViews}
                   onContextMenu={openContextMenu}
                 />
               }
@@ -668,7 +672,7 @@ export function SpaceWorkspace({
             onClose={(paneId) => {
               const target = effectiveLayout.floating.find((pane) => pane.paneId === paneId);
               const identityKey = target?.viewGroup.views.map((view) => view.identityKey) ?? [];
-              if (identityKey.length > 0) store.closeView("resources", identityKey);
+              if (identityKey.length > 0) closeConfirm.requestCloseViews("resources", identityKey);
             }}
             onPin={(paneId, pinned) => store.setFloatingPinned(paneId, pinned)}
           />
@@ -721,7 +725,7 @@ export function SpaceWorkspace({
             registry,
             translate,
           )}
-          onSelect={(command) => store.applyDockCommand(command, contextMenu.revision)}
+          onSelect={(command) => closeConfirm.requestDockCommand(command, contextMenu.revision)}
           onClose={(restoreFocus) => {
             if (restoreFocus) contextMenu.trigger?.focus();
             setContextMenu(null);
@@ -729,6 +733,7 @@ export function SpaceWorkspace({
         />
       ) : null}
 
+      {closeConfirm.dialog}
       {store === defaultSpaceStore && <SpaceLayoutServerSync />}
       <SpaceStoreContext value={store}>
         <KeepAliveViewHost
