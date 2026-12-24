@@ -28,8 +28,10 @@ import {
   ConversationId,
   EntityVersion,
   MessageId,
+  RoomId,
   WorkItemId,
 } from "../../protocol/identity/ids.ts";
+import { RecipientDelivery, RoomMessage } from "../room/room.ts";
 import { CompactionId, HandoffId } from "../segment/segments.ts";
 import { SourceRevisionRef } from "../../source/catalog/sources.ts";
 import { WorkItemStatus, WorkWaitingReason } from "../../work/item/work.ts";
@@ -386,15 +388,46 @@ export const TimelineTargetNotFoundError = Schema.TaggedStruct("turn_item_not_fo
 });
 export type TimelineTargetNotFoundError = typeof TimelineTargetNotFoundError.Type;
 
+export const TimelineRoomHistoryRequest = Schema.Struct({
+  roomId: RoomId,
+  beforeSeq: Schema.optionalKey(PositiveInt),
+  afterSeq: Schema.optionalKey(PositiveInt),
+  aroundSeq: Schema.optionalKey(PositiveInt),
+  messageId: Schema.optionalKey(MessageId),
+  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
+  beforeCount: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
+  afterCount: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
+  includeDeleted: Schema.optionalKey(Schema.Boolean),
+});
+export type TimelineRoomHistoryRequest = typeof TimelineRoomHistoryRequest.Type;
+
+export const TimelineRoomHistoryResponse = Schema.Struct({
+  roomId: RoomId,
+  nextSeq: PositiveInt,
+  messages: Schema.Array(RoomMessage),
+  recipientDeliveries: Schema.Array(RecipientDelivery),
+  hasOlder: Schema.Boolean,
+  hasNewer: Schema.Boolean,
+  oldestSeq: Schema.NullOr(PositiveInt),
+  newestSeq: Schema.NullOr(PositiveInt),
+});
+export type TimelineRoomHistoryResponse = typeof TimelineRoomHistoryResponse.Type;
+
 export const TimelineInvalidCursorError = Schema.TaggedStruct("invalid_timeline_cursor", {
   conversationId: ConversationId,
 });
 export type TimelineInvalidCursorError = typeof TimelineInvalidCursorError.Type;
+
+export const TimelineRoomNotFoundError = Schema.TaggedStruct("room_not_found", {
+  roomId: RoomId,
+});
+export type TimelineRoomNotFoundError = typeof TimelineRoomNotFoundError.Type;
 
 export const TimelineQueryError = Schema.Union([
   TimelineAnchorNotFoundError,
   TimelineConversationNotFoundError,
   TimelineTargetNotFoundError,
   TimelineInvalidCursorError,
+  TimelineRoomNotFoundError,
 ]);
 export type TimelineQueryError = typeof TimelineQueryError.Type;

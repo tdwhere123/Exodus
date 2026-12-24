@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { selectPendingProjectGrantRequests } from "@exodus/client-runtime/access";
 import { selectBotById } from "@exodus/client-runtime/bot";
 import {
+  mergeRoomHistoryIntoProjection,
   sameRoomTimelineRecords,
   selectActiveRoomMembers,
   selectChapterAnchorsForConversation,
@@ -53,6 +54,7 @@ import { TimelineProjectAccessCard } from "./requests/TimelineProjectAccessCard"
 import { useTimelineRuntimeRequestResponder } from "./requests/useTimelineRuntimeRequestResponder";
 import { liveItemsAtom } from "./live/timelineLiveItems";
 import { useTimelineQueries } from "./timelineQueries";
+import { useRoomHistoryWindow } from "../room/delivery/useRoomHistoryWindow";
 import {
   timelineHistoryEpoch,
   timelineRetentionKey,
@@ -209,12 +211,27 @@ export function ConnectedConversationTimeline({
   const cursor = readState?.cursor ?? null;
   const ready = status === "ready";
   // Reads the projection when a citation opens, not the one this render saw.
+  const activeRoomId = conversation?.kind === "room" ? conversation.roomId : null;
+  const roomHistory = useRoomHistoryWindow({
+    roomId: activeRoomId,
+    roomNextSeq:
+      activeRoomId !== null && roomState ? (roomState.rooms[activeRoomId]?.nextSeq ?? null) : null,
+    streamId: roomState?.cursor?.streamId ?? null,
+    retentionKey,
+    visible: visible && ready,
+    readRoomHistory: queries.roomHistory,
+  });
+  const effectiveRoomState =
+    activeRoomId !== null && roomState
+      ? mergeRoomHistoryIntoProjection(roomState, activeRoomId, roomHistory)
+      : roomState;
   const readCitation: ReadHistoryPreview = useStableCallback((target, signal) =>
     readHistoryPreview(
       readExodusDomainProjection(environmentId),
       queries.windowAround,
       target,
       signal,
+      queries.roomHistory,
     ),
   );
   const source: TimelineSource =
@@ -222,15 +239,15 @@ export function ConnectedConversationTimeline({
       ? { kind: "error" }
       : !ready
         ? { kind: "loading" }
-        : conversation?.kind === "room" && roomState
+        : conversation?.kind === "room" && effectiveRoomState
           ? {
               kind: "room",
               roomId: conversation.roomId,
-              messages: projectRoomTimelineMessages(roomState, conversation.roomId),
-              resolveBotName: (botId) => roomState.bots[botId]?.name,
+              messages: projectRoomTimelineMessages(effectiveRoomState, conversation.roomId),
+              resolveBotName: (botId) => effectiveRoomState.bots[botId]?.name,
               renderContent: visible
                 ? createRoomTimelineContentRenderer({
-                    state: roomState,
+                    state: effectiveRoomState,
                     roomId: conversation.roomId,
                     conversationId,
                     environmentId,
@@ -238,6 +255,16 @@ export function ConnectedConversationTimeline({
                     renderRichContent: slots.renderRichContentSlot,
                   })
                 : undefined,
+              hasOlder: roomHistory.hasOlder,
+              hasNewer: roomHistory.hasNewer,
+              isAnchored: roomHistory.mode === "anchored",
+              pendingPage: roomHistory.pending,
+              failedPage: roomHistory.failed !== null,
+              onLoadOlder: roomHistory.loadOlder,
+              onLoadNewer: roomHistory.loadNewer,
+              onJumpToRoomSeq: roomHistory.jumpToSeq,
+              onReturnToLatest: roomHistory.returnToLatest,
+              onRetryHistory: roomHistory.retry,
               searchTransport: queries.searchTransport,
             }
           : activeBinding === null && bindings.length === 0

@@ -252,6 +252,7 @@ export const EXODUS_TIMELINE_QUERY_METHODS = {
   ruler: "exodus.timeline.ruler",
   windowAround: "exodus.timeline.windowAround",
   search: "exodus.timeline.search",
+  roomHistory: "exodus.timeline.roomHistory",
 } as const;
 
 export const EXODUS_RICH_CONTENT_QUERY_METHODS = {

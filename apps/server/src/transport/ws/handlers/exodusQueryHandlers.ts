@@ -125,6 +125,7 @@ const resolveTimelineHandlers = Effect.fn("ws.handlers.timeline")(function* () {
         [EXODUS_TIMELINE_QUERY_METHODS.ruler]: asInternalFault,
         [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: asInternalFault,
         [EXODUS_TIMELINE_QUERY_METHODS.search]: asInternalFault,
+        [EXODUS_TIMELINE_QUERY_METHODS.roomHistory]: asInternalFault,
       }
     : TimelineQuery.makeTimelineRpcHandlers(timelineQuery);
 });

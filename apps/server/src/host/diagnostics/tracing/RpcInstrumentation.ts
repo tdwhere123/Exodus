@@ -44,6 +44,7 @@ const RPC_AGGREGATES = {
   [EXODUS_TIMELINE_QUERY_METHODS.ruler]: "exodus",
   [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: "exodus",
   [EXODUS_TIMELINE_QUERY_METHODS.search]: "exodus",
+  [EXODUS_TIMELINE_QUERY_METHODS.roomHistory]: "exodus",
   [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: "exodus",
   [EXODUS_RICH_CONTENT_QUERY_METHODS.replay]: "exodus",
   [EXODUS_RICH_CONTENT_QUERY_METHODS.listSaved]: "exodus",

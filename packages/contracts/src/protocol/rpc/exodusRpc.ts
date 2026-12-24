@@ -91,6 +91,8 @@ import {
 } from "../../content/rich/actions.ts";
 import {
   TimelineQueryError,
+  TimelineRoomHistoryRequest,
+  TimelineRoomHistoryResponse,
   TimelineRulerRequest,
   TimelineRulerResponse,
   TimelineSearchRequest,
@@ -292,6 +294,11 @@ export const ExodusTimelineRpcGroup = RpcGroup.make(
   Rpc.make(EXODUS_TIMELINE_QUERY_METHODS.search, {
     payload: TimelineSearchRequest,
     success: TimelineSearchResponse,
+    error: TimelineQueryRpcError,
+  }),
+  Rpc.make(EXODUS_TIMELINE_QUERY_METHODS.roomHistory, {
+    payload: TimelineRoomHistoryRequest,
+    success: TimelineRoomHistoryResponse,
     error: TimelineQueryRpcError,
   }),
 );

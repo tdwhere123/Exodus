@@ -62,6 +62,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [EXODUS_TIMELINE_QUERY_METHODS.ruler]: AuthOrchestrationReadScope,
   [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: AuthOrchestrationReadScope,
   [EXODUS_TIMELINE_QUERY_METHODS.search]: AuthOrchestrationReadScope,
+  [EXODUS_TIMELINE_QUERY_METHODS.roomHistory]: AuthOrchestrationReadScope,
   [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: AuthOrchestrationReadScope,
   [EXODUS_RICH_CONTENT_QUERY_METHODS.replay]: AuthOrchestrationReadScope,
   [EXODUS_RICH_CONTENT_QUERY_METHODS.listSaved]: AuthOrchestrationReadScope,

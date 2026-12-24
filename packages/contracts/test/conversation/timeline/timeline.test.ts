@@ -12,6 +12,9 @@ import {
   TimelineAnchorKind,
   TimelineAnchorL1,
   TimelineQueryError,
+  TimelineRoomHistoryRequest,
+  TimelineRoomHistoryResponse,
+  TimelineRoomNotFoundError,
   TimelineRulerBucket,
   TimelineRulerRequest,
   TimelineRulerResponse,
@@ -293,11 +296,35 @@ describe("Exodus timeline and chapter contracts", () => {
     expect(EXODUS_TIMELINE_QUERY_METHODS.ruler).toBe("exodus.timeline.ruler");
     expect(EXODUS_TIMELINE_QUERY_METHODS.windowAround).toBe("exodus.timeline.windowAround");
     expect(EXODUS_TIMELINE_QUERY_METHODS.search).toBe("exodus.timeline.search");
+    expect(EXODUS_TIMELINE_QUERY_METHODS.roomHistory).toBe("exodus.timeline.roomHistory");
     expect(ExodusTimelineRpcGroup.requests.has(EXODUS_TIMELINE_QUERY_METHODS.ruler)).toBe(true);
     expect(ExodusTimelineRpcGroup.requests.has(EXODUS_TIMELINE_QUERY_METHODS.windowAround)).toBe(
       true,
     );
     expect(ExodusTimelineRpcGroup.requests.has(EXODUS_TIMELINE_QUERY_METHODS.search)).toBe(true);
+    expect(ExodusTimelineRpcGroup.requests.has(EXODUS_TIMELINE_QUERY_METHODS.roomHistory)).toBe(
+      true,
+    );
+    expectRoundTrip(TimelineRoomHistoryRequest, {
+      roomId: "room-1",
+      aroundSeq: 12,
+      beforeCount: 5,
+      afterCount: 5,
+    });
+    expectRoundTrip(TimelineRoomHistoryResponse, {
+      roomId: "room-1",
+      nextSeq: 20,
+      messages: [],
+      recipientDeliveries: [],
+      hasOlder: true,
+      hasNewer: false,
+      oldestSeq: null,
+      newestSeq: null,
+    });
+    expectRoundTrip(TimelineRoomNotFoundError, {
+      _tag: "room_not_found",
+      roomId: "room-missing",
+    });
 
     expect(decodeTimelineAnchorKind("fork_cut_point")).toBe("fork_cut_point");
     expect(decodeTimelineAnchorKind("worker_dispatch")).toBe("worker_dispatch");

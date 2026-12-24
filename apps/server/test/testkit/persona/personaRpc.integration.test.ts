@@ -86,6 +86,7 @@ const clients = Effect.fn("PersonaRpc.clients")(function* () {
     [EXODUS_TIMELINE_QUERY_METHODS.ruler]: unavailable,
     [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: unavailable,
     [EXODUS_TIMELINE_QUERY_METHODS.search]: unavailable,
+    [EXODUS_TIMELINE_QUERY_METHODS.roomHistory]: unavailable,
     [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: unavailable,
     [EXODUS_RICH_CONTENT_QUERY_METHODS.replay]: unavailable,
     [EXODUS_RICH_CONTENT_QUERY_METHODS.listSaved]: unavailable,

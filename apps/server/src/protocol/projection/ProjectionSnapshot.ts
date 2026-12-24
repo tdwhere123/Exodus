@@ -483,6 +483,25 @@ const readRoomEntityPages = Effect.fn("ExodusProjection.readRoomEntityPages")(fu
   );
 });
 
+const pendingRecipientDeliveryWhere = (sql: SqlClient.SqlClient) => sql`(
+  d.status IN ('accepted', 'dispatching', 'rejected', 'unknown')
+  OR (
+    d.status = 'native_accepted'
+    AND (
+      d.native_run_id IS NULL
+      OR EXISTS (
+        SELECT 1 FROM exodus_runs AS run
+        WHERE run.run_id = d.native_run_id
+          AND run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+      )
+    )
+  )
+)`;
+
+// Global snapshot stays bounded to room summaries (at most one latest committed non-empty
+// preview per room), in-flight publishing replies, and pending/unresolved deliveries plus
+// their referenced messages. Historical room messages and completed deliveries are loaded
+// on demand per room and sequence via exodus.timeline.roomHistory.
 const readRoomMessageAndDeliveryPages = Effect.fn(
   "ExodusProjection.readRoomMessageAndDeliveryPages",
 )(function* (
@@ -492,16 +511,42 @@ const readRoomMessageAndDeliveryPages = Effect.fn(
 ) {
   yield* readPages<RoomMessageSnapshotRow>(
     (after) => sql<RoomMessageSnapshotRow>`
-      SELECT message_id AS messageId, room_id AS roomId, seq,
-             author_kind AS authorKind, author_bot_id AS authorBotId,
-             source_id AS sourceId, revision, publication_status AS publicationStatus,
-             reply_to_message_id AS replyToMessageId, mentions_json AS mentionsJson,
-             body_text AS bodyText, native_thread_id AS nativeThreadId,
-             native_run_id AS nativeRunId, native_message_id AS nativeMessageId,
-             created_at AS createdAt, updated_at AS updatedAt
-      FROM exodus_room_messages
-      ${after === undefined ? sql`` : sql`WHERE message_id > ${after.messageId}`}
-      ORDER BY message_id LIMIT ${pageSize}
+      SELECT m.message_id AS messageId, m.room_id AS roomId, m.seq,
+             m.author_kind AS authorKind, m.author_bot_id AS authorBotId,
+             m.source_id AS sourceId, m.revision, m.publication_status AS publicationStatus,
+             m.reply_to_message_id AS replyToMessageId, m.mentions_json AS mentionsJson,
+             m.body_text AS bodyText, m.native_thread_id AS nativeThreadId,
+             m.native_run_id AS nativeRunId, m.native_message_id AS nativeMessageId,
+             m.created_at AS createdAt, m.updated_at AS updatedAt
+      FROM exodus_room_messages AS m
+      WHERE (
+        (
+          m.publication_status = 'committed'
+          AND TRIM(m.body_text) <> ''
+          AND NOT EXISTS (
+            SELECT 1 FROM exodus_room_messages AS newer
+            WHERE newer.room_id = m.room_id
+              AND newer.publication_status = 'committed'
+              AND TRIM(newer.body_text) <> ''
+              AND newer.seq > m.seq
+          )
+        )
+        OR m.publication_status = 'publishing'
+        OR EXISTS (
+          SELECT 1 FROM exodus_recipient_deliveries AS d
+          WHERE ${pendingRecipientDeliveryWhere(sql)}
+            AND (
+              d.message_id = m.message_id
+              OR EXISTS (
+                SELECT 1 FROM exodus_room_messages AS child
+                WHERE child.message_id = d.message_id
+                  AND child.reply_to_message_id = m.message_id
+              )
+            )
+        )
+      )
+      ${after === undefined ? sql`` : sql`AND m.message_id > ${after.messageId}`}
+      ORDER BY m.message_id LIMIT ${pageSize}
     `,
     pageSize,
     Effect.fn("ExodusProjection.stageRoomMessages")(function* (rows) {
@@ -539,17 +584,18 @@ const readRoomMessageAndDeliveryPages = Effect.fn(
   );
   yield* readPages<RecipientDeliverySnapshotRow>(
     (after) => sql<RecipientDeliverySnapshotRow>`
-      SELECT delivery_id AS deliveryId, room_id AS roomId, message_id AS messageId,
-             message_revision AS messageRevision, recipient_bot_id AS recipientBotId,
-             binding_id AS bindingId, binding_generation AS bindingGeneration,
-             command_id AS commandId, status, frozen_input_json AS frozenInputJson,
-             native_thread_id AS nativeThreadId, native_run_id AS nativeRunId,
-             error_code AS errorCode, error_message AS errorMessage,
-             retry_count AS retryCount, version,
-             created_at AS createdAt, updated_at AS updatedAt
-      FROM exodus_recipient_deliveries
-      ${after === undefined ? sql`` : sql`WHERE delivery_id > ${after.deliveryId}`}
-      ORDER BY delivery_id LIMIT ${pageSize}
+      SELECT d.delivery_id AS deliveryId, d.room_id AS roomId, d.message_id AS messageId,
+             d.message_revision AS messageRevision, d.recipient_bot_id AS recipientBotId,
+             d.binding_id AS bindingId, d.binding_generation AS bindingGeneration,
+             d.command_id AS commandId, d.status, d.frozen_input_json AS frozenInputJson,
+             d.native_thread_id AS nativeThreadId, d.native_run_id AS nativeRunId,
+             d.error_code AS errorCode, d.error_message AS errorMessage,
+             d.retry_count AS retryCount, d.version,
+             d.created_at AS createdAt, d.updated_at AS updatedAt
+      FROM exodus_recipient_deliveries AS d
+      WHERE ${pendingRecipientDeliveryWhere(sql)}
+      ${after === undefined ? sql`` : sql`AND d.delivery_id > ${after.deliveryId}`}
+      ORDER BY d.delivery_id LIMIT ${pageSize}
     `,
     pageSize,
     Effect.fn("ExodusProjection.stageRecipientDeliveries")(function* (rows) {

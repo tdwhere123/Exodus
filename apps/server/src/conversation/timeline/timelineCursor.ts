@@ -112,3 +112,60 @@ export function decodeTimelineWindowCursor(cursor: string): TimelineWindowCursor
     turnItemId: TurnItemId.make(parsed.turnItemId),
   };
 }
+
+import * as Effect from "effect/Effect";
+import type * as SqlClient from "effect/sql/SqlClient";
+import { encodeIdList } from "../../execution/projection/codecs.ts";
+
+interface SnapshotVersionRow {
+  readonly exodus_seq: number;
+  readonly thread_seq: number;
+  readonly binding_versions: number;
+  readonly anchor_versions: number;
+  readonly fork_versions: number;
+  readonly work_versions: number;
+}
+
+export const readTimelineSnapshotVersionInTx = Effect.fn(
+  "ExodusTimelineQuery.readSnapshotVersionInTx",
+)(function* (
+  sql: SqlClient.SqlClient,
+  conversationId: ConversationId,
+  threadIds: ReadonlyArray<ThreadId>,
+) {
+  const encodedThreads = encodeIdList([...new Set(threadIds)]);
+  const [row] = yield* sql<SnapshotVersionRow>`
+    SELECT
+      COALESCE((SELECT MAX(sequence) FROM exodus_domain_events WHERE aggregate_kind = 'exodus'), 0) AS exodus_seq,
+      COALESCE((
+        SELECT MAX(sequence) FROM exodus_domain_events
+        WHERE aggregate_kind = 'thread'
+          AND stream_id IN (SELECT value FROM json_each(${encodedThreads}))
+      ), 0) AS thread_seq,
+      COALESCE((
+        SELECT SUM(version) FROM exodus_execution_bindings
+        WHERE conversation_id = ${conversationId}
+      ), 0) AS binding_versions,
+      COALESCE((
+        SELECT SUM(version) FROM exodus_chapter_anchors
+        WHERE conversation_id = ${conversationId}
+      ), 0) AS anchor_versions,
+      COALESCE((
+        SELECT SUM(version) FROM exodus_forks
+        WHERE origin_conversation_id = ${conversationId}
+      ), 0) AS fork_versions,
+      COALESCE((
+        SELECT SUM(version) FROM exodus_work_items
+        WHERE origin_conversation_id = ${conversationId}
+      ), 0) AS work_versions
+  `;
+  if (row === undefined) return 0;
+  return (
+    row.exodus_seq +
+    row.thread_seq +
+    row.binding_versions +
+    row.anchor_versions +
+    row.fork_versions +
+    row.work_versions
+  );
+});

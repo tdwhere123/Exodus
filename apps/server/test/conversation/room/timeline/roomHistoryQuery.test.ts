@@ -28,6 +28,7 @@ import * as RoomCrudService from "../../../../src/conversation/room/crud/roomCru
 import {
   listRoomTimelineMessages,
   listRoomTimelineMessagesInTx,
+  readRoomHistoryWindowInTx,
   selectOfficialRoomHistoryEntries,
   selectOfficialRoomHistoryForContext,
   selectOfficialRoomHistoryForContextInTx,
@@ -379,5 +380,66 @@ it.effect(
         txReply.history.items.map((item) => item.message.seq),
         [1, 6, 7],
       );
+
+      // On-demand per-room history window: latest, backward (beforeSeq), forward (afterSeq),
+      // anchored aroundSeq / messageId, and room_not_found.
+      const latestWindow = yield* sql.withTransaction(
+        readRoomHistoryWindowInTx(sql, { roomId: room.roomId, limit: 2 }),
+      );
+      expect(latestWindow.messages.map((m) => m.seq)).toEqual([6, 7]);
+      expect(latestWindow.hasOlder).toBe(true);
+      expect(latestWindow.hasNewer).toBe(false);
+      expect(latestWindow.oldestSeq).toBe(6);
+      expect(latestWindow.newestSeq).toBe(7);
+
+      const olderWindow = yield* sql.withTransaction(
+        readRoomHistoryWindowInTx(sql, {
+          roomId: room.roomId,
+          beforeSeq: latestWindow.oldestSeq!,
+          limit: 2,
+        }),
+      );
+      expect(olderWindow.messages.map((m) => m.seq)).toEqual([3, 4]);
+      expect(olderWindow.hasOlder).toBe(true);
+      expect(olderWindow.hasNewer).toBe(true);
+
+      const newerWindow = yield* sql.withTransaction(
+        readRoomHistoryWindowInTx(sql, {
+          roomId: room.roomId,
+          afterSeq: olderWindow.newestSeq!,
+          limit: 2,
+        }),
+      );
+      expect(newerWindow.messages.map((m) => m.seq)).toEqual([6, 7]);
+      expect(newerWindow.hasNewer).toBe(false);
+
+      const aroundSeqWindow = yield* sql.withTransaction(
+        readRoomHistoryWindowInTx(sql, {
+          roomId: room.roomId,
+          aroundSeq: 4,
+          beforeCount: 1,
+          afterCount: 1,
+        }),
+      );
+      expect(aroundSeqWindow.messages.map((m) => m.seq)).toEqual([3, 4, 6]);
+      expect(aroundSeqWindow.hasOlder).toBe(true);
+      expect(aroundSeqWindow.hasNewer).toBe(true);
+
+      const aroundMsgWindow = yield* sql.withTransaction(
+        readRoomHistoryWindowInTx(sql, {
+          roomId: room.roomId,
+          messageId: msg1,
+          beforeCount: 1,
+          afterCount: 1,
+        }),
+      );
+      expect(aroundMsgWindow.messages.map((m) => m.messageId)).toEqual([msg1, msg2]);
+      expect(aroundMsgWindow.hasOlder).toBe(false);
+      expect(aroundMsgWindow.hasNewer).toBe(true);
+
+      const missingRoom = yield* sql
+        .withTransaction(readRoomHistoryWindowInTx(sql, { roomId: RoomId.make("room-missing") }))
+        .pipe(Effect.flip);
+      expect(missingRoom).toEqual({ _tag: "room_not_found", roomId: "room-missing" });
     }).pipe(Effect.provide(testLayer)),
 );
