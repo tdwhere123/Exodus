@@ -7,6 +7,7 @@ import * as McpInvocationContext from "../../../../../protocol/command/McpInvoca
 import { requirePersonaCaller } from "../../../../../source/reader/personaAccess.ts";
 import {
   acceptRemoteWorkerLease,
+  answerRemoteWorkerLease,
   inspectRemoteWorkspace,
   readRemoteWorkerLease,
   stopRemoteWorkerLease,
@@ -107,6 +108,18 @@ export const layer = McpToolAccess.toLayer(RemoteHostToolkit, {
         const peer = yield* verifiedPeer;
         return yield* stopRemoteWorkerLease(receiptKey, yield* nowIso, peer).pipe(
           Effect.mapError((reason) => leaseFailure(reason, "Remote worker lease was not stopped.")),
+        );
+      }),
+    { linkedCallers: "allowed" },
+  ),
+  exodus_remote_worker_answer: McpToolAccess.writes(
+    (input) =>
+      Effect.gen(function* () {
+        const peer = yield* verifiedPeer;
+        return yield* answerRemoteWorkerLease(input, yield* nowIso, peer).pipe(
+          Effect.mapError((reason) =>
+            leaseFailure(reason, "Remote worker interaction answer was not accepted."),
+          ),
         );
       }),
     { linkedCallers: "allowed" },

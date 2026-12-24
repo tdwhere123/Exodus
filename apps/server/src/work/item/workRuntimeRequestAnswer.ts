@@ -1,9 +1,11 @@
 import {
   AnswerWorkRuntimeRequestPayload,
+  LOCAL_TARGET_ENVIRONMENT,
   WorkAnswerRuntimeRequestCommand,
 } from "@exodus/contracts/work";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -14,11 +16,49 @@ import {
 } from "../../execution/projection/codecs.ts";
 import { nativeDispatchCommandId } from "../../protocol/command/DispatchEffect.ts";
 import type { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
+import { answerRemoteWorkerAttempt } from "../remote/remoteWorkerDriver.ts";
 
 const invalidated = { _tag: "target_invalidated" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
 const internalFault = { _tag: "internal_fault" } as const;
 const decodeAnswerWorkRuntimeRequestPayload = Schema.decodeEffect(AnswerWorkRuntimeRequestPayload);
+
+const answerRemoteWorkRuntimeRequest = Effect.fn("WorkService.answerRemoteRuntimeRequest")(
+  function* (
+    admission: CommandAdmission["Service"],
+    envelope: CommandEnvelope<typeof WorkAnswerRuntimeRequestCommand>,
+    payload: AnswerWorkRuntimeRequestPayload,
+  ) {
+    const routed = yield* answerRemoteWorkerAttempt(payload).pipe(Effect.result);
+    if (Result.isFailure(routed)) {
+      if (routed.failure._tag === "configuration_unavailable") {
+        return yield* Effect.fail(unavailable);
+      }
+      if (routed.failure._tag === "target_invalidated") {
+        return yield* admission.admit(envelope, Effect.fail(invalidated));
+      }
+      return yield* Effect.fail(internalFault);
+    }
+    return yield* admission.admit(
+      envelope,
+      Effect.succeed({
+        value: routed.success,
+        changes: [] as const,
+        effects: [] as const,
+      }),
+    );
+  },
+);
+
+const isRemoteWorkAttempt = Effect.fn("WorkService.isRemoteAttempt")(function* (
+  attemptId: AnswerWorkRuntimeRequestPayload["attemptId"],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ readonly target_environment_id: string }>`
+    SELECT target_environment_id FROM exodus_work_attempts WHERE attempt_id = ${attemptId}
+  `.pipe(Effect.mapError(() => internalFault));
+  return row !== undefined && row.target_environment_id !== LOCAL_TARGET_ENVIRONMENT;
+});
 
 export const answerWorkRuntimeRequest = Effect.fn("WorkService.answerRuntimeRequest")(function* (
   admission: CommandAdmission["Service"],
@@ -27,6 +67,9 @@ export const answerWorkRuntimeRequest = Effect.fn("WorkService.answerRuntimeRequ
   const payload = yield* decodeAnswerWorkRuntimeRequestPayload(envelope.payload).pipe(
     Effect.mapError(() => unavailable),
   );
+  if (yield* isRemoteWorkAttempt(payload.attemptId)) {
+    return yield* answerRemoteWorkRuntimeRequest(admission, envelope, payload);
+  }
   return yield* admission.admit(
     envelope,
     Effect.gen(function* () {

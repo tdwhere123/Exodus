@@ -1,8 +1,24 @@
 import type { IsoDateTime, WorkAttemptId } from "@exodus/contracts/protocol/identity";
-import type { HostGrantCoverage, WorkAttempt, WorkItem } from "@exodus/contracts/work";
+import {
+  LOCAL_TARGET_ENVIRONMENT,
+  hostGrantAllows,
+  type AnswerWorkRuntimeRequestPayload,
+  type HostGrantCoverage,
+  type WorkAttempt,
+  type WorkItem,
+} from "@exodus/contracts/work";
+import {
+  RuntimeRequestActor,
+  RuntimeRequestBotActor,
+} from "../../execution/binding/executionDispatch.ts";
+import { DispatchModeLimit } from "../../execution/kernel/commandScope.ts";
+import { readWorkAttemptInTx, readWorkItemInTx } from "../item/workStore.ts";
+import { environmentIsRegistered, readGrants } from "./remoteWorkerAuthorization.ts";
 import {
   completionWakeOf,
   type RemoteWorkerAcceptInput,
+  type RemoteWorkerAnswerInput,
+  type RemoteWorkerAnswerResult,
   type RemoteLeaseView as RemoteLease,
 } from "./remoteLease.ts";
 import {
@@ -31,6 +47,10 @@ export interface RemoteWorkerPeerShape {
     environmentId: string,
     receiptKey: string,
   ) => Effect.Effect<RemoteLease, PeerCallFailure>;
+  readonly answer?: (
+    environmentId: string,
+    input: RemoteWorkerAnswerInput,
+  ) => Effect.Effect<RemoteWorkerAnswerResult, PeerCallFailure>;
   readonly inspect: (
     environmentId: string,
     input: {
@@ -146,4 +166,148 @@ export const dispatchRemoteAttempt = Effect.fn("RemoteWorker.dispatchAttempt")(f
     lease: probed.success,
     now: input.now,
   });
+});
+
+const invalidated = { _tag: "target_invalidated" } as const;
+const unavailable = { _tag: "configuration_unavailable" } as const;
+
+const validateRemoteAnswerTarget = Effect.fn("RemoteWorker.validateAnswerTarget")(function* (
+  payload: AnswerWorkRuntimeRequestPayload,
+) {
+  const attempt = yield* readWorkAttemptInTx(payload.attemptId);
+  const workItem = yield* readWorkItemInTx(payload.workItemId);
+  if (
+    attempt === undefined ||
+    workItem === undefined ||
+    attempt.workItemId !== payload.workItemId ||
+    attempt.childThreadId !== payload.childThreadId ||
+    workItem.currentAttemptId !== attempt.attemptId ||
+    attempt.phase === "result_committed" ||
+    (workItem.status !== "open" && workItem.status !== "running" && workItem.status !== "waiting")
+  ) {
+    return yield* Effect.fail(invalidated);
+  }
+  const environmentId = attempt.targetEnvironmentId ?? workItem.targetEnvironmentId;
+  const receiptKey = attempt.dispatchReceiptKey;
+  const runId = attempt.remoteRun?.runId ?? attempt.runId;
+  if (
+    environmentId === undefined ||
+    environmentId === LOCAL_TARGET_ENVIRONMENT ||
+    receiptKey === undefined ||
+    receiptKey === null ||
+    runId === null
+  ) {
+    return yield* Effect.fail(invalidated);
+  }
+  const sql = yield* SqlClient.SqlClient;
+  const [binding] = yield* sql`
+    SELECT 1 FROM exodus_execution_bindings
+    WHERE binding_id = ${attempt.bindingId} AND bot_id = ${workItem.responsibleBotId}
+      AND environment_id = ${environmentId} AND project_id IS ${attempt.remoteProjectId ?? null}
+      AND kind = 'ephemeral_worker' AND status = 'valid'
+  `;
+  if (!binding) return yield* Effect.fail(invalidated);
+
+  const [returned] = yield* sql<{
+    readonly kind: "approval" | "question";
+    readonly audience: "user" | "bot";
+  }>`
+    SELECT kind, audience FROM exodus_remote_worker_returns
+    WHERE return_id = ${payload.runtimeRequestId} AND attempt_id = ${attempt.attemptId}
+  `;
+  if (returned === undefined) return yield* Effect.fail(invalidated);
+  if (
+    (returned.kind === "approval" && payload.response.kind !== "approval") ||
+    (returned.kind === "question" && payload.response.kind !== "user_input")
+  ) {
+    return yield* Effect.fail(invalidated);
+  }
+  const actor = yield* RuntimeRequestActor;
+  const bot = yield* RuntimeRequestBotActor;
+  const modeLimit = yield* DispatchModeLimit;
+  const isTrustedHuman =
+    actor === "user" &&
+    bot === undefined &&
+    modeLimit === undefined &&
+    payload.answeredBy?.kind !== "bot";
+  if (returned.kind === "approval") {
+    if (!isTrustedHuman) return yield* Effect.fail(invalidated);
+  } else {
+    const isAuthorizedOriginBot =
+      actor === "agent" &&
+      bot !== undefined &&
+      returned.audience === "bot" &&
+      workItem.origin.initiator.kind === "bot" &&
+      workItem.origin.initiator.botId === bot.botId;
+    if (!isTrustedHuman && !isAuthorizedOriginBot) return yield* Effect.fail(invalidated);
+  }
+  return { attempt, workItem, environmentId, receiptKey, runId };
+});
+
+export const answerRemoteAttempt = Effect.fn("RemoteWorker.answerAttempt")(function* (input: {
+  readonly payload: AnswerWorkRuntimeRequestPayload;
+  readonly peer: RemoteWorkerPeerShape;
+  readonly now: IsoDateTime;
+}) {
+  const { payload, peer, now } = input;
+  const { attempt, workItem, environmentId, receiptKey, runId } =
+    yield* validateRemoteAnswerTarget(payload);
+  const dispatchGrants = readGrants(workItem.responsibleBotId).pipe(
+    Effect.map((grants) =>
+      grants.filter((grant) =>
+        hostGrantAllows(
+          [grant],
+          workItem.responsibleBotId,
+          environmentId,
+          attempt.remoteProjectId ?? null,
+          "dispatch",
+        ),
+      ),
+    ),
+  );
+  const authorized = yield* dispatchGrants;
+  const registered = yield* environmentIsRegistered(environmentId);
+  if (!registered || authorized.length === 0) return yield* Effect.fail(invalidated);
+  if (!peer.answer) return yield* Effect.fail(unavailable);
+  const answered = yield* peer
+    .answer(environmentId, {
+      receiptKey,
+      returnId: payload.runtimeRequestId,
+      runId,
+      response: payload.response,
+    })
+    .pipe(Effect.mapError((reason) => (reason === "denied" ? invalidated : unavailable)));
+
+  const sql = yield* SqlClient.SqlClient;
+  const canPublish = Effect.gen(function* () {
+    if (!registered || !(yield* environmentIsRegistered(environmentId))) return false;
+    const [worker] = yield* sql`
+      SELECT 1 FROM exodus_execution_bindings
+      WHERE binding_id = ${attempt.bindingId} AND bot_id = ${workItem.responsibleBotId}
+        AND environment_id = ${environmentId} AND project_id IS ${attempt.remoteProjectId ?? null}
+        AND kind = 'ephemeral_worker' AND status = 'valid'
+    `;
+    if (!worker) return false;
+    const current = yield* dispatchGrants;
+    return current.some((grant) =>
+      authorized.some(
+        (prior) => prior.projectId === grant.projectId && prior.revision === grant.revision,
+      ),
+    );
+  });
+  yield* applyLease({
+    attempt,
+    workItem,
+    canPublish,
+    noticeGrants: authorized,
+    lease: answered.lease,
+    now,
+  });
+  return {
+    workItemId: payload.workItemId,
+    attemptId: payload.attemptId,
+    childThreadId: payload.childThreadId,
+    runtimeRequestId: payload.runtimeRequestId,
+    alreadyResolved: answered.alreadyResolved,
+  };
 });

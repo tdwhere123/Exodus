@@ -2179,9 +2179,9 @@ it.effect("rejects nested acceptance before any effects; known refusal remains d
       const firstUnavailable = yield* receiveUnavailable.pipe(
         Effect.provide(receivingDatabase({ filename })),
       );
-      assert.equal(firstUnavailable._tag, "Failure");
-      if (firstUnavailable._tag === "Failure")
-        assert.equal(firstUnavailable.failure, "unavailable");
+      assert.equal(firstUnavailable._tag, "Success");
+      if (firstUnavailable._tag === "Success")
+        assert.equal(firstUnavailable.success.phase, "unknown");
       // Uncertain unavailable outcomes retain the receipt probe instead of blindly redispatching.
       const laterUnavailable = yield* receiveUnavailable.pipe(
         Effect.provide(receivingDatabase({ filename })),

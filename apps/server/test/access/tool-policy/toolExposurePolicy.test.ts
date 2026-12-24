@@ -815,6 +815,7 @@ describe("toolExposurePolicy", () => {
           "exodus_remote_worker_accept",
           "exodus_remote_worker_status",
           "exodus_remote_worker_stop",
+          "exodus_remote_worker_answer",
           "exodus_remote_workspace_inspect",
         ]);
 

@@ -13,6 +13,7 @@ import {
   RemoteWorkspaceReadToolName,
   RemoteWorkerAcceptToolName,
   RemoteWorkerStatusToolName,
+  RemoteWorkerAnswerToolName,
   RemoteWorkerStopToolName,
 } from "../../../../../access/tool-policy/toolCatalog.ts";
 import { ThreadManagementService } from "../../../../../execution/threads/ThreadManagementService.ts";
@@ -20,6 +21,8 @@ import * as McpInvocationContext from "../../../../../protocol/command/McpInvoca
 import {
   RemoteLeaseView,
   RemoteWorkerAcceptInput,
+  RemoteWorkerAnswerInput,
+  RemoteWorkerAnswerResult,
 } from "../../../../../work/remote/remoteLease.ts";
 
 const failure = OrchestratorMcpFailure;
@@ -127,6 +130,19 @@ const RemoteWorkerStopTool = Tool.make(RemoteWorkerStopToolName, {
   .annotate(ExodusToolCategoryTag, "conversation_core")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
 
+const RemoteWorkerAnswerTool = Tool.make(RemoteWorkerAnswerToolName, {
+  description: "Route an answer for one pending remote worker interaction back to its live run.",
+  parameters: RemoteWorkerAnswerInput,
+  success: RemoteWorkerAnswerResult,
+  failure,
+  failureMode: "return" as const,
+  dependencies: [...leaseWriteDependencies],
+})
+  .annotate(Tool.Title, RemoteWorkerAnswerToolName)
+  .annotate(Tool.Readonly, false)
+  .annotate(ExodusToolCategoryTag, "conversation_core")
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
+
 const RemoteWorkspaceInspectTool = Tool.make(RemoteWorkspaceInspectToolName, {
   description: "Read a workspace path that belongs to a remote worker lease on this machine.",
   parameters: Schema.Struct({
@@ -151,5 +167,6 @@ export const RemoteHostToolkit = Toolkit.make(
   RemoteWorkerAcceptTool,
   RemoteWorkerStatusTool,
   RemoteWorkerStopTool,
+  RemoteWorkerAnswerTool,
   RemoteWorkspaceInspectTool,
 );
