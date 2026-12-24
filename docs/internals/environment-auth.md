@@ -171,7 +171,7 @@ media request would need its own proof. Clients that predate this mint unbound
 tickets that open either route. Browser sessions can authenticate the upgrade
 with their cookie. A successful handshake grants no
 extra authority: [every RPC declares a required
-scope](../../apps/server/src/access/session/RpcAuthorization.ts), and the WebSocket RPC
+scope](../../apps/server/src/access/policy/PolicyEngine.ts), and the WebSocket RPC
 group's `RpcScopeAuthorization` middleware checks it before any handler runs.
 
 Scope changes must not prevent older clients from connecting. Token exchange

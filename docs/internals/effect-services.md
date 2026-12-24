@@ -28,7 +28,7 @@ message) are fine next to the service; the capability itself is the method.
 ```
 
 Handlers don't add their own spans or request metrics. Group middleware authorizes every call
-([`RpcAuthorization.ts`](../../apps/server/src/access/session/RpcAuthorization.ts)), and the server's group
+([`PolicyEngine.ts`](../../apps/server/src/access/policy/PolicyEngine.ts)), and the server's group
 also instruments it
 ([`RpcInstrumentation.ts`](../../apps/server/src/host/diagnostics/tracing/RpcInstrumentation.ts)). A handler
 with per-call context, such as a thread id, adds it with `Effect.annotateCurrentSpan`.
