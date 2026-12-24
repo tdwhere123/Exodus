@@ -357,7 +357,10 @@ jobs:
         run: vp run --filter @exodus/desktop ensure:electron
 
       - name: Test release checks
-        run: node --test .github/scripts/check-release-source.test.cjs .github/scripts/test-delta.test.cjs
+        run: |
+          node --test .github/scripts/check-release-source.test.cjs .github/scripts/test-delta.test.cjs
+          # Independent WSL release witness (I5): archive CLI-entry digest and live-process comparison.
+          PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/wsl_release_witness_test.py
 
       - name: Finish installing browser secret helper build libraries
         timeout-minutes: 5
