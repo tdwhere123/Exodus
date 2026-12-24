@@ -1,6 +1,8 @@
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
+  SCHEMA_FINGERPRINT_QUERY_PARAM,
   type ExecutionEnvironmentDescriptor,
 } from "@exodus/contracts/host";
 import { describe, expect, it } from "vite-plus/test";
@@ -10,17 +12,21 @@ import {
   orchestrationProtocolCompatibilityError,
 } from "../../../../src/host/connection/model/compatibility.ts";
 
-const descriptor = (orchestrationProtocolVersion?: number): ExecutionEnvironmentDescriptor => ({
+const descriptor = (
+  orchestrationProtocolVersion?: number,
+  schemaFingerprint: string | null = ORCHESTRATION_SCHEMA_FINGERPRINT,
+): ExecutionEnvironmentDescriptor => ({
   environmentId: EnvironmentId.make("environment-remote"),
   label: "Build Mac",
   platform: { os: "darwin", arch: "arm64" },
   serverVersion: "9.0.0",
   ...(orchestrationProtocolVersion === undefined ? {} : { orchestrationProtocolVersion }),
+  ...(schemaFingerprint === null ? {} : { schemaFingerprint }),
   capabilities: { repositoryIdentity: true },
 });
 
 describe("orchestration protocol compatibility", () => {
-  it("accepts the current protocol and announces it without disturbing socket credentials", () => {
+  it("accepts the current protocol and schema fingerprint and announces both without disturbing socket credentials", () => {
     expect(
       orchestrationProtocolCompatibilityError(descriptor(ORCHESTRATION_PROTOCOL_VERSION)),
     ).toBeNull();
@@ -31,9 +37,29 @@ describe("orchestration protocol compatibility", () => {
     expect(socketUrl.searchParams.get("orchestrationProtocol")).toBe(
       String(ORCHESTRATION_PROTOCOL_VERSION),
     );
+    expect(socketUrl.searchParams.get(SCHEMA_FINGERPRINT_QUERY_PARAM)).toBe(
+      ORCHESTRATION_SCHEMA_FINGERPRINT,
+    );
     expect(socketUrl.searchParams.get("clientCapabilities")).toBe("settingsSecretReferences");
     expect(socketUrl.searchParams.get("wsTicket")).toBe("secret");
     expect(socketUrl.searchParams.get("connectionMethod")).toBe("relay");
+  });
+
+  it("fails closed when the server omits schemaFingerprint", () => {
+    const error = orchestrationProtocolCompatibilityError(
+      descriptor(ORCHESTRATION_PROTOCOL_VERSION, null),
+    );
+    expect(error).toMatchObject({ reason: "unsupported" });
+    expect(error?.message).toContain("schema fingerprint");
+  });
+
+  it("fails closed when the server reports a mismatched schemaFingerprint", () => {
+    const error = orchestrationProtocolCompatibilityError(
+      descriptor(ORCHESTRATION_PROTOCOL_VERSION, "sf1:0000000000000000"),
+    );
+    expect(error).toMatchObject({ reason: "unsupported" });
+    expect(error?.message).toContain("sf1:0000000000000000");
+    expect(error?.message).toContain(ORCHESTRATION_SCHEMA_FINGERPRINT);
   });
 
   it("treats missing metadata as protocol 1", () => {

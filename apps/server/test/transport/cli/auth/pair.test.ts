@@ -11,7 +11,10 @@ import {
   AuthOrchestrationReadScope,
   AuthStandardClientScopes,
 } from "@exodus/contracts/access";
-import { ORCHESTRATION_PROTOCOL_VERSION } from "@exodus/contracts/host";
+import {
+  ORCHESTRATION_PROTOCOL_VERSION,
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
+} from "@exodus/contracts/host";
 import * as NetService from "@exodus/shared/Net";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { assert, describe, expect, it } from "@effect/vitest";
@@ -107,6 +110,7 @@ const testDescriptor = {
   platform: { os: "linux", arch: "x64" },
   serverVersion: "0.0.1",
   orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+  schemaFingerprint: ORCHESTRATION_SCHEMA_FINGERPRINT,
   capabilities: { repositoryIdentity: true },
 };
 

@@ -21,6 +21,8 @@ import {
   EnvironmentAuthenticatedPrincipal,
   EnvironmentHttpApi,
   ORCHESTRATION_PROTOCOL_HEADER,
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
+  SCHEMA_FINGERPRINT_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION,
 } from "@exodus/contracts/host";
 import {
@@ -407,6 +409,7 @@ const withHttp = <A>(use: (get: (path: string) => Promise<Response>) => Promise<
               new Request(`http://environment.test${path}`, {
                 headers: {
                   [ORCHESTRATION_PROTOCOL_HEADER]: String(ORCHESTRATION_PROTOCOL_VERSION),
+                  [SCHEMA_FINGERPRINT_HEADER]: ORCHESTRATION_SCHEMA_FINGERPRINT,
                 },
               }),
             ),

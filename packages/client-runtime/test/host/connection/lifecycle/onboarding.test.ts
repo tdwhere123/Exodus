@@ -1,6 +1,9 @@
 import { AuthStandardClientScopes, type AuthEnvironmentScope } from "@exodus/contracts/access";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { ORCHESTRATION_PROTOCOL_VERSION } from "@exodus/contracts/host";
+import {
+  ORCHESTRATION_PROTOCOL_VERSION,
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
+} from "@exodus/contracts/host";
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -87,6 +90,8 @@ function layerPairingHttp(
           },
           serverVersion: "0.0.0-test",
           orchestrationProtocolVersion: options?.protocolVersion ?? ORCHESTRATION_PROTOCOL_VERSION,
+          schemaFingerprint: ORCHESTRATION_SCHEMA_FINGERPRINT,
+          ORCHESTRATION_SCHEMA_FINGERPRINT,
           capabilities: {
             repositoryIdentity: true,
             ...(options?.selfUpdate === true ? { serverSelfUpdate: "boot-service" } : {}),

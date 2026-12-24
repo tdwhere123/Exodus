@@ -14,6 +14,7 @@ import type { NodeId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { applyThreadPullRequestLinkUpdate } from "../../../workspace/source-control/forge/threadPullRequests.ts";
 import {
@@ -219,76 +220,120 @@ const upsertRuntimeEvidence = Effect.fn("HandoffEvidence.upsertRuntimeEvidence")
   `;
 });
 
-const dispatchSqliteEvent = Effect.fnUntraced(function* (
-  sql: SqlClient.SqlClient,
-  writeExecutionEvent: ReturnType<typeof makeSqliteRunWriter>["writeExecutionEvent"],
+type SqliteEventHandlerContext = {
+  readonly sql: SqlClient.SqlClient;
+  readonly getThread: (
+    threadId: ThreadId,
+  ) => Effect.Effect<ExecutionAppThread, ProjectionStoreV2Error>;
+  readonly writeExecutionEvent: ReturnType<typeof makeSqliteRunWriter>["writeExecutionEvent"];
+  readonly batch: ProviderBatchProjection | undefined;
+};
+
+type SqliteEventHandlerError = ProjectionStoreV2Error | Schema.SchemaError | SqlError.SqlError;
+
+type SqliteEventHandler<T extends ExecutionDomainEvent["type"]> = (
+  ctx: SqliteEventHandlerContext,
+  event: Extract<ExecutionDomainEvent, { type: T }>,
+) => Effect.Effect<unknown, SqliteEventHandlerError>;
+
+type SqliteEventHandlerTable = {
+  readonly [K in ExecutionDomainEvent["type"]]: SqliteEventHandler<K>;
+};
+
+const upsertThreadEvent = (
+  ctx: SqliteEventHandlerContext,
+  event: { readonly payload: ExecutionAppThread },
+) => upsertThreadRow(ctx.sql, event.payload);
+
+const writeProviderExecutionEvent = (
+  ctx: SqliteEventHandlerContext,
+  event: Parameters<ReturnType<typeof makeSqliteRunWriter>["writeExecutionEvent"]>[0],
+) => ctx.writeExecutionEvent(event, ctx.batch?.nodeReads);
+
+const upsertRuntimeEvidenceEvent = (
+  ctx: SqliteEventHandlerContext,
+  event: { readonly payload: ExecutionContextHandoff | ExecutionContextTransfer },
+) => upsertRuntimeEvidence(ctx.sql, event.payload);
+
+const sqliteEventHandlers = {
+  "thread.created": upsertThreadEvent,
+  "thread.archived": upsertThreadEvent,
+  "thread.unarchived": upsertThreadEvent,
+  "thread.deleted": upsertThreadEvent,
+  "thread.settled": upsertThreadEvent,
+  "thread.unsettled": upsertThreadEvent,
+  "thread.snoozed": upsertThreadEvent,
+  "thread.unsnoozed": upsertThreadEvent,
+  "thread.auto-settle-set": upsertThreadEvent,
+  "thread.pinned": upsertThreadEvent,
+  "thread.unpinned": upsertThreadEvent,
+  "thread.pin-reordered": upsertThreadEvent,
+  "thread.active-reordered": upsertThreadEvent,
+  "thread.tags-updated": upsertThreadEvent,
+  "thread.visited": upsertThreadEvent,
+  "thread.marked-unread": upsertThreadEvent,
+  "thread.metadata-updated": upsertThreadEvent,
+  "thread.pull-request-synced": upsertThreadEvent,
+  "thread.issue-synced": upsertThreadEvent,
+  "thread.runtime-mode-updated": upsertThreadEvent,
+  "thread.interaction-mode-updated": upsertThreadEvent,
+  "thread.model-selection-updated": upsertThreadEvent,
+  "thread.provider-switched": upsertThreadEvent,
+  "thread.queue-pause-updated": (ctx, event) => applyQueuePause(ctx.sql, event),
+  "thread.pull-request-link-updated": Effect.fnUntraced(function* (
+    ctx: SqliteEventHandlerContext,
+    event: Extract<ExecutionDomainEvent, { type: "thread.pull-request-link-updated" }>,
+  ) {
+    const thread = yield* ctx.getThread(event.threadId);
+    yield* upsertThreadRow(ctx.sql, applyThreadPullRequestLinkUpdate(thread, event.payload));
+  }),
+  "thread.visit-recorded": Effect.fnUntraced(function* (
+    ctx: SqliteEventHandlerContext,
+    event: Extract<ExecutionDomainEvent, { type: "thread.visit-recorded" }>,
+  ) {
+    const thread = yield* ctx.getThread(event.threadId);
+    yield* upsertThreadRow(ctx.sql, applyExecutionThreadVisit(thread, event.payload));
+  }),
+  "run.created": (ctx, event) => records.upsertRun(ctx.sql, event),
+  "run.updated": (ctx, event) => records.upsertRun(ctx.sql, event),
+  "run.background-work-cancelled": (ctx, event) => records.cancelRunBackgroundWork(ctx.sql, event),
+  "run.output-submitted": (ctx, event) => records.submitRunOutput(ctx.sql, event),
+  "run-attempt.created": writeProviderExecutionEvent,
+  "run-attempt.updated": writeProviderExecutionEvent,
+  "node.updated": writeProviderExecutionEvent,
+  "subagent.updated": writeProviderExecutionEvent,
+  "provider-session.attached": writeProviderExecutionEvent,
+  "provider-session.updated": writeProviderExecutionEvent,
+  "provider-session.detached": writeProviderExecutionEvent,
+  "provider-thread.updated": writeProviderExecutionEvent,
+  "provider-turn.updated": writeProviderExecutionEvent,
+  "runtime-request.updated": (ctx, event) => records.upsertRuntimeRequest(ctx.sql, event),
+  "message.updated": (ctx, event) =>
+    records.upsertMessageRow(ctx.sql, event.payload, isSubagentThread(ctx.sql, event.threadId)),
+  "turn-item.updated": (ctx, event) => upsertTurnItemRow(ctx.sql, event.payload),
+  "checkpoint-scope.created": (ctx, event) => upsertCheckpointScopeRow(ctx.sql, event.payload),
+  "checkpoint.captured": (ctx, event) => upsertCheckpointRow(ctx.sql, event.payload),
+  "checkpoint.rollback-requested": () => Effect.void,
+  "context-handoff.updated": upsertRuntimeEvidenceEvent,
+  "context-transfer.created": upsertRuntimeEvidenceEvent,
+  "context-transfer.updated": upsertRuntimeEvidenceEvent,
+} satisfies SqliteEventHandlerTable;
+
+const dispatchSqliteEvent = (
+  ctx: SqliteEventHandlerContext,
   event: ExecutionDomainEvent,
-  batch: ProviderBatchProjection | undefined,
-) {
-  switch (event.type) {
-    case "thread.created":
-    case "thread.archived":
-    case "thread.unarchived":
-    case "thread.deleted":
-    case "thread.settled":
-    case "thread.unsettled":
-    case "thread.snoozed":
-    case "thread.unsnoozed":
-    case "thread.auto-settle-set":
-    case "thread.pinned":
-    case "thread.unpinned":
-    case "thread.pin-reordered":
-    case "thread.active-reordered":
-    case "thread.tags-updated":
-    case "thread.visited":
-    case "thread.marked-unread":
-    case "thread.metadata-updated":
-    case "thread.pull-request-synced":
-    case "thread.issue-synced":
-    case "thread.runtime-mode-updated":
-    case "thread.interaction-mode-updated":
-    case "thread.model-selection-updated":
-    case "thread.provider-switched":
-      return yield* upsertThreadRow(sql, event.payload);
-    case "run.created":
-    case "run.updated":
-      return yield* records.upsertRun(sql, event);
-    case "run.background-work-cancelled":
-      return yield* records.cancelRunBackgroundWork(sql, event);
-    case "run.output-submitted":
-      return yield* records.submitRunOutput(sql, event);
-    case "run-attempt.created":
-    case "run-attempt.updated":
-    case "node.updated":
-    case "subagent.updated":
-    case "provider-session.attached":
-    case "provider-session.updated":
-    case "provider-session.detached":
-    case "provider-thread.updated":
-    case "provider-turn.updated":
-      return yield* writeExecutionEvent(event, batch?.nodeReads);
-    case "runtime-request.updated":
-      return yield* records.upsertRuntimeRequest(sql, event);
-    case "message.updated":
-      return yield* records.upsertMessageRow(
-        sql,
-        event.payload,
-        isSubagentThread(sql, event.threadId),
-      );
-    case "turn-item.updated":
-      return yield* upsertTurnItemRow(sql, event.payload);
-    case "checkpoint-scope.created":
-      return yield* upsertCheckpointScopeRow(sql, event.payload);
-    case "checkpoint.captured":
-      return yield* upsertCheckpointRow(sql, event.payload);
-    case "checkpoint.rollback-requested":
-      return;
-    case "context-handoff.updated":
-    case "context-transfer.created":
-    case "context-transfer.updated":
-      return yield* upsertRuntimeEvidence(sql, event.payload);
+): Effect.Effect<unknown, SqliteEventHandlerError> => {
+  if (!Object.hasOwn(sqliteEventHandlers, event.type)) {
+    return Effect.fail(
+      new ProjectionStoreApplyEventError({
+        eventType: String(event.type),
+        cause: new Error(`Unhandled execution domain event type: ${String(event.type)}`),
+      }),
+    );
   }
-});
+  const handler = sqliteEventHandlers[event.type] as SqliteEventHandler<typeof event.type>;
+  return handler(ctx, event);
+};
 
 export function makeSqliteEventApplier(deps: {
   readonly sql: SqlClient.SqlClient;
@@ -314,25 +359,7 @@ export function makeSqliteEventApplier(deps: {
           yield* writeThreadTouches(sql, new Map([[rewrittenThreadId, deferredUpdatedAt]]));
         }
 
-        if (event.type === "thread.queue-pause-updated") {
-          yield* applyQueuePause(sql, event);
-        } else if (event.type === "thread.pull-request-link-updated") {
-          const thread = yield* getThread(event.threadId);
-          yield* apply({
-            ...event,
-            type: "thread.pull-request-synced",
-            payload: applyThreadPullRequestLinkUpdate(thread, event.payload),
-          });
-        } else if (event.type === "thread.visit-recorded") {
-          const thread = yield* getThread(event.threadId);
-          yield* apply({
-            ...event,
-            type: "thread.visited",
-            payload: applyExecutionThreadVisit(thread, event.payload),
-          });
-        } else {
-          yield* dispatchSqliteEvent(sql, writeExecutionEvent, event, batch);
-        }
+        yield* dispatchSqliteEvent({ sql, getThread, writeExecutionEvent, batch }, event);
 
         if (!event.type.startsWith("thread.")) {
           const updatedAt = yield* encodeThreadUpdatedAt(event.occurredAt);
@@ -343,12 +370,13 @@ export function makeSqliteEventApplier(deps: {
       },
       (effect, event) =>
         effect.pipe(
-          Effect.mapError(
-            (cause) =>
-              new ProjectionStoreApplyEventError({
-                eventType: event.type,
-                cause,
-              }),
+          Effect.mapError((cause) =>
+            cause._tag === "ProjectionStoreApplyEventError"
+              ? cause
+              : new ProjectionStoreApplyEventError({
+                  eventType: event.type,
+                  cause,
+                }),
           ),
         ),
     );

@@ -10,6 +10,8 @@ import {
   EnvironmentAuthenticatedPrincipal,
   EnvironmentHttpApi,
   ORCHESTRATION_PROTOCOL_HEADER,
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
+  SCHEMA_FINGERPRINT_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
 } from "@exodus/contracts/host";
 import {
@@ -186,7 +188,10 @@ it.effect("exports full history with size, scope, and missing-thread checks", ()
       Effect.promise(() =>
         handler(
           new Request(`http://localhost/api/execution/threads/${threadId}/transcript`, {
-            headers: { [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT },
+            headers: {
+              [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+              [SCHEMA_FINGERPRINT_HEADER]: ORCHESTRATION_SCHEMA_FINGERPRINT,
+            },
           }),
         ),
       );
@@ -202,7 +207,10 @@ it.effect("exports full history with size, scope, and missing-thread checks", ()
     const retired = yield* Effect.promise(() =>
       handler(
         new Request(`http://localhost/api/orchestration/threads/${thread.id}/transcript`, {
-          headers: { [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT },
+          headers: {
+            [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+            [SCHEMA_FINGERPRINT_HEADER]: ORCHESTRATION_SCHEMA_FINGERPRINT,
+          },
         }),
       ),
     );
@@ -358,7 +366,10 @@ it.effect("leaves older settled threads out of the HTTP shell only when asked", 
       Effect.promise(async () => {
         const response = await handler(
           new Request(`http://localhost/api/execution/shell${query}`, {
-            headers: { [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT },
+            headers: {
+              [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+              [SCHEMA_FINGERPRINT_HEADER]: ORCHESTRATION_SCHEMA_FINGERPRINT,
+            },
           }),
         );
         return (await response.json()) as {

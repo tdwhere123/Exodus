@@ -252,7 +252,6 @@ describe("environment shell synchronization", () => {
         Effect.forkScoped({ startImmediately: true }),
       );
       yield* Queue.offerAll(events, [
-        { kind: "future.event", sequence: 99 } as never,
         {
           kind: "thread.removed",
           sequence: 52,

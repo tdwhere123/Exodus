@@ -255,6 +255,8 @@ export async function withMainHistories(context, use) {
     const url = new URL("/ws", origin);
     url.protocol = "ws:";
     url.searchParams.set("orchestrationProtocol", H.ORCHESTRATION_PROTOCOL_VERSION);
+    if (H.ORCHESTRATION_SCHEMA_FINGERPRINT)
+      url.searchParams.set("schemaFingerprint", H.ORCHESTRATION_SCHEMA_FINGERPRINT);
     url.searchParams.set("wsTicket", ticket);
     const layer = L.build(
       R.layerProtocolSocket().pipe(

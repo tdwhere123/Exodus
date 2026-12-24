@@ -289,15 +289,15 @@ describe("single shell delta", () => {
     expect(active.threads).toHaveLength(1);
   });
 
-  it("leaves unknown future events unchanged", () => {
-    const next = applyShellStreamEvents(v2ShellSnapshot, [
-      {
-        kind: "future.event",
-        sequence: 99,
-      } as never,
-    ]);
-
-    expect(next).toBe(v2ShellSnapshot);
+  it("throws fail-closed on unknown future events instead of silently ignoring them", () => {
+    expect(() =>
+      applyShellStreamEvents(v2ShellSnapshot, [
+        {
+          kind: "future.event",
+          sequence: 99,
+        } as never,
+      ]),
+    ).toThrow(/Unhandled shell stream event kind: future\.event/);
   });
 });
 
@@ -440,13 +440,13 @@ describe("applyShellStreamEvents", () => {
     expect(applyShellStreamEvents(seed, [])).toBe(seed);
   });
 
-  it("does not advance the cursor for an unknown future event", () => {
+  it("fails closed when a batch contains an unknown event kind", () => {
     const events = [
       { kind: "future.event", sequence: 99 } as never,
       update(1, { ...a, title: "Changed" }),
     ];
-    expect(applyShellStreamEvents(v2ShellSnapshot, events)).toEqual(
-      events.reduce((state, event) => applyShellStreamEvents(state, [event]), v2ShellSnapshot),
+    expect(() => applyShellStreamEvents(v2ShellSnapshot, events)).toThrow(
+      /Unhandled shell stream event kind: future\.event/,
     );
   });
 });

@@ -1,6 +1,7 @@
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
+  ORCHESTRATION_SCHEMA_FINGERPRINT,
   type DesktopSshEnvironmentTarget,
 } from "@exodus/contracts/host";
 import { describe, expect, it } from "@effect/vitest";
@@ -139,7 +140,10 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
           platform: { os: "linux", arch: "x64" },
           serverVersion: "0.0.0-test",
           ...(options?.descriptorProtocolVersion === undefined
-            ? { orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION }
+            ? {
+                orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+                schemaFingerprint: ORCHESTRATION_SCHEMA_FINGERPRINT,
+              }
             : options.descriptorProtocolVersion === null
               ? {}
               : { orchestrationProtocolVersion: options.descriptorProtocolVersion }),
@@ -204,7 +208,7 @@ describe("ConnectionResolver", () => {
         environmentId: ENVIRONMENT_ID,
         label: "Primary",
         httpBaseUrl: "http://127.0.0.1:3777",
-        socketUrl: `ws://127.0.0.1:3777/ws?clientSurface=web&clientDeviceType=desktop&connectionMethod=direct&orchestrationProtocol=${ORCHESTRATION_PROTOCOL_VERSION}&clientCapabilities=settingsSecretReferences`,
+        socketUrl: `ws://127.0.0.1:3777/ws?clientSurface=web&clientDeviceType=desktop&connectionMethod=direct&orchestrationProtocol=${ORCHESTRATION_PROTOCOL_VERSION}&schemaFingerprint=${encodeURIComponent(ORCHESTRATION_SCHEMA_FINGERPRINT)}&clientCapabilities=settingsSecretReferences`,
         httpAuthorization: null,
         target,
         // The shell reads the server's build and shell flags here before the socket opens.
@@ -214,6 +218,7 @@ describe("ConnectionResolver", () => {
           platform: { os: "linux", arch: "x64" },
           serverVersion: "0.0.0-test",
           orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+          schemaFingerprint: ORCHESTRATION_SCHEMA_FINGERPRINT,
           capabilities: { repositoryIdentity: true },
         },
       });

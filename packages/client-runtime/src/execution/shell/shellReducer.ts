@@ -168,6 +168,46 @@ function batchRows<T extends { readonly id: unknown }>(rows: ReadonlyArray<T>, s
 
 export type ShellStreamEvent = Extract<ExecutionShellStreamItem, { readonly sequence: number }>;
 
+type ShellEventHandlerContext = {
+  readonly projects: ReturnType<typeof batchRows<ExecutionShellSnapshot["projects"][number]>>;
+  readonly threads: ReturnType<typeof batchRows<ExecutionShellSnapshot["threads"][number]>>;
+};
+
+type ShellEventHandler<K extends ShellStreamEvent["kind"]> = (
+  ctx: ShellEventHandlerContext,
+  event: Extract<ShellStreamEvent, { kind: K }>,
+) => void;
+
+const shellEventHandlers = {
+  "project.updated": (ctx, event) => {
+    ctx.projects.set(retainRepositoryIdentity(ctx.projects.get(event.project.id), event.project));
+  },
+  "project.removed": (ctx, event) => {
+    ctx.projects.remove(event.projectId);
+  },
+  "thread.updated": (ctx, event) => {
+    const id = event.thread.id;
+    if (event.location === "active") {
+      const previous = ctx.threads.get(id);
+      if (previous !== undefined && sameThreadShell(previous, event.thread)) return;
+      ctx.threads.set(event.thread);
+    } else {
+      ctx.threads.remove(id);
+    }
+  },
+  "thread.removed": (ctx, event) => {
+    ctx.threads.remove(event.threadId);
+  },
+} satisfies { readonly [K in ShellStreamEvent["kind"]]: ShellEventHandler<K> };
+
+function dispatchShellEvent(ctx: ShellEventHandlerContext, event: ShellStreamEvent): void {
+  if (!Object.hasOwn(shellEventHandlers, event.kind)) {
+    throw new Error(`Unhandled shell stream event kind: ${String(event.kind)}`);
+  }
+  const handler = shellEventHandlers[event.kind] as ShellEventHandler<typeof event.kind>;
+  handler(ctx, event);
+}
+
 /** Apply ordered deltas with one index and at most one new array per collection. */
 export function applyShellStreamEvents(
   snapshot: ExecutionShellSnapshot,
@@ -175,33 +215,11 @@ export function applyShellStreamEvents(
 ): ExecutionShellSnapshot {
   const projects = batchRows(snapshot.projects, events.length === 1);
   const threads = batchRows(snapshot.threads, events.length === 1);
+  const ctx: ShellEventHandlerContext = { projects, threads };
   let sequence = snapshot.snapshotSequence;
   for (const event of events) {
     if (event.sequence <= sequence) continue;
-    switch (event.kind) {
-      case "project.updated":
-        projects.set(retainRepositoryIdentity(projects.get(event.project.id), event.project));
-        break;
-      case "project.removed":
-        projects.remove(event.projectId);
-        break;
-      case "thread.updated": {
-        const id = event.thread.id;
-        if (event.location === "active") {
-          const previous = threads.get(id);
-          if (previous !== undefined && sameThreadShell(previous, event.thread)) break;
-          threads.set(event.thread);
-        } else {
-          threads.remove(id);
-        }
-        break;
-      }
-      case "thread.removed":
-        threads.remove(event.threadId);
-        break;
-      default:
-        continue;
-    }
+    dispatchShellEvent(ctx, event);
     sequence = event.sequence;
   }
   if (sequence === snapshot.snapshotSequence) return snapshot;
