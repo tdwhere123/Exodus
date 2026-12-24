@@ -21,6 +21,11 @@ function fnv1a32(input: string): string {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
+// Locale-independent ordering so the fingerprint is identical on every runtime and locale.
+function compareCodePoints(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 function serializePropertyKey(key: PropertyKey): string {
   if (typeof key === "string") return JSON.stringify(key);
   if (typeof key === "number") return `num:${String(key)}`;
@@ -46,7 +51,7 @@ function canonicalizeAst(ast: SchemaAST.AST, seen: Map<SchemaAST.AST, number>): 
       return `UniqueSymbol(${String(ast.symbol.description ?? "")})`;
     case "Enum": {
       const entries = [...ast.enums]
-        .sort(([left], [right]) => left.localeCompare(right))
+        .sort(([left], [right]) => compareCodePoints(left, right))
         .map(([key, value]) => `${JSON.stringify(key)}=${typeof value}:${String(value)}`);
       return `Enum(${entries.join(",")})`;
     }
@@ -68,7 +73,7 @@ function canonicalizeAst(ast: SchemaAST.AST, seen: Map<SchemaAST.AST, number>): 
           optional: SchemaAST.isOptional(prop.type),
           type: canonicalizeAst(prop.type, seen),
         }))
-        .sort((left, right) => left.key.localeCompare(right.key))
+        .sort((left, right) => compareCodePoints(left.key, right.key))
         .map((prop) => `${prop.key}${prop.optional ? "?" : ""}:${prop.type}`);
       const indexSigs = [...ast.indexSignatures]
         .map(

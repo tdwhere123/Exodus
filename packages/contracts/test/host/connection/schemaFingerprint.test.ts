@@ -82,4 +82,45 @@ describe("schemaFingerprint", () => {
     expect(fp1).toMatch(/^sf1:[0-9a-f]{16}$/);
     expect(fp1).toBe(fp2);
   });
+
+  it("orders enum names and property keys by code point, independent of locale collation", () => {
+    const Collation = Schema.Enum({
+      Zulu: "Z",
+      alpha: "a",
+      Beta: "B",
+      _under: "_",
+      ä: "umlaut",
+      Ａ: "fullwidth",
+    });
+    const schema = Schema.Struct({
+      Zulu: Schema.String,
+      alpha: Collation,
+      Beta: Schema.Int,
+      _under: Schema.optionalKey(Schema.Boolean),
+      ä: Schema.String,
+      Ａ: Schema.String,
+    });
+    const baseline = computeSchemaFingerprint([["Locale", schema]]);
+    const reordered = Schema.Struct({
+      Ａ: Schema.String,
+      ä: Schema.String,
+      _under: Schema.optionalKey(Schema.Boolean),
+      Beta: Schema.Int,
+      alpha: Collation,
+      Zulu: Schema.String,
+    });
+    expect(computeSchemaFingerprint([["Locale", reordered]])).toBe(baseline);
+
+    // A locale-sensitive collation would change the canonical order; code point order must not.
+    const original = String.prototype.localeCompare;
+    String.prototype.localeCompare = function (other: string) {
+      return -original.call(String(this), other);
+    };
+    try {
+      expect(computeSchemaFingerprint([["Locale", schema]])).toBe(baseline);
+      expect(computeSchemaFingerprint([["Locale", reordered]])).toBe(baseline);
+    } finally {
+      String.prototype.localeCompare = original;
+    }
+  });
 });
