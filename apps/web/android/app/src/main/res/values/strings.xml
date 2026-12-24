@@ -2,6 +2,6 @@
 <resources>
     <string name="app_name">Exodus</string>
     <string name="title_activity_main">Exodus</string>
-    <string name="package_name">dev.exodusapp.mobile</string>
-    <string name="custom_url_scheme">dev.exodusapp.mobile</string>
+    <string name="package_name">com.exodus.exodus</string>
+    <string name="custom_url_scheme">com.exodus.exodus</string>
 </resources>

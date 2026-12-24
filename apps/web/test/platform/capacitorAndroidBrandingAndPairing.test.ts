@@ -41,6 +41,22 @@ describe("Capacitor Android branding", () => {
     expect(NodeFS.existsSync(NodePath.join(ANDROID_ROOT, "app/src/androidTest"))).toBe(false);
   });
 
+  it("uses the com.exodus.exodus application id everywhere the Android package is declared", () => {
+    const javaRoot = NodePath.join(ANDROID_ROOT, "app/src/main/java");
+    const read = (...parts: string[]) => NodeFS.readFileSync(NodePath.join(...parts), "utf8");
+    expect(read(WEB_ROOT, "capacitor.config.ts")).toContain('appId: "com.exodus.exodus"');
+    const gradle = read(ANDROID_ROOT, "app/build.gradle");
+    expect(gradle).toContain('namespace = "com.exodus.exodus"');
+    expect(gradle).toContain('applicationId "com.exodus.exodus"');
+    expect(read(javaRoot, "com/exodus/exodus/MainActivity.java")).toMatch(
+      /^package com\.exodus\.exodus;/,
+    );
+    expect(NodeFS.existsSync(NodePath.join(javaRoot, "dev"))).toBe(false);
+    const strings = read(RES_ROOT, "values/strings.xml");
+    expect(strings).toContain('<string name="package_name">com.exodus.exodus</string>');
+    expect(strings).toContain('<string name="custom_url_scheme">com.exodus.exodus</string>');
+  });
+
   it("registers the existing exodus://pair deep link", () => {
     const manifest = NodeFS.readFileSync(
       NodePath.join(ANDROID_ROOT, "app/src/main/AndroidManifest.xml"),
