@@ -477,13 +477,82 @@ export const stopRemoteWorkerLease = Effect.fn("RemoteWorkerLease.stop")(functio
 ) {
   if (!writable(peer)) return yield* Effect.fail("denied" as const);
   const access = yield* authorizeLease(receiptKey, peer, "dispatch");
-  if (access === undefined || access.row === undefined) return yield* unknownView(receiptKey);
-  if (access.row.phase !== "running" && access.row.phase !== "unknown") {
-    return yield* viewFromRow(access.row, true);
-  }
+  if (access === undefined) return yield* unknownView(receiptKey);
   const executor = yield* RemoteWorkerExecutor;
+  let active = access;
+  if (active.row === undefined) {
+    const recovered = yield* recoverRemoteWorkerLease(receiptKey, peer);
+    if (recovered.phase !== "unknown") {
+      if (recovered.phase !== "running") return recovered;
+      const refreshed = yield* authorizeLease(receiptKey, peer, "dispatch");
+      if (refreshed === undefined || refreshed.row === undefined) {
+        return yield* unknownView(receiptKey);
+      }
+      active = refreshed;
+    } else {
+      const stopped = yield* executor.stop(receiptKey).pipe(Effect.result);
+      if (stopped._tag === "Success") {
+        const sql = yield* SqlClient.SqlClient;
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const current = yield* authorizeLease(receiptKey, peer, "dispatch");
+            if (current === undefined) return yield* unknownView(receiptKey);
+            if (current.row !== undefined) return yield* viewFromRow(current.row, true);
+            const { claim, acceptance, projectRoot } = current;
+            if (
+              claim === undefined ||
+              acceptance === null ||
+              !validReceipt(stopped.success, projectRoot, acceptance.workspaceStrategy)
+            ) {
+              return yield* Effect.fail("denied" as const);
+            }
+            return yield* insertLeaseReceipt(
+              {
+                receiptKey,
+                delegatedBotId: claim.bot_id,
+                projectId: claim.project_id,
+                workspaceStrategy: acceptance.workspaceStrategy,
+                completionWake: acceptance.completionWake,
+              },
+              stopped.success,
+              now,
+              peer,
+            );
+          }),
+        );
+      }
+      if (stopped.failure === "unavailable") return yield* Effect.fail("unavailable" as const);
+      const { claim, acceptance } = active;
+      if (claim !== undefined && acceptance !== null) {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            if ((yield* readLease(receiptKey)) !== undefined) return;
+            yield* rejectRemoteAcceptClaim(
+              {
+                receiptKey,
+                peerClientId: claim.peer_client_id,
+                botId: claim.bot_id,
+                projectId: claim.project_id,
+                projectRoot: claim.project_root,
+                payloadDigest: acceptance.digest,
+                acceptance,
+              },
+              "denied",
+            );
+          }),
+        );
+      }
+      return yield* unknownView(receiptKey);
+    }
+  }
+  const row = active.row;
+  if (row === undefined) return yield* unknownView(receiptKey);
+  if (row.phase !== "running" && row.phase !== "unknown") {
+    return yield* viewFromRow(row, true);
+  }
   const receipt = yield* executor.stop(receiptKey);
-  return yield* updateVerifiedReceipt(access.row, receipt, peer, "dispatch", access.grant, now);
+  return yield* updateVerifiedReceipt(row, receipt, peer, "dispatch", active.grant, now);
 });
 
 export const answerRemoteWorkerLease = Effect.fn("RemoteWorkerLease.answer")(function* (

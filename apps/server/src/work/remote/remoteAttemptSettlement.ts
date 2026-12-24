@@ -197,6 +197,16 @@ const recordRemoteUsage = Effect.fn("RemoteWorker.recordUsage")(function* (input
   });
 });
 
+export const remoteReturnStorageId = (
+  attemptId: WorkAttempt["attemptId"],
+  remoteRequestId: string,
+) => `${attemptId}:${remoteRequestId}`;
+
+export const remoteReturnNoticeId = (
+  attemptId: WorkAttempt["attemptId"],
+  remoteRequestId: string,
+) => `remote-return:${attemptId}:${remoteRequestId}`;
+
 const recordReturns = Effect.fn("RemoteWorker.recordReturns")(function* (
   attempt: WorkAttempt,
   work: WorkItem,
@@ -209,11 +219,12 @@ const recordReturns = Effect.fn("RemoteWorker.recordReturns")(function* (
     // A remote return cannot make a security decision visible to a Bot.
     const audience =
       item.kind === "question" && work.origin.initiator.kind === "bot" ? "bot" : "user";
+    const storageReturnId = remoteReturnStorageId(attempt.attemptId, item.returnId);
     const inserted = yield* sql`
       INSERT INTO exodus_remote_worker_returns (
         return_id, attempt_id, kind, audience, prompt, created_at
       ) VALUES (
-        ${item.returnId}, ${attempt.attemptId}, ${item.kind}, ${audience}, ${item.prompt}, ${now}
+        ${storageReturnId}, ${attempt.attemptId}, ${item.kind}, ${audience}, ${item.prompt}, ${now}
       )
       ON CONFLICT(return_id) DO NOTHING
       RETURNING return_id
@@ -303,7 +314,7 @@ export const settleRemoteAttempt = Effect.fn("RemoteWorker.settleAttempt")(funct
       if (wake) {
         for (const item of questions) {
           yield* recordRemoteWorkerNoticeInTx({
-            noticeId: `remote-return:${item.returnId}`,
+            noticeId: remoteReturnNoticeId(current.attemptId, item.returnId),
             attemptId: current.attemptId,
             kind: "question",
             text: item.prompt,

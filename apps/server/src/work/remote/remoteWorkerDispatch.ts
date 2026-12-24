@@ -23,6 +23,7 @@ import {
 } from "./remoteLease.ts";
 import {
   applyLease,
+  remoteReturnStorageId,
   reserveRemoteDispatch,
   settleRemoteAttempt,
   writeDispatchUnknown,
@@ -82,9 +83,21 @@ export const stopRemoteAttempt = Effect.fn("RemoteWorker.stopAttempt")(function*
       yield* writeDispatchUnknown(input.attempt.attemptId, input.now);
     return;
   }
-  if (stopped.success.phase === "unknown" || stopped.success.phase === "running") {
+  if (stopped.success.receiptKey !== input.receiptKey) return;
+  if (stopped.success.phase === "running") {
     if (input.attempt.phase === "accepted")
       yield* writeDispatchUnknown(input.attempt.attemptId, input.now);
+    return;
+  }
+  if (stopped.success.phase === "unknown") {
+    yield* settleRemoteAttempt({
+      attempt: input.attempt,
+      canPublish: input.canPublish,
+      noticeGrants: input.authorized,
+      outcome: "cancelled",
+      failureReason: "cancelled",
+      now: input.now,
+    });
     return;
   }
   yield* applyLease({
@@ -208,12 +221,13 @@ const validateRemoteAnswerTarget = Effect.fn("RemoteWorker.validateAnswerTarget"
   `;
   if (!binding) return yield* Effect.fail(invalidated);
 
+  const storageReturnId = remoteReturnStorageId(attempt.attemptId, payload.runtimeRequestId);
   const [returned] = yield* sql<{
     readonly kind: "approval" | "question";
     readonly audience: "user" | "bot";
   }>`
     SELECT kind, audience FROM exodus_remote_worker_returns
-    WHERE return_id = ${payload.runtimeRequestId} AND attempt_id = ${attempt.attemptId}
+    WHERE return_id = ${storageReturnId} AND attempt_id = ${attempt.attemptId}
   `;
   if (returned === undefined) return yield* Effect.fail(invalidated);
   if (

@@ -837,7 +837,8 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
     `;
     assert.equal(confirmation?.attempt_id, attemptId);
     const [question] = yield* sql<{ readonly audience: string }>`
-      SELECT audience FROM exodus_remote_worker_returns WHERE return_id = 'question-1'
+      SELECT audience FROM exodus_remote_worker_returns
+      WHERE attempt_id = ${attemptId} AND return_id = ${`${attemptId}:question-1`}
     `;
     assert.equal(question?.audience, "bot");
     const attempts = yield* sql<{ readonly count: number }>`

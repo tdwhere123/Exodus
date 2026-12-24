@@ -1,10 +1,13 @@
 import { isProviderSignOutPrompt } from "../../../../../execution/policy/CommandPolicy.ts";
 import {
+  NonNegativeInt,
+  RuntimeRequestId,
   ThreadId,
   type CommandId,
-  type RuntimeRequestId,
   type RunId,
 } from "@exodus/contracts/protocol/identity";
+import { LOCAL_TARGET_ENVIRONMENT } from "@exodus/contracts/work";
+import * as SqlClient from "effect/sql/SqlClient";
 import type { ExecutionThreadProjection, ExecutionCommand } from "@exodus/contracts/execution";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import * as Effect from "effect/Effect";
@@ -50,6 +53,13 @@ import {
 import type * as ThreadManagement from "../../../../../execution/threads/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../../../execution/streams/ThreadSearch.ts";
 import { queuedRunsInDeliveryOrder } from "../../../../../execution/kernel/queue/queueOrder.ts";
+import { encodeRemoteRunJson } from "../../../../../work/item/workRowCodec.ts";
+import {
+  readWorkAttemptByChildThreadInTx,
+  readWorkItemInTx,
+} from "../../../../../work/item/workStore.ts";
+import { remoteReturnStorageId } from "../../../../../work/remote/remoteAttemptSettlement.ts";
+import { answerRemoteWorkerAttempt } from "../../../../../work/remote/remoteWorkerDriver.ts";
 import { ThreadToolkit } from "./tools.ts";
 
 function queueEntry(
@@ -130,9 +140,8 @@ const workerQuestionDenied = new OrchestratorMcpFailure({
     "Worker runtime requests are for the human user. A dispatching Bot may access its Worker's pending questions.",
 });
 
-const readWorkerQuestionCaller = Effect.fn("mcp.readWorkerQuestionCaller")(function* (
+const readLiveBotCaller = Effect.fn("mcp.readLiveBotCaller")(function* (
   scope: McpInvocationContext.McpInvocationScope,
-  workerThreadId: ThreadId,
 ) {
   const thread = scope.thread;
   if (thread?.execution === undefined || scope.executionKind === "ephemeral_worker") return;
@@ -152,9 +161,74 @@ const readWorkerQuestionCaller = Effect.fn("mcp.readWorkerQuestionCaller")(funct
   ) {
     return;
   }
+  return caller;
+});
+
+const readWorkerQuestionCaller = Effect.fn("mcp.readWorkerQuestionCaller")(function* (
+  scope: McpInvocationContext.McpInvocationScope,
+  workerThreadId: ThreadId,
+) {
+  const caller = yield* readLiveBotCaller(scope);
+  if (caller === undefined) return;
   if (yield* isWorkerQuestionOrigin(workerThreadId, caller).pipe(Effect.mapError(unavailable))) {
     return caller;
   }
+});
+
+const readRemoteWorkerPendingContext = Effect.fn("mcp.readRemoteWorkerPendingContext")(function* (
+  context: Effect.Success<ReturnType<typeof readCaller>>,
+  target: ThreadId,
+) {
+  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+  if (sql === undefined) return null;
+  const attempt = yield* readWorkAttemptByChildThreadInTx(target).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.mapError(unavailable),
+  );
+  if (
+    attempt === undefined ||
+    attempt.targetEnvironmentId === undefined ||
+    attempt.targetEnvironmentId === LOCAL_TARGET_ENVIRONMENT
+  ) {
+    return null;
+  }
+  const caller = yield* readLiveBotCaller(context.scope);
+  if (caller === undefined) return undefined;
+  const [authorized] = yield* sql`
+    SELECT 1
+    FROM exodus_work_attempts attempt
+    JOIN exodus_work_items work ON work.current_attempt_id = attempt.attempt_id
+      AND work.work_item_id = attempt.work_item_id
+    JOIN exodus_execution_bindings worker ON worker.binding_id = attempt.binding_id
+    JOIN exodus_execution_bindings origin ON origin.binding_id = work.origin_binding_id
+    JOIN exodus_bots bot ON bot.bot_id = origin.bot_id
+    JOIN exodus_bots responsible ON responsible.bot_id = worker.bot_id
+    JOIN exodus_threads parent ON parent.thread_id = origin.thread_id
+    WHERE attempt.attempt_id = ${attempt.attemptId}
+      AND attempt.child_thread_id = ${target}
+      AND worker.thread_id = ${target}
+      AND worker.kind = 'ephemeral_worker' AND worker.status = 'valid'
+      AND worker.bot_id = work.responsible_bot_id
+      AND worker.environment_id = attempt.target_environment_id
+      AND worker.project_id IS attempt.remote_project_id
+      AND work.origin_initiator_kind = 'bot' AND work.origin_initiator_bot_id = ${caller.botId}
+      AND work.status IN ('open', 'running', 'waiting') AND attempt.phase <> 'result_committed'
+      AND origin.bot_id = ${caller.botId} AND origin.thread_id = ${caller.threadId}
+      AND origin.binding_id = ${caller.bindingId} AND origin.generation = ${caller.generation}
+      AND origin.conversation_id = ${caller.conversationId} AND origin.project_id IS ${caller.projectId}
+      AND origin.kind = ${caller.kind} AND origin.kind <> 'ephemeral_worker' AND origin.status = 'valid'
+      AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
+      AND responsible.lifecycle = 'active' AND responsible.deletion_barrier_at IS NULL
+      AND parent.archived_at IS NULL AND parent.deleted_at IS NULL
+  `.pipe(Effect.mapError(unavailable));
+  if (authorized === undefined) return undefined;
+  const workItem = yield* readWorkItemInTx(attempt.workItemId).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.mapError(unavailable),
+  );
+  if (workItem === undefined) return undefined;
+  yield* assertLiveCaller(context);
+  return { kind: "remote" as const, ...context, sql, attempt, workItem, origin: caller };
 });
 
 const readPendingRequestThread = Effect.fn("mcp.readPendingRequestThread")(function* (
@@ -170,6 +244,8 @@ const readPendingRequestThread = Effect.fn("mcp.readPendingRequestThread")(funct
     target !== undefined &&
     (yield* hasEphemeralWorkerExecutionBinding(target).pipe(Effect.mapError(unavailable)))
   ) {
+    const remote = yield* readRemoteWorkerPendingContext(context, target);
+    if (remote !== null) return remote;
     const origin = yield* readWorkerQuestionCaller(context.scope, target);
     if (origin === undefined) return;
     yield* assertLiveCaller(context);
@@ -178,15 +254,18 @@ const readPendingRequestThread = Effect.fn("mcp.readPendingRequestThread")(funct
       .getThreadRecords(target, fields, { turnItemTypes: ["user_input_request"] })
       .pipe(Effect.mapError(unavailable));
     if (projection.thread.deletedAt !== null) return;
-    return { ...context, projection, origin };
+    return { kind: "local" as const, ...context, projection, origin };
   }
   const native = yield* readThread(threadId, fields);
   if (yield* isNonWakingDelegatedThread(native.threads, native.projection)) return;
-  return { ...native, origin: undefined };
+  return { kind: "local" as const, ...native, origin: undefined };
 });
 
 const readQuestion = Effect.fn("mcp.readQuestion")(function* (
-  context: NonNullable<Effect.Success<ReturnType<typeof readPendingRequestThread>>>,
+  context: Extract<
+    NonNullable<Effect.Success<ReturnType<typeof readPendingRequestThread>>>,
+    { readonly kind: "local" }
+  >,
   requestId: RuntimeRequestId,
 ) {
   const { projection, origin } = context;
@@ -349,6 +428,13 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         const context = yield* readPendingRequestThread(input.threadId, input.action !== "list");
         if (input.action === "list") {
           if (context === undefined) return { requestIds: [] };
+          if (context.kind === "remote") {
+            return {
+              requestIds: (context.attempt.remoteRun?.pendingInteractions ?? [])
+                .filter((item) => item.kind === "question" && item.audience === "bot")
+                .map((item) => RuntimeRequestId.make(item.returnId)),
+            };
+          }
           return {
             requestIds: context.projection.runtimeRequests
               .filter(
@@ -362,6 +448,28 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         }
         if (context === undefined) return yield* workerQuestionDenied;
         const requestId = yield* required(input.requestId, "requestId");
+        if (context.kind === "remote") {
+          const item = (context.attempt.remoteRun?.pendingInteractions ?? []).find(
+            (candidate) =>
+              candidate.returnId === requestId &&
+              candidate.kind === "question" &&
+              candidate.audience === "bot",
+          );
+          if (item === undefined) return yield* workerQuestionDenied;
+          return {
+            requestId,
+            questions: [
+              {
+                id: item.returnId,
+                header: "Remote worker question",
+                question: item.prompt,
+                options: [],
+                allowCustomAnswer: true,
+                required: true,
+              },
+            ],
+          };
+        }
         const { item } = yield* readQuestion(context, requestId);
         return { requestId, questions: item.questions };
       }),
@@ -374,6 +482,72 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         const requestId = yield* required(input.requestId, "requestId");
         const context = yield* readPendingRequestThread(input.threadId, true);
         if (context === undefined) return yield* workerQuestionDenied;
+        if (context.kind === "remote") {
+          const pending = (context.attempt.remoteRun?.pendingInteractions ?? []).find(
+            (candidate) =>
+              candidate.returnId === requestId &&
+              candidate.kind === "question" &&
+              candidate.audience === "bot",
+          );
+          if (pending === undefined) return yield* workerQuestionDenied;
+          if (input.action === "escalate") {
+            const storageReturnId = remoteReturnStorageId(context.attempt.attemptId, requestId);
+            const currentRemoteRun = context.attempt.remoteRun;
+            const nextPending = currentRemoteRun?.pendingInteractions?.map((candidate) =>
+              candidate.returnId === requestId
+                ? { ...candidate, audience: "user" as const }
+                : candidate,
+            );
+            const updatedRemoteRun =
+              currentRemoteRun == null
+                ? null
+                : {
+                    ...currentRemoteRun,
+                    ...(nextPending === undefined ? {} : { pendingInteractions: nextPending }),
+                  };
+            const remoteRunJson =
+              updatedRemoteRun === null
+                ? null
+                : yield* encodeRemoteRunJson(updatedRemoteRun).pipe(Effect.mapError(unavailable));
+            yield* context.sql
+              .withTransaction(
+                Effect.gen(function* () {
+                  yield* context.sql`
+                    UPDATE exodus_remote_worker_returns
+                    SET audience = 'user'
+                    WHERE return_id = ${storageReturnId} AND attempt_id = ${context.attempt.attemptId}
+                  `;
+                  yield* context.sql`
+                    UPDATE exodus_work_attempts
+                    SET remote_run_json = ${remoteRunJson}, version = version + 1
+                    WHERE attempt_id = ${context.attempt.attemptId} AND phase <> 'result_committed'
+                  `;
+                }),
+              )
+              .pipe(Effect.mapError(unavailable));
+            return { sequence: NonNegativeInt.make(0) };
+          }
+          const answers = yield* required(input.answers, "answers");
+          yield* answerRemoteWorkerAttempt({
+            workItemId: context.attempt.workItemId,
+            attemptId: context.attempt.attemptId,
+            childThreadId: context.attempt.childThreadId,
+            runtimeRequestId: requestId,
+            response: { kind: "user_input", answers },
+            answeredBy: {
+              kind: "bot",
+              botId: context.origin.botId,
+            },
+          }).pipe(
+            Effect.provideService(SqlClient.SqlClient, context.sql),
+            Effect.provideService(RuntimeRequestActor, "agent"),
+            Effect.provideService(RuntimeRequestBotActor, context.origin),
+            Effect.mapError((error) =>
+              error._tag === "target_invalidated" ? workerQuestionDenied : unavailable(),
+            ),
+          );
+          return { sequence: NonNegativeInt.make(0) };
+        }
         const { thread } = context.projection;
         if (thread.id !== context.caller?.id) {
           yield* assertTargetWithinLimits(context.limits, thread);
