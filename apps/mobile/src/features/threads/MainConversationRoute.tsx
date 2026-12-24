@@ -144,10 +144,20 @@ function MainChat({
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [prompt, setPrompt] = useState<MainPausedSendPrompt | null>(null);
+  // The Host refused a send for a pause the local projection has not shown yet.
+  const [awaitingQueue, setAwaitingQueue] = useState(false);
   const sending = useRef(false);
-
+  // Async sends re-read the queue after awaiting the Host; derive the binding from the live
+  // projection instead of the one captured when the send started.
+  const botId = target.botId;
+  const renderedBinding = target.binding;
   const readQueue = () => {
-    const currentBinding = target.binding;
+    const projection = AsyncResult.getOrElse(
+      appAtomRegistry.get(streams.domainProjection({ environmentId, input: {} })),
+      () => null,
+    );
+    const currentBinding =
+      projection === null ? renderedBinding : selectMainSendEligibility(projection, botId).binding;
     if (currentBinding === null || currentBinding.status !== "valid")
       return readMainQueuePauseState(currentBinding, null);
     const latest = AsyncResult.getOrElse(
@@ -166,6 +176,7 @@ function MainChat({
     threadState.status,
   );
   const queuePaused = queue.status === "loaded" && queue.paused;
+  const queueSettledOpen = queue.status === "loaded" && !queue.paused && queue.settled;
   const queuePauseVersion = queue.status === "loaded" ? queue.pauseVersion : null;
   const queueHeldCount = queue.status === "loaded" ? queue.heldCount : 0;
 
@@ -174,10 +185,29 @@ function MainChat({
     setPrompt((current) => {
       if (current === null) return current;
       if (!queuePaused) return null;
-      if (queuePauseVersion === null || current.pauseVersion === queuePauseVersion) return current;
+      if (queuePauseVersion === null) return current;
+      if (current.pauseVersion === queuePauseVersion)
+        return current.heldCount === queueHeldCount
+          ? current
+          : { ...current, heldCount: queueHeldCount };
       return { pauseVersion: queuePauseVersion, heldCount: queueHeldCount, changed: true };
     });
   }, [queuePaused, queuePauseVersion, queueHeldCount]);
+
+  // Once the projection catches up with the pause, show the choice for its current version.
+  useEffect(() => {
+    if (!awaitingQueue) return;
+    if (queue.status === "loaded" && queue.paused) {
+      setPrompt({ pauseVersion: queue.pauseVersion, heldCount: queue.heldCount, changed: true });
+      setAwaitingQueue(false);
+      setFeedback("");
+    } else if (queue.status === "unbound" || queueSettledOpen) {
+      // The queue is gone or the live projection shows no pause: stop waiting and report the
+      // refusal instead of waiting for a pause that will not appear.
+      setAwaitingQueue(false);
+      setFeedback(gt("The Host did not accept this message. Your draft is still here."));
+    }
+  }, [awaitingQueue, queue, queueSettledOpen, gt]);
 
   const readSendSession = () => {
     const proof = appAtomRegistry.get(environmentSession.verifiedSessionAtom(environmentId));
@@ -202,12 +232,16 @@ function MainChat({
       selected === connection && readSendSession() === connection;
     const current = getComposerDraftSnapshot(draftKey);
     if ((!target.eligible && current.mainSend === undefined) || !current.text.trim()) return;
+    // An unconfirmed request is replayed exactly; a new choice must not reuse its requestId.
+    if (current.mainSend !== undefined) choice = undefined;
     sending.current = true;
     setBusy(true);
     const submit = async () => {
       const outcome = await submitMainSend(
         {
           botId: target.botId,
+          pending: () => getComposerDraftSnapshot(draftKey).mainSend,
+          draftText: () => getComposerDraftSnapshot(draftKey).text,
           claim: (next) => claimMainSend(draftKey, next),
           flush: flushComposerDrafts,
           settle: (requestId, accepted) => settleMainSend(draftKey, requestId, accepted),
@@ -232,6 +266,20 @@ function MainChat({
           return;
         case "queue_unknown":
           setFeedback(gt("The queue state is still loading. Your draft is still here."));
+          return;
+        case "queue_refresh":
+          setPrompt(null);
+          setAwaitingQueue(true);
+          setFeedback(
+            gt(
+              "The Host reported a paused queue. Waiting for the latest queue state. Your draft is still here.",
+            ),
+          );
+          return;
+        case "legacy_conflict":
+          // The released legacy request is retried through the normal gate on the next send.
+          setPrompt(null);
+          setFeedback(gt("The Host did not accept this message. Your draft is still here."));
           return;
         case "abandoned":
           return;
@@ -290,7 +338,29 @@ function MainChat({
             {feedback}
           </AppText>
         ) : null}
-        {canOperate && prompt !== null ? (
+        {canOperate && awaitingQueue && prompt === null ? (
+          <View className="gap-2 rounded-xl bg-subtle px-3 py-2">
+            <Button
+              tone="text"
+              label={gt("Cancel")}
+              disabled={busy}
+              onPress={() => {
+                setAwaitingQueue(false);
+                setFeedback("");
+              }}
+            />
+          </View>
+        ) : null}
+        {canOperate && pending !== undefined && prompt !== null ? (
+          <View className="gap-2 rounded-xl bg-subtle px-3 py-2">
+            <AppText className="text-foreground" accessibilityLiveRegion="polite">
+              {gt(
+                "The previous send is not confirmed. Retry sends it again with the same choice. Your draft is still here.",
+              )}
+            </AppText>
+          </View>
+        ) : null}
+        {canOperate && pending === undefined && prompt !== null ? (
           <View className="gap-2 rounded-xl bg-subtle px-3 py-2">
             <AppText className="text-foreground" accessibilityLiveRegion="polite">
               {prompt.changed
@@ -321,6 +391,15 @@ function MainChat({
                 void send({ action: "clear_and_send", expectedPauseVersion: prompt.pauseVersion })
               }
             />
+            <Button
+              tone="text"
+              label={gt("Cancel")}
+              disabled={busy}
+              onPress={() => {
+                setPrompt(null);
+                setFeedback("");
+              }}
+            />
           </View>
         ) : null}
         {!canOperate ? (
@@ -342,7 +421,9 @@ function MainChat({
                 !subjectId ||
                 !draftsLoaded ||
                 (!target.eligible && pending === undefined) ||
-                !text.trim()
+                !text.trim() ||
+                (pending === undefined && prompt !== null) ||
+                awaitingQueue
               }
               loading={busy}
               onPress={() => void send()}

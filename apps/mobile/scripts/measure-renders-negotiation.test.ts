@@ -62,7 +62,7 @@ async function startFakeHost(projectRoot: string) {
   const sockets: Array<{ url: URL; accepted: boolean }> = [];
   const rpcs: Array<{ tag: string; payload: unknown }> = [];
   const server = NodeHttp.createServer((request, response) => {
-    const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    const path = (request.url ?? "/").split("?")[0]!;
     const negotiated =
       request.headers[ORCHESTRATION_PROTOCOL_HEADER] === String(ORCHESTRATION_PROTOCOL_VERSION) &&
       request.headers[SCHEMA_FINGERPRINT_HEADER] === ORCHESTRATION_SCHEMA_FINGERPRINT;
@@ -208,6 +208,46 @@ describe("measure-renders Host negotiation", () => {
     expect(host.sockets[0]!.url.searchParams.get("wsTicket")).toBe(TICKET);
     expect(host.rpcs.map((rpc) => rpc.tag)).toEqual(["execution.launchThread"]);
   });
+
+  it.each(["/", "///"])(
+    "strips trailing slashes (%s) from --server for HTTP and WS",
+    async (slashes) => {
+      const projectRoot = NodePath.join(NodeOS.tmpdir(), "measure-renders-smoke-" + process.pid);
+      const host = await startFakeHost(projectRoot);
+      cleanups.push(host.close);
+
+      const launched = await Effect.runPromise(
+        Effect.gen(function* () {
+          const { client, projectId } = yield* connectMeasureServer({
+            server: host.origin + slashes,
+            token: TOKEN,
+            projectRoot,
+          });
+          return yield* client["execution.launchThread"]({
+            commandId: CommandId.make("command-measure"),
+            threadId: ThreadId.make("thread-measure"),
+            projectId,
+            title: "Render measurement 1",
+            modelSelection: { instanceId: ProviderInstanceId.make("evalbot"), model: "fake" },
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            workspaceStrategy: { type: "root" },
+            initialMessage: { text: "hello", attachments: [] },
+          });
+        }).pipe(Effect.scoped, Effect.provide(platform)),
+      );
+
+      expect(launched.threadId).toBe("thread-measure");
+      expect(host.http.map((entry) => entry.path)).toEqual([
+        "/.well-known/t3/environment",
+        "/api/execution/shell",
+        "/api/auth/websocket-ticket",
+      ]);
+      expect(host.http.some((entry) => entry.path.startsWith("//"))).toBe(false);
+      expect(host.sockets).toHaveLength(1);
+      expect(host.sockets[0]!.accepted).toBe(true);
+    },
+  );
 
   it("keeps the WS ticket and adds the shared negotiation parameters", () => {
     const url = new URL(measureSocketUrl("https://host.example", "a b&c"));

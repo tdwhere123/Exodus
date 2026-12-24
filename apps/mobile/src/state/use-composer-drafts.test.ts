@@ -2954,4 +2954,66 @@ describe("mobile composer drafts", () => {
     });
     expect(composerAttachmentCleanupMocks.remove).not.toHaveBeenCalled();
   });
+
+  it("persists the paused-queue disposition frozen with a Main send and restores it", async () => {
+    const key = "environment-1:main:paused-disposition";
+    await waitForComposerDraftsLoaded();
+    setComposerDraftText(key, "resume me");
+    const disposition = { action: "resume_then_send" as const, expectedPauseVersion: 3 };
+    expect(
+      claimMainSend(key, {
+        requestId: "frozen-1",
+        expectedVersion: 7,
+        heldQueueDisposition: disposition,
+      }),
+    ).toEqual({
+      text: "resume me",
+      requestId: "frozen-1",
+      expectedVersion: 7,
+      heldQueueDisposition: disposition,
+    });
+    // A later claim cannot swap the frozen disposition.
+    expect(
+      claimMainSend(key, {
+        requestId: "other",
+        expectedVersion: 9,
+        heldQueueDisposition: { action: "clear_and_send", expectedPauseVersion: 4 },
+      }).heldQueueDisposition,
+    ).toEqual(disposition);
+    await flushComposerDrafts();
+    const written = JSON.parse(composerDraftFileMocks.getWrites().at(-1)!) as {
+      drafts: Record<string, { mainSend?: unknown }>;
+    };
+    expect(written.drafts[key]?.mainSend).toEqual({
+      requestId: "frozen-1",
+      expectedVersion: 7,
+      heldQueueDisposition: disposition,
+    });
+
+    appAtomRegistry.set(composerDraftsAtom, {});
+    resetComposerDraftsLoadState();
+    await waitForComposerDraftsLoaded();
+    expect(getComposerDraftSnapshot(key).mainSend).toEqual({
+      requestId: "frozen-1",
+      expectedVersion: 7,
+      heldQueueDisposition: disposition,
+    });
+  });
+
+  it("still restores a Main send frozen before dispositions were persisted", () => {
+    const decoded = decodePersistedComposerState({
+      schemaVersion: 1,
+      drafts: {
+        legacy: {
+          text: "old frozen send",
+          attachments: [],
+          mainSend: { requestId: "legacy-1", expectedVersion: null },
+        },
+      },
+    });
+    expect(decoded.drafts.legacy?.mainSend).toEqual({
+      requestId: "legacy-1",
+      expectedVersion: null,
+    });
+  });
 });
