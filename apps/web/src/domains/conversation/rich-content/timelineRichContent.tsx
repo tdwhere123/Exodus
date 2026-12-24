@@ -520,16 +520,11 @@ function ConnectedRichContentSlot({
     if (onReconcileActionReceipts === undefined || queuedActionId === null) return;
     const actionId = queuedActionId;
     setRetryingReceiptRefresh(true);
-    try {
-      const ok = await onReconcileActionReceipts();
-      setFailedRefreshActionId((prev) =>
-        ok === false ? actionId : prev === actionId ? null : prev,
-      );
-    } catch {
-      setFailedRefreshActionId(actionId);
-    } finally {
-      setRetryingReceiptRefresh(false);
-    }
+    const ok = await Promise.resolve()
+      .then(() => onReconcileActionReceipts())
+      .catch(() => false as const);
+    setFailedRefreshActionId((prev) => (ok === false ? actionId : prev === actionId ? null : prev));
+    setRetryingReceiptRefresh(false);
   });
   // Bound reconciliation to a recently queued action. A pending or disconnected
   // host never leaves a receipt poll running indefinitely.
