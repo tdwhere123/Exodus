@@ -156,10 +156,11 @@ async function dispatchOriginForkCreation(input: {
     showOriginForkError(formatBotConfigFailureCause(result.cause));
     return;
   }
-  const { command, outcome } = result.value;
+  const { command, requestId, outcome } = result.value;
   if (
     (command !== "fork.createNative" && command !== "fork.createSummaryContinuation") ||
-    command !== input.envelope.command
+    command !== input.envelope.command ||
+    requestId !== input.envelope.requestId
   ) {
     showOriginForkError(m(msg("Unexpected command receipt received.")));
   } else if (outcome.kind === "error") {

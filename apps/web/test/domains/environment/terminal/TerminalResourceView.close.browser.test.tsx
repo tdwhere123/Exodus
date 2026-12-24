@@ -26,8 +26,11 @@ import { Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { useSyncExternalStore } from "react";
 
+import { useMessages } from "gt-react";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { useWorkspaceViewOptions } from "~/shell/workspace/useExodusWorkspaceActions";
+import { useSpaceViewCloseConfirmation } from "~/space/connected-panel/terminalCloseConfirmation";
+import { registerConfirmTerminalCloseReader } from "~/environments/settings/confirmTerminalClosePreference";
 import TerminalResourceView from "~/domains/environment/terminal/TerminalResourceView";
 import { render } from "../../../render";
 
@@ -63,7 +66,7 @@ const mocks = vi.hoisted(() => ({
   openToken: Symbol("terminal.open"),
   closeToken: Symbol("terminal.close"),
   noopToken: Symbol("terminal.noop"),
-  knownSessions: [] as ReadonlyArray<KnownTerminalSession>,
+  knownSessions: [] as ReadonlyArray<KnownTerminalSession> | null,
   openSpy: vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
   closeSpy: vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
   noopSpy: vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
@@ -98,6 +101,7 @@ vi.mock("~/environments/workspace/terminalSessions", () => ({
     resize: mocks.noopToken,
     clear: mocks.noopToken,
     observe: mocks.noopToken,
+    observeSnapshot: mocks.noopToken,
   },
   useKnownTerminalSessions: () => mocks.knownSessions,
   attachedTerminalSessionAtom: (
@@ -208,13 +212,19 @@ function resetMocks() {
   };
 }
 
-function WorkspaceCloseHarness() {
+function WorkspaceCloseHarness(props: {
+  readonly onReady?: (api: {
+    readonly isTerminalActive: (id: string) => boolean;
+    readonly requestCloseTab: (identityKey: string, expectedRevision?: number) => boolean;
+  }) => void;
+}) {
+  const translate = useMessages();
   const space = useSyncExternalStore(
     defaultSpaceStore.subscribe,
     defaultSpaceStore.getSnapshot,
     defaultSpaceStore.getSnapshot,
   );
-  useWorkspaceViewOptions({
+  const options = useWorkspaceViewOptions({
     activeConversationId: CONVERSATION_ID,
     domainState: mocks.domainProjection.state,
     environmentId: ENV_ID,
@@ -223,7 +233,17 @@ function WorkspaceCloseHarness() {
     space,
     onOpenResource: () => {},
   });
-  return <div data-testid="workspace-harness" />;
+  const closeConfirm = useSpaceViewCloseConfirmation({
+    store: defaultSpaceStore,
+    freeformDocking: options.freeformDocking,
+    translate,
+  });
+  props.onReady?.({
+    isTerminalActive: (id) => options.freeformDocking.isTerminalActive?.(id) ?? true,
+    requestCloseTab: (identityKey, expectedRevision) =>
+      closeConfirm.requestCloseViews("resources", identityKey, 0, expectedRevision),
+  });
+  return <div data-testid="workspace-harness">{closeConfirm.dialog}</div>;
 }
 
 describe("E25 terminal close and terminate regressions", () => {
@@ -277,6 +297,67 @@ describe("E25 terminal close and terminate regressions", () => {
 
     defaultSpaceStore.closeView("resources", resourceRefIdentityKey(resource));
 
+    expect(mocks.closeSpy).toHaveBeenCalledTimes(1);
+    expect(mocks.closeSpy).toHaveBeenCalledWith({
+      environmentId: ENV_ID,
+      input: { threadId: THREAD_ID, terminalId: TERMINAL_ID },
+    });
+  });
+
+  it("distinguishes unloaded terminal metadata (null -> confirm) from terminated/absent session ([] -> no duplicate confirm)", async () => {
+    resetMocks();
+    registerConfirmTerminalCloseReader(() => true);
+    const resource = { kind: "terminal" as const, terminalId: TERMINAL_ID };
+    const key = resourceRefIdentityKey(resource);
+    defaultSpaceStore.addViewToResources(resource);
+
+    let api:
+      | {
+          readonly isTerminalActive: (id: string) => boolean;
+          readonly requestCloseTab: (identityKey: string, expectedRevision?: number) => boolean;
+        }
+      | undefined;
+
+    // Case 1: terminalSessions === null (unloaded) -> conservatively treated as active.
+    mocks.knownSessions = null;
+    await using screen = await render(<WorkspaceCloseHarness onReady={(next) => (api = next)} />);
+    await expect.element(screen.getByTestId("workspace-harness")).toBeInTheDocument();
+    expect(api?.isTerminalActive(TERMINAL_ID)).toBe(true);
+
+    // Case 2: terminalSessions === [] (loaded, session already terminated) -> NOT active, closes immediately without dialog.
+    mocks.knownSessions = [];
+    await screen.rerender(<WorkspaceCloseHarness onReady={(next) => (api = next)} />);
+    expect(api?.isTerminalActive(TERMINAL_ID)).toBe(false);
+    expect(api?.requestCloseTab(key, defaultSpaceStore.getSnapshot().revision)).toBe(true);
+    expect(screen.getByRole("button", { name: "Terminate session" }).query()).toBeNull();
+  });
+
+  it("relocates and closes the terminal by identityKey when spaceStore.revision changes while confirmation dialog is open", async () => {
+    resetMocks();
+    registerConfirmTerminalCloseReader(() => true);
+    const resource = { kind: "terminal" as const, terminalId: TERMINAL_ID };
+    const key = resourceRefIdentityKey(resource);
+    defaultSpaceStore.addViewToResources(resource);
+
+    let api:
+      | {
+          readonly isTerminalActive: (id: string) => boolean;
+          readonly requestCloseTab: (identityKey: string, expectedRevision?: number) => boolean;
+        }
+      | undefined;
+
+    await using screen = await render(<WorkspaceCloseHarness onReady={(next) => (api = next)} />);
+    await expect.element(screen.getByTestId("workspace-harness")).toBeInTheDocument();
+
+    const revisionBefore = defaultSpaceStore.getSnapshot().revision;
+    expect(api?.requestCloseTab(key, revisionBefore)).toBe(false);
+    await expect.element(screen.getByRole("button", { name: "Terminate session" })).toBeVisible();
+
+    // Mutate spaceStore while confirmation dialog is open so snapshot.revision advances.
+    defaultSpaceStore.addViewToResources({ kind: "terminal", terminalId: "terminal-other" });
+    expect(defaultSpaceStore.getSnapshot().revision).not.toBe(revisionBefore);
+
+    await screen.getByRole("button", { name: "Terminate session" }).click();
     expect(mocks.closeSpy).toHaveBeenCalledTimes(1);
     expect(mocks.closeSpy).toHaveBeenCalledWith({
       environmentId: ENV_ID,

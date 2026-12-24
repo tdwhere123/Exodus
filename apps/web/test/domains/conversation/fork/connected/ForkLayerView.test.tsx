@@ -542,4 +542,129 @@ describe("ForkLayerView, dialogs, and ConnectedForkAnchorCard", () => {
   it("exports ConnectedForkLayerView for shell mounting", () => {
     expect(ConnectedForkLayerView).toBeTypeOf("function");
   });
+
+  it("reuses the original requestId in submitForkSummaryContinuation across dropped/unknown replies and clears once confirmed", async () => {
+    const pendingEnvelopes = new Map();
+    let seq = 0;
+    const createRequestId = () => "req-summary-c6-" + ++seq;
+    const dispatchedIds: string[] = [];
+
+    const first = await submitForkSummaryContinuation({
+      domainState: makeState(),
+      originConversationId: CONV_MAIN,
+      originBindingId: BIND_MAIN,
+      targetProjectId: PROJ_B,
+      title: "Ops branch",
+      createRequestId,
+      pendingEnvelopes,
+      onDispatchEnvelope: async (envelope) => {
+        dispatchedIds.push(envelope.requestId);
+        throw new Error("socket dropped");
+      },
+    });
+    expect(first.ok).toBe(false);
+    expect(dispatchedIds).toEqual(["req-summary-c6-1"]);
+
+    const second = await submitForkSummaryContinuation({
+      domainState: makeState(),
+      originConversationId: CONV_MAIN,
+      originBindingId: BIND_MAIN,
+      targetProjectId: PROJ_B,
+      title: "Ops branch",
+      createRequestId,
+      pendingEnvelopes,
+      onDispatchEnvelope: async (envelope) => {
+        dispatchedIds.push(envelope.requestId);
+        return {
+          receiptId: ReceiptId.make("rcpt-wrong"),
+          requestId: RequestId.make("req-wrong"),
+          command: ForkCreateSummaryContinuationCommand,
+          createdAt: T0,
+          outcome: {
+            kind: "success",
+            value: {
+              kind: "created",
+              fork: makeState().forks[CONV_FORK]!,
+              binding: makeState().bindings[BIND_FORK]!,
+              handoffId: null,
+              droppedMixedSummary: false,
+              summaryDroppedReason: null,
+            },
+          },
+        };
+      },
+    });
+    expect(second.ok).toBe(false);
+    expect(dispatchedIds).toEqual(["req-summary-c6-1", "req-summary-c6-1"]);
+
+    const third = await submitForkSummaryContinuation({
+      domainState: makeState(),
+      originConversationId: CONV_MAIN,
+      originBindingId: BIND_MAIN,
+      targetProjectId: PROJ_B,
+      title: "Ops branch",
+      createRequestId,
+      pendingEnvelopes,
+      onDispatchEnvelope: async (envelope) => {
+        dispatchedIds.push(envelope.requestId);
+        return {
+          receiptId: ReceiptId.make("rcpt-ok"),
+          requestId: envelope.requestId,
+          command: ForkCreateSummaryContinuationCommand,
+          createdAt: T0,
+          outcome: {
+            kind: "success",
+            value: {
+              kind: "created",
+              fork: makeState().forks[CONV_FORK]!,
+              binding: makeState().bindings[BIND_FORK]!,
+              handoffId: null,
+              droppedMixedSummary: false,
+              summaryDroppedReason: null,
+            },
+          },
+        };
+      },
+    });
+    expect(third.ok).toBe(true);
+    expect(dispatchedIds).toEqual(["req-summary-c6-1", "req-summary-c6-1", "req-summary-c6-1"]);
+    expect(pendingEnvelopes.size).toBe(0);
+
+    const fourth = await submitForkSummaryContinuation({
+      domainState: makeState(),
+      originConversationId: CONV_MAIN,
+      originBindingId: BIND_MAIN,
+      targetProjectId: PROJ_B,
+      title: "Ops branch",
+      createRequestId,
+      pendingEnvelopes,
+      onDispatchEnvelope: async (envelope) => {
+        dispatchedIds.push(envelope.requestId);
+        return {
+          receiptId: ReceiptId.make("rcpt-ok-2"),
+          requestId: envelope.requestId,
+          command: ForkCreateSummaryContinuationCommand,
+          createdAt: T0,
+          outcome: {
+            kind: "success",
+            value: {
+              kind: "created",
+              fork: makeState().forks[CONV_FORK]!,
+              binding: makeState().bindings[BIND_FORK]!,
+              handoffId: null,
+              droppedMixedSummary: false,
+              summaryDroppedReason: null,
+            },
+          },
+        };
+      },
+    });
+    expect(fourth.ok).toBe(true);
+    expect(dispatchedIds).toEqual([
+      "req-summary-c6-1",
+      "req-summary-c6-1",
+      "req-summary-c6-1",
+      "req-summary-c6-2",
+    ]);
+  });
 });

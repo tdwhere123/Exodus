@@ -57,13 +57,15 @@ import {
 
 const decodeRichViewActionError = Schema.decodeUnknownOption(RichViewActionError);
 
+export type ReceiptRefreshOutcome = "ok" | "error" | "aborted";
+
 interface ConversationRichViewsState {
   readonly viewsById: ReadonlyMap<string, RichAnyView>;
   readonly actionReceipts: readonly RichViewActionReceipt[];
   readonly status: ConversationRichViewsStatus;
   readonly replayingViewIds: ReadonlySet<string>;
   readonly failedViewIds: ReadonlySet<string>;
-  readonly reloadActionReceipts: () => Promise<boolean>;
+  readonly reloadActionReceipts: () => Promise<ReceiptRefreshOutcome>;
   readonly requestReplay: (viewId: string, options?: RequestViewReplayOptions) => void;
   readonly saveView: (input: RichViewSaveInput) => Promise<boolean>;
 }
@@ -135,10 +137,12 @@ export function useConversationRichViews(
     key: string;
     controller: AbortController | null;
     generation: number;
+    inFlight: Promise<ReceiptRefreshOutcome> | null;
   }>({
     key: currentKey,
     controller: null,
     generation: 0,
+    inFlight: null,
   });
 
   const startReplayFetch = (
@@ -276,6 +280,7 @@ export function useConversationRichViews(
       key,
       controller: null,
       generation: receiptRefreshRef.current.generation + 1,
+      inFlight: null,
     };
     const controller = new AbortController();
     const generation = scopeRef.current.generation + 1;
@@ -339,72 +344,80 @@ export function useConversationRichViews(
       if (receiptRefreshRef.current.key === key) {
         receiptRefreshRef.current.controller?.abort();
         receiptRefreshRef.current.controller = null;
+        receiptRefreshRef.current.inFlight = null;
         receiptRefreshRef.current.generation += 1;
       }
     };
   }, [conversationId, environmentId]);
 
-  async function reloadActionReceipts(): Promise<boolean> {
+  function reloadActionReceipts(): Promise<ReceiptRefreshOutcome> {
     const key = currentKey;
-    if (scopeRef.current.key !== key) return false;
+    if (scopeRef.current.key !== key) return Promise.resolve("aborted");
     const previousLoaded = loadedRef.current;
     if (previousLoaded === null || previousLoaded.key !== key) {
       loadConversationViews(environmentId, conversationId);
-      return true;
+      return Promise.resolve("ok");
+    }
+    if (receiptRefreshRef.current.key === key && receiptRefreshRef.current.inFlight !== null) {
+      return receiptRefreshRef.current.inFlight;
     }
     receiptRefreshRef.current.controller?.abort();
     const controller = new AbortController();
     const generation = receiptRefreshRef.current.generation + 1;
-    receiptRefreshRef.current = { key, controller, generation };
-    const result = await listViews(
-      { environmentId, input: { conversationId } },
-      { signal: controller.signal },
-    ).catch((cause) => ({ _tag: "Failure" as const, cause }));
-    if (
-      controller.signal.aborted ||
-      receiptRefreshRef.current.generation !== generation ||
-      receiptRefreshRef.current.key !== key ||
-      scopeRef.current.key !== key
-    ) {
-      return true;
-    }
-    receiptRefreshRef.current.controller = null;
-    if (result._tag !== "Success") {
-      if (isAuthorizationFailure(result)) {
-        const errorLoaded = {
-          key,
-          viewsById: EMPTY_VIEWS_MAP,
-          actionReceipts: EMPTY_RECEIPTS,
-          status: "error" as const,
-        };
-        loadedRef.current = errorLoaded;
-        setLoaded(errorLoaded);
+    const promise = (async (): Promise<ReceiptRefreshOutcome> => {
+      const result = await listViews(
+        { environmentId, input: { conversationId } },
+        { signal: controller.signal },
+      ).catch((cause) => ({ _tag: "Failure" as const, cause }));
+      if (
+        controller.signal.aborted ||
+        receiptRefreshRef.current.generation !== generation ||
+        receiptRefreshRef.current.key !== key ||
+        scopeRef.current.key !== key
+      ) {
+        return "aborted";
       }
-      return false;
-    }
-    const latestLoaded = loadedRef.current;
-    if (latestLoaded !== null && latestLoaded.key === key && latestLoaded.status === "ready") {
-      const updated = {
-        ...latestLoaded,
+      receiptRefreshRef.current.controller = null;
+      receiptRefreshRef.current.inFlight = null;
+      if (result._tag !== "Success") {
+        if (isAuthorizationFailure(result)) {
+          const errorLoaded = {
+            key,
+            viewsById: EMPTY_VIEWS_MAP,
+            actionReceipts: EMPTY_RECEIPTS,
+            status: "error" as const,
+          };
+          loadedRef.current = errorLoaded;
+          setLoaded(errorLoaded);
+        }
+        return "error";
+      }
+      const latestLoaded = loadedRef.current;
+      if (latestLoaded !== null && latestLoaded.key === key && latestLoaded.status === "ready") {
+        const updated = {
+          ...latestLoaded,
+          actionReceipts: result.value.actionReceipts ?? EMPTY_RECEIPTS,
+        };
+        loadedRef.current = updated;
+        setLoaded(updated);
+        return "ok";
+      }
+      const next = new Map<string, RichAnyView>();
+      for (const view of result.value.views) {
+        next.set(view.viewId, view);
+      }
+      const readyLoaded = {
+        key,
+        viewsById: next,
         actionReceipts: result.value.actionReceipts ?? EMPTY_RECEIPTS,
+        status: "ready" as const,
       };
-      loadedRef.current = updated;
-      setLoaded(updated);
-      return true;
-    }
-    const next = new Map<string, RichAnyView>();
-    for (const view of result.value.views) {
-      next.set(view.viewId, view);
-    }
-    const readyLoaded = {
-      key,
-      viewsById: next,
-      actionReceipts: result.value.actionReceipts ?? EMPTY_RECEIPTS,
-      status: "ready" as const,
-    };
-    loadedRef.current = readyLoaded;
-    setLoaded(readyLoaded);
-    return true;
+      loadedRef.current = readyLoaded;
+      setLoaded(readyLoaded);
+      return "ok";
+    })();
+    receiptRefreshRef.current = { key, controller, generation, inFlight: promise };
+    return promise;
   }
 
   async function saveView(input: RichViewSaveInput) {
@@ -483,7 +496,13 @@ function ConnectedRichContentSlot({
   readonly extracted: ExtractedTimelineRichContent;
   readonly persistedViewsStatus: ConversationRichViewsStatus;
   readonly actionReceipts: readonly RichViewActionReceipt[];
-  readonly onReconcileActionReceipts?: (() => void | boolean | Promise<void | boolean>) | undefined;
+  readonly onReconcileActionReceipts?:
+    | (() =>
+        | void
+        | boolean
+        | ReceiptRefreshOutcome
+        | Promise<void | boolean | ReceiptRefreshOutcome>)
+    | undefined;
   readonly replayingViewIds?: ReadonlySet<string> | undefined;
   readonly failedViewIds?: ReadonlySet<string> | undefined;
   readonly onRequestViewReplay?:
@@ -520,10 +539,15 @@ function ConnectedRichContentSlot({
     if (onReconcileActionReceipts === undefined || queuedActionId === null) return;
     const actionId = queuedActionId;
     setRetryingReceiptRefresh(true);
-    const ok = await Promise.resolve()
+    const outcome = await Promise.resolve()
       .then(() => onReconcileActionReceipts())
-      .catch(() => false as const);
-    setFailedRefreshActionId((prev) => (ok === false ? actionId : prev === actionId ? null : prev));
+      .catch(() => "error" as const);
+    if (outcome === "aborted") {
+      setRetryingReceiptRefresh(false);
+      return;
+    }
+    const failed = outcome === false || outcome === "error";
+    setFailedRefreshActionId((prev) => (failed ? actionId : prev === actionId ? null : prev));
     setRetryingReceiptRefresh(false);
   });
   // Bound reconciliation to a recently queued action. A pending or disconnected
@@ -681,7 +705,13 @@ export function renderTimelineRichContent(input: {
   readonly persistedViewsById?: ReadonlyMap<string, RichAnyView> | undefined;
   readonly persistedViewsStatus?: ConversationRichViewsStatus | undefined;
   readonly actionReceipts?: readonly RichViewActionReceipt[] | undefined;
-  readonly onReconcileActionReceipts?: (() => void | boolean | Promise<void | boolean>) | undefined;
+  readonly onReconcileActionReceipts?:
+    | (() =>
+        | void
+        | boolean
+        | ReceiptRefreshOutcome
+        | Promise<void | boolean | ReceiptRefreshOutcome>)
+    | undefined;
   readonly replayingViewIds?: ReadonlySet<string> | undefined;
   readonly failedViewIds?: ReadonlySet<string> | undefined;
   readonly onRequestViewReplay?:

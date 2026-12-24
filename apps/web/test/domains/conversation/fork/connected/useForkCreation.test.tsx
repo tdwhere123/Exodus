@@ -926,4 +926,62 @@ describe("C6 fork creation request envelope reuse and reconciliation", () => {
     await vi.waitFor(() => expect(onFocusConversation).toHaveBeenCalledWith(FORK_CREATED_ID));
     expect(mocked.dispatch.mock.calls[1]?.[1].requestId).toBe("req-c6-origin-1");
   });
+
+  it("rejects mismatched requestId in dispatchOriginForkCreation and keeps cached envelope for retry", async () => {
+    let seq = 0;
+    const reqFactory = vi.fn(() => RequestId.make("req-c6-mismatch-" + ++seq));
+    mocked.nextRequestId = reqFactory;
+    mocked.threadState = {
+      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+      status: "live",
+      data: Option.some(makeProjection(true)),
+      error: Option.none(),
+    };
+
+    mocked.dispatch.mockResolvedValueOnce({
+      _tag: "Success",
+      value: {
+        requestId: RequestId.make("req-different"),
+        receiptId: ReceiptId.make("rcpt-mismatch"),
+        command: "fork.createNative",
+        createdAt: NOW_ISO,
+        outcome: {
+          kind: "success",
+          value: { kind: "created", fork: { forkConversationId: FORK_CREATED_ID } },
+        },
+      },
+    });
+    mocked.dispatch.mockImplementationOnce(async (_env, envelope: { requestId: RequestId }) => ({
+      _tag: "Success",
+      value: {
+        requestId: envelope.requestId,
+        receiptId: ReceiptId.make("rcpt-matched"),
+        command: "fork.createNative",
+        createdAt: NOW_ISO,
+        outcome: {
+          kind: "success",
+          value: { kind: "created", fork: { forkConversationId: FORK_CREATED_ID } },
+        },
+      },
+    }));
+
+    const focus = vi.fn();
+    const { handleCreateFork } = mountHook(mocked.dispatch, focus);
+
+    handleCreateFork();
+    await vi.waitFor(() => expect(mocked.toasts).toHaveLength(1));
+    expect(mocked.toasts[0]).toMatchObject({
+      type: "error",
+      description: "Unexpected command receipt received.",
+    });
+    expect(focus).not.toHaveBeenCalled();
+
+    handleCreateFork();
+    await vi.waitFor(() => expect(focus).toHaveBeenCalledExactlyOnceWith(FORK_CREATED_ID));
+    expect(mocked.dispatch).toHaveBeenCalledTimes(2);
+    const firstEnvelope = mocked.dispatch.mock.calls[0]?.[1] as { requestId: RequestId };
+    const secondEnvelope = mocked.dispatch.mock.calls[1]?.[1] as { requestId: RequestId };
+    expect(secondEnvelope.requestId).toBe(firstEnvelope.requestId);
+    expect(reqFactory).toHaveBeenCalledTimes(1);
+  });
 });

@@ -1,7 +1,8 @@
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { AuthSessionState } from "@exodus/contracts/access";
-import type {
-  TerminalOpenInput,
+import {
+  TerminalSessionLookupError,
+  type TerminalOpenInput,
   TerminalResizeInput,
   TerminalWriteInput,
   TerminalCloseInput,
@@ -785,4 +786,215 @@ effectIt.effect("terminal attach detaches as soon as its last viewer leaves", ()
     unsubscribe();
     yield* Deferred.await(detached);
   }),
+);
+
+function makeTestAbortController() {
+  return new AbortController();
+}
+
+effectIt.effect(
+  "terminal observe drops the synthetic closed scan seed until the server emits",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* makeEnvironmentQueryHarness(Effect.void);
+      const events = yield* Queue.unbounded<TerminalAttachStreamEvent>();
+      const subscribed = yield* Deferred.make<void>();
+      const received = yield* Deferred.make<TerminalBufferState>();
+      const client = {
+        [WS_METHODS.terminalObserve]: () =>
+          Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
+            Stream.drain,
+            Stream.concat(Stream.fromQueue(events)),
+          ),
+      } as unknown as RpcSession.RpcSession["client"];
+      yield* SubscriptionRef.set(
+        harness.supervisorSession,
+        Option.some({ ...QUERY_RPC_SESSION, client }),
+      );
+      const atoms = createTerminalEnvironmentAtoms(harness.runtime);
+      const registry = AtomRegistry.make();
+      const atom = atoms.observe({
+        environmentId: QUERY_ENVIRONMENT.environmentId,
+        input: { threadId: ThreadId.make("thread-1"), terminalId: "terminal-1" },
+      });
+      const seen: Array<AsyncResult.AsyncResult<TerminalBufferState, unknown>> = [];
+      const unmount = registry.subscribe(
+        atom,
+        (result) => {
+          seen.push(result);
+          if (AsyncResult.isSuccess(result) && result.value.version > 0) {
+            Deferred.doneUnsafe(received, Exit.succeed(result.value));
+          }
+        },
+        { immediate: true },
+      );
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          unmount();
+          registry.dispose();
+        }),
+      );
+
+      yield* Deferred.await(subscribed);
+      expect(
+        seen.some((result) => AsyncResult.isSuccess(result) && result.value.version === 0),
+      ).toBe(false);
+
+      yield* Queue.offer(events, {
+        type: "snapshot",
+        snapshot: {
+          threadId: ThreadId.make("thread-1"),
+          terminalId: "terminal-1",
+          cwd: "/tmp/project",
+          worktreePath: null,
+          label: "Terminal 1",
+          status: "running",
+          pid: 123,
+          history: "",
+          exitCode: null,
+          exitSignal: null,
+          updatedAt: "2026-12-24T00:00:00.000Z",
+        },
+      });
+      const buffer = yield* Deferred.await(received);
+      expect(buffer.status).toBe("running");
+      expect(buffer.version).toBe(1);
+    }),
+);
+
+effectIt.effect(
+  "terminal observeSnapshot resolves one-shot for a live session and detaches without hanging",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* makeEnvironmentQueryHarness(Effect.void);
+      const detached = yield* Deferred.make<void>();
+      const client = {
+        [WS_METHODS.terminalObserve]: () =>
+          Stream.make({
+            type: "snapshot" as const,
+            snapshot: {
+              threadId: ThreadId.make("thread-1"),
+              terminalId: "terminal-live",
+              cwd: "/tmp/project",
+              worktreePath: null,
+              label: "Terminal 1",
+              status: "running" as const,
+              pid: 456,
+              history: "hello",
+              exitCode: null,
+              exitSignal: null,
+              updatedAt: "2026-12-24T00:00:00.000Z",
+            },
+          }).pipe(
+            Stream.concat(Stream.never),
+            Stream.ensuring(Deferred.succeed(detached, undefined)),
+          ),
+      } as unknown as RpcSession.RpcSession["client"];
+      yield* SubscriptionRef.set(
+        harness.supervisorSession,
+        Option.some({ ...QUERY_RPC_SESSION, client }),
+      );
+      const atoms = createTerminalEnvironmentAtoms(harness.runtime);
+      const registry = AtomRegistry.make();
+      yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+      const result = yield* Effect.promise(() =>
+        runAtomCommand(
+          registry,
+          atoms.observeSnapshot,
+          {
+            environmentId: QUERY_ENVIRONMENT.environmentId,
+            input: { threadId: ThreadId.make("thread-1"), terminalId: "terminal-live" },
+          },
+          { reportFailure: false },
+        ),
+      );
+      expect(result._tag).toBe("Success");
+      if (result._tag === "Success") {
+        expect(result.value.status).toBe("running");
+        expect(result.value.version).toBe(1);
+      }
+      yield* Deferred.await(detached);
+    }),
+);
+
+effectIt.effect(
+  "terminal observeSnapshot reports TerminalSessionLookupError, empty stream seed, and AbortSignal cancellation",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* makeEnvironmentQueryHarness(Effect.void);
+      const subscribedHang = yield* Deferred.make<void>();
+      const detachedHang = yield* Deferred.make<void>();
+      const client = {
+        [WS_METHODS.terminalObserve]: (input: { readonly terminalId: string }) => {
+          if (input.terminalId === "missing") {
+            return Stream.fail(
+              new TerminalSessionLookupError({
+                threadId: "thread-1",
+                terminalId: "missing",
+              }),
+            );
+          }
+          if (input.terminalId === "empty") {
+            return Stream.empty;
+          }
+          return Stream.fromEffect(Deferred.succeed(subscribedHang, undefined)).pipe(
+            Stream.drain,
+            Stream.concat(Stream.never),
+            Stream.ensuring(Deferred.succeed(detachedHang, undefined)),
+          );
+        },
+      } as unknown as RpcSession.RpcSession["client"];
+      yield* SubscriptionRef.set(
+        harness.supervisorSession,
+        Option.some({ ...QUERY_RPC_SESSION, client }),
+      );
+      const atoms = createTerminalEnvironmentAtoms(harness.runtime);
+      const registry = AtomRegistry.make();
+      yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+      const missingResult = yield* Effect.promise(() =>
+        runAtomCommand(
+          registry,
+          atoms.observeSnapshot,
+          {
+            environmentId: QUERY_ENVIRONMENT.environmentId,
+            input: { threadId: ThreadId.make("thread-1"), terminalId: "missing" },
+          },
+          { reportFailure: false },
+        ),
+      );
+      expect(missingResult._tag).toBe("Failure");
+
+      const emptyResult = yield* Effect.promise(() =>
+        runAtomCommand(
+          registry,
+          atoms.observeSnapshot,
+          {
+            environmentId: QUERY_ENVIRONMENT.environmentId,
+            input: { threadId: ThreadId.make("thread-1"), terminalId: "empty" },
+          },
+          { reportFailure: false },
+        ),
+      );
+      expect(emptyResult._tag).toBe("Success");
+      if (emptyResult._tag === "Success") {
+        expect(emptyResult.value.version).toBe(0);
+      }
+
+      const controller = makeTestAbortController();
+      const hangPromise = runAtomCommand(
+        registry,
+        atoms.observeSnapshot,
+        {
+          environmentId: QUERY_ENVIRONMENT.environmentId,
+          input: { threadId: ThreadId.make("thread-1"), terminalId: "hang" },
+        },
+        { reportFailure: false, signal: controller.signal },
+      );
+      yield* Deferred.await(subscribedHang);
+      controller.abort();
+      const abortedResult = yield* Effect.promise(() => hangPromise);
+      expect(abortedResult._tag).toBe("Failure");
+      yield* Deferred.await(detachedHang);
+    }),
 );

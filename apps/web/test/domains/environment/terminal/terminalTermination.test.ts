@@ -46,19 +46,25 @@ describe("classifyTerminalObserveResult", () => {
   it("recognizes running, exited, missing-session, and transport-unknown outcomes", () => {
     expect(
       classifyTerminalObserveResult(
-        AsyncResult.success({ ...EMPTY_TERMINAL_BUFFER_STATE, status: "running" }),
+        AsyncResult.success({ ...EMPTY_TERMINAL_BUFFER_STATE, status: "closed", version: 0 }),
+      ),
+    ).toBe("unknown");
+
+    expect(
+      classifyTerminalObserveResult(
+        AsyncResult.success({ ...EMPTY_TERMINAL_BUFFER_STATE, status: "running", version: 1 }),
       ),
     ).toBe("running");
 
     expect(
       classifyTerminalObserveResult(
-        AsyncResult.success({ ...EMPTY_TERMINAL_BUFFER_STATE, status: "closed" }),
+        AsyncResult.success({ ...EMPTY_TERMINAL_BUFFER_STATE, status: "closed", version: 1 }),
       ),
     ).toBe("exited");
 
     expect(
       classifyTerminalObserveResult(
-        AsyncResult.success({ ...EMPTY_TERMINAL_BUFFER_STATE, status: "exited" }),
+        AsyncResult.success({ ...EMPTY_TERMINAL_BUFFER_STATE, status: "exited", version: 1 }),
       ),
     ).toBe("exited");
 

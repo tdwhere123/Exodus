@@ -10,12 +10,14 @@ import {
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
 import {
   type AtomCommand,
   createAtomCommandScheduler,
+  createEnvironmentCommand,
   createEnvironmentRpcCommand,
   createEnvironmentSubscriptionAtomFamily,
   isAtomCommandInterrupted,
@@ -25,6 +27,7 @@ import type { EnvironmentRegistry } from "../../host/connection/supervisor/regis
 import {
   subscribe,
   subscribeDynamic,
+  subscribeOnce,
   type EnvironmentRpcInput,
 } from "../../transport/rpc/client.ts";
 import {
@@ -86,7 +89,21 @@ export function createTerminalEnvironmentAtoms<R, E>(
         Stream.suspend(() =>
           subscribe(WS_METHODS.terminalObserve, input).pipe(
             Stream.scan(nextTerminalAttachSeedState, applyTerminalAttachStreamEvent),
+            // The scan seed is not an authoritative closed server snapshot.
+            Stream.drop(1),
           ),
+        ),
+    }),
+    observeSnapshot: createEnvironmentCommand(runtime, {
+      label: "environment-data:terminal:observe-snapshot",
+      execute: (input: EnvironmentRpcInput<typeof WS_METHODS.terminalObserve>) =>
+        subscribeOnce(WS_METHODS.terminalObserve, input).pipe(
+          Stream.scan(nextTerminalAttachSeedState, applyTerminalAttachStreamEvent),
+          // The scan seed is not an authoritative closed server snapshot.
+          Stream.drop(1),
+          Stream.take(1),
+          Stream.runHead,
+          Effect.map(Option.getOrElse(() => EMPTY_TERMINAL_BUFFER_STATE)),
         ),
     }),
     attach: createEnvironmentSubscriptionAtomFamily(runtime, {

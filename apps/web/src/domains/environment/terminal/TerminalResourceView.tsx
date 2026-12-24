@@ -6,7 +6,7 @@ import type { TerminalResourceRef } from "@exodus/contracts/protocol/resource-re
 import { getTerminalLabel } from "@exodus/shared/terminalLabels";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT, Var } from "gt-react";
-import { useContext, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import {
   KeepAliveTerminalSurface,
   type TerminalSurfaceConnection,
@@ -39,7 +39,7 @@ import {
   terminalEnvironment,
   useKnownTerminalSessions,
 } from "~/environments/workspace/terminalSessions";
-import { useAtomCommand, useAtomQueryRunner } from "~/rpc/atomHooks";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import {
   TERMINAL_INTERRUPT,
   terminalInterruptOffer,
@@ -532,9 +532,8 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
     label: "terminal terminate",
     reportFailure: false,
   });
-  const observeTerminal = useAtomQueryRunner(terminalEnvironment.observe, {
+  const observeTerminal = useAtomCommand(terminalEnvironment.observeSnapshot, {
     label: "terminal observe",
-    refresh: true,
     reportFailure: false,
   });
 
@@ -562,7 +561,19 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
     environmentId !== null && resolution.kind === "resolved"
       ? JSON.stringify([environmentId, resolution.threadId, resolution.terminalId])
       : null;
-  const [commandError, setCommandError] = useState<string | null>(null);
+  const [commandErrorRecord, setCommandErrorRecord] = useState<{
+    readonly key: string;
+    readonly message: string;
+  } | null>(null);
+  const commandError =
+    targetKey !== null && commandErrorRecord?.key === targetKey ? commandErrorRecord.message : null;
+  const setTargetCommandError = (message: string | null, key = targetKey) => {
+    if (message === null || key === null) {
+      setCommandErrorRecord(null);
+      return;
+    }
+    setCommandErrorRecord({ key, message });
+  };
   const terminationTarget =
     environmentId !== null && resolution.kind === "resolved" && targetKey !== null
       ? {
@@ -576,7 +587,7 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
     target: terminationTarget,
     closeTerminal,
     observeTerminal,
-    onCloseFailed: setCommandError,
+    onCloseFailed: (message, failedTargetKey) => setTargetCommandError(message, failedTargetKey),
     messages: {
       timedOut: gt("Termination request timed out."),
       stillRunning: gt("Termination timed out. The original session is still running."),
@@ -599,9 +610,17 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
       (currentAttached?.status === "exited" ||
         knownSessionStatus === "closed" ||
         knownSessionStatus === "exited"));
-  if (termination.phase.kind !== "exited" && hostConfirmedEnded) {
+  const effectiveTerminationPhase = hostConfirmedEnded
+    ? ({ kind: "exited" } as const)
+    : termination.phase;
+  const shouldConfirmExited = termination.phase.kind !== "exited" && hostConfirmedEnded;
+  const confirmExitedEffect = useStableCallback(() => {
     termination.confirmExited();
-  }
+  });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- syncs host-confirmed terminal exit into termination state and aborts pending close/observe timers
+  useEffect(() => {
+    if (targetKey !== null && shouldConfirmExited) confirmExitedEffect();
+  }, [confirmExitedEffect, shouldConfirmExited, targetKey]);
   const liveSurfaceRef = useRef<TerminalSurface | null>(null);
   const registerLiveSurface = useStableCallback((surface: TerminalSurface | null) => {
     liveSurfaceRef.current = surface;
@@ -655,15 +674,17 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
   const effectiveSessionStatus = currentAttached?.status ?? sessionState?.status;
   const effectiveError = commandError ?? currentAttached?.error ?? sessionState?.error ?? null;
   const effectiveStatus: TerminalWorkspaceStatus =
-    termination.phase.kind === "exited"
+    effectiveTerminationPhase.kind === "exited"
       ? "exited"
-      : termination.phase.kind === "closing"
+      : effectiveTerminationPhase.kind === "closing"
         ? "closing"
-        : termination.phase.kind === "unknown"
+        : effectiveTerminationPhase.kind === "unknown"
           ? "close_unknown"
           : statusFromSession(effectiveSessionStatus, effectiveError);
   const displayError =
-    termination.phase.kind === "unknown" ? termination.phase.message : effectiveError;
+    effectiveTerminationPhase.kind === "unknown"
+      ? effectiveTerminationPhase.message
+      : effectiveError;
   const effectiveLabel =
     currentAttached?.label && currentAttached.label.trim().length > 0
       ? currentAttached.label
@@ -682,12 +703,16 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
   };
 
   const handleRestart = () => {
+    const restartTargetKey = targetKey;
     if (environmentId === null || !effectiveCwd) {
-      setCommandError(gt("Unable to restart terminal without a workspace directory."));
+      setTargetCommandError(
+        gt("Unable to restart terminal without a workspace directory."),
+        restartTargetKey,
+      );
       return;
     }
     termination.reset();
-    setCommandError(null);
+    setTargetCommandError(null);
     void openTerminal({
       environmentId,
       input: {
@@ -698,17 +723,17 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
       },
     }).then((result) => {
       if (result._tag === "Failure") {
-        setCommandError(gt("Failed to restart terminal session."));
+        setTargetCommandError(gt("Failed to restart terminal session."), restartTargetKey);
       }
     });
   };
 
   const handleTerminate = () => {
-    setCommandError(null);
+    setTargetCommandError(null);
     termination.terminate();
   };
   const handleReconnect = () => {
-    setCommandError(null);
+    setTargetCommandError(null);
     termination.reset();
   };
 
@@ -742,10 +767,14 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
       exitSignal={exitSignal}
       errorMessage={displayError}
       checkingCloseStatus={
-        termination.phase.kind === "unknown" ? termination.phase.checking : undefined
+        effectiveTerminationPhase.kind === "unknown"
+          ? effectiveTerminationPhase.checking
+          : undefined
       }
       closeCheckResult={
-        termination.phase.kind === "unknown" ? termination.phase.checkResult : undefined
+        effectiveTerminationPhase.kind === "unknown"
+          ? effectiveTerminationPhase.checkResult
+          : undefined
       }
       onCheckCloseStatus={termination.checkStatus}
       onReconnect={handleReconnect}

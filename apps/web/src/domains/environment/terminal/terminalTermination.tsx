@@ -70,6 +70,7 @@ export function classifyTerminalObserveResult(
   result: AtomCommandResult<TerminalBufferState, unknown>,
 ): "exited" | "running" | "unknown" {
   if (result._tag === "Success") {
+    if (result.value.version <= 0) return "unknown";
     const status = result.value.status;
     if (status === "closed" || status === "exited") return "exited";
     if (status === "running" || status === "starting") return "running";
@@ -97,17 +98,21 @@ export interface UseTerminalTerminationInput {
     },
     call?: { readonly signal?: AbortSignal | undefined },
   ) => Promise<AtomCommandResult<unknown, unknown>>;
-  readonly observeTerminal: (value: {
-    readonly environmentId: EnvironmentId;
-    readonly input: { readonly threadId: ThreadId; readonly terminalId: string };
-  }) => Promise<AtomCommandResult<TerminalBufferState, unknown>>;
-  readonly onCloseFailed: (message: string) => void;
+  readonly observeTerminal: (
+    value: {
+      readonly environmentId: EnvironmentId;
+      readonly input: { readonly threadId: ThreadId; readonly terminalId: string };
+    },
+    call?: { readonly signal?: AbortSignal | undefined },
+  ) => Promise<AtomCommandResult<TerminalBufferState, unknown>>;
+  readonly onCloseFailed: (message: string, targetKey: string) => void;
   readonly messages: {
     readonly timedOut: string;
     readonly stillRunning: string;
     readonly unableToConfirm: string;
   };
   readonly closeTimeoutMs?: number | undefined;
+  readonly observeTimeoutMs?: number | undefined;
 }
 
 export function useTerminalTermination(input: UseTerminalTerminationInput) {
@@ -118,6 +123,7 @@ export function useTerminalTermination(input: UseTerminalTerminationInput) {
     onCloseFailed,
     messages,
     closeTimeoutMs = TERMINAL_CLOSE_TIMEOUT_MS,
+    observeTimeoutMs = TERMINAL_CLOSE_TIMEOUT_MS,
   } = input;
 
   const targetKey = target?.key ?? null;
@@ -137,9 +143,13 @@ export function useTerminalTermination(input: UseTerminalTerminationInput) {
     activeAbortRef.current = null;
   };
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- cleans up in-flight close timeout timer on unmount
-  useEffect(
-    () => () => {
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- aborts in-flight close/observe timers on unmount or target switch
+  useEffect(() => {
+    const boundKey = targetKey;
+    return () => {
+      if (boundKey === null && activeAbortRef.current === null && activeTimerRef.current === null) {
+        return;
+      }
       attemptRef.current += 1;
       activeAbortRef.current?.abort();
       if (activeTimerRef.current !== null) {
@@ -147,9 +157,8 @@ export function useTerminalTermination(input: UseTerminalTerminationInput) {
         activeTimerRef.current = null;
       }
       activeAbortRef.current = null;
-    },
-    [],
-  );
+    };
+  }, [targetKey]);
 
   const phase: TerminalTerminationPhase =
     targetKey !== null && record?.key === targetKey ? record.phase : { kind: "idle" };
@@ -162,7 +171,20 @@ export function useTerminalTermination(input: UseTerminalTerminationInput) {
     setRecord({ key: targetKey, phase: { kind: "exited" } });
   };
 
-  const verifyOriginalSession = (currentTarget: TerminalTerminationTarget, attempt: number) => {
+  const verifyOriginalSession = (
+    currentTarget: TerminalTerminationTarget,
+    attempt: number,
+    initialMessage: string | null = null,
+  ) => {
+    activeAbortRef.current?.abort();
+    clearPendingCloseTimer();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+    let observeTimedOut = false;
+    activeTimerRef.current = globalThis.setTimeout(() => {
+      observeTimedOut = true;
+      controller.abort();
+    }, observeTimeoutMs);
     setRecord({
       key: currentTarget.key,
       phase: {
@@ -170,18 +192,24 @@ export function useTerminalTermination(input: UseTerminalTerminationInput) {
         attempt,
         checking: true,
         checkResult: "unknown",
-        message: null,
+        message: initialMessage,
       },
     });
-    void observeTerminal({
-      environmentId: currentTarget.environmentId,
-      input: {
-        threadId: currentTarget.threadId,
-        terminalId: currentTarget.terminalId,
+    void observeTerminal(
+      {
+        environmentId: currentTarget.environmentId,
+        input: {
+          threadId: currentTarget.threadId,
+          terminalId: currentTarget.terminalId,
+        },
       },
-    }).then((observeResult) => {
+      { signal: controller.signal },
+    ).then((observeResult) => {
+      if (activeAbortRef.current === controller) {
+        clearPendingCloseTimer();
+      }
       if (attemptRef.current !== attempt) return;
-      const verdict = classifyTerminalObserveResult(observeResult);
+      const verdict = observeTimedOut ? "unknown" : classifyTerminalObserveResult(observeResult);
       if (verdict === "exited") {
         setRecord({ key: currentTarget.key, phase: { kind: "exited" } });
         return;
@@ -206,10 +234,13 @@ export function useTerminalTermination(input: UseTerminalTerminationInput) {
           attempt,
           checking: false,
           checkResult: "unknown",
-          message:
-            observeResult._tag === "Failure"
-              ? formatEnvironmentQueryError(observeResult.cause)
-              : messages.unableToConfirm,
+          message: observeTimedOut
+            ? (initialMessage ?? messages.timedOut)
+            : observeResult._tag === "Failure"
+              ? isAtomCommandInterrupted(observeResult)
+                ? (initialMessage ?? messages.unableToConfirm)
+                : formatEnvironmentQueryError(observeResult.cause)
+              : (initialMessage ?? messages.unableToConfirm),
         },
       });
     });
@@ -228,6 +259,8 @@ export function useTerminalTermination(input: UseTerminalTerminationInput) {
     }, closeTimeoutMs);
 
     const fromUnknown = phase.kind === "unknown";
+    const previousCheckResult: TerminalCloseCheckResult =
+      phase.kind === "unknown" ? phase.checkResult : "unknown";
     setRecord({ key: target.key, phase: { kind: "closing", attempt, fromUnknown } });
 
     void closeTerminal(
@@ -249,21 +282,28 @@ export function useTerminalTermination(input: UseTerminalTerminationInput) {
         return;
       }
       if (classifyTerminalCloseFailure(result, timedOut) === "unknown") {
+        const initialMessage = timedOut
+          ? messages.timedOut
+          : formatEnvironmentQueryError(result.cause);
+        verifyOriginalSession(target, attempt, initialMessage);
+        return;
+      }
+      const failureMessage = formatEnvironmentQueryError(result.cause);
+      if (fromUnknown) {
         setRecord({
           key: target.key,
           phase: {
             kind: "unknown",
             attempt,
-            checking: true,
-            checkResult: "unknown",
-            message: timedOut ? messages.timedOut : formatEnvironmentQueryError(result.cause),
+            checking: false,
+            checkResult: previousCheckResult,
+            message: failureMessage,
           },
         });
-        verifyOriginalSession(target, attempt);
         return;
       }
       setRecord({ key: target.key, phase: { kind: "idle" } });
-      onCloseFailed(formatEnvironmentQueryError(result.cause));
+      onCloseFailed(failureMessage, target.key);
     });
   };
 
@@ -319,14 +359,12 @@ export function TerminalCloseUnknownState(props: {
             )}
           </EmptyTitle>
           <EmptyDescription>
-            {props.checking ? (
-              <T>Verifying whether the original session exited…</T>
-            ) : props.checkResult === "running" ? (
-              (props.errorMessage ??
-              gt("Termination timed out. The original session is still running."))
-            ) : (
-              (props.errorMessage ?? gt("Could not verify whether the terminal exited."))
-            )}
+            {props.checking
+              ? (props.errorMessage ?? <T>Verifying whether the original session exited…</T>)
+              : props.checkResult === "running"
+                ? (props.errorMessage ??
+                  gt("Termination timed out. The original session is still running."))
+                : (props.errorMessage ?? gt("Could not verify whether the terminal exited."))}
           </EmptyDescription>
         </EmptyHeader>
         {!props.checking && (
