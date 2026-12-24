@@ -2029,3 +2029,194 @@ it.effect(
       }
     }),
 );
+
+it.effect.each(["backlog", "revoked during backlog"] as const)(
+  "catches up a 17-message IMAP backlog in bounded bursts: %s",
+  (scenario) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at));
+      const accountId = "catchup-imap-fixture";
+      const subId = "catchup-imap-subscription";
+      const scopeKey = externalAccountCredentialScopeKey(IMAP_CONNECTOR_KIND, accountId);
+      let uidNext = 1;
+      let connections = 0;
+      const harness = buildCollectorTestHarness({
+        readFixtureSecret: () =>
+          Effect.succeedSome(
+            new TextEncoder().encode(
+              JSON.stringify({
+                hostname: "imap.fixture.invalid",
+                user: "fixture",
+                passwordReference: { provider: "test-keychain", reference: "fixture" },
+              }),
+            ),
+          ),
+        imap: async (options, collect) => {
+          connections++;
+          await options.authorize();
+          return collect({
+            status: { uidValidity: 7, uidNext },
+            search: async (first, last) =>
+              Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i),
+            read: async (uid) => ({
+              uid,
+              messageId: "id" + uid,
+              threadId: "thread",
+              timeMs: 0,
+              subject: "Fixture",
+              sender: "sender",
+              attachments: [],
+              text: "pure data",
+            }),
+          });
+        },
+      });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
+        INSERT INTO exodus_external_accounts (
+          account_id, connector_kind, subject, scopes_json, credential_scope_key, status,
+          secret_generation, published_generation, authorize_url, token_url, created_at, updated_at
+        ) VALUES (${accountId}, ${IMAP_CONNECTOR_KIND}, 'synthetic', ${JSON.stringify([IMAP_READONLY_SCOPE])},
+          ${scopeKey}, 'active', 1, 1, NULL, NULL, ${at}, ${at})
+      `;
+        yield* sql`
+        INSERT INTO exodus_observation_subscriptions (
+          subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+          owner_kind, owner_id, status, version, created_at, updated_at
+        ) VALUES (${subId}, ${mailSourceDefinition.kind}, ${"imap:" + accountId}, ${scopeKey},
+          ${normalizeImapFilter({ accountId, mailbox: "INBOX" })},
+          'user_private', 'user', 'active', 1, ${at}, ${at})
+      `;
+        const arrivals = sql<{ n: number }>`
+          SELECT COUNT(*) AS n FROM exodus_observation_events
+          WHERE subscription_id=${subId} AND is_baseline = 0`;
+        const cursor = sql<{ token: string; covered: string | null }>`
+          SELECT cursor_value AS token, covered_through_at AS covered
+          FROM exodus_observation_cursors WHERE subscription_id=${subId}`;
+        // Empty first bounded snapshot keeps the normal idle rhythm.
+        yield* harness.runPollCycle();
+        assert.equal(connections, 1);
+        yield* TestClock.adjust("11 seconds");
+        yield* harness.runPollCycle();
+        assert.equal(connections, 1, "an idle mailbox is not polled early");
+
+        uidNext = 18;
+        yield* TestClock.adjust("15 minutes");
+        yield* harness.runPollCycle();
+        assert.equal(connections, 2);
+        assert.equal((yield* arrivals)[0]?.n, 8);
+        assert.equal((yield* cursor)[0]?.covered, null);
+
+        if (scenario === "revoked during backlog") {
+          yield* sql`
+          UPDATE exodus_external_accounts SET status='revoked', secret_generation=2, published_generation=NULL, revoked_at=${at}
+          WHERE account_id=${accountId}`;
+          for (let i = 0; i < 4; i++) {
+            yield* TestClock.adjust("11 seconds");
+            yield* harness.runPollCycle();
+          }
+          assert.equal(connections, 2, "catch-up never reconnects a revoked account");
+          assert.equal((yield* arrivals)[0]?.n, 8);
+          return;
+        }
+
+        // Still behind: the next bounded round runs after the short catch-up interval.
+        yield* TestClock.adjust("11 seconds");
+        yield* harness.runPollCycle();
+        assert.equal(connections, 3);
+        assert.equal((yield* arrivals)[0]?.n, 16);
+        yield* TestClock.adjust("11 seconds");
+        yield* harness.runPollCycle();
+        assert.equal(connections, 4);
+        assert.equal((yield* arrivals)[0]?.n, 17);
+        assert.notEqual((yield* cursor)[0]?.covered, null, "caught up");
+
+        // Caught up: back to the normal interval.
+        yield* TestClock.adjust("11 seconds");
+        yield* harness.runPollCycle();
+        assert.equal(connections, 4, "no early poll once caught up");
+        yield* TestClock.adjust("15 minutes");
+        yield* harness.runPollCycle();
+        assert.equal(connections, 5);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect("bounds IMAP catch-up bursts with a cooldown while a backlog remains", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(at));
+    const accountId = "burst-imap-fixture";
+    const subId = "burst-imap-subscription";
+    const scopeKey = externalAccountCredentialScopeKey(IMAP_CONNECTOR_KIND, accountId);
+    let uidNext = 1;
+    let connections = 0;
+    const harness = buildCollectorTestHarness({
+      readFixtureSecret: () =>
+        Effect.succeedSome(
+          new TextEncoder().encode(
+            JSON.stringify({
+              hostname: "imap.fixture.invalid",
+              user: "fixture",
+              passwordReference: { provider: "test-keychain", reference: "fixture" },
+            }),
+          ),
+        ),
+      imap: async (options, collect) => {
+        connections++;
+        await options.authorize();
+        return collect({
+          status: { uidValidity: 7, uidNext },
+          search: async (first, last) =>
+            Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i),
+          read: async (uid) => ({
+            uid,
+            messageId: "id" + uid,
+            threadId: "thread",
+            timeMs: 0,
+            subject: "Fixture",
+            sender: "sender",
+            attachments: [],
+            text: "pure data",
+          }),
+        });
+      },
+    });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        INSERT INTO exodus_external_accounts (
+          account_id, connector_kind, subject, scopes_json, credential_scope_key, status,
+          secret_generation, published_generation, authorize_url, token_url, created_at, updated_at
+        ) VALUES (${accountId}, ${IMAP_CONNECTOR_KIND}, 'synthetic', ${JSON.stringify([IMAP_READONLY_SCOPE])},
+          ${scopeKey}, 'active', 1, 1, NULL, NULL, ${at}, ${at})
+      `;
+      yield* sql`
+        INSERT INTO exodus_observation_subscriptions (
+          subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+          owner_kind, owner_id, status, version, created_at, updated_at
+        ) VALUES (${subId}, ${mailSourceDefinition.kind}, ${"imap:" + accountId}, ${scopeKey},
+          ${normalizeImapFilter({ accountId, mailbox: "INBOX" })},
+          'user_private', 'user', 'active', 1, ${at}, ${at})
+      `;
+      yield* harness.runPollCycle();
+      assert.equal(connections, 1);
+      uidNext = 1 + 8 * 20;
+      yield* TestClock.adjust("15 minutes");
+      yield* harness.runPollCycle();
+      assert.equal(connections, 2);
+      // Six fast continuations follow the first backlog round.
+      for (let i = 0; i < 6; i++) {
+        yield* TestClock.adjust("11 seconds");
+        yield* harness.runPollCycle();
+      }
+      assert.equal(connections, 8);
+      yield* TestClock.adjust("11 seconds");
+      yield* harness.runPollCycle();
+      assert.equal(connections, 8, "the burst is capped");
+      yield* TestClock.adjust("50 seconds");
+      yield* harness.runPollCycle();
+      assert.equal(connections, 9, "catch-up resumes after the cooldown");
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);

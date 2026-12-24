@@ -93,8 +93,9 @@ it.effect(
       expect(
         yield* exchange(404)(config, scope, { kind: "history", start: "800", page: null }),
       ).toEqual({ status: 404 });
+      // A 403 without a structured credential reason is not proof of an invalid grant.
       expect(yield* Effect.flip(exchange(403)(config, scope, profile))).toEqual({
-        _tag: "auth_failed",
+        _tag: "transient_unavailable",
       });
       expect(
         yield* Effect.flip(exchange(429, "", { "retry-after": "27" })(config, scope, profile)),
@@ -158,5 +159,66 @@ it.effect("reports the cap distinctly and confines metadata fallback to scoped G
       "id,threadId,internalDate,labelIds,payload(headers)",
     );
     expect(requests[1]?.searchParams.getAll("metadataHeaders")).toEqual(["From", "Subject"]);
+  }),
+);
+
+const googleError = (reason: string) =>
+  JSON.stringify({ error: { code: 403, errors: [{ domain: "usageLimits", reason }] } });
+
+it.effect("treats Gmail 403 rate limits and unclear 403s as retryable, not reauthorization", () =>
+  Effect.gen(function* () {
+    const exchange = (status: number, body: string, headers?: Record<string, string>) =>
+      makeGmailObservationExchange({
+        authorize: authorized,
+        token,
+        get: () => reply(status, body, headers),
+      });
+    for (const reason of ["rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"]) {
+      expect(
+        yield* Effect.flip(exchange(403, googleError(reason))(config, scope, profile)),
+      ).toEqual({ _tag: "rate_limited" });
+    }
+    expect(
+      yield* Effect.flip(
+        exchange(403, googleError("rateLimitExceeded"), { "retry-after": "9" })(
+          config,
+          scope,
+          profile,
+        ),
+      ),
+    ).toEqual({ _tag: "rate_limited", retryAfterMs: 9_000 });
+    expect(yield* Effect.flip(exchange(403, "")(config, scope, profile))).toEqual({
+      _tag: "transient_unavailable",
+    });
+    expect(yield* Effect.flip(exchange(503, "")(config, scope, profile))).toEqual({
+      _tag: "transient_unavailable",
+    });
+  }),
+);
+
+it.effect("keeps confirmed Gmail credential and permission failures as auth_failed", () =>
+  Effect.gen(function* () {
+    const exchange = (status: number, body: string) =>
+      makeGmailObservationExchange({
+        authorize: authorized,
+        token,
+        get: () => reply(status, body),
+      });
+    expect(
+      yield* Effect.flip(
+        exchange(403, googleError("insufficientPermissions"))(config, scope, profile),
+      ),
+    ).toEqual({ _tag: "auth_failed" });
+    expect(yield* Effect.flip(exchange(401, "")(config, scope, profile))).toEqual({
+      _tag: "auth_failed",
+    });
+    const refreshDown = makeGmailObservationExchange({
+      authorize: authorized,
+      token: () => Effect.fail({ _tag: "transient_unavailable" as const }),
+      get: () => reply(200),
+    });
+    expect(yield* Effect.flip(refreshDown(config, scope, profile))).toEqual({
+      _tag: "transient_unavailable",
+    });
   }),
 );

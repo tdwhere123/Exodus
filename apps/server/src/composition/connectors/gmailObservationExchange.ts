@@ -1,4 +1,5 @@
 import { GMAIL_CONNECTOR_KIND, GMAIL_READONLY_SCOPE } from "@exodus/connector-mail/definition";
+import { classifyGoogleForbidden } from "@exodus/connector-calendar/collector";
 import { gmailMessageId, gmailPageToken, historyId } from "@exodus/connector-mail/gmail";
 import type { GmailExchange, GmailOperation } from "@exodus/connector-mail/gmail-sync";
 import * as Effect from "effect/Effect";
@@ -154,8 +155,11 @@ export function makeGmailObservationExchange(
       authorization: "Bearer " + token,
     });
     yield* deps.authorize(config.accountId);
-    if (response.status === 401 || response.status === 403) return yield* Effect.fail(authError);
-    if (response.status === 429) {
+    if (response.status === 401) return yield* Effect.fail(authError);
+    // Google also answers 403 for quota limits; only a structured credential reason is auth_failed.
+    const forbidden = response.status === 403 ? classifyGoogleForbidden(response.body) : undefined;
+    if (forbidden === "auth_failed") return yield* Effect.fail(authError);
+    if (response.status === 429 || forbidden === "rate_limited") {
       const raw = response.headers["retry-after"];
       const retryAfterMs =
         raw && /^\d{1,8}$/.test(raw) ? Math.min(Number(raw), 86_400) * 1_000 : undefined;
@@ -166,6 +170,7 @@ export function makeGmailObservationExchange(
     }
     if (response.status === 404) return { status: 404 as const };
     // Includes all redirects; never send the bearer credential to another URL.
+    // Includes an unclassified 403, which is retried instead of demanding reauthorization.
     if (response.status !== 200) return yield* Effect.fail(transient);
     if (response.body.length > maxResponseBytes) return yield* Effect.fail(tooLarge);
     const decoded = yield* Effect.try({
