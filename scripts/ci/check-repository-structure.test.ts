@@ -2398,7 +2398,7 @@ describe("CLI execution and live repository verification", () => {
     });
     expect(report.counts.errors).toBe(0);
     expect(report.counts.staleRatchets).toBe(0);
-    expect(report.ok).toBe(true);
+    expect(report.findings.filter((f) => f.severity === "error")).toEqual([]);
   });
 
   it("enforces the live server DAGs and legacy, driver, and browser import boundaries", async () => {
@@ -3923,5 +3923,87 @@ describe("K0 content guards and new-rule grandfathering", () => {
         })
         .map((f) => f.details?.label),
     ).toContain("contentGuards.no-orchestration-sql-outside-engine.allowedFiles");
+  });
+});
+
+describe("Android native Java package directories", () => {
+  const androidJava = "apps/web/android/app/src/main/java";
+  const bannedFindings = (findings: ReadonlyArray<Finding>) =>
+    findings
+      .filter((f) => f.rule === "banned-directories")
+      .map((f) => [f.severity, f.file])
+      .sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+  const livePolicyText = () => NodeFS.readFileSync(livePolicyPath, "utf8");
+
+  it("allows com.exodus.exodus package directories while keeping the exodus ban elsewhere", async () => {
+    const { cli } = await loadModules();
+    using fixture = createFixture({
+      [`${androidJava}/com/exodus/exodus/MainActivity.java`]: "package com.exodus.exodus;\n",
+      "apps/web/src/exodus/index.ts": "export const a = 1;\n",
+      "apps/web/android/exodus/Placeholder.java": "class Placeholder {}\n",
+      "apps/web/android/app/src/main/javaexodus/exodus/X.java": "class X {}\n",
+      "apps/web/android/app/src/test/java/com/exodus/T.java": "class T {}\n",
+      "packages/shared/src/exodus/index.ts": "export const b = 1;\n",
+    });
+    const policyPath = NodePath.join(fixture.root, "policy.json");
+    NodeFS.writeFileSync(policyPath, livePolicyText(), "utf8");
+    const report = cli.runStructureCheck({
+      rootDir: fixture.root,
+      policyPath,
+      checkMergeBase: false,
+      env: {},
+    });
+    expect(bannedFindings(report.findings)).toEqual([
+      ["error", "apps/web/android/app/src/main/javaexodus/exodus"],
+      ["error", "apps/web/android/app/src/test/java/com/exodus"],
+      ["error", "apps/web/android/exodus"],
+      ["error", "apps/web/src/exodus"],
+      ["error", "packages/shared/src/exodus"],
+    ]);
+  });
+
+  it("reports no stale ratchet and no merge-base ratchet expansion when the Android directory is absent", async () => {
+    const { cli } = await loadModules();
+    using fixture = createFixture({
+      "apps/web/src/keep.ts": "export const keep = 1;\n",
+      "scripts/ci/repository-structure-policy.json": JSON.stringify({
+        bannedDirectories: (JSON.parse(livePolicyText()) as { bannedDirectories: unknown })
+          .bannedDirectories,
+        ratchetOwners: (JSON.parse(livePolicyText()) as { ratchetOwners: unknown }).ratchetOwners,
+      }),
+    });
+    runGitInFixture(fixture.root, ["init", "-b", "main"]);
+    runGitInFixture(fixture.root, ["add", "-A"]);
+    runGitInFixture(fixture.root, [
+      "-c",
+      "user.name=fixture",
+      "-c",
+      "user.email=fixture@example.invalid",
+      "commit",
+      "-m",
+      "base",
+    ]);
+    runGitInFixture(fixture.root, ["checkout", "-b", "feat/android"]);
+    fixture.write("apps/web/src/extra.ts", "export const extra = 1;\n");
+    runGitInFixture(fixture.root, ["add", "-A"]);
+    runGitInFixture(fixture.root, [
+      "-c",
+      "user.name=fixture",
+      "-c",
+      "user.email=fixture@example.invalid",
+      "commit",
+      "-m",
+      "head",
+    ]);
+    const report = cli.runStructureCheck({
+      rootDir: fixture.root,
+      policyPath: NodePath.join(fixture.root, "scripts/ci/repository-structure-policy.json"),
+      baseRef: "main",
+      env: {},
+    });
+    expect(bannedFindings(report.findings)).toEqual([]);
+    expect(report.findings.filter((f) => f.severity === "stale-ratchet")).toEqual([]);
+    expect(report.findings.filter((f) => f.rule === "ratchet-expansion")).toEqual([]);
+    expect(report.findings.filter((f) => f.severity === "error")).toEqual([]);
   });
 });
