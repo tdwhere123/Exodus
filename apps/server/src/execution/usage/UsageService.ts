@@ -225,7 +225,15 @@ function aggregateSources(
   fromMemory: boolean,
   transcriptFormats: TranscriptScan["transcriptFormats"],
 ) {
-  const sources: UsageSource[] = [];
+  const pending: Array<{
+    readonly source: UsageSource;
+    readonly dir: string;
+    readonly files: ScannedDir["files"];
+    readonly status: ScannedDir["status"];
+    readonly scannedFiles: number;
+    readonly malformedRecords: number;
+    readonly warnings: ReadonlyArray<string | null>;
+  }> = [];
   for (const [
     index,
     {
@@ -243,7 +251,6 @@ function aggregateSources(
     let scannedFiles = 0;
     let skippedFiles = 0;
     let malformedRecords = 0;
-    let incompleteRecords = 0;
     // Distinct per directory. Buckets carry per-cell session counts, but a
     // session spans days and models, so clients total this figure instead.
     const sessionIds = new Set<string>();
@@ -257,7 +264,6 @@ function aggregateSources(
       }
       scannedFiles += 1;
       for (const record of file.records) {
-        if (record.incomplete) incompleteRecords += 1;
         if (aggregator.add(record, dir)) {
           counted = true;
           if (record.sessionId.length > 0) sessionIds.add(record.sessionId);
@@ -268,37 +274,61 @@ function aggregateSources(
     const warnings = [
       message ?? (files === null ? "No transcript directory on this environment." : null),
       malformedRecords > 0 ? formatMalformedUsageWarning(malformedRecords) : null,
+    ];
+    pending.push({
+      dir,
+      files,
+      status,
+      scannedFiles,
+      malformedRecords,
+      warnings,
+      source: {
+        fingerprint: {
+          hostId: sourceHostId ?? hostId,
+          provider,
+          resolvedHomePath: dir,
+          volumeId,
+          ...(physicalSourceId === undefined ? {} : { physicalSourceId }),
+        },
+        // Replaced below, once finish() has merged every copy.
+        status: "ok",
+        scannedFiles,
+        skippedFiles,
+        malformedRecords,
+        distinctSessions: sessionIds.size,
+        message: warnings.length > 0 ? warnings.join(" ") : null,
+        // A saved answer misses what changed since its scan, so the client must ask again. An
+        // empty source stays unmarked: it would only flash a loading row.
+        ...(refreshing || (fromMemory && counted && transcriptFormats.has(provider))
+          ? { refreshing: true }
+          : {}),
+      },
+    });
+  }
+  // Keyed records are counted once every copy is merged, so judge accounting quality after finish().
+  const aggregated = aggregator.finish();
+  const sources = pending.map((entry) => {
+    // Accounting quality comes from the records this query finally counts for the source, after
+    // model filtering, window placement and duplicate merging.
+    const incompleteRecords = aggregator.incompleteRecordsOf(entry.dir);
+    const warnings = [
+      ...entry.warnings,
       incompleteRecords > 0
         ? "Some transcript records omit token counts. Totals include the reported counts."
         : null,
     ].filter(Boolean);
-    sources.push({
-      fingerprint: {
-        hostId: sourceHostId ?? hostId,
-        provider,
-        resolvedHomePath: dir,
-        volumeId,
-        ...(physicalSourceId === undefined ? {} : { physicalSourceId }),
-      },
+    return {
+      ...entry.source,
       status:
-        files === null && scannedFiles === 0
+        entry.files === null && entry.scannedFiles === 0
           ? "missing"
-          : (malformedRecords > 0 || incompleteRecords > 0) && (status ?? "ok") === "ok"
+          : (entry.malformedRecords > 0 || incompleteRecords > 0) && (entry.status ?? "ok") === "ok"
             ? "partial"
-            : (status ?? "ok"),
-      scannedFiles,
-      skippedFiles,
-      malformedRecords,
-      distinctSessions: sessionIds.size,
+            : (entry.status ?? "ok"),
       message: warnings.length > 0 ? warnings.join(" ") : null,
-      // A saved answer misses what changed since its scan, so the client must ask again. An
-      // empty source stays unmarked: it would only flash a loading row.
-      ...(refreshing || (fromMemory && counted && transcriptFormats.has(provider))
-        ? { refreshing: true }
-        : {}),
-    });
-  }
-  return sources;
+    } satisfies UsageSource;
+  });
+  return { sources, aggregated };
 }
 
 const validateWindow = Effect.fn("UsageService.validateWindow")(function* (
@@ -447,7 +477,7 @@ function makeSummaryScanner(
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
     });
 
-    const sources = aggregateSources(
+    const { sources, aggregated } = aggregateSources(
       aggregator,
       scannedDirs,
       filesByDir,
@@ -456,7 +486,6 @@ function makeSummaryScanner(
       transcriptFormats,
     );
     yield* prune(settings, retentionCutoffMs);
-    const aggregated = aggregator.finish();
     const readAt = yield* DateTime.now;
     const finishedAtMs = yield* Clock.currentTimeMillis;
 

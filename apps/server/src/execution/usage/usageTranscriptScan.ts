@@ -491,12 +491,28 @@ function makeDirectoryScanner({ fileCache, fileSystem, cache, cover }: ScanConte
       volumeId,
       ...(physicalSourceId === undefined ? {} : { physicalSourceId }),
     };
-    const exists = yield* fileSystem
-      .exists(dir)
-      .pipe(Effect.catchCause(() => Effect.succeed(false)));
-    if (!exists) {
+    // Only a directory that is really absent is missing. Any other failure to look it up (permissions,
+    // I/O) leaves its usage unknown: report partial, keep saved records, and do not mark the window
+    // covered, so the next scan reads the directory again once it is accessible.
+    const presence = yield* fileSystem.exists(dir).pipe(
+      Effect.map((exists): "present" | "missing" => (exists ? "present" : "missing")),
+      Effect.catchIf(
+        (error) => error.reason._tag === "NotFound",
+        () => Effect.succeed("missing" as const),
+      ),
+      Effect.orElseSucceed(() => "unreadable" as const),
+    );
+    if (presence === "missing") {
       cover(source, windowStartMs);
       return { ...identity, files: null } satisfies ScannedDir;
+    }
+    if (presence === "unreadable") {
+      return {
+        ...identity,
+        files: [],
+        status: "partial",
+        message: "Transcript directory could not be read; usage may be incomplete.",
+      } satisfies ScannedDir;
     }
     // scanSummary aggregates the saved files, as it does for a deleted directory.
     if (fromMemory) return { ...identity, files: [] } satisfies ScannedDir;

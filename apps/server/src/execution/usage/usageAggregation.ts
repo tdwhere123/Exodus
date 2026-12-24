@@ -180,6 +180,7 @@ interface Contribution {
   record: UsageRecord;
   /** Null when the first copy fell outside the window. */
   readonly bucket: MutableBucket | null;
+  readonly source: string;
 }
 
 /** Deduplicates across the whole scan; Claude copies records into resumed/forked transcripts. */
@@ -199,6 +200,8 @@ export class UsageAggregator {
   } | null = null;
   #duplicatesDropped = 0;
   #outOfWindow = 0;
+  // Incomplete records among those finish() counts, keyed by the source path passed to add().
+  readonly #incompleteBySource = new Map<string, number>();
 
   constructor(options: AggregateOptions) {
     this.#options = options;
@@ -231,13 +234,14 @@ export class UsageAggregator {
     }
 
     const bucket = this.#placeInWindow(record, sourcePath ?? "");
-    if (record.dedupeKey !== null) this.#seen.set(record.dedupeKey, { record, bucket });
+    if (record.dedupeKey !== null)
+      this.#seen.set(record.dedupeKey, { record, bucket, source: sourcePath ?? "" });
     if (bucket === null) {
       this.#outOfWindow += 1;
       return false;
     }
     // Keyed usage is counted in finish(), once all its copies are merged.
-    if (record.dedupeKey === null) this.#accumulate(bucket, record);
+    if (record.dedupeKey === null) this.#accumulate(bucket, record, sourcePath ?? "");
     if (record.sessionId.length > 0) bucket.sessions.add(record.sessionId);
     return true;
   }
@@ -266,7 +270,15 @@ export class UsageAggregator {
     return this.#bucketFor(day, hourIndex, record.provider, record.model, source);
   }
 
-  #accumulate(bucket: MutableBucket, record: UsageRecord): void {
+  /**
+   * Incomplete records this source contributed to the finished result: after model filtering, window
+   * placement and merging duplicate copies. Call after finish().
+   */
+  incompleteRecordsOf(sourcePath: string): number {
+    return this.#incompleteBySource.get(sourcePath) ?? 0;
+  }
+
+  #accumulate(bucket: MutableBucket, record: UsageRecord, source: string): void {
     const priced = priceUsage(this.#options.rates, record, this.#options.priceOverrides);
 
     const totals = bucket.totals;
@@ -298,7 +310,10 @@ export class UsageAggregator {
       this.#options.priceOverrides,
     );
     bucket.records += 1;
-    if (record.incomplete) bucket.incompleteRecords += 1;
+    if (record.incomplete) {
+      bucket.incompleteRecords += 1;
+      this.#incompleteBySource.set(source, (this.#incompleteBySource.get(source) ?? 0) + 1);
+    }
     if (priced.costSource === "unpriced") {
       bucket.unpricedRecords += 1;
       bucket.unpricedTokens +=
@@ -369,8 +384,8 @@ export class UsageAggregator {
   }
 
   finish(): AggregateResult {
-    for (const { record, bucket } of this.#seen.values()) {
-      if (bucket !== null) this.#accumulate(bucket, record);
+    for (const { record, bucket, source } of this.#seen.values()) {
+      if (bucket !== null) this.#accumulate(bucket, record, source);
     }
     this.#seen.clear();
     const buckets: UsageBucket[] = [];
