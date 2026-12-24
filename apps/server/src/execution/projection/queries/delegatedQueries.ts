@@ -19,7 +19,7 @@ import type {
   ExecutionThreadProjection,
   ExecutionTurnItem,
 } from "@exodus/contracts/execution";
-import { unsentManualContinuationSource } from "@exodus/shared/executionManualContinuation";
+import { manualContinuationReplaySource } from "@exodus/shared/executionManualContinuation";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
@@ -211,7 +211,7 @@ function makeTurnStartContext({ sql, getThread }: DelegatedDeps) {
               ORDER BY sessions.updated_at ASC, sessions.provider_session_id ASC
             `.pipe(Effect.flatMap(decodeRows(decodeProviderSessionPayload, threadId)));
           const run = runs.find((source) => source.id === runId);
-          const unsentSource = unsentManualContinuationSource(run, {
+          const unsentSource = manualContinuationReplaySource(run, {
             runs,
             attempts,
             providerTurns,

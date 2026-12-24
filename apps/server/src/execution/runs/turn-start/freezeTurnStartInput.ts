@@ -5,7 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { readExecutionSnapshot } from "../../binding/executionSnapshots.ts";
 import { executionDispatchSelection } from "../../binding/executionStart.ts";
 import * as ThreadForkService from "../../continuity/ThreadForkService.ts";
-import { unsentManualContinuationSource } from "@exodus/shared/executionManualContinuation";
+import { manualContinuationReplaySource } from "@exodus/shared/executionManualContinuation";
 import { pendingTurnHandoffs } from "../turnHandoffContext.ts";
 import { ProviderTurnStartError } from "./turnStartTypes.ts";
 import type { captureTurnStartDependencies } from "./turnStartDependencies.ts";
@@ -101,7 +101,7 @@ export const freezeTurnStartInput = Effect.fnUntraced(function* ({
     if (!retired.committed) return;
   }
   const manualResume = run.manualContinuationOfRunId !== undefined;
-  const resumeSource = manualResume ? unsentManualContinuationSource(run, projection) : undefined;
+  const resumeSource = manualResume ? manualContinuationReplaySource(run, projection) : undefined;
   const unsentResumeMessage =
     resumeSource !== undefined
       ? projection.messages.find((source) => source.id === resumeSource.userMessageId)

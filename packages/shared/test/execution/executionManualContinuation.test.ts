@@ -7,7 +7,11 @@ import type {
 } from "@exodus/contracts/execution";
 import type { RunAttemptId, RunId } from "@exodus/contracts/protocol/identity";
 
-import { unsentManualContinuationSource } from "../../src/execution/executionManualContinuation.ts";
+import {
+  manualContinuationReplaySource,
+  unsentManualContinuationSource,
+} from "../../src/execution/executionManualContinuation.ts";
+import { isRetryableProviderFailure } from "../../src/execution/executionThreadError.ts";
 
 // The source only reads id/manualContinuationOfRunId on runs, runId+id
 // on attempts, and runAttemptId on turns, so the fixtures carry just those fields.
@@ -92,5 +96,57 @@ describe("unsentManualContinuationSource", () => {
         projection([source], [a1], [dropped]),
       ),
     ).toBe(source);
+  });
+});
+
+describe("manualContinuationReplaySource", () => {
+  it("replays the root user-message run for a failed source run whose provider turn was delivered", () => {
+    const failedRoot = { ...run("r1"), status: "failed" as const };
+    const a1 = attempt("a1", "r1");
+    expect(
+      manualContinuationReplaySource(
+        run("r2", "r1" as RunId),
+        projection([failedRoot], [a1], [turn("a1")]),
+      ),
+    ).toBe(failedRoot);
+  });
+
+  it("walks chained failed retries back to the root run that owns the original user message", () => {
+    const root = { ...run("r1"), status: "failed" as const };
+    const retry1 = { ...run("r2", "r1"), status: "failed" as const };
+    const a1 = attempt("a1", "r1");
+    const a2 = attempt("a2", "r2");
+    expect(
+      manualContinuationReplaySource(
+        run("r3", "r2" as RunId),
+        projection([root, retry1], [a1, a2], [turn("a1"), turn("a2")]),
+      ),
+    ).toBe(root);
+  });
+
+  it("still returns undefined for an interrupted source run whose provider turn was already delivered", () => {
+    const interrupted = { ...run("r1"), status: "interrupted" as const };
+    const a1 = attempt("a1", "r1");
+    expect(
+      manualContinuationReplaySource(
+        run("r2", "r1" as RunId),
+        projection([interrupted], [a1], [turn("a1")]),
+      ),
+    ).toBeUndefined();
+  });
+});
+
+describe("isRetryableProviderFailure", () => {
+  it("accepts retryable transient failure classes and rejects non-retryable or permanent ones", () => {
+    expect(isRetryableProviderFailure({ class: "provider_error", retryable: true })).toBe(true);
+    expect(isRetryableProviderFailure({ class: "provider_error", retryable: null })).toBe(true);
+    expect(isRetryableProviderFailure({ class: "transport_error", retryable: true })).toBe(true);
+    expect(isRetryableProviderFailure({ class: "usage_limit", retryable: null })).toBe(true);
+    expect(isRetryableProviderFailure({ class: "unknown", retryable: null })).toBe(true);
+    expect(isRetryableProviderFailure({ class: "provider_error", retryable: false })).toBe(false);
+    expect(isRetryableProviderFailure({ class: "validation_error", retryable: true })).toBe(false);
+    expect(isRetryableProviderFailure({ class: "permission_error", retryable: true })).toBe(false);
+    expect(isRetryableProviderFailure(null)).toBe(false);
+    expect(isRetryableProviderFailure(undefined)).toBe(false);
   });
 });

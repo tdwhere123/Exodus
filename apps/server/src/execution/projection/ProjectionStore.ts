@@ -31,6 +31,7 @@ import type {
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -38,7 +39,7 @@ import {
   makeSqliteEventApplier,
   ProviderBatchProjectionState,
 } from "./apply/sqliteEventApplier.ts";
-import type { ProjectionStoreV2Error } from "./errors.ts";
+import { ProjectionStoreReadError, ProjectionStoreV2Error } from "./errors.ts";
 import { makeHistoryWindow } from "./timeline/historyWindow.ts";
 import {
   makeLocalTimeline,
@@ -60,6 +61,8 @@ import {
 } from "./queries/controlQueries.ts";
 import {
   makeDelegatedQueries,
+  type ProjectionRecordField,
+  type ProjectionRecordFilter,
   type ProjectionRecords,
   type ThreadRecordLookup,
 } from "./queries/delegatedQueries.ts";
@@ -131,7 +134,6 @@ export type {
   ProjectionThreadPullRequests,
 } from "./queries/recoveryQueries.ts";
 export { forkInheritedRunOrdinals, inheritedRunFork } from "./timeline/timelineVisibility.ts";
-export { applyToProjection, emptyProjection } from "./apply/inMemoryApplier.ts";
 export {
   ProviderBatchProjectionState,
   writeThreadTouches,
@@ -139,6 +141,8 @@ export {
 } from "./apply/sqliteEventApplier.ts";
 
 export const EXECUTION_PROJECTION_SCHEMA_VERSION = 2;
+
+const isProjectionStoreV2Error = Schema.is(ProjectionStoreV2Error);
 
 export interface ProjectionProviderControlContext {
   readonly providerThread: ExecutionThreadProjection["providerThreads"][number] | undefined;
@@ -205,6 +209,12 @@ export interface ProjectionStoreV2Shape {
     messageIds: ReadonlyArray<MessageId>,
   ) => Effect.Effect<ReadonlyMap<MessageId, ExecutionConversationMessage>, ProjectionStoreV2Error>;
   readonly getThreadRecords: ThreadRecordLookup;
+  readonly previewThreadRecords: <K extends ProjectionRecordField>(
+    threadId: ThreadId,
+    pendingEvents: ReadonlyArray<ExecutionDomainEvent>,
+    fields: ReadonlyArray<K>,
+    filter?: ProjectionRecordFilter,
+  ) => Effect.Effect<ProjectionRecords<K>, ProjectionStoreV2Error>;
 
   readonly apply: (event: ExecutionDomainEvent) => Effect.Effect<void, ProjectionStoreV2Error>;
   readonly getPullRequestSnapshot: (options: {
@@ -541,6 +551,52 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getThread: controlQueries.getThread,
       invalidateThread: timelineIndex.invalidateThread,
     });
+    const { apply: previewApply } = makeSqliteEventApplier({
+      sql,
+      getThread: controlQueries.getThread,
+      invalidateThread: () => {},
+    });
+
+    const previewThreadRecords = <K extends ProjectionRecordField>(
+      threadId: ThreadId,
+      pendingEvents: ReadonlyArray<ExecutionDomainEvent>,
+      fields: ReadonlyArray<K>,
+      filter?: ProjectionRecordFilter,
+    ): Effect.Effect<ProjectionRecords<K>, ProjectionStoreV2Error> => {
+      if (pendingEvents.length === 0) {
+        return threadSnapshots
+          .getThreadRecords(threadId, fields, filter)
+          .pipe(NodeSqliteClient.readOnly);
+      }
+      return sql
+        .withTransaction(
+          Effect.gen(function* () {
+            yield* sql.unsafe("SAVEPOINT exodus_projection_preview");
+            return yield* Effect.gen(function* () {
+              for (const event of pendingEvents) {
+                yield* previewApply(event);
+              }
+              return yield* threadSnapshots.getThreadRecords(threadId, fields, filter);
+            }).pipe(
+              Effect.ensuring(
+                sql
+                  .unsafe("ROLLBACK TO SAVEPOINT exodus_projection_preview")
+                  .pipe(
+                    Effect.andThen(sql.unsafe("RELEASE SAVEPOINT exodus_projection_preview")),
+                    Effect.orDie,
+                  ),
+              ),
+            );
+          }).pipe(Effect.provideService(ProviderBatchProjectionState, undefined)),
+        )
+        .pipe(
+          Effect.mapError((cause): ProjectionStoreV2Error =>
+            isProjectionStoreV2Error(cause)
+              ? cause
+              : new ProjectionStoreReadError({ threadId, cause }),
+          ),
+        );
+    };
 
     const readOnReader =
       <Args extends ReadonlyArray<unknown>, A, E, R>(
@@ -601,6 +657,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getMessagesById: readOnReader(historyWindow.getMessagesById),
       getThreadRecords: (threadId, fields, filter) =>
         threadSnapshots.getThreadRecords(threadId, fields, filter).pipe(NodeSqliteClient.readOnly),
+      previewThreadRecords,
       getRuntimeRequest: readOnReader(delegatedQueries.getRuntimeRequest),
       getProviderControlContext: readOnReader(controlQueries.getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(recoveryQueries.getLimitRecoveryCandidates),

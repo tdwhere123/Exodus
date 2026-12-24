@@ -1,9 +1,11 @@
 import "./shell.css";
 
-import { useGT } from "gt-react";
+import { useAtomValue } from "@effect/atom-react";
+import { T, useGT } from "gt-react";
 import { createContext, useContext, type ReactNode, type Ref } from "react";
 import { CompactNavigation } from "./CompactNavigation";
 
+import { environmentCatalog } from "~/connection/catalog";
 import { ExodusWordmark, type ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
 import { ArrowsInSimple, ArrowsOutSimple, SidebarSimple } from "~/ui/icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
@@ -22,6 +24,7 @@ interface ShellTopBarProps {
   readonly trailingSlot?: ReactNode | undefined;
   readonly navigationToggleSlot?: ReactNode;
   readonly windowControlsSlot?: ReactNode;
+  readonly statusSlot?: ReactNode;
 }
 
 export const RevealWorkbench = createContext<(() => void) | null>(null);
@@ -103,6 +106,7 @@ export function ShellTopBar({
   trailingSlot,
   navigationToggleSlot,
   windowControlsSlot,
+  statusSlot,
 }: ShellTopBarProps) {
   const gt = useGT();
   const compactNavigation = useContext(CompactNavigation);
@@ -146,6 +150,7 @@ export function ShellTopBar({
           <ExodusWordmark variant={wordmarkVariant} size="compact" />
         </span>
         {!overlayMode && <SpaceSwitcher store={store} snapshot={snapshot} />}
+        {statusSlot}
       </div>
 
       {topIslandHostRef ? (
@@ -164,5 +169,17 @@ export function ShellTopBar({
         {windowControlsSlot && <div data-ex-window-controls-slot="">{windowControlsSlot}</div>}
       </div>
     </header>
+  );
+}
+
+/** Shown in the top bar while the device reports no network; gone once the network is back. */
+export function OfflineNotice() {
+  const networkStatus = useAtomValue(environmentCatalog.networkStatusValueAtom);
+  if (networkStatus !== "offline") return null;
+  return (
+    <span data-ex-offline-notice="" data-testid="shell-offline-notice" role="status">
+      <span data-ex-offline-dot="" aria-hidden="true" />
+      <T>Offline</T>
+    </span>
   );
 }

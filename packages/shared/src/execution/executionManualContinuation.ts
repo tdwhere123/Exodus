@@ -30,3 +30,29 @@ export function unsentManualContinuationSource(
   }
   return undefined;
 }
+
+/**
+ * Resolves the root run whose original user message should be replayed when starting a manual
+ * continuation: first any undelivered chain, else a failed source run chain (e.g. provider 500
+ * retry) walked back to the root run that owns the user message.
+ */
+export function manualContinuationReplaySource(
+  run: Pick<ExecutionRun, "manualContinuationOfRunId"> | undefined,
+  projection: Pick<ExecutionThreadProjection, "runs" | "attempts" | "providerTurns">,
+) {
+  const unsent = unsentManualContinuationSource(run, projection);
+  if (unsent !== undefined) return unsent;
+  const directSourceId = run?.manualContinuationOfRunId;
+  if (directSourceId === undefined) return undefined;
+  const runs = new Map(projection.runs.map((source) => [source.id, source]));
+  const directSource = runs.get(directSourceId);
+  if (directSource?.status !== "failed") return undefined;
+  const visited = new Set<ExecutionRun["id"]>();
+  let current: ExecutionRun | undefined = directSource;
+  while (current !== undefined && !visited.has(current.id)) {
+    visited.add(current.id);
+    if (current.manualContinuationOfRunId === undefined) return current;
+    current = runs.get(current.manualContinuationOfRunId);
+  }
+  return undefined;
+}

@@ -534,8 +534,19 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
   );
   const resolution = resolveShownTerminal(preliminary, shellDirectory);
 
-  const attachInput = resolution.kind === "resolved" ? resolution.attachInput : null;
+  const targetKey =
+    environmentId !== null && resolution.kind === "resolved"
+      ? JSON.stringify([environmentId, resolution.threadId, resolution.terminalId])
+      : null;
+  const [terminatedTargetKey, setTerminatedTargetKey] = useState<string | null>(null);
+  const isTerminated = targetKey !== null && terminatedTargetKey === targetKey;
+
+  const attachInput =
+    !isTerminated && resolution.kind === "resolved" ? resolution.attachInput : null;
   const currentAttached = useAttachedTerminalStatus({ registry, environmentId, attachInput });
+  if (!isTerminated && targetKey !== null && currentAttached?.status === "closed") {
+    setTerminatedTargetKey(targetKey);
+  }
 
   const [commandError, setCommandError] = useState<string | null>(null);
   const liveSurfaceRef = useRef<TerminalSurface | null>(null);
@@ -590,7 +601,9 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
   const sessionState = resolution.knownSession?.state ?? null;
   const effectiveSessionStatus = currentAttached?.status ?? sessionState?.status;
   const effectiveError = commandError ?? currentAttached?.error ?? sessionState?.error ?? null;
-  const effectiveStatus = statusFromSession(effectiveSessionStatus, effectiveError);
+  const effectiveStatus = isTerminated
+    ? "exited"
+    : statusFromSession(effectiveSessionStatus, effectiveError);
   const effectiveLabel =
     currentAttached?.label && currentAttached.label.trim().length > 0
       ? currentAttached.label
@@ -613,6 +626,7 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
       setCommandError(gt("Unable to restart terminal without a workspace directory."));
       return;
     }
+    setTerminatedTargetKey(null);
     setCommandError(null);
     void openTerminal({
       environmentId,
@@ -631,6 +645,7 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
 
   const handleTerminate = () => {
     if (environmentId === null) return;
+    if (targetKey !== null) setTerminatedTargetKey(targetKey);
     void closeTerminal({
       environmentId,
       input: {

@@ -237,8 +237,14 @@ export function closeViewInLayout(
   group: "activity" | "resources",
   identityKey: string,
   paneIndex?: number,
-): { readonly layout: SpaceLayout; readonly becameEmpty: boolean } | null {
+): {
+  readonly layout: SpaceLayout;
+  readonly becameEmpty: boolean;
+  readonly closed: ViewRef;
+} | null {
   if (group === "activity") {
+    const closed = layout.activity.extras.views.find((view) => view.identityKey === identityKey);
+    if (!closed) return null;
     const remaining = removeViewFromGroup(layout.activity.extras, identityKey, {
       preserveNullActiveKey: true,
     });
@@ -246,6 +252,7 @@ export function closeViewInLayout(
     return {
       layout: { ...layout, activity: { ...layout.activity, extras: remaining } },
       becameEmpty: remaining.views.length === 0,
+      closed,
     };
   }
   const floatingIndex = layout.floating.findIndex((pane) =>
@@ -253,6 +260,8 @@ export function closeViewInLayout(
   );
   if (floatingIndex !== -1) {
     const pane = layout.floating[floatingIndex]!;
+    const closed = pane.viewGroup.views.find((view) => view.identityKey === identityKey);
+    if (!closed) return null;
     const remaining = removeViewFromGroup(pane.viewGroup, identityKey);
     if (remaining === pane.viewGroup) return null;
     const floating =
@@ -261,13 +270,14 @@ export function closeViewInLayout(
         : layout.floating.map((entry, index) =>
             index === floatingIndex ? { ...entry, viewGroup: remaining } : entry,
           );
-    return { layout: { ...layout, floating }, becameEmpty: false };
+    return { layout: { ...layout, floating }, becameEmpty: false, closed };
   }
   const panes = resourcePanes(layout.resources);
   const target =
     (paneIndex !== undefined ? panes[paneIndex] : undefined) ??
     panes.find((pane) => pane.views.some((view) => view.identityKey === identityKey));
-  if (!target || !target.views.some((view) => view.identityKey === identityKey)) return null;
+  const closed = target?.views.find((view) => view.identityKey === identityKey);
+  if (!target || !closed) return null;
   const remaining = removeViewFromGroup(target, identityKey);
   const root = collapseEmpty(
     updatePane(layout.resources.root, target.id, () => ({ ...target, ...remaining })),
@@ -283,7 +293,31 @@ export function closeViewInLayout(
       },
     },
     becameEmpty,
+    closed,
   };
+}
+
+export function closeViewsInLayout(
+  layout: SpaceLayout,
+  group: "activity" | "resources",
+  keys: string | readonly string[],
+  paneIndex?: number,
+): {
+  readonly layout: SpaceLayout;
+  readonly becameEmpty: boolean;
+  readonly closed: readonly ViewRef[];
+} | null {
+  let next = layout;
+  let becameEmpty = false;
+  const closed: ViewRef[] = [];
+  for (const key of typeof keys === "string" ? [keys] : keys) {
+    const result = closeViewInLayout(next, group, key, paneIndex);
+    if (!result) continue;
+    next = result.layout;
+    becameEmpty = result.becameEmpty;
+    closed.push(result.closed);
+  }
+  return next === layout ? null : { layout: next, becameEmpty, closed };
 }
 
 export function reorderPaneViews(
