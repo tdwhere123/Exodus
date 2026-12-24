@@ -213,6 +213,7 @@ export function ConnectedConversationTimeline({
   // Reads the projection when a citation opens, not the one this render saw.
   const activeRoomId = conversation?.kind === "room" ? conversation.roomId : null;
   const roomHistory = useRoomHistoryWindow({
+    environmentId,
     roomId: activeRoomId,
     roomNextSeq:
       activeRoomId !== null && roomState ? (roomState.rooms[activeRoomId]?.nextSeq ?? null) : null,

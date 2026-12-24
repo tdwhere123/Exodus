@@ -22,6 +22,7 @@ import { runMigrations } from "../../../../src/composition/startup/migrations/Mi
 import * as EventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ManagedProjectFolders from "../../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { layerSourceAuthorizationWithFolders } from "../../../access/session/Authorization.testkit.ts";
+import { readRoomHistoryWindowInTx } from "../../../../src/conversation/room/timeline/roomHistoryQuery.ts";
 import { makeProjectionSubscription } from "../../../../src/transport/ws/streams/ProjectionStream.ts";
 import * as RoomCrudService from "../../../../src/conversation/room/crud/roomCrudService.ts";
 import { listRoomTimelineMessages } from "../../../../src/conversation/room/timeline/roomHistoryQuery.ts";
@@ -300,7 +301,8 @@ it.effect(
         [3, BOT_BETA, "Beta finished first."],
       ]);
 
-      // Projection stream snapshot reflects committed Room messages in order.
+      // Global projection snapshot keeps only the latest committed summary per Room,
+      // while on-demand Room history returns the complete ordered transcript.
       const subscribe = yield* makeProjectionSubscription();
       const streamItems = yield* subscribe({ after: null }).pipe(
         Stream.takeUntil((item) => item.kind === "synchronized"),
@@ -311,6 +313,12 @@ it.effect(
         .flatMap((item) => item.snapshot.roomMessages ?? [])
         .toSorted((left, right) => left.seq - right.seq);
       expect(projected.map((m) => [m.seq, m.publicationStatus, m.bodyText])).toEqual([
+        [3, "committed", "Beta finished first."],
+      ]);
+      const fullHistory = yield* sql.withTransaction(
+        readRoomHistoryWindowInTx(sql, { roomId: room.roomId }),
+      );
+      expect(fullHistory.messages.map((m) => [m.seq, m.publicationStatus, m.bodyText])).toEqual([
         [1, "committed", "Alpha and Beta, please inspect the plan."],
         [2, "committed", "Alpha finished second."],
         [3, "committed", "Beta finished first."],

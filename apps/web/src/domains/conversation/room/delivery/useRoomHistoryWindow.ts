@@ -5,12 +5,13 @@ import type {
   TimelineRoomHistoryRequest,
   TimelineRoomHistoryResponse,
 } from "@exodus/contracts/conversation";
-import type { RoomId } from "@exodus/contracts/protocol/identity";
+import type { EnvironmentId, RoomId } from "@exodus/contracts/protocol/identity";
 import { useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
 
 import type { TimelineQueries } from "../../timeline/timelineQueries";
+import { publishRoomHistoryOverlay } from "./roomDeliveryProjection";
 
 const ROOM_HISTORY_PAGE_SIZE = 50;
 const ROOM_HISTORY_JUMP_CONTEXT = 20;
@@ -106,6 +107,7 @@ export interface RoomHistoryWindowResult {
 }
 
 export function useRoomHistoryWindow(input: {
+  readonly environmentId: EnvironmentId;
   readonly roomId: RoomId | null;
   readonly roomNextSeq: number | null;
   readonly streamId: string | null;
@@ -113,7 +115,8 @@ export function useRoomHistoryWindow(input: {
   readonly visible: boolean;
   readonly readRoomHistory: TimelineQueries["roomHistory"];
 }): RoomHistoryWindowResult {
-  const { roomId, roomNextSeq, streamId, retentionKey, visible, readRoomHistory } = input;
+  const { environmentId, roomId, roomNextSeq, streamId, retentionKey, visible, readRoomHistory } =
+    input;
   const scopeKey =
     roomId !== null && retentionKey !== null
       ? JSON.stringify([roomId, retentionKey, streamId ?? ""])
@@ -155,11 +158,21 @@ export function useRoomHistoryWindow(input: {
         const response = await readRoomHistory(request, controller.signal);
         if (controller.signal.aborted || activeRequest.current?.token !== token) return;
         activeRequest.current = null;
+        let published: RoomHistoryState | null = null;
         setRawState((previous) => {
           const base =
             previous.scopeKey === scopeKey ? previous : { ...EMPTY_ROOM_HISTORY, scopeKey };
-          return apply(base, response);
+          published = apply(base, response);
+          return published;
         });
+        if (roomId !== null && published !== null) {
+          const next: RoomHistoryState = published;
+          publishRoomHistoryOverlay(environmentId, roomId, {
+            messages: next.messages,
+            recipientDeliveries: next.recipientDeliveries,
+            mode: next.mode,
+          });
+        }
       } catch {
         if (controller.signal.aborted || activeRequest.current?.token !== token) return;
         activeRequest.current = null;
