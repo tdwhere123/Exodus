@@ -21,6 +21,7 @@ import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as ProcessRunner from "../../../src/platform/process/processRunner.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
+import { BuiltInAppActivationError } from "../../../src/composition/runtime/builtInApps/BuiltInAppRegistry.ts";
 import * as TerminalManager from "../../../src/workspace/terminal/Manager.ts";
 import * as GitWorkflowService from "../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
 import { makePrepareTerminalLaunch } from "../../../src/workspace/files/leases/restoreMissingWorktree.ts";
@@ -482,5 +483,40 @@ it.layer(
       expect(second.writes).toEqual(["ls\n", Buffer.from([0x1b, 0x5b, 0x4d, 0x20, 0x80, 0x28])]);
       expect(ptyAdapter.spawnInputs).toHaveLength(2);
     }),
+  );
+
+  it.effect(
+    "kills the terminal process and completes close even when unregisterTerminal defects",
+    () =>
+      Effect.gen(function* () {
+        let unregisterCalls = 0;
+        const { manager, ptyAdapter } = yield* createManager(5, {
+          unregisterTerminal: () =>
+            Effect.suspend(() => {
+              unregisterCalls += 1;
+              return Effect.die(
+                new BuiltInAppActivationError({
+                  appId: "preview",
+                  cause: Object.assign(new Error("open EEXIST"), { code: "EEXIST" }),
+                }),
+              );
+            }),
+        });
+        yield* manager.open(openInput({ terminalId: "term-1" }));
+        yield* manager.open(openInput({ terminalId: "term-2" }));
+
+        const first = ptyAdapter.processes[0];
+        const second = ptyAdapter.processes[1];
+        expect(first).toBeDefined();
+        expect(second).toBeDefined();
+        if (!first || !second) return;
+
+        yield* manager.close({ threadId: "thread-1", terminalId: "term-1", deleteHistory: true });
+        yield* manager.close({ threadId: "thread-1", terminalId: "term-2", deleteHistory: false });
+
+        expect(unregisterCalls).toBeGreaterThanOrEqual(2);
+        expect(first.killed).toBe(true);
+        expect(second.killed).toBe(true);
+      }),
   );
 });

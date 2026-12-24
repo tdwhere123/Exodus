@@ -1,6 +1,7 @@
 import { applyThreadPullRequestLinkUpdate } from "../../workspace/source-control/pull-request/links/threadPullRequests.ts";
 import {
   applyExecutionThreadVisit,
+  mergeExecutionRunUpsert,
   isQueuedProviderThreadPlaceholder,
   type ExecutionDomainEvent,
   type ExecutionRun,
@@ -336,13 +337,8 @@ const applyRunUpsert = (
   ctx: ThreadEventContext,
   event: Extract<ExecutionDomainEvent, { type: "run.created" | "run.updated" }>,
 ): ExecutionThreadProjection => {
-  // Lifecycle updates carry the run as it was when the turn started. What the run returned
-  // is written by its own event, and an update without it must not take it away.
   const known = ctx.base.runs.find((run) => run.id === event.payload.id);
-  const run =
-    event.payload.output === undefined && known?.output !== undefined
-      ? { ...event.payload, output: known.output }
-      : event.payload;
+  const run = mergeExecutionRunUpsert(known, event.payload);
   const next = { ...ctx.base, runs: upsertEntity(ctx.base.runs, run) };
   const visible = { ...next, visibleTurnItems: activeVisibleTurnItems(next) };
   const wasQueued = known?.status === "queued";

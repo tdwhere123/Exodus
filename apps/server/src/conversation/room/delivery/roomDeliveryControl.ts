@@ -147,9 +147,54 @@ export function projectRoomDelivery(row: StoredRoomDelivery): RecipientDelivery 
 
 type NativeOutcome =
   | { kind: "accepted"; runId: RunId }
+  | { kind: "failed"; runId: RunId; error: string | null }
   | { kind: "rejected"; error: string | null }
   | { kind: "absent" }
   | { kind: "unknown" };
+
+export const readRunErrorDetail = Effect.fn("RoomDelivery.readRunErrorDetail")(function* (
+  threadId: ThreadId,
+  runId: RunId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [item] = yield* sql<{ readonly detail: string | null }>`
+    SELECT COALESCE(
+      json_extract(payload_json, '$.detail'),
+      json_extract(payload_json, '$.failure.message'),
+      json_extract(payload_json, '$.title'),
+      json_extract(payload_json, '$.message')
+    ) AS detail
+    FROM exodus_timeline_items
+    WHERE thread_id = ${threadId} AND run_id = ${runId} AND type = 'error'
+    ORDER BY ordinal DESC, updated_at DESC
+    LIMIT 1
+  `;
+  const text = item?.detail?.trim();
+  return text === undefined || text.length === 0 ? null : text;
+});
+
+const reconcileNativeRunOutcome = Effect.fn("RoomDelivery.reconcileNativeRunOutcome")(function* (
+  delivery: StoredRoomDelivery,
+  runId: RunId,
+): Effect.fn.Return<
+  Extract<NativeOutcome, { kind: "accepted" | "failed" }>,
+  import("effect/sql/SqlError").SqlError,
+  SqlClient.SqlClient
+> {
+  const sql = yield* SqlClient.SqlClient;
+  const [run] = yield* sql<{ readonly status: string }>`
+    SELECT status FROM exodus_runs
+    WHERE thread_id = ${delivery.threadId}
+      AND run_id = ${runId}
+      AND json_valid(payload_json) = 1
+      AND json_extract(payload_json, '$.userMessageId') = ${roomNativeMessageId(delivery.commandId)}
+  `;
+  if (run?.status === "failed") {
+    const error = yield* readRunErrorDetail(delivery.threadId, runId);
+    return { kind: "failed", runId, error };
+  }
+  return { kind: "accepted", runId };
+});
 
 // CommandAdmission owns native IDs. Match the stable Room attempt to its native ID using
 // the durable receipt's unique per-attempt native message ID, including after outbox pruning.
@@ -186,7 +231,7 @@ export const reconcileRoomNativeDelivery = Effect.fn("RoomDelivery.reconcileNati
       AND json_extract(payload_json, '$.userMessageId') = ${roomNativeMessageId(delivery.commandId)}
   `;
   if (event?.runId != null && receipt?.status !== "rejected") {
-    return { kind: "accepted", runId: RunId.make(event.runId) };
+    return yield* reconcileNativeRunOutcome(delivery, RunId.make(event.runId));
   }
   if (event !== undefined) return { kind: "unknown" };
   if (receipt?.status === "rejected") return { kind: "rejected", error: receipt.error };
@@ -197,7 +242,7 @@ export const reconcileRoomNativeDelivery = Effect.fn("RoomDelivery.reconcileNati
       WHERE thread_id = ${delivery.threadId}
         AND json_extract(payload_json, '$.userMessageId') = ${roomNativeMessageId(delivery.commandId)}
     `;
-    if (projected !== undefined) return { kind: "accepted", runId: projected.runId };
+    if (projected !== undefined) return yield* reconcileNativeRunOutcome(delivery, projected.runId);
   }
   return receipt === undefined ? { kind: "absent" } : { kind: "unknown" };
 });
@@ -209,8 +254,11 @@ export const updateRoomDeliveryStatus = Effect.fn("RoomDelivery.updateStatus")(f
 ) {
   const sql = yield* SqlClient.SqlClient;
   const now = DateTime.formatIso(yield* DateTime.now);
-  const nativeThreadId = status === "native_accepted" ? delivery.threadId : delivery.nativeThreadId;
   const nativeRunId = options.runId ?? delivery.nativeRunId;
+  const nativeThreadId =
+    status === "native_accepted" || options.runId !== undefined
+      ? delivery.threadId
+      : delivery.nativeThreadId;
   const [updated] = yield* sql`
     UPDATE exodus_recipient_deliveries SET
       status = ${status}, native_thread_id = ${nativeThreadId}, native_run_id = ${nativeRunId},
@@ -300,6 +348,8 @@ export const markRoomDeliveryRejectedByRun = Effect.fn("RoomDelivery.markRejecte
           if (
             delivery === undefined ||
             delivery.threadId !== input.threadId ||
+            (delivery.nativeThreadId !== null && delivery.nativeThreadId !== input.threadId) ||
+            (delivery.nativeRunId !== null && delivery.nativeRunId !== input.runId) ||
             (delivery.status !== "native_accepted" &&
               delivery.status !== "accepted" &&
               delivery.status !== "dispatching" &&
@@ -367,16 +417,22 @@ const recordDispatchStatus = Effect.fn("RoomDelivery.recordDispatchStatus")(func
       const outcome = yield* reconcileRoomNativeDelivery(delivery);
       const updated = yield* outcome.kind === "accepted"
         ? updateRoomDeliveryStatus(delivery, "native_accepted", { runId: outcome.runId })
-        : outcome.kind === "rejected"
+        : outcome.kind === "failed"
           ? updateRoomDeliveryStatus(delivery, "rejected", {
+              runId: outcome.runId,
               errorCode: "native_rejected",
               ...(outcome.error === null ? {} : { errorMessage: outcome.error }),
             })
-          : delivery.status === "unknown"
-            ? Effect.undefined
-            : updateRoomDeliveryStatus(delivery, "unknown", {
-                errorCode: "native_outcome_unknown",
-              });
+          : outcome.kind === "rejected"
+            ? updateRoomDeliveryStatus(delivery, "rejected", {
+                errorCode: "native_rejected",
+                ...(outcome.error === null ? {} : { errorMessage: outcome.error }),
+              })
+            : delivery.status === "unknown"
+              ? Effect.undefined
+              : updateRoomDeliveryStatus(delivery, "unknown", {
+                  errorCode: "native_outcome_unknown",
+                });
       if (updated === undefined) return "ignore";
       yield* appendDeliveryProjection(events, updated);
       return "settled";

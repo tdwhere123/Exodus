@@ -43,6 +43,7 @@ export {
   OrchestrationRpcGroup,
   ProjectWorkspaceRpcGroup,
   RpcScopeAuthorization,
+  ServerSelfUpdateRpcGroup,
   WORKSPACE_COLLAB_METHODS,
   WorkspaceCollaborationRpcGroup,
   SystemDevicePreviewRpcGroup,

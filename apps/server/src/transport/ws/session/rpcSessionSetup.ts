@@ -7,6 +7,7 @@ import {
   GitTerminalRpcGroup,
   OrchestrationRpcGroup,
   ProjectWorkspaceRpcGroup,
+  ServerSelfUpdateRpcGroup,
   SystemDevicePreviewRpcGroup,
   WorkspaceCollaborationRpcGroup,
 } from "@exodus/contracts/protocol/rpc";
@@ -16,6 +17,8 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_SCHEMA_FINGERPRINT,
   SCHEMA_FINGERPRINT_QUERY_PARAM,
+  SERVER_SELF_UPDATE_CHANNEL_QUERY_PARAM,
+  SERVER_SELF_UPDATE_CHANNEL_VERSION,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
 } from "@exodus/contracts/host";
 import * as Context from "effect/Context";
@@ -32,6 +35,7 @@ export const ServerProjectWorkspaceRpcGroup =
 export const ServerWorkspaceCollaborationRpcGroup =
   WorkspaceCollaborationRpcGroup.middleware(RpcInstrumentation);
 export const ServerGitTerminalRpcGroup = GitTerminalRpcGroup.middleware(RpcInstrumentation);
+export const ServerSelfUpdateWsRpcGroup = ServerSelfUpdateRpcGroup.middleware(RpcInstrumentation);
 export const ServerSystemDevicePreviewRpcGroup =
   SystemDevicePreviewRpcGroup.middleware(RpcInstrumentation);
 export const ServerAccountRpcGroup = AccountRpcGroup.middleware(RpcInstrumentation);
@@ -167,13 +171,14 @@ export function assembleWsRpcHandlers<
 }
 
 export type OrchestrationHandshakeResult =
-  | { readonly ok: true }
+  | { readonly ok: true; readonly channel: "orchestration" | "server-self-update" }
   | {
       readonly ok: false;
       readonly code:
         | "orchestration_protocol_incompatible"
         | "schema_fingerprint_missing"
-        | "schema_fingerprint_mismatch";
+        | "schema_fingerprint_mismatch"
+        | "server_self_update_channel_incompatible";
       readonly message: string;
       readonly receivedSchemaFingerprint: string | null;
     };
@@ -186,6 +191,19 @@ export function hasCompatibleOrchestrationProtocol(url: URL): boolean {
 }
 
 export function validateOrchestrationHandshake(url: URL): OrchestrationHandshakeResult {
+  if (url.searchParams.has(SERVER_SELF_UPDATE_CHANNEL_QUERY_PARAM)) {
+    const channelVersion =
+      url.searchParams.get(SERVER_SELF_UPDATE_CHANNEL_QUERY_PARAM)?.trim() ?? "";
+    if (channelVersion === String(SERVER_SELF_UPDATE_CHANNEL_VERSION)) {
+      return { ok: true, channel: "server-self-update" };
+    }
+    return {
+      ok: false,
+      code: "server_self_update_channel_incompatible",
+      message: `Unsupported ${SERVER_SELF_UPDATE_CHANNEL_QUERY_PARAM} handshake parameter (expected ${SERVER_SELF_UPDATE_CHANNEL_VERSION}). Update the host manually.`,
+      receivedSchemaFingerprint: url.searchParams.get(SCHEMA_FINGERPRINT_QUERY_PARAM),
+    };
+  }
   if (!hasCompatibleOrchestrationProtocol(url)) {
     return {
       ok: false,
@@ -211,7 +229,7 @@ export function validateOrchestrationHandshake(url: URL): OrchestrationHandshake
       receivedSchemaFingerprint: received,
     };
   }
-  return { ok: true };
+  return { ok: true, channel: "orchestration" };
 }
 
 export function readSettingsClient(url: URL) {

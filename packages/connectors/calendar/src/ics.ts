@@ -216,95 +216,20 @@ function parseRule(raw: string): RecurrenceRule | undefined {
   };
 }
 
-function addMonths(ms: number, months: number): number | undefined {
+function utcCivil(ms: number): Civil {
   const date = new Date(ms);
-  const day = date.getUTCDate();
-  const hours = date.getUTCHours();
-  const minutes = date.getUTCMinutes();
-  const seconds = date.getUTCSeconds();
-  const millis = date.getUTCMilliseconds();
-  const monthIndex = date.getUTCMonth() + months;
-  const year = date.getUTCFullYear() + Math.floor(monthIndex / 12);
-  const month = ((monthIndex % 12) + 12) % 12;
-  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  if (day > last) return undefined;
-  return Date.UTC(year, month, day, hours, minutes, seconds, millis);
+  return {
+    year: date.getUTCFullYear(),
+    month: date.getUTCMonth() + 1,
+    day: date.getUTCDate(),
+    hour: date.getUTCHours(),
+    minute: date.getUTCMinutes(),
+    second: date.getUTCSeconds(),
+  };
 }
 
-function weekday(ms: number): (typeof WEEKDAYS)[number] {
-  return WEEKDAYS[new Date(ms).getUTCDay()] ?? "SU";
-}
-
-function sundayStart(ms: number): number {
-  const date = new Date(ms);
-  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() - date.getUTCDay());
-}
-
-function weekIndex(startMs: number, cursorMs: number): number {
-  return Math.round((sundayStart(cursorMs) - sundayStart(startMs)) / (7 * DAY_MS));
-}
-
-function step(ms: number, rule: RecurrenceRule): number | undefined {
-  if (rule.freq === "DAILY") return ms + rule.interval * DAY_MS;
-  if (rule.freq === "WEEKLY" && rule.byDay.length > 0) return ms + DAY_MS;
-  if (rule.freq === "WEEKLY") return ms + rule.interval * 7 * DAY_MS;
-  const months = rule.freq === "YEARLY" ? rule.interval * 12 : rule.interval;
-  let cursor = ms;
-  for (let attempt = 0; attempt < 12; attempt += 1) {
-    const next = addMonths(cursor, months);
-    if (next === undefined) {
-      cursor += DAY_MS;
-      continue;
-    }
-    return next;
-  }
-  return undefined;
-}
-
-function matches(ms: number, startMs: number, rule: RecurrenceRule): boolean {
-  if (rule.freq !== "WEEKLY" || rule.byDay.length === 0) return true;
-  if (!rule.byDay.some((day) => day === weekday(ms))) return false;
-  return weekIndex(startMs, ms) % rule.interval === 0;
-}
-
-function expand(
-  master: RawEvent,
-  rule: RecurrenceRule,
-  window: CalendarWindow,
-): ReadonlyArray<number> | "incomplete" {
-  const duration = Math.max(0, master.endMs - master.startMs);
-  const points: number[] = [];
-  let cursor = master.startMs;
-  if (
-    rule.count === undefined &&
-    rule.freq === "WEEKLY" &&
-    rule.byDay.length > 0 &&
-    cursor < window.startMs - 14 * DAY_MS
-  ) {
-    const weeks = Math.floor((window.startMs - cursor) / (7 * DAY_MS));
-    const aligned = Math.floor(weeks / rule.interval) * rule.interval;
-    cursor += aligned * 7 * DAY_MS;
-  }
-  let seen = 0;
-  let steps = 0;
-  const excluded = new Set(master.exdates);
-  while (cursor < window.endMs) {
-    if (rule.untilMs !== undefined && cursor > rule.untilMs) return points;
-    if (steps++ >= MAX_STEPS) return "incomplete";
-    const hit = matches(cursor, master.startMs, rule);
-    if (hit) {
-      seen += 1;
-      if (cursor + Math.max(duration, 1) > window.startMs && !excluded.has(cursor)) {
-        if (points.length === MAX_EVENTS) return "incomplete";
-        points.push(cursor);
-      }
-      if (rule.count !== undefined && seen >= rule.count) return points;
-    }
-    const next = step(cursor, rule);
-    if (next === undefined || next <= cursor) break;
-    cursor = next;
-  }
-  return points;
+function civilToUtcMs(civil: Civil): number {
+  return Date.UTC(civil.year, civil.month - 1, civil.day, civil.hour, civil.minute, civil.second);
 }
 
 function attendeeName(raw: string, params: string): string | undefined {
@@ -318,32 +243,100 @@ function weekdayName(civil: Civil): (typeof WEEKDAYS)[number] {
   return WEEKDAYS[new Date(Date.UTC(civil.year, civil.month - 1, civil.day)).getUTCDay()] ?? "SU";
 }
 
-function addCivilMonths(civil: Civil, months: number): Civil | undefined {
-  const monthIndex = civil.month - 1 + months;
-  const year = civil.year + Math.floor(monthIndex / 12);
-  const month = ((monthIndex % 12) + 12) % 12;
-  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  if (civil.day > last) return undefined;
-  return { ...civil, year, month: month + 1 };
+function civilSundayDayNumber(civil: Civil): number {
+  const dayMs = Date.UTC(civil.year, civil.month - 1, civil.day);
+  const dow = new Date(dayMs).getUTCDay();
+  return Math.floor(dayMs / DAY_MS) - dow;
 }
 
+function civilWeekIndex(start: Civil, cursor: Civil): number {
+  return Math.round((civilSundayDayNumber(cursor) - civilSundayDayNumber(start)) / 7);
+}
+
+function monthStartCivil(anchor: Civil, months: number): Civil {
+  const monthIndex = anchor.month - 1 + months;
+  const year = anchor.year + Math.floor(monthIndex / 12);
+  const month = ((monthIndex % 12) + 12) % 12;
+  return { ...anchor, year, month: month + 1, day: 1 };
+}
+
+function addCivilMonths(anchor: Civil, months: number): Civil | undefined {
+  const monthIndex = anchor.month - 1 + months;
+  const year = anchor.year + Math.floor(monthIndex / 12);
+  const month = ((monthIndex % 12) + 12) % 12;
+  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  if (anchor.day > last) return undefined;
+  return { ...anchor, year, month: month + 1 };
+}
+
+/**
+ * Shared RFC 5545 §3.3.10 recurrence expansion for both UTC/all-day and TZID/floating events.
+ * MONTHLY and YEARLY step by period from the fixed start year/month/day anchor; non-existent
+ * dates (e.g. Feb 31, Apr 31, non-leap Feb 29) are skipped without consuming COUNT.
+ */
 function expandOccurrences(
   master: RawEvent,
   rule: RecurrenceRule,
   window: CalendarWindow,
 ): ReadonlyArray<number> | "unsupported" | "incomplete" {
-  if (master.civil === null || master.toUtc === null) return expand(master, rule, window);
-  const toUtc = master.toUtc;
+  const anchor = master.civil ?? utcCivil(master.startMs);
+  const toUtc = master.toUtc ?? civilToUtcMs;
   const duration = Math.max(0, master.endMs - master.startMs);
   const points: number[] = [];
-  let cursor = master.civil;
-  if (rule.count === undefined && master.startMs < window.startMs - 14 * DAY_MS) {
-    const days = Math.floor((window.startMs - master.startMs) / DAY_MS) - 2;
-    if (days > 0) cursor = addCivilDays(master.civil, days);
-  }
+  const excluded = new Set(master.exdates);
   let seen = 0;
   let steps = 0;
-  const excluded = new Set(master.exdates);
+
+  if (rule.freq === "MONTHLY" || rule.freq === "YEARLY") {
+    const monthsPerPeriod = rule.freq === "YEARLY" ? rule.interval * 12 : rule.interval;
+    let period = 0;
+    const lookbackMs = Math.max(14 * DAY_MS, duration + 2 * DAY_MS);
+    if (rule.count === undefined && master.startMs < window.startMs - lookbackMs) {
+      const targetCivil = utcCivil(window.startMs - lookbackMs);
+      const totalMonths =
+        (targetCivil.year - anchor.year) * 12 + (targetCivil.month - anchor.month);
+      if (totalMonths > 0) period = Math.floor(totalMonths / monthsPerPeriod);
+    }
+    for (; ; period += 1) {
+      if (steps++ >= MAX_STEPS) return "incomplete";
+      const offsetMonths = period * monthsPerPeriod;
+      const candidate = addCivilMonths(anchor, offsetMonths);
+      if (candidate === undefined) {
+        const monthStartMs = toUtc(monthStartCivil(anchor, offsetMonths));
+        if (
+          monthStartMs !== undefined &&
+          (monthStartMs >= window.endMs ||
+            (rule.untilMs !== undefined && monthStartMs > rule.untilMs))
+        ) {
+          return points;
+        }
+        continue;
+      }
+      const ms = toUtc(candidate);
+      if (ms === undefined) return "unsupported";
+      if (ms >= window.endMs || (rule.untilMs !== undefined && ms > rule.untilMs)) return points;
+      seen += 1;
+      if (ms + Math.max(duration, 1) > window.startMs && !excluded.has(ms)) {
+        if (points.length === MAX_EVENTS) return "incomplete";
+        points.push(ms);
+      }
+      if (rule.count !== undefined && seen >= rule.count) return points;
+    }
+  }
+
+  let cursor = anchor;
+  const lookbackMs = Math.max(14 * DAY_MS, duration + 2 * DAY_MS);
+  if (rule.count === undefined && master.startMs < window.startMs - lookbackMs) {
+    if (rule.freq === "DAILY") {
+      const days = Math.floor((window.startMs - lookbackMs - master.startMs) / DAY_MS);
+      const aligned = Math.floor(days / rule.interval) * rule.interval;
+      if (aligned > 0) cursor = addCivilDays(anchor, aligned);
+    } else {
+      const weeks = Math.floor((window.startMs - lookbackMs - master.startMs) / (7 * DAY_MS));
+      const aligned = Math.floor(weeks / rule.interval) * rule.interval;
+      if (aligned > 0) cursor = addCivilDays(anchor, aligned * 7);
+    }
+  }
   for (;;) {
     const ms = toUtc(cursor);
     if (ms === undefined) return "unsupported";
@@ -353,7 +346,7 @@ function expandOccurrences(
       rule.freq !== "WEEKLY" ||
       rule.byDay.length === 0 ||
       (rule.byDay.some((day) => day === weekdayName(cursor)) &&
-        weekIndex(master.startMs, ms) % rule.interval === 0);
+        civilWeekIndex(anchor, cursor) % rule.interval === 0);
     if (weekdayHit) {
       seen += 1;
       if (ms + Math.max(duration, 1) > window.startMs && !excluded.has(ms)) {
@@ -362,16 +355,11 @@ function expandOccurrences(
       }
       if (rule.count !== undefined && seen >= rule.count) return points;
     }
-    const next =
-      rule.freq === "DAILY"
-        ? addCivilDays(cursor, rule.interval)
-        : rule.freq === "WEEKLY"
-          ? addCivilDays(cursor, rule.byDay.length > 0 ? 1 : rule.interval * 7)
-          : addCivilMonths(cursor, rule.freq === "YEARLY" ? rule.interval * 12 : rule.interval);
-    if (next === undefined) break;
-    cursor = next;
+    cursor = addCivilDays(
+      cursor,
+      rule.freq === "DAILY" ? rule.interval : rule.byDay.length > 0 ? 1 : rule.interval * 7,
+    );
   }
-  return points;
 }
 
 interface ZoneDraft {

@@ -119,18 +119,8 @@ const readRetryDisposition = Effect.fn("RoomDeliveryCommands.retryDisposition")(
     return yield* Effect.fail(invalidRoomTarget);
   }
   const native = yield* reconcileRoomNativeDelivery(delivery);
-  if (native.kind === "accepted") {
-    if (delivery.status === "rejected") {
-      const sql = yield* SqlClient.SqlClient;
-      const [failed] = yield* sql`
-        SELECT 1 FROM exodus_runs
-        WHERE thread_id = ${delivery.threadId} AND run_id = ${native.runId} AND status = 'failed'
-      `;
-      if (failed !== undefined) return { kind: "retry" } as const;
-    }
-    return native;
-  }
-  if (native.kind === "rejected") return { kind: "retry" } as const;
+  if (native.kind === "accepted") return native;
+  if (native.kind === "failed" || native.kind === "rejected") return { kind: "retry" } as const;
   if (native.kind === "absent") {
     const sql = yield* SqlClient.SqlClient;
     const [settled] = yield* sql`

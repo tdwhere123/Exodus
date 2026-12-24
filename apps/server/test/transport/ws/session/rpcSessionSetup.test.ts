@@ -5,6 +5,8 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_SCHEMA_FINGERPRINT,
   SCHEMA_FINGERPRINT_QUERY_PARAM,
+  SERVER_SELF_UPDATE_CHANNEL_QUERY_PARAM,
+  SERVER_SELF_UPDATE_CHANNEL_VERSION,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
 } from "@exodus/contracts/host";
 import { assert, it } from "@effect/vitest";
@@ -47,7 +49,30 @@ it.effect("validateOrchestrationHandshake enforces schemaFingerprint fail-closed
         `ws://localhost/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}&${SCHEMA_FINGERPRINT_QUERY_PARAM}=${encodeURIComponent(ORCHESTRATION_SCHEMA_FINGERPRINT)}`,
       ),
     );
-    assert.deepEqual(valid, { ok: true });
+    assert.deepEqual(valid, { ok: true, channel: "orchestration" });
+
+    const bare = validateOrchestrationHandshake(new URL("ws://localhost/ws"));
+    assert.isFalse(bare.ok);
+    if (!bare.ok) {
+      assert.equal(bare.code, "orchestration_protocol_incompatible");
+    }
+
+    const validUpdateChannel = validateOrchestrationHandshake(
+      new URL(
+        `ws://localhost/ws?${SERVER_SELF_UPDATE_CHANNEL_QUERY_PARAM}=${SERVER_SELF_UPDATE_CHANNEL_VERSION}`,
+      ),
+    );
+    assert.deepEqual(validUpdateChannel, { ok: true, channel: "server-self-update" });
+
+    const invalidUpdateChannel = validateOrchestrationHandshake(
+      new URL(
+        `ws://localhost/ws?${SERVER_SELF_UPDATE_CHANNEL_QUERY_PARAM}=${SERVER_SELF_UPDATE_CHANNEL_VERSION + 1}`,
+      ),
+    );
+    assert.isFalse(invalidUpdateChannel.ok);
+    if (!invalidUpdateChannel.ok) {
+      assert.equal(invalidUpdateChannel.code, "server_self_update_channel_incompatible");
+    }
 
     const missing = validateOrchestrationHandshake(
       new URL(
