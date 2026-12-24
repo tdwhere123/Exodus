@@ -86,7 +86,7 @@ import {
   insertInternalReceipt,
   insertReceipt,
   type InternalCommandReceipt,
-} from "../../../src/protocol/command/CommandReceipts.ts";
+} from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import { RoomRecoveryService } from "../../../src/conversation/room/recovery/roomRecoveryService.ts";
 import * as RoomRecovery from "../../../src/conversation/room/recovery/roomRecoveryService.ts";
 import { LifecycleService } from "../../../src/bot/lifecycle/lifecycleService.ts";

@@ -11,7 +11,7 @@ import {
   nodeOutboundLookup,
   pinnedOutboundFetch,
 } from "../../platform/http/outboundUrlGuard.ts";
-import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
+import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 
 export const DiscoveredTools = Schema.Array(
   Schema.Struct({

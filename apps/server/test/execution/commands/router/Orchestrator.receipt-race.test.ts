@@ -46,7 +46,7 @@ import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 
 import * as CommandErrors from "../../../../src/execution/kernel/commandErrors.ts";
 import * as EventSink from "../../../../src/execution/commit/EventSink.ts";
-import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
 import * as TestProviderAdapterRegistry from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
@@ -810,7 +810,7 @@ it.effect.each([false, true])(
       const { threadId, orchestrator, projections, send, readRun, completeRun } =
         yield* makeQueueThread();
       const eventSink = yield* EventSink.EventSinkV2;
-      const receipts = yield* CommandReceiptStore.CommandReceipts;
+      const receipts = yield* CommandReceiptStore.UnifiedCommandReceiptStore;
       const command = {
         type: "queue.resume",
         commandId: CommandId.make("resume:empty"),
@@ -1124,7 +1124,7 @@ it.effect(
       const { commandId, deliver, send, threadId, readRuns } =
         yield* heldBindingSendFixture("resume_then_send");
       const locks = yield* ThreadCommandExecutor.ThreadCommandExecutor;
-      const receipts = yield* CommandReceiptStore.CommandReceipts;
+      const receipts = yield* CommandReceiptStore.UnifiedCommandReceiptStore;
       const entered = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
       const before = yield* readRuns;
@@ -1169,7 +1169,7 @@ it.effect.each(["clear_and_send", "resume_then_send"] as const)(
       const { commandId, deliver, projections, threadId, readRuns, readRun } =
         yield* heldBindingSendFixture(action);
       const sql = yield* SqlClient.SqlClient;
-      const receipts = yield* CommandReceiptStore.CommandReceipts;
+      const receipts = yield* CommandReceiptStore.UnifiedCommandReceiptStore;
       const eventSink = yield* EventSink.EventSinkV2;
       const before = yield* readRuns;
       const pause = (yield* projections.getThread(threadId)).queuePause;
@@ -1291,7 +1291,7 @@ it.effect.each(["released", "later-hold", "later-release", "without-proof"] as c
         yield* heldBindingSendFixture("resume_then_send");
       const sql = yield* SqlClient.SqlClient;
       const eventSink = yield* EventSink.EventSinkV2;
-      const receipts = yield* CommandReceiptStore.CommandReceipts;
+      const receipts = yield* CommandReceiptStore.UnifiedCommandReceiptStore;
       const { queuePause: stop } = yield* projections.getThread(threadId);
       assert.ok(stop?.hold);
       const command = {
@@ -1368,7 +1368,7 @@ it.effect("versioned Resume of an empty hold never asks to start the queue", () 
     const binding = yield* BindingExecution;
     const { threadId, projections, readRun, readRuns } =
       yield* heldBindingSendFixture("resume_then_send");
-    const receipts = yield* CommandReceiptStore.CommandReceipts;
+    const receipts = yield* CommandReceiptStore.UnifiedCommandReceiptStore;
     const retained = yield* readRun("retained");
     yield* binding.dispatchBindingControl({
       type: "queued-run.cancel",
@@ -1484,7 +1484,7 @@ it.effect.each(["clear_and_send", "resume_then_send"] as const)(
 it.effect("cancel commits its proof with the receipt and replay leaves later work queued", () =>
   Effect.gen(function* () {
     const { threadId, orchestrator, send, readRun } = yield* makeQueueThread();
-    const receipts = yield* CommandReceiptStore.CommandReceipts;
+    const receipts = yield* CommandReceiptStore.UnifiedCommandReceiptStore;
     yield* send("active", "start_immediately");
     yield* send("cancelled", "queue_after_active");
     const runId = (yield* readRun("cancelled")).id;

@@ -11,10 +11,10 @@ import type { CommandJournal } from "./commandJournal.ts";
 import type { ThreadCommandExecutor } from "./ThreadCommandExecutor.ts";
 import { DispatchExecutionSnapshot } from "../binding/executionSnapshots.ts";
 import type {
-  CommandReceipts,
+  UnifiedCommandReceiptStore,
   StoredCommandReceiptResultProof,
   ThreadCommandReceipt,
-} from "./CommandReceiptStore.ts";
+} from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import {
   commandThreadId,
   isUnobservedAcknowledgement,
@@ -43,7 +43,7 @@ import {
   type WriteFor,
   type WriteOwner,
 } from "./writeAuthority.ts";
-import { queueResultProof } from "./queue/queueReceipts.ts";
+import { queueResultProof } from "./queueProof.ts";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -184,7 +184,7 @@ interface CommandWriteInput {
   readonly owner: WriteOwner | ThreadWriteOwner;
   readonly command: ExecutionServerCommand;
   readonly journal: CommandJournal;
-  readonly receipts: CommandReceipts["Service"];
+  readonly receipts: UnifiedCommandReceiptStore["Service"];
   readonly prepare: Effect.Effect<PreparedCommand, OrchestratorV2Error>;
   readonly startAcceptedQueue: (
     command: ExecutionServerCommand,

@@ -31,7 +31,7 @@ import { BindingExecution } from "../../execution/kernel/BindingExecution.ts";
 import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
 import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
 import { applyUpdateMainModelCommand } from "../main/mainCommands.ts";
-import { readReceipt } from "../../protocol/command/CommandReceipts.ts";
+import { readReceipt } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import {
   freshSegmentThreadId,
   inspectSegmentCommand,

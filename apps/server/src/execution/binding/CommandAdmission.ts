@@ -31,7 +31,7 @@ import {
   readReceipt,
   type InternalCommandReceipt,
   type StoredInternalCommandReceipt,
-} from "../../protocol/command/CommandReceipts.ts";
+} from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import {
   admissionEffectCommandId,
   nativeCommandReferences,

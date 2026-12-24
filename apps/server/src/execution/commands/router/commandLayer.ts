@@ -35,7 +35,7 @@ import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as TaskFolderStore from "../../../workspace/files/fs/TaskFolderStore.ts";
 import { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
 import { hasUserStopHold } from "../../kernel/queue/queuePolicy.ts";
-import { CommandReceipts } from "../../kernel/CommandReceiptStore.ts";
+import { UnifiedCommandReceiptStore } from "../../../protocol/command/UnifiedCommandReceiptStore.ts";
 import { ContextHandoffServiceV2 } from "../../continuity/ContextHandoffService.ts";
 import * as EffectOutbox from "../../outbox/EffectOutbox.ts";
 import type { PendingExecutionEffect } from "../../outbox/EffectOutbox.ts";
@@ -643,7 +643,7 @@ export const layer: Layer.Layer<
   | FileSystem.FileSystem
   | Path.Path
   | CommandPolicyV2
-  | CommandReceipts
+  | UnifiedCommandReceiptStore
   | ContextHandoffServiceV2
   | EffectOutbox.ExecutionOutbox
   | EventSinkV2

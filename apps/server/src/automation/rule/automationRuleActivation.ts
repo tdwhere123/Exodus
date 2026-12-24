@@ -23,7 +23,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { listActiveSourceDisclosuresInTx } from "../../access/disclosure/sourceDisclosureStore.ts";
 import { hasLiveRoomSourceMembershipInTx } from "../../access/disclosure/roomSourceAuthorization.ts";
-import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
+import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import {
   permitsExternalMcp,
   resolveFrozenToolIds,

@@ -19,7 +19,7 @@ import * as ManagedProjectFolders from "../../../workspace/project/store/Managed
 import * as ProviderRegistry from "../../provider/registry/ProviderRegistry.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as TextGeneration from "../../provider/text-generation/TextGeneration.ts";
-import * as CommandReceiptStore from "../../kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../protocol/command/UnifiedCommandReceiptStore.ts";
 import * as EventSink from "../../commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ThreadManagement from "../ThreadManagementService.ts";
@@ -130,7 +130,7 @@ export const captureThreadLaunchDependencies = Effect.fnUntraced(function* ({
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const textGeneration = yield* TextGeneration.TextGeneration;
-  const receipts = yield* CommandReceiptStore.CommandReceipts;
+  const receipts = yield* CommandReceiptStore.UnifiedCommandReceiptStore;
   const ids = yield* IdAllocator.IdAllocatorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const threads = yield* ThreadManagement.ThreadManagementService;

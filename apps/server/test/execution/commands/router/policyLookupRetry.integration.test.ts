@@ -20,7 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 
-import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import * as ProjectionStore from "../../../../src/execution/projection/ProjectionStore.ts";
 import * as RuntimePolicy from "../../../../src/execution/binding/executionStart.ts";
 import * as TestProviderAdapterRegistry from "../../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
@@ -87,7 +87,7 @@ it.effect(
       failNextLookup = false;
       const orchestrator = yield* InternalCommandWrites;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const receipts = yield* CommandReceiptStore.CommandReceipts;
+      const receipts = yield* CommandReceiptStore.UnifiedCommandReceiptStore;
       const threadId = ThreadId.make("thread:policy-lookup-retry");
       const commandId = nativeDispatchCommandId("worker-effect-1");
       yield* orchestrator({

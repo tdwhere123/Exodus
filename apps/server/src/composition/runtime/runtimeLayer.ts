@@ -70,7 +70,7 @@ import * as CheckpointCaptureService from "../../execution/checkpoints/Checkpoin
 import * as CheckpointRollbackService from "../../execution/checkpoints/CheckpointRollbackService.ts";
 import * as GitTurnCheckpointService from "../../workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as CommandPolicy from "../../execution/policy/CommandPolicy.ts";
-import * as CommandReceiptStore from "../../execution/kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import * as ContextHandoffService from "../../execution/continuity/ContextHandoffService.ts";
 import * as EffectOutbox from "../../execution/outbox/EffectOutbox.ts";
 import { makeRichContinuationDispatch } from "./continuation/richContinuationDispatch.ts";

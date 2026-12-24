@@ -46,7 +46,7 @@ import {
 } from "../../src/observation/truth/observationStore.ts";
 import { cleanupBotObservationsOnDeleteInTx } from "../../src/automation/rule/ruleLifecycle.ts";
 import { recordScheduledObservationInTx } from "../../src/automation/delivery/webhookObservation.ts";
-import { canonicalJsonDigest } from "../../src/protocol/command/CommandReceipts.ts";
+import { canonicalJsonDigest } from "../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import { reconcileObservationSubscriptionsOnStartup } from "../../src/automation/delivery/observationRecovery.ts";
 import { openHumanSourceReader, lookupFormalSource } from "../../src/source/reader/SourceReader.ts";
 

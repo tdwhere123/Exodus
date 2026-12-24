@@ -6,7 +6,7 @@ import { McpClient, StdioTransport } from "@earendil-works/pi-mcp";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
+import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 
 const unavailable = "unavailable" as const;
 const denied = "not_granted" as const;

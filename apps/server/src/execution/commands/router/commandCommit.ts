@@ -11,7 +11,7 @@ import { mapProjectionError, OrchestratorDispatchError } from "../../kernel/comm
 import type { WriteOwner } from "../../kernel/writeAuthority.ts";
 import type { CommandJournal } from "../../kernel/commandJournal.ts";
 import { executeCommand } from "../../kernel/commandWrite.ts";
-import { makeAcceptedQueueStart } from "../../kernel/queue/queueReceipts.ts";
+import { makeAcceptedQueueStart } from "../../kernel/queueProof.ts";
 import type { ExecutionServerCommand } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -29,7 +29,7 @@ import {
 } from "../../sessions/IdleCompactionMaintenance.ts";
 import { withCommandMetrics } from "../../../platform/observability/Metrics.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
-import { CommandReceipts } from "../../kernel/CommandReceiptStore.ts";
+import { UnifiedCommandReceiptStore } from "../../../protocol/command/UnifiedCommandReceiptStore.ts";
 import { EventSinkV2 } from "../../commit/EventSink.ts";
 import { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
@@ -91,7 +91,7 @@ export const makeCommandCommit = Effect.fn("Execution.commandCommit")(function* 
     yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization),
   );
   const eventSink = yield* EventSinkV2;
-  const commandReceipts = yield* CommandReceipts;
+  const commandReceipts = yield* UnifiedCommandReceiptStore;
   const projectionStore = yield* ProjectionStoreV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const providerSessions = yield* ProviderSessionManagerV2;

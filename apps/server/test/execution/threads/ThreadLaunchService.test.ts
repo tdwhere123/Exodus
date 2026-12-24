@@ -67,7 +67,7 @@ import * as ProviderRegistryMock from "../../testkit/provider/providerRegistryMo
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import * as TextGeneration from "../../../src/execution/provider/text-generation/TextGeneration.ts";
 
-import * as CommandReceiptStore from "../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import * as CommandErrors from "../../../src/execution/kernel/commandErrors.ts";
 import { ThreadLinkWrites } from "../../../src/execution/commands/thread/threadLinks.ts";
 import * as EffectOutbox from "../../../src/execution/outbox/EffectOutbox.ts";

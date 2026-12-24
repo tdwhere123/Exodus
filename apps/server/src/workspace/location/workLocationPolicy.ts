@@ -3,7 +3,7 @@ import type { WorkLocationTarget } from "@exodus/contracts/workspace";
 import { StartWorkerPayload, type WorkItem, type WorkAttempt } from "@exodus/contracts/work";
 import { RunId, type WorkAttemptId } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
-import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
+import { canonicalJsonDigest } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import { canonicalStatePath, isPathWithin } from "@exodus/shared/devHome";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

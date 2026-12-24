@@ -41,7 +41,7 @@ export {
 } from "../kernel/commandJournal.ts";
 import type { UnsequencedProjectEvent } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { recordRunOutcomes, type RunOutcome } from "../../platform/observability/Metrics.ts";
-import * as CommandReceiptStore from "../kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import * as EffectOutbox from "../outbox/EffectOutbox.ts";
 import { recordProjectedSequence as projectionWriter } from "../../platform/sqlite/DomainEvents.ts";
 import * as EventStore from "../../platform/sqlite/OrchestrationEventStore.ts";
@@ -166,7 +166,7 @@ export const liveDomainEvents = (sink: Pick<EventSinkV2Shape, "latestSequence" |
 const makeWriteContext = Effect.fn("EventSink.writeContext")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const participants = yield* EventSinkTransactionParticipants;
-  const commandReceipts = yield* CommandReceiptStore.CommandReceipts;
+  const commandReceipts = yield* CommandReceiptStore.UnifiedCommandReceiptStore;
   const effectOutbox = yield* EffectOutbox.ExecutionOutbox;
   const eventStore = yield* EventStore.OrchestrationEventStore;
   const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
@@ -255,7 +255,7 @@ type EventSinkWriteContext = Effect.Success<ReturnType<typeof makeWriteContext>>
 const layerBase: Layer.Layer<
   EventSinkV2,
   never,
-  | CommandReceiptStore.CommandReceipts
+  | CommandReceiptStore.UnifiedCommandReceiptStore
   | EffectOutbox.ExecutionOutbox
   | EventStore.OrchestrationEventStore
   | ProjectionStore.ProjectionStoreV2

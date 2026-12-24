@@ -78,7 +78,7 @@ import * as RepositoryIdentityResolver from "../../../../src/workspace/project/s
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as SecretRequests from "../../../../src/access/secrets/SecretRequests.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
-import * as CommandReceiptStore from "../../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import * as SourceControlRepositoryService from "../../../../src/workspace/source-control/forge/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as PeerForwarding from "../../../../src/host/connection/peer/PeerForwarding.ts";

@@ -100,7 +100,7 @@ import { insertView } from "../../../../src/content/rich/richContentStore.ts";
 import { RichContentService } from "../../../../src/content/rich/richContentService.ts";
 import { layer as personaRuntimeLayer } from "../../../testkit/persona/personaRuntime.testkit.ts";
 import * as UsageAttribution from "../../../../src/execution/usage/UsageAttribution.ts";
-import { canonicalJsonDigest } from "../../../../src/protocol/command/CommandReceipts.ts";
+import { canonicalJsonDigest } from "../../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import { createRuleInTx } from "../../../../src/observation/truth/observationStore.ts";
 import { createFormalSource } from "../../../../src/source/reader/sourceStore.ts";
 import { layer as physicalResourceProjectionLayer } from "../../../../src/host/admission/PhysicalResourceProjection.ts";

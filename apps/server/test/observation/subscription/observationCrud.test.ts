@@ -70,7 +70,7 @@ import {
   readSubscriptionInTx,
   recordDeliveryInTx,
 } from "../../../src/observation/truth/observationStore.ts";
-import { canonicalJsonDigest } from "../../../src/protocol/command/CommandReceipts.ts";
+import { canonicalJsonDigest } from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import * as DueHint from "../../../src/platform/clock/DueHint.ts";
 import {
   botId,

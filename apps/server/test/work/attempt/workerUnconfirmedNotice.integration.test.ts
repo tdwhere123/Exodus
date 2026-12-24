@@ -19,7 +19,7 @@ import { DispatchTargetProject } from "../../../src/execution/kernel/commandScop
 import * as Layer from "effect/Layer";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 
-import * as CommandReceiptStore from "../../../src/execution/kernel/CommandReceiptStore.ts";
+import * as CommandReceiptStore from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 import * as RuntimePolicy from "../../../src/execution/binding/executionStart.ts";
 import * as TestProviderAdapterRegistry from "../../testkit/provider/ProviderAdapterRegistry.testkit.ts";
@@ -89,7 +89,7 @@ it.effect(
         creationSource: "web",
       });
 
-      const receipts = yield* CommandReceiptStore.CommandReceipts;
+      const receipts = yield* CommandReceiptStore.UnifiedCommandReceiptStore;
       const deliverUnconfirmed = deliverWorkerOriginNotice(notices.deliver, {
         threadId,
         attemptId,

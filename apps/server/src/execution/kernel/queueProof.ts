@@ -6,10 +6,10 @@ import type {
 } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 
-import type { ThreadCommandReceipt } from "../CommandReceiptStore.ts";
+import type { ThreadCommandReceipt } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import type { ExecutionAppThread } from "@exodus/contracts/execution";
 import type { ThreadId, RunId } from "@exodus/contracts/protocol/identity";
-import { mapDispatchError, OrchestratorDispatchError } from "../commandErrors.ts";
+import { mapDispatchError, OrchestratorDispatchError } from "./commandErrors.ts";
 
 interface AcceptedQueueStarts {
   readonly startSelected: (

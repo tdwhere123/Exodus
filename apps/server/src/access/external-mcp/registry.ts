@@ -32,7 +32,7 @@ import {
   fingerprintRequest,
   insertInternalReceipt,
   readInternalReceipt,
-} from "../../protocol/command/CommandReceipts.ts";
+} from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import { makeBotAccess } from "./dispatch.ts";
 import { makeCallApprovals, type CallApprovals } from "./callApproval.ts";
 import { discoverTools, DiscoveredTools, liveDiscoveryIo, type DiscoveryIo } from "./discovery.ts";
