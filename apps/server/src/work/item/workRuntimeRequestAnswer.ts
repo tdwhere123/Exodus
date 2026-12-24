@@ -15,6 +15,7 @@ import {
   decodeTurnItemPayload,
 } from "../../execution/projection/codecs.ts";
 import { nativeDispatchCommandId } from "../../protocol/command/DispatchEffect.ts";
+import { readReceipt } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 import type { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { answerRemoteWorkerAttempt } from "../remote/remoteWorkerDriver.ts";
 
@@ -29,6 +30,13 @@ const answerRemoteWorkRuntimeRequest = Effect.fn("WorkService.answerRemoteRuntim
     envelope: CommandEnvelope<typeof WorkAnswerRuntimeRequestCommand>,
     payload: AnswerWorkRuntimeRequestPayload,
   ) {
+    const sql = yield* SqlClient.SqlClient;
+    const stored = yield* readReceipt(sql, envelope.requestId).pipe(
+      Effect.mapError(() => internalFault),
+    );
+    if (stored !== undefined) {
+      return yield* admission.admit(envelope, Effect.fail(internalFault));
+    }
     const routed = yield* answerRemoteWorkerAttempt(payload).pipe(Effect.result);
     if (Result.isFailure(routed)) {
       if (routed.failure._tag === "configuration_unavailable") {

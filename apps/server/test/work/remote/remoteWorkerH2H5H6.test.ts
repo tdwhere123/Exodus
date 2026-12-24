@@ -1060,10 +1060,10 @@ it.effect(
             const stillInMemory = yield* executor.read(failKey);
             assert.equal(stillInMemory?.phase, "completed");
 
-            // Drop trigger, retry persistence via stop -> persists durably and releases active Map entry.
+            // Drop trigger, retry persistence via read (no manual stop!) -> persists durably and releases active Map entry.
             yield* sql`DROP TRIGGER block_h6_persist`;
-            const persisted = yield* executor.stop(failKey);
-            assert.equal(persisted.phase, "completed");
+            const persisted = yield* executor.read(failKey);
+            assert.equal(persisted?.phase, "completed");
             const [dbAfter] = yield* sql<{ readonly status: string }>`
               SELECT status FROM inbound_peer_worker_runs WHERE receipt_key = ${failKey}
             `;

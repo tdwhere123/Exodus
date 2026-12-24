@@ -71,12 +71,34 @@ const writeRemoteProgress = Effect.fn("RemoteWorker.writeProgress")(function* (
   input: RemoteProgress,
 ) {
   const { attemptId, dispatchReceiptKey } = input.attempt;
-  const locator = locatorFromLease(
+  const projected = locatorFromLease(
     input.environmentId,
     input.lease,
     dispatchReceiptKey,
     input.botQuestionAudience,
   );
+  const sqlClient = yield* SqlClient.SqlClient;
+  // An origin Bot may have escalated a question to the user; keep that stored audience.
+  const escalated = new Set(
+    (projected?.pendingInteractions ?? []).length === 0
+      ? []
+      : (yield* sqlClient<{ readonly return_id: string }>`
+          SELECT return_id FROM exodus_remote_worker_returns
+          WHERE attempt_id = ${attemptId} AND kind = 'question' AND audience = 'user'
+        `).map((row) => row.return_id),
+  );
+  const locator =
+    projected?.pendingInteractions === undefined || escalated.size === 0
+      ? projected
+      : {
+          ...projected,
+          pendingInteractions: projected.pendingInteractions.map((item) =>
+            item.audience === "bot" &&
+            escalated.has(remoteReturnStorageId(attemptId, item.returnId))
+              ? { ...item, audience: "user" as const }
+              : item,
+          ),
+        };
   const remoteRunJson =
     locator === null ? null : yield* encodeRemoteRunJson(locator).pipe(Effect.orDie);
   const sql = yield* SqlClient.SqlClient;
@@ -197,6 +219,16 @@ const recordRemoteUsage = Effect.fn("RemoteWorker.recordUsage")(function* (input
   });
 });
 
+export const remoteReturnStorageId = (
+  attemptId: WorkAttempt["attemptId"],
+  remoteRequestId: string,
+) => `${attemptId}:${remoteRequestId}`;
+
+export const remoteReturnNoticeId = (
+  attemptId: WorkAttempt["attemptId"],
+  remoteRequestId: string,
+) => `remote-return:${attemptId}:${remoteRequestId}`;
+
 const recordReturns = Effect.fn("RemoteWorker.recordReturns")(function* (
   attempt: WorkAttempt,
   work: WorkItem,
@@ -209,11 +241,12 @@ const recordReturns = Effect.fn("RemoteWorker.recordReturns")(function* (
     // A remote return cannot make a security decision visible to a Bot.
     const audience =
       item.kind === "question" && work.origin.initiator.kind === "bot" ? "bot" : "user";
+    const storageReturnId = remoteReturnStorageId(attempt.attemptId, item.returnId);
     const inserted = yield* sql`
       INSERT INTO exodus_remote_worker_returns (
         return_id, attempt_id, kind, audience, prompt, created_at
       ) VALUES (
-        ${item.returnId}, ${attempt.attemptId}, ${item.kind}, ${audience}, ${item.prompt}, ${now}
+        ${storageReturnId}, ${attempt.attemptId}, ${item.kind}, ${audience}, ${item.prompt}, ${now}
       )
       ON CONFLICT(return_id) DO NOTHING
       RETURNING return_id
@@ -303,7 +336,7 @@ export const settleRemoteAttempt = Effect.fn("RemoteWorker.settleAttempt")(funct
       if (wake) {
         for (const item of questions) {
           yield* recordRemoteWorkerNoticeInTx({
-            noticeId: `remote-return:${item.returnId}`,
+            noticeId: remoteReturnNoticeId(current.attemptId, item.returnId),
             attemptId: current.attemptId,
             kind: "question",
             text: item.prompt,

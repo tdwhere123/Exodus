@@ -233,6 +233,28 @@ const persistAndRelease = (
     ),
   );
 
+const readActiveOrStoredReceipt = Effect.fn("RemotePiExecutor.read")(function* (
+  workers: Map<string, ActiveWorker>,
+  context: Context.Context<Effect.Services<ReturnType<typeof persistRemotePiReceipt>>>,
+  key: string,
+) {
+  const worker = workers.get(key);
+  if (worker) {
+    if (worker.receipt.phase !== "running") {
+      yield* persistAndRelease(workers, context, key, worker).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Failed to persist remote Pi worker receipt on read", cause),
+        ),
+      );
+    }
+    return worker.receipt;
+  }
+  return yield* readRemotePiReceipt(key).pipe(
+    Effect.provide(context),
+    Effect.mapError(() => "unavailable" as const),
+  );
+});
+
 const answerActiveWorker = Effect.fn("RemotePiExecutor.answerActive")(function* (
   workers: Map<string, ActiveWorker>,
   input: RemoteWorkerAnswerInput,
@@ -279,15 +301,7 @@ const makeProductionRemoteWorkerExecutor = Effect.fn("RemotePiExecutor.make")(fu
   const workers = new Map<string, ActiveWorker>();
   const mutex = yield* Semaphore.make(1);
 
-  const read = Effect.fn("RemotePiExecutor.read")(function* (key: string) {
-    return (
-      workers.get(key)?.receipt ??
-      (yield* readRemotePiReceipt(key).pipe(
-        Effect.provide(context),
-        Effect.mapError(() => "unavailable" as const),
-      ))
-    );
-  });
+  const read = (key: string) => readActiveOrStoredReceipt(workers, context, key);
 
   const accept: RemoteWorkerExecutorShape["accept"] = Effect.fn("RemotePiExecutor.accept")(
     function* (input, scope) {
