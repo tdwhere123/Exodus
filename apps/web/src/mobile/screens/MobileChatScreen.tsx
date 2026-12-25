@@ -411,6 +411,11 @@ function MobileTimeline({
   const english = useLocale().startsWith("en");
   const listRef = useRef<LegendListRef>(null);
   const [following, setFollowing] = useState(true);
+  const syncFollowing = () => {
+    const viewport = listRef.current?.getScrollableNode();
+    if (viewport && viewport.scrollHeight > viewport.clientHeight)
+      setFollowing(viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 24);
+  };
   const renderRow = (item: (typeof items)[number]) => {
     if (item.kind === "user") {
       return (
@@ -545,11 +550,8 @@ function MobileTimeline({
         maintainVisibleContentPosition
         maintainScrollAtEnd={following}
         maintainScrollAtEndThreshold={0.05}
-        onScroll={() => {
-          const viewport = listRef.current?.getScrollableNode();
-          if (viewport)
-            setFollowing(viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 24);
-        }}
+        onScroll={syncFollowing}
+        onViewableItemsChanged={syncFollowing}
         renderItem={({ item }) => <div data-mobile-part="timeline-row">{renderRow(item)}</div>}
       />
       {!following && (

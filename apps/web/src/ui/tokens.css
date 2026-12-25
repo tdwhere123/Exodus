@@ -98,6 +98,7 @@
   --ex-celadon-secondary: #526556;
   --ex-celadon-accent: #21634e;
   --ex-celadon-selection: #f8f9ef;
+  --ex-celadon-selection-clear: rgb(from var(--ex-celadon-selection) r g b / 0);
   --ex-celadon-bubble: #ebf0e3;
   --ex-celadon-nap: #ebf3e8;
   --ex-celadon-diffuse: #f3f8ef;
