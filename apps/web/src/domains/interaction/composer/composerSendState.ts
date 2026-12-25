@@ -1,8 +1,10 @@
-import type { ForkProjection } from "@exodus/contracts/conversation";
+import { getComposerSendScope } from "@exodus/client-runtime/conversation/composer";
+import type { ForkProjection, RoomMessage } from "@exodus/contracts/conversation";
 import type {
   Bot,
   BotId,
   ConversationId,
+  EnvironmentId,
   PiModelSelection,
 } from "@exodus/contracts/protocol/identity";
 import {
@@ -12,6 +14,8 @@ import {
   type ComposerTrigger,
 } from "@exodus/shared/composerTrigger";
 
+import { defaultSpaceStore } from "~/space/spaceStore";
+import { requestComposerFocus } from "./placement/composerFocus";
 import {
   shouldSuppressSubmitForIme,
   type ImeKeyboardEventLike,
@@ -20,7 +24,10 @@ import {
 import { serializeBotMention } from "../controls/botMention";
 import { isQueueStateAuthoritative } from "../queue/queueController";
 import type { ConversationQueueState } from "../queue/queueTypes";
-import type { InteractionTargetStore } from "../target/interactionTargetStore";
+import {
+  defaultInteractionTargetStore,
+  type InteractionTargetStore,
+} from "../target/interactionTargetStore";
 import type { ConversationDraft, SelectionReference } from "../target/interactionTargetTypes";
 import { commitDictationTranscript } from "../voice/VoiceDictationControl";
 import {
@@ -32,6 +39,7 @@ import {
 } from "./composerEnvelope";
 import {
   matchesRoomRecipientQueue,
+  roomRecordConflict,
   resolveEffectiveRoomRecipients,
 } from "./composerRoomRecipients";
 export { resolveEffectiveRoomRecipients, toggleRoomDraftRecipient } from "./composerRoomRecipients";
@@ -104,6 +112,7 @@ export function resolveComposerSubmitEligibility(input: {
   readonly roomRecipientQueues?: readonly RoomRecipientQueue[] | undefined;
   readonly attachmentsReady?: boolean;
   readonly modelBlocked?: boolean;
+  readonly pendingRoomChoice?: boolean;
   readonly disabled?: boolean;
   readonly readOnlyReason?: string | null;
 }) {
@@ -125,11 +134,17 @@ export function resolveComposerSubmitEligibility(input: {
       : resolveEffectiveRoomRecipients(
           {
             ...room,
+            explicitRecipientBotIds: draft?.roomRecipientBotIds ?? room.explicitRecipientBotIds,
             roomRecipientSelectionInvalid:
               draft?.roomRecipientSelectionInvalid ?? room.roomRecipientSelectionInvalid,
           },
           draft?.text ?? "",
         );
+  const recordOnly = room !== null && draft?.recordOnly === true;
+  const recordConflict =
+    recordOnly &&
+    roomRouting !== null &&
+    roomRecordConflict(roomRouting, hasAttachments, hasSelection, Boolean(input.pendingRoomChoice));
   const roomBlocked =
     room !== null &&
     roomRouting !== null &&
@@ -148,12 +163,12 @@ export function resolveComposerSubmitEligibility(input: {
     Boolean(input.disabled) || Boolean(input.readOnlyReason) || input.target === null;
 
   return {
+    ...(roomRouting ? { roomRouting, recordOnly, recordConflict } : {}),
     hasContent,
     canSubmit:
       !isBlocked &&
       !input.modelBlocked &&
-      !threadBlocked &&
-      !roomBlocked &&
+      (recordOnly ? !recordConflict : !threadBlocked && !roomBlocked) &&
       !sendFrozen &&
       hasContent &&
       (!hasAttachments || input.attachmentsReady === true),
@@ -286,4 +301,22 @@ export function getKnownComposerBots(
     labels.set(target.botId, target.targetLabel);
   }
   return labels;
+}
+
+export function beginRoomReply(
+  environmentId: EnvironmentId,
+  conversationId: ConversationId,
+  message: RoomMessage,
+) {
+  const store = defaultInteractionTargetStore;
+  if (!store.canSend(environmentId) || message.author.kind !== "bot") return;
+  const phase = store.getComposerSendState(
+    getComposerSendScope(environmentId, conversationId),
+  )?.phase;
+  if (phase === "sending" || phase === "unknown") return;
+  store.setDraftRoomReply(conversationId, {
+    messageId: message.messageId,
+    botId: message.author.botId,
+  });
+  requestComposerFocus(conversationId, defaultSpaceStore, store);
 }

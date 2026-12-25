@@ -1,3 +1,4 @@
+import { MessageId } from "@exodus/contracts/conversation";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { ComposerPlacementToggle } from "~/domains/interaction/composer/ExodusComposer";
 import {
@@ -6,13 +7,13 @@ import {
 } from "~/domains/interaction/composer/placement/composerPlacement";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { ExodusComposer } from "~/domains/interaction/composer/ExodusComposerView";
 import { createDefaultQueueState } from "~/domains/interaction/composer/composerSendState";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { serializeBotMention } from "~/domains/interaction/controls/botMention";
 import { render } from "../../../render";
-import { CONV_ROOM, ROOM_TARGET, BOT_ALPHA } from "./composer.test-fixtures";
+import { CONV_ROOM, ROOM_TARGET, BOT_ALPHA, BOT_BETA } from "./composer.test-fixtures";
 
 const session = {
   environmentId: EnvironmentId.make("draft-test"),
@@ -90,7 +91,8 @@ function RoomPlacementProbe() {
         data-composer-conversation={CONV_ROOM}
       >
         <ExodusComposer
-          target={ROOM_TARGET}
+          target={{ ...ROOM_TARGET, explicitRecipientBotIds: [], recipientBotIds: [BOT_ALPHA] }}
+          mentionBots={[{ botId: BOT_ALPHA, name: "研究员", lifecycle: "active", isMain: false }]}
           store={defaultInteractionTargetStore}
           queueState={createDefaultQueueState(ROOM_TARGET, null, { status: "ready" })}
         />
@@ -121,6 +123,8 @@ it("preserves Room editor selection and focus across both placement trees", asyn
     expect(textarea().value.slice(textarea().selectionStart, textarea().selectionEnd)).toBe(
       selected,
     );
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    await expect.element(screen.getByRole("button", { name: "Record only" })).toHaveFocus();
     await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
     await expect.element(screen.getByRole("button", { name: "Dock composer" })).toHaveFocus();
     await userEvent.keyboard("{Enter}");
@@ -193,4 +197,85 @@ it("preserves an existing mention pill and skips Enter submit while composing IM
   await expect.element(input).toHaveValue("@研究员 请看");
   expect(store.getDraft(CONV_ROOM)?.text).toBe(`${token} 请看`);
   expect(dispatch).not.toHaveBeenCalled();
+});
+
+it("changes and clears a direct reply without losing its draft text", async () => {
+  const store = createInteractionTargetStore({ storage: null });
+  const target = { ...ROOM_TARGET, explicitRecipientBotIds: [], recipientBotIds: [BOT_ALPHA] };
+  const messageId = MessageId.make("original");
+  store.setDraftText(CONV_ROOM, "Keep me");
+  store.setDraftRoomReply(CONV_ROOM, { messageId, botId: BOT_ALPHA });
+  await using screen = await render(
+    <ExodusComposer
+      target={target}
+      store={store}
+      mentionBots={[
+        { botId: BOT_ALPHA, name: "Ada", lifecycle: "active", isMain: false },
+        { botId: BOT_BETA, name: "Lin", lifecycle: "active", isMain: false },
+      ]}
+      queueState={createDefaultQueueState(target, null, { status: "ready" })}
+    />,
+    { router: false },
+  );
+  await screen.getByRole("button", { name: "Reply to Ada" }).click();
+  await page.getByRole("menuitem", { name: "Lin" }).click();
+  expect(store.getDraft(CONV_ROOM)).toMatchObject({
+    replyToMessageId: messageId,
+    roomRecipientBotIds: [BOT_BETA],
+  });
+  await expect.element(screen.getByRole("button", { name: "Reply to Lin" })).toBeVisible();
+  await screen.getByRole("button", { name: "Clear reply" }).click();
+  expect(store.getDraft(CONV_ROOM)?.replyToMessageId).toBeNull();
+  expect(store.getDraft(CONV_ROOM)?.roomRecipientBotIds).toBeUndefined();
+  await expect.element(screen.getByRole("textbox")).toHaveValue("Keep me");
+});
+
+it("resolves a Room recording conflict without dispatching or losing the draft", async () => {
+  const store = createInteractionTargetStore({ storage: null });
+  const token = serializeBotMention({ botId: BOT_ALPHA, label: "Ada" });
+  const target = { ...ROOM_TARGET, explicitRecipientBotIds: [], recipientBotIds: [BOT_ALPHA] };
+  const dispatch = vi.fn(async () => ({
+    kind: "accepted_running" as const,
+    accepted: true as const,
+  }));
+  store.setDraftText(CONV_ROOM, `For ${token}`);
+  await using screen = await render(
+    <ExodusComposer
+      target={target}
+      store={store}
+      mentionBots={[{ botId: BOT_ALPHA, name: "Ada", lifecycle: "active", isMain: false }]}
+      queueState={{
+        ...createDefaultQueueState(target),
+        pausedQueue: { isPaused: true, pauseVersion: 3, heldCount: 1 },
+      }}
+      onDispatchEnvelope={dispatch}
+    />,
+    { router: false },
+  );
+  const toggle = screen.getByRole("button", { name: "Record only", exact: true });
+  const send = screen.container.querySelector<HTMLButtonElement>(
+    '[data-slot="composer-send-button"]',
+  )!;
+  await toggle.click();
+  expect(send.disabled).toBe(true);
+  const input = screen.getByRole("textbox", { name: "Message composer" });
+  await input.click();
+  await userEvent.keyboard("{Enter}");
+  expect(dispatch).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Switch to send" }).click();
+  expect(store.getDraft(CONV_ROOM)?.text).toContain(token);
+  await toggle.click();
+  await screen.getByRole("button", { name: "Keep text only" }).click();
+  await expect.element(input).toHaveFocus();
+  expect(store.getDraft(CONV_ROOM)?.text).toBe("For @Ada");
+  expect(send.disabled).toBe(false);
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => dispatch.mock.calls.length).toBe(1);
+  expect(dispatch).toHaveBeenCalledWith(
+    expect.objectContaining({
+      command: "room.sendMessage",
+      payload: { roomId: target.roomId, text: "For @Ada", recordOnly: true },
+    }),
+  );
+  await expect.poll(() => store.getDraft(CONV_ROOM)).toBeUndefined();
 });

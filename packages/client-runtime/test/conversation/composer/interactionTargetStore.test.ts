@@ -212,3 +212,37 @@ describe("client-runtime InteractionTargetStore & composerSubmission", () => {
     expect(reloaded.getDraft(convA)).toBeUndefined();
   });
 });
+
+it("persists Room recording intent even before typing and refuses a delivery fallback", async () => {
+  const { port } = createTestStoragePort();
+  const store = createInteractionTargetStore({ storage: port });
+  store.setDraftRoomRecordOnly(convA, true);
+  store.flushPersistence();
+  const restored = createInteractionTargetStore({ storage: port });
+  expect(restored.getDraft(convA)?.recordOnly).toBe(true);
+  expect(restored.getDraft(convB)).toBeUndefined();
+  restored.setDraftText(convA, "private note");
+  const requestId = RequestId.make("room-note");
+  const dispatchEnvelope = vi.fn();
+  const result = await executeComposerSubmission({
+    store: restored,
+    conversationId: convA,
+    requestId,
+    dispatchEnvelope,
+    activeRunPresent: false,
+    steered: false,
+    pausedQueue: { isPaused: false, pauseVersion: 1, heldCount: 0 },
+    buildEnvelope: () => ({
+      kind: "ready",
+      scopeKey: "room",
+      heldQueueDisposition: undefined,
+      envelope: makeEnvelope(requestId, "private note"),
+    }),
+  });
+  expect(result.status).toBe("blocked");
+  expect(dispatchEnvelope).not.toHaveBeenCalled();
+  expect(restored.getDraft(convA)?.recordOnly).toBe(true);
+  restored.setDraftText(convA, "");
+  restored.setDraftRoomRecordOnly(convA, false);
+  expect(restored.getDraft(convA)).toBeUndefined();
+});

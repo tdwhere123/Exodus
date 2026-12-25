@@ -17,7 +17,7 @@ export function workLocationLabel(
     if (!segments.length) return path;
     let count = 1;
     for (const other of roots) {
-      if (other === path) continue;
+      if (other.replace(/[/\\]+$/u, "") === path.replace(/[/\\]+$/u, "")) continue;
       const candidate = parts(other);
       let shared = 0;
       while (shared < segments.length && segments.at(-shared - 1) === candidate.at(-shared - 1))

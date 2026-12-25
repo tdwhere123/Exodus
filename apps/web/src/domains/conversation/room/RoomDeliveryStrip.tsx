@@ -221,7 +221,7 @@ export function RoomDeliveryStrip({
   if (deliveries.length === 0) return null;
 
   const singleDelivery = deliveries.length === 1 ? deliveries[0] : undefined;
-  const settled = deliveries.every((d) => d.status === "completed" && !recipientDetail?.(d.botId));
+  const settled = deliveries.every((d) => d.status === "completed");
   if (singleDelivery && !settled) {
     return (
       <ul data-slot="room-delivery-strip" aria-label={gt("Delivery by recipient")} role="list">
@@ -244,7 +244,7 @@ export function RoomDeliveryStrip({
           delivery={delivery}
           onStopMember={onStopMember}
           onRetryMember={onRetryMember}
-          detail={recipientDetail?.(delivery.botId)}
+          detail={!settled || expanded ? recipientDetail?.(delivery.botId) : undefined}
         />
       ))}
     </ul>
@@ -295,7 +295,7 @@ export function RoomDeliveryStrip({
       ) : (
         trigger
       )}
-      {recipientDetail === undefined ? (
+      {recipientDetail === undefined || settled ? (
         <RevealDisclosure id={panelId} open={expanded}>
           {items}
         </RevealDisclosure>

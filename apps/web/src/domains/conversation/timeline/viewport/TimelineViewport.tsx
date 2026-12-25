@@ -1,6 +1,14 @@
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { T, useGT } from "gt-react";
-import { memo, type ComponentProps, type ReactNode, type Ref } from "react";
+import {
+  memo,
+  useLayoutEffect,
+  useRef,
+  type ComponentProps,
+  type ReactNode,
+  type Ref,
+} from "react";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
 
 import { Spinner } from "~/ui/layout/spinner";
 import { MatterTimeline } from "~/domains/work/matter/MatterTimeline";
@@ -125,6 +133,30 @@ function TimelineViewportContent({
   enableMatters,
 }: TimelineViewportProps) {
   const gt = useGT();
+  // LegendList can report scroll and viewability in the same frame. Sample the
+  // committed DOM once. Anchor restoration and resize still run at layout time.
+  const frame = useRef<number | undefined>(undefined);
+  const pendingRange = useRef<DisplayOrderRange | null | undefined>(undefined);
+  const flush = useStableCallback(() => {
+    frame.current = undefined;
+    const range = pendingRange.current;
+    pendingRange.current = undefined;
+    if (visible && measureViewport() && range !== undefined) onVisibleRangeChange(range);
+  });
+  const schedule = useStableCallback((range?: DisplayOrderRange | null) => {
+    if (!visible) return;
+    if (range !== undefined) pendingRange.current = range;
+    if (frame.current === undefined) frame.current = requestAnimationFrame(flush);
+  });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- invalidate pending measurements on parking or unmount
+  useLayoutEffect(() => {
+    if (!visible) return;
+    return () => {
+      if (frame.current !== undefined) cancelAnimationFrame(frame.current);
+      frame.current = undefined;
+      pendingRange.current = undefined;
+    };
+  }, [visible]);
   const contents = (
     <>
       {awaitingViewportMount ? (
@@ -159,6 +191,8 @@ function TimelineViewportContent({
           aria-label={gt("Conversation timeline")}
           tabIndex={0}
           data={rows}
+          // Disclosure, selection and streaming state belong to a row's identity.
+          recycleItems={false}
           estimatedItemSize={80}
           // Room's short rows need the larger buffer during scroll-to-top correction.
           drawDistance={rows[0]?.kind === "room" || rows[1]?.kind === "room" ? 250 : 100}
@@ -175,9 +209,9 @@ function TimelineViewportContent({
           maintainVisibleContentPosition
           viewabilityConfig={viewabilityConfig}
           onViewableItemsChanged={({ viewableItems }) => {
-            if (measureViewport()) onVisibleRangeChange(visibleTimelineRows(viewableItems));
+            schedule(visibleTimelineRows(viewableItems));
           }}
-          onScroll={measureViewport}
+          onScroll={() => schedule()}
           onLayout={onLayout}
           onUserScroll={onUserScroll}
           ListHeaderComponent={

@@ -110,6 +110,8 @@ function isEmptyDraft(draft: ConversationDraft) {
     draft.text.trim() === "" &&
     draft.attachments.length === 0 &&
     draft.selection == null &&
+    !draft.recordOnly &&
+    draft.replyToMessageId == null &&
     draft.roomRecipientSelectionInvalid !== true &&
     (draft.roomRecipientBotIds?.length ?? 0) === 0
   );
@@ -137,6 +139,8 @@ type DraftEdit = Partial<{
   readonly attachments: readonly DraftAttachmentRef[];
   readonly selection: SelectionReference | null;
   readonly roomRecipientBotIds: readonly BotId[];
+  readonly recordOnly: boolean;
+  readonly replyToMessageId: ConversationDraft["replyToMessageId"];
 }>;
 
 type FreezeSubmissionResult =
@@ -543,6 +547,32 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
     setDraftText: (conversationId: ConversationId, text: string, richDoc?: unknown) => {
       editDraft(conversationId, { text, richDoc });
     },
+    setDraftRoomRecordOnly: (conversationId: ConversationId, recordOnly: boolean) =>
+      editDraft(conversationId, { recordOnly }),
+    keepRoomDraftTextOnly: (draft: ConversationDraft, text: string) => {
+      if (!draft.recordOnly || getDraft(draft.conversationId) !== draft) return;
+      forgetAttachmentUploads(draft.attachments.map(({ id }) => id));
+      editDraft(draft.conversationId, {
+        text,
+        richDoc: undefined,
+        selection: null,
+        attachments: [],
+        roomRecipientBotIds: [],
+        replyToMessageId: null,
+      });
+    },
+    setDraftRoomReply: (
+      conversationId: ConversationId,
+      reply: {
+        readonly messageId: NonNullable<ConversationDraft["replyToMessageId"]>;
+        readonly botId: BotId;
+      } | null,
+    ) => {
+      editDraft(conversationId, {
+        replyToMessageId: reply?.messageId ?? null,
+        roomRecipientBotIds: reply ? [reply.botId] : [],
+      });
+    },
     setDraftRoomRecipientBotIds: (
       conversationId: ConversationId,
       botIds: readonly BotId[],
@@ -550,6 +580,9 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
     ) => {
       editDraft(conversationId, {
         roomRecipientBotIds: botIds,
+        ...(botIds.length === 0 && getDraft(conversationId)?.replyToMessageId
+          ? { replyToMessageId: null }
+          : {}),
         ...(options === undefined ? {} : { text: options.text, richDoc: undefined }),
       });
     },

@@ -313,7 +313,14 @@ function useCompanionAutomations(data: CompanionData, props: BotCompanionViewPro
     automations,
   );
   const automationsSlot =
-    status === "ready" && botId !== null && companionBot !== null ? (
+    status === "ready" &&
+    botId !== null &&
+    companionBot !== null &&
+    (automations.length > 0 ||
+      automationsStatus === "error" ||
+      props.defaultAutomationsExpanded ||
+      onCreateAutomation ||
+      mainConversation !== null) ? (
       <BotAutomationsSection
         botId={botId}
         botName={companionBot.displayName}

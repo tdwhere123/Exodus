@@ -80,16 +80,46 @@
   }
 }
 
+[data-slot="room-draft-controls"],
+[data-slot="room-reply-target"],
+[data-slot="room-record-conflict"],
 [data-slot="connected-room-recipient-bar"] {
   display: flex;
   align-items: center;
   gap: 4px;
   flex-wrap: wrap;
-  padding: 2px 12px 5px;
   color: var(--ex-text-muted);
   overflow-wrap: anywhere;
-  inline-size: 100%;
+  min-inline-size: 0;
   font-size: var(--ex-text-caption);
+}
+
+[data-slot="room-draft-controls"] {
+  padding: 2px 8px 5px;
+}
+
+[data-slot="room-record-conflict"] {
+  flex: 1 1 0;
+  gap: 8px;
+  color: var(--ex-text);
+}
+
+[data-slot="room-record-conflict"] > span {
+  margin-inline-end: auto;
+}
+
+@container composer (width < 560px) {
+  [data-slot="room-record-conflict"] {
+    gap: 4px;
+  }
+
+  [data-slot="room-record-conflict"] > span {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 [data-slot="connected-room-recipient-bar"] [data-slot="room-recipient-chip"]:not(button)::before {

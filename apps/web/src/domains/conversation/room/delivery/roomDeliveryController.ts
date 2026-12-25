@@ -93,6 +93,11 @@ export function buildRoomSendEnvelope({
   return makeSendRoomMessageEnvelope({ ...send, mentions: routedMentions });
 }
 
+type ReportedTurn = Pick<
+  ExecutionThreadProjection["providerTurns"][number],
+  "id" | "turnTokenUsage"
+>;
+
 export type RoomDeliveryRun = Pick<
   ExecutionRun,
   "id" | "threadId" | "status" | "activeAttemptId"
@@ -101,6 +106,7 @@ export type RoomDeliveryRun = Pick<
   readonly activity?: "using_tool" | "replying" | undefined;
   readonly approvalRequestIds?: readonly RuntimeRequestId[] | undefined;
   readonly steerDeliveryStatus?: "accepted" | "completed" | "stopped";
+  readonly turnUsage?: readonly ReportedTurn[] | undefined;
 };
 
 type RoomDeliveryTurnItem = Pick<
@@ -112,6 +118,10 @@ type RoomDeliveryTurnItem = Pick<
 };
 
 type RoomRunProgressInput = {
+  readonly attempts?: readonly Pick<
+    ExecutionThreadProjection["attempts"][number],
+    "id" | "runId"
+  >[];
   readonly runs: readonly RoomDeliveryRun[];
   readonly turnItems?: readonly RoomDeliveryTurnItem[];
   readonly nodes: readonly Pick<
@@ -120,7 +130,7 @@ type RoomRunProgressInput = {
   >[];
   readonly providerTurns: readonly Pick<
     ExecutionThreadProjection["providerTurns"][number],
-    "id" | "runAttemptId" | "status" | "ordinal"
+    "id" | "runAttemptId" | "status" | "ordinal" | "turnTokenUsage"
   >[];
   readonly runtimeRequests: readonly Pick<
     ExecutionThreadProjection["runtimeRequests"][number],
@@ -131,6 +141,7 @@ type RoomRunProgressInput = {
 /** These display phases summarize confirmed events; none changes runtime state. */
 export function projectRoomDeliveryRuns(
   projection: RoomRunProgressInput,
+  inspectUsage = false,
 ): readonly RoomDeliveryRun[] {
   const runs = new Map(projection.runs.map((run) => [run.id, run]));
   const nodes = new Map(projection.nodes.map((node) => [node.id, node]));
@@ -199,7 +210,20 @@ export function projectRoomDeliveryRuns(
     const key = JSON.stringify([item.threadId, item.messageId]);
     promotedItems.set(key, promotedItems.has(key) ? null : item);
   }
-  return projection.runs.map((run) => {
+  // Keep each reported turn separate. A partial set of counters is not a run total.
+  const usage = new Map<ExecutionRun["id"], ReportedTurn[]>();
+  if (inspectUsage) {
+    const owners = new Map(projection.attempts?.map((a) => [a.id, a.runId]));
+    for (const turn of projection.providerTurns) {
+      const owner = turn.runAttemptId && owners.get(turn.runAttemptId);
+      if (!owner) continue;
+      const turns = usage.get(owner) ?? [];
+      turns.push({ id: turn.id, turnTokenUsage: turn.turnTokenUsage });
+      usage.set(owner, turns);
+    }
+  }
+  return projection.runs.map((source) => {
+    const run = usage.has(source.id) ? { ...source, turnUsage: usage.get(source.id) } : source;
     const approvalRequestIds = waiting.get(run.id);
     if (approvalRequestIds) return { ...run, approvalRequestIds };
     const current = activity.get(run.id);
@@ -311,8 +335,8 @@ export function projectRoomMessageDeliveries(
       botId,
       bot: botId === undefined ? undefined : state.bots[botId],
       run:
-        !canShowLiveDetail && (run?.approvalRequestIds || run?.activity)
-          ? { ...run, approvalRequestIds: undefined, activity: undefined }
+        !canShowLiveDetail && (run?.approvalRequestIds || run?.activity || run?.turnUsage)
+          ? { ...run, approvalRequestIds: undefined, activity: undefined, turnUsage: undefined }
           : run,
       canRetry: botId !== undefined && canRetryDelivery(delivery, state),
       canStop: isRoomMemberBinding && canStopRun(run),

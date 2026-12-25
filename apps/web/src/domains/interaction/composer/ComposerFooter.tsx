@@ -49,6 +49,7 @@ export interface ComposerFooterProps {
   readonly sendShortcut?: ExodusComposerProps["sendShortcut"];
   readonly isInputDisabled: boolean;
   readonly canSubmit: boolean;
+  readonly recordLabel?: string | undefined;
   readonly showDedicatedStop: boolean;
   readonly showStopAsPrimary: boolean;
   readonly stopPending: boolean;
@@ -77,6 +78,7 @@ export function ComposerFooter({
   sendShortcut = "enter",
   isInputDisabled,
   canSubmit,
+  recordLabel,
   showDedicatedStop,
   showStopAsPrimary,
   stopPending,
@@ -211,7 +213,9 @@ export function ComposerFooter({
                       ? "Enter Control+Enter Meta+Enter"
                       : "Control+Enter Meta+Enter"
                   }
-                  aria-label={sendState.phase === "sending" ? gt("Sending…") : gt("Send")}
+                  aria-label={
+                    sendState.phase === "sending" ? gt("Sending…") : (recordLabel ?? gt("Send"))
+                  }
                   disabled={!canSubmit}
                   onClick={onSend}
                 >

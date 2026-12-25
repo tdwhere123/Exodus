@@ -91,9 +91,9 @@ export function ForkHeaderBar({
           >
             {source}
           </button>
-        ) : (
+        ) : botAvatar || sourceLabel !== title ? (
           <span data-slot="fork-source">{source}</span>
-        )}
+        ) : null}
         <GitFork size={14} aria-hidden="true" />
         <h2>
           {hasDetails ? (
@@ -112,12 +112,14 @@ export function ForkHeaderBar({
                   </PopoverTitle>
                   <dl>
                     <dt>
-                      {botAvatar ?? <ChatCircle size={16} aria-hidden="true" />}
+                      <ChatCircle size={16} aria-hidden="true" />
                       {gt("Origin conversation")}
                     </dt>
                     <dd>
                       {sourceLabel}
-                      {botName && botName !== sourceLabel && <small>{botName}</small>}
+                      {botName && botName !== sourceLabel && botName !== title && (
+                        <small>{botName}</small>
+                      )}
                     </dd>
                     {projectName && (
                       <>

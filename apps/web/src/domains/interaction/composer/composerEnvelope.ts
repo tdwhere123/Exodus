@@ -33,6 +33,7 @@ import type { ConversationQueueLoadState, ConversationQueueState } from "../queu
 import type { SelectionReference } from "../target/interactionTargetTypes";
 import {
   matchesRoomRecipientQueue,
+  roomRecordConflict,
   resolveEffectiveRoomRecipients,
   type EffectiveRoomRecipients,
 } from "./composerRoomRecipients";
@@ -250,6 +251,31 @@ export function buildComposerSendEnvelope(
   const scopeKey = getComposerScopeKey(input.target, input.queueState.scope);
   const roomRouting =
     input.target.kind === "room" ? resolveEffectiveRoomRecipients(input.target, input.text) : null;
+
+  if (input.recordOnly && input.target.kind === "room" && roomRouting) {
+    if (
+      roomRecordConflict(
+        roomRouting,
+        hasAttachments,
+        input.selection != null || input.composerContext !== undefined,
+        input.chosenDisposition !== undefined || Boolean(input.roomRecipientChoices?.length),
+      )
+    )
+      return { kind: "error", reason: "record_only_conflict", scopeKey };
+    // History has no member binding, pause disposition or coordinator prerequisite.
+    return {
+      kind: "ready",
+      scopeKey,
+      heldQueueDisposition: undefined,
+      envelope: makeSendRoomMessageEnvelope({
+        requestId: input.requestId,
+        roomId: input.target.roomId,
+        recordOnly: true,
+        text: input.text,
+        ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
+      }),
+    };
+  }
 
   if (roomRouting?.blockedReason != null) {
     return {

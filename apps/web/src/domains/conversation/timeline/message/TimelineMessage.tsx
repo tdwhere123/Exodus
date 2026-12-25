@@ -3,7 +3,7 @@ import { MatterMessage } from "~/domains/work/matter/MatterTimeline";
 import { FolderSimple } from "~/ui/icons";
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
 import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { useGT } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 import { type ReactNode } from "react";
 import {
   InlineSelectionRoot,
@@ -33,6 +33,7 @@ export function TimelineMessage({
 }) {
   const item = row.item;
   const gt = useGT();
+  const zh = useLocale().startsWith("zh");
   const ref = environmentId === null ? null : { environmentId, threadId: row.threadId };
   const streaming = item.type === "assistant_message" && item.streaming;
   const liveText = useAssistantMessageText(
@@ -129,7 +130,7 @@ export function TimelineMessage({
             >
               <summary>
                 <FolderSimple size={13} aria-hidden />
-                {gt("Work location")}
+                {zh ? gt("这条消息的工作位置") : gt("Work location for this message")}
               </summary>
               <dl data-slot="timeline-run-location">
                 <dt>{gt("Accepted directory")}</dt>

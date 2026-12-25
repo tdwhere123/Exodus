@@ -196,7 +196,10 @@ describe("CompanionCard", () => {
   });
   it("keeps the monogram fallback and omits idle rows", () => {
     const { portraitSrc: _src, ...bot } = sampleBot;
-    const html = renderEn(<CompanionCard bot={{ ...bot, project: null, runningWorkers: [] }} />);
+    const html = renderEn(
+      <CompanionCard modelInComposer bot={{ ...bot, project: null, runningWorkers: [] }} />,
+    );
+    expect(html).not.toContain('data-slot="companion-actions"');
     expect(html).toContain('data-slot="portrait-stage-fallback"');
     expect(html).not.toContain('data-slot="companion-workers-section"');
     expect(html).not.toContain('data-slot="companion-overflow-trigger"');
