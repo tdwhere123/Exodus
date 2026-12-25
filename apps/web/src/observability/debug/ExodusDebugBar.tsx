@@ -3,6 +3,8 @@ import type { ProjectId, BotId, RoomId } from "@exodus/contracts/protocol/identi
 import { ArrowClockwise, Bug, CaretDown, CaretUp } from "~/ui/icons";
 import { useState } from "react";
 
+import "./exodusDebugBar.css";
+
 import { Alert, AlertDescription, AlertTitle } from "~/ui/layout/alert";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";

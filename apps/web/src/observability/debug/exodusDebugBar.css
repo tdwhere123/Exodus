@@ -1,0 +1,24 @@
+/* The collapsed left rail stacks profile, Settings and Extensions, so its footer reaches
+   up into the dev debug bar's band. Step the bar past that rail instead of covering it. */
+:root:has(
+    [data-ex-space-workspace][data-ex-nav-edge="left"]:not(
+        [data-ex-compact-nav="hidden"],
+        [data-ex-fullscreen]
+      )
+      > [data-ex-nav-rail][data-expanded="false"]
+  )
+  [data-testid="exodus-debug-bar"] {
+  inset-inline-start: calc(54px + 0.625rem);
+  max-width: min(56rem, calc(100vw - 54px - 1.25rem));
+}
+
+:root:has(
+    [data-ex-space-workspace][data-ex-nav-edge="left"]:not(
+        [data-ex-compact-nav="hidden"],
+        [data-ex-fullscreen]
+      )
+      > [data-ex-nav-rail][data-expanded="false"]
+  )
+  [data-testid="exodus-debug-bar"][data-expanded="false"] {
+  max-width: min(224px, calc(100vw - 54px - 1.25rem));
+}
