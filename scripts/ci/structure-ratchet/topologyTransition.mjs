@@ -1,6 +1,51 @@
 import { cycleRoots } from "../structureRules.mjs";
 import { containsAll, isPlainObject, rankAssignments, trimDirectory } from "./guardCoverage.mjs";
 
+// Older merge bases still guard the Expo client and scan the hosted relay.
+// Use the Git inventory independently of candidate scan settings. Keep every
+// other rule, including the desktop owner's obligations, in the comparison.
+export function withoutRetiredWorkspaces(base, files) {
+  const isExpoCycle = (rule) =>
+    rule.id === "mobile" && rule.root === "apps/mobile/src" && !rule.roots;
+  if (
+    !files ||
+    !base.cycles?.some(isExpoCycle) ||
+    files.some((file) => /^(apps\/mobile|infra)(\/|$)/.test(file))
+  )
+    return base;
+
+  const previous = structuredClone(base);
+  previous.cycles = previous.cycles.filter((rule) => !isExpoCycle(rule));
+  previous.disallowedImports = previous.disallowedImports?.filter(
+    (rule) =>
+      !(
+        rule.id === "mobile-client-boundary" &&
+        rule.from?.length === 1 &&
+        rule.from[0] === "apps/mobile/src/**"
+      ),
+  );
+  for (const rule of previous.disallowedImports ?? []) {
+    if (rule.id === "no-browser-server-subpaths") {
+      rule.from = rule.from.filter((path) => path !== "apps/mobile/src/**");
+    }
+    if (rule.id === "exodus-no-legacy-or-client-ui") {
+      rule.forbidTargetPaths = rule.forbidTargetPaths.filter((path) => path !== "apps/mobile/**");
+      rule.forbidTargetPackages = rule.forbidTargetPackages.filter(
+        (name) => name !== "@exodus/mobile",
+      );
+    }
+  }
+  if (previous.scan?.sourceRoots) {
+    previous.scan.sourceRoots = previous.scan.sourceRoots.filter((root) => root !== "infra");
+  }
+  const owners = previous.ratchetOwners;
+  if (owners?.desktopAndMobile && !owners.desktop) {
+    owners.desktop = owners.desktopAndMobile;
+    delete owners.desktopAndMobile;
+  }
+  return previous;
+}
+
 const TARGET_DOMAIN_PREFIXES = [
   "access/",
   "automation/",
@@ -183,7 +228,6 @@ export const checkTopologyTransition = (add, basePolicy, candidatePolicy) => {
   checkRule("disallowedImports", "no-browser-server-subpaths", {
     from: includes(
       "apps/web/src/**",
-      "apps/mobile/src/**",
       "packages/client-runtime/src/**",
       "packages/contracts/src/**",
     ),

@@ -113,9 +113,8 @@ child of its own, so badge and working walks never meet a gap. Servers that also
 advertise `shellOlderSettled` keep only the 25 newest settled top-level threads
 (and any tied with the 25th, pinned, snoozed, live, or above a kept child); the
 snapshot's `olderSettled` names that cut and counts the rest per project. Left-out
-rows load on demand and merge behind shell rows
-([thread families](../../apps/mobile/src/legacy-ade/threadShell.ts)):
-the family a thread view or a queued message mounts holds every active thread
+rows load on demand and merge behind shell rows.
+The family a thread view or a queued message mounts holds every active thread
 sharing the thread's root, so it also brings back an old settled thread opened by
 link; the Settled shelf reads pages below the cut; searches return the rows of
 older matches. A missing shell row therefore does not prove a thread is gone:
@@ -123,8 +122,7 @@ code that deletes data or a worktree on absence must check the family or the
 server first.
 
 The Settled count is local Settled rows, minus local rows below the cut, plus the
-server's counts
-([older settled threads](../../apps/mobile/src/legacy-ade/threadShell.ts)).
+server's counts.
 The counts are re-read when a removal or an old row's arrival or change could
 move them, so archiving any thread costs one small read. A shelf lists an older
 row only above the highest page frontier of the environments that can still

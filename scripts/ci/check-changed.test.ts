@@ -49,8 +49,6 @@ describe("check:changed", () => {
       mirroredTestDir("packages/client-runtime/src/exodus/observation"),
       "packages/client-runtime/test/exodus/observation",
     );
-    assert.strictEqual(mirroredTestDir("infra/relay/src"), "infra/relay/test");
-    assert.strictEqual(mirroredTestDir("infra/relay/src/http"), "infra/relay/test/http");
     assert.strictEqual(
       mirroredTestDir("packages/connectors/webhook/src"),
       "packages/connectors/webhook/test",

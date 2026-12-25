@@ -129,8 +129,11 @@ it("resolves every workspace:* dependency from a staged workspace package", () =
   expect(missing).toEqual([]);
 });
 
-it("still stages nested mobile file: package manifests", () => {
-  const files = listReleaseSmokeManifestFiles(repoRoot);
-  expect(files).toContain("apps/mobile/modules/t3-highlights/package.json");
-  expect(files).toContain("apps/mobile/modules/t3-terminal/package.json");
+it("stages only root files and pnpm workspace manifests", () => {
+  expect(listReleaseSmokeManifestFiles(repoRoot)).toEqual([
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    ...listReleaseSmokeWorkspaceManifests(repoRoot),
+  ]);
 });

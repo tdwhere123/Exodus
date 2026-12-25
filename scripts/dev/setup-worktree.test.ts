@@ -16,10 +16,10 @@ it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
       const worktree = NodePath.join(root, "worktree");
       const scripts = NodePath.join(worktree, "scripts", "dev");
       const bin = NodePath.join(root, "bin");
-      const relay = NodePath.join("infra", "relay", ".env");
+      const web = NodePath.join("apps", "web", ".env");
       for (const directory of [
-        NodePath.join(main, "infra", "relay"),
-        NodePath.join(worktree, "infra", "relay"),
+        NodePath.join(main, "apps", "web"),
+        NodePath.join(worktree, "apps", "web"),
         NodePath.join(worktree, "node_modules"),
         scripts,
         bin,
@@ -37,11 +37,11 @@ it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
         JSON.stringify({ storeDir: root }),
       );
       NodeFS.writeFileSync(NodePath.join(main, ".env"), "EXODUS_FIXTURE=main\n");
-      NodeFS.writeFileSync(NodePath.join(main, relay), "EXODUS_FIXTURE=main-relay\n");
+      NodeFS.writeFileSync(NodePath.join(main, web), "EXODUS_FIXTURE=main-web\n");
       const localFixture = NodePath.join(root, "local-config");
-      NodeFS.writeFileSync(localFixture, "EXODUS_FIXTURE=worktree-relay\n");
-      const relayTarget = NodePath.join(worktree, relay);
-      NodeFS.symlinkSync(localFixture, relayTarget);
+      NodeFS.writeFileSync(localFixture, "EXODUS_FIXTURE=worktree-web\n");
+      const webTarget = NodePath.join(worktree, web);
+      NodeFS.symlinkSync(localFixture, webTarget);
 
       const result = NodeChildProcess.spawnSync(process.execPath, [setupScript], {
         cwd: worktree,
@@ -52,7 +52,7 @@ it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
       expect(result.status, result.stderr).toBe(0);
       expect(NodeFS.existsSync(NodePath.join(worktree, ".exodus", "setup-done"))).toBe(true);
       expect(NodeFS.existsSync(NodePath.join(worktree, ".env"))).toBe(false);
-      expect(NodeFS.readlinkSync(relayTarget)).toBe(localFixture);
+      expect(NodeFS.readlinkSync(webTarget)).toBe(localFixture);
     } finally {
       NodeFS.rmSync(root, { recursive: true, force: true });
     }

@@ -14,13 +14,6 @@ const repoRoot = NodePath.resolve(
 
 const workspaceRootFiles = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"] as const;
 
-const nestedFilePackageManifests = [
-  "apps/mobile/modules/t3-highlights/package.json",
-  "apps/mobile/modules/t3-source-text/package.json",
-  "apps/mobile/modules/t3-review-diff/package.json",
-  "apps/mobile/modules/t3-terminal/package.json",
-] as const;
-
 function posixRelative(from: string, to: string): string {
   return NodePath.relative(from, to).split(NodePath.sep).join("/");
 }
@@ -61,11 +54,7 @@ export function listReleaseSmokeWorkspaceManifests(root: string): string[] {
 }
 
 export function listReleaseSmokeManifestFiles(root: string): string[] {
-  return [
-    ...workspaceRootFiles,
-    ...listReleaseSmokeWorkspaceManifests(root),
-    ...nestedFilePackageManifests,
-  ];
+  return [...workspaceRootFiles, ...listReleaseSmokeWorkspaceManifests(root)];
 }
 
 function copyWorkspaceManifestFixture(targetRoot: string): void {
@@ -77,11 +66,10 @@ function copyWorkspaceManifestFixture(targetRoot: string): void {
   }
 
   // Fork tarballs that file: dependencies install from.
-  for (const forks of ["apps/mobile/deps", "apps/web/deps"]) {
-    const source = NodePath.resolve(repoRoot, forks);
-    if (NodeFS.existsSync(source)) {
-      NodeFS.cpSync(source, NodePath.resolve(targetRoot, forks), { recursive: true });
-    }
+  const forks = "apps/web/deps";
+  const source = NodePath.resolve(repoRoot, forks);
+  if (NodeFS.existsSync(source)) {
+    NodeFS.cpSync(source, NodePath.resolve(targetRoot, forks), { recursive: true });
   }
 
   const patchesDirectory = NodePath.resolve(repoRoot, "patches");
@@ -231,12 +219,6 @@ function runReleaseSmoke(): void {
   const tempRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "exodus-release-smoke-"));
 
   try {
-    NodeChildProcess.execFileSync(
-      process.execPath,
-      ["--test", NodePath.resolve(repoRoot, ".github/scripts/relay-state-output.test.cjs")],
-      { stdio: "inherit" },
-    );
-
     copyWorkspaceManifestFixture(tempRoot);
 
     NodeChildProcess.execFileSync(

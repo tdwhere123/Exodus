@@ -36,7 +36,7 @@ under `~/.exodus-release`. A Windows WSL backend uses the selected Linux distrib
   handle-relative filesystem isolation on Linux and Windows, and strict
   separation from `~/.t3`, `~/.pi`, `~/.codex`, and `~/.claude`.
 - **Single local host across clients:** Electron desktop app (Windows, macOS,
-  Linux), browser web client, and Expo mobile client backed by one local server
+  Linux), browser web client, and Capacitor Android client backed by one local server
   and unified `client-runtime` projections.
 
 ## Workspace layout
@@ -44,9 +44,8 @@ under `~/.exodus-release`. A Windows WSL backend uses the selected Linux distrib
 | Path                      | Responsibility                                                                                                  |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `apps/server`             | Effect-based local backend, SQLite state, Pi runtime orchestration, Persona storage, HTTP/WS/MCP/CLI transports |
-| `apps/web`                | React 19 + Vite + TanStack Router web UI and shared desktop renderer                                            |
+| `apps/web`                | React 19 + Vite + TanStack Router web UI, desktop renderer, and Capacitor Android client                                   |
 | `apps/desktop`            | Electron desktop host, packaging resources, native helpers, auto-updater                                        |
-| `apps/mobile`             | Expo native iOS / Android client                                                                                |
 | `packages/contracts`      | Wire schemas and Effect/Schema domain contracts                                                                 |
 | `packages/client-runtime` | Sole client projection and RPC command runtime                                                                  |
 | `packages/shared`         | Shared domain primitives, release helpers, and runtime guards                                                   |

@@ -42,7 +42,7 @@ Prefer a container? See [Dev container](../internals/devcontainer.md) for VS Cod
 
 Use `vp run dev` for server and web, or `vp run dev:desktop` for the Electron client.
 `dev:server` and `dev:web` start those processes separately.
-See the [mobile README](../../apps/mobile/README.md) for native builds and Metro.
+Run `pnpm --filter @exodus/web cap:sync:android` to build the mobile web target and sync Capacitor Android.
 
 Flags go directly after the task name without `--`, for example `vp run dev --home-dir /tmp/exodus-dev`. Do not write `vp run dev -- --home-dir ...`: the extra `--` forwards flags past `dev-runner` to Vite and causes `dev-runner` to fall back to the default home directory.
 Add `--browser` to open a browser automatically.
@@ -197,7 +197,7 @@ for the security model.
 changed files, `knip:check` when code or a manifest changes, the generated GraphQL checks, typecheck
 of the affected packages and their dependents, and the test files beside the changed files. It also
 runs the checks that read other files: the agent context budget when the server is affected, and
-React Compiler coverage for only the changed web and mobile files. It maps
+React Compiler coverage for only the changed web files. It maps
 files to packages with [ci-changes.cjs](../../.github/scripts/ci-changes.cjs), as CI does. It
 compares against the closest merge base with any remote's `main`, so a fork whose `main` lags
 upstream still compares against upstream, or with a ref you pass. CI still runs the full
@@ -230,8 +230,8 @@ refactors built in. VS Code's TypeScript 7 extension starts the same checker thr
 `.vscode/tsdk/tsgo` (`js/ts.tsdk.path`), a POSIX script, so on Windows open the workspace through
 WSL.
 
-Use `vp run lint:mobile` for native mobile changes. CI owns the full suite; see
-[ci.yml](../../.github/workflows/ci.yml) for its current jobs.
+See the current CI jobs in
+[ci.yml](../../.github/workflows/ci.yml).
 The [manual Windows lane](../../.github/workflows/windows-tests.yml) is available for focused
 Windows investigation while that suite is not a required gate.
 

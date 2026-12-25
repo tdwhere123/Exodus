@@ -1,19 +1,16 @@
 # T3 Connect setup
 
-Deployment and client configuration for T3 Connect. The [architecture note](../internals/t3-connect.md)
-explains the trust boundaries; the [relay README](../../infra/relay/README.md#deployment) owns relay
-provisioning instructions.
+The [architecture note](../internals/t3-connect.md) describes the trust boundaries for an externally operated relay.
 
 ## Public application configuration
 
-T3 Connect is disabled in a fresh clone. To build against the production deployment, copy the
-repository-root example:
+T3 Connect is disabled in a fresh clone. If you operate a relay, start with the repository template.
 
 ```sh
 cp .env.example .env
 ```
 
-For another deployment, set these values in the repository-root `.env` or `.env.local`:
+Set these values in the repository-root `.env` or `.env.local`:
 
 ```dotenv
 EXODUS_CLERK_PUBLISHABLE_KEY=<publishable key>
@@ -27,12 +24,7 @@ the build loader supplies framework-specific aliases. These values are public id
 `CLERK_SECRET_KEY` belongs only in the relay's secrets, never in client configuration.
 
 Client and bundled-server builds embed the public values, so set them before building.
-EAS preview and production environments need the publishable key, JWT template name, and relay URL.
 Bundled servers also accept runtime overrides for operator-managed deployments.
-
-Copy `infra/relay/.env.example` to `infra/relay/.env` for relay deployment settings.
-Deploy `prod` before personal stages because it owns the retained database that their branches
-depend on. The stack's `PublishClientConfig` action writes the resulting relay URL back to the root `.env`.
 
 ## CLI OAuth application
 
@@ -74,18 +66,6 @@ Development uses `exodus-dev://app`; production uses `exodus://app`. Update the 
 `PATCH https://api.clerk.com/v1/instance` using the Clerk secret key, preserving existing entries.
 The Clerk Electron integration handles token
 persistence and system-browser callback delivery.
-
-## Android native sign-in redirects
-
-Clerk's native Android SDK uses `clerk://<applicationId>.callback`. In the Clerk instance selected by the app's publishable key, add each supported package to **Native applications > Allowlist for mobile SSO redirect**:
-
-| Variant     | Callback                                     |
-| ----------- | -------------------------------------------- |
-| Development | `clerk://com.exodus.exodus.dev.callback`     |
-| Preview     | `clerk://com.exodus.exodus.preview.callback` |
-| Production  | `clerk://com.exodus.exodus.callback`         |
-
-Preserve existing entries. These callbacks are separate from the `exodus-dev` / `exodus-preview` / `exodus` navigation schemes. A private development build using the production Clerk key still needs its development callback allowed by that instance's administrator; rebuilding the same package does not change the allowlist.
 
 ## Desktop passkeys
 

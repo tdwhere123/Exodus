@@ -4,7 +4,10 @@ import { CODE_EXTENSIONS, countFileLines, toPosix } from "./structureGraph.mjs";
 import { isValidOwnerScope, matchesAnyGlob, matchesRootSet } from "./structureGlobs.mjs";
 import { createCollector } from "./structureRules.mjs";
 import { checkGuardCoverage, isPlainObject } from "./structure-ratchet/guardCoverage.mjs";
-import { checkTopologyTransition } from "./structure-ratchet/topologyTransition.mjs";
+import {
+  checkTopologyTransition,
+  withoutRetiredWorkspaces,
+} from "./structure-ratchet/topologyTransition.mjs";
 
 const normalizeRenameMap = (renamedFiles) => {
   const oldToNew = new Map();
@@ -460,7 +463,14 @@ const checkRenamedOversizedFiles = (add, graph, basePolicy, candidatePolicy, ren
   }
 };
 
-export const compareBaseline = (graph, basePolicy, candidatePolicy, renamedFiles, baseFiles) => {
+export const compareBaseline = (
+  graph,
+  previousPolicy,
+  candidatePolicy,
+  renamedFiles,
+  baseFiles,
+) => {
+  const basePolicy = withoutRetiredWorkspaces(previousPolicy, graph.repositoryFiles);
   const { findings, topologyTransition } = comparePolicyRatchets({
     graph,
     basePolicy,

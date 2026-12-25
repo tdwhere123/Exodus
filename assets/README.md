@@ -11,6 +11,6 @@ Run these commands from the repository root on any platform (Linux, macOS, or Wi
 
 - `vp run icons:export`: regenerates all tracked `prod` and `dev` SVG, iOS/Linux `1024×1024` PNG, macOS `1024×1024` PNG (`824×824` body inset `100px` with native shadow), Windows multi-size `.ico`, Web PNG/ICO/SVG assets, Icon Composer `.icon` layer sources, and copies development web icons into `apps/web/public/`.
 - `vp run icons:check`: verifies that every tracked icon asset and `apps/web/public/` copy matches its canonical generator byte-for-byte without modifying files.
-- `vp run icons:export:android`: regenerates `apps/mobile/assets/android-icon-*`, `android-notification-icon.png`, and `android-splash-icon-{dev,prod}.png` inside Android's `72dp/108dp` adaptive safe zone.
+- Run `node apps/web/scripts/capacitor-android-icons.mts` to regenerate the Capacitor Android launcher icons and splash screens. Add `--check` to verify them.
 
-Do not edit generated `.png` or `.ico` files by hand; update `scripts/lib/icon-export.ts` and rerun `vp run icons:export` and `vp run icons:export:android`.
+Regenerate tracked icons from their sources instead of editing the PNG or ICO files by hand.
