@@ -84,7 +84,7 @@ export default function NotebookPreview(props: {
   return (
     <>
       <div
-        className="border-b border-border/60 px-3 py-2 text-xs text-muted-foreground tabular-nums"
+        className="border-b border-(--ex-border)/60 px-3 py-2 text-xs text-(color:--ex-text-muted) tabular-nums"
         role="status"
       >
         {gt("{count, plural, one {{formatted} cell} other {{formatted} cells}}", {
@@ -105,9 +105,9 @@ export default function NotebookPreview(props: {
             <section
               key={index}
               aria-label={gt("Cell {number}", { number: String(index + 1) })}
-              className="min-w-0 overflow-hidden rounded-md border border-border/60"
+              className="min-w-0 overflow-hidden rounded-md border border-(--ex-border)/60"
             >
-              <div className="border-b border-border/60 bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
+              <div className="border-b border-(--ex-border)/60 bg-(--ex-surface-subtle)/30 px-3 py-1.5 text-xs text-(color:--ex-text-muted)">
                 {cell.kind === "code" ? props.notebook.language : cell.kind} · {index + 1}
               </div>
               {cell.kind === "markdown" ? (
@@ -130,7 +130,7 @@ export default function NotebookPreview(props: {
                   <div
                     key={outputIndex}
                     data-notebook-output={output.kind === "html" ? key : undefined}
-                    className="box-content border-t border-border/60"
+                    className="box-content border-t border-(--ex-border)/60"
                     style={{
                       minHeight: output.kind === "html" && !mounted ? estimatedHeight : undefined,
                     }}
@@ -162,7 +162,7 @@ export default function NotebookPreview(props: {
             </section>
           ))}
           {props.notebook.cells.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-(color:--ex-text-muted)">
               <T>This notebook is empty.</T>
             </p>
           ) : null}

@@ -54,7 +54,10 @@ export function WorkspaceMonitoringSettings({
   const readable = useEnvironmentScope(liveId, AuthOrchestrationReadScope);
   const files = useEnvironmentScope(liveId, AuthFilesystemReadScope);
   const operate = useEnvironmentScope(liveId, AuthOrchestrationOperateScope);
-  const observation = useExodusObservationProjection(readable ? liveId : null);
+  const observation = useExodusObservationProjection(readable ? liveId : null, undefined, [
+    "subscriptions",
+    "events",
+  ]);
   const sourceCatalog = useObservationSourceCatalog(readable, liveId);
   const allProjects = useProjects();
   const projects =

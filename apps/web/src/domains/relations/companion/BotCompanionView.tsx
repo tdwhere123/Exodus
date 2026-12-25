@@ -1,9 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import {
-  makeApproveProjectGrantRequestEnvelope,
-  makeGrantBotProjectEnvelope,
-  selectPendingProjectGrantRequestForMainSwitch,
-} from "@exodus/client-runtime/access";
+import { selectPendingProjectGrantRequestForMainSwitch } from "@exodus/client-runtime/access";
 import {
   makePauseAutomationRuleEnvelope,
   makeResumeAutomationRuleEnvelope,
@@ -25,7 +21,7 @@ import {
   type ObservationRuleId,
   type ProjectId,
 } from "@exodus/contracts/protocol/identity";
-import { T, useGT, useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useContext, useState } from "react";
 
 import { withUiCleanup } from "~/ui/withUiCleanup";
@@ -47,22 +43,12 @@ import {
   useExodusObservationProjection,
 } from "~/environments/exodus";
 import { toastManager } from "~/ui/layout/toast";
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from "~/ui/overlays/alert-dialog";
-import { Button } from "~/ui/primitives/button";
 import { NeighborAvatar } from "../avatar/NeighborAvatar";
 import { ConnectedBotConfigModal } from "../bot-config/ConnectedBotConfigModal";
 import type { BotConfigModalProps } from "../bot-config/botConfigTypes";
-import { ProjectAccessSelect } from "../bot-config/ProjectAccessSelect";
 import { resolveBotSkillScope } from "../bot-config/botSkillScope";
 import { CompanionCard } from "./CompanionCard";
+import { ProjectGrantDialog } from "./ProjectGrantDialog";
 import {
   insertAutomationSetupDraft,
   mapBotAutomationsForCompanion,
@@ -114,8 +100,32 @@ function useCompanionData({
   const resolveMessage = useMessages();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const targetEnvironmentId = environmentId === undefined ? primaryEnvironmentId : environmentId;
-  const domain = useExodusDomainProjection(targetEnvironmentId);
-  const observation = useExodusObservationProjection(targetEnvironmentId);
+  const domain = useExodusDomainProjection(targetEnvironmentId, [
+    "bots",
+    "botReadiness",
+    "conversations",
+    "bindings",
+    "currentBindings",
+    "grants",
+    "projectGrantRequests",
+    "managedSkills",
+    "skillConfigs",
+    "workItems",
+    "workAttempts",
+    "workDeliveries",
+    "rooms",
+    "roomMembers",
+    "automationReports",
+  ]);
+  const observation = useExodusObservationProjection(targetEnvironmentId, undefined, [
+    "subscriptions",
+    "cursors",
+    "coverageIntervals",
+    "rules",
+    "deliveries",
+    "automationGrants",
+    "disclosureGrants",
+  ]);
   const dispatchCommand = useExodusDispatchCommand();
   const providersByEnvironment = useEnvironmentProviders();
   const allProjects = useProjects();
@@ -465,171 +475,6 @@ function useProjectSelection(data: CompanionData) {
     projectSwitching,
     setProjectSwitching,
   };
-}
-
-type ProjectSelection = ReturnType<typeof useProjectSelection>;
-
-function useConfirmGrant(data: CompanionData, selection: ProjectSelection) {
-  const { targetEnvironmentId, botId, dispatchCommand, currentMainBinding } = data;
-  const {
-    grantPromptProject,
-    projectSwitching,
-    setProjectSwitching,
-    setGrantPromptProject,
-    access,
-  } = selection;
-  const gt = useGT();
-  const resolveMessage = useMessages();
-  return async () => {
-    if (
-      grantPromptProject === null ||
-      grantPromptProject.botId !== botId ||
-      grantPromptProject.environmentId !== targetEnvironmentId ||
-      targetEnvironmentId === null ||
-      botId === null ||
-      projectSwitching
-    ) {
-      return;
-    }
-    setProjectSwitching(true);
-    return withUiCleanup(
-      async () => {
-        const { pending } = grantPromptProject;
-        const grantResult = await dispatchCommand(
-          targetEnvironmentId,
-          pending
-            ? makeApproveProjectGrantRequestEnvelope({
-                requestId: newExodusRequestId(),
-                grantRequestId: pending.requestId,
-                expectedVersion: pending.version,
-                access,
-              })
-            : makeGrantBotProjectEnvelope({
-                access,
-                requestId: newExodusRequestId(),
-                expectedVersion: grantPromptProject.revision,
-                botId,
-                projectId: grantPromptProject.id,
-                reason: gt("Granted from Companion Card"),
-              }),
-        );
-        if (grantResult._tag === "Failure") {
-          toastManager.add({
-            type: "error",
-            title: gt("Could not grant project access"),
-            description:
-              errorDisplayMessage(grantResult.cause, resolveMessage) ??
-              gt("Could not grant project access."),
-          });
-          return;
-        }
-        if (grantResult.value.outcome.kind === "error") {
-          toastManager.add({
-            type: "error",
-            title: gt("Could not grant project access"),
-            description: formatReceiptError(
-              grantResult.value.outcome.error,
-              gt("Could not grant project access."),
-            ),
-          });
-          return;
-        }
-        const targetId = grantPromptProject.id;
-        setGrantPromptProject(null);
-        if (pending) return;
-        const switchResult = await dispatchCommand(
-          targetEnvironmentId,
-          makeSegmentSwitchProjectEnvelope({
-            requestId: newExodusRequestId(),
-            botId,
-            projectId: targetId,
-            expectedVersion: currentMainBinding?.version ?? null,
-          }),
-        );
-        if (switchResult._tag === "Failure") {
-          toastManager.add({
-            type: "error",
-            title: gt("Could not attach project"),
-            description:
-              errorDisplayMessage(switchResult.cause, resolveMessage) ??
-              gt("Could not attach project."),
-          });
-        } else if (switchResult.value.outcome.kind === "error") {
-          toastManager.add({
-            type: "error",
-            title: gt("Could not attach project"),
-            description: formatReceiptError(
-              switchResult.value.outcome.error,
-              gt("Could not attach project."),
-            ),
-          });
-        }
-      },
-      () => {
-        setProjectSwitching(false);
-      },
-    );
-  };
-}
-
-function ProjectGrantDialog({
-  data,
-  selection,
-}: {
-  data: CompanionData;
-  selection: ProjectSelection;
-}) {
-  const { botId, targetEnvironmentId, rawBot } = data;
-  const { grantPromptProject, setGrantPromptProject, access, setAccess, projectSwitching } =
-    selection;
-  const gt = useGT();
-  const handleConfirmGrantAndBind = useConfirmGrant(data, selection);
-  return (
-    <AlertDialog
-      open={
-        grantPromptProject !== null &&
-        grantPromptProject.botId === botId &&
-        grantPromptProject.environmentId === targetEnvironmentId
-      }
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen && !projectSwitching) setGrantPromptProject(null);
-      }}
-    >
-      <AlertDialogPopup>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            {gt("Grant access to {project}?", {
-              project: grantPromptProject?.name ?? "",
-            })}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {gt("{bot} does not have permission for {project} yet. Grant access and attach it?", {
-              bot: rawBot?.name ?? gt("This Bot"),
-              project: grantPromptProject?.name ?? "",
-            })}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <ProjectAccessSelect
-          label={gt("Project access")}
-          value={access}
-          disabled={projectSwitching}
-          onChange={setAccess}
-        />
-        <AlertDialogFooter>
-          <AlertDialogClose render={<Button type="button" variant="outline" />}>
-            <T>Cancel</T>
-          </AlertDialogClose>
-          <Button
-            type="button"
-            disabled={projectSwitching}
-            onClick={() => void handleConfirmGrantAndBind()}
-          >
-            <T>Grant and attach</T>
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogPopup>
-    </AlertDialog>
-  );
 }
 
 export function BotCompanionView(props: BotCompanionViewProps) {

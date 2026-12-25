@@ -26,7 +26,7 @@ import {
   resolveResourceSplitTarget,
   splitViewToEdge,
 } from "../layout/resourceTree";
-import { allowsViewContainer, type ViewRegistry } from "../viewRegistry";
+import { allowsViewContainer, resolveViewMetadata, type ViewRegistry } from "../viewRegistry";
 import {
   paneEdgeFromZone,
   paneIdFromTabsZone,
@@ -128,9 +128,10 @@ export interface DockMoveAction {
 function reorderInGroup(
   group: ViewGroup,
   { identityKey, targetIndex, includeFiles }: Extract<DockCommand, { kind: "reorder-tab" }>,
+  registry?: Pick<ViewRegistry, "get">,
 ): ViewGroup | null {
   if (!Number.isFinite(targetIndex)) return null;
-  const selection = movingTabs(group.views, identityKey, includeFiles);
+  const selection = movingTabs(group.views, identityKey, includeFiles, registry);
   if (!selection) return null;
   const rest = group.views.filter((view) => !selection.matches(view));
   const clamped = Math.max(0, Math.min(rest.length, Math.round(targetIndex)));
@@ -141,18 +142,29 @@ function reorderInGroup(
   };
 }
 
-function movingTabs(views: readonly ViewRef[], identityKey: string, includeFiles = false) {
+function foldGroupId(view: ViewRef, registry?: Pick<ViewRegistry, "get">): string | null {
+  const policy = resolveViewMetadata(view.resource.kind, registry).tabGroupingPolicy;
+  return policy?.kind === "fold" ? policy.groupId : null;
+}
+
+function movingTabs(
+  views: readonly ViewRef[],
+  identityKey: string,
+  includeFiles = false,
+  registry?: Pick<ViewRegistry, "get">,
+) {
   const index = views.findIndex((view) => view.identityKey === identityKey);
   const selected = views[index];
   if (!selected) return null;
-  const grouped = includeFiles && selected.resource.kind === "file";
-  const matches = grouped
-    ? (view: ViewRef) => view.resource.kind === "file"
-    : (view: ViewRef) => view === selected;
+  const groupId = includeFiles ? foldGroupId(selected, registry) : null;
+  const matches =
+    groupId !== null
+      ? (view: ViewRef) => foldGroupId(view, registry) === groupId
+      : (view: ViewRef) => view === selected;
   return {
     matches,
-    fromIndex: grouped ? views.findIndex(matches) : index,
-    members: () => (grouped ? views.filter(matches) : [selected]),
+    fromIndex: groupId !== null ? views.findIndex(matches) : index,
+    members: () => (groupId !== null ? views.filter(matches) : [selected]),
   };
 }
 
@@ -185,7 +197,7 @@ export function applyDockCommandToLayout(
 ): SpaceLayout | null {
   if (command.kind === "reorder-tab") {
     if (command.location.container === "activity") {
-      const next = reorderInGroup(layout.activity.extras, command);
+      const next = reorderInGroup(layout.activity.extras, command, registry);
       if (!next) return null;
       return next === layout.activity.extras
         ? layout
@@ -195,7 +207,7 @@ export function applyDockCommandToLayout(
     if (location.container === "floating") {
       const pane = layout.floating.find((entry) => entry.paneId === location.paneId);
       if (!pane) return null;
-      const next = reorderInGroup(pane.viewGroup, command);
+      const next = reorderInGroup(pane.viewGroup, command, registry);
       if (!next || next === pane.viewGroup) return next ? layout : null;
       return {
         ...layout,
@@ -206,7 +218,7 @@ export function applyDockCommandToLayout(
     }
     const pane = sourcePane(layout, command.location);
     if (!pane) return null;
-    const next = reorderInGroup(pane, command);
+    const next = reorderInGroup(pane, command, registry);
     if (!next || next === pane) return next ? layout : null;
     return reorderPaneViews(layout, pane.id, next.views);
   }
@@ -306,9 +318,10 @@ function buildReorderFromInsertIndex(
   identityKey: string,
   insertIndex: number | null,
   includeFiles = false,
+  registry?: Pick<ViewRegistry, "get">,
 ): DockCommand | null {
   if (insertIndex === null) return null;
-  const selection = movingTabs(views, identityKey, includeFiles);
+  const selection = movingTabs(views, identityKey, includeFiles, registry);
   if (!selection) return null;
   const targetIndex = views
     .slice(0, insertIndex)
@@ -335,7 +348,14 @@ export function resolveDockCommandFromHit(
   const { identityKey } = viewRef;
   const location = findViewLocation(layout, identityKey);
   if (!sameSource(location, sourceLocation)) return null;
-  const candidate = resolveDockCandidate(identityKey, sourceLocation, hit, layout, includeFiles);
+  const candidate = resolveDockCandidate(
+    identityKey,
+    sourceLocation,
+    hit,
+    layout,
+    includeFiles,
+    registry,
+  );
   const command =
     candidate && opensView(sourceLocation)
       ? { ...candidate, openResource: viewRef.resource }
@@ -373,16 +393,23 @@ function adjacentReorderCommands(
   view: ViewRef,
   location: DockSourceLocation,
   views: readonly ViewRef[],
+  registry?: Pick<ViewRegistry, "get">,
 ) {
-  const firstFile =
-    location.container === "resources" && location.foldFiles !== false
-      ? views.find((entry) => entry.resource.kind === "file")
-      : undefined;
-  const visible = firstFile
-    ? views.filter((entry) => entry === firstFile || entry.resource.kind !== "file")
-    : views;
-  const includeFiles = firstFile !== undefined && view.resource.kind === "file";
-  const index = visible.indexOf(includeFiles ? firstFile : view);
+  const foldEnabled = location.container === "resources" && location.foldFiles !== false;
+  const seenGroups = new Map<string, ViewRef>();
+  const visible: ViewRef[] = [];
+  for (const entry of views) {
+    const groupId = foldEnabled ? foldGroupId(entry, registry) : null;
+    if (groupId !== null) {
+      if (seenGroups.has(groupId)) continue;
+      seenGroups.set(groupId, entry);
+    }
+    visible.push(entry);
+  }
+  const viewGroupId = foldEnabled ? foldGroupId(view, registry) : null;
+  const representative = (viewGroupId !== null ? seenGroups.get(viewGroupId) : undefined) ?? view;
+  const includeFiles = viewGroupId !== null;
+  const index = visible.indexOf(representative);
   if (index < 0) return { earlier: null, later: null };
   const previous = visible[index - 1];
   const afterNext = visible[index + 2];
@@ -390,8 +417,22 @@ function adjacentReorderCommands(
   const later =
     index + 1 >= visible.length ? null : afterNext ? views.indexOf(afterNext) : views.length;
   return {
-    earlier: buildReorderFromInsertIndex(views, location, view.identityKey, earlier, includeFiles),
-    later: buildReorderFromInsertIndex(views, location, view.identityKey, later, includeFiles),
+    earlier: buildReorderFromInsertIndex(
+      views,
+      location,
+      view.identityKey,
+      earlier,
+      includeFiles,
+      registry,
+    ),
+    later: buildReorderFromInsertIndex(
+      views,
+      location,
+      view.identityKey,
+      later,
+      includeFiles,
+      registry,
+    ),
   };
 }
 
@@ -401,6 +442,7 @@ function resolveDockCandidate(
   hit: DockHitTarget,
   layout: SpaceLayout,
   includeFiles: boolean,
+  registry?: Pick<ViewRegistry, "get">,
 ): DockCommand | null {
   if (hit.kind === "workspace-float" || hit.kind.startsWith("resources-pane-float:")) {
     if (hit.floatingBounds) return { kind: "float-view", identityKey, bounds: hit.floatingBounds };
@@ -411,7 +453,14 @@ function resolveDockCandidate(
     const views = layout.activity.extras.views;
     const targetIndex = layoutInsertIndex(views, hit);
     return sourceLocation.container === "activity"
-      ? buildReorderFromInsertIndex(views, sourceLocation, identityKey, targetIndex)
+      ? buildReorderFromInsertIndex(
+          views,
+          sourceLocation,
+          identityKey,
+          targetIndex,
+          false,
+          registry,
+        )
       : { kind: "move-to-activity", identityKey, ...(targetIndex !== null ? { targetIndex } : {}) };
   }
   if (hit.kind === "resources-drop") {
@@ -434,6 +483,7 @@ function resolveDockCandidate(
           identityKey,
           targetIndex,
           includeFiles,
+          registry,
         )
       : sourceLocation.container === "floating"
         ? {
@@ -564,7 +614,10 @@ export function getDockMoveActions(
   if (sourceLocation.container !== "floating") {
     const target =
       sourceLocation.container === "activity" ? panes.find((pane) => pane.views.length) : undefined;
-    if (viewRef.resource.kind === "terminal" && sourceLocation.container === "resources") {
+    if (
+      resolveViewMetadata(viewRef.resource.kind, registry).splitAction === "spawn-terminal" &&
+      sourceLocation.container === "resources"
+    ) {
       pushIfAllowed("split-resources", msg("Split right"), {
         kind: "split-terminal",
         identityKey,
@@ -601,7 +654,7 @@ export function getDockMoveActions(
         : (sourcePane(layout, sourceLocation)?.views ?? []);
   const sourceView = views.find((view) => view.identityKey === identityKey);
   if (sourceView) {
-    const { earlier, later } = adjacentReorderCommands(sourceView, sourceLocation, views);
+    const { earlier, later } = adjacentReorderCommands(sourceView, sourceLocation, views, registry);
     if (earlier) pushIfAllowed("move-tab-earlier", msg("Move tab earlier"), earlier);
     if (later) pushIfAllowed("move-tab-later", msg("Move tab later"), later);
   }

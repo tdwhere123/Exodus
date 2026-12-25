@@ -439,7 +439,17 @@ export function ConnectedForkLayerView({
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const targetEnvironmentId =
     environmentIdProp === undefined ? primaryEnvironmentId : environmentIdProp;
-  const domain = useExodusDomainProjection(targetEnvironmentId);
+  const domain = useExodusDomainProjection(targetEnvironmentId, [
+    "bots",
+    "botReadiness",
+    "conversations",
+    "bindings",
+    "currentBindings",
+    "forks",
+    "grants",
+    "projectGrantRequests",
+    "rooms",
+  ]);
   const allProjects = useProjects();
   const providersByEnv = useEnvironmentProviders();
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });

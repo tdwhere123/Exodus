@@ -505,7 +505,15 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
   const environmentId =
     props.environmentId === undefined ? primaryEnvironmentId : props.environmentId;
   const readArtifact = useWorkerArtifactReadback(environmentId);
-  const domain = useExodusDomainProjection(environmentId);
+  const domain = useExodusDomainProjection(environmentId, [
+    "bots",
+    "bindings",
+    "conversations",
+    "projectGrantRequests",
+    "workItems",
+    "workAttempts",
+    "workDeliveries",
+  ]);
   const physicalResource = useExodusPassivePhysicalResource(environmentId);
   const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
   const child = useWorkerThreadDetail(environmentId, domain.state, props.workItemId);

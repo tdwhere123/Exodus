@@ -126,9 +126,9 @@ export default function VirtualTablePreview(props: VirtualTablePreviewProps) {
           {!props.source ? (
             <div
               role="row"
-              className="relative z-10 flex min-h-[29px] shrink-0 border-b border-border bg-muted/60 font-medium backdrop-blur"
+              className="relative z-10 flex min-h-[29px] shrink-0 border-b border-(--ex-border) bg-(--ex-surface-subtle)/60 font-medium backdrop-blur"
             >
-              <div className="sticky left-0 z-10 w-14 shrink-0 border-r border-border bg-background" />
+              <div className="sticky left-0 z-10 w-14 shrink-0 border-r border-(--ex-border) bg-(--ex-canvas)" />
               <div style={{ width: offset(firstColumn), flexShrink: 0 }} />
               {columns.map((column) => (
                 <Tooltip key={column}>
@@ -137,7 +137,7 @@ export default function VirtualTablePreview(props: VirtualTablePreviewProps) {
                       <div
                         role="columnheader"
                         aria-colindex={column + 1}
-                        className="shrink-0 overflow-hidden border-r border-border/40 px-3 py-1.5 text-ellipsis whitespace-pre"
+                        className="shrink-0 overflow-hidden border-r border-(--ex-border)/40 px-3 py-1.5 text-ellipsis whitespace-pre"
                         style={{ width: sizes[column] }}
                         onDoubleClick={
                           props.onActivateCell ? () => props.onActivateCell?.(0, column) : undefined

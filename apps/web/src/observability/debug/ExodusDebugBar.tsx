@@ -102,16 +102,16 @@ export function ExodusDebugBar({
         data-expanded={expanded ? "true" : "false"}
         className={
           expanded
-            ? "fixed start-2.5 bottom-11 z-40 flex max-w-[min(56rem,calc(100vw-1.5rem))] flex-col gap-2 rounded-xl border border-border bg-popover p-2.5 text-popover-foreground shadow-lg"
-            : "fixed start-2.5 bottom-11 z-40 flex max-w-[min(224px,calc(100vw-1.5rem))] flex-col rounded-xl border border-border bg-popover/95 px-2 py-1 text-popover-foreground shadow-md backdrop-blur-sm"
+            ? "fixed start-2.5 bottom-11 z-40 flex max-w-[min(56rem,calc(100vw-1.5rem))] flex-col gap-2 rounded-xl border border-(--ex-border) bg-(--ex-surface) p-2.5 text-(color:--ex-text) shadow-lg"
+            : "fixed start-2.5 bottom-11 z-40 flex max-w-[min(224px,calc(100vw-1.5rem))] flex-col rounded-xl border border-(--ex-border) bg-(--ex-surface)/95 px-2 py-1 text-(color:--ex-text) shadow-md backdrop-blur-sm"
         }
       >
         <div
           className={expanded ? "flex flex-wrap items-center gap-1.5" : "flex items-center gap-1.5"}
         >
           <div className="flex min-w-0 items-center gap-1.5">
-            <Bug className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="truncate text-xs font-semibold text-foreground">
+            <Bug className="size-3.5 shrink-0 text-(color:--ex-text-muted)" />
+            <span className="truncate text-xs font-semibold text-(color:--ex-text)">
               {expanded ? "Exodus Debug" : "Debug"}
             </span>
             <Badge
@@ -151,7 +151,7 @@ export function ExodusDebugBar({
             ) : null}
 
             {controller.status === "empty" ? (
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-(color:--ex-text-muted)">
                 {controller.environmentId === null
                   ? "No primary environment connected."
                   : "No Bots or Rooms registered yet; projectless context and observation sync remain inspectable."}
@@ -286,7 +286,7 @@ export function ExodusDebugBar({
               </Button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-(color:--ex-text-muted)">
               <span>{summarizeObservationText(controller)}</span>
               <span>|</span>
               <span>
@@ -303,9 +303,11 @@ export function ExodusDebugBar({
             </div>
 
             {actions.lastError !== null ? (
-              <p className="font-mono text-xs text-destructive-foreground">{actions.lastError}</p>
+              <p className="font-mono text-xs text-(color:--ex-error)">{actions.lastError}</p>
             ) : actions.lastReceipt !== null ? (
-              <p className="font-mono text-xs text-foreground">{actions.lastReceipt.summary}</p>
+              <p className="font-mono text-xs text-(color:--ex-text)">
+                {actions.lastReceipt.summary}
+              </p>
             ) : null}
           </div>
         ) : null}

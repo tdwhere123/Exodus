@@ -40,8 +40,16 @@ export function WorkspaceBotAutomations({
   readonly onNavigate: () => void;
 }) {
   const resolve = useMessages();
-  const domain = useExodusDomainProjection(environmentId);
-  const observation = useExodusObservationProjection(environmentId);
+  const domain = useExodusDomainProjection(environmentId, ["bots", "rooms", "automationReports"]);
+  const observation = useExodusObservationProjection(environmentId, undefined, [
+    "subscriptions",
+    "cursors",
+    "coverageIntervals",
+    "rules",
+    "deliveries",
+    "automationGrants",
+    "disclosureGrants",
+  ]);
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const [editorOpen, setEditorOpen] = useState(false);
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());

@@ -293,7 +293,12 @@ function WorkspaceAutomationModalActive({
   readonly botId: BotId | null;
   readonly onClose: () => void;
 }) {
-  const observationProjection = useExodusObservationProjection(environmentId);
+  const observationProjection = useExodusObservationProjection(environmentId, undefined, [
+    "subscriptions",
+    "rules",
+    "automationGrants",
+    "disclosureGrants",
+  ]);
   return (
     <ConnectedAutomationEditorModal
       open

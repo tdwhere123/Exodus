@@ -32,8 +32,52 @@ function isSnapShotEvent(value: unknown): value is DesktopSnapShotEvent {
 // oxlint-disable-next-line exodus/no-global-process-runtime -- Electron exposes the client platform in its sandboxed preload process.
 const clientPlatform = process.platform;
 
+interface PreloadBootstrapPayload {
+  readonly appBranding?: ReturnType<DesktopBridge["getAppBranding"]>;
+  readonly relayTelemetryEnabled?: boolean | null;
+  readonly systemLocale?: string | null;
+  readonly preferredSystemLanguages?: readonly string[];
+  readonly primaryPasteEnabled?: boolean;
+  readonly localEnvironmentEnabled?: boolean;
+  readonly windowFullscreen?: boolean;
+}
+
+// Single startup sync IPC payload consolidating static preload metadata (branding, locale,
+// languages, primary-paste, local-env flag, initial fullscreen state, and initial telemetry flag).
+// Electron preload must expose synchronous DesktopBridge getters before renderer scripts run.
+let preloadBootstrap: PreloadBootstrapPayload = {};
+try {
+  const raw: unknown = ipcRenderer.sendSync(IpcChannels.GET_PRELOAD_BOOTSTRAP_CHANNEL);
+  if (typeof raw === "object" && raw !== null) {
+    preloadBootstrap = raw as PreloadBootstrapPayload;
+  }
+} catch {}
+
+let cachedWindowFullscreen = preloadBootstrap.windowFullscreen === true;
+let cachedRelayTelemetryEnabled: boolean | null =
+  typeof preloadBootstrap.relayTelemetryEnabled === "boolean"
+    ? preloadBootstrap.relayTelemetryEnabled
+    : null;
+const cachedAppBranding: ReturnType<DesktopBridge["getAppBranding"]> =
+  typeof preloadBootstrap.appBranding === "object" && preloadBootstrap.appBranding !== null
+    ? preloadBootstrap.appBranding
+    : null;
+const cachedSystemLocale: string | null =
+  typeof preloadBootstrap.systemLocale === "string" ? preloadBootstrap.systemLocale : null;
+const cachedPreferredSystemLanguages: readonly string[] = Array.isArray(
+  preloadBootstrap.preferredSystemLanguages,
+)
+  ? preloadBootstrap.preferredSystemLanguages.filter((tag) => typeof tag === "string")
+  : [];
+const cachedLocalEnvironmentEnabled = preloadBootstrap.localEnvironmentEnabled !== false;
+const primaryPasteEnabled = preloadBootstrap.primaryPasteEnabled !== false;
+
+ipcRenderer.on(IpcChannels.WINDOW_FULLSCREEN_STATE_CHANNEL, (_event, fullscreen: unknown) => {
+  if (typeof fullscreen === "boolean") cachedWindowFullscreen = fullscreen;
+});
+
 function getWindowFullscreenState(): boolean {
-  return ipcRenderer.sendSync(IpcChannels.GET_WINDOW_FULLSCREEN_STATE_CHANNEL) === true;
+  return cachedWindowFullscreen;
 }
 
 function onWindowFullscreenStateChange(listener: (fullscreen: boolean) => void): () => void {
@@ -100,12 +144,6 @@ const syncHtmlFullscreen = () => {
 syncHtmlFullscreen();
 document.addEventListener("fullscreenchange", syncHtmlFullscreen);
 
-let primaryPasteEnabled = true;
-try {
-  primaryPasteEnabled =
-    ipcRenderer.sendSync(IpcChannels.GET_PRIMARY_PASTE_ENABLED_CHANNEL) !== false;
-} catch {}
-
 if (!primaryPasteEnabled) {
   // Blink pastes the PRIMARY selection on a middle-click mouseup unless it is default-prevented.
   window.addEventListener(
@@ -134,15 +172,13 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
 }
 
 contextBridge.exposeInMainWorld("desktopBridge", {
-  getAppBranding: () => {
-    const result = ipcRenderer.sendSync(IpcChannels.GET_APP_BRANDING_CHANNEL);
-    if (typeof result !== "object" || result === null) {
-      return null;
-    }
-    return result as ReturnType<DesktopBridge["getAppBranding"]>;
-  },
+  getAppBranding: () => cachedAppBranding,
+  // Remains synchronous only while shell-environment discovery is still pending (`null`);
+  // once resolved to a boolean, subsequent reads hit the in-process cache.
   getRelayTelemetryEnabled: () => {
+    if (cachedRelayTelemetryEnabled !== null) return cachedRelayTelemetryEnabled;
     const enabled = ipcRenderer.sendSync(IpcChannels.GET_RELAY_TELEMETRY_ENABLED_CHANNEL);
+    if (typeof enabled === "boolean") cachedRelayTelemetryEnabled = enabled;
     return enabled === null ? null : enabled === true;
   },
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
@@ -175,16 +211,10 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     return () => ipcRenderer.removeListener(IpcChannels.WINDOW_MAXIMIZED_STATE_CHANNEL, handler);
   },
   getPrimaryPasteEnabled: () => primaryPasteEnabled,
-  getSystemLocale: () => {
-    const result = ipcRenderer.sendSync(IpcChannels.GET_SYSTEM_LOCALE_CHANNEL);
-    return typeof result === "string" ? result : null;
-  },
-  getPreferredSystemLanguages: () => {
-    const result: unknown = ipcRenderer.sendSync(
-      IpcChannels.GET_PREFERRED_SYSTEM_LANGUAGES_CHANNEL,
-    );
-    return Array.isArray(result) ? result.filter((tag) => typeof tag === "string") : [];
-  },
+  getSystemLocale: () => cachedSystemLocale,
+  getPreferredSystemLanguages: () => [...cachedPreferredSystemLanguages],
+  // Remains synchronous because DesktopBridge.getLocalEnvironmentBootstraps is a synchronous
+  // contract in @exodus/contracts/host and backend pool state can change after preload startup.
   getLocalEnvironmentBootstraps: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_BOOTSTRAPS_CHANNEL);
     if (!Array.isArray(result)) {
@@ -194,8 +224,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   },
   getLocalEnvironmentBearerToken: () =>
     ipcRenderer.invoke(IpcChannels.GET_LOCAL_ENVIRONMENT_BEARER_TOKEN_CHANNEL),
-  getLocalEnvironmentEnabled: () =>
-    ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL) !== false,
+  getLocalEnvironmentEnabled: () => cachedLocalEnvironmentEnabled,
   setLocalEnvironmentEnabled: (enabled) =>
     ipcRenderer.invoke(IpcChannels.SET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL, enabled),
   getHostEnvironmentId: () => ipcRenderer.invoke(IpcChannels.GET_HOST_ENVIRONMENT_ID_CHANNEL),

@@ -169,6 +169,7 @@ vi.mock("~/domains/conversation/rich-content/registry/RichContentHost", async (i
 import { act, render } from "../render";
 import { serializeBotMention } from "~/domains/interaction/controls/botMention";
 import { ConnectedExodusComposer } from "~/domains/interaction/composer/ExodusComposer";
+import { clearRetainedTimelineWindows } from "~/domains/conversation/timeline/useTimelineWindow";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
 import { ConnectedConversationWorkspace } from "~/shell/ConnectedConversationWorkspace";
@@ -202,9 +203,11 @@ async function openTestEnv() {
     gtReady = true;
   }
   await page.viewport(1440, 900);
+  clearRetainedTimelineWindows();
   atomStore.resetMutableAtoms(appAtomRegistry);
   return {
     [Symbol.dispose]: () => {
+      clearRetainedTimelineWindows();
       atomStore.resetMutableAtoms(appAtomRegistry);
     },
   };

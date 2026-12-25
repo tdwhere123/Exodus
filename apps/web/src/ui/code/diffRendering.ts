@@ -334,33 +334,33 @@ export const DIFF_SURFACE_THEME_UNSAFE_CSS = `
   --diffs-font-family: var(--ex-font-mono) !important;
   --diffs-font-size: var(--ex-text-code);
   --diffs-line-height: var(--ex-code-row-height);
-  --diffs-bg: var(--code-background) !important;
-  --diffs-light-bg: var(--code-background) !important;
-  --diffs-dark-bg: var(--code-background) !important;
+  --diffs-bg: var(--ex-code-bg) !important;
+  --diffs-light-bg: var(--ex-code-bg) !important;
+  --diffs-dark-bg: var(--ex-code-bg) !important;
   --diffs-token-light-bg: transparent;
   --diffs-token-dark-bg: transparent;
 
   /* Gutter, context, and row tints all derive from the code surface the diff
      body sits on. Mixing from the canvas leaves the gutter looking unthemed
      when a palette separates the two. */
-  --diffs-bg-context-override: color-mix(in srgb, var(--code-background) 97%, var(--code-foreground));
-  --diffs-bg-hover-override: color-mix(in srgb, var(--code-background) 94%, var(--code-foreground));
+  --diffs-bg-context-override: color-mix(in srgb, var(--ex-code-bg) 97%, var(--ex-text));
+  --diffs-bg-hover-override: color-mix(in srgb, var(--ex-code-bg) 94%, var(--ex-text));
   --diffs-bg-separator-override: color-mix(
     in srgb,
-    var(--code-background) 95%,
-    var(--code-foreground)
+    var(--ex-code-bg) 95%,
+    var(--ex-text)
   );
-  --diffs-bg-buffer-override: color-mix(in srgb, var(--code-background) 90%, var(--code-foreground));
+  --diffs-bg-buffer-override: color-mix(in srgb, var(--ex-code-bg) 90%, var(--ex-text));
 
   --diffs-bg-addition-override: light-dark(
-    color-mix(in srgb, var(--code-background) calc(50% - var(--appearance-contrast-boost, 0%) / 4), var(--diff-addition)),
-    color-mix(in srgb, var(--code-background) calc(70% - var(--appearance-contrast-boost, 0%) / 4), var(--diff-addition))
+    color-mix(in srgb, var(--ex-code-bg) calc(50% - var(--appearance-contrast-boost, 0%) / 4), var(--ex-diff-add)),
+    color-mix(in srgb, var(--ex-code-bg) calc(70% - var(--appearance-contrast-boost, 0%) / 4), var(--ex-diff-add))
   );
   --diffs-bg-addition-number-override: light-dark(
-    color-mix(in srgb, var(--code-background) calc(35% - var(--appearance-contrast-boost, 0%) / 4), var(--diff-addition)),
-    color-mix(in srgb, var(--code-background) calc(60% - var(--appearance-contrast-boost, 0%) / 4), var(--diff-addition))
+    color-mix(in srgb, var(--ex-code-bg) calc(35% - var(--appearance-contrast-boost, 0%) / 4), var(--ex-diff-add)),
+    color-mix(in srgb, var(--ex-code-bg) calc(60% - var(--appearance-contrast-boost, 0%) / 4), var(--ex-diff-add))
   );
-  --diffs-bg-addition-hover-override: color-mix(in srgb, var(--code-background) 85%, var(--diff-addition));
+  --diffs-bg-addition-hover-override: color-mix(in srgb, var(--ex-code-bg) 85%, var(--ex-diff-add));
   /* Pierre resolves emphasis on the host, before the diff's overrides can inherit. */
   /* Light emphasis stays above t3-light's readable syntax luminance floor. */
   --diffs-bg-addition-emphasis: light-dark(
@@ -369,17 +369,17 @@ export const DIFF_SURFACE_THEME_UNSAFE_CSS = `
   );
 
   --diffs-bg-deletion-override: light-dark(
-    color-mix(in srgb, var(--code-background) calc(50% - var(--appearance-contrast-boost, 0%) / 4), var(--diff-deletion)),
-    color-mix(in srgb, var(--code-background) calc(70% - var(--appearance-contrast-boost, 0%) / 4), var(--diff-deletion))
+    color-mix(in srgb, var(--ex-code-bg) calc(50% - var(--appearance-contrast-boost, 0%) / 4), var(--ex-diff-del)),
+    color-mix(in srgb, var(--ex-code-bg) calc(70% - var(--appearance-contrast-boost, 0%) / 4), var(--ex-diff-del))
   );
   --diffs-bg-deletion-number-override: light-dark(
-    color-mix(in srgb, var(--code-background) calc(35% - var(--appearance-contrast-boost, 0%) / 4), var(--diff-deletion)),
-    color-mix(in srgb, var(--code-background) calc(60% - var(--appearance-contrast-boost, 0%) / 4), var(--diff-deletion))
+    color-mix(in srgb, var(--ex-code-bg) calc(35% - var(--appearance-contrast-boost, 0%) / 4), var(--ex-diff-del)),
+    color-mix(in srgb, var(--ex-code-bg) calc(60% - var(--appearance-contrast-boost, 0%) / 4), var(--ex-diff-del))
   );
   --diffs-bg-deletion-hover-override: color-mix(
     in srgb,
-    var(--code-background) 85%,
-    var(--diff-deletion)
+    var(--ex-code-bg) 85%,
+    var(--ex-diff-del)
   );
   --diffs-bg-deletion-emphasis: light-dark(
     rgb(from var(--diffs-deletion-base) r g b / 15%),
@@ -387,18 +387,18 @@ export const DIFF_SURFACE_THEME_UNSAFE_CSS = `
   );
 
   background-color: var(--diffs-bg) !important;
-  color: var(--code-foreground) !important;
+  color: var(--ex-text) !important;
 }
 
 /* The library's change-icon colors are tuned for dark canvases; light mode takes the app's darker tokens. */
 [data-change-icon="new"] {
   color: var(
     --diff-added-icon,
-    light-dark(var(--diff-addition-foreground), var(--diffs-addition-base))
+    light-dark(var(--ex-diff-add-fg), var(--diffs-addition-base))
   ) !important;
 }
 [data-change-icon="deleted"] {
-  color: light-dark(var(--diff-deletion-foreground), var(--diffs-deletion-base)) !important;
+  color: light-dark(var(--ex-diff-del-fg), var(--diffs-deletion-base)) !important;
 }
 /* The page sets --diff-modified-icon to a muted T3 blue, so the common case stays quiet. */
 [data-change-icon="change"],
@@ -406,7 +406,7 @@ export const DIFF_SURFACE_THEME_UNSAFE_CSS = `
 [data-change-icon="rename-changed"] {
   color: var(
     --diff-modified-icon,
-    light-dark(var(--info-foreground), var(--diffs-modified-base))
+    light-dark(var(--ex-info), var(--diffs-modified-base))
   ) !important;
 }
 `;

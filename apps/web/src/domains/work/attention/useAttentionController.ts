@@ -97,8 +97,26 @@ export function useAttentionController(environmentId?: EnvironmentId | null, vis
       ? primaryEnvironmentId
       : environmentId
     : null;
-  const domain = useExodusDomainProjection(target);
-  const observation = useExodusObservationProjection(target);
+  const domain = useExodusDomainProjection(target, [
+    "bots",
+    "bindings",
+    "conversations",
+    "projectGrantRequests",
+    "workItems",
+    "workAttempts",
+    "workDeliveries",
+    "automationReports",
+  ]);
+  const observation = useExodusObservationProjection(target, undefined, [
+    "subscriptions",
+    "cursors",
+    "coverageIntervals",
+    "events",
+    "correlations",
+    "rules",
+    "deliveries",
+    "automationGrants",
+  ]);
   const shell = useAtomValue(
     target === null ? idleShellAtom : environmentShell.stateValueAtom(target),
   );

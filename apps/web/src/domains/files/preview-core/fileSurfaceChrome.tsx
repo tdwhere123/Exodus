@@ -9,7 +9,7 @@ import { DIFF_SURFACE_THEME_UNSAFE_CSS } from "~/ui/code/diffRendering";
 import { cn } from "~/ui/cn";
 
 export const FILE_SURFACE_SUBHEADER_CLASS =
-  "flex h-10 min-h-10 shrink-0 items-center gap-2 border-b border-border/60 bg-background px-3 in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent";
+  "flex h-10 min-h-10 shrink-0 items-center gap-2 border-b border-(--ex-border)/60 bg-(--ex-canvas) px-3 in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent";
 
 const FILE_LINK_REVEAL_ATTRIBUTE = "data-file-link-reveal";
 
@@ -17,11 +17,11 @@ export const FILE_LINK_REVEAL_UNSAFE_CSS = `
   ${DIFF_SURFACE_THEME_UNSAFE_CSS}
 
   :host {
-    --diffs-bg: var(--code-background, var(--background)) !important;
-    --diffs-light-bg: var(--code-background, var(--background)) !important;
-    --diffs-dark-bg: var(--code-background, var(--background)) !important;
-    background-color: var(--code-background, var(--background)) !important;
-    color: var(--code-foreground, var(--foreground)) !important;
+    --diffs-bg: var(--ex-code-bg, var(--ex-canvas)) !important;
+    --diffs-light-bg: var(--ex-code-bg, var(--ex-canvas)) !important;
+    --diffs-dark-bg: var(--ex-code-bg, var(--ex-canvas)) !important;
+    background-color: var(--ex-code-bg, var(--ex-canvas)) !important;
+    color: var(--ex-text) !important;
   }
 
   /* Tint through --diffs-line-bg, not background-color. The editor paints row
@@ -107,7 +107,7 @@ export function FileSurfaceNotice(props: { readonly children: ReactNode }) {
   return (
     <div
       role="status"
-      className="shrink-0 border-b border-warning/20 bg-warning-surface px-3 py-1.5 text-2xs text-warning-foreground"
+      className="shrink-0 border-b border-(--ex-warning)/20 bg-(--ex-warning)/10 px-3 py-1.5 text-2xs text-(color:--ex-warning-text)"
     >
       {props.children}
     </div>
@@ -121,7 +121,7 @@ export function FileSurfaceLoading(props: { readonly className?: string }) {
       role="status"
       aria-label={gt("Loading file")}
       className={cn(
-        "flex min-h-0 flex-1 items-center justify-center text-muted-foreground",
+        "flex min-h-0 flex-1 items-center justify-center text-(color:--ex-text-muted)",
         props.className,
       )}
     >
@@ -139,7 +139,7 @@ export function FileSurfaceFailure(props: {
       role="alert"
       className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-xs leading-relaxed"
     >
-      <p className="text-destructive">{props.message}</p>
+      <p className="text-(color:--ex-error)">{props.message}</p>
       {props.onRetry ? (
         <Button type="button" variant="secondary" size="xs" onClick={props.onRetry}>
           <T>Try again</T>

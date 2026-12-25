@@ -16,6 +16,7 @@ import type { DockCommand } from "../dock/dockCommands";
 import { closeViewsInLayout } from "../layout/resourceTree";
 import { findViewLocation, type ViewRef } from "../spaceLayout";
 import type { SpaceStore, SpaceStoreSnapshot } from "../spaceStore";
+import { resolveViewMetadata } from "../viewRegistry";
 import type { FreeformDocking, SpaceCloseViewsHandler } from "./FreeformPaneActions";
 import { resolveViewTitle } from "./groupResourceTabs";
 
@@ -95,15 +96,16 @@ export function useSpaceViewCloseConfirmation(input: {
     const snapshot = store.getSnapshot();
     if (expectedRevision !== undefined && expectedRevision !== snapshot.revision) return false;
     const gone = predictRemovedViewsForClose(snapshot, group, keys, paneIndex);
-    const activeTerminals = gone.filter(
-      (view) =>
-        view.resource.kind === "terminal" &&
-        (freeformDocking?.isTerminalActive
-          ? freeformDocking.isTerminalActive(view.resource.terminalId)
-          : true),
-    );
-    if (readConfirmTerminalCloseSetting() && activeTerminals.length > 0) {
-      const label = activeTerminals
+    const confirmContext = {
+      confirmTerminalClose: readConfirmTerminalCloseSetting(),
+      isTerminalActive: freeformDocking?.isTerminalActive,
+    };
+    const viewsRequiringConfirmation = gone.filter((view) => {
+      const confirmClose = resolveViewMetadata(view.resource.kind, store.registry).confirmClose;
+      return confirmClose ? confirmClose(view.resource as never, confirmContext) : false;
+    });
+    if (viewsRequiringConfirmation.length > 0) {
+      const label = viewsRequiringConfirmation
         .map((view) => resolveViewTitle(view, store.registry, translate, freeformDocking))
         .join(", ");
       const identityKeys = typeof keys === "string" ? [keys] : [...keys];

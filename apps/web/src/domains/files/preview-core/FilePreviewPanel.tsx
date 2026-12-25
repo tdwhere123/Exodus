@@ -118,19 +118,19 @@ function FilePreviewError({
   return (
     <div role="alert" className="scrollbar-gutter-both flex min-h-0 flex-1 flex-col overflow-auto">
       <div className="my-auto flex shrink-0 flex-col gap-3 px-6 py-6 text-center text-xs leading-relaxed">
-        <p className="text-destructive">{failure.message}</p>
+        <p className="text-(color:--ex-error)">{failure.message}</p>
         {failure.attemptedPath ? (
-          <p className="text-muted-foreground">
+          <p className="text-(color:--ex-text-muted)">
             <T>
               Attempted path
-              <code className="block break-all font-mono text-foreground select-all">
+              <code className="block break-all font-mono text-(color:--ex-text) select-all">
                 <Var>{failure.attemptedPath}</Var>
               </code>
             </T>
           </p>
         ) : null}
         {failure.workspaceFolder !== null ? (
-          <p className="text-muted-foreground">
+          <p className="text-(color:--ex-text-muted)">
             <T>
               Workspace folder:{" "}
               <code className="break-all font-mono select-all">

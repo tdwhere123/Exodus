@@ -89,7 +89,7 @@ export function DocumentFilePreview(props: {
 
   if (assetUrl._tag === "Failure") {
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-xs leading-relaxed text-destructive">
+      <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-xs leading-relaxed text-(color:--ex-error)">
         <T>Unable to load file preview.</T>
       </div>
     );
@@ -99,7 +99,7 @@ export function DocumentFilePreview(props: {
     (pdf && assetUrl.fileRevision === undefined && assetUrl.waiting)
   ) {
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center text-muted-foreground">
+      <div className="flex min-h-0 flex-1 items-center justify-center text-(color:--ex-text-muted)">
         <Spinner size="lg" />
       </div>
     );

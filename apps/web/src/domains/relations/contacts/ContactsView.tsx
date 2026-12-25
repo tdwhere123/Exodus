@@ -116,8 +116,26 @@ export default function ContactsView({
   const resolveMessage = useMessages();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const targetEnvironmentId = environmentId === undefined ? primaryEnvironmentId : environmentId;
-  const domain = useExodusDomainProjection(targetEnvironmentId);
-  const observation = useExodusObservationProjection(targetEnvironmentId);
+  const domain = useExodusDomainProjection(targetEnvironmentId, [
+    "bots",
+    "botReadiness",
+    "conversations",
+    "bindings",
+    "currentBindings",
+    "rooms",
+    "roomMembers",
+    "conversationReadStates",
+    "projectGrantRequests",
+    "workItems",
+    "workAttempts",
+    "workDeliveries",
+    "automationReports",
+  ]);
+  const observation = useExodusObservationProjection(targetEnvironmentId, undefined, [
+    "subscriptions",
+    "rules",
+    "automationGrants",
+  ]);
   const physicalResource = useExodusPassivePhysicalResource(targetEnvironmentId);
   const providersByEnvironment = useEnvironmentProviders();
   const allProjects = useProjects();

@@ -29,13 +29,13 @@ export function ExternalCollectionStatus({ collections }: { readonly collections
             {t(statusLabels[row.state])}
           </p>
           {row.lastSuccessAt ? (
-            <p className="text-muted-foreground">
+            <p className="text-(color:--ex-text-muted)">
               <T>Last successful batch</T>{" "}
               <time dateTime={row.lastSuccessAt}>{format.format(new Date(row.lastSuccessAt))}</time>
             </p>
           ) : null}
           {row.lastCompleteAt ? (
-            <p className="text-muted-foreground">
+            <p className="text-(color:--ex-text-muted)">
               <T>Last complete coverage</T>{" "}
               <time dateTime={row.lastCompleteAt}>
                 {format.format(new Date(row.lastCompleteAt))}

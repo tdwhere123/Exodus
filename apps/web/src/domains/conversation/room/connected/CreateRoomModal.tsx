@@ -374,7 +374,12 @@ export function CreateRoomModal({
 }: CreateRoomModalProps) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const resolvedEnvironmentId = environmentId ?? primaryEnvironmentId;
-  const domainStatus = useExodusDomainProjection(resolvedEnvironmentId);
+  const domainStatus = useExodusDomainProjection(resolvedEnvironmentId, [
+    "bots",
+    "grants",
+    "rooms",
+    "roomMembers",
+  ]);
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const [sessionGeneration, setSessionGeneration] = useState(0);
   const [wasOpen, setWasOpen] = useState(open);

@@ -208,7 +208,7 @@ function OpenXmlOfficeViewerInner(props: OpenXmlOfficeViewerProps) {
         <p className="text-sm font-medium">
           <T>No preview for this file</T>
         </p>
-        <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
+        <p className="max-w-sm text-xs leading-relaxed text-(color:--ex-text-muted)">
           {gt("{error} Save it or open it in another app.", { error: activeError })}
         </p>
       </div>

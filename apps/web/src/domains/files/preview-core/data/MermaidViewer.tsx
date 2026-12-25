@@ -18,7 +18,7 @@ export default function MermaidViewer(props: {
     )
   )
     return (
-      <div role="alert" className="p-6 text-xs text-muted-foreground">
+      <div role="alert" className="p-6 text-xs text-(color:--ex-text-muted)">
         <T>
           This diagram contains resource URLs, markup, node metadata, or custom configuration. Show
           Mermaid source to inspect it safely.

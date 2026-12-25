@@ -239,7 +239,7 @@ export default function BinaryViewer(props: {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {archive ? (
-        <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border/60 px-3 text-xs">
+        <div className="flex h-10 shrink-0 items-center gap-2 border-b border-(--ex-border)/60 px-3 text-xs">
           <FileSurfaceAction
             label={selectedPath ? gt("Back to archive") : gt("Parent folder")}
             disabled={!selectedPath && !folder}
@@ -255,7 +255,7 @@ export default function BinaryViewer(props: {
           <span className="min-w-0 flex-1 truncate">
             {selectedPath ?? (folder || gt("Archive contents"))}
           </span>
-          <span className="shrink-0 text-muted-foreground">
+          <span className="shrink-0 text-(color:--ex-text-muted)">
             {entriesLabel(archive.entries.length, gt)}
             {sizeBytes !== null ? ` · ${formatAttachmentSize(sizeBytes, messages)}` : ""}
           </span>
@@ -263,7 +263,7 @@ export default function BinaryViewer(props: {
       ) : null}
       {database && table ? (
         <>
-          <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-border/60 px-3 py-1 text-xs">
+          <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-(--ex-border)/60 px-3 py-1 text-xs">
             <div className="min-w-32 flex-1">
               <Select
                 value={selectedTable}
@@ -315,7 +315,7 @@ export default function BinaryViewer(props: {
             </FileSurfaceAction>
           </div>
           <div
-            className="border-b border-border/60 px-3 py-2 text-xs text-muted-foreground tabular-nums"
+            className="border-b border-(--ex-border)/60 px-3 py-2 text-xs text-(color:--ex-text-muted) tabular-nums"
             role="status"
           >
             {rowsLabel(table.count, gt)} ·{" "}
@@ -351,7 +351,7 @@ export default function BinaryViewer(props: {
             aria-label={gt("Archive entries")}
             className="w-full border-separate border-spacing-0 text-xs"
           >
-            <thead className="sticky top-0 bg-background text-muted-foreground">
+            <thead className="sticky top-0 bg-(--ex-canvas) text-(color:--ex-text-muted)">
               <tr>
                 <th scope="col" className="px-3 py-2 text-left font-normal">
                   <T context="column header, file name">Name</T>
@@ -373,12 +373,12 @@ export default function BinaryViewer(props: {
                 .map((item) => (
                   <tr
                     key={`${item.path}${item.directory ? "/" : ""}`}
-                    className="hover:bg-muted/40"
+                    className="hover:bg-(--ex-surface-subtle)/40"
                   >
-                    <td className="max-w-0 border-b border-border/60">
+                    <td className="max-w-0 border-b border-(--ex-border)/60">
                       <button
                         type="button"
-                        className="flex w-full items-center gap-2 px-3 py-2 text-left hover:text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                        className="flex w-full items-center gap-2 px-3 py-2 text-left hover:text-(color:--ex-accent) focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--ex-focus-ring)"
                         onClick={() => {
                           if (item.directory) setFolder(`${item.path}/`);
                           else {
@@ -389,17 +389,17 @@ export default function BinaryViewer(props: {
                         }}
                       >
                         {item.directory ? (
-                          <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
+                          <FolderIcon className="size-4 shrink-0 text-(color:--ex-text-muted)" />
                         ) : (
                           <FileIcon tone="secondary" className="size-4 shrink-0" />
                         )}
                         <span className="truncate">{item.path.slice(folder.length)}</span>
                       </button>
                     </td>
-                    <td className="w-20 border-b border-border/60 px-3 py-2 text-right whitespace-nowrap text-muted-foreground tabular-nums">
+                    <td className="w-20 border-b border-(--ex-border)/60 px-3 py-2 text-right whitespace-nowrap text-(color:--ex-text-muted) tabular-nums">
                       {formatAttachmentSize(item.size, messages)}
                     </td>
-                    <td className="w-28 border-b border-border/60 px-3 py-2 text-right whitespace-nowrap text-muted-foreground">
+                    <td className="w-28 border-b border-(--ex-border)/60 px-3 py-2 text-right whitespace-nowrap text-(color:--ex-text-muted)">
                       {item.modified ? new Date(item.modified).toLocaleDateString() : "-"}
                     </td>
                   </tr>
@@ -407,7 +407,7 @@ export default function BinaryViewer(props: {
             </tbody>
           </table>
           {children.size === 0 ? (
-            <p className="p-6 text-xs text-muted-foreground">
+            <p className="p-6 text-xs text-(color:--ex-text-muted)">
               <T>This folder is empty.</T>
             </p>
           ) : null}
@@ -418,13 +418,13 @@ export default function BinaryViewer(props: {
             aria-label={`${props.name}: ${rows.table}`}
             className="min-w-full border-separate border-spacing-0 text-xs"
           >
-            <thead className="sticky top-0 bg-background">
+            <thead className="sticky top-0 bg-(--ex-canvas)">
               <tr>
                 {rows.columns.map((name) => (
                   <th
                     key={name}
                     scope="col"
-                    className="border-r border-b border-border/60 px-3 py-2 text-left font-medium whitespace-nowrap"
+                    className="border-r border-b border-(--ex-border)/60 px-3 py-2 text-left font-medium whitespace-nowrap"
                   >
                     {name}
                   </th>
@@ -433,11 +433,11 @@ export default function BinaryViewer(props: {
             </thead>
             <tbody>
               {rows.rows.map((row, index) => (
-                <tr key={index} className="even:bg-muted/30">
+                <tr key={index} className="even:bg-(--ex-surface-subtle)/30">
                   {row.map((cell, column) => (
                     <td
                       key={column}
-                      className="max-w-80 min-w-32 border-r border-b border-border/60 px-3 py-1.5 align-top whitespace-pre-wrap break-words tabular-nums"
+                      className="max-w-80 min-w-32 border-r border-b border-(--ex-border)/60 px-3 py-1.5 align-top whitespace-pre-wrap break-words tabular-nums"
                     >
                       {cell}
                     </td>
@@ -447,13 +447,13 @@ export default function BinaryViewer(props: {
             </tbody>
           </table>
           {rows.rows.length === 0 ? (
-            <p className="p-6 text-xs text-muted-foreground">
+            <p className="p-6 text-xs text-(color:--ex-text-muted)">
               <T>This table is empty.</T>
             </p>
           ) : null}
         </div>
       ) : (
-        <p className="p-6 text-xs text-muted-foreground">
+        <p className="p-6 text-xs text-(color:--ex-text-muted)">
           <T>This database has no readable tables.</T>
         </p>
       )}

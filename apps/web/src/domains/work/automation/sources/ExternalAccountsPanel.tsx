@@ -108,7 +108,7 @@ function ExternalAccountsForHost({
   readonly environmentId: EnvironmentId | null;
 }) {
   const t = useMessages();
-  const observation = useExodusObservationProjection(environmentId);
+  const observation = useExodusObservationProjection(environmentId, undefined, ["subscriptions"]);
   const catalog = useObservationSourceCatalog(environmentId !== null, environmentId);
   const serverConfig = useAtomValue(
     environmentId === null ? nullConfig : serverEnvironment.configValueAtom(environmentId),

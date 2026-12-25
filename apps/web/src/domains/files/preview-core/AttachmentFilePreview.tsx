@@ -410,7 +410,7 @@ export function AttachmentFilePreview(props: {
       <p className="text-sm font-medium">
         <T>No preview for this file</T>
       </p>
-      <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
+      <p className="max-w-sm text-xs leading-relaxed text-(color:--ex-text-muted)">
         {props.name.split(".").at(-1) ? (
           <T>
             Save it to open in an app that supports <Var>{props.name.split(".").at(-1)}</Var> files.
@@ -423,18 +423,21 @@ export function AttachmentFilePreview(props: {
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-(--ex-canvas)">
       <div className={cn(FILE_SURFACE_SUBHEADER_CLASS)} data-surface-subheader>
         <div className="flex min-w-0 flex-1 items-center text-xs">
-          <span className="shrink-0 px-0.5 text-muted-foreground">
+          <span className="shrink-0 px-0.5 text-(color:--ex-text-muted)">
             {props.origin ?? gt("Attachment")}
           </span>
           <ChevronRightIcon tone="faint" className="mx-1 size-3.5 shrink-0" />
-          <span aria-current="page" className="min-w-0 truncate px-0.5 font-medium text-foreground">
+          <span
+            aria-current="page"
+            className="min-w-0 truncate px-0.5 font-medium text-(color:--ex-text)"
+          >
             {props.name}
           </span>
           {props.sizeBytes > 0 ? (
-            <span className="ml-2 shrink-0 text-muted-foreground">
+            <span className="ml-2 shrink-0 text-(color:--ex-text-muted)">
               {formatAttachmentSize(props.sizeBytes, messages)}
             </span>
           ) : null}

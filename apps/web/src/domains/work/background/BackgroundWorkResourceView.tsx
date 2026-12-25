@@ -578,7 +578,15 @@ export default function BackgroundWorkResourceView(props: ViewProps<"background-
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const targetEnvironmentId: EnvironmentId | null = props.visible ? primaryEnvironmentId : null;
   const readArtifact = useWorkerArtifactReadback(targetEnvironmentId);
-  const domain = useExodusDomainProjection(targetEnvironmentId);
+  const domain = useExodusDomainProjection(targetEnvironmentId, [
+    "bots",
+    "bindings",
+    "conversations",
+    "projectGrantRequests",
+    "workItems",
+    "workAttempts",
+    "workDeliveries",
+  ]);
   const physicalResource = useExodusPassivePhysicalResource(targetEnvironmentId);
   const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
   const [selectedWorkItemId, setSelectedWorkItemId] = useState<WorkItemId | null>(

@@ -9,8 +9,8 @@ const presentation = cva("", {
       current: "",
       muted: "text-(color:--ex-text-muted)",
       positive: "text-(color:--ex-diff-add)",
-      secondary: "text-muted-foreground",
-      faint: "text-muted-foreground/60",
+      secondary: "text-(color:--ex-text-muted)",
+      faint: "text-(color:--ex-text-muted)/60",
     },
     emphasis: { subtle: "opacity-75", secondary: "opacity-80" },
     motion: {

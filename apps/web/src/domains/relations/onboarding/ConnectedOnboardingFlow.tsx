@@ -42,7 +42,7 @@ export function ConnectedOnboardingFlow({
   const { locale } = useSyncExternalStore(subscribeI18n, getI18nSnapshot, getI18nSnapshot);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const targetEnvironmentId = environmentId === undefined ? primaryEnvironmentId : environmentId;
-  const projection = useExodusDomainProjection(targetEnvironmentId);
+  const projection = useExodusDomainProjection(targetEnvironmentId, ["bots"]);
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const liveProviders = useAtomValue(
     targetEnvironmentId === null

@@ -192,13 +192,13 @@ function ActiveSshPasswordPrompt({
           >
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-3">
-                <p className="text-sm font-medium text-foreground">{request.prompt}</p>
+                <p className="text-sm font-medium text-(color:--ex-text)">{request.prompt}</p>
                 {remainingLabel ? (
                   <span
                     className={
                       isExpired
-                        ? "shrink-0 text-xs font-medium text-destructive"
-                        : "shrink-0 text-xs text-muted-foreground"
+                        ? "shrink-0 text-xs font-medium text-(color:--ex-error)"
+                        : "shrink-0 text-xs text-(color:--ex-text-muted)"
                     }
                   >
                     {isExpired ? gt("Expired") : remainingLabel}
@@ -216,9 +216,9 @@ function ActiveSshPasswordPrompt({
               />
             </div>
             {visibleResponseError ? (
-              <p className="text-sm text-destructive">{visibleResponseError}</p>
+              <p className="text-sm text-(color:--ex-error)">{visibleResponseError}</p>
             ) : (
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-(color:--ex-text-muted)">
                 <T>
                   SSH keys may replace a password, but your server can still require a verification
                   code.

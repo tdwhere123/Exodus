@@ -51,13 +51,13 @@ const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
   --diffs-line-bg: light-dark(
     color-mix(
       in lab,
-      var(--code-background) 88%,
-      color-mix(in srgb, var(--code-background) 50%, var(--diffs-modified-base))
+      var(--ex-code-bg) 88%,
+      color-mix(in srgb, var(--ex-code-bg) 50%, var(--diffs-modified-base))
     ),
     color-mix(
       in lab,
-      var(--code-background) 80%,
-      color-mix(in srgb, var(--code-background) 70%, var(--diffs-modified-base))
+      var(--ex-code-bg) 80%,
+      color-mix(in srgb, var(--ex-code-bg) 70%, var(--diffs-modified-base))
     )
   ) !important;
 }
@@ -66,13 +66,13 @@ const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
   --diffs-line-bg: light-dark(
     color-mix(
       in lab,
-      var(--code-background) 91%,
-      color-mix(in srgb, var(--code-background) 35%, var(--diffs-modified-base))
+      var(--ex-code-bg) 91%,
+      color-mix(in srgb, var(--ex-code-bg) 35%, var(--diffs-modified-base))
     ),
     color-mix(
       in lab,
-      var(--code-background) 85%,
-      color-mix(in srgb, var(--code-background) 60%, var(--diffs-modified-base))
+      var(--ex-code-bg) 85%,
+      color-mix(in srgb, var(--ex-code-bg) 60%, var(--diffs-modified-base))
     )
   ) !important;
 }
@@ -99,16 +99,16 @@ const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
 }
 
 [data-file-info] {
-  background-color: var(--code-background) !important;
+  background-color: var(--ex-code-bg) !important;
   border-block-color: transparent !important;
-  color: var(--code-foreground) !important;
+  color: var(--ex-text) !important;
 }
 
 [data-diffs-header] {
   position: sticky !important;
   top: 0;
   z-index: 4;
-  background-color: var(--code-background) !important;
+  background-color: var(--ex-code-bg) !important;
   border-bottom-color: transparent !important;
   align-items: center !important;
   font-family: var(--ex-font-sans) !important;
@@ -125,8 +125,8 @@ const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
 [data-diffs-header]:hover {
   /* A native scrollbar gutter cannot be painted by descendants. Use an inset edge cue instead
      of a full-width band that would look accidentally clipped at the gutter. */
-  background-color: var(--code-background) !important;
-  box-shadow: inset 3px 0 color-mix(in srgb, var(--code-foreground) 24%, transparent);
+  background-color: var(--ex-code-bg) !important;
+  box-shadow: inset 3px 0 color-mix(in srgb, var(--ex-text) 24%, transparent);
 }
 
 /* Hunk separators are the way to the unchanged lines between hunks. Keep them quiet:
@@ -152,7 +152,7 @@ const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
   align-items: center !important;
   gap: 6px !important;
   white-space: nowrap !important;
-  color: color-mix(in srgb, var(--code-foreground) 50%, var(--code-background)) !important;
+  color: color-mix(in srgb, var(--ex-text) 50%, var(--ex-code-bg)) !important;
   font-family: var(--ex-font-sans) !important;
   font-size: var(--ex-text-micro) !important;
   line-height: min(calc(1em * var(--ex-leading-micro)), ${DIFF_HUNK_HEIGHT - 2}px) !important;
@@ -173,17 +173,17 @@ const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
 }
 
 :is([data-separator="line-info"], [data-separator="line-info-basic"]) [data-expand-button] {
-  color: color-mix(in srgb, var(--code-foreground) 50%, var(--code-background)) !important;
+  color: color-mix(in srgb, var(--ex-text) 50%, var(--ex-code-bg)) !important;
   border-right-color: transparent !important;
 }
 
 :is([data-separator="line-info"], [data-separator="line-info-basic"])[data-expand-index]:hover {
-  background-color: color-mix(in srgb, var(--code-background) 96%, var(--code-foreground)) !important;
+  background-color: color-mix(in srgb, var(--ex-code-bg) 96%, var(--ex-text)) !important;
 }
 
 :is([data-separator="line-info"], [data-separator="line-info-basic"])[data-expand-index]
   :is([data-separator-content], [data-expand-button]):hover {
-  color: var(--code-foreground) !important;
+  color: var(--ex-text) !important;
   background-color: transparent !important;
 }
 
@@ -225,7 +225,7 @@ const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
 }
 
 [data-title]:hover {
-  color: color-mix(in srgb, var(--code-foreground) 84%, var(--primary)) !important;
+  color: color-mix(in srgb, var(--ex-text) 84%, var(--ex-accent)) !important;
 }
 
 /* Expanding a file mounts its body all at once; easing it in matches the 200ms the app's
@@ -318,8 +318,8 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
           {...(viewerRef ? { ref: viewerRef } : {})}
           className={
             className
-              ? `diff-render-surface [--code-background:var(--background)] outline-none ${className}`
-              : "diff-render-surface [--code-background:var(--background)] outline-none"
+              ? `diff-render-surface [--ex-code-bg:var(--ex-canvas)] outline-none ${className}`
+              : "diff-render-surface [--ex-code-bg:var(--ex-canvas)] outline-none"
           }
           options={{
             ...options,

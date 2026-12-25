@@ -14,7 +14,6 @@ import {
 import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import type { ConversationId, ProjectId, RoomId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef, ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
-import { DEFAULT_TERMINAL_ID } from "@exodus/contracts/workspace";
 import { msg } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";
@@ -24,23 +23,41 @@ import type { FreeformDocking } from "~/space/connected-panel/FreeformPaneAction
 import { createViewRef, resourcePanes } from "~/space/spaceLayout";
 import type { SpaceStore, SpaceStoreSnapshot } from "~/space/spaceStore";
 import {
+  createDefaultResourceForKind,
   describeResourceKind,
-  makeIssueBrowserResource,
-  makePullRequestBrowserResource,
-  PROJECT_FILES_ROOT_PATH,
+  resolveViewMetadata,
+  type ViewAddMenuCategory,
   type ViewRegistry,
 } from "~/space/viewRegistry";
 import { FolderSimple } from "~/ui/icons";
 
-const PROJECT_VIEW_KINDS = ["file", "diff", "git", "pr", "issue"] as const;
-const PROJECT_SCOPED_VIEW_KINDS: ReadonlySet<ResourceRefKind> = new Set(PROJECT_VIEW_KINDS);
-const RUN_VIEW_KINDS = ["terminal", "preview", "device"] as const;
-const FOLLOW_UP_VIEW_KINDS = [
-  "attention",
-  "activity-feed",
-  "background-work",
-  "automation",
-] as const;
+const ADD_MENU_CATEGORY_ORDER: readonly ViewAddMenuCategory[] = [
+  "personal",
+  "project",
+  "run",
+  "follow-up",
+];
+
+function categoryGroupLabel(
+  category: ViewAddMenuCategory,
+  translate: MessageResolver,
+  soleProjectTitle?: string,
+): string {
+  switch (category) {
+    case "personal":
+      return translate(msg("Personal"));
+    case "project": {
+      const projectLabel = translate(msg("Project"));
+      return soleProjectTitle === undefined
+        ? projectLabel
+        : `${projectLabel} · ${soleProjectTitle}`;
+    }
+    case "run":
+      return translate(msg("Run and view"));
+    case "follow-up":
+      return translate(msg("Follow-up work"));
+  }
+}
 
 export interface WorkspaceRegisteredProjectOption {
   readonly id: ProjectId;
@@ -135,65 +152,6 @@ export function resolveRoomPreviewThread(state: DomainProjectionState, roomId: R
   return binding?.status === "valid" ? binding.threadId : null;
 }
 
-function defaultResourceForKind(
-  kind: ResourceRefKind,
-  projectId: ProjectId | null,
-  recent: readonly ResourceRef[],
-  live: readonly ResourceRef[],
-): ResourceRef | undefined {
-  switch (kind) {
-    case "matter":
-    case "daily-files":
-      return { kind };
-    case "file":
-      return projectId
-        ? (recent.find((ref) => ref.kind === "file" && ref.projectId === projectId) ?? {
-            kind,
-            projectId,
-            path: PROJECT_FILES_ROOT_PATH,
-          })
-        : undefined;
-    case "git":
-      return projectId ? { kind, projectId } : undefined;
-    case "diff":
-      return projectId ? { kind, projectId, scope: { kind: "working_tree" } } : undefined;
-    case "terminal":
-      return (
-        live.find((ref) => ref.kind === "terminal") ?? {
-          kind,
-          terminalId: DEFAULT_TERMINAL_ID,
-        }
-      );
-    case "preview":
-      return (
-        live.find((ref) => ref.kind === "preview") ?? {
-          kind: "preview",
-          sessionId: "new",
-        }
-      );
-    case "device":
-      return recent.find((ref) => ref.kind === kind);
-    case "pr":
-      return projectId
-        ? (recent.find((ref) => ref.kind === "pr" && ref.projectId === projectId) ??
-            makePullRequestBrowserResource(projectId))
-        : undefined;
-    case "issue":
-      return projectId
-        ? (recent.find((ref) => ref.kind === "issue" && ref.projectId === projectId) ??
-            makeIssueBrowserResource(projectId))
-        : undefined;
-    case "attention":
-    case "automation":
-      return { kind };
-    case "activity-feed":
-    case "background-work":
-      return { kind, filter: {} };
-    default:
-      return undefined;
-  }
-}
-
 function collectRecentResources(
   snapshot: SpaceStoreSnapshot,
   liveResources: readonly ResourceRef[],
@@ -219,48 +177,62 @@ export function buildWorkspaceViewPool(
   return registry.list().flatMap((manifest) => {
     const { kind } = manifest;
     if (!manifest.containers.includes("resources") || !registry.isEnabled(kind)) return [];
-    const resource = defaultResourceForKind(kind, projectId, recent, liveResources);
+    const resource = createDefaultResourceForKind(
+      kind,
+      { projectId, recent, live: liveResources },
+      registry,
+    );
     return resource
       ? [
           {
             kind,
             resource,
             icon: manifest.icon,
-            title: translate(describeResourceKind(kind).label),
+            title: translate(describeResourceKind(kind, registry).label),
           },
         ]
       : [];
   });
 }
 
-/** Add menu only: keep existing view choices and group them by what the user wants to do. */
+/** Add menu only: keep existing view choices and group them declaratively from ViewManifest metadata. */
 function groupWorkspaceAddableViews(
   views: readonly ConnectedAddableView[],
+  registry: ViewRegistry,
   translate: MessageResolver,
   soleProjectTitle?: string,
 ): ConnectedAddableView[] {
-  const projectLabel = translate(msg("Project"));
-  const sections = [
-    [translate(msg("Personal")), ["daily-files", "matter"]],
-    [
-      soleProjectTitle === undefined ? projectLabel : `${projectLabel} · ${soleProjectTitle}`,
-      PROJECT_VIEW_KINDS,
-    ],
-    [translate(msg("Run and view")), RUN_VIEW_KINDS],
-    [translate(msg("Follow-up work")), FOLLOW_UP_VIEW_KINDS],
-  ] as const;
-  const remaining = new Map(views.map((view) => [view.id, view]));
-  const grouped: ConnectedAddableView[] = [];
-  for (const [groupLabel, kinds] of sections) {
-    for (const kind of kinds) {
-      const view = remaining.get(kind);
-      if (view) {
-        grouped.push({ ...view, groupLabel });
-        remaining.delete(kind);
-      }
+  const buckets = new Map<
+    ViewAddMenuCategory,
+    Array<{ view: ConnectedAddableView; order: number }>
+  >(ADD_MENU_CATEGORY_ORDER.map((category) => [category, []]));
+  const uncategorized: ConnectedAddableView[] = [];
+
+  for (const view of views) {
+    const kind = (view.resource?.kind ?? view.setupKind ?? view.id) as ResourceRefKind;
+    const metadata = registry.get(kind) ? resolveViewMetadata(kind, registry) : undefined;
+    const category = metadata?.category;
+    const bucket = category ? buckets.get(category) : undefined;
+    if (bucket) {
+      bucket.push({
+        view,
+        order: metadata?.categoryOrder ?? Number.MAX_SAFE_INTEGER,
+      });
+    } else {
+      uncategorized.push(view);
     }
   }
-  return [...grouped, ...remaining.values()];
+
+  const grouped: ConnectedAddableView[] = [];
+  for (const category of ADD_MENU_CATEGORY_ORDER) {
+    const entries = buckets.get(category) ?? [];
+    entries.sort((left, right) => left.order - right.order);
+    const groupLabel = categoryGroupLabel(category, translate, soleProjectTitle);
+    for (const entry of entries) {
+      grouped.push({ ...entry.view, groupLabel });
+    }
+  }
+  return [...grouped, ...uncategorized];
 }
 
 export function buildWorkspaceAddableViews({
@@ -291,7 +263,7 @@ export function buildWorkspaceAddableViews({
     icon,
     onSelect: () => onOpenResource(resource, true),
   }));
-  if (projectId !== null) return groupWorkspaceAddableViews(baseViews, translate);
+  if (projectId !== null) return groupWorkspaceAddableViews(baseViews, registry, translate);
 
   const recent = collectRecentResources(snapshot, liveResources);
   const presentKinds = new Set(viewPool.map(({ kind }) => kind));
@@ -299,7 +271,7 @@ export function buildWorkspaceAddableViews({
     .list()
     .filter(
       (manifest) =>
-        PROJECT_SCOPED_VIEW_KINDS.has(manifest.kind) &&
+        resolveViewMetadata(manifest.kind, registry).requiresProject === true &&
         manifest.containers.includes("resources") &&
         registry.isEnabled(manifest.kind) &&
         !presentKinds.has(manifest.kind),
@@ -310,7 +282,7 @@ export function buildWorkspaceAddableViews({
   );
 
   const projectViews: ConnectedAddableView[] = unboundManifests.map((manifest) => {
-    const label = translate(describeResourceKind(manifest.kind).label);
+    const label = translate(describeResourceKind(manifest.kind, registry).label);
     if (registeredProjects.length === 0) {
       return {
         id: manifest.kind,
@@ -322,7 +294,11 @@ export function buildWorkspaceAddableViews({
       };
     }
     if (soleProject) {
-      const resource = defaultResourceForKind(manifest.kind, soleProject.id, recent, liveResources);
+      const resource = createDefaultResourceForKind(
+        manifest.kind,
+        { projectId: soleProject.id, recent, live: liveResources },
+        registry,
+      );
       return {
         id: manifest.kind,
         resource,
@@ -339,7 +315,11 @@ export function buildWorkspaceAddableViews({
       label,
       icon: manifest.icon,
       children: registeredProjects.flatMap((project) => {
-        const resource = defaultResourceForKind(manifest.kind, project.id, recent, liveResources);
+        const resource = createDefaultResourceForKind(
+          manifest.kind,
+          { projectId: project.id, recent, live: liveResources },
+          registry,
+        );
         if (!resource) return [];
         return [
           {
@@ -355,7 +335,12 @@ export function buildWorkspaceAddableViews({
     };
   });
 
-  return groupWorkspaceAddableViews([...baseViews, ...projectViews], translate, soleProject?.title);
+  return groupWorkspaceAddableViews(
+    [...baseViews, ...projectViews],
+    registry,
+    translate,
+    soleProject?.title,
+  );
 }
 
 type TerminalToggleEvent = ShortcutEventLike & {
@@ -403,9 +388,18 @@ export function toggleWorkspaceResources(
     return;
   }
   // Projectless conversations can open the Workbench without starting a resource.
-  for (const kind of ["file", "git", "diff"] as const) {
-    const view = views.find(({ resource }) => resource.kind === kind);
-    if (view && openWorkspaceResource(store, view.resource, true)) return;
+  const prioritized = views
+    .map((view) => ({
+      view,
+      order: resolveViewMetadata(view.resource.kind, store.registry).workbenchToggleOrder,
+    }))
+    .filter(
+      (entry): entry is { readonly view: { resource: ResourceRef }; readonly order: number } =>
+        entry.order !== undefined,
+    )
+    .sort((left, right) => left.order - right.order);
+  for (const { view } of prioritized) {
+    if (openWorkspaceResource(store, view.resource, true)) return;
   }
   store.setResourcesCollapsed(false);
 }

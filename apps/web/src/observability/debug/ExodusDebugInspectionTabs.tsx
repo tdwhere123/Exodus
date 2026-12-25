@@ -45,11 +45,11 @@ export function ExodusDebugObservationTab({
   const { health } = observation;
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3">
+    <section className="flex flex-col gap-3 rounded-lg border border-(--ex-border) bg-(--ex-surface) p-3">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h3 className="text-xs font-semibold text-foreground">Observation Sync Health</h3>
-          <p className="text-xs text-muted-foreground">
+          <h3 className="text-xs font-semibold text-(color:--ex-text)">Observation Sync Health</h3>
+          <p className="text-xs text-(color:--ex-text-muted)">
             Last refresh: {health.lastRefreshedAt ?? "not synced yet"}
           </p>
         </div>
@@ -105,29 +105,29 @@ export function ExodusDebugObservationTab({
       </div>
 
       {observation.status === "loading" ? (
-        <p className="text-xs text-muted-foreground">Subscribing to observation stream...</p>
+        <p className="text-xs text-(color:--ex-text-muted)">Subscribing to observation stream...</p>
       ) : health.subscriptions.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No observation subscriptions found.</p>
+        <p className="text-xs text-(color:--ex-text-muted)">No observation subscriptions found.</p>
       ) : (
         <div className="flex flex-col gap-2">
           {health.subscriptions.map((row) => (
             <div
               key={row.subscription.subscriptionId}
-              className="flex flex-col gap-1 rounded-md border border-border/70 bg-muted/30 p-2 text-xs"
+              className="flex flex-col gap-1 rounded-md border border-(--ex-border)/70 bg-(--ex-surface-subtle)/30 p-2 text-xs"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono font-medium text-foreground">
+                <span className="font-mono font-medium text-(color:--ex-text)">
                   {row.subscription.subscriptionId} ({row.subscription.sourceKind})
                 </span>
                 <Badge size="sm" variant={coverageBadgeVariant(row.coverageLabel)}>
                   {row.coverageLabel}
                 </Badge>
               </div>
-              <div className="font-mono text-muted-foreground">
+              <div className="font-mono text-(color:--ex-text-muted)">
                 target: {row.subscription.targetKey} | status: {row.subscription.status} | project:{" "}
                 {row.subscription.projectId ?? "projectless (null)"}
               </div>
-              <div className="font-mono text-muted-foreground">
+              <div className="font-mono text-(color:--ex-text-muted)">
                 cursor sync: {row.cursorHealth.lastSyncAt ?? "never"}
                 {row.cursorHealth.coverageIntervals.length > 0
                   ? ` | intervals: ${row.cursorHealth.coverageIntervals.length}`
@@ -175,9 +175,9 @@ export function ExodusDebugEvidenceTab({
 
   return (
     <div className="flex flex-col gap-3">
-      <section className="flex flex-col gap-2.5 rounded-lg border border-border bg-card p-3">
+      <section className="flex flex-col gap-2.5 rounded-lg border border-(--ex-border) bg-(--ex-surface) p-3">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-semibold text-foreground">Evidence Query</h3>
+          <h3 className="text-xs font-semibold text-(color:--ex-text)">Evidence Query</h3>
           <Button
             size="xs"
             variant="outline"
@@ -244,9 +244,11 @@ export function ExodusDebugEvidenceTab({
 
         {evidence.result !== null ? (
           evidence.result.kind === "not_found" ? (
-            <p className="text-xs text-muted-foreground">No evidence record found for that ID.</p>
+            <p className="text-xs text-(color:--ex-text-muted)">
+              No evidence record found for that ID.
+            </p>
           ) : (
-            <div className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-muted/30 p-2 font-mono text-xs">
+            <div className="flex flex-col gap-1.5 rounded-md border border-(--ex-border)/70 bg-(--ex-surface-subtle)/30 p-2 font-mono text-xs">
               <div>
                 outcome: {evidence.result.receiptOutcome ?? "none"} | receipt:{" "}
                 {evidence.result.receiptId ?? "none"}
@@ -257,7 +259,7 @@ export function ExodusDebugEvidenceTab({
               </div>
               <div>effects ({evidence.result.effects.length}):</div>
               {evidence.result.effects.map((effect) => (
-                <div key={effect.effectId} className="text-muted-foreground">
+                <div key={effect.effectId} className="text-(color:--ex-text-muted)">
                   - {effect.effectId}: {effect.status}
                 </div>
               ))}
@@ -265,7 +267,7 @@ export function ExodusDebugEvidenceTab({
               {evidence.result.native.map((native) => (
                 <div
                   key={`${native.commandId}:${native.threadId}`}
-                  className="text-muted-foreground"
+                  className="text-(color:--ex-text-muted)"
                 >
                   - cmd {native.commandId} | thread {native.threadId} | run {native.runId ?? "none"}
                 </div>
@@ -275,12 +277,12 @@ export function ExodusDebugEvidenceTab({
         ) : null}
       </section>
 
-      <section className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
-        <h3 className="text-xs font-semibold text-foreground">
+      <section className="flex flex-col gap-2 rounded-lg border border-(--ex-border) bg-(--ex-surface) p-3">
+        <h3 className="text-xs font-semibold text-(color:--ex-text)">
           Handoffs ({telemetry.handoffCandidates.length})
         </h3>
         {telemetry.handoffCandidates.length === 0 ? (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-(color:--ex-text-muted)">
             No handoffs observed for the selected Bot yet.
           </p>
         ) : (
@@ -288,10 +290,10 @@ export function ExodusDebugEvidenceTab({
             {telemetry.handoffCandidates.map((handoff) => (
               <div
                 key={handoff.handoffId}
-                className="flex items-center justify-between gap-2 rounded bg-muted/40 px-2 py-1 font-mono text-xs"
+                className="flex items-center justify-between gap-2 rounded bg-(--ex-surface-subtle)/40 px-2 py-1 font-mono text-xs"
               >
-                <span className="truncate text-foreground">{handoff.handoffId}</span>
-                <span className="text-muted-foreground">
+                <span className="truncate text-(color:--ex-text)">{handoff.handoffId}</span>
+                <span className="text-(color:--ex-text-muted)">
                   {handoff.source}: {handoff.detail}
                 </span>
               </div>
@@ -345,9 +347,11 @@ export function ExodusDebugPersonaTab({
   const historyEntries = persona.historyByKind[selectedKind];
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3">
+    <section className="flex flex-col gap-3 rounded-lg border border-(--ex-border) bg-(--ex-surface) p-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold text-foreground">Persona Documents (Read-Only)</h3>
+        <h3 className="text-xs font-semibold text-(color:--ex-text)">
+          Persona Documents (Read-Only)
+        </h3>
         <div className="flex gap-1.5">
           <Button
             size="xs"
@@ -403,9 +407,11 @@ export function ExodusDebugPersonaTab({
       ) : null}
 
       {selectedBotId === null ? (
-        <p className="text-xs text-muted-foreground">Select a Bot to inspect persona documents.</p>
+        <p className="text-xs text-(color:--ex-text-muted)">
+          Select a Bot to inspect persona documents.
+        </p>
       ) : activeDoc === null ? (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-(color:--ex-text-muted)">
           Click Load Current to fetch the 4 persona documents for {selectedBotId}.
         </p>
       ) : (
@@ -417,34 +423,36 @@ export function ExodusDebugPersonaTab({
             <Badge size="sm" variant="outline">
               integrity: {activeDoc.integrity}
             </Badge>
-            <span className="text-muted-foreground">
+            <span className="text-(color:--ex-text-muted)">
               {activeDoc.byteLength}B | source: {activeDoc.triggerSource ?? "none"}
             </span>
           </div>
-          <pre className="max-h-52 overflow-auto rounded-md border border-border/70 bg-muted/40 p-2 font-mono text-xs whitespace-pre-wrap text-foreground">
+          <pre className="max-h-52 overflow-auto rounded-md border border-(--ex-border)/70 bg-(--ex-surface-subtle)/40 p-2 font-mono text-xs whitespace-pre-wrap text-(color:--ex-text)">
             {activeDoc.content || "(empty document)"}
           </pre>
         </div>
       )}
 
       {historyEntries !== undefined ? (
-        <div className="flex flex-col gap-1.5 border-t border-border/70 pt-2">
-          <span className="text-xs font-medium text-foreground">
+        <div className="flex flex-col gap-1.5 border-t border-(--ex-border)/70 pt-2">
+          <span className="text-xs font-medium text-(color:--ex-text)">
             History ({historyEntries.length})
           </span>
           {historyEntries.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No history entries for this document.</p>
+            <p className="text-xs text-(color:--ex-text-muted)">
+              No history entries for this document.
+            </p>
           ) : (
             <div className="flex flex-col gap-1.5">
               {historyEntries.map((entry) => (
                 <div
                   key={entry.revision}
-                  className="flex flex-col gap-1 rounded border border-border/70 bg-muted/30 p-2 text-xs"
+                  className="flex flex-col gap-1 rounded border border-(--ex-border)/70 bg-(--ex-surface-subtle)/30 p-2 text-xs"
                 >
-                  <div className="font-mono text-foreground">
+                  <div className="font-mono text-(color:--ex-text)">
                     rev {entry.revision} | {entry.triggerSource} | {entry.createdAt}
                   </div>
-                  <pre className="max-h-28 overflow-auto font-mono text-xs whitespace-pre-wrap text-muted-foreground">
+                  <pre className="max-h-28 overflow-auto font-mono text-xs whitespace-pre-wrap text-(color:--ex-text-muted)">
                     {entry.content || "(empty)"}
                   </pre>
                 </div>

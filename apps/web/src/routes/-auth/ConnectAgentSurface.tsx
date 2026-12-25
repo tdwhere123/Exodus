@@ -265,7 +265,7 @@ function McpConsent({
           title={gt("This sign-in cannot continue")}
           description={loaded.message}
         />
-        <p className="mt-4 text-sm text-muted-foreground">
+        <p className="mt-4 text-sm text-(color:--ex-text-muted)">
           <T>Close this page and start the sign-in again from your agent.</T>
         </p>
         {footer}
@@ -291,7 +291,7 @@ function McpConsent({
           environmentLabel ? (
             <T>
               This agent wants to use the threads in every project on{" "}
-              <span className="font-medium text-foreground">
+              <span className="font-medium text-(color:--ex-text)">
                 <Var>{environmentLabel}</Var>
               </span>{" "}
               (<Var>{details.environmentHost}</Var>).
@@ -299,7 +299,7 @@ function McpConsent({
           ) : (
             <T>
               This agent wants to use the threads in every project on{" "}
-              <span className="font-medium text-foreground">
+              <span className="font-medium text-(color:--ex-text)">
                 <Var>{environmentLabel ?? details.environmentHost}</Var>
               </span>
               .
@@ -308,23 +308,23 @@ function McpConsent({
         }
       />
       <dl className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-        <dt className="text-muted-foreground">
+        <dt className="text-(color:--ex-text-muted)">
           <T context="the app requesting access">App</T>
         </dt>
         <dd className="min-w-0 break-words">
           <T>
             <Var>{details.clientName}</Var>{" "}
-            <span className="text-muted-foreground">· name set by the app</span>
+            <span className="text-(color:--ex-text-muted)">· name set by the app</span>
           </T>
         </dd>
-        <dt className="text-muted-foreground">
+        <dt className="text-(color:--ex-text-muted)">
           <T>Access goes to</T>
         </dt>
         <dd className="min-w-0 break-words font-medium">
           {redirectsToThisComputer(details.redirectHost) ? (
             <T>
               <Var>{details.redirectHost}</Var>
-              <span className="font-normal text-muted-foreground">
+              <span className="font-normal text-(color:--ex-text-muted)">
                 {" "}
                 on the computer that opened this page
               </span>
@@ -332,7 +332,7 @@ function McpConsent({
           ) : (
             <T>
               <Var>{details.redirectHost}</Var>
-              <span className="font-normal text-muted-foreground">
+              <span className="font-normal text-(color:--ex-text-muted)">
                 {" "}
                 · whoever runs it gets this access
               </span>
@@ -340,7 +340,7 @@ function McpConsent({
           )}
         </dd>
       </dl>
-      <p className="mt-2 text-xs text-muted-foreground">
+      <p className="mt-2 text-xs text-(color:--ex-text-muted)">
         <T>Only approve a sign-in you just started.</T>
       </p>
 
@@ -368,7 +368,7 @@ function McpConsent({
               spellCheck={false}
               value={pairingCode}
             />
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-(color:--ex-text-muted)">
               <T>
                 Get one from Settings → Sharing & access, or <code>t3 auth pairing create</code> on
                 this machine.
@@ -379,7 +379,7 @@ function McpConsent({
 
         {codeAccess ? (
           <p className="text-sm">
-            <span className="text-muted-foreground">
+            <span className="text-(color:--ex-text-muted)">
               <T context="access level">Access</T>
             </span>{" "}
             <span className="font-medium">{messages(accessConfig[codeAccess].label)}</span>
@@ -403,7 +403,7 @@ function McpConsent({
                 />
               ))}
             </RadioGroup>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-(color:--ex-text-muted)">
               <T>
                 Beyond read only, it can start, message and stop threads, and none of them can run
                 with more than the mode you pick.
@@ -477,24 +477,24 @@ function AccessOption({
       disabled={disabledReason !== undefined}
       className={cn(
         "flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 text-left outline-none transition-[background-color,border-color,box-shadow]",
-        "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+        "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--ex-focus-ring) focus-visible:ring-offset-1 focus-visible:ring-offset-(--ex-canvas)",
         selected
-          ? "border-primary bg-background ring-2 ring-inset ring-primary/25 dark:border-transparent dark:bg-primary/10 dark:ring-1 dark:ring-primary/30"
-          : "border-border bg-background hover:bg-muted/50 dark:border-transparent dark:bg-white/[0.035] dark:hover:bg-accent",
+          ? "border-(--ex-accent) bg-(--ex-canvas) ring-2 ring-inset ring-(--ex-accent)/25 dark:border-transparent dark:bg-(--ex-accent)/10 dark:ring-1 dark:ring-(--ex-accent)/30"
+          : "border-(--ex-border) bg-(--ex-canvas) hover:bg-(--ex-surface-subtle)/50 dark:border-transparent dark:bg-white/[0.035] dark:hover:bg-(--ex-hover-fill)",
       )}
     >
       <span
         className={cn(
           "mt-0.5 inline-flex shrink-0",
-          selected ? "text-primary" : "text-muted-foreground",
+          selected ? "text-(color:--ex-accent)" : "text-(color:--ex-text-muted)",
         )}
       >
         <Icon aria-hidden className="size-4" />
       </span>
       <span className="min-w-0">
-        <span className="block text-sm font-medium text-foreground">{messages(label)}</span>
+        <span className="block text-sm font-medium text-(color:--ex-text)">{messages(label)}</span>
         {detail === null ? null : (
-          <span className="block text-xs text-muted-foreground">{detail}</span>
+          <span className="block text-xs text-(color:--ex-text-muted)">{detail}</span>
         )}
       </span>
     </RadioPrimitive.Root>

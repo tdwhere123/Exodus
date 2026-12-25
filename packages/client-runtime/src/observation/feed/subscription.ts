@@ -33,25 +33,38 @@ function observationFollower(filter?: {
 }) {
   let current = emptyObservationProjectionState;
   let retries = 0;
+  // Preserve the resume cursor across stream interruptions while marking the
+  // projection as replaying until the subscription catches up.
+  const pause = Stream.suspend(() => {
+    if (current.cursor === null || current.resync !== null || current.replaying)
+      return Stream.empty;
+    current = { ...current, replaying: true };
+    return Stream.succeed(current);
+  });
   return {
     request: () => observationProjectionSubscribeRequest(current, filter),
     apply: <E, R>(stream: Stream.Stream<ObservationProjectionStreamItem, E, R>) =>
-      stream.pipe(
-        Stream.map((update) => {
-          const next = applyObservationProjectionStreamItem(current, update);
-          if (
-            next.pendingSnapshot === null &&
-            next.resync === null &&
-            (next.cursor !== current.cursor ||
-              update.kind === "snapshot" ||
-              (update.kind === "snapshotPage" && update.isLastPage))
-          ) {
-            retries = 0;
-          }
-          current = next;
-          return current;
-        }),
-        Stream.takeUntil((state) => state.resync !== null && state.pendingSnapshot === null),
+      Stream.concat(
+        pause,
+        stream.pipe(
+          Stream.map((update) => {
+            const next = applyObservationProjectionStreamItem(current, update);
+            if (
+              next.pendingSnapshot === null &&
+              next.resync === null &&
+              (next.cursor !== current.cursor ||
+                update.kind === "snapshot" ||
+                (update.kind === "snapshotPage" && update.isLastPage))
+            ) {
+              retries = 0;
+            }
+            current = next;
+            return current;
+          }),
+          Stream.takeUntil((state) => state.resync !== null && state.pendingSnapshot === null),
+          Stream.catchCause((cause) => Stream.concat(pause, Stream.failCause(cause))),
+          Stream.concat(pause),
+        ),
       ),
     waitBeforeRetry: Effect.suspend(() =>
       Effect.sleep(subscriptionRetryDelay(OBSERVATION_RETRY_DELAY, retries++)),

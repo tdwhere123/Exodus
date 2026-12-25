@@ -1,3 +1,7 @@
+import {
+  resolveComposerAttachments,
+  type UploadedComposerAttachment,
+} from "@exodus/client-runtime/conversation/composer";
 import { ChatAttachmentId, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@exodus/contracts/content";
 import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 
@@ -8,6 +12,8 @@ import type {
   DraftAttachmentRef,
   DraftAttachmentUpload,
 } from "../../target/interactionTargetTypes";
+
+export { resolveComposerAttachments, type UploadedComposerAttachment };
 
 let fallbackAttachmentCounter = 0;
 
@@ -54,10 +60,6 @@ export function extractDroppedFiles(dataTransfer: DataTransfer | null): readonly
   if (!dataTransfer?.files || dataTransfer.files.length === 0) return [];
   return Array.from(dataTransfer.files);
 }
-
-export type UploadedComposerAttachment = Omit<DraftAttachmentRef, "id"> & {
-  readonly attachmentId: ChatAttachmentId;
-};
 
 export interface ComposerAttachmentUploadTarget {
   readonly environmentId: EnvironmentId;
@@ -138,18 +140,4 @@ export async function uploadComposerDraftAttachment(
   } catch {
     if (getUpload() === uploading) setUpload({ status: "failed", file, reason: failureReason });
   }
-}
-
-export function resolveComposerAttachments(
-  attachments: readonly DraftAttachmentRef[],
-  uploads: ReadonlyMap<ChatAttachmentId, DraftAttachmentUpload>,
-  environmentId: EnvironmentId | null | undefined,
-): readonly UploadedComposerAttachment[] | null {
-  const uploaded: UploadedComposerAttachment[] = [];
-  for (const { id, ...attachment } of attachments) {
-    const upload = uploads.get(id);
-    if (upload?.status !== "uploaded" || upload.environmentId !== environmentId) return null;
-    uploaded.push({ attachmentId: upload.attachmentId, ...attachment });
-  }
-  return uploaded;
 }

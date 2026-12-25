@@ -72,6 +72,52 @@ function toWebSocketBaseUrl(httpBaseUrl: URL): string {
   return url.href;
 }
 
+const PreloadBootstrapSchema = Schema.Struct({
+  appBranding: Schema.NullOr(DesktopAppBrandingSchema),
+  relayTelemetryEnabled: Schema.NullOr(Schema.Boolean),
+  systemLocale: Schema.String,
+  preferredSystemLanguages: Schema.Array(Schema.String),
+  primaryPasteEnabled: Schema.Boolean,
+  localEnvironmentEnabled: Schema.Boolean,
+  windowFullscreen: Schema.Boolean,
+});
+
+export const getPreloadBootstrap = DesktopIpc.makeSyncIpcMethod({
+  channel: IpcChannels.GET_PRELOAD_BOOTSTRAP_CHANNEL,
+  result: PreloadBootstrapSchema,
+  handler: Effect.fn("desktop.ipc.window.getPreloadBootstrap")(function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const env = yield* HostProcess.Environment;
+    const shellEnvironment = yield* DesktopShellEnvironment.DesktopShellEnvironment;
+    const electronApp = yield* ElectronApp.ElectronApp;
+    const primaryPaste = yield* DesktopPrimaryPaste.DesktopPrimaryPaste;
+    const appSettings = yield* DesktopAppSettings.DesktopAppSettings;
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+
+    const [discoveryFinished, systemLocale, preferredSystemLanguages, settings, currentWindow] =
+      yield* Effect.all([
+        shellEnvironment.discoveryFinished,
+        electronApp.systemLocale,
+        electronApp.preferredSystemLanguages,
+        appSettings.get,
+        electronWindow.currentMainOrFirst,
+      ]);
+
+    return {
+      appBranding: environment.branding,
+      relayTelemetryEnabled: !isRelayTracingEnabled(env) ? false : discoveryFinished ? true : null,
+      systemLocale,
+      preferredSystemLanguages,
+      primaryPasteEnabled: primaryPaste.enabled,
+      localEnvironmentEnabled: settings.localEnvironmentEnabled,
+      windowFullscreen:
+        Option.isSome(currentWindow) &&
+        (currentWindow.value.isFullScreen() ||
+          (environment.platform === "linux" && currentWindow.value.isMaximized())),
+    };
+  }),
+});
+
 export const getAppBranding = DesktopIpc.makeSyncIpcMethod({
   channel: IpcChannels.GET_APP_BRANDING_CHANNEL,
   result: Schema.NullOr(DesktopAppBrandingSchema),
