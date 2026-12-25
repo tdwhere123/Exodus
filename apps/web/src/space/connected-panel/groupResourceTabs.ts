@@ -1,15 +1,21 @@
-import { msg } from "gt-react";
-
 import { m, type MessageResolver } from "~/i18n/messages";
-import { Files, type Icon } from "~/ui/icons";
+import type { Icon } from "~/ui/icons";
 import type { ViewRef } from "../spaceLayout";
-import { describeResourceKind, describeResourceTitle, type ViewRegistry } from "../viewRegistry";
+import {
+  describeResourceKind,
+  describeResourceTitle,
+  FILE_GROUP_TAB_ID,
+  resolveViewMetadata,
+  type ViewRegistry,
+  type ViewTabGroupingPolicy,
+} from "../viewRegistry";
+
 type ConversationTitles = {
   readonly projectTitles?: ReadonlyMap<string, string>;
   readonly views: readonly { readonly ref: ViewRef; readonly label: string }[];
 };
 
-export const FILE_GROUP_TAB_ID = "group:files";
+export { FILE_GROUP_TAB_ID };
 
 export interface ResourceTabItem {
   readonly id: string;
@@ -31,19 +37,13 @@ export function resolveViewTitle(
     const entry = docking?.views.find(({ ref }) => ref.identityKey === viewRef.identityKey);
     if (entry) return entry.label;
   }
-  const manifest = registry.get(viewRef.resource.kind);
-  const title = manifest
-    ? manifest.title(viewRef.resource as never, translate)
-    : describeResourceTitle(viewRef.resource, translate);
+  const title = describeResourceTitle(viewRef.resource, translate, registry);
   const resource = viewRef.resource;
   if (
     docking?.projectTitles &&
     docking.projectTitles.size > 1 &&
-    (resource.kind === "file" ||
-      resource.kind === "git" ||
-      resource.kind === "diff" ||
-      resource.kind === "pr" ||
-      resource.kind === "issue")
+    resolveViewMetadata(resource.kind, registry).requiresProject &&
+    "projectId" in resource
   ) {
     const project = docking.projectTitles.get(resource.projectId);
     if (project) return `${title} · ${project}`;
@@ -52,14 +52,12 @@ export function resolveViewTitle(
 }
 
 export function resolveViewIcon(viewRef: ViewRef, registry: Pick<ViewRegistry, "get">): Icon {
-  return (
-    registry.get(viewRef.resource.kind)?.icon ?? describeResourceKind(viewRef.resource.kind).icon
-  );
+  return describeResourceKind(viewRef.resource.kind, registry).icon;
 }
 
 /**
- * Folds two or more open `file` views in a resources pane into a single L1
- * `"Files · N"` grouped tab so individual open files render in the L3 file strip.
+ * Folds views whose manifest declares a `tabGroupingPolicy` (`kind: "fold"`) into a single
+ * L1 grouped tab once the pane holds at least `minCount` instances.
  */
 export function groupResourceTabs(
   views: readonly ViewRef[],
@@ -69,28 +67,43 @@ export function groupResourceTabs(
   foldFiles = true,
   docking?: ConversationTitles,
 ): readonly ResourceTabItem[] {
-  const fileViews = foldFiles ? views.filter((view) => view.resource.kind === "file") : [];
-  const shouldFoldFiles = fileViews.length >= 2;
-  const activeFileKey =
-    (activeKey && fileViews.some((view) => view.identityKey === activeKey)
-      ? activeKey
-      : fileViews[0]?.identityKey) ?? "";
+  const groupsById = new Map<
+    string,
+    { readonly policy: ViewTabGroupingPolicy; readonly views: ViewRef[] }
+  >();
+  if (foldFiles) {
+    for (const view of views) {
+      const policy = resolveViewMetadata(view.resource.kind, registry).tabGroupingPolicy;
+      if (policy?.kind !== "fold") continue;
+      const bucket = groupsById.get(policy.groupId);
+      if (bucket) bucket.views.push(view);
+      else groupsById.set(policy.groupId, { policy, views: [view] });
+    }
+  }
 
+  const emittedGroupIds = new Set<string>();
   const items: ResourceTabItem[] = [];
-  let emittedFileGroup = false;
 
   for (const view of views) {
-    if (shouldFoldFiles && view.resource.kind === "file") {
-      if (emittedFileGroup) continue;
-      emittedFileGroup = true;
+    const policy = foldFiles
+      ? resolveViewMetadata(view.resource.kind, registry).tabGroupingPolicy
+      : undefined;
+    const bucket = policy?.kind === "fold" ? groupsById.get(policy.groupId) : undefined;
+    if (bucket && bucket.views.length >= bucket.policy.minCount) {
+      if (emittedGroupIds.has(bucket.policy.groupId)) continue;
+      emittedGroupIds.add(bucket.policy.groupId);
+      const activeGroupKey =
+        (activeKey && bucket.views.some((entry) => entry.identityKey === activeKey)
+          ? activeKey
+          : bucket.views[0]?.identityKey) ?? "";
       items.push({
-        id: FILE_GROUP_TAB_ID,
+        id: bucket.policy.groupId,
         kind: "file-group",
-        title: translate(msg("Files · {count}", { count: fileViews.length })),
-        icon: Files,
+        title: bucket.policy.title(bucket.views.length, translate),
+        icon: bucket.policy.icon,
         closable: true,
-        viewRefs: fileViews,
-        activeViewKey: activeFileKey,
+        viewRefs: bucket.views,
+        activeViewKey: activeGroupKey,
       });
       continue;
     }

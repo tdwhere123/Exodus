@@ -169,28 +169,16 @@ function QuickComposerWindow() {
     revealQuickComposer();
   }, []);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- hides the quick composer after the shared composer submits
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
-      const target = event.target;
-      if (!(target instanceof HTMLTextAreaElement) || target.value.trim() === "") return;
-      const shell = desktopShell();
-      if (!shell) return;
-      window.setTimeout(() => {
-        if (target.value.trim() === "") void shell.command({ action: "hide-quick-composer" });
-      }, 0);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
   return (
     <div data-ex-window-mode="quick-composer">
       <div data-ex-window-controls-slot="">
         <ShellChrome pin />
       </div>
-      <FloatingComposerOverlay environmentId={environmentId} standalone />
+      <FloatingComposerOverlay
+        environmentId={environmentId}
+        standalone
+        onSendAccepted={() => void desktopShell()?.command({ action: "hide-quick-composer" })}
+      />
     </div>
   );
 }

@@ -2,11 +2,6 @@ import { makeSetMainBotEnvelope, Persona, selectBotById } from "@exodus/client-r
 import { selectMainBindingForBot } from "@exodus/client-runtime/conversation";
 import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import type {
-  BotArchiveImpact,
-  BotDeletionJobProgress,
-  PersonaDocumentView,
-} from "@exodus/contracts/bot";
 import { SkillId } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
@@ -65,13 +60,18 @@ import type {
 import {
   applyHistoryPageResult,
   applyInspectResult,
+  BOT_CONFIG_DOMAIN_FIELDS,
+  HISTORY_PAGE_LIMIT,
+  initialLifecycleFetchState,
+  initialPersonaSessionState,
+  type LifecycleFetchState,
   type PersonaHistoryState,
+  type PersonaSessionState,
+  type SaveFeedback,
 } from "./personaHistoryState";
 import { useBotVoiceSettings } from "./voice/useBotVoiceSettings";
 
 export { formatBotConfigFailureCause, formatCommandReceiptError };
-
-const HISTORY_PAGE_LIMIT = 10;
 
 export interface ConnectedBotConfigModalProps extends ModalControls {
   readonly environmentId: EnvironmentId | null;
@@ -83,21 +83,6 @@ export interface ConnectedBotConfigModalProps extends ModalControls {
   readonly projects?: ReadonlyArray<EnvironmentProject>;
   readonly automationsSlot?: ReactNode;
   readonly onUploadAvatar?: (file: File) => void;
-}
-
-interface PersonaSessionState {
-  readonly loading: boolean;
-  readonly error: string | null;
-  readonly documents: PersonaDocumentView | null;
-  readonly historyByKind: Partial<Record<PersonaDocumentKind, PersonaHistoryState>>;
-}
-
-interface LifecycleFetchState {
-  readonly forLifecycle: Bot["lifecycle"] | null;
-  readonly status: "idle" | "loading" | "error" | "ready";
-  readonly archiveImpact: BotArchiveImpact | null;
-  readonly deletionProgress: BotDeletionJobProgress | null;
-  readonly error: string | null;
 }
 
 export function ConnectedBotConfigModal({
@@ -146,7 +131,7 @@ export function ConnectedBotConfigModal({
   const effectiveInitialSection = open ? initialSection : retainedTarget?.initialSection;
   const effectiveSkillForkId = open ? skillForkId : retainedTarget?.skillForkId;
 
-  const domainProjection = useExodusDomainProjection(effectiveEnvId);
+  const domainProjection = useExodusDomainProjection(effectiveEnvId, BOT_CONFIG_DOMAIN_FIELDS);
   const providersByEnvironment = useEnvironmentProviders();
   const allProjects = useProjects();
 
@@ -238,11 +223,6 @@ interface SessionProps extends ModalControls {
   readonly onUploadAvatar?: (file: File) => void;
 }
 
-type SaveFeedback =
-  | { readonly status: "saving"; readonly requestId: CommandEnvelope["requestId"] }
-  | { readonly status: "saved" }
-  | { readonly status: "error"; readonly error: string };
-
 function SkillCatalogRefresh({
   environmentId,
   cwd,
@@ -276,19 +256,10 @@ function ConnectedBotConfigSession(props: SessionProps) {
 
   const portrait = usePortraitUpload(props.open);
   const [saveFeedback, setSaveFeedback] = useState<Record<string, SaveFeedback>>({});
-  const [personaState, setPersonaState] = useState<PersonaSessionState>({
-    loading: true,
-    error: null,
-    documents: null,
-    historyByKind: {},
-  });
-  const [lifecycleFetch, setLifecycleFetch] = useState<LifecycleFetchState>({
-    forLifecycle: null,
-    status: bot.lifecycle === "active" ? "loading" : "idle",
-    archiveImpact: null,
-    deletionProgress: null,
-    error: null,
-  });
+  const [personaState, setPersonaState] = useState<PersonaSessionState>(initialPersonaSessionState);
+  const [lifecycleFetch, setLifecycleFetch] = useState<LifecycleFetchState>(() =>
+    initialLifecycleFetchState(bot.lifecycle),
+  );
   const [mainSuccessorId, setMainSuccessorId] = useState<string | null>(null);
   const [roomSuccessors, setRoomSuccessors] = useState<Record<string, string | null>>({});
 

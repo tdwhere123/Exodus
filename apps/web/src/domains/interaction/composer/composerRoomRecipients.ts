@@ -121,3 +121,50 @@ export function matchesRoomRecipientQueue(
     scope.botId === routing.recipientBotIds[0]
   );
 }
+
+export interface ParsedRoomDraftRouting {
+  readonly composing: boolean;
+  readonly roomRecipientBotIds: readonly BotId[] | undefined;
+  readonly roomRecipientSelectionInvalid: true | undefined;
+  readonly mentionedBotIds: readonly BotId[];
+}
+
+const EMPTY_ROOM_DRAFT_ROUTING: ParsedRoomDraftRouting = {
+  composing: false,
+  roomRecipientBotIds: undefined,
+  roomRecipientSelectionInvalid: undefined,
+  mentionedBotIds: [],
+};
+
+export function serializeRoomDraftRoutingKey(
+  store: InteractionTargetStore,
+  conversationId: ConversationId | null,
+  isRoomConversation: boolean,
+): string {
+  if (!isRoomConversation || conversationId === null) return "";
+  const current = store.getDraft(conversationId);
+  if (!current) return "";
+  const mentionedBotIds = extractStructuredMentions(current.text ?? "", "room").mentionedBotIds;
+  return JSON.stringify([
+    current.roomRecipientBotIds ?? null,
+    current.roomRecipientSelectionInvalid === true,
+    mentionedBotIds,
+    Boolean(current.text?.trim()) || current.attachments.length > 0,
+  ]);
+}
+
+export function parseRoomDraftRoutingKey(key: string): ParsedRoomDraftRouting {
+  if (key === "") return EMPTY_ROOM_DRAFT_ROUTING;
+  const [explicitIds, invalid, mentionedIds, composing] = JSON.parse(key) as readonly [
+    readonly BotId[] | null,
+    boolean,
+    readonly BotId[],
+    boolean,
+  ];
+  return {
+    composing,
+    roomRecipientBotIds: explicitIds ?? undefined,
+    roomRecipientSelectionInvalid: invalid ? true : undefined,
+    mentionedBotIds: mentionedIds,
+  };
+}

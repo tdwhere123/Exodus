@@ -13,7 +13,6 @@ import {
   selectMainBindingForBot,
 } from "@exodus/client-runtime/conversation";
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
-import type { BotId } from "@exodus/contracts/protocol/identity";
 import { T, useGT, useMessages } from "gt-react";
 import { useSyncExternalStore } from "react";
 
@@ -47,7 +46,6 @@ import { ThinkingDots } from "~/ui/motion/ActivityShimmer";
 import { toastManager } from "~/ui/layout/toast";
 import type { ComposerBannerStackItem } from "~/ui/surfaces/ComposerBanner";
 
-import { extractStructuredMentions } from "../controls/composerMentions";
 import { uploadComposerAttachment } from "../controls/attachments/uploadComposerAttachment";
 import { isOrchestrationQueueCommand } from "../queue/queueController";
 import type { QueueDispatchAction, QueueReceiptOutcome } from "../queue/queueTypes";
@@ -77,43 +75,31 @@ import {
   resolveComposerThreadId,
 } from "./composerProjection";
 import {
+  parseRoomDraftRoutingKey,
   projectRoomRecipientMembership,
   resolveEffectiveRoomRecipients,
+  serializeRoomDraftRoutingKey,
   toggleRoomDraftRecipient,
 } from "./composerRoomRecipients";
 import { deriveComposerSlashCommandsFromProviders } from "./composerTriggers";
 import type { ComposerDispatchResult, ConnectedExodusComposerProps } from "./composerTypes";
 import { useProviderSkillCatalogs } from "~/environments/server";
 
-interface ParsedRoomDraftRouting {
-  readonly composing: boolean;
-  readonly roomRecipientBotIds: readonly BotId[] | undefined;
-  readonly roomRecipientSelectionInvalid: true | undefined;
-  readonly mentionedBotIds: readonly BotId[];
-}
-
-const EMPTY_ROOM_DRAFT_ROUTING: ParsedRoomDraftRouting = {
-  composing: false,
-  roomRecipientBotIds: undefined,
-  roomRecipientSelectionInvalid: undefined,
-  mentionedBotIds: [],
-};
-
-function parseRoomDraftRoutingKey(key: string): ParsedRoomDraftRouting {
-  if (key === "") return EMPTY_ROOM_DRAFT_ROUTING;
-  const [explicitIds, invalid, mentionedIds, composing] = JSON.parse(key) as readonly [
-    readonly BotId[] | null,
-    boolean,
-    readonly BotId[],
-    boolean,
-  ];
-  return {
-    composing,
-    roomRecipientBotIds: explicitIds ?? undefined,
-    roomRecipientSelectionInvalid: invalid ? true : undefined,
-    mentionedBotIds: mentionedIds,
-  };
-}
+const COMPOSER_DOMAIN_FIELDS = [
+  "bots",
+  "botReadiness",
+  "conversations",
+  "bindings",
+  "currentBindings",
+  "executionRuns",
+  "grants",
+  "projectGrantRequests",
+  "rooms",
+  "roomMembers",
+  "forks",
+  "managedSkills",
+  "skillConfigs",
+] as const;
 
 function ComposerFloatingNotice() {
   return (
@@ -200,23 +186,22 @@ function ConnectedExodusComposerLive({
   const allProjects = useProjects();
   const environment = useEnvironment(resolvedEnvironmentId);
   const providersByEnvironment = useEnvironmentProviders();
-  const domainProjection = useExodusDomainProjection(resolvedEnvironmentId, [
-    "bots",
-    "botReadiness",
-    "conversations",
-    "bindings",
-    "currentBindings",
-    "executionRuns",
-    "grants",
-    "projectGrantRequests",
-    "rooms",
-    "roomMembers",
-    "forks",
-    "managedSkills",
-    "skillConfigs",
-    "roomMessages",
-    "recipientDeliveries",
-  ]);
+  const activeTarget = useActiveInteractionTarget(store);
+  const resolvedActiveTarget =
+    conversationId !== undefined
+      ? conversationId === null
+        ? null
+        : { conversationId }
+      : activeTarget;
+  const draftConversationId =
+    targetOverride !== undefined
+      ? (targetOverride?.conversationId ?? null)
+      : (resolvedActiveTarget?.conversationId ?? null);
+  const domainProjection = useExodusDomainProjection(
+    resolvedEnvironmentId,
+    COMPOSER_DOMAIN_FIELDS,
+    { conversationId: draftConversationId },
+  );
   const domainState = domainProjection.state;
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const dispatchOrchestration = useAtomCommand(dispatchOrchestrationCommand, {
@@ -232,23 +217,10 @@ function ConnectedExodusComposerLive({
   );
   const modelPreferences = useEnvironmentModelPreferences(resolvedEnvironmentId);
   const toggleModelFavorite = useToggleEnvironmentModelFavorite(resolvedEnvironmentId);
-  const activeTarget = useActiveInteractionTarget(store);
-
-  const resolvedActiveTarget =
-    conversationId !== undefined
-      ? conversationId === null
-        ? null
-        : { conversationId }
-      : activeTarget;
 
   const envProjects = allProjects.filter(
     (project) => project.environmentId === resolvedEnvironmentId,
   );
-
-  const draftConversationId =
-    targetOverride !== undefined
-      ? (targetOverride?.conversationId ?? null)
-      : (resolvedActiveTarget?.conversationId ?? null);
   const isRoomConversation =
     targetOverride !== undefined
       ? targetOverride?.kind === "room"
@@ -258,20 +230,13 @@ function ConnectedExodusComposerLive({
     store,
     draftConversationId,
   );
-  const readRoomDraftRoutingKey = () => {
-    if (!isRoomConversation || draftConversationId === null) return "";
-    const current = store.getDraft(draftConversationId);
-    if (!current) return "";
-    const mentionedBotIds = extractStructuredMentions(current.text ?? "", "room").mentionedBotIds;
-    return JSON.stringify([
-      current.roomRecipientBotIds ?? null,
-      current.roomRecipientSelectionInvalid === true,
-      mentionedBotIds,
-      !!current.text?.trim() || current.attachments.length > 0,
-    ]);
-  };
+  const readRoomDraftRoutingKey = () =>
+    serializeRoomDraftRoutingKey(store, draftConversationId, isRoomConversation);
   const roomDraftRoutingKey = useSyncExternalStore(
-    store.subscribe,
+    (listener) =>
+      draftConversationId !== null && store.subscribeDraft
+        ? store.subscribeDraft(draftConversationId, listener)
+        : store.subscribe(listener),
     readRoomDraftRoutingKey,
     readRoomDraftRoutingKey,
   );

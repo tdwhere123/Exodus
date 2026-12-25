@@ -88,10 +88,12 @@ export function FloatingComposerOverlay({
   environmentId,
   standalone = false,
   fullscreenResourceActive = false,
+  onSendAccepted,
 }: {
   readonly environmentId: EnvironmentId | null;
   readonly standalone?: boolean;
   readonly fullscreenResourceActive?: boolean;
+  readonly onSendAccepted?: (() => void) | undefined;
 }) {
   const mode = useComposerMode();
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
@@ -125,7 +127,11 @@ export function FloatingComposerOverlay({
     <>
       <InlineSelectionHost />
       {mode === "floating" && (
-        <FloatingEditor environmentId={environmentId} standalone={standalone} />
+        <FloatingEditor
+          environmentId={environmentId}
+          standalone={standalone}
+          onSendAccepted={onSendAccepted}
+        />
       )}
       {showFullscreenFab && (
         <FullscreenBotFabHost
@@ -265,12 +271,14 @@ function FloatingEditor({
   ephemeralBounds,
   onCommitEphemeralBounds,
   onCollapseEphemeral,
+  onSendAccepted,
 }: {
   readonly environmentId: EnvironmentId | null;
   readonly standalone: boolean;
   readonly ephemeralBounds?: FloatingBounds | undefined;
   readonly onCommitEphemeralBounds?: ((bounds: FloatingBounds) => void) | undefined;
   readonly onCollapseEphemeral?: (() => void) | undefined;
+  readonly onSendAccepted?: (() => void) | undefined;
 }) {
   const spaceId = useSyncExternalStore(
     defaultSpaceStore.subscribe,
@@ -365,6 +373,7 @@ function FloatingEditor({
         ephemeralFloat={isEphemeral}
         environmentId={environmentId}
         showTargetStrip={false}
+        onSendAccepted={onSendAccepted}
       />
     </FloatingComposerFrame>
   );

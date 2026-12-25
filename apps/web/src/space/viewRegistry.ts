@@ -1,39 +1,29 @@
-import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
-  IssueResourceRef,
-  PrResourceRef,
   ResourceRef,
   ResourceRefKind,
   ResourceRefOf,
 } from "@exodus/contracts/protocol/resource-ref";
-import { IssueTrackerKind } from "@exodus/contracts/workspace";
-import { terminalNumber } from "@exodus/shared/terminalLabels";
-import { msg } from "gt-react";
 import type { ComponentType } from "react";
 
 import type { MessageResolver } from "~/i18n/messages";
+import type { Icon } from "~/ui/icons";
 import {
-  Bell,
-  Bug,
-  ChatCircle,
-  Clock,
-  DeviceMobile,
-  Eye,
-  File,
-  FolderSimple,
-  FlowArrow,
-  GitBranch,
-  GitDiff,
-  GitPullRequest,
-  Globe,
-  type Icon,
-  Layout,
-  ListChecks,
-  Robot,
-  TerminalWindow,
-  UsersThree,
-  WarningCircle,
-} from "~/ui/icons";
+  FILE_GROUP_TAB_ID,
+  isIssueBrowserResource,
+  isProjectFilesRootPath,
+  isPullRequestBrowserResource,
+  makeIssueBrowserResource,
+  makePullRequestBrowserResource,
+  PROJECT_FILES_ROOT_PATH,
+  RESOURCE_VIEW_METADATA,
+  WORKFLOW_WORKBENCH_RUN_ID,
+  type ResourceViewMetadata,
+  type ViewAddMenuCategory,
+  type ViewCloseConfirmContext,
+  type ViewDefaultResourceContext,
+  type ViewSubtitleContext,
+  type ViewTabGroupingPolicy,
+} from "./layout/resourceViewMetadata";
 import {
   clampResourcesWidth,
   type LayoutNode,
@@ -48,7 +38,26 @@ import {
   type ViewRef,
 } from "./spaceLayout";
 
-export type { ContainerKind } from "./spaceLayout";
+export type {
+  ContainerKind,
+  ResourceViewMetadata,
+  ViewAddMenuCategory,
+  ViewCloseConfirmContext,
+  ViewDefaultResourceContext,
+  ViewSubtitleContext,
+  ViewTabGroupingPolicy,
+};
+export {
+  FILE_GROUP_TAB_ID,
+  isIssueBrowserResource,
+  isProjectFilesRootPath,
+  isPullRequestBrowserResource,
+  makeIssueBrowserResource,
+  makePullRequestBrowserResource,
+  PROJECT_FILES_ROOT_PATH,
+  RESOURCE_VIEW_METADATA,
+  WORKFLOW_WORKBENCH_RUN_ID,
+};
 
 export type CapabilityDomain =
   | "relations"
@@ -87,7 +96,23 @@ export interface ViewProps<K extends ResourceRefKind = ResourceRefKind> {
 export interface ViewManifest<K extends ResourceRefKind = ResourceRefKind> {
   readonly kind: K;
   readonly domain: CapabilityDomain;
+  readonly kindLabel?: string;
+  readonly category?: ViewAddMenuCategory;
+  readonly categoryOrder?: number;
+  readonly requiresProject?: boolean;
+  readonly workbenchToggleOrder?: number;
   readonly title: (ref: ResourceRefOf<K>, translate: MessageResolver) => string;
+  readonly describeSubtitle?: (
+    ref: ResourceRefOf<K>,
+    context: ViewSubtitleContext,
+  ) => string | undefined;
+  readonly describeSummary?: (ref: ResourceRefOf<K>) => string;
+  readonly createDefaultResource?: (
+    context: ViewDefaultResourceContext,
+  ) => ResourceRefOf<K> | undefined;
+  readonly tabGroupingPolicy?: ViewTabGroupingPolicy;
+  readonly splitAction?: "spawn-terminal";
+  readonly confirmClose?: (ref: ResourceRefOf<K>, context: ViewCloseConfirmContext) => boolean;
   readonly icon: Icon;
   readonly containers: readonly ContainerKind[];
   readonly identityKey: (ref: ResourceRefOf<K>) => string;
@@ -275,196 +300,86 @@ export function createViewRegistry(
   };
 }
 
-export const WORKFLOW_WORKBENCH_RUN_ID = "__workbench__";
-export const PROJECT_FILES_ROOT_PATH = "__project_root__";
-const PR_BROWSER_REPOSITORY = "__all__";
-const ISSUE_BROWSER_SCOPE = "__all__";
-const ISSUE_BROWSER_KEY = "all";
-const ISSUE_BROWSER_TRACKER = IssueTrackerKind.make("all");
-
-export function isProjectFilesRootPath(path: string): boolean {
-  return path.trim() === PROJECT_FILES_ROOT_PATH;
-}
-
-export function isPullRequestBrowserResource(ref: PrResourceRef): boolean {
-  return ref.repository === PR_BROWSER_REPOSITORY;
-}
-
-export function isIssueBrowserResource(ref: IssueResourceRef): boolean {
-  return ref.scope === ISSUE_BROWSER_SCOPE;
-}
-
-export function makePullRequestBrowserResource(projectId: ProjectId): PrResourceRef {
+export function resolveViewMetadata<K extends ResourceRefKind>(
+  kind: K,
+  registry?: Pick<ViewRegistry, "get">,
+): ResourceViewMetadata<K> {
+  const defaults = RESOURCE_VIEW_METADATA[kind];
+  const manifest = registry?.get(kind);
+  if (!manifest) return defaults;
   return {
-    kind: "pr",
-    projectId,
-    repository: PR_BROWSER_REPOSITORY,
-    number: 1,
+    ...defaults,
+    ...(manifest.kindLabel !== undefined ? { kindLabel: manifest.kindLabel } : {}),
+    icon: manifest.icon,
+    ...(manifest.category !== undefined ? { category: manifest.category } : {}),
+    ...(manifest.categoryOrder !== undefined ? { categoryOrder: manifest.categoryOrder } : {}),
+    ...(manifest.requiresProject !== undefined
+      ? { requiresProject: manifest.requiresProject }
+      : {}),
+    ...(manifest.workbenchToggleOrder !== undefined
+      ? { workbenchToggleOrder: manifest.workbenchToggleOrder }
+      : {}),
+    ...(manifest.describeSubtitle !== undefined
+      ? { describeSubtitle: manifest.describeSubtitle }
+      : {}),
+    ...(manifest.describeSummary !== undefined
+      ? { describeSummary: manifest.describeSummary }
+      : {}),
+    ...(manifest.createDefaultResource !== undefined
+      ? { createDefaultResource: manifest.createDefaultResource }
+      : {}),
+    ...(manifest.tabGroupingPolicy !== undefined
+      ? { tabGroupingPolicy: manifest.tabGroupingPolicy }
+      : {}),
+    ...(manifest.splitAction !== undefined ? { splitAction: manifest.splitAction } : {}),
+    ...(manifest.confirmClose !== undefined ? { confirmClose: manifest.confirmClose } : {}),
   };
 }
 
-export function makeIssueBrowserResource(projectId: ProjectId): IssueResourceRef {
-  return {
-    kind: "issue",
-    projectId,
-    tracker: ISSUE_BROWSER_TRACKER,
-    scope: ISSUE_BROWSER_SCOPE,
-    key: ISSUE_BROWSER_KEY,
-  };
-}
-
-export function describeResourceKind(kind: ResourceRefKind): {
+export function describeResourceKind(
+  kind: ResourceRefKind,
+  registry?: Pick<ViewRegistry, "get">,
+): {
   readonly label: string;
   readonly icon: Icon;
 } {
-  switch (kind) {
-    case "conversation":
-      return { label: msg("Conversation"), icon: ChatCircle };
-    case "contacts":
-      return { label: msg("Contacts"), icon: UsersThree };
-    case "bot-profile":
-      return { label: msg("Bot profile"), icon: Robot };
-    case "attention":
-      return { label: msg("Pending"), icon: WarningCircle };
-    case "activity-feed":
-      return { label: msg("Activity feed"), icon: Bell };
-    case "background-work":
-      return { label: msg("Background work"), icon: ListChecks };
-    case "automation":
-      return { label: msg("Automation"), icon: Clock };
-    case "matter":
-      return { label: msg("Matters"), icon: ListChecks };
-    case "daily-files":
-      return { label: msg("Daily files"), icon: FolderSimple };
-    case "file":
-      return { label: msg("File"), icon: File };
-    case "diff":
-      return { label: msg("Diff"), icon: GitDiff };
-    case "git":
-      return { label: msg("Git"), icon: GitBranch };
-    case "terminal":
-      return { label: msg("Terminal"), icon: TerminalWindow };
-    case "preview":
-      return { label: msg("Preview"), icon: Globe };
-    case "artifact":
-      return { label: msg("Artifact"), icon: Layout };
-    case "pr":
-      return { label: msg("Pull request"), icon: GitPullRequest };
-    case "issue":
-      return { label: msg("Issue"), icon: Bug };
-    case "workflow":
-      return { label: msg("Workflow"), icon: FlowArrow };
-    case "device":
-      return { label: msg("Device"), icon: DeviceMobile };
-    case "observation":
-      return { label: msg("Observation"), icon: Eye };
-  }
+  const metadata = resolveViewMetadata(kind, registry);
+  return { label: metadata.kindLabel, icon: metadata.icon };
 }
 
-export function describeResourceTitle(ref: ResourceRef, translate: MessageResolver): string {
-  switch (ref.kind) {
-    case "conversation":
-      return translate(msg("Conversation {id}", { id: ref.conversationId }));
-    case "contacts":
-      return translate(msg("Contacts"));
-    case "bot-profile":
-      return translate(msg("Bot {id}", { id: ref.botId }));
-    case "attention":
-      return translate(msg("Pending items"));
-    case "activity-feed":
-      return translate(msg("Activity feed"));
-    case "background-work":
-      return translate(msg("Background work"));
-    case "automation":
-      return ref.ruleId
-        ? translate(msg("Automation {id}", { id: ref.ruleId }))
-        : translate(msg("Automation"));
-    case "matter":
-      return translate(msg("Matters"));
-    case "daily-files":
-      return translate(msg("Daily files"));
-    case "file":
-      return isProjectFilesRootPath(ref.path)
-        ? translate(msg("Files"))
-        : (ref.path.split("/").at(-1) ?? ref.path);
-    case "diff": {
-      const { scope } = ref;
-      const diff = translate(msg("Diff"));
-      switch (scope.kind) {
-        case "working_tree":
-          return diff;
-        case "branch_range":
-          return `${diff} · ${scope.baseRef ?? translate(msg("Branch"))}`;
-        case "commit":
-          return `${diff} · ${scope.commitSha.slice(0, 7)}`;
-        case "turn":
-          return translate(msg("Turn changes"));
-        case "turn_range":
-          return `${translate(msg("Conversation"))} · ${diff} ${scope.fromTurnCount}–${scope.toTurnCount}`;
-      }
-    }
-    case "git":
-      return translate(msg("Git workbench"));
-    case "terminal":
-      return translate(
-        msg("Terminal {id}", { id: terminalNumber(ref.terminalId) ?? ref.terminalId }),
-      );
-    case "preview":
-      return translate(msg("Preview"));
-    case "artifact":
-      return translate(msg("Artifact {id}", { id: ref.artifactId }));
-    case "pr":
-      return isPullRequestBrowserResource(ref)
-        ? translate(msg("Pull requests"))
-        : `${ref.repository}#${ref.number}`;
-    case "issue":
-      return isIssueBrowserResource(ref) ? translate(msg("Issues")) : `${ref.scope} ${ref.key}`;
-    case "workflow":
-      return ref.runId === WORKFLOW_WORKBENCH_RUN_ID
-        ? translate(msg("Workflows"))
-        : (ref.workflow ?? ref.runId);
-    case "device":
-      return translate(msg("Device {id}", { id: ref.deviceId }));
-    case "observation":
-      return translate(msg("Observation {id}", { id: ref.subscriptionId }));
-  }
+export function describeResourceTitle(
+  ref: ResourceRef,
+  translate: MessageResolver,
+  registry?: Pick<ViewRegistry, "get">,
+): string {
+  const manifest = registry?.get(ref.kind);
+  if (manifest) return manifest.title(ref as never, translate);
+  return RESOURCE_VIEW_METADATA[ref.kind].describeTitle(ref as never, translate);
 }
 
-export function describeResourceSummary(ref: ResourceRef): string {
-  switch (ref.kind) {
-    case "file":
-      return isProjectFilesRootPath(ref.path) ? "" : ref.path;
-    case "diff":
-      return ref.scope.kind === "commit"
-        ? ref.scope.commitSha.slice(0, 7)
-        : ref.scope.kind === "branch_range" && ref.scope.baseRef
-          ? ref.scope.baseRef
-          : "";
-    case "pr":
-      return isPullRequestBrowserResource(ref) ? "" : `${ref.repository}#${ref.number}`;
-    case "issue":
-      return isIssueBrowserResource(ref) ? "" : `${ref.scope} · ${ref.key}`;
-    case "terminal":
-      return ref.terminalId;
-    case "preview":
-      return ref.sessionId === "new" ? "" : ref.sessionId;
-    case "artifact":
-      return ref.artifactId;
-    case "workflow":
-      return ref.workflow && ref.workflow !== ref.runId ? ref.runId : "";
-    case "device":
-      return ref.deviceId;
-    case "observation":
-      return ref.subscriptionId;
-    case "automation":
-      return ref.ruleId ?? "";
-    case "conversation":
-      return ref.conversationId;
-    case "bot-profile":
-      return ref.botId;
-    default:
-      return "";
-  }
+export function describeResourceSubtitle(
+  ref: ResourceRef,
+  projectTitles: ReadonlyMap<string, string>,
+  registry?: Pick<ViewRegistry, "get">,
+): string | undefined {
+  const metadata = resolveViewMetadata(ref.kind, registry);
+  return metadata.describeSubtitle?.(ref as never, { projectTitles });
+}
+
+export function describeResourceSummary(
+  ref: ResourceRef,
+  registry?: Pick<ViewRegistry, "get">,
+): string {
+  const metadata = resolveViewMetadata(ref.kind, registry);
+  return metadata.describeSummary?.(ref as never) ?? "";
+}
+
+export function createDefaultResourceForKind<K extends ResourceRefKind>(
+  kind: K,
+  context: ViewDefaultResourceContext,
+  registry?: Pick<ViewRegistry, "get">,
+): ResourceRefOf<K> | undefined {
+  return resolveViewMetadata(kind, registry).createDefaultResource?.(context);
 }
 
 // Neither side of a horizontal split can take more than 75% of its usable width.

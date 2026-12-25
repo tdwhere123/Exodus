@@ -98,7 +98,7 @@ export function DailyDocument({
         )}
       </header>
       {compare ? (
-        <section className="space-y-2 border-b border-border px-4 py-2">
+        <section className="space-y-2 border-b border-(--ex-border) px-4 py-2">
           <Button variant="ghost" size="compact" disabled={busy} onClick={compare}>
             <T>Compare with the current file</T>
           </Button>

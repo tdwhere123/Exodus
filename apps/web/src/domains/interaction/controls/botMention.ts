@@ -5,8 +5,6 @@ export interface BotMention {
   label: string;
 }
 
-export const BOT_MENTION_NODE_NAME = "composer-bot-mention";
-
 export function serializeBotMention({ botId, label }: BotMention): string {
   return `@{bot:${encodeURIComponent(botId)}:${encodeURIComponent(label)}}`;
 }

@@ -56,8 +56,22 @@ export default function ActivityFeedResourceView({
     ...(resource.filter.botId === undefined ? {} : { botId: resource.filter.botId }),
   };
 
-  const domain = useExodusDomainProjection(environmentId);
-  const observation = useExodusObservationProjection(environmentId, observationInput);
+  const domain = useExodusDomainProjection(environmentId, [
+    "bots",
+    "workItems",
+    "workAttempts",
+    "workDeliveries",
+    "automationReports",
+  ]);
+  const observation = useExodusObservationProjection(environmentId, observationInput, [
+    "subscriptions",
+    "cursors",
+    "coverageIntervals",
+    "events",
+    "correlations",
+    "rules",
+    "deliveries",
+  ]);
   const physicalResource = useExodusPassivePhysicalResource(environmentId);
 
   const alertPreferences = useSyncExternalStore(

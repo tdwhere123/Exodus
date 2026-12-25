@@ -476,7 +476,7 @@ export default function PdfViewer(props: {
   }, [pdf, query]);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1 border-b border-border/60 px-2 py-1 text-xs">
+      <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1 border-b border-(--ex-border)/60 px-2 py-1 text-xs">
         <span className="mr-auto px-1 tabular-nums" aria-live="polite">
           {pdf
             ? gt(
@@ -570,7 +570,7 @@ export default function PdfViewer(props: {
         role="region"
         aria-label={props.title}
         tabIndex={0}
-        className="relative min-h-0 min-w-0 w-full flex-1 overflow-auto scrollbar-gutter-stable bg-muted/40"
+        className="relative min-h-0 min-w-0 w-full flex-1 overflow-auto scrollbar-gutter-stable bg-(--ex-surface-subtle)/40"
         onScroll={(event) => {
           const top = event.currentTarget.scrollTop;
           setScrollTop(top);

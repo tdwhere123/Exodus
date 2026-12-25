@@ -201,7 +201,13 @@ export function ConnectedWorkerDelegation(props: ConnectedWorkerDelegationProps)
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const environmentId =
     props.environmentId === undefined ? primaryEnvironmentId : props.environmentId;
-  const domain = useExodusDomainProjection(environmentId);
+  const domain = useExodusDomainProjection(environmentId, [
+    "bots",
+    "conversations",
+    "workItems",
+    "workAttempts",
+    "workDeliveries",
+  ]);
   const physicalResource = useExodusPassivePhysicalResource(environmentId);
   const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
 

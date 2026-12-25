@@ -3,8 +3,15 @@ import { expect, it, vi } from "vite-plus/test";
 import { DesktopWindowShell } from "~/shell/DesktopWindowShell";
 import { render } from "../render";
 
+const overlayCallbacks = vi.hoisted(() => ({
+  onSendAccepted: undefined as (() => void) | undefined,
+}));
+
 vi.mock("~/domains/interaction/composer/ExodusComposer", () => ({
-  FloatingComposerOverlay: () => null,
+  FloatingComposerOverlay: (props: { readonly onSendAccepted?: () => void }) => {
+    overlayCallbacks.onSendAccepted = props.onSendAccepted;
+    return null;
+  },
 }));
 vi.mock("~/space/SpaceWorkspace", () => ({ SpaceWorkspace: () => null }));
 vi.mock("~/space/spaceStore", () => ({
@@ -79,3 +86,24 @@ it.each(["popout", "quick-composer"] as const)(
     }
   },
 );
+
+it("hides quick-composer strictly when composerSubmission accepts a send receipt", async () => {
+  overlayCallbacks.onSendAccepted = undefined;
+  const shellCommand = vi.fn().mockResolvedValue(true);
+  vi.stubGlobal("desktopShell", { command: shellCommand });
+  vi.stubGlobal("desktopBridge", {
+    getClientPlatform: () => "darwin",
+    windowCommand: vi.fn().mockResolvedValue(true),
+    onWindowMaximizedStateChange: () => () => {},
+  });
+  try {
+    await using _screen = await render(<DesktopWindowShell mode={{ kind: "quick-composer" }} />);
+    expect(overlayCallbacks.onSendAccepted).toBeTypeOf("function");
+    expect(shellCommand).not.toHaveBeenCalledWith({ action: "hide-quick-composer" });
+
+    overlayCallbacks.onSendAccepted?.();
+    expect(shellCommand).toHaveBeenCalledWith({ action: "hide-quick-composer" });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

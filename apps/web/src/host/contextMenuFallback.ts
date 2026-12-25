@@ -390,9 +390,9 @@ export function showContextMenuFallback<T extends string>(
 
       const menu = document.createElement("div");
       menu.className =
-        "dropdown-glass fixed z-[10000] min-w-32 max-w-sm overflow-hidden rounded-lg bg-clip-padding text-popover-foreground outline-none";
+        "dropdown-glass fixed z-[10000] min-w-32 max-w-sm overflow-hidden rounded-lg bg-clip-padding text-(color:--ex-text) outline-none";
       menu.style.cssText =
-        "position:fixed;z-index:10000;min-width:8rem;max-width:24rem;overflow:hidden;border-radius:var(--radius-lg);background-clip:padding-box;color:var(--contrast-popover-foreground);outline:none;pointer-events:auto;";
+        "position:fixed;z-index:10000;min-width:8rem;max-width:24rem;overflow:hidden;border-radius:var(--ex-radius-overlay);background-clip:padding-box;color:var(--ex-text);outline:none;pointer-events:auto;";
       menu.style.left = `${preferredLeft}px`;
       menu.style.top = `${preferredTop}px`;
       menu.dataset.level = String(level);
@@ -410,9 +410,8 @@ export function showContextMenuFallback<T extends string>(
       for (const item of entries) {
         if (item.separatorBefore === true && inner.children.length > 0) {
           const separator = document.createElement("div");
-          separator.className = "mx-2 my-1 h-px bg-border";
-          separator.style.cssText =
-            "height:1px;margin:0.25rem 0.5rem;background:var(--contrast-border);";
+          separator.className = "mx-2 my-1 h-px bg-(--ex-border)";
+          separator.style.cssText = "height:1px;margin:0.25rem 0.5rem;background:var(--ex-border);";
           separator.dataset.contextMenuSeparator = "true";
           separator.setAttribute("role", "separator");
           inner.appendChild(separator);
@@ -420,7 +419,7 @@ export function showContextMenuFallback<T extends string>(
 
         if (item.header === true) {
           const header = document.createElement("div");
-          header.className = "px-2 py-1.5 font-medium text-muted-foreground text-xs";
+          header.className = "px-2 py-1.5 font-medium text-(color:--ex-text-muted) text-xs";
           header.textContent = item.label;
           inner.appendChild(header);
           continue;
@@ -440,17 +439,17 @@ export function showContextMenuFallback<T extends string>(
         const rowBase =
           "flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1 text-left outline-none transition-colors sm:min-h-7 sm:text-sm min-h-8 text-base";
         button.className = isDisabled
-          ? `${rowBase} pointer-events-none cursor-not-allowed text-muted-foreground opacity-64`
+          ? `${rowBase} pointer-events-none cursor-not-allowed text-(color:--ex-text-muted) opacity-64`
           : isLeafDestructive
-            ? `${rowBase} text-destructive-foreground hover:bg-destructive/10 hover:text-destructive-foreground`
-            : `${rowBase} text-foreground hover:bg-accent hover:text-accent-foreground`;
+            ? `${rowBase} text-(color:--ex-error) hover:bg-(--ex-error)/10 hover:text-(color:--ex-error)`
+            : `${rowBase} text-(color:--ex-text) hover:bg-(--ex-hover-fill) hover:text-(color:--ex-text)`;
         button.style.cssText =
-          "display:flex;width:100%;min-height:1.75rem;align-items:center;gap:0.5rem;border:0;border-radius:var(--radius-sm);background:transparent;padding:0.25rem 0.5rem;color:var(--contrast-foreground);font-family:var(--font-sans,system-ui,sans-serif);font-size:0.875rem;line-height:1.25rem;text-align:left;cursor:default;";
+          "display:flex;width:100%;min-height:1.75rem;align-items:center;gap:0.5rem;border:0;border-radius:var(--ex-radius-control);background:transparent;padding:0.25rem 0.5rem;color:var(--ex-text);font-family:var(--ex-font-sans);font-size:0.875rem;line-height:1.25rem;text-align:left;cursor:default;";
         if (isLeafDestructive) {
-          button.style.color = "var(--destructive-foreground)";
+          button.style.color = "var(--ex-error)";
         }
         if (isDisabled) {
-          button.style.color = "var(--contrast-muted-foreground)";
+          button.style.color = "var(--ex-text-muted)";
           button.style.opacity = "0.64";
           button.style.pointerEvents = "none";
         }
@@ -484,9 +483,9 @@ export function showContextMenuFallback<T extends string>(
           // The comma gives screen readers a pause between label and detail.
           button.setAttribute("aria-label", `${item.label}, ${item.detail}`);
           const detail = document.createElement("span");
-          detail.className = "ms-auto shrink-0 ps-4 text-muted-foreground text-xs";
+          detail.className = "ms-auto shrink-0 ps-4 text-(color:--ex-text-muted) text-xs";
           detail.style.cssText =
-            "margin-inline-start:auto;flex-shrink:0;padding-inline-start:1rem;color:var(--contrast-muted-foreground);font-size:0.75rem;";
+            "margin-inline-start:auto;flex-shrink:0;padding-inline-start:1rem;color:var(--ex-text-muted);font-size:0.75rem;";
           detail.textContent = item.detail;
           button.appendChild(detail);
         }
@@ -498,7 +497,7 @@ export function showContextMenuFallback<T extends string>(
           if (chevron) {
             chevron.setAttribute(
               "class",
-              "-me-0.5 ms-auto size-4.5 shrink-0 text-muted-foreground opacity-80 sm:size-4",
+              "-me-0.5 ms-auto size-4.5 shrink-0 text-(color:--ex-text-muted) opacity-80 sm:size-4",
             );
             chevron.setAttribute("aria-hidden", "true");
             chevron.dataset.contextMenuChevron = "true";
@@ -513,16 +512,10 @@ export function showContextMenuFallback<T extends string>(
             const isHighlighted = isHovered || isFocused;
             button.style.background = isHighlighted
               ? isLeafDestructive
-                ? "color-mix(in srgb, var(--destructive) 10%, transparent)"
-                : "var(--accent)"
+                ? "color-mix(in srgb, var(--ex-error) 10%, transparent)"
+                : "var(--ex-hover-fill)"
               : "transparent";
-            button.style.color = isHighlighted
-              ? isLeafDestructive
-                ? "var(--destructive-foreground)"
-                : "var(--contrast-accent-foreground)"
-              : isLeafDestructive
-                ? "var(--destructive-foreground)"
-                : "var(--contrast-foreground)";
+            button.style.color = isLeafDestructive ? "var(--ex-error)" : "var(--ex-text)";
           };
           button.addEventListener("mouseenter", () => {
             button.focus({ preventScroll: true });

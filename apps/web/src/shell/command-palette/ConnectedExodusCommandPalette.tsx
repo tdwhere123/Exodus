@@ -9,7 +9,6 @@ import {
   selectObservationSubscriptions,
 } from "@exodus/client-runtime/observation";
 import type { ConversationId } from "@exodus/contracts/protocol/identity";
-import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { msg, useGT, useMessages } from "gt-react";
 import { useSyncExternalStore } from "react";
 
@@ -18,7 +17,11 @@ import { useActiveInteractionTarget } from "~/domains/interaction/target/useInte
 import type { MessageResolver } from "~/i18n/messages";
 import { getActivePaneView, resourcePanes, type SpaceLayout } from "~/space/spaceLayout";
 import { defaultSpaceStore } from "~/space/spaceStore";
-import { describeResourceTitle, type ViewRegistry } from "~/space/viewRegistry";
+import {
+  describeResourceSubtitle,
+  describeResourceTitle,
+  type ViewRegistry,
+} from "~/space/viewRegistry";
 import { useProjects } from "~/environments/entities";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import { useExodusDomainProjection, useExodusObservationProjection } from "~/environments/exodus";
@@ -45,28 +48,6 @@ function countLayoutViews(layout: SpaceLayout): number {
   return count;
 }
 
-function describeOpenResourceSubtitle(
-  ref: ResourceRef,
-  projectTitles: ReadonlyMap<string, string>,
-): string | undefined {
-  const projectLabel = "projectId" in ref ? projectTitles.get(ref.projectId) : undefined;
-  switch (ref.kind) {
-    case "file":
-      return projectLabel ? `${projectLabel} / ${ref.path}` : ref.path;
-    case "diff":
-    case "git":
-    case "pr":
-    case "issue":
-      return projectLabel;
-    case "workflow":
-      return ref.workflow ? ref.runId : undefined;
-    case "automation":
-      return ref.ruleId;
-    default:
-      return undefined;
-  }
-}
-
 function collectOpenResourcesFromLayout(
   layout: SpaceLayout,
   registry: ViewRegistry,
@@ -76,14 +57,11 @@ function collectOpenResourcesFromLayout(
   const openResources: CommandPaletteOpenResourceInput[] = [];
 
   for (const view of layout.activity.extras.views) {
-    const manifest = registry.get(view.resource.kind);
-    const subtitle = describeOpenResourceSubtitle(view.resource, projectTitles);
+    const subtitle = describeResourceSubtitle(view.resource, projectTitles, registry);
     openResources.push({
       identityKey: view.identityKey,
       resource: view.resource,
-      title: manifest
-        ? manifest.title(view.resource, translate)
-        : describeResourceTitle(view.resource, translate),
+      title: describeResourceTitle(view.resource, translate, registry),
       ...(subtitle ? { subtitle } : {}),
       container: "activity",
       isActive: layout.activity.extras.activeKey === view.identityKey,
@@ -93,14 +71,11 @@ function collectOpenResourcesFromLayout(
   resourcePanes(layout.resources).forEach((pane, index) => {
     const paneIndex = index;
     for (const view of pane.views) {
-      const manifest = registry.get(view.resource.kind);
-      const subtitle = describeOpenResourceSubtitle(view.resource, projectTitles);
+      const subtitle = describeResourceSubtitle(view.resource, projectTitles, registry);
       openResources.push({
         identityKey: view.identityKey,
         resource: view.resource,
-        title: manifest
-          ? manifest.title(view.resource, translate)
-          : describeResourceTitle(view.resource, translate),
+        title: describeResourceTitle(view.resource, translate, registry),
         ...(subtitle ? { subtitle } : {}),
         container: "resources",
         paneIndex,
@@ -184,8 +159,20 @@ function usePaletteData({
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const resolvedEnvironmentId =
     environmentIdProp === undefined ? primaryEnvironmentId : environmentIdProp;
-  const domain = useExodusDomainProjection(resolvedEnvironmentId);
-  const observation = useExodusObservationProjection(resolvedEnvironmentId);
+  const domain = useExodusDomainProjection(resolvedEnvironmentId, [
+    "bots",
+    "conversations",
+    "bindings",
+    "currentBindings",
+    "forks",
+    "rooms",
+    "roomMembers",
+    "conversationReadStates",
+  ]);
+  const observation = useExodusObservationProjection(resolvedEnvironmentId, undefined, [
+    "rules",
+    "subscriptions",
+  ]);
   const allProjects = useProjects();
   const envProjects =
     resolvedEnvironmentId === null

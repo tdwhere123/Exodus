@@ -81,7 +81,9 @@ describe("theme", () => {
     expect(tokensCss).toContain(".ex-avatar-stage");
 
     expect(indexCss).not.toContain("data-exodus-shell");
-    expect(indexCss).not.toContain("--ex-canvas");
+    expect(indexCss).toContain("--color-background: var(--ex-canvas);");
+    expect(indexCss).not.toMatch(/#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(|\boklch\(|\boklab\(/iu);
+    expect(indexCss).not.toMatch(/^\s*--(?:background|foreground|card|muted|border):/mu);
 
     const crateCss = NodeFS.readFileSync(NodePath.join(uiDir, "crate.css"), "utf8");
     expect(crateCss).toContain(":where(:root) {");

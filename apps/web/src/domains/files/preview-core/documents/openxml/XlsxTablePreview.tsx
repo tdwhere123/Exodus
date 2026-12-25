@@ -28,7 +28,7 @@ export default function XlsxTablePreview(props: {
 
   if (!sheet) {
     return (
-      <p className="p-6 text-xs text-muted-foreground">
+      <p className="p-6 text-xs text-(color:--ex-text-muted)">
         {m(msg("This workbook has no visible sheets."))}
       </p>
     );
@@ -37,7 +37,7 @@ export default function XlsxTablePreview(props: {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div
-        className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-1 border-b border-border/60 px-3 py-2 text-xs text-muted-foreground tabular-nums"
+        className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-1 border-b border-(--ex-border)/60 px-3 py-2 text-xs text-(color:--ex-text-muted) tabular-nums"
         role="status"
       >
         {gt("Sheet {page} of {count}", {
@@ -65,7 +65,7 @@ export default function XlsxTablePreview(props: {
       </FileSurfaceNotice>
       {sheet.rowCount === 0 ? (
         <div className="min-h-0 flex-1">
-          <p className="p-6 text-xs text-muted-foreground">
+          <p className="p-6 text-xs text-(color:--ex-text-muted)">
             <T>This sheet is empty.</T>
           </p>
         </div>
@@ -82,7 +82,7 @@ export default function XlsxTablePreview(props: {
       <div
         role="tablist"
         aria-label={gt("Sheets")}
-        className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-t border-border px-2"
+        className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-t border-(--ex-border) px-2"
         onKeyDown={(event) => {
           const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
           const current = Array.from(buttons).findIndex((button) => button === event.target);

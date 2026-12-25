@@ -1,19 +1,21 @@
 import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { InteractionTarget } from "./interactionTargetTypes";
 import { useSyncExternalStore } from "react";
 
 import { defaultInteractionTargetStore, draftOwnerKey } from "./interactionTargetStore";
+import type { InteractionTarget } from "./interactionTargetTypes";
 
 const getServerTarget = () => null;
 const getServerDraft = () => undefined;
 
 export function useActiveInteractionTarget(store = defaultInteractionTargetStore) {
-  return useSyncExternalStore(store.subscribe, store.getActiveTarget, getServerTarget);
+  const subscribe = store.subscribeTarget ?? store.subscribe;
+  return useSyncExternalStore(subscribe, store.getActiveTarget, getServerTarget);
 }
 
 export function useInteractionOwner(environmentId: EnvironmentId | null) {
   const store = defaultInteractionTargetStore;
-  const session = useSyncExternalStore(store.subscribe, store.getSession, store.getSession);
+  const subscribe = store.subscribeSession ?? store.subscribe;
+  const session = useSyncExternalStore(subscribe, store.getSession, store.getSession);
   return typeof session === "object" && session.environmentId === environmentId
     ? draftOwnerKey(session)
     : null;
@@ -48,7 +50,10 @@ export function useConversationDraft(
   store = defaultInteractionTargetStore,
 ) {
   return useSyncExternalStore(
-    store.subscribe,
+    (listener) =>
+      store.subscribeDraft
+        ? store.subscribeDraft(conversationId, listener)
+        : store.subscribe(listener),
     () => store.getDraft(conversationId),
     getServerDraft,
   );

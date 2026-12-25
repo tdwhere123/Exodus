@@ -12,8 +12,8 @@ import type { DebugEvidenceCandidate, ExodusDebugInspectorController } from "./e
 function TelemetryField({ label, value }: { readonly label: string; readonly value: string }) {
   return (
     <div className="flex items-baseline justify-between gap-2 text-xs">
-      <dt className="shrink-0 text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 truncate font-mono text-foreground">{value}</dd>
+      <dt className="shrink-0 text-(color:--ex-text-muted)">{label}</dt>
+      <dd className="min-w-0 truncate font-mono text-(color:--ex-text)">{value}</dd>
     </div>
   );
 }
@@ -40,9 +40,9 @@ function CommandDispatchForm({
   const isBusy = actions.busyCommand !== null;
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3">
+    <section className="flex flex-col gap-3 rounded-lg border border-(--ex-border) bg-(--ex-surface) p-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold text-foreground">Command Dispatch</h3>
+        <h3 className="text-xs font-semibold text-(color:--ex-text)">Command Dispatch</h3>
         <Badge size="sm" variant="outline">
           {selectedProjectId === null ? "projectless (null)" : `project: ${selectedProjectId}`}
         </Badge>
@@ -55,9 +55,9 @@ function CommandDispatchForm({
         </Alert>
       ) : null}
 
-      <div className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-muted/30 p-2">
+      <div className="flex flex-col gap-1.5 rounded-md border border-(--ex-border)/70 bg-(--ex-surface-subtle)/30 p-2">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-foreground">Create Fork</span>
+          <span className="text-xs font-medium text-(color:--ex-text)">Create Fork</span>
           <Button
             size="xs"
             variant="outline"
@@ -104,9 +104,9 @@ function CommandDispatchForm({
         ) : null}
       </div>
 
-      <div className="flex flex-col gap-2 rounded-md border border-border/70 bg-muted/30 p-2">
+      <div className="flex flex-col gap-2 rounded-md border border-(--ex-border)/70 bg-(--ex-surface-subtle)/30 p-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-medium text-foreground">Segment Transitions</span>
+          <span className="text-xs font-medium text-(color:--ex-text)">Segment Transitions</span>
           <div className="flex flex-wrap gap-1.5">
             <Button
               size="xs"
@@ -148,9 +148,9 @@ function CommandDispatchForm({
       </div>
 
       {actions.lastReceipt !== null ? (
-        <div className="flex flex-col gap-1.5 rounded-md border border-border bg-background p-2 text-xs">
+        <div className="flex flex-col gap-1.5 rounded-md border border-(--ex-border) bg-(--ex-canvas) p-2 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono font-medium text-foreground">
+            <span className="font-mono font-medium text-(color:--ex-text)">
               {actions.lastReceipt.summary}
             </span>
             <Button
@@ -167,10 +167,10 @@ function CommandDispatchForm({
               Inspect Receipt Evidence
             </Button>
           </div>
-          <div className="font-mono text-muted-foreground">
+          <div className="font-mono text-(color:--ex-text-muted)">
             req: {actions.lastReceipt.requestId} | receipt: {actions.lastReceipt.receiptId}
           </div>
-          <pre className="max-h-36 overflow-auto rounded bg-muted/40 p-2 font-mono text-xs text-foreground">
+          <pre className="max-h-36 overflow-auto rounded bg-(--ex-surface-subtle)/40 p-2 font-mono text-xs text-(color:--ex-text)">
             {actions.lastReceipt.payloadJson}
           </pre>
         </div>
@@ -188,8 +188,8 @@ function RuntimeIdentitySection({
 }) {
   const { telemetry, physicalResource } = controller;
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3">
-      <h3 className="text-xs font-semibold text-foreground">Read-Only Runtime Telemetry</h3>
+    <section className="flex flex-col gap-3 rounded-lg border border-(--ex-border) bg-(--ex-surface) p-3">
+      <h3 className="text-xs font-semibold text-(color:--ex-text)">Read-Only Runtime Telemetry</h3>
       <dl className="flex flex-col gap-1">
         <TelemetryField
           label="Bot"
@@ -238,8 +238,8 @@ function RuntimeIdentitySection({
         />
       </dl>
 
-      <div className="flex flex-col gap-1 border-t border-border/70 pt-2">
-        <span className="text-xs font-medium text-foreground">Physical Resources</span>
+      <div className="flex flex-col gap-1 border-t border-(--ex-border)/70 pt-2">
+        <span className="text-xs font-medium text-(color:--ex-text)">Physical Resources</span>
         <dl className="flex flex-col gap-1">
           <TelemetryField
             label="Resource Status"
@@ -261,8 +261,8 @@ function RuntimeIdentitySection({
       </div>
 
       {telemetry.roomDetail !== null ? (
-        <div className="flex flex-col gap-1 border-t border-border/70 pt-2">
-          <span className="text-xs font-medium text-foreground">Selected Room</span>
+        <div className="flex flex-col gap-1 border-t border-(--ex-border)/70 pt-2">
+          <span className="text-xs font-medium text-(color:--ex-text)">Selected Room</span>
           <dl className="flex flex-col gap-1">
             <TelemetryField
               label="Room"
@@ -291,23 +291,23 @@ function RuntimeIdentitySection({
         </div>
       ) : null}
 
-      <div className="flex flex-col gap-1.5 border-t border-border/70 pt-2">
-        <span className="text-xs font-medium text-foreground">
+      <div className="flex flex-col gap-1.5 border-t border-(--ex-border)/70 pt-2">
+        <span className="text-xs font-medium text-(color:--ex-text)">
           Segments ({telemetry.segments.length})
         </span>
         {telemetry.segments.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No segment bindings recorded.</p>
+          <p className="text-xs text-(color:--ex-text-muted)">No segment bindings recorded.</p>
         ) : (
           <div className="flex flex-col gap-1">
             {telemetry.segments.map((segment) => (
               <div
                 key={segment.bindingId}
-                className="flex flex-wrap items-center justify-between gap-2 rounded bg-muted/40 px-2 py-1 font-mono text-xs"
+                className="flex flex-wrap items-center justify-between gap-2 rounded bg-(--ex-surface-subtle)/40 px-2 py-1 font-mono text-xs"
               >
                 <span className="truncate">
                   g{segment.generation} {segment.bindingId}
                 </span>
-                <span className="text-muted-foreground">
+                <span className="text-(color:--ex-text-muted)">
                   {segment.projectId ?? "projectless"} ({segment.status})
                 </span>
               </div>
@@ -316,24 +316,24 @@ function RuntimeIdentitySection({
         )}
       </div>
 
-      <div className="flex flex-col gap-1.5 border-t border-border/70 pt-2">
-        <span className="text-xs font-medium text-foreground">
+      <div className="flex flex-col gap-1.5 border-t border-(--ex-border)/70 pt-2">
+        <span className="text-xs font-medium text-(color:--ex-text)">
           Work Items ({telemetry.workItems.length})
         </span>
         {telemetry.workItems.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No workers for this conversation.</p>
+          <p className="text-xs text-(color:--ex-text-muted)">No workers for this conversation.</p>
         ) : (
           <div className="flex flex-col gap-1">
             {telemetry.workItems.map((entry) => (
               <div
                 key={entry.workItem.workItemId}
-                className="flex items-center justify-between gap-2 rounded bg-muted/40 px-2 py-1 text-xs"
+                className="flex items-center justify-between gap-2 rounded bg-(--ex-surface-subtle)/40 px-2 py-1 text-xs"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="truncate font-mono text-foreground">
+                  <div className="truncate font-mono text-(color:--ex-text)">
                     {entry.workItem.workItemId} [{entry.workItem.status}]
                   </div>
-                  <div className="truncate text-muted-foreground">
+                  <div className="truncate text-(color:--ex-text-muted)">
                     attempt: {entry.currentAttempt?.attemptId ?? "none"} | run:{" "}
                     {entry.currentAttempt?.runId ?? "none"}
                   </div>
@@ -359,23 +359,23 @@ function RuntimeIdentitySection({
         )}
       </div>
 
-      <div className="flex flex-col gap-1.5 border-t border-border/70 pt-2">
-        <span className="text-xs font-medium text-foreground">
+      <div className="flex flex-col gap-1.5 border-t border-(--ex-border)/70 pt-2">
+        <span className="text-xs font-medium text-(color:--ex-text)">
           Forks ({telemetry.forks.length})
         </span>
         {telemetry.forks.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No forks from this conversation.</p>
+          <p className="text-xs text-(color:--ex-text-muted)">No forks from this conversation.</p>
         ) : (
           <div className="flex flex-col gap-1">
             {telemetry.forks.map((fork) => (
               <div
                 key={fork.forkConversationId}
-                className="flex flex-col gap-0.5 rounded bg-muted/40 px-2 py-1 font-mono text-xs"
+                className="flex flex-col gap-0.5 rounded bg-(--ex-surface-subtle)/40 px-2 py-1 font-mono text-xs"
               >
-                <div className="truncate text-foreground">
+                <div className="truncate text-(color:--ex-text)">
                   {fork.title} ({fork.mode} / {fork.status})
                 </div>
-                <div className="truncate text-muted-foreground">
+                <div className="truncate text-(color:--ex-text-muted)">
                   conv: {fork.forkConversationId} | bind: {fork.bindingId} | handoff:{" "}
                   {fork.handoffId ?? "none"}
                 </div>

@@ -52,8 +52,8 @@ export function RowPage(
             aria-rowindex={props.source ? undefined : index + 1}
             className={
               props.source
-                ? `flex min-h-[29px] font-mono ${props.revealLine != null && Math.min(props.count, Math.max(1, props.revealLine)) === index + 1 ? "bg-primary/10" : ""}`
-                : `flex min-h-[29px] border-b border-border/60 ${(index - (props.header ? 1 : 0)) % 2 ? "bg-muted/30" : ""}`
+                ? `flex min-h-[29px] font-mono ${props.revealLine != null && Math.min(props.count, Math.max(1, props.revealLine)) === index + 1 ? "bg-(--ex-accent)/10" : ""}`
+                : `flex min-h-[29px] border-b border-(--ex-border)/60 ${(index - (props.header ? 1 : 0)) % 2 ? "bg-(--ex-surface-subtle)/30" : ""}`
             }
             style={rowMinHeight ? { minHeight: rowMinHeight } : undefined}
             data-preview-reveal={
@@ -65,7 +65,7 @@ export function RowPage(
           >
             <div
               role={props.source ? undefined : "rowheader"}
-              className={`${props.source ? "sticky left-0" : "relative"} z-1 shrink-0 border-r border-border bg-background px-2 py-1.5 text-right font-normal text-muted-foreground tabular-nums select-none`}
+              className={`${props.source ? "sticky left-0" : "relative"} z-1 shrink-0 border-r border-(--ex-border) bg-(--ex-canvas) px-2 py-1.5 text-right font-normal text-(color:--ex-text-muted) tabular-nums select-none`}
               style={{
                 width: props.rowHeader,
                 transform: props.source ? undefined : "translateX(var(--preview-scroll-left, 0px))",
@@ -89,7 +89,7 @@ export function RowPage(
                 className={
                   props.source
                     ? `min-w-0 flex-1 px-3 py-1 ${props.wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre"}`
-                    : "shrink-0 border-r border-border/40 px-3 py-1.5 whitespace-pre-wrap break-words tabular-nums"
+                    : "shrink-0 border-r border-(--ex-border)/40 px-3 py-1.5 whitespace-pre-wrap break-words tabular-nums"
                 }
                 style={props.source ? undefined : { width: props.sizes[column] }}
                 onDoubleClick={

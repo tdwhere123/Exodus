@@ -144,7 +144,8 @@ function MountedTimeline({
     source.kind === "native" && source.chapterAnchors
       ? resolveWindowChapters(baseWindow, source.chapterAnchors)
       : baseWindow.anchors;
-  const timeline = withTimelineViewport({ ...baseWindow, items, anchors }, atEnd);
+  const windowWithLive = { ...baseWindow, items, anchors };
+  const timeline = withTimelineViewport(windowWithLive, atEnd);
   const isViewingHistory =
     source.kind === "room"
       ? roomJump !== null || Boolean(source.isAnchored) || Boolean(source.hasNewer)
@@ -221,7 +222,7 @@ function MountedTimeline({
     source.kind === "room"
       ? roomTimelineRows(reading.displayed)
       : source.kind === "native"
-        ? buildTimelineRows(timeline, source.projectName ?? noProjectName)
+        ? buildTimelineRows(windowWithLive, source.projectName ?? noProjectName)
         : [];
   const unreadKey = readState?.firstUnreadAnchor
     ? readAnchorKey(readState.firstUnreadAnchor)
@@ -485,25 +486,48 @@ function MountedTimeline({
               : "normal";
 
   const nativeQueries = source.kind === "native" ? source.queries : undefined;
-  const loadProjectHandoff =
-    nativeQueries === undefined
-      ? undefined
-      : async (
-          anchorId: import("@exodus/contracts/protocol/identity").AnchorId,
-          signal: AbortSignal,
-        ) =>
-          (
-            await nativeQueries.windowAround(
-              {
-                conversationId,
-                anchorId,
-                includeHandoffDetails: true,
-                beforeCount: 0,
-                afterCount: 0,
-              },
-              signal,
-            )
-          ).handoffDetails;
+  const stableMeasureViewport = useStableCallback(measureViewport);
+  const stablePublishVisibleRange = useStableCallback(publishVisibleRange);
+  const stableOnUserScroll = useStableCallback(() => {
+    scrollHandoff.cancel();
+    if (source.kind === "room") reading.showNow();
+  });
+  const stableLoadPage = useStableCallback((kind: "older" | "newer") => {
+    if (source.kind === "room") {
+      if (kind === "older") source.onLoadOlder?.();
+      else source.onLoadNewer?.();
+    } else {
+      void history.run({ kind });
+    }
+  });
+  const stableMarkAllRead = useStableCallback(() => {
+    void markAllRead();
+  });
+  const stableOpenAnchor = useStableCallback(openAnchor);
+  const stableOpenHistoryLink = useStableCallback(
+    (...args: Parameters<NonNullable<typeof openHistoryLink>>) => openHistoryLink?.(...args),
+  );
+  const loadProjectHandoffImpl = useStableCallback(
+    async (
+      anchorId: import("@exodus/contracts/protocol/identity").AnchorId,
+      signal: AbortSignal,
+    ) => {
+      if (nativeQueries === undefined) return undefined;
+      return (
+        await nativeQueries.windowAround(
+          {
+            conversationId,
+            anchorId,
+            includeHandoffDetails: true,
+            beforeCount: 0,
+            afterCount: 0,
+          },
+          signal,
+        )
+      ).handoffDetails;
+    },
+  );
+  const loadProjectHandoff = nativeQueries === undefined ? undefined : loadProjectHandoffImpl;
 
   const controls: TimelineSlotControls = {
     openAnchor,
@@ -621,12 +645,9 @@ function MountedTimeline({
             highlightedRoomKey={highlightedRoomKey}
             listRef={attachList}
             onLayout={scrollHandoff.onLayout}
-            onUserScroll={() => {
-              scrollHandoff.cancel();
-              if (source.kind === "room") reading.showNow();
-            }}
-            measureViewport={measureViewport}
-            onVisibleRangeChange={publishVisibleRange}
+            onUserScroll={stableOnUserScroll}
+            measureViewport={stableMeasureViewport}
+            onVisibleRangeChange={stablePublishVisibleRange}
             hasOlder={source.kind === "room" ? Boolean(source.hasOlder) : timeline.hasOlder}
             hasNewer={source.kind === "room" ? Boolean(source.hasNewer) : timeline.hasNewer}
             prefetchCursor={
@@ -641,15 +662,8 @@ function MountedTimeline({
                   : null
                 : history.pending
             }
-            loadPage={(kind) => {
-              if (source.kind === "room") {
-                if (kind === "older") source.onLoadOlder?.();
-                else source.onLoadNewer?.();
-              } else {
-                void history.run({ kind });
-              }
-            }}
-            markAllRead={() => void markAllRead()}
+            loadPage={stableLoadPage}
+            markAllRead={stableMarkAllRead}
             markAllDisabled={markingAll || !visible}
             rowProps={{
               selectionConversationId: conversationId,
@@ -657,9 +671,9 @@ function MountedTimeline({
               resolveRoomBotName,
               roomInk: reading.ink,
               runtimeRequestStatusById,
-              onOpenAnchor: openAnchor,
+              onOpenAnchor: stableOpenAnchor,
               loadProjectHandoff,
-              onOpenHistoryLink: openHistoryLink,
+              onOpenHistoryLink: openHistoryLink ? stableOpenHistoryLink : undefined,
               onJumpToDiff,
               onOpenFile,
               renderRichContentSlot,

@@ -91,7 +91,7 @@ function BindingForm(p: {
           aria-label={gt("Project to bind")}
           value={selected}
           disabled={disabled}
-          className="rounded border border-border bg-background px-2 py-1"
+          className="rounded border border-(--ex-border) bg-(--ex-canvas) px-2 py-1"
           onChange={(e) => {
             setSelected(e.currentTarget.value);
             setDraft(null);

@@ -1,10 +1,70 @@
-import type { PersonaHistoryEntry, PersonaHistoryQueryResponse } from "@exodus/contracts/bot";
-import type { Revision } from "@exodus/contracts/protocol/identity";
+import type {
+  BotArchiveImpact,
+  BotDeletionJobProgress,
+  PersonaDocumentView,
+  PersonaHistoryEntry,
+  PersonaHistoryQueryResponse,
+} from "@exodus/contracts/bot";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type { Bot, Revision } from "@exodus/contracts/protocol/identity";
 import type * as Cause from "effect/Cause";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import type { BotPersonaHistorySlice } from "./botConfigAdapter";
 import { formatBotConfigFailureCause } from "./botConfigCommands";
+import type { PersonaDocumentKind } from "./botConfigTypes";
+
+export const HISTORY_PAGE_LIMIT = 10;
+
+export const BOT_CONFIG_DOMAIN_FIELDS = [
+  "bots",
+  "botReadiness",
+  "conversations",
+  "bindings",
+  "currentBindings",
+  "grants",
+  "projectGrantRequests",
+  "managedSkills",
+  "skillConfigs",
+  "rooms",
+  "roomMembers",
+  "workItems",
+  "workAttempts",
+] as const;
+
+export interface PersonaSessionState {
+  readonly loading: boolean;
+  readonly error: string | null;
+  readonly documents: PersonaDocumentView | null;
+  readonly historyByKind: Partial<Record<PersonaDocumentKind, PersonaHistoryState>>;
+}
+
+export interface LifecycleFetchState {
+  readonly forLifecycle: Bot["lifecycle"] | null;
+  readonly status: "idle" | "loading" | "error" | "ready";
+  readonly archiveImpact: BotArchiveImpact | null;
+  readonly deletionProgress: BotDeletionJobProgress | null;
+  readonly error: string | null;
+}
+
+export type SaveFeedback =
+  | { readonly status: "saving"; readonly requestId: CommandEnvelope["requestId"] }
+  | { readonly status: "saved" }
+  | { readonly status: "error"; readonly error: string };
+
+export function initialPersonaSessionState(): PersonaSessionState {
+  return { loading: true, error: null, documents: null, historyByKind: {} };
+}
+
+export function initialLifecycleFetchState(lifecycle: Bot["lifecycle"]): LifecycleFetchState {
+  return {
+    forLifecycle: null,
+    status: lifecycle === "active" ? "loading" : "idle",
+    archiveImpact: null,
+    deletionProgress: null,
+    error: null,
+  };
+}
 
 export interface PersonaHistoryState extends BotPersonaHistorySlice {
   readonly nextBeforeRevision?: Revision;

@@ -452,7 +452,15 @@ function ObservationHistory({ resource, visible }: ViewProps<"observation">) {
   const t = useMessages();
   const registry = useContext(RegistryContext);
   const environmentId = usePrimaryEnvironmentId();
-  const projectionState = useExodusObservationProjection(environmentId);
+  const projectionState = useExodusObservationProjection(environmentId, undefined, [
+    "subscriptions",
+    "cursors",
+    "coverageIntervals",
+    "events",
+    "correlations",
+    "rules",
+    "deliveries",
+  ]);
   const catalog = useObservationSourceCatalog(visible);
   const projection = projectObservationResource(
     projectionState.state,

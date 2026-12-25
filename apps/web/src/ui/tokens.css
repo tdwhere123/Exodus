@@ -11,25 +11,45 @@
   );
 }
 
-/* Lightweight fallback bridge for components inspecting tokens outside [data-exodus-shell]. */
+/* Authoritative base fallback tokens for components inspecting tokens outside [data-exodus-shell]. */
 :root {
-  --ex-canvas: var(--background);
-  --ex-rail: var(--sidebar);
+  color-scheme: light;
+  --ex-canvas: #f9f7f2;
+  --ex-rail: #f1ede4;
   --ex-panel-strip-bg: color-mix(in srgb, var(--ex-rail) 65%, var(--ex-canvas));
-  --ex-surface: var(--card);
-  --ex-surface-subtle: var(--surface-raised);
-  --ex-text: var(--foreground);
-  --ex-text-muted: var(--muted-foreground);
-  --ex-border: var(--border);
-  --ex-accent: var(--accent);
-  --ex-action-bg: var(--primary);
-  --ex-action-fg: var(--primary-foreground);
-  --ex-bubble-user: var(--message-surface);
+  --ex-surface: #fcfbf8;
+  --ex-surface-subtle: #efeae0;
+  --ex-text: #221e19;
+  --ex-text-muted: #71675c;
+  --ex-border: rgba(45, 36, 25, 0.095);
+  --ex-accent: #9a5234;
+  --ex-focus-ring: var(--ex-accent);
+  --ex-action-bg: #221e19;
+  --ex-action-fg: #faf8f3;
+  --ex-bubble-user: #ede7dc;
   --ex-info: #2d6a9f;
-  --ex-warning: var(--warning);
-  --ex-warning-text: var(--warning);
-  --ex-error: var(--error);
-  --ex-code-bg: var(--code-background);
+  --ex-success: #2b6b49;
+  --ex-warning: #c87b16;
+  --ex-warning-text: #965909;
+  --ex-error: #b73b33;
+  --ex-code-bg: #f1ede3;
+  --ex-shadow-ink: #2b1f12;
+  --ex-hover-fill: color-mix(in srgb, var(--ex-text) 5%, transparent);
+  --ex-diff-add: #2b6b49;
+  --ex-diff-add-fg: #2b6b49;
+  --ex-diff-del: #a13830;
+  --ex-diff-del-fg: #a13830;
+  --ex-scrollbar-thumb: rgb(217 217 217);
+  --ex-scrollbar-thumb-hover: rgb(191 191 191);
+  --ex-glass-base: color-mix(in srgb, var(--ex-surface) 78%, #ffffff);
+  --ex-glass-border: color-mix(in srgb, var(--ex-shadow-ink) 11%, transparent);
+  --ex-glass-specular: inset 0 1px 0 rgb(255 255 255 / 78%), inset 0 0 0 1px rgb(255 255 255 / 32%);
+  --ex-glass-sheen: linear-gradient(180deg, rgb(255 255 255 / 16%) 0%, transparent 48%);
+  --ex-shadow-floating:
+    0 1px 2px color-mix(in srgb, var(--ex-shadow-ink) 5%, transparent),
+    0 10px 24px -12px color-mix(in srgb, var(--ex-shadow-ink) 14%, transparent),
+    0 28px 56px -28px color-mix(in srgb, var(--ex-shadow-ink) 20%, transparent);
+  --ex-backdrop-scrim: color-mix(in srgb, var(--ex-shadow-ink) 22%, transparent);
 
   --ex-file-icon-violet-light: #a631be;
   --ex-file-icon-violet-dark: #d568ea;
@@ -106,6 +126,45 @@
   --ex-font-reading: "LXGW WenKai Lite", "Noto Sans SC", "PingFang SC", serif;
 }
 
+:where(:root.dark) {
+  color-scheme: dark;
+  --ex-canvas: #090909;
+  --ex-rail: #000000;
+  --ex-panel-strip-bg: color-mix(in srgb, var(--ex-rail) 70%, var(--ex-canvas));
+  --ex-surface: #0f0f0f;
+  --ex-surface-subtle: #161616;
+  --ex-text: #eceae4;
+  --ex-text-muted: #84817a;
+  --ex-border: rgba(255, 255, 255, 0.088);
+  --ex-accent: #82ba9c;
+  --ex-focus-ring: var(--ex-accent);
+  --ex-action-bg: #eceae4;
+  --ex-action-fg: #141311;
+  --ex-bubble-user: #161616;
+  --ex-info: #68b5e8;
+  --ex-success: #79bf95;
+  --ex-warning: #eba026;
+  --ex-warning-text: #eba026;
+  --ex-error: #e8625c;
+  --ex-code-bg: #111111;
+  --ex-shadow-ink: #000000;
+  --ex-hover-fill: color-mix(in srgb, var(--ex-text) 6%, transparent);
+  --ex-diff-add: #79bf95;
+  --ex-diff-add-fg: #79bf95;
+  --ex-diff-del: #e28079;
+  --ex-diff-del-fg: #e28079;
+  --ex-scrollbar-thumb: rgb(255 255 255 / 36%);
+  --ex-scrollbar-thumb-hover: rgb(255 255 255 / 45%);
+  --ex-glass-base: #161616;
+  --ex-glass-border: rgba(255, 255, 255, 0.105);
+  --ex-glass-specular: inset 0 1px 0 rgb(255 255 255 / 13%), inset 0 0 0 1px rgb(255 255 255 / 4%);
+  --ex-glass-sheen: linear-gradient(180deg, rgb(255 255 255 / 5%) 0%, transparent 46%);
+  --ex-shadow-floating:
+    0 1px 2px rgb(0 0 0 / 50%), 0 14px 32px -14px rgb(0 0 0 / 72%),
+    0 32px 64px -32px rgb(0 0 0 / 64%);
+  --ex-backdrop-scrim: rgb(0 0 0 / 62%);
+}
+
 /*
  * Authoritative isolated space foundation: Ember warm paper by default.
  * Muted ink is calibrated to >= 4.5:1 against canvas, rail, surface and
@@ -133,11 +192,14 @@
   --ex-action-fg: #faf8f3;
   --ex-bubble-user: #ede7dc;
   --ex-info: #2d6a9f;
+  --ex-success: #2b6b49;
   --ex-warning: #c87b16;
   --ex-warning-text: #965909;
   --ex-error: #b73b33;
   --ex-code-bg: #f1ede3;
   --ex-shadow-ink: #2b1f12;
+  --ex-scrollbar-thumb: rgb(217 217 217);
+  --ex-scrollbar-thumb-hover: rgb(191 191 191);
 
   /* Extension directory: distinguish introductions without borrowing integration status colors. */
   --ex-mark-git: #d86244;
@@ -418,11 +480,14 @@
   --ex-action-fg: #141311;
   --ex-bubble-user: #161616;
   --ex-info: #68b5e8;
+  --ex-success: #79bf95;
   --ex-warning: #eba026;
   --ex-warning-text: #eba026;
   --ex-error: #e8625c;
   --ex-code-bg: #111111;
   --ex-shadow-ink: #000000;
+  --ex-scrollbar-thumb: rgb(255 255 255 / 36%);
+  --ex-scrollbar-thumb-hover: rgb(255 255 255 / 45%);
 
   --ex-extension-plugin-ink: #dedad2;
   --ex-extension-skill-ink: #c2e0cc;

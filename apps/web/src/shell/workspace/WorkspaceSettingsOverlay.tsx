@@ -26,8 +26,20 @@ export function WorkspaceSettingsOverlay({
   readonly workspaceLoading: ReactNode;
 }) {
   const resolvedEnvironmentId = environmentId ?? null;
-  const domainProjection = useExodusDomainProjection(resolvedEnvironmentId);
-  const observationProjection = useExodusObservationProjection(resolvedEnvironmentId);
+  const domainProjection = useExodusDomainProjection(resolvedEnvironmentId, [
+    "bots",
+    "rooms",
+    "automationReports",
+  ]);
+  const observationProjection = useExodusObservationProjection(resolvedEnvironmentId, undefined, [
+    "subscriptions",
+    "cursors",
+    "coverageIntervals",
+    "rules",
+    "deliveries",
+    "automationGrants",
+    "disclosureGrants",
+  ]);
 
   return (
     <ConnectedSettingsOverlay

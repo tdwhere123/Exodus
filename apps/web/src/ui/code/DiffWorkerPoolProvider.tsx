@@ -78,7 +78,7 @@ function DiffWorkerReady({ children }: { children?: ReactNode }) {
   ) : (
     <div
       role="status"
-      className="flex min-h-0 flex-1 items-center justify-center p-4 text-xs text-muted-foreground"
+      className="flex min-h-0 flex-1 items-center justify-center p-4 text-xs text-(color:--ex-text-muted)"
     >
       <T>Loading code...</T>
     </div>

@@ -32,7 +32,7 @@ export function DeviceHostReadiness({
   const detail =
     status?.detail ?? (host.id === LOCAL_DEVICE_HOST_ID ? state?.hostStatusDetail : undefined);
   return (
-    <div className="space-y-1 text-sm text-muted-foreground">
+    <div className="space-y-1 text-sm text-(color:--ex-text-muted)">
       {state && (
         <p>
           {resolve(statusLabels[phase ?? (state.hostStatus === "disabled" ? "disabled" : "idle")])}

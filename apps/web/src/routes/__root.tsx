@@ -85,10 +85,10 @@ function RootRouteNotFoundView() {
   return (
     <main className="flex min-h-0 min-w-0 flex-1 items-center justify-center p-6">
       <div className="flex max-w-sm flex-col items-center gap-4 text-center">
-        <h1 className="text-lg font-medium text-foreground">
+        <h1 className="text-lg font-medium text-(color:--ex-text)">
           <T>Page not found</T>
         </h1>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-(color:--ex-text-muted)">
           <T>
             This link doesn't point to a page in <Var>{APP_DISPLAY_NAME}</Var>. Go home to return to
             your workspace.
@@ -195,11 +195,11 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
         <CopyErrorButton report={report} />
       </div>
 
-      <div className="mt-5 overflow-hidden rounded-lg border border-border/70 bg-background/55">
-        <p className="px-3 py-1.5 text-xs font-medium text-muted-foreground">
+      <div className="mt-5 overflow-hidden rounded-lg border border-(--ex-border)/70 bg-(--ex-canvas)/55">
+        <p className="px-3 py-1.5 text-xs font-medium text-(color:--ex-text-muted)">
           <T>Error report</T>
         </p>
-        <pre className="max-h-64 overflow-auto border-t border-border/70 bg-background/80 px-3 py-2 text-xs whitespace-pre-wrap text-foreground/85">
+        <pre className="max-h-64 overflow-auto border-t border-(--ex-border)/70 bg-(--ex-canvas)/80 px-3 py-2 text-xs whitespace-pre-wrap text-(color:--ex-text)/85">
           {report}
         </pre>
       </div>

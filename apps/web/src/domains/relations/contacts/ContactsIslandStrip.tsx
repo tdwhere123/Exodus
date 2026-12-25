@@ -238,8 +238,26 @@ export function ContactsIslandStrip({
 }: ContactsIslandStripProps) {
   const gt = useGT();
   const resolveMessage = useMessages();
-  const domain = useExodusDomainProjection(environmentId);
-  const observation = useExodusObservationProjection(environmentId);
+  const domain = useExodusDomainProjection(environmentId, [
+    "bots",
+    "botReadiness",
+    "conversations",
+    "bindings",
+    "currentBindings",
+    "rooms",
+    "roomMembers",
+    "conversationReadStates",
+    "projectGrantRequests",
+    "workItems",
+    "workAttempts",
+    "workDeliveries",
+    "automationReports",
+  ]);
+  const observation = useExodusObservationProjection(environmentId, undefined, [
+    "subscriptions",
+    "rules",
+    "automationGrants",
+  ]);
   const physicalResource = useExodusPassivePhysicalResource(environmentId);
   const providersByEnvironment = useEnvironmentProviders();
   const allProjects = useProjects();

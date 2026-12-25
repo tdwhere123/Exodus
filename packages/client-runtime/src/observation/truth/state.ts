@@ -29,6 +29,7 @@ type PendingSnapshot = {
 const isStreamItem = Schema.is(ObservationProjectionStreamItem);
 
 export interface ObservationProjectionState {
+  readonly replaying: boolean;
   readonly cursor: ProjectionCursor | null;
   readonly pendingSnapshot: PendingSnapshot | null;
   readonly resync: null | { readonly reason: "cursor_expired" | "stream_changed" | "gap" };
@@ -48,6 +49,7 @@ export interface ObservationProjectionState {
 }
 
 export const emptyObservationProjectionState: ObservationProjectionState = {
+  replaying: false,
   cursor: null,
   pendingSnapshot: null,
   resync: null,
@@ -178,6 +180,7 @@ function replaceWithSnapshot(snapshot: ObservationProjectionSnapshot): Observati
   }
 
   return {
+    replaying: false,
     cursor: snapshot.cursor,
     pendingSnapshot: null,
     resync: null,
@@ -199,9 +202,9 @@ function requireSnapshot(
   state: ObservationProjectionState,
   reason: NonNullable<ObservationProjectionState["resync"]>["reason"],
 ): ObservationProjectionState {
-  return state.resync?.reason === reason && state.pendingSnapshot === null
+  return state.resync?.reason === reason && state.pendingSnapshot === null && !state.replaying
     ? state
-    : { ...state, pendingSnapshot: null, resync: { reason } };
+    : { ...state, pendingSnapshot: null, resync: { reason }, replaying: false };
 }
 
 function adoptCursor(
@@ -212,8 +215,10 @@ function adoptCursor(
   if (state.resync !== null) return state;
   if (state.cursor === null) return requireSnapshot(state, "gap");
   if (state.cursor.streamId !== cursor.streamId) return requireSnapshot(state, "stream_changed");
-  if (cursor.sequence <= state.cursor.sequence) return state;
-  return { ...state, cursor };
+  if (cursor.sequence <= state.cursor.sequence) {
+    return state.replaying ? { ...state, replaying: false } : state;
+  }
+  return { ...state, cursor, replaying: false };
 }
 
 function applyFullSnapshot(
@@ -662,4 +667,22 @@ export function foldObservationProjectionStream(
     state = applyObservationProjectionStreamItem(state, item);
   }
   return state;
+}
+
+const observationPresentationFields = (
+  Object.keys(emptyObservationProjectionState) as (keyof ObservationProjectionState)[]
+).filter((key) => key !== "cursor" && key !== "watermarks" && key !== "deliverySequences");
+
+export function sameObservationRecords(
+  previous: ObservationProjectionState,
+  next: ObservationProjectionState,
+  fields: readonly (keyof ObservationProjectionState)[] = observationPresentationFields,
+): boolean {
+  return (
+    previous === next ||
+    (previous.replaying === next.replaying &&
+      previous.resync === next.resync &&
+      previous.pendingSnapshot === next.pendingSnapshot &&
+      fields.every((key) => previous[key] === next[key]))
+  );
 }

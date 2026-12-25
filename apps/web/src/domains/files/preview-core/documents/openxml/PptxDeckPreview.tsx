@@ -166,7 +166,7 @@ export default function PptxDeckPreview(props: {
       <div
         ref={scrollerRef}
         onScroll={syncScrollPage}
-        className="relative min-h-0 flex-1 overflow-auto bg-muted/60 scrollbar-gutter-both"
+        className="relative min-h-0 flex-1 overflow-auto bg-(--ex-surface-subtle)/60 scrollbar-gutter-both"
       >
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-6">
           {props.slides.map((slide) => (
@@ -188,7 +188,7 @@ export default function PptxDeckPreview(props: {
                 <div className="flex items-center justify-between gap-2 text-2xs text-(--ex-text-muted) tabular-nums">
                   <span>{gt("Slide {number}", { number: String(slide.index + 1) })}</span>
                   {slide.hidden ? (
-                    <span className="rounded bg-muted px-1.5 py-0.5 text-2xs">
+                    <span className="rounded bg-(--ex-surface-subtle) px-1.5 py-0.5 text-2xs">
                       <T>Hidden slide</T>
                     </span>
                   ) : null}
@@ -203,7 +203,7 @@ export default function PptxDeckPreview(props: {
                 <p
                   role="note"
                   aria-label={gt("Speaker notes")}
-                  className="px-1 text-xs leading-relaxed text-muted-foreground select-text whitespace-pre-wrap break-words"
+                  className="px-1 text-xs leading-relaxed text-(color:--ex-text-muted) select-text whitespace-pre-wrap break-words"
                 >
                   {slide.notes}
                 </p>

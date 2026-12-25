@@ -257,9 +257,55 @@ function TimelineViewportContent({
   );
 }
 
-// LegendList schedules synchronous container measurements on row renders. Commit both
-// visibility edges, but leave an already parked list alone until its next reveal.
-export const TimelineViewport = memo(
-  TimelineViewportContent,
-  (previous, next) => !previous.visible && !next.visible,
-);
+function sameRowProps(previous: TimelineRowContext, next: TimelineRowContext): boolean {
+  if (previous === next) return true;
+  const previousKeys = Object.keys(previous) as Array<keyof TimelineRowContext>;
+  if (previousKeys.length !== Object.keys(next).length) return false;
+  for (const key of previousKeys) {
+    if (!Object.is(previous[key], next[key])) return false;
+  }
+  return true;
+}
+
+function areTimelineViewportPropsEqual(
+  previous: TimelineViewportProps,
+  next: TimelineViewportProps,
+): boolean {
+  // LegendList schedules synchronous container measurements on row renders. Commit both
+  // visibility edges, leave an already parked list alone until its next reveal, and skip
+  // visible re-renders when scroll/read-cursor updates do not alter viewport props.
+  if (!previous.visible && !next.visible) return true;
+  if (previous.visible !== next.visible) return false;
+  return (
+    previous.rows === next.rows &&
+    previous.enableMatters === next.enableMatters &&
+    previous.sourceStatus === next.sourceStatus &&
+    previous.emptyState === next.emptyState &&
+    previous.tailContent === next.tailContent &&
+    previous.awaitingViewportMount === next.awaitingViewportMount &&
+    previous.onAnchorRowMount === next.onAnchorRowMount &&
+    previous.hasComposer === next.hasComposer &&
+    previous.isLive === next.isLive &&
+    previous.glide === next.glide &&
+    previous.anchorIndex === next.anchorIndex &&
+    previous.anchoredKey === next.anchoredKey &&
+    previous.latestKey === next.latestKey &&
+    previous.retryableErrorKey === next.retryableErrorKey &&
+    previous.highlightedRoomKey === next.highlightedRoomKey &&
+    previous.listRef === next.listRef &&
+    previous.onLayout === next.onLayout &&
+    previous.onUserScroll === next.onUserScroll &&
+    previous.measureViewport === next.measureViewport &&
+    previous.onVisibleRangeChange === next.onVisibleRangeChange &&
+    previous.hasOlder === next.hasOlder &&
+    previous.hasNewer === next.hasNewer &&
+    previous.prefetchCursor === next.prefetchCursor &&
+    previous.pendingPage === next.pendingPage &&
+    previous.loadPage === next.loadPage &&
+    previous.markAllRead === next.markAllRead &&
+    previous.markAllDisabled === next.markAllDisabled &&
+    sameRowProps(previous.rowProps, next.rowProps)
+  );
+}
+
+export const TimelineViewport = memo(TimelineViewportContent, areTimelineViewportPropsEqual);

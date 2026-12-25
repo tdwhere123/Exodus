@@ -154,7 +154,7 @@ function ExtendedOfficeViewer(props: {
         <p className="text-sm font-medium">
           <T>No preview for this file</T>
         </p>
-        <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
+        <p className="max-w-sm text-xs leading-relaxed text-(color:--ex-text-muted)">
           {gt("{error} Save it or open it in another app.", { error })}
         </p>
       </div>
@@ -213,7 +213,7 @@ function ExtendedOfficeViewer(props: {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {count > 0 ? (
-        <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border/60 px-3 text-xs">
+        <div className="flex h-10 shrink-0 items-center gap-2 border-b border-(--ex-border)/60 px-3 text-xs">
           <FileSurfaceAction
             label={previousLabel}
             disabled={page === 0}
@@ -285,7 +285,7 @@ function ExtendedOfficeViewer(props: {
       ) : null}
       {props.kind === "ods" && sheet ? (
         <div
-          className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-1 border-b border-border/60 px-3 py-2 text-xs text-muted-foreground tabular-nums"
+          className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-1 border-b border-(--ex-border)/60 px-3 py-2 text-xs text-(color:--ex-text-muted) tabular-nums"
           role="status"
         >
           {gt("Sheet {page} of {count}", { page: String(page + 1), count: String(count) })} ·{" "}
@@ -330,7 +330,7 @@ function ExtendedOfficeViewer(props: {
               : gt("Cell values only. Charts, images, and formatting are not shown.")}
           </FileSurfaceNotice>
           {sheet.rowCount === 0 ? (
-            <p className="p-6 text-xs text-muted-foreground">
+            <p className="p-6 text-xs text-(color:--ex-text-muted)">
               <T>This sheet is empty.</T>
             </p>
           ) : (

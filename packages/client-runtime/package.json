@@ -27,6 +27,10 @@
       "types": "./src/conversation/index.ts",
       "default": "./src/conversation/index.ts"
     },
+    "./conversation/composer": {
+      "types": "./src/conversation/composer/index.ts",
+      "default": "./src/conversation/composer/index.ts"
+    },
     "./conversation/timeline": {
       "types": "./src/conversation/timeline/index.ts",
       "default": "./src/conversation/timeline/index.ts"

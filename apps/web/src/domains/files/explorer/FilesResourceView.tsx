@@ -64,7 +64,13 @@ export default function FilesResourceView({ resource, container: _container }: V
   const project = useAtomValue(projectAtom);
 
   const fileAccess = useFilesystemReadAccess(environmentId);
-  const { state: domainState } = useExodusDomainProjection(environmentId);
+  const { state: domainState } = useExodusDomainProjection(environmentId, [
+    "bots",
+    "bindings",
+    "conversations",
+    "workItems",
+    "workAttempts",
+  ]);
   const projectShells = useThreadShellsForProjectRefs(
     environmentId === null ? [] : [{ environmentId, projectId: resource.projectId }],
   );

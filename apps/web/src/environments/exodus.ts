@@ -5,12 +5,15 @@ import {
 } from "@exodus/client-runtime/host";
 import {
   emptyObservationProjectionState,
+  sameObservationRecords,
   type ObservationProjectionState,
 } from "@exodus/client-runtime/observation";
 import {
+  currentBindingKey,
   emptyDomainProjectionState,
   getExodusEnvironmentStreams,
   sameDomainRecords,
+  selectThreadQueueRuns,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
 import type { AtomCommandOptions } from "@exodus/client-runtime/transport/rpc";
@@ -167,11 +170,101 @@ export function makeConversationDomainSlice<A extends Readonly<Record<string, un
 }
 
 type DomainFields = readonly (keyof DomainProjectionState)[];
+type ObservationFields = readonly (keyof ObservationProjectionState)[];
+
+export type DomainProjectionScope =
+  | BotId
+  | null
+  | {
+      readonly botId?: BotId | null | undefined;
+      readonly conversationId?: ConversationId | null | undefined;
+    };
+
+function targetConversationThreadId(
+  state: DomainProjectionState,
+  conversationId: ConversationId,
+): DomainProjectionState["bindings"][string]["threadId"] | null {
+  const conversation = state.conversations[conversationId];
+  if (!conversation) return null;
+  if (conversation.kind === "fork") {
+    const fork = state.forks[conversationId];
+    const binding = fork ? state.bindings[fork.bindingId] : undefined;
+    return binding?.status === "valid" ? binding.threadId : null;
+  }
+  if (conversation.kind === "main") {
+    const current =
+      state.currentBindings[currentBindingKey({ kind: "conversation", conversationId })];
+    const binding = current ? state.bindings[current.bindingId] : undefined;
+    return binding?.status === "valid" ? binding.threadId : null;
+  }
+  return null;
+}
+
+function sameConversationScopedDomain(
+  a: DomainProjectionState,
+  b: DomainProjectionState,
+  conversationId: ConversationId,
+  fields: DomainFields | null,
+): boolean {
+  if (a === b) return true;
+  if (
+    a.replaying !== b.replaying ||
+    a.resync !== b.resync ||
+    a.pendingSnapshot !== b.pendingSnapshot
+  ) {
+    return false;
+  }
+  const convA = a.conversations[conversationId];
+  const convB = b.conversations[conversationId];
+  if (convA !== convB) return false;
+  if (!fields) return sameDomainRecords(a, b);
+  const isRoom = convA?.kind === "room";
+  const targetBotId = convA?.kind === "main" || convA?.kind === "fork" ? convA.botId : null;
+
+  for (const field of fields) {
+    if (field === "conversations") continue;
+    if (!isRoom) {
+      if (
+        field === "rooms" ||
+        field === "roomMembers" ||
+        field === "roomMessages" ||
+        field === "recipientDeliveries"
+      ) {
+        continue;
+      }
+      if (field === "forks") {
+        if (a.forks[conversationId] !== b.forks[conversationId]) return false;
+        continue;
+      }
+      if (field === "botReadiness" && targetBotId !== null) {
+        if (a.botReadiness[targetBotId] !== b.botReadiness[targetBotId]) return false;
+        continue;
+      }
+      if (field === "executionRuns" && targetBotId !== null) {
+        const threadA = targetConversationThreadId(a, conversationId);
+        const threadB = targetConversationThreadId(b, conversationId);
+        if (threadA !== threadB) return false;
+        if (threadA !== null) {
+          if (
+            !sameSliceField(selectThreadQueueRuns(a, threadA), selectThreadQueueRuns(b, threadA))
+          ) {
+            return false;
+          }
+        }
+        continue;
+      }
+    }
+    if (a[field] !== b[field]) return false;
+  }
+  return true;
+}
+
 const presentationDomain = Atom.family((key: string) => {
-  const [environmentId, fields, botId] = JSON.parse(key) as [
+  const [environmentId, fields, botId, conversationId] = JSON.parse(key) as [
     EnvironmentId | null,
     DomainFields | null,
     BotId | null,
+    ConversationId | null,
   ];
   const records =
     botId == null
@@ -183,15 +276,18 @@ const presentationDomain = Atom.family((key: string) => {
       emptyDomainProjectionState,
     ),
   ).pipe(
-    Atom.withEquality<ExodusProjectionStatus<DomainProjectionState>>(
-      (a, b) =>
-        a.status === b.status &&
-        a.error === b.error &&
+    Atom.withEquality<ExodusProjectionStatus<DomainProjectionState>>((a, b) => {
+      if (a.status !== b.status || a.error !== b.error) return false;
+      if (conversationId != null) {
+        return sameConversationScopedDomain(a.state, b.state, conversationId, records ?? null);
+      }
+      return (
         sameDomainRecords(a.state, b.state, records ?? undefined) &&
         (botId == null ||
           (a.state.bots[botId] === b.state.bots[botId] &&
-            a.state.botReadiness[botId] === b.state.botReadiness[botId])),
-    ),
+            a.state.botReadiness[botId] === b.state.botReadiness[botId]))
+      );
+    }),
     Atom.setIdleTTL(0),
   );
 });
@@ -199,15 +295,22 @@ const presentationDomain = Atom.family((key: string) => {
 export function useExodusDomainProjection(
   environmentId: EnvironmentId | null,
   fields?: DomainFields,
-  botId?: BotId | null,
+  scope?: DomainProjectionScope,
 ): ExodusProjectionStatus<DomainProjectionState> {
-  return useAtomValue(presentationDomain(JSON.stringify([environmentId, fields, botId])));
+  const botId = scope == null ? null : typeof scope === "object" ? (scope.botId ?? null) : scope;
+  const conversationId =
+    scope != null && typeof scope === "object" ? (scope.conversationId ?? null) : null;
+  return useAtomValue(
+    presentationDomain(JSON.stringify([environmentId, fields ?? null, botId, conversationId])),
+  );
 }
 
 // Messages on the same binding share one subscription, including across a long timeline.
 const bindingOwner = Atom.family((key: string) => {
   const [environmentId, bindingId] = JSON.parse(key) as [EnvironmentId, BindingId];
-  const source = presentationDomain(JSON.stringify([environmentId, ["bindings", "bots"]]));
+  const source = presentationDomain(
+    JSON.stringify([environmentId, ["bindings", "bots"], null, null]),
+  );
   const owner = Atom.make((get) => {
     const { state } = get(source);
     const binding = state.bindings[bindingId];
@@ -220,20 +323,44 @@ export function useBindingOwner(environmentId: EnvironmentId, bindingId: Binding
   return useAtomValue(bindingOwner(JSON.stringify([environmentId, bindingId])));
 }
 
+const presentationObservation = Atom.family((key: string) => {
+  const [environmentId, input, fields] = JSON.parse(key) as [
+    EnvironmentId | null,
+    { readonly subscriptionId?: ObservationSubscriptionId; readonly botId?: BotId },
+    ObservationFields | null,
+  ];
+  return Atom.make((get) =>
+    mapAsyncResultToProjectionStatus(
+      get(
+        environmentId === null
+          ? IDLE_RESULT_ATOM
+          : exodusStreams.observationProjection({ environmentId, input }),
+      ),
+      emptyObservationProjectionState,
+    ),
+  ).pipe(
+    Atom.withEquality<ExodusProjectionStatus<ObservationProjectionState>>(
+      (a, b) =>
+        a.status === b.status &&
+        a.error === b.error &&
+        sameObservationRecords(a.state, b.state, fields ?? undefined),
+    ),
+    Atom.setIdleTTL(0),
+  );
+});
+
 export function useExodusObservationProjection(
   environmentId: EnvironmentId | null,
   input?: {
     readonly subscriptionId?: ObservationSubscriptionId | undefined;
     readonly botId?: BotId | undefined;
   },
+  fields?: ObservationFields,
 ): ExodusProjectionStatus<ObservationProjectionState> {
   const normalizedInput = normalizeObservationInput(input);
-  const result = useAtomValue(
-    environmentId === null
-      ? IDLE_RESULT_ATOM
-      : exodusStreams.observationProjection({ environmentId, input: normalizedInput }),
+  return useAtomValue(
+    presentationObservation(JSON.stringify([environmentId, normalizedInput, fields ?? null])),
   );
-  return mapAsyncResultToProjectionStatus(result, emptyObservationProjectionState);
 }
 
 export function useExodusPhysicalResourceAdmission(
