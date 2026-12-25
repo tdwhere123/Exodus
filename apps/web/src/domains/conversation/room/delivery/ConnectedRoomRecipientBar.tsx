@@ -14,6 +14,7 @@ interface ConnectedRoomRecipientBarProps {
   readonly coordinator: RoomMember | null;
   readonly inlineMentionBotIds?: readonly BotId[];
   readonly selectedBotIds: readonly BotId[];
+  readonly replyBotId?: BotId | undefined;
   readonly unavailableRecipientLabels: readonly string[];
   readonly onRemoveInvalidRecipients?: () => void;
   readonly onToggleMember: (botId: string) => void;
@@ -23,13 +24,22 @@ export function ConnectedRoomRecipientBar({
   composing,
   members,
   coordinator,
-  selectedBotIds,
+  selectedBotIds: recipients,
+  replyBotId,
   inlineMentionBotIds = [],
   unavailableRecipientLabels,
   onRemoveInvalidRecipients,
   onToggleMember,
 }: ConnectedRoomRecipientBarProps) {
   const gt = useGT();
+  const selectedBotIds = recipients.filter((id) => id !== replyBotId);
+  if (
+    replyBotId &&
+    !selectedBotIds.length &&
+    !unavailableRecipientLabels.length &&
+    !onRemoveInvalidRecipients
+  )
+    return null;
   const inline = new Set(inlineMentionBotIds);
   const named = selectedBotIds.flatMap((id) => {
     const member = members.find((m) => m.botId === id);
@@ -39,7 +49,7 @@ export function ConnectedRoomRecipientBar({
     (id) => !inline.has(id) || !members.some((member) => member.botId === id),
   );
   const savedControls =
-    savedRecipients.length > 0 || (!coordinator && selectedBotIds.length === 0) ? (
+    savedRecipients.length > 0 || (!replyBotId && !coordinator && selectedBotIds.length === 0) ? (
       <RoomRecipientBar
         members={members}
         {...(coordinator === null ? {} : { coordinator })}

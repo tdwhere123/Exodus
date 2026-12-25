@@ -1,0 +1,59 @@
+import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+import { ConversationWorkLocation } from "~/domains/conversation/header/ConversationHeader";
+import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
+import { render } from "../../../render";
+import "../conversation.test.css";
+import "~/ui/tokens.css";
+import "~/ui/crate.css";
+import "~/domains/interaction/composer/composer.css";
+
+it("distinguishes the next folder and actual run at narrow width and restores keyboard focus", async () => {
+  const projectId = ProjectId.make("project");
+  const dispatch = vi.fn();
+  await using screen = await render(
+    <div data-exodus-shell="" style={{ width: 320 }}>
+      <div data-slot="exodus-composer">
+        <ComposerSurface.ContextStrip>
+          <div data-slot="composer-location">
+            <ConversationWorkLocation
+              domainState={emptyDomainProjectionState}
+              botId={null}
+              projects={[]}
+              location={{
+                kind: "bound",
+                projectId,
+                cwd: "/work/next",
+                branch: "feature/very-long-branch-name",
+              }}
+              running={{ host: "laptop", cwd: "/work/current" }}
+              host="remote"
+              online
+              display="smart"
+              onDispatchEnvelope={dispatch}
+            />
+          </div>
+          <span data-composer-context="">20%</span>
+        </ComposerSurface.ContextStrip>
+      </div>
+    </div>,
+    { router: false },
+  );
+  const trigger = screen.getByRole("button", { name: /Next message.*remote.*next/ });
+  const label = trigger
+    .element()
+    .querySelector<HTMLElement>('[data-slot="conversation-header-project-name"]')!;
+  expect(label.clientWidth).toBeGreaterThan(20);
+  await trigger.click();
+  const menu = page.getByRole("menu");
+  await expect.element(menu).toBeVisible();
+  expect(menu.element().textContent).toContain("/work/next");
+  expect(menu.element().textContent).toContain("Current run started in");
+  expect(menu.element().textContent).toContain("laptop · /work/current");
+  expect(menu.element().textContent).toContain("Folder locking is unavailable");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(trigger).toHaveFocus();
+  expect(dispatch).not.toHaveBeenCalled();
+});

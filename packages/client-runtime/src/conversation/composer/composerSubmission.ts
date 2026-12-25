@@ -277,11 +277,23 @@ export async function executeComposerSubmission(
   }
   if (built.kind === "error") return fail(built.reason);
 
+  // A client that cannot express the saved Room intent must never fall back to delivery.
+  if (submittedDraft?.recordOnly || submittedDraft?.replyToMessageId) {
+    const { command, payload } = built.envelope;
+    if (
+      command !== "room.sendMessage" ||
+      (submittedDraft.recordOnly && payload.recordOnly !== true) ||
+      (submittedDraft.replyToMessageId &&
+        payload.replyToMessageId !== submittedDraft.replyToMessageId)
+    )
+      return { status: "blocked" };
+  }
+
   const submission: FrozenComposerSubmission = {
     envelope: built.envelope,
     conversationId,
     submittedDraft,
-    activeRunPresent: input.activeRunPresent,
+    activeRunPresent: !submittedDraft?.recordOnly && input.activeRunPresent,
     pausedQueue: input.pausedQueue,
     heldQueueDisposition: built.heldQueueDisposition,
     steered: input.steered,
@@ -415,9 +427,11 @@ async function dispatchFrozenComposerSend(
         : undefined;
     store.setComposerSendState(
       scope,
-      compaction
-        ? { phase: "accepted_running", requestId, compaction }
-        : { phase: classification.kind, requestId },
+      submittedDraft?.recordOnly
+        ? { phase: "idle" }
+        : compaction
+          ? { phase: "accepted_running", requestId, compaction }
+          : { phase: classification.kind, requestId },
     );
   } else if (
     classification.kind === "unknown" ||

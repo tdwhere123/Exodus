@@ -87,6 +87,7 @@ export interface RoomComposerTargetBinding {
   readonly activeMemberBotIds: readonly BotId[];
   readonly coordinatorBotId: BotId | null;
   readonly explicitRecipientBotIds: readonly BotId[];
+  readonly unavailableNames?: ReadonlyMap<BotId, string>;
   readonly roomRecipientSelectionInvalid?: true | undefined;
   readonly recipientBotIds: readonly BotId[];
   readonly recipientBindings?: readonly {
@@ -163,6 +164,7 @@ export interface ComposerSendEnvelopeBuildInput {
   readonly explicitSources?: readonly SourceRevisionRef[] | undefined;
   readonly steerTargetRunId?: RunId | undefined;
   readonly replyToMessageId?: RoomMessage["messageId"] | null | undefined;
+  readonly recordOnly?: boolean | undefined;
 }
 
 export type ComposerSendEnvelopeBuildResult =
@@ -233,6 +235,7 @@ type ComposerQueueActionHandler = (
 ) => Promise<ComposerDispatchResult | QueueReceiptOutcome>;
 
 export interface ExodusComposerProps {
+  readonly canRecord?: boolean;
   readonly target: ComposerTargetBinding | null;
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly attachmentUploadTarget?: ComposerAttachmentUploadTarget | undefined;

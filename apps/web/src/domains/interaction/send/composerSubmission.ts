@@ -88,7 +88,8 @@ export function executeComposerSend(
         composerContext: input.composerContext,
         explicitSources: input.explicitSources,
         steerTargetRunId: input.steerTargetRunId,
-        replyToMessageId: input.replyToMessageId,
+        recordOnly: submittedDraft?.recordOnly ?? input.recordOnly,
+        replyToMessageId: submittedDraft?.replyToMessageId ?? input.replyToMessageId,
       });
     },
   });

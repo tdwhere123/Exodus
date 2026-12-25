@@ -1,7 +1,6 @@
 import { IDLE_COMPACTION_TEXT } from "@exodus/contracts/execution";
 import { RequestId, type PiModelSelection } from "@exodus/contracts/protocol/identity";
-import { detectComposerTrigger } from "@exodus/shared/composerTrigger";
-import { useGT } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 import { useId, useRef, useState, useSyncExternalStore } from "react";
 
 import { Pause } from "~/ui/icons";
@@ -9,7 +8,7 @@ import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
-import { ComposerMentionTextarea } from "./mention/ComposerMentionTextarea";
+import { ComposerEditor } from "./mention/ComposerEditor";
 import { ComposerDraftChips } from "../controls/attachments/ComposerDraftChips";
 import {
   buildComposerQueueBannerItems,
@@ -27,10 +26,9 @@ import {
 } from "../send/composerSubmission";
 import { defaultInteractionTargetStore } from "../target/interactionTargetStore";
 import type { ConversationDraft } from "../target/interactionTargetTypes";
-import { ComposerMentionPopover, ComposerTargetStrip, SendStatusPill } from "./ComposerControls";
+import { ComposerTargetStrip, SendStatusPill } from "./ComposerControls";
 import { ComposerFooter, ComposerContextMeter } from "./ComposerFooter";
 import {
-  extractClipboardImageFiles,
   extractDroppedFiles,
   resolveComposerAttachments,
   stageComposerFiles,
@@ -42,12 +40,11 @@ import {
   createDefaultQueueState,
   getComposerScopeKey,
   getKnownComposerBots,
-  handleComposerTextareaKeyDown,
   resolveComposerSteerTarget,
   resolveComposerSubmitEligibility,
 } from "./composerSendState";
-import { applyComposerTriggerSelection, buildComposerTriggerCandidates } from "./composerTriggers";
 import { RoomPausedSend } from "./queued-send/RoomPausedSend";
+import { RoomDraftControls } from "./mention/RoomDraftControls";
 import type {
   ComposerSendDispositionPromptState,
   ExodusComposerProps,
@@ -66,6 +63,7 @@ function createFallbackRequestId(): RequestId {
 
 export function ExodusComposer({
   target,
+  canRecord = true,
   environmentId,
   attachmentUploadTarget,
   store = defaultInteractionTargetStore,
@@ -116,6 +114,8 @@ export function ExodusComposer({
   className,
 }: ExodusComposerProps) {
   const gt = useGT();
+  const zh = useLocale().startsWith("zh");
+  const recordLabel = zh ? gt("仅记录") : gt("Record only");
   const inputId = useId();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const detachDrag = useDockedComposerDrag(
@@ -199,12 +199,6 @@ export function ExodusComposer({
     store.getDraftAttachmentUploads,
   );
   const [dragActive, setDragActive] = useState(false);
-  const [cursorState, setCursorState] = useState<{
-    readonly conversationId: string;
-    readonly offset: number;
-  } | null>(null);
-  const [dismissedTriggerKey, setDismissedTriggerKey] = useState<string | null>(null);
-  const [highlightedMentionIndex, setHighlightedMentionIndex] = useState(0);
 
   const stoppableRun = queueAuthoritative && target !== null ? effectiveQueueState.activeRun : null;
   const queueCtrl = useComposerQueueController({
@@ -233,34 +227,6 @@ export function ExodusComposer({
     onDispatchQueueAction,
   });
 
-  const activeCursor =
-    conversationId !== null && cursorState?.conversationId === conversationId
-      ? Math.min(cursorState.offset, text.length)
-      : text.length;
-  const activeTrigger =
-    conversationId !== null && text.length > 0 ? detectComposerTrigger(text, activeCursor) : null;
-  const triggerKey =
-    activeTrigger !== null && conversationId !== null
-      ? `${conversationId}:${activeTrigger.kind}:${activeTrigger.rangeStart}`
-      : null;
-  const triggerCandidates = buildComposerTriggerCandidates({
-    trigger: activeTrigger,
-    bots: mentionBots,
-    activeRoomMemberBotIds: target?.kind === "room" ? target.activeMemberBotIds : undefined,
-    paths: mentionPaths,
-    projectId: target?.projectId ?? null,
-    slashCommands,
-    skills,
-    pullRequests,
-  });
-  const mentionOpen =
-    activeTrigger !== null &&
-    triggerKey !== dismissedTriggerKey &&
-    triggerCandidates.length > 0 &&
-    !disabled &&
-    !readOnlyReason &&
-    !sendUncertain;
-
   const knownBots = getKnownComposerBots(target, mentionBots);
   const eligibility = resolveComposerSubmitEligibility({
     target,
@@ -268,10 +234,13 @@ export function ExodusComposer({
     sendPhase: sendState.phase,
     queueState: effectiveQueueState,
     roomRecipientQueues,
+    pendingRoomChoice:
+      (roomPrompt?.key === roomQueueKey && pausedRoomRecipients.length > 0) ||
+      (dispositionPrompt?.scopeKey === scopeKey && effectiveQueueState.pausedQueue.isPaused),
     modelBlocked: blockedForDraft,
     attachmentsReady:
       resolveComposerAttachments(draft?.attachments ?? [], uploads, environmentId) !== null,
-    disabled,
+    disabled: disabled || (target?.kind === "room" && draft?.recordOnly === true && !canRecord),
     readOnlyReason,
   });
 
@@ -286,6 +255,7 @@ export function ExodusComposer({
   ) => {
     if (target === null || !onDispatchEnvelope || draftSession !== store.getSession()) return;
     const liveDraft = store.getDraft(target.conversationId);
+    if (target.kind === "room" && liveDraft !== draft) return;
     const steerTargetRunId = resolveComposerSteerTarget(
       target,
       effectiveQueueState,
@@ -315,7 +285,7 @@ export function ExodusComposer({
     }
 
     if (roomChoices !== undefined && (!roomPromptActive || roomPrompt?.draft !== liveDraft)) return;
-    if (pausedRoomRecipients.length > 0 && roomChoices === undefined) {
+    if (!eligibility.recordOnly && pausedRoomRecipients.length > 0 && roomChoices === undefined) {
       setRoomPrompt({ key: roomQueueKey, draft: liveDraft });
       return;
     }
@@ -357,25 +327,6 @@ export function ExodusComposer({
     if (originTarget === target && originScope === sendScope) handleSend();
   });
 
-  const handleSelectMention = (index: number) => {
-    if (conversationId === null || activeTrigger === null) return;
-    const candidate = triggerCandidates[index];
-    if (!candidate) return;
-    const updated = applyComposerTriggerSelection({
-      store,
-      conversationId,
-      text,
-      trigger: activeTrigger,
-      candidate,
-    });
-    setCursorState({ conversationId, offset: updated.cursor });
-    onCursorOffsetChange?.(updated.cursor);
-    setHighlightedMentionIndex(0);
-    if (dispositionPrompt !== null) setDispositionPrompt(null);
-    if (candidate.kind === "file") onSelectMentionFile?.(candidate);
-    focusInput();
-  };
-
   const handleModelSelection = async (nextSelection: PiModelSelection | null) => {
     if (target === null) return;
     const envelope = buildComposerModelUpdateEnvelope(target, nextSelection, createRequestId());
@@ -396,7 +347,7 @@ export function ExodusComposer({
   };
 
   const resolvedPlaceholder =
-    placeholder ??
+    (eligibility.recordOnly ? recordLabel : placeholder) ??
     (target === null
       ? gt("Choose a Bot or Room to start")
       : queueAuthoritative && effectiveQueueState.activeRun !== null
@@ -477,7 +428,7 @@ export function ExodusComposer({
   const stackedBanners = [
     ...extraBanners,
     ...queueBanners,
-    ...(pausedRoomRecipients.length > 0
+    ...(!eligibility.recordOnly && pausedRoomRecipients.length > 0
       ? [
           {
             id: "composer-room-paused-choices",
@@ -534,6 +485,23 @@ export function ExodusComposer({
       >
         {topSlot == null ? null : <div inert={sendUncertain}>{topSlot}</div>}
         <ComposerBanner.Stack items={stackedBanners} />
+        {target?.kind === "room" && eligibility.roomRouting && (
+          <RoomDraftControls
+            target={target}
+            draft={draft}
+            store={store}
+            routing={eligibility.roomRouting}
+            members={mentionBots}
+            recordLabel={recordLabel}
+            conflict={Boolean(eligibility.recordConflict)}
+            disabled={isInputDisabled || sendState.phase === "sending"}
+            onResolved={() => {
+              setDispositionPrompt(null);
+              setRoomPrompt(null);
+              focusInput();
+            }}
+          />
+        )}
 
         <ComposerSurface.Host
           ref={hostRef}
@@ -605,69 +573,33 @@ export function ExodusComposer({
               }
             />
 
-            <ComposerMentionTextarea
-              id={inputId}
+            <ComposerEditor
+              recordOnly={Boolean(eligibility.recordOnly)}
+              target={target}
+              store={store}
+              hostRef={hostRef}
               textareaRef={textareaRef}
-              value={text}
-              cursor={activeCursor}
-              mentionOpen={mentionOpen}
-              disabled={isInputDisabled}
-              readOnly={Boolean(readOnlyReason)}
-              ariaLabel={gt("Message composer")}
-              ariaExpanded={mentionOpen}
-              placeholder={resolvedPlaceholder}
-              rows={2}
-              onPaste={(event) => {
-                if (isInputDisabled || readOnlyReason || draftSession !== store.getSession())
-                  return;
-                const pastedImages = extractClipboardImageFiles(event.clipboardData);
-                if (pastedImages.length === 0) return;
-                event.preventDefault();
-                stageFiles(pastedImages);
-              }}
-              onValueChange={(nextValue, nextCursor) => {
-                if (conversationId === null) return;
-                store.setDraftText(conversationId, nextValue);
-                setCursorState({ conversationId, offset: nextCursor });
-                onCursorOffsetChange?.(nextCursor);
-                setDismissedTriggerKey(null);
-                setHighlightedMentionIndex(0);
-                if (dispositionPrompt !== null) setDispositionPrompt(null);
-                if (sendState.phase === "error") {
+              text={text}
+              inputId={inputId}
+              resolvedPlaceholder={resolvedPlaceholder}
+              isInputDisabled={isInputDisabled}
+              readOnlyReason={readOnlyReason}
+              sendShortcut={sendShortcut}
+              mentionBots={mentionBots}
+              mentionPaths={mentionPaths}
+              skills={skills}
+              slashCommands={slashCommands}
+              pullRequests={pullRequests}
+              onSelectMentionFile={onSelectMentionFile}
+              onCursorOffsetChange={onCursorOffsetChange}
+              stageFiles={stageFiles}
+              handleSend={() => handleSend()}
+              onEdit={() => {
+                setDispositionPrompt(null);
+                setRoomPrompt(null);
+                if (sendState.phase === "error")
                   store.setComposerSendState(sendScope, IDLE_SEND_STATE);
-                }
               }}
-              onCursorChange={(nextOffset) => {
-                if (conversationId === null) return;
-                setCursorState({ conversationId, offset: nextOffset });
-                onCursorOffsetChange?.(nextOffset);
-              }}
-              onCommandKeyDown={(event) => {
-                handleComposerTextareaKeyDown({
-                  event,
-                  sendShortcut,
-                  composing: event.isComposing || event.keyCode === 229,
-                  mentionOpen,
-                  mentionCount: triggerCandidates.length,
-                  highlightedIndex: highlightedMentionIndex,
-                  onMoveHighlight: (delta) =>
-                    setHighlightedMentionIndex((previous) => {
-                      const count = triggerCandidates.length;
-                      return count === 0 ? 0 : (previous + delta + count) % count;
-                    }),
-                  onSelectMention: handleSelectMention,
-                  onCloseMentions: () => setDismissedTriggerKey(triggerKey),
-                  onSubmit: () => handleSend(),
-                });
-              }}
-            />
-
-            <ComposerMentionPopover
-              open={mentionOpen}
-              anchorRef={hostRef}
-              candidates={triggerCandidates}
-              highlightedIndex={highlightedMentionIndex}
-              onSelectMention={handleSelectMention}
             />
 
             {readOnlyReason ? (
@@ -699,6 +631,13 @@ export function ExodusComposer({
               sendShortcut={sendShortcut}
               isInputDisabled={isInputDisabled}
               canSubmit={eligibility.canSubmit}
+              recordLabel={
+                eligibility.recordOnly
+                  ? zh
+                    ? gt("保存到聊天室")
+                    : gt("Save to history")
+                  : undefined
+              }
               showDedicatedStop={eligibility.showDedicatedStop}
               showStopAsPrimary={eligibility.showStopAsPrimary}
               stopPending={queueCtrl.stopFeedback?.kind === "pending"}

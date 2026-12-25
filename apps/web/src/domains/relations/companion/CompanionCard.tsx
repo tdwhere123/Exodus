@@ -173,20 +173,22 @@ function CompanionDetails({
               <span data-slot="companion-meta">{bot.statusSubtitle}</span>
             ))}
         </div>
-        <div data-slot="companion-actions">
-          {!modelInComposer && bot.contextUsage && <ContextRing usage={bot.contextUsage} />}
-          {onManageBot && (
-            <FloatingDetailsControl
-              part="icon"
-              data-slot="companion-configure-btn"
-              aria-label={gt("Configure {name}", { name: bot.displayName })}
-              onClick={onManageBot}
-            >
-              <Gear aria-hidden="true" size={16} />
-            </FloatingDetailsControl>
-          )}
-          {hasMenu && <CompanionMenu {...menuActions} name={bot.displayName} />}
-        </div>
+        {((!modelInComposer && bot.contextUsage) || onManageBot || hasMenu) && (
+          <div data-slot="companion-actions">
+            {!modelInComposer && bot.contextUsage && <ContextRing usage={bot.contextUsage} />}
+            {onManageBot && (
+              <FloatingDetailsControl
+                part="icon"
+                data-slot="companion-configure-btn"
+                aria-label={gt("Configure {name}", { name: bot.displayName })}
+                onClick={onManageBot}
+              >
+                <Gear aria-hidden="true" size={16} />
+              </FloatingDetailsControl>
+            )}
+            {hasMenu && <CompanionMenu {...menuActions} name={bot.displayName} />}
+          </div>
+        )}
       </div>
       {showAutomation && <div data-slot="companion-automations-slot">{automationsSlot}</div>}
       {bot.runningWorkers.length > 0 && (

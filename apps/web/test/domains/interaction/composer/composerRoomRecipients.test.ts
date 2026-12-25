@@ -1,3 +1,4 @@
+import { MessageId } from "@exodus/contracts/conversation";
 import {
   currentBindingKey,
   emptyDomainProjectionState,
@@ -34,6 +35,7 @@ import {
   BOT_ALPHA,
   BOT_BETA,
   CONV_ROOM,
+  PROJECT_ONE,
   ROOM_ONE,
   REQ_1,
   ROOM_TARGET,
@@ -46,7 +48,10 @@ const defaultRoomTarget: RoomComposerTargetBinding = {
   recipientBotIds: [BOT_ALPHA],
 };
 
-function loadRoomDraft(recipientFields: { readonly roomRecipientBotIds?: unknown }) {
+function loadRoomDraft(recipientFields: {
+  readonly roomRecipientBotIds?: unknown;
+  readonly replyToMessageId?: string;
+}) {
   const storage = makeMemoryStorage();
   storage.setItem(
     `exodus:interaction-draft:v1:${CONV_ROOM}`,
@@ -64,6 +69,13 @@ function loadRoomDraft(recipientFields: { readonly roomRecipientBotIds?: unknown
 }
 
 describe("Room composer recipient routing", () => {
+  it("requires a target before resuming a damaged direct reply", () => {
+    const store = loadRoomDraft({ replyToMessageId: "original" });
+    expect(store.getDraft(CONV_ROOM)?.roomRecipientSelectionInvalid).toBe(true);
+    store.setDraftRoomReply(CONV_ROOM, null);
+    expect(store.getDraft(CONV_ROOM)).not.toHaveProperty("roomRecipientSelectionInvalid");
+  });
+
   it("routes structured Bot IDs and preserves plain Room text across Bot name changes", () => {
     const now = "2026-11-30T10:00:00.000Z";
     const botRemoved = BotId.make("bot-removed");
@@ -517,4 +529,104 @@ describe("Room composer recipient routing", () => {
     );
     expect(createInteractionTargetStore({ storage }).getDraft(CONV_ROOM)).toBeUndefined();
   });
+});
+
+it("records text without a coordinator or a member queue and rejects delivery inputs", () => {
+  const target = { ...defaultRoomTarget, coordinatorBotId: null, recipientBotIds: [] };
+  const input = {
+    target,
+    text: "note",
+    recordOnly: true,
+    requestId: REQ_1,
+    queueState: createDefaultQueueState(target, null, { status: "unbound" }),
+  };
+  const result = buildComposerSendEnvelope(input);
+  expect(result).toMatchObject({
+    kind: "ready",
+    envelope: { command: "room.sendMessage", payload: { recordOnly: true, text: "note" } },
+  });
+  for (const conflicting of [
+    { target: ROOM_TARGET },
+    { target: { ...target, roomRecipientSelectionInvalid: true as const } },
+    { chosenDisposition: { kind: "clear_and_send" as const, expectedPauseVersion: 1 } },
+    { composerContext: { version: 1 as const, records: [] } },
+  ])
+    expect(buildComposerSendEnvelope({ ...input, ...conflicting })).toMatchObject({
+      kind: "error",
+      reason: "record_only_conflict",
+    });
+});
+
+it("holds recording for attachments, editor context and pending pause choices until resolved", () => {
+  const store = createInteractionTargetStore({ storage: null });
+  const eligibility = (pendingRoomChoice = false) =>
+    resolveComposerSubmitEligibility({
+      draft: store.getDraft(CONV_ROOM),
+      target: defaultRoomTarget,
+      sendPhase: "idle",
+      queueState: createDefaultQueueState(defaultRoomTarget),
+      pendingRoomChoice,
+      attachmentsReady: true,
+    });
+  store.setDraftText(CONV_ROOM, "My note");
+  store.setDraftRoomRecordOnly(CONV_ROOM, true);
+  expect(eligibility(true)).toMatchObject({ recordConflict: true, canSubmit: false });
+  store.addDraftAttachment(CONV_ROOM, {
+    id: "att-1",
+    name: "draft.txt",
+    mimeType: "text/plain",
+    sizeBytes: 2,
+  });
+  expect(eligibility()).toMatchObject({ recordConflict: true, canSubmit: false });
+  const older = store.getDraft(CONV_ROOM)!;
+  store.setDraftSelection(CONV_ROOM, {
+    resource: { kind: "file", projectId: PROJECT_ONE, path: "note.ts" },
+    label: "note.ts",
+    excerpt: "abc",
+  });
+  store.keepRoomDraftTextOnly(older, "old");
+  expect(store.getDraft(CONV_ROOM)?.selection?.excerpt).toBe("abc");
+  store.keepRoomDraftTextOnly(store.getDraft(CONV_ROOM)!, "My note");
+  expect(store.getDraft(CONV_ROOM)).toMatchObject({
+    recordOnly: true,
+    text: "My note",
+    selection: null,
+    attachments: [],
+  });
+  expect(eligibility()).toMatchObject({ recordConflict: false, canSubmit: true });
+});
+
+it("sends a changed direct reply only to the final selection and clears the link with the draft", async () => {
+  const storage = makeMemoryStorage();
+  const original = createInteractionTargetStore({ storage });
+  const messageId = MessageId.make("reply-source");
+  original.setDraftRoomReply(CONV_ROOM, { messageId, botId: BOT_ALPHA });
+  original.setDraftText(CONV_ROOM, "follow up");
+  original.flushPersistence();
+  const store = createInteractionTargetStore({ storage });
+  expect(store.getDraft(CONV_ROOM)?.replyToMessageId).toBe(messageId);
+  store.setDraftRoomReply(CONV_ROOM, { messageId, botId: BOT_BETA });
+  const target = { ...defaultRoomTarget, recipientBotIds: [BOT_BETA] };
+  const dispatchEnvelope = vi.fn(async () => ({
+    kind: "accepted_running" as const,
+    accepted: true as const,
+  }));
+  await executeComposerSend({
+    store,
+    target,
+    requestId: REQ_1,
+    queueState: createDefaultQueueState(target),
+    dispatchEnvelope,
+  });
+  expect(dispatchEnvelope).toHaveBeenCalledWith(
+    expect.objectContaining({
+      payload: {
+        roomId: ROOM_ONE,
+        text: "follow up",
+        replyToMessageId: messageId,
+        mentions: [{ kind: "bot", botId: BOT_BETA }],
+      },
+    }),
+  );
+  expect(store.getDraft(CONV_ROOM)).toBeUndefined();
 });

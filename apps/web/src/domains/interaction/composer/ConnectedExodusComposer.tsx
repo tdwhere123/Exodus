@@ -17,7 +17,6 @@ import { T, useGT, useMessages } from "gt-react";
 import { useSyncExternalStore } from "react";
 
 import { ConversationWorkLocation } from "~/domains/conversation/header/ConversationHeader";
-import { ConnectedRoomRecipientBar } from "~/domains/conversation/room/delivery/ConnectedRoomRecipientBar";
 import { RoomComposerActivity } from "~/domains/conversation/room/delivery/ConnectedRoomDeliveryStrip";
 import {
   useClientSettings,
@@ -74,13 +73,7 @@ import {
   resolveComposerSkillTargets,
   resolveComposerThreadId,
 } from "./composerProjection";
-import {
-  parseRoomDraftRoutingKey,
-  projectRoomRecipientMembership,
-  resolveEffectiveRoomRecipients,
-  serializeRoomDraftRoutingKey,
-  toggleRoomDraftRecipient,
-} from "./composerRoomRecipients";
+import { parseRoomDraftRoutingKey, serializeRoomDraftRoutingKey } from "./composerRoomRecipients";
 import { deriveComposerSlashCommandsFromProviders } from "./composerTriggers";
 import type { ComposerDispatchResult, ConnectedExodusComposerProps } from "./composerTypes";
 import { useProviderSkillCatalogs } from "~/environments/server";
@@ -258,59 +251,11 @@ function ConnectedExodusComposerLive({
             : { roomRecipientBotIds: resolvedRoomRecipientBotIds }),
         });
 
-  const roomMembership =
-    target?.kind === "room" ? projectRoomRecipientMembership(domainState, target.roomId) : null;
-  const roomRecipientIds =
-    roomRecipientBotIds ??
-    roomDraftRouting.roomRecipientBotIds ??
-    (target?.kind === "room" ? target.explicitRecipientBotIds : []);
-  const roomRouting =
-    roomMembership === null
-      ? null
-      : resolveEffectiveRoomRecipients(
-          {
-            ...roomMembership,
-            explicitRecipientBotIds: roomRecipientIds,
-            mentionedBotIds: roomDraftRouting.mentionedBotIds,
-            roomRecipientSelectionInvalid: roomDraftRouting.roomRecipientSelectionInvalid,
-          },
-          "",
-        );
   const resolvedTopSlot =
     topSlot !== undefined ? (
       topSlot
-    ) : target?.kind === "room" && roomMembership !== null && roomRouting !== null ? (
-      <>
-        {resolvedEnvironmentId && (
-          <RoomComposerActivity environmentId={resolvedEnvironmentId} roomId={target.roomId} />
-        )}
-        <ConnectedRoomRecipientBar
-          composing={roomDraftRouting.composing}
-          members={roomMembership.members}
-          coordinator={roomMembership.coordinator}
-          selectedBotIds={roomRouting.explicitBotIds}
-          inlineMentionBotIds={roomDraftRouting.mentionedBotIds}
-          unavailableRecipientLabels={roomRouting.unavailableBotIds.map(
-            (id) => domainState.bots[id]?.name ?? id,
-          )}
-          {...(roomRouting.blockedReason === "blocked_invalid_recipient_selection"
-            ? {
-                onRemoveInvalidRecipients: () => {
-                  const current = store.getDraft(target.conversationId);
-                  if (current?.roomRecipientSelectionInvalid === true) {
-                    store.setDraftRoomRecipientBotIds(
-                      target.conversationId,
-                      current.roomRecipientBotIds ?? [],
-                    );
-                  }
-                },
-              }
-            : {})}
-          onToggleMember={(id) =>
-            toggleRoomDraftRecipient(store, target.conversationId, roomMembership, id)
-          }
-        />
-      </>
+    ) : target?.kind === "room" && resolvedEnvironmentId ? (
+      <RoomComposerActivity environmentId={resolvedEnvironmentId} roomId={target.roomId} />
     ) : undefined;
 
   const targetConversationId = target?.conversationId ?? null;
@@ -368,8 +313,8 @@ function ConnectedExodusComposerLive({
   const resourceWaitSummary = useExodusPhysicalResourceWaitSummary(
     hasLiveComposerResourceDemand(target, threadState, queueRuns) ? resolvedEnvironmentId : null,
   );
-  const { queueState, openQuestionCount, threadLoadState } = deriveConversationQueueStateFromThread(
-    {
+  const { queueState, openQuestionCount, threadLoadState, runningLocation } =
+    deriveConversationQueueStateFromThread({
       target,
       threadId: online ? threadId : undefined,
       threadState: online ? threadState : undefined,
@@ -379,8 +324,7 @@ function ConnectedExodusComposerLive({
           : undefined,
       queueRuns,
       resourceWait: resourceWaitSummary,
-    },
-  );
+    });
   const multiRoom = target?.kind === "room" && target.recipientBotIds.length > 1 ? target : null;
   const recipients =
     multiRoom?.recipientBotIds.map((botId) => {
@@ -441,7 +385,8 @@ function ConnectedExodusComposerLive({
       : ((threadState.data._tag === "Some" ? threadState.data.value.thread.worktreePath : null) ??
         boundProject?.workspaceRoot ??
         null);
-  const skillRecipientIds = roomRouting?.recipientBotIds ?? [];
+  const skillRecipientIds =
+    target?.kind === "room" && !roomDraftRouting.recordOnly ? target.recipientBotIds : [];
   useProviderSkillCatalogs(
     resolvedEnvironmentId,
     skills === undefined && skillTriggerOpen ? skillCwd : null,
@@ -654,6 +599,7 @@ function ConnectedExodusComposerLive({
               domainState={domainState}
               projects={envProjects}
               botId={target.kind === "main" ? target.botId : null}
+              running={runningLocation}
               location={
                 location.kind === "bound" && git.isSuccess && git.data
                   ? { ...location, branch: git.data.isRepo ? git.data.refName : null }
@@ -677,7 +623,7 @@ function ConnectedExodusComposerLive({
               host={
                 resolvedEnvironmentId === primaryEnvironmentId
                   ? null
-                  : (environment?.label ?? resolvedEnvironmentId)
+                  : (environment?.label ?? gt("Remote"))
               }
               online={online}
               display={workLocationDisplay}
@@ -693,6 +639,7 @@ function ConnectedExodusComposerLive({
         roomRecipientQueues={roomRecipientQueues}
         resourceWait={resourceWaitSummary}
         readOnlyReason={readOnlyReason}
+        canRecord={online}
         {...(modelSummary === undefined ? {} : { modelSummary })}
         effortDisplay={effortDisplay}
         modelFavorites={modelPreferences.favorites}

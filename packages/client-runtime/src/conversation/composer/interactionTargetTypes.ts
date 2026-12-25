@@ -1,5 +1,5 @@
 import { ChatAttachmentId } from "@exodus/contracts/content";
-import type { MainHeldQueueDisposition } from "@exodus/contracts/conversation";
+import { MessageId, type MainHeldQueueDisposition } from "@exodus/contracts/conversation";
 import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
 import {
   BindingId,
@@ -212,6 +212,8 @@ const Draft = Schema.Struct({
   ),
   selection: Schema.optionalKey(Schema.NullOr(Selection)),
   roomRecipientBotIds: Schema.optionalKey(Schema.Array(BotId)),
+  recordOnly: Schema.optionalKey(Schema.Boolean),
+  replyToMessageId: Schema.optionalKey(Schema.NullOr(MessageId)),
   roomRecipientSelectionInvalid: Schema.optionalKey(Schema.Literal(true)),
   updatedAtMs: NonNegativeInt,
   revision: PositiveInt,
@@ -221,7 +223,7 @@ export type ConversationDraft = typeof Draft.Type;
 const decodeDraft = Schema.decodeUnknownSync(Draft, strict);
 const decodeRecipientBotId = Schema.decodeUnknownOption(BotId);
 
-export function decodeConversationDraft(value: unknown): ConversationDraft {
+function decodeDraftRecipients(value: unknown): ConversationDraft {
   if (typeof value !== "object" || value === null || !("roomRecipientBotIds" in value)) {
     return decodeDraft(value);
   }
@@ -240,6 +242,14 @@ export function decodeConversationDraft(value: unknown): ConversationDraft {
     ...(ids.length === 0 ? {} : { roomRecipientBotIds: [...new Set(ids)] }),
     ...(invalid ? { roomRecipientSelectionInvalid: true } : {}),
   });
+}
+
+export function decodeConversationDraft(value: unknown): ConversationDraft {
+  const draft = decodeDraftRecipients(value);
+  // A damaged direct reply must never silently route to the default coordinator.
+  return draft.replyToMessageId && !draft.roomRecipientBotIds?.length
+    ? { ...draft, roomRecipientSelectionInvalid: true }
+    : draft;
 }
 
 export const decodeInteractionTarget = Schema.decodeUnknownSync(Target, strict);

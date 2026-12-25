@@ -5,7 +5,7 @@ import type { ClientSettings } from "@exodus/contracts/host";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { BotId, EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { WorkbenchFolderCommand, WorkbenchFolderResult } from "@exodus/contracts/workspace";
-import { T, useGT } from "gt-react";
+import { T, useGT, useLocale } from "gt-react";
 import { useState } from "react";
 
 import { newExodusRequestId } from "~/environments/exodus";
@@ -109,6 +109,7 @@ function useAddProjectFolderAction(input: {
 }
 
 function WorkLocationMenuInfo(p: {
+  running: { readonly host: string; readonly cwd: string } | null | undefined;
   host: string | null;
   cwd: string | null;
   label: string;
@@ -120,6 +121,7 @@ function WorkLocationMenuInfo(p: {
   onOpenFolderError: () => void;
 }) {
   const gt = useGT();
+  const zh = useLocale().startsWith("zh");
   return (
     <>
       <div data-slot="location-info">
@@ -130,6 +132,12 @@ function WorkLocationMenuInfo(p: {
         {p.branch && <span>{gt("Git branch · {branch}", { branch: p.branch })}</span>}
         {!p.online && <span>{gt("Disconnected")}</span>}
       </div>
+      {p.running !== undefined && (
+        <div data-slot="location-info">
+          <span>{zh ? gt("本次运行启动于") : gt("Current run started in")}</span>
+          <bdi dir="ltr">{p.running ? p.running.host + " · " + p.running.cwd : gt("Unknown")}</bdi>
+        </div>
+      )}
       {p.cwd && (
         <>
           {p.onOpenFolder && (
@@ -145,7 +153,13 @@ function WorkLocationMenuInfo(p: {
             <MenuItemLabel>{p.isCopied ? gt("Copied") : gt("Copy full path")}</MenuItemLabel>
           </MenuItem>
           <div data-slot="location-info">
-            <T>Location locking is unavailable. Commands and Workers cannot enforce it yet.</T>
+            {zh
+              ? gt(
+                  "暂不支持锁定文件夹。命令和后台任务可能在其他位置运行，无法保证每次越界前都询问。",
+                )
+              : gt(
+                  "Folder locking is unavailable. Commands and background tasks may run elsewhere without asking each time.",
+                )}
           </div>
         </>
       )}
@@ -159,6 +173,7 @@ export function ConversationWorkLocation({
   projects,
   botId,
   location,
+  running,
   host,
   display,
   onOpenFolder,
@@ -170,6 +185,8 @@ export function ConversationWorkLocation({
   readonly projects: readonly HeaderProjectLike[];
   readonly botId: BotId | null;
   readonly location: ReturnType<typeof selectConversationWorkLocation>;
+  /** Undefined means no active run. Null means its start location is unknown. */
+  readonly running?: { readonly host: string; readonly cwd: string } | null | undefined;
   readonly host: string | null;
   readonly display: ClientSettings["workLocationDisplay"];
   readonly onOpenFolder?: (() => boolean) | undefined;
@@ -229,7 +246,9 @@ export function ConversationWorkLocation({
           : projection
             ? gt("Select project")
             : gt("No folder");
-  const description = [host, label, branch].filter(Boolean).join(" · ");
+  const description = [cwd && gt("Next message"), host, label, online && !busy && branch]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <>
       <Menu>
@@ -246,6 +265,7 @@ export function ConversationWorkLocation({
           }
         >
           <FolderSimple size={13} aria-hidden="true" />
+          {cwd && <span className="shrink-0">{gt("Next message")}</span>}
           {host && <span data-slot="location-host">{host}</span>}
           <span data-slot="conversation-header-project-name" dir={cwd ? "rtl" : undefined}>
             <bdi dir="ltr">{label}</bdi>
@@ -255,6 +275,7 @@ export function ConversationWorkLocation({
         </MenuTrigger>
         <MenuPopup align="start" side="top" className="w-[min(22rem,calc(100vw-1rem))]">
           <WorkLocationMenuInfo
+            running={running}
             host={host}
             cwd={cwd}
             label={label}

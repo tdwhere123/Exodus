@@ -1,7 +1,7 @@
 import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
 import { RoomDeliveryStrip } from "~/domains/conversation/room/RoomDeliveryStrip";
 import { RoomHeader } from "~/domains/conversation/room/RoomHeader";
@@ -172,11 +172,16 @@ it.each([
 
 it("keeps completed recipient details available without repeating the author by default", () => {
   const deliveries = [{ ...ada, status: "completed" as const }];
-  const closed = render(<RoomDeliveryStrip deliveries={deliveries} />);
+  const detail = vi.fn(() => "Token usage");
+  const closed = render(<RoomDeliveryStrip deliveries={deliveries} recipientDetail={detail} />);
+  expect(detail).not.toHaveBeenCalled();
   expect(closed).toContain("Delivery details");
   expect(closed).not.toContain("Ada");
   expect(closed).toContain('aria-expanded="false"');
-  const open = render(<RoomDeliveryStrip deliveries={deliveries} defaultExpanded />);
+  const open = render(
+    <RoomDeliveryStrip deliveries={deliveries} recipientDetail={detail} defaultExpanded />,
+  );
+  expect(open).toContain("Token usage");
   expect(open).toContain("Ada");
   expect(open).toContain("Completed");
   expect(open).toContain('data-status="completed"');

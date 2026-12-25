@@ -406,12 +406,16 @@ function MountedTimeline({
   });
 
   function measureViewport() {
+    if (!visible) return false;
     const viewport = listRef.current?.getScrollableNode();
     if (viewport && scrollHandoff.isClamped(viewport)) return false;
-    if (!viewport || viewport.clientHeight === 0) return true;
+    if (!viewport) return true;
+    const height = viewport.clientHeight;
+    if (height === 0) return true;
     // A following list briefly trails its moving end. The read cursor still checks actual visibility.
     const atEndNow =
-      viewportAtEnd(viewport) || (glide && listRef.current?.getState().isFollowingEnd === true);
+      viewportAtEnd(viewport, height) ||
+      (glide && listRef.current?.getState().isFollowingEnd === true);
     setPosition((previous) =>
       previous.version === scrollVersion && previous.atEnd === atEndNow
         ? previous

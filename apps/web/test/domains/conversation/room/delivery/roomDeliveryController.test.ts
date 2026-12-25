@@ -565,3 +565,33 @@ it("projects the exact promoted Room input instead of its cancelled queue contai
   ).toBeUndefined();
   expect(project()?.status).toBe("cancelled");
 });
+
+it("shows usage only on inspection and only for the matching member run", () => {
+  const ada = makeRun(adaId, "completed");
+  const lin = makeRun(linId);
+  const turnTokenUsage = {
+    usageScope: "main_agent",
+    usageStatus: "partial",
+    inputTokens: 12,
+    hasSubagents: false,
+  } as const;
+  const projection = {
+    runs: [ada, lin],
+    nodes: [],
+    runtimeRequests: [],
+    attempts: [{ id: ada.activeAttemptId!, runId: ada.id }],
+    providerTurns: [
+      {
+        id: ProviderTurnId.make("ada-turn"),
+        status: "completed",
+        ordinal: PositiveInt.make(1),
+        runAttemptId: ada.activeAttemptId,
+        turnTokenUsage,
+      },
+    ],
+  } as const;
+  expect(projectRoomDeliveryRuns(projection)[0]?.turnUsage).toBeUndefined();
+  const inspected = projectRoomDeliveryRuns(projection, true);
+  expect(inspected[0]?.turnUsage?.[0]?.turnTokenUsage).toEqual(turnTokenUsage);
+  expect(inspected[1]?.turnUsage).toBeUndefined();
+});

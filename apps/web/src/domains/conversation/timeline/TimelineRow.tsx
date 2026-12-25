@@ -17,7 +17,8 @@ import type {
   RuntimeRequestId,
 } from "@exodus/contracts/protocol/identity";
 import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
-import { T, useGT } from "gt-react";
+import { T, useGT, useLocale } from "gt-react";
+import { beginRoomReply } from "~/domains/interaction/composer/composerSendState";
 import { Fragment, useSyncExternalStore, type ReactNode } from "react";
 import { GenericResourceCard } from "~/space/GenericResourceCard";
 import { useClientSettings } from "~/environments/settings/clientSettings";
@@ -251,6 +252,7 @@ export function TimelineRow({
   selectionConversationId,
 }: TimelineRowProps) {
   const gt = useGT();
+  const zh = useLocale().startsWith("zh");
   switch (row.kind) {
     case "fork-anchor":
       return (
@@ -349,7 +351,7 @@ export function TimelineRow({
       const { message } = row;
       const authorLabel =
         message.author.kind === "bot"
-          ? (resolveRoomBotName?.(message.author.botId) ?? message.author.botId)
+          ? (resolveRoomBotName?.(message.author.botId) ?? gt("Unavailable member"))
           : message.author.kind === "system"
             ? gt("System")
             : gt("You");
@@ -379,6 +381,26 @@ export function TimelineRow({
                   />
                 )}
                 <span data-slot="conversation-timeline-author-name">{authorLabel}</span>
+                {message.author.kind === "bot" &&
+                  selectionConversationId &&
+                  environmentId &&
+                  (message.publicationStatus === "committed" ||
+                    message.publicationStatus === "interrupted") && (
+                    <InlineButton
+                      tone="muted"
+                      aria-label={
+                        zh
+                          ? gt("回复 {name}", { name: authorLabel })
+                          : gt("Reply to {name}", { name: authorLabel })
+                      }
+                      onClick={() => {
+                        if (visible)
+                          beginRoomReply(environmentId, selectionConversationId, message);
+                      }}
+                    >
+                      {zh ? gt("回复") : gt("Reply")}
+                    </InlineButton>
+                  )}
               </header>
             ) : null}
             {message.bodyText ? (

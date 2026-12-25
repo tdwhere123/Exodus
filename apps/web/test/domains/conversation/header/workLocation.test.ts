@@ -14,3 +14,7 @@ it("only shortens paths inside the actual project root in relative mode", () => 
   expect(workLocationLabel("/work/ab", "/work/a", [], "relative")).toBe("/work/ab");
   expect(workLocationLabel("C:\\river", "C:\\river", [], "full")).toBe("C:\\river");
 });
+
+it("treats the same folder with a trailing separator as one location", () => {
+  expect(workLocationLabel("/work/river", null, ["/work/river/"], "smart")).toBe("river");
+});

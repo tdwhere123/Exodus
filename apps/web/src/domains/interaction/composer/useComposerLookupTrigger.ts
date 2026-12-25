@@ -36,7 +36,9 @@ export function useComposerLookupTrigger(
   const [cursor] = useState(createLookupCursor);
   const read = (): string | true | null => {
     if (conversationId === null) return null;
-    const text = store.getDraft(conversationId)?.text ?? "";
+    const draft = store.getDraft(conversationId);
+    if (draft?.recordOnly) return null;
+    const text = draft?.text ?? "";
     if (!text) return null;
     const trigger = detectComposerTrigger(text, cursor.offset(conversationId, text.length));
     if (trigger?.kind === "path") return trigger.query;

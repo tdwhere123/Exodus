@@ -151,7 +151,7 @@ function deriveRoomTargetBinding(input: {
       ? { roomRecipientSelectionInvalid: true as const }
       : {}),
   };
-  const { recipientBotIds } = resolveEffectiveRoomRecipients(
+  const { recipientBotIds, unavailableBotIds } = resolveEffectiveRoomRecipients(
     {
       ...recipientInput,
       ...(input.mentionedBotIds !== undefined ? { mentionedBotIds: input.mentionedBotIds } : {}),
@@ -173,6 +173,16 @@ function deriveRoomTargetBinding(input: {
     projectName: resolveProjectName(input.projects, projectId),
     ...recipientInput,
     recipientBotIds,
+    ...(unavailableBotIds.length
+      ? {
+          unavailableNames: new Map(
+            unavailableBotIds.flatMap((id) => {
+              const bot = input.domainState.bots[id];
+              return bot ? [[id, bot.name] as const] : [];
+            }),
+          ),
+        }
+      : {}),
     recipientBindings,
   };
 }
@@ -435,6 +445,7 @@ export function deriveConversationQueueStateFromThread(input: {
   readonly queueState: ConversationQueueState;
   readonly openQuestionCount: number | null;
   readonly threadLoadState: ConversationQueueLoadState;
+  readonly runningLocation?: ExecutionThreadProjection["runs"][number]["executionLocation"] | null;
 } {
   const { loadState, thread } = resolveThreadLoadState(input);
   const base = createDefaultQueueState(input.target, input.resourceWait, loadState);
@@ -490,6 +501,15 @@ export function deriveConversationQueueStateFromThread(input: {
   return {
     openQuestionCount,
     threadLoadState: loadState,
+    runningLocation:
+      activeRun && input.target?.kind !== "room"
+        ? (thread.runs.find(
+            (run) =>
+              run.id === activeRun.runId &&
+              run.threadId === thread.thread.id &&
+              run.activeAttemptId === activeRun.attemptVersion,
+          )?.executionLocation ?? null)
+        : undefined,
     queueState: {
       scope: base.scope,
       threadId: input.threadId ?? thread.thread.id,

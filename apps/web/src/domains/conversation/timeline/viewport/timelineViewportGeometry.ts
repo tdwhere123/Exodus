@@ -16,8 +16,8 @@ export function observeTimelineScrollbar(viewport: HTMLElement | null | undefine
   };
 }
 
-export function viewportAtEnd(viewport: HTMLElement) {
-  return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 2;
+export function viewportAtEnd(viewport: HTMLElement, height = viewport.clientHeight) {
+  return viewport.scrollHeight - height - viewport.scrollTop <= 2;
 }
 
 export function rowIsOnScreen(node: HTMLElement, viewport: HTMLElement) {

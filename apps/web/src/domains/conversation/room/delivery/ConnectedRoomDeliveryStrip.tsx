@@ -6,7 +6,7 @@ import type { EnvironmentId, RoomId, ThreadId } from "@exodus/contracts/protocol
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
-import { T, useGT } from "gt-react";
+import { T, useGT, useLocale } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { newExodusRequestId, useExodusDispatchCommand } from "~/environments/exodus";
@@ -38,13 +38,18 @@ import {
 } from "./roomDeliveryController";
 import "./roomDelivery.css";
 
+// oxlint-disable-next-line exodus/no-em-dash-copy -- numeric placeholder for unreported token usage
+const UNKNOWN_USAGE_PLACEHOLDER = "—";
+
 const deliveryRunsAtom = Atom.family((keys: string) => {
-  const threads = (JSON.parse(keys) as string[]).map(parseThreadKey);
+  const [inspectUsage, refs] = JSON.parse(keys) as [boolean, string[]];
+  const threads = refs.map(parseThreadKey);
   return Atom.make((get) => {
     const runs = new Map<ThreadId, readonly RoomDeliveryRun[]>();
     for (const ref of threads) {
       const thread = get(environmentThreadDetails.quietThreadAtom(ref));
-      if (thread !== null) runs.set(ref.threadId, projectRoomDeliveryRuns(thread.projection));
+      if (thread !== null)
+        runs.set(ref.threadId, projectRoomDeliveryRuns(thread.projection, inspectUsage));
     }
     return runs;
   });
@@ -213,7 +218,7 @@ export function RoomComposerActivity({
     if (d.status === "native_accepted" && d.nativeAcceptance.runId !== null)
       keys.add(threadKey({ environmentId, threadId: d.nativeAcceptance.threadId }));
   }
-  const runs = useAtomValue(deliveryRunsAtom(JSON.stringify([...keys].sort())));
+  const runs = useAtomValue(deliveryRunsAtom(JSON.stringify([false, [...keys].sort()])));
   const byThread = new Map(
     [...runs].map(([thread, list]) => [thread, new Map(list.map((run) => [run.id, run]))]),
   );
@@ -321,6 +326,7 @@ export function ConnectedRoomDeliveryStrip({
   multiple,
 }: ConnectedRoomDeliveryStripProps) {
   const gt = useGT();
+  const zh = useLocale().startsWith("zh");
   const projection = useRoomDeliveryProjection(environmentId, roomId);
   const { state } = projection;
   const dispatch = useExodusDispatchCommand({ reportFailure: false });
@@ -331,7 +337,9 @@ export function ConnectedRoomDeliveryStrip({
         threadKeys.add(threadKey({ environmentId, threadId: delivery.nativeAcceptance.threadId }));
       }
     }
-  const historyRuns = useAtomValue(deliveryRunsAtom(JSON.stringify([...threadKeys].sort())));
+  const historyRuns = useAtomValue(
+    deliveryRunsAtom(JSON.stringify([placement === "history", [...threadKeys].sort()])),
+  );
   const runsByThread = activity?.runs ?? historyRuns;
   const rows =
     activity?.rows ?? projectRoomMessageDeliveries(state, roomId, messageId, runsByThread);
@@ -370,15 +378,46 @@ export function ConnectedRoomDeliveryStrip({
             key={row.delivery.deliveryId}
             delivery={display}
             detail={
-              display.status === "failed"
-                ? row.delivery.errorMessage || row.delivery.errorCode
-                : null
+              <>
+                {display.status === "failed" &&
+                  (row.delivery.errorMessage || (zh ? gt("投递失败") : gt("Delivery failed")))}
+                {row.delivery.status === "native_accepted" && (
+                  <div className="grid w-full gap-1 tabular-nums">
+                    {row.run?.turnUsage?.length ? (
+                      row.run.turnUsage.map(({ id, turnTokenUsage: usage }) => (
+                        <span key={id}>
+                          {gt("Token usage")} · {zh ? gt("输入") : gt("Input")}{" "}
+                          {usage?.inputTokens ?? UNKNOWN_USAGE_PLACEHOLDER} ·{" "}
+                          {zh ? gt("输出") : gt("Output")}{" "}
+                          {usage?.outputTokens ?? UNKNOWN_USAGE_PLACEHOLDER}
+                          {usage?.usageStatus === "partial" && (
+                            <> · {zh ? gt("部分用量") : gt("Partial")}</>
+                          )}
+                        </span>
+                      ))
+                    ) : (
+                      <span>
+                        {gt("Token usage")} · {UNKNOWN_USAGE_PLACEHOLDER}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </>
             }
           />
         ))}
       </ul>
     ) : (
-      <span>{gt("Checking status…")}</span>
+      <span>
+        {projection.status === "ready" &&
+        !state.resync &&
+        !state.replaying &&
+        !state.pendingSnapshot
+          ? zh
+            ? gt("未投递给成员")
+            : gt("No deliveries")
+          : gt("Checking status…")}
+      </span>
     );
   if (!presented.length) return null;
 
@@ -496,8 +535,7 @@ export function ConnectedRoomDeliveryStrip({
     );
   const summary = labels.join(" · ") || gt("Replying…");
   const singleThinking = !multiple && active.length === 1 ? thinking[0] : undefined;
-  const failed =
-    active.length === 1 && active[0]?.display.status === "failed" ? active[0] : undefined;
+  const singleAction = active.length === 1 ? active[0] : undefined;
   return (
     <div>
       {allowActions &&
@@ -536,7 +574,7 @@ export function ConnectedRoomDeliveryStrip({
               <span aria-live="polite">{summary}</span>
               <CaretDown size={12} aria-hidden="true" />
             </button>
-            {failed && details.get(failed.display.botId)}
+            {singleAction && details.get(singleAction.display.botId)}
           </div>
           <ul
             data-slot="room-activity-list"
@@ -550,8 +588,8 @@ export function ConnectedRoomDeliveryStrip({
                 detail={
                   <>
                     {display.status === "failed" &&
-                      (row.delivery.errorMessage || row.delivery.errorCode)}
-                    {!failed && details.get(display.botId)}
+                      (row.delivery.errorMessage || (zh ? gt("投递失败") : gt("Delivery failed")))}
+                    {!singleAction && details.get(display.botId)}
                   </>
                 }
               />

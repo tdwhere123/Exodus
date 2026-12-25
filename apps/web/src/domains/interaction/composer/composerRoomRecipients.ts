@@ -78,6 +78,22 @@ export function resolveEffectiveRoomRecipients(
 
 export type EffectiveRoomRecipients = ReturnType<typeof resolveEffectiveRoomRecipients>;
 
+export function roomRecordConflict(
+  routing: EffectiveRoomRecipients,
+  hasAttachments: boolean,
+  hasContext: boolean,
+  hasQueueAction: boolean,
+) {
+  return (
+    routing.explicitBotIds.length > 0 ||
+    routing.blockedReason === "blocked_invalid_recipient_selection" ||
+    routing.extracted.messageContext !== undefined ||
+    hasAttachments ||
+    hasContext ||
+    hasQueueAction
+  );
+}
+
 export function toggleRoomDraftRecipient(
   store: InteractionTargetStore,
   conversationId: ConversationId,
@@ -123,14 +139,14 @@ export function matchesRoomRecipientQueue(
 }
 
 export interface ParsedRoomDraftRouting {
-  readonly composing: boolean;
+  readonly recordOnly: boolean;
   readonly roomRecipientBotIds: readonly BotId[] | undefined;
   readonly roomRecipientSelectionInvalid: true | undefined;
   readonly mentionedBotIds: readonly BotId[];
 }
 
 const EMPTY_ROOM_DRAFT_ROUTING: ParsedRoomDraftRouting = {
-  composing: false,
+  recordOnly: false,
   roomRecipientBotIds: undefined,
   roomRecipientSelectionInvalid: undefined,
   mentionedBotIds: [],
@@ -149,20 +165,20 @@ export function serializeRoomDraftRoutingKey(
     current.roomRecipientBotIds ?? null,
     current.roomRecipientSelectionInvalid === true,
     mentionedBotIds,
-    Boolean(current.text?.trim()) || current.attachments.length > 0,
+    current.recordOnly === true,
   ]);
 }
 
 export function parseRoomDraftRoutingKey(key: string): ParsedRoomDraftRouting {
   if (key === "") return EMPTY_ROOM_DRAFT_ROUTING;
-  const [explicitIds, invalid, mentionedIds, composing] = JSON.parse(key) as readonly [
+  const [explicitIds, invalid, mentionedIds, recordOnly] = JSON.parse(key) as readonly [
     readonly BotId[] | null,
     boolean,
     readonly BotId[],
     boolean,
   ];
   return {
-    composing,
+    recordOnly,
     roomRecipientBotIds: explicitIds ?? undefined,
     roomRecipientSelectionInvalid: invalid ? true : undefined,
     mentionedBotIds: mentionedIds,

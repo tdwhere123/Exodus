@@ -5,7 +5,7 @@
   align-items: center;
   gap: 8px;
   min-block-size: 38px;
-  padding: 4px clamp(8px, 1.2vw, 16px);
+  padding: 4px clamp(8px, 2%, 16px);
   color: var(--ex-text);
 }
 
@@ -154,6 +154,20 @@ button[data-slot="fork-source"],
 @container fork-header (max-width: 32em) {
   [data-slot="fork-bring-label"] {
     display: none;
+  }
+}
+
+@container fork-header (max-width: 360px) {
+  [data-slot="fork-identity"] {
+    gap: 2px;
+  }
+
+  [data-slot="fork-identity"]:has([data-slot="fork-source"]) > svg {
+    display: none;
+  }
+
+  [data-slot="fork-identity"] h2 {
+    flex: 1;
   }
 }
 
