@@ -476,6 +476,10 @@ export function visiblePaneConversationId(
   return null;
 }
 
+export function isDocumentView(view: ViewRef | null) {
+  return view?.resource.kind === "file" || view?.resource.kind === "daily-files";
+}
+
 export function getActiveResourceView(
   resources: ResourcesSlotLayout,
   paneIndex?: number,

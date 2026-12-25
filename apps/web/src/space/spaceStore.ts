@@ -1,4 +1,3 @@
-import type { ConversationId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef, ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
 
 import { msg } from "gt-react";
@@ -6,10 +5,9 @@ import { createContext } from "react";
 import { randomUUID } from "~/host/identity/clientIds";
 
 import { m } from "~/i18n/messages";
-import { applyDockCommandToLayout, type DockCommand } from "./dock/dockCommands";
+import { applyDockCommandToLayout } from "./dock/dockCommands";
 import {
   activityConversationId,
-  clampResourcesWidth,
   createBlankSpaceLayout,
   createDefaultSpaceLayout,
   createViewRef,
@@ -19,10 +17,10 @@ import {
   findViewLocation,
   getActivePaneView,
   getActiveResourceView,
+  isDocumentView,
   getSelectedGroupView,
   resourcePanes,
   visiblePaneConversationId,
-  type FloatingBounds,
   type MergeableSpaceDocument,
   type ResourcePresentation,
   type SpaceLayout,
@@ -39,32 +37,30 @@ import {
   updateFloatingPane,
 } from "./layout/resourceTree";
 import { createSpaceLayoutAdmission } from "./spaceLayoutCodec";
-import { createNavigationActions, type NavigationActions } from "./layout/navigation";
-import { openViewInPaneLayout, type PaneDestination } from "./layout/viewPlacement";
-import {
-  createSpacePersistence,
-  resolveBrowserSpaceStorage,
-  type SpaceStorageLike,
-} from "./persistence/spacePersistence";
-import {
-  createSpaceLayoutSync,
-  type SpaceLayoutServerPort,
-  type SpaceLayoutSync,
-} from "./persistence/spaceLayoutSync";
-import type {
-  LocalLayoutRecoveryCopy,
-  SpaceLayoutConflict,
-} from "./persistence/spaceLayoutRecovery";
+import { createResourceWidthActions } from "./workspace/resourceWidthActions";
+import { createNavigationActions } from "./layout/navigation";
+import { openViewInPaneLayout } from "./layout/viewPlacement";
+import { createSpacePersistence, resolveBrowserSpaceStorage } from "./persistence/spacePersistence";
+import { createSpaceLayoutSync } from "./persistence/spaceLayoutSync";
 import {
   allowsViewContainer,
   createViewRegistry,
   resolvePreferredResourcesWidth,
-  resourcesWidthKey,
-  type AnyViewManifest,
   type ContainerKind,
-  type ViewRegistry,
 } from "./viewRegistry";
 
+import type {
+  SpaceStore,
+  SpaceStoreSnapshot,
+  TemporaryLayerEntry,
+  SpaceStoreOptions,
+} from "./workspace/spaceStoreTypes";
+export type {
+  StorageLike,
+  CreateSpaceOptions,
+  SpaceStore,
+  SpaceStoreSnapshot,
+} from "./workspace/spaceStoreTypes";
 export type {
   SpaceLayoutServerDocument,
   SpaceLayoutServerPort,
@@ -78,118 +74,6 @@ export type {
 
 export const SPACES_STORAGE_KEY = "exodus:spaces:v1";
 export const DISABLED_VIEWS_STORAGE_KEY = "exodus:disabled-views:v1";
-
-export type StorageLike = SpaceStorageLike;
-export interface CreateSpaceOptions {
-  readonly name: string;
-  readonly mode: "default" | "blank" | "duplicate" | "current";
-  readonly sourceSpaceId?: string;
-  readonly activate?: boolean;
-}
-
-export interface TemporaryLayerEntry {
-  readonly layout: SpaceLayout;
-  readonly presentation: ResourcePresentation;
-  /** A temporary timeline can move out of activity without changing which layer owns Back. */
-  readonly openedTimelineKey?: string;
-  readonly openedResourceKey?: string;
-  readonly returnFocusKey?: string;
-}
-
-export interface SpaceStoreSnapshot {
-  readonly spaces: readonly SpaceRecord[];
-  readonly activeSpaceId: string;
-  readonly activeSpace: SpaceRecord;
-  readonly temporaryStack: readonly TemporaryLayerEntry[];
-  readonly temporaryStacksBySpaceId: ReadonlyMap<string, readonly TemporaryLayerEntry[]>;
-  readonly effectiveLayout: SpaceLayout;
-  readonly effectivePresentation: ResourcePresentation;
-  /** Explicit reveal intent also applies to an already active view. Never serialized. */
-  readonly resourceOpenRequest?: number;
-  /** An active view can ask for room without changing any saved or temporary arrangement. */
-  readonly requestedResourcesWidthPx?: number | undefined;
-  /** View-local command context. The explicit interaction target stays outside Space. */
-  readonly viewConversationId: ConversationId | null;
-  readonly viewAvailabilityOverrides: Readonly<Partial<Record<ResourceRefKind, boolean>>>;
-  readonly revision: number;
-  readonly layoutConflict: SpaceLayoutConflict | null;
-  readonly localRecovery: MergeableSpaceDocument | null;
-  readonly localRecoveries: readonly LocalLayoutRecoveryCopy[];
-  readonly heldRecoveryId: string | null;
-  readonly layoutRecoveryFeedback: "saved" | "failed" | "checking" | null;
-  readonly layoutSync: SpaceLayoutSync;
-}
-
-export interface SpaceStoreOptions {
-  readonly storage?: StorageLike | null;
-  readonly persistDebounceMs?: number;
-  readonly viewManifests?: readonly AnyViewManifest[];
-}
-
-export interface SpaceStore extends NavigationActions {
-  readonly registry: ViewRegistry;
-  getSnapshot(): SpaceStoreSnapshot;
-  subscribe(listener: () => void): () => void;
-  switchSpace(spaceId: string): boolean;
-  focusConversationView(identityKey: string | null): void;
-  releaseResourceFocus(): void;
-  createSpace(options: CreateSpaceOptions): SpaceRecord;
-  moveSpace(spaceId: string, direction: -1 | 1): boolean;
-  renameSpace(spaceId: string, name: string): boolean;
-  duplicateSpace(spaceId: string, name?: string): SpaceRecord | null;
-  deleteSpace(spaceId: string): boolean;
-  restoreDefaultSpace(): void;
-  updateSavedLayout(updater: (layout: SpaceLayout) => SpaceLayout): void;
-  applyDockCommand(command: DockCommand, expectedRevision?: number): boolean;
-  addViewToResources(resource: ResourceRef, paneIndex?: number): boolean;
-  openViewInPane(resource: ResourceRef, target: PaneDestination): boolean;
-  setSplitRatio(splitId: string, ratio: number, expectedRevision?: number): void;
-  updateFloatingBounds(paneId: string, bounds: FloatingBounds): void;
-  setFloatingMinimized(paneId: string, minimized: boolean): void;
-  setFloatingPinned(paneId: string, pinned: boolean): void;
-  focusFloating(paneId: string): void;
-  commitResourcesWidth(revision: number, preferredWidthPx: number): boolean;
-  resetResourcesWidth(revision: number): boolean;
-  requestResourcesWidth(
-    revision: number,
-    resource: ResourceRef,
-    minWidthPx: number | null,
-  ): boolean;
-  pushTemporaryLayer(layout: SpaceLayout, presentation?: ResourcePresentation): void;
-  openResourceInTemporaryLayer(
-    resource: ResourceRef,
-    options?: {
-      readonly container?: "activity" | "resources";
-      readonly presentation?: ResourcePresentation;
-      readonly paneIndex?: number;
-    },
-  ): boolean;
-  openFocusMode(resource?: ResourceRef): boolean;
-  popTemporaryLayer(): boolean;
-  clearTemporaryLayers(): void;
-  saveCurrentLayout(): boolean;
-  activateView(
-    group: "activity" | "resources",
-    identityKey: string | null,
-    paneIndex?: number,
-  ): void;
-  closeView(
-    group: "activity" | "resources",
-    keys: string | readonly string[],
-    paneIndex?: number,
-  ): void;
-  onViewsClosed(listener: (views: readonly ViewRef[]) => void): () => void;
-  setResourcesCollapsed(collapsed: boolean): void;
-  setViewKindEnabled(kind: ResourceRefKind, enabled: boolean): boolean;
-  flushPersistence(): void;
-  keepLocalLayout(): boolean;
-  chooseSavedLayout(): boolean;
-  openLocalRecovery(id?: string): boolean;
-  confirmOpenLocalRecovery(): boolean;
-  replaceSharedLayout(): boolean;
-  attachServer(port: SpaceLayoutServerPort | null): () => void;
-  dispose(): void;
-}
 
 export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   const storage = options?.storage === undefined ? resolveBrowserSpaceStorage() : options.storage;
@@ -288,7 +172,14 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       effectivePresentation,
       resourceOpenRequest,
       requestedResourcesWidthPx,
-      viewConversationId: focused ?? activityConversationId(effectiveLayout),
+      // A document may cover the Room or Fork pane that supplied its quote target.
+      viewConversationId:
+        focused ??
+        (effectivePresentation === "focus" &&
+        isDocumentView(getActiveResourceView(effectiveLayout.resources))
+          ? top?.sourceConversationId
+          : null) ??
+        activityConversationId(effectiveLayout),
       viewAvailabilityOverrides,
       revision,
       ...sync.getSnapshot(),
@@ -360,6 +251,8 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
         ...(openedTimelineKey && { openedTimelineKey }),
         ...(openedResourceKey && { openedResourceKey }),
         ...(returnFocusKey && { returnFocusKey }),
+        ...(presentation === "focus" &&
+          snapshot.viewConversationId && { sourceConversationId: snapshot.viewConversationId }),
       },
     ]);
     commit(false);
@@ -671,67 +564,16 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
           getActivePaneView(pane.viewGroup)?.identityKey,
         );
     },
-    commitResourcesWidth: (expectedRevision, widthPx) => {
-      if (expectedRevision !== revision || !Number.isFinite(widthPx) || widthPx <= 0) return false;
-      const preferredWidthPx = clampResourcesWidth(widthPx, 0);
-      updateResources((res) => {
-        const key = resourcesWidthKey(res, registry);
-        if (
-          res.manualWidthsPx?.[key] === preferredWidthPx &&
-          requestedResourcesWidthPx === undefined
-        )
-          return res;
-        return {
-          ...res,
-          preferredWidthPx,
-          manualWidthsPx: { ...res.manualWidthsPx, [key]: preferredWidthPx },
-        };
-      });
-      return true;
-    },
-    resetResourcesWidth: (expectedRevision) => {
-      if (expectedRevision !== revision) return false;
-      const res = snapshot.effectiveLayout.resources;
-      const key = resourcesWidthKey(res, registry);
-      const { manualWidthsPx, ...base } = res;
-      const preferredWidthPx = resolvePreferredResourcesWidth(base, registry);
-      if (manualWidthsPx?.[key] === undefined && preferredWidthPx === res.preferredWidthPx) {
-        if (requestedResourcesWidthPx !== undefined) {
-          requestedResourcesWidthPx = undefined;
-          notify();
-        }
-        return true;
-      }
-      const widths = { ...manualWidthsPx };
-      delete widths[key];
-      updateResources(() => ({
-        ...base,
-        preferredWidthPx,
-        ...(Object.keys(widths).length && { manualWidthsPx: widths }),
-      }));
-      return true;
-    },
-    requestResourcesWidth: (expectedRevision, resource, minWidthPx) => {
-      const { resources } = snapshot.effectiveLayout;
-      if (
-        expectedRevision !== revision ||
-        resources.collapsed ||
-        snapshot.effectivePresentation !== "dock" ||
-        resources.root.kind !== "pane" ||
-        getActivePaneView(resources.root)?.identityKey !== createViewRef(resource).identityKey ||
-        (minWidthPx !== null && (!Number.isFinite(minWidthPx) || minWidthPx <= 0))
-      )
-        return false;
-      const next =
-        minWidthPx !== null && minWidthPx > resources.preferredWidthPx
-          ? Math.round(minWidthPx)
-          : undefined;
-      if (requestedResourcesWidthPx !== next) {
-        requestedResourcesWidthPx = next;
+    ...createResourceWidthActions(
+      registry,
+      () => snapshot,
+      updateResources,
+      (width) => {
+        if (requestedResourcesWidthPx === width) return;
+        requestedResourcesWidthPx = width;
         notify();
-      }
-      return true;
-    },
+      },
+    ),
     pushTemporaryLayer,
     openResourceInTemporaryLayer: openResource,
     openFocusMode: (resource) => {

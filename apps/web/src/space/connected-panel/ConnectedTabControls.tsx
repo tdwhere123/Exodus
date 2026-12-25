@@ -85,7 +85,6 @@ export function ConnectedTabControls({
   const controlsRef = useRef<HTMLDivElement>(null);
   const selectedOverflowTabRef = useRef<string | null>(null);
   const allTabs = gt("All tabs");
-  const addView = gt("Add view");
 
   if (!overflowTabs?.length && !addableViews?.length) return null;
 
@@ -158,35 +157,53 @@ export function ConnectedTabControls({
         </Menu>
       ) : null}
 
-      {addableViews?.length ? (
-        <Menu>
-          <MenuTrigger data-connected="action" data-testid="connected-tab-add" aria-label={addView}>
-            <Plus size={13} weight="regular" aria-hidden="true" />
-          </MenuTrigger>
-          <MenuPopup
-            align="end"
-            side="bottom"
-            sideOffset={6}
-            aria-label={addView}
-            data-connected="dropdown-popup"
-            data-ex-glass="dropdown"
-          >
-            {groupAddableViews(addableViews).map((section, index) => (
-              <Fragment key={section.groupLabel ?? `section-${index}`}>
-                {index > 0 ? <MenuSeparator /> : null}
-                {section.groupLabel ? (
-                  <MenuGroup>
-                    <MenuGroupLabel>{section.groupLabel}</MenuGroupLabel>
-                    {section.items.map(renderAddableViewEntry)}
-                  </MenuGroup>
-                ) : (
-                  section.items.map(renderAddableViewEntry)
-                )}
-              </Fragment>
-            ))}
-          </MenuPopup>
-        </Menu>
-      ) : null}
+      {addableViews?.length ? <AddViewPicker views={addableViews} /> : null}
     </div>
+  );
+}
+
+export function AddViewPicker({
+  views,
+  empty = false,
+}: {
+  readonly views: readonly ConnectedAddableView[];
+  readonly empty?: boolean;
+}) {
+  const gt = useGT();
+  const addView = gt("Add view");
+  return (
+    <Menu>
+      <MenuTrigger
+        data-connected="action"
+        data-empty-picker={empty || undefined}
+        data-testid="connected-tab-add"
+        aria-label={addView}
+      >
+        <Plus size={empty ? 22 : 13} weight="regular" aria-hidden="true" />
+      </MenuTrigger>
+      <MenuPopup
+        align={empty ? "center" : "end"}
+        side="bottom"
+        sideOffset={6}
+        aria-label={addView}
+        data-view-picker=""
+        data-connected="dropdown-popup"
+        data-ex-glass="dropdown"
+      >
+        {groupAddableViews(views).map((section, index) => (
+          <Fragment key={section.groupLabel ?? `section-${index}`}>
+            {index > 0 ? <MenuSeparator /> : null}
+            {section.groupLabel ? (
+              <MenuGroup>
+                <MenuGroupLabel>{section.groupLabel}</MenuGroupLabel>
+                {section.items.map(renderAddableViewEntry)}
+              </MenuGroup>
+            ) : (
+              section.items.map(renderAddableViewEntry)
+            )}
+          </Fragment>
+        ))}
+      </MenuPopup>
+    </Menu>
   );
 }

@@ -17,6 +17,7 @@ import {
 } from "../spaceLayout";
 import type { SpaceStore } from "../spaceStore";
 import type { ViewRegistry } from "../viewRegistry";
+import { AddViewPicker } from "./ConnectedTabControls";
 import { type ConnectedAddableView, ConnectedTabBar } from "./ConnectedTabBar";
 import {
   PaneActions,
@@ -298,7 +299,7 @@ export function buildResourcePaneChrome({
         ariaLabel={paneIndex === 0 ? gt("Resources") : gt("Resource pane")}
         variant={variant}
         suppressLayoutAnimation={suppressLayoutAnimation}
-        addableViews={addableViews}
+        addableViews={pane.views.length ? addableViews : undefined}
         dropInsertIndex={dropIndex}
         dockZoneRef={(el) => dockDrag.registerZone(zoneKind, el)}
         onTabDragStart={handleDragStart}
@@ -386,20 +387,10 @@ export function buildResourcePaneChrome({
     ) : null;
 
   const empty =
-    paneIndex === 0 && pane.views.length === 0 ? (
-      freeformDocking ? (
-        <div data-ex-empty-slot="">{freeformDocking.emptyHint}</div>
-      ) : (
-        <div data-ex-empty-slot="">
-          <h2 className="m-0 text-sm font-semibold text-(color:--ex-text)">
-            {gt("No views open")}
-          </h2>
-          {addableViews?.length ? <span>{gt("Use + to add a view.")}</span> : null}
-          <span className="max-w-[28ch]">
-            {gt("Files and Git need a project. You can chat without one.")}
-          </span>
-        </div>
-      )
+    pane.views.length === 0 ? (
+      <div data-ex-empty-slot="">
+        {addableViews?.length ? <AddViewPicker views={addableViews} empty /> : null}
+      </div>
     ) : null;
 
   return { header, subheader, empty };

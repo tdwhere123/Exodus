@@ -418,109 +418,11 @@ describe("ExodusAppWorkspace default shell cutover", () => {
       expect(resourcePanes(effectiveLayout.resources).flatMap(({ views }) => views)).toEqual([]);
       expect(temporaryStack).toEqual([]);
       const markup = renderEn(<ExodusShell store={store} activeConversationId={null} />);
-      expect(markup).toContain("No views open");
-      expect(markup).toContain("Files and Git need a project. You can chat without one.");
+      expect(markup).not.toContain("No views open");
+      expect(markup).not.toContain("Files and Git need a project. You can chat without one.");
       expect(markup).not.toContain('aria-label="Focus mode"');
       toggleWorkspaceResources(store, viewPool);
       expect(store.getSnapshot().effectiveLayout.resources.collapsed).toBe(true);
-    } finally {
-      store.dispose();
-    }
-  });
-
-  it("keeps Git, Files, Diff, Terminal, PR, and Issue discoverable in addable views when no project is bound", () => {
-    const store = createSpaceStore({ storage: null });
-    const repoA = ProjectId.make("repo-a");
-    const repoB = ProjectId.make("repo-b");
-    try {
-      registerDefaultExodusWorkspaceResources(store);
-      const snapshot = store.getSnapshot();
-      const unboundPool = buildWorkspaceViewPool(store.registry, snapshot, null, m, []);
-      expect(unboundPool.some(({ kind }) => kind === "git")).toBe(false);
-      expect(unboundPool.some(({ kind }) => kind === "workflow")).toBe(false);
-      expect(store.setViewKindEnabled("workflow", true)).toBe(true);
-      const enabledPool = buildWorkspaceViewPool(store.registry, store.getSnapshot(), null, m);
-      expect(enabledPool.some(({ kind }) => kind === "workflow")).toBe(false);
-      expect(enabledPool).toContainEqual(
-        expect.objectContaining({ kind: "automation", resource: { kind: "automation" } }),
-      );
-
-      // Single registered project: opens Git / PR / Issue for that project. Terminal opens with no project gate.
-      const openedSingle: unknown[] = [];
-      let requiredCount = 0;
-      const singleProjectViews = buildWorkspaceAddableViews({
-        registry: store.registry,
-        snapshot,
-        viewPool: unboundPool,
-        projectId: null,
-        registeredProjects: [{ id: repoA, title: "Exodus" }],
-        translate: m,
-        onOpenResource: (resource) => openedSingle.push(resource),
-        onRequireProject: () => {
-          requiredCount += 1;
-        },
-      });
-      expect(singleProjectViews.map((v) => v.id)).toEqual(
-        expect.arrayContaining(["file", "diff", "git", "terminal", "pr", "issue"]),
-      );
-      expect(singleProjectViews.find((v) => v.id === "git")?.groupLabel).toBe("Project · Exodus");
-      expect(singleProjectViews.find((v) => v.id === "terminal")?.groupLabel).toBe("Run and view");
-      singleProjectViews.find((v) => v.id === "git")?.onSelect();
-      singleProjectViews.find((v) => v.id === "pr")?.onSelect();
-      singleProjectViews.find((v) => v.id === "issue")?.onSelect();
-      singleProjectViews.find((v) => v.id === "terminal")?.onSelect();
-      expect(openedSingle).toEqual([
-        { kind: "git", projectId: repoA },
-        expect.objectContaining({ kind: "pr", projectId: repoA }),
-        expect.objectContaining({ kind: "issue", projectId: repoA }),
-        { kind: "terminal", terminalId: "term-1" },
-      ]);
-      expect(requiredCount).toBe(0);
-      expect(singleProjectViews.find((view) => view.id === "terminal")?.detail).toBeUndefined();
-
-      // Multiple registered projects: exposes project submenu entries for each project view.
-      const multiOpened: unknown[] = [];
-      const multiProjectViews = buildWorkspaceAddableViews({
-        registry: store.registry,
-        snapshot,
-        viewPool: unboundPool,
-        projectId: null,
-        registeredProjects: [
-          { id: repoA, title: "Exodus" },
-          { id: repoB, title: "Docs" },
-        ],
-        translate: m,
-        onOpenResource: (resource) => multiOpened.push(resource),
-      });
-      const gitEntry = multiProjectViews.find((v) => v.id === "git");
-      expect(gitEntry?.groupLabel).toBe("Project");
-      expect(gitEntry?.children?.map((child) => child.label)).toEqual(["Exodus", "Docs"]);
-      gitEntry?.children?.[1]?.onSelect();
-      expect(multiOpened).toEqual([{ kind: "git", projectId: repoB }]);
-
-      // Zero registered projects: keeps project views listed and routes clicks to project setup.
-      let setupCalls = 0;
-      const noProjectViews = buildWorkspaceAddableViews({
-        registry: store.registry,
-        snapshot,
-        viewPool: unboundPool,
-        projectId: null,
-        registeredProjects: [],
-        translate: m,
-        onOpenResource: () => {},
-        onRequireProject: () => {
-          setupCalls += 1;
-        },
-      });
-      const emptyGit = noProjectViews.find((v) => v.id === "git");
-      expect(emptyGit?.groupLabel).toBe("Project");
-      expect(emptyGit?.detail).toBe("Add project folder");
-      emptyGit?.onSelect();
-      expect(setupCalls).toBe(1);
-      const emptyTerminal = noProjectViews.find((v) => v.id === "terminal");
-      expect(emptyTerminal?.detail).toBeUndefined();
-      emptyTerminal?.onSelect();
-      expect(setupCalls).toBe(1);
     } finally {
       store.dispose();
     }

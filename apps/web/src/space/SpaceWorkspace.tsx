@@ -1,11 +1,5 @@
-import { createEnvironmentSubscriptionAtomFamily } from "@exodus/client-runtime/transport/rpc";
-import {
-  createWorkspaceCollaborationCommands,
-  subscribeSpaceLayout,
-} from "@exodus/client-runtime/workspace";
 import { ConversationId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
-import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react";
 import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import {
@@ -20,12 +14,13 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { connectionAtomRuntime } from "~/connection/runtime";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { usePrimaryEnvironmentId } from "~/environments/environments";
-import { useAtomCommand } from "~/rpc/atomHooks";
 import { observeResize } from "~/ui/dom/observeResize";
-import { setWorkspaceResizeActive } from "~/ui/dom/workspaceResizeSignal";
+import { useWorkspaceResize } from "./workspace/useWorkspaceResize";
+import { SpaceLayoutServerSync } from "./persistence/SpaceLayoutServerSync";
+import {
+  useResourceOverlayFocus,
+  dismissResourceOverlay,
+} from "./workspace/useResourceOverlayFocus";
 import { useResponsiveResources } from "./layout/useResponsiveResources";
 import { registerExodusViewManifests } from "./exodusViewManifests";
 import type { ConnectedAddableView } from "./connected-panel/ConnectedTabBar";
@@ -62,7 +57,6 @@ import {
 import { NavigationSlotHost } from "./navigation/NavigationSlotHost";
 import { useNavigationEdgeDrag } from "./navigation/useNavigationEdgeDrag";
 import { SpaceLayoutConflictNotice } from "./SpaceLayoutConflictNotice";
-import { createSpaceLayoutServerPort } from "./persistence/spaceLayoutServerPort";
 import { defaultSpaceStore, SpaceStoreContext, type SpaceStore } from "./spaceStore";
 import type { ViewRegistry } from "./viewRegistry";
 
@@ -123,18 +117,6 @@ function getRuntimeAnchorViewRef(
   });
 }
 
-function dismissResourceOverlay(store: SpaceStore) {
-  const snapshot = store.getSnapshot();
-  if (
-    snapshot.effectivePresentation !== "dock" ||
-    snapshot.temporaryStack.at(-1)?.openedResourceKey
-  ) {
-    store.popTemporaryLayer();
-  } else {
-    store.setResourcesCollapsed(true);
-  }
-}
-
 export function SpaceWorkspace({
   floatingDock,
   topIslandHost,
@@ -168,8 +150,6 @@ export function SpaceWorkspace({
     anchor && !findViewLocation(snapshot.effectiveLayout, anchor.identityKey) ? anchor : null;
   const retainedKeepAliveKeys = useRetainedKeepAliveKeys(snapshot, registry, anchorViewRef);
   const [stageWidthPx, setStageWidthPx] = useState<number>(0);
-  const isDraggingResizeRef = useRef<boolean>(false);
-  const baseSuppressLayoutRef = useRef<boolean>(false);
   const [contextMenu, setContextMenu] = useState<TabContextMenuState | null>(null);
   const [outlets, setOutlets] = useState<ReadonlyMap<LayoutOutletSlot, HTMLElement>>(
     () => new Map(),
@@ -214,119 +194,11 @@ export function SpaceWorkspace({
     });
   }, []);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- subscribes to LayoutEngine resize, width-commit, and split-commit events
-  useEffect(() => {
-    const syncResizeAttr = (active: boolean) => {
-      isDraggingResizeRef.current = active;
-      setWorkspaceResizeActive(active);
-      const root = workspaceRef.current;
-      if (!root) return;
-      root.dataset.exResizeActive = active ? "true" : "false";
-      root.dataset.exLayoutAnimationSuppressed =
-        active || baseSuppressLayoutRef.current ? "true" : "false";
-    };
-    const unsubscribe = activeEngine.onChange((change) => {
-      if (change.kind === "resize") syncResizeAttr(change.active);
-      else if (change.kind === "user-commit")
-        store.commitResourcesWidth(change.revision, change.preferredWidthPx);
-      else if (change.kind === "collapse") {
-        if (change.revision === store.getSnapshot().revision) store.setResourcesCollapsed(true);
-      } else if (change.kind === "reset-width") store.resetResourcesWidth(change.revision);
-      else if (change.kind === "split-commit")
-        store.setSplitRatio(change.splitId, change.ratio, change.revision);
-    });
-    return () => {
-      unsubscribe();
-      if (isDraggingResizeRef.current) syncResizeAttr(false);
-    };
-  }, [activeEngine, store]);
-
   const resourcesOpen = !effectiveLayout.resources.collapsed;
 
   const overlay =
     resourcesOpen || effectivePresentation === "focus" ? effectivePresentation : "dock";
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the active panel owns keyboard focus until its outlet is parked or returned to the dock
-  useLayoutEffect(() => {
-    const stage = stageRef.current;
-    if (!stage || overlay === "dock") return;
-    const surface = stage.querySelector<HTMLElement>(
-      overlay === "sheet" ? "[data-ex-sheet-panel]" : "[data-ex-focus-stage]",
-    );
-    if (!surface) return;
-    const spaceId = store.getSnapshot().activeSpaceId;
-    const focused = document.activeElement;
-    const trigger =
-      focused instanceof HTMLElement && focused !== document.body
-        ? focused
-        : lastWorkspaceFocus.current;
-    const shell = stage.closest("[data-exodus-shell]");
-    if (!surface.contains(focused) && (focused === document.body || shell?.contains(focused))) {
-      const initial =
-        surface.querySelector<HTMLElement>(
-          '[role="tab"][aria-selected="true"], [data-connected="sheet-handle"]',
-        ) ?? surface.querySelector("button");
-      initial?.focus({ preventScroll: true });
-    }
-    // KeepAlive views are portals. Wait for their React handlers to consume the
-    // event before deciding whether Escape belongs to the sheet or Focus itself.
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat)
-        return;
-      if (
-        !(event.target instanceof Element) ||
-        event.target.closest('[role="dialog"], [data-ex-focus-stage]') !== surface
-      )
-        return;
-      event.preventDefault();
-      dismissResourceOverlay(store);
-    };
-    window.addEventListener("keydown", onEscape);
-    return () => {
-      window.removeEventListener("keydown", onEscape);
-      const focusedPane =
-        document.activeElement?.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId;
-      // The old focus button is recreated with the dock. Wait for the portal transfer.
-      requestAnimationFrame(() => {
-        if (!stage.isConnected || store.getSnapshot().activeSpaceId !== spaceId) return;
-        if (document.activeElement !== document.body && !surface.contains(document.activeElement))
-          return;
-        // Widening the sheet transfers its view to the dock. Focusing the old
-        // activity editor here would also switch the active conversation.
-        const { effectiveLayout, viewConversationId } = store.getSnapshot();
-        const dock =
-          overlay === "sheet" && !effectiveLayout.resources.collapsed
-            ? stage.querySelector("[data-ex-resources-panel]:not([inert])")
-            : null;
-        const paneId =
-          focusedPane ??
-          (dock &&
-            resourcePanes(effectiveLayout.resources).find((pane) => {
-              const resource = getActivePaneView(pane)?.resource;
-              return (
-                resource?.kind === "conversation" && resource.conversationId === viewConversationId
-              );
-            })?.id);
-        const dockTab = dock?.querySelector<HTMLElement>(
-          `${paneId ? `[data-pane-id="${CSS.escape(paneId)}"] ` : ""}[role="tab"][aria-selected="true"]`,
-        );
-        const destination =
-          dockTab ??
-          (trigger?.isConnected
-            ? trigger
-            : trigger?.hasAttribute("data-ex-focus-trigger")
-              ? stage.querySelector<HTMLElement>("[data-ex-focus-trigger]")
-              : null);
-        if (
-          !destination ||
-          !shell?.contains(destination) ||
-          destination.closest("[inert]") ||
-          !destination.getClientRects().length
-        )
-          return;
-        destination.focus({ preventScroll: true });
-      });
-    };
-  }, [overlay, store]);
+  useResourceOverlayFocus(store, overlay, stageRef, lastWorkspaceFocus);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- notifies parent host when derived presentation mode changes
   useEffect(() => {
@@ -454,15 +326,7 @@ export function SpaceWorkspace({
 
   const baseSuppressLayout =
     externalSuppressLayoutAnimation || dockDrag.isDragging || navDrag.active;
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keeps DOM resize/suppression flags synced without re-rendering the workspace tree on resize start/end
-  useLayoutEffect(() => {
-    baseSuppressLayoutRef.current = baseSuppressLayout;
-    const root = workspaceRef.current;
-    if (!root) return;
-    const active = isDraggingResizeRef.current;
-    root.dataset.exResizeActive = active ? "true" : "false";
-    root.dataset.exLayoutAnimationSuppressed = active || baseSuppressLayout ? "true" : "false";
-  }, [baseSuppressLayout]);
+  useWorkspaceResize(activeEngine, store, workspaceRef, baseSuppressLayout);
   const suppressLayoutAnimation = baseSuppressLayout;
   const openContextMenu = (
     viewRef: ViewRef,
@@ -762,37 +626,4 @@ function ExternalLayoutHost({
     return host ? engine.mount(host, bindOutlet) : undefined;
   }, [bindOutlet, engine]);
   return <div ref={hostRef} data-ex-outlet="external-engine" />;
-}
-
-const collaboration = createWorkspaceCollaborationCommands(connectionAtomRuntime);
-const spaceLayoutSubscription = createEnvironmentSubscriptionAtomFamily(connectionAtomRuntime, {
-  label: "environment-data:workspace:space-layout",
-  subscribe: () => subscribeSpaceLayout(),
-});
-
-/** Uploads the local cache when the server document is empty and adopts a newer revision. */
-function SpaceLayoutServerSync() {
-  const environmentId = usePrimaryEnvironmentId();
-  const readLayout = useAtomCommand(collaboration.readSpaceLayout, { reportFailure: false });
-  const putLayout = useAtomCommand(collaboration.putSpaceLayout, { reportFailure: false });
-  const commandsRef = useRef({ readLayout, putLayout });
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keeps the latest layout commands for the attached server port
-  useEffect(() => {
-    commandsRef.current = { readLayout, putLayout };
-  });
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- attaches the environment layout document to the default Space store
-  useEffect(() => {
-    if (environmentId === null) return;
-    return defaultSpaceStore.attachServer(
-      createSpaceLayoutServerPort({
-        read: () => commandsRef.current.readLayout({ environmentId, input: {} }),
-        put: (input) => commandsRef.current.putLayout({ environmentId, input }),
-        subscribe: (onDocument) =>
-          appAtomRegistry.subscribe(spaceLayoutSubscription({ environmentId, input: {} }), (r) => {
-            if (AsyncResult.isSuccess(r)) onDocument(r.value);
-          }),
-      }),
-    );
-  }, [environmentId]);
-  return null;
 }

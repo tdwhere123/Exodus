@@ -256,13 +256,18 @@ export function buildWorkspaceAddableViews({
   readonly onOpenResource: (resource: ResourceRef, persist: boolean) => void;
   readonly onRequireProject?: (() => void) | undefined;
 }): ConnectedAddableView[] {
-  const baseViews: ConnectedAddableView[] = viewPool.map(({ kind, resource, icon, title }) => ({
-    id: kind,
-    resource,
-    label: title,
-    icon,
-    onSelect: () => onOpenResource(resource, true),
-  }));
+  // Registered folders are browse destinations, never an implicit project binding.
+  const baseViews: ConnectedAddableView[] = viewPool
+    .filter(
+      ({ kind }) => projectId !== null || !resolveViewMetadata(kind, registry).requiresProject,
+    )
+    .map(({ kind, resource, icon, title }) => ({
+      id: kind,
+      resource,
+      label: title,
+      icon,
+      onSelect: () => onOpenResource(resource, true),
+    }));
   if (projectId !== null) return groupWorkspaceAddableViews(baseViews, registry, translate);
 
   const recent = collectRecentResources(snapshot, liveResources);
@@ -271,6 +276,7 @@ export function buildWorkspaceAddableViews({
     .list()
     .filter(
       (manifest) =>
+        manifest.domain === "files" &&
         resolveViewMetadata(manifest.kind, registry).requiresProject === true &&
         manifest.containers.includes("resources") &&
         registry.isEnabled(manifest.kind) &&

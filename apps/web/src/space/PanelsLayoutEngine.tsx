@@ -503,6 +503,7 @@ function ActivityOutlet({
     <div
       ref={nodeRef}
       data-ex-outlet="activity"
+      tabIndex={-1}
       id={tabPanelId}
       role={tabPanelId ? "tabpanel" : undefined}
     />

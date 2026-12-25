@@ -491,3 +491,32 @@
 [data-ex-reduced-motion="true"] [data-connected="action"] {
   transition: none;
 }
+
+[data-exodus-shell] [data-connected="action"][data-empty-picker] {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background-color: var(--ex-surface);
+  color: var(--ex-text-muted);
+  box-shadow: var(--ex-shadow-subtle);
+}
+
+[data-exodus-shell] [data-empty-picker]:is(:hover, :focus-visible, [data-popup-open]) {
+  color: var(--ex-text);
+  box-shadow: var(--ex-shadow-raised);
+}
+
+[data-connected="dropdown-popup"][data-view-picker] {
+  width: min(232px, calc(100vw - 24px));
+  min-width: 0;
+}
+
+[data-view-picker] [data-connected="dropdown-item"] {
+  gap: 10px;
+  min-height: 32px;
+}
+
+[data-view-picker] [data-connected="dropdown-item"] > svg {
+  flex: none;
+  color: var(--ex-text-muted);
+}

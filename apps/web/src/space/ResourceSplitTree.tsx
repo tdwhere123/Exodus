@@ -281,6 +281,7 @@ function OutletHost({
     <div
       ref={nodeRef}
       data-ex-outlet={outletName}
+      tabIndex={outletName === "focus" ? -1 : undefined}
       data-pane-id={paneId}
       id={tabPanelId}
       role={tabPanelId ? "tabpanel" : undefined}
