@@ -1,12 +1,12 @@
-import { useState } from "react";
 import { ArrowLeft } from "@phosphor-icons/react";
+import { useState } from "react";
 import { useGT } from "gt-react";
 
 import { describeMobilePairingHost } from "../mobilePairing";
 
 /**
  * 设备与连接 pairing screen. A deep link only fills in the link; pairing via
- * connectPairing starts when the user taps 连接. Layout follows R10 settings.
+ * connectPairing starts when the user taps 连接.
  */
 export function MobileConnectionPairingScreen({
   onBack,
@@ -41,16 +41,7 @@ export function MobileConnectionPairingScreen({
 
   return (
     <div data-mobile-slot="screen" data-stage="desk-wash">
-      <header
-        style={{
-          height: 54,
-          padding: "0 14px",
-          display: "grid",
-          gridTemplateColumns: "48px 1fr 48px",
-          alignItems: "center",
-          flexShrink: 0,
-        }}
-      >
+      <header data-mobile-part="header">
         <button
           type="button"
           data-mobile-slot="glass-circle-btn"
@@ -61,57 +52,23 @@ export function MobileConnectionPairingScreen({
             <ArrowLeft size={18} />
           </span>
         </button>
-        <div
-          style={{
-            textAlign: "center",
-            fontSize: "calc(var(--ex-text-title) + 1px)",
-            fontWeight: 600,
-            color: "var(--ex-text)",
-          }}
-        >
-          {gt("设备与连接")}
-        </div>
+        <div data-mobile-part="header-title">{gt("设备与连接")}</div>
         <span />
       </header>
 
-      <main
-        data-mobile-slot="linen-stage"
-        style={{
-          flex: 1,
-          minHeight: 0,
-          overflowY: "auto",
-          margin: "2px 8px 0 8px",
-          borderRadius: "26px 26px 0 0",
-          padding: "18px 16px max(env(safe-area-inset-bottom, 0px), 24px) 16px",
-          display: "flex",
-          flexDirection: "column",
-          gap: 18,
-        }}
-      >
+      <main data-mobile-slot="linen-stage" data-mobile-part="stage-sheet-scroll">
         <section aria-label={gt("配对链接")}>
-          <div data-mobile-slot="kicker" style={{ padding: "0 4px 8px 4px" }}>
+          <div data-mobile-slot="kicker" data-mobile-part="kicker-pad-md">
             {gt("配对链接")}
           </div>
-          <div
-            data-mobile-slot="paper-card"
-            style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10 }}
-          >
+          <div data-mobile-slot="paper-card" data-mobile-part="pairing-card">
             <textarea
               aria-label={gt("配对链接")}
               placeholder={gt("粘贴配对链接")}
               value={link}
               rows={3}
+              data-mobile-part="pairing-textarea"
               onChange={(event) => setLink(event.target.value)}
-              style={{
-                width: "100%",
-                resize: "none",
-                border: "none",
-                outline: "none",
-                background: "transparent",
-                color: "var(--ex-text)",
-                fontFamily: "var(--ex-font-mono)",
-                fontSize: "var(--ex-text-caption)",
-              }}
             />
             {host !== null ? (
               <div data-mobile-slot="meta" data-pairing-host={host}>
@@ -121,18 +78,8 @@ export function MobileConnectionPairingScreen({
             <button
               type="button"
               disabled={status.kind === "pairing" || link.trim().length === 0}
+              data-mobile-part="pairing-submit"
               onClick={() => void submit()}
-              style={{
-                alignSelf: "flex-end",
-                minHeight: 36,
-                padding: "0 16px",
-                borderRadius: 999,
-                border: "none",
-                background: "var(--ex-accent)",
-                color: "#fff",
-                fontSize: "var(--ex-text-ui)",
-                fontWeight: 600,
-              }}
             >
               {status.kind === "pairing" ? gt("连接中") : gt("连接")}
             </button>

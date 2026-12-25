@@ -2,6 +2,8 @@ import { msg } from "gt-react";
 
 import { m } from "../i18n/messages";
 import type { InboxActivityEntry, InboxObservedKind } from "~/domains/work/inbox/inboxTypes";
+import type { ProviderMarkId } from "~/ui/brand/ProviderMark";
+
 export type MobileInboxCategory =
   | "cards"
   | "mail"
@@ -25,7 +27,6 @@ function matchesMobileInboxCategory(
   if (category === "calendar") return kind === "calendar";
   return false;
 }
-import type { ProviderMarkId } from "~/ui/brand/ProviderMark";
 
 export type MobileTab = "inbox" | "chat" | "bots";
 
@@ -46,6 +47,7 @@ export type MobileOverlay =
   | null
   | "island-expanded"
   | "model-picker"
+  | "settings-model-picker"
   | "artifact-sheet"
   | "diff-stage"
   | "workspace-menu"
@@ -61,7 +63,6 @@ export interface MobileNavState {
   readonly activeRoomId: string | null;
   readonly expandedDeckIds: Readonly<Record<string, boolean>>;
   readonly selectedArtifactIndex: number;
-  readonly composerDraft: string;
 }
 
 export const INITIAL_MOBILE_NAV_STATE: MobileNavState = {
@@ -72,7 +73,6 @@ export const INITIAL_MOBILE_NAV_STATE: MobileNavState = {
   activeRoomId: null,
   expandedDeckIds: {},
   selectedArtifactIndex: 0,
-  composerDraft: "",
 };
 
 export type MobileNavAction =
@@ -84,8 +84,7 @@ export type MobileNavAction =
   | { readonly type: "open-bot-chat"; readonly botId: string }
   | { readonly type: "open-room-chat"; readonly roomId: string }
   | { readonly type: "toggle-deck"; readonly deckId: string }
-  | { readonly type: "select-artifact"; readonly index: number }
-  | { readonly type: "set-composer-draft"; readonly draft: string };
+  | { readonly type: "select-artifact"; readonly index: number };
 
 export function getInboxCategoryIndex(category: MobileInboxCategory): number {
   const idx = MOBILE_INBOX_CATEGORIES.findIndex((entry) => entry.id === category);
@@ -130,14 +129,15 @@ export function mobileNavReducer(state: MobileNavState, action: MobileNavAction)
         overlay: action.overlay,
       };
     case "close-overlay":
-      if (state.overlay === "settings-monitoring") {
+      if (
+        state.overlay === "settings-monitoring" ||
+        state.overlay === "settings-connection" ||
+        state.overlay === "settings-model-picker"
+      ) {
         return { ...state, overlay: "settings-overview" };
       }
       if (state.overlay === "settings-overview") {
         return { ...state, overlay: "workspace-menu" };
-      }
-      if (state.overlay === "settings-connection") {
-        return { ...state, overlay: "settings-overview" };
       }
       if (state.overlay === "diff-stage") {
         return { ...state, tab: "chat", overlay: null };
@@ -173,11 +173,6 @@ export function mobileNavReducer(state: MobileNavState, action: MobileNavAction)
         ...state,
         selectedArtifactIndex: Math.max(0, action.index),
       };
-    case "set-composer-draft":
-      return {
-        ...state,
-        composerDraft: action.draft,
-      };
   }
 }
 
@@ -197,10 +192,18 @@ export interface MobileBotSummary {
 
 export interface MobileRoomSummary {
   readonly id: string;
+  readonly conversationId?: string | undefined;
   readonly name: string;
   readonly memberNames: readonly string[];
-  readonly memberAvatars: ReadonlyArray<{ readonly name: string; readonly avatar: string | null }>;
+  readonly memberAvatars: ReadonlyArray<{
+    readonly id?: string | undefined;
+    readonly name: string;
+    readonly avatar: string | null;
+  }>;
   readonly subtitle: string;
+  readonly projectName?: string | null | undefined;
+  readonly pendingCount?: number | undefined;
+  readonly isRunning?: boolean | undefined;
 }
 
 export interface MobileAutomationGrantOption {
@@ -211,6 +214,8 @@ export interface MobileAutomationGrantOption {
 export interface MobilePendingCard {
   readonly id: string;
   readonly botId: string | null;
+  readonly roomId?: string | null | undefined;
+  readonly conversationId?: string | null | undefined;
   readonly botName: string;
   readonly botAvatar: string | null;
   readonly sourceLabel: string;
@@ -250,10 +255,30 @@ export interface MobileNotificationDeckGroup {
   readonly items: readonly MobileNotificationDeckItem[];
 }
 
+export interface MobileRoomDeliveryStatus {
+  readonly deliveryId: string;
+  readonly version: number;
+  readonly recipientBotId: string;
+  readonly recipientName: string;
+  readonly status:
+    | "accepted"
+    | "dispatching"
+    | "native_accepted"
+    | "rejected"
+    | "unknown"
+    | "cancelled";
+  readonly errorMessage?: string | null | undefined;
+}
+
 export interface MobileChatTimelineItem {
   readonly id: string;
-  readonly kind: "assistant" | "user" | "worklog" | "approval";
+  readonly kind: "assistant" | "user" | "worklog" | "approval" | "system";
   readonly text?: string;
+  readonly authorName?: string | undefined;
+  readonly authorAvatar?: string | null | undefined;
+  readonly publicationStatus?: "publishing" | "committed" | "interrupted" | "deleted" | undefined;
+  readonly mentions?: readonly string[] | undefined;
+  readonly deliveries?: readonly MobileRoomDeliveryStatus[] | undefined;
   readonly workRows?: ReadonlyArray<{
     readonly id: string;
     readonly icon: "wrench" | "check" | "clock";
@@ -268,6 +293,51 @@ export interface MobileChatTimelineItem {
     readonly canDeny?: boolean;
     readonly automationGrants?: readonly MobileAutomationGrantOption[];
   };
+}
+
+export type MobileActiveConversation =
+  | {
+      readonly kind: "main";
+      readonly conversationId: string | null;
+      readonly botId: string | null;
+      readonly title: string;
+      readonly avatar: string | null;
+      readonly projectName: string | null;
+      readonly pendingCount: number;
+      readonly isRunning: boolean;
+    }
+  | {
+      readonly kind: "room";
+      readonly conversationId: string;
+      readonly roomId: string;
+      readonly title: string;
+      readonly coordinatorName: string | null;
+      readonly memberAvatars: ReadonlyArray<{
+        readonly id: string;
+        readonly name: string;
+        readonly avatar: string | null;
+      }>;
+      readonly projectName: string | null;
+      readonly pendingCount: number;
+      readonly isRunning: boolean;
+    };
+
+export type MobileComposerSendPhase =
+  | "idle"
+  | "sending"
+  | "accepted_running"
+  | "accepted_queued"
+  | "error"
+  | "unknown";
+
+export interface MobileComposerState {
+  readonly conversationId: string | null;
+  readonly draftText: string;
+  readonly sendPhase: MobileComposerSendPhase;
+  readonly sendErrorReason?: string | null | undefined;
+  readonly canSend: boolean;
+  readonly canRetryUnknown: boolean;
+  readonly roomCoordinatorHint?: string | null | undefined;
 }
 
 export interface MobileModelOption {
@@ -315,14 +385,18 @@ export interface MobileWorkspaceViewData {
   readonly userDisplayName: string;
   readonly userInitials: string;
   readonly hostStatusLabel: string;
-  readonly activeProjectName: string;
+  readonly activeProjectName: string | null;
   readonly projectCount: number;
   readonly appVersion: string;
   readonly themeLabel: string;
   readonly defaultModelLabel: string;
   readonly reasoningEffort: "off" | "low" | "medium" | "high";
+  readonly botDefaultReasoningEffort?: "off" | "low" | "medium" | "high" | undefined;
+  readonly botDefaultModels?: readonly MobileModelOption[] | undefined;
   readonly automationRuleCount: number;
   readonly activeMonitoringCount: number;
+  readonly activeConversation?: MobileActiveConversation | null | undefined;
+  readonly composer?: MobileComposerState | undefined;
   readonly bots: readonly MobileBotSummary[];
   readonly rooms: readonly MobileRoomSummary[];
   readonly pendingCards: readonly MobilePendingCard[];

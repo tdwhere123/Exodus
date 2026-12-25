@@ -1,43 +1,54 @@
 import { CheckCircle, Clock, Wrench } from "@phosphor-icons/react";
-import { useState } from "react";
 import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
+import { useState } from "react";
 import { useGT } from "gt-react";
 
 import { WorkLogBlock, WorkLogList, WorkLogRow } from "~/domains/conversation/rows/WorkLog";
 import { ApprovalChoices } from "~/domains/interaction/approval/ApprovalPrompt";
+import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import {
-  MobileCompanionIslandBar,
   MobileDynamicComposer,
   MobilePureTextResourceBar,
-  MobileUnframedBottomNav,
-} from "../mobileComponents";
+} from "../components/MobileComposerChrome";
 import {
-  MobileArtifactSheet,
-  MobileExpandedIslandOverlay,
-  MobileModelPickerSheet,
-} from "./MobileChatOverlays";
-import { MobileDiffStageScreen } from "./MobileDiffStageScreen";
+  MobileCompanionIslandBar,
+  MobileUnframedBottomNav,
+} from "../components/MobileNavigationChrome";
 import type {
   MobileAutomationGrantOption,
   MobileBotSummary,
+  MobileComposerSendPhase,
   MobileOverlay,
+  MobileRoomDeliveryStatus,
   MobileTab,
   MobileWorkspaceViewData,
 } from "../mobileState";
+import { MobileArtifactSheet } from "./MobileArtifactSheet";
+import { MobileDiffStageScreen } from "./MobileDiffStageScreen";
+import { MobileExpandedIslandOverlay } from "./MobileExpandedIslandOverlay";
+import { MobileModelPickerSheet, type MobileEffortOption } from "./MobileModelPickerSheet";
 
 export interface MobileChatScreenProps {
   readonly data: MobileWorkspaceViewData;
   readonly activeBot: MobileBotSummary | null;
   readonly overlay: MobileOverlay;
   readonly composerDraft: string;
+  readonly sendPhase?: MobileComposerSendPhase | undefined;
+  readonly sendErrorReason?: string | null | undefined;
+  readonly canSend?: boolean | undefined;
+  readonly canRetryUnknown?: boolean | undefined;
+  readonly roomCoordinatorHint?: string | null | undefined;
   readonly selectedArtifactIndex: number;
   readonly onSelectTab: (tab: MobileTab) => void;
   readonly onOpenOverlay: (overlay: Exclude<MobileOverlay, null>) => void;
   readonly onCloseOverlay: () => void;
   readonly onSelectBot: (botId: string) => void;
+  readonly onSelectRoom?: ((roomId: string) => void) | undefined;
   readonly onSelectArtifact: (index: number) => void;
   readonly onChangeDraft: (draft: string) => void;
   readonly onSendMessage: () => void;
+  readonly onRetryUnknownSend?: (() => void) | undefined;
+  readonly onDismissSendRecovery?: (() => void) | undefined;
   readonly onApproveDecision: (
     requestId: string,
     decision: ProviderApprovalDecision,
@@ -47,56 +58,95 @@ export interface MobileChatScreenProps {
   readonly onSelectEffort: (effort: "off" | "low" | "medium" | "high") => void;
 }
 
+function formatDeliveryStatusLabel(
+  status: MobileRoomDeliveryStatus["status"],
+  gt: ReturnType<typeof useGT>,
+): string {
+  switch (status) {
+    case "accepted":
+      return gt("已受理");
+    case "dispatching":
+      return gt("派发中");
+    case "native_accepted":
+      return gt("已送达");
+    case "rejected":
+      return gt("已拒绝");
+    case "unknown":
+      return gt("状态未知");
+    case "cancelled":
+      return gt("已取消");
+  }
+}
+
 export function MobileChatScreen({
   data,
   activeBot,
   overlay,
   composerDraft,
+  sendPhase = "idle",
+  sendErrorReason,
+  canSend = true,
+  canRetryUnknown = false,
+  roomCoordinatorHint,
   selectedArtifactIndex,
   onSelectTab,
   onOpenOverlay,
   onCloseOverlay,
   onSelectBot,
+  onSelectRoom,
   onSelectArtifact,
   onChangeDraft,
   onSendMessage,
+  onRetryUnknownSend,
+  onDismissSendRecovery,
   onApproveDecision,
   onSelectModel,
   onSelectEffort,
 }: MobileChatScreenProps) {
   const gt = useGT();
-  const effortOptions: ReadonlyArray<{
-    readonly id: "off" | "low" | "medium" | "high";
-    readonly label: string;
-    readonly hint: string;
-  }> = [
+  const effortOptions: readonly MobileEffortOption[] = [
     { id: "off", label: gt("关闭"), hint: gt("关闭 · 最快响应") },
     { id: "low", label: gt("低"), hint: gt("低 · 轻量推理") },
     { id: "medium", label: gt("中"), hint: gt("中 · 平衡质量与耗时") },
     { id: "high", label: gt("高"), hint: gt("高 · 深度推理") },
   ];
 
-  const botName = activeBot?.name ?? "Exodus";
-  const botAvatar = activeBot?.avatar ?? null;
-  const botProject = activeBot?.projectName ?? data.activeProjectName;
-  const pendingCount = data.pendingCards.length;
-  const statusText =
-    pendingCount > 0
-      ? gt("待批 1/{count}", { count: pendingCount })
-      : activeBot?.isRunning
-        ? gt("运行中")
-        : data.artifacts.length > 0
-          ? gt("产物就绪")
-          : gt("在线");
+  const activeConversation = data.activeConversation ?? null;
+  const isRoom = activeConversation?.kind === "room";
+  const targetTitle = activeConversation?.title ?? activeBot?.name ?? "Exodus";
+  const targetAvatar =
+    activeConversation?.kind === "main"
+      ? activeConversation.avatar
+      : activeConversation?.kind === "room"
+        ? (activeConversation.memberAvatars[0]?.avatar ?? null)
+        : (activeBot?.avatar ?? null);
+  const clusterBots =
+    activeConversation?.kind === "room" ? activeConversation.memberAvatars : undefined;
+  const targetProject =
+    activeConversation !== null
+      ? activeConversation.projectName
+      : (activeBot?.projectName ?? data.activeProjectName);
+  const conversationPendingCount =
+    activeConversation !== null ? activeConversation.pendingCount : data.pendingCards.length;
+  const isRunning = activeConversation?.isRunning ?? activeBot?.isRunning ?? false;
 
-  // Screen 07: Full-screen Quiet Diff Stage (independent card per file, complete lines)
+  const statusText =
+    conversationPendingCount > 0
+      ? gt("待批 1/{count}", { count: conversationPendingCount })
+      : isRunning
+        ? gt("运行中")
+        : isRoom && activeConversation?.kind === "room"
+          ? gt("{count} 位成员", { count: activeConversation.memberAvatars.length })
+          : data.artifacts.length > 0
+            ? gt("产物就绪")
+            : gt("在线");
 
   if (overlay === "diff-stage") {
     return (
       <MobileDiffStageScreen
         data={data}
-        botName={botName}
-        botProject={botProject}
+        botName={targetTitle}
+        botProject={targetProject}
         onOpenOverlay={onOpenOverlay}
         onCloseOverlay={onCloseOverlay}
       />
@@ -122,6 +172,15 @@ export function MobileChatScreen({
           })
         : gt("当前会话产物与变更");
 
+  const composerPlaceholder = isRoom
+    ? activeConversation?.kind === "room" && activeConversation.coordinatorName
+      ? gt("回复 {roomName}（默认由 {coordinator} 接话）...", {
+          roomName: targetTitle,
+          coordinator: activeConversation.coordinatorName,
+        })
+      : gt("在 {roomName} 中发言...", { roomName: targetTitle })
+    : gt("回复 {botName}...", { botName: targetTitle });
+
   const screenTag =
     overlay === "island-expanded"
       ? "04-companion-island-expanded"
@@ -134,65 +193,76 @@ export function MobileChatScreen({
             : "02-chat-composer-idle";
 
   return (
-    <div data-mobile-slot="screen" data-stage="paper" data-mobile-screen={screenTag}>
+    <div
+      data-mobile-slot="screen"
+      data-stage="paper"
+      data-mobile-screen={screenTag}
+      data-conversation-kind={isRoom ? "room" : "main"}
+    >
       <div
         aria-hidden={overlay === "island-expanded" || undefined}
-        style={
-          overlay === "island-expanded"
-            ? { visibility: "hidden", pointerEvents: "none" }
-            : undefined
-        }
+        data-mobile-part={overlay === "island-expanded" ? "island-hidden" : undefined}
       >
         <MobileCompanionIslandBar
-          botName={botName}
-          botAvatar={botAvatar}
+          botName={targetTitle}
+          botAvatar={targetAvatar}
+          clusterBots={clusterBots}
           statusText={statusText}
           statusDot
           leftIcon="back"
           rightIcon="settings"
           onLeftClick={() => onSelectTab("inbox")}
           onIslandClick={() => onOpenOverlay("island-expanded")}
-          onRightClick={() => onOpenOverlay("model-picker")}
+          onRightClick={() => onOpenOverlay(isRoom ? "island-expanded" : "model-picker")}
         />
       </div>
 
-      <main
-        data-mobile-slot="scroll"
-        style={{
-          padding: "4px 18px 8px 18px",
-          display: "flex",
-          flexDirection: "column",
-          gap: 12,
-        }}
-      >
+      <main data-mobile-slot="scroll" data-mobile-part="chat-scroll">
         {data.timelineItems.length === 0 ? (
-          <div data-mobile-slot="paper-card" style={{ marginTop: 12 }}>
-            <div data-mobile-slot="title" style={{ marginBottom: 4 }}>
-              {gt("与 {botName} 开始对话", { botName })}
+          <div data-mobile-slot="paper-card" data-mobile-part="mt-md">
+            <div data-mobile-slot="title" data-mobile-part="mb-sm">
+              {isRoom
+                ? gt("在 {roomName} 开始协作", { roomName: targetTitle })
+                : gt("与 {botName} 开始对话", { botName: targetTitle })}
             </div>
-            <div data-mobile-slot="body" style={{ fontSize: "var(--ex-text-body)" }}>
-              {gt("输入指令即可开始协作，文件变更与审批请求将在此时间线中呈现。")}
+            <div data-mobile-slot="body" data-mobile-part="body-compact">
+              {isRoom
+                ? gt("发送消息或使用 @ 点名房间成员，各成员的传递与回复将在此呈现。")
+                : gt("输入指令即可开始协作，文件变更与审批请求将在此时间线中呈现。")}
             </div>
           </div>
         ) : (
           data.timelineItems.map((item) => {
             if (item.kind === "user") {
               return (
-                <div key={item.id} style={{ display: "flex", justifyContent: "flex-end" }}>
-                  <div
-                    style={{
-                      maxWidth: "82%",
-                      padding: "11px 15px",
-                      borderRadius: "18px 18px 4px 18px",
-                      background: "color-mix(in srgb, var(--ex-rail) 78%, var(--ex-reading-paper))",
-                      fontSize: "var(--ex-text-title)",
-                      lineHeight: 1.58,
-                      color: "var(--ex-text)",
-                    }}
-                  >
-                    {item.text}
-                  </div>
+                <div key={item.id} data-mobile-part="user-row">
+                  <div data-mobile-part="user-bubble">{item.text}</div>
+                  {item.deliveries && item.deliveries.length > 0 ? (
+                    <div data-mobile-part="room-deliveries">
+                      {item.deliveries.map((delivery) => (
+                        <span
+                          key={delivery.deliveryId}
+                          data-delivery-id={delivery.deliveryId}
+                          data-delivery-version={delivery.version}
+                          data-status={delivery.status}
+                          data-mobile-part="delivery-chip"
+                        >
+                          <span>{delivery.recipientName}</span>
+                          <span>·</span>
+                          <span>{formatDeliveryStatusLabel(delivery.status, gt)}</span>
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
+              );
+            }
+
+            if (item.kind === "system") {
+              return (
+                <p key={item.id} data-mobile-part="system-note">
+                  {item.text}
+                </p>
               );
             }
 
@@ -207,20 +277,12 @@ export function MobileChatScreen({
                           row.icon === "wrench" ? (
                             <Wrench size={14} weight="regular" />
                           ) : row.icon === "check" ? (
-                            <CheckCircle
-                              size={14}
-                              weight="fill"
-                              style={{ color: "var(--ex-accent)" }}
-                            />
+                            <CheckCircle size={14} weight="fill" data-mobile-part="accent-icon" />
                           ) : (
                             <Clock size={14} weight="regular" />
                           )
                         }
-                        label={
-                          <span style={{ fontSize: "var(--ex-text-ui)", lineHeight: 1.42 }}>
-                            {row.label}
-                          </span>
-                        }
+                        label={<span data-mobile-part="worklog-label">{row.label}</span>}
                       />
                     ))}
                   </WorkLogList>
@@ -233,35 +295,12 @@ export function MobileChatScreen({
               return (
                 <div key={item.id} data-request-kind="approval">
                   <div data-slot="timeline-request-surface">
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 8,
-                      }}
-                    >
+                    <div data-mobile-part="row-between">
                       <span data-slot="timeline-runtime-request-title">{req.title}</span>
-                      <span
-                        data-slot="timeline-runtime-request-app"
-                        style={{
-                          padding: "2px 8px",
-                          borderRadius: 999,
-                          background: "rgba(33, 99, 78, 0.1)",
-                          color: "var(--ex-accent)",
-                          fontWeight: 500,
-                        }}
-                      >
-                        {req.badge}
-                      </span>
+                      <span data-slot="timeline-runtime-request-app">{req.badge}</span>
                     </div>
                     <div data-slot="timeline-runtime-request-detail">
-                      <div
-                        data-slot="timeline-runtime-request-command"
-                        style={{ fontFamily: "var(--ex-font-mono)" }}
-                      >
-                        {req.command}
-                      </div>
+                      <div data-slot="timeline-runtime-request-command">{req.command}</div>
                     </div>
                     <div data-slot="timeline-runtime-request-actions">
                       {req.automationGrants !== undefined ? (
@@ -290,16 +329,29 @@ export function MobileChatScreen({
               );
             }
 
+            if (item.authorName) {
+              return (
+                <div key={item.id} data-mobile-part="assistant-block">
+                  <div data-mobile-part="assistant-author">
+                    <NeighborAvatar
+                      name={item.authorName}
+                      avatar={item.authorAvatar ?? null}
+                      variant="headshot"
+                      size={20}
+                      decorative
+                    />
+                    <span>{item.authorName}</span>
+                    {item.publicationStatus === "publishing" ? (
+                      <span>· {gt("回复中…")}</span>
+                    ) : null}
+                  </div>
+                  <p data-mobile-part="assistant-text">{item.text}</p>
+                </div>
+              );
+            }
+
             return (
-              <p
-                key={item.id}
-                style={{
-                  margin: 0,
-                  fontSize: "var(--ex-text-title)",
-                  lineHeight: 1.62,
-                  color: "var(--ex-text)",
-                }}
-              >
+              <p key={item.id} data-mobile-part="assistant-text">
                 {item.text}
               </p>
             );
@@ -317,9 +369,16 @@ export function MobileChatScreen({
 
       <MobileDynamicComposer
         value={composerDraft}
-        placeholder={gt("回复 {botName}...", { botName })}
+        placeholder={composerPlaceholder}
+        sendPhase={sendPhase}
+        sendErrorReason={sendErrorReason}
+        canSend={canSend}
+        canRetryUnknown={canRetryUnknown}
+        roomCoordinatorHint={roomCoordinatorHint}
         onChange={onChangeDraft}
         onSend={onSendMessage}
+        onRetryUnknown={onRetryUnknownSend}
+        onDismissRecovery={onDismissSendRecovery}
       />
 
       <MobileUnframedBottomNav
@@ -329,28 +388,31 @@ export function MobileChatScreen({
         onSelectTab={onSelectTab}
       />
 
-      {/* Screen 04: Expanded Companion Island — avatar straddles top edge outside, approval card remains visible below */}
       {overlay === "island-expanded" ? (
         <MobileExpandedIslandOverlay
           data={data}
-          botName={botName}
-          botAvatar={botAvatar}
-          botProject={botProject}
+          title={targetTitle}
+          avatar={targetAvatar}
+          projectName={targetProject}
           statusText={statusText}
           currentModel={currentModel}
           activeEffortLabel={activeEffort.label}
+          showModelCard={!isRoom}
           onSelectTab={onSelectTab}
           onOpenOverlay={onOpenOverlay}
           onCloseOverlay={onCloseOverlay}
           onSelectBot={onSelectBot}
+          onSelectRoom={onSelectRoom}
         />
       ) : null}
 
-      {overlay === "model-picker" ? (
+      {overlay === "model-picker" && !isRoom ? (
         <MobileModelPickerSheet
-          data={data}
-          botName={botName}
-          botProject={botProject}
+          models={data.models}
+          reasoningEffort={data.reasoningEffort}
+          targetName={targetTitle}
+          projectName={targetProject}
+          scope="chat"
           effortOptions={effortOptions}
           activeEffort={activeEffort}
           onCloseOverlay={onCloseOverlay}
@@ -362,15 +424,21 @@ export function MobileChatScreen({
       {overlay === "artifact-sheet" ? (
         <MobileArtifactSheet
           data={data}
-          botName={botName}
+          targetName={targetTitle}
           selectedArtifactIndex={selectedArtifactIndex}
           activeArtifact={activeArtifact}
           composerDraft={composerDraft}
+          sendPhase={sendPhase}
+          sendErrorReason={sendErrorReason}
+          canSend={canSend}
+          canRetryUnknown={canRetryUnknown}
           onSelectArtifact={onSelectArtifact}
           onOpenOverlay={onOpenOverlay}
           onCloseOverlay={onCloseOverlay}
           onChangeDraft={onChangeDraft}
           onSendMessage={onSendMessage}
+          onRetryUnknown={onRetryUnknownSend}
+          onDismissRecovery={onDismissSendRecovery}
         />
       ) : null}
     </div>
@@ -398,21 +466,13 @@ function MobileAutomationApprovalControls({
     grants.length === 1 ? grants[0] : grants.find((candidate) => candidate.grantId === selectedId);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, width: "100%" }}>
+    <div data-mobile-part="approval-controls">
       {grants.length > 1 ? (
         <select
           aria-label={gt("自动化授权")}
           value={selectedId}
+          data-mobile-part="grant-select"
           onChange={(event) => setSelectedId(event.currentTarget.value)}
-          style={{
-            width: "100%",
-            padding: "8px 10px",
-            borderRadius: 10,
-            border: "1px solid var(--ex-border)",
-            background: "var(--ex-reading-paper)",
-            color: "var(--ex-text)",
-            fontSize: "var(--ex-text-ui)",
-          }}
         >
           <option value="">{gt("选择自动化授权")}</option>
           {grants.map((candidate) => (
@@ -423,11 +483,9 @@ function MobileAutomationApprovalControls({
         </select>
       ) : null}
       {grants.length === 0 ? (
-        <div style={{ fontSize: "var(--ex-text-ui)", color: "var(--ex-text-muted)" }}>
-          {gt("需要自动化授权才能批准此提议")}
-        </div>
+        <div data-mobile-part="grant-empty">{gt("需要自动化授权才能批准此提议")}</div>
       ) : null}
-      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+      <div data-mobile-part="approval-btn-row">
         {canDeny ? (
           <button
             type="button"

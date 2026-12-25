@@ -29,7 +29,7 @@ import {
   parseUnifiedDiffPatch,
   projectMobileArtifacts,
   projectTurnItemsToDiffFiles,
-  reconcileOptimisticMessages,
+  resolveBoundProjectName,
   resolveMobileEffortFromSelection,
 } from "~/mobile/mobileProjections";
 
@@ -286,30 +286,14 @@ describe("mobileProjections (real data wiring for diff, artifacts, model/effort,
     expect(deriveUserInitials("   ")).toBe("EX");
   });
 
-  it("deduplicates locally sent optimistic messages once echoed by the server without losing repeated sends", () => {
-    const serverBefore = [{ role: "user", text: "你好" }];
-    const sentOnce = [{ id: "local-1", text: "跑一下测试", baseServerUserCount: 1 }];
-
-    // Before server echo: stays visible
-    expect(reconcileOptimisticMessages(serverBefore, sentOnce)).toHaveLength(1);
-
-    // After server echo: suppressed (no duplicate)
-    const serverEchoed = [
-      { role: "user", text: "你好" },
-      { role: "user", text: "跑一下测试" },
+  it("resolves bound non-scratch project names and returns null when unbound or scratch", () => {
+    const projects = [
+      { id: ProjectId.make("proj-scratch"), title: "Scratch", isScratch: true },
+      { id: ProjectId.make("proj-real"), title: "exodus-web", isScratch: false },
     ];
-    expect(reconcileOptimisticMessages(serverEchoed, sentOnce)).toHaveLength(0);
-
-    // Repeated identical message sent twice: first echoed, second still pending
-    const sentTwice = [
-      { id: "local-1", text: "继续", baseServerUserCount: 1 },
-      { id: "local-2", text: "继续", baseServerUserCount: 1 },
-    ];
-    const serverEchoedFirst = [
-      { role: "user", text: "你好" },
-      { role: "user", text: "继续" },
-    ];
-    const remaining = reconcileOptimisticMessages(serverEchoedFirst, sentTwice);
-    expect(remaining.map((m) => m.id)).toEqual(["local-2"]);
+    expect(resolveBoundProjectName(null, projects)).toBeNull();
+    expect(resolveBoundProjectName(undefined, projects)).toBeNull();
+    expect(resolveBoundProjectName(ProjectId.make("proj-scratch"), projects)).toBeNull();
+    expect(resolveBoundProjectName(ProjectId.make("proj-real"), projects)).toBe("exodus-web");
   });
 });
