@@ -1,8 +1,11 @@
+import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { CheckCircle, Clock, Wrench } from "@phosphor-icons/react";
 import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
-import { useState } from "react";
-import { useGT } from "gt-react";
+import { useRef, useState } from "react";
+import { useGT, useLocale } from "gt-react";
 
+import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
+import type { MobileWorkspaceActions } from "../useMobileWorkspaceData";
 import { WorkLogBlock, WorkLogList, WorkLogRow } from "~/domains/conversation/rows/WorkLog";
 import { ApprovalChoices } from "~/domains/interaction/approval/ApprovalPrompt";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
@@ -30,6 +33,7 @@ import { MobileModelPickerSheet, type MobileEffortOption } from "./MobileModelPi
 
 export interface MobileChatScreenProps {
   readonly data: MobileWorkspaceViewData;
+  readonly controls?: MobileWorkspaceActions["composerControls"];
   readonly activeBot: MobileBotSummary | null;
   readonly overlay: MobileOverlay;
   readonly composerDraft: string;
@@ -80,6 +84,7 @@ function formatDeliveryStatusLabel(
 
 export function MobileChatScreen({
   data,
+  controls,
   activeBot,
   overlay,
   composerDraft,
@@ -232,130 +237,11 @@ export function MobileChatScreen({
             </div>
           </div>
         ) : (
-          data.timelineItems.map((item) => {
-            if (item.kind === "user") {
-              return (
-                <div key={item.id} data-mobile-part="user-row">
-                  <div data-mobile-part="user-bubble">{item.text}</div>
-                  {item.deliveries && item.deliveries.length > 0 ? (
-                    <div data-mobile-part="room-deliveries">
-                      {item.deliveries.map((delivery) => (
-                        <span
-                          key={delivery.deliveryId}
-                          data-delivery-id={delivery.deliveryId}
-                          data-delivery-version={delivery.version}
-                          data-status={delivery.status}
-                          data-mobile-part="delivery-chip"
-                        >
-                          <span>{delivery.recipientName}</span>
-                          <span>·</span>
-                          <span>{formatDeliveryStatusLabel(delivery.status, gt)}</span>
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              );
-            }
-
-            if (item.kind === "system") {
-              return (
-                <p key={item.id} data-mobile-part="system-note">
-                  {item.text}
-                </p>
-              );
-            }
-
-            if (item.kind === "worklog" && item.workRows && item.workRows.length > 0) {
-              return (
-                <WorkLogBlock key={item.id} layout="standalone">
-                  <WorkLogList>
-                    {item.workRows.map((row) => (
-                      <WorkLogRow
-                        key={row.id}
-                        icon={
-                          row.icon === "wrench" ? (
-                            <Wrench size={14} weight="regular" />
-                          ) : row.icon === "check" ? (
-                            <CheckCircle size={14} weight="fill" data-mobile-part="accent-icon" />
-                          ) : (
-                            <Clock size={14} weight="regular" />
-                          )
-                        }
-                        label={<span data-mobile-part="worklog-label">{row.label}</span>}
-                      />
-                    ))}
-                  </WorkLogList>
-                </WorkLogBlock>
-              );
-            }
-
-            if (item.kind === "approval" && item.approval) {
-              const req = item.approval;
-              return (
-                <div key={item.id} data-request-kind="approval">
-                  <div data-slot="timeline-request-surface">
-                    <div data-mobile-part="row-between">
-                      <span data-slot="timeline-runtime-request-title">{req.title}</span>
-                      <span data-slot="timeline-runtime-request-app">{req.badge}</span>
-                    </div>
-                    <div data-slot="timeline-runtime-request-detail">
-                      <div data-slot="timeline-runtime-request-command">{req.command}</div>
-                    </div>
-                    <div data-slot="timeline-runtime-request-actions">
-                      {req.automationGrants !== undefined ? (
-                        <MobileAutomationApprovalControls
-                          requestId={req.id}
-                          grants={req.automationGrants}
-                          canDeny={req.canDeny ?? true}
-                          onDecision={onApproveDecision}
-                        />
-                      ) : (
-                        <ApprovalChoices
-                          request={{
-                            options: [
-                              { decision: "acceptForSession", label: gt("本次会话允许") },
-                              { decision: "decline", label: gt("拒绝") },
-                              { decision: "accept", label: gt("允许并继续") },
-                            ],
-                          }}
-                          disabled={!req.canApprove}
-                          onChoose={(decision) => onApproveDecision(req.id, decision)}
-                        />
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            }
-
-            if (item.authorName) {
-              return (
-                <div key={item.id} data-mobile-part="assistant-block">
-                  <div data-mobile-part="assistant-author">
-                    <NeighborAvatar
-                      name={item.authorName}
-                      avatar={item.authorAvatar ?? null}
-                      variant="headshot"
-                      size={20}
-                      decorative
-                    />
-                    <span>{item.authorName}</span>
-                    {item.publicationStatus === "publishing" ? (
-                      <span>· {gt("回复中…")}</span>
-                    ) : null}
-                  </div>
-                  <p data-mobile-part="assistant-text">{item.text}</p>
-                </div>
-              );
-            }
-
-            return (
-              <p key={item.id} data-mobile-part="assistant-text">
-                {item.text}
-              </p>
-            );
-          })
+          <MobileTimeline
+            key={controls?.scope ?? activeConversation?.conversationId ?? targetTitle}
+            items={data.timelineItems}
+            onApproveDecision={onApproveDecision}
+          />
         )}
       </main>
 
@@ -368,6 +254,8 @@ export function MobileChatScreen({
       />
 
       <MobileDynamicComposer
+        key={controls?.scope}
+        controls={controls}
         value={composerDraft}
         placeholder={composerPlaceholder}
         sendPhase={sendPhase}
@@ -423,6 +311,7 @@ export function MobileChatScreen({
 
       {overlay === "artifact-sheet" ? (
         <MobileArtifactSheet
+          controls={controls}
           data={data}
           targetName={targetTitle}
           selectedArtifactIndex={selectedArtifactIndex}
@@ -508,5 +397,173 @@ function MobileAutomationApprovalControls({
         </button>
       </div>
     </div>
+  );
+}
+
+function MobileTimeline({
+  items,
+  onApproveDecision,
+}: {
+  readonly items: MobileWorkspaceViewData["timelineItems"];
+  readonly onApproveDecision: MobileChatScreenProps["onApproveDecision"];
+}) {
+  const gt = useGT();
+  const english = useLocale().startsWith("en");
+  const listRef = useRef<LegendListRef>(null);
+  const [following, setFollowing] = useState(true);
+  const renderRow = (item: (typeof items)[number]) => {
+    if (item.kind === "user") {
+      return (
+        <div data-mobile-part="user-row">
+          <div data-mobile-part="user-bubble">{item.text}</div>
+          {item.deliveries && item.deliveries.length > 0 ? (
+            <div data-mobile-part="room-deliveries">
+              {item.deliveries.map((delivery) => (
+                <span
+                  key={delivery.deliveryId}
+                  data-delivery-id={delivery.deliveryId}
+                  data-delivery-version={delivery.version}
+                  data-status={delivery.status}
+                  data-mobile-part="delivery-chip"
+                >
+                  <span>{delivery.recipientName}</span>
+                  <span>·</span>
+                  <span>{formatDeliveryStatusLabel(delivery.status, gt)}</span>
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      );
+    }
+
+    if (item.kind === "system") {
+      return <p data-mobile-part="system-note">{item.text}</p>;
+    }
+
+    if (item.kind === "worklog" && item.workRows && item.workRows.length > 0) {
+      return (
+        <WorkLogBlock layout="standalone">
+          <WorkLogList>
+            {item.workRows.map((row) => (
+              <WorkLogRow
+                key={row.id}
+                icon={
+                  row.icon === "wrench" ? (
+                    <Wrench size={14} weight="regular" />
+                  ) : row.icon === "check" ? (
+                    <CheckCircle size={14} weight="fill" data-mobile-part="accent-icon" />
+                  ) : (
+                    <Clock size={14} weight="regular" />
+                  )
+                }
+                label={<span data-mobile-part="worklog-label">{row.label}</span>}
+              />
+            ))}
+          </WorkLogList>
+        </WorkLogBlock>
+      );
+    }
+
+    if (item.kind === "approval" && item.approval) {
+      const req = item.approval;
+      return (
+        <div data-request-kind="approval">
+          <div data-slot="timeline-request-surface">
+            <div data-mobile-part="row-between">
+              <span data-slot="timeline-runtime-request-title">{req.title}</span>
+              <span data-slot="timeline-runtime-request-app">{req.badge}</span>
+            </div>
+            <div data-slot="timeline-runtime-request-detail">
+              <div data-slot="timeline-runtime-request-command">{req.command}</div>
+            </div>
+            <div data-slot="timeline-runtime-request-actions">
+              {req.automationGrants !== undefined ? (
+                <MobileAutomationApprovalControls
+                  requestId={req.id}
+                  grants={req.automationGrants}
+                  canDeny={req.canDeny ?? true}
+                  onDecision={onApproveDecision}
+                />
+              ) : (
+                <ApprovalChoices
+                  request={{
+                    options: [
+                      { decision: "acceptForSession", label: gt("本次会话允许") },
+                      { decision: "decline", label: gt("拒绝") },
+                      { decision: "accept", label: gt("允许并继续") },
+                    ],
+                  }}
+                  disabled={!req.canApprove}
+                  onChoose={(decision) => onApproveDecision(req.id, decision)}
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div data-mobile-part="assistant-block">
+        {item.authorName ? (
+          <div data-mobile-part="assistant-author">
+            <NeighborAvatar
+              name={item.authorName}
+              avatar={item.authorAvatar ?? null}
+              variant="headshot"
+              size={20}
+              decorative
+            />
+            <span>{item.authorName}</span>
+            {item.publicationStatus === "publishing" ? <span>· {gt("回复中…")}</span> : null}
+          </div>
+        ) : null}
+        <div data-mobile-part="assistant-text">
+          <ChatMarkdown
+            text={item.text ?? ""}
+            cwd={undefined}
+            parseRawHtml={false}
+            isStreaming={item.publicationStatus === "publishing"}
+          />
+        </div>
+      </div>
+    );
+  };
+  return (
+    <>
+      <LegendList
+        ref={listRef}
+        data-mobile-part="timeline-list"
+        aria-label={gt("Conversation timeline")}
+        data={items}
+        estimatedItemSize={100}
+        drawDistance={250}
+        keyExtractor={(item) => item.id}
+        recycleItems={false}
+        initialScrollAtEnd
+        maintainVisibleContentPosition
+        maintainScrollAtEnd={following}
+        maintainScrollAtEndThreshold={0.05}
+        onScroll={() => {
+          const viewport = listRef.current?.getScrollableNode();
+          if (viewport)
+            setFollowing(viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 24);
+        }}
+        renderItem={({ item }) => <div data-mobile-part="timeline-row">{renderRow(item)}</div>}
+      />
+      {!following && (
+        <button
+          type="button"
+          data-mobile-part="jump-latest"
+          onClick={() => {
+            listRef.current?.scrollToEnd({ animated: false });
+            setFollowing(true);
+          }}
+        >
+          {english ? gt("Jump to latest") : gt("回到最新")}
+        </button>
+      )}
+    </>
   );
 }

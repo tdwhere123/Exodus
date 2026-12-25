@@ -11,9 +11,14 @@ import {
 } from "@exodus/client-runtime/conversation";
 import {
   derivePendingThreadRequests,
+  deriveThreadQueue,
+  type EnvironmentThreadState,
   type ThreadPendingApproval,
 } from "@exodus/client-runtime/execution";
-import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import {
+  selectThreadQueueRuns,
+  type DomainProjectionState,
+} from "@exodus/client-runtime/protocol/projection";
 import { createTurnDiffQuery } from "@exodus/client-runtime/workspace";
 import type { RichViewRecord } from "@exodus/contracts/content";
 import type { ExecutionRuntimeRequest } from "@exodus/contracts/execution";
@@ -35,7 +40,13 @@ import {
   makeConversationDomainSlice,
   useExodusDomainProjection,
 } from "~/environments/exodus";
-import { environmentThreadDetails } from "~/environments/threads";
+import { createDefaultQueueState } from "~/domains/interaction/composer/composerSendState";
+import type {
+  ComposerTargetBinding,
+  RoomRecipientQueue,
+} from "~/domains/interaction/composer/composerTypes";
+import type { ConversationQueueState } from "~/domains/interaction/queue/queueTypes";
+import { useQuietEnvironmentThreads, environmentThreadDetails } from "~/environments/threads";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import {
@@ -142,7 +153,7 @@ export function resolveMobileActiveConversation(input: {
     if (room) {
       const members = selectActiveRoomMembers(input.domainState, room.roomId)
         .map((member) => selectBotById(input.domainState, member.botId))
-        .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+        .filter((entry): entry is NonNullable<typeof entry> => entry?.lifecycle === "active");
       const coordinator = selectRoomCoordinator(input.domainState, room.roomId);
       const coordinatorBot = coordinator?.isValid ? coordinator.bot : null;
       const roomProjectId =
@@ -556,6 +567,11 @@ export function useMobileConversationData(input: {
 
   return {
     target,
+    ready:
+      conversationSlice?.status === "ready" &&
+      !conversationSlice.domainState.replaying &&
+      conversationSlice.domainState.resync === null &&
+      conversationSlice.domainState.pendingSnapshot === null,
     domainState: conversationSlice?.domainState ?? lookupDomain.state,
     timelineItems,
     diffFiles,
@@ -564,4 +580,131 @@ export function useMobileConversationData(input: {
     approvalTurnItems,
     activeThreadRuntimeRequests,
   };
+}
+
+function projectMobileQueues(
+  target: ComposerTargetBinding | null,
+  state: DomainProjectionState,
+  threads: ReadonlyMap<ThreadId, EnvironmentThreadState>,
+  online: boolean,
+) {
+  const project = (
+    binding: ComposerTargetBinding | null,
+    threadId: ThreadId | null,
+    invalid = false,
+  ): ConversationQueueState => {
+    const base = createDefaultQueueState(binding, null, { status: "loading" });
+    if (!binding) return { ...base, loadState: { status: "unbound" } };
+    if (!online) return base;
+    if (invalid) return { ...base, loadState: { status: "error" } };
+    if (!threadId) {
+      if (
+        binding.kind === "room" &&
+        binding.recipientBindings?.some(({ botId }) => botId === binding.recipientBotIds[0])
+      )
+        return base;
+      return { ...base, loadState: { status: "no_thread" } };
+    }
+    const detail = threads.get(threadId);
+    if (!detail) return base;
+    if (detail.status === "deleted" || detail.error._tag === "Some")
+      return { ...base, loadState: { status: "error" } };
+    if (detail.status === "absent") return { ...base, loadState: { status: "no_thread" } };
+    if (detail.status !== "live" || detail.data._tag === "None") return base;
+    const thread = detail.data.value;
+    const runs = selectThreadQueueRuns(state, threadId);
+    if (thread.thread.id !== threadId || runs === null) return base;
+    const { activeRun, activeRunCanSteer, entries, userPaused } = deriveThreadQueue({
+      ...thread,
+      runs,
+    });
+    return {
+      ...base,
+      threadId,
+      loadState: { status: "ready" },
+      activeRun: activeRun?.activeAttemptId
+        ? {
+            runId: activeRun.id,
+            attemptVersion: activeRun.activeAttemptId,
+            canSteer: activeRunCanSteer,
+          }
+        : null,
+      pausedQueue: {
+        isPaused: userPaused,
+        pauseVersion: thread.thread.queuePause?.version ?? 1,
+        heldCount: entries.length,
+      },
+      queuedItems: entries.map(({ run, message, hasEditableText, canSteer }) => ({
+        runId: run.id,
+        revision: run.queueRevision ?? 0,
+        text: message?.text ?? "",
+        status: "queued",
+        hasEditableText,
+        hasOutputSchema: run.outputSchema !== undefined,
+        canSteer,
+        attachmentsCount: message?.attachments?.length ?? 0,
+      })),
+    };
+  };
+
+  // A member can still be replying after the user selects different recipients.
+  const members: RoomRecipientQueue[] =
+    target?.kind === "room"
+      ? target.activeMemberBotIds.map((botId) => {
+          const bindingId =
+            target.recipientBindings?.find((entry) => entry.botId === botId)?.bindingId ?? null;
+          const threadId = bindingId ? (state.bindings[bindingId]?.threadId ?? null) : null;
+          return {
+            botId,
+            bindingId,
+            queueState: project({ ...target, recipientBotIds: [botId] }, threadId),
+          };
+        })
+      : [];
+  const roomRecipientQueues =
+    target?.kind === "room"
+      ? target.recipientBotIds.flatMap((id) => members.filter(({ botId }) => botId === id))
+      : undefined;
+  const main = target?.kind === "main" ? selectMainBindingForBot(state, target.botId) : null;
+  const queueState =
+    target?.kind === "room"
+      ? (roomRecipientQueues?.[0]?.queueState ??
+        createDefaultQueueState(target, null, { status: "unbound" }))
+      : project(target, main?.threadId ?? null, main?.status === "invalidated");
+  const queues = target?.kind === "room" ? members.map((entry) => entry.queueState) : [queueState];
+  const addressed = roomRecipientQueues?.map((entry) => entry.queueState) ?? [queueState];
+  return {
+    queueState,
+    roomRecipientQueues,
+    paused: addressed.some((queue) => queue.pausedQueue.isPaused),
+    unavailable: addressed.some(
+      ({ loadState }) => loadState?.status === "error" || loadState?.status === "loading",
+    ),
+    controls: queues.flatMap((queue) => {
+      if (!queue.activeRun && !queue.pausedQueue.isPaused) return [];
+      const name =
+        queue.scope.kind === "room_member"
+          ? (state.bots[queue.scope.botId]?.name ?? queue.scope.botId)
+          : null;
+      return [{ queue, name }];
+    }),
+  };
+}
+
+export function useMobileQueues(
+  environmentId: EnvironmentId | null,
+  target: ComposerTargetBinding | null,
+  state: DomainProjectionState,
+  online: boolean,
+) {
+  const ids =
+    target?.kind === "room"
+      ? (target.recipientBindings?.map(({ bindingId }) => state.bindings[bindingId]?.threadId) ??
+        [])
+      : [target?.kind === "main" ? selectMainBindingForBot(state, target.botId)?.threadId : null];
+  const threads = useQuietEnvironmentThreads(
+    environmentId,
+    ids.filter((id) => id != null),
+  );
+  return projectMobileQueues(target, state, threads, online);
 }

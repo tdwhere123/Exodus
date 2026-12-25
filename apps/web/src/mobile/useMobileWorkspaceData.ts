@@ -26,6 +26,7 @@ export interface MobileWorkspaceActions {
   ) => void;
   readonly setComposerDraft?: ((draft: string) => void) | undefined;
   readonly selectConversationTarget?: ((conversationId: ConversationId | null) => void) | undefined;
+  readonly composerControls?: ReturnType<typeof useMobileComposer>["controls"] | undefined;
   readonly sendMessage: (text?: string) => void;
   readonly retryUnknownSend?: (() => void) | undefined;
   readonly dismissSendRecovery?: (() => void) | undefined;
@@ -81,6 +82,7 @@ export function useMobileWorkspaceData(input: {
     primaryEnvironmentId: env.primaryEnvironmentId,
     target: conversation.target,
     domainState: conversation.domainState,
+    online: conversation.ready && env.environment?.connection.phase === "connected",
   });
 
   const activeApprovalContext = {
@@ -124,7 +126,12 @@ export function useMobileWorkspaceData(input: {
     botDefaultModels: composer.botDefaultModels,
     automationRuleCount: settings.automationRuleCount,
     activeMonitoringCount: settings.activeMonitoringCount,
-    activeConversation: conversation.target.activeConversation,
+    activeConversation: conversation.target.activeConversation
+      ? {
+          ...conversation.target.activeConversation,
+          isRunning: composer.controls.queues.some(({ queue }) => queue.activeRun !== null),
+        }
+      : null,
     composer: composer.composer,
     bots: contacts.bots,
     rooms: contacts.rooms,
@@ -147,6 +154,7 @@ export function useMobileWorkspaceData(input: {
       approveThreadDecision,
       setComposerDraft: composer.setComposerDraft,
       selectConversationTarget: composer.selectConversationTarget,
+      composerControls: composer.controls,
       sendMessage: composer.sendMessage,
       retryUnknownSend: composer.retryUnknownSend,
       dismissSendRecovery: composer.dismissSendRecovery,

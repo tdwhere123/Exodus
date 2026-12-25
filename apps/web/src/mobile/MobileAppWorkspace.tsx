@@ -1,5 +1,12 @@
 import { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { useEffect, useReducer, useState, useSyncExternalStore, type Dispatch } from "react";
+import {
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type Dispatch,
+} from "react";
 import { useGT } from "gt-react";
 
 import { useTheme } from "~/appearance/useTheme";
@@ -64,6 +71,21 @@ function MobileWorkspaceShell({
   readonly pairingLinkDraft?: string | undefined;
 }) {
   const gt = useGT();
+  const root = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keep the shell height in sync with Android keyboards that only resize the visual viewport.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const shell = root.current;
+    if (!viewport || !shell) return;
+    const resize = () => {
+      if (viewport.scale === 1) {
+        shell.style.height = `${viewport.height}px`;
+      }
+    };
+    resize();
+    viewport.addEventListener("resize", resize);
+    return () => viewport.removeEventListener("resize", resize);
+  }, []);
   const activeBot =
     (nav.activeBotId ? data.bots.find((b) => b.id === nav.activeBotId) : null) ??
     data.bots[0] ??
@@ -92,7 +114,7 @@ function MobileWorkspaceShell({
   };
 
   return (
-    <div data-mobile-slot="root" data-exodus-shell="" data-exodus-theme={themeId}>
+    <div ref={root} data-mobile-slot="root" data-exodus-shell="" data-exodus-theme={themeId}>
       {nav.overlay === "workspace-menu" ? (
         <MobileWorkspaceMenuScreen
           data={data}
@@ -180,6 +202,7 @@ function MobileWorkspaceShell({
           activeBot={activeBot}
           overlay={nav.overlay}
           composerDraft={composerState.draftText}
+          controls={actions.composerControls}
           sendPhase={composerState.sendPhase}
           sendErrorReason={composerState.sendErrorReason}
           canSend={composerState.canSend}
@@ -311,7 +334,7 @@ export function MobileAppWorkspaceView({
 
   const handleSendMessage = () => {
     const trimmed = composerState.draftText.trim();
-    if (!trimmed) return;
+    if (!composerState.canSend) return;
     actions.sendMessage(trimmed);
   };
 

@@ -4,7 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { MobileAppWorkspaceView } from "~/mobile/MobileAppWorkspace";
 import type { MobileNavState, MobileWorkspaceViewData } from "~/mobile/mobileState";
 import type { MobileWorkspaceActions } from "~/mobile/useMobileWorkspaceData";
-import { render } from "../render";
+import { act, render } from "../render";
 
 function makeFixtureData(): MobileWorkspaceViewData {
   return {
@@ -679,4 +679,91 @@ describe("MobileAppWorkspaceView (R10 14-screen reachability & pure paper materi
       "decline",
     );
   });
+});
+
+it("renders assistant and named Room Markdown using the shared reading surface in every theme", async () => {
+  await page.viewport(360, 740);
+  const data = {
+    ...makeFixtureData(),
+    timelineItems: [
+      {
+        id: "main",
+        kind: "assistant" as const,
+        text: "# Results\n\n- First\n- Second\n\n```ts\nconst count = 2;\n```",
+      },
+      {
+        id: "room",
+        kind: "assistant" as const,
+        authorName: "Ada",
+        text: "## Review\n\n[Notes](https://example.com) with `code`\n\n| A | B |\n|---|---|\n| 1 | 2 |",
+      },
+    ],
+  };
+  for (const themeId of ["ember", "grove", "ocean", "dark"]) {
+    await using screen = await render(
+      <MobileAppWorkspaceView
+        data={data}
+        actions={makeActions()}
+        initialNavState={{ tab: "chat" }}
+        themeId={themeId}
+      />,
+    );
+    await expect.element(screen.getByRole("heading", { name: "Results" })).toBeVisible();
+    await expect.element(screen.getByRole("heading", { name: "Review" })).toBeVisible();
+    expect(screen.container.querySelectorAll("li")).toHaveLength(2);
+    expect(screen.container.querySelector("pre")?.textContent).toContain("const count");
+    expect(screen.container.querySelector("table")).not.toBeNull();
+    expect(screen.container.querySelector("a")?.getAttribute("href")).toContain("example.com");
+    const editor = screen.container.querySelector("textarea")!;
+    await userEvent.click(editor);
+    await userEvent.keyboard("test");
+    expect(document.activeElement).toBe(editor);
+    expect(editor.value).toBe("test");
+    const send = screen.container.querySelector('[data-mobile-part="composer-send-btn"]')!;
+    expect(send.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+  }
+});
+
+it("windows long histories and lets a reader return to the latest reply", async () => {
+  await page.viewport(412, 860);
+  const data = {
+    ...makeFixtureData(),
+    timelineItems: Array.from({ length: 1000 }, (_, i) => ({
+      id: String(i),
+      kind: "user" as const,
+      text: "Note " + i,
+    })),
+  };
+  await using screen = await render(
+    <MobileAppWorkspaceView
+      data={data}
+      actions={makeActions()}
+      initialNavState={{ tab: "chat" }}
+    />,
+  );
+  await expect.element(screen.getByText("Note 999")).toBeVisible();
+  const rows = () => screen.container.querySelectorAll('[data-mobile-part="timeline-row"]');
+  expect(rows().length).toBeLessThan(60);
+  const viewport = screen.container.querySelector('[data-mobile-part="timeline-list"]')!;
+  const endGap = () => viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
+  await expect.poll(endGap).toBeLessThanOrEqual(2);
+  await act(() => {
+    viewport.scrollTop = 0;
+  });
+  await expect.element(screen.getByText("Note 0", { exact: true })).toBeVisible();
+  await screen.rerender(
+    <MobileAppWorkspaceView
+      data={{
+        ...data,
+        timelineItems: [...data.timelineItems, { id: "1000", kind: "user", text: "New note" }],
+      }}
+      actions={makeActions()}
+      initialNavState={{ tab: "chat" }}
+    />,
+  );
+  await expect.element(screen.getByText("Note 0", { exact: true })).toBeVisible();
+  await screen.getByRole("button", { name: /回到最新|Jump to latest/ }).click();
+  await expect.element(screen.getByText("New note")).toBeVisible();
+  await expect.poll(endGap).toBeLessThanOrEqual(2);
+  expect(rows().length).toBeLessThan(60);
 });

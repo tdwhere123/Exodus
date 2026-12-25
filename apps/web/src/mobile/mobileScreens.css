@@ -85,11 +85,12 @@
 }
 
 /* Chat Timeline Screen */
-[data-mobile-part~="chat-scroll"] {
-  padding: 4px 18px 8px 18px;
+[data-mobile-slot="scroll"][data-mobile-part~="chat-scroll"] {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  overflow: hidden;
+  padding: 4px 18px 8px;
 }
 
 [data-mobile-part~="user-row"] {
@@ -576,4 +577,50 @@
 [data-mobile-part~="pairing-submit"]:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+[data-mobile-part="timeline-list"] {
+  min-height: 0;
+  overscroll-behavior-y: contain;
+  overflow-anchor: none;
+}
+
+[data-mobile-part="timeline-row"] {
+  padding-block: 6px;
+  overflow-wrap: anywhere;
+}
+
+[data-mobile-part="user-bubble"] {
+  white-space: pre-wrap;
+}
+
+[data-mobile-part="assistant-text"] .chat-markdown {
+  min-width: 0;
+  max-width: 100%;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+[data-mobile-part="assistant-text"] :is(pre, table) {
+  background: var(--ex-surface-subtle);
+}
+
+[data-mobile-part="assistant-text"] pre {
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+
+[data-mobile-part="jump-latest"] {
+  position: absolute;
+  z-index: 1;
+  bottom: 10px;
+  align-self: center;
+  padding-inline: 18px;
+  background: var(--ex-surface);
+  box-shadow: var(--ex-shadow-floating);
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-pill);
+  color: var(--ex-accent);
+  font-size: var(--ex-text-ui);
+  font-weight: var(--ex-weight-medium);
 }
