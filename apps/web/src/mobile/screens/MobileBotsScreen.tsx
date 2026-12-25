@@ -192,6 +192,14 @@ export function MobileBotsScreen({
         <MobileUnframedBottomNav
           activeTab="bots"
           activeBot={currentBot}
+          activeRoom={
+            data.activeConversation?.kind === "room"
+              ? {
+                  name: data.activeConversation.title,
+                  members: data.activeConversation.memberAvatars,
+                }
+              : null
+          }
           hasPending={data.pendingCards.length > 0}
           onSelectTab={onSelectTab}
         />

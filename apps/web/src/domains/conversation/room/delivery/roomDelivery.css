@@ -96,6 +96,29 @@
 
 [data-slot="room-draft-controls"] {
   padding: 2px 8px 5px;
+  gap: 8px;
+}
+
+[data-slot="room-record-toggle"],
+[data-slot="room-reply-trigger"] {
+  padding: 2px 2px;
+  border: 0;
+  border-radius: var(--ex-radius-inline);
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--ex-text-caption);
+  font-weight: var(--ex-weight-regular);
+  color: var(--ex-text-muted);
+
+  &:hover {
+    background: transparent;
+    color: var(--ex-text);
+  }
+}
+
+[data-slot="room-record-toggle"][aria-pressed="true"] {
+  color: var(--ex-text);
+  font-weight: var(--ex-weight-semibold);
 }
 
 [data-slot="room-record-conflict"] {

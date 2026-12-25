@@ -200,29 +200,15 @@
   gap: 6px;
 }
 
-/* Keep floating footer pills legible over scrolled prose without an opaque bottom veil. */
+/* Keep footer controls quiet pure text on paper without resting capsule borders. */
 [data-slot="conversation-timeline-composer"]
   [data-slot="composer-context-strip"]
   :is([data-slot="conversation-header-project"], [data-composer-context]) {
-  padding: 2px 9px;
-  border-radius: var(--ex-radius-pill);
-  border: 1px solid var(--ex-glass-border, var(--ex-border));
-  background-color: color-mix(in srgb, var(--desk-composer, var(--ex-surface)) 76%, transparent);
-  background-image: var(--ex-glass-sheen, none);
-  backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
-  -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
-  box-shadow: var(--ex-glass-specular);
-}
-
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  [data-slot="conversation-timeline-composer"]
-    [data-slot="composer-context-strip"]
-    :is([data-slot="conversation-header-project"], [data-composer-context]) {
-    background-color: var(--ex-surface);
-    background-image: none;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--ex-radius-inline);
+  background: transparent;
+  box-shadow: none;
 }
 
 [data-slot="composer-location"] {

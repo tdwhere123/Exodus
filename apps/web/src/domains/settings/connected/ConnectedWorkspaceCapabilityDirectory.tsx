@@ -595,39 +595,41 @@ export function ConnectedWorkspaceCapabilityDirectory({
         if (!event.repeat && !event.nativeEvent.isComposing) back();
       }}
     >
-      <div data-capabilities-page="" ref={page}>
-        <ExtensionDirectoryHeader
-          scope={nav.scope}
-          setScope={nav.setScope}
-          search={nav.search}
-          browse={nav.browse}
-          updateBrowse={nav.updateBrowse}
-          selectCategory={nav.selectCategory}
-          filterNames={filterNames}
-          detailLabel={detailLabel}
-          fromAdd={nav.fromAdd}
-          manager={!!nav.manager}
-          back={back}
-          goTo={(target) => {
-            nav.setManager(null);
-            nav.setFromAdd(false);
-            if (target === "add") {
-              nav.open({ type: "add" }, "add");
-              return;
-            }
-            nav.setDetail(null);
-            if (target === "root") nav.selectCategory("all");
-          }}
-          hostLabel={host.config?.environment.label}
-          connected={host.liveEnvironment !== null}
-          onClose={onClose}
-        />
-        <DirectoryContent
-          host={host}
-          nav={nav}
-          spaceStore={spaceStore}
-          onMonitoring={onMonitoring}
-        />
+      <div data-slot="workspace-capabilities-sheet">
+        <div data-capabilities-page="" ref={page}>
+          <ExtensionDirectoryHeader
+            scope={nav.scope}
+            setScope={nav.setScope}
+            search={nav.search}
+            browse={nav.browse}
+            updateBrowse={nav.updateBrowse}
+            selectCategory={nav.selectCategory}
+            filterNames={filterNames}
+            detailLabel={detailLabel}
+            fromAdd={nav.fromAdd}
+            manager={!!nav.manager}
+            back={back}
+            goTo={(target) => {
+              nav.setManager(null);
+              nav.setFromAdd(false);
+              if (target === "add") {
+                nav.open({ type: "add" }, "add");
+                return;
+              }
+              nav.setDetail(null);
+              if (target === "root") nav.selectCategory("all");
+            }}
+            hostLabel={host.config?.environment.label}
+            connected={host.liveEnvironment !== null}
+            onClose={onClose}
+          />
+          <DirectoryContent
+            host={host}
+            nav={nav}
+            spaceStore={spaceStore}
+            onMonitoring={onMonitoring}
+          />
+        </div>
       </div>
     </div>
   );

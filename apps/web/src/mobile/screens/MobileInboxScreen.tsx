@@ -424,6 +424,14 @@ export function MobileInboxScreen({
         <MobileUnframedBottomNav
           activeTab="inbox"
           activeBot={activeBot}
+          activeRoom={
+            data.activeConversation?.kind === "room"
+              ? {
+                  name: data.activeConversation.title,
+                  members: data.activeConversation.memberAvatars,
+                }
+              : null
+          }
           hasPending={data.pendingCards.length > 0}
           onSelectTab={onSelectTab}
         />

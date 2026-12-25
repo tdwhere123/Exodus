@@ -23,17 +23,26 @@ import {
 export function MobileUnframedBottomNav({
   activeTab,
   activeBot,
+  activeRoom,
   hasPending,
   onSelectTab,
 }: {
   readonly activeTab: MobileTab;
   readonly activeBot: Pick<MobileBotSummary, "name" | "avatar"> | null;
+  readonly activeRoom?:
+    | {
+        readonly name: string;
+        readonly members: ReadonlyArray<Pick<MobileBotSummary, "id" | "name" | "avatar">>;
+      }
+    | null
+    | undefined;
   readonly hasPending: boolean;
   readonly onSelectTab: (tab: MobileTab) => void;
 }) {
   const gt = useGT();
-  const botName = activeBot?.name ?? "Exodus";
+  const targetName = activeRoom?.name ?? activeBot?.name ?? "Exodus";
   const botAvatar = activeBot?.avatar ?? null;
+  const roomCluster = activeRoom ? activeRoom.members.slice(0, 2) : [];
 
   return (
     <nav data-mobile-slot="bottom-nav" aria-label={gt("主导航")}>
@@ -55,18 +64,33 @@ export function MobileUnframedBottomNav({
         type="button"
         data-mobile-slot="nav-tab"
         data-active={activeTab === "chat"}
-        aria-label={gt("当前对话 · {botName}", { botName })}
+        aria-label={gt("当前对话 · {botName}", { botName: targetName })}
         aria-current={activeTab === "chat" ? "page" : undefined}
         onClick={() => onSelectTab("chat")}
       >
         <span data-mobile-slot="nav-pill">
-          <NeighborAvatar
-            name={botName}
-            avatar={botAvatar}
-            variant="headshot"
-            size={30}
-            decorative
-          />
+          {roomCluster.length > 0 ? (
+            <span data-mobile-part="nav-room-cluster">
+              {roomCluster.map((member) => (
+                <NeighborAvatar
+                  key={member.id}
+                  name={member.name}
+                  avatar={member.avatar}
+                  variant="headshot"
+                  size={24}
+                  decorative
+                />
+              ))}
+            </span>
+          ) : (
+            <NeighborAvatar
+              name={targetName}
+              avatar={botAvatar}
+              variant="headshot"
+              size={30}
+              decorative
+            />
+          )}
         </span>
       </button>
 

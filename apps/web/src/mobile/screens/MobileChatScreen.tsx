@@ -272,6 +272,7 @@ export function MobileChatScreen({
       <MobileUnframedBottomNav
         activeTab="chat"
         activeBot={activeBot}
+        activeRoom={isRoom && clusterBots ? { name: targetTitle, members: clusterBots } : null}
         hasPending={data.pendingCards.length > 0}
         onSelectTab={onSelectTab}
       />

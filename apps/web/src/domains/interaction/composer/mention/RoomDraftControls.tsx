@@ -43,9 +43,14 @@ export function RoomDraftControls({
   };
   return (
     <div data-slot="room-draft-controls" inert={disabled}>
-      <Button variant="ghost-muted" size="xs" aria-pressed={recording} onClick={toggle}>
+      <InlineButton
+        data-slot="room-record-toggle"
+        tone={recording ? "default" : "muted"}
+        aria-pressed={recording}
+        onClick={toggle}
+      >
         {recordLabel}
-      </Button>
+      </InlineButton>
       {recording ? (
         conflict ? (
           <div data-slot="room-record-conflict" role="status">
@@ -79,7 +84,7 @@ export function RoomDraftControls({
           {reply && (
             <div data-slot="room-reply-target">
               <Menu>
-                <MenuTrigger render={<Button variant="ghost-muted" size="xs" />}>
+                <MenuTrigger render={<InlineButton data-slot="room-reply-trigger" tone="muted" />}>
                   {zh
                     ? gt("回复 {name}", { name: replyName })
                     : gt("Reply to {name}", { name: replyName })}
