@@ -718,7 +718,10 @@ body[data-exodus-shell]:has(
     }
   }
   [data-slot="composer-shell"] {
-    padding-block-end: 0;
+    padding-block-end: 14px;
+    &:has([data-slot="composer-context-strip"]) {
+      padding-block-end: 0;
+    }
     :is([data-slot="composer-input"], [data-slot="composer-mention-backdrop"]) {
       min-block-size: 44px;
     }

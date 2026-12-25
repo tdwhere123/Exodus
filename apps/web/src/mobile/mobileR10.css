@@ -436,7 +436,7 @@
   max-height: min(56dvh, max(152px, calc(100% - 182px)));
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 14px 4px 14px;
+  padding: 4px 14px 6px 14px;
   flex-shrink: 0;
 }
 
@@ -451,6 +451,10 @@
   transition:
     border-radius var(--ex-duration-micro) ease,
     box-shadow var(--ex-duration-micro) ease;
+}
+
+[data-mobile-slot="dynamic-composer"] [data-slot="composer-surface"]::before {
+  display: none;
 }
 
 [data-mobile-slot="dynamic-composer"][data-mode="idle"] [data-slot="composer-surface"] {

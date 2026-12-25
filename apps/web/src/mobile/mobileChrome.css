@@ -592,11 +592,10 @@
   cursor: not-allowed;
 }
 
-[data-mobile-slot="dynamic-composer"] [data-slot="composer-surface"]:focus-within {
+[data-mobile-slot="dynamic-composer"] [data-slot="composer-surface"]:has(textarea:focus) {
   box-shadow:
     var(--ex-composer-shadow),
-    0 0 0 1px var(--ex-focus-rim),
-    0 0 0 3px var(--ex-focus-halo);
+    inset 0 0 0 1px var(--ex-control-border);
 }
 
 [data-mobile-part~="nav-pill-bg"] {

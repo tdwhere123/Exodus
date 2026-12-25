@@ -95,19 +95,28 @@
 }
 
 [data-slot="room-draft-controls"] {
-  padding: 2px 8px 5px;
-  gap: 8px;
+  align-items: baseline;
+  padding: 0 12px 6px;
+  gap: 6px;
+  line-height: var(--ex-leading-caption);
+}
+
+[data-slot="room-draft-controls"] > span[role="status"]::before {
+  content: "·";
+  margin-inline-end: 6px;
+  opacity: 0.55;
 }
 
 [data-slot="room-record-toggle"],
 [data-slot="room-reply-trigger"] {
-  padding: 2px 2px;
+  padding: 0;
   border: 0;
   border-radius: var(--ex-radius-inline);
   background: transparent;
   box-shadow: none;
   text-decoration: none;
   font-size: var(--ex-text-caption);
+  line-height: inherit;
   font-weight: var(--ex-weight-regular);
   color: var(--ex-text-muted);
 
