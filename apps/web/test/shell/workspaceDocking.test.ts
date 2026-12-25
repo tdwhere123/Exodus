@@ -11,6 +11,7 @@ import { resolveViewTitle } from "~/space/connected-panel/groupResourceTabs";
 import { getDockMoveActions } from "~/space/dock/dockCommands";
 import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
 import { createViewRef, resourcePanes } from "~/space/spaceLayout";
+import { PROJECT_FILES_ROOT_PATH } from "~/space/viewRegistry";
 import { createSpaceStore } from "~/space/spaceStore";
 import {
   botId,
@@ -101,7 +102,7 @@ it("offers live conversations once and binds project submenus to the addressed s
     ).toEqual([]);
     const first = { id: ProjectId.make("docs"), title: "Docs" };
     const second = { id: ProjectId.make("app"), title: "App" };
-    store.addViewToResources({ kind: "git", projectId: first.id });
+    store.addViewToResources({ kind: "file", path: "notes.md", projectId: first.id });
     const actions = getDockMoveActions(
       anchor,
       { container: "activity", anchor: true },
@@ -132,16 +133,20 @@ it("offers live conversations once and binds project submenus to the addressed s
       return buildPaneMenu(config, layout, store, null, entries, pane.id);
     };
     menu([])
-      .find(({ id }) => id === "git")!
+      .find(({ id }) => id === "file")!
       .onSelect();
     expect(setup).toHaveBeenCalledOnce();
     const options = menu([first, second]);
-    expect(options.find(({ id }) => id === "git")?.children?.[0]?.detail).toBe(config.moveLabel);
+    expect(options.find(({ id }) => id === "file")?.children?.[0]?.detail).toBe(config.moveLabel);
     expect(options.map(({ id }) => id)).not.toContain("preview");
     expect(options.map(({ id }) => id)).not.toContain(anchor.identityKey);
-    options.find(({ id }) => id === "git")!.children![1]!.onSelect();
+    options.find(({ id }) => id === "file")!.children![1]!.onSelect();
     const panes = resourcePanes(store.getSnapshot().effectiveLayout.resources);
-    expect(panes[0]!.views[0]!.resource).toEqual({ kind: "git", projectId: first.id });
+    expect(panes[0]!.views[0]!.resource).toEqual({
+      kind: "file",
+      path: "notes.md",
+      projectId: first.id,
+    });
     const titles = {
       ...config,
       projectTitles: new Map([
@@ -149,11 +154,11 @@ it("offers live conversations once and binds project submenus to the addressed s
         [second.id, second.title],
       ]),
     };
-    expect(resolveViewTitle(panes[0]!.views[0]!, registry, m, titles)).toBe("Git · Docs");
-    expect(resolveViewTitle(panes[1]!.views[1]!, registry, m, titles)).toBe("Git · App");
+    expect(resolveViewTitle(panes[0]!.views[0]!, registry, m, titles)).toBe("notes.md · Docs");
+    expect(resolveViewTitle(panes[1]!.views[1]!, registry, m, titles)).toBe("Files · App");
     expect(panes[1]!.views.map(({ resource }) => resource)).toEqual([
       anchor.resource,
-      { kind: "git", projectId: second.id },
+      { kind: "file", path: PROJECT_FILES_ROOT_PATH, projectId: second.id },
     ]);
   } finally {
     store.dispose();
@@ -194,3 +199,45 @@ it("keeps disabled resources and project setup out of the add menu and ends with
     store.dispose();
   }
 });
+
+it.each([0, 1, 2])(
+  "keeps project tools out of an unbound picker with %i registered folders",
+  (count) => {
+    const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+    try {
+      expect(store.setViewKindEnabled("workflow", true)).toBe(true);
+      const snapshot = store.getSnapshot();
+      const viewPool = buildWorkspaceViewPool(store.registry, snapshot, null, m);
+      const entries = buildWorkspaceAddableViews({
+        registry: store.registry,
+        snapshot,
+        viewPool,
+        projectId: null,
+        registeredProjects: ["Exodus", "Docs"]
+          .slice(0, count)
+          .map((title) => ({ id: ProjectId.make(title), title })),
+        translate: m,
+        onOpenResource: vi.fn(),
+      });
+      const ids = entries.map((entry) => entry.id);
+      expect(ids).toEqual(
+        expect.arrayContaining([
+          "daily-files",
+          "matter",
+          "file",
+          "terminal",
+          "preview",
+          "automation",
+        ]),
+      );
+      for (const id of ["git", "diff", "pr", "issue", "workflow"]) expect(ids).not.toContain(id);
+      const file = entries.find((entry) => entry.id === "file");
+      if (count === 0) expect(file?.detail).toBe("Add project folder");
+      if (count === 1) expect(file?.groupLabel).toBe("Project · Exodus");
+      if (count === 2)
+        expect(file?.children?.map((child) => child.label)).toEqual(["Exodus", "Docs"]);
+    } finally {
+      store.dispose();
+    }
+  },
+);

@@ -28,7 +28,12 @@ import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
 import { useProjects } from "~/environments/entities";
 import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "~/environments/environments";
 import { useExodusDispatchCommand, useExodusDomainProjection } from "~/environments/exodus";
-import { countResourceViews, getSelectedGroupView } from "~/space/spaceLayout";
+import {
+  countResourceViews,
+  getSelectedGroupView,
+  getActiveResourceView,
+  isDocumentView,
+} from "~/space/spaceLayout";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { Spinner } from "~/ui/layout/spinner";
 import { PopoverCreateHandle } from "~/ui/overlays/popover";
@@ -57,6 +62,7 @@ import {
   WorkspaceSecondaryModals,
   type WorkspaceCreationKind,
 } from "./workspace/WorkspaceCreationDialogs";
+import { DocumentFocusComposer } from "./workspace/focus/DocumentFocusComposer";
 import { renderWorkspaceCompanion, WorkspaceRightDock } from "./workspace/WorkspaceRightDock";
 import {
   openWorkspaceResource,
@@ -310,9 +316,17 @@ export function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string |
       activeExtraView.resource.kind !== "conversation") ||
       space.effectivePresentation === "focus");
 
+  const [islandHost, setIslandHost] = useState<HTMLDivElement | null>(null);
+  const focusOutlet = space.effectivePresentation === "focus" ? "focus" : "activity";
+  const documentFocus =
+    fullscreenResourceActive &&
+    isDocumentView(
+      focusOutlet === "focus" ? getActiveResourceView(effectiveLayout.resources) : activeExtraView,
+    );
+
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Escape exits activity fullscreen when no modal or editor consumes it
   useEffect(() => {
-    if (effectiveFullscreenMode !== "activity") return;
+    if (effectiveFullscreenMode !== "activity" || rightDockSlot !== null) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat)
         return;
@@ -330,9 +344,10 @@ export function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string |
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [effectiveFullscreenMode]);
+  }, [effectiveFullscreenMode, rightDockSlot]);
 
   const toggleWorkspaceFullscreen = () => {
+    setRightDockSlot(null);
     if (fullscreenActive) {
       if (space.effectivePresentation === "focus") {
         defaultSpaceStore.popTemporaryLayer();
@@ -340,7 +355,6 @@ export function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string |
       setFullscreenMode("off");
       return;
     }
-    setRightDockSlot(null);
     if (activeExtraView !== null && activeExtraView.resource.kind !== "conversation") {
       setFullscreenMode("activity");
       return;
@@ -378,13 +392,14 @@ export function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string |
           setRoomManageDialog({ open: true, roomId });
           setRightDockSlot(null);
         },
-        ...(inboxInNavigation && {
-          inbox: {
-            open: rightDockSlot === "inbox",
-            onOpenChange: (open: boolean) => setRightDockSlot(open ? "inbox" : null),
-          },
-        }),
-        island,
+        ...(inboxInNavigation &&
+          !documentFocus && {
+            inbox: {
+              open: rightDockSlot === "inbox",
+              onOpenChange: (open: boolean) => setRightDockSlot(open ? "inbox" : null),
+            },
+          }),
+        island: documentFocus ? undefined : island,
         companionOpen: rightDockSlot === "companion",
         onToggleCompanion: toggleCompanion,
         onOpenModelSettings: () => {
@@ -404,7 +419,24 @@ export function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string |
         freeformDocking={{ ...freeformDocking, onManageViews: openViews }}
         fullscreenMode={effectiveFullscreenMode}
         floatingOverlaySlot={
-          showOnboarding ? null : (
+          showOnboarding ? null : documentFocus ? (
+            <DocumentFocusComposer
+              floating={
+                space.activeSpace.saved.composer.mode === "floating" &&
+                displayedConversationId === activeConversationId
+              }
+              key={space.activeSpaceId}
+              environmentId={environmentId}
+              conversationId={displayedConversationId}
+              state={domainState}
+              islandHost={islandHost}
+              activeSlot={rightDockSlot}
+              onActiveSlotChange={setRightDockSlot}
+              companionContent={companionContent}
+              outlet={focusOutlet}
+              onExit={toggleWorkspaceFullscreen}
+            />
+          ) : (
             <FloatingComposerOverlay
               environmentId={environmentId}
               fullscreenResourceActive={fullscreenResourceActive}
@@ -426,6 +458,7 @@ export function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string |
         )}
         topBarTrailingSlot={
           <WorkspaceRightDock
+            focusIsland={documentFocus ? <div ref={setIslandHost} /> : null}
             inboxInNavigation={inboxInNavigation}
             activeSlot={rightDockSlot}
             onActiveSlotChange={setRightDockSlot}

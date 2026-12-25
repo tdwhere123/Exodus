@@ -1,0 +1,49 @@
+[data-focus-island],
+[data-focus-run] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+[data-focus-island] {
+  max-width: min(52vw, 480px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-inline: 2px;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-surface);
+  box-shadow: var(--ex-shadow-raised);
+}
+[data-focus-member],
+[data-focus-name] {
+  max-width: 12ch;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-focus-decisions]:not(:has([data-indicator="pending"])) {
+  display: none;
+}
+[data-focus-composer] {
+  position: fixed;
+  z-index: 55;
+  inset-inline: 0;
+  margin-inline: auto;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  width: min(620px, calc(100vw - 24px));
+  max-height: 65dvh;
+  overflow: auto;
+  border-radius: var(--ex-radius-card);
+  background: var(--ex-surface);
+  box-shadow: var(--ex-shadow-floating);
+}
+@media (max-width: 720px) {
+  [data-focus-decisions] [data-slot="inbox-anchor-label-track"],
+  [data-focus-name] {
+    display: none;
+  }
+}
+
+[data-focus-overlay]:not([data-show-floating]) [data-slot="floating-composer-layer"] {
+  display: none;
+}

@@ -115,6 +115,7 @@ export function renderWorkspaceCompanion({
 }
 
 export function WorkspaceRightDock({
+  focusIsland,
   inboxInNavigation,
   activeSlot: rightDockSlot,
   onActiveSlotChange: setRightDockSlot,
@@ -131,6 +132,7 @@ export function WorkspaceRightDock({
   fullscreenActive = false,
   onToggleFullscreen,
 }: Pick<ConnectedInboxHostProps, "activeSlot" | "onActiveSlotChange" | "companionContent"> & {
+  readonly focusIsland?: ReactNode;
   readonly inboxInNavigation: boolean;
   readonly islandHandle: ReturnType<typeof PopoverCreateHandle> | undefined;
   readonly environmentId: EnvironmentId | null;
@@ -149,7 +151,7 @@ export function WorkspaceRightDock({
     rightDockSlot === "inbox"
       ? !inboxInNavigation
       : rightDockSlot === "companion" && companionContent != null;
-  const dock = bindActivityDock(useActivityRightDock(open && !islandHandle));
+  const dock = bindActivityDock(useActivityRightDock(!focusIsland && open && !islandHandle));
   const hasOpenResources = countResourceViews(resources) > 0;
   const showWorkbenchToggle =
     conversationKind === "main" || conversationKind === "room" || hasProject || hasOpenResources;
@@ -158,38 +160,39 @@ export function WorkspaceRightDock({
       {showOnboarding || !onToggleFullscreen ? null : (
         <WorkspaceFullscreenToggle fullscreen={fullscreenActive} onToggle={onToggleFullscreen} />
       )}
-      {inboxInNavigation ? (
-        <RightDockCardHost
-          {...(islandHandle
-            ? {
-                mode: "popover" as const,
-                handle: islandHandle,
-                align: "center" as const,
-                alignOffset: 0,
-                popoverSideOffset: 6,
-                onOpenChange: (next: boolean) => setRightDockSlot(next ? "companion" : null),
-              }
-            : dock)}
-          activeSlot={
-            companionContent !== null && rightDockSlot === "companion" ? "companion" : null
-          }
-          onDismissDock={() => setRightDockSlot(null)}
-          companionContent={companionContent}
-          inboxContent={null}
-        />
-      ) : (
-        <ConnectedInboxHost
-          activeSlot={
-            companionContent === null && rightDockSlot === "companion" ? null : rightDockSlot
-          }
-          onActiveSlotChange={setRightDockSlot}
-          companionContent={companionContent}
-          environmentId={environmentId}
-          onOpenResource={onOpenResource}
-          dock={dock}
-        />
-      )}
-      {!inboxInNavigation && companionContent !== null ? (
+      {focusIsland ??
+        (inboxInNavigation ? (
+          <RightDockCardHost
+            {...(islandHandle
+              ? {
+                  mode: "popover" as const,
+                  handle: islandHandle,
+                  align: "center" as const,
+                  alignOffset: 0,
+                  popoverSideOffset: 6,
+                  onOpenChange: (next: boolean) => setRightDockSlot(next ? "companion" : null),
+                }
+              : dock)}
+            activeSlot={
+              companionContent !== null && rightDockSlot === "companion" ? "companion" : null
+            }
+            onDismissDock={() => setRightDockSlot(null)}
+            companionContent={companionContent}
+            inboxContent={null}
+          />
+        ) : (
+          <ConnectedInboxHost
+            activeSlot={
+              companionContent === null && rightDockSlot === "companion" ? null : rightDockSlot
+            }
+            onActiveSlotChange={setRightDockSlot}
+            companionContent={companionContent}
+            environmentId={environmentId}
+            onOpenResource={onOpenResource}
+            dock={dock}
+          />
+        ))}
+      {!focusIsland && !inboxInNavigation && companionContent !== null ? (
         <button
           type="button"
           data-ex-topbar-btn=""
