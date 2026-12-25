@@ -105,7 +105,7 @@ export function SkillListing({
             onClick={() => open(item)}
           >
             <span data-view-mark={item.mark}>
-              <item.icon size="1em" />
+              <item.icon size="1.05em" weight="duotone" />
             </span>
             <span data-extension-item-copy="">
               <strong>{item.name}</strong>
@@ -189,7 +189,7 @@ export function SkillSourceDetail({
     <article data-official-view="">
       <header>
         <span data-view-mark={source.mark}>
-          <source.icon size="1em" />
+          <source.icon size="1.05em" weight="duotone" />
         </span>
         <div>
           <h2 data-extension-detail-heading="" tabIndex={-1}>

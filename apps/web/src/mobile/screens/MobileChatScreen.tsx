@@ -1,6 +1,7 @@
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { CheckCircle, Clock, Wrench } from "@phosphor-icons/react";
 import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
+import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
 import { useGT, useLocale } from "gt-react";
 
@@ -10,9 +11,15 @@ import { WorkLogBlock, WorkLogList, WorkLogRow } from "~/domains/conversation/ro
 import { ApprovalChoices } from "~/domains/interaction/approval/ApprovalPrompt";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import {
+  CRISP_TRANSITION,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
+import {
   MobileDynamicComposer,
   MobilePureTextResourceBar,
 } from "../components/MobileComposerChrome";
+import { MobileOverlayStage } from "../components/MobileMotion";
 import {
   MobileCompanionIslandBar,
   MobileUnframedBottomNav,
@@ -146,18 +153,6 @@ export function MobileChatScreen({
             ? gt("产物就绪")
             : gt("在线");
 
-  if (overlay === "diff-stage") {
-    return (
-      <MobileDiffStageScreen
-        data={data}
-        botName={targetTitle}
-        botProject={targetProject}
-        onOpenOverlay={onOpenOverlay}
-        onCloseOverlay={onCloseOverlay}
-      />
-    );
-  }
-
   const isTyping = composerDraft.trim().length > 0 || composerDraft.includes("\n");
   const currentModel = data.models.find((m) => m.isCurrent) ?? data.models[0] ?? null;
   const activeEffort =
@@ -277,60 +272,77 @@ export function MobileChatScreen({
         onSelectTab={onSelectTab}
       />
 
-      {overlay === "island-expanded" ? (
-        <MobileExpandedIslandOverlay
-          data={data}
-          title={targetTitle}
-          avatar={targetAvatar}
-          projectName={targetProject}
-          statusText={statusText}
-          currentModel={currentModel}
-          activeEffortLabel={activeEffort.label}
-          showModelCard={!isRoom}
-          onSelectTab={onSelectTab}
-          onOpenOverlay={onOpenOverlay}
-          onCloseOverlay={onCloseOverlay}
-          onSelectBot={onSelectBot}
-          onSelectRoom={onSelectRoom}
-        />
-      ) : null}
+      <AnimatePresence initial={false}>
+        {overlay === "island-expanded" ? (
+          <MobileExpandedIslandOverlay
+            key="island-expanded"
+            data={data}
+            title={targetTitle}
+            avatar={targetAvatar}
+            projectName={targetProject}
+            statusText={statusText}
+            currentModel={currentModel}
+            activeEffortLabel={activeEffort.label}
+            showModelCard={!isRoom}
+            onSelectTab={onSelectTab}
+            onOpenOverlay={onOpenOverlay}
+            onCloseOverlay={onCloseOverlay}
+            onSelectBot={onSelectBot}
+            onSelectRoom={onSelectRoom}
+          />
+        ) : null}
 
-      {overlay === "model-picker" && !isRoom ? (
-        <MobileModelPickerSheet
-          models={data.models}
-          reasoningEffort={data.reasoningEffort}
-          targetName={targetTitle}
-          projectName={targetProject}
-          scope="chat"
-          effortOptions={effortOptions}
-          activeEffort={activeEffort}
-          onCloseOverlay={onCloseOverlay}
-          onSelectModel={onSelectModel}
-          onSelectEffort={onSelectEffort}
-        />
-      ) : null}
+        {overlay === "model-picker" && !isRoom ? (
+          <MobileModelPickerSheet
+            key="model-picker"
+            models={data.models}
+            reasoningEffort={data.reasoningEffort}
+            targetName={targetTitle}
+            projectName={targetProject}
+            scope="chat"
+            effortOptions={effortOptions}
+            activeEffort={activeEffort}
+            onCloseOverlay={onCloseOverlay}
+            onSelectModel={onSelectModel}
+            onSelectEffort={onSelectEffort}
+          />
+        ) : null}
 
-      {overlay === "artifact-sheet" ? (
-        <MobileArtifactSheet
-          controls={controls}
-          data={data}
-          targetName={targetTitle}
-          selectedArtifactIndex={selectedArtifactIndex}
-          activeArtifact={activeArtifact}
-          composerDraft={composerDraft}
-          sendPhase={sendPhase}
-          sendErrorReason={sendErrorReason}
-          canSend={canSend}
-          canRetryUnknown={canRetryUnknown}
-          onSelectArtifact={onSelectArtifact}
-          onOpenOverlay={onOpenOverlay}
-          onCloseOverlay={onCloseOverlay}
-          onChangeDraft={onChangeDraft}
-          onSendMessage={onSendMessage}
-          onRetryUnknown={onRetryUnknownSend}
-          onDismissRecovery={onDismissSendRecovery}
-        />
-      ) : null}
+        {overlay === "artifact-sheet" ? (
+          <MobileArtifactSheet
+            key="artifact-sheet"
+            controls={controls}
+            data={data}
+            targetName={targetTitle}
+            selectedArtifactIndex={selectedArtifactIndex}
+            activeArtifact={activeArtifact}
+            composerDraft={composerDraft}
+            sendPhase={sendPhase}
+            sendErrorReason={sendErrorReason}
+            canSend={canSend}
+            canRetryUnknown={canRetryUnknown}
+            onSelectArtifact={onSelectArtifact}
+            onOpenOverlay={onOpenOverlay}
+            onCloseOverlay={onCloseOverlay}
+            onChangeDraft={onChangeDraft}
+            onSendMessage={onSendMessage}
+            onRetryUnknown={onRetryUnknownSend}
+            onDismissRecovery={onDismissSendRecovery}
+          />
+        ) : null}
+
+        {overlay === "diff-stage" ? (
+          <MobileOverlayStage key="diff-stage" direction="right">
+            <MobileDiffStageScreen
+              data={data}
+              botName={targetTitle}
+              botProject={targetProject}
+              onOpenOverlay={onOpenOverlay}
+              onCloseOverlay={onCloseOverlay}
+            />
+          </MobileOverlayStage>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }
@@ -410,6 +422,7 @@ function MobileTimeline({
 }) {
   const gt = useGT();
   const english = useLocale().startsWith("en");
+  const reduced = useExodusReducedMotion();
   const listRef = useRef<LegendListRef>(null);
   const [following, setFollowing] = useState(true);
   const syncFollowing = () => {
@@ -555,18 +568,25 @@ function MobileTimeline({
         onViewableItemsChanged={syncFollowing}
         renderItem={({ item }) => <div data-mobile-part="timeline-row">{renderRow(item)}</div>}
       />
-      {!following && (
-        <button
-          type="button"
-          data-mobile-part="jump-latest"
-          onClick={() => {
-            listRef.current?.scrollToEnd({ animated: false });
-            setFollowing(true);
-          }}
-        >
-          {english ? gt("Jump to latest") : gt("回到最新")}
-        </button>
-      )}
+      <AnimatePresence initial={false}>
+        {!following ? (
+          <motion.button
+            key="jump-latest"
+            type="button"
+            data-mobile-part="jump-latest"
+            initial={reduced ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.96 }}
+            animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+            exit={reduced ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
+            transition={reduced ? INSTANT_TRANSITION : CRISP_TRANSITION}
+            onClick={() => {
+              listRef.current?.scrollToEnd({ animated: false });
+              setFollowing(true);
+            }}
+          >
+            {english ? gt("Jump to latest") : gt("回到最新")}
+          </motion.button>
+        ) : null}
+      </AnimatePresence>
     </>
   );
 }

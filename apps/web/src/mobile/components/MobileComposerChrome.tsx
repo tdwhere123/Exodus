@@ -1,4 +1,5 @@
-import { ArrowUp, At, CaretDown, CaretUp, Paperclip, Plus, Stop, X } from "@phosphor-icons/react";
+import { ArrowUp, At, CaretUp, Paperclip, Plus, Stop, X } from "@phosphor-icons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useGT, useLocale } from "gt-react";
 import { useRef, useState } from "react";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
@@ -11,6 +12,11 @@ import {
   clearPausedQueue,
 } from "~/domains/interaction/queue/queueController";
 import { newExodusRequestId } from "~/environments/exodus";
+import {
+  CRISP_TRANSITION,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 import type { MobileComposerSendPhase } from "../mobileState";
 
@@ -39,9 +45,9 @@ export function MobilePureTextResourceBar({
         <Paperclip size={15} weight="regular" data-mobile-part="accent-icon" />
         <span data-mobile-part="resource-text">{text}</span>
       </div>
-      <span data-mobile-part="resource-toggle">
+      <span data-mobile-part="resource-toggle" data-expanded={expanded}>
         {expanded ? gt("收起") : gt("展开")}
-        {expanded ? <CaretDown size={12} weight="bold" /> : <CaretUp size={12} weight="bold" />}
+        <CaretUp size={12} weight="bold" data-mobile-part="resource-toggle-caret" />
       </span>
     </button>
   );
@@ -75,6 +81,7 @@ export function MobileDynamicComposer({
   readonly onDismissRecovery?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const reduced = useExodusReducedMotion();
   const isTyping = value.trim().length > 0 || value.includes("\n");
   const mode = isTyping ? "typing" : "idle";
   const isSending = sendPhase === "sending";
@@ -87,27 +94,42 @@ export function MobileDynamicComposer({
   const room = controls?.room;
   const selected = room?.members.filter((member) => member.selected) ?? [];
   const submitDisabled = isLocked || !canSend || (!value.trim() && !controls?.attachments.length);
+  const stripMotion = reduced
+    ? {
+        initial: { opacity: 0 },
+        animate: { opacity: 1 },
+        exit: { opacity: 0 },
+        transition: INSTANT_TRANSITION,
+      }
+    : {
+        initial: { opacity: 0, y: 4 },
+        animate: { opacity: 1, y: 0 },
+        exit: { opacity: 0, y: 4 },
+        transition: CRISP_TRANSITION,
+      };
 
   return (
     <div data-mobile-slot="dynamic-composer" data-mode={mode} data-send-phase={sendPhase}>
-      {controls && controls.queues.length > 0 ? (
-        <div data-mobile-part="queue-strip">
-          {controls.queues.map(({ queue, name }) => (
-            <MobileQueueActions
-              key={JSON.stringify([
-                controls.scope,
-                queue.threadId,
-                queue.activeRun?.runId,
-                queue.activeRun?.attemptVersion,
-                queue.pausedQueue.pauseVersion,
-              ])}
-              queue={queue}
-              name={name}
-              dispatch={controls.dispatch}
-            />
-          ))}
-        </div>
-      ) : null}
+      <AnimatePresence initial={false}>
+        {controls && controls.queues.length > 0 ? (
+          <motion.div key="queue-strip" data-mobile-part="queue-strip" {...stripMotion}>
+            {controls.queues.map(({ queue, name }) => (
+              <MobileQueueActions
+                key={JSON.stringify([
+                  controls.scope,
+                  queue.threadId,
+                  queue.activeRun?.runId,
+                  queue.activeRun?.attemptVersion,
+                  queue.pausedQueue.pauseVersion,
+                ])}
+                queue={queue}
+                name={name}
+                dispatch={controls.dispatch}
+              />
+            ))}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
       {isSending ? (
         <div role="status" data-mobile-part="composer-status-bar">
           <span>{gt("发送中，等待服务端回执…")}</span>
@@ -162,62 +184,68 @@ export function MobileDynamicComposer({
           {gt("Conversation state unavailable. Queue actions are paused.")}
         </div>
       ) : null}
-      {room && (pickerOpen || selected.length > 0 || room.invalid) ? (
-        <div
-          data-mobile-part="chip-strip"
-          role="group"
-          aria-label={english ? gt("Room members") : gt("房间成员")}
-        >
-          {room.invalid && (
-            <button type="button" disabled={isLocked} onClick={room.clearInvalid}>
-              {english ? gt("Clear invalid recipients") : gt("清除无效点名")}
-            </button>
-          )}
-          {(pickerOpen ? room.members : selected).map((member) => (
-            <button
-              key={member.id}
-              type="button"
-              aria-pressed={member.selected}
-              disabled={isLocked || room.recordOnly}
-              onClick={() => room.toggleMember(member.id)}
-            >
-              <span data-mobile-part="truncate">@{member.name}</span>
-              {member.unavailable ? (english ? gt("Unavailable") : gt("已不可用")) : null}
-              {member.selected && <X aria-hidden size={14} />}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      {controls && controls.attachments.length > 0 ? (
-        <div data-mobile-part="chip-strip">
-          {controls.attachments.map((file) => (
-            <button
-              key={file.id}
-              type="button"
-              disabled={isUnknown}
-              aria-label={
-                english
-                  ? gt("Remove {name}", { name: file.name })
-                  : gt("移除 {name}", { name: file.name })
-              }
-              onClick={file.remove}
-            >
-              <Paperclip aria-hidden size={16} />
-              <span data-mobile-part="truncate">{file.name}</span>
-              {file.status === "ready" ? null : (
-                <span role="status">
-                  {file.status === "uploading"
-                    ? gt("Uploading…")
-                    : english
-                      ? gt("Reattach file")
-                      : gt("请重新添加")}
-                </span>
-              )}
-              <X aria-hidden size={14} />
-            </button>
-          ))}
-        </div>
-      ) : null}
+      <AnimatePresence initial={false}>
+        {room && (pickerOpen || selected.length > 0 || room.invalid) ? (
+          <motion.div
+            key="room-member-strip"
+            data-mobile-part="chip-strip"
+            role="group"
+            aria-label={english ? gt("Room members") : gt("房间成员")}
+            {...stripMotion}
+          >
+            {room.invalid && (
+              <button type="button" disabled={isLocked} onClick={room.clearInvalid}>
+                {english ? gt("Clear invalid recipients") : gt("清除无效点名")}
+              </button>
+            )}
+            {(pickerOpen ? room.members : selected).map((member) => (
+              <button
+                key={member.id}
+                type="button"
+                aria-pressed={member.selected}
+                disabled={isLocked || room.recordOnly}
+                onClick={() => room.toggleMember(member.id)}
+              >
+                <span data-mobile-part="truncate">@{member.name}</span>
+                {member.unavailable ? (english ? gt("Unavailable") : gt("已不可用")) : null}
+                {member.selected && <X aria-hidden size={14} />}
+              </button>
+            ))}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {controls && controls.attachments.length > 0 ? (
+          <motion.div key="attachment-strip" data-mobile-part="chip-strip" {...stripMotion}>
+            {controls.attachments.map((file) => (
+              <button
+                key={file.id}
+                type="button"
+                disabled={isUnknown}
+                aria-label={
+                  english
+                    ? gt("Remove {name}", { name: file.name })
+                    : gt("移除 {name}", { name: file.name })
+                }
+                onClick={file.remove}
+              >
+                <Paperclip aria-hidden size={16} />
+                <span data-mobile-part="truncate">{file.name}</span>
+                {file.status === "ready" ? null : (
+                  <span role="status">
+                    {file.status === "uploading"
+                      ? gt("Uploading…")
+                      : english
+                        ? gt("Reattach file")
+                        : gt("请重新添加")}
+                  </span>
+                )}
+                <X aria-hidden size={14} />
+              </button>
+            ))}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
       <ComposerSurface.Shell>
         <ComposerSurface.Host>
           <div data-mobile-part="composer-editor">

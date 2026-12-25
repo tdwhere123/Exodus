@@ -1,6 +1,25 @@
 /* Exodus Mobile Overlays & Bottom Sheets — Semantic --ex-* tokens only */
 
 /* Overlays & Bottom Sheets */
+[data-mobile-part~="base-stage"] {
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+
+[data-mobile-part~="overlay-stage"] {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  will-change: transform, opacity;
+}
+
+[data-mobile-part~="overlay-stage"][data-exiting="true"],
+[data-mobile-part~="backdrop-top"][data-exiting="true"],
+[data-mobile-part~="backdrop-bottom"][data-exiting="true"] {
+  pointer-events: none;
+}
+
 [data-mobile-part~="backdrop-top"] {
   position: absolute;
   inset: 0;
@@ -160,12 +179,24 @@
   padding: 10px 18px max(env(safe-area-inset-bottom, 0px), 10px) 18px;
 }
 
+[data-mobile-part~="sheet-drag-zone"] {
+  touch-action: none;
+  padding: 6px 0 12px;
+  margin: -6px 0 2px;
+  cursor: grab;
+  flex-shrink: 0;
+}
+
+[data-mobile-part~="sheet-drag-zone"]:active {
+  cursor: grabbing;
+}
+
 [data-mobile-part~="sheet-handle"] {
   width: 38px;
   height: 4px;
   border-radius: var(--ex-radius-pill);
   background: var(--ex-sheet-handle);
-  margin: 0 auto 14px auto;
+  margin: 0 auto;
   flex-shrink: 0;
 }
 
@@ -220,6 +251,13 @@
   gap: 12px;
   text-align: left;
   cursor: pointer;
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    transform var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-mobile-part~="model-option"]:active {
+  transform: scale(0.986);
 }
 
 [data-mobile-part~="model-option"][data-current="true"] {
@@ -277,6 +315,7 @@
 }
 
 [data-mobile-part~="effort-btn"] {
+  position: relative;
   min-height: 40px;
   border-radius: 10px;
   border: 1px solid transparent;
@@ -285,13 +324,26 @@
   font-size: calc(var(--ex-text-body) - 0.5px);
   font-weight: var(--ex-weight-medium);
   cursor: pointer;
+  transition: color var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
 [data-mobile-part~="effort-btn"][data-selected="true"] {
-  background: var(--ex-segmented-thumb);
-  border-color: var(--ex-segmented-thumb-border);
   color: var(--ex-accent);
   font-weight: var(--ex-weight-semibold);
+}
+
+[data-mobile-part~="effort-thumb"] {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  background: var(--ex-segmented-thumb);
+  border: 1px solid var(--ex-segmented-thumb-border);
+  z-index: 0;
+}
+
+[data-mobile-part~="effort-btn-label"] {
+  position: relative;
+  z-index: 1;
 }
 
 [data-mobile-part~="artifact-tabs-row"] {

@@ -1,7 +1,13 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
 import { useGT } from "gt-react";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
+import {
+  CRISP_TRANSITION,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 import {
   MobileInboxIslandHeader,
   MobileUnframedBottomNav,
@@ -56,10 +62,18 @@ export function MobileInboxScreen({
   onToggleDeck,
 }: MobileInboxScreenProps) {
   const gt = useGT();
+  const reduced = useExodusReducedMotion();
   const [dragOffset, setDragOffset] = useState(0);
   const [selectedGrantId, setSelectedGrantId] = useState("");
   const [searchQuery, setSearchQuery] = useState<string | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const categoryIndex = getInboxCategoryIndex(category);
+  const [trackedCategoryIndex, setTrackedCategoryIndex] = useState(categoryIndex);
+  const [categoryDirection, setCategoryDirection] = useState(0);
+  if (categoryIndex !== trackedCategoryIndex) {
+    setCategoryDirection(categoryIndex > trackedCategoryIndex ? 1 : -1);
+    setTrackedCategoryIndex(categoryIndex);
+  }
 
   const effectiveDrag = swipePreviewOffset !== 0 ? swipePreviewOffset : dragOffset;
   const decks = groupActivityDecks(data.activityEntries, category);
@@ -148,7 +162,10 @@ export function MobileInboxScreen({
         const dx = touch.clientX - start.x;
         const dy = touch.clientY - start.y;
         if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-          setDragOffset(Math.max(-90, Math.min(90, dx * 0.45)));
+          const atLeadingEdge = categoryIndex === 0 && dx > 0;
+          const atTrailingEdge = categoryIndex === MOBILE_INBOX_CATEGORIES.length - 1 && dx < 0;
+          const resistance = atLeadingEdge || atTrailingEdge ? 0.2 : 0.52;
+          setDragOffset(Math.max(-90, Math.min(90, dx * resistance)));
         }
       }}
       onTouchEnd={() => {
@@ -173,18 +190,27 @@ export function MobileInboxScreen({
       <main data-mobile-slot="linen-stage" data-mobile-part="stage-linen">
         <MobileWhisperPagerDots activeCategory={category} onSelectCategory={onSelectCategory} />
 
-        {searchQuery !== null ? (
-          <div data-mobile-part="search-wrap">
-            <input
-              type="search"
-              value={searchQuery}
-              placeholder={gt("搜索收件箱通知...")}
-              aria-label={gt("搜索收件箱通知")}
-              data-mobile-part="search-input"
-              onChange={(event) => setSearchQuery(event.target.value)}
-            />
-          </div>
-        ) : null}
+        <AnimatePresence initial={false}>
+          {searchQuery !== null ? (
+            <motion.div
+              key="inbox-search"
+              data-mobile-part="search-wrap"
+              initial={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
+              animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0 }}
+              exit={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
+              transition={reduced ? INSTANT_TRANSITION : CRISP_TRANSITION}
+            >
+              <input
+                type="search"
+                value={searchQuery}
+                placeholder={gt("搜索收件箱通知...")}
+                aria-label={gt("搜索收件箱通知")}
+                data-mobile-part="search-input"
+                onChange={(event) => setSearchQuery(event.target.value)}
+              />
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
 
         <div
           data-mobile-slot="scroll"
@@ -192,188 +218,226 @@ export function MobileInboxScreen({
           data-dragging={dragOffset !== 0}
           style={effectiveDrag !== 0 ? { transform: `translateX(${effectiveDrag}px)` } : undefined}
         >
-          {category === "cards" ? (
-            <>
-              <section aria-label={gt("需要你")}>
-                <div data-mobile-slot="kicker" data-mobile-part="kicker-pad">
-                  {gt("需要你 · {count}", { count: data.pendingCards.length })}
-                </div>
+          <motion.div
+            key={category}
+            data-mobile-part="inbox-category-pane"
+            initial={
+              reduced || categoryDirection === 0
+                ? false
+                : { opacity: 0.72, x: categoryDirection * 22 }
+            }
+            animate={{ opacity: 1, x: 0 }}
+            transition={reduced ? INSTANT_TRANSITION : CRISP_TRANSITION}
+          >
+            {category === "cards" ? (
+              <>
+                <section aria-label={gt("需要你")}>
+                  <div data-mobile-slot="kicker" data-mobile-part="kicker-pad">
+                    {gt("需要你 · {count}", { count: data.pendingCards.length })}
+                  </div>
 
-                {primaryPending ? (
-                  <article data-mobile-slot="approval-paper" data-mobile-part="mb-card">
-                    <div data-mobile-part="row-between-mb">
-                      <div data-mobile-part="row-inline">
-                        <NeighborAvatar
-                          name={primaryPending.botName}
-                          avatar={primaryPending.botAvatar}
-                          variant="headshot"
-                          size={30}
-                          decorative
-                        />
-                        <span data-mobile-slot="meta" data-mobile-part="card-meta-label">
-                          {primaryPending.botName} · {primaryPending.sourceLabel}
-                        </span>
+                  {primaryPending ? (
+                    <article data-mobile-slot="approval-paper" data-mobile-part="mb-card">
+                      <div data-mobile-part="row-between-mb">
+                        <div data-mobile-part="row-inline">
+                          <NeighborAvatar
+                            name={primaryPending.botName}
+                            avatar={primaryPending.botAvatar}
+                            variant="headshot"
+                            size={30}
+                            decorative
+                          />
+                          <span data-mobile-slot="meta" data-mobile-part="card-meta-label">
+                            {primaryPending.botName} · {primaryPending.sourceLabel}
+                          </span>
+                        </div>
+                        <span data-mobile-slot="meta">{primaryPending.timestampLabel}</span>
                       </div>
-                      <span data-mobile-slot="meta">{primaryPending.timestampLabel}</span>
-                    </div>
 
-                    <div data-mobile-slot="title-primary" data-mobile-part="mb-md">
-                      {primaryPending.title}
-                    </div>
-                    <p data-mobile-slot="body" data-mobile-part="card-body-reset">
-                      {primaryPending.body}
-                    </p>
-                    {primaryPending.pathSummary ? (
-                      <div data-mobile-part="card-path">{primaryPending.pathSummary}</div>
-                    ) : null}
-
-                    {primaryPending.automationGrants &&
-                    primaryPending.automationGrants.length > 1 ? (
-                      <select
-                        aria-label={gt("自动化授权")}
-                        value={selectedGrantId}
-                        data-mobile-part="grant-select"
-                        onChange={(event) => setSelectedGrantId(event.currentTarget.value)}
-                      >
-                        <option value="">{gt("选择自动化授权")}</option>
-                        {primaryPending.automationGrants.map((grant) => (
-                          <option key={grant.grantId} value={grant.grantId}>
-                            {grant.grantId}
-                          </option>
-                        ))}
-                      </select>
-                    ) : primaryPending.automationGrants &&
-                      primaryPending.automationGrants.length === 0 ? (
-                      <div data-mobile-part="grant-empty">{gt("需要自动化授权才能批准此提议")}</div>
-                    ) : null}
-
-                    <div data-mobile-slot="approval-actions">
-                      {primaryPending.hasDiff ? (
-                        <button type="button" data-mobile-slot="text-action" onClick={onOpenDiff}>
-                          {gt("查看 Diff")}
-                        </button>
-                      ) : primaryPending.roomId || primaryPending.botId ? (
-                        <button
-                          type="button"
-                          data-mobile-slot="text-action"
-                          onClick={() => openPendingConversation(primaryPending)}
-                        >
-                          {gt("查看对话")}
-                        </button>
+                      <div data-mobile-slot="title-primary" data-mobile-part="mb-md">
+                        {primaryPending.title}
+                      </div>
+                      <p data-mobile-slot="body" data-mobile-part="card-body-reset">
+                        {primaryPending.body}
+                      </p>
+                      {primaryPending.pathSummary ? (
+                        <div data-mobile-part="card-path">{primaryPending.pathSummary}</div>
                       ) : null}
-                      {primaryPending.canDeny && onRejectPending ? (
-                        <button
-                          type="button"
-                          data-mobile-slot="text-action"
-                          onClick={() => onRejectPending(primaryPending.id)}
+
+                      {primaryPending.automationGrants &&
+                      primaryPending.automationGrants.length > 1 ? (
+                        <select
+                          aria-label={gt("自动化授权")}
+                          value={selectedGrantId}
+                          data-mobile-part="grant-select"
+                          onChange={(event) => setSelectedGrantId(event.currentTarget.value)}
                         >
-                          {gt("拒绝")}
-                        </button>
+                          <option value="">{gt("选择自动化授权")}</option>
+                          {primaryPending.automationGrants.map((grant) => (
+                            <option key={grant.grantId} value={grant.grantId}>
+                              {grant.grantId}
+                            </option>
+                          ))}
+                        </select>
+                      ) : primaryPending.automationGrants &&
+                        primaryPending.automationGrants.length === 0 ? (
+                        <div data-mobile-part="grant-empty">
+                          {gt("需要自动化授权才能批准此提议")}
+                        </div>
                       ) : null}
-                      {(() => {
-                        const grants = primaryPending.automationGrants;
-                        const resolvedGrant = grants
-                          ? grants.length === 1
-                            ? grants[0]
-                            : grants.find((candidate) => candidate.grantId === selectedGrantId)
-                          : undefined;
-                        const canConfirm = grants
-                          ? Boolean(resolvedGrant)
-                          : primaryPending.canApprove;
-                        return canConfirm ? (
+
+                      <div data-mobile-slot="approval-actions">
+                        {primaryPending.hasDiff ? (
+                          <button type="button" data-mobile-slot="text-action" onClick={onOpenDiff}>
+                            {gt("查看 Diff")}
+                          </button>
+                        ) : primaryPending.roomId || primaryPending.botId ? (
                           <button
                             type="button"
                             data-mobile-slot="text-action"
-                            data-primary="true"
-                            onClick={() => onApprovePending(primaryPending.id, resolvedGrant)}
+                            onClick={() => openPendingConversation(primaryPending)}
                           >
-                            {primaryPending.primaryActionLabel}
+                            {gt("查看对话")}
                           </button>
-                        ) : null;
-                      })()}
-                    </div>
-                  </article>
-                ) : (
-                  <div data-mobile-slot="paper-card" data-mobile-part="mb-card">
-                    <div data-mobile-slot="title" data-mobile-part="mb-xs">
-                      {gt("暂无待你确认的事项")}
-                    </div>
-                    <div data-mobile-slot="body" data-mobile-part="body-compact">
-                      {gt("当前所有审批与提问已处理完毕。")}
-                    </div>
-                  </div>
-                )}
-
-                {secondaryPending.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-mobile-slot="paper-card"
-                    data-mobile-part="card-button mb-card"
-                    onClick={() => openPendingConversation(item)}
-                  >
-                    <div data-mobile-part="row-between-mb-sm">
-                      <div data-mobile-part="row-inline">
-                        <NeighborAvatar
-                          name={item.botName}
-                          avatar={item.botAvatar}
-                          variant="headshot"
-                          size={28}
-                          decorative
-                        />
-                        <span data-mobile-slot="meta" data-mobile-part="card-meta-label">
-                          {item.botName} · {item.sourceLabel}
-                        </span>
+                        ) : null}
+                        {primaryPending.canDeny && onRejectPending ? (
+                          <button
+                            type="button"
+                            data-mobile-slot="text-action"
+                            onClick={() => onRejectPending(primaryPending.id)}
+                          >
+                            {gt("拒绝")}
+                          </button>
+                        ) : null}
+                        {(() => {
+                          const grants = primaryPending.automationGrants;
+                          const resolvedGrant = grants
+                            ? grants.length === 1
+                              ? grants[0]
+                              : grants.find((candidate) => candidate.grantId === selectedGrantId)
+                            : undefined;
+                          const canConfirm = grants
+                            ? Boolean(resolvedGrant)
+                            : primaryPending.canApprove;
+                          return canConfirm ? (
+                            <button
+                              type="button"
+                              data-mobile-slot="text-action"
+                              data-primary="true"
+                              onClick={() => onApprovePending(primaryPending.id, resolvedGrant)}
+                            >
+                              {primaryPending.primaryActionLabel}
+                            </button>
+                          ) : null;
+                        })()}
                       </div>
-                      <span data-mobile-slot="meta">{item.timestampLabel}</span>
+                    </article>
+                  ) : (
+                    <div data-mobile-slot="paper-card" data-mobile-part="mb-card">
+                      <div data-mobile-slot="title" data-mobile-part="mb-xs">
+                        {gt("暂无待你确认的事项")}
+                      </div>
+                      <div data-mobile-slot="body" data-mobile-part="body-compact">
+                        {gt("当前所有审批与提问已处理完毕。")}
+                      </div>
                     </div>
-                    <div data-mobile-slot="title" data-mobile-part="mb-xs">
-                      {item.title}
-                    </div>
-                    <div data-mobile-slot="body" data-mobile-part="body-compact">
-                      {item.body}
-                    </div>
-                  </button>
-                ))}
-              </section>
+                  )}
 
-              {data.runningTasks.length > 0 ? (
-                <section aria-label={gt("进行中")}>
-                  <div data-mobile-slot="kicker" data-mobile-part="kicker-pad">
-                    {gt("进行中")}
-                  </div>
-                  <div data-mobile-part="col-gap-md">
-                    {data.runningTasks.map((task) => (
-                      <button
-                        key={task.id}
-                        type="button"
-                        data-mobile-slot="paper-card"
-                        data-mobile-part="card-button"
-                        onClick={() => {
-                          if (task.botId) onOpenBotChat(task.botId);
-                        }}
-                      >
-                        <div data-mobile-part="row-between-mb-sm">
-                          <span data-mobile-slot="meta" data-mobile-part="running-meta">
-                            <span data-mobile-part="dot-accent-md" />
-                            {task.botName} · {task.statusLabel}
+                  {secondaryPending.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-mobile-slot="paper-card"
+                      data-mobile-part="card-button mb-card"
+                      onClick={() => openPendingConversation(item)}
+                    >
+                      <div data-mobile-part="row-between-mb-sm">
+                        <div data-mobile-part="row-inline">
+                          <NeighborAvatar
+                            name={item.botName}
+                            avatar={item.botAvatar}
+                            variant="headshot"
+                            size={28}
+                            decorative
+                          />
+                          <span data-mobile-slot="meta" data-mobile-part="card-meta-label">
+                            {item.botName} · {item.sourceLabel}
                           </span>
-                          <span data-mobile-slot="meta">{task.elapsedLabel}</span>
                         </div>
-                        <div data-mobile-slot="title">{task.title}</div>
-                      </button>
-                    ))}
-                  </div>
+                        <span data-mobile-slot="meta">{item.timestampLabel}</span>
+                      </div>
+                      <div data-mobile-slot="title" data-mobile-part="mb-xs">
+                        {item.title}
+                      </div>
+                      <div data-mobile-slot="body" data-mobile-part="body-compact">
+                        {item.body}
+                      </div>
+                    </button>
+                  ))}
                 </section>
-              ) : null}
 
-              {visibleDecks.length > 0 ? (
-                <section aria-label={gt("监听通知")}>
-                  <div data-mobile-slot="kicker" data-mobile-part="kicker-pad">
-                    {gt("监听通知")}
-                  </div>
-                  <div data-mobile-part="col-gap-lg">
-                    {visibleDecks.slice(0, 2).map((deck) => (
+                {data.runningTasks.length > 0 ? (
+                  <section aria-label={gt("进行中")}>
+                    <div data-mobile-slot="kicker" data-mobile-part="kicker-pad">
+                      {gt("进行中")}
+                    </div>
+                    <div data-mobile-part="col-gap-md">
+                      {data.runningTasks.map((task) => (
+                        <button
+                          key={task.id}
+                          type="button"
+                          data-mobile-slot="paper-card"
+                          data-mobile-part="card-button"
+                          onClick={() => {
+                            if (task.botId) onOpenBotChat(task.botId);
+                          }}
+                        >
+                          <div data-mobile-part="row-between-mb-sm">
+                            <span data-mobile-slot="meta" data-mobile-part="running-meta">
+                              <span data-mobile-part="dot-accent-md" />
+                              {task.botName} · {task.statusLabel}
+                            </span>
+                            <span data-mobile-slot="meta">{task.elapsedLabel}</span>
+                          </div>
+                          <div data-mobile-slot="title">{task.title}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                ) : null}
+
+                {visibleDecks.length > 0 ? (
+                  <section aria-label={gt("监听通知")}>
+                    <div data-mobile-slot="kicker" data-mobile-part="kicker-pad">
+                      {gt("监听通知")}
+                    </div>
+                    <div data-mobile-part="col-gap-lg">
+                      {visibleDecks.slice(0, 2).map((deck) => (
+                        <MobileNotificationDeck
+                          key={deck.id}
+                          deck={deck}
+                          expanded={Boolean(expandedDeckIds[deck.id])}
+                          onToggle={() => onToggleDeck(deck.id)}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <div data-mobile-part="inbox-category-bar">
+                  <span data-mobile-slot="kicker">
+                    {gt("{label}监听 · {count} 组", {
+                      label: categoryLabel,
+                      count: visibleDecks.length,
+                    })}
+                  </span>
+                  <span data-mobile-slot="meta">{gt("刚刚同步")}</span>
+                </div>
+                {visibleDecks.length > 0 ? (
+                  <div data-mobile-part="col-gap-xl">
+                    {visibleDecks.map((deck) => (
                       <MobileNotificationDeck
                         key={deck.id}
                         deck={deck}
@@ -382,43 +446,19 @@ export function MobileInboxScreen({
                       />
                     ))}
                   </div>
-                </section>
-              ) : null}
-            </>
-          ) : (
-            <>
-              <div data-mobile-part="inbox-category-bar">
-                <span data-mobile-slot="kicker">
-                  {gt("{label}监听 · {count} 组", {
-                    label: categoryLabel,
-                    count: visibleDecks.length,
-                  })}
-                </span>
-                <span data-mobile-slot="meta">{gt("刚刚同步")}</span>
-              </div>
-              {visibleDecks.length > 0 ? (
-                <div data-mobile-part="col-gap-xl">
-                  {visibleDecks.map((deck) => (
-                    <MobileNotificationDeck
-                      key={deck.id}
-                      deck={deck}
-                      expanded={Boolean(expandedDeckIds[deck.id])}
-                      onToggle={() => onToggleDeck(deck.id)}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <div data-mobile-slot="paper-card">
-                  <div data-mobile-slot="title" data-mobile-part="mb-sm">
-                    {gt("暂无{label}通知", { label: categoryLabel })}
+                ) : (
+                  <div data-mobile-slot="paper-card">
+                    <div data-mobile-slot="title" data-mobile-part="mb-sm">
+                      {gt("暂无{label}通知", { label: categoryLabel })}
+                    </div>
+                    <div data-mobile-slot="body" data-mobile-part="body-compact">
+                      {gt("左右滑动或点击上方页码切换其他收件箱分类。")}
+                    </div>
                   </div>
-                  <div data-mobile-slot="body" data-mobile-part="body-compact">
-                    {gt("左右滑动或点击上方页码切换其他收件箱分类。")}
-                  </div>
-                </div>
-              )}
-            </>
-          )}
+                )}
+              </>
+            )}
+          </motion.div>
         </div>
 
         <MobileUnframedBottomNav

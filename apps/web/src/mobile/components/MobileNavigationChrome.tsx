@@ -8,9 +8,11 @@ import {
   SlidersHorizontal,
   UsersThree,
 } from "@phosphor-icons/react";
+import { motion } from "motion/react";
 import { useGT } from "gt-react";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
+import { INSTANT_TRANSITION, SPRING_SNAP, useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import {
   MOBILE_INBOX_CATEGORIES,
   getInboxCategoryIndex,
@@ -40,6 +42,7 @@ export function MobileUnframedBottomNav({
   readonly onSelectTab: (tab: MobileTab) => void;
 }) {
   const gt = useGT();
+  const reduced = useExodusReducedMotion();
   const targetName = activeRoom?.name ?? activeBot?.name ?? "Exodus";
   const botAvatar = activeBot?.avatar ?? null;
   const roomCluster = activeRoom ? activeRoom.members.slice(0, 2) : [];
@@ -55,7 +58,17 @@ export function MobileUnframedBottomNav({
         onClick={() => onSelectTab("inbox")}
       >
         <span data-mobile-slot="nav-pill">
-          <CheckSquare size={22} weight={activeTab === "inbox" ? "fill" : "regular"} />
+          {activeTab === "inbox" ? (
+            <motion.span
+              layoutId="mobile-nav-pill-bg"
+              data-mobile-part="nav-pill-bg"
+              transition={reduced ? INSTANT_TRANSITION : SPRING_SNAP}
+              aria-hidden="true"
+            />
+          ) : null}
+          <span data-mobile-part="nav-pill-icon">
+            <CheckSquare size={22} weight={activeTab === "inbox" ? "fill" : "regular"} />
+          </span>
           {hasPending ? <span aria-hidden="true" data-mobile-part="nav-pending-dot" /> : null}
         </span>
       </button>
@@ -69,28 +82,38 @@ export function MobileUnframedBottomNav({
         onClick={() => onSelectTab("chat")}
       >
         <span data-mobile-slot="nav-pill">
-          {roomCluster.length > 0 ? (
-            <span data-mobile-part="nav-room-cluster">
-              {roomCluster.map((member) => (
-                <NeighborAvatar
-                  key={member.id}
-                  name={member.name}
-                  avatar={member.avatar}
-                  variant="headshot"
-                  size={24}
-                  decorative
-                />
-              ))}
-            </span>
-          ) : (
-            <NeighborAvatar
-              name={targetName}
-              avatar={botAvatar}
-              variant="headshot"
-              size={30}
-              decorative
+          {activeTab === "chat" ? (
+            <motion.span
+              layoutId="mobile-nav-pill-bg"
+              data-mobile-part="nav-pill-bg"
+              transition={reduced ? INSTANT_TRANSITION : SPRING_SNAP}
+              aria-hidden="true"
             />
-          )}
+          ) : null}
+          <span data-mobile-part="nav-pill-icon">
+            {roomCluster.length > 0 ? (
+              <span data-mobile-part="nav-room-cluster">
+                {roomCluster.map((member) => (
+                  <NeighborAvatar
+                    key={member.id}
+                    name={member.name}
+                    avatar={member.avatar}
+                    variant="headshot"
+                    size={24}
+                    decorative
+                  />
+                ))}
+              </span>
+            ) : (
+              <NeighborAvatar
+                name={targetName}
+                avatar={botAvatar}
+                variant="headshot"
+                size={30}
+                decorative
+              />
+            )}
+          </span>
         </span>
       </button>
 
@@ -103,7 +126,17 @@ export function MobileUnframedBottomNav({
         onClick={() => onSelectTab("bots")}
       >
         <span data-mobile-slot="nav-pill">
-          <UsersThree size={22} weight={activeTab === "bots" ? "fill" : "regular"} />
+          {activeTab === "bots" ? (
+            <motion.span
+              layoutId="mobile-nav-pill-bg"
+              data-mobile-part="nav-pill-bg"
+              transition={reduced ? INSTANT_TRANSITION : SPRING_SNAP}
+              aria-hidden="true"
+            />
+          ) : null}
+          <span data-mobile-part="nav-pill-icon">
+            <UsersThree size={22} weight={activeTab === "bots" ? "fill" : "regular"} />
+          </span>
         </span>
       </button>
     </nav>

@@ -68,11 +68,11 @@
   min-width: 0;
   display: grid;
   width: 100%;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 13px;
-  align-items: center;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: start;
   padding: 11px 10px;
-  min-height: 68px;
+  min-height: 64px;
   text-align: start;
   background: transparent;
   border: 0;
@@ -85,65 +85,64 @@
   &:focus-visible {
     outline: 2px solid var(--ex-focus-ring);
   }
-  > svg {
+  > svg,
+  [data-connector-auth] {
+    align-self: start;
+    margin-block-start: 3px;
     color: var(--ex-text-muted);
   }
+  [data-view-mark] {
+    margin-block-start: -3px;
+  }
   [data-extension-item-copy] {
-    gap: 4px;
+    gap: 3px;
     strong {
       font-size: calc(var(--ex-text-body) + 1px);
       font-weight: var(--ex-weight-semibold);
+      line-height: 1.4;
     }
     > span {
       font-size: var(--ex-text-body);
-      line-height: 1.55;
+      line-height: 1.5;
     }
   }
 }
 [data-view-mark] {
-  font-size: var(--ex-text-display);
-  inline-size: 1.78em;
-  aspect-ratio: 1;
+  font-size: 22px;
+  inline-size: 32px;
+  block-size: 32px;
   flex: none;
   display: grid;
   place-items: center;
-  background: var(--ex-extension-skill-ink);
-  color: var(--ex-reading-paper);
-  border-radius: 30%;
-  box-shadow:
-    var(--ex-shadow-subtle),
-    inset 0 0 0 1px color-mix(in srgb, var(--ex-shadow-ink) 9%, transparent);
-  &[data-view-mark="git"],
-  &[data-view-mark="file"] {
-    background: var(--ex-reading-paper);
+  background: transparent;
+  color: var(--ex-extension-skill-ink);
+  border-radius: var(--ex-radius-control);
+  box-shadow: none;
+  &[data-view-mark="git"] {
+    color: var(--ex-mark-git);
+  }
+  &[data-view-mark="file"],
+  &[data-view-mark="preview"] {
     color: var(--ex-mark-folder);
   }
-  &[data-view-mark="workflow"] {
-    background: var(--ex-mark-iris);
+  &[data-view-mark="workflow"],
+  &[data-view-mark="device"] {
+    color: var(--ex-mark-iris);
   }
   &[data-view-mark="terminal"],
   &[data-view-mark="pr"] {
-    background: var(--ex-celadon-ink);
-  }
-  &[data-view-mark="terminal"] {
-    color: var(--ex-moss-mid);
+    color: var(--ex-text);
   }
   &[data-view-mark="issue"],
   &[data-view-mark="observation"] {
-    background: var(--ex-mark-honey);
-    color: var(--ex-celadon-ink);
+    color: light-dark(
+      color-mix(in srgb, var(--ex-mark-honey) 62%, var(--ex-celadon-ink)),
+      var(--ex-mark-honey)
+    );
   }
-  &[data-view-mark="diff"] {
-    background: var(--ex-mark-jade);
-  }
-  &[data-view-mark="device"] {
-    background: var(--ex-mark-iris);
-  }
-  &[data-view-mark="preview"] {
-    background: var(--ex-mark-folder);
-  }
+  &[data-view-mark="diff"],
   &[data-view-mark="artifact"] {
-    background: var(--ex-mark-jade);
+    color: var(--ex-mark-jade);
   }
 }
 [data-official-view],
@@ -171,7 +170,11 @@
       color: var(--ex-text-muted);
     }
     [data-view-mark] {
-      font-size: calc(var(--ex-text-display) * 1.45);
+      font-size: 28px;
+      inline-size: 46px;
+      block-size: 46px;
+      border-radius: var(--ex-radius-card);
+      background: color-mix(in srgb, currentColor 10%, transparent);
     }
   }
   > p {
@@ -450,8 +453,8 @@
   color: var(--ex-text-muted);
 }
 [data-view-mark][data-connector] {
-  background: var(--ex-reading-paper);
-  color: var(--ex-celadon-ink);
+  background: transparent;
+  color: var(--ex-text);
   &[data-family="productivity"] {
     color: var(--ex-mark-iris);
   }
@@ -465,13 +468,16 @@
     color: var(--ex-mark-iris);
   }
   &:is([data-connector="github"], [data-connector="notion"], [data-connector="vercel"]) {
-    color: var(--ex-celadon-ink);
+    color: var(--ex-text);
   }
   &:is([data-connector="asana"], [data-connector="gitlab"], [data-connector="figma"]) {
     color: var(--ex-mark-git);
   }
   &:is([data-connector="aws-knowledge"], [data-connector="cloudflare"]) {
-    color: var(--ex-mark-honey);
+    color: light-dark(
+      color-mix(in srgb, var(--ex-mark-honey) 62%, var(--ex-celadon-ink)),
+      var(--ex-mark-honey)
+    );
   }
   &:is(
     [data-connector="microsoft-learn"],

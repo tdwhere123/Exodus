@@ -40,12 +40,6 @@
     288px 216px;
 }
 
-[data-slot="workspace-capabilities"] [data-extension-origin="add"] {
-  --ex-btn-primary-bg: var(--ex-action-bg);
-  --ex-btn-primary-hover-bg: color-mix(in srgb, var(--ex-action-bg) 88%, var(--ex-surface));
-  color: var(--ex-action-fg);
-}
-
 [data-capabilities-page] {
   inline-size: 100%;
   max-inline-size: 1050px;
@@ -376,21 +370,22 @@
   grid-template-columns: repeat(auto-fit, minmax(min(156px, 100%), 1fr));
 }
 [data-extension-card] {
-  padding: 11px 10px;
+  padding: 12px 12px;
   width: 100%;
   height: 100%;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 14px;
   text-align: start;
   cursor: pointer;
   border-radius: var(--ex-radius-card);
-  background: color-mix(in srgb, var(--ex-surface-subtle) 61%, transparent);
+  background: color-mix(in srgb, var(--ex-surface-subtle) 56%, transparent);
   color: var(--ex-text);
   transition: background-color var(--ex-duration-micro) var(--ex-ease-crisp);
   & > svg {
     color: var(--ex-text-muted);
+    margin-block-start: 4px;
   }
   &:hover {
     background: var(--ex-hover-fill-strong);
@@ -443,15 +438,11 @@
   display: inline-grid;
   place-items: center;
   flex: none;
-  inline-size: 34px;
-  block-size: 34px;
-  border-radius: calc(var(--ex-radius-control) + 2px);
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: var(--ex-radius-control);
   color: var(--extension-ink);
-  background: color-mix(in srgb, var(--extension-pigment) 44%, var(--ex-surface));
-}
-
-[data-exodus-theme="dark"] [data-extension-mark] {
-  background: color-mix(in srgb, var(--extension-pigment) 28%, var(--ex-surface));
+  background: transparent;
 }
 
 [data-extension-type] {
@@ -523,12 +514,12 @@
 
 [data-extension-row] {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 8px 10px;
+  grid-template-columns: 32px minmax(0, 1fr) auto auto;
+  align-items: start;
+  gap: 8px 14px;
   inline-size: 100%;
-  min-block-size: 72px;
-  padding: 12px 10px;
+  min-block-size: 64px;
+  padding: 11px 10px;
   border-radius: var(--ex-radius-control);
   border: 0;
   background: transparent;
@@ -542,8 +533,14 @@
   }
 
   [data-extension-mark] {
-    inline-size: 33px;
-    block-size: 33px;
+    inline-size: 32px;
+    block-size: 32px;
+    margin-block-start: -3px;
+  }
+
+  > svg {
+    margin-block-start: 4px;
+    color: var(--ex-text-muted);
   }
 
   strong {
@@ -623,7 +620,8 @@
     margin-inline-end: 14px;
     inline-size: 46px;
     block-size: 46px;
-    border-radius: 30%;
+    border-radius: var(--ex-radius-card);
+    background: color-mix(in srgb, var(--extension-ink) 10%, transparent);
   }
   > div {
     min-inline-size: 0;

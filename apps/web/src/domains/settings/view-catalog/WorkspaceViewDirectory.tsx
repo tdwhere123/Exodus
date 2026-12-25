@@ -22,7 +22,7 @@ function ViewMark({ store, id }: { readonly store: SpaceStore; readonly id: View
   return (
     <span data-view-mark={id} aria-hidden="true">
       {id === "git" ? (
-        <svg viewBox="0 0 32 32" width="1.45em" height="1.45em" fill="none">
+        <svg viewBox="0 0 32 32" width="1.14em" height="1.14em" fill="none">
           <rect
             x="4.6"
             y="4.6"
@@ -40,7 +40,7 @@ function ViewMark({ store, id }: { readonly store: SpaceStore; readonly id: View
           </g>
         </svg>
       ) : id === "file" ? (
-        <svg viewBox="0 0 32 32" width="1.4em" height="1.4em">
+        <svg viewBox="0 0 32 32" width="1.08em" height="1.08em">
           <path
             fill="var(--ex-mark-folder)"
             d="M1 8q0-3 3-3h7l3 3h14q3 0 3 3v13q0 3-3 3H4q-3 0-3-3Z"
@@ -49,7 +49,7 @@ function ViewMark({ store, id }: { readonly store: SpaceStore; readonly id: View
           <rect x="1" y="12" width="30" height="15" rx="3" fill="var(--ex-mark-folder)" />
         </svg>
       ) : (
-        Icon && <Icon size="1.07em" weight="bold" />
+        Icon && <Icon size="1.05em" weight="duotone" />
       )}
     </span>
   );

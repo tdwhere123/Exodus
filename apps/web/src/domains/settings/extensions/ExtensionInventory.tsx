@@ -47,7 +47,7 @@ export function KindMark({ kind }: { readonly kind: Kind }) {
   const Icon = SOURCES[kind].icon;
   return (
     <span data-extension-mark="" data-kind={kind} aria-hidden="true">
-      <Icon size={21} weight="regular" />
+      <Icon size={23} weight="duotone" />
     </span>
   );
 }

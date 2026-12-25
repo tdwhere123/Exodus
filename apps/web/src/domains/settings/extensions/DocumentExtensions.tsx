@@ -414,7 +414,7 @@ function PackageTile({
             current?.navigation ? "file" : current?.summary ? "observation" : "artifact"
           }
         >
-          <Icon size="1em" aria-hidden="true" />
+          <Icon size="1.05em" weight="duotone" aria-hidden="true" />
         </span>
         <span data-extension-item-copy="">
           <strong>{title}</strong>
