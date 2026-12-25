@@ -2,6 +2,7 @@ import { FileText } from "@phosphor-icons/react";
 import { useGT } from "gt-react";
 
 import { MobileDynamicComposer } from "../components/MobileComposerChrome";
+import type { MobileWorkspaceActions } from "../useMobileWorkspaceData";
 import type {
   MobileArtifactItem,
   MobileComposerSendPhase,
@@ -11,6 +12,7 @@ import type {
 
 export function MobileArtifactSheet({
   data,
+  controls,
   targetName,
   selectedArtifactIndex,
   activeArtifact,
@@ -28,6 +30,7 @@ export function MobileArtifactSheet({
   onDismissRecovery,
 }: {
   readonly data: MobileWorkspaceViewData;
+  readonly controls?: MobileWorkspaceActions["composerControls"];
   readonly targetName: string;
   readonly selectedArtifactIndex: number;
   readonly activeArtifact: MobileArtifactItem | null;
@@ -111,6 +114,8 @@ export function MobileArtifactSheet({
         </div>
 
         <MobileDynamicComposer
+          key={controls?.scope}
+          controls={controls}
           value={composerDraft}
           placeholder={gt("继续向 {botName} 补充修改...", { botName: targetName })}
           sendPhase={sendPhase}

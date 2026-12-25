@@ -414,11 +414,15 @@
 
 /* Dynamic-height Composer (Idle capsule -> Multi-line growth) */
 [data-mobile-slot="dynamic-composer"] {
+  max-height: min(56dvh, max(152px, calc(100% - 182px)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0 14px 4px 14px;
   flex-shrink: 0;
 }
 
 [data-mobile-slot="dynamic-composer"] [data-slot="composer-surface"] {
+  box-shadow: var(--ex-shadow-raised);
   position: relative;
   background: color-mix(in srgb, var(--ex-surface-subtle) 78%, var(--ex-surface));
   border: 1px solid var(--ex-border);
@@ -603,20 +607,22 @@
 /* Theme-aware Toggle Switch */
 [data-mobile-slot="toggle"] {
   width: 44px;
-  height: 26px;
+  height: 44px;
   border-radius: var(--ex-radius-pill);
   padding: 3px;
-  border: none;
+  border: solid transparent;
+  border-width: 9px 0;
+  background-clip: padding-box;
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
   cursor: pointer;
-  background: var(--ex-switch-off-bg);
+  background-color: var(--ex-switch-off-bg);
   transition: background-color var(--ex-duration-micro) ease;
 }
 
 [data-mobile-slot="toggle"][data-on="true"] {
-  background: var(--ex-accent);
+  background-color: var(--ex-accent);
   justify-content: flex-end;
 }
 
@@ -640,7 +646,7 @@
   line-height: 1.42;
 }
 
-[data-mobile-slot="root"] code {
+[data-mobile-slot="root"] :not(pre) > code {
   border: none;
   background: var(--ex-code-bg);
   padding: 1px 5px;
@@ -664,8 +670,34 @@
     outline: 1px solid var(--ex-control-border);
     outline-offset: -1px;
   }
+}
 
+:where([data-mobile-slot="root"]) :is(button, select) {
+  min-height: 44px;
+  min-width: 44px;
+  touch-action: manipulation;
+}
+
+[data-mobile-slot="root"] :is(button, select):focus-visible {
+  outline: 2px solid var(--ex-focus-ring);
+  outline-offset: -2px;
+}
+
+@media (prefers-contrast: more) {
+  [data-mobile-slot="root"]
+    :is(button, select, [data-mobile-part="queue-actions"], [data-mobile-part="user-bubble"]) {
+    outline: 1px solid currentColor;
+    outline-offset: -1px;
+    box-shadow: none;
+  }
   [data-mobile-slot="dynamic-composer"] [data-slot="composer-surface"] {
-    border-color: var(--ex-control-border);
+    border-color: var(--ex-text);
+    background: var(--ex-surface);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-mobile-slot="dynamic-composer"] [data-slot="composer-surface"] {
+    transition: none;
   }
 }

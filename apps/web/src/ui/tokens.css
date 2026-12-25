@@ -98,7 +98,6 @@
   --ex-celadon-secondary: #526556;
   --ex-celadon-accent: #21634e;
   --ex-celadon-selection: #f8f9ef;
-  --ex-celadon-selection-clear: rgb(from var(--ex-celadon-selection) r g b / 0);
   --ex-celadon-bubble: #ebf0e3;
   --ex-celadon-nap: #ebf3e8;
   --ex-celadon-diffuse: #f3f8ef;
@@ -364,9 +363,7 @@
   --ex-press-scale: 0.97;
 
   --background: var(--ex-canvas);
-  --sidebar: var(--ex-rail);
   --card: var(--ex-surface);
-  --surface-raised: var(--ex-surface-subtle);
   --secondary: var(--ex-surface-subtle);
   --secondary-foreground: var(--ex-text);
   --muted: var(--ex-surface-subtle);
@@ -378,9 +375,7 @@
   --accent: var(--ex-accent);
   --primary: var(--ex-action-bg);
   --primary-foreground: var(--ex-action-fg);
-  --message-surface: var(--ex-bubble-user);
   --warning: var(--ex-warning);
-  --error: var(--ex-error);
   --code-background: var(--ex-code-bg);
   --diff-addition-foreground: var(--ex-diff-add);
   --diff-deletion-foreground: var(--ex-diff-del);

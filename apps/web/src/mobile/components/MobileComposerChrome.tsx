@@ -1,8 +1,22 @@
-import { ArrowUp, CaretDown, CaretUp, Microphone, Paperclip, Plus } from "@phosphor-icons/react";
-import { useGT } from "gt-react";
+import { ArrowUp, At, CaretDown, CaretUp, Paperclip, Plus, Stop, X } from "@phosphor-icons/react";
+import { useGT, useLocale } from "gt-react";
+import { useRef, useState } from "react";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 
+import type { QueueReceiptOutcome } from "~/domains/interaction/queue/queueTypes";
+import { QueueActionFeedback, QueuePauseLabel } from "~/domains/interaction/queue/PausedQueueBar";
+import {
+  stopActiveRun,
+  resumePausedQueue,
+  clearPausedQueue,
+} from "~/domains/interaction/queue/queueController";
+import { newExodusRequestId } from "~/environments/exodus";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 import type { MobileComposerSendPhase } from "../mobileState";
+
+import type { MobileWorkspaceActions } from "../useMobileWorkspaceData";
+
+type Controls = NonNullable<MobileWorkspaceActions["composerControls"]>;
 
 export function MobilePureTextResourceBar({
   text,
@@ -34,6 +48,7 @@ export function MobilePureTextResourceBar({
 }
 
 export function MobileDynamicComposer({
+  controls,
   value,
   placeholder,
   sendPhase = "idle",
@@ -47,6 +62,7 @@ export function MobileDynamicComposer({
   onDismissRecovery,
 }: {
   readonly value: string;
+  readonly controls?: Controls | undefined;
   readonly placeholder: string;
   readonly sendPhase?: MobileComposerSendPhase | undefined;
   readonly sendErrorReason?: string | null | undefined;
@@ -65,10 +81,33 @@ export function MobileDynamicComposer({
   const isUnknown = sendPhase === "unknown";
   const isError = sendPhase === "error";
   const isLocked = isSending || isUnknown;
-  const submitDisabled = isLocked || !canSend || value.trim().length === 0;
+  const english = useLocale().startsWith("en");
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const room = controls?.room;
+  const selected = room?.members.filter((member) => member.selected) ?? [];
+  const submitDisabled = isLocked || !canSend || (!value.trim() && !controls?.attachments.length);
 
   return (
     <div data-mobile-slot="dynamic-composer" data-mode={mode} data-send-phase={sendPhase}>
+      {controls && controls.queues.length > 0 ? (
+        <div data-mobile-part="queue-strip">
+          {controls.queues.map(({ queue, name }) => (
+            <MobileQueueActions
+              key={JSON.stringify([
+                controls.scope,
+                queue.threadId,
+                queue.activeRun?.runId,
+                queue.activeRun?.attemptVersion,
+                queue.pausedQueue.pauseVersion,
+              ])}
+              queue={queue}
+              name={name}
+              dispatch={controls.dispatch}
+            />
+          ))}
+        </div>
+      ) : null}
       {isSending ? (
         <div role="status" data-mobile-part="composer-status-bar">
           <span>{gt("发送中，等待服务端回执…")}</span>
@@ -118,92 +157,216 @@ export function MobileDynamicComposer({
         </div>
       ) : null}
 
+      {controls?.queueUnavailable && !isLocked ? (
+        <div role="status" data-mobile-part="composer-status-bar">
+          {gt("Conversation state unavailable. Queue actions are paused.")}
+        </div>
+      ) : null}
+      {room && (pickerOpen || selected.length > 0 || room.invalid) ? (
+        <div
+          data-mobile-part="chip-strip"
+          role="group"
+          aria-label={english ? gt("Room members") : gt("房间成员")}
+        >
+          {room.invalid && (
+            <button type="button" disabled={isLocked} onClick={room.clearInvalid}>
+              {english ? gt("Clear invalid recipients") : gt("清除无效点名")}
+            </button>
+          )}
+          {(pickerOpen ? room.members : selected).map((member) => (
+            <button
+              key={member.id}
+              type="button"
+              aria-pressed={member.selected}
+              disabled={isLocked || room.recordOnly}
+              onClick={() => room.toggleMember(member.id)}
+            >
+              <span data-mobile-part="truncate">@{member.name}</span>
+              {member.unavailable ? (english ? gt("Unavailable") : gt("已不可用")) : null}
+              {member.selected && <X aria-hidden size={14} />}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {controls && controls.attachments.length > 0 ? (
+        <div data-mobile-part="chip-strip">
+          {controls.attachments.map((file) => (
+            <button
+              key={file.id}
+              type="button"
+              disabled={isUnknown}
+              aria-label={
+                english
+                  ? gt("Remove {name}", { name: file.name })
+                  : gt("移除 {name}", { name: file.name })
+              }
+              onClick={file.remove}
+            >
+              <Paperclip aria-hidden size={16} />
+              <span data-mobile-part="truncate">{file.name}</span>
+              {file.status === "ready" ? null : (
+                <span role="status">
+                  {file.status === "uploading"
+                    ? gt("Uploading…")
+                    : english
+                      ? gt("Reattach file")
+                      : gt("请重新添加")}
+                </span>
+              )}
+              <X aria-hidden size={14} />
+            </button>
+          ))}
+        </div>
+      ) : null}
       <ComposerSurface.Shell>
         <ComposerSurface.Host>
-          {mode === "idle" ? (
-            <div data-mobile-part="composer-idle-row">
-              <button
-                type="button"
-                aria-label={gt("添加附件")}
-                data-mobile-part="composer-icon-btn"
-              >
-                <Plus size={19} weight="regular" />
-              </button>
-              <input
-                type="text"
-                value={value}
-                disabled={isUnknown}
-                placeholder={placeholder}
-                aria-label={placeholder}
-                data-mobile-part="composer-input"
-                onChange={(event) => onChange(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey && !submitDisabled) {
-                    event.preventDefault();
-                    onSend();
-                  }
-                }}
-              />
-              <button
-                type="button"
-                aria-label={gt("语音输入")}
-                data-mobile-part="composer-icon-btn"
-              >
-                <Microphone size={18} weight="regular" />
-              </button>
-              <button
-                type="button"
-                aria-label={gt("发送消息")}
-                disabled={submitDisabled}
-                data-mobile-part="composer-send-btn"
-                onClick={onSend}
-              >
-                <ArrowUp size={18} weight="bold" />
-              </button>
-            </div>
-          ) : (
-            <div data-mobile-part="composer-typing-wrap">
-              <textarea
-                value={value}
-                disabled={isUnknown}
-                rows={Math.min(4, Math.max(2, value.split("\n").length))}
-                placeholder={placeholder}
-                aria-label={placeholder}
-                data-mobile-part="composer-textarea"
-                onChange={(event) => onChange(event.target.value)}
-                onKeyDown={(event) => {
-                  if (
-                    event.key === "Enter" &&
-                    (event.metaKey || event.ctrlKey) &&
-                    !submitDisabled
-                  ) {
-                    event.preventDefault();
-                    onSend();
-                  }
-                }}
-              />
-              <div data-mobile-part="row-between">
+          <div data-mobile-part="composer-editor">
+            <textarea
+              value={value}
+              disabled={isUnknown}
+              rows={Math.min(4, Math.max(1, value.split("\n").length))}
+              placeholder={
+                room?.recordOnly
+                  ? english
+                    ? gt("Save a note without notifying bots")
+                    : gt("仅记录，不唤醒成员")
+                  : placeholder
+              }
+              aria-label={placeholder}
+              data-mobile-part="composer-textarea"
+              onChange={(event) => onChange(event.target.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  !event.nativeEvent.isComposing &&
+                  (event.metaKey || event.ctrlKey) &&
+                  !submitDisabled
+                ) {
+                  event.preventDefault();
+                  onSend();
+                }
+              }}
+            />
+            <input
+              hidden
+              type="file"
+              multiple
+              ref={fileInput}
+              onChange={(event) => {
+                const files = Array.from(event.currentTarget.files ?? []);
+                event.currentTarget.value = "";
+                if (files.length) controls?.attach?.(files);
+              }}
+            />
+            <button
+              type="button"
+              aria-label={gt("Attach files")}
+              disabled={!controls?.attach}
+              data-mobile-part="composer-icon-btn"
+              onClick={() => fileInput.current?.click()}
+            >
+              <Plus size={20} />
+            </button>
+            {room ? (
+              <>
                 <button
                   type="button"
-                  aria-label={gt("添加附件")}
+                  aria-label={english ? gt("Mention members") : gt("点名成员")}
+                  aria-expanded={pickerOpen}
+                  disabled={isLocked || room.recordOnly || !room.members.length}
                   data-mobile-part="composer-icon-btn"
+                  onClick={() => setPickerOpen(!pickerOpen)}
                 >
-                  <Plus size={19} weight="regular" />
+                  <At size={20} />
                 </button>
                 <button
                   type="button"
-                  aria-label={gt("发送消息")}
-                  disabled={submitDisabled}
-                  data-mobile-part="composer-send-btn"
-                  onClick={onSend}
+                  data-mobile-part="record-toggle"
+                  aria-pressed={room.recordOnly}
+                  disabled={isLocked || (!room.recordOnly && room.conflict)}
+                  onClick={() => {
+                    setPickerOpen(false);
+                    room.toggleRecordOnly();
+                  }}
                 >
-                  <ArrowUp size={18} weight="bold" />
+                  {english ? gt("Record only") : gt("仅记录")}
                 </button>
-              </div>
-            </div>
-          )}
+              </>
+            ) : null}
+            <button
+              type="button"
+              aria-label={
+                room?.recordOnly ? (english ? gt("Save note") : gt("保存记录")) : gt("发送消息")
+              }
+              disabled={submitDisabled}
+              data-mobile-part="composer-send-btn"
+              onClick={onSend}
+            >
+              <ArrowUp size={18} weight="bold" />
+            </button>
+          </div>
         </ComposerSurface.Host>
       </ComposerSurface.Shell>
+    </div>
+  );
+}
+
+function MobileQueueActions({
+  queue,
+  name,
+  dispatch,
+}: Controls["queues"][number] & Pick<Controls, "dispatch">) {
+  const gt = useGT();
+  const { activeRun, pausedQueue } = queue;
+  const [feedback, setFeedback] = useState<"pending" | QueueReceiptOutcome>();
+  const busy = !dispatch || feedback === "pending" || feedback?.kind === "unknown";
+  const run = async (command: CommandEnvelope | null) => {
+    if (!command || feedback === "pending" || !dispatch) return;
+    setFeedback("pending");
+    const outcome = await dispatch(command).catch(() => ({ kind: "unknown" }) as const);
+    setFeedback(outcome);
+  };
+  return (
+    <div data-mobile-part="queue-actions">
+      {activeRun && (
+        <button
+          type="button"
+          data-mobile-part="stop"
+          disabled={!dispatch || feedback === "pending"}
+          onClick={() => void run(stopActiveRun(queue, newExodusRequestId()))}
+        >
+          <Stop size={16} weight="fill" aria-hidden />
+          {gt("Stop")} {name}
+        </button>
+      )}
+      {pausedQueue.isPaused && (
+        <>
+          <span role="status">
+            {name} <QueuePauseLabel count={pausedQueue.heldCount} />
+          </span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void run(resumePausedQueue(queue, newExodusRequestId(), pausedQueue.pauseVersion))
+            }
+          >
+            {gt("Resume")}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void run(clearPausedQueue(queue, newExodusRequestId(), pausedQueue.pauseVersion))
+            }
+          >
+            {gt("Clear", { $context: "clear paused queue" })}
+          </button>
+        </>
+      )}
+      <QueueActionFeedback
+        failure={feedback === "pending" || feedback?.kind === "success" ? undefined : feedback}
+      />
     </div>
   );
 }

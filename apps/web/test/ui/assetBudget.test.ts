@@ -84,7 +84,7 @@ it.each([
   "keeps the %s view lazily imported regardless of its default availability",
   (kind, moduleName) => {
     const source = NodeFS.readFileSync(new URL("space/exodusViewManifests.ts", sourceRoot), "utf8");
-    const declarations = source.split(/\bdefineViewManifest\s*(?:<[^>]+>\s*)?\(\s*\{/u);
+    const declarations = source.split(/\bdefineExodusManifest\s*(?:<[^>]+>\s*)?\(\s*\{/u);
     const declaration = declarations.find((entry) =>
       new RegExp(`^\\s*kind:\\s*["']${kind}["']`, "u").test(entry),
     );
