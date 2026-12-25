@@ -17,6 +17,7 @@ import {
   ConversationId,
   DeliveryId,
   EntityVersion,
+  NonNegativeInt,
   PositiveInt,
   ProviderInstanceId,
   Revision,
@@ -126,7 +127,10 @@ export function makeDelivery(
     recipientBotId: botId,
     bindingId: binding.bindingId,
     commandId: CommandId.make(`command-${botId}`),
+    retryCount: NonNegativeInt.make(0),
     version: EntityVersion.make(version),
+    createdAt: now,
+    updatedAt: now,
     frozenInput: {
       bindingGeneration: binding.generation,
       modelSelection: { instanceId: ProviderInstanceId.make("pi"), model: "test", effort: null },

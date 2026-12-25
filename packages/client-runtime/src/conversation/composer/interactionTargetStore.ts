@@ -46,7 +46,7 @@ const decodeSubmission = Schema.decodeUnknownSync(
   { onExcessProperty: "error" },
 );
 
-export function restoreComposerSubmission(
+function restoreComposerSubmission(
   raw: string,
   getDraft: (id: ConversationId) => ConversationDraft | undefined,
 ): ComposerSendState {

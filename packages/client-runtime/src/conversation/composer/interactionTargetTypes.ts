@@ -18,7 +18,7 @@ import * as Schema from "effect/Schema";
 
 import type { AtomCommandResult } from "../../transport/rpc/index.ts";
 
-export const BOT_MENTION_NODE_NAME = "composer-bot-mention";
+const BOT_MENTION_NODE_NAME = "composer-bot-mention";
 
 export interface KeyValueStoragePort {
   readonly getItem: (key: string) => string | null;

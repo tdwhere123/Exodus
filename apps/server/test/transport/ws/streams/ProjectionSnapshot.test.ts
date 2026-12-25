@@ -101,7 +101,7 @@ it.live(
             pages.push(item.page);
             assert.isFalse(item.last);
             yield* Deferred.succeed(paused, undefined);
-            yield* Effect.never;
+            return yield* Effect.never;
           }),
         ),
         Effect.provide(

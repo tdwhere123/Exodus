@@ -66,6 +66,7 @@ it.effect(
         yield* sql`DROP TRIGGER reject_result`;
         yield* finish;
         const [completed] = yield* store.steps("retry");
+        assert.isDefined(completed);
         assert.include(completed, { status: "completed", result_json: "42" });
         yield* TestClock.adjust("1 second");
         yield* finish;

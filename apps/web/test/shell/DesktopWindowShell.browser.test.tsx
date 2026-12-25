@@ -101,7 +101,8 @@ it("hides quick-composer strictly when composerSubmission accepts a send receipt
     expect(overlayCallbacks.onSendAccepted).toBeTypeOf("function");
     expect(shellCommand).not.toHaveBeenCalledWith({ action: "hide-quick-composer" });
 
-    overlayCallbacks.onSendAccepted?.();
+    const triggerAccepted = () => overlayCallbacks.onSendAccepted?.();
+    triggerAccepted();
     expect(shellCommand).toHaveBeenCalledWith({ action: "hide-quick-composer" });
   } finally {
     vi.unstubAllGlobals();

@@ -19,6 +19,7 @@ import {
   ConversationId,
   DeliveryId,
   EntityVersion,
+  NonNegativeInt,
   ProjectGrantRequestId,
   ProjectId,
   ProviderDriverKind,
@@ -480,6 +481,10 @@ describe("contactsProjection", () => {
             sources: [],
           },
           commandId: CommandId.make("cmd-1"),
+          retryCount: NonNegativeInt.make(0),
+          version: EntityVersion.make(1),
+          createdAt: NOW,
+          updatedAt: NOW,
           status: "dispatching",
           nativeAcceptance: null,
         },
@@ -623,10 +628,16 @@ describe("contactsProjection", () => {
     const runId = RunId.make("active-run");
     const receipt = (id: string) => ({
       deliveryId: DeliveryId.make(id),
+      roomId: a.roomId,
       messageId: MessageId.make("winner"),
       messageRevision: Revision.make(1),
+      recipientBotId: BotId.make("bot-room"),
       bindingId: BindingId.make("room-binding"),
       commandId: CommandId.make(`command-${id}`),
+      retryCount: NonNegativeInt.make(0),
+      version: EntityVersion.make(1),
+      createdAt: NOW,
+      updatedAt: NOW,
       frozenInput: {
         bindingGeneration: 1,
         modelSelection: { instanceId: PROVIDER_ID, model: "test", effort: null },
@@ -668,7 +679,11 @@ describe("contactsProjection", () => {
             status: "native_accepted",
             nativeAcceptance: { threadId, runId },
           },
-          orphan: { ...receipt("orphan"), messageId: MessageId.make("absent") },
+          orphan: {
+            ...receipt("orphan"),
+            roomId: RoomId.make("absent-room"),
+            messageId: MessageId.make("absent"),
+          },
         },
         {
           ownKeys(target) {
