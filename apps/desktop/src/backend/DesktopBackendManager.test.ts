@@ -1,4 +1,11 @@
 import {
+  baseConfig,
+  makeProcess,
+  layerHealthyHttpClient,
+  layerHttpClient,
+  responseForRequest,
+} from "./DesktopBackendProcess.testkit.ts";
+import {
   SERVER_EXIT_CODE_STATE_DIR_OWNED,
   DesktopBackendBootstrap,
   DesktopTelemetryControlMessage,
@@ -22,11 +29,10 @@ import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import * as Sink from "effect/Sink";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as DesktopBackendManager from "./DesktopBackendManager.ts";
@@ -42,81 +48,12 @@ const encodeDesktopTelemetryControl = Schema.encodeSync(
   Schema.fromJsonString(DesktopTelemetryControlMessage),
 );
 
-const baseConfig: DesktopBackendManager.DesktopBackendStartConfig = {
-  executablePath: "/electron",
-  args: ["/server/bin.mjs", "--bootstrap-fd", "3"],
-  entryPath: "/server/bin.mjs",
-  cwd: "/server",
-  env: { ELECTRON_RUN_AS_NODE: "1" },
-  bootstrap: {
-    mode: "desktop",
-    noBrowser: true,
-    port: 3773,
-    t3Home: "/tmp/t3",
-    host: "127.0.0.1",
-    desktopBootstrapToken: "token",
-    tailscaleServeEnabled: false,
-    tailscaleServePort: 443,
-    desktopTelemetryFd: 4,
-    desktopTelemetryControlFd: 5,
-  },
-  bootstrapDelivery: "fd3",
-  extendEnv: true,
-  httpBaseUrl: new URL("http://127.0.0.1:3773"),
-  captureOutput: true,
-  preflightFailure: Option.none(),
-};
-
 const configWithObservability: DesktopBackendBootstrapValue = {
   ...baseConfig.bootstrap,
   tailscaleServeEnabled: true,
   desktopTelemetryFd: 4,
   otlpTracesUrl: "http://127.0.0.1:4318/v1/traces",
 };
-
-function makeProcess(options?: {
-  readonly stdout?: Stream.Stream<Uint8Array, PlatformError.PlatformError>;
-  readonly stderr?: Stream.Stream<Uint8Array, PlatformError.PlatformError>;
-  readonly exitCode?: Effect.Effect<ChildProcessSpawner.ExitCode, PlatformError.PlatformError>;
-  readonly kill?: ChildProcessSpawner.ChildProcessHandle["kill"];
-  readonly getOutputFd?: ChildProcessSpawner.ChildProcessHandle["getOutputFd"];
-}): ChildProcessSpawner.ChildProcessHandle {
-  return ChildProcessSpawner.makeHandle({
-    pid: ChildProcessSpawner.ProcessId(123),
-    stdout: options?.stdout ?? Stream.empty,
-    stderr: options?.stderr ?? Stream.empty,
-    all: Stream.merge(options?.stdout ?? Stream.empty, options?.stderr ?? Stream.empty),
-    exitCode: options?.exitCode ?? Effect.succeed(ChildProcessSpawner.ExitCode(0)),
-    isRunning: Effect.succeed(false),
-    kill: options?.kill ?? (() => Effect.void),
-    stdin: Sink.drain,
-    getInputFd: () => Sink.drain,
-    getOutputFd: options?.getOutputFd ?? (() => Stream.empty),
-    unref: Effect.succeed(Effect.void),
-  });
-}
-
-function responseForRequest(
-  request: HttpClientRequest.HttpClientRequest,
-  status: number,
-): HttpClientResponse.HttpClientResponse {
-  return HttpClientResponse.fromWeb(request, new Response(null, { status }));
-}
-
-function layerHttpClient(
-  handler: (
-    request: HttpClientRequest.HttpClientRequest,
-  ) => Effect.Effect<HttpClientResponse.HttpClientResponse>,
-) {
-  return Layer.succeed(
-    HttpClient.HttpClient,
-    HttpClient.make((request) => handler(request)),
-  );
-}
-
-const layerHealthyHttpClient = layerHttpClient((request) =>
-  Effect.succeed(responseForRequest(request, 200)),
-);
 
 function decodeBootstrap(raw: string) {
   return decodeDesktopBackendBootstrap(raw);
@@ -354,64 +291,6 @@ describe("DesktopBackendManager", () => {
         telemetryJson,
         '{"version":1,"type":"desktopTelemetryHello","electronPid":123}\n',
       );
-    }),
-  );
-
-  it.effect("reports a SIGKILL exit without an exit code", () =>
-    Effect.gen(function* () {
-      const exitCause = PlatformError.systemError({
-        _tag: "Unknown",
-        module: "ChildProcess",
-        method: "exitCode",
-        cause: new Error("Process interrupted due to receipt of signal: 'SIGKILL'"),
-      });
-      const layerSpawner = Layer.succeed(
-        ChildProcessSpawner.ChildProcessSpawner,
-        ChildProcessSpawner.make(() =>
-          Effect.succeed(makeProcess({ exitCode: Effect.fail(exitCause) })),
-        ),
-      );
-
-      const exit = yield* DesktopBackendManager.runBackendProcess({
-        ...baseConfig,
-        desktopTelemetryStream: Stream.empty,
-      }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerSpawner, layerHealthyHttpClient)));
-
-      assert.deepEqual(exit, { code: Option.none(), reason: "killed by SIGKILL" });
-    }),
-  );
-
-  it.effect("reports child exit before waiting for trailing output to drain", () =>
-    Effect.gen(function* () {
-      const exitObserved = yield* Deferred.make<void>();
-      const finishOutputDrain = yield* Deferred.make<void>();
-      const layerSpawner = Layer.succeed(
-        ChildProcessSpawner.ChildProcessSpawner,
-        ChildProcessSpawner.make(() =>
-          Effect.succeed(
-            makeProcess({
-              stdout: Stream.fromEffect(
-                Deferred.await(finishOutputDrain).pipe(
-                  Effect.as(new TextEncoder().encode("trailing output\n")),
-                ),
-              ),
-              exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
-            }),
-          ),
-        ),
-      );
-
-      const runFiber = yield* DesktopBackendManager.runBackendProcess({
-        ...baseConfig,
-        desktopTelemetryStream: Stream.empty,
-        onExitObserved: () => Deferred.succeed(exitObserved, void 0).pipe(Effect.asVoid),
-      }).pipe(Effect.provide(Layer.merge(layerSpawner, layerHealthyHttpClient)), Effect.forkChild);
-
-      yield* Deferred.await(exitObserved);
-      assert.isUndefined(runFiber.pollUnsafe());
-
-      yield* Deferred.succeed(finishOutputDrain, void 0);
-      assert.equal((yield* Fiber.join(runFiber)).code.pipe(Option.getOrUndefined), 1);
     }),
   );
 

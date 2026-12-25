@@ -97,6 +97,7 @@ it.effect("validateOrchestrationHandshake enforces schemaFingerprint fail-closed
       assert.equal(mismatched.receivedSchemaFingerprint, "sf1:deadbeefcafebabe");
       assert.include(mismatched.message, "sf1:deadbeefcafebabe");
       assert.include(mismatched.message, ORCHESTRATION_SCHEMA_FINGERPRINT);
+      assert.include(mismatched.message, "RPC and stream schemas");
     }
 
     const wrongProtocol = validateOrchestrationHandshake(

@@ -1,3 +1,7 @@
+import {
+  projectGrantExists,
+  readRevokedProjectGrantsInTx,
+} from "../../access/project-grants/ProjectGrants.ts";
 import type {
   ProjectId,
   ThreadId,
@@ -100,19 +104,15 @@ const blockedThread = (sql: SqlClient.SqlClient, thread: Fragment) => sql`
   EXISTS (
     SELECT 1 FROM exodus_execution_bindings binding
     JOIN exodus_bots bot ON bot.bot_id = binding.bot_id
-    LEFT JOIN exodus_bot_project_grants grant_row
-      ON grant_row.bot_id = binding.bot_id AND grant_row.project_id = binding.project_id
     WHERE binding.thread_id = ${thread}
       AND (bot.lifecycle <> 'active' OR bot.deletion_barrier_at IS NOT NULL
-        OR binding.status <> 'valid' OR grant_row.status = 'revoked')
+        OR binding.status <> 'valid' OR ${projectGrantExists(sql, sql`binding.bot_id`, sql`binding.project_id`, "revoked")})
   )
   OR EXISTS (
     SELECT 1 FROM exodus_work_attempts attempt
     JOIN exodus_work_items work ON work.work_item_id = attempt.work_item_id
-    LEFT JOIN exodus_bot_project_grants grant_row
-      ON grant_row.bot_id = work.responsible_bot_id AND grant_row.project_id = work.project_id
     WHERE attempt.child_thread_id = ${thread}
-      AND (work.status = 'cancelled' OR grant_row.status = 'revoked')
+      AND (work.status = 'cancelled' OR ${projectGrantExists(sql, sql`work.responsible_bot_id`, sql`work.project_id`, "revoked")})
   )
 `;
 
@@ -144,10 +144,7 @@ const readBarriers = Effect.fn("StartupBarrierRegistry.read")(function* (
     SELECT bot_id AS id, lifecycle FROM exodus_bots
     WHERE lifecycle IN ('deleted', 'archived') OR deletion_barrier_at IS NOT NULL
   `;
-  const grants = yield* sql<{ botId: BotId; projectId: ProjectId }>`
-    SELECT bot_id AS botId, project_id AS projectId FROM exodus_bot_project_grants
-    WHERE status = 'revoked'
-  `;
+  const grants = yield* readRevokedProjectGrantsInTx(sql);
   const workItems = yield* sql<{ id: WorkItemId }>`
     SELECT work_item_id AS id FROM exodus_work_items WHERE status = 'cancelled'
   `;

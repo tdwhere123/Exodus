@@ -1,5 +1,12 @@
 import * as Schema from "effect/Schema";
-import { describe, expect, it } from "vite-plus/test";
+import * as Rpc from "effect/rpc/Rpc";
+import { rpcSchemaEntries } from "../../../src/protocol/rpcManifest.ts";
+import { WsRpcGroup, ServerSelfUpdateRpcGroup } from "../../../src/protocol/rpc/rpc.ts";
+import { ExecutionEnvironmentDescriptor } from "../../../src/host/connection/environment.ts";
+import { ExecutionDomainEventJson } from "../../../src/execution/events/domainEvents.ts";
+import { ExecutionShellStreamItem } from "../../../src/execution/projection/threadProjection.ts";
+import { DomainProjectionStreamItem } from "../../../src/protocol/projection/projection.ts";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   ORCHESTRATION_SCHEMA_FINGERPRINT,
@@ -9,6 +16,48 @@ import {
 } from "../../../src/host/index.ts";
 
 describe("schemaFingerprint", () => {
+  it("binds every registered RPC and the four wire roots independent of registry order", () => {
+    const roots = [
+      ["ExecutionEnvironmentDescriptor", ExecutionEnvironmentDescriptor],
+      ["DomainProjectionStreamItem", DomainProjectionStreamItem],
+      ["ExecutionDomainEventJson", ExecutionDomainEventJson],
+      ["ExecutionShellStreamItem", ExecutionShellStreamItem],
+    ] as const;
+    expect(computeSchemaFingerprint(roots)).not.toBe(ORCHESTRATION_SCHEMA_FINGERPRINT);
+    expect(
+      computeSchemaFingerprint([
+        ...rpcSchemaEntries("server-self-update", ServerSelfUpdateRpcGroup.requests.values()),
+        ...rpcSchemaEntries("orchestration", [...WsRpcGroup.requests.values()].reverse()),
+        ...roots,
+      ]),
+    ).toBe(ORCHESTRATION_SCHEMA_FINGERPRINT);
+  });
+
+  it("distinguishes method, payload, success and error changes including streamed failures", () => {
+    const fingerprint = (...methods: Rpc.AnyWithProps[]) =>
+      computeSchemaFingerprint(rpcSchemaEntries("test", methods));
+    for (const stream of [true, false] as const) {
+      const options = {
+        payload: Schema.Struct({ id: Schema.String }),
+        success: Schema.String,
+        error: Schema.Number,
+        stream,
+      };
+      const rpc = Rpc.make("read", options);
+      const base = fingerprint(rpc);
+      expect(fingerprint(rpc, Rpc.make("added"))).not.toBe(base);
+      expect(fingerprint(Rpc.make("renamed", options))).not.toBe(base);
+      expect(fingerprint(Rpc.make("read", { ...options, stream: !stream }))).not.toBe(base);
+      expect(fingerprint(rpc.setPayload({ id: Schema.Number }))).not.toBe(base);
+      expect(
+        fingerprint(rpc.setPayload({ id: Schema.String.check(Schema.isMaxLength(8)) })),
+      ).not.toBe(base);
+      expect(fingerprint(Rpc.make("read", { ...options, error: Schema.Int }))).not.toBe(base);
+      expect(fingerprint(Rpc.make("read", { ...options, success: Schema.Boolean }))).not.toBe(base);
+      expect(fingerprint(Rpc.make("read", { ...options, error: Schema.String }))).not.toBe(base);
+    }
+  });
+
   it("produces a deterministic prefixed 64-bit hex fingerprint for orchestration schemas", () => {
     expect(ORCHESTRATION_SCHEMA_FINGERPRINT).toMatch(/^sf1:[0-9a-f]{16}$/);
     expect(SCHEMA_FINGERPRINT_QUERY_PARAM).toBe("schemaFingerprint");
@@ -112,15 +161,14 @@ describe("schemaFingerprint", () => {
     expect(computeSchemaFingerprint([["Locale", reordered]])).toBe(baseline);
 
     // A locale-sensitive collation would change the canonical order; code point order must not.
-    const original = String.prototype.localeCompare;
-    String.prototype.localeCompare = function (other: string) {
-      return -original.call(String(this), other);
-    };
+    const collation = vi.spyOn(String.prototype, "localeCompare").mockImplementation(() => {
+      throw new Error("Fingerprint ordering must be locale independent");
+    });
     try {
       expect(computeSchemaFingerprint([["Locale", schema]])).toBe(baseline);
       expect(computeSchemaFingerprint([["Locale", reordered]])).toBe(baseline);
     } finally {
-      String.prototype.localeCompare = original;
+      collation.mockRestore();
     }
   });
 });

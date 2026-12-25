@@ -1,3 +1,4 @@
+import { projectGrantExists } from "../../access/project-grants/ProjectGrants.ts";
 import {
   ExecutionSnapshotId,
   ToolId,
@@ -90,11 +91,7 @@ const readWakeBinding = Effect.fn("ExodusSystemWake.readBinding")(function* (
           SELECT 1 FROM exodus_room_members member WHERE member.room_id = conversation.room_id
             AND member.bot_id = binding.bot_id AND member.status = 'active'
         ))
-        AND (binding.project_id IS NULL OR EXISTS (
-          SELECT 1 FROM exodus_bot_project_grants grant_row
-          WHERE grant_row.bot_id = binding.bot_id AND grant_row.project_id = binding.project_id
-            AND grant_row.status = 'active'
-        )), 0
+        AND (binding.project_id IS NULL OR ${projectGrantExists(sql, sql`binding.bot_id`, sql`binding.project_id`, "active")}), 0
       ) AS available
     FROM exodus_execution_bindings binding
     LEFT JOIN exodus_bots bot ON bot.bot_id = binding.bot_id

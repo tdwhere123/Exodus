@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import { withExecutionQueueProjection } from "../../../../src/protocol/projection/ExecutionQueueProjection.ts";
 import * as Journal from "../../../../src/platform/sqlite/DomainEvents.ts";
 import {
   OrchestrationEventStore,
@@ -115,7 +116,7 @@ it.effect(
         key: { entity: "execution_run", runId: "run:main" },
         version: ended!.sequence,
       });
-    }).pipe(Effect.provide(testLayer)),
+    }).pipe(withExecutionQueueProjection, Effect.provide(testLayer)),
 );
 
 it.effect(
@@ -183,7 +184,7 @@ it.effect(
           item.kind === "snapshot" ? (item.snapshot.executionRuns ?? []) : [],
         ),
       ).toEqual([]);
-    }).pipe(Effect.provide(testLayer)),
+    }).pipe(withExecutionQueueProjection, Effect.provide(testLayer)),
 );
 
 it.effect("projects only the active Room member's effective scope in snapshots and replay", () =>
@@ -256,5 +257,5 @@ it.effect("projects only the active Room member's effective scope in snapshots a
     yield* sql`UPDATE exodus_room_members SET status = 'removed', removed_at = ${now}, revision = 2
                WHERE bot_id = 'bot'`;
     yield* check([]);
-  }).pipe(Effect.provide(testLayer)),
+  }).pipe(withExecutionQueueProjection, Effect.provide(testLayer)),
 );

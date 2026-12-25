@@ -559,6 +559,12 @@ describe("Exodus contracts", () => {
   it("keeps native acceptance evidence when a Room delivery is cancelled", () => {
     const delivery = {
       deliveryId: "delivery-1",
+      roomId: "room-1",
+      recipientBotId: "bot-1",
+      retryCount: 0,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
       messageId: "message-1",
       messageRevision: 1,
       bindingId: "binding-1",

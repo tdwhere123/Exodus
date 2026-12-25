@@ -112,6 +112,7 @@ describe("orchestration protocol compatibility", () => {
     const error = orchestrationProtocolCompatibilityError(mismatched);
     expect(error).toMatchObject({ reason: "unsupported" });
     expect(error?.message).toContain("sf1:0000000000000000");
+    expect(error?.message).toContain("RPC and stream schemas");
     expect(error?.message).toContain(ORCHESTRATION_SCHEMA_FINGERPRINT);
     expect(error?.message).toContain("manually");
     expect(error).not.toHaveProperty("serverUpdateRequired");

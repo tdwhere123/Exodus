@@ -1,7 +1,18 @@
 import type {
+  ExecutionCallerContext,
+  AuthorizationDecision,
+  ThreadOrProjectTarget,
+} from "@exodus/contracts/access";
+import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
+import type { ExecutionCredential } from "../InboundPeerWorkerAuthorization.ts";
+import type { RoomAutomationWorkerAdmission } from "./roomSourceAuthorization.ts";
+import type { VerifiedHumanPrincipal } from "../session/HumanPrincipal.ts";
+import type {
   BindingId,
   BotId,
   ConversationId,
+  ObservationRuleId,
+  SourceDisclosureId,
   ObservationSubscriptionId,
   ProjectId,
   RequestId,
@@ -21,7 +32,7 @@ import type {
   ToolId,
 } from "@exodus/contracts/execution";
 import type { ObservationInstant } from "@exodus/contracts/observation";
-import type { SourceOwner } from "@exodus/contracts/source";
+import type { SourceOwner, SourceRef } from "@exodus/contracts/source";
 import type {
   CommandEnvelope,
   CommandError,
@@ -114,3 +125,65 @@ export const SourceAccessLookupPort = Context.Reference<SourceAccessLookupPortSh
     defaultValue: () => defaultSourceAccessLookupPort,
   },
 );
+
+// Keep the authorization service key independent of its policy-consuming implementation.
+export type SourceReadPrincipal = ExecutionCallerContext | VerifiedHumanPrincipal;
+export interface SourceReadAuthorizationOptions {
+  readonly ruleId?: ObservationRuleId;
+  readonly disclosureId?: SourceDisclosureId;
+  // Supplied only by Worker admission after claiming the delivery in its transaction.
+  readonly automationAdmission?: RoomAutomationWorkerAdmission;
+}
+export type MaintenanceCredential = ExecutionCredential & {
+  readonly execution: ExecutionRunIdentity;
+  readonly maintenanceOperationId: string;
+};
+export class SourceAuthorization extends Context.Service<
+  SourceAuthorization,
+  {
+    readonly authorizeProjectAccess: (
+      caller: ExecutionCallerContext,
+      targetProjectId: ProjectId,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly checkProjectAccessReadOnly: (
+      caller: ExecutionCallerContext,
+      targetProjectId: ProjectId,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly authorizeHistorySourceReadOnly: (
+      caller: ExecutionCallerContext,
+      source: SourceRef,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly authorizeSourceRead: (
+      caller: ExecutionCallerContext,
+      source: SourceRef,
+      options?: SourceReadAuthorizationOptions,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly authorizeHumanSourceRead?: (
+      principal: VerifiedHumanPrincipal,
+      source: SourceRef,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly authorizePrincipalSourceRead?: (
+      principal: SourceReadPrincipal,
+      source: SourceRef,
+      options?: SourceReadAuthorizationOptions,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly authorizeThreadOrProjectTool: (
+      callerThreadId: ThreadId,
+      target: ThreadOrProjectTarget,
+      credential?: ExecutionCredential,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly authorizeExecution: (
+      credential: ExecutionCredential,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly authorizeMaintenance?: (
+      credential: MaintenanceCredential,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly readAuthorizedToolIds: (
+      credential: ExecutionCredential & { readonly execution: ExecutionRunIdentity },
+    ) => Effect.Effect<ReadonlyArray<ToolId> | undefined, InternalFault>;
+    readonly readLiveCallerByThread: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ExecutionCallerContext | undefined, InternalFault>;
+    readonly isWorkerThread?: (threadId: ThreadId) => Effect.Effect<boolean, InternalFault>;
+  }
+>()("@exodus/server/access/disclosure/sourceAccessPorts/SourceAuthorization") {}

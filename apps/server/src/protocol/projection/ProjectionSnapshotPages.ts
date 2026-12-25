@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
-import { queueBindingVisible, queueRunPayload } from "../../platform/sqlite/DomainEvents.ts";
+import { queueThreadVisible, queueRunPayload } from "./ExecutionQueueProjection.ts";
 
 export type SnapshotRows = Partial<
   Record<Exclude<keyof DomainProjectionSnapshot, "cursor">, ReadonlyArray<unknown>>
@@ -23,10 +23,7 @@ export const readExecutionRunSnapshotPages = Effect.fn("ExodusProjection.readExe
       (after) => sql<ExecutionRunRow>`
         SELECT run_id AS runId, ${queueRunPayload(sql)} AS payloadJson FROM exodus_runs AS run
         WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
-          AND EXISTS (SELECT 1 FROM exodus_execution_bindings AS binding
-                      JOIN exodus_current_bindings AS current ON current.binding_id = binding.binding_id
-                      WHERE binding.thread_id = run.thread_id
-                        AND ${queueBindingVisible(sql)})
+          AND ${queueThreadVisible(sql, sql`run.thread_id`)}
           ${after === undefined ? sql`` : sql`AND run_id > ${after.runId}`}
         ORDER BY run_id LIMIT ${pageSize}
       `,

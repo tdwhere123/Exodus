@@ -5,9 +5,12 @@ import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as Schema from "effect/Schema";
 
-import { BotVoiceProfile } from "../../../protocol/identity/domain.ts";
-import { BotId } from "../../../protocol/identity/ids.ts";
-import { TrimmedNonEmptyString } from "../../../protocol/identity/baseSchemas.ts";
+import {
+  TtsSynthesisRequest,
+  TtsSynthesisResponse,
+  TtsCancelRequest,
+  TtsCancelResponse,
+} from "../tts.ts";
 import { SecretReference } from "../../../protocol/identity/secretReference.ts";
 import {
   CloudSpeechApiKey,
@@ -171,35 +174,6 @@ export class EnvironmentVoiceBodyLimit extends HttpApiMiddleware.Service<Environ
   "EnvironmentVoiceBodyLimit",
   { error: EnvironmentRequestInvalidError },
 ) {}
-
-export const TtsAudioContentType = Schema.Literals(["audio/mpeg", "audio/wav", "audio/ogg"]);
-export type TtsAudioContentType = typeof TtsAudioContentType.Type;
-
-export const TtsSynthesisRequest = Schema.Struct({
-  text: TrimmedNonEmptyString.check(Schema.isMaxLength(4000)),
-  requestId: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
-  botId: Schema.optionalKey(BotId),
-  profile: Schema.optionalKey(BotVoiceProfile),
-});
-export type TtsSynthesisRequest = typeof TtsSynthesisRequest.Type;
-
-export const TtsSynthesisResponse = Schema.Struct({
-  requestId: TrimmedNonEmptyString,
-  contentType: TtsAudioContentType,
-  audioBase64: TrimmedNonEmptyString,
-});
-export type TtsSynthesisResponse = typeof TtsSynthesisResponse.Type;
-
-export const TtsCancelRequest = Schema.Struct({
-  requestId: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
-});
-export type TtsCancelRequest = typeof TtsCancelRequest.Type;
-
-export const TtsCancelResponse = Schema.Struct({
-  requestId: TrimmedNonEmptyString,
-  cancelled: Schema.Boolean,
-});
-export type TtsCancelResponse = typeof TtsCancelResponse.Type;
 
 export class EnvironmentVoiceHttpApi extends HttpApiGroup.make("voice")
   .add(

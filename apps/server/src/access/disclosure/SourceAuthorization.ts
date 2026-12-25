@@ -4,12 +4,9 @@ import {
   type ThreadId,
   type BindingId,
   type BotId,
-  type ObservationRuleId,
   type RoomId,
-  type SourceDisclosureId,
   type WorkItemId,
 } from "@exodus/contracts/protocol/identity";
-import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
 import {
   ExecutionCallerContext,
   type AuthorizationDecision,
@@ -18,16 +15,15 @@ import {
 } from "@exodus/contracts/access";
 import type { InternalFault } from "@exodus/contracts/protocol/command";
 import type { SourceRef } from "@exodus/contracts/source";
-import type { ToolId } from "@exodus/contracts/execution";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { restrictLiveTools } from "../policy/internal/toolAccess.ts";
+import { PolicyEngine } from "../policy/PolicyEngine.ts";
+import { readGrant } from "../project-grants/ProjectGrants.ts";
 import {
   readInboundPeerWorkerPermitInTx,
   readInboundPeerWorkerToolIdsInTx,
@@ -35,13 +31,19 @@ import {
   type ExecutionCredential,
 } from "../InboundPeerWorkerAuthorization.ts";
 import { isRoomInvitationRunLiveInTx } from "./roomInvitationAuthority.ts";
-import { SourceAccessLookupPort, defaultSourceAccessLookupPort } from "./sourceAccessPorts.ts";
+import {
+  SourceAccessLookupPort,
+  defaultSourceAccessLookupPort,
+  SourceAuthorization,
+  type SourceReadPrincipal,
+  type SourceReadAuthorizationOptions,
+  type MaintenanceCredential,
+} from "./sourceAccessPorts.ts";
 import {
   hasLiveRoomWorkMembershipInTx,
   hasRoomConversationSourceReadInTx,
   hasRoomAutomationSourceReadInTx,
   requiresRoomMembership,
-  type RoomAutomationWorkerAdmission,
 } from "./roomSourceAuthorization.ts";
 import {
   authorizeGrantInTx,
@@ -57,13 +59,7 @@ import {
   type VerifiedHumanPrincipal,
 } from "../session/HumanPrincipal.ts";
 
-export type SourceReadPrincipal = ExecutionCallerContext | VerifiedHumanPrincipal;
-export interface SourceReadAuthorizationOptions {
-  readonly ruleId?: ObservationRuleId;
-  readonly disclosureId?: SourceDisclosureId;
-  // Supplied only by Worker admission after claiming the delivery in its transaction.
-  readonly automationAdmission?: RoomAutomationWorkerAdmission;
-}
+export { SourceAuthorization, type SourceReadPrincipal, type SourceReadAuthorizationOptions };
 
 const decodeCaller = Schema.decodeUnknownEffect(ExecutionCallerContext);
 
@@ -509,10 +505,6 @@ const authorizeThreadOrProjectTool = Effect.fn(
   }
   return yield* authorizeProjectScope(current.caller, target.projectId);
 });
-type MaintenanceCredential = ExecutionCredential & {
-  readonly execution: ExecutionRunIdentity;
-  readonly maintenanceOperationId: string;
-};
 const authorizeProjectlessWorkerBinding = Effect.fn(
   "ExodusSourceAuthorization.authorizeProjectlessWorkerBinding",
 )(function* (threadId: ThreadId, bindingId: BindingId) {
@@ -626,55 +618,6 @@ const authorizeMaintenance = Effect.fn("ExodusSourceAuthorization.authorizeMaint
   }
   return yield* authorizeBoundRun(credential, "maintenance");
 });
-export class SourceAuthorization extends Context.Service<
-  SourceAuthorization,
-  {
-    readonly authorizeProjectAccess: (
-      caller: ExecutionCallerContext,
-      targetProjectId: ProjectId,
-    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
-    readonly checkProjectAccessReadOnly: (
-      caller: ExecutionCallerContext,
-      targetProjectId: ProjectId,
-    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
-    readonly authorizeHistorySourceReadOnly: (
-      caller: ExecutionCallerContext,
-      source: SourceRef,
-    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
-    readonly authorizeSourceRead: (
-      caller: ExecutionCallerContext,
-      source: SourceRef,
-      options?: SourceReadAuthorizationOptions,
-    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
-    readonly authorizeHumanSourceRead?: (
-      principal: VerifiedHumanPrincipal,
-      source: SourceRef,
-    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
-    readonly authorizePrincipalSourceRead?: (
-      principal: SourceReadPrincipal,
-      source: SourceRef,
-      options?: SourceReadAuthorizationOptions,
-    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
-    readonly authorizeThreadOrProjectTool: (
-      callerThreadId: ThreadId,
-      target: ThreadOrProjectTarget,
-      credential?: ExecutionCredential,
-    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
-    readonly authorizeExecution: (
-      credential: ExecutionCredential,
-    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
-    readonly authorizeMaintenance?: (
-      credential: MaintenanceCredential,
-    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
-    readonly readAuthorizedToolIds: (
-      credential: ExecutionCredential & { readonly execution: ExecutionRunIdentity },
-    ) => Effect.Effect<ReadonlyArray<ToolId> | undefined, InternalFault>;
-    readonly readLiveCallerByThread: (
-      threadId: ThreadId,
-    ) => Effect.Effect<ExecutionCallerContext | undefined, InternalFault>;
-    readonly isWorkerThread?: (threadId: ThreadId) => Effect.Effect<boolean, InternalFault>;
-  }
->()("@exodus/server/access/disclosure/SourceAuthorization") {}
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const buildLookup = yield* SourceAccessLookupPort;
@@ -764,7 +707,11 @@ const make = Effect.gen(function* () {
           if (!frozen) return undefined;
           const live = yield* loadLiveCallerByBinding(credential.execution.bindingId);
           if (!live) return undefined;
-          return yield* restrictLiveTools(frozen, live);
+          const grant =
+            live.caller.projectId === null
+              ? undefined
+              : yield* readGrant(live.caller.botId, live.caller.projectId);
+          return PolicyEngine.tools.restrictLiveTools(frozen, live, grant);
         }),
       ).pipe(NodeSqliteClient.readOnly),
     ),

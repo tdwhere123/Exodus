@@ -10,7 +10,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import type { McpInvocationScope } from "../../../protocol/command/McpInvocationContext.ts";
-import * as SourceAuthorization from "../../disclosure/SourceAuthorization.ts";
+import { SourceAuthorization } from "../../disclosure/sourceAccessPorts.ts";
 
 export type McpObservationRuleAuthorizerFn = (
   subscription: ObservationSubscription,
@@ -41,7 +41,7 @@ const checkTarget = Effect.fn("PolicyEngine.checkMcpTarget")(function* (
 ) {
   const callerThreadId = scope.thread?.threadId;
   if (callerThreadId === undefined) return undefined;
-  const authorization = yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization);
+  const authorization = yield* Effect.serviceOption(SourceAuthorization);
   if (Option.isNone(authorization)) {
     if (scope.thread?.execution !== undefined) return yield* lookupFailed;
     return undefined;

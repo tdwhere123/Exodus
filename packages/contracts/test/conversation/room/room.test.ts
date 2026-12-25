@@ -243,6 +243,19 @@ describe("Exodus Room contracts", () => {
 
   it("validates RecipientDelivery status/nativeAcceptance invariants and Room commands", () => {
     expectRoundTrip(RecipientDelivery, baseDelivery);
+    for (const key of [
+      "roomId",
+      "recipientBotId",
+      "retryCount",
+      "version",
+      "createdAt",
+      "updatedAt",
+    ]) {
+      const partial = Object.fromEntries(
+        Object.entries(baseDelivery).filter(([name]) => name !== key),
+      );
+      expect(() => decodeDelivery(partial), key).toThrow();
+    }
     expectRoundTrip(RecipientDelivery, {
       ...baseDelivery,
       status: "rejected",

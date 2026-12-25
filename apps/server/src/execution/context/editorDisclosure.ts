@@ -1,11 +1,12 @@
+import { readGrantFactsInTx } from "../../access/project-grants/ProjectGrants.ts";
+import { PolicyEngine } from "../../access/policy/PolicyEngine.ts";
 import { personalDocumentTitle } from "../../access/disclosure/personalDocument.ts";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import type { ExecutionSnapshot } from "@exodus/contracts/execution";
-import type { BotId, ProjectId, Revision } from "@exodus/contracts/protocol/identity";
+import type { BotId, ProjectId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
 import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 
 export class EditorTranslationBusyError extends Schema.TaggedError<
@@ -35,12 +36,10 @@ export const readEditorGrantRevision = Effect.fn("EditorDisclosure.readGrantRevi
   botId: BotId,
   projectId: ProjectId,
 ) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ revision: Revision }>`
-    SELECT revision FROM exodus_bot_project_grants
-    WHERE bot_id = ${botId} AND project_id = ${projectId} AND status = 'active'
-  `;
-  return row?.revision;
+  const grant = yield* readGrantFactsInTx(botId, projectId);
+  return PolicyEngine.projectGrants.authorize(grant).decision === "allow"
+    ? grant?.revision
+    : undefined;
 });
 
 export const authorizeEditorDisclosure = Effect.fn("EditorDisclosure.authorize")(function* (

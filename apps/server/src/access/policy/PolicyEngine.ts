@@ -1,4 +1,6 @@
 /** Single Policy Decision Point (PDP) for Exodus server. Callers outside `access/policy/**` must use this entry. */
+import type { AuthorizationDecision } from "@exodus/contracts/access";
+import type { BotProjectGrant } from "@exodus/contracts/protocol/identity";
 import {
   allowDecision,
   denyDecision,
@@ -104,6 +106,13 @@ export {
  * Grouped PolicyEngine PDP facade for callers that prefer domain-namespaced calls.
  */
 export const PolicyEngine = {
+  projectGrants: {
+    authorize(grant: Pick<BotProjectGrant, "status"> | undefined): AuthorizationDecision {
+      if (!grant) return { decision: "deny", reason: "project_grant_missing" };
+      if (grant.status !== "active") return { decision: "deny", reason: "project_grant_revoked" };
+      return { decision: "allow", subject: "exodus" };
+    },
+  },
   workspace: {
     checkAdmission: checkProjectWorkspaceAdmission,
     checkAccessDirectory: checkProjectAccessDirectory,

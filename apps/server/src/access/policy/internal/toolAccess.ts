@@ -93,18 +93,16 @@ export function restrictProjectTools(tools: readonly ToolId[], grant: BotProject
   });
 }
 
-export const restrictLiveTools = Effect.fn("PolicyEngine.restrictLiveTools")(function* (
+export function restrictLiveTools(
   frozen: readonly ToolId[],
   live: {
     readonly caller: ExecutionCallerContext;
     readonly isMain: number;
     readonly deletionBarrierAt: string | null;
   },
+  grant: BotProjectGrant | undefined,
 ) {
-  const tools =
-    live.caller.projectId === null
-      ? frozen
-      : restrictProjectTools(frozen, yield* readGrant(live.caller.botId, live.caller.projectId));
+  const tools = live.caller.projectId === null ? frozen : restrictProjectTools(frozen, grant);
   const createBotsId = canonicalizeToolId(CreateBotsToolName);
   if (!tools.some((id) => canonicalizeToolId(id) === createBotsId)) {
     return tools;
@@ -114,7 +112,7 @@ export const restrictLiveTools = Effect.fn("PolicyEngine.restrictLiveTools")(fun
     live.caller.kind !== "ephemeral_worker"
     ? tools
     : tools.filter((id) => canonicalizeToolId(id) !== createBotsId);
-});
+}
 
 const hasActiveWorkProjectGrant = Effect.fn("PolicyEngine.hasActiveWorkProjectGrant")(function* (
   botId: BotId,
