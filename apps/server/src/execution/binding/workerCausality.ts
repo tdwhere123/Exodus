@@ -1,3 +1,4 @@
+import { projectGrantExists } from "../../access/project-grants/ProjectGrants.ts";
 import type { RunId, ThreadId, WorkItemId } from "@exodus/contracts/protocol/identity";
 import { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
@@ -155,11 +156,7 @@ export const checkWorkerWakeBudget = Effect.fn("WorkerCausality.checkWakeBudget"
             AND notice.kind = 'cancelled_notice' AND notice.result_source_id IS NULL
             AND notice.observed_by_run_id IS NULL
         )
-      )) AND (work.project_id IS NULL OR EXISTS (
-        SELECT 1 FROM exodus_bot_project_grants grant_row
-        WHERE grant_row.bot_id = work.responsible_bot_id AND grant_row.project_id = work.project_id
-          AND grant_row.status = 'active'
-      ))) AS hasTargetAccess
+      )) AND (work.project_id IS NULL OR ${projectGrantExists(sql, sql`work.responsible_bot_id`, sql`work.project_id`, "active")})) AS hasTargetAccess
     FROM exodus_work_attempts attempt
     JOIN exodus_work_items work ON work.current_attempt_id = attempt.attempt_id AND work.work_item_id = attempt.work_item_id
     JOIN exodus_execution_bindings worker ON worker.binding_id = attempt.binding_id

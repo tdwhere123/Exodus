@@ -23,26 +23,6 @@ export interface RoomCoordinatorView {
   readonly isValid: boolean;
 }
 
-function resolveDeliveryRoomId(
-  state: DomainProjectionState,
-  delivery: RecipientDelivery,
-): RoomId | undefined {
-  if (delivery.roomId !== undefined) return delivery.roomId;
-  const messageRoomId = state.roomMessages[delivery.messageId]?.roomId;
-  if (messageRoomId !== undefined) return messageRoomId;
-  const binding = state.bindings[delivery.bindingId];
-  if (binding === undefined || binding.conversationId === null) return undefined;
-  const conversation = state.conversations[binding.conversationId];
-  return conversation?.kind === "room" ? conversation.roomId : undefined;
-}
-
-function resolveDeliveryBotId(
-  state: DomainProjectionState,
-  delivery: RecipientDelivery,
-): BotId | undefined {
-  return delivery.recipientBotId ?? state.bindings[delivery.bindingId]?.botId;
-}
-
 export function selectRooms(state: DomainProjectionState): ReadonlyArray<Room> {
   return Object.values(state.rooms).sort(
     (left, right) =>
@@ -152,7 +132,7 @@ export function sameRoomTimelineRecords(
     !sameRows(
       previous.recipientDeliveries,
       next.recipientDeliveries,
-      (delivery) => previous.roomMessages[delivery.messageId]?.roomId === roomId,
+      (delivery) => delivery.roomId === roomId,
     ) ||
     (room &&
       !sameRows(
@@ -189,10 +169,9 @@ export function sameRoomTimelineRecords(
     for (const mention of message.mentions) if (mention.kind === "bot") bots.add(mention.botId);
   }
   for (const delivery of Object.values(previous.recipientDeliveries)) {
-    if (previous.roomMessages[delivery.messageId]?.roomId !== roomId) continue;
+    if (delivery.roomId !== roomId) continue;
     if (previous.bindings[delivery.bindingId] !== next.bindings[delivery.bindingId]) return false;
-    const botId = resolveDeliveryBotId(previous, delivery);
-    if (botId !== undefined) bots.add(botId);
+    bots.add(delivery.recipientBotId);
   }
   for (const botId of bots) {
     if (previous.bots[botId] !== next.bots[botId]) return false;
@@ -241,10 +220,7 @@ export function selectRoomContactSummaries(
   }
 
   for (const delivery of Object.values(state.recipientDeliveries)) {
-    // A binding alone does not place a receipt in the Room's visible history.
-    const roomId = delivery.roomId ?? state.roomMessages[delivery.messageId]?.roomId;
-    if (roomId === undefined) continue;
-    const summary = byRoom.get(roomId);
+    const summary = byRoom.get(delivery.roomId);
     if (!summary) continue;
     if (delivery.status === "rejected") {
       summary.firstRejection ??= delivery;
@@ -266,11 +242,9 @@ export function selectDeliveriesForMessage(
   return Object.values(state.recipientDeliveries)
     .filter((delivery) => delivery.messageId === messageId)
     .sort((left, right) => {
-      const leftBot = resolveDeliveryBotId(state, left) ?? "";
-      const rightBot = resolveDeliveryBotId(state, right) ?? "";
       return (
-        (left.createdAt ?? "").localeCompare(right.createdAt ?? "") ||
-        leftBot.localeCompare(rightBot) ||
+        left.createdAt.localeCompare(right.createdAt) ||
+        left.recipientBotId.localeCompare(right.recipientBotId) ||
         left.deliveryId.localeCompare(right.deliveryId)
       );
     });
@@ -282,17 +256,13 @@ export function selectRoomDeliveriesByMember(
   botId: BotId,
 ): ReadonlyArray<RecipientDelivery> {
   return Object.values(state.recipientDeliveries)
-    .filter(
-      (delivery) =>
-        resolveDeliveryRoomId(state, delivery) === roomId &&
-        resolveDeliveryBotId(state, delivery) === botId,
-    )
+    .filter((delivery) => delivery.roomId === roomId && delivery.recipientBotId === botId)
     .sort((left, right) => {
       const leftSeq = state.roomMessages[left.messageId]?.seq ?? Number.MAX_SAFE_INTEGER;
       const rightSeq = state.roomMessages[right.messageId]?.seq ?? Number.MAX_SAFE_INTEGER;
       return (
         leftSeq - rightSeq ||
-        (left.createdAt ?? "").localeCompare(right.createdAt ?? "") ||
+        left.createdAt.localeCompare(right.createdAt) ||
         left.deliveryId.localeCompare(right.deliveryId)
       );
     });
@@ -308,18 +278,12 @@ export function canRetryDelivery(
   const message = state.roomMessages[delivery.messageId];
   if (message !== undefined && message.publicationStatus === "deleted") return false;
 
-  const roomId = resolveDeliveryRoomId(state, delivery);
-  const botId = resolveDeliveryBotId(state, delivery);
-  if (roomId !== undefined && botId !== undefined) {
-    const member = state.roomMembers[roomMemberKey(roomId, botId)];
-    if (member !== undefined && member.status !== "active") return false;
-    if (roomId in state.rooms && member === undefined) return false;
-  }
-  if (botId !== undefined) {
-    const bot = state.bots[botId];
-    if (bot !== undefined && bot.lifecycle !== "active") return false;
-  }
-  return true;
+  const { roomId, recipientBotId: botId } = delivery;
+  const member = state.roomMembers[roomMemberKey(roomId, botId)];
+  if (member !== undefined && member.status !== "active") return false;
+  if (roomId in state.rooms && member === undefined) return false;
+  const bot = state.bots[botId];
+  return bot === undefined || bot.lifecycle === "active";
 }
 
 export function canCancelDelivery(
@@ -339,10 +303,6 @@ export function canCancelDelivery(
     return options?.nativeRunStatus === "queued";
   }
   return false;
-}
-
-function deliveryVersion(delivery: RecipientDelivery): number {
-  return delivery.version ?? delivery.messageRevision;
 }
 
 /** Overlays on-demand Room history pages with live projection deltas for one Room. */
@@ -388,21 +348,19 @@ export function mergeRoomHistoryIntoProjection(
   }
 
   for (const [id, delivery] of Object.entries(state.recipientDeliveries)) {
-    const deliveryRoomId = resolveDeliveryRoomId(state, delivery);
-    if (deliveryRoomId !== roomId) recipientDeliveries[id] = delivery;
+    if (delivery.roomId !== roomId) recipientDeliveries[id] = delivery;
   }
   for (const delivery of history.recipientDeliveries) {
-    if (delivery.roomId !== undefined && delivery.roomId !== roomId) continue;
+    if (delivery.roomId !== roomId) continue;
     const live = state.recipientDeliveries[delivery.deliveryId];
     recipientDeliveries[delivery.deliveryId] =
-      live !== undefined && deliveryVersion(live) >= deliveryVersion(delivery) ? live : delivery;
+      live !== undefined && live.version >= delivery.version ? live : delivery;
   }
   for (const [id, delivery] of Object.entries(state.recipientDeliveries)) {
-    const deliveryRoomId = resolveDeliveryRoomId(state, delivery);
-    if (deliveryRoomId !== roomId) continue;
+    if (delivery.roomId !== roomId) continue;
     if (history.mode === "anchored" && !windowMessageIds.has(delivery.messageId)) continue;
     const existing = recipientDeliveries[id];
-    if (existing === undefined || deliveryVersion(delivery) >= deliveryVersion(existing)) {
+    if (existing === undefined || delivery.version >= existing.version) {
       recipientDeliveries[id] = delivery;
     }
   }

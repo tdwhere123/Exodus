@@ -157,19 +157,19 @@ export type RecipientDeliveryFrozenInput = typeof RecipientDeliveryFrozenInput.T
 
 const deliveryFields = {
   deliveryId: DeliveryId,
-  roomId: Schema.optionalKey(RoomId),
+  roomId: RoomId,
   messageId: MessageId,
   messageRevision: Revision,
-  recipientBotId: Schema.optionalKey(BotId),
+  recipientBotId: BotId,
   bindingId: BindingId,
   frozenInput: RecipientDeliveryFrozenInput,
   commandId: CommandId,
   errorCode: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   errorMessage: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  retryCount: Schema.optionalKey(NonNegativeInt),
-  version: Schema.optionalKey(EntityVersion),
-  createdAt: Schema.optionalKey(IsoDateTime),
-  updatedAt: Schema.optionalKey(IsoDateTime),
+  retryCount: NonNegativeInt,
+  version: EntityVersion,
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
 };
 
 const DeliveryNativeAcceptance = Schema.Struct({

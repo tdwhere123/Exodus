@@ -198,13 +198,13 @@ const readOrCreateSecretStoreKek: Effect.Effect<
  * The resolved value (including none) is cached so concurrent backends share one decision;
  * failures are not cached.
  */
-export const makeCachedSecretStoreKek = Effect.gen(function* () {
+export const makeSecretStoreBootstrap = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
   const fileSystem = yield* FileSystem.FileSystem;
   const random = yield* SecureRandom.SecureRandom;
   const ref = yield* SynchronizedRef.make(Option.none<Option.Option<string>>());
-  return SynchronizedRef.modifyEffect(ref, (current) =>
+  const cached = SynchronizedRef.modifyEffect(ref, (current) =>
     Option.match(current, {
       onSome: (cached) => Effect.succeed([cached, current] as const),
       onNone: () =>
@@ -216,5 +216,11 @@ export const makeCachedSecretStoreKek = Effect.gen(function* () {
           Effect.map((kek) => [kek, Option.some(kek)] as const),
         ),
     }),
+  );
+  // Only supply bootstrap material. ServerSecretStore owns persisted keys and migration.
+  return cached.pipe(
+    Effect.map((kek): { readonly secretStoreKek?: string } =>
+      Option.isSome(kek) ? { secretStoreKek: kek.value } : {},
+    ),
   );
 });

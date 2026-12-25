@@ -26,6 +26,8 @@ import * as EventSink from "../../../src/execution/commit/EventSink.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectionStore from "../../../src/execution/projection/ProjectionStore.ts";
 import { grantBotProject } from "../../../src/access/project-grants/ProjectGrants.ts";
+import { readEditorGrantRevision } from "../../../src/execution/context/editorDisclosure.ts";
+import { isRestartBlocked } from "../../../src/execution/recovery/startupBarriers.ts";
 import {
   botId,
   grantProject,
@@ -111,6 +113,34 @@ it.effect(
             : event.change.scope,
       );
       assert.deepEqual(entities, ["grant", "grant", "binding", "grant"]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "editor revision and restart checks observe revocation in the caller transaction and its rollback",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedMainBot();
+      assert.isUndefined(yield* readEditorGrantRevision(botId, projectA));
+      assert.isFalse(yield* isRestartBlocked(threadId));
+      yield* grantProject("request:grant");
+      assert.equal(yield* readEditorGrantRevision(botId, projectA), 1);
+      const result = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            // Leave the binding valid to isolate the durable grant barrier.
+            yield* sql`UPDATE exodus_bot_project_grants SET status = 'revoked', revision = 2
+        WHERE bot_id = ${botId} AND project_id = ${projectA}`;
+            assert.isUndefined(yield* readEditorGrantRevision(botId, projectA));
+            assert.isTrue(yield* isRestartBlocked(threadId));
+            return yield* Effect.fail("rollback");
+          }),
+        )
+        .pipe(Effect.flip);
+      assert.equal(result, "rollback");
+      assert.equal(yield* readEditorGrantRevision(botId, projectA), 1);
+      assert.isFalse(yield* isRestartBlocked(threadId));
     }).pipe(Effect.provide(layer)),
 );
 

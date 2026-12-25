@@ -1,3 +1,4 @@
+import { projectGrantExists } from "../../access/project-grants/ProjectGrants.ts";
 import {
   MessageId,
   type CommandId,
@@ -155,12 +156,8 @@ export const isWorkerQuestionOrigin = Effect.fn("ExodusExecution.isWorkerQuestio
         AND parent.archived_at IS NULL AND parent.deleted_at IS NULL
         AND child.archived_at IS NULL AND child.deleted_at IS NULL
         AND (worker.project_id IS NULL OR (
-          EXISTS (SELECT 1 FROM exodus_bot_project_grants grant_row
-            WHERE grant_row.bot_id = origin.bot_id AND grant_row.project_id = worker.project_id
-              AND grant_row.status = 'active')
-          AND EXISTS (SELECT 1 FROM exodus_bot_project_grants grant_row
-            WHERE grant_row.bot_id = worker.bot_id AND grant_row.project_id = worker.project_id
-              AND grant_row.status = 'active')
+          ${projectGrantExists(sql, sql`origin.bot_id`, sql`worker.project_id`, "active")}
+          AND ${projectGrantExists(sql, sql`worker.bot_id`, sql`worker.project_id`, "active")}
         ))
       LIMIT 1
     `;
@@ -237,13 +234,7 @@ const prepareWorkerResponse = Effect.fn("ExodusExecution.prepareWorkerResponse")
       AND attempt.phase <> 'result_committed' AND attempt.child_thread_id = ${command.threadId}
       AND binding.project_id IS work.project_id
       AND binding.project_id IS json_extract(frozen.snapshot_json, '$.projectId')
-      AND (
-        work.project_id IS NULL OR EXISTS (
-          SELECT 1 FROM exodus_bot_project_grants AS grant
-          WHERE grant.bot_id = binding.bot_id AND grant.project_id = work.project_id
-            AND grant.status = 'active'
-        )
-      )
+      AND (work.project_id IS NULL OR ${projectGrantExists(sql, sql`binding.bot_id`, sql`work.project_id`, "active")})
     ON CONFLICT(snapshot_id) DO UPDATE SET snapshot_json = excluded.snapshot_json
       WHERE exodus_execution_snapshots.snapshot_json = excluded.snapshot_json
     RETURNING snapshot_id
@@ -337,11 +328,7 @@ const freezeManualContinuation = Effect.fn("ExodusExecution.freezeManualContinua
         WHERE member.room_id = conversation.room_id
           AND member.bot_id = binding.bot_id AND member.status = 'active'
       ))
-      AND (binding.project_id IS NULL OR EXISTS (
-        SELECT 1 FROM exodus_bot_project_grants AS grant_row
-        WHERE grant_row.bot_id = binding.bot_id AND grant_row.project_id = binding.project_id
-          AND grant_row.status = 'active'
-      ))
+      AND (binding.project_id IS NULL OR ${projectGrantExists(sql, sql`binding.bot_id`, sql`binding.project_id`, "active")})
     ON CONFLICT(snapshot_id) DO UPDATE SET snapshot_json = excluded.snapshot_json
       WHERE exodus_execution_snapshots.snapshot_json = excluded.snapshot_json
     RETURNING snapshot_id

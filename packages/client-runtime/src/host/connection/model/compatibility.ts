@@ -101,7 +101,7 @@ export function orchestrationProtocolCompatibilityError(
         reason: "unsupported",
         ...translatableDetail(
           msg(
-            "This client and {host} use incompatible contract schemas ({serverFingerprint} vs {clientFingerprint}) and the newer side cannot be determined. Update your app or {host} manually so both match.",
+            "This client and {host} use incompatible RPC and stream schemas ({serverFingerprint} vs {clientFingerprint}) and the newer side cannot be determined. Update your app or {host} manually so both match.",
             {
               host: descriptor.label,
               serverFingerprint: compatibility.serverFingerprint,

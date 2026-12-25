@@ -1,3 +1,5 @@
+import { readGrantFactsInTx } from "../project-grants/ProjectGrants.ts";
+import { PolicyEngine } from "../policy/PolicyEngine.ts";
 import type {
   AuthorizationDecision,
   AuthorizationDenyReason,
@@ -20,14 +22,7 @@ export const authorizeGrantInTx = Effect.fn("ExodusSourceAuthorization.authorize
   botId: BotId,
   projectId: ProjectId,
 ) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ readonly status: string }>`
-    SELECT status FROM exodus_bot_project_grants
-    WHERE bot_id = ${botId} AND project_id = ${projectId}
-  `;
-  if (row === undefined) return deny("project_grant_missing");
-  if (row.status !== "active") return deny("project_grant_revoked");
-  return allowExodus;
+  return PolicyEngine.projectGrants.authorize(yield* readGrantFactsInTx(botId, projectId));
 });
 
 const ceilingAllowsRead = (raw: string) => {

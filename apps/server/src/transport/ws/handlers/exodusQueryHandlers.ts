@@ -36,6 +36,7 @@ import {
 import { PersonaDocuments } from "../../../bot/persona/storage/PersonaDocuments.ts";
 import { makePersonaQuery } from "../../../bot/persona/service/PersonaQuery.ts";
 import { makeProjectionSubscription } from "../streams/ProjectionStream.ts";
+import { withExecutionQueueProjection } from "../../../protocol/projection/ExecutionQueueProjection.ts";
 import { RichContentService } from "../../../content/rich/richContentService.ts";
 import * as TimelineQuery from "../../../conversation/timeline/timelineQuery.ts";
 import {
@@ -218,7 +219,9 @@ const makeRichContentQueryHandlers = (
 export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(function* (deps?: {
   readonly currentSession?: EnvironmentAuth.AuthenticatedSession;
 }) {
-  const subscribeExodusProjection = yield* makeProjectionSubscription();
+  const subscribeExodusProjection = yield* makeProjectionSubscription().pipe(
+    withExecutionQueueProjection,
+  );
   const evidenceQuery = yield* makeEvidenceQuery();
   const personaDocuments = Option.getOrUndefined(yield* Effect.serviceOption(PersonaDocuments));
   const personaQuery =

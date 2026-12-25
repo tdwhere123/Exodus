@@ -330,24 +330,9 @@ function sameImmutableDeliveryIdentity(
   return (
     incoming.deliveryId === existing.deliveryId &&
     incoming.messageId === existing.messageId &&
-    (existing.roomId ?? null) === (incoming.roomId ?? null) &&
-    (existing.recipientBotId ?? null) === (incoming.recipientBotId ?? null)
+    existing.roomId === incoming.roomId &&
+    existing.recipientBotId === incoming.recipientBotId
   );
-}
-
-function compareUnversionedDelivery(
-  existing: RecipientDelivery,
-  incoming: RecipientDelivery,
-): number {
-  if (incoming.messageRevision !== existing.messageRevision) {
-    return incoming.messageRevision - existing.messageRevision;
-  }
-  const retryDelta = (incoming.retryCount ?? 0) - (existing.retryCount ?? 0);
-  if (retryDelta !== 0) return retryDelta;
-  if (incoming.updatedAt !== undefined && existing.updatedAt !== undefined) {
-    return incoming.updatedAt.localeCompare(existing.updatedAt);
-  }
-  return 0;
 }
 
 function resolveRecipientDelivery(
@@ -358,42 +343,19 @@ function resolveRecipientDelivery(
   if (!sameImmutableDeliveryIdentity(existing, incoming)) {
     return { kind: "violation" };
   }
-  const existingRetry = existing.retryCount ?? 0;
-  const incomingRetry = incoming.retryCount ?? 0;
-
-  if (existing.version !== undefined && incoming.version !== undefined) {
-    if (incoming.version < existing.version) return { kind: "stale" };
-    if (incoming.version === existing.version) {
-      if (!allowEqualVersion) return { kind: "stale" };
-      if (incoming.messageRevision < existing.messageRevision || incomingRetry < existingRetry) {
-        return { kind: "violation" };
-      }
-      return { kind: "accept", value: incoming };
-    }
-    if (incoming.messageRevision < existing.messageRevision || incomingRetry < existingRetry) {
-      return { kind: "violation" };
-    }
-    // Server version is authoritative across all status transitions (e.g. native_accepted -> rejected).
-    return { kind: "accept", value: incoming };
+  if (
+    incoming.version < existing.version ||
+    (!allowEqualVersion && incoming.version === existing.version)
+  ) {
+    return { kind: "stale" };
   }
-
-  if (existing.version !== undefined || incoming.version !== undefined) {
-    if (
-      existing.version === undefined &&
-      incoming.version !== undefined &&
-      incoming.version >= existing.messageRevision &&
-      incoming.messageRevision >= existing.messageRevision &&
-      incomingRetry >= existingRetry
-    ) {
-      return { kind: "accept", value: incoming };
-    }
+  if (
+    incoming.messageRevision < existing.messageRevision ||
+    incoming.retryCount < existing.retryCount
+  ) {
     return { kind: "violation" };
   }
-
-  const order = compareUnversionedDelivery(existing, incoming);
-  if (order < 0) return { kind: "stale" };
-  if (order === 0)
-    return allowEqualVersion ? { kind: "accept", value: incoming } : { kind: "stale" };
+  // A newer server version can revise even a native acceptance.
   return { kind: "accept", value: incoming };
 }
 
@@ -409,16 +371,14 @@ function applyRecipientDeliveryUpsert(
     const outcome = resolveRecipientDelivery(existing, incoming, false);
     if (outcome.kind === "violation") return null;
     if (outcome.kind === "stale") return state;
-  } else if (deliveryVersionOf(incoming) <= watermark) {
-    return state;
   }
-  if (incoming.version !== undefined && incoming.version <= watermark) {
+  if (incoming.version <= watermark) {
     return state;
   }
   return {
     ...state,
     recipientDeliveries: { ...state.recipientDeliveries, [id]: incoming },
-    watermarks: { ...state.watermarks, [key]: Math.max(watermark, deliveryVersionOf(incoming)) },
+    watermarks: { ...state.watermarks, [key]: incoming.version },
   };
 }
 
@@ -643,8 +603,8 @@ const domainProjectionEntitySpecs = {
     snapshotSelect: (page) => page.recipientDeliveries,
     keyOfValue: (delivery) => delivery.deliveryId,
     keyOfRemove: (key) => key.deliveryId,
-    versionOfUpsert: (upsert) => deliveryVersionOf(upsert.value),
-    snapshotVersion: deliveryVersionOf,
+    versionOfUpsert: (upsert) => upsert.value.version,
+    snapshotVersion: versionOf,
     mergeSnapshot: (existing, incoming) => resolveRecipientDelivery(existing, incoming, true),
     applyUpsert: (state, id, key, upsert) =>
       applyRecipientDeliveryUpsert(state, id, key, upsert.value),
@@ -773,10 +733,6 @@ function applyChange(
 
 function revisionOf(entity: { readonly revision: number }): number {
   return entity.revision;
-}
-
-function deliveryVersionOf(delivery: RecipientDelivery): number {
-  return delivery.version ?? delivery.messageRevision;
 }
 
 function versionOf(entity: { readonly version: number }): number {

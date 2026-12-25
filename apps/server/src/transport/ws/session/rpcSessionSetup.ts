@@ -217,7 +217,7 @@ export function validateOrchestrationHandshake(url: URL): OrchestrationHandshake
     return {
       ok: false,
       code: "schema_fingerprint_missing",
-      message: `Missing required ${SCHEMA_FINGERPRINT_QUERY_PARAM} handshake parameter (expected ${ORCHESTRATION_SCHEMA_FINGERPRINT}). Update this client to match the server schema.`,
+      message: `Missing required ${SCHEMA_FINGERPRINT_QUERY_PARAM} handshake parameter (expected ${ORCHESTRATION_SCHEMA_FINGERPRINT}). Update this client to match the server RPC and stream schemas.`,
       receivedSchemaFingerprint: null,
     };
   }
@@ -225,7 +225,7 @@ export function validateOrchestrationHandshake(url: URL): OrchestrationHandshake
     return {
       ok: false,
       code: "schema_fingerprint_mismatch",
-      message: `Schema fingerprint mismatch (received ${received}, expected ${ORCHESTRATION_SCHEMA_FINGERPRINT}). Update this client or server so both share the same contract schema.`,
+      message: `Schema fingerprint mismatch (received ${received}, expected ${ORCHESTRATION_SCHEMA_FINGERPRINT}). Update this client or server so both share the same RPC and stream schemas.`,
       receivedSchemaFingerprint: received,
     };
   }

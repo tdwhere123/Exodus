@@ -15,6 +15,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { Fragment } from "effect/sql/Statement";
 
 import type { PureCommandWrite } from "../../protocol/command/rpcCommandPolicy.ts";
 import {
@@ -174,18 +175,46 @@ const revokeBotProject = Effect.fn("ExodusProjectGrants.revoke")(function* (
   };
 });
 
-export const hasActiveProjectGrantInTx = Effect.fn("ExodusProjectGrants.hasActive")(function* (
+// Correlate with the caller's row inside its statement, including INSERT ... SELECT
+// commit guards. Missing and explicitly revoked grants have different restart semantics.
+export const projectGrantExists = (
+  sql: SqlClient.SqlClient,
+  botId: Fragment,
+  projectId: Fragment,
+  status: BotProjectGrant["status"],
+) => sql`EXISTS (
+  SELECT 1 FROM exodus_bot_project_grants AS grant_row
+  WHERE grant_row.bot_id = ${botId} AND grant_row.project_id = ${projectId}
+    AND grant_row.status = ${status}
+)`;
+
+export const readRevokedProjectGrantsInTx = Effect.fn("ExodusProjectGrants.readRevoked")(function* (
+  sql: SqlClient.SqlClient,
+) {
+  return yield* sql<{ botId: BotId; projectId: ProjectId }>`
+      SELECT bot_id AS botId, project_id AS projectId FROM exodus_bot_project_grants
+      WHERE status = 'revoked'
+    `;
+});
+
+export const readGrantFactsInTx = Effect.fn("ExodusProjectGrants.readFacts")(function* (
   botId: BotId,
   projectId: ProjectId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ readonly present: number }>`
-    SELECT 1 AS present
+  const [row] = yield* sql<Pick<BotProjectGrant, "revision" | "status">>`
+    SELECT revision, status
     FROM exodus_bot_project_grants
-    WHERE bot_id = ${botId} AND project_id = ${projectId} AND status = 'active'
-    LIMIT 1
+    WHERE bot_id = ${botId} AND project_id = ${projectId}
   `;
-  return rows.length > 0;
+  return row;
+});
+
+export const hasActiveProjectGrantInTx = Effect.fn("ExodusProjectGrants.hasActive")(function* (
+  botId: BotId,
+  projectId: ProjectId,
+) {
+  return (yield* readGrantFactsInTx(botId, projectId))?.status === "active";
 });
 
 export function buildProjectGrantCommandWrite<K extends ProjectGrantCommandTag>(

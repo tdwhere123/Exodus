@@ -4,6 +4,7 @@ import * as SchemaAST from "effect/SchemaAST";
 import { ExecutionDomainEventJson } from "../../execution/events/domainEvents.ts";
 import { ExecutionShellStreamItem } from "../../execution/projection/threadProjection.ts";
 import { DomainProjectionStreamItem } from "../../protocol/projection/projection.ts";
+import { RPC_SCHEMA_MANIFEST } from "../../protocol/rpcManifest.ts";
 import { ExecutionEnvironmentDescriptor, ORCHESTRATION_PROTOCOL_VERSION } from "./environment.ts";
 
 export const SCHEMA_FINGERPRINT_QUERY_PARAM = "schemaFingerprint";
@@ -38,12 +39,44 @@ function serializeLiteral(value: SchemaAST.LiteralValue): string {
   return `${typeof value}:${String(value)}`;
 }
 
+function canonicalJson(value: Schema.Json): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  return `{${Object.entries(value)
+    .sort(([left], [right]) => compareCodePoints(left, right))
+    .map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`)
+    .join(",")}}`;
+}
+
+// Use Effect's portable check metadata, never runtime function source or localized messages.
+function canonicalizeCheck(
+  check: SchemaAST.Check<never>,
+  seen: Map<SchemaAST.AST, number>,
+): string {
+  if (check._tag === "FilterGroup")
+    return check.checks.map((item) => canonicalizeCheck(item, seen)).join(",");
+  const representation = check.annotations?.representation;
+  if (!representation) return JSON.stringify(check.annotations?.identifier ?? "opaque");
+  return canonicalJson([
+    representation.id,
+    representation.payload,
+    representation.schemas?.map((schema) => canonicalizeAst(schema, seen)) ?? [],
+  ]);
+}
+
 function canonicalizeAst(ast: SchemaAST.AST, seen: Map<SchemaAST.AST, number>): string {
   const existingId = seen.get(ast);
   if (existingId !== undefined) {
     return `$ref(${existingId})`;
   }
 
+  const shape = canonicalizeShape(ast, seen);
+  return ast.checks
+    ? `${shape}.checks(${ast.checks.map((check) => canonicalizeCheck(check, seen)).join(",")})`
+    : shape;
+}
+
+function canonicalizeShape(ast: SchemaAST.AST, seen: Map<SchemaAST.AST, number>): string {
   switch (ast._tag) {
     case "Literal":
       return `Literal(${serializeLiteral(ast.literal)})`;
@@ -84,12 +117,14 @@ function canonicalizeAst(ast: SchemaAST.AST, seen: Map<SchemaAST.AST, number>): 
     }
     case "Union": {
       const members = ast.types.map((member) => canonicalizeAst(member, seen)).sort();
-      return `Union([${members.join("|")}])`;
+      return `Union(${ast.options?.mode ?? "anyOf"};[${members.join("|")}])`;
     }
     case "Suspend": {
       const id = seen.size + 1;
       seen.set(ast, id);
       const inner = canonicalizeAst(ast.thunk(), seen);
+      // Only recursive ancestors are references. Sibling order and object sharing are immaterial.
+      seen.delete(ast);
       return `Suspend#${id}(${inner})`;
     }
     case "Declaration": {
@@ -122,6 +157,7 @@ export function computeSchemaFingerprint(
       const encodedAst = SchemaAST.toEncoded(schema.ast);
       return `${name}=${canonicalizeAst(encodedAst, new Map())}`;
     })
+    .sort(compareCodePoints)
     .join("\n");
   const primary = fnv1a32(`v${ORCHESTRATION_PROTOCOL_VERSION}|a|${canonical}`);
   const secondary = fnv1a32(
@@ -135,4 +171,5 @@ export const ORCHESTRATION_SCHEMA_FINGERPRINT = computeSchemaFingerprint([
   ["DomainProjectionStreamItem", DomainProjectionStreamItem],
   ["ExecutionDomainEventJson", ExecutionDomainEventJson],
   ["ExecutionShellStreamItem", ExecutionShellStreamItem],
+  ...RPC_SCHEMA_MANIFEST,
 ]);

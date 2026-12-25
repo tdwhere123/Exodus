@@ -110,7 +110,7 @@ import {
   TtsCancelResponse,
   TtsSynthesisRequest,
   TtsSynthesisResponse,
-} from "../../host/connection/http/voiceAndConnectRoutes.ts";
+} from "../../host/connection/tts.ts";
 import {
   ExternalAccountBeginAuthorizationRequest,
   ExternalAccountBeginAuthorizationResponse,
