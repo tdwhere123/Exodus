@@ -15,8 +15,6 @@ const TEST_EXCLUDE = [
 
 // Directories whose tests belong to a package's own test config. desktop also
 // owns the kde-snap-shot tests through its `include`.
-// P0-3: apps/mobile is isolated and not installed, so its test config cannot load here.
-// Re-add "apps/mobile" when it rejoins the workspace.
 const TEST_CONFIG_PACKAGES = ["apps/desktop", "apps/server", "apps/web", "packages/client-runtime"];
 
 // `vp test run <file>` from the repo root hands each file to its package's
@@ -26,12 +24,6 @@ const isRepoRootTestRun = process.cwd() === import.meta.dirname;
 
 const RESTRICTED_IMPORT_PATHS = [
   {
-    name: "react-native",
-    importNames: ["FlatList"],
-    message:
-      "Use LegendList from @legendapp/list/react-native, with renderScrollComponent={NativeScrollView} in a screen. Pass whatever renderItem reads through extraData: rows only re-render when their item or extraData changes.",
-  },
-  {
     name: "@exodus/client-runtime",
     message:
       "Import from an explicit @exodus/client-runtime/* subpath. The package has no root export.",
@@ -40,18 +32,6 @@ const RESTRICTED_IMPORT_PATHS = [
     name: "@pierre/diffs/react",
     importNames: ["CodeView"],
     message: "Use StyledDiffCodeView so web diff surfaces share styling and virtualized geometry.",
-  },
-  {
-    name: "react-native-screens",
-    importNames: ["ScrollViewMarker"],
-    message:
-      "Use NativeScrollViewMarker or NativeScrollView (src/native/NativeScrollViewMarker.tsx): they carry the header's scroll-edge blur under the Duo's vertical bar.",
-  },
-  {
-    name: "react-native",
-    importNames: ["RefreshControl"],
-    message:
-      "Use RefreshControl from src/components/ui/RefreshControl: Android bottom sheets own the pull at the top, so it steps aside there.",
   },
 ];
 
@@ -152,9 +132,6 @@ export default defineConfig({
                 exclude: [
                   ...TEST_EXCLUDE,
                   ...TEST_CONFIG_PACKAGES.map((dir) => `${dir}/**`),
-                  // P0-3: isolated packages' tests are not part of the default test run.
-                  "apps/mobile/**",
-                  "infra/relay/**",
                   "native/kde-snap-shot/**",
                 ],
               },
@@ -173,7 +150,6 @@ export default defineConfig({
   fmt: {
     ignorePatterns: [
       ".repos/**",
-      ".alchemy",
       "dist",
       "dist-electron",
       "node_modules",
@@ -183,13 +159,6 @@ export default defineConfig({
       "**/*.graphql.ts",
       "packages/source-control/github/schema/**",
       "apps/server/schema/**",
-      "apps/mobile/android/**",
-      "apps/mobile/ios/**",
-      "apps/mobile/uniwind-types.d.ts",
-      // Vendored and generated C.
-      "apps/mobile/modules/t3-highlights/Vendor/**",
-      "apps/mobile/modules/t3-highlights/cpp/generated/**",
-      "apps/mobile/modules/t3-highlights/nitrogen/generated/**",
       "*.icon/**",
     ],
     sortPackageJson: {},
@@ -215,13 +184,6 @@ export default defineConfig({
       "**/*.graphql.ts",
       "packages/source-control/github/schema/**",
       "apps/server/schema/**",
-      "apps/mobile/android/**",
-      "apps/mobile/ios/**",
-      "apps/mobile/uniwind-types.d.ts",
-      // P0-3: apps/mobile and infra/relay are isolated from the default workspace (see
-      // pnpm-workspace.yaml); sources stay in place. Remove these two patterns when re-enabled.
-      "apps/mobile/**",
-      "infra/relay/**",
     ],
     plugins: ["eslint", "oxc", "react", "unicorn", "typescript"],
     jsPlugins: [
@@ -341,7 +303,7 @@ export default defineConfig({
         rules: { "exodus/prefer-effect-fn": "off" },
       },
       {
-        files: ["apps/web/src/**", "apps/mobile/src/**", "apps/desktop/src/**"],
+        files: ["apps/web/src/**", "apps/desktop/src/**"],
         // Users still pick their own project icon from the full Lucide set.
         excludeFiles: ["apps/web/src/projectIconOptions.ts"],
         rules: { "exodus/no-sparkles-icon": "error" },
@@ -359,7 +321,7 @@ export default defineConfig({
         rules: { "exodus/no-dom-test-environment": "error" },
       },
       {
-        files: ["packages/client-runtime/src/**", "apps/{web,mobile,desktop}/src/**"],
+        files: ["packages/client-runtime/src/**", "apps/{web,desktop}/src/**"],
         excludeFiles: [
           "packages/client-runtime/src/transport/rpc/**",
           "packages/client-runtime/src/workspace/source-control/git/vcsAction.ts",
@@ -385,7 +347,6 @@ export default defineConfig({
       {
         files: [
           "apps/web/src/components/settings/AuthorizedClientsSettings.tsx",
-          "apps/mobile/src/features/updates/app-updates.ts",
           "apps/web/src/components/device/DevicePhoneViewport.tsx",
           "apps/web/src/components/device/DeviceDuoViewport.tsx",
         ],
@@ -497,27 +458,6 @@ export default defineConfig({
         },
       },
       {
-        files: ["apps/mobile/src/**"],
-        rules: {
-          "exodus/no-mobile-uniwind-theme-escape-hatches": "error",
-          "exodus/require-registered-list-scroll": "error",
-        },
-      },
-      {
-        files: ["apps/mobile/src/**"],
-        excludeFiles: [
-          "apps/mobile/src/components/ui/AppSymbol.tsx",
-          "apps/mobile/src/components/ui/AppSymbol.android.tsx",
-          "apps/mobile/src/features/pull-requests/pullRequestGlyphs.ts",
-        ],
-        rules: { "exodus/no-mobile-pull-request-glyph-literals": "error" },
-      },
-      {
-        files: ["apps/mobile/src/**"],
-        excludeFiles: ["**/*.test.{ts,tsx}"],
-        rules: { "exodus/no-ambiguous-detail-navigation": "error" },
-      },
-      {
         // Raw ResizeObserver state commits miss the paint; observeResize flushes derived layout together.
         files: ["apps/web/src/**"],
         excludeFiles: [
@@ -602,13 +542,12 @@ export default defineConfig({
       // Registered always so a disable comment for intentional English counts as used.
       // `vp run i18n:untranslated` counts what it flags.
       {
-        files: ["apps/web/src/**", "apps/mobile/src/**", "packages/client-runtime/src/**"],
+        files: ["apps/web/src/**", "packages/client-runtime/src/**"],
         excludeFiles: [
           "**/*.{test,spec,bench}.{ts,tsx}",
           "**/{test,testkit,testing,fixtures}/**",
           "**/*.test-fixtures.ts",
           "**/{test-fixtures,*TestFixtures}.ts",
-          "apps/mobile/src/features/development/**",
           "packages/client-runtime/src/transport/rpc/**",
         ],
         rules: { "exodus/no-untranslated-copy": "error" },
@@ -638,68 +577,14 @@ export default defineConfig({
         },
       },
       {
-        // ESNext types allow APIs absent from Hermes; restrict shared client code, exempting Node tests.
-        files: [
-          "apps/mobile/src/**",
-          "packages/client-runtime/src/**",
-          "packages/contracts/src/**",
-          "packages/shared/src/**",
-        ],
-        excludeFiles: ["**/*.test.ts", "**/*.test.tsx"],
-        rules: { "exodus/no-hermes-unsupported-apis": "error" },
-      },
-      {
-        // Directives hide bailouts from mobile's compiler-coverage check; retain hooks until its allowlist is empty.
-        files: ["apps/mobile/src/**/*.{ts,tsx}"],
-        rules: { "exodus/no-manual-memo": ["error", { allowMemoHooks: true }] },
-      },
-      {
-        files: ["apps/web/src/**", "apps/mobile/src/**", "packages/*/src/**"],
+        files: ["apps/web/src/**", "packages/*/src/**"],
         rules: { "exodus/no-unreasoned-state-sync": "error" },
       },
       {
-        // Keep these native wrappers' existing suppressions until their next edit.
-        files: ["apps/mobile/src/native/T3ComposerEditor.{ios,native}.tsx"],
-        rules: {
-          "exodus/no-unreasoned-state-sync": "off",
-          "t3code/no-unreasoned-state-sync": "error",
-        },
-      },
-      {
         // React Compiler caches use* functions only if they call a hook.
-        files: ["apps/web/src/**/*.{ts,tsx}", "apps/mobile/src/**/*.{ts,tsx}"],
+        files: ["apps/web/src/**/*.{ts,tsx}"],
         excludeFiles: ["**/*.test.ts", "**/*.test.tsx"],
         rules: { "exodus/no-hookless-use-function": "error" },
-      },
-      {
-        files: [
-          "apps/mobile/src/features/archive/ArchivedThreadsScreen.tsx",
-          "apps/mobile/src/features/connection/ConnectionsNewRouteScreen.tsx",
-          "apps/mobile/src/features/files/FileMarkdownPreview.tsx",
-          "apps/mobile/src/features/files/SourceFileSurface.tsx",
-          "apps/mobile/src/features/files/AttachmentFileScreen.tsx",
-          "apps/mobile/src/features/files/ThreadFilesRouteScreen.tsx",
-          "apps/mobile/src/features/files/thread-file-navigator-pane.tsx",
-          "apps/mobile/src/features/layout/nested-stacks.tsx",
-          "apps/mobile/src/features/review/ReviewSheet.tsx",
-          "apps/mobile/src/features/review/useNativeReviewDiffBridge.ts",
-          "apps/mobile/src/features/settings/SettingsEnvironmentsRouteScreen.tsx",
-          "apps/mobile/src/features/threads/ThreadComposer.tsx",
-          "apps/mobile/src/components/ComposerSurface.tsx",
-          "apps/mobile/src/features/threads/ThreadFeed.tsx",
-          "apps/mobile/src/features/threads/ThreadQueueControl.tsx",
-          "apps/mobile/src/features/review/ReviewCommentCard.tsx",
-          "apps/mobile/src/features/threads/thread-list-v2-items.tsx",
-          "apps/mobile/src/components/ui/SecretTextInput.android.tsx",
-          "apps/mobile/src/lib/useMobileNavigationTheme.ts",
-          "apps/mobile/src/native/T3ComposerEditor.ios.tsx",
-          "apps/mobile/src/native/T3ComposerEditor.native.tsx",
-          "apps/mobile/src/native/SelectableMarkdownText.tsx",
-          "apps/mobile/src/native/useEnrichedLinkVariants.ts",
-        ],
-        rules: {
-          "exodus/no-mobile-uniwind-theme-escape-hatches": ["error", { allowUniwindTheme: true }],
-        },
       },
     ],
     options: {

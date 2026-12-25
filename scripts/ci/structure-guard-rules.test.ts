@@ -314,6 +314,11 @@ describe("Web architecture boundaries", () => {
         file: `${web}/gallery/bad.css`,
         line: 4,
       }),
+      expect.objectContaining({
+        rule: "css-color-tokens",
+        file: `${web}/index.css`,
+        line: 1,
+      }),
     ]);
   });
 

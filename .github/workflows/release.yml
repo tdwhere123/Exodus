@@ -344,16 +344,11 @@ jobs:
 
   relay_public_config:
     name: Resolve T3 Connect public config
-    # Consumes only the release commit, not preflight's resolved version, so it
-    # runs alongside preflight instead of after it. The condition mirrors preflight's.
     needs: [resolve_commit]
     if: needs.resolve_commit.result == 'success'
     runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 5
-    # Previews build any branch, but production admits only main and v* tags.
-    # The empty name runs previews with no environment, so their Clerk and relay
-    # ids come from .env.example; the tracing read below needs only
-    # repository-level Cloudflare credentials.
+    # Preview builds omit production Connect settings.
     environment:
       name: ${{ inputs.channel != 'preview' && 'production' || '' }}
     outputs:
@@ -362,95 +357,18 @@ jobs:
       clerk_cli_oauth_client_id: ${{ steps.public_config.outputs.clerk_cli_oauth_client_id }}
       relay_url: ${{ steps.public_config.outputs.relay_url }}
     env:
-      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       RELAY_DOMAIN: ${{ vars.RELAY_DOMAIN }}
       RELAY_API_ZONE_NAME: ${{ vars.RELAY_API_ZONE_NAME }}
       CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
       CLERK_JWT_TEMPLATE: ${{ vars.CLERK_JWT_TEMPLATE }}
       CLERK_CLI_OAUTH_CLIENT_ID: ${{ vars.CLERK_CLI_OAUTH_CLIENT_ID }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          ref: ${{ needs.resolve_commit.outputs.ref }}
-          sparse-checkout: |
-            /*
-            !/.repos/
-          sparse-checkout-cone-mode: false
-
-      # P0-3: infra/relay is isolated from the default workspace (see pnpm-workspace.yaml), so
-      # `--filter=@exodus/relay...` would match no project. Install the default workspace here;
-      # the relay dependencies are installed by the next step. To re-enable relay, restore:
-      #   with:
-      #     install-args: --filter=@exodus/relay...
-      - name: Setup dependencies
-        uses: ./.github/actions/setup-ci-deps
-
-      # P0-3: install infra/relay's dependencies (alchemy) for this job only. The runner's
-      # checkout temporarily re-includes infra/relay and its two alchemy patches, resolves a
-      # lockfile for it, and installs only @exodus/relay. The committed workspace config keeps
-      # infra/relay isolated. Remove this step when infra/relay rejoins the workspace.
-      - name: Install isolated relay dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          sed -i 's|^  - "!infra/relay"$|  - "infra/relay"|' pnpm-workspace.yaml
-          sed -i -E 's|^(  )# (alchemy@2\.0\.0-beta\.85:.*)$|\1\2|; s|^(  )# ("@alchemy\.run/test@2\.0\.0-beta\.85":.*)$|\1\2|' pnpm-workspace.yaml
-          grep -q '^  - "infra/relay"$' pnpm-workspace.yaml
-          grep -q '^  alchemy@2\.0\.0-beta\.85: ' pnpm-workspace.yaml
-          vp install --lockfile-only --ignore-scripts
-          vp install --frozen-lockfile --filter=@exodus/relay
-
-      # The deployed stack's outputs, read from Alchemy's state store without
-      # planning or applying. Select the backend explicitly to avoid loading
-      # the stack's unrelated provider credentials; suppress informational logs
-      # and strip the credential-refresh progress prefix before parsing JSON.
-      # Redacted values are persisted as
-      # {"__redacted__": "<value>"}; the token is masked before it is written.
-      - name: Read production relay tracing config
-        shell: bash
-        working-directory: infra/relay
-        run: |
-          set -euo pipefail
-          output="$(npx alchemy state read T3CodeRelay/prod/output --backend cloudflare --log-level error --no-input | sed -n '/^{/,$p')"
-          field() {
-            jq -er --arg key "$1" '.[$key] | if type == "object" then .__redacted__ else . end | select(. != null and . != "")' <<<"$output" \
-              || { echo "Relay stack output is missing $1" >&2; exit 1; }
-          }
-          url="$(field clientTracingUrl)"
-          dataset="$(field clientTracingDataset)"
-          token="$(field clientTracingToken)"
-          echo "::add-mask::$token"
-          {
-            echo "EXODUS_RELAY_CLIENT_OTLP_TRACES_URL=$url"
-            echo "EXODUS_RELAY_CLIENT_OTLP_TRACES_DATASET=$dataset"
-            echo "EXODUS_RELAY_CLIENT_OTLP_TRACES_TOKEN=$token"
-          } > "$RUNNER_TEMP/relay-client-tracing.env"
-
-      - name: Upload relay client tracing config
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: relay-client-tracing-config
-          path: ${{ runner.temp }}/relay-client-tracing.env
-          if-no-files-found: error
-          retention-days: 1
-
       - id: public_config
-        name: Resolve production relay public config
+        name: Resolve T3 Connect public config
+        if: inputs.channel != 'preview'
         shell: bash
-        env:
-          PREVIEW: ${{ inputs.channel == 'preview' }}
         run: |
           set -euo pipefail
-
-          if [[ "$PREVIEW" == "true" ]]; then
-            env_example() { sed -n "s|^EXODUS_$1=||p" .env.example; }
-            CLERK_PUBLISHABLE_KEY="$(env_example CLERK_PUBLISHABLE_KEY)"
-            CLERK_JWT_TEMPLATE="$(env_example CLERK_JWT_TEMPLATE)"
-            CLERK_CLI_OAUTH_CLIENT_ID="$(env_example CLERK_CLI_OAUTH_CLIENT_ID)"
-            RELAY_DOMAIN="$(sed -n 's|^EXODUS_RELAY_URL=https://||p' .env.example)"
-          fi
 
           relay_domain="${RELAY_DOMAIN:-}"
           if [[ -z "$relay_domain" && -n "${RELAY_API_ZONE_NAME:-}" ]]; then
@@ -468,8 +386,11 @@ jobs:
               missing+=("$name")
             fi
           done
-          if (( ${#missing[@]} > 0 )); then
-            printf 'Missing required relay deployment configuration: %s\n' "${missing[*]}" >&2
+          # Local-only releases need no Connect deployment. Reject partial configurations.
+          if (( ${#missing[@]} == ${#required[@]} )); then
+            exit 0
+          elif (( ${#missing[@]} > 0 )); then
+            printf 'Missing required T3 Connect public configuration: %s\n' "${missing[*]}" >&2
             exit 1
           fi
 
@@ -484,8 +405,6 @@ jobs:
   # job rather than to the packaging jobs.
   build_bundle:
     name: Build JS bundle
-    # Same gating as relay_public_config: only the release commit is needed, so
-    # this runs alongside preflight. See the condition comment there.
     needs: [preflight, relay_public_config]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' }}
     runs-on: blacksmith-32vcpu-ubuntu-2404
@@ -522,20 +441,6 @@ jobs:
           install-args: --filter=@exodus/server... --filter=@exodus/web... --filter=@exodus/desktop... --filter=@exodus/scripts...
         env:
           pnpm_config_cache_dir: ${{ runner.temp }}/pnpm-metadata
-
-      - name: Download relay client tracing config
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: relay-client-tracing-config
-          path: ${{ runner.temp }}/relay-client-tracing
-
-      - name: Load relay client tracing config
-        shell: bash
-        run: |
-          config_path="$RUNNER_TEMP/relay-client-tracing/relay-client-tracing.env"
-          tracing_token="$(sed -n 's/^EXODUS_RELAY_CLIENT_OTLP_TRACES_TOKEN=//p' "$config_path")"
-          echo "::add-mask::$tracing_token"
-          cat "$config_path" >> "$GITHUB_ENV"
 
       - name: Align package versions to release version
         run: node scripts/distribution/release/update-release-package-versions.ts "${{ needs.preflight.outputs.version }}"

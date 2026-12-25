@@ -15,9 +15,8 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 | Path                             | Duty                                                                                             |
 | -------------------------------- | ------------------------------------------------------------------------------------------------ |
 | `apps/server` (`@exodus/server`) | HTTP/WebSocket backend, orchestration, providers, CLI, boot service                              |
-| `apps/web`                       | React/Vite UI                                                                                    |
+| `apps/web`                       | React/Vite UI and Capacitor Android client                                                        |
 | `apps/desktop`                   | Electron shell around web                                                                        |
-| `apps/mobile`                    | React Native client                                                                              |
 | `packages/contracts`             | Effect/Schema contracts                                                                          |
 | `packages/shared`                | Shared runtime helpers, subpath exports                                                          |
 | `packages/client-runtime`        | Client state shared by web and mobile                                                            |
@@ -27,11 +26,16 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 | `packages/ssh`                   | Remote SSH server launch                                                                         |
 | `packages/tailscale`             | Tailnet helpers                                                                                  |
 | `packages/issue-tracker-linear`  | Linear issue tracker                                                                             |
-| `infra/relay`                    | Hosted relay (not first-ship)                                                                    |
 | `native/resource-monitor`        | Native resource-monitor crate                                                                    |
 | `scripts/`                       | Dev runner, installers, desktop packaging, license sync                                          |
 
 ## Change ledger
+
+### Native client and hosted relay retirement
+
+Removed the inherited Expo client and Alchemy relay stack, their deployment and test tooling,
+and the patches used only by those workspaces. Android uses the Capacitor target in `apps/web`.
+The web and desktop clients retain support for externally configured Connect endpoints.
 
 ### Execution protocol 5 and lifecycle ownership
 

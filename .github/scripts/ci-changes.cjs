@@ -12,16 +12,15 @@ const INERT = [
   /^LICENSE$/,
 ];
 
-// Shared test setup and vendored mobile dependencies affect every package.
+// Shared test setup affect every package.
 const RUNS_EVERYTHING = [
   /^packages\/shared\/(?:src|test)\/(host\/process\/HostProcess|testing\/(longTempDir|providerEnv|gitEnv|gitRepositoryEnv))\.ts$/,
-  /^apps\/mobile\/deps\//,
 ];
 
 // Includes cross-package reads absent from package.json dependencies.
 const EXTRA_OWNERS = [
   // Vite configs and tsconfigs of these apps import scripts/lib directly.
-  [/^scripts\/lib\//, ["@exodus/desktop", "@exodus/mobile", "@exodus/web", "@exodus/server"]],
+  [/^scripts\/lib\//, ["@exodus/desktop", "@exodus/web", "@exodus/server"]],
   // scripts/distribution/build-desktop-artifact.ts reads the GNOME extension manifest.
   [/^apps\/desktop\/gnome-extension\//, ["@exodus/scripts"]],
   [/^native\/browser-secret\//, ["@exodus/desktop"]],
@@ -35,13 +34,10 @@ const TEST_ONLY_DEPS = {
   // Evals import the server's source to test its real model-facing text.
   "@exodus/evals": ["@exodus/server"],
   "@exodus/provider-pi": ["@exodus/client-runtime"],
-  "@exodus/scripts": ["@exodus/desktop", "@exodus/mobile", "@exodus/web", "@exodus/server"],
+  "@exodus/scripts": ["@exodus/desktop", "@exodus/web", "@exodus/server"],
 };
 // The server bundles the web build without importing it.
 const BUILD_ONLY_DEPS = { "@exodus/server": ["@exodus/web"] };
-
-const MOBILE_NATIVE =
-  /^apps\/mobile\/.*\.(swift|kt|kts)$|^apps\/mobile\/(\.swiftlint\.yml|detekt\.yml|\.editorconfig|Brewfile)$|^scripts\/mobile\/mobile-native-static-check\.ts$|^package\.json$|^\.github\/workflows\/ci\.yml$|^\.github\/scripts\/ci-changes\.cjs$|^\.github\/actions\/ci-changes\//;
 
 // Startup, migration, settlement, and sidebar paths that decide whether an upgraded user's
 // threads show after launch. Build runs scripts/distribution/smoke-desktop-app.ts for them, so they do not
@@ -178,7 +174,6 @@ function decide(files, packages, full) {
       test_server: has("@exodus/server"),
       rust: everything || rust,
       release_smoke: scriptsChanged,
-      mobile_native: files === null || files.some((file) => MOBILE_NATIVE.test(file)),
     },
   };
 }

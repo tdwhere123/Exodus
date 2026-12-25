@@ -161,8 +161,7 @@ describe("prove-scenario", () => {
     const files = discoverFiles(discovered.projectRoot, ["**/*.e2e.ts"]).filter((file) =>
       file.endsWith(".e2e.ts"),
     );
-    // T02 retired scheduledTasks.upsert and its legacy webhook delivery-log journey.
-    expect(files).toHaveLength(112);
+    expect(files).toHaveLength(111);
     expect(files.some((file) => file.endsWith("/webhook-log-keeps-whole-emoji.e2e.ts"))).toBe(
       false,
     );
@@ -184,15 +183,9 @@ describe("prove-scenario", () => {
       const grouped = path.join(tempDir, "grouped");
       const legacy = path.join(tempDir, "legacy");
       yield* fs.makeDirectory(path.join(grouped, "scripts", "dev"), { recursive: true });
-      yield* fs.makeDirectory(path.join(grouped, "scripts", "mobile"), { recursive: true });
       yield* fs.writeFileString(path.join(grouped, "scripts", "dev", "dev-runner.ts"), "");
-      yield* fs.writeFileString(
-        path.join(grouped, "scripts", "mobile", "mobile-native-client.ts"),
-        "",
-      );
       yield* fs.makeDirectory(path.join(legacy, "scripts"), { recursive: true });
       yield* fs.writeFileString(path.join(legacy, "scripts", "dev-runner.ts"), "");
-      yield* fs.writeFileString(path.join(legacy, "scripts", "mobile-native-client.ts"), "");
 
       expect(
         yield* resolveCheckoutScript(grouped, [
@@ -206,18 +199,6 @@ describe("prove-scenario", () => {
           "scripts/dev-runner.ts",
         ]),
       ).toBe("scripts/dev-runner.ts");
-      expect(
-        yield* resolveCheckoutScript(grouped, [
-          "scripts/mobile/mobile-native-client.ts",
-          "scripts/mobile-native-client.ts",
-        ]),
-      ).toBe("scripts/mobile/mobile-native-client.ts");
-      expect(
-        yield* resolveCheckoutScript(legacy, [
-          "scripts/mobile/mobile-native-client.ts",
-          "scripts/mobile-native-client.ts",
-        ]),
-      ).toBe("scripts/mobile-native-client.ts");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

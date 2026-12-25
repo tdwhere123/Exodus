@@ -239,55 +239,30 @@ catalogs:
 
 overrides:
   supports-color: 8.1.1
-  react-native-image-viewing: 0.2.2
   mdast-util-math: 3.0.0
   micromark-extension-llm-math: 3.1.0
   micromark: 4.0.2
   mdast-util-to-hast: 13.2.1
-  alchemy: 2.0.0-beta.85
-  expo-audio: 58.0.11
-  expo-network: 58.0.4
-  '@clerk/expo-native-components': 0.4.4
-  expo-sharing: 58.0.22
-  expo-widgets: 58.0.27
   '@legendapp/list': 3.7.3
   '@pierre/diffs': 1.7.0-beta.4
-  '@react-native-menu/menu': 2.0.0
-  '@react-navigation/native-stack': 7.21.0
   dbus-next: 0.10.2
   node-pty: 1.2.0-beta.15
-  react-native-gesture-handler: 3.5.0
-  react-native-reanimated: 4.7.1
-  react-native-keyboard-controller: 1.23.0
-  react-native-pdf-jsi: 6.1.0
-  react-native-webview: 14.0.1
-  react-native-svg: 15.16.1
   app-builder-lib: 26.16.1
   electron-updater: 6.8.9
-  expo-modules-core: 58.0.30
   '@exodus/bytes>@noble/hashes': 1.8.0
-  '@react-navigation/core': 7.24.0
-  unenv: 2.0.0-rc.24
   dbus-next>usocket: '-'
-  '@clerk/backend': 3.27.0
   '@clerk/clerk-js': 6.42.3
   '@clerk/clerk-js>@base-org/account': '-'
   '@clerk/clerk-js>@coinbase/wallet-sdk': '-'
   '@clerk/clerk-js>@wallet-standard/core': '-'
-  '@clerk/expo': 4.15.1
   '@clerk/react': 6.18.6
   '@clerk/shared': 4.44.1
   '@effect/atom-react': 4.1.5
   '@effect/platform-bun': 4.1.5
   '@effect/platform-node': 4.1.5
   '@effect/platform-node-shared': 4.1.5
-  '@effect/sql-pg': 4.1.5
   '@effect/vitest': 4.1.5
   '@effect/vitest>vitest': '-'
-  '@expo/dom-webview': 58.0.2
-  expo-constants: 58.0.15
-  expo-sharing>@expo/config-plugins: 58.0.12
-  expo-sharing>@expo/config-types: 58.0.3
   '@pierre/trees>@pierre/theming': 1.0.2
   remark-math>micromark-extension-math: npm:micromark-extension-llm-math@3.1.0
   micromark-extension-gfm-table: 2.1.1
@@ -311,9 +286,9 @@ overrides:
   '@vercel/routing-utils>path-to-regexp': 6.3.0
   '@vercel/config>zod': 4.6.7
 
-packageExtensionsChecksum: sha256-18pwcgTDbqYFYAzCw8OfBYuC2btyq6aJSLhE/gjTJb4=
+packageExtensionsChecksum: sha256-+v8ntounVLrYFu5whiqOiF5wsCM8sIM8cT3HaXVONag=
 
-pnpmfileChecksum: sha256-BfqjT1+cC8R69kzLPTeWzPi9AlnUq1epWFxReVWR/1A=
+pnpmfileChecksum: sha256-H9y4VV42LIQu3WbMT4p4p/YoKpfNK3VboGhgr9/wzUo=
 
 patchedDependencies:
   '@effect/platform-node-shared@4.1.5': 06952843c6f431ca83c78762fd18d23cda76883801049ee311feced2438ecf14
@@ -1739,9 +1714,6 @@ importers:
 
   scripts:
     dependencies:
-      '@e2e-dev/mobile':
-        specifier: 0.12.6
-        version: 0.12.6(e2e@0.23.0)
       '@e2e-dev/web':
         specifier: 0.15.5
         version: 0.15.5(e2e@0.23.0)
@@ -1763,9 +1735,6 @@ importers:
       '@exodus/tailscale':
         specifier: workspace:*
         version: link:../packages/tailscale
-      agent-device:
-        specifier: 0.21.41
-        version: 0.21.41
       e2e:
         specifier: 0.23.0
         version: 0.23.0
@@ -2499,16 +2468,6 @@ packages:
 
   '@date-fns/tz@1.5.0':
     resolution: {integrity: sha512-lwYN/vDPeNRULcepoE/LO2Pgx+7/RV+S9ARfbc9lr2DtGkOD7pAiruHvbR1RX3Qyf6ja47EWJDMsNK5vK08DJg==}
-
-  '@e2e-dev/mobile@0.12.6':
-    resolution: {integrity: sha512-V56hOt5cJsoC9M8kMIjsCKOY2pEPHb4awYMLP699yMO4aNUUnpALYK/R2ik6C64CLEq4N1aibLmD7ErPZVc97w==}
-    engines: {node: ^22.22.3 || >=24.8.0}
-    peerDependencies:
-      ai: ^7.0.0
-      e2e: '>=0.22.1 <1'
-    peerDependenciesMeta:
-      ai:
-        optional: true
 
   '@e2e-dev/web@0.15.5':
     resolution: {integrity: sha512-fUXrSgfii6w/q7OyX9/kEIDLpIMHpEkTH81hrR8WLnqk8li3bRyXJQBGWqtq9NoWpS2UANnhMI45n6Fv1ErCnw==}
@@ -5900,26 +5859,6 @@ packages:
   agent-base@9.0.0:
     resolution: {integrity: sha512-TQf59BsZnytt8GdJKLPfUZ54g/iaUL2OWDSFCCvMOhsHduDQxO8xC4PNeyIkVcA5KwL2phPSv0douC0fgWzmnA==}
     engines: {node: '>= 20'}
-
-  agent-device@0.21.36:
-    resolution: {integrity: sha512-aG88WlEHjFc/OEBQC7AJg+2LfNoVT/ogxnnzIUYUEgafdiTvBaA+X6uQ2wNmpp2ZrHLy8QIXoEOyc3NEZgJCpQ==}
-    engines: {node: '>=22.12'}
-    hasBin: true
-    peerDependencies:
-      ai: ^6.0.0 || ^7.0.0
-    peerDependenciesMeta:
-      ai:
-        optional: true
-
-  agent-device@0.21.41:
-    resolution: {integrity: sha512-VQMYEXzcNBwCPLrWHDM0ic1pWD+GroWukj0jHCzS9zob9eeHSVYJTVSgydLaDn2c2aMH3NuCHr1vLvZ2Bgl7Uw==}
-    engines: {node: '>=22.12'}
-    hasBin: true
-    peerDependencies:
-      ai: ^6.0.0 || ^7.0.0
-    peerDependenciesMeta:
-      ai:
-        optional: true
 
   agent-install@0.0.5:
     resolution: {integrity: sha512-nHlms9BkP8ZiY79HrwCGiA2DcNaXrAaJrCM/BEqQ7MEsSKyCk+2A76xPGylIfASZSZE0SaU3T0bNSg4rBPIJAQ==}
@@ -10435,13 +10374,6 @@ snapshots:
   '@date-fns/tz@1.5.0':
     optional: true
 
-  '@e2e-dev/mobile@0.12.6(e2e@0.23.0)':
-    dependencies:
-      agent-device: 0.21.36
-      e2e: 0.23.0
-      pngjs: 7.0.0
-      zod: 4.6.7
-
   '@e2e-dev/web@0.15.5(e2e@0.23.0)':
     dependencies:
       e2e: 0.23.0
@@ -13393,10 +13325,6 @@ snapshots:
   agent-base@7.1.4: {}
 
   agent-base@9.0.0: {}
-
-  agent-device@0.21.36: {}
-
-  agent-device@0.21.41: {}
 
   agent-install@0.0.5:
     dependencies:

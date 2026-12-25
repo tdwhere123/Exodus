@@ -34,9 +34,6 @@ Follow [AGENTS.md](../AGENTS.md) before adding or modifying documentation.
 - [Devices](./internals/devices.md)
 - [Voice input](./internals/voice-input.md)
 - [Linux window capture](./internals/linux-snap-shot.md)
-- [Mobile layout](./internals/mobile-layout.md)
-- [Mobile navigation](./internals/mobile-navigation.md)
-- [Mobile development lifecycle](./internals/mobile-development.md)
 - [Open source license notices](./internals/open-source-licenses.md)
 - [Dev container](./internals/devcontainer.md)
 
@@ -45,8 +42,5 @@ Follow [AGENTS.md](../AGENTS.md) before adding or modifying documentation.
 - [Development and local builds](./operations/development.md)
 - [Scenarios: real-app proof for a fix](./operations/scenarios.md)
 - [T3 Connect setup](./operations/connect-setup.md)
-- [Android notifications](./operations/android-notifications.md)
-- [Building the mobile Screens dependency](./operations/mobile-screens-fork.md)
 - [Observability](./operations/observability.md)
-- [Relay observability](./operations/relay-observability.md)
 - [Release checklist](./operations/release.md)

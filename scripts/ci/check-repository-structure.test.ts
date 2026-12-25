@@ -193,10 +193,10 @@ describe("AST extraction and workspace resolution", () => {
     const { graph } = await loadModules();
     using fixture = createFixture({
       "pnpm-workspace.yaml":
-        'packages:\n  - apps/*\n  - "!apps/mobile"\n  - infra/*\n  - "!infra/relay"\n  - packages/*\n',
-      "apps/mobile/package.json": JSON.stringify({ name: "@demo/mobile" }),
+        'packages:\n  - apps/*\n  - "!apps/excluded"\n  - packages/*\n  - "!packages/ignored"\n',
+      "apps/excluded/package.json": JSON.stringify({ name: "@demo/excluded" }),
       "apps/web/package.json": JSON.stringify({ name: "@demo/web" }),
-      "infra/relay/package.json": JSON.stringify({ name: "@demo/relay" }),
+      "packages/ignored/package.json": JSON.stringify({ name: "@demo/ignored" }),
       "packages/shared/package.json": JSON.stringify({ name: "@demo/shared" }),
     });
     expect(
@@ -417,12 +417,12 @@ describe("AST extraction and workspace resolution", () => {
   it("does not scan gitignored generated bundles under .generated or .astro", async () => {
     const { graph } = await loadModules();
     using fixture = createFixture({
-      "apps/mobile/src/ok.ts": "export const ok = 1;\n",
-      "apps/mobile/.generated/preview-stream/index.js": "var B0=1;export{B0};\n",
+      "apps/web/src/ok.ts": "export const ok = 1;\n",
+      "apps/web/.generated/preview-stream/index.js": "var B0=1;export{B0};\n",
       "apps/web/.astro/generated.js": "export const generated = 1;\n",
     });
     const result = graph.collectRepositoryGraph(fixture.root);
-    expect([...result.files.keys()]).toEqual(["apps/mobile/src/ok.ts"]);
+    expect([...result.files.keys()]).toEqual(["apps/web/src/ok.ts"]);
   });
 });
 
@@ -1201,7 +1201,7 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     };
     const token = "T3CODE_HOME";
     const python = "scripts/dev/sample.py";
-    const envExample = "infra/relay/.env.example";
+    const envExample = "apps/web/.env.example";
     using fixture = createFixture({
       ".gitignore": "*.ignored\n",
       [python]: `import os\nprint(os.environ["${token}"])\n`,
@@ -1671,6 +1671,50 @@ describe("Monotonic merge-base ratchet enforcement", () => {
       cycles: [{ ...cycle, root: undefined, roots: [cycle.root, "packages/shared/src"] }],
     };
     expect(cli.evaluateRatchetExpansion({ basePolicy, candidatePolicy })).toEqual([]);
+  });
+
+  it("retires only the removed workspace guards and keeps the web boundary enforced", async () => {
+    const { cli } = await loadModules();
+    const browserRule = {
+      id: "no-browser-server-subpaths",
+      from: ["apps/web/src/**"],
+      forbidPackageSubpathPatterns: ["@exodus/*/server"],
+    };
+    const base = {
+      scan: { sourceRoots: ["apps", "infra"] },
+      cycles: [{ id: "mobile", root: "apps/mobile/src" }],
+      disallowedImports: [
+        { ...browserRule, from: [...browserRule.from, "apps/mobile/src/**"] },
+        { id: "mobile-client-boundary", from: ["apps/mobile/src/**"], forbidBuiltins: true },
+      ],
+    };
+    using fixture = createFixture({
+      "base.json": JSON.stringify(base),
+      "apps/web/src/keep.ts": "export const keep = 1;",
+    });
+    const compare = (from = browserRule.from) =>
+      cli.runStructureCheck({
+        rootDir: fixture.root,
+        basePolicyPath: NodePath.join(fixture.root, "base.json"),
+        policyPath: fixture.writePolicy({
+          scan: { sourceRoots: ["apps"] },
+          ratchetOwners: {},
+          disallowedImports: [{ ...browserRule, from }],
+        }),
+        env: {},
+      });
+    // Without an independent inventory, a narrowed scan cannot prove absence.
+    expect(compare().ok).toBe(false);
+    runGitInFixture(fixture.root, ["init", "-b", "main"]);
+    expect(compare().ok).toBe(true);
+    expect(compare([]).findings).toContainEqual(
+      expect.objectContaining({ ruleId: browserRule.id, severity: "error" }),
+    );
+    for (const path of ["apps/mobile/src/app.ts", "infra/relay/src/worker.ts"]) {
+      fixture.write(path, "export const keep = 1;");
+      expect(compare().ok).toBe(false);
+      fixture.remove(path);
+    }
   });
 
   it("requires every topology transition guard and rejects baseline replacement or removal", async () => {
@@ -2568,7 +2612,7 @@ describe("Round 2 hardening: export-map order, package tsconfig extends, CJS/ren
       }),
       "node_modules/@demo/tsconfig/tsconfig.base.json": JSON.stringify({
         compilerOptions: {
-          paths: { "@pkg-alias/*": ["../../../apps/mobile/src/aliased/*"] },
+          paths: { "@pkg-alias/*": ["../../../apps/web/src/aliased/*"] },
         },
       }),
       "node_modules/@demo/tsconfig-root/package.json": JSON.stringify({
@@ -2580,12 +2624,12 @@ describe("Round 2 hardening: export-map order, package tsconfig extends, CJS/ren
           paths: { "@root-alias/*": ["../../../apps/other/src/rootAliased/*"] },
         },
       }),
-      "apps/mobile/package.json": JSON.stringify({ name: "@demo/mobile" }),
-      "apps/mobile/tsconfig.json": JSON.stringify({
+      "apps/web/package.json": JSON.stringify({ name: "@demo/web" }),
+      "apps/web/tsconfig.json": JSON.stringify({
         extends: ["@demo/tsconfig/tsconfig.base", "@demo/missing-package/tsconfig.base"],
       }),
-      "apps/mobile/src/aliased/one.ts": "export const one = 1;\n",
-      "apps/mobile/src/entry.ts": `
+      "apps/web/src/aliased/one.ts": "export const one = 1;\n",
+      "apps/web/src/entry.ts": `
         import { one } from "@pkg-alias/one";
         export const out = { one };
       `,
@@ -2600,10 +2644,10 @@ describe("Round 2 hardening: export-map order, package tsconfig extends, CJS/ren
       `,
     });
     const result = graph.collectRepositoryGraph(fixture.root);
-    const mobileEntry = result.files.get("apps/mobile/src/entry.ts")!;
+    const webEntry = result.files.get("apps/web/src/entry.ts")!;
     const otherEntry = result.files.get("apps/other/src/entry.ts")!;
-    expect(mobileEntry.edges.find((e) => e.rawSpecifier === "@pkg-alias/one")?.resolvedFile).toBe(
-      "apps/mobile/src/aliased/one.ts",
+    expect(webEntry.edges.find((e) => e.rawSpecifier === "@pkg-alias/one")?.resolvedFile).toBe(
+      "apps/web/src/aliased/one.ts",
     );
     expect(otherEntry.edges.find((e) => e.rawSpecifier === "@root-alias/two")?.resolvedFile).toBe(
       "apps/other/src/rootAliased/two.ts",

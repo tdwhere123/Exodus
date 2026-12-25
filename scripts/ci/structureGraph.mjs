@@ -18,7 +18,7 @@ import {
 export { extractFunctionLengths, extractModuleDependencies, isDeclarationFile };
 
 export const DEFAULT_IGNORE_DIRS = new Set(
-  "node_modules .git dist dist-electron .repos .t3 .exodus .codegraph .worktrees coverage build .alchemy .astro .generated .tanstack vendor".split(
+  "node_modules .git dist dist-electron .repos .t3 .exodus .codegraph .worktrees coverage build .astro .generated .tanstack vendor".split(
     " ",
   ),
 );
@@ -95,8 +95,6 @@ const parseWorkspaceGlobsFromYaml = (yamlText) => {
       if (/^[^\s#]/.test(line)) break;
       const match = /^\s*-\s*["']?([^"'\s#]+)["']?/.exec(line);
       if (!match?.[1]) continue;
-      // Honor pnpm "!" exclusions so isolated packages (P0-3: apps/mobile, infra/relay)
-      // are not treated as workspaces by the structure check.
       if (match[1].startsWith("!")) excluded.push(match[1].slice(1));
       else patterns.push(match[1]);
     }
@@ -120,7 +118,7 @@ export const discoverWorkspaces = (rootDir) => {
   const { patterns, excluded } = NodeFS.existsSync(yamlPath)
     ? parseWorkspaceGlobsFromYaml(NodeFS.readFileSync(yamlPath, "utf8"))
     : {
-        patterns: ["apps/*", "packages/*", "infra/*", "evals", "oxlint-plugin-exodus", "scripts"],
+        patterns: ["apps/*", "packages/*", "evals", "oxlint-plugin-exodus", "scripts"],
         excluded: [],
       };
 
@@ -514,7 +512,6 @@ const DEFAULT_SOURCE_ROOTS = [
   "packages",
   "scripts",
   "evals",
-  "infra",
   "oxlint-plugin-exodus",
   ".github",
   ".agents",

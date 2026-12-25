@@ -41,10 +41,8 @@ describe("loadRepoEnv", () => {
       EXODUS_CLERK_PUBLISHABLE_KEY: "pk_ci",
       EXODUS_CLERK_CLI_OAUTH_CLIENT_ID: "oauth_ci",
       VITE_CLERK_PUBLISHABLE_KEY: "pk_ci",
-      EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_ci",
       EXODUS_CLERK_JWT_TEMPLATE: "template_ci",
       VITE_CLERK_JWT_TEMPLATE: "template_ci",
-      EXPO_PUBLIC_CLERK_JWT_TEMPLATE: "template_ci",
       EXODUS_RELAY_URL: "https://ci.example.test",
       VITE_EXODUS_RELAY_URL: "https://ci.example.test",
     });

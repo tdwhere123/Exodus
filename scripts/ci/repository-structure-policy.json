@@ -7,7 +7,6 @@
       "scripts",
       "docs",
       "evals",
-      "infra",
       "oxlint-plugin-exodus",
       ".github",
       ".agents",
@@ -109,17 +108,6 @@
       "checkRuntime": true,
       "checkType": true,
       "allowedRuntimeCycles": [],
-      "allowedTypeCycles": []
-    },
-    {
-      "id": "mobile",
-      "root": "apps/mobile/src",
-      "includeTests": false,
-      "checkRuntime": true,
-      "checkType": true,
-      "allowedRuntimeCycles": [
-        "apps/mobile/src/connection/catalog.ts <-> apps/mobile/src/connection/environment-owned-data-cleanup.ts <-> apps/mobile/src/connection/platform.ts <-> apps/mobile/src/connection/runtime.ts <-> apps/mobile/src/lib/attachmentUpload.ts <-> apps/mobile/src/state/assets.ts <-> apps/mobile/src/state/attachments.ts <-> apps/mobile/src/state/presentation.ts <-> apps/mobile/src/state/projectClones.ts <-> apps/mobile/src/state/server.ts <-> apps/mobile/src/state/session.ts <-> apps/mobile/src/state/sourceControl.ts <-> apps/mobile/src/state/thread-outbox-removal.ts <-> apps/mobile/src/state/use-composer-drafts.ts"
-      ],
       "allowedTypeCycles": []
     },
     {
@@ -528,17 +516,6 @@
       "allowedEdges": []
     },
     {
-      "id": "mobile-client-boundary",
-      "description": "Mobile source code must not import Node builtins, Electron, or server modules",
-      "from": ["apps/mobile/src/**"],
-      "includeTests": false,
-      "forbidBuiltins": true,
-      "forbidSpecifiers": ["^electron(?:/|$)"],
-      "forbidTargetPackages": ["@exodus/server"],
-      "forbidTargetPaths": ["apps/server/**"],
-      "allowedEdges": []
-    },
-    {
       "id": "ui-primitives-no-domain-stores",
       "description": "Base UI primitives must not import domain stores or application state",
       "from": ["apps/web/src/components/ui/**", "apps/web/src/ui/**"],
@@ -587,16 +564,10 @@
       ],
       "excludeFrom": ["**/legacy-ade/**"],
       "includeTests": false,
-      "forbidTargetPackages": [
-        "@exodus/client-runtime",
-        "@exodus/web",
-        "@exodus/desktop",
-        "@exodus/mobile"
-      ],
+      "forbidTargetPackages": ["@exodus/client-runtime", "@exodus/web", "@exodus/desktop"],
       "forbidTargetPaths": [
         "apps/web/**",
         "apps/desktop/**",
-        "apps/mobile/**",
         "**/legacy/**",
         "**/codex/**",
         "**/claude/**"
@@ -876,12 +847,7 @@
     {
       "id": "no-browser-server-subpaths",
       "description": "Browser and contract packages must never import @exodus/*/server subpaths",
-      "from": [
-        "apps/web/src/**",
-        "apps/mobile/src/**",
-        "packages/client-runtime/src/**",
-        "packages/contracts/src/**"
-      ],
+      "from": ["apps/web/src/**", "packages/client-runtime/src/**", "packages/contracts/src/**"],
       "includeTests": false,
       "checkTypeEdges": true,
       "forbidPackageSubpathPatterns": ["@exodus/*/server", "@exodus/*/server/**"],
@@ -1124,9 +1090,7 @@
       "excludeFrom": ["apps/server/src/access/policy/**"],
       "includeTests": false,
       "forbidTargetPaths": ["apps/server/src/access/policy/internal/**"],
-      "allowedEdges": [
-        "apps/server/src/access/disclosure/SourceAuthorization.ts -> apps/server/src/access/policy/internal/toolAccess.ts"
-      ]
+      "allowedEdges": []
     }
   ],
   "contentGuards": [
@@ -1187,17 +1151,11 @@
       "paths": ["apps/server/src/execution/**"],
       "excludePaths": [],
       "includeTests": false,
-      "allowedFiles": [
-        "apps/server/src/execution/binding/executionDispatch.ts",
-        "apps/server/src/execution/binding/systemWakeSnapshot.ts",
-        "apps/server/src/execution/binding/workerCausality.ts",
-        "apps/server/src/execution/context/editorDisclosure.ts",
-        "apps/server/src/execution/recovery/startupBarriers.ts"
-      ]
+      "allowedFiles": []
     }
   ],
   "cssColorTokenGuard": {
-    "paths": ["apps/web/src/{ui,shell,space,domains,gallery}/**/*.css"],
+    "paths": ["apps/web/src/index.css", "apps/web/src/{ui,shell,space,domains,gallery}/**/*.css"],
     "tokenFiles": ["apps/web/src/ui/tokens.css"]
   },
   "bannedDirectories": {
@@ -1281,45 +1239,13 @@
     "hardMaxLines": 800,
     "staleDropThreshold": 50,
     "maxLines": {
-      "apps/desktop/src/backend/DesktopBackendConfiguration.ts": 915,
-      "apps/desktop/src/backend/DesktopBackendManager.ts": 1215,
       "apps/desktop/src/preview/Manager.ts": 3966,
       "apps/desktop/src/preview/PickPreload.ts": 1890,
       "apps/desktop/src/shell/DesktopShellEnvironment.ts": 835,
       "apps/desktop/src/snapShot/DesktopSnapShot.ts": 1806,
       "apps/desktop/src/updates/DesktopUpdates.ts": 1469,
       "apps/desktop/src/window/DesktopWindow.ts": 1214,
-      "apps/desktop/src/wsl/DesktopWslEnvironment.ts": 1339,
-      "apps/mobile/src/Stack.tsx": 963,
-      "apps/mobile/src/features/agent-awareness/remoteRegistration.ts": 1182,
-      "apps/mobile/src/features/files/ThreadFilesRouteScreen.tsx": 1125,
-      "apps/mobile/src/features/files/ZipArchiveView.tsx": 877,
-      "apps/mobile/src/features/home/HomeScreen.tsx": 841,
-      "apps/mobile/src/features/home/thread-swipe-actions.tsx": 875,
-      "apps/mobile/src/features/home/useThreadListActions.ts": 843,
-      "apps/mobile/src/features/issues/IssueRouteScreen.tsx": 816,
-      "apps/mobile/src/features/layout/AdaptiveWorkspaceLayout.tsx": 1203,
-      "apps/mobile/src/features/projects/AddProjectScreen.tsx": 1689,
-      "apps/mobile/src/features/pull-requests/PullRequestRouteScreen.tsx": 1513,
-      "apps/mobile/src/features/review/ReviewSheet.tsx": 876,
-      "apps/mobile/src/features/review/reviewModel.ts": 804,
-      "apps/mobile/src/features/settings/SettingsScheduledTasksRouteScreen.tsx": 1771,
-      "apps/mobile/src/features/terminal/ThreadTerminalRouteScreen.tsx": 1164,
-      "apps/mobile/src/features/threads/NewTaskDraftScreen.tsx": 927,
-      "apps/mobile/src/features/threads/ThreadComposer.tsx": 1157,
-      "apps/mobile/src/features/threads/ThreadDetailScreen.tsx": 1916,
-      "apps/mobile/src/features/threads/ThreadFeed.tsx": 4528,
-      "apps/mobile/src/features/threads/ThreadRouteScreen.tsx": 1188,
-      "apps/mobile/src/features/threads/ThreadSettingsSheet.tsx": 1590,
-      "apps/mobile/src/features/threads/new-task-flow-provider.tsx": 977,
-      "apps/mobile/src/features/threads/thread-list-v2-items.tsx": 1790,
-      "apps/mobile/src/features/threads/thread-work-log.tsx": 1620,
-      "apps/mobile/src/features/threads/threadListV2.ts": 979,
-      "apps/mobile/src/features/usage/UsageRouteScreen.tsx": 943,
-      "apps/mobile/src/lib/threadActivity.ts": 2780,
-      "apps/mobile/src/state/threadOutboxDelivery.ts": 1615,
-      "apps/mobile/src/state/use-composer-drafts.ts": 2252,
-      "apps/mobile/src/state/use-thread-composer-state.ts": 984
+      "apps/desktop/src/wsl/DesktopWslEnvironment.ts": 1339
     }
   },
   "siblingBudgets": {
@@ -1341,29 +1267,7 @@
       "apps/desktop/src/app": 24,
       "apps/desktop/src/ipc/methods": 17,
       "apps/desktop/src/preview": 20,
-      "apps/desktop/src/snapShot": 27,
-      "apps/mobile/src/components": 32,
-      "apps/mobile/src/components/ui": 140,
-      "apps/mobile/src/connection": 14,
-      "apps/mobile/src/features/browser": 13,
-      "apps/mobile/src/features/cloud": 14,
-      "apps/mobile/src/features/connection": 24,
-      "apps/mobile/src/features/files": 25,
-      "apps/mobile/src/features/home": 24,
-      "apps/mobile/src/features/issues": 14,
-      "apps/mobile/src/features/layout": 25,
-      "apps/mobile/src/features/layout/workspace": 45,
-      "apps/mobile/src/features/pull-requests": 78,
-      "apps/mobile/src/features/review": 25,
-      "apps/mobile/src/features/settings": 47,
-      "apps/mobile/src/features/settings/components": 17,
-      "apps/mobile/src/features/terminal": 15,
-      "apps/mobile/src/features/threads": 154,
-      "apps/mobile/src/features/voice-input": 13,
-      "apps/mobile/src/lib": 126,
-      "apps/mobile/src/native": 54,
-      "apps/mobile/src/state": 100,
-      "apps/mobile/src/widgets": 14
+      "apps/desktop/src/snapShot": 27
     }
   },
   "privateBarrels": {
@@ -1780,8 +1684,8 @@
       "ownerCard": "F0R",
       "retirementGate": "Frontend redesign and state/cycle decomposition"
     },
-    "desktopAndMobile": {
-      "scopes": ["apps/desktop/**", "apps/mobile/**"],
+    "desktop": {
+      "scopes": ["apps/desktop/**"],
       "ownerCard": "phase-2",
       "retirementGate": "Phase 2 native client decomposition"
     },

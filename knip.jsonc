@@ -3,12 +3,7 @@
   // Exported types are part of our contracts even before they have consumers.
   "rules": { "types": "off", "nsTypes": "off" },
   // These executables are supplied by the OS or installed separately from npm.
-  // P0-3: apps/mobile (not yet designed) and infra/relay (T3 Connect legacy) are isolated from the
-  // default workspace (see pnpm-workspace.yaml); sources stay in place. Keep their files and their
-  // native modules out of knip's report. Remove these entries when they rejoin the workspace.
-  "ignore": ["apps/mobile/**", "infra/relay/**"],
-  "ignoreWorkspaces": ["apps/mobile/modules/*"],
-  "ignoreBinaries": ["eas", "file", "mkfifo", "pkill", "pkg-config", "plutil", "sips"],
+  "ignoreBinaries": ["file", "mkfifo", "pkill", "pkg-config", "plutil", "sips"],
   "workspaces": {
     ".": {
       // Keep vendored reference repositories outside the root project.
@@ -24,8 +19,7 @@
       // Knip loads its preprocessor through a CLI option; native verification and
       // worktree setup (from exodus.json) run directly. release-desktop.yml bundles the
       // Windows verify script with esbuild through a path knip does not trace,
-      // electron-builder loads the macOS signer and the Linux afterPack hook by path, and mobile-e2e.ts runs
-      // agent-device's CLI by path, and mobile-behavior.ts spawns its runner by path.
+      // and electron-builder loads the macOS signer and Linux afterPack hook by path.
       // release-desktop.yml runs the desktop launch check through xvfb-run, which knip
       // does not trace.
       "entry": [
@@ -35,8 +29,6 @@
         "extensions/exodus-sdk.mjs",
         "ci/knip-schemas.ts",
         "distribution/linux-after-pack.ts",
-        "mobile/mobile-behavior/run.ts",
-        "mobile/mobile-native-client.ts",
         // e2e loads its config and the scenarios by path, and starts the app script.
         "scenarios/e2e.config.ts",
         "dev/prove-scenario.ts",
@@ -130,39 +122,10 @@
         ],
       },
     },
-    "apps/mobile": {
-      // Expo loads plugins and the fingerprint config by string; Metro embeds the browser entry in the native WebView.
-      "entry": [
-        "index.ts!",
-        "fingerprint.config.js",
-        "plugins/*.cjs",
-        "scripts/generate-device-stream.mts",
-        "src/features/devices/device-stream.browser.ts!",
-        "src/features/browser/preview-stream.browser.ts!",
-      ],
-      // Fonts are configured as asset paths; Expo autolinks the native packages.
-      "ignoreDependencies": [
-        "@expo-google-fonts/dm-sans",
-        "@exodus/mobile-review-diff-native",
-        "@exodus/mobile-terminal-native",
-      ],
-    },
-    "apps/mobile/modules/t3-highlights": {
-      // Nitrogen discovers HybridObject specifications by filename.
-      "entry": ["src/*.nitro.ts!"],
-    },
-    "apps/mobile/modules/t3-source-text": {
-      // React Native codegen discovers component specifications by filename.
-      "entry": ["src/*NativeComponent.ts!"],
-    },
-    "infra/relay": {
-      // Alchemy loads src/worker.ts as the Worker entry and reads its default export.
-      "entry": ["alchemy.run.ts!", "src/persistence/schema.ts!", "src/worker.ts!"],
-    },
+    // Each listed file still has unused exports. Keep the existing per-file baseline
+    // until its owning package reviews those public contracts.
     "packages/client-runtime": {
-      // P0-3: shared exports kept for the isolated apps/mobile and infra/relay (see pnpm-workspace.yaml),
-      // which knip no longer reads. Only "exports" is ignored, and only in these files. Remove this
-      // block when those consumers rejoin the workspace.
+      "includeEntryExports": true,
       "ignoreIssues": {
         "src/content/attachment/attachments.ts": ["exports"],
         "src/content/index.ts": ["exports"],
@@ -241,9 +204,7 @@
       },
     },
     "packages/contracts": {
-      // P0-3: shared exports kept for the isolated apps/mobile and infra/relay (see pnpm-workspace.yaml),
-      // which knip no longer reads. Only "exports" is ignored, and only in these files. Remove this
-      // block when those consumers rejoin the workspace.
+      "includeEntryExports": true,
       "ignoreIssues": {
         "src/access/index.ts": ["exports"],
         "src/access/session/auth.ts": ["exports"],
@@ -261,9 +222,7 @@
       },
     },
     "packages/shared": {
-      // P0-3: shared exports kept for the isolated apps/mobile and infra/relay (see pnpm-workspace.yaml),
-      // which knip no longer reads. Only "exports" is ignored, and only in these files. Remove this
-      // block when those consumers rejoin the workspace.
+      "includeEntryExports": true,
       "ignoreIssues": {
         "src/appearance/themePalettes.ts": ["exports"],
         "src/appearance/themePreview.ts": ["exports"],
@@ -298,9 +257,7 @@
       },
     },
     "packages/source-control/core": {
-      // P0-3: shared exports kept for the isolated apps/mobile and infra/relay (see pnpm-workspace.yaml),
-      // which knip no longer reads. Only "exports" is ignored, and only in these files. Remove this
-      // block when those consumers rejoin the workspace.
+      "includeEntryExports": true,
       "ignoreIssues": {
         "src/shared/definition.ts": ["exports"],
         "src/shared/hostDefinition.ts": ["exports"],

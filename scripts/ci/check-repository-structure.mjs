@@ -696,11 +696,10 @@ export const runStructureCheck = ({
 }) => {
   const policy = JSON.parse(NodeFS.readFileSync(policyPath, "utf8"));
   const graph = collectRepositoryGraph(rootDir, policy.scan);
-  const listed = policy.forbiddenIds
-    ? runGit(rootDir, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
-    : undefined;
+  const listed = runGit(rootDir, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
   const policyFile = toPosix(NodePath.relative(rootDir, policyPath));
-  const namingFiles = (listed?.status === 0 ? listed.stdout.split("\0") : graph.allFiles).filter(
+  const repositoryFiles = listed.status === 0 ? listed.stdout.split("\0") : undefined;
+  const namingFiles = (repositoryFiles ?? graph.allFiles).filter(
     (file) => file && file !== policyFile,
   );
   const report = evaluateAllRules(graph, policy, { checkStaleRatchets, namingFiles });
@@ -708,7 +707,7 @@ export const runStructureCheck = ({
     rootDir,
     policyPath,
     policy,
-    graph,
+    graph: { ...graph, repositoryFiles },
     checkMergeBase,
     baseRef,
     basePolicyPath,
