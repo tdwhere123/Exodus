@@ -12,7 +12,10 @@ import {
   mobileNavReducer,
 } from "~/mobile/mobileState";
 
-describe("mobileState (R10 navigation & deck grouping)", () => {
+const RAW_COLOR_LITERAL_RE =
+  /#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b|\brgba?\(|\bhsla?\(|\boklch\(|\boklab\(/iu;
+
+describe("mobileState (navigation & deck grouping)", () => {
   it("steps through all 7 inbox categories without overflowing bounds", () => {
     let state = INITIAL_MOBILE_NAV_STATE;
     expect(state.inboxCategory).toBe("cards");
@@ -33,7 +36,7 @@ describe("mobileState (R10 navigation & deck grouping)", () => {
     expect(getInboxCategoryLabel(state.inboxCategory)).toBe("项目");
   });
 
-  it("handles overlay back stack cleanly (monitoring -> settings -> workspace-menu -> closed)", () => {
+  it("handles overlay back stack cleanly (monitoring/model-picker -> settings -> workspace-menu -> closed)", () => {
     let state = mobileNavReducer(INITIAL_MOBILE_NAV_STATE, {
       type: "open-overlay",
       overlay: "workspace-menu",
@@ -42,6 +45,11 @@ describe("mobileState (R10 navigation & deck grouping)", () => {
     state = mobileNavReducer(state, { type: "open-overlay", overlay: "settings-monitoring" });
     expect(state.overlay).toBe("settings-monitoring");
 
+    state = mobileNavReducer(state, { type: "close-overlay" });
+    expect(state.overlay).toBe("settings-overview");
+
+    state = mobileNavReducer(state, { type: "open-overlay", overlay: "settings-model-picker" });
+    expect(state.overlay).toBe("settings-model-picker");
     state = mobileNavReducer(state, { type: "close-overlay" });
     expect(state.overlay).toBe("settings-overview");
 
@@ -65,7 +73,7 @@ describe("mobileState (R10 navigation & deck grouping)", () => {
     expect(state.overlay).toBeNull();
   });
 
-  it("toggles notification decks independently and updates composer draft", () => {
+  it("toggles notification decks independently and keeps composer draft out of navigation state", () => {
     let state = mobileNavReducer(INITIAL_MOBILE_NAV_STATE, {
       type: "toggle-deck",
       deckId: "pull-request:repo-1",
@@ -77,12 +85,7 @@ describe("mobileState (R10 navigation & deck grouping)", () => {
       deckId: "pull-request:repo-1",
     });
     expect(state.expandedDeckIds["pull-request:repo-1"]).toBe(false);
-
-    state = mobileNavReducer(state, {
-      type: "set-composer-draft",
-      draft: "检查底部安全区留白",
-    });
-    expect(state.composerDraft).toBe("检查底部安全区留白");
+    expect("composerDraft" in state).toBe(false);
   });
 
   it("filters and groups activity entries into decks by inbox category", () => {
@@ -127,17 +130,30 @@ describe("mobileState (R10 navigation & deck grouping)", () => {
     expect(mailDecks[0]?.items).toHaveLength(1);
   });
 
-  it.effect("keeps mobileR10.css completely free of paper-fiber bitmap textures", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const cssPath = path.resolve(import.meta.dirname, "../../src/mobile/mobileR10.css");
-      const css = yield* fs.readFileString(cssPath);
-      expect(css).not.toMatch(/url\([^)]*paper-fiber/i);
-      expect(css.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/paper-fiber/i);
-      expect(css).toContain("#fdfcf8");
-      expect(css).toContain("#fcfbf6");
-      expect(css).toContain("#fdfcf7");
-    }).pipe(Effect.provide(NodeServices.layer)),
+  it.effect(
+    "keeps mobile CSS free of paper-fiber textures, raw color literals, and --desk-* vars",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const mobileDir = path.resolve(import.meta.dirname, "../../src/mobile");
+        const entries = yield* fs.readDirectory(mobileDir);
+        const cssFiles = entries.filter((entry) => entry.endsWith(".css")).toSorted();
+        expect(cssFiles).toContain("mobileR10.css");
+
+        for (const file of cssFiles) {
+          const css = yield* fs.readFileString(path.join(mobileDir, file));
+          expect(css, `${file} must not reference paper-fiber`).not.toMatch(/paper-fiber/i);
+          expect(css, `${file} must not declare --desk-* vars`).not.toMatch(/--desk-/i);
+          expect(css, `${file} must contain zero raw color literals`).not.toMatch(
+            RAW_COLOR_LITERAL_RE,
+          );
+        }
+
+        const mainCss = yield* fs.readFileString(path.join(mobileDir, "mobileR10.css"));
+        expect(mainCss).toContain("var(--ex-surface)");
+        expect(mainCss).toContain("var(--ex-canvas)");
+        expect(mainCss).toContain("var(--ex-accent)");
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

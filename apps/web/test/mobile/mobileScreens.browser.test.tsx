@@ -482,6 +482,7 @@ describe("MobileAppWorkspaceView (R10 14-screen reachability & pure paper materi
     cases: ReadonlyArray<{
       readonly screenId: string;
       readonly nav: Partial<MobileNavState>;
+      readonly initialDraft?: string;
       readonly swipeOffset?: number;
     }>,
   ) => {
@@ -495,6 +496,7 @@ describe("MobileAppWorkspaceView (R10 14-screen reachability & pure paper materi
           data={data}
           actions={actions}
           initialNavState={c.nav}
+          initialComposerDraft={c.initialDraft}
           swipePreviewOffset={c.swipeOffset}
         />,
       );
@@ -519,14 +521,12 @@ describe("MobileAppWorkspaceView (R10 14-screen reachability & pure paper materi
         nav: { tab: "inbox", inboxCategory: "mail" },
         swipeOffset: -28,
       },
-      { screenId: "02-chat-composer-idle", nav: { tab: "chat", composerDraft: "" } },
+      { screenId: "02-chat-composer-idle", nav: { tab: "chat" }, initialDraft: "" },
       {
         screenId: "03-chat-composer-typing",
-        nav: {
-          tab: "chat",
-          composerDraft:
-            "写完后帮我顺手跑一下移动端 E2E 回归，重点看软键盘弹起时的底部留白，确认没回归问题再提 PR。",
-        },
+        nav: { tab: "chat" },
+        initialDraft:
+          "写完后帮我顺手跑一下移动端 E2E 回归，重点看软键盘弹起时的底部留白，确认没回归问题再提 PR。",
       },
       {
         screenId: "04-companion-island-expanded",

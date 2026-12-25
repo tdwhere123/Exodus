@@ -12,26 +12,18 @@ export function MobileDiffStageScreen({
 }: {
   readonly data: MobileWorkspaceViewData;
   readonly botName: string;
-  readonly botProject: string;
+  readonly botProject: string | null;
   readonly onOpenOverlay: (overlay: Exclude<MobileOverlay, null>) => void;
   readonly onCloseOverlay: () => void;
 }) {
   const gt = useGT();
   const totalAdd = data.diffFiles.reduce((acc, f) => acc + f.additions, 0);
   const totalDel = data.diffFiles.reduce((acc, f) => acc + f.deletions, 0);
+  const subtitleParts = [botName, botProject, `+${totalAdd} -${totalDel}`].filter(Boolean);
 
   return (
     <div data-mobile-slot="screen" data-stage="paper" data-mobile-screen="07-diff-stage">
-      <header
-        style={{
-          height: 54,
-          padding: "0 14px",
-          display: "grid",
-          gridTemplateColumns: "48px 1fr 48px",
-          alignItems: "center",
-          flexShrink: 0,
-        }}
-      >
+      <header data-mobile-part="header">
         <button
           type="button"
           data-mobile-slot="glass-circle-btn"
@@ -42,20 +34,11 @@ export function MobileDiffStageScreen({
             <ArrowLeft size={18} weight="regular" />
           </span>
         </button>
-        <div style={{ textAlign: "center" }}>
-          <div
-            style={{ fontSize: "var(--ex-text-title)", fontWeight: 600, color: "var(--ex-text)" }}
-          >
+        <div data-mobile-part="header-title-stack">
+          <div data-mobile-part="header-title">
             {gt("变更审阅 · {count} 份文件", { count: data.diffFiles.length })}
           </div>
-          <div
-            style={{
-              fontSize: "calc(var(--ex-text-caption) + 0.5px)",
-              color: "var(--ex-text-muted)",
-            }}
-          >
-            {botName} · {botProject} · +{totalAdd} -{totalDel}
-          </div>
+          <div data-mobile-part="header-subtitle">{subtitleParts.join(" · ")}</div>
         </div>
         <button
           type="button"
@@ -69,61 +52,18 @@ export function MobileDiffStageScreen({
         </button>
       </header>
 
-      <main
-        data-mobile-slot="scroll"
-        style={{
-          padding: "8px 12px 92px 12px",
-          display: "flex",
-          flexDirection: "column",
-          gap: 12,
-        }}
-      >
+      <main data-mobile-slot="scroll" data-mobile-part="diff-scroll">
         {data.diffFiles.length > 0 ? (
           <>
             {data.diffFiles.map((file) => (
-              <section
-                key={file.path}
-                style={{
-                  borderRadius: 16,
-                  background: "#fdfcf8",
-                  boxShadow:
-                    "inset 0 0 0 1px rgba(24, 42, 32, 0.065), 0 4px 14px -8px rgba(19, 36, 27, 0.08)",
-                  overflow: "hidden",
-                }}
-              >
-                <div
-                  style={{
-                    padding: "10px 12px",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 8,
-                    fontFamily: "var(--ex-font-mono)",
-                    fontSize: "var(--ex-text-ui)",
-                    fontWeight: 600,
-                    color: "var(--ex-text)",
-                  }}
-                >
-                  <span
-                    style={{
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {file.path}
-                  </span>
-                  <span
-                    style={{
-                      fontSize: "calc(var(--ex-text-caption) + 0.5px)",
-                      color: "var(--ex-accent)",
-                      flexShrink: 0,
-                    }}
-                  >
+              <section key={file.path} data-mobile-part="diff-card">
+                <div data-mobile-part="diff-card-header">
+                  <span data-mobile-part="truncate">{file.path}</span>
+                  <span data-mobile-part="diff-stats">
                     +{file.additions} -{file.deletions}
                   </span>
                 </div>
-                <div data-mobile-slot="diff-mono" style={{ paddingBottom: 8 }}>
+                <div data-mobile-slot="diff-mono">
                   {file.lines.map((line) => (
                     <div
                       key={`${file.path}-${line.ln}-${line.kind}-${line.text}`}
@@ -137,60 +77,25 @@ export function MobileDiffStageScreen({
                 </div>
               </section>
             ))}
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                padding: "2px 6px",
-                fontSize: "var(--ex-text-ui)",
-                color: "var(--ex-text-muted)",
-              }}
-            >
-              <CheckCircle size={15} weight="fill" style={{ color: "var(--ex-accent)" }} />
+            <div data-mobile-part="diff-ready-row">
+              <CheckCircle size={15} weight="fill" data-mobile-part="accent-icon" />
               <span>{gt("{count} 份变更已就绪审阅", { count: data.diffFiles.length })}</span>
             </div>
           </>
         ) : (
-          <div data-mobile-slot="paper-card" style={{ margin: "12px 4px" }}>
-            <div data-mobile-slot="title" style={{ marginBottom: 4 }}>
+          <div data-mobile-slot="paper-card" data-mobile-part="diff-empty-card">
+            <div data-mobile-slot="title" data-mobile-part="mb-sm">
               {gt("当前会话暂无待审阅的代码变更")}
             </div>
-            <div data-mobile-slot="body" style={{ fontSize: "var(--ex-text-body)" }}>
+            <div data-mobile-slot="body" data-mobile-part="body-compact">
               {gt("当助手发起文件写入或工作区存在未提交改动时，Diff 将显示在此处。")}
             </div>
           </div>
         )}
       </main>
 
-      <div
-        data-mobile-slot="safe-bottom"
-        style={{
-          position: "absolute",
-          right: 16,
-          bottom: 12,
-          zIndex: 25,
-        }}
-      >
-        <button
-          type="button"
-          onClick={onCloseOverlay}
-          style={{
-            minHeight: 48,
-            padding: "0 18px",
-            borderRadius: 16,
-            border: "none",
-            background: "var(--ex-accent)",
-            color: "var(--ex-action-fg)",
-            fontSize: "var(--ex-text-body)",
-            fontWeight: 600,
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 8,
-            boxShadow: "0 10px 26px -8px rgba(19, 36, 27, 0.28)",
-            cursor: "pointer",
-          }}
-        >
+      <div data-mobile-slot="safe-bottom" data-mobile-part="diff-fab-wrap">
+        <button type="button" data-mobile-part="diff-fab" onClick={onCloseOverlay}>
           <ArrowLeft size={16} weight="bold" />
           {gt("返回审批此变更")}
         </button>

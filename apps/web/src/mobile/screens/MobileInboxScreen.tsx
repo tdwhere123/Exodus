@@ -4,10 +4,10 @@ import { useGT } from "gt-react";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import {
   MobileInboxIslandHeader,
-  MobileNotificationDeck,
   MobileUnframedBottomNav,
   MobileWhisperPagerDots,
-} from "../mobileComponents";
+} from "../components/MobileNavigationChrome";
+import { MobileNotificationDeck } from "../components/MobileNotificationDeck";
 import {
   MOBILE_INBOX_CATEGORIES,
   getInboxCategoryIndex,
@@ -31,6 +31,7 @@ export interface MobileInboxScreenProps {
   readonly onStepCategory: (delta: -1 | 1) => void;
   readonly onOpenMenu: () => void;
   readonly onOpenBotChat: (botId: string) => void;
+  readonly onOpenRoomChat?: ((roomId: string) => void) | undefined;
   readonly onOpenDiff: () => void;
   readonly onApprovePending: (itemId: string, selectedGrant?: MobileAutomationGrantOption) => void;
   readonly onRejectPending?: (itemId: string) => void;
@@ -48,6 +49,7 @@ export function MobileInboxScreen({
   onStepCategory,
   onOpenMenu,
   onOpenBotChat,
+  onOpenRoomChat,
   onOpenDiff,
   onApprovePending,
   onRejectPending,
@@ -111,6 +113,17 @@ export function MobileInboxScreen({
     if (next) onSelectCategory(next.id);
   };
 
+  const openPendingConversation = (card: {
+    readonly botId: string | null;
+    readonly roomId?: string | null | undefined;
+  }) => {
+    if (card.roomId && onOpenRoomChat) {
+      onOpenRoomChat(card.roomId);
+    } else if (card.botId) {
+      onOpenBotChat(card.botId);
+    }
+  };
+
   return (
     <div
       data-mobile-slot="screen"
@@ -157,71 +170,39 @@ export function MobileInboxScreen({
         onSearch={() => setSearchQuery((prev) => (prev === null ? "" : null))}
       />
 
-      <main
-        data-mobile-slot="linen-stage"
-        style={{
-          flex: 1,
-          minHeight: 0,
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-        }}
-      >
+      <main data-mobile-slot="linen-stage" data-mobile-part="stage-linen">
         <MobileWhisperPagerDots activeCategory={category} onSelectCategory={onSelectCategory} />
 
         {searchQuery !== null ? (
-          <div style={{ padding: "0 18px 10px 18px", flexShrink: 0 }}>
+          <div data-mobile-part="search-wrap">
             <input
               type="search"
               value={searchQuery}
               placeholder={gt("搜索收件箱通知...")}
               aria-label={gt("搜索收件箱通知")}
+              data-mobile-part="search-input"
               onChange={(event) => setSearchQuery(event.target.value)}
-              style={{
-                width: "100%",
-                height: 40,
-                padding: "0 14px",
-                borderRadius: 14,
-                border: "1px solid rgba(24, 42, 32, 0.08)",
-                background: "#fdfcf8",
-                fontSize: "var(--ex-text-body)",
-                color: "var(--ex-text)",
-                outline: "none",
-              }}
             />
           </div>
         ) : null}
 
         <div
           data-mobile-slot="scroll"
-          style={{
-            padding: "2px 18px 12px 18px",
-            display: "flex",
-            flexDirection: "column",
-            gap: 14,
-            transform: effectiveDrag !== 0 ? `translateX(${effectiveDrag}px)` : undefined,
-            transition: dragOffset === 0 ? "transform 180ms ease" : undefined,
-          }}
+          data-mobile-part="inbox-scroll"
+          data-dragging={dragOffset !== 0}
+          style={effectiveDrag !== 0 ? { transform: `translateX(${effectiveDrag}px)` } : undefined}
         >
           {category === "cards" ? (
             <>
               <section aria-label={gt("需要你")}>
-                <div data-mobile-slot="kicker" style={{ padding: "0 2px 10px 2px" }}>
+                <div data-mobile-slot="kicker" data-mobile-part="kicker-pad">
                   {gt("需要你 · {count}", { count: data.pendingCards.length })}
                 </div>
 
                 {primaryPending ? (
-                  <article data-mobile-slot="approval-paper" style={{ marginBottom: 10 }}>
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 8,
-                        marginBottom: 8,
-                      }}
-                    >
-                      <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0 }}>
+                  <article data-mobile-slot="approval-paper" data-mobile-part="mb-card">
+                    <div data-mobile-part="row-between-mb">
+                      <div data-mobile-part="row-inline">
                         <NeighborAvatar
                           name={primaryPending.botName}
                           avatar={primaryPending.botAvatar}
@@ -229,35 +210,21 @@ export function MobileInboxScreen({
                           size={30}
                           decorative
                         />
-                        <span
-                          data-mobile-slot="meta"
-                          style={{ fontSize: "calc(var(--ex-text-ui) + 0.5px)", color: "#5e7066" }}
-                        >
+                        <span data-mobile-slot="meta" data-mobile-part="card-meta-label">
                           {primaryPending.botName} · {primaryPending.sourceLabel}
                         </span>
                       </div>
                       <span data-mobile-slot="meta">{primaryPending.timestampLabel}</span>
                     </div>
 
-                    <div data-mobile-slot="title-primary" style={{ marginBottom: 5 }}>
+                    <div data-mobile-slot="title-primary" data-mobile-part="mb-md">
                       {primaryPending.title}
                     </div>
-                    <p data-mobile-slot="body" style={{ margin: "0 0 8px 0" }}>
+                    <p data-mobile-slot="body" data-mobile-part="card-body-reset">
                       {primaryPending.body}
                     </p>
                     {primaryPending.pathSummary ? (
-                      <div
-                        style={{
-                          fontFamily: "var(--ex-font-mono)",
-                          fontSize: "calc(var(--ex-text-caption) + 0.5px)",
-                          color: "#6b7b72",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {primaryPending.pathSummary}
-                      </div>
+                      <div data-mobile-part="card-path">{primaryPending.pathSummary}</div>
                     ) : null}
 
                     {primaryPending.automationGrants &&
@@ -265,17 +232,8 @@ export function MobileInboxScreen({
                       <select
                         aria-label={gt("自动化授权")}
                         value={selectedGrantId}
+                        data-mobile-part="grant-select"
                         onChange={(event) => setSelectedGrantId(event.currentTarget.value)}
-                        style={{
-                          width: "100%",
-                          marginTop: 8,
-                          padding: "8px 10px",
-                          borderRadius: 10,
-                          border: "1px solid var(--ex-border)",
-                          background: "var(--ex-reading-paper)",
-                          color: "var(--ex-text)",
-                          fontSize: "var(--ex-text-ui)",
-                        }}
                       >
                         <option value="">{gt("选择自动化授权")}</option>
                         {primaryPending.automationGrants.map((grant) => (
@@ -286,15 +244,7 @@ export function MobileInboxScreen({
                       </select>
                     ) : primaryPending.automationGrants &&
                       primaryPending.automationGrants.length === 0 ? (
-                      <div
-                        style={{
-                          marginTop: 6,
-                          fontSize: "var(--ex-text-ui)",
-                          color: "var(--ex-text-muted)",
-                        }}
-                      >
-                        {gt("需要自动化授权才能批准此提议")}
-                      </div>
+                      <div data-mobile-part="grant-empty">{gt("需要自动化授权才能批准此提议")}</div>
                     ) : null}
 
                     <div data-mobile-slot="approval-actions">
@@ -302,11 +252,11 @@ export function MobileInboxScreen({
                         <button type="button" data-mobile-slot="text-action" onClick={onOpenDiff}>
                           {gt("查看 Diff")}
                         </button>
-                      ) : primaryPending.botId ? (
+                      ) : primaryPending.roomId || primaryPending.botId ? (
                         <button
                           type="button"
                           data-mobile-slot="text-action"
-                          onClick={() => onOpenBotChat(primaryPending.botId!)}
+                          onClick={() => openPendingConversation(primaryPending)}
                         >
                           {gt("查看对话")}
                         </button>
@@ -344,11 +294,11 @@ export function MobileInboxScreen({
                     </div>
                   </article>
                 ) : (
-                  <div data-mobile-slot="paper-card" style={{ marginBottom: 10 }}>
-                    <div data-mobile-slot="title" style={{ marginBottom: 3 }}>
+                  <div data-mobile-slot="paper-card" data-mobile-part="mb-card">
+                    <div data-mobile-slot="title" data-mobile-part="mb-xs">
                       {gt("暂无待你确认的事项")}
                     </div>
-                    <div data-mobile-slot="body" style={{ fontSize: "var(--ex-text-body)" }}>
+                    <div data-mobile-slot="body" data-mobile-part="body-compact">
                       {gt("当前所有审批与提问已处理完毕。")}
                     </div>
                   </div>
@@ -359,27 +309,11 @@ export function MobileInboxScreen({
                     key={item.id}
                     type="button"
                     data-mobile-slot="paper-card"
-                    onClick={() => {
-                      if (item.botId) onOpenBotChat(item.botId);
-                    }}
-                    style={{
-                      width: "100%",
-                      border: "none",
-                      textAlign: "left",
-                      marginBottom: 10,
-                      cursor: "pointer",
-                    }}
+                    data-mobile-part="card-button mb-card"
+                    onClick={() => openPendingConversation(item)}
                   >
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 8,
-                        marginBottom: 6,
-                      }}
-                    >
-                      <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                    <div data-mobile-part="row-between-mb-sm">
+                      <div data-mobile-part="row-inline">
                         <NeighborAvatar
                           name={item.botName}
                           avatar={item.botAvatar}
@@ -387,19 +321,16 @@ export function MobileInboxScreen({
                           size={28}
                           decorative
                         />
-                        <span
-                          data-mobile-slot="meta"
-                          style={{ fontSize: "calc(var(--ex-text-ui) + 0.5px)", color: "#5e7066" }}
-                        >
+                        <span data-mobile-slot="meta" data-mobile-part="card-meta-label">
                           {item.botName} · {item.sourceLabel}
                         </span>
                       </div>
                       <span data-mobile-slot="meta">{item.timestampLabel}</span>
                     </div>
-                    <div data-mobile-slot="title" style={{ marginBottom: 3 }}>
+                    <div data-mobile-slot="title" data-mobile-part="mb-xs">
                       {item.title}
                     </div>
-                    <div data-mobile-slot="body" style={{ fontSize: "var(--ex-text-body)" }}>
+                    <div data-mobile-slot="body" data-mobile-part="body-compact">
                       {item.body}
                     </div>
                   </button>
@@ -408,52 +339,23 @@ export function MobileInboxScreen({
 
               {data.runningTasks.length > 0 ? (
                 <section aria-label={gt("进行中")}>
-                  <div data-mobile-slot="kicker" style={{ padding: "0 2px 10px 2px" }}>
+                  <div data-mobile-slot="kicker" data-mobile-part="kicker-pad">
                     {gt("进行中")}
                   </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  <div data-mobile-part="col-gap-md">
                     {data.runningTasks.map((task) => (
                       <button
                         key={task.id}
                         type="button"
                         data-mobile-slot="paper-card"
+                        data-mobile-part="card-button"
                         onClick={() => {
                           if (task.botId) onOpenBotChat(task.botId);
                         }}
-                        style={{
-                          width: "100%",
-                          border: "none",
-                          textAlign: "left",
-                          cursor: "pointer",
-                        }}
                       >
-                        <div
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: 8,
-                            marginBottom: 6,
-                          }}
-                        >
-                          <span
-                            data-mobile-slot="meta"
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: 7,
-                              fontSize: "calc(var(--ex-text-ui) + 0.5px)",
-                              color: "#5e7066",
-                            }}
-                          >
-                            <span
-                              style={{
-                                width: 7,
-                                height: 7,
-                                borderRadius: 999,
-                                background: "var(--ex-accent)",
-                              }}
-                            />
+                        <div data-mobile-part="row-between-mb-sm">
+                          <span data-mobile-slot="meta" data-mobile-part="running-meta">
+                            <span data-mobile-part="dot-accent-md" />
                             {task.botName} · {task.statusLabel}
                           </span>
                           <span data-mobile-slot="meta">{task.elapsedLabel}</span>
@@ -467,10 +369,10 @@ export function MobileInboxScreen({
 
               {visibleDecks.length > 0 ? (
                 <section aria-label={gt("监听通知")}>
-                  <div data-mobile-slot="kicker" style={{ padding: "0 2px 10px 2px" }}>
+                  <div data-mobile-slot="kicker" data-mobile-part="kicker-pad">
                     {gt("监听通知")}
                   </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                  <div data-mobile-part="col-gap-lg">
                     {visibleDecks.slice(0, 2).map((deck) => (
                       <MobileNotificationDeck
                         key={deck.id}
@@ -485,14 +387,7 @@ export function MobileInboxScreen({
             </>
           ) : (
             <>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  padding: "0 4px 2px 4px",
-                }}
-              >
+              <div data-mobile-part="inbox-category-bar">
                 <span data-mobile-slot="kicker">
                   {gt("{label}监听 · {count} 组", {
                     label: categoryLabel,
@@ -502,7 +397,7 @@ export function MobileInboxScreen({
                 <span data-mobile-slot="meta">{gt("刚刚同步")}</span>
               </div>
               {visibleDecks.length > 0 ? (
-                <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                <div data-mobile-part="col-gap-xl">
                   {visibleDecks.map((deck) => (
                     <MobileNotificationDeck
                       key={deck.id}
@@ -514,10 +409,10 @@ export function MobileInboxScreen({
                 </div>
               ) : (
                 <div data-mobile-slot="paper-card">
-                  <div data-mobile-slot="title" style={{ marginBottom: 4 }}>
+                  <div data-mobile-slot="title" data-mobile-part="mb-sm">
                     {gt("暂无{label}通知", { label: categoryLabel })}
                   </div>
-                  <div data-mobile-slot="body" style={{ fontSize: "var(--ex-text-body)" }}>
+                  <div data-mobile-slot="body" data-mobile-part="body-compact">
                     {gt("左右滑动或点击上方页码切换其他收件箱分类。")}
                   </div>
                 </div>

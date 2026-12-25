@@ -129,10 +129,20 @@ function isProposedPlanTurnItem(item: MobileTurnItemInput): item is MobilePropos
   return item.type === "proposed_plan" && "markdown" in item && typeof item.markdown === "string";
 }
 
-export interface OptimisticUserMessage {
-  readonly id: string;
-  readonly text: string;
-  readonly baseServerUserCount: number;
+/** Resolves a non-scratch project title by projectId; returns null when unbound or scratch. */
+export function resolveBoundProjectName(
+  projectId: ProjectId | null | undefined,
+  projects: ReadonlyArray<{
+    readonly id: ProjectId;
+    readonly title: string;
+    readonly isScratch?: boolean | undefined;
+  }>,
+): string | null {
+  if (projectId == null) return null;
+  const matched = projects.find(
+    (project) => project.id === projectId && project.isScratch !== true,
+  );
+  return matched?.title ?? null;
 }
 
 /** Parses a unified diff string (single file patch or hunk body) into MobileDiffLine entries. */
@@ -546,40 +556,4 @@ export function deriveUserInitials(displayName: string): string {
   const chars = Array.from(trimmed);
   if (chars.length <= 2) return trimmed.toUpperCase();
   return `${chars[0] ?? ""}${chars[1] ?? ""}`.toUpperCase();
-}
-
-/**
- * Filters optimistic locally-sent user messages against server-echoed messages so messages
- * never appear twice once echoed back from the server, while still allowing repeated sends.
- */
-export function reconcileOptimisticMessages(
-  serverMessages: ReadonlyArray<{ readonly role: string; readonly text: string }>,
-  optimisticMessages: ReadonlyArray<OptimisticUserMessage>,
-): readonly OptimisticUserMessage[] {
-  if (optimisticMessages.length === 0) return [];
-  const serverUserTexts = serverMessages
-    .filter((msg) => msg.role === "user")
-    .map((msg) => msg.text.trim());
-
-  const consumedIndices = new Set<number>();
-  const pending: OptimisticUserMessage[] = [];
-
-  for (const local of optimisticMessages) {
-    const needle = local.text.trim();
-    let matchedIndex = -1;
-    const startIdx = Math.min(local.baseServerUserCount, serverUserTexts.length);
-    for (let i = startIdx; i < serverUserTexts.length; i += 1) {
-      if (!consumedIndices.has(i) && serverUserTexts[i] === needle) {
-        matchedIndex = i;
-        break;
-      }
-    }
-    if (matchedIndex >= 0) {
-      consumedIndices.add(matchedIndex);
-    } else {
-      pending.push(local);
-    }
-  }
-
-  return pending;
 }
