@@ -5,6 +5,8 @@ import { Button } from "~/ui/primitives/button";
 import type { ActivityFeedPresentation, ActivityStreamEntry } from "./activityTypes";
 
 interface ActivityFeedWidgetProps extends ActivityFeedPresentation {
+  readonly emptyAction: string;
+  readonly onRecover: (() => void) | undefined;
   readonly filteredEntries: readonly ActivityStreamEntry[];
   readonly showInProgress: boolean;
   readonly showHistoryGaps: boolean;
@@ -17,6 +19,8 @@ export function ActivityFeedWidget({
   onDismissInspectNotice,
   onRetry,
   emptyDescription,
+  emptyAction,
+  onRecover,
   onInspectTarget,
   filteredEntries,
   showInProgress,
@@ -58,10 +62,15 @@ export function ActivityFeedWidget({
             </Button>
           ) : null}
         </div>
-      ) : rows.length === 0 ? (
-        <p>
+      ) : status === "offline" || status === "unbound" || rows.length === 0 ? (
+        <div role="status">
           {projection.activeScopeLabel} {emptyDescription ?? gt("No activity yet")}
-        </p>
+          {onRecover && (
+            <Button size="compact" variant="ghost-muted" onClick={onRecover}>
+              {emptyAction}
+            </Button>
+          )}
+        </div>
       ) : (
         rows.map((row) => {
           const { target, sourceLabel, title, timestampLabel } = row;

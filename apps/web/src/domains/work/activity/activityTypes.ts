@@ -139,7 +139,7 @@ export interface ActivityPhysicalResourceInput {
 
 export interface ActivityFeedPresentation {
   readonly projection: ProjectedActivityFeed;
-  readonly status?: "loading" | "ready" | "error";
+  readonly status?: "loading" | "ready" | "error" | "offline" | "unbound";
   readonly inspectNotice?: string | null | undefined;
   readonly onDismissInspectNotice?: (() => void) | undefined;
   readonly emptyDescription?: string | null | undefined;

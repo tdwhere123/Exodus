@@ -180,6 +180,7 @@ export function useInboxNotificationArchive(
 
   return {
     environmentId: canArchive ? target : null,
+    retryVerification: query.error || unverified?.size ? query.refresh : undefined,
     generation,
     visible,
     verified,

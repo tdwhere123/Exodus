@@ -2,8 +2,9 @@ import { RegistryContext } from "@effect/atom-react";
 import {
   makeMilestoneDeepLinkOpenRequest,
   requiresServerResourceResolution,
+  resourceRefIdentityKey,
 } from "@exodus/client-runtime/protocol/resource-ref";
-import type { EnvironmentId, ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
+import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -24,6 +25,7 @@ import { useAtomCommand } from "~/rpc/atomHooks";
 import { X } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { openWorkSource } from "../attention/attentionSourceNavigation";
+import { useActivityConnection } from "./useActivityConnection";
 import { ActivityFeedWorkspace, type ActivityFeedWorkspaceProps } from "./ActivityFeedWorkspace";
 import { defaultActivityAlertPreferencesStore, projectActivityFeed } from "./activityProjection";
 
@@ -48,6 +50,19 @@ export default function ActivityFeedResourceView({
   const store = useContext(SpaceStoreContext);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const environmentId = visible ? primaryEnvironmentId : null;
+  const connection = useActivityConnection(environmentId);
+  const spaceId = useSyncExternalStore(
+    store.subscribe,
+    () => store.getSnapshot().activeSpaceId,
+    () => null,
+  );
+  const scope = JSON.stringify([
+    environmentId,
+    connection?.status,
+    spaceId,
+    resourceRefIdentityKey(resource),
+    !!compact,
+  ]);
 
   const observationInput = {
     ...(resource.filter.subscriptionId === undefined
@@ -91,19 +106,43 @@ export default function ActivityFeedResourceView({
   });
 
   const [inspectNotice, setInspectNotice] = useState<string | null>(null);
-  const [inspectFailure, setInspectFailure] = useState<{
-    readonly environmentId: EnvironmentId | null;
-    readonly target: ResourceRef;
-    readonly context: InspectContext;
-  } | null>(null);
-  const inspectAttempt = useRef(0);
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- invalidate pending source lookups when this view is hidden, replaced or unmounted.
-  useLayoutEffect(() => {
-    if (environmentId === null) return;
-    return () => {
-      inspectAttempt.current++;
-    };
-  }, [environmentId]);
+  const [failure, setFailure] = useState<
+    | { kind: "inspect"; target: ResourceRef; context: InspectContext }
+    | { kind: "refresh"; subscriptionId: ObservationSubscriptionId | undefined }
+    | null
+  >(null);
+  const pending = useRef<{ scope: string } | null>(null);
+  const [previousScope, setPreviousScope] = useState(scope);
+  if (scope !== previousScope) {
+    setPreviousScope(scope);
+    setFailure(null);
+    setInspectNotice(null);
+  }
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Invalidate late results before a hidden or replaced view can receive them.
+  useLayoutEffect(
+    () => () => {
+      if (pending.current?.scope === scope) pending.current = null;
+    },
+    [scope],
+  );
+
+  function clearFeedback() {
+    pending.current = null;
+    setFailure(null);
+    setInspectNotice(null);
+  }
+
+  function startRequest() {
+    clearFeedback();
+    const request = { scope };
+    pending.current = request;
+    const activeTarget = defaultInteractionTargetStore.getActiveTarget();
+    return () =>
+      pending.current === request &&
+      store.getSnapshot().activeSpaceId === spaceId &&
+      readPrimaryEnvironmentId() === environmentId &&
+      defaultInteractionTargetStore.getActiveTarget() === activeTarget;
+  }
 
   const projection = projectActivityFeed({
     domainState: domain.state,
@@ -116,8 +155,8 @@ export default function ActivityFeedResourceView({
   });
 
   let status: ActivityFeedWorkspaceProps["status"];
-  if (environmentId === null) {
-    status = "ready";
+  if (connection) {
+    status = connection.status;
   } else if (domain.status === "error" || observation.status === "error") {
     status = "error";
   } else if (
@@ -134,34 +173,27 @@ export default function ActivityFeedResourceView({
   const errorMessage =
     formatProjectionError(domain.error) ?? formatProjectionError(observation.error);
 
-  const handleRefreshAll = () => {
-    if (environmentId === null) return;
-    inspectAttempt.current++;
-    setInspectFailure(null);
-    setInspectNotice(null);
-    registry.refresh(exodusStreams.domainProjection({ environmentId, input: {} }));
+  async function refresh(subscriptionId?: ObservationSubscriptionId) {
+    if (!environmentId || connection) return;
+    const isCurrent = startRequest();
+    if (!subscriptionId) {
+      registry.refresh(exodusStreams.domainProjection({ environmentId, input: {} }));
+      registry.refresh(exodusStreams.physicalResource({ environmentId, input: {} }));
+    }
     registry.refresh(
       exodusStreams.observationProjection({ environmentId, input: observationInput }),
     );
-    registry.refresh(exodusStreams.physicalResource({ environmentId, input: {} }));
-    void runObservationSnapshot({ environmentId, input: observationInput });
-  };
+    const result = await runObservationSnapshot({
+      environmentId,
+      input: subscriptionId ? { subscriptionId } : observationInput,
+    }).catch(() => null);
+    if (isCurrent() && result?._tag !== "Success") setFailure({ kind: "refresh", subscriptionId });
+  }
 
-  const handleRefreshSubscription = (subscriptionId: ObservationSubscriptionId) => {
-    if (environmentId === null) return;
-    inspectAttempt.current++;
-    setInspectFailure(null);
-    setInspectNotice(null);
-    registry.refresh(
-      exodusStreams.observationProjection({ environmentId, input: observationInput }),
-    );
-    void runObservationSnapshot({ environmentId, input: { subscriptionId } });
-  };
-
+  const handleRefreshAll = () => void refresh();
   const handleInspectTarget = async (target: ResourceRef, context: InspectContext) => {
-    const attempt = ++inspectAttempt.current;
-    setInspectNotice(null);
-    setInspectFailure(null);
+    if (!environmentId || connection) return;
+    const isCurrent = startRequest();
     const openResolvedResource = (resource: ResourceRef) => {
       if (!openWorkSource(store, target, resource)) {
         setInspectNotice(
@@ -177,18 +209,7 @@ export default function ActivityFeedResourceView({
       return;
     }
 
-    const fail = () => setInspectFailure({ environmentId, target, context });
-    if (environmentId === null) {
-      fail();
-      return;
-    }
-    const activeTarget = defaultInteractionTargetStore.getActiveTarget();
-    const { activeSpaceId } = store.getSnapshot();
-    const isCurrent = () =>
-      attempt === inspectAttempt.current &&
-      store.getSnapshot().activeSpaceId === activeSpaceId &&
-      readPrimaryEnvironmentId() === environmentId &&
-      defaultInteractionTargetStore.getActiveTarget() === activeTarget;
+    const fail = () => setFailure({ kind: "inspect", target, context });
     let result: Awaited<ReturnType<typeof runOpenDeepLink>>;
     try {
       result = await runOpenDeepLink({
@@ -237,15 +258,21 @@ export default function ActivityFeedResourceView({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
-      {inspectFailure?.environmentId === environmentId ? (
+      {failure ? (
         <div data-slot="activity-inspect-notice" className="shrink-0" role="alert">
-          <span>{gt("Could not verify access to this source. Try again.")}</span>
+          <span>
+            {failure.kind === "inspect"
+              ? gt("Could not verify access to this source. Try again.")
+              : gt("Could not refresh activity.")}
+          </span>
           <div className="inline-flex items-center gap-1">
             <Button
               size="sm"
               variant="secondary"
               onClick={() =>
-                void handleInspectTarget(inspectFailure.target, inspectFailure.context)
+                failure.kind === "inspect"
+                  ? void handleInspectTarget(failure.target, failure.context)
+                  : void refresh(failure.subscriptionId)
               }
             >
               {gt("Retry")}
@@ -254,7 +281,7 @@ export default function ActivityFeedResourceView({
               size="icon-xs"
               variant="ghost-muted"
               aria-label={gt("Dismiss")}
-              onClick={() => setInspectFailure(null)}
+              onClick={() => setFailure(null)}
             >
               <X size={13} aria-hidden="true" />
             </Button>
@@ -267,20 +294,16 @@ export default function ActivityFeedResourceView({
         className="flex-1"
         alertPreferences={alertPreferences}
         systemNotificationsEnabled={systemNotificationsEnabled}
-        emptyDescription={
-          environmentId === null
-            ? gt("Connect an environment to view background work, automations, and events.")
-            : null
-        }
+        onCategoryChange={clearFeedback}
         errorMessage={errorMessage}
         inspectNotice={inspectNotice}
         onChangeAlertIntensity={defaultActivityAlertPreferencesStore.setIntensity}
         onDismissInspectNotice={() => setInspectNotice(null)}
         onInspectTarget={(target, context) => void handleInspectTarget(target, context)}
-        onRefreshAll={environmentId === null ? undefined : handleRefreshAll}
-        onRefreshSubscription={environmentId === null ? undefined : handleRefreshSubscription}
+        onRefreshAll={connection ? undefined : handleRefreshAll}
+        onRefreshSubscription={connection ? undefined : (id) => void refresh(id)}
         onResetAlertPreferences={() => defaultActivityAlertPreferencesStore.resetAll()}
-        onRetry={environmentId === null ? undefined : handleRefreshAll}
+        onRetry={connection?.recover ?? handleRefreshAll}
         projection={projection}
         status={status}
         visible={visible}

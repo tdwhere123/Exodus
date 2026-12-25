@@ -1,7 +1,7 @@
 import type { ResourceRef, ResourceRefResolution } from "@exodus/contracts/protocol/resource-ref";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
 
-import type { InboxActivityEntry } from "../inboxTypes";
+import type { InboxActivityEntry, InboxSourceResult } from "../inboxTypes";
 
 export function hasExactObservation(
   activity: Pick<InboxActivityEntry, "inboxObservationTarget" | "inboxNotification">,
@@ -47,8 +47,8 @@ export async function openCurrentInboxSource({
   readonly isCurrent: () => boolean;
   readonly resolve: () => Promise<ResourceRefResolution | undefined>;
   readonly open: (resource: ResourceRef) => boolean | void;
-}) {
-  if (!isCurrent()) return false;
+}): Promise<InboxSourceResult> {
+  if (!isCurrent()) return "superseded";
   if (
     target.kind === "observation" &&
     (!target.eventId ||
@@ -57,8 +57,9 @@ export async function openCurrentInboxSource({
       (target.sourceRevision !== undefined && target.sourceRevision !== expectedSource.revision))
   )
     return false;
-  const reply = await resolve();
-  if (!isCurrent() || reply?.status !== "allowed") return false;
+  const reply = await resolve().catch(() => undefined);
+  if (!isCurrent()) return "superseded";
+  if (reply?.status !== "allowed") return false;
   const { route } = reply;
   if (!sameInboxResource(target, route.resource)) return false;
   if (

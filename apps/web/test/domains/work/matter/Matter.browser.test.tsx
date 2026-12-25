@@ -330,3 +330,49 @@ it("creates a private matter from the reviewed title, goal and next step, then o
   );
   expect(add).toHaveBeenCalledWith({ kind: "matter", matterId });
 });
+
+it("distinguishes a failed revocation from an acknowledged change to the current sharing list", async () => {
+  const shared = {
+    ...latest,
+    shares: [{ botId, snapshotId: "shared", text: latest.text, suggestion: null }],
+  };
+  const change = setup(false, shared);
+  const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+  const Sheet = await store.registry.loadView("matter");
+  if (!Sheet) throw new Error("Missing matter");
+  const view = () => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <SpaceStoreContext value={store}>
+        <Sheet visible container="resources" resource={{ kind: "matter", matterId }} />
+      </SpaceStoreContext>
+    </GTProvider>
+  );
+  await using screen = await render(view());
+  await screen.getByRole("button", { name: /Shared with Maple/ }).click();
+  await expect.element(screen.getByText(/You decide which updates/)).toBeVisible();
+  await expect.element(screen.getByText(/leaves previously sent text/)).toBeVisible();
+  const revoke = screen.getByRole("button", { name: "Stop sharing" });
+  await revoke.click();
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(screen.getByText(/Sharing stopped/)).not.toBeInTheDocument();
+  change.mockResolvedValueOnce({ matterId, version: 3 });
+  await revoke.click();
+  expect(change).toHaveBeenLastCalledWith({
+    action: "revoke",
+    matterId,
+    expectedVersion: 2,
+    requestId: expect.any(String),
+    botId,
+  });
+  await expect.element(screen.getByText(/Sharing stopped/)).not.toBeInTheDocument();
+  setup(false, { ...latest, card: { ...latest.card, version: 3 } });
+  await screen.rerender(view());
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("Sharing stopped for Maple. Text already sent stays in the chat.");
+  await screen.getByRole("button", { name: /Only me/ }).click();
+  await screen.getByRole("button", { name: "Maple" }).click();
+  await expect.element(screen.getByText(/No current access/)).toBeVisible();
+  await expect.element(revoke).not.toBeInTheDocument();
+  store.dispose();
+});

@@ -2,7 +2,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
 } from "@exodus/contracts/access";
-import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { MatterText, MatterCard } from "@exodus/contracts/work";
 import { T, useGT } from "gt-react";
 import { Activity, useContext, useState } from "react";
@@ -69,6 +69,7 @@ function Reader({
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [undone, setUndone] = useState(false);
+  const [revoked, setRevoked] = useState<{ botId: BotId; version: number } | null>(null);
   const change = useMatterChange(environmentId);
   const latest =
     !query.error && query.data?.kind === "open" && query.data.card.matterId === id
@@ -316,6 +317,7 @@ function Reader({
             key={latest.card.version}
             environmentId={environmentId}
             matter={latest}
+            revokedBotId={revoked?.version === latest.card.version ? revoked.botId : null}
             canEdit={canEdit}
             busy={busy}
             onChange={async (input) => {
@@ -329,6 +331,9 @@ function Reader({
               });
               setBusy(false);
               setFailed(!result);
+              if (input.action === "revoke" && result?.matterId === card.matterId) {
+                setRevoked({ botId: input.botId, version: result.version });
+              }
             }}
           />
         )}

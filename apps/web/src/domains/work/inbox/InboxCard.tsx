@@ -30,7 +30,7 @@ import type {
 } from "./inboxTypes";
 import "./inbox.css";
 
-export type InboxCardStatus = "ready" | "loading" | "error";
+export type InboxCardStatus = "ready" | "loading" | "error" | "offline" | "unbound";
 
 export interface InboxCardProps {
   readonly activeTab?: InboxTab;
@@ -53,7 +53,7 @@ export interface InboxCardProps {
   readonly onOpenRunningTask?: ((taskId: string) => void) | undefined;
   readonly onOpenActivityEntry?: ((entryId: string) => void) | undefined;
   readonly onViewAllActivity?: () => void;
-  readonly onRetry?: () => void;
+  readonly onRetry?: (() => void) | undefined;
   readonly className?: string;
 }
 
@@ -94,7 +94,9 @@ export function InboxCard({
             {
               id: "needs-you",
               label: needsYou,
-              ...(status === "ready" ? { count: content.pendingItems.length } : {}),
+              ...(status === "ready" && content.pendingItems.length > 0
+                ? { count: content.pendingItems.length }
+                : {}),
             },
             { id: "activity", label: activity },
           ]}
@@ -128,13 +130,15 @@ export function InboxCard({
                 }
               >
                 <InboxPanel {...content} status={status} tab={currentTab} />
-                {currentTab === "activity" && onViewAllActivity && (
-                  <footer data-slot="inbox-activity-footer">
-                    <Button onClick={onViewAllActivity} size="compact" variant="ghost-muted">
-                      <T>View all activity</T>
-                    </Button>
-                  </footer>
-                )}
+                {status === "ready" &&
+                  (currentTab === "activity" || !content.pendingItems.length) &&
+                  onViewAllActivity && (
+                    <footer data-slot="inbox-activity-footer">
+                      <Button onClick={onViewAllActivity} size="compact" variant="ghost-muted">
+                        <T>View all activity</T>
+                      </Button>
+                    </footer>
+                  )}
               </motion.div>
             </AnimatePresence>
           </div>
@@ -218,6 +222,25 @@ export function InboxPanel({
         <Skeleton className="h-12 w-full" />
         <Skeleton className="h-10 w-4/5" />
       </div>
+    );
+  }
+
+  if (status === "offline" || status === "unbound") {
+    return (
+      <InboxState heading={<T>Inbox offline</T>} role="status">
+        <span data-slot="inbox-state-description">
+          {status === "unbound" ? (
+            <T>Connect a host to check for requests and notifications.</T>
+          ) : (
+            <T>Reconnect to check what needs your attention.</T>
+          )}
+        </span>
+        {onRetry && (
+          <Button onClick={onRetry} size="compact" variant="secondary">
+            {status === "unbound" ? <T>Check for host</T> : <T>Reconnect</T>}
+          </Button>
+        )}
+      </InboxState>
     );
   }
 
@@ -318,7 +341,7 @@ function InboxState({
   children,
 }: {
   readonly heading: ReactNode;
-  readonly role?: "alert";
+  readonly role?: "alert" | "status";
   readonly children?: ReactNode;
 }) {
   return (

@@ -434,3 +434,34 @@ it("reverses a single paper disclosure and removes its actions from focus as soo
   await expect.poll(() => following.getBoundingClientRect().top).toBeCloseTo(start, 0);
   expect(save).not.toHaveBeenCalled();
 });
+
+it("offers verification retry without treating missing pages as empty or counting Bot results", async () => {
+  const retry = vi.fn();
+  const group = [1, 2].map((id) => ({
+    ...notice(id),
+    source: { kind: "bot" as const, scope: "chat", label: "Maple" },
+  }));
+  const view = (notifications: readonly ObservedNotification[]) => (
+    <InboxNotificationArchiveArea
+      environmentId={environmentId}
+      generation={1}
+      notifications={notifications}
+      save={vi.fn()}
+      onOpen={vi.fn()}
+      onRetryVerification={retry}
+    />
+  );
+  await using screen = await render(view([]));
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("Some notifications could not be checked.");
+  await expect.element(screen.getByText(/Add a subscription/)).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Retry" }).click();
+  expect(retry).toHaveBeenCalledOnce();
+  await screen.rerender(view(group));
+  const toggle = screen.getByRole("button", { name: "Expand results" });
+  await expect.element(toggle).toBeVisible();
+  expect(toggle.element().textContent).not.toMatch(/\d/);
+  await toggle.click();
+  await expect.element(screen.getByText("Notification 2")).toBeVisible();
+});

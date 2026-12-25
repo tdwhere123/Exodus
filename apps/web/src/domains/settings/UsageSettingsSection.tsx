@@ -1,4 +1,5 @@
-import { T, useGT, useLocale, Var } from "gt-react";
+import { ProviderQuotas } from "./providers/ProviderQuotas";
+import { T, useGT, Var } from "gt-react";
 import { useState, type ReactNode } from "react";
 
 import { FormRow } from "~/ui/form/FormRow";
@@ -21,7 +22,6 @@ import {
   UNKNOWN_METRIC,
   type UsageBreakdownRow,
   type UsageBudgetReminder,
-  type UsageProviderQuota,
   type UsageSettingsData,
   type UsageWindowDays,
 } from "./settingsTypes";
@@ -95,168 +95,6 @@ function BudgetStops({ reminders }: { readonly reminders: ReadonlyArray<UsageBud
 }
 
 type Metric = "tokens" | "costUsd" | "limits" | "bots";
-
-function Limits({
-  usage,
-  onRefresh,
-}: {
-  readonly usage: UsageSettingsData;
-  readonly onRefresh: SettingsSurfaceProps["onRefreshProviderQuotas"];
-}) {
-  const locale = useLocale();
-  const accounts = new Map<string, UsageProviderQuota[]>();
-  for (const quota of usage.providerQuotas) {
-    const id = quota.account?.id ?? quota.id;
-    const rows = accounts.get(id) ?? [];
-    rows.push(quota);
-    accounts.set(id, rows);
-  }
-  const checked = usage.providerQuotas[0]?.checkedAt;
-  const commonTime =
-    checked && usage.providerQuotas.every((row) => row.checkedAt === checked) ? checked : null;
-  const date = new Intl.DateTimeFormat(locale, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  return (
-    <FormSection
-      title={<T>Provider quotas</T>}
-      action={
-        onRefresh && (
-          <ActBtn onClick={onRefresh} disabled={usage.checkingProviderQuotas}>
-            <T>Check quotas</T>
-          </ActBtn>
-        )
-      }
-      description={
-        commonTime ? (
-          <T>
-            Checked <Var>{date.format(new Date(commonTime))}</Var>
-          </T>
-        ) : (
-          <T>Remaining allowance reported by each provider, independent of local budgets.</T>
-        )
-      }
-    >
-      {usage.checkingProviderQuotas ? (
-        <p role="status" data-slot="usage-data-status">
-          <T>Checking quotas…</T>
-        </p>
-      ) : (
-        usage.providerQuotas.length === 0 && (
-          <p data-slot="usage-data-status">
-            <T>No provider limits reported.</T>
-          </p>
-        )
-      )}
-      {!usage.checkingProviderQuotas &&
-        Array.from(accounts, ([id, rows]) => {
-          const first = rows[0]!;
-          const name = first.account?.name ?? first.label;
-          return (
-            <section data-quota-account="" key={id}>
-              <div data-quota-name="">
-                <ProviderMark id={resolveProviderMarkId(name, "custom")} size={18} />
-                {name}
-              </div>
-              <div>
-                {rows.map((q) => {
-                  const remaining =
-                    q.status === "measured" && q.usedPercent !== null ? 100 - q.usedPercent : null;
-                  return (
-                    <div key={q.id} data-quota-status={q.status}>
-                      {q.balance ? (
-                        <div data-quota-row="">
-                          <span>
-                            <strong>
-                              {q.balance.currency}{" "}
-                              {q.balance.amount.toLocaleString(locale, {
-                                maximumFractionDigits: 8,
-                              })}
-                            </strong>{" "}
-                            <T>Available balance</T>
-                          </span>
-                        </div>
-                      ) : remaining === null ? (
-                        <p>
-                          {q.status === "zero-cap" ? (
-                            <T>Spend cap is $0</T>
-                          ) : q.status === "no-cap" ? (
-                            <T>No spend cap</T>
-                          ) : q.status === "unsupported" ? (
-                            <T>Quota checks not supported</T>
-                          ) : q.status === "not-queried" ? (
-                            <T>Not checked yet</T>
-                          ) : q.status === "unavailable" ? (
-                            <T>Quota check failed</T>
-                          ) : (
-                            <T>Not reported</T>
-                          )}{" "}
-                          {q.detail}
-                        </p>
-                      ) : (
-                        <div data-quota-row="">
-                          <span data-period="">{q.account?.period}</span>
-                          <span>
-                            <strong>
-                              {remaining > 0 && remaining < 0.01
-                                ? "<0.01"
-                                : Number(remaining.toFixed(2))}
-                              %
-                            </strong>{" "}
-                            <T>remaining</T>
-                            {remaining === 0 && (
-                              <>
-                                {" "}
-                                ·{" "}
-                                <span>
-                                  <T>exhausted</T>
-                                </span>
-                              </>
-                            )}
-                          </span>
-                          <div
-                            data-quota-track=""
-                            role="meter"
-                            aria-label={q.label}
-                            aria-valuenow={remaining}
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                          >
-                            <div style={{ width: remaining + "%" }} />
-                          </div>
-                        </div>
-                      )}
-                      {((q.checkedAt && !commonTime) || q.resetsAt) && (
-                        <div data-quota-times="">
-                          {q.checkedAt && !commonTime && (
-                            <span>
-                              <T>
-                                Checked <Var>{date.format(new Date(q.checkedAt))}</Var>
-                              </T>
-                            </span>
-                          )}
-                          {q.resetsAt && (
-                            <span>
-                              <T>
-                                Resets <Var>{date.format(new Date(q.resetsAt))}</Var>
-                              </T>
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          );
-        })}
-    </FormSection>
-  );
-}
 
 function BotUsage({ usage }: { usage: UsageSettingsData }) {
   const gt = useGT();
@@ -601,7 +439,7 @@ export function UsageSettingsSection({
       </header>
       {usage.budgets?.reminders.length ? <BudgetStops reminders={usage.budgets.reminders} /> : null}
       {metric === "limits" ? (
-        <Limits usage={usage} onRefresh={onRefreshProviderQuotas} />
+        <ProviderQuotas usage={usage} onRefresh={onRefreshProviderQuotas} />
       ) : (
         <>
           {metric === "bots" ? (

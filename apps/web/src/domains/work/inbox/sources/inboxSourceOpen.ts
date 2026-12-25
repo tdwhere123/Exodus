@@ -13,6 +13,7 @@ import { RegistryContext } from "@effect/atom-react";
 import { getOrNull } from "effect/Option";
 import { useContext, useLayoutEffect, useRef } from "react";
 
+import { SpaceStoreContext } from "~/space/spaceStore";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { primaryEnvironmentIdAtom } from "~/environments/primaryEnvironment";
 import { useAtomCommand } from "~/rpc/atomHooks";
@@ -23,6 +24,11 @@ const resolveSource = createResolveResourceRefCommand(connectionAtomRuntime);
 
 export function useInboxSourceOpen(environmentId: EnvironmentId | null, generation: number) {
   const registry = useContext(RegistryContext);
+  const store = useContext(SpaceStoreContext);
+  const attempt = useRef(0);
+  function invalidate() {
+    attempt.current++;
+  }
   const runResolve = useAtomCommand(resolveSource, { reportFailure: false });
   const mountedScope = useRef<{
     readonly environmentId: EnvironmentId;
@@ -30,16 +36,31 @@ export function useInboxSourceOpen(environmentId: EnvironmentId | null, generati
   } | null>(null);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Tie the in-flight Host lookup to this mounted connection scope; a replaced Inbox must not navigate.
   useLayoutEffect(() => {
-    mountedScope.current = environmentId === null ? null : { environmentId, generation };
+    if (environmentId === null) return;
+    mountedScope.current = { environmentId, generation };
+    let { activeSpaceId, resourceOpenRequest } = store.getSnapshot();
+    const unsubscribe = store.subscribe(() => {
+      const next = store.getSnapshot();
+      if (
+        next.activeSpaceId !== activeSpaceId ||
+        next.resourceOpenRequest !== resourceOpenRequest
+      ) {
+        attempt.current++;
+        activeSpaceId = next.activeSpaceId;
+        resourceOpenRequest = next.resourceOpenRequest;
+      }
+    });
     return () => {
+      unsubscribe();
       mountedScope.current = null;
     };
-  }, [environmentId, generation]);
-  return async (
+  }, [environmentId, generation, store]);
+  const openSource = async (
     target: ResourceRef | undefined,
     expectedSource: SourceRevisionRef | undefined,
     open: (resource: ResourceRef) => boolean | void,
   ) => {
+    const id = ++attempt.current;
     const scope = mountedScope.current;
     if (!scope || scope.environmentId !== environmentId || generation === 0 || !target)
       return false;
@@ -59,6 +80,7 @@ export function useInboxSourceOpen(environmentId: EnvironmentId | null, generati
       target,
       expectedSource,
       isCurrent: () =>
+        attempt.current === id &&
         mountedScope.current === scope &&
         registry.get(primaryEnvironmentIdAtom) === environmentId &&
         registry.get(sessions) === generation &&
@@ -92,4 +114,5 @@ export function useInboxSourceOpen(environmentId: EnvironmentId | null, generati
           : open(resource),
     });
   };
+  return { openSource, invalidate };
 }

@@ -13,6 +13,7 @@ import { Button } from "~/ui/primitives/button";
 import { InboxNotificationCard } from "./InboxNotificationCard";
 import { useArchivedInboxNotifications, type SaveArchive } from "./inboxArchiveController";
 import type {
+  InboxSourceResult,
   InboxActivityEntry,
   InboxHostPlatform,
   InboxObservedKind,
@@ -182,7 +183,7 @@ function NotificationDeck({
   readonly notices: readonly ObservedNotification[];
   readonly save: SaveArchive;
   readonly onSaved: (archived: boolean) => void;
-  readonly onOpen: (entryId: string) => Promise<boolean>;
+  readonly onOpen: (entryId: string) => Promise<InboxSourceResult>;
   readonly sourceLabel: string;
   readonly privateSummary: string | undefined;
   readonly kind: InboxObservedKind;
@@ -324,9 +325,11 @@ function NotificationDeck({
                     <span className="sr-only">
                       {expanded
                         ? gt("Collapse group")
-                        : gt("Expand group · {count} items", { count: visibleIds.length })}
+                        : kind === "bot"
+                          ? gt("Expand results")
+                          : gt("Expand group · {count} items", { count: visibleIds.length })}
                     </span>
-                    <span aria-hidden="true">{visibleIds.length}</span>
+                    {kind !== "bot" && <span aria-hidden="true">{visibleIds.length}</span>}
                     <CaretDown size={12} aria-hidden />
                   </button>
                 ) : null
@@ -338,7 +341,7 @@ function NotificationDeck({
         })}
       </ul>
       <span role="status" className="sr-only">
-        {countPending > 0
+        {kind !== "bot" && countPending > 0
           ? gt("{count} new notifications are waiting.", { count: countPending })
           : ""}
       </span>
@@ -348,7 +351,9 @@ function NotificationDeck({
           variant="ghost-muted"
           onClick={() => setSequence({ latest: signature, shown: incomingIds, waiting: false })}
         >
-          {gt("Show {count} new notifications", { count: countPending })}
+          {kind === "bot"
+            ? gt("Show latest results")
+            : gt("Show {count} new notifications", { count: countPending })}
         </Button>
       )}
     </section>
@@ -381,7 +386,7 @@ function OrdinaryNotifications({
   readonly notifications: readonly ObservedNotification[];
   readonly save: SaveArchive;
   readonly onSaved: (archived: boolean) => void;
-  readonly onOpen: (entryId: string) => Promise<boolean>;
+  readonly onOpen: (entryId: string) => Promise<InboxSourceResult>;
   readonly hostPlatform: InboxHostPlatform | null;
 }) {
   const gt = useGT();
@@ -460,13 +465,17 @@ export function InboxNotificationArchiveArea({
   onOpen,
   hostPlatform = null,
   navigation,
+  onViewChange,
+  onRetryVerification,
 }: {
+  readonly onRetryVerification?: (() => void) | undefined;
+  readonly onViewChange?: (() => void) | undefined;
   readonly navigation?: "archive" | "cards";
   readonly environmentId: EnvironmentId | null;
   readonly generation: number;
   readonly notifications: readonly ObservedNotification[];
   readonly save: SaveArchive;
-  readonly onOpen: (entryId: string) => Promise<boolean>;
+  readonly onOpen: (entryId: string) => Promise<InboxSourceResult>;
   readonly hostPlatform?: InboxHostPlatform | null;
 }) {
   const gt = useGT();
@@ -488,12 +497,25 @@ export function InboxNotificationArchiveArea({
             data-inbox-archive-view=""
             aria-expanded={showingArchive}
             aria-controls={view}
-            onClick={() => showArchives((current) => !current)}
+            onClick={() => {
+              onViewChange?.();
+              showArchives((current) => !current);
+            }}
           >
             <Archive size={14} aria-hidden />
             {showingArchive ? <T>Return to inbox</T> : <T>Archived</T>}
           </button>
         </header>
+      )}
+      {!showingArchive && onRetryVerification && (
+        <div data-inbox-archive-page-actions="">
+          <span role="alert">
+            <T>Some notifications could not be checked.</T>
+          </span>
+          <Button size="compact" variant="ghost-muted" onClick={onRetryVerification}>
+            <T>Retry</T>
+          </Button>
+        </div>
       )}
       <div id={view}>
         {showingArchive && environmentId !== null ? (
@@ -503,7 +525,7 @@ export function InboxNotificationArchiveArea({
             save={save}
             onSaved={onSaved}
           />
-        ) : (
+        ) : onRetryVerification && !notifications.length ? null : (
           <OrdinaryNotifications
             notifications={notifications}
             save={save}

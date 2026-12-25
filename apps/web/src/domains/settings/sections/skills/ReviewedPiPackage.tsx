@@ -81,7 +81,6 @@ export function ReviewedPiPackage({
       <p>
         <T>
           Choose the unpacked do-it-pi folder. Only the reviewed Linux x64 package is supported.
-          Installation leaves it disabled and clears previous assignments.
         </T>
       </p>
       <input
@@ -120,6 +119,19 @@ export function ReviewedPiPackage({
       )}
       {review && (
         <>
+          <div className="grid min-w-0 gap-1 wrap-anywhere">
+            <strong>
+              <T>Native hooks</T> · {review.release}
+            </strong>
+            <p>{review.components.hooks.join(", ")}</p>
+            <p className="text-(--ex-text-muted)">
+              {existing ? (
+                <T>Replacing this Skill clears its assignments and leaves the plugin disabled.</T>
+              ) : (
+                <T>The plugin starts disabled. Enable it and assign it to Bots separately.</T>
+              )}
+            </p>
+          </div>
           <details>
             <summary>
               {gt("{skills} Skills · {prompts} prompts · {hooks} hooks", {
@@ -129,7 +141,6 @@ export function ReviewedPiPackage({
               })}
             </summary>
             <p>{review.components.skills.join(", ")}</p>
-            <p>{review.components.hooks.join(", ")}</p>
             <p className="break-all">
               {gt("SHA-256")} · {review.digest}
             </p>

@@ -2,6 +2,7 @@ import { selectPhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
 import { emptyObservationProjectionState } from "@exodus/client-runtime/observation";
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import { ConversationId, EnvironmentId, SourceId } from "@exodus/contracts/protocol/identity";
+import { Atom } from "effect/reactivity";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -12,7 +13,7 @@ import type { ActivityFeedWorkspaceProps } from "~/domains/work/activity/Activit
 import ActivityFeedResourceView from "~/domains/work/activity/ActivityFeedResourceView";
 import { render } from "../../../render";
 
-const mocked = vi.hoisted(() => ({ resolve: vi.fn() }));
+const mocked = vi.hoisted(() => ({ resolve: vi.fn(), snapshot: vi.fn() }));
 const environmentId = EnvironmentId.make("activity-host");
 const source = {
   kind: "conversation",
@@ -35,7 +36,13 @@ vi.mock("~/environments/environments", async (importOriginal) => {
 });
 
 vi.mock("~/environments/exodus", () => ({
-  exodusStreams: { openDeepLink: "resolve-resource", observationSnapshot: "observation-snapshot" },
+  exodusStreams: {
+    domainProjection: () => Atom.make(null),
+    observationProjection: () => Atom.make(null),
+    physicalResource: () => Atom.make(null),
+    openDeepLink: "resolve-resource",
+    observationSnapshot: "observation-snapshot",
+  },
   useExodusDomainProjection: () => ({
     status: "ready",
     state: emptyDomainProjectionState,
@@ -55,11 +62,16 @@ vi.mock("~/environments/exodus", () => ({
 }));
 
 vi.mock("~/rpc/atomHooks", () => ({
-  useAtomCommand: (command: string) => (command === "resolve-resource" ? mocked.resolve : vi.fn()),
+  useAtomCommand: (command: string) =>
+    command === "resolve-resource" ? mocked.resolve : mocked.snapshot,
 }));
 
 vi.mock("~/domains/work/activity/ActivityFeedWorkspace", () => ({
-  ActivityFeedWorkspace: ({ onInspectTarget, inspectNotice }: ActivityFeedWorkspaceProps) => (
+  ActivityFeedWorkspace: ({
+    onInspectTarget,
+    inspectNotice,
+    onRefreshAll,
+  }: ActivityFeedWorkspaceProps) => (
     <>
       <button
         type="button"
@@ -72,6 +84,9 @@ vi.mock("~/domains/work/activity/ActivityFeedWorkspace", () => ({
         onClick={() => onInspectTarget?.(artifact, { title: "Source", sourceLabel: "Artifact" })}
       >
         Inspect artifact
+      </button>
+      <button type="button" onClick={onRefreshAll}>
+        Refresh
       </button>
       {inspectNotice && <span role="status">{inspectNotice}</span>}
     </>
@@ -221,3 +236,35 @@ it("keeps the active target and retries the same host lookup after transport fai
     defaultInteractionTargetStore.setExplicitTarget(null, "user-select");
   }
 });
+
+it.each(["Inspect source", "Refresh"])(
+  "ignores stale %s failures after the resource changes",
+  async (name) => {
+    const request = Promise.withResolvers<unknown>();
+    const command = name === "Refresh" ? mocked.snapshot : mocked.resolve;
+    command.mockReturnValueOnce(request.promise);
+    const view = (sourceKind: string) => (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ActivityFeedResourceView
+          container="resources"
+          visible
+          resource={{ kind: "activity-feed", filter: { sourceKind } }}
+        />
+      </GTProvider>
+    );
+    await using screen = await render(view("external.mail"), { router: false });
+    await screen.getByRole("button", { name }).click();
+    await screen.rerender(view("external.news"));
+    request.resolve({ _tag: "Failure" });
+    await request.promise;
+    await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+    command.mockResolvedValueOnce({ _tag: "Failure" });
+    await screen.getByRole("button", { name }).click();
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    command.mockResolvedValueOnce({ _tag: "Success", value: { status: "denied" } });
+    await screen.getByRole("button", { name: "Retry" }).click();
+    await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+    await screen.rerender(view("external.mail"));
+    await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
+  },
+);

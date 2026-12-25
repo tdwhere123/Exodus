@@ -2,6 +2,8 @@ import type { InboxNotificationReference } from "@exodus/contracts/observation";
 import type { BotId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRefOf } from "@exodus/contracts/protocol/resource-ref";
 
+export type InboxSourceResult = boolean | "superseded";
+
 export type InboxTab = "needs-you" | "activity";
 
 export type RightDockSlot = "companion" | "inbox" | null;

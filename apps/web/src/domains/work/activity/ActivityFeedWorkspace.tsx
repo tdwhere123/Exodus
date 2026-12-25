@@ -216,15 +216,14 @@ function ActivityStreamRow({
       data-tone={entry.tone}
     >
       <div data-slot="activity-stream-lead">
-        <span aria-hidden="true" data-slot="activity-entry-node">
-          <span data-slot="activity-entry-dot" data-tone={entry.tone} />
-        </span>
         <div data-slot="activity-stream-copy">
           <div data-slot="activity-stream-head">
             <p data-slot="activity-row-title">{entry.title}</p>
-            <span data-slot="activity-status-pill" data-tone={entry.tone}>
-              {entry.statusLabel}
-            </span>
+            {entry.tone !== "completed" && (
+              <span data-slot="activity-status-pill" data-tone={entry.tone}>
+                {entry.statusLabel}
+              </span>
+            )}
             {entry.alertIntensity === "highlight" ? (
               <span data-intensity="highlight" data-slot="activity-alert-pill">
                 <T>Highlighted</T>
@@ -237,6 +236,7 @@ function ActivityStreamRow({
           </div>
           {entry.detail ? <p data-slot="activity-row-detail">{entry.detail}</p> : null}
           <div data-slot="activity-row-meta">
+            {entry.tone === "completed" && <span>{entry.statusLabel}</span>}
             <span>{entry.sourceLabel}</span>
             <span aria-hidden="true">·</span>
             <span>{entry.timestampLabel}</span>
@@ -349,6 +349,22 @@ export function ActivityFeedWorkspace({
     projection.historyGaps.length > 0;
   const hasVisibleItems = showInProgress || showHistoryGaps || filteredEntries.length > 0;
 
+  const offline = status === "offline" || status === "unbound";
+  const filtered = currentCategory !== "all";
+  const emptyAction = offline
+    ? status === "offline"
+      ? gt("Reconnect")
+      : gt("Check for host")
+    : filtered
+      ? gt("Show all categories")
+      : gt("Refresh activity");
+  const recover = offline ? onRetry : filtered ? () => selectCategory("all") : onRefreshAll;
+  const description = offline
+    ? gt("Connect a host to see subscriptions and background work.")
+    : filtered
+      ? gt("Try another category or show all categories.")
+      : (emptyDescription ??
+        gt("Background work, automations, and environment events will appear here."));
   if (compact) {
     return (
       <ActivityFeedWidget
@@ -359,7 +375,9 @@ export function ActivityFeedWorkspace({
         status={status}
         inspectNotice={inspectNotice}
         onDismissInspectNotice={onDismissInspectNotice}
-        emptyDescription={emptyDescription}
+        emptyDescription={offline || filtered ? description : emptyDescription}
+        emptyAction={emptyAction}
+        onRecover={recover}
         onInspectTarget={onInspectTarget}
         onRetry={onRetry}
       />
@@ -408,7 +426,7 @@ export function ActivityFeedWorkspace({
                   </TooltipPopup>
                 </Tooltip>
               ) : null}
-              {onRefreshAll ? (
+              {onRefreshAll && status === "ready" && hasVisibleItems ? (
                 <Tooltip>
                   <TooltipTrigger
                     render={
@@ -506,7 +524,7 @@ export function ActivityFeedWorkspace({
                 ) : null}
               </Empty>
             </div>
-          ) : !hasVisibleItems ? (
+          ) : offline || !hasVisibleItems ? (
             <div data-slot="activity-state-panel">
               <Empty size="compact">
                 <EmptyHeader>
@@ -514,13 +532,27 @@ export function ActivityFeedWorkspace({
                     <Bell aria-hidden="true" />
                   </EmptyMedia>
                   <EmptyTitle>
-                    <T>No activity yet</T>
+                    {offline
+                      ? gt("Activity offline")
+                      : filtered
+                        ? gt("No activity in this category")
+                        : gt("No activity yet")}
                   </EmptyTitle>
                   <EmptyDescription>
-                    {emptyDescription ??
-                      gt("Background work, automations, and environment events will appear here.")}
+                    {description}
+                    {!offline && !filtered && !projection.activeScopeLabel && (
+                      <>
+                        {" "}
+                        <T>Add subscriptions in Settings under Environment monitoring.</T>
+                      </>
+                    )}
                   </EmptyDescription>
                 </EmptyHeader>
+                {recover && (
+                  <Button size="sm" variant="secondary" onClick={recover}>
+                    {emptyAction}
+                  </Button>
+                )}
               </Empty>
             </div>
           ) : (
