@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import type * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
@@ -16,7 +17,11 @@ import { WorkflowWaitDueHint } from "../../../src/platform/clock/SchedulerDueHin
 import * as WorkflowStore from "../../../src/workflow/run/WorkflowStore.ts";
 
 const withStore = <A, E>(
-  use: Effect.Effect<A, E, WorkflowStore.WorkflowStore | MilestoneHub.MilestoneHub>,
+  use: Effect.Effect<
+    A,
+    E,
+    WorkflowStore.WorkflowStore | MilestoneHub.MilestoneHub | SqlClient.SqlClient
+  >,
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -28,10 +33,46 @@ const withStore = <A, E>(
       use,
       WorkflowStore.layer.pipe(
         Layer.provideMerge(Layer.merge(migrated, MilestoneHub.layer)),
-        Layer.provide(database),
+        Layer.provideMerge(database),
       ),
     );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped);
+
+it.effect(
+  "a rejected result write leaves the step running until journal replay can finish it",
+  () =>
+    withStore(
+      Effect.gen(function* () {
+        const store = yield* WorkflowStore.WorkflowStore;
+        const sql = yield* SqlClient.SqlClient;
+        yield* store.runStarted({
+          runId: "retry",
+          workflow: "test",
+          version: 1,
+          engineTag: "test@1",
+          idempotencyKey: "retry",
+          input: {},
+        });
+        yield* store.stepStarted("retry", "read", "step");
+        yield* sql`CREATE TRIGGER reject_result BEFORE UPDATE OF result_json ON workflow_steps
+        WHEN NEW.result_json IS NOT NULL BEGIN SELECT RAISE(ABORT, 'rejected result'); END`;
+        const finish = store.stepEnded("retry", "read", "completed", null, { value: 42 });
+        assert.equal((yield* Effect.exit(finish))._tag, "Failure");
+        assert.include((yield* store.steps("retry"))[0], {
+          status: "running",
+          result_json: null,
+          ended_at: null,
+        });
+        yield* sql`DROP TRIGGER reject_result`;
+        yield* finish;
+        const [completed] = yield* store.steps("retry");
+        assert.include(completed, { status: "completed", result_json: "42" });
+        yield* TestClock.adjust("1 second");
+        yield* finish;
+        assert.deepStrictEqual(yield* store.steps("retry"), [completed]);
+      }),
+    ),
+);
 
 it.effect("a run still waits while one of the things it started side by side is out", () =>
   withStore(

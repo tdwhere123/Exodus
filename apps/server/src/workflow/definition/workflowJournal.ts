@@ -304,8 +304,13 @@ export const waitClaimed = Effect.fnUntraced(function* <A, I>(
       name: `wait/${name}/close`,
       execute: Effect.gen(function* () {
         yield* run.store.waitClosed(run.runId, name);
-        yield* run.store.stepEnded(run.runId, name, "completed", woke.expired ? "timed out" : null);
-        if (!woke.expired) yield* run.store.stepResult(run.runId, name, woke.value);
+        yield* run.store.stepEnded(
+          run.runId,
+          name,
+          "completed",
+          woke.expired ? "timed out" : null,
+          woke.expired ? undefined : { value: woke.value },
+        );
         yield* run.store.runResumed(run.runId);
       }),
     });

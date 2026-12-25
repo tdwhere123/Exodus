@@ -1173,6 +1173,10 @@ it.effect(
           yield* workflows.resume(runId);
           const pausedAgain = yield* workflows.waitFor(runId, (run) => run.pauses === 2);
           assert.equal(pausedAgain.status, "paused");
+          // Leave the committed activity journal and the step row as at a crash before projection.
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`UPDATE workflow_steps SET status = 'running', result_json = NULL, ended_at = NULL
+                     WHERE run_id = ${runId} AND name = 'before'`;
           return runId;
         }),
       );
@@ -1187,13 +1191,9 @@ it.effect(
           assert.equal(done.result, "done on attempt 1");
           assert.equal(done.pauses, 0);
           const { steps } = yield* workflows.get(runId);
-          assert.deepStrictEqual(
-            steps.map((step) => [step.name, step.status, step.attempts]),
-            [
-              ["before", "completed", 1],
-              ["flaky", "completed", 3],
-            ],
-          );
+          assert.lengthOf(steps, 2);
+          assert.include(steps[0], { name: "before", status: "completed", attempts: 1, result: 1 });
+          assert.include(steps[1], { name: "flaky", status: "completed", attempts: 3, result: 1 });
         }),
       );
       assert.deepStrictEqual(yield* Ref.get(counts), { before: 1, flaky: 1 });

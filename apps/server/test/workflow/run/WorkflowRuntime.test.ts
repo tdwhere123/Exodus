@@ -535,8 +535,7 @@ it.effect(
           input: {},
         });
         yield* store.stepStarted("r-done", "say", "step");
-        yield* store.stepResult("r-done", "say", "hi");
-        yield* store.stepEnded("r-done", "say", "completed", null);
+        yield* store.stepEnded("r-done", "say", "completed", null, { value: "hi" });
         yield* store.referenceNoted("r-done", "say", {
           kind: "issue",
           key: "i-1",

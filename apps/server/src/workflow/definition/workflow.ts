@@ -157,18 +157,21 @@ const stepAs = <A, I, X, E>(
               times: retry.times,
               ...(retry.schedule === undefined ? {} : { schedule: retry.schedule }),
             }),
-      ).pipe(
-        // A value that does not encode fails the step, so it is never marked done first.
-        Effect.tap((value) =>
-          Effect.flatMap(
-            Effect.catch(encodeResult(value), (error) => unstorable(error, value)),
-            (json) =>
-              Effect.andThen(
-                run.store.stepEnded(run.runId, name, "completed", null),
-                // For a person reading the run.
-                Effect.ignore(run.store.stepResult(run.runId, name, json as Schema.Json)),
-              ),
-          ),
+      ),
+    ).pipe(
+      // Only project the journal's success. Replay repairs a crash before this write
+      // without executing the step again.
+      Effect.tap((value) =>
+        Effect.flatMap(
+          Effect.catch(encodeResult(value), (error) => unstorable(error, value)),
+          (json) =>
+            run.store.stepEnded(
+              run.runId,
+              name,
+              "completed",
+              null,
+              json === undefined ? undefined : { value: json as Schema.Json },
+            ),
         ),
       ),
     );
