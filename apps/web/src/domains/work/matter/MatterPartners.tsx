@@ -22,22 +22,31 @@ type PartnerAction =
 interface Props {
   environmentId: EnvironmentId;
   matter: OpenMatter;
+  revokedBotId: BotId | null;
   canEdit: boolean;
   busy: boolean;
   onChange: (action: PartnerAction) => void;
 }
 
-export function MatterPartners({ environmentId, matter, canEdit, busy, onChange }: Props) {
+export function MatterPartners({
+  environmentId,
+  matter,
+  revokedBotId,
+  canEdit,
+  busy,
+  onChange,
+}: Props) {
   const gt = useGT();
   const projection = useExodusDomainProjection(environmentId, ["bots"]);
   const [expanded, setExpanded] = useState(false);
   const [selected, select] = useState<BotId | null>(null);
   const shares = new Map(matter.shares.map((s) => [s.botId, s]));
+  const nameOf = (id: BotId) => projection.state.bots[id]?.name ?? id;
   const pending = matter.shares.filter((s) => s.suggestion);
   const active =
     canEdit && projection.status === "ready"
       ? selectAllBots(projection.state)
-          .filter((b) => b.lifecycle === "active")
+          .filter((b) => b.lifecycle === "active" && !b.deletionBarrierAt)
           .map((b) => b.botId)
       : [];
   const ids = new Set([...pending.map((s) => s.botId), ...shares.keys(), ...active]);
@@ -54,7 +63,9 @@ export function MatterPartners({ environmentId, matter, canEdit, busy, onChange 
     <section data-slot="matter-partners">
       <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         {expanded ? <CaretDown size={14} /> : <CaretRight size={14} />}
-        {shares.size ? gt("Following · {count}", { count: shares.size }) : gt("Only me")}
+        {shares.size
+          ? gt("Shared with {names}", { names: [...shares.keys()].map(nameOf).join(", ") })
+          : gt("Only me")}
         {pending.length ? (
           <strong>{gt("Suggestions · {count}", { count: pending.length })}</strong>
         ) : !shares.size && canEdit ? (
@@ -73,8 +84,20 @@ export function MatterPartners({ environmentId, matter, canEdit, busy, onChange 
             ))
         )}
       </button>
+      {revokedBotId && !shares.has(revokedBotId) && (
+        <p role="status" className="text-(length:--ex-text-caption) text-(--ex-text-muted)">
+          {gt("Sharing stopped for {name}. Text already sent stays in the chat.", {
+            name: nameOf(revokedBotId),
+          })}
+        </p>
+      )}
       {expanded && (
         <>
+          {ids.size > 0 && (
+            <small>
+              <T>Companions can suggest changes. You decide which updates to apply to the plan.</T>
+            </small>
+          )}
           {ids.size === 0 && (
             <small>
               {!canEdit
@@ -114,7 +137,9 @@ export function MatterPartners({ environmentId, matter, canEdit, busy, onChange 
           </div>
           {current && (shared || active.includes(current)) && (
             <div key={current} data-slot="matter-brief">
-              <strong>{bot?.name ?? current}</strong>
+              <strong>
+                {bot?.name ?? current} · {shared ? gt("Current access") : gt("No current access")}
+              </strong>
               {suggestion && shared ? (
                 <>
                   {suggestion.progress && (
@@ -181,20 +206,29 @@ export function MatterPartners({ environmentId, matter, canEdit, busy, onChange 
                 </>
               ) : null}
               {shared && (
-                <details open={!suggestion}>
-                  <summary>{gt("Shared text")}</summary>
-                  <p>{brief(shared.text)}</p>
+                <>
+                  <details open={!suggestion}>
+                    <summary>{gt("Shared text")}</summary>
+                    <p>{brief(shared.text)}</p>
+                  </details>
                   {canEdit && (
-                    <Button
-                      disabled={busy}
-                      size="compact"
-                      variant="ghost-muted"
-                      onClick={() => onChange({ action: "revoke", botId: current })}
-                    >
-                      {suggestion ? gt("Stop sharing and discard suggestion") : gt("Stop sharing")}
-                    </Button>
+                    <>
+                      <small>
+                        <T>Stopping sharing leaves previously sent text in the chat.</T>
+                      </small>
+                      <Button
+                        disabled={busy}
+                        size="compact"
+                        variant="ghost-muted"
+                        onClick={() => onChange({ action: "revoke", botId: current })}
+                      >
+                        {suggestion
+                          ? gt("Stop sharing and discard suggestion")
+                          : gt("Stop sharing")}
+                      </Button>
+                    </>
                   )}
-                </details>
+                </>
               )}
               {!suggestion && canEdit && active.includes(current) && (
                 <ShareText

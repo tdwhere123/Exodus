@@ -85,6 +85,7 @@ vi.mock("~/ui/primitives/select", async (importOriginal) => ({
 
 vi.mock("~/environments/environments", () => ({
   usePrimaryEnvironmentId: () => ENV_ID,
+  useEnvironment: () => ({ connection: { phase: "connected" } }),
 }));
 
 vi.mock("~/environments/exodus", () => ({
@@ -412,6 +413,8 @@ describe("ActivityFeedWorkspace", () => {
     expect(html).toContain("Delivered");
     expect(html).not.toContain("PR #88 review approved");
     expect(html).not.toContain('data-slot="inbox-anchor-dot"');
+    expect(html).not.toContain('data-slot="activity-entry-dot"');
+    expect(html).not.toContain('data-slot="activity-status-pill" data-tone="completed"');
     expect(html).not.toContain('data-slot="segmented-control-count"');
     expect(html).not.toMatch(/\bunread\b/iu);
     expect(html).not.toContain(" title=");

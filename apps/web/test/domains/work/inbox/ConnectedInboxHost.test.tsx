@@ -95,8 +95,7 @@ it("shows activity and the running ring with no red dot or Activity count", () =
   expect(html).toContain('data-slot="inbox-activity-row"');
   expect(html).toContain("View all activity");
   expect(html).not.toContain('data-slot="inbox-anchor-dot"');
-  expect(html.match(/data-slot="segmented-control-count"/gu)).toHaveLength(1);
-  expect(html).toContain('data-slot="segmented-control-count">0</span>');
+  expect(html).not.toContain('data-slot="segmented-control-count"');
   expect(dispatch).not.toHaveBeenCalled();
 });
 

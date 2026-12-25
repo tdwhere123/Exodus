@@ -760,20 +760,14 @@
 }
 [data-extension-release] {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
   & + & {
     padding-top: 10px;
     border-top: 1px solid var(--ex-border);
   }
-  & > :not([data-extension-actions], [data-extension-version]) {
-    grid-column: 1/-1;
-  }
 }
 @container extension-directory (inline-size <= 680px) {
-  [data-extension-release] {
-    grid-template-columns: minmax(0, 1fr);
-  }
   [data-extension-package-body] {
     padding-inline: 12px;
   }

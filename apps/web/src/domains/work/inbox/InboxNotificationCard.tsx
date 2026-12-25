@@ -6,7 +6,12 @@ import { Archive, ArrowBendUpLeft, CaretDown, Info } from "~/ui/icons";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/ui/layout/collapsible";
 import type { SaveArchive } from "./inboxArchiveController";
 import { InboxSourceMark } from "./cards/InboxSourceMark";
-import type { InboxBotSource, InboxHostPlatform, InboxObservedKind } from "./inboxTypes";
+import type {
+  InboxSourceResult,
+  InboxBotSource,
+  InboxHostPlatform,
+  InboxObservedKind,
+} from "./inboxTypes";
 import { useInboxArchiveSwipe } from "./useInboxArchiveSwipe";
 
 type ArchiveAction = {
@@ -28,7 +33,7 @@ export interface InboxNotificationCardProps {
   readonly sourceLabel: string;
   readonly hostPlatform?: InboxHostPlatform | null | undefined;
   readonly responsibleBot?: InboxBotSource | undefined;
-  readonly onOpenSource?: (() => Promise<boolean>) | undefined;
+  readonly onOpenSource?: (() => Promise<InboxSourceResult>) | undefined;
   readonly onOpenActivity?: (() => void) | undefined;
   readonly onPinActivity?: (() => boolean) | undefined;
   readonly onExpandGroup?: (() => void) | undefined;
@@ -66,7 +71,7 @@ function NotificationDetail({
 }: {
   readonly timestampLabel: string;
   readonly kind: InboxObservedKind | undefined;
-  readonly onOpenSource: (() => Promise<boolean>) | undefined;
+  readonly onOpenSource: (() => Promise<InboxSourceResult>) | undefined;
   readonly onOpenActivity: (() => void) | undefined;
   readonly onPinActivity: (() => boolean) | undefined;
   readonly archiveControl: ReactNode;
@@ -79,7 +84,7 @@ function NotificationDetail({
     opening.current = true;
     const didOpen = await onOpenSource().catch(() => false);
     opening.current = false;
-    setSourceUnavailable(!didOpen);
+    if (didOpen !== "superseded") setSourceUnavailable(!didOpen);
   }
 
   return (

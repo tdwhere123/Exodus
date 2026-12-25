@@ -2,7 +2,7 @@ import { T, useGT, Var } from "gt-react";
 import type { DocumentExtensionState } from "@exodus/contracts/observation";
 import { useState } from "react";
 import { Button } from "~/ui/primitives/button";
-import { InstallAction, PackagePermissions, type Actions } from "./DocumentAuthoring";
+import { InstallAction, PackagePermissions, type Actions } from "../DocumentAuthoring";
 import { Textarea } from "~/ui/primitives/textarea";
 
 export function DocumentRelease({
@@ -56,6 +56,14 @@ export function DocumentRelease({
         </span>
         <code>{release.digest.slice(0, 10)}</code>
       </div>
+      <div data-extension-rights="">
+        <PackagePermissions
+          target={release}
+          install={
+            current || release.withdrawn ? undefined : entry.installedDigest ? "replace" : "new"
+          }
+        />
+      </div>
       <div data-extension-actions="">
         {release.withdrawn ? (
           <T>Withdrawn</T>
@@ -100,9 +108,6 @@ export function DocumentRelease({
             )}
           </>
         )}
-      </div>
-      <div data-extension-rights="">
-        <PackagePermissions target={release} />
       </div>
       {confirm && (
         <div className="flex flex-wrap items-center gap-2">

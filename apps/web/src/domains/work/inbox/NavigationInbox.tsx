@@ -12,7 +12,7 @@ import { InboxSubscriptionHint } from "./sources/InboxSubscriptionHint";
 import { InboxNotificationArchiveArea, usePrivateSummaries } from "./InboxNotificationArchiveArea";
 import { InboxViews, availableSources, includesSource, type InboxView } from "./sources/InboxViews";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/ui/layout/collapsible";
-import type { InboxActivityEntry } from "./inboxTypes";
+import type { InboxSourceResult, InboxActivityEntry } from "./inboxTypes";
 import "./navigationInbox.css";
 
 interface NavigationInboxProps {
@@ -20,12 +20,14 @@ interface NavigationInboxProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly projection: AttentionProjection;
   readonly status: InboxCardStatus;
+  readonly onViewChange?: () => void;
+  readonly onRetry?: (() => void) | undefined;
   readonly archive: ComponentProps<typeof InboxNotificationArchiveArea> | undefined;
   readonly timeline: readonly InboxActivityEntry[];
   readonly renderPendingCard: (row: AttentionRow) => ReactNode;
   readonly onOpenResource: (target: ResourceRef | undefined) => void;
   readonly onPinWork?: (() => boolean) | undefined;
-  readonly onOpenActivityEntry: (entry: InboxActivityEntry) => boolean | Promise<boolean>;
+  readonly onOpenActivityEntry: (entry: InboxActivityEntry) => boolean | Promise<InboxSourceResult>;
 }
 
 export function NavigationInbox({ open, onOpenChange, ...content }: NavigationInboxProps) {
@@ -45,6 +47,7 @@ export function NavigationInbox({ open, onOpenChange, ...content }: NavigationIn
       : "cards";
   if (chosen !== "cards" && (!open || view !== chosen)) choose("cards");
   function select(next: InboxView) {
+    if (next !== view) content.onViewChange?.();
     choose(next);
     list.current?.scrollTo({ top: 0 });
   }
@@ -115,6 +118,7 @@ export function NavigationInbox({ open, onOpenChange, ...content }: NavigationIn
 function InboxContents({
   projection,
   status,
+  onRetry,
   renderPendingCard,
   onOpenResource,
   onPinWork,
@@ -128,7 +132,7 @@ function InboxContents({
   const [pinFailed, setPinFailed] = useState(false);
   const { pendingItems, runningTasks, activityEntries } = projection.card;
   if (status !== "ready")
-    return <InboxPanel {...projection.card} status={status} tab="needs-you" />;
+    return <InboxPanel {...projection.card} status={status} onRetry={onRetry} tab="needs-you" />;
 
   const notices = archive?.notifications.filter((n) => includesSource(view, n.source.kind)) ?? [];
   const cards = view === "cards";
@@ -197,23 +201,32 @@ function InboxContents({
             </ul>
           </section>
         )}
-        {archive && (view === "archive" || notices.length > 0) && (
+        {archive && (view === "archive" || notices.length > 0 || archive.onRetryVerification) && (
           <InboxNotificationArchiveArea
             {...archive}
             notifications={notices}
             navigation={view === "archive" ? "archive" : "cards"}
           />
         )}
-        {view === "timeline" && <InboxTimeline entries={timeline} onOpen={onOpenActivityEntry} />}
-        {!cards && view !== "archive" && view !== "timeline" && !notices.length && (
-          <p data-inbox-empty="">
-            <T>No notifications yet.</T>
-          </p>
+        {view === "timeline" && (timeline.length > 0 || !archive?.onRetryVerification) && (
+          <InboxTimeline entries={timeline} onOpen={onOpenActivityEntry} />
         )}
+        {!cards &&
+          view !== "archive" &&
+          view !== "timeline" &&
+          !archive?.onRetryVerification &&
+          !notices.length && (
+            <div data-inbox-empty="">
+              <p>
+                <T>No notifications yet.</T>
+              </p>
+              <InboxSubscriptionHint />
+            </div>
+          )}
         {cards && activityEntries.length > 0 && (
           <section>
             <h3>
-              <T>Activity</T>
+              <T>Recent activity</T>
             </h3>
             <ul>
               {activityEntries.map((entry) => (
@@ -223,6 +236,7 @@ function InboxContents({
           </section>
         )}
         {cards &&
+          !archive?.onRetryVerification &&
           !notices.length &&
           !pendingItems.length &&
           !runningTasks.length &&
@@ -233,6 +247,9 @@ function InboxContents({
             </>
           )}
       </div>
+      <p className="text-(length:--ex-text-caption) text-(--ex-text-muted)">
+        <T>Explore subscriptions, events and background work in Activity.</T>
+      </p>
       <Button
         size="compact"
         variant="ghost-muted"
@@ -294,7 +311,7 @@ function InboxTimeline({
                 <CollapsibleTrigger data-inbox-batch="">
                   <time>{first.timestampLabel}</time>
                   <span>{first.sourceLabel}</span>
-                  <span>{group.length}</span>
+                  {first.observedSource?.kind !== "bot" && <span>{group.length}</span>}
                   <CaretDown size={12} aria-hidden />
                 </CollapsibleTrigger>
                 <CollapsiblePanel>
@@ -321,7 +338,7 @@ function InboxEntry({
 }: {
   readonly item: InboxActivityEntry;
   readonly compact?: boolean;
-  readonly onOpen: (() => boolean | Promise<boolean> | void) | undefined;
+  readonly onOpen: (() => boolean | Promise<InboxSourceResult> | void) | undefined;
 }) {
   const gt = useGT();
   const row = useRef<HTMLLIElement>(null);
@@ -335,10 +352,10 @@ function InboxEntry({
     opening.current = true;
     // The callback can either throw synchronously or reject its response.
     const didOpen = await Promise.resolve()
-      .then(onOpen)
+      .then<InboxSourceResult | void>(onOpen)
       .catch(() => false);
     opening.current = false;
-    setUnavailable(didOpen === false);
+    if (didOpen !== "superseded") setUnavailable(didOpen === false);
   }
   if (item.tone === "gap")
     return (

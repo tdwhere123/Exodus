@@ -86,6 +86,11 @@ it.each([false, true])(
     });
     await expect.element(install).toBeDisabled();
     expect(write).not.toHaveBeenCalled();
+    await expect.element(screen.getByText("session_start")).toBeVisible();
+    await expect
+      .element(screen.getByText(upgrade ? /clears its assignments/ : /plugin starts disabled/))
+      .toBeVisible();
+    await expect.element(screen.getByText(/Node.js and shell access/)).toBeVisible();
     await screen.getByRole("checkbox").click();
     await install.click();
     expect(write).toHaveBeenCalledExactlyOnceWith(

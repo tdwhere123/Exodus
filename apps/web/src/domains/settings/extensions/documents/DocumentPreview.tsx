@@ -14,7 +14,7 @@ import {
   SelectValue,
 } from "~/ui/primitives/select";
 import { Textarea } from "~/ui/primitives/textarea";
-import type { Actions } from "./DocumentAuthoring";
+import type { Actions } from "../DocumentAuthoring";
 
 type Release = DocumentExtensionState["releases"][number];
 

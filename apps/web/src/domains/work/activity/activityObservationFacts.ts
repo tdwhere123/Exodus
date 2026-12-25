@@ -1,3 +1,4 @@
+import { formatTs, matchesSourceKindFilter } from "./activityPresentation";
 import {
   isBotlessSubscription,
   type ObservationProjectionState,
@@ -14,22 +15,6 @@ import {
   resolveActivityAlertIntensity,
 } from "./activityAlertPreferences";
 import type { ActivitySourceAlertPreferences, ActivityStreamEntry } from "./activityTypes";
-
-function matchesSourceKindFilter(
-  filter: ActivityFeedFilter | undefined,
-  sourceKind: string,
-): boolean {
-  if (filter?.sourceKind === undefined) return true;
-  return (
-    sourceKind === filter.sourceKind ||
-    normalizeActivityAlertSourceId(sourceKind) === normalizeActivityAlertSourceId(filter.sourceKind)
-  );
-}
-
-function formatTs(formatter: Intl.DateTimeFormat, iso: string): string {
-  const parsed = Date.parse(iso);
-  return Number.isNaN(parsed) ? iso : formatter.format(new Date(parsed));
-}
 
 // Source identity is Host metadata. Payloads, summary titles and target keys
 // can contain private content and are not reliable display names or statuses.

@@ -29,9 +29,11 @@ import {
   type ConnectedInboxControllerViewProps,
 } from "~/domains/work/inbox/ConnectedInboxHost";
 import { InboxCard } from "~/domains/work/inbox/InboxCard";
+import { NavigationInbox } from "~/domains/work/inbox/NavigationInbox";
 import type { InboxPendingItem, RightDockSlot } from "~/domains/work/inbox/inboxTypes";
 
-vi.mock("~/environments/exodus", () => ({
+vi.mock("~/environments/exodus", async (original) => ({
+  ...(await original<typeof import("~/environments/exodus")>()),
   newExodusRequestId: () => RequestId.make("decision-from-inbox"),
 }));
 vi.mock("~/domains/work/attention/useAttentionController", () => ({
@@ -329,4 +331,94 @@ it("opens the same exact request from the live dock adapter", async () => {
   } finally {
     enqueuePendingHistoryJump(null);
   }
+});
+
+it.each([
+  ["error", "Retry"],
+  ["offline", "Reconnect"],
+  ["unbound", "Check for host"],
+] as const)(
+  "offers recovery instead of stale pending actions when the inbox is %s",
+  async (status, label) => {
+    const retry = vi.fn();
+    const dispatch = vi.fn();
+    const projection = projectAttention({
+      domainState: domainWithGrant,
+      observationState: emptyObservation,
+    });
+    await using screen = await render(
+      <InboxHarness
+        initialSlot="inbox"
+        projection={projection}
+        status={status}
+        onRetry={retry}
+        dispatch={dispatch}
+        onOpenResource={vi.fn()}
+        onViewAllActivity={vi.fn()}
+      />,
+    );
+    expect(screen.container.querySelector('[data-slot="inbox-anchor-dot"]')).toBeNull();
+    expect(screen.container.querySelector('[data-slot="segmented-control-count"]')).toBeNull();
+    await screen.getByRole("button", { name: label }).click();
+    expect(retry).toHaveBeenCalledOnce();
+    expect(dispatch).not.toHaveBeenCalled();
+  },
+);
+
+it("hands an empty inbox to all activity without dispatching a decision", async () => {
+  const viewAll = vi.fn();
+  const dispatch = vi.fn();
+  const projection = projectAttention({
+    domainState: emptyDomainProjectionState,
+    observationState: emptyObservation,
+  });
+  await using screen = await render(
+    <InboxHarness
+      initialSlot="inbox"
+      projection={projection}
+      dispatch={dispatch}
+      onOpenResource={vi.fn()}
+      onViewAllActivity={viewAll}
+    />,
+  );
+  await expect.element(screen.getByText("Nothing waiting for you")).toBeVisible();
+  await screen.getByRole("button", { name: "View all activity" }).click();
+  expect(viewAll).toHaveBeenCalledOnce();
+  expect(dispatch).not.toHaveBeenCalled();
+});
+
+it("keeps the notification timeline on demand and opens the full feed from an empty source", async () => {
+  const projection = projectAttention({
+    domainState: emptyDomainProjectionState,
+    observationState: emptyObservation,
+  });
+  const open = vi.fn();
+  const invalidate = vi.fn();
+  const inspect = vi.fn();
+  await using screen = await render(
+    <NavigationInbox
+      open
+      onOpenChange={vi.fn()}
+      projection={{ ...projection, connectedKinds: ["gmail", "rss"] }}
+      status="ready"
+      archive={undefined}
+      timeline={[]}
+      renderPendingCard={vi.fn()}
+      onOpenResource={open}
+      onViewChange={invalidate}
+      onOpenActivityEntry={inspect}
+    />,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: "Cards" }))
+    .toHaveAttribute("aria-pressed", "true");
+  await screen.getByRole("button", { name: "Timeline" }).click();
+  await expect.element(screen.getByText("No notifications yet.")).toBeVisible();
+  await screen.getByRole("button", { name: "Mail" }).click();
+  await expect.element(screen.getByText(/Add a subscription/)).toBeVisible();
+  expect(invalidate).toHaveBeenCalledTimes(2);
+  expect(inspect).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "View all activity" }).click();
+  expect(open).toHaveBeenCalledExactlyOnceWith({ kind: "activity-feed", filter: {} });
 });

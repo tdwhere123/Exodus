@@ -219,9 +219,29 @@ type Permissions = Pick<
   "runtime" | "component" | "preview" | "summary" | "provides" | "requires" | "view"
 >;
 
-export function PackagePermissions({ target }: { readonly target: Permissions }) {
+export function PackagePermissions({
+  target,
+  install,
+}: {
+  readonly target: Permissions;
+  readonly install?: "new" | "replace" | undefined;
+}) {
   return (
     <>
+      {install && (
+        <div className="grid w-full gap-1">
+          <strong className="text-(--ex-text)">
+            <T>Requests selected text. Each Bot needs separate approval.</T>
+          </strong>
+          <span>
+            {install === "replace" ? (
+              <T>Replacing the installed version disables it and clears Bot access.</T>
+            ) : (
+              <T>Installed disabled. Enable it and grant Bot access separately.</T>
+            )}
+          </span>
+        </div>
+      )}
       {target.runtime && (
         <span>
           <T>Isolated JavaScript</T>
@@ -290,7 +310,10 @@ export function InstallAction({
   };
   if (confirm) {
     return (
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="grid min-w-0 justify-items-start gap-2">
+        <strong>
+          <T>Review new permissions</T>
+        </strong>
         {target.runtime && (
           <p>
             <T>This package runs JavaScript in an isolated environment on your input.</T>
@@ -494,15 +517,16 @@ export function PackageEditor({
             trial.passed &&
             catalog && (
               <>
-                <p>
-                  <T>Requests selected text. Each Bot needs separate approval.</T>
-                </p>
-                <PackagePermissions target={trial} />
-                {entry?.installedDigest && entry.installedDigest !== trial.digest && (
-                  <p>
-                    <T>Replacing the installed version disables it and clears Bot access.</T>
-                  </p>
-                )}
+                <PackagePermissions
+                  target={trial}
+                  install={
+                    entry?.installedDigest === trial.digest
+                      ? undefined
+                      : entry?.installedDigest
+                        ? "replace"
+                        : "new"
+                  }
+                />
                 <p>
                   <T>Publishing adds the package and its examples to this Host’s catalog.</T>
                 </p>

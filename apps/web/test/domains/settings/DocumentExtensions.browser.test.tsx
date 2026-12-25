@@ -151,6 +151,8 @@ it("discovers a registry on request and keeps its releases separate from local p
   await screen.getByText("Plain headings", { exact: true }).click();
   await expect.element(screen.getByText(/127\.0\.0\.1:7789/)).toBeVisible();
   await expect.element(screen.getByText(/Provides tasks.collect v2/)).toBeVisible();
+  await expect.element(screen.getByText(/Requests selected text/)).toBeVisible();
+  await expect.element(screen.getByText(/Installed disabled/)).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Withdraw" })).not.toBeInTheDocument();
   expect(run.mock.calls.map(([call]) => call.input.action)).toEqual([
     "list",
@@ -335,6 +337,9 @@ it("uses Host revisions for Bot access and version changes, and refreshes on unk
   await expect.element(screen.getByRole("button", { name: "Revoke access for Ada" })).toBeVisible();
   const upgraded = { ...current, revision: 7, installedDigest: next.digest, enabled: false };
   respond({ kind: "catalog", extensions: [upgraded] });
+  await expect
+    .element(screen.getByText(/Replacing the installed version disables it and clears Bot access/))
+    .toBeVisible();
   await screen.getByRole("button", { name: "Upgrade" }).click();
   expect(run.mock.calls.at(-1)?.[0].input).toEqual({
     action: "install",

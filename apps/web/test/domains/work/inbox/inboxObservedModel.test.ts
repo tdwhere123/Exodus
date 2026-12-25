@@ -197,7 +197,7 @@ it("never opens a denied, mismatched or old-Host source after an asynchronous pe
   });
   generation = 2;
   flight.resolve({ status: "allowed", route: { resource: selected, ...sourceRef } });
-  await expect(run).resolves.toBe(false);
+  await expect(run).resolves.toBe("superseded");
   expect(open).not.toHaveBeenCalled();
   for (const reply of [
     { status: "denied", reason: "not_found" },
