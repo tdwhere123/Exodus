@@ -1,9 +1,4 @@
-import {
-  ObservationDeliveryId,
-  RequestId,
-  type EntityVersion,
-  type ObservationSubscriptionId,
-} from "@exodus/contracts/protocol/identity";
+import { ObservationDeliveryId, RequestId } from "@exodus/contracts/protocol/identity";
 import { StartWorkerResult } from "@exodus/contracts/work";
 import type { ObservationSubscription } from "@exodus/contracts/observation";
 import type { CommandReceipt } from "@exodus/contracts/protocol/command";
@@ -17,9 +12,16 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type { Identifier } from "effect/sql/Statement";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
+import {
+  freezeObservationCohort,
+  freezeWakeOrder,
+  readCursorPage,
+  readWakePage,
+  type PendingWakeRow,
+} from "./observationRecoveryPages.ts";
 import { builtinObservationSourceDefinitions } from "../../observation/subscription/builtinSourceCatalog.ts";
 import {
   canonicalObservationSourceKind,
@@ -70,98 +72,52 @@ const RESTART_GAP_REASON = "Source continuity across process loss is unverified.
 const reconcileExternalCursors = Effect.fn("ObservationRecovery.reconcileExternalCursors")(
   function* (
     startedAt: string,
-    preExistingExternalSubscriptionIds: ReadonlySet<string>,
+    cohort: Identifier,
     definitions: ReadonlyArray<AnyEnvironmentSourceDefinition>,
   ) {
-    if (preExistingExternalSubscriptionIds.size === 0) return false;
-    const sql = yield* SqlClient.SqlClient;
-    const preExistingJson = yield* encodeStringArray([...preExistingExternalSubscriptionIds]);
+    let after: string | undefined;
     // A persisted snapshot proves state only at its original checkpoint. For
     // push sources we cannot establish continuity across an unverified restart gap.
-    const candidates = yield* sql<{
-      readonly subscriptionId: ObservationSubscriptionId;
-      readonly sourceKind: string;
-      readonly subscriptionVersion: EntityVersion;
-      readonly cursorVersion: EntityVersion | null;
-      readonly cursorValue: string | null;
-      readonly coverageMode:
-        | "full_catchup"
-        | "latest_snapshot"
-        | "history_gap"
-        | "push_stream"
-        | null;
-      readonly coveredFromAt: string | null;
-      readonly coveredThroughAt: string | null;
-      readonly gapReason: string | null;
-      readonly lastSyncAt: string | null;
-    }>`
-      SELECT
-        subscription.subscription_id AS subscriptionId,
-        subscription.source_kind AS sourceKind,
-        subscription.version AS subscriptionVersion,
-        cursor.version AS cursorVersion,
-        cursor.cursor_value AS cursorValue,
-        cursor.coverage_mode AS coverageMode,
-        cursor.covered_from_at AS coveredFromAt,
-        cursor.covered_through_at AS coveredThroughAt,
-        cursor.gap_reason AS gapReason,
-        cursor.last_sync_at AS lastSyncAt
-      FROM exodus_observation_subscriptions AS subscription
-      JOIN json_each(${preExistingJson}) AS cohort
-        ON cohort.value = subscription.subscription_id
-      LEFT JOIN exodus_observation_cursors AS cursor
-        ON cursor.subscription_id = subscription.subscription_id
-      WHERE subscription.status = 'active'
-      ORDER BY subscription.subscription_id
-    `;
     let changed = false;
-    for (const candidate of candidates) {
-      const definition = lookupSourceDefinition(candidate.sourceKind, definitions);
-      if (definition !== undefined && excludesExternalRestartGap(definition)) continue;
-      const missing = candidate.cursorVersion === null;
-      const stale = candidate.lastSyncAt !== null && candidate.lastSyncAt < startedAt;
-      if (!missing && !stale) continue;
-      if (
-        definition !== undefined &&
-        !missing &&
-        latestSnapshotSurvivesRestart(definition) &&
-        candidate.coverageMode === "latest_snapshot"
-      ) {
-        continue;
+    while (true) {
+      const candidates = yield* readCursorPage(cohort, after);
+      if (candidates.length === 0) break;
+      for (const candidate of candidates) {
+        after = candidate.subscriptionId;
+        if (candidate.originalKind !== candidate.sourceKind) {
+          const original = lookupSourceDefinition(candidate.originalKind, definitions);
+          if (original !== undefined && excludesExternalRestartGap(original)) continue;
+        }
+        const definition = lookupSourceDefinition(candidate.sourceKind, definitions);
+        if (definition !== undefined && excludesExternalRestartGap(definition)) continue;
+        const missing = candidate.cursorVersion === null;
+        const stale = candidate.lastSyncAt !== null && candidate.lastSyncAt < startedAt;
+        if (!missing && !stale) continue;
+        if (
+          definition !== undefined &&
+          !missing &&
+          latestSnapshotSurvivesRestart(definition) &&
+          candidate.coverageMode === "latest_snapshot"
+        ) {
+          continue;
+        }
+        yield* upsertCursorInTx({
+          subscriptionId: candidate.subscriptionId,
+          cursorValue: candidate.cursorValue,
+          coverageMode: "history_gap",
+          coveredFromAt: candidate.coveredFromAt as never,
+          coveredThroughAt: candidate.coveredThroughAt as never,
+          gapReason: candidate.gapReason ?? RESTART_GAP_REASON,
+          lastSyncAt: startedAt as never,
+          expectedVersion: candidate.cursorVersion,
+          expectedSubscriptionVersion: candidate.subscriptionVersion,
+        });
+        changed = true;
       }
-      yield* upsertCursorInTx({
-        subscriptionId: candidate.subscriptionId,
-        cursorValue: candidate.cursorValue,
-        coverageMode: "history_gap",
-        coveredFromAt: candidate.coveredFromAt as never,
-        coveredThroughAt: candidate.coveredThroughAt as never,
-        gapReason: candidate.gapReason ?? RESTART_GAP_REASON,
-        lastSyncAt: startedAt as never,
-        expectedVersion: candidate.cursorVersion,
-        expectedSubscriptionVersion: candidate.subscriptionVersion,
-      });
-      changed = true;
     }
     return changed;
   },
 );
-
-type PendingWakeRow = {
-  readonly status: "pending" | "unknown";
-  readonly deliveryId: string;
-  readonly subscriptionId: ObservationSubscriptionId;
-  readonly ruleId: string | null;
-  readonly ruleVersion: number | null;
-  readonly grantId: string | null;
-  readonly grantRevision: number | null;
-  readonly channel: "worker_execution" | "deterministic_execution";
-  readonly coalesceKey: string;
-  readonly claimGeneration: string | null;
-  readonly executionRef: string | null;
-  readonly eventIds: string;
-  readonly sourceRefs: string;
-  readonly createdAt: string;
-};
 
 type ClassifiedOutcome = {
   readonly status: "admitted" | "denied_auth" | "failed" | "unknown";
@@ -248,45 +204,7 @@ const restoreDurableExecutionRefInTx = Effect.fn("ObservationRecovery.restoreDur
   },
 );
 
-const loadPendingWakeCohort = Effect.fn("ObservationRecovery.loadPendingWakeCohort")(function* (
-  offlineGroup: string,
-  preExistingDeliveryIds: ReadonlySet<string>,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const allRows = yield* sql<PendingWakeRow>`
-      SELECT status, delivery_id AS deliveryId, subscription_id AS subscriptionId, rule_id AS ruleId,
-        rule_version AS ruleVersion, grant_id AS grantId, grant_revision AS grantRevision,
-        channel, coalesce_key AS coalesceKey, claim_generation AS claimGeneration,
-        execution_ref AS executionRef, event_ids_json AS eventIds, source_refs_json AS sourceRefs,
-        created_at AS createdAt
-      FROM exodus_observation_deliveries
-      WHERE status IN ('pending', 'unknown')
-        AND channel IN ('worker_execution', 'deterministic_execution')
-      ORDER BY created_at, delivery_id
-    `;
-  return allRows
-    .map((row) => ({ row, bucket: decodeBucket(row.coalesceKey) }))
-    .filter(
-      ({ row, bucket }) =>
-        row.status === "unknown" ||
-        preExistingDeliveryIds.has(row.deliveryId) ||
-        (Option.isSome(bucket) && bucket.value.group === offlineGroup),
-    )
-    .sort((left, right) => {
-      const leftOffline = Option.isSome(left.bucket) && left.bucket.value.group === offlineGroup;
-      const rightOffline = Option.isSome(right.bucket) && right.bucket.value.group === offlineGroup;
-      if (leftOffline !== rightOffline) return leftOffline ? -1 : 1;
-      if (left.row.createdAt !== right.row.createdAt) {
-        return left.row.createdAt < right.row.createdAt ? -1 : 1;
-      }
-      return left.row.deliveryId < right.row.deliveryId
-        ? -1
-        : left.row.deliveryId > right.row.deliveryId
-          ? 1
-          : 0;
-    });
-});
-
+// Called for each wake inside the traced startup transaction.
 const settlePendingWakeRow = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
   startedAt: string,
@@ -394,7 +312,6 @@ const evaluateOfflinePendingWake = Effect.fn("ObservationRecovery.evaluateOfflin
     bucket: Option.Option<ObservationBucket>,
   ) {
     const sql = yield* SqlClient.SqlClient;
-    if (wake.ruleId === null) return { outcome: "skip" as const, changed: false };
     const subscription = yield* readSubscriptionInTx(wake.subscriptionId);
     const registry = Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry));
     if (
@@ -491,24 +408,24 @@ const evaluateOfflinePendingWake = Effect.fn("ObservationRecovery.evaluateOfflin
   },
 );
 
+type WakeGroup = {
+  readonly wake: PendingWakeRow;
+  readonly group: string;
+  readonly expiries: Map<string, number | null>;
+};
+
 const recoverPendingWakes = Effect.fn("ObservationRecovery.recoverPendingWakes")(function* (
   startedAt: string,
-  preExistingDeliveryIds: ReadonlySet<string>,
+  cohort: Identifier,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const nowMs = DateTime.toEpochMillis(DateTime.makeUnsafe(startedAt));
   const offlineGroup = `offline:${startedAt}`;
   const recoveryGeneration = `recovery:${startedAt}:${uuidV4Unsafe()}`;
-  const cohort = yield* loadPendingWakeCohort(offlineGroup, preExistingDeliveryIds);
-
-  const eligible = new Map<
-    string,
-    Array<{
-      readonly wake: PendingWakeRow;
-      readonly bucket: ObservationBucket;
-      readonly liveEventIds: ReadonlyArray<string>;
-    }>
-  >();
+  const ordered = yield* freezeWakeOrder(cohort, offlineGroup);
+  let after = 0;
+  let survivor: WakeGroup | undefined;
+  let eligibleWakes = 0;
   let suppressedOffline = 0;
   let deniedAuth = 0;
   let withheldPaused = 0;
@@ -516,58 +433,61 @@ const recoverPendingWakes = Effect.fn("ObservationRecovery.recoverPendingWakes")
   let restoredExecutions = 0;
   let changedDeliveries = false;
 
-  const settle = (
-    deliveryId: string,
-    status: string,
-    reason: string,
-    executionRef: string | null = null,
-  ) =>
-    settlePendingWakeRow(sql, startedAt, deliveryId, status, reason, executionRef).pipe(
-      Effect.tap((updated) =>
-        Effect.sync(() => {
-          if (updated) changedDeliveries = true;
-        }),
-      ),
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.asVoid,
-    );
+  while (true) {
+    const page = yield* readWakePage(ordered, after);
+    if (page.length === 0) break;
+    for (const wake of page) {
+      after = wake.position;
+      const bucket = decodeBucket(wake.coalesceKey);
+      if (
+        wake.status !== "unknown" &&
+        !wake.preexisting &&
+        !(Option.isSome(bucket) && bucket.value.group === offlineGroup)
+      )
+        continue;
+      const receiptPhase = yield* trySettleWakeReceiptOrUnknown(startedAt, wake);
+      if (receiptPhase.changed) changedDeliveries = true;
+      settledReceipts += receiptPhase.settledReceipts;
+      restoredExecutions += receiptPhase.restoredExecutions;
+      if (receiptPhase.handled) continue;
 
-  for (const { row: wake, bucket } of cohort) {
-    const receiptPhase = yield* trySettleWakeReceiptOrUnknown(startedAt, wake);
-    if (receiptPhase.changed) changedDeliveries = true;
-    settledReceipts += receiptPhase.settledReceipts;
-    restoredExecutions += receiptPhase.restoredExecutions;
-    if (receiptPhase.handled) continue;
-
-    const evaluated = yield* evaluateOfflinePendingWake(startedAt, nowMs, wake, bucket);
-    if (evaluated.outcome === "eligible") {
-      if (wake.ruleId === null) continue;
-      const group = eligible.get(wake.ruleId);
-      const entry = { wake, bucket: evaluated.bucket, liveEventIds: evaluated.liveEventIds };
-      if (group === undefined) eligible.set(wake.ruleId, [entry]);
-      else group.push(entry);
-      continue;
+      const evaluated = yield* evaluateOfflinePendingWake(startedAt, nowMs, wake, bucket);
+      if (evaluated.outcome === "eligible") {
+        if (survivor?.wake.ruleId !== wake.ruleId) {
+          if (survivor !== undefined) {
+            yield* persistWakeGroup(sql, startedAt, recoveryGeneration, survivor);
+          }
+          survivor = { wake, group: evaluated.bucket.group, expiries: new Map() };
+          eligibleWakes++;
+          changedDeliveries = true;
+        } else {
+          yield* settlePendingWakeRow(
+            sql,
+            startedAt,
+            wake.deliveryId,
+            "suppressed_offline",
+            "Collapsed into the startup wake",
+          );
+          suppressedOffline++;
+        }
+        // Keep only the combined payload needed by the surviving delivery across pages.
+        for (const id of evaluated.liveEventIds) {
+          const expiry = evaluated.bucket.expiries[id] ?? null;
+          const current = survivor.expiries.get(id);
+          survivor.expiries.set(
+            id,
+            current == null || expiry === null ? (current ?? expiry) : Math.min(current, expiry),
+          );
+        }
+        continue;
+      }
+      if (evaluated.changed) changedDeliveries = true;
+      if (evaluated.outcome === "suppressed_offline") suppressedOffline++;
+      else if (evaluated.outcome === "denied_auth") deniedAuth++;
+      else if (evaluated.outcome === "withheld_rule_paused") withheldPaused++;
     }
-    if (evaluated.changed) changedDeliveries = true;
-    if (evaluated.outcome === "suppressed_offline") suppressedOffline++;
-    else if (evaluated.outcome === "denied_auth") deniedAuth++;
-    else if (evaluated.outcome === "withheld_rule_paused") withheldPaused++;
   }
-
-  for (const entries of eligible.values()) {
-    const [survivor, ...duplicates] = entries;
-    if (survivor === undefined) continue;
-    const result = yield* collapseEligibleWakeGroup(
-      sql,
-      settle,
-      startedAt,
-      recoveryGeneration,
-      survivor,
-      duplicates,
-    );
-    suppressedOffline += result.collapsedCount;
-    if (result.updated) changedDeliveries = true;
-  }
+  if (survivor !== undefined) yield* persistWakeGroup(sql, startedAt, recoveryGeneration, survivor);
 
   return {
     suppressedOffline,
@@ -575,54 +495,23 @@ const recoverPendingWakes = Effect.fn("ObservationRecovery.recoverPendingWakes")
     withheldPaused,
     settledReceipts,
     restoredExecutions,
-    eligibleWakes: eligible.size,
+    eligibleWakes,
     changedDeliveries,
   };
-});
+}, Effect.scoped);
 
-const collapseEligibleWakeGroup = Effect.fnUntraced(function* (
+const persistWakeGroup = Effect.fn("ObservationRecovery.persistWakeGroup")(function* (
   sql: SqlClient.SqlClient,
-  settle: (
-    deliveryId: string,
-    status: string,
-    reason: string,
-    executionRef?: string | null,
-  ) => Effect.Effect<void, SqlError | Schema.SchemaError>,
   startedAt: string,
   recoveryGeneration: string,
-  survivor: {
-    readonly wake: PendingWakeRow;
-    readonly bucket: ObservationBucket;
-    readonly liveEventIds: ReadonlyArray<string>;
-  },
-  duplicates: ReadonlyArray<{
-    readonly wake: PendingWakeRow;
-    readonly bucket: ObservationBucket;
-    readonly liveEventIds: ReadonlyArray<string>;
-  }>,
+  survivor: WakeGroup,
 ) {
-  const group = [survivor, ...duplicates];
-  const mergedExpiries: Record<string, number | null> = {};
-  const liveIds: string[] = [];
-  for (const item of group) {
-    for (const eventId of item.liveEventIds) {
-      liveIds.push(eventId);
-      const candidate = item.bucket.expiries[eventId] ?? null;
-      const current = mergedExpiries[eventId];
-      if (current === undefined) mergedExpiries[eventId] = candidate;
-      else if (current !== null && candidate !== null) {
-        mergedExpiries[eventId] = Math.min(current, candidate);
-      } else {
-        mergedExpiries[eventId] = current ?? candidate;
-      }
-    }
-  }
-  const liveIdsJson = yield* encodeStringArray(liveIds);
+  const liveIdsJson = yield* encodeStringArray([...survivor.expiries.keys()]);
   const nextCoalesceKey = yield* encodeBucket({
     id: ObservationDeliveryId.make(survivor.wake.deliveryId),
-    group: survivor.bucket.group,
+    group: survivor.group,
     offline: true,
-    expiries: mergedExpiries,
+    expiries: Object.fromEntries(survivor.expiries),
   });
   const [updated] = yield* sql`
     UPDATE exodus_observation_deliveries
@@ -662,14 +551,6 @@ const collapseEligibleWakeGroup = Effect.fnUntraced(function* (
     const hint = yield* ObservationExecutionDueHint;
     if (hint !== undefined) yield* sql.afterCommit(hint.invalidate);
   }
-  for (const duplicate of duplicates) {
-    yield* settle(
-      duplicate.wake.deliveryId,
-      "suppressed_offline",
-      "Collapsed into the startup wake",
-    );
-  }
-  return { collapsedCount: duplicates.length, updated: updated !== undefined };
 });
 
 export const reconcileObservationSubscriptionsOnStartup = Effect.fn(
@@ -680,39 +561,15 @@ export const reconcileObservationSubscriptionsOnStartup = Effect.fn(
   const definitions = registry?.definitions ?? builtinObservationSourceDefinitions;
   // Snapshot the pre-existing cohort before running the scheduler so recovery
   // never relies on startedAt wall-clock ordering.
-  const active = yield* sql<{ subscriptionId: string; sourceKind: string }>`
-    SELECT subscription_id AS subscriptionId, source_kind AS sourceKind
-    FROM exodus_observation_subscriptions
-    WHERE status = 'active'
-  `;
-  const preExistingExternalSubscriptionIds = new Set(
-    active.flatMap(({ subscriptionId, sourceKind }) => {
-      const definition = lookupSourceDefinition(sourceKind, definitions);
-      // A missing definition is unverified. It still enters recovery so the cursor becomes history_gap.
-      if (definition !== undefined && excludesExternalRestartGap(definition)) return [];
-      return [subscriptionId];
-    }),
-  );
-  const preExistingDeliveryIds = new Set(
-    (yield* sql<{ deliveryId: string }>`
-        SELECT delivery_id AS deliveryId
-        FROM exodus_observation_deliveries
-        WHERE status IN ('pending', 'unknown')
-          AND channel IN ('worker_execution', 'deterministic_execution')
-      `).map(({ deliveryId }) => deliveryId),
-  );
+  const cohort = yield* freezeObservationCohort();
 
   // Reuse the scheduler's bounded occurrence planner and transactional fact/cursor writer.
   const scheduled = makeScheduledObservation({ startupAt: startedAt });
   yield* scheduled.runDueWork();
   const wakes = yield* sql.withTransaction(
     Effect.gen(function* () {
-      const changedCursors = yield* reconcileExternalCursors(
-        startedAt,
-        preExistingExternalSubscriptionIds,
-        definitions,
-      );
-      const wakeResult = yield* recoverPendingWakes(startedAt, preExistingDeliveryIds);
+      const changedCursors = yield* reconcileExternalCursors(startedAt, cohort, definitions);
+      const wakeResult = yield* recoverPendingWakes(startedAt, cohort);
       return { ...wakeResult, changedCursors };
     }),
   );
@@ -727,4 +584,4 @@ export const reconcileObservationSubscriptionsOnStartup = Effect.fn(
     `;
   const { changedDeliveries: _changed, changedCursors: _changedCursors, ...summary } = wakes;
   return { ...summary, cursorCounts, nextDueAt: yield* nextBotlessScheduleDueAt() };
-});
+}, Effect.scoped);

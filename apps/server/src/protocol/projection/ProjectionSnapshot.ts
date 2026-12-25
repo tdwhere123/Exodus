@@ -44,7 +44,7 @@ type SnapshotPageReader<Row, Key> = (
 ) => Effect.Effect<ReadonlyArray<Row>, SqlError | Schema.SchemaError>;
 
 export interface ProjectionSnapshotReaders {
-  readonly providers: Effect.Effect<ReadonlyArray<ServerProvider>>;
+  readonly providers: ReadonlyArray<ServerProvider>;
   readonly evaluateBotModelReadiness: (
     bot: Pick<Bot, "botId" | "defaultModel">,
     providers: ReadonlyArray<ServerProvider>,
@@ -660,10 +660,8 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
   sql: SqlClient.SqlClient,
   cursor: ProjectionCursor,
   pageSize: number,
-  emit: (item: SnapshotItem) => Effect.Effect<unknown>,
   readers: ProjectionSnapshotReaders,
 ) {
-  const providers = yield* readers.providers;
   const emptySnapshotPage = {
     cursor,
     bots: [],
@@ -688,17 +686,18 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
     automationReports: [],
     executionRuns: [],
   };
-  let page = 0;
-  let pending: DomainProjectionSnapshot | undefined;
+  const pages: DomainProjectionSnapshot[] = [];
   const stage = Effect.fn("ExodusProjection.stageSnapshotPage")(function* (rows: SnapshotRows) {
-    const snapshot = yield* decodeProjectionSnapshot({ ...emptySnapshotPage, ...rows });
-    if (pending !== undefined) {
-      yield* emit({ kind: "snapshot", page: page++, last: false, snapshot: pending });
-    }
-    pending = snapshot;
+    pages.push(yield* decodeProjectionSnapshot({ ...emptySnapshotPage, ...rows }));
   });
 
-  yield* readBotSnapshotPages(sql, pageSize, providers, readers.evaluateBotModelReadiness, stage);
+  yield* readBotSnapshotPages(
+    sql,
+    pageSize,
+    readers.providers,
+    readers.evaluateBotModelReadiness,
+    stage,
+  );
   yield* readPages<GrantRow>(
     (after) => sql<GrantRow>`
       SELECT bot_id AS botId, project_id AS projectId, status, access, revision,
@@ -736,10 +735,11 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
   );
   yield* readProjectGrantRequestSnapshotPages(sql, pageSize, stage);
   yield* readAutomationReportSnapshotPages(sql, pageSize, stage);
-  return {
+  if (pages.length === 0) pages.push(emptySnapshotPage);
+  return pages.map((snapshot, page): SnapshotItem => ({
     kind: "snapshot",
     page,
-    last: true,
-    snapshot: pending ?? emptySnapshotPage,
-  } satisfies SnapshotItem;
+    last: page === pages.length - 1,
+    snapshot,
+  }));
 });

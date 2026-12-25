@@ -74,7 +74,7 @@ const openStreamWakeups = Effect.fn("ExodusProjection.openWakeups")(function* (
   yield* Effect.forever(PubSub.take(commits).pipe(Effect.andThen(signal))).pipe(Effect.forkScoped);
   yield* Stream.runForEach(providerChanges, (providers) =>
     Ref.set(latestProviders, providers).pipe(Effect.andThen(signal)),
-  ).pipe(Effect.forkScoped);
+  ).pipe(Effect.forkScoped({ startImmediately: true }));
 
   // Store before signaling and take the token before clearing. A commit cannot overwrite
   // a provider-only update, and a subsequent provider update either joins this read or wakes us again.
@@ -235,7 +235,8 @@ const createInitialSnapshotStream = (deps: {
   Stream.callback<SnapshotItem, SqlError | Schema.SchemaError | OrchestrationEventStoreError>(
     (queue) =>
       Effect.gen(function* () {
-        const finalSnapshotPage = yield* deps.sql
+        // Materialize one SQLite view before a backpressured offer can pin the WAL reader.
+        const pages = yield* deps.sql
           .withTransaction(
             Effect.gen(function* () {
               const { head } = yield* readStreamBoundsInTx(deps.events);
@@ -244,14 +245,8 @@ const createInitialSnapshotStream = (deps: {
                 deps.sql,
                 deps.makeCursor(head),
                 PROJECTION_STREAM_PAGE_SIZE,
-                (item) => Queue.offer(queue, item),
                 {
-                  providers: Effect.gen(function* () {
-                    const registry = Option.getOrUndefined(
-                      yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
-                    );
-                    return registry === undefined ? [] : yield* registry.getProviders;
-                  }),
+                  providers: deps.providers,
                   evaluateBotModelReadiness,
                   readManagedSkillPackages,
                   readWorkItemPageInTx,
@@ -263,7 +258,7 @@ const createInitialSnapshotStream = (deps: {
             }),
           )
           .pipe(NodeSqliteClient.readOnly);
-        yield* Queue.offer(queue, finalSnapshotPage);
+        for (const page of pages) yield* Queue.offer(queue, page);
         yield* Queue.end(queue);
       }),
     { bufferSize: 1 },

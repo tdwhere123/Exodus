@@ -64,6 +64,22 @@ export {
 
 // Enough to read what a step said; the page that shows it is not a place for a whole report.
 const STEP_RESULT_KEPT = 8_000;
+type StepOutput = { readonly value: Schema.Json; readonly said?: string | undefined };
+
+function stepDisplay(output: StepOutput | undefined) {
+  const full = output === undefined ? null : jsonText(output.value);
+  const words = output?.said?.trim() ?? "";
+  return {
+    result:
+      full === null || full.length <= STEP_RESULT_KEPT
+        ? full
+        : jsonText(`${full.slice(0, STEP_RESULT_KEPT)}…`),
+    said:
+      words === ""
+        ? null
+        : words.slice(0, STEP_RESULT_KEPT) + (words.length > STEP_RESULT_KEPT ? "…" : ""),
+  };
+}
 const REFERENCE_TITLE_KEPT = 300;
 
 export class WorkflowStore extends Context.Service<
@@ -119,6 +135,7 @@ export class WorkflowStore extends Context.Service<
       name: string,
       status: "completed" | "failed",
       detail: string | null,
+      output?: StepOutput,
     ) => Effect.Effect<void>;
     readonly waitOpened: (wait: {
       readonly runId: string;
@@ -225,14 +242,6 @@ export class WorkflowStore extends Context.Service<
       runId: string,
     ) => Effect.Effect<{ readonly threadId: string; readonly environmentId: string | null } | null>;
     readonly counts: Effect.Effect<WorkflowCounts>;
-    /** Keep what a step produced for a person to read. A large value is kept as its start. */
-    readonly stepResult: (
-      runId: string,
-      name: string,
-      value: Schema.Json,
-      /** What an agent said in closing, when its result is data and not that reply. */
-      said?: string,
-    ) => Effect.Effect<void>;
     /** Say something about a step that is under way, such as when its sleep ends. */
     readonly stepDetail: (runId: string, name: string, detail: string) => Effect.Effect<void>;
     readonly mailPut: ReturnType<typeof workflowMailbox>["mailPut"];
@@ -289,6 +298,7 @@ function workflowStepLifecycleQueries(sql: SqlClient.SqlClient, ctx: WorkflowSto
         VALUES (${runId}, ${name}, ${kind}, 'running', 1, ${at})
         ON CONFLICT (run_id, name) DO UPDATE
         SET status = 'running', attempts = attempts + 1, detail = NULL, ended_at = NULL,
+            result_json = NULL, said = NULL,
             started_at = excluded.started_at
         RETURNING attempts
       `;
@@ -300,29 +310,33 @@ function workflowStepLifecycleQueries(sql: SqlClient.SqlClient, ctx: WorkflowSto
       name: string,
       status: "completed" | "failed",
       detail: string | null,
+      output?: StepOutput,
     ) {
       const at = yield* nowIso;
-      yield* ctx.write(
-        runId,
-        sql.withTransaction(
-          Effect.andThen(
-            sql`
-              UPDATE workflow_steps
-              SET status = ${status}, detail = ${detail === null ? null : detail.slice(0, 2000)}, ended_at = ${at}
-              WHERE run_id = ${runId} AND name = ${name}
-            `,
-            // A step that finished is progress: the next pause is the first in a row again.
-            status === "completed"
-              ? // Not while paused: a step beside the one that failed is no progress past it.
-                sql`
-                  UPDATE workflow_runs SET pauses = 0
-                  WHERE run_id = ${runId} AND ended_at IS NULL AND status != 'paused'
-                `
-              : Effect.void,
-          ),
-        ),
+      const { result, said } = stepDisplay(output);
+      const changed = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          // Journal replay can finish a missing projection, but cannot count old progress twice.
+          const [row] = yield* sql`
+            UPDATE workflow_steps
+            SET status = ${status}, detail = ${detail === null ? null : detail.slice(0, 2000)},
+                ended_at = ${at}, result_json = ${result}, said = ${said}
+            WHERE run_id = ${runId} AND name = ${name} AND status = 'running'
+            RETURNING name
+          `;
+          if (row === undefined) return false;
+          // A step beside a paused one is no progress past it.
+          if (status === "completed") {
+            yield* sql`
+              UPDATE workflow_runs SET pauses = 0
+              WHERE run_id = ${runId} AND ended_at IS NULL AND status != 'paused'
+            `;
+          }
+          return true;
+        }),
       );
-    }),
+      if (changed) yield* PubSub.publish(ctx.changes, runId);
+    }, Effect.orDie),
     stepsCancelled: Effect.fn("WorkflowStore.stepsCancelled")(function* (
       runId: string,
       except: string,
@@ -380,22 +394,6 @@ function workflowStepMetadataQueries(sql: SqlClient.SqlClient, ctx: WorkflowStor
       return row === undefined
         ? null
         : { threadId: row.thread_id, environmentId: row.environment_id };
-    }, Effect.orDie),
-    stepResult: Effect.fn("WorkflowStore.stepResult")(function* (
-      runId: string,
-      name: string,
-      value: Schema.Json,
-      said?: string,
-    ) {
-      const full = jsonText(value);
-      const kept =
-        full.length <= STEP_RESULT_KEPT ? full : jsonText(`${full.slice(0, STEP_RESULT_KEPT)}…`);
-      const words = said?.trim() ?? "";
-      const keptSaid =
-        words === ""
-          ? null
-          : words.slice(0, STEP_RESULT_KEPT) + (words.length > STEP_RESULT_KEPT ? "…" : "");
-      yield* sql`UPDATE workflow_steps SET result_json = ${kept}, said = ${keptSaid} WHERE run_id = ${runId} AND name = ${name}`;
     }, Effect.orDie),
     stepDetail: Effect.fn("WorkflowStore.stepDetail")(function* (
       runId: string,

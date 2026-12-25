@@ -200,11 +200,18 @@ const reconcileOne = Effect.fn("RoomDeliveryReconciler.reconcileOne")(function* 
   return result;
 }, Effect.uninterruptible);
 
+const RECOVERY_PAGE_SIZE = 64;
+
 export const reconcileRoomDeliveries = Effect.fn("RoomDeliveryReconciler.reconcile")(
   function* (input: { readonly roomId?: RoomId; readonly processLost?: boolean }) {
     const sql = yield* SqlClient.SqlClient;
     const roomFilter = input.roomId === undefined ? sql`` : sql`AND room_id = ${input.roomId}`;
-    const candidates = yield* sql<{ commandId: CommandId }>`
+    // Freeze exact membership on the writer connection. Each delivery still reconciles
+    // in its own transaction, and overlapping room reconciliations own separate tables.
+    const cohort = sql(`room_delivery_recovery_${uuidV4Unsafe()}`);
+    yield* Effect.acquireRelease(
+      sql`
+      CREATE TEMP TABLE ${cohort} AS
       SELECT command_id AS commandId FROM exodus_recipient_deliveries
       WHERE status IN ('accepted', 'dispatching', 'unknown') ${roomFilter}
       UNION
@@ -238,16 +245,28 @@ export const reconcileRoomDeliveries = Effect.fn("RoomDeliveryReconciler.reconci
         )
       WHERE delivery.status = 'native_accepted'
         ${input.roomId === undefined ? sql`` : sql`AND delivery.room_id = ${input.roomId}`}
-    `;
+    `,
+      () => sql`DROP TABLE temp.${cohort}`.pipe(Effect.orDie),
+    );
     let deliveriesChanged = 0;
     let effectsSettled = 0;
     let effectsRequeued = 0;
-    for (const { commandId } of candidates) {
-      const result = yield* reconcileOne(commandId, input.processLost === true);
-      if (result.updated !== undefined) deliveriesChanged++;
-      if (result.settled !== undefined) effectsSettled++;
-      if (result.requeued) effectsRequeued++;
+    let after = 0;
+    while (true) {
+      const page = yield* sql<{ position: number; commandId: CommandId }>`
+        SELECT rowid AS position, commandId FROM temp.${cohort}
+        WHERE rowid > ${after} ORDER BY rowid LIMIT ${RECOVERY_PAGE_SIZE}
+      `;
+      for (const { commandId, position } of page) {
+        const result = yield* reconcileOne(commandId, input.processLost === true);
+        if (result.updated !== undefined) deliveriesChanged++;
+        if (result.settled !== undefined) effectsSettled++;
+        if (result.requeued) effectsRequeued++;
+        after = position;
+      }
+      if (page.length < RECOVERY_PAGE_SIZE) break;
     }
     return { deliveriesChanged, effectsSettled, effectsRequeued };
   },
+  Effect.scoped,
 );
