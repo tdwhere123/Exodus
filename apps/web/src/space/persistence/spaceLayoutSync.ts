@@ -16,7 +16,7 @@ import {
   type LocalLayoutRecoveryCopy,
   type SpaceLayoutConflict,
 } from "./spaceLayoutRecovery";
-import type { SpaceStorageLike } from "./spacePersistence";
+import { sharedSpaceLayout, type SpaceStorageLike } from "./spacePersistence";
 
 export interface SpaceLayoutServerDocument {
   readonly revision: number;
@@ -83,6 +83,7 @@ export function createSpaceLayoutSync({
   let pendingSave = readPendingSave(storage) || storedConflict !== null;
   let serverChain: Promise<void> = Promise.resolve();
   let applyingRemote = false;
+  let saveFailed = false;
   let serverGeneration = 0;
   // Bumps on every local publish. A receipt only confirms the snapshot that was sent.
   // A reopened conflict or pending save starts ahead of ackedSeq so attach cannot look synced.
@@ -185,12 +186,20 @@ export function createSpaceLayoutSync({
           viewOverrides,
         });
       } catch {
+        if (generation === serverGeneration && sentSeq > ackedSeq) {
+          saveFailed = true;
+          notify(false);
+        }
         return;
       }
       if (serverPort !== port || generation !== serverGeneration || applyingRemote) return;
       if (result.status === "ok") receiveServerDocument(result.document, sentSeq, "ok");
       else if (result.status === "conflict")
         receiveServerDocument(result.latest, sentSeq, "conflict");
+      else if (sentSeq > ackedSeq) {
+        saveFailed = true;
+        notify(false);
+      }
     });
   };
 
@@ -219,6 +228,7 @@ export function createSpaceLayoutSync({
   };
 
   const rememberConfirmed = () => {
+    saveFailed = false;
     rememberBase();
     ackedSeq = localPublishSeq;
     writePending(false);
@@ -318,9 +328,10 @@ export function createSpaceLayoutSync({
     for (const [key, value] of Object.entries(document.viewOverrides)) {
       if (typeof value === "boolean") remoteOverrides[key] = value;
     }
+    const shared = sharedSpaceLayout(decoded.spaces);
     const remoteDocument: MergeableSpaceDocument = {
-      activeSpaceId: decoded.activeSpaceId,
-      spaces: decoded.spaces,
+      activeSpaceId: shared.activeSpaceId,
+      spaces: shared.spaces,
       viewOverrides: remoteOverrides,
     };
     noteSeen(document.revision);
@@ -347,11 +358,7 @@ export function createSpaceLayoutSync({
       showConflict({ revision: document.revision, remote: remoteDocument });
       return;
     }
-    const remoteSpacesJson = JSON.stringify({
-      version: 3,
-      activeSpaceId: decoded.activeSpaceId,
-      spaces: decoded.spaces,
-    });
+    const remoteSpacesJson = JSON.stringify(shared);
     const localSpacesJson = JSON.stringify({ version: 3, activeSpaceId, spaces });
     const remoteOverridesJson = JSON.stringify(remoteOverrides);
     const sameOverrides = remoteOverridesJson === JSON.stringify(localDocument.viewOverrides);
@@ -397,7 +404,7 @@ export function createSpaceLayoutSync({
       reconcileUnconfirmed(remoteDocument, document.revision, !lastSendConflict);
       return;
     }
-    adoptDocument(decoded, remoteOverrides, sameOverrides, document.revision);
+    adoptDocument(shared, remoteOverrides, sameOverrides, document.revision);
   };
 
   const layoutIsUnsynced = () => layoutConflict !== null || localPublishSeq > ackedSeq;
@@ -473,6 +480,7 @@ export function createSpaceLayoutSync({
 
   return {
     getSnapshot: () => ({
+      layoutSaveError: saveFailed ? ("server" as const) : null,
       layoutConflict,
       localRecovery: localRecoveries[0]?.document ?? null,
       localRecoveries: localRecoveries.map(
@@ -503,6 +511,7 @@ export function createSpaceLayoutSync({
     },
     onLocalViewOverridesChange: () => {
       localPublishSeq += 1;
+      markPending();
       publishServer();
     },
     keepLocalLayout: () => {
@@ -523,6 +532,7 @@ export function createSpaceLayoutSync({
       const decoded = canonicalDocument(conflict.remote);
       if (!decoded) return false;
       confirmingRecovery = false;
+      saveFailed = false;
       installDocument(decoded, overridesFrom(decoded.viewOverrides));
       noteSaveBase(conflict.revision);
       persistConflict(null);
@@ -579,6 +589,9 @@ export function createSpaceLayoutSync({
     },
     attachServer: (port: SpaceLayoutServerPort | null) => {
       serverGeneration += 1;
+      // A disconnected transport may never settle its last put. Generation checks
+      // discard late receipts, while the new port must be free to reconcile.
+      serverChain = Promise.resolve();
       serverPort = port;
       serverRevision = 0;
       seenRevision = Math.max(seenRevision, layoutConflict?.revision ?? 0);
@@ -602,7 +615,12 @@ export function createSpaceLayoutSync({
       const unsubscribe = port.subscribe(onDocument);
       void port.read().then(
         (document) => onDocument(document),
-        () => undefined,
+        () => {
+          if (!cancelled && generation === serverGeneration && layoutIsUnsynced()) {
+            saveFailed = true;
+            notify(false);
+          }
+        },
       );
       return () => {
         cancelled = true;

@@ -117,6 +117,112 @@ function createDisposableStore(options?: Parameters<typeof createSpaceStore>[0])
 }
 
 describe("spaceStore", () => {
+  it("keeps each window's selection and composer through offline edits and a remote layout update", async () => {
+    const storage = createMemoryStorage();
+    const windowStorage = createMemoryStorage();
+    using left = createDisposableStore({ storage, windowStorage, persistDebounceMs: 0 });
+    const other = left.createSpace({ name: "Reading", mode: "default" });
+    let latest: SpaceLayoutServerDocument = { revision: 0, layout: {}, viewOverrides: {} };
+    const subscribers = new Set<(document: SpaceLayoutServerDocument) => void>();
+    const put = vi.fn<SpaceLayoutServerPort["put"]>(
+      async ({ expectedRevision, layout, viewOverrides }) => {
+        if (expectedRevision !== latest.revision) return { status: "conflict", latest };
+        latest = { revision: latest.revision + 1, layout, viewOverrides };
+        for (const receive of subscribers) receive(latest);
+        return { status: "ok", document: latest };
+      },
+    );
+    const port: SpaceLayoutServerPort = {
+      read: async () => latest,
+      subscribe: (receive) => {
+        subscribers.add(receive);
+        return () => subscribers.delete(receive);
+      },
+      put,
+    };
+    const detach = left.attachServer(port);
+    await vi.waitFor(() => expect(left.getSnapshot().layoutSync).toBe("synced"));
+    using right = createDisposableStore({
+      storage,
+      windowStorage: createMemoryStorage(),
+      persistDebounceMs: 0,
+    });
+    const detachRight = right.attachServer(port);
+    await Promise.resolve();
+    expect(right.getSnapshot().activeSpaceId).toBe(DEFAULT_SPACE_ID);
+    left.setComposerSlot({
+      mode: "floating",
+      floatingBounds: { x: 55, y: 20, width: 420, height: 240 },
+    });
+    right.switchSpace(other.id);
+    expect(right.getSnapshot().effectiveLayout.composer.mode).toBe("docked");
+    right.switchSpace(DEFAULT_SPACE_ID);
+    await Promise.resolve();
+    expect(put).toHaveBeenCalledTimes(1);
+    detach();
+    left.addViewToResources(FILE_REF);
+    right.toggleNavigationExpanded();
+    await vi.waitFor(() => expect(right.getSnapshot().layoutSync).toBe("synced"));
+    const reconnect = left.attachServer(port);
+    await vi.waitFor(() => expect(left.getSnapshot().layoutSync).toBe("synced"));
+    expect(left.getSnapshot().activeSpaceId).toBe(other.id);
+    expect(left.getSnapshot().effectiveLayout.composer.floatingBounds?.x).toBe(55);
+    expect(right.getSnapshot().activeSpaceId).toBe(DEFAULT_SPACE_ID);
+    expect(JSON.stringify(latest.layout)).not.toContain("floatingBounds");
+    right.switchSpace(other.id);
+    expect(
+      resourcePanes(right.getSnapshot().effectiveLayout.resources)[0]?.views[0]?.resource,
+    ).toEqual(FILE_REF);
+    expect(right.getSnapshot().effectiveLayout.composer.mode).toBe("docked");
+    left.addViewToResources(GIT_REF);
+    await vi.waitFor(() => expect(left.getSnapshot().layoutSync).toBe("synced"));
+    const selected = (store: SpaceStore) =>
+      resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]?.activeKey;
+    expect(selected(left)).toBe(resourceRefIdentityKey(GIT_REF));
+    expect(selected(right)).toBe(resourceRefIdentityKey(FILE_REF));
+    const revision = latest.revision;
+    right.activateView("resources", resourceRefIdentityKey(GIT_REF));
+    left.activateView("resources", resourceRefIdentityKey(FILE_REF));
+    await Promise.resolve();
+    expect(latest.revision).toBe(revision);
+    right.renameSpace(other.id, "Renamed");
+    await vi.waitFor(() => expect(left.getSnapshot().activeSpace.name).toBe("Renamed"));
+    expect(selected(left)).toBe(resourceRefIdentityKey(FILE_REF));
+    expect(selected(right)).toBe(resourceRefIdentityKey(GIT_REF));
+    using reload = createDisposableStore({ storage, windowStorage });
+    expect(reload.getSnapshot().activeSpaceId).toBe(other.id);
+    expect(reload.getSnapshot().effectiveLayout.composer.mode).toBe("floating");
+    reconnect();
+    detachRight();
+  });
+
+  it("drops temporary composer moves on Back and surfaces failed writes without losing the layout", async () => {
+    using store = createDisposableStore({ storage: null });
+    const initial = store.getSnapshot();
+    store.openResourceInTemporaryLayer(FILE_REF);
+    store.setComposerSlot({ mode: "floating" });
+    expect(store.getSnapshot().effectiveLayout.composer.mode).toBe("floating");
+    expect(store.getSnapshot().activeSpace.saved).toBe(initial.activeSpace.saved);
+    store.popTemporaryLayer();
+    expect(store.getSnapshot().effectiveLayout.composer.mode).toBe("docked");
+    store.attachServer({
+      read: async () => ({
+        revision: 1,
+        layout: { version: 3, activeSpaceId: DEFAULT_SPACE_ID, spaces: initial.spaces },
+        viewOverrides: {},
+      }),
+      subscribe: () => () => {},
+      put: async () => ({ status: "unavailable" }),
+    });
+    await Promise.resolve();
+    store.openResourceInTemporaryLayer(FILE_REF);
+    store.setComposerSlot({ mode: "floating" });
+    expect(store.saveCurrentLayout()).toBe(true);
+    await vi.waitFor(() => expect(store.getSnapshot().layoutSaveError).toBe("server"));
+    expect(store.getSnapshot().layoutSync).toBe("pending");
+    expect(store.getSnapshot().effectiveLayout.composer.mode).toBe("floating");
+  });
+
   it("adopts a later window restoring the same section state as an earlier acknowledged edit", async () => {
     using store = createDisposableStore({ storage: null });
     const { activeSpaceId, spaces } = store.getSnapshot();
@@ -239,7 +345,8 @@ describe("spaceStore", () => {
   });
   it("saves section edits by space, drops temporary edits on Back and resets only the groups", () => {
     const storage = createMemoryStorage();
-    using store = createDisposableStore({ storage, persistDebounceMs: 0 });
+    const windowStorage = createMemoryStorage();
+    using store = createDisposableStore({ storage, windowStorage, persistDebounceMs: 0 });
     store.addViewToResources(FILE_REF);
     store.toggleNavigationExpanded();
     const original = store.getSnapshot().effectiveLayout;
@@ -261,7 +368,7 @@ describe("spaceStore", () => {
     store.popTemporaryLayer();
     expect(store.getSnapshot().effectiveLayout).toEqual(custom);
     store.flushPersistence();
-    using reopened = createDisposableStore({ storage });
+    using reopened = createDisposableStore({ storage, windowStorage });
     expect(reopened.getSnapshot().effectiveLayout).toEqual(custom);
     reopened.editNavigation({ action: "reset" });
     expect(reopened.getSnapshot().effectiveLayout).toEqual(original);
@@ -390,7 +497,8 @@ describe("spaceStore", () => {
 
   it("rejects resource payloads and malformed layouts without losing saved Spaces on reload", () => {
     const storage = createMemoryStorage();
-    using store = createDisposableStore({ storage, persistDebounceMs: 0 });
+    const windowStorage = createMemoryStorage();
+    using store = createDisposableStore({ storage, windowStorage, persistDebounceMs: 0 });
     const first = store.createSpace({ name: "Writing", mode: "blank" });
     const last = store.createSpace({ name: "Reading", mode: "blank" });
     const invalidRef = { ...FILE_REF, contents: "must never be persisted" };
@@ -421,7 +529,7 @@ describe("spaceStore", () => {
 
     expect(store.openResourceInTemporaryLayer(FILE_REF)).toBe(true);
     expect(store.saveCurrentLayout()).toBe(true);
-    using reloaded = createDisposableStore({ storage, persistDebounceMs: 0 });
+    using reloaded = createDisposableStore({ storage, windowStorage, persistDebounceMs: 0 });
     expect(reloaded.getSnapshot().spaces.map((space) => space.id)).toEqual([
       "default",
       first.id,
@@ -743,7 +851,8 @@ describe("spaceStore", () => {
     vi.useFakeTimers();
     try {
       const storage = createMemoryStorage();
-      const store = createSpaceStore({ storage, persistDebounceMs: 120 });
+      const windowStorage = createMemoryStorage();
+      const store = createSpaceStore({ storage, windowStorage, persistDebounceMs: 120 });
 
       const custom = store.createSpace({ name: "Code", mode: "default" });
       store.updateSavedLayout((layout) => ({
@@ -757,7 +866,7 @@ describe("spaceStore", () => {
       expect(raw).toBeDefined();
       store.dispose();
 
-      using reloaded = createDisposableStore({ storage, persistDebounceMs: 120 });
+      using reloaded = createDisposableStore({ storage, windowStorage, persistDebounceMs: 120 });
       const snap = reloaded.getSnapshot();
       expect(snap.activeSpaceId).toBe(custom.id);
       expect(snap.activeSpace.name).toBe("Code");
@@ -770,7 +879,8 @@ describe("spaceStore", () => {
 
   it("saves the visible arrangement into a new space without copying focus or changing the source", () => {
     const storage = createMemoryStorage();
-    using store = createDisposableStore({ storage });
+    const windowStorage = createMemoryStorage();
+    using store = createDisposableStore({ storage, windowStorage });
     const original = store.getSnapshot().activeSpace.saved;
     store.openResourceInTemporaryLayer(FILE_REF);
     store.openFocusMode();
@@ -781,7 +891,7 @@ describe("spaceStore", () => {
     expect(store.getSnapshot().effectivePresentation).toBe("dock");
     expect(store.getSnapshot().temporaryStack).toHaveLength(0);
     store.flushPersistence();
-    using reopened = createDisposableStore({ storage });
+    using reopened = createDisposableStore({ storage, windowStorage });
     expect(reopened.getSnapshot().activeSpace.id).toBe(created.id);
     expect(reopened.getSnapshot().activeSpace.saved).toEqual(visible);
     reopened.switchSpace(DEFAULT_SPACE_ID);
@@ -841,7 +951,8 @@ describe("spaceStore", () => {
 
   it("persists space order without activating a moved space or changing its layout", () => {
     const storage = createMemoryStorage();
-    using store = createDisposableStore({ storage, persistDebounceMs: 0 });
+    const windowStorage = createMemoryStorage();
+    using store = createDisposableStore({ storage, windowStorage, persistDebounceMs: 0 });
     const second = store.createSpace({ name: "Reading", mode: "current" });
     const third = store.createSpace({ name: "Writing", mode: "blank" });
     const before = store.getSnapshot();
@@ -851,7 +962,7 @@ describe("spaceStore", () => {
     expect(store.getSnapshot().activeSpaceId).toBe(before.activeSpaceId);
     expect(store.getSnapshot().effectiveLayout).toEqual(before.effectiveLayout);
     store.flushPersistence();
-    using reopened = createDisposableStore({ storage });
+    using reopened = createDisposableStore({ storage, windowStorage });
     expect(reopened.getSnapshot().spaces.map(({ id }) => id)).toEqual([
       second.id,
       DEFAULT_SPACE_ID,

@@ -80,6 +80,7 @@ export const ScopedObservationSubscription = strictStruct({
   normalizedFilter: Schema.String.check(Schema.isMaxLength(1024)),
   audience: ObservationAudience,
   cursor: Schema.NullOr(ObservationCursor),
+  processGeneration: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
   version: EntityVersion,
 }).check(
   Schema.makeFilter(
@@ -124,10 +125,14 @@ export const ObservationCorrelationHint = strictStruct({
 });
 export type ObservationCorrelationHint = typeof ObservationCorrelationHint.Type;
 
+const OfflineBatch = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
+
 export const NormalizedObservationFactInput = strictStruct({
   dedupeKey: TrimmedNonEmptyString.check(Schema.isMaxLength(512)),
   occurredAt: ObservationInstant,
   receivedAt: Schema.optionalKey(ObservationInstant),
+  // A snapshot can mix late publications and live changes.
+  offlineBatch: Schema.optionalKey(OfflineBatch),
   relayReceivedAt: Schema.optionalKey(Schema.NullOr(ObservationInstant)),
   summary: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
   payload: Schema.Json,
@@ -162,12 +167,21 @@ export const ObservationFactBatch = strictStruct({
   sourceKind: ObservationSourceKind,
   facts: Schema.Array(NormalizedObservationFactInput),
   // The producer observed a previous interval while reconciling its baseline.
-  offlineBatch: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
+  offlineBatch: Schema.optionalKey(OfflineBatch),
+  // Paged backlog is claimable only after its terminal coverage interval.
+  offlineWindowState: Schema.optionalKey(Schema.Literals(["open", "closed", "invalidated"])),
+  // Polls that span commits retain the opening checkpoint for rule-specific resumes.
+  observedAfterCursorVersion: Schema.optionalKey(EntityVersion),
   nextCursor: ObservationCursor,
   coverageInterval: ObservationCoverageInterval,
   historyGap: Schema.optionalKey(ObservationHistoryGap),
   baselineSnapshot: Schema.optionalKey(ObservationBaselineSnapshot),
 }).check(
+  Schema.makeFilter(
+    ({ offlineBatch, offlineWindowState }) =>
+      offlineWindowState === undefined || offlineBatch !== undefined,
+    { expected: "a named offline batch for a paged recovery window" },
+  ),
   Schema.makeFilter(
     ({ subscriptionId, nextCursor, coverageInterval }) =>
       nextCursor.subscriptionId === subscriptionId &&

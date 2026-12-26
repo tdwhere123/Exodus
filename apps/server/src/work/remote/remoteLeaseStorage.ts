@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { RemoteWorkerDiff } from "./artifacts/remoteWorkerDiff.ts";
 
 export const RemoteWorkerAcceptInput = Schema.Struct({
   receiptKey: Schema.String,
@@ -46,6 +47,8 @@ export interface ExecutorReceipt {
   readonly projectRoot?: string;
   readonly resultText: string | null;
   readonly diffRef: string | null;
+  /** Receiver-only bytes in the native receipt, never in a lease response. */
+  readonly diff?: RemoteWorkerDiff;
   readonly commitRef: string | null;
   readonly usage: RemoteUsageReport | null;
   readonly returns: ReadonlyArray<RemoteWorkerReturn>;

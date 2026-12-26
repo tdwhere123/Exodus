@@ -5,11 +5,11 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
-import { useEffect } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import { FloatingComposerOverlay } from "~/domains/interaction/composer/ExodusComposer";
-import { SpaceWorkspace } from "~/space/SpaceWorkspace";
-import { DEFAULT_COMPOSER_FLOATING_BOUNDS, withComposerSlot } from "~/space/spaceLayout";
+import { ViewSlotContent } from "~/space/KeepAliveViewHost";
+import { createViewRef } from "~/space/spaceLayout";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import "./workspace/shellViewLoaders";
@@ -18,22 +18,14 @@ import { openWorkspaceResource } from "./workspace/workspaceViewPool";
 import { DesktopWindowControls } from "./DesktopWindowControls";
 import { linuxDesktopWindow, LinuxWindowControls } from "./LinuxWindowControls";
 import { getPlatformBridge } from "~/platform/platformBridge";
+import { desktopShell } from "~/platform/desktopShell";
+import { Button } from "~/ui/primitives/button";
 
 export type DesktopShellMode =
   | { readonly kind: "workspace" }
   | { readonly kind: "space"; readonly spaceId: string }
   | { readonly kind: "popout"; readonly resource: ResourceRefValue }
   | { readonly kind: "quick-composer" };
-
-interface DesktopShellBridge {
-  command(command: { readonly action: string; readonly resource?: string }): Promise<boolean>;
-}
-
-function desktopShell(): DesktopShellBridge | null {
-  if (typeof window === "undefined") return null;
-  const candidate = (window as Window & { desktopShell?: DesktopShellBridge }).desktopShell;
-  return candidate ?? null;
-}
 
 const decodeDesktopResourceRef = Schema.decodeUnknownOption(ResourceRef);
 
@@ -72,24 +64,26 @@ function releaseShellSubscriptions(): void {
   defaultSpaceStore.dispose();
 }
 
-function revealQuickComposer(): void {
-  defaultSpaceStore.updateSavedLayout((layout) =>
-    withComposerSlot(layout, {
-      mode: "floating",
-      floatingBounds: layout.composer.floatingBounds ?? DEFAULT_COMPOSER_FLOATING_BOUNDS,
-    }),
-  );
-}
-
 export function useDesktopWindowSession(spaceId: string | null): void {
+  const opened = useRef<string | null>(null);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- opens the space this window was created for
   useEffect(() => {
-    if (spaceId === null) return;
+    if (spaceId === null || opened.current === spaceId) return;
     if (spaceId === "new") {
+      opened.current = spaceId;
       defaultSpaceStore.createSpace({ name: "", mode: "default", activate: true });
       return;
     }
-    defaultSpaceStore.switchSpace(spaceId);
+    // A new renderer can start before the shared layout has been downloaded.
+    const select = () => {
+      if (!defaultSpaceStore.getSnapshot().spaces.some((space) => space.id === spaceId)) return;
+      opened.current = spaceId;
+      unsubscribe();
+      defaultSpaceStore.switchSpace(spaceId);
+    };
+    const unsubscribe = defaultSpaceStore.subscribe(select);
+    select();
+    return unsubscribe;
   }, [spaceId]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- drops this window's space subscriptions when it closes
@@ -112,8 +106,11 @@ export function useDesktopWindowSession(spaceId: string | null): void {
         return;
       }
       const resource = parseDesktopPopoutResource(raw);
-      if (resource) openWorkspaceResource(defaultSpaceStore, resource, false);
+      if (resource && openWorkspaceResource(defaultSpaceStore, resource, false)) {
+        void desktopShell()?.command({ action: "merge-accepted", resource: raw });
+      }
     });
+    void desktopShell()?.command({ action: "merge-ready" });
     return () => unsubscribe?.();
   }, []);
 }
@@ -164,9 +161,18 @@ export function DesktopWindowShell({
 function QuickComposerWindow() {
   const environmentId = usePrimaryEnvironmentId();
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the shared composer only renders its floating surface in this mode
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the same native window can be shown again after a send
   useEffect(() => {
-    revealQuickComposer();
+    const focus = () => {
+      document
+        .querySelector<HTMLElement>(
+          '[data-ex-window-mode="quick-composer"] [data-slot="composer-input"]:enabled',
+        )
+        ?.focus();
+    };
+    window.addEventListener("focus", focus);
+    focus();
+    return () => window.removeEventListener("focus", focus);
   }, []);
 
   return (
@@ -185,25 +191,26 @@ function QuickComposerWindow() {
 
 function PopoutWindow({ resource }: { readonly resource: ResourceRefValue }) {
   const gt = useGT();
-
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- opens the single popped-out resource in this window's temporary layer
-  useEffect(() => {
-    openWorkspaceResource(defaultSpaceStore, resource, false);
-  }, [resource]);
+  const snapshot = useSyncExternalStore(defaultSpaceStore.subscribe, defaultSpaceStore.getSnapshot);
 
   return (
     <div data-ex-window-mode="popout">
       <div data-ex-window-controls-slot="">
-        <button
-          type="button"
-          data-ex-button="primary"
-          onClick={() => void desktopShell()?.command({ action: "merge-popout" })}
-        >
+        <Button size="sm" onClick={() => void desktopShell()?.command({ action: "merge-popout" })}>
           {gt("Merge into main window")}
-        </button>
+        </Button>
         <ShellChrome />
       </div>
-      <SpaceWorkspace store={defaultSpaceStore} />
+      <div data-ex-popout-view="">
+        <ViewSlotContent
+          registry={defaultSpaceStore.registry}
+          viewRef={createViewRef(resource)}
+          container="resources"
+          visible
+          availabilityOverride={snapshot.viewAvailabilityOverrides[resource.kind]}
+          onEnableKind={(kind) => defaultSpaceStore.setViewKindEnabled(kind, true)}
+        />
+      </div>
     </div>
   );
 }

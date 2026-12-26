@@ -33,6 +33,7 @@ import "./inbox.css";
 export type InboxCardStatus = "ready" | "loading" | "error" | "offline" | "unbound";
 
 export interface InboxCardProps {
+  readonly pendingNotice?: string | undefined;
   readonly activeTab?: InboxTab;
   readonly defaultTab?: InboxTab;
   readonly onTabChange?: (tab: InboxTab) => void;
@@ -187,6 +188,7 @@ function InboxHeader({
 }
 
 export function InboxPanel({
+  pendingNotice,
   status,
   tab,
   errorMessage,
@@ -209,6 +211,7 @@ export function InboxPanel({
     | "errorMessage"
     | "onRetry"
     | "pendingItems"
+    | "pendingNotice"
     | "runningTasks"
     | "activityEntries"
     | "notificationArchive"
@@ -273,6 +276,7 @@ export function InboxPanel({
 
   return (
     <PendingList
+      pendingNotice={pendingNotice}
       onApproveItem={onApproveItem}
       onDismissItem={onDismissItem}
       onReviewItem={onReviewItem}
@@ -289,16 +293,18 @@ const ROW_FOLD_EXIT_TRANSITION = {
 } as const;
 
 function PendingList({
+  pendingNotice,
   pendingItems,
   onApproveItem,
   onReviewItem,
   onDismissItem,
   renderPendingActions,
   renderPendingCard,
-}: InboxItemActions & Pick<InboxCardProps, "pendingItems">) {
+}: InboxItemActions & Pick<InboxCardProps, "pendingItems" | "pendingNotice">) {
   const reducedMotion = useExodusReducedMotion();
   return (
     <div data-slot="inbox-pending-list">
+      {pendingNotice && <p role="status">{pendingNotice}</p>}
       <AnimatePresence initial={false}>
         {pendingItems.map((item) => (
           <PendingRow
@@ -313,7 +319,7 @@ function PendingList({
         ))}
       </AnimatePresence>
       <AnimatePresence initial={false}>
-        {pendingItems.length === 0 ? (
+        {pendingItems.length === 0 && !pendingNotice ? (
           <motion.div
             key="inbox-pending-empty"
             initial={reducedMotion ? false : { opacity: 0, y: 4 }}
@@ -438,7 +444,8 @@ function PendingActions({
 }: InboxItemActions & { readonly item: InboxPendingItem }) {
   const approve = (item.canApprove ?? item.kind === "approval") ? onApproveItem : undefined;
   const dismiss = item.canDismiss !== false ? onDismissItem : undefined;
-  const isDenial = item.kind === "approval" || item.kind === "project-access";
+  const isDenial =
+    item.kind === "approval" || item.kind === "project-access" || item.kind === "host-access";
 
   if (!approve && !onReviewItem && !dismiss) return null;
 

@@ -1,25 +1,42 @@
 import { Check, X } from "@phosphor-icons/react";
 import { LayoutGroup, motion } from "motion/react";
 import { useId } from "react";
-import { useGT } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 
 import { ProviderMark } from "~/ui/brand/ProviderMark";
 import { INSTANT_TRANSITION, SPRING_SNAP, useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import { MobileBottomSheetShell } from "../components/MobileMotion";
 import type { MobileModelOption } from "../mobileState";
 
-export interface MobileEffortOption {
-  readonly id: "off" | "low" | "medium" | "high";
+interface MobileEffortOption {
+  readonly id: string | null;
   readonly label: string;
   readonly hint: string;
+}
+
+export function useMobileEffortOptions(effort: string | null) {
+  const gt = useGT();
+  const effortOptions: readonly MobileEffortOption[] = [
+    { id: null, label: gt("自动"), hint: gt("使用模型默认强度") },
+    { id: "off", label: gt("关闭"), hint: gt("关闭 · 最快响应") },
+    { id: "low", label: gt("低"), hint: gt("低 · 轻量推理") },
+    { id: "medium", label: gt("中"), hint: gt("中 · 平衡质量与耗时") },
+    { id: "high", label: gt("高"), hint: gt("高 · 深度推理") },
+  ];
+  const activeEffort = effortOptions.find((option) => option.id === effort) ?? {
+    id: effort,
+    label: effort ?? gt("自动"),
+    hint: effort ?? gt("自动"),
+  };
+
+  return { effortOptions, activeEffort };
 }
 
 export function MobileModelPickerSheet({
   models,
   reasoningEffort,
   targetName,
-  projectName,
-  scope = "chat",
+  disabled,
   effortOptions,
   activeEffort,
   onCloseOverlay,
@@ -27,28 +44,25 @@ export function MobileModelPickerSheet({
   onSelectEffort,
 }: {
   readonly models: readonly MobileModelOption[];
-  readonly reasoningEffort: "off" | "low" | "medium" | "high";
+  readonly reasoningEffort: string | null;
   readonly targetName: string;
-  readonly projectName: string | null;
-  readonly scope?: "chat" | "bot-default" | undefined;
+  readonly disabled?: boolean | undefined;
   readonly effortOptions: readonly MobileEffortOption[];
   readonly activeEffort: MobileEffortOption;
   readonly onCloseOverlay: () => void;
   readonly onSelectModel: (modelId: string, providerId: string) => void;
-  readonly onSelectEffort: (effort: "off" | "low" | "medium" | "high") => void;
+  readonly onSelectEffort: (effort: string | null) => void;
 }) {
   const gt = useGT();
   const effortGroupId = useId();
   const reduced = useExodusReducedMotion();
-  const subtitle =
-    scope === "bot-default"
-      ? gt("修改 {botName} 的默认模型与推理强度", { botName: targetName })
-      : projectName
-        ? gt("仅作用于当前会话 {botName}（{project}），不修改默认模型", {
-            botName: targetName,
-            project: projectName,
-          })
-        : gt("仅作用于当前会话 {botName}，不修改默认模型", { botName: targetName });
+  const subtitle = useLocale().startsWith("en")
+    ? gt("Changes {name}’s defaults for future turns. Running turns keep their model.", {
+        name: targetName,
+      })
+    : gt("修改 {name} 的默认模型和强度，后续轮次生效。进行中的回复保持原配置。", {
+        name: targetName,
+      });
 
   return (
     <MobileBottomSheetShell
@@ -78,6 +92,7 @@ export function MobileModelPickerSheet({
             type="button"
             data-mobile-part="model-option"
             data-current={model.isCurrent}
+            disabled={disabled}
             onClick={() => onSelectModel(model.id, model.providerId)}
           >
             <div data-mobile-part="row-inline-md">
@@ -109,10 +124,11 @@ export function MobileModelPickerSheet({
             const selected = option.id === reasoningEffort;
             return (
               <button
-                key={option.id}
+                key={option.id ?? "auto"}
                 type="button"
                 role="radio"
                 aria-checked={selected}
+                disabled={disabled || !models.some((model) => model.isCurrent)}
                 data-selected={selected}
                 data-mobile-part="effort-btn"
                 onClick={() => onSelectEffort(option.id)}

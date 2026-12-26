@@ -16,6 +16,8 @@ import * as Stream from "effect/Stream";
 import * as ProviderMcpCredentialPort from "@exodus/provider-core/server/ProviderMcpCredentialPort";
 import { executionDispatchSelection } from "../../execution/binding/executionStart.ts";
 import { ProviderAdapterRegistryV2 } from "../../execution/sessions/ProviderAdapterRegistry.ts";
+import { VcsDriverRegistry } from "../../workspace/source-control/git/driver/VcsDriverRegistry.ts";
+import { remoteDiffRef, startRemoteDiff } from "./artifacts/remoteWorkerDiff.ts";
 import { LOCAL_TARGET_ENVIRONMENT, type WorkRuntimeRequestResponse } from "@exodus/contracts/work";
 import { RemoteDispatchCapability } from "./remoteWorkerDriver.ts";
 import {
@@ -149,6 +151,7 @@ const applyEvent = (worker: ActiveWorker, event: AgentRuntimeEvent) => {
 };
 
 const runRemotePiTurn = Effect.fn("RemotePiExecutor.runTurn")(function* (input: {
+  readonly vcs: VcsDriverRegistry["Service"];
   readonly driver: AgentRuntimeDriver;
   readonly admitted: Effect.Success<ReturnType<typeof admitRemotePiRun>>;
   readonly grant: Effect.Success<ReturnType<typeof readRemotePiGrant>>;
@@ -161,6 +164,8 @@ const runRemotePiTurn = Effect.fn("RemotePiExecutor.runTurn")(function* (input: 
   yield* scope.assertCurrent;
   if (grant.profile.access === "read-only") return yield* Effect.fail("denied" as const);
   const cwd = worker.receipt.workspacePath;
+  const finishDiff = yield* startRemoteDiff(input.vcs, cwd).pipe(Effect.orElseSucceed(() => null));
+  yield* scope.assertCurrent;
   const opening = driver.openSession({
     sessionId: config.providerSessionId,
     threadId: admitted.threadId,
@@ -193,7 +198,26 @@ const runRemotePiTurn = Effect.fn("RemotePiExecutor.runTurn")(function* (input: 
       });
       yield* Stream.runForEach(
         session.events.pipe(Stream.takeUntil((event) => event.type === "turn.settled")),
-        (event) => Effect.sync(() => applyEvent(worker, event)),
+        (event) =>
+          Effect.gen(function* () {
+            // A poll may settle the attempt once it sees a terminal phase. Publish it with its
+            // artifact in one step, and never let a late capture overwrite cancellation.
+            if (event.type === "turn.settled" && event.outcome !== "interrupted" && finishDiff) {
+              const diff = yield* scope.assertCurrent.pipe(
+                Effect.andThen(finishDiff),
+                Effect.tap(() => scope.assertCurrent),
+                Effect.orElseSucceed(() => null),
+              );
+              if (diff && worker.receipt.phase === "running") {
+                worker.receipt = {
+                  ...worker.receipt,
+                  diff,
+                  diffRef: remoteDiffRef(worker.receipt.runId, diff.patch),
+                };
+              }
+            }
+            applyEvent(worker, event);
+          }),
       );
       if (worker.receipt.phase === "running") {
         worker.receipt = { ...worker.receipt, phase: "failed", returns: [] };
@@ -243,7 +267,11 @@ const readActiveOrStoredReceipt = Effect.fn("RemotePiExecutor.read")(function* (
     if (worker.receipt.phase !== "running") {
       yield* persistAndRelease(workers, context, key, worker).pipe(
         Effect.catchCause((cause) =>
-          Effect.logWarning("Failed to persist remote Pi worker receipt on read", cause),
+          // A terminal lease can reproduce ordinary fields, but only the durable native
+          // receipt holds the patch. Keep it retryable until those bytes are committed.
+          worker.receipt.diff
+            ? Effect.fail("unavailable" as const)
+            : Effect.logWarning("Failed to persist remote Pi worker receipt on read", cause),
         ),
       );
     }
@@ -293,6 +321,7 @@ const answerActiveWorker = Effect.fn("RemotePiExecutor.answerActive")(function* 
 const makeProductionRemoteWorkerExecutor = Effect.fn("RemotePiExecutor.make")(function* () {
   const lifetime = yield* Effect.scope;
   const registry = yield* ProviderAdapterRegistryV2;
+  const vcs = yield* VcsDriverRegistry;
   const credentials = yield* ProviderMcpCredentialPort.ProviderMcpCredentialPort;
   const context = yield* Effect.context<
     | Effect.Services<ReturnType<typeof admitRemotePiRun>>
@@ -335,6 +364,7 @@ const makeProductionRemoteWorkerExecutor = Effect.fn("RemotePiExecutor.make")(fu
           workers.set(input.receiptKey, worker);
           const run = Effect.scoped(
             runRemotePiTurn({
+              vcs,
               driver,
               admitted,
               grant,
@@ -358,8 +388,9 @@ const makeProductionRemoteWorkerExecutor = Effect.fn("RemotePiExecutor.make")(fu
               ),
             ),
           );
+          const accepted = worker.receipt;
           worker.fiber = yield* run.pipe(Effect.forkIn(lifetime));
-          return worker.receipt;
+          return accepted;
         }).pipe(
           Effect.provide(context),
           Effect.mapError((error) =>
@@ -371,7 +402,11 @@ const makeProductionRemoteWorkerExecutor = Effect.fn("RemotePiExecutor.make")(fu
   );
 
   const answer = Effect.fn("RemotePiExecutor.answer")(function* (input: RemoteWorkerAnswerInput) {
-    return yield* mutex.withPermits(1)(answerActiveWorker(workers, input));
+    const answered = yield* mutex.withPermits(1)(answerActiveWorker(workers, input));
+    // The native session can finish while acknowledging an interaction.
+    if (answered.receipt.diff && !(yield* read(input.receiptKey)))
+      return yield* Effect.fail("unavailable" as const);
+    return answered;
   });
 
   const stop = Effect.fn("RemotePiExecutor.stop")(function* (key: string) {

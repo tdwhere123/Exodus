@@ -1,5 +1,9 @@
 import { expect, it } from "@effect/vitest";
-import { RoomRetryDeliveryCommand, RoomSendMessageCommand } from "@exodus/contracts/conversation";
+import {
+  RoomRetryDeliveryCommand,
+  RoomSendMessageCommand,
+  RoomDecideInvitationCommand,
+} from "@exodus/contracts/conversation";
 import {
   MessageId as NativeMessageId,
   RequestId,
@@ -168,7 +172,22 @@ it.effect(
       yield* sql`
         UPDATE exodus_recipient_deliveries SET status = 'dispatching' WHERE delivery_id = ${human!.deliveryId}
       `;
-      const result = yield* invokeRoomMemberInvitation(sender, target.botId, true);
+      const question = "Which cases should we test?";
+      const proposal = yield* invokeRoomMemberInvitation(sender, target.botId, question, true);
+      if (proposal.state !== "suggested") return yield* Effect.die("Expected a proposal");
+      const decided = yield* dispatchAsHuman({
+        command: RoomDecideInvitationCommand,
+        requestId: RequestId.make("confirm-invitation"),
+        payload: {
+          roomId: room.roomId,
+          messageId: proposal.messageId,
+          recipientBotId: target.botId,
+          decision: "invite",
+        },
+      });
+      if (decided.outcome.kind !== "success")
+        return yield* Effect.die("Expected admitted invitation");
+      const result = decided.outcome.value;
       expect(result.state).toBe("accepted");
       if (result.state !== "accepted") return;
       const delivery = yield* readRoomDelivery({
@@ -424,7 +443,9 @@ it.effect(
         deliveryId: result.deliveryId,
       });
       expect(rejected).toMatchObject({ status: "rejected", errorCode: "target_invalidated" });
-      const replay = yield* Effect.result(invokeRoomMemberInvitation(sender, target.botId));
+      const replay = yield* Effect.result(
+        invokeRoomMemberInvitation(sender, target.botId, question, true),
+      );
       expect(replay).toMatchObject({ _tag: "Failure" });
 
       // Re-granting the same Project must not revive an invitation admitted under the prior grant.

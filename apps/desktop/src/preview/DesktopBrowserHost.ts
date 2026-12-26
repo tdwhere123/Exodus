@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - Names download files on the shared disk.
+import * as NodeCrypto from "node:crypto";
 /** The manager owns the single debugger attachment; the relay shares it. */
 import {
   DesktopBrowserCommand,
@@ -18,7 +19,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { createCdpRelayConnection, type CdpRelayConnection } from "./CdpRelay.ts";
-import { sendPageCommand } from "./GuestInput.ts";
+import { sendPageCommand } from "./guest/GuestInput.ts";
 
 const encodeEvent = Schema.encodeSync(Schema.fromJsonString(DesktopBrowserEvent));
 const decodeCommand = Schema.decodeUnknownOption(Schema.fromJsonString(DesktopBrowserCommand));
@@ -51,6 +52,8 @@ export interface DesktopBrowserTabDebugger {
 const keyOf = ({ threadId, tabId }: DesktopBrowserTabKey) => previewTabKey(threadId, tabId);
 
 interface AttachedTab {
+  nativeControl: "pending" | "human" | "agent" | "denied";
+  nativeRequest: { requestId: string; active: boolean } | null;
   readonly key: DesktopBrowserTabKey;
   readonly debuggee: DesktopBrowserTabDebugger;
   relay: CdpRelayConnection | null;
@@ -102,6 +105,12 @@ export class DesktopBrowserHost extends Context.Service<
     readonly attach: (key: DesktopBrowserTabKey, debuggee: DesktopBrowserTabDebugger) => void;
     readonly detach: (key: DesktopBrowserTabKey) => void;
     readonly loadFailed: (key: DesktopBrowserTabKey, failure: PreviewAutomationLoadError) => void;
+    readonly requestNativeControl: (key: DesktopBrowserTabKey, active: boolean) => void;
+    readonly nativeControls: Stream.Stream<{
+      readonly key: DesktopBrowserTabKey;
+      readonly webContentsId: number;
+      readonly phase: AttachedTab["nativeControl"];
+    }>;
     readonly setShown: (key: DesktopBrowserTabKey, shown: boolean | undefined) => void;
     /** Whether the client draws the guest at full detail while it is captured. */
     readonly setCaptureDrawn: (key: DesktopBrowserTabKey, drawn: boolean | undefined) => void;
@@ -124,6 +133,11 @@ export class DesktopBrowserHost extends Context.Service<
 >()("@exodus/desktop/preview/DesktopBrowserHost") {}
 
 export const make = Effect.gen(function* () {
+  const nativeControls = yield* PubSub.unbounded<{
+    key: DesktopBrowserTabKey;
+    webContentsId: number;
+    phase: AttachedTab["nativeControl"];
+  }>();
   const outbox = yield* PubSub.unbounded<DesktopBrowserEventType>();
   const pointers = yield* PubSub.sliding<{
     readonly key: DesktopBrowserTabKey;
@@ -398,7 +412,13 @@ export const make = Effect.gen(function* () {
             const sendUnlessStale = () =>
               stale()
                 ? Promise.reject(new Error("The page this screenshot was for has moved on."))
-                : send(method, params, sessionId);
+                : tab.nativeControl !== "agent" &&
+                    AGENT_INPUT_METHOD.test(method) &&
+                    (owner === undefined || !streamingOwners.has(owner))
+                  ? Promise.reject(
+                      new Error("Native browser control is held or awaiting confirmation."),
+                    )
+                  : send(method, params, sessionId);
             const run = () =>
               current === undefined || stale()
                 ? sendUnlessStale()
@@ -523,6 +543,8 @@ export const make = Effect.gen(function* () {
     if (tabs.get(id)?.debuggee.webContents === debuggee.webContents) return;
     detach(key);
     const tab: AttachedTab = {
+      nativeControl: "agent",
+      nativeRequest: null,
       key,
       debuggee,
       relay: null,
@@ -642,6 +664,19 @@ export const make = Effect.gen(function* () {
       }
       const tab = tabs.get(keyOf(command.value));
       if (!tab) return;
+      if (command.value.type === "nativeControl") {
+        if (tab.nativeRequest?.requestId !== command.value.requestId) return;
+        tab.nativeRequest = null;
+        tab.nativeControl = command.value.phase;
+        runFork(
+          PubSub.publish(nativeControls, {
+            key: tab.key,
+            webContentsId: tab.debuggee.webContents.id,
+            phase: tab.nativeControl,
+          }),
+        );
+        return;
+      }
       if (command.value.type === "pointer") {
         const { threadId, tabId, phase, x, y } = command.value;
         runFork(PubSub.publish(pointers, { key: { threadId, tabId }, phase, x, y }));
@@ -665,6 +700,23 @@ export const make = Effect.gen(function* () {
     return tab !== undefined && performance.now() - tab.agentLedAt <= AGENT_INPUT_WINDOW_MS;
   };
 
+  const requestNativeControl = (key: DesktopBrowserTabKey, active: boolean) => {
+    const tab = tabs.get(keyOf(key));
+    if (!tab || tab.nativeRequest?.active === active || (active && tab.nativeControl === "human"))
+      return;
+    const requestId = NodeCrypto.randomUUID();
+    tab.nativeRequest = { requestId, active };
+    tab.nativeControl = "pending";
+    runFork(
+      PubSub.publish(nativeControls, {
+        key,
+        webContentsId: tab.debuggee.webContents.id,
+        phase: "pending" as const,
+      }),
+    );
+    emit({ type: "nativeControl", ...key, requestId, active });
+  };
+
   const announceAll = Effect.suspend(() => {
     // A new backend: the old one's turns ended without telling us.
     agentTurns.clear();
@@ -681,6 +733,16 @@ export const make = Effect.gen(function* () {
               ? PubSub.publish(outbox, { type: "shown", ...tab.key, shown })
               : Effect.void,
           ),
+          Effect.andThen(
+            Effect.sync(() => {
+              if (tab.nativeRequest)
+                emit({ type: "nativeControl", ...tab.key, ...tab.nativeRequest });
+              else if (tab.nativeControl === "human") {
+                tab.nativeControl = "pending";
+                requestNativeControl(tab.key, true);
+              }
+            }),
+          ),
         );
       },
       { discard: true },
@@ -688,6 +750,8 @@ export const make = Effect.gen(function* () {
   });
 
   return DesktopBrowserHost.of({
+    requestNativeControl,
+    nativeControls: Stream.fromPubSub(nativeControls),
     pointers: Stream.fromPubSub(pointers),
     painting: Stream.fromPubSub(painting),
     // Subscribes before announcing, so no attach falls between the two.

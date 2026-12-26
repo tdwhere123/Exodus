@@ -1,8 +1,6 @@
-import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import { GitCommandError } from "@exodus/contracts/workspace";
 import { managedBwrapArgs } from "@exodus/shared/host/managedBwrap";
 import { resolveSpawnCommand, runsGitWithoutConsole } from "@exodus/shared/shell";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -10,10 +8,11 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 
+import type { PhysicalResourceAdmission } from "../../../../host/admission/resourceAdmission.ts";
 import {
-  PhysicalResourceAdmission,
-  type ResourceRequest,
-} from "../../../../host/admission/resourceAdmission.ts";
+  reserveHeavyOperation,
+  ResourceReservationError,
+} from "../../../../host/admission/resourceReservation.ts";
 import type { ExecuteGitInput } from "../driver/GitVcsDriverContract.ts";
 
 export function gitCommandContext(input: Pick<ExecuteGitInput, "operation" | "cwd" | "args">) {
@@ -25,6 +24,7 @@ export function gitCommandContext(input: Pick<ExecuteGitInput, "operation" | "cw
   } as const;
 }
 
+const isResourceReservationError = Schema.is(ResourceReservationError);
 const globalOptionsWithValue = new Set([
   "-C",
   "-c",
@@ -95,44 +95,14 @@ export const prepareManagedLaunch = Effect.fn("ManagedLaunch.prepare")(function*
   const state = yield* fs
     .makeTempDirectoryScoped({ prefix: "exodus-managed-launch-" })
     .pipe(Effect.mapError((cause) => new ManagedLaunchError({ reason: "staging", cause })));
-  const sessionId = uuidV4Unsafe();
-  const request = { ...input, sessionId, workload: { kind: "script" } } as const;
-  const reserved = yield* Effect.acquireRelease(
-    broker.handle({ ...request, action: "reserve", operationId: sessionId }),
-    (response) => {
-      if (response.epoch === undefined || response.operationId === undefined) return Effect.void;
-      return broker
-        .handle({
-          ...request,
-          operationId: response.operationId,
-          epoch: response.epoch,
-          action: "finish",
-        })
-        .pipe(
-          Effect.flatMap((settled) =>
-            settled.status === 200
-              ? Effect.void
-              : Effect.logWarning("Managed process cleanup", settled.reason),
-          ),
-        );
-    },
+  const reservation = yield* reserveHeavyOperation(broker, input).pipe(
+    Effect.mapError((cause) => new ManagedLaunchError({ reason: cause.reason })),
   );
-  if (reserved.epoch === undefined || reserved.operationId === undefined)
-    return yield* new ManagedLaunchError({ reason: reserved.reason });
-  const lease = { ...request, epoch: reserved.epoch, operationId: reserved.operationId };
-  const send = (action: ResourceRequest["action"], pid?: number) =>
-    broker.handle({ ...lease, action, ...(pid === undefined ? {} : { pid }) });
-  let permit = reserved;
-  while (permit.status === 202) {
-    yield* Effect.sleep("500 millis");
-    permit = yield* send("reserve");
-  }
-  if (permit.status !== 200) return yield* new ManagedLaunchError({ reason: permit.reason });
+  const { send } = reservation;
   const launch = yield* send("launch");
   if (launch.status !== 200 || launch.directory === undefined)
     return yield* new ManagedLaunchError({ reason: launch.reason });
   const directory = launch.directory;
-  const confirmedGate = yield* Deferred.make<void>();
   const pidFile = path.join(state, "pid");
   const ready = Effect.gen(function* () {
     while (true) {
@@ -162,16 +132,6 @@ export const prepareManagedLaunch = Effect.fn("ManagedLaunch.prepare")(function*
       .pipe(
         Effect.mapError((cause) => new ManagedLaunchError({ reason: "bootstrap_release", cause })),
       );
-    yield* Deferred.succeed(confirmedGate, undefined);
-  });
-  const renew = Effect.gen(function* () {
-    yield* Deferred.await(confirmedGate);
-    while (true) {
-      yield* Effect.sleep("5 seconds");
-      const heartbeat = yield* send("renew");
-      if (heartbeat.status !== 200)
-        return yield* new ManagedLaunchError({ reason: heartbeat.reason });
-    }
   });
   const command = (executable: string, args: ReadonlyArray<string>) => [
     "/bin/sh",
@@ -194,7 +154,16 @@ export const prepareManagedLaunch = Effect.fn("ManagedLaunch.prepare")(function*
       );
     },
     confirm,
-    supervise: <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.raceFirst(work, renew),
+    supervise: <A, E, R>(work: Effect.Effect<A, E, R>) =>
+      reservation
+        .supervise(work)
+        .pipe(
+          Effect.mapError((cause) =>
+            isResourceReservationError(cause)
+              ? new ManagedLaunchError({ reason: cause.reason })
+              : cause,
+          ),
+        ),
   };
 });
 

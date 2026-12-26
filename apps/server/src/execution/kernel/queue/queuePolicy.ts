@@ -1,7 +1,8 @@
-import type { RunId } from "@exodus/contracts/protocol/identity";
+import type { CommandId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   ExecutionAppThread,
   ExecutionConversationMessage,
+  ExecutionQueuePause,
   ExecutionRun,
   ExecutionServerCommand,
   ExecutionThreadProjection,
@@ -17,6 +18,25 @@ import { isActiveRun, queuedRunsInDeliveryOrder } from "./queueOrder.ts";
 
 export const hasUserStopHold = (thread: Pick<ExecutionAppThread, "queuePause">) =>
   thread.queuePause?.hold != null;
+
+// Once return has begun, only the pinned list can be resumed, even if the
+// process-bound reply is no longer available or a duplicate reply disagrees.
+export function steerClearOutcome(
+  clear: NonNullable<ExecutionQueuePause["hold"]>["steerClear"],
+  reply?:
+    | Extract<ExecutionServerCommand, { type: "queue.reconcile-steer-clear" }>["outcome"]
+    | void,
+) {
+  switch (clear.status) {
+    case "pending":
+      return reply ?? { status: "unknown" as const };
+    case "returning":
+      return { status: "cleared" as const, unreadMessageIds: clear.messageIds };
+    case "unknown":
+    case "reconciled":
+      return;
+  }
+}
 
 export function unresolvedWorktreeRun(
   projection: Pick<ExecutionThreadProjection, "thread" | "runs">,
@@ -36,6 +56,36 @@ export function pendingUnreadSteer(item: ExecutionThreadProjection["turnItems"][
     item.status === "pending" &&
     (item.inputIntent === "steer" || item.inputIntent === "promoted_queued_to_steer")
   );
+}
+
+// A declined delivery and a native clear both return the original message,
+// including its frozen sender, model and completion ownership.
+export function unreadSteerCommand(
+  commandId: CommandId,
+  threadId: ThreadId,
+  run: ExecutionRun,
+  message: ExecutionConversationMessage,
+): Extract<ExecutionServerCommand, { type: "message.dispatch" }> {
+  return {
+    type: "message.dispatch",
+    commandId,
+    threadId,
+    messageId: message.id,
+    steerFollowUpOfRunId: run.id,
+    modelSelection: run.modelSelection,
+    text: message.text,
+    ...(message.context ? { context: message.context } : {}),
+    attachments: message.attachments,
+    ...(message.delegatedCompletion === undefined
+      ? {}
+      : { delegatedCompletion: message.delegatedCompletion }),
+    ...(message.notification === undefined ? {} : { notification: message.notification }),
+    dispatchMode: { type: "queue_after_active" },
+    createdBy: message.createdBy,
+    creationSource: message.creationSource,
+    ...(message.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
+    ...(message.linkedSender === undefined ? {} : { linkedSender: message.linkedSender }),
+  };
 }
 
 export function bindingQueueBarrier(

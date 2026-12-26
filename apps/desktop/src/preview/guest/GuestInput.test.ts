@@ -3,7 +3,7 @@ import * as NodeVM from "node:vm";
 import { toKeyboardInputEvents } from "@exodus/preview-core/page";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { sendPageCommand } from "./GuestInput.ts";
+import { sendPageCommand, isSendingGuestInput, isHumanPointerInput } from "./GuestInput.ts";
 
 const makeGuest = ({
   focused,
@@ -38,6 +38,39 @@ const makeGuest = ({
 };
 
 describe("preview guest input", () => {
+  it.each([
+    ["mousePressed", "mouseDown"],
+    ["mouseWheel", "mouseWheel"],
+  ] as const)("excludes only one matching %s event in the targeted guest", async (type, event) => {
+    const guest = makeGuest({ focused: true });
+    const contents = guest.webContents as unknown as Electron.WebContents;
+    const other = makeGuest({ focused: true }).webContents as unknown as Electron.WebContents;
+    guest.sendCommand.mockImplementationOnce(async () => {
+      expect(isHumanPointerInput(other, event)).toBe(true);
+      expect(
+        isHumanPointerInput(contents, event === "mouseDown" ? "mouseWheel" : "mouseDown"),
+      ).toBe(true);
+      expect(isHumanPointerInput(contents, event)).toBe(false);
+      expect(isHumanPointerInput(contents, event)).toBe(true);
+      return { result: {} };
+    });
+    await guest.send("Input.dispatchMouseEvent", { type });
+    guest.sendCommand.mockRejectedValueOnce(new Error("detached"));
+    await expect(guest.send("Input.dispatchMouseEvent", { type })).rejects.toThrow("detached");
+    expect(isHumanPointerInput(contents, event)).toBe(true);
+  });
+  it("marks only the synchronous native dispatch as automated and clears the mark after failure", async () => {
+    const guest = makeGuest({ focused: false });
+    const contents = guest.webContents as unknown as Electron.WebContents;
+    guest.webContents.sendInputEvent.mockImplementation(() => {
+      expect(isSendingGuestInput(contents)).toBe(true);
+      throw new Error("native dispatch failed");
+    });
+    await expect(
+      guest.send("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA" }),
+    ).rejects.toThrow("native dispatch failed");
+    expect(isSendingGuestInput(contents)).toBe(false);
+  });
   it("types into an unfocused guest's own page, not the app's focused field", async () => {
     const guest = makeGuest({ focused: false });
     await guest.send("Input.insertText", { text: "pairing-code" });

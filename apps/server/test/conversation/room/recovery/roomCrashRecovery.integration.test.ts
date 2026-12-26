@@ -8,9 +8,13 @@ import {
   type ThreadId,
   type BotId,
   type DeliveryId,
+  type EntityVersion,
   type RoomId,
 } from "@exodus/contracts/protocol/identity";
-import { RoomRetryDeliveryCommand } from "@exodus/contracts/conversation";
+import {
+  RoomReconcileDeliveryCommand,
+  RoomRetryDeliveryCommand,
+} from "@exodus/contracts/conversation";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
@@ -84,6 +88,7 @@ const readDeliveryStates = Effect.fn("RoomCrashTest.readDeliveries")(function* (
   return yield* sql<{
     botId: BotId;
     deliveryId: DeliveryId;
+    version: EntityVersion;
     commandId: CommandId;
     status: string;
     effectStatus: string;
@@ -92,7 +97,7 @@ const readDeliveryStates = Effect.fn("RoomCrashTest.readDeliveries")(function* (
     nativeRunId: RunId | null;
   }>`
     SELECT delivery.recipient_bot_id AS botId, delivery.delivery_id AS deliveryId,
-           delivery.command_id AS commandId, delivery.status,
+           delivery.command_id AS commandId, delivery.status, delivery.version,
            delivery.native_thread_id AS nativeThreadId, delivery.native_run_id AS nativeRunId,
            effect.status AS effectStatus, effect.attempt_count AS attemptCount
     FROM exodus_recipient_deliveries AS delivery
@@ -297,9 +302,31 @@ it.live.each(crashWindows)("recovers a real SIGKILL %s", (phase) =>
           assert.equal(cedarDelivery?.status, "unknown");
           assert.equal(cedarDelivery?.effectStatus, "cancelled");
           assert.equal(cedarDelivery?.attemptCount, 1);
-          const retried = yield* retry;
-          assert.equal(retried.outcome.kind, "success");
-          assert.deepEqual(yield* retry, retried);
+          const checked = yield* dispatchRoomDeliveryCommand({
+            command: RoomReconcileDeliveryCommand,
+            requestId: RequestId.make("check-room-delivery"),
+            payload: {
+              roomId,
+              deliveryId: cedarDelivery!.deliveryId,
+              expectedVersion: cedarDelivery!.version,
+            },
+          });
+          assert(checked.outcome.kind === "success");
+          assert.equal(checked.outcome.value.status, "unknown");
+          assert.equal((yield* Effect.flip(retry))._tag, "target_invalidated");
+          assert.isTrue(yield* run);
+          assert.lengthOf(commands, 1);
+          const [unresolved, delivered] = yield* readDeliveryStates();
+          assert.deepEqual(unresolved, cedarDelivery);
+          assert.include(delivered!, { botId: birch, status: "native_accepted" });
+          assert.deepEqual(yield* readNativeCounts(), {
+            threads: 1,
+            creates: 0,
+            dispatches: 1,
+            messages: 1,
+          });
+          assert.equal((yield* recovery.reconcile({ processLost: true })).effectsRequeued, 0);
+          return;
         } else {
           assert.equal(cedarDelivery?.status, "native_accepted");
           assert.equal((yield* Effect.flip(retry))._tag, "target_invalidated");

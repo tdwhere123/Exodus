@@ -118,15 +118,19 @@ export const previewProjectPaths = async (
     database,
     remaps,
     (value) => rejectProtected(value, homeDir),
-    (kind, originalPath, targetPath) => {
+    (kind, originalPath, targetPath, unresolved) => {
       if (!isAbsoluteArchivedPath(originalPath)) return;
-      if (localProjectFolder(targetPath, homeDir, protectedBases, platform).status !== "present")
+      if (
+        unresolved ||
+        localProjectFolder(targetPath, homeDir, protectedBases, platform).status !== "present"
+      )
         missingReferences.set(JSON.stringify([kind, targetPath]), {
           kind,
           originalPath,
           targetPath,
         });
     },
+    (target) => localProjectFolder(target, homeDir, protectedBases, platform).status === "present",
   );
   const mapped = new Map(
     readProjectPaths(database).map((project) => [project.projectId, project.workspaceRoot]),

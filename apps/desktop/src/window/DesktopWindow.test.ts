@@ -267,6 +267,11 @@ function layerTest(input: {
   let desktopSettings = input.desktopSettings ?? DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS;
   const layerDesktopAppSettings = Layer.succeed(DesktopAppSettings.DesktopAppSettings, {
     get: Effect.sync(() => desktopSettings),
+    setShellPreferences: (patch) =>
+      Effect.sync(() => {
+        desktopSettings = { ...desktopSettings, shell: { ...desktopSettings.shell, ...patch } };
+        return { settings: desktopSettings, changed: true };
+      }),
     load: Effect.sync(() => desktopSettings),
     setMainWindowBounds: (bounds, isMaximized) =>
       Effect.gen(function* () {

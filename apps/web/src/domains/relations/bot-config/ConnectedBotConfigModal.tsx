@@ -736,6 +736,9 @@ function ConnectedBotConfigSession(props: SessionProps) {
       }
       {...(bot.lifecycle === "active" && !bot.isMain
         ? {
+            mainBotVacant: !Object.values(domainState.bots).some(
+              (candidate) => candidate.lifecycle === "active" && candidate.isMain,
+            ),
             onSetMainBot: () =>
               void runCmd(
                 "lifecycle",

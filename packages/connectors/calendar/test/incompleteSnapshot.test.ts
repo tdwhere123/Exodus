@@ -74,6 +74,47 @@ const scopeFor = (config: CalendarSubscriptionConfig) =>
     },
   });
 
+it.effect("keeps a due ICS reminder until the first live read after a missing checkpoint", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(at));
+    const scope = scopeFor({
+      access: "ics",
+      feedUrl: "https://fixture.invalid/feed.ics",
+      reminderLeadMinutes: 15,
+    });
+    const driver = makeCalendarCollectorDriver({
+      perform: () =>
+        Effect.succeed({
+          status: 200,
+          headers: {},
+          body: encode(ics(fixtureEvent("due", "20261207T083000Z", "20261207T090000Z"))),
+        }),
+    });
+    const seed = yield* driver.collectCheckpoint(scope, null, budget, null);
+    yield* TestClock.adjust("20 minutes");
+    const rebuild = yield* driver.collectCheckpoint(scope, seed.batch.nextCursor, budget, null);
+    expect(rebuild.batch.historyGap?.reason).toBe("calendar_checkpoint_missing");
+    expect(rebuild.batch.facts).toEqual([]);
+    expect(rebuild.continueCollection).toBe(true);
+    const live = yield* driver.collectCheckpoint(
+      scope,
+      rebuild.batch.nextCursor,
+      budget,
+      rebuild.checkpoint,
+    );
+    expect(live.batch.facts.map((fact) => fact.dedupeKey)).toEqual([
+      expect.stringContaining("upcoming_reminder"),
+    ]);
+    const repeat = yield* driver.collectCheckpoint(
+      scope,
+      live.batch.nextCursor,
+      budget,
+      live.checkpoint,
+    );
+    expect(repeat.batch.facts).toEqual([]);
+  }),
+);
+
 it.effect(
   "does not publish an ICS snapshot or accept its validators if a previously known event is past the bound",
   () =>

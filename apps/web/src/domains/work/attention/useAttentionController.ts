@@ -1,15 +1,24 @@
 import { useAtomValue } from "@effect/atom-react";
 import { derivePendingThreadRequests } from "@exodus/client-runtime/execution";
 import { selectThreadBindingIndex } from "@exodus/client-runtime/protocol/projection";
-import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import {
+  AuthAccessWriteScope,
+  AuthOrchestrationOperateScope,
+  AuthSettingsWriteScope,
+} from "@exodus/contracts/access";
+import { environmentSessionGenerationAtom } from "@exodus/client-runtime/transport/rpc";
 import type { ExecutionThreadShell } from "@exodus/contracts/execution";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
-import { useLocale, useMessages } from "gt-react";
+import { msg, useLocale, useMessages } from "gt-react";
 
 import { useViewAvailability } from "~/space/layout/useViewAvailability";
+import { connectionAtomRuntime } from "~/connection/runtime";
+import { pendingExtensionRequestsQuery } from "~/domains/environment/observation/observationQueries";
+import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+import { retryAttentionRequest, useComposerAttention } from "./composerAttention";
 import { useEnvironment, usePrimaryEnvironmentId } from "~/environments/environments";
 import { useProjects } from "~/environments/entities";
 import { dispatchOrchestrationCommand } from "~/environments/access";
@@ -31,6 +40,7 @@ import {
 } from "./attentionController";
 
 const idleShellAtom = Atom.make(null);
+const idleGeneration = Atom.make(0);
 
 const threadDetailsAtom = Atom.family((key: string) => {
   const [environmentId, ...threadIds] = JSON.parse(key) as [EnvironmentId, ...ThreadId[]];
@@ -101,6 +111,8 @@ export function useAttentionController(environmentId?: EnvironmentId | null, vis
     "bots",
     "bindings",
     "conversations",
+    "rooms",
+    "roomMembers",
     "projectGrantRequests",
     "workItems",
     "workAttempts",
@@ -143,7 +155,33 @@ export function useAttentionController(environmentId?: EnvironmentId | null, vis
   );
   const workflowQuestions = workflows.isSuccess ? workflows.data?.questions : undefined;
   const canOperateWorkflows = useEnvironmentScope(target, AuthOrchestrationOperateScope);
+  const canWriteAccess = useEnvironmentScope(target, AuthAccessWriteScope);
   const workflowsConnected = useEnvironment(target)?.connection.phase === "connected";
+  const canManageExtensions = useEnvironmentScope(target, AuthSettingsWriteScope);
+  const generation = useAtomValue(
+    target ? environmentSessionGenerationAtom(connectionAtomRuntime, target) : idleGeneration,
+  );
+  const enabled = workflowsConnected && canOperateWorkflows && canManageExtensions;
+  const pendingExtensions = useEnvironmentQuery(
+    target && generation && enabled
+      ? pendingExtensionRequestsQuery({
+          environmentId: target,
+          input: { environmentId: target, generation },
+        })
+      : null,
+  );
+  const extensionRequests =
+    target &&
+    enabled &&
+    pendingExtensions.isSuccess &&
+    pendingExtensions.data?.kind === "pendingRequests"
+      ? pendingExtensions.data.items.map((request) => ({ ...request, environmentId: target }))
+      : [];
+  const composerRequests = useComposerAttention(
+    defaultInteractionTargetStore,
+    workflowsConnected && canOperateWorkflows ? target : null,
+    domain.state,
+  );
   const canAnswerWorkflowQuestions = canOperateWorkflows && workflowsConnected;
   const answerWorkflow = useAtomCommand(serverEnvironment.answerWorkflowQuestion, {
     reportFailure: false,
@@ -167,11 +205,26 @@ export function useAttentionController(environmentId?: EnvironmentId | null, vis
   );
 
   const projection = projectAttention({
+    ...(enabled &&
+    (!generation ||
+      !pendingExtensions.isSuccess ||
+      pendingExtensions.data?.kind !== "pendingRequests")
+      ? {
+          pendingNotice: resolve(
+            pendingExtensions.isPending || !generation
+              ? msg("Checking installation requests…")
+              : msg("Installation requests could not be verified."),
+          ),
+        }
+      : {}),
+    extensionRequests,
+    composerRequests,
     domainState: domain.state,
     observationState: observation.state,
     threads,
     ...(workflowQuestions === undefined ? {} : { workflowQuestions }),
     canAnswerWorkflowQuestions,
+    canDecideHostGrants: canWriteAccess && canOperateWorkflows,
     projectNames,
     locale,
     resolve,
@@ -191,6 +244,12 @@ export function useAttentionController(environmentId?: EnvironmentId | null, vis
 
   const dispatch: DispatchAttentionCommand = async (command) => {
     if (target === null || status !== "ready") return false;
+    if (command.channel === "composer") {
+      if (command.request.environmentId !== target || !canOperateWorkflows) return false;
+      return retryAttentionRequest(defaultInteractionTargetStore, command.request, (envelope) =>
+        dispatchExodus(target, envelope),
+      );
+    }
     if (command.channel === "workflow") {
       if (
         !canAnswerWorkflowQuestions ||

@@ -146,7 +146,7 @@ interface OrganizeProps {
   onClose: () => void;
   onOpen: (matterId: string) => boolean;
 }
-function OrganizeMessage(props: OrganizeProps) {
+export function OrganizeMessage(props: OrganizeProps) {
   const [target, setTarget] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const controls = { busy, setBusy };

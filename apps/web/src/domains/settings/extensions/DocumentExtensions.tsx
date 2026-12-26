@@ -1,10 +1,18 @@
 import { useInventoryDrop } from "./InventoryAssignment";
+import { useAtomValue } from "@effect/atom-react";
+import { environmentSessionGenerationAtom } from "@exodus/client-runtime/transport/rpc";
+import { connectionAtomRuntime } from "~/connection/runtime";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
 import { PackageEditor, RequestPackage, type Bots, type Actions } from "./DocumentAuthoring";
-import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "@exodus/contracts/access";
+import {
+  AuthOrchestrationReadScope,
+  AuthOrchestrationOperateScope,
+  AuthSettingsWriteScope,
+} from "@exodus/contracts/access";
 import type {
   DocumentExtensionRequest,
   DocumentExtensionState,
+  DocumentExtensionResponse,
 } from "@exodus/contracts/observation";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
@@ -53,6 +61,9 @@ function useHostCatalog(environmentId: EnvironmentId) {
   const [catalog, setCatalog] = useState<readonly DocumentExtensionState[] | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sources, setSources] = useState<
+    Extract<DocumentExtensionResponse, { kind: "catalog" }>["sources"]
+  >([]);
   const busy = useRef(false);
   const request = useStableCallback(
     async (input: DocumentExtensionRequest, signal?: AbortSignal) => {
@@ -81,7 +92,10 @@ function useHostCatalog(environmentId: EnvironmentId) {
               )
             : gt("The Host declined this request ({reason}).", { reason: response.reason }),
         );
-      } else if (response.kind === "catalog") setCatalog(response.extensions);
+      } else if (response.kind === "catalog") {
+        setCatalog(response.extensions);
+        setSources(response.sources ?? []);
+      }
       if (
         input.action !== "list" &&
         input.action !== "export" &&
@@ -104,7 +118,7 @@ function useHostCatalog(environmentId: EnvironmentId) {
       busy.current = false;
     };
   }, [request]);
-  return { pending, error, request, catalog };
+  return { pending, error, request, catalog, sources };
 }
 
 function PackageResults({
@@ -113,10 +127,12 @@ function PackageResults({
   request,
   bots,
   options,
+  readOnly,
 }: Actions & {
   catalog: readonly DocumentExtensionState[];
   bots: Bots;
   options: DocumentExtensionsProps;
+  readOnly: boolean;
 }) {
   const gt = useGT();
   const { matchesInstalled, selectedId, capability, onSelect, piPlugins } = options;
@@ -201,7 +217,7 @@ function PackageResults({
                 matchesInstalled={!!matchesInstalled}
                 onSelect={onSelect}
                 request={request}
-                pending={pending}
+                pending={pending || readOnly}
               />
             );
           }
@@ -218,6 +234,7 @@ function PackageResults({
               bots={bots}
               pending={pending}
               request={request}
+              readOnly={readOnly}
             />
           );
         })}
@@ -226,7 +243,7 @@ function PackageResults({
   );
 }
 
-function HostPackages(options: DocumentExtensionsProps) {
+function HostPackages(options: DocumentExtensionsProps & { readOnly: boolean }) {
   const { environmentId, matchesInstalled, importOnly, selectedId, onBrowse, matchesCatalog } =
     options;
   const gt = useGT();
@@ -237,14 +254,20 @@ function HostPackages(options: DocumentExtensionsProps) {
           (bot) => bot.lifecycle === "active" && !bot.deletionBarrierAt,
         )
       : null;
-  const { pending, error, request, catalog } = useHostCatalog(environmentId);
-  if (importOnly)
+  const { pending, error, request, catalog, sources } = useHostCatalog(environmentId);
+  const { readOnly } = options;
+  if (importOnly && !readOnly)
     return (
       <div data-extension-import="">
         <p>
           <T>Review a JSON package from your device or start with an example.</T>
         </p>
-        <PackageEditor catalog={catalog} pending={pending} request={request} />
+        <PackageEditor
+          environmentId={environmentId}
+          catalog={catalog}
+          pending={pending}
+          request={request}
+        />
         {error && (
           <div role="alert">
             {error}
@@ -262,6 +285,14 @@ function HostPackages(options: DocumentExtensionsProps) {
     );
   return (
     <>
+      {readOnly && (
+        <p role="status">
+          <T>
+            Read-only access shows installed versions. Managing packages requires Host settings and
+            operation access.
+          </T>
+        </p>
+      )}
       {((!matchesInstalled && !selectedId) || pending || error) && (
         <div data-extension-catalog-actions="">
           {matchesCatalog && (
@@ -284,7 +315,7 @@ function HostPackages(options: DocumentExtensionsProps) {
           >
             <T>Refresh</T>
           </Button>
-          {!matchesInstalled && (
+          {!matchesInstalled && !readOnly && (
             <Button
               size="xs"
               variant="secondary"
@@ -302,6 +333,26 @@ function HostPackages(options: DocumentExtensionsProps) {
           {error && <p role="alert">{error}</p>}
         </div>
       )}
+      {sources?.map((source) => (
+        <div key={source.origin} role="status">
+          <span>
+            {source.origin} ·{" "}
+            {source.status === "refreshed"
+              ? gt("Refreshed")
+              : source.status === "partial"
+                ? gt("Partially refreshed")
+                : source.status === "unavailable"
+                  ? gt("Source unavailable")
+                  : gt("Not refreshed in this query")}
+          </span>
+          {source.failures.map((failure) => (
+            <p key={failure.digest}>
+              {failure.id} · {failure.version} ·{" "}
+              {gt("Release not refreshed ({reason}).", { reason: failure.reason })}
+            </p>
+          ))}
+        </div>
+      ))}
       {catalog && (
         <PackageResults
           catalog={catalog}
@@ -309,16 +360,22 @@ function HostPackages(options: DocumentExtensionsProps) {
           request={request}
           bots={bots}
           options={options}
+          readOnly={readOnly}
         />
       )}
-      {!matchesInstalled && !matchesCatalog && !selectedId && (
+      {!readOnly && !matchesInstalled && !matchesCatalog && !selectedId && (
         <div data-extension-create="">
           <RequestPackage environmentId={environmentId} bots={bots} />
           <details data-document-editor="">
             <summary>
               <T>Import or create a package</T>
             </summary>
-            <PackageEditor catalog={catalog} pending={pending} request={request} />
+            <PackageEditor
+              environmentId={environmentId}
+              catalog={catalog}
+              pending={pending}
+              request={request}
+            />
           </details>
         </div>
       )}
@@ -328,9 +385,13 @@ function HostPackages(options: DocumentExtensionsProps) {
 
 export function DocumentExtensions(props: DocumentExtensionsProps) {
   const { environmentId, matchesInstalled, matchesCatalog } = props;
+  const generation = useAtomValue(
+    environmentSessionGenerationAtom(connectionAtomRuntime, environmentId),
+  );
   const host = useEnvironment(environmentId);
   const write = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const read = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   return (
     <section className="grid min-w-0 gap-3 text-xs wrap-anywhere">
       {!matchesInstalled && !matchesCatalog && !props.selectedId && !props.importOnly && (
@@ -345,10 +406,14 @@ export function DocumentExtensions(props: DocumentExtensionsProps) {
       )}
       {host?.connection.phase !== "connected" ? (
         <T>Host disconnected</T>
-      ) : !write || !operate ? (
-        <T>Managing packages requires Host settings and operation access.</T>
+      ) : !read ? (
+        <T>Viewing installed packages requires Host read access.</T>
       ) : (
-        <HostPackages key={environmentId} {...props} />
+        <HostPackages
+          key={`${environmentId}:${generation}:${write && operate ? "manage" : "read"}`}
+          {...props}
+          readOnly={!write || !operate}
+        />
       )}
     </section>
   );

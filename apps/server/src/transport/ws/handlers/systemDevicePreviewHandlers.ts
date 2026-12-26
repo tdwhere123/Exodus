@@ -552,7 +552,7 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
       [WS_METHODS.subscribeAuthAccess]: (_input) => subscribeAuthAccessStream(services),
       [WS_METHODS.subscribeResourceTelemetry]: (_input) =>
         subscribeResourceTelemetryStream(services.resourceTelemetry),
-      ...workspaceConversionHandlers(services.projectService),
+      ...(yield* workspaceConversionHandlers(services.projectService)),
       ...backupHandlersFor(deps.currentSession, services.storageCleanup, services.config),
     } satisfies SystemDevicePreviewHandlers;
   },

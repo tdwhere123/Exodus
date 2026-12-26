@@ -75,18 +75,20 @@ export function MobileExpandedIslandOverlay({
         </button>
       </div>
 
-      {showModelCard && currentModel ? (
+      {showModelCard ? (
         <button
           type="button"
           data-mobile-part="island-model-btn"
           onClick={() => onOpenOverlay("model-picker")}
         >
           <div data-mobile-part="row-inline">
-            <ProviderMark id={currentModel.providerMark} size={18} />
+            {currentModel && <ProviderMark id={currentModel.providerMark} size={18} />}
             <div>
-              <div data-mobile-part="island-model-name">{currentModel.name}</div>
+              <div data-mobile-part="island-model-name">
+                {currentModel?.name ?? data.defaultModelLabel}
+              </div>
               <div data-mobile-part="island-model-sub">
-                {gt("本次会话 · 推理强度：{effort}", { effort: activeEffortLabel })}
+                {gt("Bot 默认 · 推理强度：{effort}", { effort: activeEffortLabel })}
               </div>
             </div>
           </div>

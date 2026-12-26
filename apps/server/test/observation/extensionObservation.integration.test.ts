@@ -6,6 +6,7 @@ import {
   ObservationRuleId,
   ObservationSubscriptionId,
   PositiveInt,
+  RequestId,
   Revision,
   WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
@@ -21,7 +22,15 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { drainAutomationFeed } from "../../src/automation/delivery/automationFeedConsumer.ts";
 import { makeObservationExecution } from "../../src/automation/delivery/observationExecution.ts";
-import { layerAutomationGrants } from "../../src/automation/grant/automationGrants.ts";
+import {
+  AutomationGrants,
+  layerAutomationGrants,
+  listAutomationGrantsInTx,
+} from "../../src/automation/grant/automationGrants.ts";
+import {
+  ObservationCrud,
+  layerObservationCrud,
+} from "../../src/automation/rule/observationCrudService.ts";
 import * as ServerSettings from "../../src/host/settings/serverSettings.ts";
 import { makeDocumentExecutor } from "../../src/observation/documentExtensions.ts";
 import { getAuthorizedDocumentPackage } from "../../src/observation/documentRegistry.ts";
@@ -60,6 +69,7 @@ import { installTitleTransform, titleSources, observeTitles } from "./extensionT
 
 const runtime = Layer.mergeAll(
   layerAutomationGrants,
+  layerObservationCrud,
   ObservationFactSinkLive.layer,
   ObservationFeedLive.layer,
   FormalSourceCatalog.layer,
@@ -137,7 +147,7 @@ it.live.each(titleSources)(
           },
         ],
       });
-      yield* createRuleInTx({
+      const rule = yield* createRuleInTx({
         ruleId,
         subscriptionId,
         executorKind: "bot_worker",
@@ -291,7 +301,7 @@ it.live.each(titleSources)(
         botIds: [],
       });
       yield* change("enable");
-      yield* change("grant");
+      const restored = yield* change("grant");
       expect(
         yield* getAuthorizedDocumentPackage({ ...summaryTransform, botId, summary: true }),
       ).toBeUndefined();
@@ -307,6 +317,52 @@ it.live.each(titleSources)(
         { status: "denied_auth", reason: "The authorized summary extension is unavailable" },
         { status: "denied_auth", reason: "The occurrence has no live authorized source revision" },
       ]);
+      const crud = yield* ObservationCrud;
+      const rebind = (key: string, revision?: number) =>
+        crud.dispatchCommand({
+          command: "automation.rule.update",
+          requestId: RequestId.make(key),
+          expectedVersion: rule.version,
+          payload: {
+            subscriptionId,
+            ruleId,
+            grantId,
+            ...(revision !== undefined && { expectedGrantRevision: Revision.make(revision) }),
+          },
+        });
+      const denied = { kind: "error", error: { _tag: "target_invalidated" } };
+      expect((yield* rebind("expired", 1)).outcome).toMatchObject(denied);
+      const [previous] = yield* listAutomationGrantsInTx(botId, projectId);
+      if (!previous) throw new Error("Expected original grant");
+      const renewal = yield* (yield* AutomationGrants).dispatchCommand({
+        command: "automation.putGrant",
+        requestId: RequestId.make("renew-title"),
+        expectedVersion: previous.revision,
+        payload: {
+          grantId,
+          botId,
+          projectId,
+          ceiling: {
+            ...previous.ceiling,
+            summaryTransform: { ...summaryTransform, revision: restored.revision },
+          },
+        },
+      });
+      expect(renewal.outcome.kind).toBe("success");
+      expect((yield* rebind("unconfirmed")).outcome).toMatchObject(denied);
+      expect((yield* rebind("stale", 1)).outcome).toMatchObject(denied);
+      const bound = yield* rebind("rebind-title", 2);
+      expect(bound.outcome).toMatchObject({
+        kind: "success",
+        value: {
+          rule: { grantRevision: 2, status: "active" },
+          approvalRequired: false,
+        },
+      });
+      expect((yield* rebind("rebind-title", 2)).outcome).toEqual(bound.outcome);
+      yield* write("rebound.md", third.cursor);
+      yield* execution.drain();
+      expect(calls).toHaveLength(2);
       expect((yield* revokeProject("revoke-files")).outcome.kind).toBe("success");
       expect((yield* reader.read(first.request)).kind).toBe("unauthorized");
     }).pipe(Effect.provide(runtime)),

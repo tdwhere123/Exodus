@@ -7,6 +7,7 @@ import {
 } from "@exodus/provider-core/server/mcpSession";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
@@ -22,6 +23,10 @@ import {
   EditorTranslation,
 } from "../../../execution/context/editorDisclosure.ts";
 import { CurrentFileSource } from "../../../workspace/files/observation/workspaceFilePreview.ts";
+import {
+  confirmEditorMaterialAttachment,
+  recordEditorMaterial,
+} from "../../../execution/context/editorMaterialEvidence.ts";
 import { parseBearerToken } from "../../../access/session/EnvironmentAuth.ts";
 import type { McpThreadCaller } from "../../../protocol/command/McpInvocationContext.ts";
 import * as McpSessionRegistry from "../../mcp/server/McpSessionRegistry.ts";
@@ -123,6 +128,7 @@ const permitBody = Schema.Union([
   }),
   Schema.Struct({
     phase: Schema.Literal("send"),
+    editorMaterialId: Schema.optionalKey(Schema.String.check(Schema.isUUID(4))),
     assemblyIds: Schema.Array(Schema.String.check(Schema.isUUID(4))).check(
       Schema.isMaxLength(1024),
     ),
@@ -416,6 +422,15 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
           ) {
             return false;
           }
+          if (
+            body.phase === "send" &&
+            !(yield* confirmEditorMaterialAttachment(
+              run.execution.runId,
+              assemblyIds,
+              body.editorMaterialId,
+            ))
+          )
+            return false;
           yield* settlePreparedContextEvidence(run.execution.runId, "submitted", assemblyIds);
           return true;
         }),
@@ -442,11 +457,25 @@ const getContext = Effect.fn("ExodusExecutionPermit.getContext")(function* () {
       : undefined;
   if (material === "busy") return serviceUnavailable;
   if (material === null) return forbidden;
+  const materialId =
+    material === undefined || Option.isNone(sql)
+      ? undefined
+      : yield* Effect.gen(function* () {
+          const snapshot = yield* readExecutionSnapshot({ runId: run.execution.runId });
+          if (!snapshot?.editorDisclosure)
+            return yield* Effect.fail({ _tag: "internal_fault" } as const);
+          return yield* recordEditorMaterial(
+            run.execution.runId,
+            context.assemblyId,
+            snapshot,
+            material,
+          );
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql.value));
   return HttpServerResponse.jsonUnsafe(
     {
       deliveryId: context.deliveryId,
       stablePrefix: context.stablePrefix,
-      ...(material === undefined ? {} : { editorMaterial: material }),
+      ...(material === undefined ? {} : { editorMaterial: material, editorMaterialId: materialId }),
     },
     { headers: { "cache-control": "no-store" } },
   );
@@ -472,7 +501,11 @@ const acknowledge = Effect.fn("ExodusExecutionPermit.acknowledgeContext")(functi
 export const layer = Layer.mergeAll(
   HttpRouter.add("POST", EXECUTION_BARRIER_PATH, permit().pipe(Effect.catch(permitFailure))),
   HttpRouter.add("POST", EXECUTION_BOOTSTRAP_PATH, bootstrap().pipe(Effect.catch(permitFailure))),
-  HttpRouter.add("POST", EXECUTION_CONTEXT_PATH, getContext().pipe(Effect.catch(permitFailure))),
+  HttpRouter.add(
+    "POST",
+    EXECUTION_CONTEXT_PATH,
+    getContext().pipe(Effect.provide(SecureRandom.layerWebCrypto), Effect.catch(permitFailure)),
+  ),
   HttpRouter.add(
     "POST",
     EXECUTION_CONTEXT_ACK_PATH,

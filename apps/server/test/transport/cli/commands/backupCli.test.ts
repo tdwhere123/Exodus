@@ -13,6 +13,8 @@ import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
 
 import { makeBackupCommand } from "../../../../src/transport/cli/commands/backup.ts";
+import { createInstallJournalRoot } from "../../../../src/platform/sqlite/backup/restoreInstall.ts";
+import * as HostProcess from "@exodus/shared/HostProcess";
 
 const runBackupCli = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
@@ -37,6 +39,38 @@ it("formats BackupError.message with code and detail", () => {
   });
   expect(err.message).toBe("ARCHIVE_INVALID: The archive header is corrupt.");
 });
+
+it.effect("refuses CLI export while a durable restore installation is unfinished", () =>
+  Effect.gen(function* () {
+    const root = yield* Effect.promise(() =>
+      NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "backup-cli-pending-")),
+    );
+    try {
+      const baseDir = NodePath.join(root, "home");
+      yield* Effect.promise(() => NodeFSP.mkdir(baseDir));
+      yield* Effect.promise(() =>
+        createInstallJournalRoot(baseDir, HostProcess.Platform.defaultValue()),
+      );
+      const output = NodePath.join(root, "backup.tar.gz");
+      const result = yield* runBackupCli(["create", "--base-dir", baseDir, "--output", output]);
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("unfinished restore");
+      expect(
+        yield* Effect.promise(() =>
+          NodeFSP.stat(output).then(
+            () => false,
+            (cause: NodeJS.ErrnoException) => {
+              if (cause.code === "ENOENT") return true;
+              throw cause;
+            },
+          ),
+        ),
+      ).toBe(true);
+    } finally {
+      yield* Effect.promise(() => NodeFSP.rm(root, { recursive: true, force: true }));
+    }
+  }),
+);
 
 it.effect(
   "prints code and detail for non-passphrase BackupError failures in backup create and verify",

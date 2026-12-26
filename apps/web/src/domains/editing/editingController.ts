@@ -71,6 +71,7 @@ export function createFileEditorState(editable: boolean): FileEditorState {
     baselineVersionToken: null,
     baselineRevision: null,
     draftContents: "",
+    numberDrafts: new Map(),
     isDirty: false,
     activeWriter: null,
     editingUnlocked: false,
@@ -91,6 +92,7 @@ function acceptBaseline(
     baselineVersionToken: version,
     baselineRevision: revision,
     draftContents: contents,
+    numberDrafts: new Map(),
     isDirty: false,
     conflict: null,
   };
@@ -189,6 +191,7 @@ export async function saveWithConflictCheck(
 ): Promise<FileEditorState> {
   if (
     resolveEffectiveReadOnly(state) ||
+    state.numberDrafts.size > 0 ||
     state.baselineVersionToken === null ||
     (!state.isDirty && !(options.useReviewedDiskVersion && state.conflict)) ||
     !isEditableProjectFile(location.relativePath) ||

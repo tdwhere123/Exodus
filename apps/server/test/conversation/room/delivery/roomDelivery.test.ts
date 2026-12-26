@@ -1,3 +1,4 @@
+import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import { InternalCommandWrites } from "../../../../src/execution/kernel/writeAuthority.ts";
 import { assert, it } from "@effect/vitest";
 import {
@@ -8,6 +9,7 @@ import {
   BindingId,
   BotId,
   DeliveryId,
+  EntityVersion,
   RequestId,
   SourceId,
   ProviderInstanceId,
@@ -21,6 +23,7 @@ import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
   MessageId,
   RoomCancelDeliveryCommand,
+  RoomReconcileDeliveryCommand,
   RoomRetryDeliveryCommand,
   RoomStopMemberRunCommand,
 } from "@exodus/contracts/conversation";
@@ -77,7 +80,11 @@ const layer = Layer.mergeAll(
   Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/tmp" }),
   Layer.mock(ProviderInstanceRegistry)({}),
   Layer.mock(ProviderRegistry)({}),
-).pipe(Layer.provideMerge(Sqlite.layerMemory), Layer.provideMerge(NodeServices.layer));
+).pipe(
+  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "delivery-" })),
+  Layer.provideMerge(NodeServices.layer),
+);
 const nativeLayer = Layer.merge(
   layer,
   layerWithRegistry(
@@ -116,6 +123,7 @@ const seed = Effect.fn("RoomDeliveryTest.seed")(function* () {
   const command = <
     K extends
       | typeof RoomCancelDeliveryCommand
+      | typeof RoomReconcileDeliveryCommand
       | typeof RoomRetryDeliveryCommand
       | typeof RoomStopMemberRunCommand,
   >(
@@ -324,24 +332,80 @@ it.effect("repairs an unknown delivery from the native receipt without a duplica
     const [effect] = yield* effects();
     const [reference] = nativeCommandReferences(effect!);
     yield* sql`UPDATE exodus_recipient_deliveries SET status = 'unknown' WHERE delivery_id = ${first.deliveryId}`;
-    const retry = dispatchRoomDeliveryCommand;
-    const request = command(RoomRetryDeliveryCommand, { deliveryId: first.deliveryId });
-    const unknown = yield* Effect.flip(retry(request));
-    assert.equal(unknown._tag, "unknown_outcome");
+    const request = command(RoomReconcileDeliveryCommand, {
+      deliveryId: first.deliveryId,
+      expectedVersion: EntityVersion.make(1),
+    });
+    yield* sql`UPDATE exodus_effect_outbox SET status = 'succeeded', outcome_code = 'succeeded'`;
+    const unknown = yield* dispatchRoomDeliveryCommand(request);
+    assert(unknown.outcome.kind === "success");
+    assert.equal(unknown.outcome.value.status, "unknown");
+    assert.equal(
+      (yield* Effect.flip(
+        dispatchRoomDeliveryCommand(
+          command(RoomRetryDeliveryCommand, { deliveryId: first.deliveryId }),
+        ),
+      ))._tag,
+      "target_invalidated",
+    );
     yield* nativeReceipt({
       commandId: reference!.commandId,
       threadId: first.threadId,
       messageId: reference!.messageId!,
       accepted: true,
     });
-    const receipt = yield* retry(request);
+    assert.deepEqual(yield* dispatchRoomDeliveryCommand(request), unknown);
+    const check = { ...request, requestId: RequestId.make("check-late-receipt") };
+    const receipt = yield* dispatchRoomDeliveryCommand(check);
     assert.equal(receipt.outcome.kind, "success");
+    assert.deepEqual(yield* dispatchRoomDeliveryCommand(check), receipt);
+    const stale = yield* dispatchRoomDeliveryCommand({
+      ...request,
+      requestId: RequestId.make("stale"),
+    });
+    assert(stale.outcome.kind === "error");
+    assert.equal(stale.outcome.error._tag, "version_conflict");
     const repaired = yield* readRoomDelivery(first);
     assert.equal(repaired?.status, "native_accepted");
     assert.equal(repaired?.nativeRunId, runFor(first.threadId));
     assert.equal(repaired?.retryCount, 0);
     assert.lengthOf(yield* effects(), 2);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "rejects cancellation during dispatch and only records a late native refusal on check",
+  () =>
+    Effect.gen(function* () {
+      const { sql, first, second, command } = yield* seed();
+      const [effect] = yield* effects();
+      const [reference] = nativeCommandReferences(effect!);
+      const payload = { deliveryId: first.deliveryId, expectedVersion: EntityVersion.make(1) };
+      yield* sql`UPDATE exodus_recipient_deliveries SET status = 'dispatching' WHERE delivery_id = ${first.deliveryId}`;
+      const cancel = yield* dispatchRoomDeliveryCommand(
+        command(RoomCancelDeliveryCommand, payload),
+      );
+      assert.deepEqual(cancel.outcome, { kind: "error", error: { _tag: "target_invalidated" } });
+      assert.equal((yield* readRoomDelivery(first))?.status, "dispatching");
+      yield* sql`UPDATE exodus_recipient_deliveries SET status = 'unknown' WHERE delivery_id = ${first.deliveryId}`;
+      yield* nativeReceipt({
+        commandId: reference!.commandId,
+        threadId: first.threadId,
+        messageId: reference!.messageId!,
+        accepted: false,
+      });
+      const checked = yield* dispatchRoomDeliveryCommand(
+        command(RoomReconcileDeliveryCommand, payload),
+      );
+      assert(checked.outcome.kind === "success");
+      assert.include(checked.outcome.value, {
+        status: "rejected",
+        version: EntityVersion.make(2),
+        retryCount: 0,
+      });
+      assert.equal((yield* readRoomDelivery(second))?.status, "accepted");
+      assert.lengthOf(yield* effects(), 2);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("reconciles a rejected delivery to its durably accepted native run", () =>

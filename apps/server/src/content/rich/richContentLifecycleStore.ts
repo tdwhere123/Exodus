@@ -5,7 +5,6 @@ import {
   type BindingId,
   type BotId,
   type ConversationId,
-  type ProjectId,
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as Arr from "effect/Array";
@@ -199,19 +198,6 @@ export const readLatestBindingForConversation = Effect.fn(
     `;
   return row === undefined ? undefined : decodeBindingRow(row);
 });
-
-export const readProjectGrantStatus = Effect.fn("RichContentStore.readProjectGrantStatus")(
-  function* (botId: BotId, projectId: ProjectId) {
-    const sql = yield* SqlClient.SqlClient;
-    const [row] = yield* sql<{ readonly status: string }>`
-      SELECT status
-      FROM exodus_bot_project_grants
-      WHERE bot_id = ${botId} AND project_id = ${projectId}
-      LIMIT 1
-    `;
-    return row?.status;
-  },
-);
 
 const deleteViewsWithReceiptsInTx = Effect.fn("RichContentStore.deleteViewsWithReceiptsInTx")(
   function* (viewIds: ReadonlyArray<RichViewId>) {

@@ -1,10 +1,32 @@
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import { EnvironmentId, RequestId } from "@exodus/contracts/protocol/identity";
+import {
+  BotId,
+  ConversationId,
+  EntityVersion,
+  EnvironmentId,
+  RequestId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  makeMainSendEnvelope,
+  makeMainResumeQueueEnvelope,
+} from "@exodus/client-runtime/conversation";
+import {
+  getComposerControlScope,
+  getComposerSendScope,
+} from "@exodus/client-runtime/conversation/composer";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../render";
-import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+import {
+  createInteractionTargetStore,
+  defaultInteractionTargetStore,
+} from "~/domains/interaction/target/interactionTargetStore";
+import { makeMemoryStorage } from "../../interaction/composer/composer.test-fixtures";
+import {
+  useComposerAttention,
+  retryAttentionRequest,
+} from "~/domains/work/attention/composerAttention";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import AttentionResourceView, {
   AttentionWorkspace,
@@ -22,6 +44,88 @@ vi.mock(import("~/environments/exodus"), { spy: true });
 vi.mock(import("~/domains/work/attention/useAttentionController"));
 
 vi.mocked(newExodusRequestId).mockReturnValue(RequestId.make("answer-from-attention"));
+
+it("recovers only the current owner's frozen message and queue change with their original IDs", async () => {
+  const environmentId = EnvironmentId.make("local");
+  const botId = BotId.make("bot");
+  const conversationId = ConversationId.make("main");
+  const owner = { environmentId, localSubjectId: "owner", canSend: true };
+  const storage = makeMemoryStorage();
+  const before = createInteractionTargetStore({ storage, session: owner });
+  const message = makeMainSendEnvelope({
+    botId,
+    requestId: "original-send",
+    text: "original text",
+  });
+  const queue = makeMainResumeQueueEnvelope({
+    botId,
+    requestId: "original-queue",
+    expectedPauseVersion: 5,
+  });
+  const messageScope = getComposerSendScope(environmentId, conversationId);
+  const queueScope = getComposerControlScope(environmentId, conversationId, null, botId, "queue");
+  const frozen = {
+    conversationId,
+    submittedDraft: undefined,
+    activeRunPresent: false,
+    steered: false,
+    heldQueueDisposition: undefined,
+    pausedQueue: { isPaused: false, heldCount: 0, pauseVersion: 0 },
+  };
+  before.setFrozenSubmission(messageScope, { ...frozen, envelope: message });
+  before.setFrozenSubmission(queueScope, { ...frozen, envelope: queue });
+  const store = createInteractionTargetStore({ storage, session: owner });
+  store.setDraftText(conversationId, "newer edit");
+  const at = "2026-01-02T00:00:00.000Z";
+  const domainState = {
+    ...emptyDomainProjectionState,
+    conversations: {
+      main: {
+        conversationId,
+        kind: "main" as const,
+        botId,
+        version: EntityVersion.make(1),
+        createdAt: at,
+        updatedAt: at,
+      },
+    },
+  };
+  const dispatch = vi.fn(async () => ({ kind: "accepted_running", accepted: true }) as const);
+  function Workspace() {
+    const composerRequests = useComposerAttention(store, environmentId, domainState);
+    const { card } = projectAttention({
+      domainState,
+      observationState: emptyObservation,
+      composerRequests,
+    });
+    return (
+      <AttentionWorkspace
+        pendingItems={card.pendingItems}
+        dispatch={async (command) =>
+          command.channel === "composer" && retryAttentionRequest(store, command.request, dispatch)
+        }
+      />
+    );
+  }
+  await using screen = await render(<Workspace />);
+  await expect.element(screen.getByText("original-send")).toBeVisible();
+  await expect.element(screen.getByText("original-queue")).toBeVisible();
+  expect(dispatch).not.toHaveBeenCalled();
+  store.setSession({ ...owner, localSubjectId: "other" });
+  await expect.element(screen.getByText("Nothing waiting for you")).toBeVisible();
+  store.setSession(owner);
+  await screen
+    .getByRole("listitem")
+    .filter({ hasText: "original-send" })
+    .getByRole("button")
+    .click();
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith(message);
+  await expect.element(screen.getByText("original-send")).not.toBeInTheDocument();
+  expect(store.getDraft(conversationId)?.text).toBe("newer edit");
+  await screen.getByRole("button", { name: "Check and retry original request" }).click();
+  expect(dispatch).toHaveBeenLastCalledWith(queue);
+  await expect.element(screen.getByText("original-queue")).toBeVisible();
+});
 
 it("dispatches the offered native answer and keeps the question visible when confirmation fails", async () => {
   const dispatch = vi.fn(async () => false);

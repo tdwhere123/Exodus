@@ -1,6 +1,7 @@
 import * as FeatureFlags from "@exodus/shared/FeatureFlags";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
+import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { FetchHttpClient, HttpRouter } from "effect/http";
@@ -16,6 +17,7 @@ import * as AgentScopeLive from "../../platform/process/agentScope.ts";
 import * as NonBlockingSpawner from "../../platform/process/NonBlockingSpawner.ts";
 import { fixPath } from "../../platform/process/os-jank.ts";
 import * as ProcessRunner from "../../platform/process/processRunner.ts";
+import { recoverInterruptedRestore } from "../../platform/sqlite/backup/restoreInstall.ts";
 import * as ServerHttp from "../../transport/http/routes/http.ts";
 import * as McpSessionRegistry from "../../transport/mcp/server/McpSessionRegistry.ts";
 import * as VcsProcess from "../../workspace/source-control/git/driver/VcsProcess.ts";
@@ -24,11 +26,23 @@ import * as ServerDependencies from "./serverDependencies.ts";
 import * as ServerRuntimeOrchestration from "./serverRuntimeOrchestration.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 
+class RestoreRecoveryError extends Schema.TaggedError<RestoreRecoveryError>()(
+  "RestoreRecoveryError",
+  { cause: Schema.Defect() },
+) {
+  override readonly message = "Cannot recover an interrupted Exodus restore.";
+}
+
 const layerMakeServer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
-    // Before anything opens the database: one server per T3 home.
+    // Recovery replaces database files, so it must hold ownership before any layer opens SQLite.
     const ownership = yield* ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath);
+    const platform = yield* HostProcess.Platform;
+    yield* Effect.tryPromise({
+      try: () => recoverInterruptedRestore(config.baseDir, platform),
+      catch: (cause) => new RestoreRecoveryError({ cause }),
+    });
     const activation = yield* Deferred.make<void>();
     const awaitActivation = Deferred.await(activation);
     const layerActivation = Layer.succeed(ServerActivation.ServerActivation, awaitActivation);

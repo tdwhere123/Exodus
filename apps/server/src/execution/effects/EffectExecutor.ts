@@ -36,6 +36,7 @@ import {
 } from "../../protocol/command/DispatchEffect.ts";
 import { RuntimeRequestActor } from "../commands/thread/runtimeRequests.ts";
 import { ReturnUnreadSteer } from "../binding/executionDispatch.ts";
+import { unreadSteerCommand } from "../kernel/queue/queuePolicy.ts";
 import { reconcileInterruptedSteers } from "./EffectWorkerSteerClear.ts";
 
 import { OutboxEffectHandlers } from "./outboxEffectHandlers.ts";
@@ -276,15 +277,8 @@ const interruptTurn = Effect.fn("EffectExecutor.interruptTurn")(function (
         (cause) => cause.turnCompleted === true,
         () => Effect.succeed({ unresponsive: false, outcome: undefined } as const),
       ),
-      Effect.tap(({ outcome }) =>
-        reconcileSteers(
-          effect,
-          request,
-          outcome && (outcome.status === "cleared" || outcome.status === "unknown")
-            ? outcome
-            : undefined,
-        ),
-      ),
+      Effect.tapError(() => reconcileSteers(effect, request, undefined)),
+      Effect.tap(({ outcome }) => reconcileSteers(effect, request, outcome)),
       Effect.andThen(({ unresponsive }) =>
         unresponsive
           ? threads.dispatch({
@@ -320,8 +314,9 @@ const steerTurn = Effect.fn("EffectExecutor.steerTurn")(function (
       messageId: effect.request.messageId,
     })
     .pipe(
-      Effect.tap(() =>
+      Effect.tap((receipt) =>
         Effect.gen(function* () {
+          if (!receipt || receipt.status === "unknown") return;
           if (effect.request.type !== "provider-turn.steer") return;
           const messageId = effect.request.messageId;
           const projection = yield* threads.getThreadRecords(
@@ -361,30 +356,14 @@ const steerTurn = Effect.fn("EffectExecutor.steerTurn")(function (
           // Always queue after active with ReturnUnreadSteer so protected Exodus threads derive
           // and authorize their frozen follow-up snapshot from the steered run.
           yield* threads
-            .dispatch({
-              type: "message.dispatch",
-              commandId: CommandId.make(`command:steer-follow-up:${effect.id}`),
-              threadId: effect.threadId,
-              messageId: message.id,
-              steerFollowUpOfRunId: run.id,
-              text: message.text,
-              ...(message.context ? { context: message.context } : {}),
-              attachments: message.attachments,
-              modelSelection: run.modelSelection,
-              dispatchMode: {
-                type: "queue_after_active",
-              },
-              createdBy: message.createdBy,
-              creationSource: message.creationSource,
-              ...(message.delegatedCompletion === undefined
-                ? {}
-                : { delegatedCompletion: message.delegatedCompletion }),
-              ...(message.notification === undefined ? {} : { notification: message.notification }),
-              ...(message.senderThreadId === undefined
-                ? {}
-                : { senderThreadId: message.senderThreadId }),
-              ...(message.linkedSender === undefined ? {} : { linkedSender: message.linkedSender }),
-            })
+            .dispatch(
+              unreadSteerCommand(
+                CommandId.make(`command:steer-follow-up:${effect.id}`),
+                effect.threadId,
+                run,
+                message,
+              ),
+            )
             .pipe(
               Effect.provideService(ReturnUnreadSteer, {
                 runId: run.id,
@@ -403,6 +382,7 @@ const steerTurn = Effect.fn("EffectExecutor.steerTurn")(function (
             );
         }),
       ),
+      Effect.asVoid,
       Effect.mapError(mapEffectFailure(effect)),
     );
 });

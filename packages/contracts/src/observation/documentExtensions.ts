@@ -26,6 +26,7 @@ export const DocumentExtensionState = Schema.Struct({
   installedDigest: Schema.NullOr(digest),
   enabled: Schema.Boolean,
   botIds: Schema.Array(BotId),
+  grantValidFrom: Schema.optionalKey(Schema.Record(Schema.String, revision)),
   releases: Schema.Array(
     Schema.Struct({
       ...capabilities,
@@ -77,6 +78,15 @@ const candidate = {
   permissions: Schema.Array(Schema.Literals(["selection", "manualInput", "observationSummary"])),
 };
 const evidence = { tests: Schema.Int, workUnits: Schema.Int };
+const catalogSources = Schema.Array(
+  Schema.Struct({
+    origin: Schema.String,
+    status: Schema.Literals(["not_refreshed", "refreshed", "partial", "unavailable"]),
+    failures: Schema.Array(
+      Schema.Struct({ id, version: Schema.String, digest, reason: Schema.String }),
+    ),
+  }),
+);
 const status = Schema.Literals(["pending", "approved", "rejected"]);
 const rejected = Schema.Struct({ kind: Schema.Literal("rejected"), reason: Schema.String });
 export const ExtensionAssistantInput = Schema.Union([
@@ -93,6 +103,7 @@ export const ExtensionAssistantResult = Schema.Union([
     kind: Schema.Literal("matches"),
     items: Schema.Array(Schema.Struct(candidate)),
     more: Schema.Boolean,
+    sources: catalogSources,
     example: Schema.optionalKey(json),
   }),
   Schema.Struct({ kind: Schema.Literal("requested"), requestId: id, digest, status, ...evidence }),
@@ -118,6 +129,7 @@ export type ExtensionInstallRequest = typeof ExtensionInstallRequest.Type;
 export const DocumentExtensionRequest = Schema.Union([
   strictCommandStruct({
     action: Schema.Literal("requests"),
+    pendingOnly: Schema.optionalKey(Schema.Literal(true)),
     requestId: Schema.optionalKey(id),
     runId: Schema.optionalKey(RunId),
     conversationId: Schema.optionalKey(ConversationId),
@@ -128,7 +140,7 @@ export const DocumentExtensionRequest = Schema.Union([
     requestId: id,
     digest,
     decision: Schema.Literals(["approve", "reject"]),
-    acceptScript: Schema.optionalKey(Schema.Literal(true)),
+    ...acceptance,
   }),
   strictCommandStruct({
     ...base,
@@ -146,8 +158,23 @@ export const DocumentExtensionRequest = Schema.Union([
 export type DocumentExtensionRequest = typeof DocumentExtensionRequest.Type;
 export const DocumentExtensionResponse = Schema.Union([
   Schema.Struct({
+    kind: Schema.Literal("pendingRequests"),
+    items: Schema.Array(
+      Schema.Struct({
+        requestId: id,
+        botId: BotId,
+        conversationId: ConversationId,
+        runId: RunId,
+        createdAt: Schema.String,
+        title: Schema.String,
+        version: Schema.String,
+      }),
+    ),
+  }),
+  Schema.Struct({
     kind: Schema.Literal("requests"),
     items: Schema.Array(ExtensionInstallRequest),
+    current: Schema.optionalKey(DocumentExtensionState),
     more: Schema.Boolean,
   }),
   Schema.Struct({
@@ -164,6 +191,7 @@ export const DocumentExtensionResponse = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("catalog"),
     extensions: Schema.Array(DocumentExtensionState),
+    sources: Schema.optionalKey(catalogSources),
   }),
   Schema.Struct({ kind: Schema.Literal("package"), json }),
   Schema.Struct({

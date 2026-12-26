@@ -12,6 +12,7 @@ import {
   ObservationTruthQuery,
   type ObservationChangeFeedEvent,
   type ObservationConsumerScope,
+  type ObservationSourceCheckpoint,
   type ObservationFeedCoverage,
   type ObservationFeedChange,
   ObservationFeedError,
@@ -33,6 +34,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import { FormalSourceCatalog } from "../../source/catalog/FormalSourceCatalog.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { builtinObservationSourceDefinitions } from "../subscription/builtinSourceCatalog.ts";
 import { sourceKindAliases } from "../subscription/sourceKindSupport.ts";
@@ -40,6 +42,7 @@ import {
   decodeCoverageDetails,
   decodeCursorDetails,
   decodeFactDetails,
+  decodeSourceOwner,
   parseOffset,
   readSourceKind,
   scopeKey,
@@ -563,4 +566,61 @@ const makeFeed = Effect.gen(function* () {
 export const layer = Layer.merge(
   Layer.effect(ObservationTruthQuery, makeTruth),
   Layer.effect(ObservationChangeFeed, makeFeed),
+);
+
+/**
+ * @public Trusted subscription capture. Apply feed changes first, then remove all
+ * stored revisions for each withdrawn source and checkpoint the pair atomically.
+ * Poll even when the event feed is idle. A tombstone does not append an event.
+ */
+export const readObservationSourceDelta = Effect.fn("ObservationChangeFeed.readSourceDelta")(
+  function* (
+    scope: ObservationConsumerScope & { readonly subscriptionId: ObservationSubscriptionId },
+    after: ObservationSourceCheckpoint | null,
+    limit: typeof PositiveInt.Type,
+  ) {
+    const sql = yield* SqlClient.SqlClient;
+    const feed = yield* ObservationChangeFeed;
+    const catalog = yield* FormalSourceCatalog;
+    const key = scopeKey(scope);
+    if (after !== null && after.scopeKey !== key) {
+      return yield* Effect.fail({ _tag: "invalid_cursor", reason: "consumer_mismatch" } as const);
+    }
+    const [subscription] = yield* sql<{ ownerKind: string; ownerId: string }>`
+      SELECT s.owner_kind AS ownerKind, s.owner_id AS ownerId
+      FROM exodus_observation_subscriptions s WHERE 1 = 1 ${scopeFilter(sql, scope)}
+    `;
+    if (!subscription) {
+      return yield* Effect.fail({
+        _tag: "subscription_not_found",
+        subscriptionId: scope.subscriptionId,
+      } as const);
+    }
+    const owner = yield* decodeSourceOwner(
+      sourceOwnerInput(subscription.ownerKind, subscription.ownerId),
+    );
+    // Read live facts first so a deletion racing this page is either withdrawn
+    // here or remains ahead of the catalog cursor for the next poll.
+    const events = yield* feed.readAfter(scope, after?.feed ?? null, limit);
+    const sources = yield* catalog.page(owner, after?.catalog ?? null, limit);
+    const withdrawals = sources.entries.flatMap((entry) =>
+      entry.kind === "tombstone" &&
+      entry.locator.kind === "environment_event" &&
+      entry.locator.subscriptionId === scope.subscriptionId
+        ? [{ sourceId: entry.sourceId, revision: entry.revision, deletedAt: entry.deletedAt }]
+        : [],
+    );
+    return {
+      changes: events.changes,
+      coverage: events.coverage,
+      withdrawals,
+      hasMore: events.hasMore || sources.hasMore,
+      checkpoint: {
+        scopeKey: key,
+        feed: events.nextCursor,
+        catalog: sources.nextCursor,
+      } satisfies ObservationSourceCheckpoint,
+    };
+  },
+  Effect.catch(mapReadError),
 );

@@ -118,7 +118,7 @@ function managedTurnStart(
 
 type RuntimeDeps = Pick<
   Effect.Success<ReturnType<typeof captureProviderSessionState>>,
-  "sessions" | "nextSubscriberId" | "resolveThreadIdleClass"
+  "sessions" | "nextSubscriberId" | "resolveThreadIdleClass" | "providerEventIngestor"
 > &
   Pick<ReturnType<typeof makeSessionSubscribers>, "subscriberReleaseCleanup"> &
   Pick<Effect.Success<ReturnType<typeof makeProviderSessionReclamation>>, "touchActivity"> &
@@ -256,6 +256,7 @@ function buildThreadLifecycleMethods(
 
 function buildTurnControlMethods(
   runtime: ProviderAdapterV2SessionRuntime,
+  ingestor: RuntimeDeps["providerEventIngestor"],
   touchAndRun: <A, E>(
     effect: Effect.Effect<A, E>,
     threadId?: ThreadId,
@@ -301,11 +302,42 @@ function buildTurnControlMethods(
               })),
             ),
         }),
-    steerTurn: (input) =>
-      touchAndRun(
+    steerTurn: (input) => {
+      const record = (status: Extract<RuntimeSessionEvent, { type: "steer.updated" }>["status"]) =>
+        ingestor
+          .ingestNormalized({
+            providerSessionId: runtime.providerSessionId,
+            providerInstanceId: runtime.instanceId,
+            threadId: input.threadId,
+            event: {
+              type: "steer.updated",
+              driver: runtime.driver,
+              threadId: input.threadId,
+              providerTurnId: input.providerTurnId,
+              messageId: input.message.messageId,
+              status,
+            },
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapterProtocolError({
+                  driver: runtime.driver,
+                  detail: "Failed to persist steer receipt.",
+                  cause,
+                }),
+            ),
+          );
+      return touchAndRun(
         runtime.steerTurn(input).pipe(turnMetrics(runtime.driver, "steer")),
         input.threadId,
-      ),
+      ).pipe(
+        Effect.tapError((error) =>
+          error._tag === "ProviderAdapterSteerDeclinedError" ? Effect.void : record("unknown"),
+        ),
+        Effect.tap(({ status }) => record(status)),
+      );
+    },
     // A provider starved of memory can stop answering, so no caller may wait on it unbounded.
     interruptTurn: (input) =>
       touchAndRun(
@@ -371,7 +403,7 @@ function decorateProviderSessionRuntime(
       runtime,
       requireBoundThread,
     ),
-    ...buildTurnControlMethods(runtime, touchAndRun),
+    ...buildTurnControlMethods(runtime, deps.providerEventIngestor, touchAndRun),
   };
 }
 

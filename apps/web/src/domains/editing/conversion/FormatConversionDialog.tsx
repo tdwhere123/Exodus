@@ -30,7 +30,8 @@ import {
   type FormatConversionFailure,
   type OutputFileRevision,
 } from "./conversionCatalog";
-import type { ProjectFileConversionIo } from "./editingTypes";
+import type { ProjectFileConversionIo } from "../editingTypes";
+import { ConversionLossReview } from "./ConversionLossReview";
 
 function downloadText(filename: string, text: string) {
   const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
@@ -109,6 +110,9 @@ export function FormatConversionDialog({
   const [failure, setFailure] = useState<FormatConversionFailure | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [held, setHeld] = useState<OutputFileRevision | null>(null);
+  const [sheetName, setSheetName] = useState<string | undefined>();
+  const [acceptedLosses, setAcceptedLosses] = useState<readonly string[]>([]);
+  const [lossReview, setLossReview] = useState<FormatConversionFailure | null>(null);
   const target = targets.find((item) => item.format === targetFormat) ?? null;
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the dialog asks the host which external converters exist each time it opens.
@@ -143,6 +147,8 @@ export function FormatConversionDialog({
     setFailure(null);
     setSuccess(null);
     setHeld(null);
+    setAcceptedLosses([]);
+    setLossReview(null);
   }
 
   function choose(next: ConversionTarget) {
@@ -188,6 +194,8 @@ export function FormatConversionDialog({
       from: source,
       to: target.format,
       inline: true,
+      ...(sheetName === undefined ? {} : { sheetName }),
+      ...(acceptedLosses.length > 0 ? { acceptedLosses } : {}),
     });
     if (result.inlineText === undefined) {
       setFailure({
@@ -238,6 +246,16 @@ export function FormatConversionDialog({
       return;
     }
     if (destination === "download" && !target.inline) return;
+    if (
+      destination === "project" &&
+      outputPath.replaceAll("\\", "/") === relativePath.replaceAll("\\", "/")
+    ) {
+      setFailure({
+        code: "PATH_DENIED",
+        detail: gt("Choose a different output path to keep the original file."),
+      });
+      return;
+    }
     if (destination === "project" && outputPathDenied(outputPath)) {
       setFailure({
         code: "PATH_DENIED",
@@ -295,6 +313,8 @@ export function FormatConversionDialog({
             sourceRelativePath: relativePath,
             from: source,
             to: target.format,
+            ...(sheetName === undefined ? {} : { sheetName }),
+            ...(acceptedLosses.length > 0 ? { acceptedLosses } : {}),
             ...(destination === "project"
               ? { outputRelativePath: outputPath, createOnly: true }
               : { inline: true }),
@@ -320,12 +340,17 @@ export function FormatConversionDialog({
           }
           reportProjectSaved(result.outputRelativePath ?? outputPath);
         } catch (error) {
-          setFailure(
-            readFormatConversionFailure(error) ?? {
-              code: "CONVERSION_FAILED",
-              detail: gt("Could not convert this file."),
-            },
-          );
+          const issue = readFormatConversionFailure(error);
+          if (issue?.code === "LOSS_CONFIRMATION_REQUIRED") {
+            setLossReview(issue);
+            setAcceptedLosses([]);
+          } else
+            setFailure(
+              issue ?? {
+                code: "CONVERSION_FAILED",
+                detail: gt("Could not convert this file."),
+              },
+            );
         }
       },
       () => {
@@ -445,6 +470,22 @@ export function FormatConversionDialog({
                 <span data-slot="format-conversion-version">{held.digest}</span>
               </p>
             ) : null}
+            {lossReview ? (
+              <ConversionLossReview
+                review={lossReview}
+                pending={pending}
+                sheetName={sheetName}
+                accepted={acceptedLosses.length > 0}
+                onSheetChange={(name) => {
+                  setSheetName(name);
+                  setAcceptedLosses([]);
+                  setLossReview({ ...lossReview, losses: [] });
+                }}
+                onAccept={(accepted) =>
+                  setAcceptedLosses(accepted ? (lossReview.losses ?? []) : [])
+                }
+              />
+            ) : null}
             {shown ? (
               <p role="alert">
                 <strong>{shown.code}</strong> {shown.detail}
@@ -456,7 +497,15 @@ export function FormatConversionDialog({
         </DialogPanel>
         <DialogFooter>
           <DialogAction
-            disabled={!conversion || !target || pending || shown?.code === "UNSUPPORTED_IN_ENV"}
+            disabled={
+              !conversion ||
+              !target ||
+              pending ||
+              shown?.code === "UNSUPPORTED_IN_ENV" ||
+              (lossReview !== null &&
+                (((lossReview.sheets?.length ?? 0) > 1 && sheetName === undefined) ||
+                  ((lossReview.losses?.length ?? 0) > 0 && acceptedLosses.length === 0)))
+            }
             onClick={() => void convert(held)}
           >
             {pending ? <T>Converting…</T> : held ? <T>Overwrite</T> : <T>Convert</T>}

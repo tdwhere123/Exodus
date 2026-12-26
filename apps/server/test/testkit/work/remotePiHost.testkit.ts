@@ -33,6 +33,8 @@ import * as ProviderInstanceRegistry from "../../../src/execution/provider/regis
 import * as ProviderAdapterRegistry from "../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 import { ThreadManagementService } from "../../../src/execution/threads/ThreadManagementService.ts";
 import { GitWorkflowService } from "../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
+import * as VcsDriverRegistry from "../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
+import * as VcsProcess from "../../../src/workspace/source-control/git/driver/VcsProcess.ts";
 import * as AuthHttp from "../../../src/transport/http/auth/authHttp.ts";
 import * as McpOAuth from "../../../src/transport/http/auth/McpOAuth.ts";
 import * as McpOAuthHttp from "../../../src/transport/http/auth/mcpOAuthHttp.ts";
@@ -134,6 +136,7 @@ export const makeRemotePiHost = Effect.fn("RemotePiHost.make")(function* (
   const services = layerRemoteWorkerRevocation.pipe(
     Layer.provideMerge(
       layerProductionRemoteWorkerExecutor.pipe(
+        Layer.provideMerge(VcsDriverRegistry.layer.pipe(Layer.provide(VcsProcess.layer))),
         Layer.provide(McpSessionRegistry.layerProviderMcpCredentialPort),
         Layer.provideMerge(core),
         // These project-root tests must never prepare a worktree or enter local Bot orchestration.

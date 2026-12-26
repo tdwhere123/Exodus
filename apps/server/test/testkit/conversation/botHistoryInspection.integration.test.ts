@@ -403,7 +403,9 @@ const startPiScenario = Effect.fn("BotHistoryPi.start")(function* (
       Stream.runCollect,
     );
     expect(events.at(-1)).toMatchObject({ type: "turn.settled", outcome: "completed" });
-    return events.findLast((event) => event.type === "content.completed");
+    return events.findLast(
+      (event) => event.type === "content.updated" && event.phase === "completed",
+    );
   });
 
   return { harness, runTurn };
@@ -756,7 +758,12 @@ it.live("delivers the current dated decision and its exact historical source thr
       sourceRef: { sourceId: later.sourceId, revision: 1 },
     });
     expect(source().link).toBe(search().hits[0]?.link);
-    expect(answer).toMatchObject({ kind: "text", text: e2eText(), type: "content.completed" });
+    expect(answer).toMatchObject({
+      kind: "text",
+      text: e2eText(),
+      type: "content.updated",
+      phase: "completed",
+    });
     expect(answer?.text).toMatch(/^Use \*\*Silver Lantern\*\*\. /);
     expect(answer?.text).not.toContain("Amber Compass");
     expect(extractHistoryLinks(answer?.text ?? "")).toEqual([

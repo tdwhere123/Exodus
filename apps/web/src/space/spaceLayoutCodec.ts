@@ -558,7 +558,7 @@ function decodeFloatingPane(
   };
 }
 
-function decodeComposer(raw: unknown): ComposerSlotLayout | null {
+export function decodeComposer(raw: unknown): ComposerSlotLayout | null {
   if (!isPlainRecord(raw)) return null;
   const keys = Object.keys(raw);
   if (keys.some((key) => key !== "mode" && key !== "floatingBounds")) return null;

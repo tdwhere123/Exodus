@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { BindingId, RunId } from "@exodus/contracts/protocol/identity";
+import { BindingId, MessageId, RunId } from "@exodus/contracts/protocol/identity";
 import type { AgentRuntimeEvent } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -49,6 +49,25 @@ const setup = Effect.gen(function* () {
 });
 
 describe("regular-text steer admission", () => {
+  it.effect(
+    "keeps late receipts bound to the original turn without changing its successor's queue",
+    () =>
+      Effect.gen(function* () {
+        for (const disposition of ["queued", "handled"] as const) {
+          const { ctx, session, sent, events, reply } = yield* setup;
+          const steer = yield* session.steer(input).pipe(Effect.forkChild);
+          const { id } = yield* Deferred.await(sent);
+          ctx.activeTurn = { ...ctx.activeTurn!, turnId: "next" };
+          yield* reply({ id, success: true, data: { disposition } });
+          assert.deepEqual(yield* Fiber.join(steer), { status: disposition });
+          assert.include(yield* Queue.take(events), { turnId: input.turnId, status: disposition });
+          assert.deepEqual(ctx.steerQueue.remaining(), []);
+          assert.match((yield* Effect.flip(session.steer(input))).message, /no longer active/);
+          assert.isEmpty(ctx.pendingPrompts);
+        }
+      }),
+  );
+
   it.effect("waits through local send and unmatched replies for native queue admission", () =>
     Effect.gen(function* () {
       const { session, sent, events, reply } = yield* setup;
@@ -80,7 +99,12 @@ describe("regular-text steer admission", () => {
         assert.deepStrictEqual(yield* Fiber.join(steer), {
           status: disposition === "handled" ? "handled" : "unknown",
         });
-        assert.strictEqual(yield* Queue.size(events), 0);
+        if (disposition === "handled") {
+          assert.include(yield* Queue.take(events), {
+            status: "handled",
+            messageId: input.messageId,
+          });
+        } else assert.strictEqual(yield* Queue.size(events), 0);
       }
     }),
   );
@@ -127,7 +151,7 @@ describe("regular-text steer admission", () => {
     Effect.gen(function* () {
       const command = yield* setup;
       assert.deepStrictEqual(yield* command.session.steer({ ...input, prompt: "/choose" }), {
-        status: "queued",
+        status: "unknown",
       });
       assert.strictEqual(yield* Queue.size(command.events), 0);
 
@@ -365,7 +389,7 @@ describe("repeated Stop clear_queue on a live Pi session", () => {
           const clearReceipt = yield* Fiber.join(abortFiber);
           assert.deepStrictEqual(clearReceipt, {
             status: "cleared",
-            unconsumedMessageIds: [step.messageId],
+            unreadMessageIds: [MessageId.make(step.messageId)],
           });
           assert.isFalse(closed);
         }

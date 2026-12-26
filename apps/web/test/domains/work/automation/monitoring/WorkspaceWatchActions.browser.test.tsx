@@ -10,13 +10,30 @@ import { WorkspaceWatchActions } from "~/domains/work/automation/monitoring/Work
 import { render } from "../../../../render";
 import "~/index.css";
 
-const { list, dispatch, runtime, host } = vi.hoisted(() => ({
+const { list, dispatch, runtime, host, catalog } = vi.hoisted(() => ({
+  catalog: vi.fn(),
   list: vi.fn(),
   dispatch: vi.fn(),
   runtime: vi.fn(),
   host: vi.fn(),
 }));
 vi.mock("~/rpc/atomHooks", () => ({ useAtomCommand: () => list }));
+vi.mock("~/environments/access", async (original) => ({
+  ...(await original<typeof import("~/environments/access")>()),
+  useEnvironmentScope: () => true,
+}));
+vi.mock("~/rpc/environmentQuery", async (original) => ({
+  ...(await original<typeof import("~/rpc/environmentQuery")>()),
+  useEnvironmentQuery: catalog,
+}));
+vi.mock("@exodus/client-runtime/transport/rpc", async (original) => {
+  const { Atom } = await import("effect/reactivity");
+  const generation = Atom.make(1);
+  return {
+    ...(await original<typeof import("@exodus/client-runtime/transport/rpc")>()),
+    environmentSessionGenerationAtom: () => generation,
+  };
+});
 vi.mock("~/environments/environments", () => ({ usePrimaryEnvironmentId: host }));
 vi.mock("~/domains/work/automation/connected/useAutomationRuntime", () => ({
   useConnectedAutomationRuntime: runtime,
@@ -59,20 +76,26 @@ function view({
   botId = "ada",
   ruleId = "changes",
   grant,
+  active = false,
+  liveStatus = "ready",
+  grantStatus = "active",
 }: {
   environmentId?: string;
   botId?: string;
   ruleId?: string;
   grant?: object;
+  active?: boolean;
+  liveStatus?: "ready" | "loading" | "syncing" | "error";
+  grantStatus?: "active" | "revoked";
 } = {}) {
   host.mockReturnValue(environmentId);
   runtime.mockReturnValue({
-    liveStatus: "ready",
+    liveStatus,
     dispatchCommand: dispatch,
     domainState: {
       conversations: {},
       bots: { [botId]: { botId, name: botId, lifecycle: "active" } },
-      grants: { access: { projectId, botId, status: "active" } },
+      grants: { access: { projectId, botId, status: grantStatus } },
     },
     observationState: {
       subscriptions: { listener: subscription },
@@ -82,14 +105,17 @@ function view({
           ruleId,
           subscriptionId: subscription.subscriptionId,
           version: 1,
-          status: "awaiting_approval",
+          status: active ? "active" : "awaiting_approval",
           targetProjectId: projectId,
           creatorKind: "user",
           responsibleBotId: botId,
           executorKind: "bot_worker",
-          grantId: null,
+          grantId: active ? "grant" : null,
+          grantRevision: active ? 1 : null,
+          pendingProposal: null,
           offlineCatchupEnabled: false,
           action: {
+            executorKind: "bot_worker",
             subject: "Report changes",
             audience: { kind: "project", projectId },
             toolIds: [],
@@ -100,12 +126,16 @@ function view({
   });
   return (
     <GTProvider locale="en" translations={{ en: {} }}>
-      <WorkspaceWatchActions subscription={subscription} />
+      <WorkspaceWatchActions subscription={{ ...subscription }} />
     </GTProvider>
   );
 }
 
 function prepareApproval() {
+  catalog.mockReturnValue({
+    isSuccess: true,
+    data: { kind: "catalog", extensions: [{ ...entry, grantValidFrom: { ada: 3 } }] },
+  });
   dispatch
     .mockReset()
     .mockResolvedValue({ command: "automation.putGrant", outcome: { kind: "success" } });
@@ -149,6 +179,43 @@ it("only binds an explicitly selected installed title extension, without tools",
   expect(list).toHaveBeenCalledTimes(1);
 });
 
+it("requires renewed title access and a versioned rule rebind after disable and enable", async () => {
+  prepareApproval();
+  await using screen = await render(view());
+  await screen.getByRole("button", { name: "Load title extensions" }).click();
+  await screen.getByRole("combobox").selectOptions(digest);
+  await screen.getByRole("button", { name: "Allow this listener" }).click();
+  const grant = {
+    ...dispatch.mock.calls[0]![0].payload,
+    grantId: "grant",
+    revision: 1,
+    revokedAt: null,
+  };
+  dispatch.mockClear();
+  const refreshed = { ...entry, revision: 6, grantValidFrom: { ada: 5 } };
+  catalog.mockReturnValue({ isSuccess: true, data: { kind: "catalog", extensions: [refreshed] } });
+  await screen.rerender(view({ grant, active: true }));
+  await expect.element(screen.getByText("Rule active")).toBeVisible();
+  await expect.element(screen.getByText(/Title extension access expired/)).toBeVisible();
+  expect(dispatch).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: /Authorize title extension/ }).click();
+  const renewed = dispatch.mock.calls[0]![0];
+  expect(renewed).toMatchObject({
+    command: "automation.putGrant",
+    expectedVersion: 1,
+    payload: { grantId: "grant", ceiling: { summaryTransform: { digest, revision: 6 } } },
+  });
+  await screen.rerender(
+    view({ active: true, grant: { ...grant, ...renewed.payload, revision: 2 } }),
+  );
+  await screen.getByRole("button", { name: /Rebind rule/ }).click();
+  expect(dispatch.mock.calls[1]![0]).toMatchObject({
+    command: "automation.rule.update",
+    expectedVersion: 1,
+    payload: { grantId: "grant", expectedGrantRevision: 2, ruleId: "changes" },
+  });
+});
+
 it.each([{ environmentId: "other" }, { botId: "ben" }, { ruleId: "updated" }])(
   "drops the choice after changing %o",
   async (next) => {
@@ -176,4 +243,22 @@ it("distinguishes a failed lookup from an empty list and allows retry", async ()
   await load.click();
   await expect.element(screen.getByText(/No enabled title extensions/)).toBeVisible();
   expect(dispatch).not.toHaveBeenCalled();
+});
+
+it("keeps listener rules visible during syncing while disabling mutations, and reflects grant revocation", async () => {
+  prepareApproval();
+  await using screen = await render(view({ liveStatus: "syncing" }));
+  await expect.element(screen.getByText("Report changes")).toBeVisible();
+  await expect.element(screen.getByText(/Syncing latest permissions and rules/)).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Allow this listener" })).toBeDisabled();
+  await expect.element(screen.getByRole("button", { name: "Add task or report" })).toBeDisabled();
+
+  await screen.rerender(view({ liveStatus: "ready", grantStatus: "revoked" }));
+  await expect.element(screen.getByText("Project access required")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Allow this listener" }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Add task or report" }))
+    .not.toBeInTheDocument();
 });

@@ -1107,6 +1107,14 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
                 ? { success: true, data: { disposition } }
                 : { success: false, error: "Command unavailable." }),
             });
+            if (disposition === "handled") {
+              assert.deepInclude(yield* Queue.take(events), {
+                type: "steer.updated",
+                turnId,
+                messageId: "held-shortcut",
+                status: "handled",
+              });
+            }
             assert.deepInclude(yield* Queue.take(events), {
               type: "turn.settled",
               turnId,

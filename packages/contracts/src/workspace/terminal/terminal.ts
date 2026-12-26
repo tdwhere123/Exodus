@@ -195,6 +195,8 @@ export const TERMINAL_WRITE_MAX_LENGTH = 65_536;
 
 export const TerminalWriteInput = Schema.Struct({
   ...TerminalSessionInput.fields,
+  /** A toolbar interrupt addresses the PTY incarnation the viewer actually saw. */
+  expectedProcessGeneration: Schema.optionalKey(TrimmedNonEmptyStringSchema),
   data: Schema.String.check(Schema.isNonEmpty()).check(
     Schema.isMaxLength(TERMINAL_WRITE_MAX_LENGTH),
   ),
@@ -249,6 +251,7 @@ export const TerminalSessionSnapshot = Schema.Struct({
   worktreePath: Schema.NullOr(TrimmedNonEmptyStringSchema),
   status: TerminalSessionStatus,
   pid: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
+  processGeneration: Schema.optionalKey(TrimmedNonEmptyStringSchema),
   history: Schema.String,
   exitCode: Schema.NullOr(Schema.Int),
   exitSignal: Schema.NullOr(Schema.Int),
@@ -270,6 +273,7 @@ export const TerminalSummary = Schema.Struct({
   worktreePath: Schema.NullOr(TrimmedNonEmptyStringSchema),
   status: TerminalSessionStatus,
   pid: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
+  processGeneration: Schema.optionalKey(TrimmedNonEmptyStringSchema),
   exitCode: Schema.NullOr(Schema.Int),
   exitSignal: Schema.NullOr(Schema.Int),
   hasRunningSubprocess: Schema.Boolean,
@@ -496,10 +500,13 @@ export class TerminalWriteError extends Schema.TaggedError<TerminalWriteError>()
     threadId: Schema.String,
     terminalId: Schema.String,
     terminalPid: Schema.Number,
+    reason: Schema.optionalKey(Schema.Literal("process-changed")),
     cause: Schema.Defect(),
   },
 ) {
   override get message() {
+    if (this.reason === "process-changed")
+      return "The terminal process changed. Refresh it before interrupting again.";
     return `Failed to write to terminal for thread: ${this.threadId}, terminal: ${this.terminalId}, PID: ${this.terminalPid}`;
   }
 }

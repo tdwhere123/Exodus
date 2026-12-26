@@ -1,4 +1,14 @@
-import { BotId, EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { registerExodusViewManifests } from "~/space/exodusViewManifests";
+import {
+  BotId,
+  EnvironmentId,
+  ProjectId,
+  Revision,
+  SourceId,
+  ThreadId,
+  MessageId,
+  RunId,
+} from "@exodus/contracts/protocol/identity";
 import type {
   WorkbenchDocument,
   WorkbenchDocumentCommand,
@@ -10,6 +20,8 @@ import zh from "~/i18n/translations/zh.json";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../render";
 import { DailyFiles } from "~/domains/files/daily/DailyFiles";
+import { MessageDocumentAction } from "~/domains/conversation/history/SelectedMessageActions";
+import { createSpaceStore, SpaceStoreContext } from "~/space/spaceStore";
 import "~/index.css";
 
 const draftScope = {};
@@ -305,5 +317,266 @@ it("limits cleanup to managed files and waits for confirmation before permanent 
     documentId: managed.documentId,
     trashToken: "token",
     confirmed: true,
+  });
+});
+
+const source = { sourceId: SourceId.make("main-reply:sample"), revision: Revision.make(1) };
+const delivery = {
+  kind: "delivery",
+  source,
+  ownerBotId: botId,
+  digest: "b".repeat(64),
+  contents: "Delivered text",
+  documentId: null,
+  locator: {
+    kind: "thread_message",
+    threadId: ThreadId.make("thread"),
+    messageId: MessageId.make("sample"),
+  },
+} as const;
+
+function pane(
+  id: string,
+  execute: (input: WorkbenchDocumentCommand) => Promise<WorkbenchDocumentResult>,
+  fromMessage = false,
+) {
+  return (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <div data-exodus-shell="" style={{ width: 890, height: 630 }}>
+        <DailyFiles
+          {...common}
+          environmentId={EnvironmentId.make(id)}
+          draftAccess={draftAccess}
+          bots={[...common.bots, { botId: BotId.make("oak"), name: "Oak" }]}
+          execute={execute}
+          onProject={vi.fn()}
+          deliverySource={fromMessage ? source : undefined}
+        />
+      </div>
+    </GTProvider>
+  );
+}
+
+it("creates from the authorized message, opens its exact delivered revision and shares the same file", async () => {
+  await page.viewport(930, 700);
+  let linked = false;
+  let shared = false;
+  const document = documents[0]!;
+  const execute = vi.fn(
+    async (input: WorkbenchDocumentCommand): Promise<WorkbenchDocumentResult> => {
+      if (input.action === "list") return { kind: "list", documents: linked ? [document] : [] };
+      if (input.action === "delivery")
+        return { ...delivery, documentId: linked ? document.documentId : null };
+      if (input.action === "create") {
+        linked = true;
+        return { kind: "saved", document, ...revision };
+      }
+      if (input.action === "read")
+        return {
+          kind: "read",
+          document: { ...document, sharedWith: shared ? [BotId.make("oak")] : [] },
+          contents: "Current text",
+          ...revision,
+        };
+      if (input.action === "history")
+        return {
+          kind: "history",
+          origins: [{ ...source, digest: delivery.digest }],
+          edits: [],
+          versions: [{ digest: delivery.digest, capturedAt: document.updatedAt }],
+        };
+      if (input.action === "version")
+        return { kind: "version", digest: input.digest, contents: "Historical revision" };
+      if (input.action === "exportDocument")
+        return {
+          kind: "transfer",
+          result: { kind: "preflight", missing: ["assets/lake.png"], degraded: [], required: [] },
+        };
+      shared = input.action === "share";
+      return { kind: "ok" };
+    },
+  );
+  await using screen = await render(pane("daily-message", execute, true), { router: false });
+  await screen.getByRole("textbox", { name: "Document name" }).fill("Notes");
+  await screen.getByRole("button", { name: "Save as document" }).click();
+  await expect.element(screen.getByRole("textbox", { name: "Notes.md" })).toBeVisible();
+  expect(execute).toHaveBeenCalledWith({
+    action: "create",
+    botId,
+    name: "Notes.md",
+    contents: delivery.contents,
+    source,
+  });
+  await screen.getByRole("button", { name: "Back to files" }).click();
+  await screen.getByRole("button", { name: "Open document at delivered version" }).click();
+  await expect.element(screen.getByText("Delivered text")).toBeVisible();
+  await expect
+    .element(screen.getByRole("textbox", { name: "Notes.md" }))
+    .toHaveTextContent("Current text");
+  await screen.getByRole("button", { name: "Version history" }).click();
+  await screen.getByRole("button", { name: /From message/ }).click();
+  await expect.element(screen.getByText("Historical revision")).toBeVisible();
+  await screen.getByRole("button", { name: "Share with Oak" }).click();
+  await screen.getByRole("button", { name: "Revoke sharing with Oak" }).click();
+  await expect.element(screen.getByRole("button", { name: "Share with Oak" })).toBeVisible();
+  await screen.getByRole("button", { name: "Convert and download" }).click();
+  await expect.element(screen.getByText(/assets\/lake.png/)).toBeVisible();
+  expect(execute).toHaveBeenCalledWith({
+    action: "exportDocument",
+    documentId: document.documentId,
+    format: "package",
+    ...revision,
+  });
+  expect(execute.mock.calls.filter(([x]) => x.action === "create")).toHaveLength(1);
+  await screen.getByRole("button", { name: "Split" }).click();
+  await expect.element(screen.getByLabelText("Markdown preview")).toBeVisible();
+});
+
+it("previews an authorized reply before applying it to the pinned document", async () => {
+  const reply = { documentId: "0", runId: RunId.make("edit") };
+  const execute = vi.fn(
+    async (input: WorkbenchDocumentCommand): Promise<WorkbenchDocumentResult> => {
+      if (input.action === "list") return { kind: "list", documents };
+      if (input.action === "delivery") return { ...delivery, reply };
+      if (input.action === "read")
+        return { kind: "read", document: documents[0]!, contents: "Draft", ...revision };
+      if (input.action === "applyReply" && input.mode.kind === "preview")
+        return { kind: "preview", contents: "Edited", conflicts: [] };
+      return { kind: "conflict" };
+    },
+  );
+  await using screen = await render(pane("daily-reply", execute, true), { router: false });
+  await screen.getByRole("button", { name: "Review reply in original document" }).click();
+  await screen.getByRole("button", { name: "Preview reply edit" }).click();
+  await expect.element(screen.getByText("Edited")).toBeVisible();
+  expect(execute).toHaveBeenLastCalledWith({
+    action: "applyReply",
+    ...reply,
+    expectedDigest: revision.digest,
+    expectedMtimeNs: revision.mtimeNs,
+    protectedLines: [],
+    mode: { kind: "preview", draft: "Draft" },
+  });
+  await screen.getByRole("button", { name: "Confirm revision" }).click();
+  expect(execute).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      action: "applyReply",
+      ...reply,
+      mode: { kind: "commit", editor: "clean" },
+    }),
+  );
+  await expect.element(screen.getByText(/Could not confirm the operation/)).toBeVisible();
+});
+
+it("confirms record-only cleanup and restores under a user-chosen name", async () => {
+  const execute = vi.fn(
+    async (input: WorkbenchDocumentCommand): Promise<WorkbenchDocumentResult> =>
+      input.action === "list"
+        ? {
+            kind: "list",
+            documents: [
+              { ...documents[0]!, byteSize: null, missingFile: true },
+              { ...documents[1]!, trashToken: "bin", byteSize: 14 },
+            ],
+          }
+        : { kind: "ok" },
+  );
+  await using screen = await render(pane("daily-missing", execute), { router: false });
+  await expect.element(screen.getByText("Notes.md")).toBeVisible();
+  await screen.getByRole("button", { name: "Select", exact: true }).click();
+  await screen.getByRole("button", { name: /Notes.md/ }).click();
+  await screen.getByRole("button", { name: "Remove missing records" }).click();
+  expect(execute.mock.calls.some(([input]) => input.action === "forgetMissing")).toBe(false);
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Remove missing records" })
+    .click();
+  expect(execute).toHaveBeenCalledWith({
+    action: "forgetMissing",
+    documentId: "0",
+    title: "Notes.md",
+    confirmed: true,
+    trashToken: null,
+  });
+  await screen.getByRole("button", { name: "Trash", exact: true }).click();
+  await screen.getByRole("button", { name: "Select", exact: true }).click();
+  await screen.getByRole("button", { name: /Sketch.md/ }).click();
+  await screen.getByRole("button", { name: "Restore", exact: true }).click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByRole("textbox").fill("New sketch.md");
+  await dialog.getByRole("button", { name: "Restore", exact: true }).click();
+  expect(execute).toHaveBeenCalledWith({
+    action: "restore",
+    documentId: "1",
+    trashToken: "bin",
+    name: "New sketch.md",
+  });
+});
+
+it("opens the source reference without persisting the message body or sending a command", async () => {
+  const environmentId = EnvironmentId.make("message-host");
+  const store = createSpaceStore({ storage: null, windowStorage: null });
+  registerExodusViewManifests(store);
+  const open = vi.spyOn(store, "addViewToResources");
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <SpaceStoreContext value={store}>
+        <MessageDocumentAction environmentId={environmentId} source={source} />
+      </SpaceStoreContext>
+    </GTProvider>,
+    { router: false },
+  );
+  await screen.getByRole("button", { name: "Open or save as document" }).click();
+  expect(open).toHaveBeenCalledExactlyOnceWith({
+    kind: "daily-files",
+    delivery: { environmentId, ...source },
+  });
+});
+
+it("uses structured managed table and JSON edits with the same revision guards", async () => {
+  const rows = [
+    { ...documents[0]!, title: "data.csv" },
+    { ...documents[1]!, title: "record.json" },
+  ];
+  const execute = vi.fn(
+    async (input: WorkbenchDocumentCommand): Promise<WorkbenchDocumentResult> => {
+      if (input.action === "list") return { kind: "list", documents: rows };
+      if (input.action === "read")
+        return {
+          kind: "read",
+          document: rows[Number(input.documentId)]!,
+          contents: input.documentId === "0" ? "name,city\nAda,Taipei\n" : '{"name":"Ada"}',
+          ...revision,
+        };
+      if (input.action === "edit")
+        return { kind: "saved", document: rows[Number(input.documentId)]!, ...revision };
+      return { kind: "denied" };
+    },
+  );
+  await using screen = await render(pane("structured-docs", execute), { router: false });
+  await screen.getByRole("button", { name: /data.csv/ }).click();
+  await screen.getByRole("combobox", { name: "Editor mode" }).selectOptions("table");
+  await screen.getByRole("gridcell", { name: "Ada" }).dblClick();
+  await screen.getByRole("gridcell", { name: "Row 2, column 1" }).fill("Grace");
+  await userEvent.keyboard("{Enter}");
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  expect(execute).toHaveBeenCalledWith({
+    action: "edit",
+    documentId: "0",
+    contents: "name,city\nGrace,Taipei\n",
+    expectedDigest: revision.digest,
+    expectedMtimeNs: revision.mtimeNs,
+  });
+  await screen.getByRole("button", { name: "Back to files" }).click();
+  await screen.getByRole("button", { name: /record.json/ }).click();
+  await screen.getByRole("combobox", { name: "Editor mode" }).selectOptions("tree");
+  await screen.getByRole("textbox", { name: "name", exact: true }).fill("Lee");
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  expect(execute).toHaveBeenCalledWith({
+    action: "edit",
+    documentId: "1",
+    contents: '{"name":"Lee"}',
+    expectedDigest: revision.digest,
+    expectedMtimeNs: revision.mtimeNs,
   });
 });

@@ -162,6 +162,7 @@ export type WorkOrigin = typeof WorkOrigin.Type;
 
 const workItemFields = {
   workItemId: WorkItemId,
+  hostGrantRequest: Schema.optionalKey(HostGrantRequest),
   title: Schema.NullOr(TrimmedNonEmptyString),
   goal: TrimmedNonEmptyString,
   completionCondition: TrimmedNonEmptyString,
@@ -242,11 +243,12 @@ export const WorkAttempt = Schema.Struct({
   ),
 );
 export type WorkAttempt = typeof WorkAttempt.Type;
-// A peer receipt can contain private output. Project only its accepted workspace.
+// Keep peer output and authorization private. Read a patch on demand by attempt id.
 export const WorkAttemptProjection = WorkAttempt.mapFields(
   ({ remoteRun: _receipt, ...fields }) => ({
     ...fields,
     remoteWorkspacePath: Schema.optionalKey(TrimmedNonEmptyString),
+    remoteDiff: Schema.optionalKey(Schema.Literals(["changed", "unchanged", "unavailable"])),
     remotePendingInteractions: Schema.optionalKey(Schema.Array(RemotePendingInteraction)),
   }),
   { unsafePreserveChecks: true },

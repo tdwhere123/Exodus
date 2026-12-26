@@ -9,7 +9,6 @@ import {
   delegatedTaskRuns,
 } from "../../policy/messages/RestartBackgroundNote.ts";
 import type { ThreadCommandExecutor } from "../../kernel/ThreadCommandExecutor.ts";
-import type { makeQueuedRunRecovery } from "../queue/queuedRunRecovery.ts";
 import type { makeCompletionCohort } from "./completionCohort.ts";
 import type { makeDelegatedDeliveryOffers } from "./delegationRequests.ts";
 import type { makeSubagentFinalization } from "./subagentFinalization.ts";
@@ -53,7 +52,7 @@ interface RecoveryDependencies {
     ReturnType<typeof makeDelegatedDeliveryOffers>,
     "offerDelegatedCompletionDelivery" | "offerChildTaskDeliveries"
   >;
-  readonly requeueUnreadSteers: ReturnType<typeof makeQueuedRunRecovery>["requeueUnreadSteers"];
+  readonly recoverSteers: Effect.Effect<void>;
 }
 
 function* recoverChildResults({
@@ -219,7 +218,6 @@ export function makeDelegationRecovery(deps: RecoveryDependencies) {
     settlement: { finalizeAppOwnedSubagent },
     completions: { finalizeDelegatedCompletionDelivery, reserveWorkerCompletions },
     offers: { offerDelegatedCompletionDelivery, offerChildTaskDeliveries },
-    requeueUnreadSteers,
   } = deps;
   const delegatedTaskResultPending = makeResultPending(deps);
   const recoverWorkers = makeWorkerRecovery(executionSql, threadDispatch, reserveWorkerCompletions);
@@ -232,27 +230,7 @@ export function makeDelegationRecovery(deps: RecoveryDependencies) {
 
     yield* recoverChildResults(deps);
     yield* recoverCompletionDeliveries(deps);
-    // Recovery leaves a steer the provider had not read pending, and no run update follows it.
-    yield* projectionStore.getRecoveryThreadIds("unread-steers").pipe(
-      Effect.flatMap((threadIds) =>
-        Effect.forEach(
-          threadIds,
-          (threadId) =>
-            threadDispatch.withLock(threadId, requeueUnreadSteers(threadId)).pipe(
-              Effect.catchCause((cause) =>
-                Effect.logWarning("Failed to requeue an unread steer during recovery", {
-                  threadId,
-                  cause,
-                }),
-              ),
-            ),
-          { discard: true },
-        ),
-      ),
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Failed to inspect unread steers during recovery", { cause }),
-      ),
-    );
+    yield* deps.recoverSteers;
   });
 
   const recoverDelegatedTask = Effect.fn("Orchestrator.recoverDelegatedTask")(

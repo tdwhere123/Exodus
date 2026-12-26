@@ -14,6 +14,7 @@ import {
 } from "@exodus/observation-core/documentPackage";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -112,6 +113,17 @@ it.live.each(["approve", "reject"] as const)(
             conversationId: caller.conversationId,
             runId: caller.runId,
           } as const;
+          const pending = yield* manageDocumentExtensions(
+            owner,
+            { action: "requests", pendingOnly: true },
+            executor,
+          );
+          expect(pending).toMatchObject({
+            kind: "pendingRequests",
+            items: status === "pending" ? [{ ...caller, requestId: accept.requestId }] : [],
+          });
+          if (pending.kind === "pendingRequests" && status === "pending")
+            expect(pending.items[0]).not.toHaveProperty("json");
           expect(yield* manageDocumentExtensions(owner, lookup, executor)).toMatchObject({
             kind: "requests",
             items: [{ status, runtime: "quickjs", json }],
@@ -139,6 +151,63 @@ it.live.each(["approve", "reject"] as const)(
         }).pipe(Effect.provide(Sqlite.layerFromPath(filename)));
       }
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "requires consent for each added capability on a Bot replacement and clears the old grants",
+  () =>
+    Effect.gen(function* () {
+      yield* insertBot(botId);
+      const owner = verifyHumanOperatePrincipal({
+        sessionId: "owner",
+        subject: "owner",
+        scopes: [AuthSettingsWriteScope, AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+      });
+      const executor = yield* makeDocumentExecutor();
+      yield* change({ action: "installLocal", id, ...first, expectedRevision: 0 });
+      yield* change({ action: "enable", id, expectedRevision: 1 });
+      yield* change({ action: "grant", id, botId, expectedRevision: 2 });
+      const json = buildDocumentPackage({
+        ...parseDocumentPackage(second.json),
+        permissions: ["selection", "manualInput", "observationSummary"],
+      });
+      const caller = {
+        botId,
+        conversationId: ConversationId.make("replacement"),
+        runId: RunId.make("run"),
+      };
+      const receipt = yield* extensionAssistant(
+        { action: "draft", json },
+        caller,
+        executor,
+        Effect.succeed(true),
+      );
+      if (receipt.kind !== "requested") throw new Error("Expected draft");
+      const { requestId, digest } = receipt;
+      const lookup = { action: "requests", requestId } as const;
+      const approve = {
+        action: "decide",
+        requestId,
+        digest,
+        decision: "approve",
+        acceptPreview: true,
+      } as const;
+      expect(yield* Effect.flip(manageDocumentExtensions(owner, approve, executor))).toMatchObject({
+        reason: "confirmation_required",
+      });
+      expect(yield* manageDocumentExtensions(owner, lookup, executor)).toMatchObject({
+        kind: "requests",
+        items: [{ status: "pending", expectedRevision: 3 }],
+        current: { revision: 3, installedDigest: first.digest, botIds: [botId] },
+      });
+      expect(
+        yield* manageDocumentExtensions(owner, { ...approve, acceptSummary: true }, executor),
+      ).toMatchObject({ kind: "decision", status: "approved" });
+      expect(yield* listDocumentExtensions(id)).toMatchObject([
+        { revision: 4, installedDigest: digest, enabled: false, botIds: [] },
+      ]);
+      expect(yield* authorized({ ...target, revision: 3 })).toBeUndefined();
+    }).pipe(Effect.provide(Layer.merge(Sqlite.layerMemory, NodeServices.layer))),
 );
 
 it.live("trials and runs the bundled releases with ordinary installation and Bot grants", () =>
@@ -442,7 +511,8 @@ it.effect(
       const disabled = yield* change({ id, action: "disable", expectedRevision: 5 });
       expect(disabled.botIds).toEqual([other]);
       expect(yield* authorized({ ...target, botId: other, revision: 6 })).toBeUndefined();
-      yield* change({ id, action: "enable", expectedRevision: 6 });
+      const reenabled = yield* change({ id, action: "enable", expectedRevision: 6 });
+      expect(reenabled.grantValidFrom).toEqual({ [other]: 7 });
       expect(yield* authorized({ ...target, botId: other, revision: 5 })).toBeUndefined();
       expect(yield* authorized({ ...target, botId: other, revision: 7 })).toBe(first.json);
       yield* change({ id, action: "publish", ...second, expectedRevision: 7 });

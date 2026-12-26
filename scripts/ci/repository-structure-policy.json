@@ -325,12 +325,20 @@
       "requireAllFilesAssigned": true,
       "ranks": [
         {
+          "rank": -1,
+          "buckets": ["outbox/effectRequests.ts"]
+        },
+        {
           "rank": 0,
-          "buckets": ["policy/", "history/"]
+          "buckets": ["policy/", "history/", "outbox/effectOutboxWrites.ts"]
+        },
+        {
+          "rank": 1,
+          "buckets": ["context/", "recovery/", "usage/"]
         },
         {
           "rank": 2,
-          "buckets": ["projection/"]
+          "buckets": ["projection/", "outbox/EffectOutbox.ts"]
         },
         {
           "rank": 3,
@@ -401,12 +409,8 @@
       "allowedExternalImports": [],
       "excludePaths": [
         "apps/server/src/execution/binding/**",
-        "apps/server/src/execution/context/**",
         "apps/server/src/execution/kernel/**",
-        "apps/server/src/execution/outbox/**",
-        "apps/server/src/execution/provider/**",
-        "apps/server/src/execution/recovery/**",
-        "apps/server/src/execution/usage/**"
+        "apps/server/src/execution/provider/**"
       ]
     }
   ],
@@ -505,6 +509,18 @@
       "allowedEdges": []
     },
     {
+      "id": "execution-foundations-no-command-lifecycle",
+      "description": "Binding, kernel and provider span lifecycle ranks but cannot import the upper command lifecycle",
+      "from": ["apps/server/src/execution/{binding,kernel,provider}/**"],
+      "includeTests": false,
+      "checkTypeEdges": true,
+      "forbidTargetPaths": [
+        "apps/server/src/execution/{checkpoints,continuity,runs,commands,threads,reactions,effects}/**",
+        "apps/server/src/{transport,composition,legacy-ade,bot,work,conversation,workflow,automation}/**"
+      ],
+      "allowedEdges": []
+    },
+    {
       "id": "web-client-boundary",
       "description": "Web source code must not import Node builtins, Electron, or server modules",
       "from": ["apps/web/src/**"],
@@ -532,7 +548,9 @@
       ],
       "includeTests": false,
       "checkTypeEdges": true,
-      "forbidTargetPaths": ["apps/web/src/{domains,shell,space,gallery,routes,components}/**"],
+      "forbidTargetPaths": [
+        "apps/web/src/{domains,shell,space,gallery,routes,components,mobile}/**"
+      ],
       "allowedEdges": []
     },
     {
@@ -551,7 +569,7 @@
       "includeTests": false,
       "checkTypeEdges": true,
       "forbidTargetPaths": [
-        "apps/web/src/{hooks,lib,state,domains,shell,space,gallery,routes,components}/**",
+        "apps/web/src/{hooks,lib,state,domains,shell,space,gallery,routes,components,mobile}/**",
         "apps/web/src/*Store.ts"
       ],
       "allowedEdges": []
@@ -857,7 +875,7 @@
       "id": "web-new-architecture-no-legacy",
       "description": "Web foundations and domains must stay independent of the legacy UI and stores",
       "from": [
-        "apps/web/src/{ui,shell,space,domains,gallery}/**",
+        "apps/web/src/{ui,shell,space,domains,gallery,mobile}/**",
         "apps/web/src/observability/debug/**"
       ],
       "includeTests": false,
@@ -875,7 +893,7 @@
       "from": ["apps/web/src/ui/**"],
       "includeTests": false,
       "forbidTargetPaths": [
-        "apps/web/src/{shell,space,domains,gallery,routes,state}/**",
+        "apps/web/src/{shell,space,domains,gallery,routes,state,mobile}/**",
         "apps/web/src/*Store.ts"
       ],
       "allowedEdges": []
@@ -1146,10 +1164,26 @@
     },
     {
       "id": "no-direct-project-grant-sql-outside-access",
-      "description": "Execution layer must evaluate project grant policy via access/policy/PolicyEngine.ts instead of querying exodus_bot_project_grants directly",
-      "pattern": "FROM\\s+exodus_bot_project_grants\\b",
-      "paths": ["apps/server/src/execution/**"],
+      "description": "Project grant reads must use the access domain's action-specific policy",
+      "pattern": "FROM\\s+exodus_bot_project_grants\\b|\\b(?:FROM|JOIN)\\s+(?:main\\.)?[\\x60\"\\[]?exodus_bot_project_grants\\b",
+      "flags": "i",
+      "paths": [
+        "apps/server/src/{execution,bot,conversation,work,automation,workflow,observation,source,host,content,workspace,transport,composition,platform,legacy-ade}/**"
+      ],
       "excludePaths": [],
+      "includeTests": false,
+      "allowedFiles": []
+    },
+    {
+      "id": "protocol-project-grant-facts",
+      "description": "Only the snapshot and queue projections read raw grant facts below access. They cannot authorize commands.",
+      "pattern": "\\bexodus_bot_project_grants\\b",
+      "flags": "i",
+      "paths": ["apps/server/src/protocol/**"],
+      "excludePaths": [
+        "apps/server/src/protocol/projection/ProjectionSnapshot.ts",
+        "apps/server/src/protocol/projection/ExecutionQueueProjection.ts"
+      ],
       "includeTests": false,
       "allowedFiles": []
     }

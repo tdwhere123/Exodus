@@ -85,6 +85,7 @@ export interface RoomComposerTargetBinding {
   readonly projectName: string | null;
   readonly projectId: ProjectId | null;
   readonly activeMemberBotIds: readonly BotId[];
+  readonly projectMemberBotIds?: ReadonlySet<BotId>;
   readonly coordinatorBotId: BotId | null;
   readonly explicitRecipientBotIds: readonly BotId[];
   readonly unavailableNames?: ReadonlyMap<BotId, string>;

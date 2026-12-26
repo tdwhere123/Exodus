@@ -55,6 +55,8 @@ export function ComposerModelPicker({
   effortDisplay = "label",
   favorites = [],
   disabled,
+  open: controlledOpen,
+  onOpenChange,
   onSelectModel,
   onToggleFavorite,
   onManageModels,
@@ -64,13 +66,16 @@ export function ComposerModelPicker({
   readonly effortDisplay?: ComposerEffortDisplayMode | undefined;
   readonly favorites?: readonly ComposerModelFavorite[] | undefined;
   readonly disabled: boolean;
+  readonly open?: boolean | undefined;
+  readonly onOpenChange?: ((open: boolean) => void) | undefined;
   readonly onSelectModel: (selection: PiModelSelection | null) => void | Promise<void>;
   readonly onToggleFavorite?: ((instanceId: ProviderInstanceId, model: string) => void) | undefined;
   readonly onManageModels?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const reducedMotion = useExodusReducedMotion();
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
   const [searchQuery, setSearchQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const [updatingFork, setUpdatingFork] = useState(false);
@@ -159,7 +164,10 @@ export function ComposerModelPicker({
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
-    setOpen(nextOpen);
+    if (controlledOpen === undefined) {
+      setUncontrolledOpen(nextOpen);
+    }
+    onOpenChange?.(nextOpen);
     if (!nextOpen) {
       setSearchQuery("");
     }

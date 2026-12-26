@@ -1,4 +1,5 @@
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
+import { makeSetRoomInvitationGrantEnvelope } from "@exodus/client-runtime/conversation";
 import { grantKey, type DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { BotId, EnvironmentId, ProjectId, RoomId } from "@exodus/contracts/protocol/identity";
 import { T, msg, useGT } from "gt-react";
@@ -79,6 +80,7 @@ interface RoomManageDialogBodyProps {
   readonly memberThreads: Readonly<Record<string, RoomMemberThreadInput>>;
   readonly initialIntent: RoomManageIntent;
   readonly initialTargetBotId: BotId | null;
+  readonly syncing?: boolean | undefined;
   readonly dispatchCommand: (envelope: AnyRoomManagementEnvelope) => Promise<unknown>;
   readonly onConfigureMember?: ((botId: BotId) => void) | undefined;
   readonly onClose: () => void;
@@ -124,6 +126,7 @@ function RoomManageDialogBody({
   memberThreads,
   initialIntent,
   initialTargetBotId,
+  syncing = false,
   dispatchCommand,
   onConfigureMember,
   onClose,
@@ -164,7 +167,8 @@ function RoomManageDialogBody({
         expectedVersion,
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isBusy, setIsBusy] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const isBusy = isSubmitting || syncing;
 
   const pendingRemoveMember = pendingRemoveBotId
     ? (projected.members.find((member) => member.botId === pendingRemoveBotId) ?? null)
@@ -184,14 +188,15 @@ function RoomManageDialogBody({
     envelope: AnyRoomManagementEnvelope,
     onAccepted?: () => void,
   ): Promise<void> {
-    setIsBusy(true);
+    if (syncing) return;
+    setIsSubmitting(true);
     setErrorMessage(null);
     const step = await dispatchRoomEnvelopes(
       dispatchCommand,
       [envelope],
       m(msg("Room update failed.")),
     );
-    setIsBusy(false);
+    setIsSubmitting(false);
     if (step.kind === "accepted") onAccepted?.();
     else setErrorMessage(step.message);
   }
@@ -242,11 +247,11 @@ function RoomManageDialogBody({
       setErrorMessage(gt("Unable to prepare project access for missing members."));
       return;
     }
-    setIsBusy(true);
+    setIsSubmitting(true);
     setErrorMessage(null);
     const failureMessage = m(msg("Failed to grant project access."));
     const granted = await dispatchRoomEnvelopes(dispatchCommand, grantEnvelopes, failureMessage);
-    setIsBusy(false);
+    setIsSubmitting(false);
     if (granted.kind === "error") setErrorMessage(granted.message);
     else setConfirmedGrants(grantEnvelopes);
   }
@@ -421,6 +426,17 @@ function RoomManageDialogBody({
         {showMembers ? (
           <RoomMemberManagementSection
             projected={projected}
+            onSetInvitationGrant={(botId, allowance) =>
+              void runEnvelope(
+                makeSetRoomInvitationGrantEnvelope({
+                  requestId: newExodusRequestId(),
+                  roomId: projected.roomId,
+                  expectedRevision: projected.revision,
+                  botId,
+                  allowance,
+                }),
+              )
+            }
             selectedAddBotId={selectedAddBotId}
             onSelectedAddBotIdChange={(value) => {
               setSelectedAddBotId(value);
@@ -450,6 +466,12 @@ function RoomManageDialogBody({
           />
         ) : null}
 
+        {syncing ? (
+          <p role="status" data-slot="connected-room-field-hint">
+            <T>Syncing latest Room state…</T>
+          </p>
+        ) : null}
+
         {errorMessage ? (
           <div data-slot="connected-room-callout" data-tone="error" role="alert">
             <WarningCircle size={16} aria-hidden="true" />
@@ -459,13 +481,13 @@ function RoomManageDialogBody({
       </DialogPanel>
 
       <DialogFooter>
-        {isBusy ? <Spinner size="xs" /> : null}
+        {isSubmitting ? <Spinner size="xs" /> : null}
         <DialogClose
           render={
             <Button
               type="button"
               variant={initialIntent === "manage" ? "default" : "ghost-muted"}
-              disabled={isBusy}
+              disabled={isSubmitting}
             >
               {initialIntent === "manage" ? <T>Done</T> : <T>Cancel</T>}
             </Button>
@@ -499,6 +521,13 @@ export function RoomManageDialog({
 
   const resolvedState =
     stateOverride !== undefined ? stateOverride : resolvedEnvironmentId ? domainStatus.state : null;
+  const syncing =
+    stateOverride !== undefined
+      ? stateOverride === null ||
+        stateOverride.replaying ||
+        stateOverride.resync !== null ||
+        stateOverride.pendingSnapshot !== null
+      : domainStatus.status !== "ready";
   const resolvedProjects = projectsOverride ?? storeProjects;
   const projected =
     open && resolvedState
@@ -521,6 +550,7 @@ export function RoomManageDialog({
           memberThreads={memberThreads}
           initialIntent={initialIntent}
           initialTargetBotId={initialTargetBotId}
+          syncing={syncing}
           dispatchCommand={onDispatchCommand ?? defaultDispatch}
           onConfigureMember={onConfigureMember}
           onClose={() => onOpenChange(false)}

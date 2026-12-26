@@ -422,7 +422,7 @@ export function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string |
           showOnboarding ? null : documentFocus ? (
             <DocumentFocusComposer
               floating={
-                space.activeSpace.saved.composer.mode === "floating" &&
+                space.effectiveLayout.composer.mode === "floating" &&
                 displayedConversationId === activeConversationId
               }
               key={space.activeSpaceId}

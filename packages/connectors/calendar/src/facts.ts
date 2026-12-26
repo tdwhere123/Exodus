@@ -65,6 +65,7 @@ const TrackedHref = Schema.Struct({
   key: Schema.String,
 });
 const CursorState = Schema.Struct({
+  rebuilding: Schema.optionalKey(Schema.Boolean),
   sync: Schema.NullOr(Schema.String),
   etag: Schema.NullOr(Schema.String),
   modified: Schema.NullOr(Schema.String),
@@ -117,7 +118,7 @@ const legacyEventRevision = (event: CalendarEvent) =>
     `${event.startsAt}|${event.endsAt}|${event.cancelled ? 1 : 0}|${event.summary}|${event.location ?? ""}`,
   ).slice(0, 12);
 
-export function eventRevision(event: CalendarEvent): string {
+function eventRevision(event: CalendarEvent): string {
   return sha256(
     JSON.stringify([event.startsAt, event.endsAt, event.cancelled, event.summary, event.location]),
   ).slice(0, 12);
@@ -242,6 +243,7 @@ export function encodeCalendarCheckpoint(
   googleAuthorityGeneration?: number | null,
 ): string {
   return JSON.stringify({
+    ...(state.rebuilding ? { rebuilding: true } : {}),
     sync: state.sync,
     etag: state.etag,
     modified: state.modified,
@@ -716,7 +718,7 @@ export function calendarSnapshotWitness(
     baselineId: `calendar:${sha256(`${capturedAt}:${known.length}`).slice(0, 24)}`,
     capturedAt,
     replacesPriorBaseline,
-    entities: known.slice(0, 24).map((item) => ({
+    entities: (replacesPriorBaseline ? known : known.slice(0, 24)).map((item) => ({
       entityKey: `calendar:${sha256(item.key).slice(0, 48)}`,
       state: {
         uid: item.key.split("\t")[0] ?? item.key,

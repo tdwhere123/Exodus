@@ -6,6 +6,7 @@ import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import type { ExecutionProviderThread } from "@exodus/contracts/execution";
 import {
   MessageId,
+  ProviderTurnId,
   PositiveInt,
   type ProviderDriverKind,
 } from "@exodus/contracts/protocol/identity";
@@ -112,19 +113,9 @@ const translateCompactionEvent = Effect.fn("AgentRuntimeBridge.translateCompacti
     };
     turn.compactionItem = info;
     if (event.phase === "completed") info.completed = event;
-    const { phase, ...native } = event;
-    const observation =
-      phase === "started"
-        ? { ...native, type: "compaction.started" as const }
-        : {
-            ...native,
-            type: "compaction.completed" as const,
-            aborted: event.aborted,
-            willRetry: event.willRetry,
-          };
     yield* emit({
       startedAt: info.startedAt,
-      ...observation,
+      ...event,
       ...(event.phase === "completed" && contextUsage ? { contextUsage } : {}),
       driver,
       threadId: turn.threadId,
@@ -225,6 +216,17 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
   ) {
     const { driver, idAllocator, owner, state, emit, onCommandOutput } = input;
     if (state.currentRuntime?.owner !== owner) return;
+    if (event.type === "steer.updated") {
+      if (!event.messageId || !event.turnId) return;
+      return yield* emit({
+        type: event.type,
+        driver,
+        threadId: owner.threadId,
+        providerTurnId: ProviderTurnId.make(event.turnId),
+        messageId: MessageId.make(event.messageId),
+        status: event.status,
+      });
+    }
     const turn = owner.current(event.turnId);
     if (event.turnId !== undefined && !turn) return;
     if (event.type === "interaction.requested" && !event.requiresResponse) {
@@ -255,13 +257,8 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
           position = { ordinal: turn.nextItemOrdinal++, startedAt: event.timestamp };
           turn.contentPositions.set(event.contentIndex, position);
         }
-        const { phase, ...native } = event;
-        const observation =
-          phase === "delta"
-            ? { ...native, type: "content.delta" as const, delta: event.delta }
-            : { ...native, type: "content.completed" as const };
         return yield* emit({
-          ...observation,
+          ...event,
           driver,
           threadId: turn.threadId,
           runId: turn.runId,
@@ -293,22 +290,6 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
         return yield* translateToolEvent(driver, turn, thread, event, emit);
       case "compaction.updated":
         return yield* translateCompactionEvent(driver, turn, thread, event, emit);
-      case "steer.updated":
-        if (event.messageId)
-          yield* emit({
-            type: "steer.updated",
-            driver,
-            threadId: turn.threadId,
-            runId: turn.runId,
-            messageId: MessageId.make(event.messageId),
-            status:
-              event.status === "consumed"
-                ? "completed"
-                : event.status === "cleared"
-                  ? "cancelled"
-                  : "pending",
-          });
-        return;
       case "turn.settled":
         return yield* translateTurnSettled(driver, state, owner, turn, thread, event, emit);
     }

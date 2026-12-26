@@ -11,6 +11,8 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type { ExecutionDomainEvent } from "@exodus/contracts/execution";
 import { MessageId } from "@exodus/contracts/conversation";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Option from "effect/Option";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
@@ -19,6 +21,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
+import { ServerConfig } from "../../../platform/config/ServerConfig.ts";
+import {
+  readRoomNativeAttachments,
+  releaseUnusedRoomUploads,
+} from "../timeline/roomAttachmentSources.ts";
 import { OrchestrationEventStore } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { isRoomDeliveryMessage } from "../../../execution/binding/DispatchEffect.ts";
 import {
@@ -102,6 +109,7 @@ const runHasFinishedCleanly = Effect.fn("RoomEventObserver.runHasFinishedCleanly
 });
 
 interface AssistantReply {
+  readonly attachmentsJson?: string | null;
   readonly id: NativeMessageId;
   readonly threadId: ThreadId;
   readonly runId: RunId;
@@ -131,7 +139,7 @@ const publishRoomReply = Effect.fn("RoomEventObserver.publishRoomReply")(functio
   });
   if (begun.kind !== "published" || begun.message.publicationStatus !== "publishing") return;
   if (finished) {
-    yield* commitRoomReply({
+    const reply = {
       roomId: binding.roomId,
       messageId: begun.message.messageId,
       botId: binding.botId,
@@ -139,7 +147,24 @@ const publishRoomReply = Effect.fn("RoomEventObserver.publishRoomReply")(functio
       bindingGeneration: binding.bindingGeneration,
       bodyText: message.text,
       nativeMessageId: message.id,
-    });
+    };
+    if (message.attachmentsJson == null) {
+      yield* commitRoomReply(reply);
+      return;
+    }
+    const staged = new Map<string, string>();
+    yield* readRoomNativeAttachments(
+      Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig))?.attachmentsDir,
+      binding.roomId,
+      message.threadId,
+      message.attachmentsJson,
+      staged,
+    ).pipe(
+      Effect.orDie,
+      Effect.flatMap((attachments) => commitRoomReply({ ...reply, attachments })),
+      Effect.ensuring(releaseUnusedRoomUploads(staged)),
+      Effect.provide(NodeServices.layer),
+    );
   } else if (!begun.created && begun.message.bodyText !== message.text) {
     yield* updatePublishingRoomReply({
       roomId: binding.roomId,
@@ -160,6 +185,7 @@ export const reconcileFinishedRoomReplies = Effect.fn("RoomEventObserver.reconci
     const sql = yield* SqlClient.SqlClient;
     const replies = yield* sql<AssistantReply & RoomMemberBindingRow>`
       SELECT m.message_id AS id, m.thread_id AS threadId, m.run_id AS runId,
+             json_extract(m.payload_json, '$.attachments') AS attachmentsJson,
              json_extract(m.payload_json, '$.text') AS text, c.room_id AS roomId,
              binding.bot_id AS botId, binding.binding_id AS bindingId,
              binding.generation AS bindingGeneration

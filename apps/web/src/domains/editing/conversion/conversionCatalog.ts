@@ -229,6 +229,8 @@ export interface FormatConversionFailure {
   readonly detail: string;
   readonly hint?: string;
   readonly tool?: ConversionTool;
+  readonly losses?: readonly string[];
+  readonly sheets?: readonly string[];
 }
 
 export function readFormatConversionFailure(error: unknown): FormatConversionFailure | null {
@@ -243,6 +245,8 @@ export function readFormatConversionFailure(error: unknown): FormatConversionFai
       readonly tool?: unknown;
       readonly cause?: unknown;
       readonly error?: unknown;
+      readonly losses?: unknown;
+      readonly sheets?: unknown;
     };
     if (
       typeof record.code === "string" &&
@@ -254,6 +258,13 @@ export function readFormatConversionFailure(error: unknown): FormatConversionFai
         detail: record.detail,
         ...(typeof record.hint === "string" ? { hint: record.hint } : {}),
         ...(typeof record.tool === "string" ? { tool: record.tool as ConversionTool } : {}),
+        ...(Array.isArray(record.losses) && record.losses.every((loss) => typeof loss === "string")
+          ? { losses: record.losses as string[] }
+          : {}),
+        ...(Array.isArray(record.sheets) &&
+        record.sheets.every((sheet) => typeof sheet === "string")
+          ? { sheets: record.sheets as string[] }
+          : {}),
       };
     }
     return visit(record.cause) ?? visit(record.error);

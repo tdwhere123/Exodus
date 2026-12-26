@@ -137,3 +137,24 @@ const rejected = () =>
     code: "PASSPHRASE_REJECTED",
     detail: "The encrypted archive could not be unlocked.",
   });
+
+const isCredentialCryptoError = Schema.is(CredentialCryptoError);
+export const decryptCredentials = async (packaged: string, passphrase: string | undefined) => {
+  if (passphrase === undefined || passphrase.length === 0) {
+    throw new BackupError({
+      code: "PASSPHRASE_REJECTED",
+      detail: "This backup's credential package needs the passphrase that created it.",
+    });
+  }
+  try {
+    return decryptCredentialPackage(await NodeFSP.readFile(packaged), passphrase);
+  } catch (cause) {
+    if (isCredentialCryptoError(cause)) {
+      throw new BackupError({
+        code: "PASSPHRASE_REJECTED",
+        detail: "The passphrase was rejected.",
+      });
+    }
+    throw cause;
+  }
+};

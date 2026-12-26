@@ -1,3 +1,4 @@
+import { projectGrantAllows } from "../../access/project-grants/ProjectGrants.ts";
 import type { ThreadId, BindingId, BotId } from "@exodus/contracts/protocol/identity";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
@@ -83,15 +84,13 @@ const isViewerAuthorizedForOwner = Effect.fn("AttachmentAccess.isViewerAuthorize
                CASE WHEN binding.status = 'valid'
                  AND bot.lifecycle = 'active'
                  AND (binding.kind <> 'room_member' OR member.status = 'active')
-                 AND (binding.project_id IS NULL OR project_grant.status = 'active')
+                 AND (binding.project_id IS NULL OR ${projectGrantAllows(sql, sql`binding.bot_id`, sql`binding.project_id`, "read")})
                THEN 1 ELSE 0 END AS allowed
         FROM exodus_execution_bindings AS binding
         LEFT JOIN exodus_bots AS bot ON bot.bot_id = binding.bot_id
         LEFT JOIN exodus_rooms AS room ON room.conversation_id = binding.conversation_id
         LEFT JOIN exodus_room_members AS member
           ON member.room_id = room.room_id AND member.bot_id = binding.bot_id
-        LEFT JOIN exodus_bot_project_grants AS project_grant
-          ON project_grant.project_id = binding.project_id AND project_grant.bot_id = binding.bot_id
         WHERE binding.binding_id = ${viewerBindingId}
         LIMIT 1
       `.pipe(NodeSqliteClient.readOnly);
@@ -134,11 +133,9 @@ const isViewerAuthorizedForOwner = Effect.fn("AttachmentAccess.isViewerAuthorize
 
     const [latestBinding] = yield* sql<{ readonly allowed: 0 | 1 }>`
       SELECT CASE WHEN binding.status = 'valid'
-               AND (binding.project_id IS NULL OR project_grant.status = 'active')
+               AND (binding.project_id IS NULL OR ${projectGrantAllows(sql, sql`binding.bot_id`, sql`binding.project_id`, "read")})
              THEN 1 ELSE 0 END AS allowed
       FROM exodus_execution_bindings AS binding
-      LEFT JOIN exodus_bot_project_grants AS project_grant
-        ON project_grant.project_id = binding.project_id AND project_grant.bot_id = binding.bot_id
       WHERE binding.conversation_id = ${ownerRow.conversationId}
         AND binding.bot_id = ${viewerBotId}
       ORDER BY binding.generation DESC
@@ -165,15 +162,13 @@ export const canReadThreadAsset = Effect.fn("AttachmentAccess.canReadThreadAsset
            CASE WHEN binding.status = 'valid'
              AND bot.lifecycle = 'active'
              AND (binding.kind <> 'room_member' OR member.status = 'active')
-             AND (binding.project_id IS NULL OR project_grant.status = 'active')
+             AND (binding.project_id IS NULL OR ${projectGrantAllows(sql, sql`binding.bot_id`, sql`binding.project_id`, "read")})
            THEN 1 ELSE 0 END AS allowed
     FROM exodus_execution_bindings AS binding
     LEFT JOIN exodus_bots AS bot ON bot.bot_id = binding.bot_id
     LEFT JOIN exodus_rooms AS room ON room.conversation_id = binding.conversation_id
     LEFT JOIN exodus_room_members AS member
       ON member.room_id = room.room_id AND member.bot_id = binding.bot_id
-    LEFT JOIN exodus_bot_project_grants AS project_grant
-      ON project_grant.project_id = binding.project_id AND project_grant.bot_id = binding.bot_id
     ${"threadId" in owner ? sql`WHERE binding.thread_id = ${owner.threadId}` : sql``}
   `.pipe(NodeSqliteClient.readOnly);
 

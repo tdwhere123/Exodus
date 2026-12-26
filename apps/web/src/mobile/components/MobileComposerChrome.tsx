@@ -2,9 +2,10 @@ import { ArrowUp, At, CaretUp, Paperclip, Plus, Stop, X } from "@phosphor-icons/
 import { AnimatePresence, motion } from "motion/react";
 import { useGT, useLocale } from "gt-react";
 import { useRef, useState } from "react";
-import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type { BotId } from "@exodus/contracts/protocol/identity";
+import { RoomRoutePreview } from "~/domains/conversation/room/delivery/ConnectedRoomRecipientBar";
+import { useMobileComposerControl } from "./mobileComposerControl";
 
-import type { QueueReceiptOutcome } from "~/domains/interaction/queue/queueTypes";
 import { QueueActionFeedback, QueuePauseLabel } from "~/domains/interaction/queue/PausedQueueBar";
 import {
   stopActiveRun,
@@ -111,48 +112,58 @@ export function MobileDynamicComposer({
   return (
     <div data-mobile-slot="dynamic-composer" data-mode={mode} data-send-phase={sendPhase}>
       <AnimatePresence initial={false}>
-        {controls && controls.queues.length > 0 ? (
+        {controls && (
           <motion.div key="queue-strip" data-mobile-part="queue-strip" {...stripMotion}>
-            {controls.queues.map(({ queue, name }) => (
+            {controls.queueTargets.map((botId) => (
               <MobileQueueActions
-                key={JSON.stringify([
-                  controls.scope,
-                  queue.threadId,
-                  queue.activeRun?.runId,
-                  queue.activeRun?.attemptVersion,
-                  queue.pausedQueue.pauseVersion,
-                ])}
-                queue={queue}
-                name={name}
-                dispatch={controls.dispatch}
+                key={JSON.stringify([controls.scope, botId])}
+                controls={controls}
+                botId={botId}
               />
             ))}
           </motion.div>
-        ) : null}
+        )}
       </AnimatePresence>
       {isSending ? (
         <div role="status" data-mobile-part="composer-status-bar">
           <span>{gt("发送中，等待服务端回执…")}</span>
         </div>
+      ) : isUnknown && controls?.collapsed ? (
+        <button type="button" data-mobile-part="composer-status-btn" onClick={controls.expand}>
+          {english ? gt("Review unconfirmed message") : gt("查看待核对消息")}
+        </button>
       ) : isUnknown ? (
         <div role="alert" data-mobile-part="composer-status-bar" data-tone="warning">
-          <span>{gt("发送结果未确认，草稿已保留")}</span>
+          <span>
+            {english
+              ? gt("The original may already have been sent. A new message may duplicate it.")
+              : gt("原消息可能已发出，另发可能重复。")}
+          </span>
           <span data-mobile-part="composer-status-actions">
-            {canRetryUnknown && onRetryUnknown ? (
+            {canRetryUnknown && onRetryUnknown && (
               <button type="button" data-mobile-part="composer-status-btn" onClick={onRetryUnknown}>
-                {gt("重试核对")}
+                {english ? gt("Check and retry original message") : gt("核对并重试原消息")}
               </button>
-            ) : null}
-            {onDismissRecovery ? (
+            )}
+            {controls && (
+              <button
+                type="button"
+                data-mobile-part="composer-status-btn"
+                onClick={controls.editAsNew}
+              >
+                {english ? gt("Edit as a new message") : gt("编辑后另发一条")}
+              </button>
+            )}
+            {onDismissRecovery && (
               <button
                 type="button"
                 data-mobile-part="composer-status-btn"
                 data-muted="true"
                 onClick={onDismissRecovery}
               >
-                {gt("稍后")}
+                {english ? gt("Later") : gt("稍后")}
               </button>
-            ) : null}
+            )}
           </span>
         </div>
       ) : isError ? (
@@ -179,6 +190,80 @@ export function MobileDynamicComposer({
         </div>
       ) : null}
 
+      {controls?.model && (
+        <div role="status" data-mobile-part="composer-status-bar">
+          {controls.model.state?.phase === "sending" ? (
+            english ? (
+              gt("Confirming Bot defaults…")
+            ) : (
+              gt("正在确认 Bot 默认配置…")
+            )
+          ) : controls.model.state?.phase === "unknown" ? (
+            <button
+              type="button"
+              data-mobile-part="composer-status-btn"
+              disabled={!controls.model.retry}
+              onClick={controls.model.retry}
+            >
+              {english ? gt("Check original model change") : gt("核对原模型变更")}
+            </button>
+          ) : (
+            <>
+              {controls.model.state?.phase === "error" && (
+                <span>{english ? gt("Change rejected") : gt("变更未受理")}</span>
+              )}
+              {controls.model.selection ? (
+                <span>
+                  {english ? gt("Bot default") : gt("Bot 默认")} · {controls.model.selection.model}{" "}
+                  · {controls.model.selection.effort ?? (english ? gt("Auto") : gt("自动"))}
+                </span>
+              ) : english ? (
+                gt("No default model")
+              ) : (
+                gt("未配置默认模型")
+              )}
+            </>
+          )}
+        </div>
+      )}
+      {room &&
+        controls &&
+        !room.recordOnly &&
+        (value.trim() || selected.length > 0 || controls.attachments.length > 0) && (
+          <RoomRoutePreview
+            key={controls.scope}
+            environmentId={controls.controlOwner.environmentId}
+            target={room.target}
+            recipients={room.recipients}
+            names={controls.botNames}
+          />
+        )}
+      {room?.recordOnly && room.conflict && (
+        <div role="alert" data-mobile-part="composer-status-bar" data-tone="warning">
+          <span>
+            {english
+              ? gt("Remove delivery items to save a note, or switch to send.")
+              : gt("仅记录需移除投递项，也可改为发送。")}{" "}
+            {[...selected.map((member) => member.name), ...room.materials].join(" · ")}
+          </span>
+          <button
+            type="button"
+            data-mobile-part="composer-status-btn"
+            disabled={isLocked}
+            onClick={room.clearDelivery}
+          >
+            {english ? gt("Remove delivery items") : gt("清除投递项")}
+          </button>
+          <button
+            type="button"
+            data-mobile-part="composer-status-btn"
+            disabled={isLocked}
+            onClick={room.toggleRecordOnly}
+          >
+            {english ? gt("Switch to send") : gt("改为发送")}
+          </button>
+        </div>
+      )}
       {controls?.queueUnavailable && !isLocked ? (
         <div role="status" data-mobile-part="composer-status-bar">
           {gt("Conversation state unavailable. Queue actions are paused.")}
@@ -339,62 +424,92 @@ export function MobileDynamicComposer({
   );
 }
 
-function MobileQueueActions({
-  queue,
-  name,
-  dispatch,
-}: Controls["queues"][number] & Pick<Controls, "dispatch">) {
+function MobileQueueActions({ controls, botId }: { controls: Controls; botId: BotId }) {
   const gt = useGT();
-  const { activeRun, pausedQueue } = queue;
-  const [feedback, setFeedback] = useState<"pending" | QueueReceiptOutcome>();
-  const busy = !dispatch || feedback === "pending" || feedback?.kind === "unknown";
-  const run = async (command: CommandEnvelope | null) => {
-    if (!command || feedback === "pending" || !dispatch) return;
-    setFeedback("pending");
-    const outcome = await dispatch(command).catch(() => ({ kind: "unknown" }) as const);
-    setFeedback(outcome);
-  };
+  const english = useLocale().startsWith("en");
+  const queue = controls.queues.find(
+    ({ queue }) => queue.scope.kind !== "fork" && queue.scope.botId === botId,
+  )?.queue;
+  const name = controls.botNames.get(botId) ?? botId;
+  const stop = useMobileComposerControl(controls.controlOwner, botId, "stop");
+  const hold = useMobileComposerControl(controls.controlOwner, botId, "queue");
+  if (!queue && !stop.pending && !hold.pending) return null;
   return (
     <div data-mobile-part="queue-actions">
-      {activeRun && (
+      {queue?.activeRun && (
         <button
           type="button"
           data-mobile-part="stop"
-          disabled={!dispatch || feedback === "pending"}
-          onClick={() => void run(stopActiveRun(queue, newExodusRequestId()))}
+          disabled={!stop.run}
+          onClick={() => void stop.run?.(stopActiveRun(queue, newExodusRequestId()))}
         >
           <Stop size={16} weight="fill" aria-hidden />
           {gt("Stop")} {name}
         </button>
       )}
-      {pausedQueue.isPaused && (
+      {queue?.pausedQueue.isPaused && (
         <>
           <span role="status">
-            {name} <QueuePauseLabel count={pausedQueue.heldCount} />
+            {name} <QueuePauseLabel count={queue.pausedQueue.heldCount} />
           </span>
           <button
             type="button"
-            disabled={busy}
+            disabled={!hold.run}
             onClick={() =>
-              void run(resumePausedQueue(queue, newExodusRequestId(), pausedQueue.pauseVersion))
+              void hold.run?.(
+                resumePausedQueue(queue, newExodusRequestId(), queue.pausedQueue.pauseVersion),
+              )
             }
           >
             {gt("Resume")}
           </button>
           <button
             type="button"
-            disabled={busy}
+            disabled={!hold.run}
             onClick={() =>
-              void run(clearPausedQueue(queue, newExodusRequestId(), pausedQueue.pauseVersion))
+              void hold.run?.(
+                clearPausedQueue(queue, newExodusRequestId(), queue.pausedQueue.pauseVersion),
+              )
             }
           >
             {gt("Clear", { $context: "clear paused queue" })}
           </button>
         </>
       )}
-      <QueueActionFeedback
-        failure={feedback === "pending" || feedback?.kind === "success" ? undefined : feedback}
-      />
+      {[stop, hold].map(({ state, retry }) => {
+        if (state?.phase === "error") {
+          const { reason } = state;
+          return (
+            <QueueActionFeedback
+              key={state.requestId}
+              failure={
+                reason === "version_conflict" || reason === "target_invalidated"
+                  ? { kind: "conflict", reason }
+                  : { kind: "error" }
+              }
+            />
+          );
+        }
+        if (state?.phase === "sending")
+          return (
+            <span key={state.requestId} role="status">
+              {english ? gt("Waiting for receipt…") : gt("等待回执…")}
+            </span>
+          );
+        if (state?.phase !== "unknown") return null;
+        const command = state.submission.envelope.command;
+        const action =
+          command === "main.stopRun" || command === "room.stopMemberRun"
+            ? gt("Stop")
+            : command === "main.clearQueue" || command === "room.clearMemberQueue"
+              ? gt("Clear", { $context: "clear paused queue" })
+              : gt("Resume");
+        return (
+          <button type="button" key={state.requestId} disabled={!retry} onClick={retry}>
+            {english ? gt("Check original action") : gt("核对原操作")} · {name} · {action}
+          </button>
+        );
+      })}
     </div>
   );
 }

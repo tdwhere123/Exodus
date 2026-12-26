@@ -339,6 +339,8 @@
 }
 
 [data-mobile-part~="composer-status-bar"] {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -357,6 +359,8 @@
 }
 
 [data-mobile-part~="composer-status-actions"] {
+  flex-wrap: wrap;
+  max-inline-size: 100%;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -520,6 +524,10 @@
   overflow-x: auto;
   overscroll-behavior-inline: contain;
   padding: 2px 1px 6px;
+}
+
+[data-mobile-part~="queue-strip"]:empty {
+  display: none;
 }
 
 [data-mobile-part~="queue-strip"] {

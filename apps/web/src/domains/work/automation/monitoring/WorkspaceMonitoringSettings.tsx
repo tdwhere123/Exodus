@@ -111,9 +111,11 @@ export function WorkspaceMonitoringSettings({
   const readiness =
     ports && observation.status === "ready"
       ? "ready"
-      : ports && observation.status === "loading"
-        ? "loading"
-        : "unavailable";
+      : ports && observation.status === "syncing"
+        ? "syncing"
+        : ports && observation.status === "loading"
+          ? "loading"
+          : "unavailable";
 
   function openView(...args: Parameters<typeof store.openResourceInTemporaryLayer>) {
     if (liveId === null || liveId !== readPrimaryEnvironmentId()) return false;

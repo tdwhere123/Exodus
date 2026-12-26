@@ -436,3 +436,67 @@ it("keeps an unsaved edit across file tree selections without writing either fil
   await expect.element(source).toHaveTextContent("alpha remains unsaved");
   expect(io.writeFile).not.toHaveBeenCalled();
 });
+
+it("blocks explorer conversion menus and preview proposal acceptance while the shared editor has unfinished input", async () => {
+  const projectId = ProjectId.make("draft-editor");
+  const environmentId = EnvironmentId.make("draft-editor");
+  const contents = '{"n":0,"name":"Ada"}';
+  const digest = "a".repeat(64);
+  const io = {
+    readFile: vi.fn(async () => ({
+      relativePath: "data.json",
+      contents,
+      byteLength: contents.length,
+      exists: true,
+      truncated: false,
+      digest,
+      mtimeNs: "1",
+    })),
+    writeFile: vi.fn(),
+    conversion: { convert: vi.fn(), probeConverters: async () => ({ tools: [] }) },
+  };
+  const review = vi.fn();
+  await using screen = await render(
+    <FilesExplorerWorkspace
+      entries={[{ path: "data.json", kind: "file" }]}
+      selectedPath="data.json"
+      fileStatus="ready"
+      environmentId={environmentId}
+      projectId={projectId}
+      cwd="/project"
+      defaultEditing
+      editorIo={io}
+      previewContent={{ text: contents, digest }}
+      onSelectFile={vi.fn()}
+      onReviewDraft={review}
+      draftProposal={{
+        proposalId: "draft",
+        resource: { kind: "workspace_file", projectId, cwd: "/project", relativePath: "data.json" },
+        baseDigest: digest,
+        content: '{"n":2}',
+        authorKind: "bot",
+        authorLabel: TrimmedNonEmptyString.make("Bot"),
+        status: "pending",
+        createdAt: "2026-12-06T00:00:00.000Z",
+        updatedAt: "2026-12-06T00:00:00.000Z",
+      }}
+    />,
+    { router: false },
+  );
+  await screen.getByRole("button", { name: "Form", exact: true }).click();
+  await screen.getByRole("textbox", { name: "n", exact: true }).fill("1e");
+  await expect
+    .element(screen.getByRole("button", { name: "Export / convert format…", exact: true }).first())
+    .toBeDisabled();
+  await screen.getByRole("treeitem", { name: "data.json", exact: true }).click({ button: "right" });
+  await expect
+    .element(page.getByRole("menuitem", { name: "Export / convert format…", exact: true }))
+    .toHaveAttribute("aria-disabled", "true");
+  await userEvent.keyboard("{Escape}");
+  await screen.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Accept", exact: true }))
+    .not.toBeInTheDocument();
+  expect(review).not.toHaveBeenCalled();
+  expect(io.conversion.convert).not.toHaveBeenCalled();
+});

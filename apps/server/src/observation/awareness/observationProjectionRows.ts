@@ -25,6 +25,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { projectGrantAllows } from "../../access/project-grants/ProjectGrants.ts";
 
 const OBSERVATION_SNAPSHOT_EVENT_LIMIT = 128;
 const OBSERVATION_SNAPSHOT_DELIVERY_LIMIT = 128;
@@ -90,12 +91,7 @@ function sqlSubFilterForBot(sql: SqlClient.SqlClient, botId: BotId, nowIso: Obse
       s.owner_kind = 'project'
       AND s.project_id IS NOT NULL
       AND (
-        EXISTS (
-          SELECT 1 FROM exodus_bot_project_grants AS bpg
-          WHERE bpg.bot_id = ${botId}
-            AND bpg.project_id = s.project_id
-            AND bpg.status = 'active'
-        )
+        ${projectGrantAllows(sql, sql`${botId}`, sql`s.project_id`, "read")}
         OR EXISTS (
           SELECT 1 FROM exodus_automation_grants AS ag
           WHERE ag.bot_id = ${botId}

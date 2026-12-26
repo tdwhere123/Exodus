@@ -18,8 +18,8 @@ it.effect("stores a voice profile on one bot and leaves persona documents untouc
   Effect.gen(function* () {
     yield* runMigrations();
     const sql = yield* SqlClient.SqlClient;
-    const first = yield* createBotInTx({ name: "Ada", identityColor: "sage" }, undefined);
-    const second = yield* createBotInTx({ name: "Bea", identityColor: "iris" }, undefined);
+    const first = yield* createBotInTx({ name: "Ada", identityColor: "sage" });
+    const second = yield* createBotInTx({ name: "Bea", identityColor: "iris" });
     const [before] = yield* sql<{ readonly count: number }>`
       SELECT count(*) AS count FROM exodus_persona_versions
     `;

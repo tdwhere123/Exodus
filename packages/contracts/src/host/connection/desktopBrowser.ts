@@ -8,6 +8,13 @@ const TabKey = {
 };
 
 export const DesktopBrowserEvent = Schema.Union([
+  /** Native input and explicit hand-back use the server's existing single controller. */
+  Schema.Struct({
+    type: Schema.Literal("nativeControl"),
+    ...TabKey,
+    requestId: TrimmedNonEmptyString,
+    active: Schema.Boolean,
+  }),
   Schema.Struct({ type: Schema.Literal("attached"), ...TabKey }),
   /** Its `<webview>` went away: closed, crashed, swapped, or devtools took the debugger. */
   Schema.Struct({ type: Schema.Literal("detached"), ...TabKey }),
@@ -29,6 +36,12 @@ export const DesktopBrowserEvent = Schema.Union([
 export type DesktopBrowserEvent = typeof DesktopBrowserEvent.Type;
 
 export const DesktopBrowserCommand = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("nativeControl"),
+    ...TabKey,
+    requestId: TrimmedNonEmptyString,
+    phase: Schema.Literals(["human", "agent", "denied"]),
+  }),
   Schema.Struct({ type: Schema.Literal("cdp"), ...TabKey, message: Schema.String }),
   Schema.Struct({ type: Schema.Literal("release"), ...TabKey }),
   Schema.Struct({

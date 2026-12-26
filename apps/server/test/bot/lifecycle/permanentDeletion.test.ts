@@ -303,11 +303,8 @@ it.effect(
       const avatar = path.join(config.stateDir, "avatars", "first.png");
       yield* fs.writeFileString(avatar, "avatar");
 
-      const { result: a } = yield* createBotInTx(
-        { name: "A", identityColor: "blue", avatar },
-        undefined,
-      );
-      const { result: b } = yield* createBotInTx({ name: "B", identityColor: "green" }, undefined);
+      const { result: a } = yield* createBotInTx({ name: "A", identityColor: "blue", avatar });
+      const { result: b } = yield* createBotInTx({ name: "B", identityColor: "green" });
       const botA = a.bot.botId;
       const botB = b.bot.botId;
       const main = yield* seedBinding({
@@ -890,7 +887,7 @@ it.effect(
 it.effect("clears the sole Main Bot and returns the same durable job on repeat deletion", () =>
   Effect.gen(function* () {
     const lifecycle = yield* LifecycleService;
-    const { result } = yield* createBotInTx({ name: "Only", identityColor: "blue" }, undefined);
+    const { result } = yield* createBotInTx({ name: "Only", identityColor: "blue" });
     const botId = result.bot.botId;
     assert.isTrue((yield* lifecycle.inspectArchiveImpact(botId)).returnsToOnboarding);
     const first = yield* lifecycle.dispatch(envelope("sole", BotPermanentDeleteCommand, { botId }));
@@ -914,14 +911,11 @@ it.effect(
       const sql = yield* SqlClient.SqlClient;
       const eventStore = yield* EventStore.OrchestrationEventStore;
       const lifecycle = yield* LifecycleService;
-      const { result: owner } = yield* createBotInTx(
-        { name: "Reporter", identityColor: "blue" },
-        undefined,
-      );
-      const { result: successor } = yield* createBotInTx(
-        { name: "Coordinator", identityColor: "green" },
-        undefined,
-      );
+      const { result: owner } = yield* createBotInTx({ name: "Reporter", identityColor: "blue" });
+      const { result: successor } = yield* createBotInTx({
+        name: "Coordinator",
+        identityColor: "green",
+      });
       const botId = owner.bot.botId;
       const mainId = owner.mainConversation.conversationId;
       const {
@@ -1153,10 +1147,10 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const lifecycle = yield* LifecycleService;
-      const { result } = yield* createBotInTx(
-        { name: "RevokedRuleBot", identityColor: "amber" },
-        undefined,
-      );
+      const { result } = yield* createBotInTx({
+        name: "RevokedRuleBot",
+        identityColor: "amber",
+      });
       const botId = result.bot.botId;
       const main = yield* seedBinding({
         botId,
@@ -1207,10 +1201,10 @@ it.effect(
         DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-26T00:02:00.000Z")),
       );
 
-      const { result } = yield* createBotInTx(
-        { name: "PrivateSchedDeleteBot", identityColor: "cobalt" },
-        undefined,
-      );
+      const { result } = yield* createBotInTx({
+        name: "PrivateSchedDeleteBot",
+        identityColor: "cobalt",
+      });
       const targetBotId = result.bot.botId;
       const subId = ObservationSubscriptionId.make("sub-bot-private-delete-null-excl");
       const ruleId = ObservationRuleId.make("rule-bot-private-delete-null-excl");

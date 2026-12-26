@@ -205,10 +205,20 @@ export function selectionTarget(
 ) {
   const session = store.getSession();
   if (typeof session === "string") return null;
-  const conversationId = space.viewConversationId ?? store.getActiveTarget()?.conversationId;
+  const explicit = store.getActiveTarget()?.conversationId;
+  const conversationId = explicit ?? space.viewConversationId ?? undefined;
+  const alternativeConversationId =
+    explicit && space.viewConversationId && explicit !== space.viewConversationId
+      ? space.viewConversationId
+      : undefined;
   return conversationId === undefined
     ? null
-    : { spaceId: space.activeSpaceId, conversationId, session };
+    : {
+        spaceId: space.activeSpaceId,
+        conversationId,
+        session,
+        ...(alternativeConversationId ? { alternativeConversationId } : {}),
+      };
 }
 
 /** A quote belongs to the Space and conversation in which the user made it. */
@@ -217,15 +227,18 @@ export function applyInlineSelection(
   selection: SelectionReference,
   space: SelectionSpace,
   captured: NonNullable<ReturnType<typeof selectionTarget>>,
+  destination = captured.conversationId,
 ): boolean {
   const current = selectionTarget(space, store);
   if (
     !current ||
     captured.session !== current.session ||
     captured.spaceId !== current.spaceId ||
-    captured.conversationId !== current.conversationId
+    captured.conversationId !== current.conversationId ||
+    captured.alternativeConversationId !== current.alternativeConversationId ||
+    (destination !== captured.conversationId && destination !== captured.alternativeConversationId)
   )
     return false;
-  store.setDraftSelection(captured.conversationId, selection);
+  store.setDraftSelection(destination, selection);
   return true;
 }

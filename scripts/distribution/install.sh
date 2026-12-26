@@ -11,6 +11,7 @@
 #   EXODUS_HOME              Exodus home directory (default: ~/.exodus-release)
 #   EXODUS_INSTALL_BIN_DIR   where the `exodus` command goes (default: ~/.local/bin)
 #   EXODUS_RELEASE_BASE_URL  required release mirror; Exodus does not use T3 GitHub
+#   EXODUS_RELEASE_REPOSITORY optional owner/repo for later version discovery
 #
 # The archive is unpacked into $EXODUS_HOME/cli-runtime/versions/<version>, the
 # same layout `exodus service install` uses, so the service reuses this download
@@ -248,8 +249,15 @@ archive="${stem}.tar.gz"
 versions_dir="${exodus_home}/cli-runtime/versions"
 target_dir="${versions_dir}/${version}"
 launchers="${exodus_home}/cli-runtime/launchers"
+release_source="${exodus_home}/cli-runtime/release-source"
+repository="${EXODUS_RELEASE_REPOSITORY:-}"
+source_cr="$(printf '\r')"
+case "$base_url$repository" in
+  *'
+'* | *"$source_cr"*) fail "release source values must be single-line" ;;
+esac
 for destination_path in "$exodus_home" "${exodus_home}/runtime" "${exodus_home}/cli-runtime" "$versions_dir" "$target_dir" \
-  "${target_dir}/.install-complete" "${target_dir}/exodus" "$launchers" "$bin_dir"; do
+  "${target_dir}/.install-complete" "${target_dir}/exodus" "$launchers" "$release_source" "$bin_dir"; do
   assert_install_destination "$destination_path"
 done
 
@@ -373,6 +381,13 @@ trap - EXIT
 # Pruning keeps what this launcher points at; a background service cannot see bin_dir otherwise.
 launcher="$(CDPATH='' cd -P -- "$bin_dir" && pwd)/exodus"
 grep -qxF "$launcher" "$launchers" 2>/dev/null || printf '%s\n' "$launcher" >> "$launchers"
+source_channel=stable
+case "$version" in *-preview.*) source_channel=preview ;; esac
+source_temp="$(mktemp "${exodus_home}/cli-runtime/.release-source-XXXXXX")"
+printf '%s\n%s\n%s\n' "$source_channel" "$base_url" "$repository" > "$source_temp"
+chmod 600 "$source_temp"
+mv -f "$source_temp" "$release_source"
+printf '  Update source saved. Use exodus update, or exodus update <version> for a mirror without a release index.\n' >&2
 if "$interactive"; then printf '\r\033[2K' >&2; fi
 printf '  %sInstalled Exodus %s%s\n\n' "$green" "$version" "$reset" >&2
 # The folder a shell reads its startup file from: $1 when set and safe to paste, else $2 when

@@ -1,3 +1,4 @@
+import { hasActiveProjectGrantInTx } from "../../access/project-grants/ProjectGrants.ts";
 import {
   BindingExecution,
   WorkOriginNoticeWrites,
@@ -34,7 +35,6 @@ import {
 } from "../../execution/recovery/startupBarriers.ts";
 import { readAttemptAdmissionInTx, settleAttemptInTx } from "./attemptSettlement.ts";
 import {
-  hasWorkerGrant,
   readWorkerOrigin,
   requireWorkflowAncestorBotsInTx,
   verifyWorkflowStepRunningInTx,
@@ -602,7 +602,7 @@ const make = Effect.gen(function* () {
       !detachedAuthorized ||
       !snapshotAuthorized ||
       (work.projectId !== null &&
-        !(yield* hasWorkerGrant(work.responsibleBotId, work.projectId).pipe(
+        !(yield* hasActiveProjectGrantInTx(work.responsibleBotId, work.projectId).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
         )))
     ) {

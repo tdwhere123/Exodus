@@ -101,6 +101,7 @@ export function attachUserShellTerminal(input: {
 }
 
 export interface AttachedStatusSnapshot {
+  readonly processGeneration: string | null;
   readonly key: string;
   readonly status: TerminalSessionState["status"];
   readonly error: string | null;
@@ -328,6 +329,7 @@ function readCachedAttachedStatus(
 ): AttachedStatusSnapshot {
   const state = registry.get(attachedAtom);
   const next: AttachedStatusSnapshot = {
+    processGeneration: state.processGeneration,
     key: resolvedKey,
     status: state.status,
     error: state.error,
@@ -344,6 +346,7 @@ function readCachedAttachedStatus(
   const prev = byKey.get(resolvedKey);
   if (
     prev &&
+    prev.processGeneration === next.processGeneration &&
     prev.status === next.status &&
     prev.error === next.error &&
     prev.exitCode === next.exitCode &&

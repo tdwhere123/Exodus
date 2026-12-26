@@ -12,8 +12,6 @@ import {
   MarkWorkDeliveryUiDeliveredPayload,
   MarkWorkDeliveryUserViewedPayload,
   DecideHostGrantPayload,
-  DecideHostGrantResult,
-  SetForkRemoteFocusPayload,
   StartWorkerCommandResult,
   LOCAL_TARGET_ENVIRONMENT,
   StartWorkerPayload,
@@ -23,7 +21,6 @@ import {
   WorkMarkUiDeliveredCommand,
   WorkMarkUserViewedCommand,
   WorkRetryCommand,
-  WorkSetForkRemoteFocusCommand,
   isRemotePlacement,
   type WorkAttempt,
   type WorkItem,
@@ -50,12 +47,14 @@ import {
   type PendingWorkerDispatchPayload,
 } from "../../access/project-grants/projectGrantRequestStore.ts";
 import { BindingExecution } from "../../execution/kernel/BindingExecution.ts";
+import { BotHostGrants } from "../../access/project-grants/BotHostGrants.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import {
   CommandAdmission,
   type PreconditionError,
 } from "../../execution/binding/CommandAdmission.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
+import { hasActiveProjectGrantInTx } from "../../access/project-grants/ProjectGrants.ts";
 import {
   fingerprintRequest,
   isCommandReceiptFor,
@@ -66,7 +65,6 @@ import {
   WorkBotParticipant,
   admitResumedWorkerAttemptInTx,
   admitWorkerAttempt,
-  hasWorkerGrant,
   invalidateWorkerBindingInTx,
   prepareWorkerAttempt,
   prepareWorkerAttemptForGrantResume,
@@ -86,7 +84,6 @@ import {
   decideHostGrant,
   driveRemoteAttempt,
   resolveStartPlacement,
-  setForkRemoteFocus,
 } from "../remote/remoteWorkerDriver.ts";
 import {
   cancelWorkItemInTx,
@@ -165,7 +162,6 @@ export type WorkCommandTag =
   | typeof WorkMarkUiDeliveredCommand
   | typeof WorkMarkUserViewedCommand
   | typeof WorkAnswerRuntimeRequestCommand
-  | typeof WorkSetForkRemoteFocusCommand
   | typeof WorkDecideHostGrantCommand;
 
 export type StartWorkerActor = Exclude<WorkerActor, { readonly kind: "retry" }>;
@@ -235,6 +231,7 @@ const make = Effect.gen(function* () {
   const threads = yield* BindingExecution;
   const authorization = yield* SourceAuthorization;
   const workBotParticipant = yield* WorkBotParticipant;
+  const hostGrants = yield* Effect.serviceOption(BotHostGrants);
   const locationFs = yield* Effect.serviceOption(FileSystem.FileSystem);
   const locationPath = yield* Effect.serviceOption(Path.Path);
   const provideWorkLocation = <A, E, R>(effect: Effect.Effect<A, E, R>) => {
@@ -289,7 +286,7 @@ const make = Effect.gen(function* () {
   ) {
     const ready =
       payload.projectId === null ||
-      (yield* hasWorkerGrant(payload.responsibleBotId, payload.projectId));
+      (yield* hasActiveProjectGrantInTx(payload.responsibleBotId, payload.projectId));
     return yield* Effect.result(prepareWorkerState(ready, payload, actor, retry));
   });
 
@@ -572,33 +569,31 @@ const make = Effect.gen(function* () {
         );
       case WorkAnswerRuntimeRequestCommand:
         return yield* answer(envelope);
-      case WorkSetForkRemoteFocusCommand:
-        return yield* admission.admit(
-          envelope,
-          decode(SetForkRemoteFocusPayload, envelope).pipe(
-            Effect.flatMap(setForkRemoteFocus),
-            Effect.map((value) => ({ value, changes: [], effects: [] as const })),
-          ),
-        );
       case WorkDecideHostGrantCommand: {
         const payload = yield* decode(DecideHostGrantPayload, envelope);
+        // Admission skips the write on receipt replay. Only the new commit drives a dispatch.
+        let resumed = false;
         const receipt = yield* admission.admit(
           envelope,
           Effect.gen(function* () {
-            const decided = yield* decideHostGrant(payload).pipe(
-              Effect.mapError((error) => commandErrorOf(error)),
-            );
+            const decision = decideHostGrant(payload);
+            const decided = yield* (
+              Option.isSome(hostGrants)
+                ? Effect.provideService(decision, BotHostGrants, hostGrants.value)
+                : decision
+            ).pipe(Effect.mapError(commandErrorOf));
+            resumed = decided.attemptId !== null;
             return {
               value: {
                 request: decided.request,
                 workItem: decided.workItem,
-              } as DecideHostGrantResult,
-              changes: [],
+              },
+              changes: [...decided.changes],
               effects: [] as const,
             };
           }),
         );
-        if (receipt.outcome.kind === "success" && payload.decision === "approve") {
+        if (receipt.outcome.kind === "success" && resumed) {
           const current = receipt.outcome.value.workItem.currentAttemptId;
           if (current !== null) {
             yield* driveRemoteAttempt(current).pipe(

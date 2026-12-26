@@ -25,6 +25,7 @@ import {
   RoomMessage,
 } from "@exodus/contracts/conversation";
 import * as Schema from "effect/Schema";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -773,10 +774,20 @@ describe("Exodus Room client-runtime selectors", () => {
 
     // Cancellation: unstarted accepted/dispatching (and explicitly queued native_accepted) can cancel.
     expect(canCancelDelivery(acceptedDelivery)).toBe(true);
-    expect(canCancelDelivery(dispatchingDelivery)).toBe(true);
+    expect(canCancelDelivery(dispatchingDelivery)).toBe(false);
     expect(canCancelDelivery(nativeAcceptedDelivery)).toBe(false);
-    expect(canCancelDelivery(nativeAcceptedDelivery, { nativeRunStatus: "queued" })).toBe(true);
-    expect(canCancelDelivery(nativeAcceptedDelivery, { nativeRunStatus: "running" })).toBe(false);
+    expect(canCancelDelivery(nativeAcceptedDelivery, { status: "queued", startedAt: null })).toBe(
+      true,
+    );
+    expect(
+      canCancelDelivery(nativeAcceptedDelivery, {
+        status: "queued",
+        startedAt: DateTime.makeUnsafe(t1),
+      }),
+    ).toBe(false);
+    expect(canCancelDelivery(nativeAcceptedDelivery, { status: "running", startedAt: null })).toBe(
+      false,
+    );
     expect(canCancelDelivery(rejectedDelivery)).toBe(false);
     expect(canCancelDelivery(unknownDelivery)).toBe(false);
     expect(canCancelDelivery(cancelledDelivery)).toBe(false);

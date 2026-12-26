@@ -6,13 +6,12 @@ import { defineEnvironmentSource, ObservationSourceKind } from "@exodus/observat
 import * as Schema from "effect/Schema";
 
 export const NEWS_SOURCE_KIND = ObservationSourceKind.make("external.news");
-export const NEWS_MIN_POLL_INTERVAL_SECONDS = 900;
+const NEWS_MIN_POLL_INTERVAL_SECONDS = 900;
 export const NEWS_DEFAULT_POLL_INTERVAL_SECONDS = 900;
-export const NEWS_MAX_POLL_INTERVAL_SECONDS = 86_400;
-export const NEWS_DEFAULT_MAX_ITEMS = 20;
-export const NEWS_MAX_ITEMS = 40;
+const NEWS_MAX_POLL_INTERVAL_SECONDS = 86_400;
+const NEWS_DEFAULT_MAX_ITEMS = 20;
+const NEWS_MAX_ITEMS = 40;
 export const NEWS_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
-export const NEWS_CREDENTIAL_SCOPE_KEY = "user:news";
 export const NEWS_DEFAULT_AUDIENCE = { kind: "user_private" } as const;
 
 const strictStruct = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
@@ -111,7 +110,7 @@ export function resolveNewsMaxItems(config: NewsSubscriptionConfig): number {
   return config.maxItems ?? NEWS_DEFAULT_MAX_ITEMS;
 }
 
-export function describeNewsSource(config: NewsSubscriptionConfig): string {
+function describeNewsSource(config: NewsSubscriptionConfig): string {
   return normalizeNewsTarget(config);
 }
 

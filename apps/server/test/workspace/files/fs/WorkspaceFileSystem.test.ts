@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - FileSystem cannot create a FIFO, and reads spy on native realpath.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 
 import * as NodePath from "@effect/platform-node/NodePath";
@@ -19,6 +20,7 @@ import * as KnownWorkspaces from "../../../../src/workspace/files/fs/KnownWorksp
 import * as WorkspaceEntries from "../../../../src/workspace/files/fs/WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "../../../../src/workspace/files/fs/WorkspaceFileSystem.ts";
 import * as WorkspacePaths from "../../../../src/workspace/files/fs/WorkspacePaths.ts";
+import { selfWritesSince } from "../../../../src/workspace/files/leases/selfWriteLog.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import { vi } from "vite-plus/test";
@@ -658,6 +660,57 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
   });
 
   describe("writeFile", () => {
+    it.effect("rejects a replacement between closing the write and reading its revision", () =>
+      Effect.gen(function* () {
+        const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const path = yield* Path.Path;
+        const cwd = yield* makeTempDir;
+        const relativePath = "edited.txt";
+        const target = path.join(cwd, relativePath);
+        yield* writeTextFile(cwd, relativePath, "base");
+        yield* writeTextFile(cwd, "replacement.txt", "theirs");
+        const base = yield* files.readFile({ cwd, relativePath });
+        const native = yield* Effect.promise(() =>
+          vi.importActual<typeof NodeFSP>("node:fs/promises"),
+        );
+        const open = vi.mocked(NodeFSP.open).mockImplementation(async (file, flags, mode) => {
+          const handle = await native.open(file, flags, mode);
+          if (
+            typeof flags === "number" &&
+            (flags & NodeFS.constants.O_RDWR) !== 0 &&
+            String(file).endsWith(relativePath)
+          ) {
+            const close = handle.close.bind(handle);
+            vi.spyOn(handle, "close").mockImplementationOnce(async () => {
+              await close();
+              expect(await native.readFile(target, "utf8")).toBe("ours!!");
+              await native.rename(path.join(cwd, "replacement.txt"), target);
+            });
+          }
+          return handle;
+        });
+        yield* Effect.addFinalizer(() => Effect.sync(() => open.mockImplementation(native.open)));
+        const error = yield* files
+          .writeFile({
+            cwd,
+            relativePath,
+            contents: "ours!!",
+            expectedDigest: base.digest,
+          })
+          .pipe(Effect.flip);
+        const disk = yield* files.readFile({ cwd, relativePath });
+        expect(disk.contents).toBe("theirs");
+        expect(error).toMatchObject({
+          _tag: "WorkspaceFileConflictError",
+          exists: true,
+          digest: disk.digest,
+          mtimeNs: disk.mtimeNs,
+          byteSize: disk.byteSize,
+        });
+        expect(selfWritesSince(0).filter((entry) => entry.cwd === cwd)).toEqual([]);
+      }),
+    );
+
     it.effect("rejects writes outside a known workspace", () =>
       Effect.gen(function* () {
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;

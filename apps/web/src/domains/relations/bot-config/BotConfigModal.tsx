@@ -16,6 +16,7 @@ import {
 } from "~/ui/motion/motionTokens";
 import { PortraitStage } from "~/ui/motion/PortraitStage";
 import { Input } from "~/ui/primitives/input";
+import { Button } from "~/ui/primitives/button";
 import { Switch } from "~/ui/primitives/switch";
 import {
   LifecycleSection,
@@ -65,6 +66,18 @@ function BotSettings(props: BotModalSettingsProps) {
   };
   return (
     <div data-relation="bot-settings">
+      {props.mainBotVacant && !isReadOnly && (
+        <Alert>
+          <AlertDescription>
+            <T>No main Bot is assigned. Restoring a Bot does not assign it automatically.</T>
+          </AlertDescription>
+          {props.onSetMainBot && (
+            <Button variant="secondary" size="compact" onClick={props.onSetMainBot}>
+              <T>Set as main</T>
+            </Button>
+          )}
+        </Alert>
+      )}
       <nav data-relation="relation-nav" aria-label={gt("Bot settings")}>
         {(Object.entries(sections) as [Section, string][]).map(([id, label]) => (
           <button

@@ -155,6 +155,7 @@ interface Operation {
 
 interface AdmissionNotice {
   readonly sequence: number;
+  readonly occurredAt: number;
   readonly runId: string;
   readonly operationId: string;
   readonly phase: Phase;
@@ -173,6 +174,7 @@ interface AdmissionSnapshot {
   })[];
   readonly reservedBytes: number;
   readonly availableBytes: number | null;
+  readonly heavyAdmissionFreeSlots: number | null;
   readonly notices: readonly AdmissionNotice[];
 }
 
@@ -297,7 +299,7 @@ const recordOperationalNotices = Effect.fn("PhysicalResourceAdmission.observeNot
                         eventId: epoch + ":" + notice.sequence,
                         streamId: epoch,
                         streamVersion: notice.sequence,
-                        occurredAt: at,
+                        occurredAt: DateTime.formatIso(DateTime.makeUnsafe(notice.occurredAt)),
                         payloadJson,
                       })),
                     ),
@@ -335,6 +337,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
   const guard = yield* Semaphore.make(1);
   const operations = new Map<string, Operation>();
   const notices: AdmissionNotice[] = [];
+  const clock = yield* Clock.Clock;
   const refusals = new Map<
     string,
     Pick<Operation, "sessionId" | "runId"> & { response: PermitResponse }
@@ -350,6 +353,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
     notices: [],
     reservedBytes: 0,
     availableBytes,
+    heavyAdmissionFreeSlots: null,
   });
   const reserved = () =>
     [...operations.values()].reduce(
@@ -360,10 +364,10 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
   const activeHeavy = () =>
     [...operations.values()].filter((op) => op.phase !== "waiting" && op.phase !== "terminal")
       .length;
+  const settings = Option.getOrUndefined(
+    yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
+  );
   const admissionPolicy = Effect.gen(function* () {
-    const settings = Option.getOrUndefined(
-      yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
-    );
     if (settings === undefined) return DEFAULT_RESOURCE_ADMISSION_SETTINGS;
     return yield* settings.getSettings.pipe(
       Effect.map((value) => safeAdmissionPolicy(value.resourceAdmission)),
@@ -390,6 +394,9 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       operations: items,
       reservedBytes: reserved(),
       availableBytes,
+      heavyAdmissionFreeSlots: owned
+        ? Math.max(0, (yield* admissionPolicy).maxConcurrentHeavy - activeHeavy())
+        : null,
       notices: notices.slice(),
     });
     yield* host?.setHeavyActivity(items.length > 0) ?? Effect.void;
@@ -402,6 +409,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
     op.phase = phase;
     notices.push({
       sequence: ++noticeSequence,
+      occurredAt: clock.currentTimeMillisUnsafe(),
       runId: op.runId,
       operationId: op.operationId,
       phase,
@@ -495,7 +503,10 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       try: acquire,
       catch: () => ({ _tag: "domain_lock_unavailable" }) as const,
     }).pipe(Effect.orElseSucceed(() => null));
-    if (lock !== null) owned = yield* reconcile;
+    if (lock !== null) {
+      owned = yield* reconcile;
+      yield* publish();
+    }
   }).pipe(Effect.uninterruptible);
   yield* claim;
   const prepareDomain = Effect.gen(function* () {
@@ -539,51 +550,53 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
         drained ||= before !== op.phase;
       }
     }
-    const next = [...operations.values()].find((op) => op.phase === "waiting");
-    if (next === undefined) {
-      if (drained) yield* publish();
-      return;
-    }
     const policy = yield* admissionPolicy;
-    let decision = decideReservation({
-      sample,
-      epoch: expectedEpoch,
-      now: yield* Clock.currentTimeMillis,
-      requested: next.requestedBytes,
-      reserved: reserved(),
-      contained: owned,
-      activeHeavy: activeHeavy(),
-      policy,
-    });
-    if (decision === "reserve") {
-      next.scopeCreated = yield* fs.makeDirectory(next.directory).pipe(
-        Effect.as(true),
-        Effect.orElseSucceed(() => false),
-      );
-      const verified =
-        next.scopeCreated &&
-        (yield* capOperationScope(next.directory, next.requestedBytes).pipe(
-          Effect.provideService(FileSystem.FileSystem, fs),
-          Effect.orElseSucceed(() => false),
-        ));
-      if (!verified) decision = "containment";
-    }
-    if (decision === "reserve") {
-      next.waitReason = null;
-      transition(next, "reserved", "wait_recovered");
-    } else if (decision === "impossible" || decision === "containment") {
-      refusals.set(next.operationId, {
-        sessionId: next.sessionId,
-        runId: next.runId,
-        response: { epoch, status: decision === "impossible" ? 422 : 503, reason: decision },
+    for (const next of operations.values()) {
+      if (next.phase !== "waiting") continue;
+      let decision = decideReservation({
+        sample,
+        epoch: expectedEpoch,
+        now: yield* Clock.currentTimeMillis,
+        requested: next.requestedBytes,
+        reserved: reserved(),
+        contained: owned,
+        activeHeavy: activeHeavy(),
+        policy,
       });
-      if (refusals.size > 256) refusals.delete(refusals.keys().next().value!);
-      yield* drain(next);
-    } else if (decision !== next.waitReason) {
-      next.waitReason = decision;
-      transition(next, "waiting", decision);
-    } else if (!drained) return;
-    yield* publish();
+      if (decision === "reserve") {
+        next.scopeCreated = yield* fs.makeDirectory(next.directory).pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        );
+        const verified =
+          next.scopeCreated &&
+          (yield* capOperationScope(next.directory, next.requestedBytes).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.orElseSucceed(() => false),
+          ));
+        if (!verified) decision = "containment";
+      }
+      if (decision === "reserve") {
+        next.waitReason = null;
+        transition(next, "reserved", "wait_recovered");
+        drained = true;
+      } else if (decision === "impossible" || decision === "containment") {
+        refusals.set(next.operationId, {
+          sessionId: next.sessionId,
+          runId: next.runId,
+          response: { epoch, status: decision === "impossible" ? 422 : 503, reason: decision },
+        });
+        if (refusals.size > 256) refusals.delete(refusals.keys().next().value!);
+        yield* drain(next);
+        drained = true;
+      } else if (decision !== next.waitReason) {
+        next.waitReason = decision;
+        transition(next, "waiting", decision);
+        drained = true;
+      }
+      if (decision !== "reserve" && decision !== "impossible" && decision !== "containment") break;
+    }
+    if (drained) yield* publish();
   });
 
   const sampleEpoch = host?.epoch;
@@ -625,7 +638,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
         let op = req.epoch === undefined ? undefined : operations.get(req.operationId);
         if (req.action === "reserve" && op === undefined && req.epoch === undefined) {
           const policy = yield* admissionPolicy;
-          if (operations.size >= policy.maxQueue + 1) return response(429, "queue_full");
+          yield* updateWaiters(sample, sampleEpoch);
           const decision = decideReservation({
             sample,
             epoch: sampleEpoch,
@@ -638,6 +651,9 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
           });
           if (decision === "impossible") return response(422, decision);
           if (decision === "containment") return response(503, decision);
+          const waiting = [...operations.values()].filter((item) => item.phase === "waiting");
+          if (decision !== "reserve" && waiting.length >= policy.maxQueue)
+            return response(429, "queue_full");
           op = {
             operationId: NodeCrypto.randomUUID(),
             runId: req.runId,
@@ -727,7 +743,13 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
           yield* publish();
           return response(200, "running");
         }
-        return response(req.action === "renew" && op.phase === "running" ? 200 : 409, op.phase);
+        return response(
+          req.action === "renew" &&
+            (op.phase === "reserved" || op.phase === "launching" || op.phase === "running")
+            ? 200
+            : 409,
+          op.phase,
+        );
       }).pipe(Effect.uninterruptible),
     );
   });
@@ -757,7 +779,10 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
     guard.withPermits(1)(
       Effect.gen(function* () {
         if (!owned) yield* claim;
-        else owned = yield* reconcile;
+        else {
+          owned = yield* reconcile;
+          yield* publish();
+        }
         if (owned && host !== undefined && sampleEpoch !== undefined && operations.size > 0) {
           const sample = yield* host.latest;
           yield* updateWaiters(sample, sampleEpoch);

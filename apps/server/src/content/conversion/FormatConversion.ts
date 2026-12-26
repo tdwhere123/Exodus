@@ -13,9 +13,12 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { PhysicalResourceAdmission } from "../../host/admission/resourceAdmission.ts";
+import {
+  reserveHeavyOperation,
+  ResourceReservationError,
+} from "../../host/admission/resourceReservation.ts";
 import { extractPdfText, extractWithDocumentWorker } from "./documents.ts";
 import {
   printHtmlToPdf,
@@ -27,7 +30,7 @@ import {
 } from "./externalTools.ts";
 import { makeProtectedPathPolicy } from "../../platform/filesystem/protectedPath.ts";
 import { matchAuthorizedRoot } from "./pathAccess.ts";
-import { rowsToXlsx, xlsxToRows, assertTableBounds } from "./spreadsheet.ts";
+import { rowsToXlsx, readXlsxWorkbook, assertTableBounds } from "./spreadsheet.ts";
 import {
   formatCsv,
   jsonToRows,
@@ -35,6 +38,7 @@ import {
   parseCsv,
   rowsToJson,
   textBetween,
+  type TableCell,
 } from "./textFormats.ts";
 
 const { protectionReason } = makeProtectedPathPolicy(NodePath);
@@ -76,21 +80,37 @@ type Engine = FormatConversionResult["engine"];
 const heavy = Semaphore.makeUnsafe(1);
 
 const isFormatConversionError = Schema.is(FormatConversionError);
+const isReservationError = Schema.is(ResourceReservationError);
 
 export const heavySlot = Effect.fn("FormatConversion.heavySlot")(function* <A, E, R>(
   effect: Effect.Effect<A, E, R>,
 ) {
-  const admission = yield* Effect.serviceOption(PhysicalResourceAdmission);
-  if (Option.isSome(admission)) {
-    const snapshot = yield* SubscriptionRef.get(admission.value.snapshot);
-    if (snapshot.availableBytes === 0) {
-      return yield* new FormatConversionError({
-        code: "ADMISSION_DENIED",
-        detail: "Host resource admission has no room for a heavy conversion.",
-      });
-    }
-  }
-  return yield* heavy.withPermits(1)(effect);
+  return yield* heavy.withPermits(1)(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const admission = yield* Effect.serviceOption(PhysicalResourceAdmission);
+        if (Option.isNone(admission))
+          return yield* new FormatConversionError({
+            code: "ADMISSION_DENIED",
+            detail: "Host resource admission is unavailable for heavy conversion.",
+          });
+        const reservation = yield* reserveHeavyOperation(admission.value, {
+          cwd: "",
+          runId: "native:format-conversion",
+        });
+        return yield* reservation.supervise(effect);
+      }),
+    ).pipe(
+      Effect.mapError((cause) =>
+        isReservationError(cause)
+          ? new FormatConversionError({
+              code: "ADMISSION_DENIED",
+              detail: `Host resource admission refused heavy conversion (${cause.reason}).`,
+            })
+          : cause,
+      ),
+    ),
+  );
 });
 
 const route = (from: ConversionFormat, to: ConversionFormat): Engine | undefined => {
@@ -125,17 +145,51 @@ const pandocName = (format: ConversionFormat) => {
   return format;
 };
 
-const sheetRows = (from: ConversionFormat, bytes: Buffer) => {
+const sheetRows = async (from: ConversionFormat, bytes: Buffer, sheetName?: string | undefined) => {
+  const losses: string[] = [];
   if (from === "csv") {
-    return parseCsv(bytes.toString("utf8"), { maxRows: MAX_ROWS, maxColumns: MAX_COLUMNS });
+    return {
+      rows: parseCsv(bytes.toString("utf8"), { maxRows: MAX_ROWS, maxColumns: MAX_COLUMNS }),
+      losses,
+      sheets: [] as string[],
+    };
   }
-  if (from === "json") return jsonToRows(bytes.toString("utf8"));
-  return xlsxToRows(bytes);
+  if (from === "json")
+    return {
+      rows: jsonToRows(bytes.toString("utf8"), losses, {
+        maxRows: MAX_ROWS,
+        maxColumns: MAX_COLUMNS,
+      }),
+      losses,
+      sheets: [] as string[],
+    };
+  const workbook = await readXlsxWorkbook(bytes, { maxRows: MAX_ROWS, maxColumns: MAX_COLUMNS });
+  const selected =
+    sheetName === undefined && workbook.length === 1
+      ? workbook[0]
+      : workbook.find((sheet) => sheet.name === sheetName);
+  const sheets = workbook.map((sheet) => sheet.name);
+  if (!selected) {
+    throw new FormatConversionError({
+      code: "LOSS_CONFIRMATION_REQUIRED",
+      detail: "Choose a worksheet. Other worksheets will not be exported.",
+      sheets,
+      losses: [],
+    });
+  }
+  if (workbook.length > 1)
+    losses.push(
+      `Worksheets not exported: ${sheets.filter((name) => name !== selected.name).join(", ")}.`,
+    );
+  return { rows: selected.rows, losses: [...losses, ...selected.losses], sheets };
 };
 
-const encodeSheet = async (to: ConversionFormat, rows: ReadonlyArray<ReadonlyArray<string>>) => {
+const encodeSheet = async (to: ConversionFormat, rows: ReadonlyArray<ReadonlyArray<TableCell>>) => {
   assertTableBounds(rows, { maxRows: MAX_ROWS, maxColumns: MAX_COLUMNS });
-  if (to === "csv") return Buffer.from(formatCsv(rows));
+  if (to === "csv")
+    return Buffer.from(
+      formatCsv(rows.map((row) => row.map((cell) => (cell === null ? "" : String(cell))))),
+    );
   if (to === "json") return Buffer.from(rowsToJson(rows));
   return rowsToXlsx(rows);
 };
@@ -177,11 +231,61 @@ const convertPdfText = Effect.fn("FormatConversion.convertPdfText")(function* (b
   return { engine: "libreoffice" as const, body: Buffer.from(extracted) };
 });
 
-export const convertBytes = Effect.fn("FormatConversion.convertBytes")(function* (input: {
+interface ConversionInput {
   readonly from: ConversionFormat;
   readonly to: ConversionFormat;
   readonly bytes: Buffer;
-}) {
+  readonly sheetName?: string | undefined;
+  readonly acceptedLosses?: readonly string[] | undefined;
+}
+const convertSheet = Effect.fn("FormatConversion.convertSheet")(function* (input: ConversionInput) {
+  const table = yield* Effect.tryPromise({
+    try: () => sheetRows(input.from, input.bytes, input.sheetName),
+    catch: (cause) =>
+      isFormatConversionError(cause)
+        ? cause
+        : new FormatConversionError({
+            code:
+              cause instanceof Error && /too many/.test(cause.message)
+                ? "TOO_LARGE"
+                : "CONVERSION_FAILED",
+            detail: cause instanceof Error ? cause.message : "The table could not be read.",
+          }),
+  });
+  const { rows } = table;
+  if (input.to === "json" && rows.length === 1 && rows[0]!.length > 0)
+    table.losses.push("Column headers are lost when a table without records becomes a JSON array.");
+  if (input.to === "csv" && rows.some((row) => row.some((cell) => typeof cell !== "string"))) {
+    table.losses.push(
+      "CSV cannot retain number, boolean, or null types; cells become text and null becomes empty text.",
+    );
+  }
+  const losses = [...new Set(table.losses)];
+  if (losses.some((loss) => !input.acceptedLosses?.includes(loss))) {
+    return yield* new FormatConversionError({
+      code: "LOSS_CONFIRMATION_REQUIRED",
+      detail: "Review the conversion losses before exporting a copy. The original is kept.",
+      losses,
+      sheets: table.sheets,
+    });
+  }
+  const body = yield* Effect.tryPromise({
+    try: () => encodeSheet(input.to, rows),
+    catch: (cause) =>
+      new FormatConversionError({
+        code:
+          cause instanceof Error && /too many/.test(cause.message)
+            ? "TOO_LARGE"
+            : "CONVERSION_FAILED",
+        detail: cause instanceof Error ? cause.message : "The table could not be written.",
+      }),
+  });
+  return body;
+});
+
+export const convertBytes = Effect.fn("FormatConversion.convertBytes")(function* (
+  input: ConversionInput,
+) {
   const engine = route(input.from, input.to);
   if (engine === undefined) {
     return yield* new FormatConversionError({
@@ -199,29 +303,7 @@ export const convertBytes = Effect.fn("FormatConversion.convertBytes")(function*
     return { engine, body: Buffer.from(text) };
   }
   if (engine === "builtin" && SHEET_FORMATS.has(input.from)) {
-    const rows = yield* Effect.tryPromise({
-      try: () => Promise.resolve(sheetRows(input.from, input.bytes)),
-      catch: (cause) =>
-        new FormatConversionError({
-          code:
-            cause instanceof Error && /too many/.test(cause.message)
-              ? "TOO_LARGE"
-              : "CONVERSION_FAILED",
-          detail: "The table could not be read.",
-        }),
-    });
-    const body = yield* Effect.tryPromise({
-      try: () => encodeSheet(input.to, rows),
-      catch: (cause) =>
-        new FormatConversionError({
-          code:
-            cause instanceof Error && /too many/.test(cause.message)
-              ? "TOO_LARGE"
-              : "CONVERSION_FAILED",
-          detail: cause instanceof Error ? cause.message : "The table could not be written.",
-        }),
-    });
-    return { engine, body };
+    return { engine, body: yield* convertSheet(input) };
   }
   if (engine === "chrome") {
     return yield* heavySlot(
@@ -329,6 +411,8 @@ const convertFormat = Effect.fn("FormatConversion.convert")(function* (input: {
   readonly from: FormatConversionRequest["from"];
   readonly to: FormatConversionRequest["to"];
   readonly inline?: boolean | undefined;
+  readonly sheetName?: string | undefined;
+  readonly acceptedLosses?: readonly string[] | undefined;
   readonly open: (
     relativePath: string,
   ) => Effect.Effect<BoundedWorkspaceBytes, FormatConversionError>;
@@ -340,6 +424,8 @@ const convertFormat = Effect.fn("FormatConversion.convert")(function* (input: {
     from: input.from,
     to: input.to,
     bytes,
+    sheetName: input.sheetName,
+    acceptedLosses: input.acceptedLosses,
   });
   const inlineText =
     input.inline !== false &&
@@ -378,6 +464,8 @@ export const convertAuthorized = Effect.fn("FormatConversion.convertAuthorized")
   readonly from: FormatConversionRequest["from"];
   readonly to: FormatConversionRequest["to"];
   readonly inline?: boolean | undefined;
+  readonly sheetName?: string | undefined;
+  readonly acceptedLosses?: readonly string[] | undefined;
   readonly open: (
     workspaceRoot: string,
     relativePath: string,
@@ -404,6 +492,8 @@ export const convertAuthorized = Effect.fn("FormatConversion.convertAuthorized")
     from: input.from,
     to: input.to,
     inline: input.inline,
+    sheetName: input.sheetName,
+    acceptedLosses: input.acceptedLosses,
     open: (relativePath) => {
       const reason = protectionReason(NodePath.resolve(workspaceRoot, relativePath), input.homeDir);
       if (reason !== undefined) {

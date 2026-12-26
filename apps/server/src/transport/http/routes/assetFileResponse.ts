@@ -2,6 +2,7 @@ import * as Mime from "effect/http/Mime";
 import type { FormatConversionError } from "@exodus/contracts/content";
 import { FILE_PREVIEW_SCROLL_SCRIPT } from "@exodus/shared/htmlRender";
 import * as Effect from "effect/Effect";
+import { PhysicalResourceAdmission } from "../../../host/admission/resourceAdmission.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -251,12 +252,13 @@ export const officePreviewPdfAssetResponse = Effect.fn("officePreviewPdfAssetRes
           { status: 415, headers: NO_STORE_ASSET_HEADERS },
         );
       }
+      const admission = yield* PhysicalResourceAdmission;
       const rendered = yield* Effect.result(
         renderOfficePreviewPdf({
           filePath: input.asset.path,
           fileName: input.asset.fileName,
           file: input.asset.file,
-        }),
+        }).pipe(Effect.provideService(PhysicalResourceAdmission, admission)),
       );
       if (Result.isFailure(rendered)) {
         return officePreviewErrorResponse(rendered.failure);

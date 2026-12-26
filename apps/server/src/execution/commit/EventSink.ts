@@ -23,6 +23,7 @@ import * as Struct from "effect/Struct";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { EventSinkTransactionParticipants } from "./EventSinkParticipants.ts";
+import { OriginNoticeAdmission } from "../kernel/BindingExecution.ts";
 import { makeEventSinkConditionalWrite } from "./EventSinkConditionalWrite.ts";
 import { makeEventSinkLive } from "./EventSinkLive.ts";
 import { makeEventSinkProviderBatch } from "./EventSinkProviderBatch.ts";
@@ -460,6 +461,37 @@ const makeReplayOrReject = (deps: EventSinkWriteContext & ReturnType<typeof make
   return { replayOrReject };
 };
 
+const verifyOriginNotice = Effect.fn("EventSink.verifyOriginNotice")(function* (
+  input: Parameters<EventSinkV2Shape["commitCommand"]>[0],
+) {
+  const originNotice = yield* OriginNoticeAdmission;
+  if (originNotice !== undefined && input.commandType === "message.dispatch") {
+    // Host grants can change independently of the thread lock. Fence the same
+    // durable notice inside the transaction that writes its Run and receipt.
+    const snapshotId = yield* originNotice.prepare.pipe(
+      Effect.mapError(
+        (cause) =>
+          new EventSinkWriteError({
+            commandId: input.commandId,
+            eventCount: input.events.length,
+            cause,
+          }),
+      ),
+    );
+    if (
+      originNotice.threadId !== input.threadId ||
+      input.commandId !== `server:${originNotice.messageId}` ||
+      input.execution?.snapshotId !== snapshotId
+    ) {
+      return yield* new EventSinkWriteError({
+        commandId: input.commandId,
+        eventCount: input.events.length,
+        cause: "Worker notice no longer matches its frozen execution.",
+      });
+    }
+  }
+});
+
 const makeAcceptedCommand = (
   deps: EventSinkWriteContext &
     ReturnType<typeof makeReceiptGuards> &
@@ -481,6 +513,7 @@ const makeAcceptedCommand = (
   ) {
     const prior = yield* replayOrReject(input);
     if (prior !== null) return prior;
+    yield* verifyOriginNotice(input);
     const receiptIdentity = {
       commandId: input.commandId,
       threadId: input.threadId,

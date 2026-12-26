@@ -558,6 +558,14 @@ it.effect("counts committed user messages by local date without requiring a bill
     }
     const sql = yield* SqlClient.SqlClient;
     yield* sql`UPDATE exodus_source_refs SET deleted_at = ${now} WHERE native_id = 'removed'`;
+    yield* sql`
+      INSERT INTO exodus_source_refs (
+        source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+        author_kind, revision, digest, publication_status, created_at, metadata_json
+      ) VALUES ('room-attachment:file:post', 'room', 'room', 'room_message', 'room',
+        'room-attachment:file:post', 'user', 1, 'digest', 'committed', ${now},
+        '{"location":{"kind":"managed_attachment","attachmentId":"file"},"parentSourceId":"post"}')
+    `;
     const day = UsageDay.make("2026-11-20");
     const window = { sinceDay: day, untilDay: day, timeZone: "Asia/Shanghai" };
     const result = yield* query({ window });

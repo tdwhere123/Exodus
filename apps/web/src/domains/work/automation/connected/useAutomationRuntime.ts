@@ -30,9 +30,17 @@ export interface ConnectedAutomationRuntime {
   readonly domainState: DomainProjectionState;
   readonly observationState: ObservationProjectionState;
   readonly projects: ReadonlyArray<AutomationProjectOption>;
-  readonly liveStatus: "ready" | "loading" | "error";
+  readonly liveStatus: "ready" | "loading" | "syncing" | "error";
   readonly liveErrorMessage: string | undefined;
   readonly dispatchCommand: (envelope: CommandEnvelope) => Promise<unknown>;
+}
+
+function isProjectionStateSyncing(state: {
+  readonly replaying: boolean;
+  readonly resync: unknown;
+  readonly pendingSnapshot: unknown;
+}): boolean {
+  return state.replaying || state.resync !== null || state.pendingSnapshot !== null;
 }
 
 /** Binds live domain/observation projections and environment-scoped command dispatch with explicit test overrides. */
@@ -43,7 +51,7 @@ export function useConnectedAutomationRuntime(
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const domainProjection = useExodusDomainProjection(
     overrides.domainState ? null : primaryEnvironmentId,
-    ["bots", "rooms", "automationReports"],
+    ["bots", "conversations", "grants", "rooms", "automationReports"],
   );
   const observationProjection = useExodusObservationProjection(
     overrides.observationState ? null : primaryEnvironmentId,
@@ -54,6 +62,7 @@ export function useConnectedAutomationRuntime(
       "coverageIntervals",
       "rules",
       "deliveries",
+      "deliverySequences",
       "automationGrants",
       "disclosureGrants",
     ],
@@ -75,14 +84,29 @@ export function useConnectedAutomationRuntime(
       )
       .map((project) => ({ id: project.id, title: project.title, isScratch: project.isScratch }));
 
-  const liveStatus: "ready" | "loading" | "error" =
-    overrides.domainState || overrides.observationState
-      ? "ready"
-      : domainProjection.status === "error" || observationProjection.status === "error"
-        ? "error"
-        : domainProjection.status === "loading" || observationProjection.status === "loading"
-          ? "loading"
-          : "ready";
+  const domainStatus = overrides.domainState
+    ? isProjectionStateSyncing(domainState)
+      ? "syncing"
+      : "ready"
+    : domainProjection.status;
+  const observationStatus = overrides.observationState
+    ? isProjectionStateSyncing(observationState)
+      ? "syncing"
+      : "ready"
+    : observationProjection.status;
+
+  const liveStatus: "ready" | "loading" | "syncing" | "error" =
+    domainStatus === "error" || observationStatus === "error"
+      ? "error"
+      : domainStatus === "loading" || observationStatus === "loading"
+        ? "loading"
+        : domainStatus === "syncing" || observationStatus === "syncing"
+          ? "syncing"
+          : domainStatus === "idle" || observationStatus === "idle"
+            ? overrides.domainState || overrides.observationState
+              ? "ready"
+              : "loading"
+            : "ready";
 
   const liveErrorMessage =
     liveStatus === "error"
@@ -96,6 +120,14 @@ export function useConnectedAutomationRuntime(
         return Promise.resolve({
           _tag: "Failure" as const,
           cause: Cause.fail(new Error(t(msg("Host environment is not connected.")))),
+        });
+      }
+      if (liveStatus !== "ready") {
+        return Promise.resolve({
+          _tag: "Failure" as const,
+          cause: Cause.fail(
+            new Error(t(msg("Host state is still syncing. Wait before retrying."))),
+          ),
         });
       }
       return rawDispatch(primaryEnvironmentId, envelope);

@@ -46,6 +46,10 @@ describe("RoomCompanionCard interactive member management", () => {
     expect(onChangeCoordinator).toHaveBeenCalledOnce();
     expect(onSetCoordinator).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Add member" }));
+    await expect
+      .element(page.getByText(/New members can read earlier Room messages/))
+      .toBeVisible();
+    expect(onAddMember).not.toHaveBeenCalled();
     await userEvent.click(page.getByRole("menuitem", { name: "Ren" }));
     expect(onAddMember).toHaveBeenCalledWith("ren");
 

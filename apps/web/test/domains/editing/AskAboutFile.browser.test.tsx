@@ -99,6 +99,34 @@ it("does not reuse a changed selection", async () => {
   expect(send).not.toHaveBeenCalled();
 });
 
+it("offers the material check for the exact thread and message in the accepted receipt", async () => {
+  send.mockReset().mockResolvedValue({
+    _tag: "Success",
+    value: {
+      outcome: {
+        kind: "success",
+        value: {
+          botId: "a",
+          conversationId: "conversation:a",
+          bindingId: "binding:a",
+          bindingGeneration: 1,
+          projectId: "project",
+          threadId: "thread:accepted",
+          messageId: "message:accepted",
+          snapshotId: "snapshot:accepted",
+          steeredTargetRunId: null,
+          bindingCreated: false,
+        },
+      },
+    },
+  });
+  await using screen = await render(view(() => range));
+  await screen.getByRole("combobox", { name: "Ask a Bot" }).selectOptions("a");
+  await screen.getByRole("checkbox", { name: /Selected text/ }).click();
+  await screen.getByRole("button", { name: "Ask in Main" }).click();
+  await expect.element(screen.getByRole("button", { name: "Check shared material" })).toBeVisible();
+});
+
 const service = { name: "tasks.collect", major: 2 };
 
 it("keeps built-in translation independent of installed tools", async () => {

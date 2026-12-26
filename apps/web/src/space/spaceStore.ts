@@ -13,7 +13,6 @@ import {
   createViewRef,
   DEFAULT_SPACE_ID,
   defaultSpaceRecord,
-  nextCustomSpaceId,
   findViewLocation,
   getActivePaneView,
   getActiveResourceView,
@@ -21,6 +20,7 @@ import {
   getSelectedGroupView,
   resourcePanes,
   visiblePaneConversationId,
+  withComposerSlot,
   type MergeableSpaceDocument,
   type ResourcePresentation,
   type SpaceLayout,
@@ -40,7 +40,14 @@ import { createSpaceLayoutAdmission } from "./spaceLayoutCodec";
 import { createResourceWidthActions } from "./workspace/resourceWidthActions";
 import { createNavigationActions } from "./layout/navigation";
 import { openViewInPaneLayout } from "./layout/viewPlacement";
-import { createSpacePersistence, resolveBrowserSpaceStorage } from "./persistence/spacePersistence";
+import {
+  createSpacePersistence,
+  readWindowLayout,
+  resolveBrowserSpaceStorage,
+  restoreWindowSelections,
+  sharedSpaceLayout,
+  writeWindowLayout,
+} from "./persistence/spacePersistence";
 import { createSpaceLayoutSync } from "./persistence/spaceLayoutSync";
 import {
   allowsViewContainer,
@@ -77,11 +84,22 @@ export const DISABLED_VIEWS_STORAGE_KEY = "exodus:disabled-views:v1";
 
 export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   const storage = options?.storage === undefined ? resolveBrowserSpaceStorage() : options.storage;
+  const windowStorage =
+    options?.windowStorage === undefined
+      ? options?.storage === undefined
+        ? resolveBrowserSpaceStorage("sessionStorage")
+        : null
+      : options.windowStorage;
+  let localSaveFailed = false;
   const persistence = createSpacePersistence({
     storage,
     spacesKey: SPACES_STORAGE_KEY,
     overridesKey: DISABLED_VIEWS_STORAGE_KEY,
     debounceMs: options?.persistDebounceMs ?? 150,
+    onFailure: () => {
+      localSaveFailed = true;
+      notify(false);
+    },
   });
   const listeners = new Set<() => void>();
   const closeListeners = new Set<(views: readonly ViewRef[]) => void>();
@@ -118,11 +136,15 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       for (const [key, value] of Object.entries(viewAvailabilityOverrides)) {
         if (typeof value === "boolean") viewOverrides[key] = value;
       }
-      return { activeSpaceId, spaces, viewOverrides };
+      const shared = sharedSpaceLayout(spaces);
+      return { activeSpaceId: shared.activeSpaceId, spaces: shared.spaces, viewOverrides };
     },
     installDocument: (document, overrides, persistOverrides) => {
-      spaces = [...document.spaces];
-      activateSpace(document.activeSpaceId);
+      spaces = restoreWindowSelections(document.spaces, spaces, registry);
+      for (const id of temporaryStacksBySpaceId.keys()) {
+        if (!spaces.some((space) => space.id === id)) setTemporaryStack(id, []);
+      }
+      if (!spaces.some((space) => space.id === activeSpaceId)) activateSpace(DEFAULT_SPACE_ID);
       if (overrides !== undefined) {
         viewAvailabilityOverrides = overrides;
         if (persistOverrides) persistence.saveViewOverrides(viewAvailabilityOverrides);
@@ -130,10 +152,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     },
     commitRemote: () => commit(true),
     writeLocalDocument: () => {
-      persistence.scheduleSpacesSave(
-        () => ({ version: 3 as const, activeSpaceId, spaces }),
-        decodeCollection,
-      );
+      persistence.scheduleSpacesSave(() => sharedSpaceLayout(spaces), decodeCollection);
       persistence.saveViewOverrides(viewAvailabilityOverrides);
       notify();
     },
@@ -141,10 +160,14 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   });
 
   const loadedSpaces = persistence.loadSpaces(decodeCollection);
-  if (loadedSpaces.decoded) {
-    spaces = [...loadedSpaces.decoded.spaces];
-    activateSpace(loadedSpaces.decoded.activeSpaceId);
-  }
+  const restored = readWindowLayout(
+    windowStorage,
+    loadedSpaces.decoded?.spaces ?? spaces,
+    registry,
+  );
+  spaces = restored.spaces;
+  if (spaces.some((space) => space.id === restored.activeSpaceId))
+    activateSpace(restored.activeSpaceId);
   const loadedOverrides = persistence.loadViewOverrides();
   if (loadedOverrides) viewAvailabilityOverrides = { ...loadedOverrides };
 
@@ -183,6 +206,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       viewAvailabilityOverrides,
       revision,
       ...sync.getSnapshot(),
+      ...(localSaveFailed && { layoutSaveError: "local" as const }),
     };
   };
 
@@ -204,12 +228,19 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     for (const listener of listeners) listener();
   }
 
+  const savePresentation = () => {
+    try {
+      writeWindowLayout(windowStorage, activeSpaceId, spaces);
+    } catch {
+      localSaveFailed = true;
+    }
+  };
+
   const commit = (persistSpaces: boolean) => {
     if (persistSpaces) {
-      persistence.scheduleSpacesSave(
-        () => ({ version: 3 as const, activeSpaceId, spaces }),
-        decodeCollection,
-      );
+      localSaveFailed = false;
+      savePresentation();
+      persistence.scheduleSpacesSave(() => sharedSpaceLayout(spaces), decodeCollection);
       sync.onLocalLayoutChange();
     }
     notify();
@@ -295,6 +326,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   const updateCurrentLayerLayout = (
     updater: (layout: SpaceLayout) => SpaceLayout,
     focusKey?: string | null,
+    windowOnly = false,
   ) => {
     const active = snapshot.activeSpace;
     const stack = snapshot.temporaryStack;
@@ -312,7 +344,8 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       return;
     }
     replaceSavedLayout(active.id, nextLayout);
-    commit(true);
+    if (windowOnly) savePresentation();
+    commit(!windowOnly);
   };
 
   const openResource = (
@@ -393,7 +426,8 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     activate = true,
     paneKey: string | null = null,
   ): SpaceRecord => {
-    const record: SpaceRecord = { id: nextCustomSpaceId(spaces), name, isDefault: false, saved };
+    // Two offline windows can create spaces from the same revision.
+    const record: SpaceRecord = { id: randomUUID(), name, isDefault: false, saved };
     spaces = [...spaces, record];
     if (activate) activateSpace(record.id, paneKey);
     commit(true);
@@ -423,7 +457,8 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       if (!spaces.some((space) => space.id === spaceId)) return false;
       if (activeSpaceId === spaceId) return true;
       activateSpace(spaceId);
-      commit(true);
+      savePresentation();
+      commit(false);
       return true;
     },
     createSpace: ({ name, mode, sourceSpaceId, activate = true }) => {
@@ -488,6 +523,8 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       const nextLayout = updater(snapshot.activeSpace.saved);
       if (nextLayout !== snapshot.activeSpace.saved) saveLayoutDirectly(nextLayout);
     },
+    setComposerSlot: (composer) =>
+      updateCurrentLayerLayout((layout) => withComposerSlot(layout, composer), undefined, true),
     applyDockCommand: (command, expectedRevision = revision) => {
       if (expectedRevision !== revision) return false;
       if (command.kind === "close-tab") {
@@ -600,6 +637,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       updateCurrentLayerLayout(
         (layout) => activateViewInLayout(layout, group, identityKey, paneIndex),
         group === "activity" || identityKey !== null ? identityKey : undefined,
+        true,
       ),
     closeView,
     onViewsClosed: (fn) => (closeListeners.add(fn), () => void closeListeners.delete(fn)),

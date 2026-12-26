@@ -27,7 +27,18 @@ export function SpaceLayoutConflictNotice({ store }: { readonly store: SpaceStor
       </div>
     );
   }
-  if (snapshot.layoutSync !== "conflict" || snapshot.layoutConflict === null) return null;
+  if (snapshot.layoutSync !== "conflict" || snapshot.layoutConflict === null) {
+    if (!snapshot.layoutSaveError) return null;
+    return (
+      <div data-ex-layout-conflict="" role="status">
+        {snapshot.layoutSaveError === "local" ? (
+          <T>Could not save the layout on this device. Keep this window open.</T>
+        ) : (
+          <T>Could not sync this layout. This window still has your changes.</T>
+        )}
+      </div>
+    );
+  }
   return (
     <div data-ex-layout-conflict="" role="status" data-ex-layout-sync={snapshot.layoutSync}>
       {feedback === "failed" ? (

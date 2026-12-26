@@ -51,6 +51,25 @@ const unrelatedLsof = ProcessRunner.ProcessRunner.of({
 
 afterEach(() => vi.restoreAllMocks());
 
+it.effect("reports an unreachable release index without claiming an update happened", () =>
+  Effect.gen(function* () {
+    const error = yield* resolveNewestVersion("stable", "local/releases").pipe(
+      Effect.provideService(HostProcess.Environment, {}),
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.succeed(
+            HttpClientResponse.fromWeb(request, new Response("offline", { status: 503 })),
+          ),
+        ),
+      ),
+      Effect.flip,
+    );
+    assert.include(error.message, "installed version has not changed");
+    assert.include(error.message, "Check your connection");
+  }),
+);
+
 it.effect("fails closed when no Exodus release repository is configured", () =>
   Effect.gen(function* () {
     const httpClient = HttpClient.make(() =>
@@ -92,6 +111,60 @@ it.effect("authenticates each release page until the requested channel is found"
 );
 
 it.layer(NodeServices.layer)("exodus update launcher", (it) => {
+  it.effect.each([undefined, "99.0.0"])(
+    "keeps npm as version owner when requested version is %s",
+    (requestedVersion) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        yield* fs.makeDirectory(path.join(root, "cli-runtime"));
+        yield* fs.writeFileString(
+          path.join(root, "cli-runtime", "release-source"),
+          "stable\nhttps://github.com/tdwhere123/Exodus/releases/download\n\n",
+        );
+        let lookups = 0;
+        const output = yield* runUpdate({
+          baseDir: root,
+          logsDir: root,
+          databasePath: path.join(root, "db"),
+          serverRuntimeStatePath: path.join(root, "state"),
+          channel: undefined,
+          requestedVersion,
+          allowDowngrade: false,
+          assumeYes: false,
+        }).pipe(
+          Effect.andThen(TestConsole.logLines),
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.mock(BootService.BootService, {
+                status: Effect.die("must not touch the service for an npm update"),
+              }),
+              Layer.succeed(ProcessRunner.ProcessRunner, {
+                run: () => Effect.die("must not install an npm runtime directly"),
+              }),
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make((request) => {
+                  lookups++;
+                  assert.include(request.url, "/repos/tdwhere123/Exodus/releases");
+                  return Effect.succeed(
+                    HttpClientResponse.fromWeb(request, Response.json([{ tag_name: "v99.0.0" }])),
+                  );
+                }),
+              ),
+              Layer.fresh(TestConsole.layer),
+            ),
+          ),
+          Effect.provideService(HostProcess.Environment, {
+            EXODUS_NPM_LAUNCHER_PATH: "/fixture/exodus.mjs",
+          }),
+        );
+        assert.include(output.join("\n"), "npm install -g @exodus/cli@99.0.0");
+        assert.equal(lookups, requestedVersion === undefined ? 1 : 0);
+        assert.isFalse(yield* fs.exists(path.join(root, "cli-runtime", "versions")));
+      }),
+  );
   it.effect("repoints a recorded Windows launcher outside PATH", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

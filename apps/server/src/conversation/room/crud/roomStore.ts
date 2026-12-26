@@ -25,6 +25,7 @@ import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import { SqlError, classifySqliteError } from "effect/sql/SqlError";
+import { projectRoomInvitations } from "../../../protocol/projection/RoomInvitationProjection.ts";
 
 import {
   tombstoneFormalSource,
@@ -213,7 +214,10 @@ export class RoomRowIntegrityError extends Schema.TaggedError<RoomRowIntegrityEr
 const invalidRow = (rowKind: string) => (cause: Schema.SchemaError) =>
   new SqlError({ reason: classifySqliteError(new RoomRowIntegrityError({ rowKind, cause })) });
 
-const toRoom = (row: RoomRow) => decodeRoom(row).pipe(Effect.mapError(invalidRow("room")));
+const toRoom = Effect.fn("ExodusRoomStore.decodeRoom")(function* (row: RoomRow) {
+  const [projected] = yield* projectRoomInvitations(yield* SqlClient.SqlClient, [row]);
+  return yield* decodeRoom(projected).pipe(Effect.mapError(invalidRow("room")));
+});
 const toRoomMember = (row: RoomMemberRow) =>
   decodeRoomMember(row).pipe(Effect.mapError(invalidRow("member")));
 
@@ -358,7 +362,9 @@ export const listRoomsInTx = Effect.fn("ExodusRoomStore.listRooms")(function* ()
   const rows = yield* sql<RoomRow>`
     SELECT ${sql.unsafe(ROOM_COLUMNS)} FROM exodus_rooms ORDER BY created_at ASC, room_id ASC
   `;
-  return yield* Effect.forEach(rows, toRoom);
+  return yield* Effect.forEach(yield* projectRoomInvitations(sql, rows), (row) =>
+    decodeRoom(row).pipe(Effect.mapError(invalidRow("room"))),
+  );
 });
 
 const readRoomMemberInTx = Effect.fn("ExodusRoomStore.readRoomMember")(function* (
@@ -631,6 +637,8 @@ export const removeRoomMemberInTx = Effect.fn("ExodusRoomStore.removeRoomMember"
       now,
     );
 
+    yield* sql`DELETE FROM exodus_room_invitation_grants WHERE room_id = ${input.roomId}
+      AND (${coordinatorChanged ? 1 : 0} = 1 OR bot_id = ${input.botId})`;
     const room = yield* toRoom(roomRow);
     const member = yield* toRoomMember(memberRow!);
     const result: RemoveRoomMemberResult = {
@@ -687,6 +695,7 @@ export const changeRoomCoordinatorInTx = Effect.fn("ExodusRoomStore.changeCoordi
     if (row === undefined) {
       return yield* resolveRevisionUpdateFailureInTx(input.roomId, input.expectedRevision);
     }
+    yield* sql`DELETE FROM exodus_room_invitation_grants WHERE room_id = ${input.roomId}`;
     const room = yield* toRoom(row);
     return {
       room,
@@ -727,6 +736,7 @@ export const setRoomProjectInTx = Effect.fn("ExodusRoomStore.setProject")(functi
   if (row === undefined) {
     return yield* resolveRevisionUpdateFailureInTx(input.roomId, input.expectedRevision);
   }
+  yield* sql`DELETE FROM exodus_room_invitation_grants WHERE room_id = ${input.roomId}`;
   const room = yield* toRoom(row);
   return {
     room,

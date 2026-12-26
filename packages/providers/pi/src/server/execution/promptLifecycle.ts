@@ -1,5 +1,8 @@
 import type { ChatAttachment } from "@exodus/contracts/content";
-import type { ExecutionPermitContextAssembly } from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import type {
+  AgentRuntimeSteerClear,
+  ExecutionPermitContextAssembly,
+} from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import type { ProviderHost } from "@exodus/provider-core/server/ProviderHost";
 import { providerMessageTextWithAttachmentPaths } from "@exodus/provider-core/server/attachmentPrompt";
 import * as Effect from "effect/Effect";
@@ -56,9 +59,7 @@ export class PiCompactionPromptQueue {
   clear = Effect.fn("PiCompactionPromptQueue.clear")(function* (
     this: PiCompactionPromptQueue,
     turnId: string,
-    native:
-      | { readonly status: "cleared"; readonly unreadMessageIds: ReadonlyArray<string> }
-      | { readonly status: "unknown" },
+    native: AgentRuntimeSteerClear<string>,
     finish: (assemblyId: string | undefined) => Effect.Effect<void>,
   ) {
     const held = this.drain((prompt) => prompt.turnId === turnId);

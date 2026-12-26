@@ -466,4 +466,20 @@ describe("Settings automation hierarchy", () => {
     expect(html).not.toContain("New rule");
     expect(html).not.toContain('data-slot="global-automations-heading"');
   });
+
+  it("keeps retained automations readable during reconnect replay while disabling creation actions", () => {
+    const { domainState, observationState } = makeFixtureState();
+    const html = renderWithGT(
+      <ConnectedGlobalAutomations
+        domainState={{ ...domainState, replaying: true }}
+        observationState={observationState}
+        projects={[]}
+        dispatchCommand={vi.fn()}
+      />,
+    );
+    expect(html).toContain('data-testid="automation-syncing-banner"');
+    expect(html).toContain("Alpha");
+    expect(html).toMatch(/disabled=""[^>]*>.*New automation/);
+    expect(html).toMatch(/disabled=""[^>]*>.*New subscription/);
+  });
 });

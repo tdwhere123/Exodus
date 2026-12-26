@@ -53,6 +53,18 @@ export const RemoteRunLocator = Schema.Struct({
   threadId: Schema.NullOr(ThreadId),
   runId: Schema.NullOr(RunId),
   diffRef: Schema.NullOr(TrimmedNonEmptyString),
+  /** Controller-owned, frozen only when an authorized terminal receipt is published. */
+  diffArtifact: Schema.optionalKey(
+    Schema.Struct({
+      state: Schema.Literals(["changed", "unchanged"]),
+      grants: Schema.Array(
+        Schema.Struct({
+          projectId: Schema.NullOr(Schema.String),
+          revision: NonNegativeInt,
+        }),
+      ),
+    }),
+  ),
   commitRef: Schema.NullOr(TrimmedNonEmptyString),
   resultText: Schema.NullOr(TrimmedNonEmptyString),
   usage: Schema.NullOr(RemoteUsageReport),

@@ -167,7 +167,8 @@ it.effect("routes shared-runtime events only to their owning root run", () =>
       timestamp: now,
     };
     const messageEvent: RuntimeSessionEvent = {
-      type: "content.completed",
+      type: "content.updated",
+      phase: "completed",
       driver,
       threadId: first.threadId,
       runId: first.runId,
@@ -233,7 +234,8 @@ it.effect("routes shared-runtime events only to their owning root run", () =>
     assert.isFalse(RunExecutionService.routeProviderEvent(turnEvent, first, ended)[0]);
     assert.isTrue(RunExecutionService.routeProviderEvent(messageEvent, first, firstAfterTurn)[0]);
     const compaction = {
-      type: "compaction.started",
+      type: "compaction.updated",
+      phase: "started",
       driver,
       threadId: first.threadId,
       runId: first.runId,
@@ -2852,8 +2854,8 @@ it.effect.each([
       previousText = text;
       return [
         streaming
-          ? { ...owner, type: "content.delta", delta, text }
-          : { ...owner, type: "content.completed", text },
+          ? { ...owner, type: "content.updated", phase: "delta", delta, text }
+          : { ...owner, type: "content.updated", phase: "completed", text },
       ];
     };
 
@@ -2870,7 +2872,7 @@ it.effect.each([
             ? Effect.gen(function* () {
                 yield* Ref.update(delivered, (current) => [
                   ...current,
-                  `${event.type}:${JSON.stringify(event.publishedText)}`,
+                  `${event.type}.${event.phase}:${JSON.stringify(event.publishedText)}`,
                 ]);
                 yield* Deferred.succeed(paragraphDelivered, undefined);
                 if (event.publishedText === "First.\n\nWaiting on the build.\n\n")
@@ -2892,7 +2894,10 @@ it.effect.each([
     yield* Deferred.await(paragraphDelivered);
     // The provider keeps its prompt open while a backgrounded command runs.
     yield* TestClock.adjust("2 seconds");
-    assert.strictEqual(yield* lastShown, 'content.delta:"First.\\n\\nWaiting on the build"');
+    assert.strictEqual(
+      yield* lastShown,
+      'content.updated.delta:"First.\\n\\nWaiting on the build"',
+    );
     // The next paragraph's tail still flushes on a later pause.
     yield* Queue.offerAll(
       providerEvents,
@@ -2902,7 +2907,7 @@ it.effect.each([
     yield* TestClock.adjust("1 second");
     assert.strictEqual(
       yield* lastShown,
-      'content.delta:"First.\\n\\nWaiting on the build.\\n\\nRunning"',
+      'content.updated.delta:"First.\\n\\nWaiting on the build.\\n\\nRunning"',
     );
     yield* Queue.offerAll(providerEvents, [
       ...assistantText("First.\n\nWaiting on the build.\n\nRunning tests", true),
@@ -2919,11 +2924,11 @@ it.effect.each([
     // Raw deltas are ordering barriers: they must all reach the Run accumulator.
     // The final completion clears the idle tail even if its wake is already queued.
     assert.deepEqual(yield* Ref.get(delivered), [
-      'content.delta:"First.\\n\\n"',
-      'content.delta:"First.\\n\\nWaiting on the build"',
-      'content.delta:"First.\\n\\nWaiting on the build.\\n\\n"',
-      'content.delta:"First.\\n\\nWaiting on the build.\\n\\nRunning"',
-      'content.completed:"First.\\n\\nWaiting on the build.\\n\\nRunning tests passed."',
+      'content.updated.delta:"First.\\n\\n"',
+      'content.updated.delta:"First.\\n\\nWaiting on the build"',
+      'content.updated.delta:"First.\\n\\nWaiting on the build.\\n\\n"',
+      'content.updated.delta:"First.\\n\\nWaiting on the build.\\n\\nRunning"',
+      'content.updated.completed:"First.\\n\\nWaiting on the build.\\n\\nRunning tests passed."',
     ]);
   }),
 );
@@ -2954,34 +2959,44 @@ it.effect(
           return [
             {
               ...content,
-              type: "content.delta",
+              type: "content.updated",
+              phase: "delta",
               runId: RunId.make("unowned"),
               delta: "Rejected",
               text: "Rejected",
             },
             {
               ...content,
-              type: "content.completed",
+              type: "content.updated",
+              phase: "completed",
               rootNodeId: NodeId.make("previous-root"),
               text: "Wrong root",
             },
             {
               ...content,
-              type: "content.delta",
+              type: "content.updated",
+              phase: "delta",
               providerTurnId: ProviderTurnId.make("previous-turn"),
               delta: "Previous attempt",
               text: "Previous attempt",
             },
             {
               ...content,
-              type: "content.completed",
+              type: "content.updated",
+              phase: "completed",
               turnId: "previous-turn",
               text: "Wrong native turn",
             },
-            { ...content, type: "content.delta", delta: "Held", text: "Held" },
-            { ...content, type: "content.delta", delta: " text", text: "Held text" },
+            { ...content, type: "content.updated", phase: "delta", delta: "Held", text: "Held" },
+            {
+              ...content,
+              type: "content.updated",
+              phase: "delta",
+              delta: " text",
+              text: "Held text",
+            },
             backgroundTurnItemEvent(ids, "command_execution", "completed", 2),
-            { ...content, type: "content.completed", text: "Held text" },
+            { ...content, type: "content.updated", phase: "completed", text: "Held text" },
             rootTerminalEvent(ids, "completed"),
           ];
         },

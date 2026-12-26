@@ -38,7 +38,7 @@ import {
   documentPackageDigest,
 } from "../../../src/observation/documentRegistry.ts";
 import { referenceId } from "../../../src/observation/documentReference.ts";
-import { makeObservationQueryHandlers } from "../../../src/transport/ws/handlers/observationQueryHandlers.ts";
+import { makeObservationQueryHandlers } from "../../../src/transport/ws/handlers/queries/observationQueryHandlers.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
 
@@ -246,6 +246,16 @@ it.live(
           decision: "approve",
         } as const;
         const restricted = yield* connect(false);
+        const pending = { action: "requests", pendingOnly: true } as const;
+        expect((yield* restricted(pending).pipe(Effect.flip))._tag).toBe(
+          "EnvironmentAuthorizationError",
+        );
+        const inbox = yield* manage(pending);
+        if (inbox.kind !== "pendingRequests") throw new Error("Expected pending requests");
+        expect(inbox.items.map((entry) => entry.requestId)).toEqual(
+          proposals.items.map((entry) => entry.requestId),
+        );
+        expect(inbox.items[0]).not.toHaveProperty("json");
         expect((yield* restricted(accept).pipe(Effect.flip))._tag).toBe(
           "EnvironmentAuthorizationError",
         );
@@ -262,6 +272,7 @@ it.live(
         expect(receipt).toMatchObject({ kind: "decision", status: "approved" });
         const reconnected = yield* connect(true);
         expect(yield* reconnected(accept)).toEqual(receipt);
+        expect(yield* reconnected(pending)).toEqual({ kind: "pendingRequests", items: [] });
         const after = yield* reconnected({ action: "list" });
         if (after.kind !== "catalog") throw new Error("Missing updated catalog");
         expect(

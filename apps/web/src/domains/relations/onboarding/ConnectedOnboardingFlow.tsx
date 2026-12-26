@@ -2,7 +2,7 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { selectIsOnboardingRequired } from "@exodus/client-runtime/bot";
 import type { ServerProvider } from "@exodus/contracts/host";
 import * as Cause from "effect/Cause";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { use, useSyncExternalStore } from "react";
 
@@ -21,10 +21,17 @@ import type {
   ConnectedOnboardingFlowProps,
   OnboardingCreateBotResult,
   OnboardingFlowProps,
+  OnboardingModelCatalogStatus,
 } from "./onboardingTypes";
+
+type ConfigProjectionResult = Atom.Type<ReturnType<typeof serverEnvironment.configProjection>>;
 
 const IDLE_PROVIDERS_ATOM = Atom.make<ReadonlyArray<ServerProvider> | null>(null).pipe(
   Atom.withLabel("web-onboarding:idle-providers"),
+);
+
+const IDLE_CONFIG_PROJECTION_ATOM = Atom.make<ConfigProjectionResult>(AsyncResult.initial()).pipe(
+  Atom.withLabel("web-onboarding:idle-config-projection"),
 );
 
 export function ConnectedOnboardingFlow({
@@ -44,16 +51,41 @@ export function ConnectedOnboardingFlow({
   const targetEnvironmentId = environmentId === undefined ? primaryEnvironmentId : environmentId;
   const projection = useExodusDomainProjection(targetEnvironmentId, ["bots"]);
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
+  const configProjectionRaw = useAtomValue(
+    targetEnvironmentId === null
+      ? IDLE_CONFIG_PROJECTION_ATOM
+      : serverEnvironment.configProjection({ environmentId: targetEnvironmentId, input: {} }),
+  );
   const liveProviders = useAtomValue(
     targetEnvironmentId === null
       ? IDLE_PROVIDERS_ATOM
       : serverEnvironment.providersValueAtom(targetEnvironmentId),
   );
+  const configResult = AsyncResult.isAsyncResult(configProjectionRaw) ? configProjectionRaw : null;
   const resolvedProviders = liveProviders ?? EMPTY_SERVER_PROVIDERS;
   const providerController = useProviderAuthController({
     environmentId: targetEnvironmentId,
     serverProviders: resolvedProviders,
   });
+  let modelCatalogStatus: OnboardingModelCatalogStatus | undefined;
+  let modelCatalogError: string | null = null;
+  if (liveProviders === null) {
+    if (configResult !== null && AsyncResult.isFailure(configResult)) {
+      const squashed = Cause.squash(configResult.cause);
+      modelCatalogStatus = "failed";
+      modelCatalogError =
+        squashed instanceof Error && squashed.message.trim().length > 0 ? squashed.message : null;
+    } else {
+      modelCatalogStatus = "checking";
+    }
+  } else if (
+    configResult !== null &&
+    AsyncResult.isSuccess(configResult) &&
+    configResult.value.source === "cache" &&
+    configResult.waiting
+  ) {
+    modelCatalogStatus = "checking";
+  }
   const isRequired = selectIsOnboardingRequired(projection.state);
   const flowStatus =
     projection.status === "error"
@@ -93,13 +125,22 @@ export function ConnectedOnboardingFlow({
     return result.value;
   };
 
+  const handleRefreshProviders = () => {
+    if (targetEnvironmentId !== null && liveProviders === null) {
+      registry.refresh(
+        serverEnvironment.configProjection({ environmentId: targetEnvironmentId, input: {} }),
+      );
+    }
+    providerController.onRefreshProviders();
+  };
+
   const handleRetry = () => {
     if (targetEnvironmentId !== null) {
       registry.refresh(
         exodusStreams.domainProjection({ environmentId: targetEnvironmentId, input: {} }),
       );
     }
-    void providerController.onRefreshProviders();
+    handleRefreshProviders();
   };
 
   return (
@@ -112,6 +153,8 @@ export function ConnectedOnboardingFlow({
       domainState={projection.state}
       onboardingRequired={isRequired}
       providers={resolvedProviders}
+      modelCatalogStatus={modelCatalogStatus}
+      modelCatalogError={modelCatalogError}
       providerDirectory={providerController.providerDirectory}
       providerAuth={providerController.providerAuth}
       refreshingProviders={providerController.refreshing}
@@ -121,7 +164,7 @@ export function ConnectedOnboardingFlow({
       onOpenProviderSettings={onOpenProviderSettings}
       onRestoreBackup={onRestoreBackup}
       onViewArchivedBots={onViewArchivedBots}
-      onRefreshProviders={providerController.onRefreshProviders}
+      onRefreshProviders={handleRefreshProviders}
       onCreateBot={handleCreateBot}
       onCompleted={onCompleted}
       showWordmark={showWordmark}

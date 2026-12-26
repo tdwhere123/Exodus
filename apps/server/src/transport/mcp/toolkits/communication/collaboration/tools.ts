@@ -65,8 +65,10 @@ import { RequestProjectAccessResult } from "../../../../../conversation/segment/
 import { RoomPublicReplyText } from "../../../../../conversation/room/admission/roomDiscussionReply.ts";
 import {
   RoomInvitationResult,
-  RoomInvitationRoster,
+  RoomInvitationToolResult,
+  RoomInvitationQuestion,
 } from "../../../../../conversation/room/admission/roomInvitation.ts";
+import { RoomInvitationRoster } from "../../../../../conversation/room/admission/roomInvitationTurn.ts";
 import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
 import * as SourceAuthorization from "../../../../../access/disclosure/SourceAuthorization.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
@@ -198,12 +200,13 @@ const roomWriteDependencies = [
 
 const RoomInviteMemberTool = Tool.make(RoomInviteMemberToolName, {
   description:
-    "As Room Coordinator replying to a human, invite one other active Room Bot to respond to the current Room message. Find eligible member IDs through exodus_room_invite_recipients. Calling with an ID publishes a Room invitation and queues the recipient; an accepted receipt does not establish that the recipient is running or has replied. At most one additional recipient per human message. Set allowReply only when authorizing that member to publish one reply directed back to you; it does not authorize further hops.",
+    "As Room Coordinator, propose one eligible member from exodus_room_invite_recipients for the current human message. Supply a specific public question without private context or tool instructions. Suggested awaits the user's decision and sends nothing. Skipped is final. Accepted means queued, not running or replied. Only a Room grant covering this member and the dispatch allowance permits automatic admission. Set allowReply only if you must summarize one directed public reply; otherwise let the member answer directly.",
   parameters: Schema.Struct({
     recipientBotId: BotId,
+    question: RoomInvitationQuestion,
     allowReply: Schema.optionalKey(Schema.Boolean),
   }),
-  success: RoomInvitationResult,
+  success: RoomInvitationToolResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
   dependencies: [...roomWriteDependencies],

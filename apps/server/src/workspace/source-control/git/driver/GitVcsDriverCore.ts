@@ -151,10 +151,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     commandSpawner,
     hostPlatform,
     configuredAdmission,
-    resolveRepositoryPaths: (cwd) => resolveRepositoryPaths(cwd),
+    resolveRepositoryPaths: (cwd, refresh) => resolveRepositoryPaths(cwd, refresh),
   });
 
-  const worktreeEdits = makeGitVcsWorktreeEdits({ exec, fileSystem, path });
+  const worktreeEdits = makeGitVcsWorktreeEdits({ exec, fileSystem, path, digest });
   const checkout = makeGitVcsCheckout({
     exec,
     retryWhileConfigLocked: (effect) => retryWhileConfigLocked(effect),
@@ -269,6 +269,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     exec,
     fileSystem,
     path,
+    digest,
     readConfigValue: (cwd, key) => readConfigValue(cwd, key),
     currentListRefsGeneration: (gitCommonDir) => currentListRefsGeneration(gitCommonDir),
     parseReviewNumstat,

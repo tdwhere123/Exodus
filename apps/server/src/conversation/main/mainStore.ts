@@ -106,7 +106,7 @@ export const readMainSegmentInTx = Effect.fn("ExodusMainStore.readSegment")(func
   const [row] = yield* sql<BindingRecord>`
     SELECT ${sql.unsafe(bindingColumns)} FROM exodus_execution_bindings AS b
     WHERE b.conversation_id = ${conversationId} AND b.bot_id = ${botId}
-      AND b.kind = 'bot_main' AND b.status = 'valid'
+      AND b.kind = 'bot_main'
       AND ${
         "bindingId" in target
           ? sql`b.binding_id = ${target.bindingId}`
@@ -114,7 +114,8 @@ export const readMainSegmentInTx = Effect.fn("ExodusMainStore.readSegment")(func
       }
     ORDER BY b.generation DESC LIMIT 1
   `;
-  return row === undefined ? undefined : { ...row, kind: "bot_main" as const };
+  // An invalid latest segment requires a fresh start. Only an explicit restore can select an older one.
+  return row?.status === "valid" ? { ...row, kind: "bot_main" as const } : undefined;
 });
 
 export const nextMainGenerationInTx = Effect.fn("ExodusMainStore.nextGeneration")(function* (

@@ -5,7 +5,7 @@ import {
   defaultInteractionTargetStore,
   type InteractionTargetStore,
 } from "../../target/interactionTargetStore";
-import { readSavedComposer, setComposerMode } from "./composerPlacement";
+import { readCurrentComposer, setComposerMode } from "./composerPlacement";
 
 function visibleComposerInput(placement: "dock" | "float", conversationId: ConversationId) {
   const inputs = document.querySelectorAll<HTMLTextAreaElement>(
@@ -31,7 +31,7 @@ export function changeComposerPlacement(
   targetStore: InteractionTargetStore = defaultInteractionTargetStore,
   initialBounds?: FloatingBounds,
 ) {
-  const previousMode = readSavedComposer(space).mode;
+  const previousMode = readCurrentComposer(space).mode;
   if (previousMode === mode && !initialBounds) return;
   const revision = ++latestPlacementChange;
   const target = targetStore.getActiveTarget();
@@ -52,7 +52,7 @@ export function changeComposerPlacement(
       revision !== latestPlacementChange ||
       targetStore.getActiveTarget() !== target ||
       space.getSnapshot().activeSpaceId !== spaceId ||
-      readSavedComposer(space).mode !== mode
+      readCurrentComposer(space).mode !== mode
     )
       return;
     const input = visibleComposerInput(mode === "docked" ? "dock" : "float", conversationId);

@@ -7,6 +7,7 @@ import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { DocumentExtensionResponse } from "@exodus/contracts/observation";
 import { localSources, readLocalRelease } from "./catalog/localRelease.ts";
 import {
   advancePublication,
@@ -21,6 +22,11 @@ import {
 } from "./documentRegistry.ts";
 
 const unavailable = () => ({ reason: "catalog_unavailable" as const });
+type SourceStatus = NonNullable<
+  Extract<DocumentExtensionResponse, { kind: "catalog" }>["sources"]
+>[number];
+const failureReason = (error: object) =>
+  "reason" in error && typeof error.reason === "string" ? error.reason : "catalog_unavailable";
 const setting = (key: string) =>
   Config.option(Config.String(key)).pipe(
     Effect.map(Option.getOrUndefined),
@@ -98,45 +104,103 @@ const discoverRemote = Effect.fn("ExtensionCatalog.discoverRemote")(function* (
   source: Publication,
 ) {
   const { head, releases } = yield* readIndex(source);
+  const failures: SourceStatus["failures"][number][] = [];
   // A bad new release must not prevent the Host from withdrawing an older one.
   for (const release of releases.filter((item) => item.withdrawn))
     yield* syncPublishedVersion(source.origin, release);
   const sql = yield* SqlClient.SqlClient;
   for (const release of releases.filter((item) => !item.withdrawn).reverse()) {
-    const json = yield* Effect.tryPromise({
-      try: async (signal) => {
-        const { body: json } = await read(source.endpoint, "packages/" + release.digest, signal);
-        const { manifest } = parseDocumentPackage(json);
-        if (
-          documentPackageDigest(json) !== release.digest ||
-          manifest.id.startsWith("exodus.") ||
-          manifest.id !== release.id ||
-          manifest.version !== release.version
-        )
-          throw new Error("Release identity mismatch");
-        return json;
-      },
-      catch: () => ({ reason: "invalid_release" }),
+    yield* Effect.gen(function* () {
+      const json = yield* Effect.tryPromise({
+        try: async (signal) => {
+          const { body: json } = await read(source.endpoint, "packages/" + release.digest, signal);
+          const { manifest } = parseDocumentPackage(json);
+          if (
+            documentPackageDigest(json) !== release.digest ||
+            manifest.id.startsWith("exodus.") ||
+            manifest.id !== release.id ||
+            manifest.version !== release.version
+          )
+            throw new Error("Release identity mismatch");
+          return json;
+        },
+        catch: () => ({ reason: "invalid_release" }),
+      }).pipe(
+        Effect.timeout("5 seconds"),
+        Effect.catchTags({ TimeoutError: () => Effect.fail(unavailable()) }),
+      );
+      // A concurrent refresh may have accepted a newer withdrawal during the download.
+      const publish = syncPublishedVersion(source.origin, release, json);
+      if (head) yield* sql.withTransaction(advancePublication(head).pipe(Effect.andThen(publish)));
+      else yield* publish;
     }).pipe(
-      Effect.timeout("5 seconds"),
-      Effect.catchTags({ TimeoutError: () => Effect.fail(unavailable()) }),
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          const { id, version, digest } = release;
+          failures.push({ id, version, digest, reason: failureReason(error) });
+        }),
+      ),
     );
-    // A concurrent refresh may have accepted a newer withdrawal during the download.
-    const publish = syncPublishedVersion(source.origin, release, json);
-    if (head) yield* sql.withTransaction(advancePublication(head).pipe(Effect.andThen(publish)));
-    else yield* publish;
   }
+  return {
+    origin: source.origin,
+    status: failures.length ? "partial" : "refreshed",
+    failures,
+  } satisfies SourceStatus;
 });
 
-export const discoverExtensions = Effect.fn("ExtensionCatalog.discover")(function* (
-  optional = false,
-) {
-  const { remote, local } = yield* configuredSources(optional);
-  if (remote) yield* discoverRemote(remote);
+export const unrefreshedExtensionSources = Effect.fn("ExtensionCatalog.unrefreshed")(
+  function* () {
+    const { remote, local } = yield* configuredSources(true);
+    return [...(remote ? [remote] : []), ...local].map(
+      ({ origin }) =>
+        ({
+          origin,
+          status: "not_refreshed",
+          failures: [],
+        }) satisfies SourceStatus,
+    );
+  },
+  Effect.orElseSucceed(() => [
+    { origin: "configuration", status: "unavailable", failures: [] } satisfies SourceStatus,
+  ]),
+);
+
+export const discoverExtensions = Effect.fn("ExtensionCatalog.discover")(function* () {
+  const { remote, local } = yield* configuredSources();
+  const sources: SourceStatus[] = [];
+  if (remote)
+    sources.push(
+      yield* discoverRemote(remote).pipe(
+        Effect.orElseSucceed(
+          () =>
+            ({
+              origin: remote.origin,
+              status: "unavailable",
+              failures: [],
+            }) satisfies SourceStatus,
+        ),
+      ),
+    );
   for (const source of local) {
-    const { json, release } = yield* readLocalRelease(source);
-    yield* syncPublishedVersion(source.origin, release, json);
+    sources.push(
+      yield* Effect.gen(function* () {
+        const { json, release } = yield* readLocalRelease(source);
+        yield* syncPublishedVersion(source.origin, release, json);
+        return { origin: source.origin, status: "refreshed", failures: [] } satisfies SourceStatus;
+      }).pipe(
+        Effect.orElseSucceed(
+          () =>
+            ({
+              origin: source.origin,
+              status: "unavailable",
+              failures: [],
+            }) satisfies SourceStatus,
+        ),
+      ),
+    );
   }
+  return sources;
 });
 
 // Installation checks the live source again after running the candidate examples.

@@ -18,6 +18,20 @@ export function createObservationCatalogQueries<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
   const documentExtensionsCommand = getExodusEnvironmentStreams(runtime).documentExtensions;
+  const documentRevision = Atom.family((_id: EnvironmentId) => Atom.make(0));
+  const pendingExtensionRequestsQuery = createEnvironmentQueryAtomFamily(runtime, {
+    label: "pending-extension-requests",
+    execute: ({ environmentId }: { environmentId: EnvironmentId; generation: number }) =>
+      Effect.flatMap(AtomRegistry.AtomRegistry, (registry) =>
+        documentExtensionsCommand.run(registry, {
+          environmentId,
+          input: { action: "requests", pendingOnly: true },
+        }),
+      ),
+    refreshTrigger: ({ environmentId }) => documentRevision(environmentId),
+    idleTtlMs: 0,
+    refreshIntervalMs: 30000,
+  });
 
   // Replayed tool calls can point to the same request. Share one authorized snapshot per session.
   type RequestLookup = Pick<ExtensionInstallRequest, "conversationId" | "runId" | "requestId"> & {
@@ -26,6 +40,8 @@ export function createObservationCatalogQueries<R, E>(
   };
   const extensionRequestQuery = createEnvironmentQueryAtomFamily(runtime, {
     label: "extension-install-request",
+    refreshTrigger: ({ environmentId }) => documentRevision(environmentId),
+    refreshIntervalMs: 30000,
     execute: ({ environmentId, conversationId, runId, requestId }: RequestLookup) =>
       Effect.flatMap(AtomRegistry.AtomRegistry, (registry) =>
         documentExtensionsCommand.run(registry, {
@@ -33,6 +49,8 @@ export function createObservationCatalogQueries<R, E>(
           input: { action: "requests", conversationId, runId, requestId },
         }),
       ),
+    isFinal: (value) =>
+      value.kind === "requests" && value.items.length === 1 && value.items[0]?.status !== "pending",
     idleTtlMs: 0,
   });
 
@@ -77,7 +95,6 @@ export function createObservationCatalogQueries<R, E>(
   });
 
   // Never persist extension metadata or cross a change of authenticated session.
-  const documentRevision = Atom.family((_id: EnvironmentId) => Atom.make(0));
   const documentNavigationQuery = createEnvironmentQueryAtomFamily(runtime, {
     label: "document-navigation",
     execute: ({ environmentId }: { environmentId: EnvironmentId; generation: number }) =>
@@ -92,6 +109,7 @@ export function createObservationCatalogQueries<R, E>(
   return {
     documentExtensionsCommand,
     extensionRequestQuery,
+    pendingExtensionRequestsQuery,
     readObservationHistory,
     listExternalAccounts,
     createExternalAccount,

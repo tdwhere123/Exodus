@@ -175,6 +175,47 @@ const watchPainting = (host: DesktopBrowserHost.DesktopBrowserHost["Service"]) =
   });
 
 describe("DesktopBrowserHost", () => {
+  it.effect(
+    "blocks automation until a matching native hand-back receipt and ignores a stale receipt",
+    () =>
+      Effect.gen(function* () {
+        const host = yield* makeDrawnHost;
+        const debuggee = makeDebuggee();
+        host.attach(key, debuggee.tab);
+        const events = yield* Queue.unbounded<Schema.Schema.Type<typeof DesktopBrowserEvent>>();
+        yield* host.events.pipe(
+          Stream.runForEach((line) =>
+            Queue.offer(events, decodeEvent(new TextDecoder().decode(line))),
+          ),
+          Effect.forkScoped,
+        );
+        yield* Queue.take(events);
+        host.requestNativeControl(key, true);
+        const take = yield* Queue.take(events);
+        expect(take).toMatchObject({ type: "nativeControl", active: true });
+        if (take.type !== "nativeControl") throw new Error("Expected native take request");
+        const reply = (requestId: string, phase: "human" | "agent") =>
+          host.handleCommandLine(encodeJson({ type: "nativeControl", ...key, requestId, phase }));
+        yield* reply(take.requestId, "human");
+        yield* command(host, 1, "Runtime.evaluate");
+        yield* settle;
+        expect(debuggee.sent).not.toContain(1);
+        yield* Queue.take(events); // CDP refusal
+        host.requestNativeControl(key, false);
+        const release = yield* Queue.take(events);
+        if (release.type !== "nativeControl") throw new Error("Expected native release request");
+        yield* reply(take.requestId, "agent");
+        yield* command(host, 2, "Runtime.evaluate");
+        yield* settle;
+        expect(debuggee.sent).not.toContain(2);
+        yield* Queue.take(events);
+        yield* reply(release.requestId, "agent");
+        yield* command(host, 3, "Runtime.evaluate");
+        yield* settle;
+        expect(debuggee.sent).toContain(3);
+        debuggee.release();
+      }),
+  );
   it.effect("announces tabs already attached to a backend that starts later", () =>
     Effect.gen(function* () {
       const host = yield* makeDrawnHost;

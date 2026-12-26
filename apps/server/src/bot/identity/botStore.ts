@@ -1,8 +1,4 @@
-import {
-  BOT_COGNITIVE_SEEDS,
-  selectCognitiveSeedByIndex,
-  type SetBotVoiceProfilePayload,
-} from "@exodus/contracts/bot";
+import type { SetBotVoiceProfilePayload } from "@exodus/contracts/bot";
 import { BotVoiceProfile } from "@exodus/contracts/protocol/identity";
 import {
   Bot,
@@ -11,18 +7,15 @@ import {
   ConversationId,
   type EntityVersion,
   type PiModelSelection,
-  type Revision,
 } from "@exodus/contracts/protocol/identity";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import * as DateTime from "effect/DateTime";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { requireActiveBot } from "../../protocol/command/CommandPreconditions.ts";
-import type { PersonaDocuments } from "../persona/storage/PersonaDocuments.ts";
 
 export interface BotRow {
   readonly botId: string;
@@ -98,83 +91,15 @@ export const listAllBots = Effect.fn("ExodusBotStore.listAllBots")(function* () 
   return yield* Effect.forEach(rows, toBot);
 });
 
-function pickRandomCognitiveSeed(): string {
-  const count = BOT_COGNITIVE_SEEDS.length;
-  const limit = Math.floor(0x1_0000_0000 / count) * count;
-  const buf = new Uint32Array(1);
-  let sample = limit;
-  while (sample >= limit) {
-    globalThis.crypto.getRandomValues(buf);
-    sample = buf[0]!;
-  }
-  return selectCognitiveSeedByIndex(sample);
-}
-
-const seedInitialCognitiveSpark = Effect.fn("ExodusBotStore.seedCognitiveSpark")(function* (
-  botId: BotId,
-  cognitiveSeed: string,
-  documents: PersonaDocuments["Service"] | undefined,
-) {
-  if (documents === undefined) {
-    return null as Revision | null;
-  }
-  const result = yield* documents.seedInitialSelfHabits(botId, cognitiveSeed, null).pipe(
-    Effect.catchTags({
-      PersonaStorageError: () => Effect.fail({ _tag: "internal_fault" as const }),
-      PersonaKindNotWritableError: () => Effect.fail({ _tag: "permission_denied" as const }),
-      PersonaRevisionNotFoundError: () => Effect.fail({ _tag: "target_invalidated" as const }),
-    }),
-  );
-  if (result.kind !== "committed" || result.document.revision === null) {
-    return yield* Effect.fail({ _tag: "internal_fault" as const });
-  }
-  return result.document.revision;
-});
-
-interface SeedBotAssignment {
-  readonly botId: BotId;
-  readonly cognitiveSeed: string;
-}
-
-class SeedBotAssignments extends Context.Reference<ReadonlyMap<string, SeedBotAssignment>>(
-  "@exodus/server/bot/identity/botStore/SeedBotAssignments",
-  { defaultValue: () => new Map() },
-) {}
-
-export const withBotSeeds = Effect.fn("ExodusBotStore.withSeeds")(function* <A, E, R>(
-  documents: PersonaDocuments["Service"] | undefined,
-  items: ReadonlyArray<{ readonly itemKey?: string }>,
-  use: Effect.Effect<A, E, R>,
-) {
-  if (documents === undefined) return yield* use;
-  const assignments = new Map<string, SeedBotAssignment>();
-  const blobs = items.map(({ itemKey }) => {
-    const botId = BotId.make(uuidV4Unsafe());
-    const cognitiveSeed = pickRandomCognitiveSeed();
-    assignments.set(itemKey ?? "", { botId, cognitiveSeed });
-    return { selector: { kind: "self_habits" as const, botId }, content: cognitiveSeed };
-  });
-  return yield* documents.withStagedBlobs(
-    blobs,
-    Effect.provideService(use, SeedBotAssignments, assignments),
-  );
-});
-
-export const createBotInTx = Effect.fn("ExodusBotStore.createBot")(function* (
-  input: {
-    readonly name: string;
-    readonly avatar?: string | null;
-    readonly identityColor: string;
-    readonly defaultModel?: PiModelSelection | null;
-  },
-  documents: PersonaDocuments["Service"] | undefined,
-  itemKey = "",
-) {
+export const createBotInTx = Effect.fn("ExodusBotStore.createBot")(function* (input: {
+  readonly name: string;
+  readonly avatar?: string | null;
+  readonly identityColor: string;
+  readonly defaultModel?: PiModelSelection | null;
+}) {
   const sql = yield* SqlClient.SqlClient;
   const now = DateTime.formatIso(yield* DateTime.now);
-  const assigned = (yield* SeedBotAssignments).get(itemKey);
-  const botId = assigned?.botId ?? BotId.make(uuidV4Unsafe());
-  const cognitiveSeed = assigned?.cognitiveSeed ?? pickRandomCognitiveSeed();
+  const botId = BotId.make(uuidV4Unsafe());
   const conversationId = ConversationId.make(uuidV4Unsafe());
   const existingMain = yield* sql<{ readonly botId: string }>`
     SELECT bot_id AS botId FROM exodus_bots WHERE is_main = 1
@@ -204,9 +129,8 @@ export const createBotInTx = Effect.fn("ExodusBotStore.createBot")(function* (
 
   const bot = yield* toBot(botRow!);
   const mainConversation = yield* decodeConversation(conversationRow).pipe(Effect.orDie);
-  const personaSeedRevision = yield* seedInitialCognitiveSpark(bot.botId, cognitiveSeed, documents);
   return {
-    result: { bot, mainConversation, personaSeedRevision },
+    result: { bot, mainConversation, personaSeedRevision: null },
     changes: [
       botChange(bot),
       conversationChange(mainConversation),

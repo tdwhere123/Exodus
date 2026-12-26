@@ -1,3 +1,4 @@
+import { hasActiveProjectGrantInTx } from "../../access/project-grants/ProjectGrants.ts";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import {
   RichReplayedView as RichReplayedViewSchema,
@@ -32,7 +33,6 @@ import {
   readCallerFromBinding,
   readConversationState,
   readLatestBindingForConversation,
-  readProjectGrantStatus,
   readRoomExists,
   type LiveBindingState,
 } from "./richContentLifecycleStore.ts";
@@ -117,7 +117,7 @@ const resolveInvalidBindingDenyReason = Effect.fn(
   "RichContentService.resolveInvalidBindingDenyReason",
 )(function* (binding: LiveBindingState, projectId: ProjectId | null) {
   if (binding.invalidationReason === "grant_revoked" && projectId !== null) {
-    if ((yield* readProjectGrantStatus(binding.caller.botId, projectId)) !== "active") {
+    if (!(yield* hasActiveProjectGrantInTx(binding.caller.botId, projectId))) {
       return "project_grant_revoked" as const;
     }
   }
@@ -368,7 +368,7 @@ export const evaluateSourceRefAccess = Effect.fn("RichContentService.evaluateSou
     const { callerState, principal, targetBotId, crossSession, view } = context;
     if (callerState === undefined) {
       if (crossSession && targetBotId !== null && source.owner.kind === "project") {
-        if ((yield* readProjectGrantStatus(targetBotId, source.owner.projectId)) !== "active") {
+        if (!(yield* hasActiveProjectGrantInTx(targetBotId, source.owner.projectId))) {
           return { ok: false as const, reason: "project_grant_revoked" as const };
         }
       }
@@ -550,7 +550,7 @@ const verifyViewProjectScope = Effect.fn("RichContentService.verifyViewProjectSc
     if (view.projectId === null) return null;
     if (
       view.author.kind === "bot" &&
-      (yield* readProjectGrantStatus(view.author.botId, view.projectId)) !== "active"
+      !(yield* hasActiveProjectGrantInTx(view.author.botId, view.projectId))
     ) {
       return scopeDenied("project_grant_revoked");
     }
@@ -585,7 +585,7 @@ const verifyViewProjectScope = Effect.fn("RichContentService.verifyViewProjectSc
   }
 
   if (view.projectId !== null && targetBotId !== null) {
-    if ((yield* readProjectGrantStatus(targetBotId, view.projectId)) !== "active") {
+    if (!(yield* hasActiveProjectGrantInTx(targetBotId, view.projectId))) {
       return scopeDenied("project_grant_revoked");
     }
   }

@@ -1,5 +1,6 @@
 import { useGT } from "gt-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { ConversationId } from "@exodus/contracts/protocol/identity";
 
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
 import type { SpaceLayout } from "~/space/spaceLayout";
@@ -29,6 +30,7 @@ interface PositionedOffer extends NonNullable<ReturnType<typeof selectionTarget>
   readonly left: number;
   readonly top: number;
   readonly keyboardInvoker?: HTMLElement;
+  readonly chosenConversationId?: ConversationId;
 }
 
 function breadcrumbPath(section: HTMLElement) {
@@ -219,7 +221,7 @@ export function InlineSelectionHost({
     space.getSnapshot,
   );
   const explicit = useActiveInteractionTarget(store);
-  const target = viewConversationId ?? explicit?.conversationId;
+  const target = explicit?.conversationId ?? viewConversationId;
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [positioned, setPositioned] = useState<PositionedOffer | null>(null);
   const session = useSyncExternalStore(store.subscribe, store.getSession, store.getSession);
@@ -311,18 +313,21 @@ export function InlineSelectionHost({
 
   if (!resolvable || !positioned) return null;
   const offer = positioned.offer;
+  const destination =
+    positioned.chosenConversationId ??
+    (positioned.alternativeConversationId ? null : positioned.conversationId);
   const commit = (intent: "insert" | "ask") => {
     const current = space.getSnapshot();
     const selection = selectionFromOffer(offer, current.effectiveLayout);
     if (!selection) return;
-    if (!applyInlineSelection(store, selection, current, positioned)) {
+    if (!destination || !applyInlineSelection(store, selection, current, positioned, destination)) {
       setPositioned(null);
       if (keyboardInvoker?.isConnected) keyboardInvoker.focus({ preventScroll: true });
       return;
     }
     setPositioned(null);
     window.getSelection()?.removeAllRanges();
-    if (intent === "ask") requestComposerFocus(positioned.conversationId, space, store);
+    if (intent === "ask") requestComposerFocus(destination, space, store);
     else if (keyboardInvoker?.isConnected) keyboardInvoker.focus({ preventScroll: true });
   };
 
@@ -339,11 +344,29 @@ export function InlineSelectionHost({
       }}
       style={{ left: Math.max(8, positioned.left), top: Math.max(8, positioned.top - 36) }}
     >
-      <button type="button" disabled={target === undefined} onClick={() => commit("insert")}>
+      {positioned.alternativeConversationId ? (
+        <div role="group" aria-label={gt("Choose quote destination")}>
+          {[positioned.conversationId, positioned.alternativeConversationId].map((id, index) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={destination === id}
+              onClick={() => setPositioned({ ...positioned, chosenConversationId: id })}
+            >
+              {index === 0
+                ? gt("Input conversation: {conversation}", { conversation: id })
+                : gt("Viewed conversation: {conversation}", { conversation: id })}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <span>{gt("Quote to: {conversation}", { conversation: positioned.conversationId })}</span>
+      )}
+      <button type="button" disabled={!target || !destination} onClick={() => commit("insert")}>
         <ChatCircle size={14} aria-hidden="true" />
         {gt("Bring into conversation")}
       </button>
-      <button type="button" disabled={target === undefined} onClick={() => commit("ask")}>
+      <button type="button" disabled={!target || !destination} onClick={() => commit("ask")}>
         <PaperPlaneTilt size={14} aria-hidden="true" />
         {gt("Quick ask")}
       </button>

@@ -1,5 +1,6 @@
 import { BackupError } from "@exodus/contracts/host";
 import type { BotId } from "@exodus/contracts/protocol/identity";
+import { htmlRenderFromToolItem, previewRecordingIdFromToolItem } from "@exodus/shared/toolOutput";
 import { documentDirectory, validDocumentName } from "../../filesystem/documentPath.ts";
 
 // @effect-diagnostics nodeBuiltinImport:off -- VACUUM INTO is a SQLite file snapshot.
@@ -150,7 +151,13 @@ export const applyPathRemaps = (
   databasePath: string,
   remaps: ReadonlyArray<{ readonly from: string; readonly to: string }>,
   assertDestination?: (value: string) => void,
-  noteReference?: (kind: ReferenceKind, originalPath: string, targetPath: string) => void,
+  noteReference?: (
+    kind: ReferenceKind,
+    originalPath: string,
+    targetPath: string,
+    unresolved?: boolean,
+  ) => void,
+  canUseWorktree?: (target: string) => boolean,
 ) => {
   if (remaps.length === 0 && noteReference === undefined) return;
   const remapValue = makeRemapper(remaps, assertDestination);
@@ -211,6 +218,38 @@ export const applyPathRemaps = (
       }
     };
     db.exec("BEGIN");
+    const projects = new Map(
+      readProjectPaths(databasePath).map((p) => [p.projectId, p.workspaceRoot]),
+    );
+    const detachedBindings: Array<{ thread: string; root: string }> = [];
+    if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'exodus_threads'").get()) {
+      const threads = db.prepare("SELECT rowid, payload_json FROM exodus_threads").all() as Array<{
+        rowid: number;
+        payload_json: string;
+      }>;
+      const update = db.prepare("UPDATE exodus_threads SET payload_json = ? WHERE rowid = ?");
+      for (const row of threads) {
+        const thread = JSON.parse(row.payload_json) as {
+          projectId?: string;
+          worktreePath?: string | null;
+        };
+        if (typeof thread.worktreePath !== "string") continue;
+        const original = thread.worktreePath;
+        const target = remapValue(original);
+        const root = thread.projectId ? projects.get(thread.projectId) : undefined;
+        // An external checkout cannot be inferred from a project-root mapping, even if an
+        // unrelated directory now exists at its old name on the destination machine.
+        const unresolved =
+          (target === original && root !== undefined && remapValue(root) !== root) ||
+          canonicalArchiveDirectory(target)?.present !== true ||
+          canUseWorktree?.(target) === false;
+        noteReference?.("worktree", original, target, unresolved);
+        thread.worktreePath = unresolved ? null : target;
+        if (thread.worktreePath !== original) update.run(JSON.stringify(thread), row.rowid);
+        if (unresolved && root !== undefined)
+          detachedBindings.push({ thread: row.payload_json, root: remapValue(root) });
+      }
+    }
     remapColumn("exodus_projects", "workspace_root");
     remapColumn("exodus_projects", "tracked_folders_json", false, { path: "tracked-folder" });
     remapColumn("exodus_workbench_documents", "project_root", true);
@@ -223,6 +262,15 @@ export const applyPathRemaps = (
       worktreePath: "worktree",
     });
     remapColumn("exodus_execution_bindings", "cwd");
+    if (
+      detachedBindings.length > 0 &&
+      db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'exodus_execution_bindings'").get()
+    ) {
+      const reset = db.prepare(
+        "UPDATE exodus_execution_bindings SET cwd = ? WHERE thread_id = json_extract(?, '$.id')",
+      );
+      for (const binding of detachedBindings) reset.run(binding.root, binding.thread);
+    }
     db.exec("COMMIT");
   } catch (cause) {
     try {
@@ -264,14 +312,16 @@ export function readWorkbenchCut(database: string) {
     );
     if (!tables.has("exodus_workbench_documents")) return [];
     const hasRevisionIntent = tables.has("exodus_workbench_revision_intents");
-    const haveTrash = db
+    const columns = db
       .prepare("PRAGMA table_info(exodus_workbench_documents)")
       .all()
-      .some(({ name }) => name === "trash_token");
+      .map(({ name }) => name);
+    const haveTrash = columns.includes("trash_token");
     const rows = db
       .prepare(`
       SELECT d.document_id AS id, d.owner_bot_id AS owner, d.title, d.updated_at AS updated,
         d.pending_digest AS pending${haveTrash ? ", d.trash_token AS trash" : ""}
+        ${columns.includes("move_to") ? ", d.move_to AS pendingMove" : ""}
         ${hasRevisionIntent ? ", r.after_digest AS revision, r.completed_mtime_ns AS mtime" : ""}
       FROM exodus_workbench_documents d
       ${hasRevisionIntent ? "LEFT JOIN exodus_workbench_revision_intents r USING (document_id)" : ""}
@@ -283,12 +333,13 @@ export function readWorkbenchCut(database: string) {
       title: string;
       updated: string;
       pending: string | null;
+      pendingMove?: string | null;
       trash?: string | null;
       revision?: string | null;
       mtime?: string | null;
     }>;
     return rows.map((row) => {
-      if (row.pending !== null)
+      if (row.pending !== null || row.pendingMove != null)
         throw new BackupError({
           code: "ARCHIVE_INVALID",
           detail:
@@ -336,9 +387,13 @@ export function readArchivedWorkbenchVersions(
       JOIN exodus_workbench_documents d USING (document_id)
       WHERE d.project_id IS NULL AND (? = '' OR d.document_id = ?)`;
     if (selection.digest === "") {
+      const haveTrashTitle = db
+        .prepare("PRAGMA table_info(exodus_workbench_documents)")
+        .all()
+        .some(({ name }) => name === "trash_title");
       const versions = db
         .prepare(
-          "SELECT d.document_id AS documentId, d.title, v.digest, v.captured_at AS capturedAt " +
+          `SELECT d.document_id AS documentId, ${haveTrashTitle ? "COALESCE(d.trash_title, d.title)" : "d.title"} AS title, v.digest, v.captured_at AS capturedAt ` +
             join +
             " ORDER BY d.document_id, v.rowid DESC",
         )
@@ -366,4 +421,160 @@ export function readArchivedWorkbenchVersions(
   } finally {
     db.close();
   }
+}
+/** References retained by messages, Room deliveries, question answers and rendered tool results. */
+function attachmentIds(database: string): Set<string> {
+  const db = new NodeSqlite.DatabaseSync(database, { readOnly: true });
+  const ids = new Set<string>();
+  const add = (id: unknown) => {
+    if (typeof id !== "string" || !/^[a-z0-9_-]+$/i.test(id))
+      throw new BackupError({
+        code: "ARCHIVE_INVALID",
+        detail: "Invalid managed attachment reference.",
+      });
+    ids.add(id);
+  };
+  const attachments = (items: unknown) => {
+    if (items === undefined) return;
+    if (!Array.isArray(items)) throw new Error("Invalid archived attachment list.");
+    for (const item of items) add(item?.id);
+  };
+  try {
+    const tables = new Set(
+      db
+        .prepare("SELECT name FROM sqlite_schema WHERE type='table'")
+        .all()
+        .map((r) => r.name),
+    );
+    for (const [table, column] of [
+      ["exodus_messages", "payload_json"],
+      ["exodus_timeline_items", "payload_json"],
+      ["exodus_recipient_deliveries", "frozen_input_json"],
+    ] as const) {
+      if (!tables.has(table)) continue;
+      const liveThread =
+        tables.has("exodus_threads") && table !== "exodus_recipient_deliveries"
+          ? ` WHERE NOT EXISTS (SELECT 1 FROM exodus_threads t WHERE t.thread_id = ${table}.thread_id AND t.deleted_at IS NOT NULL)`
+          : "";
+      for (const row of db
+        .prepare(
+          `SELECT ${column} AS payload FROM ${table}${table === "exodus_recipient_deliveries" ? " WHERE status IN ('accepted', 'dispatching', 'unknown')" : liveThread}`,
+        )
+        .all()) {
+        const payload = JSON.parse(String(row.payload));
+        attachments(payload.attachments);
+        attachments(payload.inputs?.attachments);
+        for (const items of Object.values(payload.questionAnswer?.attachmentsByQuestionId ?? {}))
+          attachments(items);
+        const render = htmlRenderFromToolItem(payload);
+        if (render) add(render.attachmentId);
+        const recording = previewRecordingIdFromToolItem(payload);
+        if (recording) add(recording);
+      }
+    }
+    if (tables.has("exodus_source_refs")) {
+      for (const row of db
+        .prepare(
+          `SELECT COALESCE(json_extract(metadata_json, '$.location.attachmentId'), CASE WHEN source_id LIKE 'attachment:%' THEN substr(source_id, 12) END) AS id FROM exodus_source_refs WHERE deleted_at IS NULL AND (json_extract(metadata_json, '$.location.kind') = 'managed_attachment' OR source_id LIKE 'attachment:%')`,
+        )
+        .all())
+        add(row.id);
+    }
+    return ids;
+  } finally {
+    db.close();
+  }
+}
+
+function requiredMembers(database: string, members: ReadonlySet<string>) {
+  const required = new Set<string>();
+  for (const id of attachmentIds(database)) {
+    const prefix = `files/userdata/attachments/${id}.`;
+    const primary = [...members].filter(
+      (path) => path.startsWith(prefix) && /^[a-z0-9]{1,10}$/i.test(path.slice(prefix.length)),
+    );
+    if (primary.length !== 1)
+      throw new BackupError({
+        code: "ARCHIVE_INVALID",
+        detail: `The database references a missing or ambiguous managed attachment (${id}). No complete backup is available.`,
+      });
+    required.add(primary[0]!);
+    if (members.has(primary[0]! + ".txt")) required.add(primary[0]! + ".txt");
+  }
+  return required;
+}
+
+export function assertAttachmentMembers(
+  database: string,
+  files: ReadonlyMap<string, { readonly sha256: string; readonly bytes: number }>,
+): void {
+  const members = requiredMembers(database, new Set(files.keys()));
+  const db = new NodeSqlite.DatabaseSync(database, { readOnly: true });
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'exodus_source_refs'").get()) return;
+    for (const row of db
+      .prepare(
+        `SELECT COALESCE(json_extract(metadata_json, '$.location.attachmentId'), CASE WHEN source_id LIKE 'attachment:%' THEN substr(source_id, 12) END) AS id, digest, json_extract(metadata_json, '$.byteSize') AS bytes FROM exodus_source_refs WHERE deleted_at IS NULL AND (json_extract(metadata_json, '$.location.kind') = 'managed_attachment' OR source_id LIKE 'attachment:%')`,
+      )
+      .all()) {
+      const prefix = `files/userdata/attachments/${row.id}.`;
+      const path = [...members].find(
+        (member) =>
+          member.startsWith(prefix) && /^[a-z0-9]{1,10}$/i.test(member.slice(prefix.length)),
+      );
+      const file = path === undefined ? undefined : files.get(path);
+      if (
+        file === undefined ||
+        file.sha256 !== row.digest ||
+        (typeof row.bytes === "number" && file.bytes !== row.bytes)
+      )
+        throw new BackupError({
+          code: "CHECKSUM_MISMATCH",
+          detail: "An archived attachment differs from its retained source version.",
+        });
+    }
+  } finally {
+    db.close();
+  }
+}
+
+/** No await between VACUUM and this copy: same-host cleanup cannot interleave. External
+ * deletion or an already missing reference fails closed instead of producing a valid archive. */
+export function pinSnapshotAttachments(
+  database: string,
+  baseDir: string,
+  stageRoot: string,
+): string[] {
+  const directory = NodePath.join(baseDir, "userdata", "attachments");
+  let names: string[];
+  try {
+    names = NodeFS.readdirSync(directory);
+  } catch (cause) {
+    if (!(cause instanceof Error && "code" in cause && cause.code === "ENOENT")) throw cause;
+    names = [];
+  }
+  const members = new Set(names.map((name) => `files/userdata/attachments/${name}`));
+  const required = requiredMembers(database, members);
+  for (const path of required) {
+    const source = NodePath.join(baseDir, path.slice("files/".length));
+    const destination = NodePath.join(stageRoot, path);
+    try {
+      if (
+        !NodeFS.lstatSync(directory).isDirectory() ||
+        NodeFS.lstatSync(directory).isSymbolicLink() ||
+        !NodeFS.lstatSync(source).isFile() ||
+        NodeFS.lstatSync(source).isSymbolicLink()
+      )
+        throw new Error("Attachment is not a regular managed file.");
+      NodeFS.mkdirSync(NodePath.dirname(destination), { recursive: true });
+      NodeFS.copyFileSync(source, destination);
+    } catch {
+      throw new BackupError({
+        code: "ARCHIVE_INVALID",
+        detail:
+          "A referenced attachment could not be pinned. No archive was written; retry after cleanup.",
+      });
+    }
+  }
+  return [...required];
 }

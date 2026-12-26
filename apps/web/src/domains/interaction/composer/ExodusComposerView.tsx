@@ -1,5 +1,9 @@
 import { IDLE_COMPACTION_TEXT } from "@exodus/contracts/execution";
-import { RequestId, type PiModelSelection } from "@exodus/contracts/protocol/identity";
+import {
+  RequestId,
+  type ConversationId,
+  type PiModelSelection,
+} from "@exodus/contracts/protocol/identity";
 import { useGT, useLocale } from "gt-react";
 import { useId, useRef, useState, useSyncExternalStore } from "react";
 
@@ -151,6 +155,8 @@ export function ExodusComposer({
     modelBlock !== null &&
     target !== null &&
     resolveComposerSteerTarget(target, effectiveQueueState, draft, followUpBehavior) === undefined;
+  const [modelPickerOpenFor, setModelPickerOpenFor] = useState<ConversationId | null>(null);
+  const modelPickerOpen = conversationId !== null && modelPickerOpenFor === conversationId;
 
   const [dispositionPrompt, setDispositionPrompt] =
     useState<ComposerSendDispositionPromptState | null>(initialDispositionPrompt);
@@ -487,6 +493,7 @@ export function ExodusComposer({
         <ComposerBanner.Stack items={stackedBanners} />
         {target?.kind === "room" && eligibility.roomRouting && (
           <RoomDraftControls
+            environmentId={environmentId}
             target={target}
             draft={draft}
             store={store}
@@ -611,15 +618,31 @@ export function ExodusComposer({
               !sendUncertain &&
               sendState.phase !== "sending" ? (
               <div data-slot="composer-model-status" role="status">
-                {modelBlock === "unconfigured"
-                  ? gt("Model not configured")
-                  : modelBlock === "provider_unavailable"
-                    ? gt("Provider unavailable")
-                    : modelBlock === "model_unavailable"
-                      ? gt("Model unavailable")
-                      : modelBlock === "effort_unavailable"
-                        ? gt("Effort unavailable")
-                        : gt("Checking model availability…")}
+                <span>
+                  {modelBlock === "unconfigured"
+                    ? gt("Model not configured")
+                    : modelBlock === "provider_unavailable"
+                      ? gt("Provider unavailable")
+                      : modelBlock === "model_unavailable"
+                        ? gt("Model unavailable")
+                        : modelBlock === "effort_unavailable"
+                          ? gt("Effort unavailable")
+                          : gt("Checking model availability…")}
+                </span>
+                {target !== null &&
+                target.kind !== "room" &&
+                modelSummary !== undefined &&
+                !isInputDisabled &&
+                !(target.kind === "fork" && target.canUpdateModelOverride === false) &&
+                modelBlock !== "unknown" ? (
+                  <button
+                    type="button"
+                    data-slot="composer-model-status-action"
+                    onClick={() => setModelPickerOpenFor(conversationId)}
+                  >
+                    {gt("Choose model")}
+                  </button>
+                ) : null}
               </div>
             ) : null}
 
@@ -646,6 +669,10 @@ export function ExodusComposer({
               {...(modelFavorites === undefined ? {} : { modelFavorites })}
               {...(onToggleModelFavorite === undefined ? {} : { onToggleModelFavorite })}
               {...(onManageModels === undefined ? {} : { onManageModels })}
+              modelPickerOpen={modelPickerOpen}
+              onModelPickerOpenChange={(nextOpen) =>
+                setModelPickerOpenFor(nextOpen ? conversationId : null)
+              }
               {...(leftToolbarSlot === undefined ? {} : { leftToolbarSlot })}
               {...(voiceControl === undefined
                 ? {}

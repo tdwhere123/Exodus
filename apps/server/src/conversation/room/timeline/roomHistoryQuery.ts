@@ -89,6 +89,7 @@ const JOINED_HISTORY_COLUMNS = `
   m.author_kind AS authorKind, m.author_bot_id AS authorBotId,
   m.source_id AS sourceId, m.revision, m.publication_status AS publicationStatus,
   m.reply_to_message_id AS replyToMessageId, m.mentions_json AS mentionsJson,
+  m.record_only AS recordOnly,
   m.body_text AS bodyText, m.native_thread_id AS nativeThreadId,
   m.native_run_id AS nativeRunId, m.native_message_id AS nativeMessageId,
   m.created_at AS createdAt, m.updated_at AS updatedAt,

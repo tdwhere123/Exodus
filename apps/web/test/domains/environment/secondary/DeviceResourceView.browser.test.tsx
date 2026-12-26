@@ -1,5 +1,5 @@
 import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { DeviceServiceState } from "@exodus/contracts/workspace";
+import type { DeviceServiceState, DeviceControlSnapshot } from "@exodus/contracts/workspace";
 import type { DeviceStreamEvents } from "@exodus/client-runtime/workspace/device";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useSyncExternalStore } from "react";
@@ -16,6 +16,7 @@ import { act, render } from "../../../render";
 
 const controls = vi.hoisted(() => ({
   operation: true,
+  controlSnapshot: { devices: [] } as DeviceControlSnapshot,
   confirm: vi.fn(),
   configure: vi.fn(),
   testHost: vi.fn(),
@@ -50,7 +51,7 @@ vi.mock("~/environments/workspace/collaboration", () => ({
   },
   useWriterLeaseSnapshot: () => null,
   useDraftProposalSnapshot: () => null,
-  useDeviceControlSnapshot: () => ({ devices: [] }),
+  useDeviceControlSnapshot: () => useSyncExternalStore(subscribe, () => controls.controlSnapshot),
 }));
 vi.mock("~/host/localApi", () => ({
   ensureLocalApi: () => ({ dialogs: { confirm: controls.confirm } }),
@@ -201,6 +202,7 @@ function resetDeviceFixture() {
   state = inventory;
   canRead = true;
   controls.operation = true;
+  controls.controlSnapshot = { devices: [] };
   controls.confirm.mockResolvedValue(false);
   for (const command of [
     controls.configure,
@@ -234,6 +236,66 @@ function resetDeviceFixture() {
     }),
   );
 }
+
+it("keeps the release action after a controlled device goes offline", async () => {
+  resetDeviceFixture();
+  state = {
+    ...inventory,
+    devices: [{ ...inventory.devices[0]!, booted: true }],
+    sessions: [session],
+  };
+  controls.close.mockResolvedValue(
+    AsyncResult.success({
+      devices: [
+        { deviceId: resource.deviceId, hostId: resource.hostId, controllerId: null, epoch: 2 },
+      ],
+    }),
+  );
+  await using screen = await render(view(), { router: false });
+  await screen.getByRole("button", { name: "Start manual control" }).click();
+  state = { ...inventory, devices: [], sessions: [] };
+  await act(publish);
+  await expect.element(screen.getByRole("button", { name: "Exit manual control" })).toBeVisible();
+  await screen.getByRole("button", { name: "Exit manual control" }).click();
+  expect(controls.close).toHaveBeenCalledWith({
+    environmentId,
+    input: {
+      hostId: resource.hostId,
+      deviceId: resource.deviceId,
+    },
+  });
+  expect(controls.shutdown).not.toHaveBeenCalled();
+  await expect
+    .element(screen.getByRole("button", { name: "Start manual control" }))
+    .not.toBeInTheDocument();
+});
+
+it("offers release when reopened with a held seat and no stream or device inventory", async () => {
+  resetDeviceFixture();
+  state = { ...inventory, devices: [], sessions: [] };
+  controls.controlSnapshot = {
+    devices: [
+      { deviceId: resource.deviceId, hostId: resource.hostId, controllerId: "self", epoch: 3 },
+    ],
+  };
+  controls.close.mockResolvedValue(
+    AsyncResult.success({
+      devices: [
+        { deviceId: resource.deviceId, hostId: resource.hostId, controllerId: null, epoch: 4 },
+      ],
+    }),
+  );
+  await using screen = await render(view(), { router: false });
+  await screen.getByRole("button", { name: "Exit manual control" }).click();
+  expect(controls.close).toHaveBeenCalledWith({
+    environmentId,
+    input: {
+      hostId: resource.hostId,
+      deviceId: resource.deviceId,
+    },
+  });
+  expect(controls.stream).not.toHaveBeenCalled();
+});
 
 it("uses host readiness, inventory and the active conversation, then opens a projected session", async () => {
   resetDeviceFixture();

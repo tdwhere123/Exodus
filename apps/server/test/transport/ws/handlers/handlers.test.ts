@@ -133,6 +133,7 @@ import * as ProviderInstanceRegistry from "../../../../src/execution/provider/re
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as PullRequestMutationCoordinator from "../../../../src/workspace/source-control/pull-request/core/PullRequestMutationCoordinator.ts";
 import * as PullRequestService from "../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
+import { SourceAuthorization } from "../../../../src/access/disclosure/SourceAuthorization.ts";
 import * as HostResources from "../../../../src/host/perception/telemetry/HostResources.ts";
 import * as ResourceTelemetry from "../../../../src/host/perception/telemetry/ResourceTelemetry.ts";
 import * as ReviewService from "../../../../src/workspace/source-control/review/ReviewService.ts";
@@ -270,6 +271,7 @@ const layerBaseMocks = Layer.mergeAll(
   }),
   Layer.mock(ProcessDiagnostics.ProcessDiagnostics)({}),
   Layer.mock(HostResources.HostResources)({}),
+  Layer.mock(SourceAuthorization)({}),
   Layer.mock(ProcessResourceMonitor.ProcessResourceMonitor)({}),
   Layer.mock(ResourceTelemetry.ResourceTelemetry)({}),
 );

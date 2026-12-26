@@ -1,3 +1,7 @@
+import {
+  buildUsageExportCsv,
+  buildUsageExportJson,
+} from "~/domains/settings/connected/controllers/usageExport";
 import { GTProvider, initializeGT } from "gt-react";
 import * as DateTime from "effect/DateTime";
 import type { ReactNode } from "react";
@@ -16,15 +20,15 @@ import { UsageDay, type AttributedUsageQueryResponse } from "@exodus/contracts/e
 import { AdmissionSettingsPanel } from "~/domains/environment/resources/AdmissionSettingsPanel";
 import {
   admissionSettingsFromDraft,
+  formatUtilizationRatioPercent,
   readDiskCapacity,
   readGpuCapacity,
 } from "~/domains/environment/resources/hostCapacity";
+import { DiagnosticsSettingsSection } from "~/domains/settings/sections/DiagnosticsSettingsSection";
 import { UsageSettingsSection } from "~/domains/settings/UsageSettingsSection";
 import { periodSetDraft } from "~/domains/settings/settingsTypes";
 import {
   budgetStopReminders,
-  buildUsageExportCsv,
-  buildUsageExportJson,
   commitCostCeiling,
   commitUsagePeriodBudgets,
   mapUsageFromSummary,
@@ -36,6 +40,7 @@ import {
   resolveUsageTotalsAndCompleteness,
 } from "~/domains/settings/connected/personaProfileAdapter";
 import {
+  mapDiagnosticsFromResources,
   mapHostResourcePanel,
   shouldMountHostResourceLive,
 } from "~/domains/settings/connected/diagnosticsProjection";
@@ -221,6 +226,37 @@ describe("usage attribution projection", () => {
     const csv = buildUsageExportCsv(usage);
     expect(csv).toContain("unknown,unknown,unknown,partial");
     expect(csv).not.toMatch(/bot,[^,]+,[^,]+,,0,/);
+  });
+
+  it("exports total completeness separately from failed, pending, and valid empty attribution", () => {
+    const base = mapUsageFromSummary({
+      windowDays: 7,
+      usageSummary: null,
+      usageResolution: resolveUsageTotalsAndCompleteness({}),
+    });
+    for (const state of ["unavailable", "loading", "idle", "ready"] as const) {
+      const usage = {
+        ...base,
+        completeness: "complete" as const,
+        totalTokens: 0,
+        totalRecords: 0,
+        attributionStatus: state,
+        byBot: [],
+        byRun: [],
+        byAttempt: [],
+      };
+      const document = JSON.parse(buildUsageExportJson(usage));
+      expect(document).toMatchObject({
+        totalsCompleteness: "complete",
+        attributionStatus: state,
+        attributionCompleteness: state === "ready" ? "complete" : "unknown",
+        completeness: state === "ready" ? "complete" : "partial",
+      });
+      const csv = buildUsageExportCsv(usage);
+      expect(csv).toContain("totalsCompleteness,attributionStatus,attributionCompleteness");
+      expect(csv).toContain(`,complete,${state},${state === "ready" ? "complete" : "unknown"}`);
+      expect(csv).toContain("summary,");
+    }
   });
 
   it("invalidates quota scope after changing Host, account, or refreshing the same Pi instance", () => {
@@ -672,6 +708,67 @@ describe("host resource projection", () => {
     expect(shouldMountHostResourceLive(false, "env-1")).toBe(false);
     expect(shouldMountHostResourceLive(true, null)).toBe(false);
     expect(shouldMountHostResourceLive(true, "env-1")).toBe(true);
+  });
+
+  it("formats normalized host CPU utilization ratios as percentages across Diagnostics UI and summary copy", () => {
+    expect(formatUtilizationRatioPercent(0.5)).toBe("50.0");
+    expect(formatUtilizationRatioPercent(0.5, 0)).toBe("50");
+    expect(formatUtilizationRatioPercent(0)).toBe("0.0");
+    expect(formatUtilizationRatioPercent(null)).toBeNull();
+
+    const diagnostics = mapDiagnosticsFromResources({
+      physicalResource: {
+        admission: { status: "idle", state: null, error: null },
+        telemetry: { status: "idle", state: null, error: null },
+        hostResources: {
+          status: "ready",
+          error: null,
+          state: {
+            epoch: "epoch-diag",
+            revision: 1,
+            sampledAt: 1_700_000_000_000,
+            freshness: { status: "fresh", maxStalenessMs: 6_000 },
+            measurementScope: {
+              containment: "host_only",
+              cgroupPath: null,
+              memoryDomain: "host_mem_available",
+            },
+            provenance: {
+              cpuUtilization: "os_sysinfo",
+              cpuCount: "os_sysinfo",
+              availableMemoryBytes: "proc_meminfo",
+              totalMemoryBytes: "proc_meminfo",
+              cgroupHeadroom: "unknown",
+            },
+            cpuUtilization: 0.5,
+            cpuCount: 8,
+            availableMemoryBytes: 4 * 1024 ** 3,
+            totalMemoryBytes: 16 * 1024 ** 3,
+            limitingHeadroomBytes: 4 * 1024 ** 3,
+            swapFreeBytes: null,
+            cpuQuotaPercent: null,
+          },
+        },
+        waitSummary: {
+          status: "healthy",
+          containment: "host_only",
+          memoryDomain: "host_mem_available",
+          freshnessStatus: "fresh",
+          availableBytes: 4 * 1024 ** 3,
+          totalBytes: 16 * 1024 ** 3,
+          limitingHeadroomBytes: 4 * 1024 ** 3,
+          cpuUtilization: 0.5,
+          cpuQuotaPercent: null,
+          trackedProcessCount: 0,
+        },
+      },
+    });
+
+    const html = renderEn(<DiagnosticsSettingsSection diagnostics={diagnostics} />);
+    expect(html).toContain("50.0% (8 cores)");
+    expect(html).not.toContain("0.5% (8 cores)");
+    expect(diagnostics.diagnosticsSummaryText).toContain("Host CPU utilization: 50.0% (8 cores)");
+    expect(diagnostics.diagnosticsSummaryText).not.toContain("0.5% (8 cores)");
   });
 });
 

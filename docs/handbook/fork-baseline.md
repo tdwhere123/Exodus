@@ -15,7 +15,7 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 | Path                             | Duty                                                                                             |
 | -------------------------------- | ------------------------------------------------------------------------------------------------ |
 | `apps/server` (`@exodus/server`) | HTTP/WebSocket backend, orchestration, providers, CLI, boot service                              |
-| `apps/web`                       | React/Vite UI and Capacitor Android client                                                        |
+| `apps/web`                       | React/Vite UI and Capacitor Android client                                                       |
 | `apps/desktop`                   | Electron shell around web                                                                        |
 | `packages/contracts`             | Effect/Schema contracts                                                                          |
 | `packages/shared`                | Shared runtime helpers, subpath exports                                                          |
@@ -30,6 +30,17 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 | `scripts/`                       | Dev runner, installers, desktop packaging, license sync                                          |
 
 ## Change ledger
+
+### Restore ownership and Main continuity
+
+Server startup replays an interrupted offline restore while it owns the home,
+before opening SQLite. CLI readers leave that journal intact and refuse to
+open a partially installed home. The usage ledger migration records pending
+reconciliation alongside the facts it tracks.
+
+When returning to a project, Main checks the newest segment in that project.
+An invalid segment leads to a fresh thread. Choosing an earlier segment
+explicitly still requires the current grant and a safe handoff history.
 
 ### Native client and hosted relay retirement
 
@@ -649,8 +660,15 @@ WSL use the remote user or distro home, never the Windows user's home. The
 Electron profile is `exodus-release` below the current platform's app-data root
 (`%APPDATA%` on Windows, `~/Library/Application Support` on macOS,
 `${XDG_CONFIG_HOME:-~/.config}` on Linux); dev Electron stays `exodus-dev`.
-No previous profile is copied, moved, or removed. An explicit supported
-`EXODUS_HOME` still selects a backend home; it does not select Chromium storage.
+No previous profile is copied, moved, or removed. With a non-default
+`EXODUS_HOME`, the desktop uses `<EXODUS_HOME>/electron-userdata` for Chromium
+storage. Setting the default release path explicitly keeps the platform profile.
+Packaged desktop updates require a configured feed and respect
+`EXODUS_DISABLE_AUTO_UPDATE=true`. Release checks validate both Linux architecture
+feeds against the packaged assets. The installer records the channel, download
+base and optional repository in `<home>/cli-runtime/release-source` so later
+updates use the same origin. npm installations remain managed by npm.
+
 Older entries below describe the original import, not this distribution contract.
 
 ### B0 — local isolation (this import)

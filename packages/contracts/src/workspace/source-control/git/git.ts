@@ -136,9 +136,18 @@ export const GitIndexFilesInput = Schema.Struct({
 });
 export type GitIndexFilesInput = typeof GitIndexFilesInput.Type;
 
+const GitDiscardScope = Schema.Literals(["worktree", "all"]);
+
+const GitDiscardExpectedFileState = Schema.Struct({
+  path: GitFilePath,
+  stateDigest: TrimmedNonEmptyStringSchema,
+});
+
 export const GitDiscardFilesInput = Schema.Struct({
   cwd: TrimmedNonEmptyStringSchema,
   filePaths: Schema.Array(GitFilePath).check(Schema.isMinLength(1)),
+  scope: GitDiscardScope,
+  expectedStates: Schema.Array(GitDiscardExpectedFileState).check(Schema.isMinLength(1)),
 });
 export type GitDiscardFilesInput = typeof GitDiscardFilesInput.Type;
 
@@ -285,6 +294,7 @@ const VcsStatusLocalShape = {
           Schema.Literals(["modified", "added", "deleted", "renamed", "untracked", "conflicted"]),
         ),
         oldPath: Schema.optional(GitFilePath),
+        stateDigest: Schema.optional(TrimmedNonEmptyStringSchema),
       }),
     ),
     insertions: NonNegativeInt,

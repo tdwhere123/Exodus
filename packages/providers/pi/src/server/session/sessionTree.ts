@@ -1,5 +1,8 @@
 import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
-import { AgentRuntimeSessionError } from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import {
+  AgentRuntimeSessionError,
+  nativeForkSuccessor,
+} from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -390,14 +393,11 @@ export function piForkBoundary(input: {
   readonly sessionFile?: string | undefined;
 }): PiForkBoundary {
   const target = input.target.type === "thread_start" ? null : input.target.providerTurn;
-  const boundary = input.providerThreadTurns
-    .filter(
-      (turn) =>
-        turn.ordinal > (target?.ordinal ?? 0) &&
-        turn.nativeTurnRef !== null &&
-        (input.sessionFile === undefined || turn.nativeThreadRef?.nativeId === input.sessionFile),
-    )
-    .sort((a, b) => a.ordinal - b.ordinal)[0];
+  const boundary = nativeForkSuccessor(
+    input.providerThreadTurns,
+    target?.ordinal ?? 0,
+    input.sessionFile,
+  );
   const ref = boundary?.nativeTurnRef;
   if (boundary === undefined || ref == null) return { type: "nothing" };
   return ref.strength === "strong" && ref.nativeId !== null

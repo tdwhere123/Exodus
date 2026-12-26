@@ -491,6 +491,13 @@ describe("main runtime unit and control contracts", () => {
             defaultModel: { instanceId: piInstance, model: "local/model-b", effort: "high" },
           });
           expect(updatedModel.result.defaultModel.model).toBe("local/model-b");
+          const next = yield* main.send({ botId: bot.botId, text: "Use the accepted default" });
+          const nextSnapshot = yield* readExecutionSnapshot({ snapshotId: next.result.snapshotId });
+          expect(nextSnapshot?.modelSelection).toMatchObject({
+            instanceId: piInstance,
+            model: "local/model-b",
+            effort: "high",
+          });
 
           const frozenSnap1 = yield* readExecutionSnapshot({ snapshotId: first.result.snapshotId });
           expect(frozenSnap1?.modelSelection.model).toBe("local/model-a");
@@ -818,7 +825,7 @@ describe("main runtime unit and control contracts", () => {
                 updatedAt: now,
                 lastError: null,
               },
-              steerTurn: () => Effect.void,
+              steerTurn: () => Effect.succeed({ status: "handled" as const }),
               ensureThread: Effect.die("unused"),
               startTurn: Effect.die("unused"),
               interruptTurn: () => Effect.void,

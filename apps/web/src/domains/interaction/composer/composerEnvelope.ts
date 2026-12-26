@@ -12,7 +12,11 @@ import {
   type ComposerContextRecord,
   type OrchestrationMessageContext,
 } from "@exodus/contracts/content";
-import type { MainHeldQueueDisposition, RoomMention } from "@exodus/contracts/conversation";
+import {
+  MessageId,
+  type MainHeldQueueDisposition,
+  type RoomMention,
+} from "@exodus/contracts/conversation";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type {
   BindingId,
@@ -180,7 +184,7 @@ function buildKnownBotIdSet(input: ComposerSendEnvelopeBuildInput): ReadonlySet<
 
 function buildRoomSendMentions(
   routing: EffectiveRoomRecipients,
-  botLabelsById: ComposerSendEnvelopeBuildInput["botLabelsById"],
+  input: ComposerSendEnvelopeBuildInput,
 ): readonly RoomMention[] {
   // The server routes to the Coordinator when there are no explicit Bot mentions.
   const remaining = new Set<BotId>(
@@ -197,11 +201,28 @@ function buildRoomSendMentions(
     }
   }
   for (const recipientBotId of remaining) {
-    const label = lookupBotLabel(recipientBotId, botLabelsById);
+    const label = lookupBotLabel(recipientBotId, input.botLabelsById);
     mentions.push({
       kind: "bot",
       botId: recipientBotId,
       ...(label === undefined ? {} : { label }),
+    });
+  }
+  const selection = input.selection;
+  if (
+    input.target.kind === "room" &&
+    selection?.resource.kind === "conversation" &&
+    selection.resource.conversationId === input.target.conversationId &&
+    selection.messageAnchor
+  ) {
+    mentions.push({
+      kind: "resource",
+      resourceKind: "source",
+      messageRef: {
+        roomId: input.target.roomId,
+        messageId: MessageId.make(selection.messageAnchor),
+      },
+      label: selection.label,
     });
   }
   return mentions;
@@ -309,7 +330,7 @@ export function buildComposerSendEnvelope(
   const envelope = buildTargetSendEnvelope(
     input,
     prepareSendPayload(input, roomRouting),
-    roomRouting === null ? [] : buildRoomSendMentions(roomRouting, input.botLabelsById),
+    roomRouting === null ? [] : buildRoomSendMentions(roomRouting, input),
     heldQueueDisposition,
     room?.kind === "ready" ? room.dispositions : undefined,
   );

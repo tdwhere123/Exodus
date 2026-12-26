@@ -12,6 +12,7 @@ export type InboxPendingKind =
   | "approval"
   | "question"
   | "project-access"
+  | "host-access"
   | "decision"
   | "failed-automation"
   | "blocked-delivery";

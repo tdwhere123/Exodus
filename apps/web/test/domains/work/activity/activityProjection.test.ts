@@ -27,6 +27,7 @@ import {
   ObservationSubscriptionId,
   ProjectId,
   Revision,
+  RunId,
   SourceId,
   ThreadId,
   WorkAttemptId,
@@ -1197,5 +1198,141 @@ describe("wired observation facts", () => {
       ]),
     );
     expect(JSON.stringify(feed)).not.toMatch(/Launch window|secret=private|feed\.xml/);
+  });
+
+  it("attributes host notices to background work items when known, leaves unknown notices untargeted, and hides stale CPU numbers", () => {
+    const workDirectId = WorkItemId.make("work-oom-direct");
+    const workByRunId = WorkItemId.make("work-by-run");
+    const attemptByRunId = WorkAttemptId.make("attempt-by-run");
+    const runKnownId = RunId.make("run-worker-known");
+    const domainState: DomainProjectionState = {
+      ...emptyDomainProjectionState,
+      bots: { [BOT_LIN]: makeBot(BOT_LIN, "Lin") },
+      workItems: {
+        [workByRunId]: decodeWorkItem({
+          workItemId: workByRunId,
+          title: "Run tests",
+          goal: "Verify build",
+          completionCondition: "Green",
+          origin: {
+            conversationId: CONV_MAIN,
+            bindingId: BIND_MAIN,
+            messageId: null,
+            initiator: { kind: "bot", botId: BOT_LIN },
+            audience: { kind: "user_private" },
+          },
+          responsibleBotId: BOT_LIN,
+          projectId: PROJ_ONE,
+          currentAttemptId: attemptByRunId,
+          result: null,
+          artifacts: [],
+          status: "running",
+          waitingReason: null,
+          rejectionReason: null,
+          version: 1,
+          createdAt: T1,
+          updatedAt: T2,
+        }),
+      },
+      workAttempts: {
+        [attemptByRunId]: decodeWorkAttempt({
+          attemptId: attemptByRunId,
+          workItemId: workByRunId,
+          attemptOrdinal: 1,
+          bindingId: BIND_MAIN,
+          childThreadId: THREAD_WORKER,
+          launchMode: "idle_standalone",
+          parentRunId: null,
+          delegatedTaskId: null,
+          runId: runKnownId,
+          executionSnapshotId: null,
+          phase: "result_pending",
+          terminalOutcome: null,
+          result: null,
+          failureReason: null,
+          isArchivedLateResult: false,
+          version: 1,
+          createdAt: T1,
+          updatedAt: T2,
+        }),
+      },
+    };
+
+    const basePhysical = makePhysicalFixture();
+    const admission = decodeAdmission({
+      ...basePhysical.admission.state!,
+      hostResources: {
+        ...basePhysical.admission.state!.hostResources,
+        freshness: { status: "stale", maxStalenessMs: 6_000 },
+      },
+      operations: [],
+      notices: [
+        {
+          noticeId: "notice-direct-work",
+          kind: "oom_confirmed",
+          epoch: "epoch-1",
+          revision: 3,
+          operationId: "op-finished",
+          executionRef: { runId: "run-finished", workItemId: workDirectId },
+          summary: "terminal: confirmed_oom",
+          occurredAt: DateTime.makeUnsafe(T4),
+        },
+        {
+          noticeId: "notice-by-run",
+          kind: "wait_entered",
+          epoch: "epoch-1",
+          revision: 2,
+          operationId: "op-run",
+          executionRef: { runId: runKnownId },
+          summary: "waiting: wait_entry",
+          occurredAt: DateTime.makeUnsafe(T3),
+        },
+        {
+          noticeId: "notice-unattributed",
+          kind: "pressure_threshold",
+          epoch: "epoch-1",
+          revision: 1,
+          operationId: "op-main-chat",
+          executionRef: { runId: "run-non-worker", threadId: "thread-main" },
+          summary: "waiting: pressure",
+          occurredAt: DateTime.makeUnsafe(T2),
+        },
+      ],
+    });
+
+    const projected = projectActivityFeed({
+      domainState,
+      physicalResource: {
+        admission: { state: admission },
+        hostResources: { state: admission.hostResources },
+        telemetry: { state: null },
+        waitSummary: {
+          ...basePhysical.waitSummary,
+          status: "stale",
+          freshnessStatus: "stale",
+        },
+      },
+    });
+
+    expect(projected.hostStatus).toEqual({
+      status: "stale",
+      statusLabel: "Host telemetry stale",
+      detailLabel: null,
+    });
+    expect(
+      projected.entries.find((entry) => entry.id === "host-notice:notice-direct-work")?.target,
+    ).toEqual({
+      kind: "background-work",
+      filter: { workItemId: workDirectId },
+    });
+    expect(
+      projected.entries.find((entry) => entry.id === "host-notice:notice-by-run")?.target,
+    ).toEqual({
+      kind: "background-work",
+      filter: { workItemId: workByRunId },
+    });
+    expect(
+      projected.entries.find((entry) => entry.id === "host-notice:notice-unattributed")?.target,
+    ).toBeNull();
   });
 });

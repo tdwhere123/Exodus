@@ -1,11 +1,7 @@
 import { createFileDraftSessions, type FileDraftAccess } from "@exodus/client-runtime/workspace";
-import type { DocumentTransferResult } from "@exodus/contracts/content";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
 import type { BotId, EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
-import type {
-  WorkbenchDocument,
-  WorkbenchDocumentCommand,
-  WorkbenchDocumentResult,
-} from "@exodus/contracts/workspace";
+import type { WorkbenchDocument, WorkbenchDocumentCommand } from "@exodus/contracts/workspace";
 import { T, useGT, useLocale } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -27,7 +23,9 @@ import {
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
-import { DailyDocument, type OpenDocument } from "./DailyDocument";
+import { DailyDocument } from "./DailyDocument";
+import type { AskForRevision, DocumentCommand, OpenDocument } from "./documentTypes";
+import { MessageDocument, type Delivery } from "./MessageDocument";
 import { formatBytes } from "~/ui/formatBytes";
 import { DailyFileActions, type FileAction } from "./DailyFileActions";
 import "./daily-files.css";
@@ -44,9 +42,9 @@ type Props = {
   projects: readonly Project[];
   canWrite: boolean;
   draftAccess: FileDraftAccess;
-  execute: (
-    input: WorkbenchDocumentCommand,
-  ) => Promise<WorkbenchDocumentResult | DocumentTransferResult | null>;
+  execute: DocumentCommand;
+  deliverySource?: SourceRevisionRef | undefined;
+  ask?: AskForRevision;
   onProject: (id: ProjectId) => void;
 };
 
@@ -82,6 +80,8 @@ export function DailyFiles({
   canWrite,
   draftAccess,
   execute,
+  deliverySource,
+  ask,
   onProject,
 }: Props) {
   const gt = useGT();
@@ -97,6 +97,7 @@ export function DailyFiles({
   const [sort, setSort] = useState<"time" | "size" | null>(null);
   const [documents, setDocuments] = useState<readonly WorkbenchDocument[] | null>(null);
   const [opened, setOpened] = useState<OpenDocument | null>(null);
+  const [delivery, setDelivery] = useState<Delivery | null>(null);
   const [message, setMessage] = useState("");
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
@@ -175,6 +176,7 @@ export function DailyFiles({
   }, []);
 
   function leaveDocument() {
+    setDelivery(null);
     detach.current?.();
     detach.current = null;
     draftSession.current = null;
@@ -324,11 +326,11 @@ export function DailyFiles({
   const featured = covers && !selection && !trash && !search.trim() ? filtered.slice(0, 3) : [];
   const selectable = (d: WorkbenchDocument) =>
     !d.projectId &&
-    !d.recoveryRequired &&
-    d.byteSize !== null &&
+    (d.byteSize !== null || !!d.missingFile || !!d.pendingMove) &&
+    (!d.recoveryRequired || !!d.pendingMove) &&
     (typeof section !== "object" || d.ownerBotId === section.botId);
   const selected = filtered.filter((d) => selectable(d) && selection?.includes(d.documentId));
-  async function run(action: FileAction) {
+  async function run(action: FileAction, names?: ReadonlyMap<string, string>) {
     if (inFlight.current || !selected.length) return;
     inFlight.current = true;
     setBusy(true);
@@ -337,11 +339,18 @@ export function DailyFiles({
       const input: WorkbenchDocumentCommand =
         action === "export"
           ? { action: "read", documentId }
-          : action === "trash"
-            ? { action, documentId }
-            : action === "restore"
-              ? { action, documentId, trashToken: trashToken! }
-              : { action, documentId, trashToken: trashToken!, confirmed: true };
+          : action === "forgetMissing"
+            ? { action, documentId, title, trashToken: trashToken ?? null, confirmed: true }
+            : action === "trash" || action === "resumeMove"
+              ? { action, documentId }
+              : action === "restore"
+                ? {
+                    action,
+                    documentId,
+                    trashToken: trashToken!,
+                    name: names?.get(documentId)?.trim() ?? title,
+                  }
+                : { action, documentId, trashToken: trashToken!, confirmed: true };
       const result = await execute(input).catch(() => null);
       if (action === "export" && result?.kind === "read" && result.contents !== undefined) {
         const url = URL.createObjectURL(
@@ -356,9 +365,14 @@ export function DailyFiles({
     }
     inFlight.current = false;
     setBusy(false);
-    const feedback = failed.length
-      ? gt("Could not confirm changes for {files}", { files: failed.join(", ") })
-      : "";
+    const feedback =
+      failed.length && action === "restore"
+        ? locale.startsWith("zh")
+          ? gt("恢复未完成，请核对原件并选择未使用的名称。")
+          : gt("Restore incomplete. Check the file and choose an unused name.")
+        : failed.length
+          ? gt("Could not confirm changes for {files}", { files: failed.join(", ") })
+          : "";
     if (action === "export") setMessage(feedback);
     else refresh(feedback);
   }
@@ -374,7 +388,11 @@ export function DailyFiles({
       d.folder,
       shared ? gt("Shared by {name}", { name: owner(d) }) : where,
       destinations.length ? gt("Shared with {names}", { names: destinations.join(", ") }) : null,
-      d.byteSize == null ? gt("Unknown") : formatBytes(d.byteSize),
+      d.missingFile
+        ? gt("File not found.")
+        : d.byteSize == null
+          ? gt("Unknown")
+          : formatBytes(d.byteSize),
     ]
       .filter(Boolean)
       .join(" · ");
@@ -385,21 +403,23 @@ export function DailyFiles({
         data-slot={card ? "daily-cover" : "daily-row"}
         disabled={
           busy ||
-          d.recoveryRequired ||
-          d.byteSize === null ||
+          (!selection && (d.recoveryRequired || d.byteSize === null)) ||
           (selection !== null && !selectable(d)) ||
           (trash && !selection)
         }
         aria-pressed={selection?.includes(d.documentId)}
-        onClick={() =>
-          selection
-            ? setSelection(
-                selection.includes(d.documentId)
-                  ? selection.filter((id) => id !== d.documentId)
-                  : [...selection, d.documentId],
-              )
-            : void change({ action: "read", documentId: d.documentId })
-        }
+        onClick={() => {
+          if (selection) {
+            setSelection(
+              selection.includes(d.documentId)
+                ? selection.filter((id) => id !== d.documentId)
+                : [...selection, d.documentId],
+            );
+          } else {
+            setDelivery(null);
+            void change({ action: "read", documentId: d.documentId });
+          }
+        }}
       >
         {card ? (
           <span data-slot="daily-art" aria-hidden="true" />
@@ -496,6 +516,11 @@ export function DailyFiles({
             <DailyDocument
               key={opened.document.documentId}
               file={opened}
+              bots={bots}
+              ask={ask}
+              execute={execute}
+              delivery={delivery}
+              onRefresh={() => change({ action: "read", documentId: opened.document.documentId })}
               canWrite={canWrite}
               busy={busy}
               compare={message === conflictText ? compareWithCurrent : undefined}
@@ -548,6 +573,24 @@ export function DailyFiles({
             />
           ) : (
             <>
+              {visible && deliverySource && !trash && !selection && !creating && (
+                <MessageDocument
+                  source={deliverySource}
+                  execute={execute}
+                  bots={bots}
+                  documents={documents ?? []}
+                  canWrite={canWrite}
+                  busy={busy}
+                  onOpen={(documentId, original) => {
+                    setDelivery(original);
+                    void change({ action: "read", documentId });
+                  }}
+                  onCreate={(input) => {
+                    setDelivery(null);
+                    void change(input);
+                  }}
+                />
+              )}
               <header>
                 <div data-slot="daily-show">{toggle}</div>
                 <h2>{heading}</h2>
@@ -646,7 +689,7 @@ export function DailyFiles({
                     trash={trash}
                     busy={busy}
                     canWrite={canWrite}
-                    run={(action) => void run(action)}
+                    run={(action, names) => void run(action, names)}
                   />
                 )}
               </div>

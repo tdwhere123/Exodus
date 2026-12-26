@@ -26,6 +26,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
+import { projectRoomInvitations } from "./RoomInvitationProjection.ts";
 
 import {
   readAutomationReportSnapshotPages,
@@ -382,6 +383,7 @@ interface RoomMessageSnapshotRow {
   readonly publicationStatus: string;
   readonly replyToMessageId: string | null;
   readonly mentionsJson: string;
+  readonly recordOnly: number | null;
   readonly bodyText: string;
   readonly nativeThreadId: string | null;
   readonly nativeRunId: string | null;
@@ -455,14 +457,15 @@ const readRoomEntityPages = Effect.fn("ExodusProjection.readRoomEntityPages")(fu
   stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
 ) {
   yield* readPages<RoomSnapshotRow>(
-    (after) => sql<RoomSnapshotRow>`
+    (after) =>
+      sql<RoomSnapshotRow>`
       SELECT room_id AS roomId, conversation_id AS conversationId, name,
              coordinator_bot_id AS coordinatorBotId, project_id AS projectId,
              next_seq AS nextSeq, revision, created_at AS createdAt, updated_at AS updatedAt
       FROM exodus_rooms
       ${after === undefined ? sql`` : sql`WHERE room_id > ${after.roomId}`}
       ORDER BY room_id LIMIT ${pageSize}
-    `,
+    `.pipe(Effect.flatMap((rows) => projectRoomInvitations(sql, rows))),
     pageSize,
     (rooms) => stage({ rooms }),
   );
@@ -542,6 +545,7 @@ export const buildGlobalSnapshotRoomMessagesQuery = (
          m.author_kind AS authorKind, m.author_bot_id AS authorBotId,
          m.source_id AS sourceId, m.revision, m.publication_status AS publicationStatus,
          m.reply_to_message_id AS replyToMessageId, m.mentions_json AS mentionsJson,
+         m.record_only AS recordOnly,
          m.body_text AS bodyText, m.native_thread_id AS nativeThreadId,
          m.native_run_id AS nativeRunId, m.native_message_id AS nativeMessageId,
          m.created_at AS createdAt, m.updated_at AS updatedAt
@@ -599,6 +603,7 @@ const readRoomMessageAndDeliveryPages = Effect.fn(
             sourceId: row.sourceId,
             revision: row.revision,
             publicationStatus: row.publicationStatus,
+            ...(row.recordOnly === null ? {} : { recordOnly: row.recordOnly === 1 }),
             replyToMessageId: row.replyToMessageId,
             mentions,
             bodyText: row.bodyText,

@@ -42,6 +42,7 @@ export const CONVERSION_ERROR_CODES = [
   "UNSUPPORTED_FORMAT",
   "ADMISSION_DENIED",
   "CONVERSION_FAILED",
+  "LOSS_CONFIRMATION_REQUIRED",
 ] as const;
 
 export class FormatConversionError extends Schema.TaggedError<FormatConversionError>()(
@@ -51,6 +52,8 @@ export class FormatConversionError extends Schema.TaggedError<FormatConversionEr
     detail: Schema.String,
     tool: Schema.optionalKey(ConversionTool),
     hint: Schema.optionalKey(Schema.String),
+    losses: Schema.optionalKey(Schema.Array(Schema.String)),
+    sheets: Schema.optionalKey(Schema.Array(Schema.String)),
   },
 ) {}
 
@@ -61,6 +64,8 @@ export const FormatConversionRequest = Schema.Struct({
   from: ConversionFormat,
   to: ConversionFormat,
   inline: Schema.optionalKey(Schema.Boolean),
+  sheetName: Schema.optionalKey(Schema.String),
+  acceptedLosses: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Legacy client hint; the host always creates output files without replacing existing ones. */
   createOnly: Schema.optionalKey(Schema.Boolean),
 });

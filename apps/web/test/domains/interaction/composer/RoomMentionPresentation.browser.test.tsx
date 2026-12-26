@@ -201,9 +201,15 @@ it("preserves an existing mention pill and skips Enter submit while composing IM
 
 it("changes and clears a direct reply without losing its draft text", async () => {
   const store = createInteractionTargetStore({ storage: null });
-  const target = { ...ROOM_TARGET, explicitRecipientBotIds: [], recipientBotIds: [BOT_ALPHA] };
+  const target = {
+    ...ROOM_TARGET,
+    explicitRecipientBotIds: [],
+    recipientBotIds: [BOT_ALPHA],
+    projectMemberBotIds: new Set([BOT_ALPHA]),
+  };
   const messageId = MessageId.make("original");
   store.setDraftText(CONV_ROOM, "Keep me");
+  store.setDraftRoomRecipientBotIds(CONV_ROOM, [BOT_BETA]);
   store.setDraftRoomReply(CONV_ROOM, { messageId, botId: BOT_ALPHA });
   await using screen = await render(
     <ExodusComposer
@@ -217,16 +223,19 @@ it("changes and clears a direct reply without losing its draft text", async () =
     />,
     { router: false },
   );
+  await expect
+    .element(screen.getByText("Deliver to Ada (Exodus) · Lin (No project)"))
+    .toBeVisible();
   await screen.getByRole("button", { name: "Reply to Ada" }).click();
   await page.getByRole("menuitem", { name: "Lin" }).click();
   expect(store.getDraft(CONV_ROOM)).toMatchObject({
     replyToMessageId: messageId,
-    roomRecipientBotIds: [BOT_BETA],
+    replyBotId: BOT_BETA,
   });
   await expect.element(screen.getByRole("button", { name: "Reply to Lin" })).toBeVisible();
   await screen.getByRole("button", { name: "Clear reply" }).click();
   expect(store.getDraft(CONV_ROOM)?.replyToMessageId).toBeNull();
-  expect(store.getDraft(CONV_ROOM)?.roomRecipientBotIds).toBeUndefined();
+  expect(store.getDraft(CONV_ROOM)?.roomRecipientBotIds).toEqual([BOT_BETA]);
   await expect.element(screen.getByRole("textbox")).toHaveValue("Keep me");
 });
 
@@ -239,6 +248,8 @@ it("resolves a Room recording conflict without dispatching or losing the draft",
     accepted: true as const,
   }));
   store.setDraftText(CONV_ROOM, `For ${token}`);
+  const parent = MessageId.make("record-parent");
+  store.setDraftRoomReply(CONV_ROOM, { messageId: parent, botId: BOT_ALPHA });
   await using screen = await render(
     <ExodusComposer
       target={target}
@@ -265,7 +276,7 @@ it("resolves a Room recording conflict without dispatching or losing the draft",
   await screen.getByRole("button", { name: "Switch to send" }).click();
   expect(store.getDraft(CONV_ROOM)?.text).toContain(token);
   await toggle.click();
-  await screen.getByRole("button", { name: "Keep text only" }).click();
+  await screen.getByRole("button", { name: "Remove delivery items" }).click();
   await expect.element(input).toHaveFocus();
   expect(store.getDraft(CONV_ROOM)?.text).toBe("For @Ada");
   expect(send.disabled).toBe(false);
@@ -274,7 +285,12 @@ it("resolves a Room recording conflict without dispatching or losing the draft",
   expect(dispatch).toHaveBeenCalledWith(
     expect.objectContaining({
       command: "room.sendMessage",
-      payload: { roomId: target.roomId, text: "For @Ada", recordOnly: true },
+      payload: {
+        roomId: target.roomId,
+        text: "For @Ada",
+        recordOnly: true,
+        replyToMessageId: parent,
+      },
     }),
   );
   await expect.poll(() => store.getDraft(CONV_ROOM)).toBeUndefined();

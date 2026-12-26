@@ -3,6 +3,7 @@ import type { ExecutionRuntimeRequest, ExecutionTurnItem } from "@exodus/contrac
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
   EntityVersion,
+  EnvironmentId,
   NodeId,
   RequestId,
   RunId,
@@ -99,6 +100,37 @@ beforeEach(() => {
 });
 
 describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
+  it.each([
+    ["changed", "View diff"],
+    ["unchanged", "No file changes in turn"],
+    ["unavailable", "File changes unavailable"],
+  ] as const)(
+    "shows the remote attempt's %s state without fetching contents",
+    (remoteDiff, label) => {
+      const workItemId = WorkItemId.make("remote-diff");
+      const attempt = makeWorkerAttempt(workItemId, {
+        targetEnvironmentId: EnvironmentId.make("receiver"),
+        phase: "result_committed",
+        terminalOutcome: "completed",
+        runId: RunId.make("remote-run"),
+        remoteDiff,
+      });
+      const html = render(
+        <WorkerLayerSurface
+          environmentId={EnvironmentId.make("controller")}
+          domainState={{
+            ...makeWorkerBaseDomainState(),
+            workItems: { [workItemId]: makeWorkerItem({ workItemId, status: "completed" }) },
+            workAttempts: { [attempt.attemptId]: attempt },
+          }}
+          workItemId={workItemId}
+        />,
+      );
+      expect(html).toContain(label);
+      expect(html).not.toContain("<pre");
+    },
+  );
+
   it("limits each Main row to its dispatch anchors even when turns share a binding", () => {
     const first = WorkItemId.make("first-worker");
     const second = WorkItemId.make("second-worker");

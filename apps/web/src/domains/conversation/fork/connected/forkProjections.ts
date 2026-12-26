@@ -69,6 +69,8 @@ export interface ForkLayerProjection {
   readonly isPendingNativeFork: boolean;
   readonly isFailed: boolean;
   readonly isArchived: boolean;
+  readonly isReadOnly: boolean;
+  readonly canContinueWithSummary: boolean;
   readonly canSend: boolean;
   readonly canUpdateModelOverride: boolean;
   readonly canBringBack: boolean;
@@ -161,10 +163,14 @@ export function projectForkLayerState(input: {
   const effectiveModel =
     fork === null ? null : selectForkEffectiveModel(input.domainState, input.forkConversationId);
   const isModelOverridden = fork !== null && fork.modelOverride !== null;
-  const isFailed = fork !== null && (fork.status === "failed" || binding?.status === "invalidated");
+  const isFailed = fork !== null && fork.status === "failed";
   const isArchived = fork !== null && fork.status === "archived";
   const isPendingNativeFork = fork !== null && fork.status === "pending_native_fork";
   const available = isForkInteractionAvailable(fork, bot);
+  const isReadOnly =
+    fork !== null &&
+    (isArchived || binding?.status === "invalidated" || bot?.lifecycle !== "active");
+  const failure = fork !== null && isFailed ? classifyForkCreateFailure(fork) : null;
 
   return {
     fork,
@@ -180,14 +186,25 @@ export function projectForkLayerState(input: {
     modelLabel: formatForkModelLabel(effectiveModel),
     isModelOverridden,
     modeLabel: fork === null ? m(msg("Branch")) : formatForkModeLabel(fork.mode),
-    statusLabel: fork === null ? m(msg("Unavailable")) : formatForkStatusLabel(fork.status),
+    statusLabel:
+      fork === null
+        ? m(msg("Unavailable"))
+        : isReadOnly
+          ? m(msg("Read-only history"))
+          : formatForkStatusLabel(fork.status),
     isPendingNativeFork,
     isFailed,
     isArchived,
+    isReadOnly,
+    canContinueWithSummary:
+      failure?.canContinueWithSummary === true &&
+      !isReadOnly &&
+      binding?.status === "valid" &&
+      bot?.lifecycle === "active",
     canSend: available && binding?.status === "valid",
-    canUpdateModelOverride: available,
+    canUpdateModelOverride: available && !isReadOnly,
     canBringBack: available && fork?.status === "active" && binding?.status === "valid",
-    failure: fork !== null && isFailed ? classifyForkCreateFailure(fork) : null,
+    failure,
     bringBackCandidates: extractForkBringBackCandidates(input.forkTimelineItems ?? []),
   };
 }

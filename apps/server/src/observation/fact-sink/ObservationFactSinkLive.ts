@@ -45,6 +45,7 @@ import {
   encodeCoverageDetails,
   encodeCursorDetails,
   encodeFactDetails,
+  type OfflineWindowEnd,
   projectionCoverage,
   sourceOwnerInput,
 } from "../truth/observationLedgerCodec.ts";
@@ -63,6 +64,8 @@ const mapCommitError = (error: unknown) =>
 export interface AutomationFactTiming {
   readonly group: string;
   readonly offlineBatch?: string | undefined;
+  readonly awaitingCoverage?: boolean | undefined;
+  readonly observedAfterSequence?: number | undefined;
   /** Unix epoch milliseconds, so the deadline survives a process restart. */
   readonly expiresAt?: number | undefined;
   readonly defaultWindowMs?: number | undefined;
@@ -284,6 +287,7 @@ const writeCorrelationHints = Effect.fn("ObservationFactSink.writeCorrelationHin
 
 const writeCoverage = Effect.fn("ObservationFactSink.writeCoverage")(function* (
   interval: ObservationCoverageInterval,
+  offlineWindowEnd?: OfflineWindowEnd,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const {
@@ -295,7 +299,9 @@ const writeCoverage = Effect.fn("ObservationFactSink.writeCoverage")(function* (
     recordedAt,
   } = interval;
   const { coverageMode, gapReason } = projectionCoverage(interval);
-  const details = yield* encodeCoverageDetails(interval);
+  const details = yield* encodeCoverageDetails(
+    offlineWindowEnd ? { ...interval, offlineWindowEnd } : interval,
+  );
   yield* sql`
     INSERT INTO exodus_observation_coverage_intervals (
       subscription_id, cursor_version, interval_ordinal, coverage_mode,
@@ -332,8 +338,9 @@ const gapKey = (gap: ObservationHistoryGap) =>
 const writeBatchCoverage = Effect.fn("ObservationFactSink.writeBatchCoverage")(function* (
   interval: ObservationCoverageInterval,
   gaps: ReadonlyArray<ObservationHistoryGap | null>,
+  offlineWindowEnd?: OfflineWindowEnd,
 ) {
-  yield* writeCoverage(interval);
+  yield* writeCoverage(interval, offlineWindowEnd);
   const seen = new Set(interval.historyGap === null ? [] : [gapKey(interval.historyGap)]);
   let ordinal = interval.intervalOrdinal;
   for (const gap of gaps) {
@@ -539,14 +546,43 @@ const commitBatch = Effect.fn("ObservationFactSink.commitBatch")(function* (
   );
   const recorded = recordedFacts.filter(({ status }) => status === "recorded");
   const recordedCount = recorded.length;
-  if (batch.offlineBatch !== undefined && recordedCount > 0) {
-    // A replay must not change timing for an already published fact.
-    yield* attachAutomationTimingInTx(
-      recorded.map((fact) => fact.eventId),
-      { group: sourceKind, offlineBatch: batch.offlineBatch },
-    );
+  // Only the first insert owns timing. A replay cannot relabel a live fact as
+  // backlog or remove the offline boundary of an older occurrence.
+  const timingGroups = new Map<string | undefined, ObservationEventId[]>();
+  for (const [index, receipt] of recordedFacts.entries()) {
+    if (receipt.status !== "recorded") continue;
+    const group = batch.offlineBatch ?? batch.facts[index]?.offlineBatch;
+    if (group === undefined && batch.observedAfterCursorVersion === undefined) continue;
+    const ids = timingGroups.get(group) ?? [];
+    ids.push(receipt.eventId);
+    timingGroups.set(group, ids);
   }
-  yield* writeBatchCoverage(interval, [historyGap ?? null]);
+  let observedAfterSequence: number | undefined;
+  if (timingGroups.size && batch.observedAfterCursorVersion !== undefined) {
+    const sql = yield* SqlClient.SqlClient;
+    const [prior] = yield* sql<{ sequence: number }>`
+      SELECT sequence FROM exodus_observation_changes WHERE subscription_id = ${subscriptionId}
+      AND cursor_version = ${batch.observedAfterCursorVersion} AND interval_ordinal = 0
+    `;
+    observedAfterSequence = prior?.sequence ?? 0;
+  }
+  for (const [offlineBatch, ids] of timingGroups) {
+    yield* attachAutomationTimingInTx(ids, {
+      group: sourceKind,
+      offlineBatch,
+      awaitingCoverage: batch.offlineWindowState === undefined ? undefined : true,
+      observedAfterSequence,
+    });
+  }
+  const { offlineBatch, offlineWindowState } = batch;
+  yield* writeBatchCoverage(
+    interval,
+    [historyGap ?? null],
+    offlineBatch !== undefined &&
+      (offlineWindowState === "closed" || offlineWindowState === "invalidated")
+      ? { batch: offlineBatch, state: offlineWindowState }
+      : undefined,
+  );
   return {
     subscriptionId,
     sourceKind,

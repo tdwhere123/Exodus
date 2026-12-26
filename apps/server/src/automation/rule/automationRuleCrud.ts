@@ -284,6 +284,7 @@ export const updateRule = Effect.fn("ObservationCrud.updateRule")(function* (
   const current = yield* readRuleForMutation(envelope);
   const {
     grantId,
+    expectedGrantRevision,
     action: patchedAction,
     reportTargetConversationId: patchedTarget,
     ...policyPatch
@@ -317,6 +318,17 @@ export const updateRule = Effect.fn("ObservationCrud.updateRule")(function* (
     registry,
   );
   const canApply = authorized && grant !== undefined && !widensRule(current, candidate);
+  // An unrelated edit must not silently bind a replacement title transform.
+  const replacingTitleGrant =
+    grant?.ceiling.summaryTransform &&
+    (grant.grantId !== current.grantId || grant.revision !== current.grantRevision);
+  if (
+    (replacingTitleGrant && expectedGrantRevision === undefined) ||
+    (expectedGrantRevision !== undefined &&
+      (!canApply || grant?.revision !== expectedGrantRevision))
+  ) {
+    return yield* Effect.fail(invalidated);
+  }
   const appliedAction =
     canApply &&
     synced.reportTargetConversationId === null &&

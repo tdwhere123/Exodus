@@ -1,3 +1,4 @@
+import { hasActiveProjectGrantInTx } from "../../access/project-grants/ProjectGrants.ts";
 import {
   RoomId,
   type ProjectId,
@@ -29,6 +30,7 @@ import {
   resolveFrozenToolIds,
 } from "../../execution/context/frozenToolAdmission.ts";
 import { readSubscriptionInTx } from "../../observation/truth/observationStore.ts";
+import { getAuthorizedDocumentPackage } from "../../observation/documentRegistry.ts";
 import {
   canonicalObservationSourceKind,
   isSupportedObservationSourceKind,
@@ -278,14 +280,9 @@ export const automationScopeInTx = Effect.fn("AutomationGrants.readScope")(funct
     SELECT 1 FROM exodus_bots WHERE bot_id = ${botId}
       AND lifecycle = 'active' AND deletion_barrier_at IS NULL
   `;
-  const [grant] =
-    projectId === null
-      ? []
-      : yield* sql`
-    SELECT 1 FROM exodus_bot_project_grants
-    WHERE bot_id = ${botId} AND project_id = ${projectId} AND status = 'active'
-  `;
-  const projectGranted = bot !== undefined && (projectId === null || grant !== undefined);
+  const projectGranted =
+    bot !== undefined &&
+    (projectId === null || (yield* hasActiveProjectGrantInTx(botId, projectId)));
   const liveSourceRead =
     bot !== undefined &&
     (subscription.exclusiveBotId === null || subscription.exclusiveBotId === botId) &&
@@ -351,6 +348,17 @@ export const checkRuleActivationInTx = Effect.fn("AutomationRuleActivation.check
   const grants = yield* listAutomationGrantsInTx(botId, rule.targetProjectId);
   const grant = grants.find((candidate) => candidate.grantId === grantId);
   if (grant === undefined || subscription.status !== "active") return { grant, authorized: false };
+  const transform = grant.ceiling.summaryTransform;
+  if (
+    transform &&
+    !(yield* getAuthorizedDocumentPackage({
+      ...transform,
+      botId,
+      summary: true,
+    }).pipe(Effect.catchTags({ DocumentRegistryError: () => Effect.fail(invalidated) })))
+  ) {
+    return { grant, authorized: false };
+  }
 
   // Authority over future observations requires a live subscription disclosure.
   const scope = yield* automationScopeInTx(

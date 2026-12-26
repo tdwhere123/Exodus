@@ -204,31 +204,89 @@ it.effect("keeps versioned Main pointers isolated across project and projectless
   ),
 );
 
+const prepareProjectSegments = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const fs = yield* FileSystem.FileSystem;
+  const cwd = yield* fs.makeTempDirectoryScoped();
+  yield* insertBot(botId);
+  yield* insertConversation(mainCaller.conversationId, "main", botId, null);
+  yield* grantProject("grant-a");
+  yield* grantProject("grant-b", { projectId: projectB });
+  const now = "2026-11-20T00:00:00.000Z";
+  for (const projectId of [projectA, projectB]) {
+    yield* sql`
+      INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+      VALUES (${projectId}, ${projectId}, ${cwd}, '[]', ${now}, ${now})
+    `;
+  }
+  const dispatch = yield* makeSegmentDispatch();
+  const opened = yield* dispatch(
+    request("enter-a", null, "segment.switchProject", { botId, projectId: projectA }),
+  );
+  assert(opened.outcome.kind === "success");
+  const original = decodeSwitch(opened.outcome.value);
+  assert(original.kind === "switched");
+  return { sql, dispatch, original, now };
+});
+
+it.effect(
+  "starts fresh after selective revocation but permits explicit restoration of an older safe segment",
+  () =>
+    Effect.gen(function* () {
+      const { sql, dispatch, original, now } = yield* prepareProjectSegments;
+      const next = yield* dispatch(
+        request("new-a", 1, "segment.openNew", { botId, projectId: projectA }),
+      );
+      assert(next.outcome.kind === "success");
+      const latest = decodeSwitch(next.outcome.value);
+      assert(latest.kind === "switched");
+      yield* sql`
+        INSERT INTO exodus_binding_source_dependencies (binding_id, project_id, recorded_at)
+        VALUES (${latest.binding.bindingId}, ${projectB}, ${now})
+      `;
+      const left = yield* dispatch(
+        request("leave-a", 2, "segment.switchProject", { botId, projectId: null }),
+      );
+      assert(left.outcome.kind === "success");
+      const revoked = yield* revokeProject("revoke-b", { projectId: projectB });
+      assert(revoked.outcome.kind === "success");
+
+      const returned = yield* dispatch(
+        request("back-to-a", 3, "segment.switchProject", { botId, projectId: projectA }),
+      );
+      assert(returned.outcome.kind === "success");
+      const fresh = decodeSwitch(returned.outcome.value);
+      assert(fresh.kind === "switched");
+      assert.equal(fresh.action, "created");
+      assert.notEqual(fresh.binding.threadId, original.binding.threadId);
+      assert.notEqual(fresh.binding.threadId, latest.binding.threadId);
+      const blocked = yield* dispatch(
+        request("restore-latest", 4, "segment.restore", {
+          botId,
+          bindingId: latest.binding.bindingId,
+        }),
+      );
+      assert.equal(blocked.outcome.kind, "error");
+      const restore = yield* dispatch(
+        request("restore-first", 4, "segment.restore", {
+          botId,
+          bindingId: original.binding.bindingId,
+        }),
+      );
+      assert(restore.outcome.kind === "success");
+      const restored = decodeSwitch(restore.outcome.value);
+      assert(restored.kind === "switched");
+      assert.equal(restored.binding.bindingId, original.binding.bindingId);
+    }).pipe(
+      Effect.provide(Layer.merge(layerWithManagedFolders(scratchFolders), NodeServices.layer)),
+    ),
+);
+
 it.effect.each(["segment.switchProject", "segment.restore"] as const)(
   "%s replaces a binding whose delivered handoff can no longer be replayed",
   (command) =>
     Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const fs = yield* FileSystem.FileSystem;
-      const cwd = yield* fs.makeTempDirectoryScoped();
-      yield* insertBot(botId);
-      yield* insertConversation(mainCaller.conversationId, "main", botId, null);
-      yield* grantProject("grant-a");
-      yield* grantProject("grant-b", { projectId: projectB });
-      const now = "2026-11-20T00:00:00.000Z";
-      for (const projectId of [projectA, projectB]) {
-        yield* sql`
-          INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
-          VALUES (${projectId}, ${projectId}, ${cwd}, '[]', ${now}, ${now})
-        `;
-      }
-      const dispatch = yield* makeSegmentDispatch();
-      const opened = yield* dispatch(
-        request("enter-a", null, "segment.switchProject", { botId, projectId: projectA }),
-      );
-      assert(opened.outcome.kind === "success");
-      const original = decodeSwitch(opened.outcome.value);
-      assert(original.kind === "switched");
+      const { sql, dispatch, original, now } = yield* prepareProjectSegments;
       const left = yield* dispatch(
         request("enter-b", 1, "segment.switchProject", { botId, projectId: projectB }),
       );

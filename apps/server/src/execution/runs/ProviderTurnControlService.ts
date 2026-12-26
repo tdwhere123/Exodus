@@ -19,7 +19,10 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import type { ProviderAdapterV2Error } from "../policy/runtime/providerRuntimeErrors.ts";
-import type { ProviderAdapterV2SteerClear } from "../policy/runtime/providerRuntimeTypes.ts";
+import type {
+  AgentRuntimeSteerClear,
+  AgentRuntimeSteerResult,
+} from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import * as EventSink from "../commit/EventSink.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
@@ -47,7 +50,7 @@ export interface ProviderTurnControlServiceV2Shape {
     readonly providerThreadId: ProviderThreadId;
     readonly providerTurnId: ProviderTurnId;
     readonly interruptCommandId?: CommandId;
-  }) => Effect.Effect<void | ProviderAdapterV2SteerClear, ProviderTurnControlError>;
+  }) => Effect.Effect<void | AgentRuntimeSteerClear, ProviderTurnControlError>;
   readonly steer: (input: {
     readonly threadId: ThreadId;
     readonly providerSessionId: ProviderSessionId;
@@ -55,7 +58,7 @@ export interface ProviderTurnControlServiceV2Shape {
     readonly providerTurnId: ProviderTurnId;
     readonly messageId: MessageId;
     readonly modelSelection?: ModelSelection;
-  }) => Effect.Effect<void, ProviderTurnControlError>;
+  }) => Effect.Effect<AgentRuntimeSteerResult | void, ProviderTurnControlError>;
   /** Best effort: a turn that ended or moved sessions picks the selection up when it next starts. */
   readonly applyModelSelection: (input: {
     readonly threadId: ThreadId;
@@ -353,7 +356,7 @@ export const layer: Layer.Layer<
               session.steerTurn,
             );
           });
-          yield* operation.pipe(
+          return yield* operation.pipe(
             Effect.catchTags({
               ProviderAdapterSteerDeclinedError: (cause) =>
                 Effect.fail(
@@ -366,20 +369,6 @@ export const layer: Layer.Layer<
                   }),
                 ),
             }),
-            Effect.catch((cause) =>
-              Effect.gen(function* () {
-                if (isProviderTurnControlError(cause)) return yield* cause;
-                const current = yield* projections.getProviderControlContext(input.threadId, input);
-                const status = current.providerTurn?.status;
-                return yield* new ProviderTurnControlError({
-                  threadId: input.threadId,
-                  operation: "steer",
-                  providerTurnId: input.providerTurnId,
-                  turnCompleted: status === "completed",
-                  cause,
-                });
-              }),
-            ),
           );
         },
         (effect, input) =>

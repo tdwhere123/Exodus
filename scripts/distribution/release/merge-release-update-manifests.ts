@@ -8,6 +8,7 @@ import * as Path from "effect/Path";
 import { Argument, Command } from "effect/cli";
 
 import { mergeUpdateManifestFiles, type UpdateManifestPlatform } from "./merge-update-manifests.ts";
+import { parseUpdateManifest } from "../../lib/packaging/update-manifest.ts";
 
 interface ReleaseUpdateManifestMerge {
   readonly platform: UpdateManifestPlatform;
@@ -94,7 +95,45 @@ export const mergeReleaseUpdateManifestFiles = Effect.fn("mergeReleaseUpdateMani
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const releaseAssetsDir = path.resolve(releaseAssetsDirArg);
-    const plans = planReleaseUpdateManifestMerges(yield* fs.readDirectory(releaseAssetsDir));
+    const names = yield* fs.readDirectory(releaseAssetsDir);
+    const plans = planReleaseUpdateManifestMerges(names);
+    // Linux feeds remain separate: electron-updater selects the arm64 suffix itself.
+    let version: string | undefined;
+    for (const [manifestName, arch, extension] of [
+      ["latest-mac.yml", "arm64", ".zip"],
+      ["latest-mac-x64.yml", "x64", ".zip"],
+      ["latest-win-arm64.yml", "arm64", ".exe"],
+      ["latest-win-x64.yml", "x64", ".exe"],
+      ["latest-linux.yml", "x64", ".AppImage"],
+      ["latest-linux-arm64.yml", "arm64", ".AppImage"],
+    ] as const) {
+      if (!names.includes(manifestName))
+        throw new Error(`Incomplete updater manifests: missing ${manifestName}.`);
+      const manifest = parseUpdateManifest(
+        yield* fs.readFileString(path.join(releaseAssetsDir, manifestName)),
+        manifestName,
+        "desktop",
+      );
+      version ??= manifest.version;
+      if (version !== manifest.version)
+        throw new Error(`Release version mismatch in ${manifestName}.`);
+      const linux = manifestName.startsWith("latest-linux");
+      const artifactArch = linux && arch === "x64" ? "x86_64" : arch;
+      if (!manifest.files.some((file) => file.url.endsWith(`-${artifactArch}${extension}`))) {
+        throw new Error(`Missing ${arch}${extension} asset in ${manifestName}.`);
+      }
+      for (const file of manifest.files) {
+        const fileArch =
+          linux && arch === "x64" && file.url.endsWith(".deb") ? "amd64" : artifactArch;
+        if (
+          path.basename(file.url) !== file.url ||
+          !file.url.includes(`-${fileArch}.`) ||
+          !names.includes(file.url)
+        ) {
+          throw new Error(`Invalid or missing ${arch} release asset in ${manifestName}.`);
+        }
+      }
+    }
 
     yield* Effect.forEach(
       plans,

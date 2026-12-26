@@ -2,7 +2,7 @@
  * Thread operation builders adapting `AgentRuntimeSession` into the
  * server execution-engine session runtime.
  */
-import type { ExecutionProviderThread, ExecutionProviderTurn } from "@exodus/contracts/execution";
+import type { ExecutionProviderThread } from "@exodus/contracts/execution";
 import {
   type ProviderDriverKind,
   type ProviderInstanceId,
@@ -11,10 +11,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import type {
-  AgentRuntimeForkInput,
-  AgentRuntimeSession,
-} from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import type { AgentRuntimeSession } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import {
   ProviderAdapterEnsureThreadError,
@@ -141,74 +138,23 @@ const makeResumeThreadOp = (ctx: BridgeThreadOpsCtx) =>
     return thread;
   });
 
-// A weak first successor cannot be skipped in favor of a later strong entry.
-export function forkBoundaryEntryId(
-  thread: ExecutionProviderThread,
-  turns: ReadonlyArray<ExecutionProviderTurn>,
-  targetOrdinal: number,
-) {
-  const source = thread.nativeThreadRef?.nativeId;
-  let boundary: ExecutionProviderTurn | undefined;
-  for (const turn of turns) {
-    if (
-      turn.ordinal > targetOrdinal &&
-      turn.nativeTurnRef !== null &&
-      (source == null || turn.nativeThreadRef?.nativeId === source) &&
-      (!boundary || turn.ordinal < boundary.ordinal)
-    ) {
-      boundary = turn;
-    }
-  }
-  const ref = boundary?.nativeTurnRef;
-  return ref?.strength === "strong" ? (ref.nativeId ?? undefined) : undefined;
-}
-
 const makeForkThreadOp = (ctx: BridgeThreadOpsCtx) =>
   Effect.fn("AgentRuntimeBridge.forkThread")(function* (
     forkInput: ProviderAdapterV2ForkThreadInput,
   ) {
     const { driver, instanceId, openInput, state, openUnderlying } = ctx;
-    const sourceSessionId = forkInput.sourceProviderThread.nativeThreadRef?.nativeId ?? undefined;
-    const target = forkInput.providerTurnId
-      ? forkInput.sourceProviderTurns?.find((turn) => turn.id === forkInput.providerTurnId)
-      : undefined;
-    const boundaryEntryId = forkBoundaryEntryId(
-      forkInput.sourceProviderThread,
-      forkInput.sourceProviderTurns ?? [],
-      target?.ordinal ?? 0,
-    );
-    const targetEntryId =
-      target?.nativeTurnRef?.strength === "strong"
-        ? (target.nativeTurnRef.nativeId ?? undefined)
-        : undefined;
-    const forkReq: AgentRuntimeForkInput = {
-      ...(sourceSessionId !== undefined ? { sourceSessionId } : {}),
-      ...(boundaryEntryId !== undefined ? { entryId: boundaryEntryId } : {}),
-      ...(targetEntryId !== undefined ? { targetEntryId } : {}),
-      ...(target?.completedAt
-        ? { targetCompletedAtMs: DateTime.toEpochMillis(target.completedAt) }
-        : {}),
-      ...(forkInput.strictNativeFork ? { strictBoundary: true } : {}),
-    };
-    const forked = yield* state.currentRuntime!.session.forkSession(forkReq).pipe(
-      Effect.mapError(
-        (cause) =>
-          new ProviderAdapterForkThreadError({
-            driver,
-            providerThreadId: forkInput.sourceProviderThread.id,
-            cause,
-          }),
-      ),
-    );
+    const forkError = (cause: unknown) =>
+      new ProviderAdapterForkThreadError({
+        driver,
+        providerThreadId: forkInput.sourceProviderThread.id,
+        cause,
+      });
+    const forked = yield* state
+      .currentRuntime!.session.forkSession(forkInput)
+      .pipe(Effect.mapError(forkError));
+    if (forked.cancelled) return yield* forkError("Native fork cancelled.");
     const reopened = yield* openUnderlying(forkInput.targetThreadId, forked.sessionId).pipe(
-      Effect.mapError(
-        (cause) =>
-          new ProviderAdapterForkThreadError({
-            driver,
-            providerThreadId: forkInput.sourceProviderThread.id,
-            cause,
-          }),
-      ),
+      Effect.mapError(forkError),
     );
     const resolvedNative = (yield* reopened.nativeSessionId) ?? forked.sessionId;
     const t = yield* DateTime.now;

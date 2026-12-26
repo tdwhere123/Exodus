@@ -22,8 +22,46 @@ import {
 } from "../editingController";
 
 const retainDraft = (state: FileEditorState) =>
-  state.isDirty || state.conflict !== null || state.phase === "saving";
+  state.isDirty ||
+  state.numberDrafts.size > 0 ||
+  state.conflict !== null ||
+  state.phase === "saving";
 const fileDraftSession = createFileDraftSessions(retainDraft);
+
+interface DraftTarget {
+  readonly environmentId?: ProjectFileEditorProps["environmentId"] | null | undefined;
+  readonly projectId?: ProjectFileEditorProps["projectId"] | undefined;
+  readonly cwd?: string | null | undefined;
+  readonly relativePath: string | null;
+  readonly io?: ProjectFileEditorIo | undefined;
+}
+const noSubscription = () => () => {};
+function draftAccess(target: DraftTarget) {
+  const io =
+    target.io ??
+    (target.environmentId ? createProjectFileEditorIo(target.environmentId) : undefined);
+  return target.projectId && target.cwd && io?.draftAccess
+    ? io.draftAccess(target.projectId, target.cwd)
+    : { current: () => io?.readFile ?? null, subscribe: noSubscription };
+}
+export function isFileDraftBlocked(target: DraftTarget) {
+  const scope = draftAccess(target).current();
+  if (!scope || target.relativePath === null) return false;
+  const state = fileDraftSession.current(
+    scope,
+    JSON.stringify([target.environmentId, target.projectId, target.cwd, target.relativePath]),
+  );
+  return state !== null && retainDraft(state);
+}
+export function useFileDraftBlocked(target: DraftTarget) {
+  const access = draftAccess(target);
+  const scope = useSyncExternalStore(access.subscribe, access.current, () => null);
+  return useSyncExternalStore(
+    (listener) => (scope ? fileDraftSession.subscribe(scope, listener) : () => {}),
+    () => isFileDraftBlocked(target),
+    () => false,
+  );
+}
 
 function startEditorRead(
   cwd: string,
@@ -146,14 +184,17 @@ export function useEditorSession({
     const current = session?.current();
     if (!session || !current) return;
     const input = { ...current, activeWriter, editingUnlocked };
-    if (resolveEffectiveReadOnly(input)) return;
+    if (resolveEffectiveReadOnly(input) || input.numberDrafts.size > 0) return;
     if (forceOverwrite ? input.conflict === null : input.conflict !== null || !input.isDirty)
       return;
     const permit = dispatchPermit.current;
     let refused = false;
     const maySend = () => {
       const allowed =
-        permit !== null && dispatchPermit.current === permit && session.current() !== null;
+        permit !== null &&
+        dispatchPermit.current === permit &&
+        session.current() !== null &&
+        session.current()!.numberDrafts.size === 0;
       if (!allowed) refused = true;
       return allowed;
     };
@@ -173,6 +214,15 @@ export function useEditorSession({
 
   return {
     state,
+    changeNumberDraft(path: string, draft: string | null) {
+      update((current) => {
+        if (resolveEffectiveReadOnly(current)) return current;
+        const numberDrafts = new Map(current.numberDrafts);
+        if (draft === null) numberDrafts.delete(path);
+        else numberDrafts.set(path, draft);
+        return { ...current, numberDrafts };
+      });
+    },
     writerLocked,
     currentFile: scope ? io.currentFile : undefined,
     save,

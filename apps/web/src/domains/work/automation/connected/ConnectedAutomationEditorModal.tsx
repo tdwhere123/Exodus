@@ -122,6 +122,7 @@ interface EditorFormBodyProps {
   readonly listener: ObservationSubscription | undefined;
   readonly defaultResponsibleBotId: BotId | null;
   readonly defaultProjectId: ProjectId | null;
+  readonly syncing?: boolean | undefined;
   readonly dispatchCommand: (envelope: CommandEnvelope) => Promise<unknown>;
   readonly onCancel: () => void;
   readonly onSaved: (outcome: AutomationCommandOutcome) => void;
@@ -163,6 +164,7 @@ function AutomationEditorFormBody({
   listener,
   defaultResponsibleBotId,
   defaultProjectId,
+  syncing = false,
   dispatchCommand,
   onCancel,
   onSaved,
@@ -268,7 +270,7 @@ function AutomationEditorFormBody({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting || showReadOnlyCalDav) return;
+    if (submitting || syncing || showReadOnlyCalDav) return;
     let input;
     if (mode === "rule" && executorKind === "deterministic_workflow") {
       try {
@@ -319,6 +321,11 @@ function AutomationEditorFormBody({
     <form onSubmit={handleSubmit}>
       <DialogPanel>
         <div data-slot="automation-editor-body">
+          {syncing ? (
+            <p role="status" className="text-xs text-(--ex-text-muted)">
+              <T>Syncing latest permissions and automations…</T>
+            </p>
+          ) : null}
           {errorMessage ? (
             <Alert variant="error" data-testid="automation-editor-error">
               <WarningCircle size={15} />
@@ -549,7 +556,7 @@ function AutomationEditorFormBody({
             type="submit"
             variant="default"
             size="sm"
-            disabled={submitting || (needsWorkflow && !selected)}
+            disabled={submitting || syncing || (needsWorkflow && !selected)}
           >
             {submitting ? <Spinner size="xs" /> : null}
             {isEditing ? <T>Save changes</T> : listener ? <T>Request approval</T> : <T>Create</T>}
@@ -643,6 +650,7 @@ export function ConnectedAutomationEditorModal({
             listener={listener}
             defaultResponsibleBotId={defaultResponsibleBotId}
             defaultProjectId={listener?.projectId ?? defaultProjectId}
+            syncing={runtime.liveStatus === "syncing"}
             dispatchCommand={runtime.dispatchCommand}
             onCancel={() => onOpenChange(false)}
             onSaved={(outcome) => {

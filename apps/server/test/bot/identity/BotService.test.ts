@@ -9,20 +9,13 @@ import {
   RunId,
   ThreadId,
   BindingId,
-  BotId,
   ConversationId,
   EntityVersion,
   RequestId,
   RoomId,
-  SourceId,
 } from "@exodus/contracts/protocol/identity";
+import { PI_DRIVER_KIND, SkillId } from "@exodus/contracts/execution";
 import {
-  ExecutionConversationMessageJson,
-  PI_DRIVER_KIND,
-  SkillId,
-} from "@exodus/contracts/execution";
-import {
-  BOT_COGNITIVE_SEEDS,
   BotUserCommands,
   CreateBotCommand,
   CreateBotsToolName,
@@ -54,7 +47,6 @@ import {
   makeManagedSkillFiles,
   readManagedSkillFile,
 } from "../../../src/execution/binding/skillResolution.ts";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -80,7 +72,7 @@ import {
   grantProject,
   insertBinding,
   insertConversation,
-  insertSource,
+  persistUserMessageSource,
   layerAccessPorts,
   operatorPrincipal,
   projectA,
@@ -237,76 +229,8 @@ const env = <K extends (typeof BotUserCommands)[number]>(
         payload,
       }) as CommandEnvelope<K>;
 
-const persistUserMessageSource = Effect.fn("BotTest.persistUserMessageSource")(function* (input: {
-  readonly sourceId: string;
-  readonly botId: BotId;
-  readonly threadId: ThreadId;
-  readonly messageId: string;
-  readonly createdBy?: "user" | "agent";
-  readonly role?: "user" | "assistant";
-  readonly ownerKind?: "bot_private" | "project" | "room";
-  readonly ownerId?: string;
-}) {
-  const sql = yield* SqlClient.SqlClient;
-  const now = yield* DateTime.now;
-  const timestamp = DateTime.formatIso(now);
-  const projectId = input.ownerKind === "project" ? input.ownerId! : projectA;
-  yield* sql`
-    INSERT OR IGNORE INTO exodus_threads (thread_id, payload_json) VALUES (
-      ${input.threadId}, json_object(
-        'id', ${input.threadId},
-        'projectId', ${projectId},
-        'title', 'Test Thread',
-        'runtimeMode', 'full-access',
-        'interactionMode', 'default',
-        'activeProviderThreadId', NULL,
-        'createdAt', ${timestamp},
-        'updatedAt', ${timestamp},
-        'archivedAt', NULL,
-        'deletedAt', NULL,
-        'providerInstanceId', 'pi'
-      )
-    )
-  `;
-  const encodeMsg = Schema.encodeEffect(Schema.fromJsonString(ExecutionConversationMessageJson));
-  const msgJson = yield* encodeMsg({
-    id: MessageId.make(input.messageId),
-    threadId: input.threadId,
-    createdBy: input.createdBy ?? "user",
-    creationSource: "web",
-    role: input.role ?? "user",
-    text: "Please create helper bots.",
-    streaming: false,
-    createdAt: now,
-    updatedAt: now,
-    attachments: [],
-    runId: null,
-    nodeId: null,
-  });
-  yield* sql`
-    INSERT INTO exodus_messages (
-      message_id, thread_id, role, streaming, created_at, updated_at, payload_json
-    ) VALUES (
-      ${input.messageId}, ${input.threadId}, ${input.role ?? "user"}, 0,
-      ${timestamp}, ${timestamp}, ${msgJson}
-    )
-  `;
-  const sourceId = SourceId.make(input.sourceId);
-  yield* insertSource({
-    sourceId,
-    ownerKind: input.ownerKind ?? "bot_private",
-    ownerId: input.ownerId ?? input.botId,
-    nativeKind: "thread_message",
-    scopeId: input.threadId,
-    nativeId: input.messageId,
-    authorKind: input.createdBy === "agent" ? "bot" : "user",
-    ...(input.createdBy === "agent" ? { authorBotId: input.botId } : {}),
-  });
-  return sourceId;
-});
-
 it.effect(
-  "creates first Bot as Main with main conversation and persona seed, supports CRUD and atomic setMain",
+  "creates first Bot as Main with main conversation and empty initial persona, supports CRUD and atomic setMain",
   () =>
     Effect.gen(function* () {
       const dispatch = yield* makeCommandDispatch(operatorPrincipal);
@@ -328,14 +252,15 @@ it.effect(
       if (first.mainConversation.kind === "main") {
         assert.equal(first.mainConversation.botId, first.bot.botId);
       }
-      assert.equal(first.personaSeedRevision, 1);
+      assert.isNull(first.personaSeedRevision);
 
-      const seededHabits = yield* documents.readDocument({
+      const initialHabits = yield* documents.readDocument({
         kind: "self_habits",
         botId: first.bot.botId,
       });
-      expect(BOT_COGNITIVE_SEEDS).toContain(seededHabits.content);
-      assert.equal(seededHabits.triggerSource, "seed");
+      assert.isNull(initialHabits.revision);
+      assert.equal(initialHabits.content, "");
+      assert.isNull(initialHabits.triggerSource);
       const initialAgreement = yield* documents.readDocument({
         kind: "self_agreement",
         botId: first.bot.botId,
@@ -359,13 +284,14 @@ it.effect(
       assert.equal(secondReceipt.outcome.kind, "success");
       const second = (secondReceipt.outcome as { kind: "success"; value: CreateBotResult }).value;
       assert.isFalse(second.bot.isMain);
-      assert.equal(second.personaSeedRevision, 1);
-      const secondSeed = yield* documents.readDocument({
+      assert.isNull(second.personaSeedRevision);
+      const secondHabits = yield* documents.readDocument({
         kind: "self_habits",
         botId: second.bot.botId,
       });
-      expect(BOT_COGNITIVE_SEEDS).toContain(secondSeed.content);
-      assert.equal(secondSeed.triggerSource, "seed");
+      assert.isNull(secondHabits.revision);
+      assert.equal(secondHabits.content, "");
+      assert.isNull(secondHabits.triggerSource);
 
       const renamed = yield* dispatch(
         env("req:rename-2", RenameBotCommand, { botId: second.bot.botId, name: "Cedar Pro" }, 1),
@@ -658,6 +584,21 @@ it.effect(
       assert.equal(alphaItem.status, "succeeded");
       assert.equal(betaItem.status, "failed");
       assert.equal(gammaItem.status, "succeeded");
+      if (alphaItem.status === "succeeded" && gammaItem.status === "succeeded") {
+        const documents = yield* PersonaDocuments.PersonaDocuments;
+        for (const createdId of [alphaItem.botId, gammaItem.botId]) {
+          const habits = yield* documents.readDocument({ kind: "self_habits", botId: createdId });
+          const agreement = yield* documents.readDocument({
+            kind: "self_agreement",
+            botId: createdId,
+          });
+          assert.isNull(habits.revision);
+          assert.equal(habits.content, "");
+          assert.isNull(habits.triggerSource);
+          assert.isNull(agreement.revision);
+          assert.equal(agreement.content, "");
+        }
+      }
       if (betaItem.status === "failed") {
         assert.equal(betaItem.error.code, "invalid_input");
       }

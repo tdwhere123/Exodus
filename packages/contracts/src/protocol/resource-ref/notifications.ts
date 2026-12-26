@@ -267,6 +267,9 @@ export const ResourceRef = Schema.Union([
   strictStruct({
     kind: Schema.Literal("daily-files"),
     botId: Schema.optionalKey(BotId),
+    delivery: Schema.optionalKey(
+      strictStruct({ environmentId: EnvironmentId, sourceId: SourceId, revision: Revision }),
+    ),
   }),
   FileResourceRef,
   DiffResourceRef,

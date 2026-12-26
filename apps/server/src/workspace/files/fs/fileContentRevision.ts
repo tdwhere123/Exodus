@@ -91,6 +91,11 @@ export const readContentRevision = async (
   }
 };
 
+export type VerifiedWriteResult =
+  | { readonly created: boolean; readonly contents: string | Uint8Array }
+  | "exists"
+  | null;
+
 export interface CommitWorkspaceWriteInput {
   readonly absolutePath: string;
   readonly relativePath: string;
@@ -100,7 +105,7 @@ export interface CommitWorkspaceWriteInput {
   readonly expectedMtimeNs?: string | undefined;
   readonly expectedAbsent?: boolean | undefined;
   readonly forceOverwrite?: boolean | undefined;
-  readonly write: (contents: string) => Promise<"created" | "replaced" | "exists" | null>;
+  readonly write: (contents: string) => Promise<VerifiedWriteResult>;
 }
 
 export type CommitWorkspaceWriteResult =
@@ -175,10 +180,16 @@ export const commitWorkspaceWrite = (
       }
       if (written === null) return { kind: "rejected" };
       const revision = await readContentRevision(input.absolutePath);
-      if (revision === undefined) {
-        throw new Error(`Workspace file '${input.relativePath}' disappeared after it was written.`);
+      // External writers do not participate in withFileLock. Compare the exact
+      // output (including any retained BOM) before attributing a path revision.
+      if (
+        revision === undefined ||
+        revision.byteSize !== Buffer.byteLength(written.contents) ||
+        revision.digest !== NodeCrypto.hash("sha256", written.contents, "hex")
+      ) {
+        return conflict(input.relativePath, revision);
       }
-      return { kind: "written", created: written === "created", revision };
+      return { kind: "written", created: written.created, revision };
     },
     input.signal,
   );

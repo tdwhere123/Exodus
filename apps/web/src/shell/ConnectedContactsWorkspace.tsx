@@ -1,8 +1,12 @@
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useAtomValue } from "@effect/atom-react";
 import { environmentSessionGenerationAtom } from "@exodus/client-runtime/transport/rpc";
-import { AuthSettingsWriteScope, AuthOrchestrationOperateScope } from "@exodus/contracts/access";
-import { Var, T } from "gt-react";
+import {
+  AuthOrchestrationReadScope,
+  AuthSettingsWriteScope,
+  AuthOrchestrationOperateScope,
+} from "@exodus/contracts/access";
+import { Var, T, useGT } from "gt-react";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { documentNavigationQuery } from "~/domains/environment/observation/observationQueries";
 import { useEnvironmentScope } from "~/environments/access";
@@ -184,22 +188,23 @@ function DocumentNavigation({
   readonly sections: readonly ExtensionNavigationRef[];
 }) {
   const store = useContext(SpaceStoreContext);
+  const gt = useGT();
   const generation = useAtomValue(
     environmentSessionGenerationAtom(connectionAtomRuntime, environmentId),
   );
   const connected = useEnvironment(environmentId)?.connection.phase === "connected";
+  const read = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const write = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const local = sections.filter((ref) => ref.environmentId === environmentId);
   const query = useEnvironmentQuery(
-    !connected || !generation || !write || !operate || !local.length
+    !connected || !generation || !read || !local.length
       ? null
       : documentNavigationQuery({ environmentId, input: { environmentId, generation } }),
   );
-  if (!query.isSuccess || query.data?.kind !== "catalog") return null;
-  const catalog = query.data.extensions;
+  const catalog = query.isSuccess && query.data?.kind === "catalog" ? query.data.extensions : null;
   const visible = local.flatMap((ref) => {
-    const item = catalog.find((entry) => entry.id === ref.extensionId && entry.enabled);
+    const item = catalog?.find((entry) => entry.id === ref.extensionId && entry.enabled);
     const release = item?.releases.find(
       (release) =>
         release.digest === item.installedDigest &&
@@ -209,7 +214,21 @@ function DocumentNavigation({
     );
     return release && item ? [{ ref, item, release }] : [];
   });
-  if (!visible.length) return null;
+  const unavailable = sections.filter((ref) => !visible.some((item) => item.ref === ref));
+  if (!sections.length) return null;
+  const reason = (ref: ExtensionNavigationRef) => {
+    if (ref.environmentId !== environmentId)
+      return gt("This navigation section belongs to another Host.");
+    if (!connected) return gt("Host disconnected. Availability is unknown.");
+    if (!read) return gt("Host read access is required to check this section.");
+    if (!catalog) return gt("Availability is unknown. The Host catalog could not be checked.");
+    const item = catalog.find((entry) => entry.id === ref.extensionId);
+    if (!item?.installedDigest) return gt("Extension is not installed.");
+    if (!item.enabled) return gt("Extension is disabled.");
+    if (item.releases.find((release) => release.digest === item.installedDigest)?.withdrawn)
+      return gt("Installed version is withdrawn.");
+    return gt("The installed version no longer provides this section.");
+  };
   return (
     <div className="grid max-h-32 min-w-0 shrink-0 gap-1 overflow-auto px-2 py-1">
       {visible.map(({ ref, item, release }) => (
@@ -224,11 +243,13 @@ function DocumentNavigation({
               <p>
                 {item.id} · {release.version}
               </p>
-              <p>
-                <T>
-                  Authorized Bots: <Var>{item.botIds.length}</Var>
-                </T>
-              </p>
+              {write && operate && (
+                <p>
+                  <T>
+                    Authorized Bots: <Var>{item.botIds.length}</Var>
+                  </T>
+                </p>
+              )}
               <p>
                 <T>
                   Select text in an editor and open File on disk to use this extractor with an
@@ -246,6 +267,31 @@ function DocumentNavigation({
           </PopoverPopup>
         </Popover>
       ))}
+      {unavailable.length > 0 && (
+        <details>
+          <summary>
+            {gt("Unavailable navigation sections ({count})", { count: unavailable.length })}
+          </summary>
+          {unavailable.map((ref) => (
+            <div
+              key={`${ref.environmentId}:${ref.extensionId}:${ref.sectionId}`}
+              className="grid gap-1 text-xs wrap-anywhere"
+            >
+              <span>
+                {ref.extensionId} · {ref.sectionId}
+              </span>
+              <p>{reason(ref)}</p>
+              <Button
+                variant="ghost-muted"
+                size="xs"
+                onClick={() => store.setExtensionSection(ref, false)}
+              >
+                <T>Remove from this space</T>
+              </Button>
+            </div>
+          ))}
+        </details>
+      )}
     </div>
   );
 }

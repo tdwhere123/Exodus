@@ -1,4 +1,9 @@
 export {
+  EditorMaterialSummaryInput,
+  EditorMaterialSummaryResponse,
+} from "./records/editorMaterial.ts";
+
+export {
   ActualExecutionAdoption,
   DEFAULT_NO_PROJECT_TOOL_IDS,
   ExecutionAdoptionProvenance,

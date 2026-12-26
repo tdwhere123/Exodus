@@ -280,11 +280,11 @@ export function makeHumanReadPrincipal(
 }
 
 export const dispatchAsHuman = <K extends ExodusCommandTag>(
-  envelope: CommandEnvelope<K>,
+  envelope: CommandEnvelope<K> & { readonly command: K },
   principal = commandRequiresHumanPrincipal(envelope.command)
     ? operatorPrincipal
     : makeHumanReadPrincipal(),
-) => makeCommandDispatch(principal).pipe(Effect.flatMap((dispatch) => dispatch(envelope)));
+) => makeCommandDispatch(principal).pipe(Effect.flatMap((dispatch) => dispatch<K>(envelope)));
 
 export const seedProject = Effect.fn("JourneyTestkit.seedProject")(function* (input: {
   readonly projectId: ProjectId;

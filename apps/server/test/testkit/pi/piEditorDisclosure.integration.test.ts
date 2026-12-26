@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - require the pinned artifact at suite registration.
 import { documentFiles } from "../../work/document/documentFiles.testkit.ts";
 import { workbenchDocuments } from "../../../src/work/document/workbenchDocuments.ts";
+import { mainReplySourceId } from "../../../src/source/reader/mainMessageSources.ts";
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
 import {
@@ -21,6 +22,8 @@ import {
   BindingId,
   type BotId,
   CommandId,
+  type MessageId,
+  Revision,
   ProjectId,
   RequestId,
   ThreadId,
@@ -45,6 +48,7 @@ import {
   switchMainPointerInTx,
 } from "../../../src/conversation/main/mainStore.ts";
 import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
+import { readEditorMaterialSummary } from "../../../src/execution/context/editorMaterialEvidence.ts";
 import * as EffectWorker from "../../../src/execution/effects/EffectWorker.ts";
 import { ProjectionStoreV2 } from "../../../src/execution/projection/ProjectionStore.ts";
 import { ProviderRuntimeRecoveryService } from "../../../src/execution/reactions/ProviderRuntimeRecoveryService.ts";
@@ -218,6 +222,20 @@ it.live(
         expect(pi.endpoint.requestCount).toBe(0);
         const answered = yield* wait("Why does this file fail to parse?");
         expect(answered.status).toBe("completed");
+        const materialViewer = verifyHumanOperatePrincipal({
+          sessionId: "material-viewer",
+          subject: "owner",
+          scopes: [
+            AuthOrchestrationReadScope,
+            AuthOrchestrationOperateScope,
+            AuthFilesystemReadScope,
+          ],
+        });
+        const summaryInput = { threadId: answered.threadId, messageId: answered.userMessageId! };
+        expect(yield* readEditorMaterialSummary(materialViewer, summaryInput)).toMatchObject({
+          kind: "summary",
+          attempts: [{ processed: false, provided: "request_attached", modelRead: "unknown" }],
+        });
         const store = yield* ProjectionStoreV2;
         const projection = yield* store.getThreadProjection(answered.threadId);
         const session = projection.providerThreads.find(
@@ -354,7 +372,17 @@ it.live(
         expect((yield* wait("Missing upstream grant", chain)).status).toBe("failed");
         expect(pi.endpoint.requestCount).toBe(5);
         yield* manage({ action: "grant", id, botId: bot.botId, expectedRevision: 5 });
-        expect((yield* wait("Read through two services", chain)).status).toBe("completed");
+        const chained = yield* wait("Read through two services", chain);
+        expect(chained.status).toBe("completed");
+        expect(
+          yield* readEditorMaterialSummary(materialViewer, {
+            threadId: chained.threadId,
+            messageId: chained.userMessageId!,
+          }),
+        ).toMatchObject({
+          kind: "summary",
+          attempts: [{ processed: true, provided: "request_attached", modelRead: "unknown" }],
+        });
         const processed = pi.endpoint.requests[5]!;
         expect(processed.rawBody).toContain("REQUIRED VALUE ONLY-SELECTED-42");
         expect(processed.rawBody).not.toContain("outside-42");
@@ -372,6 +400,9 @@ it.live(
           expect(pi.endpoint.requests[before]!.rawBody).toContain(marker);
         }
         yield* fs.writeFileString(file, "replacement-42");
+        expect(yield* readEditorMaterialSummary(materialViewer, summaryInput)).toEqual({
+          kind: "unavailable",
+        });
         expect((yield* wait("Check previous revision")).status).toBe("failed");
         expect((yield* revokeProject("editor-revoke", grant)).outcome.kind).toBe("success");
         expect((yield* ask(bot.botId, "Try after revoke")).outcome.kind).toBe("error");
@@ -596,6 +627,30 @@ it.live("limits a personal workbench selection to its owner's single Main questi
       );
       const edit = yield* editor.wait("Rewrite the selection and return only replacement text");
       const request = { ...apply, runId: edit.id };
+      const sql = yield* SqlClient.SqlClient;
+      const [reply] = yield* sql<{ messageId: MessageId }>`SELECT message_id AS messageId
+        FROM exodus_messages WHERE run_id=${edit.id} AND role='assistant'`;
+      expect(
+        yield* workbenchDocuments(
+          {
+            action: "delivery",
+            source: {
+              sourceId: mainReplySourceId(reply!.messageId),
+              revision: Revision.make(1),
+            },
+          },
+          principal,
+        ),
+      ).toMatchObject({ kind: "delivery", reply: { documentId, runId: edit.id } });
+      expect(
+        yield* workbenchDocuments(
+          { ...request, mode: { kind: "preview", draft: marker + "\nnever-disclose-73" } },
+          principal,
+        ),
+      ).toMatchObject({
+        kind: "preview",
+        contents: "Rewritten.\nAnother line.\nnever-disclose-73",
+      });
       expect(
         yield* workbenchDocuments(
           { ...request, mode: { kind: "commit", editor: "taken_over" } },

@@ -1,3 +1,4 @@
+import { fitPictureInPictureContentSize } from "./presentation/pictureInPicture.ts";
 import { it as effectIt } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -38,8 +39,8 @@ import * as PreviewPasskeys from "./Passkeys.ts";
 
 describe("fitPictureInPictureContentSize", () => {
   it("does not collapse toward the minimum size when orientation changes repeatedly", () => {
-    const portrait = PreviewManager.fitPictureInPictureContentSize([523, 294], 9 / 16);
-    const landscape = PreviewManager.fitPictureInPictureContentSize(portrait, 16 / 9);
+    const portrait = fitPictureInPictureContentSize([523, 294], 9 / 16);
+    const landscape = fitPictureInPictureContentSize(portrait, 16 / 9);
 
     expect(portrait).toEqual([294, 523]);
     expect(landscape).toEqual([523, 294]);
@@ -681,6 +682,7 @@ describe("PreviewManager", () => {
               layerEnvironment,
               layerBrowserSession,
               Layer.mock(DesktopBrowserHost.DesktopBrowserHost)({
+                requestNativeControl: () => {},
                 attach: () => {},
                 detach: () => {},
                 setShown: () => {},
@@ -2399,6 +2401,104 @@ describe("PreviewManager", () => {
         expect(host.session.setDisplayMediaRequestHandler).not.toHaveBeenCalled();
       }),
     ),
+  );
+
+  effectIt.effect(
+    "native input stays pending until server confirmation and keeps control until explicit hand-back",
+    () =>
+      Effect.gen(function* () {
+        const host = yield* DesktopBrowserHost.DesktopBrowserHost;
+        const manager = yield* PreviewManager.PreviewManager;
+        const serverTab = { threadId: "thread-1", tabId: "server-native" };
+        const lines = yield* Queue.unbounded<{
+          type: string;
+          requestId: string;
+          active: boolean;
+        }>();
+        yield* host.events.pipe(
+          Stream.runForEach((line) =>
+            Queue.offer(lines, JSON.parse(new TextDecoder().decode(line))),
+          ),
+          Effect.forkScoped,
+        );
+        let humanInput: (() => void) | undefined;
+        let release: (() => void) | undefined;
+        const contents = Object.assign(
+          makeTestPreviewWebContents(
+            async () => ({
+              toPNG: () => Buffer.from("png"),
+              toJPEG: () => Buffer.from("jpeg"),
+              getSize: () => ({ width: 100, height: 80 }),
+            }),
+            42,
+          ),
+          { isDevToolsOpened: () => false, getUserAgent: () => "Electron" },
+        );
+        contents.ipc.on = (channel, callback) => {
+          if (channel === "preview:human-input")
+            humanInput = () =>
+              callback({} as Electron.IpcMainEvent, { kind: "key", key: "a", code: "KeyA" });
+          if (channel === "preview:native-control-release")
+            release = () => callback({} as Electron.IpcMainEvent);
+          return contents.ipc;
+        };
+        fromId.mockReturnValue(contents);
+        yield* manager.createTab("tab_native", { serverTab });
+        yield* manager.registerWebview("tab_native", 42);
+        expect((yield* Queue.take(lines)).type).toBe("attached");
+        const phases = yield* Queue.unbounded<{ controller: string; nativeControl?: string }>();
+        yield* manager.subscribeStateChanges((_id, state) => Queue.offer(phases, state));
+        humanInput?.();
+        yield* Effect.yieldNow;
+        expect(Queue.sizeUnsafe(lines)).toBe(0);
+        const nativeMouse = (
+          vi.mocked(contents.on).mock.calls as unknown as Array<
+            [string, (...args: never[]) => void]
+          >
+        ).find(([name]) => name === "before-mouse-event")![1];
+        nativeMouse(
+          { preventDefault() {} } as never,
+          { type: "mouseDown", button: "left", x: 10, y: 20 } as never,
+        );
+        const take = yield* Queue.take(lines);
+        expect(take).toMatchObject({ type: "nativeControl", active: true });
+        expect(yield* Queue.take(phases)).toMatchObject({
+          controller: "none",
+          nativeControl: "pending",
+        });
+        yield* TestClock.adjust(1000);
+        expect(Queue.sizeUnsafe(phases)).toBe(0);
+        yield* host.handleCommandLine(
+          JSON.stringify({
+            type: "nativeControl",
+            ...serverTab,
+            requestId: take.requestId,
+            phase: "human",
+          }),
+        );
+        expect(yield* Queue.take(phases)).toMatchObject({
+          controller: "human",
+          nativeControl: "human",
+        });
+        yield* TestClock.adjust(1000);
+        expect(Queue.sizeUnsafe(phases)).toBe(0);
+        release?.();
+        const handback = yield* Queue.take(lines);
+        expect(handback).toMatchObject({ type: "nativeControl", active: false });
+        expect(yield* Queue.take(phases)).toMatchObject({
+          controller: "none",
+          nativeControl: "pending",
+        });
+        yield* host.handleCommandLine(
+          JSON.stringify({
+            type: "nativeControl",
+            ...serverTab,
+            requestId: handback.requestId,
+            phase: "agent",
+          }),
+        );
+        expect(yield* Queue.take(phases)).toMatchObject({ nativeControl: "agent" });
+      }).pipe(Effect.provide(managerLayer())),
   );
 
   effectIt.effect("tells the server when a tab it renders natively closes", () =>

@@ -3,11 +3,14 @@ import * as Effect from "effect/Effect";
 import { vi } from "vite-plus/test";
 
 const tray = vi.hoisted(() => ({
+  warning: vi.fn(),
+  register: vi.fn(() => true),
   items: [] as ReadonlyArray<{ label?: string; click?: () => void }>,
 }));
 
 vi.mock("electron", () => ({
-  globalShortcut: undefined,
+  globalShortcut: { register: tray.register, unregister: vi.fn() },
+  dialog: { showMessageBox: tray.warning },
   nativeImage: { createFromDataURL: () => ({}) },
   Menu: { buildFromTemplate: (items: typeof tray.items) => items },
   Tray: class {
@@ -29,11 +32,57 @@ import {
 } from "../settings/DesktopAppSettings.ts";
 import { installShellHost, shellCatalog } from "../window/DesktopWindowManager.ts";
 import {
+  configureResidence,
   hasLinuxTrayHost,
   installDesktopResidence,
   saveLocalEnvironmentPreference,
+  saveResidence,
   syncLocalEnvironmentPreference,
 } from "./DesktopResidence.ts";
+
+it.effect(
+  "reports shortcut conflicts, retains the saved choice and never treats failed registration as active",
+  () =>
+    Effect.gen(function* () {
+      const requested: unknown[] = [];
+      configureResidence(
+        {
+          setShellPreferences: (shell) => {
+            requested.push(shell);
+            return Effect.succeed({
+              changed: true,
+              settings: { ...DEFAULT_DESKTOP_SETTINGS, shell },
+            });
+          },
+        },
+        {
+          trayEnabled: true,
+          closeToTray: false,
+          shortcutTarget: "main",
+          shortcut: null,
+          autoHideQuickComposer: false,
+        },
+      );
+      installDesktopResidence("linux", { linuxTrayHostAvailable: () => false });
+      tray.register.mockReturnValueOnce(false);
+      const shortcut = "CommandOrControl+Shift+Space";
+      assert.isFalse(yield* saveResidence({ shortcut }));
+      assert.equal(tray.warning.mock.calls.length, 1);
+      assert.isNull(shellCatalog().residence().shortcut);
+      assert.isTrue(yield* saveResidence({ closeToTray: true }));
+      assert.deepEqual(requested.at(-1), {
+        residence: {
+          trayEnabled: true,
+          closeToTray: true,
+          shortcutTarget: "main",
+          shortcut,
+          autoHideQuickComposer: false,
+        },
+      });
+      installDesktopResidence();
+      assert.equal(shellCatalog().residence().shortcut, shortcut);
+    }),
+);
 
 it.effect(
   "shows startup intent from saved settings only, without pausing or relaunching the Host",

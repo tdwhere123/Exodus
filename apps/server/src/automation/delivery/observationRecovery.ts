@@ -33,7 +33,12 @@ import {
   latestSnapshotSurvivesRestart,
   lookupSourceDefinition,
 } from "../../observation/truth/sourceRestartPolicy.ts";
-import { authorizeObservationRuleTarget } from "./observationClaim.ts";
+import {
+  authorizeObservationRuleTarget,
+  decodeBucket,
+  encodeBucket,
+  type ObservationBucket,
+} from "./observationClaim.ts";
 import {
   appendObservationDeliveryInTx,
   listObservationRulesInTx,
@@ -49,18 +54,6 @@ import {
   type InternalCommandReceipt,
 } from "../../protocol/command/UnifiedCommandReceiptStore.ts";
 
-const BucketJson = Schema.fromJsonString(
-  Schema.Struct({
-    id: ObservationDeliveryId,
-    group: Schema.String,
-    offline: Schema.Boolean,
-    expiries: Schema.Record(Schema.String, Schema.NullOr(Schema.Finite)),
-  }),
-);
-type ObservationBucket = typeof BucketJson.Type;
-
-const decodeBucket = Schema.decodeUnknownOption(BucketJson);
-const encodeBucket = Schema.encodeEffect(BucketJson);
 const decodeEventIds = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Array(Schema.String)),
 );
@@ -75,6 +68,7 @@ const reconcileExternalCursors = Effect.fn("ObservationRecovery.reconcileExterna
     cohort: Identifier,
     definitions: ReadonlyArray<AnyEnvironmentSourceDefinition>,
   ) {
+    const sql = yield* SqlClient.SqlClient;
     let after: string | undefined;
     // A persisted snapshot proves state only at its original checkpoint. For
     // push sources we cannot establish continuity across an unverified restart gap.
@@ -101,7 +95,7 @@ const reconcileExternalCursors = Effect.fn("ObservationRecovery.reconcileExterna
         ) {
           continue;
         }
-        yield* upsertCursorInTx({
+        const cursor = yield* upsertCursorInTx({
           subscriptionId: candidate.subscriptionId,
           cursorValue: candidate.cursorValue,
           coverageMode: "history_gap",
@@ -112,6 +106,15 @@ const reconcileExternalCursors = Effect.fn("ObservationRecovery.reconcileExterna
           expectedVersion: candidate.cursorVersion,
           expectedSubscriptionVersion: candidate.subscriptionVersion,
         });
+        // A restart gap changes coverage only. Never promote a checkpoint that
+        // did not belong to the cursor we just advanced in this transaction.
+        if (candidate.cursorVersion !== null && candidate.cursorValue !== null) {
+          yield* sql`
+            UPDATE exodus_calendar_checkpoints SET cursor_version = ${cursor.version}
+            WHERE subscription_id = ${candidate.subscriptionId}
+              AND cursor_version = ${candidate.cursorVersion}
+          `;
+        }
         changed = true;
       }
     }
@@ -453,6 +456,8 @@ const recoverPendingWakes = Effect.fn("ObservationRecovery.recoverPendingWakes")
 
       const evaluated = yield* evaluateOfflinePendingWake(startedAt, nowMs, wake, bucket);
       if (evaluated.outcome === "eligible") {
+        // Keep an incomplete window separate from startup's immediately due wake.
+        if (evaluated.bucket.awaitingCoverage) continue;
         if (survivor?.wake.ruleId !== wake.ruleId) {
           if (survivor !== undefined) {
             yield* persistWakeGroup(sql, startedAt, recoveryGeneration, survivor);

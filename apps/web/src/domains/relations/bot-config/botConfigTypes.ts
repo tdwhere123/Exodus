@@ -148,6 +148,7 @@ export interface BotConfigModalProps extends ModalControls {
   onRevertPersona: (kind: PersonaDocumentKind, expectedRevision: string) => void;
   onResetPersona: (kind: PersonaDocumentKind, expectedRevision: string) => void;
   onSetMainBot?: () => void;
+  readonly mainBotVacant?: boolean;
   onArchiveBot: (handover?: BotLifecycleHandoverSelection) => void;
   onRestoreBot: () => void;
   onDeleteBot: (handover?: BotLifecycleHandoverSelection) => void;

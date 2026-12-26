@@ -115,6 +115,7 @@ it("invalidates on membership, binding, receipt, displayed Bot and readiness cha
       },
     },
     { recipientDeliveries: {} },
+    { replaying: true },
     { resync: { reason: "gap" } },
   ];
   for (const change of changes) {

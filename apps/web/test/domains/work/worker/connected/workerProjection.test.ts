@@ -30,6 +30,7 @@ import {
   buildOverrideWorkerQuestionEnvelope,
   buildRespondWorkerApprovalEnvelope,
   buildRetryWorkerEnvelope,
+  describeGlobalHostResourceNotice,
   groupBackgroundWorkItems,
   projectWorkerDelegations,
   projectWorkerReadOnlyView,
@@ -527,5 +528,84 @@ describe("workerProjection", () => {
     expect(adaOnly.filteredCount).toBe(2);
     expect(adaOnly.needsYou.map((item) => item.id)).toEqual([wNeeds]);
     expect(adaOnly.completed.map((item) => item.id)).toEqual([wDone]);
+  });
+
+  it("attributes waiting_resource only to Workers with a matching waiting operation and separates global pressure or stale samples", () => {
+    const waitingWorkId = WorkItemId.make("work-waiting");
+    const queuedWorkId = WorkItemId.make("work-queued");
+    const state: DomainProjectionState = {
+      ...makeWorkerBaseDomainState(),
+      workItems: {
+        [waitingWorkId]: makeWorkerItem({ workItemId: waitingWorkId, status: "open" }),
+        [queuedWorkId]: makeWorkerItem({ workItemId: queuedWorkId, status: "open" }),
+      },
+      workAttempts: {
+        [`att-${waitingWorkId}`]: makeWorkerAttempt(waitingWorkId),
+        [`att-${queuedWorkId}`]: makeWorkerAttempt(queuedWorkId),
+      },
+    };
+
+    // Global host pressure without any matching waiting operation must not attribute waiting_resource.
+    const constrainedNoOp = projectWorkerDelegations({
+      domainState: state,
+      physicalResourceWait: makeConstrainedHostWait(),
+      physicalResourceAdmission: { operations: [] },
+      nowMs: TEST_NOW_MS,
+    });
+    expect(
+      constrainedNoOp.map((item) => [item.id, item.status, item.waitingResourceNotice]),
+    ).toEqual([
+      [queuedWorkId, "queued", undefined],
+      [waitingWorkId, "queued", undefined],
+    ]);
+
+    // Stale idle telemetry must never attribute waiting_resource to an open Worker.
+    const staleWait = {
+      ...makeConstrainedHostWait(),
+      status: "stale" as const,
+      freshnessStatus: "stale" as const,
+    };
+    const staleNoOp = projectWorkerDelegations({
+      domainState: state,
+      physicalResourceWait: staleWait,
+      physicalResourceAdmission: { operations: [] },
+      nowMs: TEST_NOW_MS,
+    });
+    expect(staleNoOp.map((item) => [item.id, item.status, item.waitingResourceNotice])).toEqual([
+      [queuedWorkId, "queued", undefined],
+      [waitingWorkId, "queued", undefined],
+    ]);
+
+    // Matching operation marks only the matched Worker, leaving its open sibling queued.
+    const matched = projectWorkerDelegations({
+      domainState: state,
+      physicalResourceWait: staleWait,
+      physicalResourceAdmission: { operations: [makeWaitingResourceOperation(waitingWorkId)] },
+      nowMs: TEST_NOW_MS,
+    });
+    const matchedWaiting = matched.find((item) => item.id === waitingWorkId);
+    const siblingQueued = matched.find((item) => item.id === queuedWorkId);
+    expect(matchedWaiting?.status).toBe("waiting_resource");
+    expect(matchedWaiting?.waitingResourceNotice).toContain("Host telemetry sample is stale");
+    expect(matchedWaiting?.waitingResourceNotice).not.toContain("1.0 GB free");
+    expect(siblingQueued?.status).toBe("queued");
+    expect(siblingQueued?.waitingResourceNotice).toBeUndefined();
+
+    // Global pressure and stale samples have separate host-level descriptions.
+    expect(describeGlobalHostResourceNotice(makeConstrainedHostWait())).toMatchObject({
+      status: "constrained",
+      title: "Host resources constrained",
+    });
+    expect(describeGlobalHostResourceNotice(makeConstrainedHostWait())?.detail).toContain(
+      "CPU 92%",
+    );
+    expect(describeGlobalHostResourceNotice(staleWait)).toMatchObject({
+      status: "stale",
+      title: "Host telemetry sample is stale",
+    });
+    expect(describeGlobalHostResourceNotice(staleWait)?.detail).not.toContain("92%");
+    expect(
+      describeGlobalHostResourceNotice({ ...makeConstrainedHostWait(), status: "healthy" }),
+    ).toBeNull();
   });
 });

@@ -9,6 +9,7 @@ import { Var, T, useGT } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
 import { newExodusRequestId, useExodusDispatchCommand } from "~/environments/exodus";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
+import { ExtensionInstallImpact } from "~/domains/environment/observation/observationQueries";
 import { CaretRight } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { Textarea } from "~/ui/primitives/textarea";
@@ -287,6 +288,7 @@ export function PackagePermissions({
 }
 
 export function InstallAction({
+  environmentId,
   entry,
   target,
   pending,
@@ -294,6 +296,7 @@ export function InstallAction({
   children,
 }: {
   readonly entry: DocumentExtensionState | undefined;
+  readonly environmentId: EnvironmentId;
   readonly target: Permissions;
   readonly pending: boolean;
   readonly onInstall: (consent: InstallConsent) => void;
@@ -314,21 +317,13 @@ export function InstallAction({
         <strong>
           <T>Review new permissions</T>
         </strong>
-        {target.runtime && (
-          <p>
-            <T>This package runs JavaScript in an isolated environment on your input.</T>
-          </p>
-        )}
-        {addsPreview && (
-          <p>
-            <T>This version adds access to text you enter for a preview.</T>
-          </p>
-        )}
-        {addsSummary && (
-          <p>
-            <T>This version adds event title transformations for authorized monitors.</T>
-          </p>
-        )}
+        <ExtensionInstallImpact
+          environmentId={environmentId}
+          entry={entry}
+          runtime={!!target.runtime}
+          preview={!!target.preview}
+          summary={!!target.summary}
+        />
         <Button
           size="xs"
           disabled={pending}
@@ -351,7 +346,8 @@ export function InstallAction({
       variant="secondary"
       disabled={pending}
       onClick={() => {
-        if (target.runtime || (installed && (addsPreview || addsSummary))) setConfirm(true);
+        if (target.runtime || installed?.summary || (installed && (addsPreview || addsSummary)))
+          setConfirm(true);
         else onInstall(consent);
       }}
     >
@@ -361,10 +357,14 @@ export function InstallAction({
 }
 
 export function PackageEditor({
+  environmentId,
   catalog,
   pending,
   request,
-}: Actions & { readonly catalog: readonly DocumentExtensionState[] | null }) {
+}: Actions & {
+  readonly catalog: readonly DocumentExtensionState[] | null;
+  readonly environmentId: EnvironmentId;
+}) {
   const gt = useGT();
   const [published, setPublished] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -533,6 +533,7 @@ export function PackageEditor({
                 <div className="mt-1 flex flex-wrap gap-2">
                   {entry?.installedDigest !== trial.digest && (
                     <InstallAction
+                      environmentId={environmentId}
                       key={`${trial.digest}:${entry?.revision ?? 0}`}
                       entry={entry}
                       target={trial}

@@ -2024,14 +2024,8 @@ describe("conversation read cursor", () => {
         const lifecycle = yield* LifecycleService;
         yield* fs.makeDirectory(path.join(config.stateDir, "avatars"), { recursive: true });
 
-        const { result: botARes } = yield* createBotInTx(
-          { name: "BotA", identityColor: "sage" },
-          undefined,
-        );
-        const { result: botBRes } = yield* createBotInTx(
-          { name: "BotB", identityColor: "blue" },
-          undefined,
-        );
+        const { result: botARes } = yield* createBotInTx({ name: "BotA", identityColor: "sage" });
+        const { result: botBRes } = yield* createBotInTx({ name: "BotB", identityColor: "blue" });
         const botA = botARes.bot.botId;
         const botB = botBRes.bot.botId;
         const convMainA = botARes.mainConversation.conversationId;

@@ -715,7 +715,8 @@ layer("ProviderEventIngestorV2", (it) => {
         providerInstanceId: modelSelection.instanceId,
         threadId,
         event: {
-          type: "content.delta" as const,
+          type: "content.updated" as const,
+          phase: "delta" as const,
           driver: ProviderDriverKind.make("pi"),
           threadId,
           runId: RunId.make("content-node-run"),
@@ -1757,20 +1758,21 @@ layer("ProviderEventIngestorV2", (it) => {
       });
       const runId = RunId.make("run:steer-read");
       const messageId = MessageId.make("message:steer-read");
+      const providerTurnId = ProviderTurnId.make("turn:steer-read");
       const steer: ExecutionTurnItem = {
         id: idAllocator.derive.userTurnItem({ messageId }),
         threadId: threadEvent.threadId,
         runId,
         nodeId: null,
         providerThreadId: null,
-        providerTurnId: null,
+        providerTurnId,
         nativeItemRef: null,
         parentItemId: null,
         ordinal: 1,
-        status: "completed",
+        status: "pending",
         title: null,
         startedAt: now,
-        completedAt: now,
+        completedAt: null,
         updatedAt: now,
         type: "user_message",
         createdBy: "user",
@@ -1785,7 +1787,7 @@ layer("ProviderEventIngestorV2", (it) => {
         threadId: threadEvent.threadId,
         itemId: steer.id,
       });
-      const steerUpdated = (status: "pending" | "completed") =>
+      const steerUpdated = (status: "queued" | "consumed" | "unknown", target = providerTurnId) =>
         ingestor.ingestNormalized({
           providerSessionId,
           providerInstanceId: modelSelection.instanceId,
@@ -1794,7 +1796,7 @@ layer("ProviderEventIngestorV2", (it) => {
             type: "steer.updated",
             driver: CODEX_DRIVER,
             threadId: threadEvent.threadId,
-            runId,
+            providerTurnId: target,
             messageId,
             status,
           },
@@ -1812,10 +1814,18 @@ layer("ProviderEventIngestorV2", (it) => {
           },
         ],
       });
-      yield* steerUpdated("pending");
-      assert.deepInclude(yield* projected, { status: "pending", completedAt: null });
-      yield* steerUpdated("completed");
-      assert.equal((yield* projected)?.status, "completed");
+      yield* steerUpdated("queued");
+      yield* steerUpdated("consumed", ProviderTurnId.make("wrong-turn"));
+      assert.deepInclude(yield* projected, {
+        status: "pending",
+        steerReceipt: "queued",
+        completedAt: null,
+      });
+      yield* steerUpdated("consumed");
+      assert.isEmpty(yield* steerUpdated("queued"));
+      assert.isEmpty(yield* steerUpdated("unknown"));
+      assert.isEmpty(yield* steerUpdated("consumed"));
+      assert.deepInclude(yield* projected, { status: "completed", steerReceipt: "consumed" });
     }),
   );
 
@@ -1954,7 +1964,8 @@ layer("ProviderEventIngestorV2", (it) => {
         providerInstanceId: modelSelection.instanceId,
         threadId: rootEvent.threadId,
         event: {
-          type: "content.completed",
+          type: "content.updated",
+          phase: "completed",
           driver: ProviderDriverKind.make("pi"),
           threadId: childThreadId,
           runId: RunId.make("child-content-run"),
@@ -2084,7 +2095,12 @@ it.effect(
         providerSessionId: ProviderSessionId.make("native-content-session"),
         providerInstanceId: modelSelection.instanceId,
         threadId: thread.threadId,
-        event: { ...owner, type: "content.delta" as const, publishedText: "Partial" },
+        event: {
+          ...owner,
+          type: "content.updated" as const,
+          phase: "delta" as const,
+          publishedText: "Partial",
+        },
       };
       const failed = yield* Effect.exit(ingestor.ingestNormalized(input));
       assert.isTrue(Exit.isFailure(failed));
@@ -2100,7 +2116,12 @@ it.effect(
       const first = yield* projections.getThreadProjection(thread.threadId);
       yield* ingestor.ingestNormalized({
         ...input,
-        event: { ...input.event, type: "content.completed", publishedText: "Final" },
+        event: {
+          ...input.event,
+          type: "content.updated",
+          phase: "completed",
+          publishedText: "Final",
+        },
       });
       yield* ingestor.ingestNormalized({
         ...input,
@@ -2109,7 +2130,8 @@ it.effect(
           kind: "reasoning",
           contentIndex: 1,
           ordinal: PositiveInt.make(2),
-          type: "content.completed",
+          type: "content.updated",
+          phase: "completed",
           publishedText: "Thought",
         },
       });
@@ -2576,7 +2598,8 @@ it.effect(
       const driver = ProviderDriverKind.make("pi");
       const nativeId = "native-compaction-turn:compact:3";
       const started = {
-        type: "compaction.started" as const,
+        type: "compaction.updated" as const,
+        phase: "started" as const,
         driver,
         threadId: thread.threadId,
         runId: RunId.make("native-compaction-run"),
@@ -2605,7 +2628,8 @@ it.effect(
       );
       const completed = {
         ...started,
-        type: "compaction.completed" as const,
+        type: "compaction.updated" as const,
+        phase: "completed" as const,
         aborted: false,
         willRetry: false,
         summary: "Kept decisions",

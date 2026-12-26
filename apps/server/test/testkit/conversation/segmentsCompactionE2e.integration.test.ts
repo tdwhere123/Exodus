@@ -518,7 +518,8 @@ it.live(
         const openedRequest = JSON.stringify(pi.endpoint.requests[4]?.body);
         expect(openedRequest).toContain("FIRST_FRESH_SEGMENT_TURN");
         expect(openedRequest).toContain(bot.botId);
-        expect(openedRequest).toContain("## self_habits");
+        expect(openedRequest).toContain("## public_baseline");
+        expect(openedRequest).not.toContain("## self_habits");
         expect(openedRequest).not.toContain("Choose journal mode for Project A");
         expect(openedRequest).not.toContain("Continue from compacted summary");
         expect(openedRequest).not.toContain("RESTARTED_CONTINUATION_REPLY");

@@ -70,13 +70,14 @@ interface EventPumpCursor {
 }
 
 // Per-event pump helpers stay untraced to avoid span overhead on high-frequency provider streams.
-const ingestSessionInteraction = Effect.fnUntraced(function* (
+const ingestSessionEvent = Effect.fnUntraced(function* (
   deps: EventPumpDeps,
   entry: LiveSessionEntry,
-  event: Extract<
-    RuntimeSessionEvent,
-    { type: "interaction.requested" | "interaction.resolved" }
-  > & { readonly providerTurnId: null },
+  event:
+    | Extract<RuntimeSessionEvent, { type: "steer.updated" }>
+    | (Extract<RuntimeSessionEvent, { type: "interaction.requested" | "interaction.resolved" }> & {
+        readonly providerTurnId: null;
+      }),
 ) {
   const { providerSessionId } = entry.runtime;
   const current = (yield* Ref.get(deps.sessions)).get(sessionKey(providerSessionId));
@@ -134,10 +135,10 @@ const handlePumpEvent = Effect.fnUntraced(function* (
     });
   }
   // Session interactions can arrive before a run subscribes.
-  if (isSessionInteraction(event)) {
-    yield* ingestSessionInteraction(deps, entry, event).pipe(
-      entry.requestEventPermit.withPermits(1),
-    );
+  if (event.type === "steer.updated") {
+    yield* ingestSessionEvent(deps, entry, event);
+  } else if (isSessionInteraction(event)) {
+    yield* ingestSessionEvent(deps, entry, event).pipe(entry.requestEventPermit.withPermits(1));
   } else {
     yield* deps.publishToSubscribers(entry.eventSubscribers, event);
   }

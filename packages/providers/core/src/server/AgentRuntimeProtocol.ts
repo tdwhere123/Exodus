@@ -1,6 +1,9 @@
 import type { ChatAttachment } from "@exodus/contracts/content";
 import type {
   ModelSelection,
+  ExecutionTurnItem,
+  ExecutionProviderThread,
+  ExecutionProviderTurn,
   ProviderInteractionMode,
   ProviderSetupError,
   ProviderUserInputAnswers,
@@ -9,9 +12,11 @@ import type {
 } from "@exodus/contracts/execution";
 import type {
   EnvironmentId,
+  MessageId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderTurnId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
@@ -214,8 +219,8 @@ export interface AgentRuntimeStartTurnResult {
 }
 
 export interface AgentRuntimeSteerInput {
-  readonly turnId?: string | undefined;
-  readonly messageId?: string | undefined;
+  readonly turnId: string;
+  readonly messageId: string;
   readonly prompt: string;
   readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
   readonly mode: "steer" | "followUp";
@@ -223,10 +228,17 @@ export interface AgentRuntimeSteerInput {
   readonly contextAssembly?: ExecutionPermitContextAssembly | undefined;
 }
 
+type SteerReceipt = NonNullable<
+  Extract<ExecutionTurnItem, { type: "user_message" }>["steerReceipt"]
+>;
+
 export interface AgentRuntimeSteerResult {
-  readonly status: "handled" | "queued" | "cleared" | "unknown";
-  readonly unconsumedMessageIds?: ReadonlyArray<string> | undefined;
+  readonly status: Exclude<SteerReceipt, "cleared" | "consumed">;
 }
+
+export type AgentRuntimeSteerClear<Id extends string = MessageId> =
+  | { readonly status: "cleared"; readonly unreadMessageIds: ReadonlyArray<Id> }
+  | { readonly status: "unknown" };
 
 export interface AgentRuntimeAbortInput {
   readonly turnId?: string | undefined;
@@ -252,13 +264,36 @@ export interface AgentRuntimeContextUsage {
   readonly promptCacheExpiresAt?: string | undefined;
 }
 
-export interface AgentRuntimeForkInput {
-  readonly sourceSessionId?: string | undefined;
-  readonly entryId?: string | undefined;
-  readonly targetEntryId?: string | undefined;
-  readonly targetCompletedAtMs?: number | undefined;
-  readonly strictBoundary?: boolean | undefined;
+// A weak first successor cannot be skipped in favor of a later strong entry.
+export function nativeForkSuccessor<
+  T extends {
+    readonly ordinal: number;
+    readonly nativeTurnRef: unknown;
+    readonly nativeThreadRef?: { readonly nativeId: string | null } | null | undefined;
+  },
+>(turns: readonly T[], targetOrdinal: number, source?: string | null) {
+  let boundary: T | undefined;
+  for (const turn of turns) {
+    if (
+      turn.ordinal > targetOrdinal &&
+      turn.nativeTurnRef !== null &&
+      (source == null || turn.nativeThreadRef?.nativeId === source) &&
+      (!boundary || turn.ordinal < boundary.ordinal)
+    )
+      boundary = turn;
+  }
+  return boundary;
 }
+
+export interface AgentRuntimeForkSource {
+  readonly sourceProviderThread: ExecutionProviderThread;
+  readonly sourceProviderTurns?: ReadonlyArray<ExecutionProviderTurn>;
+  readonly providerTurnId?: ProviderTurnId;
+  readonly strictNativeFork?: boolean;
+  readonly expectedForkCut?: { readonly sessionFile: string; readonly entryId: string };
+}
+
+export type AgentRuntimeForkInput = AgentRuntimeForkSource | { readonly entryId?: string };
 
 export interface AgentRuntimeForkResult {
   readonly sessionId: string;
@@ -378,7 +413,7 @@ export type AgentRuntimeEvent =
       readonly type: "steer.updated";
       readonly turnId?: string | undefined;
       readonly timestamp: DateTime.Utc;
-      readonly status: "queued" | "consumed" | "cleared" | "uncertain";
+      readonly status: SteerReceipt;
       readonly messageId?: string | undefined;
       readonly steering: ReadonlyArray<string>;
       readonly followUp: ReadonlyArray<string>;
@@ -412,7 +447,7 @@ export interface AgentRuntimeSession {
   ) => Effect.Effect<AgentRuntimeSteerResult, AgentRuntimeError>;
   readonly abort: (
     input?: AgentRuntimeAbortInput,
-  ) => Effect.Effect<AgentRuntimeSteerResult | void, AgentRuntimeError>;
+  ) => Effect.Effect<AgentRuntimeSteerClear | void, AgentRuntimeError>;
   readonly respondToInteraction: (
     input: AgentRuntimeInteractionResponseInput,
   ) => Effect.Effect<void, AgentRuntimeError>;

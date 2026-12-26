@@ -58,11 +58,23 @@ it("keeps separate edits and submits only the chosen reply with its original cit
   );
   expect(onOpenChange).not.toHaveBeenCalled();
   await expect.element(editor).toHaveValue("Revised second option");
-  await screen.rerender(dialog(replies.slice(0, 1)));
-  await expect.element(confirm).toBeDisabled();
-  await expect.element(editor).not.toBeInTheDocument();
-  await choose.click();
-  await page.getByRole("menuitemradio", { name: "First option" }).click();
-  await expect.element(editor).toHaveValue(" ");
-  await expect.element(confirm).toBeDisabled();
+  await expect.element(editor).toBeDisabled();
+  await expect.element(choose).toBeDisabled();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await screen.rerender(
+    <BringBackConclusionDialog
+      open={false}
+      onOpenChange={onOpenChange}
+      forkConversationId={ConversationId.make("book-club-branch")}
+      botName="Lin"
+      originLabel="Weekend plans"
+      candidates={replies}
+      onDispatchEnvelope={dispatch}
+    />,
+  );
+  await screen.rerender(dialog(replies));
+  await expect.element(editor).toHaveValue("Revised second option");
+  await page.getByRole("button", { name: "Check original request", exact: true }).click();
+  expect(dispatch).toHaveBeenCalledTimes(2);
+  expect(dispatch.mock.calls[1]).toEqual(dispatch.mock.calls[0]);
 });

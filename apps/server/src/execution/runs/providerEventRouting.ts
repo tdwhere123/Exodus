@@ -141,10 +141,8 @@ export function routeProviderEvent(
     case "interaction.requested":
     case "interaction.resolved":
       return [ownsTurn(event), state];
-    case "content.delta":
-    case "content.completed":
-    case "compaction.started":
-    case "compaction.completed":
+    case "content.updated":
+    case "compaction.updated":
       return [
         !state.rootTurnEnded &&
           event.turnId === event.providerTurnId &&
@@ -152,8 +150,6 @@ export function routeProviderEvent(
           ownsTurn(event),
         state,
       ];
-    case "steer.updated":
-      return [ownsRun(event.runId), state];
     case "turn.settled":
       return !state.rootTurnEnded &&
         (event.origin === "host" ||

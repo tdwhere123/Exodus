@@ -60,10 +60,12 @@ import {
   installShellHost,
   nextLiveSpaceWindow,
   normalBoundsOnWindowDisplay,
+  persistableWindowBounds,
   pinShellWindow,
   primaryShellRequest,
   rememberLiveWindowBounds,
   resolveInitialMainWindowBounds,
+  resolveSecondaryWindowBounds,
   shellWindowUrl,
   windowBoundsEqual,
   type DisplayBounds,
@@ -312,13 +314,7 @@ export const make = Effect.gen(function* () {
     const iconOption = getIconOption(iconPaths, environment.platform);
     const shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;
     const persistedSettings = yield* desktopSettings.get;
-    const persistedBounds = opening.primary
-      ? persistedSettings.mainWindowBounds
-      : opening.bounds !== null &&
-          opening.bounds.width >= DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width &&
-          opening.bounds.height >= DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.height
-        ? opening.bounds
-        : null;
+    const persistedBounds = opening.primary ? persistedSettings.mainWindowBounds : null;
     const displayBoundsResult = yield* Effect.sync(() => {
       try {
         return {
@@ -336,12 +332,9 @@ export const make = Effect.gen(function* () {
             cause: displayBoundsResult.cause,
           }).pipe(Effect.as<readonly Electron.Rectangle[]>([]));
     const fittedBounds = resolveInitialMainWindowBounds(persistedBounds, displayBounds);
-    const initialBounds = opening.center
-      ? {
-          width: opening.bounds?.width ?? DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE.width,
-          height: opening.bounds?.height ?? DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE.height,
-        }
-      : fittedBounds;
+    const initialBounds = opening.primary
+      ? fittedBounds
+      : resolveSecondaryWindowBounds(opening, persistedSettings.shell, displayBounds);
     const restoredPersistedBounds = persistedBounds !== null && fittedBounds === persistedBounds;
     if (
       opening.primary &&
@@ -354,7 +347,6 @@ export const make = Effect.gen(function* () {
     const window = yield* electronWindow.create(
       {
         ...initialBounds,
-        ...(opening.center ? { center: true } : {}),
         minWidth:
           opening.role === "quick-composer" ? 320 : DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width,
         minHeight:
@@ -421,12 +413,7 @@ export const make = Effect.gen(function* () {
               readDisplayBoundsOrEmpty(),
             )
           : window.getBounds();
-      const persistableBounds = DesktopAppSettings.normalizeMainWindowBounds({
-        x: Math.round(bounds.x),
-        y: Math.round(bounds.y),
-        width: Math.round(bounds.width),
-        height: Math.round(bounds.height),
-      });
+      const persistableBounds = persistableWindowBounds(opening.role, bounds);
       lastPersistableState =
         persistableBounds === null ? null : { bounds: persistableBounds, isMaximized };
       return lastPersistableState;
@@ -436,10 +423,6 @@ export const make = Effect.gen(function* () {
       : (readPersistableState()?.bounds ?? null);
     const fallbackWindowMaximized = persistedSettings.mainWindowMaximized;
     const persistCurrentBounds = (): Fiber.Fiber<void, never> | undefined => {
-      if (!opening.primary) {
-        rememberLiveWindowBounds(window);
-        return pendingBoundsPersistFiber;
-      }
       if (!boundsPersistenceEnabled) {
         return pendingBoundsPersistFiber;
       }
@@ -447,11 +430,14 @@ export const make = Effect.gen(function* () {
       if (state === null) {
         return pendingBoundsPersistFiber;
       }
+      const save = opening.primary
+        ? desktopSettings.setMainWindowBounds(state.bounds, state.isMaximized)
+        : desktopSettings.setShellPreferences({ [opening.role]: state.bounds });
       pendingBoundsPersistFiber = runFork(
-        desktopSettings.setMainWindowBounds(state.bounds, state.isMaximized).pipe(
+        save.pipe(
           Effect.asVoid,
           Effect.catch((error) =>
-            logWindowWarning("failed to persist main window bounds", {
+            logWindowWarning("failed to persist window bounds", {
               message: error.message,
             }),
           ),
@@ -460,10 +446,7 @@ export const make = Effect.gen(function* () {
       return pendingBoundsPersistFiber;
     };
     const scheduleBoundsPersist = () => {
-      if (!opening.primary) {
-        rememberLiveWindowBounds(window);
-        return;
-      }
+      rememberLiveWindowBounds(window);
       const state = readPersistableState();
       if (
         !boundsPersistenceEnabled &&

@@ -337,7 +337,7 @@ function heldContentPosition(
   event: RuntimeRunEvent,
   idAllocator: Parameters<typeof runtimeContentIdentity>[0],
 ) {
-  if (event.type === "content.delta") {
+  if (event.type === "content.updated" && event.phase === "delta") {
     return {
       threadId: event.threadId,
       runId: event.runId,

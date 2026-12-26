@@ -1,3 +1,4 @@
+import { hasActiveProjectGrantInTx } from "../../access/project-grants/ProjectGrants.ts";
 import { AutomationGrantCeiling } from "@exodus/contracts/automation";
 import type { ExecutionDisclosureRef } from "@exodus/contracts/execution";
 import type {
@@ -32,7 +33,6 @@ import {
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import { readWorkItemInTx } from "../../work/item/workStore.ts";
 import {
-  hasActiveProjectGrant,
   hasActiveRoomMembership,
   verifyPinnedDisclosureInTx,
   verifyWorkDependencyDisclosuresLive,
@@ -125,10 +125,10 @@ const verifyDeliveryDisclosureInTx = Effect.fn("AutomationReportDelivery.verifyD
 
 const verifyProjectGrantedForTargetInTx = Effect.fn("AutomationReportDelivery.verifyProjectGrant")(
   function* (target: TargetAudience, projectId: ProjectId) {
-    if (target.kind === "main") return yield* hasActiveProjectGrant(target.botId, projectId);
+    if (target.kind === "main") return yield* hasActiveProjectGrantInTx(target.botId, projectId);
     if (target.roomProjectId !== projectId) return false;
     for (const memberBotId of target.liveMemberBotIds) {
-      if (!(yield* hasActiveProjectGrant(memberBotId, projectId))) return false;
+      if (!(yield* hasActiveProjectGrantInTx(memberBotId, projectId))) return false;
     }
     return true;
   },
@@ -306,7 +306,7 @@ const verifyMainRestrictedWorkDependencyInTx = Effect.fn(
       break;
     }
     case "project":
-      if (!(yield* hasActiveProjectGrant(target.botId, work.origin.audience.projectId))) {
+      if (!(yield* hasActiveProjectGrantInTx(target.botId, work.origin.audience.projectId))) {
         return denied;
       }
       break;
@@ -314,7 +314,10 @@ const verifyMainRestrictedWorkDependencyInTx = Effect.fn(
     case "restricted_work":
       return denied;
   }
-  if (work.projectId !== null && !(yield* hasActiveProjectGrant(target.botId, work.projectId))) {
+  if (
+    work.projectId !== null &&
+    !(yield* hasActiveProjectGrantInTx(target.botId, work.projectId))
+  ) {
     return denied;
   }
   if (!(yield* verifyWorkDependencyDisclosuresLive(workItemId, target.botId, now))) {

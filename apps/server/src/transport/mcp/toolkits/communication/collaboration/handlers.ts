@@ -44,10 +44,8 @@ import { makeRequestSecret } from "../../../access/requestSecret.ts";
 import * as McpToolAccess from "../../../access/McpToolAccess.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import { publishRoomDiscussionReply } from "../../../../../conversation/room/admission/roomDiscussionReply.ts";
-import {
-  invokeRoomMemberInvitation,
-  readRoomInvitationRoster,
-} from "../../../../../conversation/room/admission/roomInvitation.ts";
+import { invokeRoomMemberInvitation } from "../../../../../conversation/room/admission/roomInvitation.ts";
+import { readRoomInvitationRoster } from "../../../../../conversation/room/admission/roomInvitationTurn.ts";
 import {
   OrganizeDocumentsToolName,
   MatterToolName,
@@ -310,28 +308,29 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
       );
     }),
   ),
-  [RoomInviteMemberToolName]: McpToolAccess.actsAsCaller(({ recipientBotId, allowReply }) =>
-    Effect.gen(function* () {
-      const credential = yield* requireRoomCredential(RoomInviteMemberToolName);
-      return yield* withRoomWriteCapabilities(
-        invokeRoomMemberInvitation(credential, recipientBotId, allowReply),
-      ).pipe(
-        Effect.mapError((error) => {
-          if (isMcpFailure(error)) return error;
-          if (error._tag === "permission_denied" || error._tag === "target_invalidated")
-            return inviteDenied;
-          if (error._tag === "request_conflict") {
-            return new OrchestratorMcpFailure({
-              code: "invalid_request",
-              message: "This human Room message already has a member invitation.",
-            });
-          }
-          if (error._tag === "configuration_unavailable")
-            return failWrite("The Room member is not available to respond.");
-          return failWrite("Room member invitation failed.");
-        }),
-      );
-    }),
+  [RoomInviteMemberToolName]: McpToolAccess.actsAsCaller(
+    ({ recipientBotId, question, allowReply }) =>
+      Effect.gen(function* () {
+        const credential = yield* requireRoomCredential(RoomInviteMemberToolName);
+        return yield* withRoomWriteCapabilities(
+          invokeRoomMemberInvitation(credential, recipientBotId, question, allowReply),
+        ).pipe(
+          Effect.mapError((error) => {
+            if (isMcpFailure(error)) return error;
+            if (error._tag === "permission_denied" || error._tag === "target_invalidated")
+              return inviteDenied;
+            if (error._tag === "request_conflict") {
+              return new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message: "This human Room message already has a member invitation.",
+              });
+            }
+            if (error._tag === "configuration_unavailable")
+              return failWrite("The Room member is not available to respond.");
+            return failWrite("Room member invitation failed.");
+          }),
+        );
+      }),
   ),
   [RoomReplyToInviterToolName]: McpToolAccess.actsAsCaller(({ publicMessage }) =>
     Effect.gen(function* () {

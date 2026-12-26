@@ -771,7 +771,6 @@ describe("settingsProjection", () => {
       appDisplayName: "Exodus",
       appVersion: "1.2.3",
       thirdPartyLicenseCount: 42,
-      translate: EN_IDENTITY as never,
     });
 
     const ids = diagnostics.extraMetrics?.map((row) => row.id) ?? [];
@@ -785,8 +784,28 @@ describe("settingsProjection", () => {
       diagnostics.extraMetrics?.find((row) => row.id === "host-resources-pressure")?.sizeLabel,
     ).toBe("constrained");
     expect(
+      diagnostics.extraMetrics?.find((row) => row.id === "host-cpu-utilization")?.sizeLabel,
+    ).toBe("42.5% (8 cores)");
+    expect(diagnostics.diagnosticsSummaryText).toContain("Host CPU utilization: 42.5% (8 cores)");
+    expect(diagnostics.diagnosticsSummaryText).not.toContain("Host CPU utilization: 0.4%");
+    expect(
       diagnostics.extraMetrics?.find((row) => row.id === "app-version-and-licenses")?.sizeLabel,
     ).toBe("Exodus 1.2.3");
+
+    const halfCpu = mapDiagnosticsFromResources({
+      physicalResource: {
+        ...physicalResource,
+        hostResources: {
+          ...physicalResource.hostResources,
+          state: { ...physicalResource.hostResources.state!, cpuUtilization: 0.5 },
+        },
+      },
+    });
+    expect(halfCpu.extraMetrics?.find((row) => row.id === "host-cpu-utilization")?.sizeLabel).toBe(
+      "50.0% (8 cores)",
+    );
+    expect(halfCpu.diagnosticsSummaryText).toContain("Host CPU utilization: 50.0% (8 cores)");
+    expect(halfCpu.diagnosticsSummaryText).not.toContain("0.5%");
   });
 
   it("keeps sqlitePath as em-dash instead of falling back to logsDirectoryPath and avoids broken license route", () => {

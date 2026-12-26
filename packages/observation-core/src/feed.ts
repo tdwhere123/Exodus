@@ -1,3 +1,4 @@
+import { FormalSourceCatalogCursor } from "@exodus/contracts/source";
 import {
   PositiveInt,
   TrimmedNonEmptyString,
@@ -46,6 +47,15 @@ export const ObservationFeedCursor = strictStruct({
   token: TrimmedNonEmptyString.check(Schema.isMaxLength(512)),
 }).pipe(Schema.brand("ObservationFeedCursor"));
 export type ObservationFeedCursor = typeof ObservationFeedCursor.Type;
+
+/** Persist both positions together after applying facts, then withdrawals by sourceId.
+ * A quiet feed still needs catalog polling. Neither cursor is a collection cursor. */
+export const ObservationSourceCheckpoint = strictStruct({
+  scopeKey: TrimmedNonEmptyString,
+  feed: Schema.NullOr(ObservationFeedCursor),
+  catalog: Schema.NullOr(FormalSourceCatalogCursor),
+});
+export type ObservationSourceCheckpoint = typeof ObservationSourceCheckpoint.Type;
 
 export const ObservationConsumerScope = strictStruct({
   consumer: ObservationFeedConsumerKind,

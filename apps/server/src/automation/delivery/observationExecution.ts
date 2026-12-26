@@ -16,6 +16,7 @@ import {
 } from "@exodus/contracts/observation";
 import { StartWorkerResult } from "@exodus/contracts/work";
 import type { CommandError } from "@exodus/contracts/protocol/command";
+import type { ObservationCoverageInterval } from "@exodus/observation-core/source";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -55,6 +56,9 @@ import {
 
 const denied = WORKFLOW_ADMISSION_DENIED;
 const decodeWorkerStart = Schema.decodeUnknownOption(StartWorkerResult);
+const encodeWindowKeys = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Array(Schema.Tuple([Schema.String, Schema.Number, Schema.Number]))),
+);
 const validTitle = Schema.is(ThinObservationWakeHeader.fields.summaryTitle);
 const encodeObservationWake = Schema.encodeEffect(Schema.fromJsonString(ThinObservationWakeHeader));
 const encodeSourceRef = Schema.encodeEffect(Schema.fromJsonString(SourceRevisionRef));
@@ -92,6 +96,7 @@ export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.que
   offlineBatch?: string,
   expiresAt?: number,
   defaultWindowMs = 0,
+  awaitingCoverage = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const generation = yield* ObservationProcessGeneration;
@@ -123,10 +128,12 @@ export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.que
           }>`
       SELECT delivery_id AS deliveryId, coalesce_key AS coalesceKey FROM exodus_observation_deliveries
       WHERE rule_id = ${rule.ruleId} AND rule_version = ${rule.version} AND channel = ${channel}
-        AND status = 'pending' AND timing_generation = ${generation} AND due_mono_ms > ${now}
+        AND status = 'pending'
+        AND (${Number(awaitingCoverage)} = 1 OR (timing_generation = ${generation} AND due_mono_ms > ${now}))
         AND CASE WHEN json_valid(coalesce_key) THEN
           json_extract(coalesce_key, '$.group') = ${bucketGroup}
           AND json_extract(coalesce_key, '$.offline') = ${Number(offline)}
+          AND COALESCE(json_extract(coalesce_key, '$.awaitingCoverage'), 0) = ${Number(awaitingCoverage)}
         END
       ORDER BY due_mono_ms, delivery_id LIMIT 1
     `;
@@ -164,6 +171,7 @@ export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.que
         id: deliveryId,
         group: bucketGroup,
         offline,
+        ...(awaitingCoverage && status === "pending" ? { awaitingCoverage: true } : {}),
         expiries: { [event.eventId]: expiresAt ?? null },
       }),
       eventIds: [event.eventId],
@@ -190,6 +198,49 @@ export const queueObservationExecutionInTx = Effect.fn("ObservationExecution.que
   }
   return queued;
 });
+
+// The terminal interval follows all facts, including when the last IMAP page
+// is empty. A newer collector cursor alone cannot prove the feed consumed them.
+export const finishOfflineWindowsInTx = Effect.fn("ObservationExecution.finishOfflineWindows")(
+  function* (intervals: ReadonlyArray<ObservationCoverageInterval>) {
+    if (intervals.length === 0) return false;
+    const sql = yield* SqlClient.SqlClient;
+    const keys = intervals.map(
+      ({ subscriptionId, cursorVersion, intervalOrdinal }) =>
+        [subscriptionId, cursorVersion, intervalOrdinal] as const,
+    );
+    const changed = yield* sql<{ deliveryId: string }>`
+    WITH ends AS (
+      SELECT i.subscription_id, i.created_at,
+        json_extract(i.coverage_details_json, '$.offlineWindowEnd.batch') AS batch,
+        json_extract(i.coverage_details_json, '$.offlineWindowEnd.state') AS state
+      FROM json_each(${yield* encodeWindowKeys(keys).pipe(Effect.orDie)}) k
+      JOIN exodus_observation_coverage_intervals i
+        ON i.subscription_id = k.value ->> 0 AND i.cursor_version = k.value ->> 1
+          AND i.interval_ordinal = k.value ->> 2
+      WHERE json_type(i.coverage_details_json, '$.offlineWindowEnd') = 'object'
+    )
+    UPDATE exodus_observation_deliveries AS d
+    SET coalesce_key = json_remove(d.coalesce_key, '$.awaitingCoverage'),
+        updated_at = ends.created_at,
+        status = CASE WHEN ends.state = 'invalidated' THEN 'suppressed_offline' ELSE d.status END,
+        reason = CASE WHEN ends.state = 'invalidated' THEN 'Offline window invalidated' ELSE d.reason END
+    FROM ends
+    WHERE d.subscription_id = ends.subscription_id AND d.status = 'pending'
+      AND ends.state IN ('closed', 'invalidated')
+      AND CASE WHEN json_valid(d.coalesce_key) THEN
+        json_extract(d.coalesce_key, '$.awaitingCoverage') = 1
+        AND json_extract(d.coalesce_key, '$.group') = ends.batch
+      END
+    RETURNING delivery_id AS deliveryId
+  `;
+    if (!changed.length) return false;
+    for (const row of changed) yield* appendObservationDeliveryInTx(row.deliveryId);
+    const hint = yield* ObservationExecutionDueHint;
+    if (hint !== undefined) yield* sql.afterCommit(hint.invalidate);
+    return true;
+  },
+);
 
 const claimInTx = Effect.fn("ObservationExecution.claim")(function* (
   prepared: ObservationClaim,
@@ -523,9 +574,11 @@ export function makeObservationExecution(
     const version = dueHint === undefined ? 0 : yield* dueHint.version;
     const sql = yield* SqlClient.SqlClient;
     const generation = yield* ObservationProcessGeneration;
+    const readyWindow = sql`CASE WHEN json_valid(coalesce_key)
+      THEN json_extract(coalesce_key, '$.awaitingCoverage') IS NOT 1 ELSE 1 END`;
     const due = yield* sql<{ deliveryId: string }>`
       SELECT delivery_id AS deliveryId FROM exodus_observation_deliveries
-      WHERE status = 'pending' AND (
+      WHERE status = 'pending' AND ${readyWindow} AND (
         (${dependencies.work !== undefined ? 1 : 0} = 1 AND channel = 'worker_execution')
         OR (${dependencies.workflows !== undefined ? 1 : 0} = 1 AND channel = 'deterministic_execution')
       ) AND (timing_generation IS NOT ${generation} OR due_mono_ms <= ${monotonicNow()})
@@ -557,7 +610,7 @@ export function makeObservationExecution(
       const nowMono = monotonicNow();
       const [next] = yield* sql<{ dueMonoMs: number | null }>`
         SELECT MIN(due_mono_ms) AS dueMonoMs FROM exodus_observation_deliveries
-        WHERE status = 'pending' AND (
+        WHERE status = 'pending' AND ${readyWindow} AND (
           (${dependencies.work !== undefined ? 1 : 0} = 1 AND channel = 'worker_execution')
           OR (${dependencies.workflows !== undefined ? 1 : 0} = 1 AND channel = 'deterministic_execution')
         )

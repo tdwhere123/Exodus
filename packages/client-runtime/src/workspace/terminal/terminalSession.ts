@@ -32,6 +32,7 @@ export interface TerminalGrid {
 }
 
 export interface TerminalSessionState {
+  readonly processGeneration: string | null;
   readonly summary: TerminalSummary | null;
   readonly output: TerminalOutputState;
   /** Null when the server predates shared terminal geometry. */
@@ -45,6 +46,7 @@ export interface TerminalSessionState {
 }
 
 export interface TerminalBufferState {
+  readonly processGeneration: string | null;
   readonly output: TerminalOutputState;
   readonly grid: TerminalGrid | null;
   readonly status: TerminalSessionSnapshot["status"] | "closed";
@@ -74,6 +76,7 @@ export function selectRunningSubprocessTerminalIds(
 }
 
 export const EMPTY_TERMINAL_BUFFER_STATE = Object.freeze<TerminalBufferState>({
+  processGeneration: null,
   output: EMPTY_TERMINAL_OUTPUT_STATE,
   grid: null,
   status: "closed",
@@ -84,6 +87,7 @@ export const EMPTY_TERMINAL_BUFFER_STATE = Object.freeze<TerminalBufferState>({
 });
 
 export const EMPTY_TERMINAL_SESSION_STATE = Object.freeze<TerminalSessionState>({
+  processGeneration: null,
   summary: null,
   output: EMPTY_TERMINAL_OUTPUT_STATE,
   grid: null,
@@ -114,6 +118,7 @@ function terminalBufferStateFromSnapshot(
   current: TerminalBufferState = EMPTY_TERMINAL_BUFFER_STATE,
 ): TerminalBufferState {
   return {
+    processGeneration: snapshot.processGeneration ?? null,
     output: resetOutput(current.output, snapshot.history, maxBufferBytes),
     grid: nextGrid(current.grid, snapshot),
     status: snapshot.status,
@@ -146,6 +151,8 @@ export function combineTerminalSessionState(
 ): TerminalSessionState {
   return {
     summary,
+    processGeneration:
+      buffer.version > 0 ? buffer.processGeneration : (summary?.processGeneration ?? null),
     output: buffer.output,
     grid: buffer.grid,
     status: buffer.version > 0 ? buffer.status : (summary?.status ?? buffer.status),

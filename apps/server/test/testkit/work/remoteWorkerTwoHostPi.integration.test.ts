@@ -11,6 +11,8 @@ import { ToolId } from "@exodus/contracts/execution";
 import {
   AuthSessionId,
   BindingId,
+  BotId,
+  ConversationId,
   ProjectId,
   RunId,
   ThreadId,
@@ -18,11 +20,26 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as FileSystem from "effect/FileSystem";
+import * as Schema from "effect/Schema";
+import { VcsDriverRegistry } from "../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
 
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
+import {
+  insertBinding,
+  insertBot,
+  insertConversation,
+} from "../../access/session/Authorization.testkit.ts";
+import {
+  admitRemoteStartWorker,
+  driveRemoteAttempt,
+  RemoteDispatchCapability,
+} from "../../../src/work/remote/remoteWorkerDriver.ts";
+import { readRemoteWorkerDiff } from "../../../src/work/remote/artifacts/remoteWorkerDiffRead.ts";
+import { readWorkAttemptProjectionPageInTx } from "../../../src/work/item/workReads.ts";
 import {
   putInboundPeerWorkerGrant,
   revokeInboundPeerWorkerGrant,
@@ -56,21 +73,42 @@ const owner = verifyHumanOperatePrincipal({
   scopes: [AuthAccessWriteScope, AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
 })!;
 
-const setupPair = Effect.fn("RemotePiE2E.setupPair")(function* () {
+const setupPair = Effect.fn("RemotePiE2E.setupPair")(function* (withDiff = false) {
   const senderPi = yield* makePiTestHarness();
   const pi = yield* makePiTestHarness({
-    replies: [
-      { chunks: [{ text: "receiver complete" }] },
-      { chunks: [{ text: "empty ceiling complete" }] },
-      { chunks: [{ text: "receipt survived" }] },
-      {
-        chunks: [
-          { toolCalls: [{ id: "late-read", name: "read", arguments: { path: "late.txt" } }] },
+    replies: withDiff
+      ? [
+          {
+            chunks: [
+              {
+                toolCalls: [
+                  {
+                    id: "write",
+                    name: "write",
+                    arguments: {
+                      path: "tracked.txt",
+                      content: "staged\nprior edit\nworker output\n",
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+          { chunks: [{ text: "Updated" }] },
+          { chunks: [{ text: "No changes" }] },
+        ]
+      : [
+          { chunks: [{ text: "receiver complete" }] },
+          { chunks: [{ text: "empty ceiling complete" }] },
+          { chunks: [{ text: "receipt survived" }] },
+          {
+            chunks: [
+              { toolCalls: [{ id: "late-read", name: "read", arguments: { path: "late.txt" } }] },
+            ],
+            finishDelayMs: 10_000,
+          },
+          { chunks: [{ text: "fresh revision complete" }] },
         ],
-        finishDelayMs: 10_000,
-      },
-      { chunks: [{ text: "fresh revision complete" }] },
-    ],
   });
   const host = yield* makeRemotePiHost(pi);
   const sender = yield* Layer.build(
@@ -101,7 +139,7 @@ const setupPair = Effect.fn("RemotePiE2E.setupPair")(function* () {
     modelSelection: { instanceId: pi.instanceId, model: pi.model, effort: "off" as const },
     workspaceStrategy: "project_root" as const,
     access: "auto-accept-edits" as const,
-    allowedToolIds: [ToolId.make("read")],
+    allowedToolIds: withDiff ? [ToolId.make("read"), ToolId.make("write")] : [ToolId.make("read")],
   };
   const grant = yield* putInboundPeerWorkerGrant(
     { ...key, expectedRevision: null, profile },
@@ -289,6 +327,181 @@ it.live(
           ),
         );
         assert.equal(pair.pi.launches.length, 5);
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          piTestServices,
+          FetchHttpClient.layer,
+          HostResources.layer.pipe(Layer.provide(piTestServices)),
+        ),
+      ),
+      Effect.timeout("90 seconds"),
+    ),
+);
+
+const startControllerWorker = Effect.fn("RemotePiE2E.startControllerWorker")(function* (
+  pair: Effect.Success<ReturnType<typeof setupPair>>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const botId = BotId.make(pair.key.delegatedAlias);
+  const environmentId = pair.host.descriptor.environmentId;
+  const conversationId = ConversationId.make("sender-main");
+  const bindingId = BindingId.make("sender-binding");
+  const localProject = ProjectId.make("sender-project");
+  const caller = {
+    bindingId,
+    conversationId,
+    botId,
+    kind: "bot_main" as const,
+    generation: 1,
+    projectId: localProject,
+    threadId: ThreadId.make("sender-thread"),
+  };
+  const origin = {
+    bindingId,
+    conversationId,
+    messageId: null,
+    initiator: { kind: "bot" as const, botId },
+    audience: { kind: "bot_private" as const, botId },
+  };
+  yield* insertBot(botId);
+  yield* insertConversation(conversationId, "main", botId, null);
+  yield* sql`INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+    VALUES (${localProject}, 'Sender', ${pair.senderPi.cwd}, '[]', '2026-12-21', '2026-12-21')`;
+  yield* insertBinding(caller);
+  yield* sql`INSERT INTO exodus_bot_host_grants
+    (bot_id, environment_id, project_id, project_key, capability_ceiling_json, status,
+      revision, revoked_at, created_at, updated_at)
+    VALUES (${botId}, ${environmentId}, ${projectId}, ${projectId}, '["read","dispatch"]',
+      'active', 1, NULL, '2026-12-21', '2026-12-21')`;
+  const admitted = yield* admitRemoteStartWorker({
+    actor: { kind: "bot", caller, runId: RunId.make("sender-run") },
+    responsibleBotId: botId,
+    origin,
+    payload: {
+      responsibleBotId: botId,
+      origin,
+      projectId: localProject,
+      goal: "Update the remote file",
+      prompt: "Update tracked.txt",
+      completionCondition: "File updated",
+      targetEnvironmentId: environmentId,
+      remoteProjectId: projectId,
+      workspaceStrategy: "project_root",
+      allowedToolIds: [ToolId.make("read"), ToolId.make("write")],
+    },
+  }).pipe(
+    Effect.provideService(RemoteDispatchCapability, { allows: (id) => id === environmentId }),
+  );
+  if (!("attempt" in admitted.value)) return yield* Effect.die("Missing remote attempt");
+  const { attemptId, dispatchReceiptKey } = admitted.value.attempt;
+  if (!dispatchReceiptKey) return yield* Effect.die("Missing remote receipt");
+  yield* driveRemoteAttempt(attemptId);
+  return { attemptId, dispatchReceiptKey };
+});
+
+it.live(
+  "paired Pi returns only this attempt's frozen worktree changes and fences revoked reads",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const pair = yield* setupPair(true);
+        const { pi, sender, host, accept, completed, key, grant, profile } = pair;
+        const fs = yield* FileSystem.FileSystem;
+        const git = yield* Context.get(host.context, VcsDriverRegistry).get("git");
+        const run = (cwd: string, ...args: string[]) =>
+          git.execute({ operation: "RemotePiE2E.git", cwd, args });
+        const repo = yield* fs.makeTempDirectoryScoped({ prefix: "remote-worker-repo-" });
+        yield* run(repo, "init");
+        yield* fs.writeFileString(`${repo}/tracked.txt`, "base\n");
+        yield* run(repo, "add", "tracked.txt");
+        yield* run(
+          repo,
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.invalid",
+          "commit",
+          "-m",
+          "base",
+        );
+        yield* run(repo, "worktree", "add", "--detach", pi.cwd, "HEAD");
+        yield* fs.writeFileString(`${pi.cwd}/tracked.txt`, "staged\n");
+        yield* run(pi.cwd, "add", "tracked.txt");
+        yield* fs.writeFileString(`${pi.cwd}/tracked.txt`, "staged\nprior edit\n");
+        yield* fs.writeFileString(`${pi.cwd}/untracked.txt`, "pre-existing\n");
+        const client = Context.get(sender, PeerMcpClient.PeerMcpClient);
+        const inspect = (path: string | null) =>
+          client.call({
+            environmentId: host.descriptor.environmentId,
+            tool: "exodus_remote_workspace_inspect",
+            arguments: { kind: "diff", projectId, path, port: null },
+            limits: { runtimeMode: "full-access", interactionMode: "default" },
+            success: Schema.Struct({ text: Schema.String }),
+          });
+        // A lost native write must not publish a terminal reference whose bytes are absent.
+        yield* pair.sql`CREATE TRIGGER defer_patch BEFORE UPDATE ON inbound_peer_worker_runs
+          WHEN NEW.status = 'completed' BEGIN SELECT RAISE(IGNORE); END`;
+        const { attemptId, dispatchReceiptKey } = yield* startControllerWorker(pair).pipe(
+          Effect.provide(sender),
+        );
+        const executor = Context.get(host.context, RemoteWorkerExecutor);
+        yield* waitUntil(
+          executor.read(dispatchReceiptKey).pipe(
+            Effect.result,
+            Effect.map((result) => (result._tag === "Failure" ? result.failure : undefined)),
+          ),
+        );
+        const [pending] = yield* pair.sql<{ phase: string; diff_ref: string | null }>`
+          SELECT phase, diff_ref FROM exodus_remote_worker_leases WHERE receipt_key = ${dispatchReceiptKey}
+        `;
+        assert.equal(pending?.phase, "running");
+        assert.isNull(pending?.diff_ref);
+        yield* pair.sql`DROP TRIGGER defer_patch`;
+        const changed = yield* completed(dispatchReceiptKey);
+        assert.equal(changed.phase, "completed");
+        assert.isNotNull(changed.diffRef);
+        assert.notProperty(changed, "diff");
+        const { text } = yield* inspect(changed.diffRef);
+        const settle = driveRemoteAttempt(attemptId).pipe(Effect.provide(sender));
+        yield* settle;
+        const senderSql = Context.get(sender, SqlClient.SqlClient);
+        const [projection] = yield* readWorkAttemptProjectionPageInTx(senderSql, undefined, 10);
+        assert.equal(projection?.remoteDiff, "changed");
+        assert.notProperty(projection!, "remoteRun");
+        const read = readRemoteWorkerDiff(attemptId, owner).pipe(Effect.provide(sender));
+        assert.deepEqual(yield* read, { status: "ready", text });
+        assert.include(text, "+worker output");
+        assert.notInclude(text, "staged");
+        assert.notInclude(text, "prior edit");
+        assert.notInclude(text, "untracked.txt");
+        assert.equal((yield* run(pi.cwd, "show", ":tracked.txt")).stdout, "staged\n");
+        yield* fs.writeFileString(`${pi.cwd}/tracked.txt`, "later edit\n");
+        yield* accept("unchanged", ["read"]);
+        const unchanged = yield* completed("unchanged");
+        assert.equal(unchanged.phase, "completed");
+        assert.isNotNull(unchanged.diffRef);
+        assert.equal((yield* inspect(unchanged.diffRef)).text, "");
+        assert.equal((yield* inspect(changed.diffRef)).text, text);
+        yield* settle;
+        assert.deepEqual(yield* read, { status: "ready", text });
+        const costs =
+          yield* senderSql`SELECT run_id FROM exodus_usage_cost_ledger WHERE attempt_id = ${attemptId}`;
+        assert.equal(costs.length, 1);
+        assert.equal(pi.endpoint.requests.length, 3);
+        assert.equal((yield* inspect("tracked.txt").pipe(Effect.result))._tag, "Failure");
+        const revoked = yield* revokeInboundPeerWorkerGrant(
+          { ...key, expectedRevision: grant.revision },
+          owner,
+        ).pipe(Effect.provide(host.context));
+        assert.deepEqual(yield* read, { status: "denied" });
+        assert.equal((yield* inspect(changed.diffRef).pipe(Effect.result))._tag, "Failure");
+        yield* putInboundPeerWorkerGrant(
+          { ...key, expectedRevision: revoked.revision, profile },
+          owner,
+        ).pipe(Effect.provide(host.context));
+        assert.equal((yield* inspect(changed.diffRef).pipe(Effect.result))._tag, "Failure");
       }),
     ).pipe(
       Effect.provide(

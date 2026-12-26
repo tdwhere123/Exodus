@@ -25,7 +25,7 @@ const mockedState = vi.hoisted(() => ({
   projectionStatus: "ready" as "idle" | "loading" | "ready" | "error",
   projectionState: undefined as unknown,
   projectionError: null as unknown,
-  providers: [] as ReadonlyArray<ServerProvider>,
+  providers: [] as ReadonlyArray<ServerProvider> | null,
   dispatch: vi.fn(),
 }));
 
@@ -47,6 +47,11 @@ vi.mock("~/environments/exodus", async (importOriginal) => {
   };
 });
 
+vi.mock("~/rpc/environmentQuery", async (original) => ({
+  ...(await original<typeof import("~/rpc/environmentQuery")>()),
+  useEnvironmentQuery: () => ({ data: null, failure: null }),
+}));
+
 vi.mock("@effect/atom-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@effect/atom-react")>()),
   useAtomValue: () => mockedState.providers,
@@ -57,10 +62,13 @@ import { OnboardingFlow } from "~/domains/relations/onboarding/OnboardingFlow";
 import {
   buildOnboardingCreateBotEnvelope,
   deriveOnboardingModelsFromProviders,
+  isProviderAwaitingInitialCheck,
+  isProviderDiscoveryFailed,
   NEIGHBOR_IDENTITY_COLORS,
   resolveOnboardingAvatarValue,
   resolveOnboardingCreateReceipt,
   resolveOnboardingIdentityColor,
+  resolveOnboardingModelCatalogState,
   resolveOnboardingModelsInput,
 } from "~/domains/relations/onboarding/onboardingTypes";
 
@@ -346,6 +354,7 @@ describe("OnboardingFlow rendering", () => {
     );
 
     expect(html).toContain('data-step="model"');
+    expect(html).toContain('data-model-catalog-status="empty"');
     expect(html).toContain('data-variant="half-body"');
     expect(html).toContain("Connect a model");
     expect(html).toContain("Needs sign-in");
@@ -356,11 +365,65 @@ describe("OnboardingFlow rendering", () => {
     expect(html).not.toContain(" title=");
   });
 
+  it("distinguishes checking, failed, confirmed empty, and ready initial model checks while preserving skip", () => {
+    const bootPlaceholder = makePiProvider({
+      version: null,
+      status: "warning",
+      auth: { status: "unknown" },
+      models: [],
+      message: "Checking Pi CLI availability...",
+    });
+    expect(isProviderAwaitingInitialCheck(bootPlaceholder)).toBe(true);
+    expect(isProviderDiscoveryFailed(bootPlaceholder)).toBe(false);
+
+    const checkingHtml = render(
+      <OnboardingFlow
+        models={[bootPlaceholder]}
+        onOpenProviderSettings={vi.fn()}
+        onRefreshProviders={vi.fn()}
+      />,
+    );
+    expect(checkingHtml).toContain('data-model-catalog-status="checking"');
+    expect(checkingHtml).toContain("Checking model availability…");
+    expect(checkingHtml).not.toContain("Connect a provider to choose a model for your Bot.");
+    expect(checkingHtml).not.toContain("You’re signed in, but no models were discovered.");
+    expect(checkingHtml).toContain("Create Bot without model (configure later)");
+
+    const discoveryFailed = makePiProvider({
+      status: "ready",
+      auth: { status: "unknown" },
+      models: [],
+      message: "Pi discovery timed out.",
+    });
+    expect(isProviderDiscoveryFailed(discoveryFailed)).toBe(true);
+    expect(
+      resolveOnboardingModelCatalogState({
+        readyModelCount: 0,
+        providers: deriveOnboardingModelsFromProviders([discoveryFailed]).providers,
+      }),
+    ).toEqual({ status: "failed", error: "Pi discovery timed out." });
+
+    const failedHtml = render(
+      <OnboardingFlow
+        models={[discoveryFailed]}
+        onOpenProviderSettings={vi.fn()}
+        onRefreshProviders={vi.fn()}
+      />,
+    );
+    expect(failedHtml).toContain('data-model-catalog-status="failed"');
+    expect(failedHtml).toContain('role="alert"');
+    expect(failedHtml).toContain("Pi discovery timed out.");
+    expect(failedHtml).not.toContain("Connect a provider to choose a model for your Bot.");
+    expect(failedHtml).toContain("Create Bot without model (configure later)");
+    expect(failedHtml).toContain("Recheck providers");
+  });
+
   it("shows ready Pi models on Step 1 and lets user proceed directly to Step 2", () => {
     const html = render(
       <OnboardingFlow models={[makePiProvider()]} onOpenProviderSettings={vi.fn()} />,
     );
 
+    expect(html).toContain('data-model-catalog-status="ready"');
     expect(html).toContain("1 model ready");
     expect(html).toContain("Claude Sonnet");
     expect(html).toContain("Continue");
@@ -397,10 +460,19 @@ describe("OnboardingFlow rendering", () => {
     mockedState.projectionStatus = "ready";
     mockedState.projectionState = emptyDomainProjectionState;
     mockedState.projectionError = null;
+    mockedState.providers = null;
+
+    const pendingCatalogHtml = render(<ConnectedOnboardingFlow />);
+    expect(pendingCatalogHtml).toContain('data-model-catalog-status="checking"');
+    expect(pendingCatalogHtml).toContain("Checking model availability…");
+    expect(pendingCatalogHtml).not.toContain("Connect a provider to choose a model for your Bot.");
+    expect(pendingCatalogHtml).toContain("Create Bot without model (configure later)");
+
     mockedState.providers = [makePiProvider()];
 
     const emptyStateHtml = render(<ConnectedOnboardingFlow />);
     expect(emptyStateHtml).toContain('data-slot="onboarding-flow"');
+    expect(emptyStateHtml).toContain('data-model-catalog-status="ready"');
     expect(emptyStateHtml).toContain("Connect a model");
 
     const activeBot = makeBot();

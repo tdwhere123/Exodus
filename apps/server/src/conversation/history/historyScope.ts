@@ -1,3 +1,4 @@
+import { readActiveProjectIdsInTx } from "../../access/project-grants/ProjectGrants.ts";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import type { BotHistoryScope, ConversationKind } from "@exodus/contracts/conversation";
 import {
@@ -220,13 +221,8 @@ export const loadAuthorizedConversationsInTx = Effect.fn(
     );
   }
 
-  const grantRows = yield* sql<{ readonly project_id: string }>`
-    SELECT project_id
-    FROM exodus_bot_project_grants
-    WHERE bot_id = ${caller.botId}
-      AND status = 'active'
-  `;
-  const activeProjectIds = new Set(grantRows.map((row) => ProjectId.make(row.project_id)));
+  const grantRows = yield* readActiveProjectIdsInTx(sql, caller.botId);
+  const activeProjectIds = new Set(grantRows.map((row) => row.projectId));
 
   // Room members strictly inspect only their active Room; never leak bot_private Main/Fork history.
   const conversations =

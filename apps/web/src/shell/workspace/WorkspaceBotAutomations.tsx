@@ -40,7 +40,13 @@ export function WorkspaceBotAutomations({
   readonly onNavigate: () => void;
 }) {
   const resolve = useMessages();
-  const domain = useExodusDomainProjection(environmentId, ["bots", "rooms", "automationReports"]);
+  const domain = useExodusDomainProjection(environmentId, [
+    "bots",
+    "conversations",
+    "grants",
+    "rooms",
+    "automationReports",
+  ]);
   const observation = useExodusObservationProjection(environmentId, undefined, [
     "subscriptions",
     "cursors",
@@ -57,7 +63,16 @@ export function WorkspaceBotAutomations({
     resolve,
   });
 
+  const canMutate = domain.status === "ready" && observation.status === "ready";
+  const sectionStatus =
+    observation.status === "error"
+      ? "error"
+      : observation.status === "idle" || observation.status === "loading"
+        ? "loading"
+        : "ready";
+
   const toggleRule = (ruleId: string, enabled: boolean) => {
+    if (!canMutate) return;
     const rule = group.rules.find((entry) => entry.ruleId === ruleId)?.rule;
     if (!rule || environmentId === null || pending.has(ruleId)) return;
     const plan = buildToggleAutomationRulePlan(rule, enabled, makeAutomationRequestId());
@@ -92,10 +107,10 @@ export function WorkspaceBotAutomations({
         botName={group.botName}
         rules={group.rules.map(({ summary }) => summary)}
         defaultExpanded
-        status={observation.status === "idle" ? "loading" : observation.status}
+        status={sectionStatus}
         pendingToggleIds={pending}
-        onCreateAutomation={group.botActive ? () => setEditorOpen(true) : undefined}
-        onToggleEnabled={toggleRule}
+        onCreateAutomation={canMutate && group.botActive ? () => setEditorOpen(true) : undefined}
+        {...(canMutate && { onToggleEnabled: toggleRule })}
         onInspectRule={(id) =>
           navigate({
             kind: "automation",

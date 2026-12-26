@@ -1,11 +1,13 @@
 import type { ProviderUserInputAnswers } from "@exodus/contracts/execution";
+import { AuthAccessWriteScope, AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import { useEnvironmentScope } from "~/environments/access";
 import { ThreadHistoryController } from "@exodus/client-runtime/execution";
 import { createRuntimeCommand } from "@exodus/client-runtime/transport/rpc";
 import { makeMilestoneDeepLinkOpenRequest } from "@exodus/client-runtime/protocol/resource-ref";
 import type { ArtifactResourceRef, ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import { selectCurrentWorkAttempt } from "@exodus/client-runtime/work";
+import { makeDecideHostGrantEnvelope, selectCurrentWorkAttempt } from "@exodus/client-runtime/work";
 import type {
   EnvironmentId,
   RequestId,
@@ -40,6 +42,7 @@ import { useEnvironmentThread } from "~/environments/threads";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 
 import { WorkerReadOnlyView } from "../WorkerReadOnlyView";
+import { RemoteWorkerDiff } from "./RemoteWorkerDiff";
 import type { DispatchWorkerCommand } from "./ConnectedWorkerDelegation";
 import {
   acknowledgeWorkerUserViewedReceipt,
@@ -76,6 +79,7 @@ export function useWorkerArtifactReadback(environmentId: EnvironmentId | null): 
 }
 
 export interface WorkerLayerSurfaceProps {
+  readonly canDecideHostGrants?: boolean | undefined;
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly readArtifact?: ReadWorkerArtifact | undefined;
   readonly domainState: DomainProjectionState;
@@ -249,6 +253,20 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
   };
 
   const handleApprovalDecision = (requestId: string, approve: boolean) => {
+    const work = projected.delegation.workItem;
+    if (work.status === "waiting" && work.waitingReason === "host_grant_approval") {
+      const host = work.hostGrantRequest;
+      if (host?.status !== "pending" || host.requestId !== requestId) return;
+      void runCommand(
+        makeDecideHostGrantEnvelope({
+          requestId: createRequestId(),
+          grantRequestId: host.requestId,
+          decision: approve ? "approve" : "reject",
+        }),
+        requestId,
+      );
+      return;
+    }
     const grantRequest = projected.projectGrantRequestsById[requestId];
     if (grantRequest) {
       const envelope = buildRespondProjectGrantEnvelope({
@@ -332,6 +350,7 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
     projected.delegation.currentAttempt != null &&
     projected.delegation.currentAttempt.phase !== "result_committed" &&
     ["open", "running", "waiting"].includes(projected.delegation.workItem.status);
+  const hostApproval = projected.delegation.workItem.hostGrantRequest?.status === "pending";
   const showCancelAction = Boolean(
     projected.delegation.canCancel &&
     props.dispatchCommand &&
@@ -387,7 +406,7 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
         )
       }
       {...(requestsWithSubmitting.length > 0 ? { requests: requestsWithSubmitting } : {})}
-      {...(props.dispatchCommand
+      {...(props.dispatchCommand && (!hostApproval || props.canDecideHostGrants)
         ? {
             onAnswerQuestion: workCanAcceptAnswers
               ? (requestId, answer) => handleAnswerOrOverrideQuestion(requestId, answer, "answer")
@@ -400,6 +419,17 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
           }
         : {})}
       {...(projected.result ? { result: projected.result } : {})}
+      changeCapsuleSlot={
+        props.environmentId &&
+        projected.delegation.currentAttempt?.remoteDiff && (
+          <RemoteWorkerDiff
+            key={projected.delegation.currentAttempt.attemptId}
+            environmentId={props.environmentId}
+            attemptId={projected.delegation.currentAttempt.attemptId}
+            state={projected.delegation.currentAttempt.remoteDiff}
+          />
+        )
+      }
       {...(projected.identity.workspaceCopyLabel &&
       projected.delegation.worktreePath &&
       props.onOpenWorkspaceCopy
@@ -516,6 +546,8 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
   ]);
   const physicalResource = useExodusPassivePhysicalResource(environmentId);
   const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
+  const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const child = useWorkerThreadDetail(environmentId, domain.state, props.workItemId);
 
   const dispatchCommand: DispatchWorkerCommand | undefined =
@@ -536,6 +568,7 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
 
   return (
     <WorkerLayerSurface
+      canDecideHostGrants={canWriteAccess && canOperate}
       key={environmentId}
       environmentId={environmentId}
       readArtifact={readArtifact}

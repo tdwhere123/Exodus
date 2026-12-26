@@ -35,6 +35,7 @@ type PackageProps = Actions & {
   readonly spaceStore: SpaceStore;
   readonly bots: Bots;
   readonly environmentId: EnvironmentId;
+  readonly readOnly: boolean;
 };
 type PackageDetails = PackageProps & ReturnType<typeof packageSummary>;
 
@@ -185,6 +186,21 @@ function PackageBody(props: PackageDetails) {
     current,
   } = props;
   const target = { id: entry.id, expectedRevision: entry.revision };
+  if (props.readOnly)
+    return (
+      <div data-extension-package-body="">
+        <PackagePlacement {...props} />
+        <p>{entry.enabled ? <T>Enabled</T> : <T>Disabled</T>}</p>
+        {selected && (
+          <>
+            <p>
+              {selected.version} · {selected.withdrawn ? <T>Withdrawn</T> : selected.source}
+            </p>
+            <PackagePermissions target={selected} />
+          </>
+        )}
+      </div>
+    );
   return (
     <div data-extension-package-body="">
       <PackagePlacement {...props} />
@@ -225,6 +241,7 @@ function PackageBody(props: PackageDetails) {
             )
           : entry.releases.map((release) => (
               <DocumentRelease
+                environmentId={props.environmentId}
                 key={`${release.digest}:${entry.revision}`}
                 entry={entry}
                 release={release}

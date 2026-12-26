@@ -78,8 +78,52 @@ const stableUpdateInfo = (
 describe("DesktopUpdates", () => {
   it.effect.each([
     {
-      name: "the default setting with a feed",
-      env: { EXODUS_DISABLE_AUTO_UPDATE: undefined },
+      name: "a packaged configured release",
+      appUpdateYml: "provider: github\nowner: tdwhere123\nrepo: Exodus\n",
+      isPackaged: true,
+      enabled: true,
+    },
+    {
+      name: "a development build",
+      appUpdateYml: "provider: github\nowner: tdwhere123\nrepo: Exodus\n",
+      isPackaged: false,
+      enabled: false,
+    },
+    {
+      name: "an incomplete feed",
+      appUpdateYml: "provider: github\n",
+      isPackaged: true,
+      enabled: false,
+    },
+    {
+      name: "an insecure generic feed",
+      appUpdateYml: "provider: generic\nurl: http://untrusted.invalid\n",
+      isPackaged: true,
+      enabled: false,
+    },
+  ])("resolves the default update setting for $name", ({ appUpdateYml, isPackaged, enabled }) => {
+    const harness = makeHarness({
+      appUpdateYml,
+      isPackaged,
+      env: {
+        EXODUS_DISABLE_AUTO_UPDATE: undefined,
+        EXODUS_DESKTOP_MOCK_UPDATES: undefined,
+      },
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        assert.equal((yield* updates.getState).enabled, enabled);
+        assert.equal((yield* updates.check("menu")).checked, enabled);
+        assert.equal(harness.checkCount(), enabled ? 1 : 0);
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+  it.effect.each([
+    {
+      name: "an explicit opt-out with a feed",
+      env: { EXODUS_DISABLE_AUTO_UPDATE: "true" },
       message: "Automatic updates are disabled by the EXODUS_DISABLE_AUTO_UPDATE setting.",
     },
     {

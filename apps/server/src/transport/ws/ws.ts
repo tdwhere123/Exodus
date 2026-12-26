@@ -67,6 +67,7 @@ import { makeGitTerminalHandlers } from "./handlers/gitTerminalHandlers.ts";
 import { makeExodusCommandHandlers, makeExecutionHandlers } from "./handlers/executionHandlers.ts";
 import { makeProjectWorkspaceHandlers } from "./handlers/projectWorkspaceHandlers.ts";
 import { makeSystemDevicePreviewHandlers } from "./handlers/systemDevicePreviewHandlers.ts";
+import { PhysicalResourceAdmission } from "../../host/admission/resourceAdmission.ts";
 import { makeWorkspaceCollaborationHandlers } from "./handlers/workspaceCollaborationHandlers.ts";
 import {
   ServerCollaborationRpcGroup,
@@ -175,6 +176,7 @@ export const layer = Layer.unwrap(
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const sshPeers = yield* SshManagedPeer.SshManagedPeer;
     const executionHosts = yield* ExecutionHostRegistry.ExecutionHostRegistry;
+    const admission = yield* Effect.serviceOption(PhysicalResourceAdmission);
     const botHostGrants = yield* BotHostGrants.BotHostGrants;
     const sql = yield* SqlClient.SqlClient;
     const writerLeases = yield* ResourceWriterLease.ResourceWriterLease;
@@ -282,6 +284,13 @@ export const layer = Layer.unwrap(
                 // Handler-context reporters see only request defects, not server-wide defects.
                 Layer.provide(DefectReporter.layer),
                 Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
+                (handlers) =>
+                  Option.isSome(admission)
+                    ? Layer.provide(
+                        handlers,
+                        Layer.succeed(PhysicalResourceAdmission, admission.value),
+                      )
+                    : handlers,
                 Layer.provide(
                   Layer.mergeAll(
                     Layer.succeed(ResourceWriterLease.ResourceWriterLease, writerLeases),

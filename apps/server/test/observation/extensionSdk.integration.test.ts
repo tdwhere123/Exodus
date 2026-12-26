@@ -96,7 +96,8 @@ it.live("installs and composes signed declarative and TypeScript services on a c
           ConfigProvider.fromUnknown({ EXODUS_EXTENSION_CATALOG_PORT: "invalid" }),
         ),
       ),
-    ).toEqual({ kind: "rejected", reason: "catalog_unavailable" });
+    ).toMatchObject({ kind: "matches", items: [], sources: [{ status: "unavailable" }] });
+    yield* manage({ action: "discover" });
     expect(
       yield* search.pipe(Effect.provideService(ConfigProvider.ConfigProvider, config)),
     ).toMatchObject({ kind: "matches", items: [{ id: events.id, source: "registry" }] });

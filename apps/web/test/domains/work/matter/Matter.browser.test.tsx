@@ -15,6 +15,13 @@ import { usePrimaryEnvironmentId } from "~/environments/environments";
 import { createSpaceStore, SpaceStoreContext } from "~/space/spaceStore";
 import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
 import { MatterTimeline, MatterMessage } from "~/domains/work/matter/MatterTimeline";
+import MatterResourceView from "~/domains/work/matter/MatterResourceView";
+import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
+import {
+  conversationId,
+  timelineItem,
+  timelineWindow,
+} from "../../conversation/timeline/timeline.test-fixtures";
 import {
   useMatterChange,
   useMatterRead,
@@ -27,6 +34,11 @@ vi.mock(import("~/environments/access"), { spy: true });
 vi.mock(import("~/environments/exodus"), { spy: true });
 vi.mock(import("~/environments/environments"), { spy: true });
 vi.mock(import("~/domains/work/matter/matterQueries"));
+vi.mock(import("~/domains/interaction/target/useInteractionTarget"), { spy: true });
+const recentMessages = vi.fn();
+vi.mock("~/domains/conversation/timeline/ConversationTimelineView", () => ({
+  useTimelineQueries: () => ({ latest: recentMessages }),
+}));
 
 const environmentId = EnvironmentId.make("lake");
 const source = { sourceId: SourceId.make("first"), revision: Revision.make(1) };
@@ -56,12 +68,22 @@ const latest: OpenMatter = {
 };
 
 const botId = BotId.make("maple");
-function setup(readOnly = false, opened = latest) {
+function setup(readOnly = false, opened = latest, empty = false) {
   vi.mocked(useExodusDomainProjection).mockReturnValue({
     status: "ready",
     error: null,
     state: {
       ...emptyDomainProjectionState,
+      conversations: {
+        [conversationId]: {
+          conversationId,
+          kind: "main",
+          botId,
+          version: EntityVersion.make(1),
+          createdAt: "2026-12-16",
+          updatedAt: "2026-12-16",
+        },
+      },
       bots: {
         [botId]: {
           botId,
@@ -90,7 +112,7 @@ function setup(readOnly = false, opened = latest) {
       input?.action === "open"
         ? opened
         : input?.action === "list"
-          ? { kind: "list", items: [latest.card] }
+          ? { kind: "list", items: empty ? [] : [latest.card] }
           : input?.action === "receipts"
             ? {
                 kind: "receipts",
@@ -115,6 +137,35 @@ function setup(readOnly = false, opened = latest) {
   }));
   return change;
 }
+it("offers committed messages from the active Main in an empty matter list without a secondary pane", async () => {
+  const change = setup(false, latest, true);
+  vi.mocked(useActiveInteractionTarget).mockReturnValue({ conversationId });
+  const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+  expect(store.getSnapshot().viewConversationId).toBeNull();
+  recentMessages.mockResolvedValue(
+    timelineWindow([
+      { ...timelineItem("Lake walk", 1), sourceRef: source },
+      { ...timelineItem("In progress", 2, undefined, { streaming: true }), sourceRef: source },
+      timelineItem("No source", 3),
+    ]),
+  );
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <SpaceStoreContext value={store}>
+        <MatterResourceView resource={{ kind: "matter" }} container="resources" visible />
+      </SpaceStoreContext>
+    </GTProvider>,
+    { router: false },
+  );
+  await screen.getByRole("button", { name: "Choose a recent message" }).click();
+  await expect.element(screen.getByRole("button", { name: "Lake walk" })).toBeVisible();
+  expect(screen.container.textContent).not.toMatch(/In progress|No source/);
+  await screen.getByRole("button", { name: "Lake walk" }).click();
+  await expect
+    .element(screen.getByRole("textbox", { name: "Matter title" }))
+    .toHaveValue("Lake walk");
+  expect(change).not.toHaveBeenCalled();
+});
 it("shares only the approved text with the selected Bot", async () => {
   const change = setup(false, {
     ...latest,

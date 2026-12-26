@@ -28,7 +28,8 @@ const owner = {
 };
 const delta = (text: string, prefix = ""): RuntimeRunEvent => ({
   ...owner,
-  type: "content.delta",
+  type: "content.updated",
+  phase: "delta",
   delta: text,
   text: prefix + text,
 });
@@ -38,21 +39,27 @@ it("throttles paragraphs and delivers the complete idle tail", () => {
   assert.isNull(content.filter(delta("First"), 0));
   assert.deepEqual(content.filter(delta(".\n\nTail", "First"), 1), {
     ...owner,
-    type: "content.delta",
+    type: "content.updated",
+    phase: "delta",
     publishedText: "First.\n\n",
   });
   assert.isNull(content.filter(delta(" continues", "First.\n\nTail"), 2));
   assert.isEmpty(content.takeIdleFlushes(801));
   assert.deepInclude(content.takeIdleFlushes(802)[0], {
     publishedText: "First.\n\nTail continues",
-    type: "content.delta",
+    type: "content.updated",
+    phase: "delta",
   });
   assert.isNull(content.nextIdleFlushAt());
   assert.deepInclude(
-    content.filter({ ...owner, type: "content.completed", text: "Revised final" }, 900),
+    content.filter(
+      { ...owner, type: "content.updated", phase: "completed", text: "Revised final" },
+      900,
+    ),
     {
       publishedText: "Revised final",
-      type: "content.completed",
+      type: "content.updated",
+      phase: "completed",
     },
   );
   assert.isEmpty(content.takeIdleFlushes(2000));
@@ -62,7 +69,14 @@ it("buffers reasoning until completion in turn mode and isolates the next turn's
   const content = makeAssistantStreamingFilter("turn");
   assert.isNull(
     content.filter(
-      { ...owner, type: "content.delta", kind: "reasoning", delta: "Thinking", text: "Thinking" },
+      {
+        ...owner,
+        type: "content.updated",
+        phase: "delta",
+        kind: "reasoning",
+        delta: "Thinking",
+        text: "Thinking",
+      },
       0,
     ),
   );
@@ -70,21 +84,28 @@ it("buffers reasoning until completion in turn mode and isolates the next turn's
   assert.isEmpty(content.takeIdleFlushes(2000));
   assert.deepInclude(
     content.filter(
-      { ...owner, type: "content.completed", kind: "reasoning", text: "Thought" },
+      { ...owner, type: "content.updated", phase: "completed", kind: "reasoning", text: "Thought" },
       2001,
     ),
     {
       kind: "reasoning",
       publishedText: "Thought",
-      type: "content.completed",
+      type: "content.updated",
+      phase: "completed",
     },
   );
   const next = { ...owner, turnId: "next", providerTurnId: ProviderTurnId.make("next") };
   assert.isNull(
-    content.filter({ ...next, type: "content.delta", delta: "New", text: "New" }, 2002),
+    content.filter(
+      { ...next, type: "content.updated", phase: "delta", delta: "New", text: "New" },
+      2002,
+    ),
   );
   assert.deepInclude(
-    content.filter({ ...next, type: "content.completed", text: "New final" }, 2003),
+    content.filter(
+      { ...next, type: "content.updated", phase: "completed", text: "New final" },
+      2003,
+    ),
     {
       providerTurnId: next.providerTurnId,
       publishedText: "New final",
@@ -102,7 +123,8 @@ it("keeps fenced code together and delivers reasoning and text independently", (
         contentIndex: 1,
         ordinal: PositiveInt.make(2),
         kind: "reasoning",
-        type: "content.delta",
+        type: "content.updated",
+        phase: "delta",
         delta: "Reason.\n\nTail",
         text: "Reason.\n\nTail",
       },
@@ -124,7 +146,8 @@ it("keeps a child's pre-handoff prefix when its new Run flushes before interrupt
   assert.isNull(successor.filter(delta(" second", "First"), 900));
   assert.deepInclude(successor.takeIdleFlushes(1700)[0], {
     publishedText: "First second",
-    type: "content.delta",
+    type: "content.updated",
+    phase: "delta",
     startedAt: owner.startedAt,
   });
 });

@@ -26,13 +26,11 @@ import {
   BOT_MIRA,
   BOT_CLARA,
   CONV_ADA,
-  CONV_MIRA,
   CONV_ROOM,
   ROOM_1,
   THREAD_ADA,
   THREAD_MIRA,
   THREAD_ROOM_ADA,
-  PROVIDER_ID,
   PROJECTS,
 } from "./mobileConversation.fixture";
 import * as DateTime from "effect/DateTime";
@@ -42,7 +40,6 @@ import { createDefaultQueueState } from "~/domains/interaction/composer/composer
 import { projectMobileAttention, type MobileAttentionThreadEntry } from "~/mobile/mobileAttention";
 import {
   buildMobileComposerTargetBinding,
-  resolveMobileSessionModelSelection,
   submitMobileComposerMessage,
 } from "~/mobile/mobileComposer";
 import { projectMobileBots, projectMobileRooms } from "~/mobile/mobileContacts";
@@ -53,6 +50,38 @@ import {
 } from "~/mobile/mobileConversation";
 
 describe("Mobile unified client-runtime authority", () => {
+  it("keeps a missing, deleted, or unselected target unavailable and restores its original draft on reselection", () => {
+    const domainState = makeDomainFixture();
+    const store = createInteractionTargetStore({ storage: null });
+    store.setDraftText(CONV_ADA, "Ada original draft");
+    const resolve = (
+      activeBotId: string | null,
+      activeRoomId: string | null,
+      state = domainState,
+    ) =>
+      resolveMobileActiveConversation({
+        domainState: state,
+        activeBotId,
+        activeRoomId,
+        projects: PROJECTS,
+        pendingCards: [],
+        runningTasks: [],
+      });
+    for (const target of [
+      resolve("gone", null),
+      resolve(BOT_ADA, "gone-room"),
+      resolve(null, null),
+      resolve(BOT_ADA, null, { ...domainState, bots: {} }),
+    ]) {
+      expect(target.activeConversation).toBeNull();
+      expect(target.conversationId).toBeNull();
+      expect(buildMobileComposerTargetBinding({ target, domainState })).toBeNull();
+    }
+    expect(store.getDraft(CONV_ADA)?.text).toBe("Ada original draft");
+    const restored = resolve(BOT_ADA, null);
+    expect(restored.conversationId).toBe(CONV_ADA);
+    expect(store.getDraft(restored.conversationId!)?.text).toBe("Ada original draft");
+  });
   it("rechecks record-only conflicts and sends only uploaded attachment IDs to selected members", async () => {
     const domainState = makeDomainFixture();
     const store = createInteractionTargetStore({
@@ -97,10 +126,12 @@ describe("Mobile unified client-runtime authority", () => {
       queues,
       dispatchEnvelope,
     };
-    expect(await submitMobileComposerMessage({ ...input, recordOnly: true })).toMatchObject({
+    store.setDraftRoomRecordOnly(CONV_ROOM, true);
+    expect(await submitMobileComposerMessage(input)).toMatchObject({
       status: "error",
       reason: "record_only_conflict",
     });
+    store.setDraftRoomRecordOnly(CONV_ROOM, false);
     const file = new File(["notes"], "notes.txt", { type: "text/plain" });
     const id = ChatAttachmentId.make("draft-ref");
     store.addDraftAttachment(CONV_ROOM, {
@@ -149,6 +180,7 @@ describe("Mobile unified client-runtime authority", () => {
     expect(roomTarget.activeConversation?.title).toBe("Release Room");
 
     const roomTimeline = projectRoomConversationTimeline({
+      environmentId: ENV_ID,
       domainState,
       roomId: ROOM_1,
       roomPendingCards: [],
@@ -157,10 +189,12 @@ describe("Mobile unified client-runtime authority", () => {
     expect(roomTimeline).toHaveLength(2);
     expect(roomTimeline[0]).toMatchObject({
       kind: "user",
+      roomDeliveryScope: { environmentId: ENV_ID, roomId: ROOM_1 },
       text: "@Ada please verify mobile room isolation",
       deliveries: [
         {
           deliveryId: "deliv-1",
+          canRetry: false,
           version: 2,
           recipientBotId: BOT_ADA,
           recipientName: "Ada",
@@ -173,6 +207,22 @@ describe("Mobile unified client-runtime authority", () => {
       authorName: "Ada",
       text: "Verified in Release Room.",
     });
+    const recorded = domainState.roomMessages[roomTimeline[0]!.id]!;
+    const [replaying] = projectRoomConversationTimeline({
+      environmentId: ENV_ID,
+      domainState: {
+        ...domainState,
+        replaying: true,
+        roomMessages: { [recorded.messageId]: { ...recorded, recordOnly: true } },
+        recipientDeliveries: {},
+      },
+      roomId: ROOM_1,
+      roomPendingCards: [],
+      pendingBadgeLabel: "待审批",
+    });
+    expect(replaying?.recordOnly).toBe(true);
+    expect(replaying?.roomDeliveryScope).toBeUndefined();
+    expect(replaying?.deliveries).toBeUndefined();
 
     // Main Bot timeline is completely isolated from Room messages
     const mainTarget = resolveMobileActiveConversation({
@@ -443,7 +493,7 @@ describe("Mobile unified client-runtime authority", () => {
     expect(roomApprovals[0]?.approval?.id).toBe("req-room");
   });
 
-  it("4. keeps unbound projects unbound (never envProjects[0]) and scopes in-chat model selection to the session", () => {
+  it("4. keeps unbound projects unbound (never envProjects[0])", () => {
     const domainState = makeDomainFixture();
 
     const bots = projectMobileBots({
@@ -500,35 +550,6 @@ describe("Mobile unified client-runtime authority", () => {
     });
     expect(roomTarget.projectId).toBeNull();
     expect(roomTarget.projectName).toBeNull();
-
-    // In-chat model selection overrides ONLY that conversation without mutating Bot's defaultModel
-    const sessionModelByConversation = {
-      [CONV_ADA]: { providerId: PROVIDER_ID, modelId: "claude-opus-4.5" },
-    };
-    const sessionEffortByConversation = {
-      [CONV_ADA]: "high" as const,
-    };
-
-    const adaSession = resolveMobileSessionModelSelection({
-      conversationId: CONV_ADA,
-      botDefaultModelId: domainState.bots[BOT_ADA]!.defaultModel!.model,
-      botDefaultEffort: "medium",
-      sessionModelByConversation,
-      sessionEffortByConversation,
-    });
-    expect(adaSession).toEqual({ activeModelId: "claude-opus-4.5", activeEffort: "high" });
-    // Bot's persisted defaultModel remains completely unchanged
-    expect(domainState.bots[BOT_ADA]?.defaultModel?.model).toBe("claude-sonnet-4.5");
-
-    // Another conversation does not inherit Ada's session override
-    const miraSession = resolveMobileSessionModelSelection({
-      conversationId: CONV_MIRA,
-      botDefaultModelId: "claude-sonnet-4.5",
-      botDefaultEffort: "medium",
-      sessionModelByConversation,
-      sessionEffortByConversation,
-    });
-    expect(miraSession).toEqual({ activeModelId: "claude-sonnet-4.5", activeEffort: "medium" });
   });
 
   it("5. contains zero raw color literals or private --desk-* tokens across all mobile CSS and TSX", () => {

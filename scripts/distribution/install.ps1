@@ -10,6 +10,7 @@
 #   EXODUS_HOME               Exodus home directory (default: ~\.exodus-release)
 #   EXODUS_INSTALL_BIN_DIR   where the `exodus` command goes (default: ~\.local\bin)
 #   EXODUS_RELEASE_BASE_URL  required release mirror; Exodus does not use T3 GitHub
+#   EXODUS_RELEASE_REPOSITORY optional owner/repo for later version discovery
 #
 # The archive is unpacked into $EXODUS_HOME\cli-runtime\versions\<version>, the
 # same layout `exodus service install` uses, so the service reuses this download.
@@ -221,12 +222,15 @@ $targetDir = Join-Path $versionsDir $version
 $marker = Join-Path $targetDir ".install-complete"
 $executable = Join-Path $targetDir "exodus.exe"
 $launchers = Join-Path $exodusHome "cli-runtime\launchers"
+$releaseSource = Join-Path $exodusHome "cli-runtime\release-source"
+$repository = $env:EXODUS_RELEASE_REPOSITORY
+if (($baseUrl + $repository) -match '[\r\n]') { Fail "release source values must be single-line" }
 $shim = Join-Path $binDir "exodus.cmd"
 $protectedHomes = @(".t3", ".pi", ".codex", ".claude") | ForEach-Object { Join-Path $HOME $_ }
 $protectedHomes = $protectedHomes + @($protectedHomes | ForEach-Object { try { Resolve-InstallPath $_ } catch { $_ } })
 foreach ($destination in @($exodusHome, (Join-Path $exodusHome "runtime"),
     (Join-Path $exodusHome "cli-runtime"), $versionsDir,
-    $targetDir, $marker, $executable, $launchers, $binDir, $shim)) {
+    $targetDir, $marker, $executable, $launchers, $releaseSource, $binDir, $shim)) {
   Assert-InstallDestination $destination $protectedHomes
 }
 
@@ -308,8 +312,13 @@ $shimPath = (Resolve-Path -LiteralPath $shim).Path
 if (-not ((Test-Path $launchers) -and ((Get-Content $launchers) -contains $shimPath))) {
   [System.IO.File]::AppendAllText($launchers, "$shimPath`r`n", (New-Object System.Text.UTF8Encoding $false))
 }
+$sourceChannel = if ($version -match '-preview\.') { "preview" } else { "stable" }
+$sourceTemp = Join-Path $exodusHome ("cli-runtime\.release-source-" + [IO.Path]::GetRandomFileName())
+[IO.File]::WriteAllText($sourceTemp, "$sourceChannel`n$baseUrl`n$repository`n", (New-Object Text.UTF8Encoding $false))
+Move-Item -LiteralPath $sourceTemp -Destination $releaseSource -Force
 if ($interactive) { [Console]::Error.Write("`r$esc[2K") }
 [Console]::Error.WriteLine("  ${green}Installed Exodus $version$reset`n")
+[Console]::Error.WriteLine("  Update source saved. Use exodus update, or exodus update <version> for a mirror without a release index.")
 if ($binDir.Contains(";")) {
   # PATH would split the folder at the `;`, so name the command in full instead.
   Write-Host "  Run ${bold}& '$($shim.Replace("'", "''"))'$reset to get started.`n"

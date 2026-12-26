@@ -18,7 +18,11 @@ import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 
 import { GitRepositoryActions } from "./GitRepositoryActions";
 import { GitWorkbench } from "../workbench/GitWorkbench";
-import type { GitChangeFile, GitWorkbenchProps } from "../workbench/gitWorkbenchTypes";
+import type {
+  GitChangeFile,
+  GitDiscardScope,
+  GitWorkbenchProps,
+} from "../workbench/gitWorkbenchTypes";
 import { useGitWorkbench } from "./useGitWorkbench";
 import { useGitWorkspace, type UseGitWorkbenchOptions } from "./useGitWorkspace";
 
@@ -173,9 +177,76 @@ function DiscardFileDialog({
   readonly file: GitChangeFile | null;
   readonly discarding: boolean;
   readonly onClose: () => void;
-  readonly onConfirm: () => void;
+  readonly onConfirm: (scope: GitDiscardScope) => void;
 }) {
-  const isUntracked = file?.status === "untracked";
+  const hasStaged = file?.staged === true || file?.section === "staged";
+  const hasUntracked = file?.untracked === true || file?.status === "untracked";
+  const hasUnstaged = file?.unstaged === true || hasUntracked || file?.section === "unstaged";
+  const isPureUntracked = hasUntracked && !hasStaged;
+  const isMixed = hasStaged && hasUnstaged;
+  const isStagedOnly = hasStaged && !hasUnstaged;
+  const isStagedAdded = hasStaged && file?.status === "added";
+  const fromStagedSection = file?.section === "staged";
+
+  const title = isPureUntracked ? (
+    <T>Delete untracked file?</T>
+  ) : isStagedOnly ? (
+    isStagedAdded ? (
+      <T>Delete staged new file?</T>
+    ) : (
+      <T>Discard all changes?</T>
+    )
+  ) : isMixed && fromStagedSection ? (
+    <T>Discard changes?</T>
+  ) : (
+    <T>Discard unstaged changes?</T>
+  );
+
+  const description = file ? (
+    isPureUntracked ? (
+      <T>
+        This will permanently delete untracked file <Var>{file.path}</Var> from the working tree.
+        This cannot be undone.
+      </T>
+    ) : isStagedOnly ? (
+      isStagedAdded ? (
+        <T>
+          This will remove staged file <Var>{file.path}</Var> from the index and permanently delete
+          it from the working tree. This cannot be undone.
+        </T>
+      ) : (
+        <T>
+          All staged changes in <Var>{file.path}</Var> will be permanently discarded, restoring the
+          file to HEAD.
+        </T>
+      )
+    ) : isMixed ? (
+      hasUntracked ? (
+        <T>
+          <Var>{file.path}</Var> has a staged deletion and an untracked file in the working tree.
+          Discarding working tree changes deletes the untracked file and keeps the staged deletion.
+          Discarding all changes also removes the staged deletion.
+        </T>
+      ) : isStagedAdded ? (
+        <T>
+          <Var>{file.path}</Var> is a staged new file with unstaged edits. Discarding unstaged
+          changes restores the working tree to the staged version and keeps it staged. Discarding
+          all changes removes it from the index and deletes it from the working tree.
+        </T>
+      ) : (
+        <T>
+          <Var>{file.path}</Var> has both staged and unstaged changes. Discarding unstaged changes
+          restores the working tree from the index and keeps staged changes. Discarding all changes
+          also removes staged changes.
+        </T>
+      )
+    ) : (
+      <T>
+        Unstaged edits in <Var>{file.path}</Var> will be permanently discarded.
+      </T>
+    )
+  ) : null;
+
   return (
     <Dialog
       open={file !== null}
@@ -185,23 +256,8 @@ function DiscardFileDialog({
     >
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>
-            {isUntracked ? <T>Delete untracked file?</T> : <T>Discard unstaged changes?</T>}
-          </DialogTitle>
-          <DialogDescription>
-            {file ? (
-              isUntracked ? (
-                <T>
-                  This will permanently delete untracked file <Var>{file.path}</Var> from the
-                  working tree. This cannot be undone.
-                </T>
-              ) : (
-                <T>
-                  Unstaged edits in <Var>{file.path}</Var> will be permanently discarded.
-                </T>
-              )
-            ) : null}
-          </DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <DialogClose
@@ -209,15 +265,71 @@ function DiscardFileDialog({
           >
             <T>Cancel</T>
           </DialogClose>
-          <Button
-            type="button"
-            size="sm"
-            variant="destructive"
-            disabled={discarding}
-            onClick={onConfirm}
-          >
-            {isUntracked ? <T>Delete file</T> : <T>Discard changes</T>}
-          </Button>
+          {isMixed ? (
+            fromStagedSection ? (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive-outline"
+                  disabled={discarding}
+                  onClick={() => onConfirm("worktree")}
+                >
+                  <T>Discard unstaged only</T>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  disabled={discarding}
+                  onClick={() => onConfirm("all")}
+                >
+                  <T>Discard all changes</T>
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive-outline"
+                  disabled={discarding}
+                  onClick={() => onConfirm("all")}
+                >
+                  <T>Discard all changes</T>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  disabled={discarding}
+                  onClick={() => onConfirm("worktree")}
+                >
+                  <T>Discard unstaged only</T>
+                </Button>
+              </>
+            )
+          ) : isStagedOnly ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              disabled={discarding}
+              onClick={() => onConfirm("all")}
+            >
+              {isStagedAdded ? <T>Delete file</T> : <T>Discard all changes</T>}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              disabled={discarding}
+              onClick={() => onConfirm("worktree")}
+            >
+              {isPureUntracked ? <T>Delete file</T> : <T>Discard unstaged</T>}
+            </Button>
+          )}
         </DialogFooter>
       </DialogPopup>
     </Dialog>

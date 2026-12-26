@@ -154,11 +154,11 @@ const awaitCompactingTurn = Effect.fn("GuardedPiFixture.awaitCompactingTurn")(fu
   session: Effect.Success<ReturnType<typeof launch>>,
 ) {
   const compaction = (yield* session.runtime.events.pipe(
-    Stream.takeUntil((event) => event.type === "compaction.started"),
+    Stream.takeUntil((event) => event.type === "compaction.updated" && event.phase === "started"),
     Stream.runCollect,
     Effect.timeout("5 seconds"),
   )).at(-1);
-  if (compaction?.type !== "compaction.started") {
+  if (compaction?.type !== "compaction.updated" || compaction.phase !== "started") {
     return yield* Effect.die("Missing active compaction");
   }
   return compaction.providerTurnId;

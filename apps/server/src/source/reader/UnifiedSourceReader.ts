@@ -30,19 +30,39 @@ const pageText = (text: string, offset: number, limit: number) =>
     hasMore: offset + limit < text.length,
   }) as const;
 
-const sha256File = (path: string) =>
+const mediaFault: InternalFault = { _tag: "internal_fault" };
+
+// Bind the digest and every range to the same file. Blob detects in-place writes,
+// and the identity check also catches a replacement with preserved modification time.
+const mediaVersion = async (path: string) => {
+  const stat = await NodeFS.promises.lstat(path, { bigint: true });
+  if (!stat.isFile()) throw new Error("Expected a regular media file");
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+};
+
+const openMedia = (path: string) =>
   Effect.tryPromise({
-    try: () =>
-      new Promise<string>((resolve, reject) => {
-        const hash = NodeCrypto.createHash("sha256");
-        const stream = NodeFS.createReadStream(path);
-        stream.on("data", (chunk) => {
-          hash.update(chunk);
-        });
-        stream.on("error", reject);
-        stream.on("end", () => resolve(hash.digest("hex")));
-      }),
-    catch: (): InternalFault => ({ _tag: "internal_fault" }),
+    try: async () => {
+      const version = await mediaVersion(path);
+      const blob = await NodeFS.openAsBlob(path);
+      const hash = NodeCrypto.createHash("sha256");
+      for await (const chunk of blob.stream()) hash.update(chunk);
+      const check = async () => {
+        if ((await mediaVersion(path)) !== version) throw new Error("Media version changed");
+      };
+      await check();
+      return {
+        digest: hash.digest("hex"),
+        size: blob.size,
+        read: async (offset: number, length: number) => {
+          await check();
+          const bytes = await blob.slice(offset, offset + length).arrayBuffer();
+          await check();
+          return new Uint8Array(bytes);
+        },
+      };
+    },
+    catch: () => mediaFault,
   });
 
 const readThreadMessageBody = Effect.fn("UnifiedSourceReader.readThreadMessage")(function* (
@@ -58,7 +78,7 @@ const readThreadMessageBody = Effect.fn("UnifiedSourceReader.readThreadMessage")
     WHERE thread_id = ${source.locator.threadId} AND message_id = ${source.locator.messageId}
     LIMIT 1
   `;
-  if (row === undefined || row.textType !== "text" || row.text === null || row.text.length === 0) {
+  if (row === undefined || row.textType !== "text" || row.text === null) {
     return { kind: "not_found" } as const;
   }
   if (source.digest !== mainMessageDigest(row.text)) return { kind: "digest_mismatch" } as const;
@@ -81,7 +101,8 @@ const readRoomMessageBody = Effect.fn("UnifiedSourceReader.readRoomMessage")(fun
     WHERE room_id = ${source.locator.roomId} AND message_id = ${source.locator.messageId}
     LIMIT 1
   `;
-  if (row === undefined || row.bodyText.length === 0) return { kind: "not_found" } as const;
+  if (row === undefined) return { kind: "not_found" } as const;
+  if (row.publicationStatus === "deleted") return { kind: "deleted" } as const;
   if (row.revision !== source.revision) return { kind: "revision_mismatch" } as const;
   if (mainMessageDigest(row.bodyText) !== source.digest)
     return { kind: "digest_mismatch" } as const;
@@ -139,10 +160,10 @@ const readProjectText = Effect.fn("UnifiedSourceReader.readProjectText")(functio
   const text = yield* fs.readFileString(candidate).pipe(
     Effect.catchIf(
       (error) => error.reason._tag === "NotFound",
-      () => Effect.succeed(""),
+      () => Effect.undefined,
     ),
   );
-  if (text.length === 0) return { kind: "not_found" } as const;
+  if (text === undefined) return { kind: "not_found" } as const;
   if (mainMessageDigest(text) !== digest) return { kind: "digest_mismatch" } as const;
   return pageText(text, range.offset, range.limit);
 });
@@ -183,7 +204,7 @@ const readAutomationReportBody = Effect.fn("UnifiedSourceReader.readAutomationRe
       AND report_id = ${source.locator.reportId}
     LIMIT 1
   `;
-  if (row === undefined || row.bodyMarkdown.length === 0) return { kind: "not_found" } as const;
+  if (row === undefined) return { kind: "not_found" } as const;
   if (row.revision !== source.revision) return { kind: "revision_mismatch" } as const;
   if (mainMessageDigest(row.bodyMarkdown) !== source.digest)
     return { kind: "digest_mismatch" } as const;
@@ -288,21 +309,6 @@ const locateMedia = Effect.fn("UnifiedSourceReader.locateMedia")(function* (sour
   return yield* resolveProjectFile(location.projectId, location.relativePath);
 });
 
-const readFileRange = (path: string, offset: number, length: number) =>
-  Effect.tryPromise({
-    try: () =>
-      new Promise<Uint8Array>((resolve, reject) => {
-        const stream = NodeFS.createReadStream(path, { start: offset, end: offset + length - 1 });
-        const chunks: Buffer[] = [];
-        stream.on("data", (chunk) => {
-          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-        });
-        stream.on("error", reject);
-        stream.on("end", () => resolve(new Uint8Array(Buffer.concat(chunks))));
-      }),
-    catch: (): InternalFault => ({ _tag: "internal_fault" }),
-  });
-
 /** Open a read-only byte range for a managed attachment or project file after authorization. */
 export const openAuthorizedMediaStream = Effect.fn("UnifiedSourceReader.openMediaStream")(
   function* (caller: ExecutionCallerContext, sourceId: SourceId, revision: Revision) {
@@ -320,19 +326,16 @@ export const openAuthorizedMediaStream = Effect.fn("UnifiedSourceReader.openMedi
       Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
     );
     if (path === undefined || source.metadata === undefined) return { kind: "not_found" } as const;
-    const digest = yield* sha256File(path);
-    if (source.metadata.sha256 !== undefined && source.metadata.sha256 !== digest) {
-      return { kind: "digest_mismatch" } as const;
-    }
-    if (source.metadata.sha256 === undefined && source.digest !== digest) {
+    const media = yield* openMedia(path);
+    if (
+      media.size !== source.metadata.byteSize ||
+      (source.metadata.sha256 ?? source.digest) !== media.digest
+    ) {
       return { kind: "digest_mismatch" } as const;
     }
     const mimeType = source.metadata.mimeType;
     const byteSize = source.metadata.byteSize;
-    const readMedia = Effect.fn("UnifiedSourceReader.readMedia")(function* (
-      offset: number,
-      length: number,
-    ) {
+    const authorizeRange = Effect.fn("UnifiedSourceReader.authorizeRange")(function* () {
       const current = yield* lookupFormalSource(sourceId).pipe(
         Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
       );
@@ -343,7 +346,26 @@ export const openAuthorizedMediaStream = Effect.fn("UnifiedSourceReader.openMedi
       if (stillAllowed.decision !== "allow" || current.revision !== revision) {
         return yield* Effect.fail({ _tag: "internal_fault" } as const);
       }
-      return yield* readFileRange(path, offset, length);
+    });
+    const readMedia = Effect.fn("UnifiedSourceReader.readMedia")(function* (
+      offset: number,
+      length: number,
+    ) {
+      if (
+        !Number.isSafeInteger(offset) ||
+        offset < 0 ||
+        !Number.isSafeInteger(length) ||
+        length < 0
+      ) {
+        return yield* Effect.fail(mediaFault);
+      }
+      yield* authorizeRange();
+      const bytes = yield* Effect.tryPromise({
+        try: () => media.read(offset, length),
+        catch: () => mediaFault,
+      });
+      yield* authorizeRange();
+      return bytes;
     });
     const read = (offset: number, length: number) =>
       readMedia(offset, length).pipe(

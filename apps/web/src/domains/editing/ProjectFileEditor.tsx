@@ -23,7 +23,10 @@ import { Button } from "~/ui/primitives/button";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 
 import { CodeEditorHost, MarkdownWysiwygHost } from "./codeEditorHost";
-import { FormatConversionButton, FormatConversionDialog } from "./FormatConversionDialog";
+import {
+  FormatConversionButton,
+  FormatConversionDialog,
+} from "./conversion/FormatConversionDialog";
 
 import { buildUnifiedConflictPatch, resolveEffectiveReadOnly } from "./editingController";
 import { JsonStructureEditor, TableStructureEditor } from "./structuredEditors";
@@ -42,6 +45,7 @@ import { useEditorSession } from "./session/useEditorSession";
 import "./editing.css";
 
 export { CodeEditorHost, FormatConversionButton, FormatConversionDialog, MarkdownWysiwygHost };
+export { isFileDraftBlocked, useFileDraftBlocked } from "./session/useEditorSession";
 
 const editorSelections = new WeakMap<object, CodeEditorSelection | null>();
 
@@ -101,16 +105,8 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
     "source",
   );
   const [jsonView, setJsonView] = useState<"source" | "tree" | "form">("source");
-  const [unfinishedNumbers, setUnfinishedNumbers] = useState<ReadonlySet<string>>(() => new Set());
-  const [reportUnfinishedNumber] = useState(() => (path: string, unfinished: boolean) => {
-    setUnfinishedNumbers((current) => {
-      if (current.has(path) === unfinished) return current;
-      const next = new Set(current);
-      if (unfinished) next.add(path);
-      else next.delete(path);
-      return next;
-    });
-  });
+  const numberDrafts = state.numberDrafts;
+  const reportNumberDraft = editor.changeNumberDraft;
   const [tableView, setTableView] = useState<"source" | "table">("table");
   const initialTableCell = props.initialTableCell ?? null;
   const cellEntry =
@@ -137,7 +133,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
     state.isDirty &&
     state.conflict === null &&
     structureError === null &&
-    unfinishedNumbers.size === 0;
+    numberDrafts.size === 0;
   const showSource =
     kind === "code" ||
     (kind === "markdown" &&
@@ -190,7 +186,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
             {language.label || gt("Text")}
           </Badge>
         )}
-        {state.isDirty && (
+        {(state.isDirty || numberDrafts.size > 0) && (
           <span
             data-slot="project-file-editor-dirty"
             role="img"
@@ -203,7 +199,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
               key={state.baselineVersionToken}
               environmentId={props.environmentId}
               revision={
-                state.isDirty || state.conflict || saving || writerLocked
+                state.isDirty || numberDrafts.size > 0 || state.conflict || saving || writerLocked
                   ? null
                   : state.baselineRevision
               }
@@ -214,7 +210,10 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
             />
           )}
           {hasDocument && editor.conversion ? (
-            <FormatConversionButton onClick={() => setConversionOpen(true)} />
+            <FormatConversionButton
+              disabled={state.isDirty || numberDrafts.size > 0}
+              onClick={() => setConversionOpen(true)}
+            />
           ) : null}
           {reference && (
             <Button variant="ghost" size="compact" onClick={reference}>
@@ -227,8 +226,12 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
               <Button
                 variant="ghost"
                 size="compact"
-                disabled={saving || !state.isDirty || state.conflict !== null}
-                onClick={editor.discard}
+                disabled={
+                  saving || (!state.isDirty && numberDrafts.size === 0) || state.conflict !== null
+                }
+                onClick={() => {
+                  editor.discard();
+                }}
               >
                 <T>Discard</T>
               </Button>
@@ -258,7 +261,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
           }
           {...(props.onReviewDraft
             ? {
-                ...(!state.isDirty && !saving && !readOnly
+                ...(!state.isDirty && numberDrafts.size === 0 && !saving && !readOnly
                   ? {
                       onApply: () => props.onReviewDraft!(props.draftProposal!.proposalId, "apply"),
                     }
@@ -266,7 +269,11 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
                 onReject: () => props.onReviewDraft!(props.draftProposal!.proposalId, "reject"),
               }
             : {})}
-          {...(props.draftProposal.content != null && !state.isDirty && !saving && !readOnly
+          {...(props.draftProposal.content != null &&
+          !state.isDirty &&
+          numberDrafts.size === 0 &&
+          !saving &&
+          !readOnly
             ? { onAdjust: () => changeDraft(props.draftProposal!.content!) }
             : {})}
         />
@@ -287,7 +294,9 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
             state.conflict.summary === "deleted" ? { summary: gt("The file was deleted") } : {}
           }
           {...(!saving && { onCompareDiff: editor.compare, onReloadFile: editor.reload })}
-          {...(!readOnly && { onOverwriteFile: () => void editor.save(true) })}
+          {...(!readOnly &&
+            structureError === null &&
+            numberDrafts.size === 0 && { onOverwriteFile: () => void editor.save(true) })}
         />
       )}
       {state.phase === "loading" && (
@@ -319,6 +328,30 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
 
       {hasDocument && (
         <>
+          {numberDrafts.size > 0 ? (
+            <div data-slot="project-file-editor-notice">
+              <p>
+                <T>
+                  Correct or discard unfinished numbers before saving. Switch to Form or Tree to
+                  correct them.
+                </T>
+              </p>
+              {[...numberDrafts].map(([path, draft]) => (
+                <div key={path}>
+                  <code>
+                    {path}: {draft}
+                  </code>{" "}
+                  <Button
+                    variant="ghost"
+                    size="micro"
+                    onClick={() => reportNumberDraft(path, null)}
+                  >
+                    {gt("Discard unfinished number at {path}", { path })}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ) : null}
           {hasDocument && structureError ? (
             <p data-slot="project-file-editor-notice" role="alert">
               {structureError}
@@ -452,7 +485,8 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
                     readOnly={readOnly}
                     mode={jsonView}
                     onChange={changeDraft}
-                    onUnfinished={reportUnfinishedNumber}
+                    numberDrafts={numberDrafts}
+                    onNumberDraft={reportNumberDraft}
                   />
                 )}
                 {kind === "table" && tableView === "table" && delimiter && (
@@ -589,3 +623,6 @@ function FileDiffSection({
     </section>
   );
 }
+export { ConversionLossReview } from "./conversion/ConversionLossReview";
+export { JsonStructureEditor, TableStructureEditor } from "./structuredEditors";
+export { structuredSaveBlock } from "./structuredDocument";

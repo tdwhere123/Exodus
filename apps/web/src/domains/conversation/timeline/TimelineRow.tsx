@@ -36,8 +36,10 @@ import {
 } from "../rich-content/registry/richContentRegistry";
 import { mayHaveRoomDeliveries } from "../room/delivery/roomDeliverySource";
 import { RoomDeliveryHistory } from "../room/delivery/ConnectedRoomDeliveryStrip";
+import { ConnectedRoomInvitation } from "../room/connected/ConnectedRoomInvitation";
 import { TurnToolTraceGroup } from "../trace/TurnToolTraceGroup";
 import { RoomReplyAvatar } from "./live/RoomReplyAvatar";
+import { RoomParentMessage } from "./message/RoomParentMessage";
 import { TimelineRunNotice } from "./live/TimelineRunNotice";
 import type {
   TimelineApprovalResponseInput,
@@ -403,6 +405,16 @@ export function TimelineRow({
                   )}
               </header>
             ) : null}
+            {message.replyToMessageId !== null && (
+              <RoomParentMessage
+                key={JSON.stringify([environmentId, message.roomId, message.replyToMessageId])}
+                environmentId={environmentId}
+                roomId={message.roomId}
+                messageId={message.replyToMessageId}
+                visible={visible}
+                onOpenAnchor={onOpenAnchor}
+              />
+            )}
             {message.bodyText ? (
               <MessageText
                 conversationId={selectionConversationId}
@@ -426,9 +438,19 @@ export function TimelineRow({
               </MessageText>
             ) : null}
             {renderRoomContent?.(message)}
+            {message.author.kind === "user" &&
+              message.publicationStatus === "committed" &&
+              environmentId !== null && (
+                <ConnectedRoomInvitation environmentId={environmentId} message={message} />
+              )}
             {message.publicationStatus === "interrupted" && (
               <span data-slot="conversation-timeline-author-status">
                 <T>Interrupted</T>
+              </span>
+            )}
+            {message.recordOnly && (
+              <span data-slot="conversation-timeline-author-status">
+                {zh ? gt("仅记录") : gt("Record only")}
               </span>
             )}
             {mayHaveRoomDeliveries(message) && environmentId !== null && (
@@ -502,6 +524,7 @@ export function TimelineRow({
             />
           ) : (
             <TimelineRunNotice
+              environmentId={environmentId}
               row={item}
               onRetryRun={onRetryRun}
               canRetry={canRetryError === true}

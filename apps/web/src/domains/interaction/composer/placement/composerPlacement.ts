@@ -4,7 +4,6 @@ import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
 import {
   clampFloatingBounds,
   DEFAULT_COMPOSER_FLOATING_BOUNDS,
-  withComposerSlot,
   type ComposerSlotLayout,
   type FloatingBounds,
 } from "~/space/spaceLayout";
@@ -24,24 +23,24 @@ export function composerSurfaceVisibility(input: {
 
 const SERVER_COMPOSER: ComposerSlotLayout = { mode: "docked" };
 
-export function readSavedComposer(store: SpaceStore = defaultSpaceStore): ComposerSlotLayout {
-  return store.getSnapshot().activeSpace.saved.composer;
+export function readCurrentComposer(store: SpaceStore = defaultSpaceStore): ComposerSlotLayout {
+  return store.getSnapshot().effectiveLayout.composer;
 }
 
-export function useSavedComposer(store: SpaceStore = defaultSpaceStore): ComposerSlotLayout {
+export function useCurrentComposer(store: SpaceStore = defaultSpaceStore): ComposerSlotLayout {
   return useSyncExternalStore(
     store.subscribe,
-    () => readSavedComposer(store),
+    () => readCurrentComposer(store),
     () => SERVER_COMPOSER,
   );
 }
 
 export function useComposerMode(store: SpaceStore = defaultSpaceStore) {
-  return useSavedComposer(store).mode;
+  return useCurrentComposer(store).mode;
 }
 
 function commitComposerSlot(composer: ComposerSlotLayout, store: SpaceStore = defaultSpaceStore) {
-  store.updateSavedLayout((layout) => withComposerSlot(layout, composer));
+  store.setComposerSlot(composer);
 }
 
 /** The first floating editor belongs over the conversation, not over navigation. */
@@ -79,7 +78,7 @@ export function setComposerMode(
   store: SpaceStore = defaultSpaceStore,
   initialBounds?: FloatingBounds,
 ) {
-  const current = readSavedComposer(store);
+  const current = readCurrentComposer(store);
   if (current.mode === mode && !initialBounds) return;
   const floatingBounds =
     initialBounds ??

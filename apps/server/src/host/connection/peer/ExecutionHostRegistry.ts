@@ -32,14 +32,6 @@ const HOST_PROFILE_CACHE_TTL_MS = 30_000;
 export const hostProfileCacheFresh = (sampledAt: number, now: number) =>
   now - sampledAt < HOST_PROFILE_CACHE_TTL_MS;
 
-const OCCUPYING_PHASES = new Set([
-  "reserved",
-  "launching",
-  "running",
-  "draining",
-  "cleanup_unknown",
-]);
-
 const decodeProfile = Schema.decodeUnknownEffect(ExecutionHostProfile);
 
 const notFound = (environmentId: string) =>
@@ -87,9 +79,6 @@ export const readLocalHostProfile = Effect.fn("ExecutionHostRegistry.readLocal")
     : null;
   const waiting =
     admissionSnapshot?.operations.some((operation) => operation.phase === "waiting") ?? false;
-  const busy =
-    admissionSnapshot?.operations.some((operation) => OCCUPYING_PHASES.has(operation.phase)) ??
-    false;
   const freshness = snapshot.freshness.status;
   const memoryKnown = freshness !== "unknown" && snapshot.totalMemoryBytes > 0;
   const ratio = memoryKnown ? snapshot.availableMemoryBytes / snapshot.totalMemoryBytes : 1;
@@ -127,7 +116,7 @@ export const readLocalHostProfile = Effect.fn("ExecutionHostRegistry.readLocal")
       availableMemoryBytes: memoryKnown ? snapshot.availableMemoryBytes : null,
       totalMemoryBytes: memoryKnown ? snapshot.totalMemoryBytes : null,
       pressure,
-      heavyAdmissionFreeSlots: admissionSnapshot === null ? null : busy ? 0 : 1,
+      heavyAdmissionFreeSlots: admissionSnapshot?.heavyAdmissionFreeSlots ?? null,
       sampledAt: snapshot.sampledAt,
       freshness,
     },
@@ -172,6 +161,9 @@ const make = Effect.gen(function* () {
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const resourcesService = yield* HostResources.HostResources;
   const sql = yield* SqlClient.SqlClient;
+  const admission = yield* Effect.serviceOption(
+    PhysicalResourceAdmission.PhysicalResourceAdmission,
+  );
   const runLocal = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
       Effect.provideService(HostResources.HostResources, resourcesService),
@@ -179,6 +171,14 @@ const make = Effect.gen(function* () {
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.provideService(ServerEnvironment.ServerEnvironment, environment),
       Effect.provideService(HttpClient.HttpClient, http),
+      (local) =>
+        Option.isSome(admission)
+          ? Effect.provideService(
+              local,
+              PhysicalResourceAdmission.PhysicalResourceAdmission,
+              admission.value,
+            )
+          : local,
     );
 
   const linkedEnabled = settingsService.getSettings.pipe(
@@ -260,9 +260,7 @@ const make = Effect.gen(function* () {
     const sshNode = sshNodes.find((node) => node.environmentId === environmentId);
     if (sshNode !== undefined && sshNode.cleanup === "pending") return disabledSsh(sshNode);
     if (environmentId === "local" || environmentId === localId) {
-      const fresh = yield* cached(environmentId);
-      if (fresh !== undefined) return fresh;
-      return yield* remember(yield* runLocal(readLocalHostProfile()));
+      return yield* runLocal(readLocalHostProfile());
     }
     if (sshNode !== undefined) {
       const fresh = yield* cached(environmentId);

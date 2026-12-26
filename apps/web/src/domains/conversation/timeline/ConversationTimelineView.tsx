@@ -28,3 +28,14 @@ export {
 } from "../history/historyNavigation";
 export { roomTimelineMessageKey, timelineItemKey } from "./timelineState";
 export { readTimelineSearch } from "./timelineQueries";
+export { useTimelineQueries } from "./timelineQueries";
+export { liveItemsAtom } from "./live/timelineLiveItems";
+export {
+  timelineHistoryEpoch,
+  timelineRetentionKey,
+  timelineSessionPermissionKey,
+  useTimelineWindow,
+} from "./useTimelineWindow";
+export { TimelineMessageAttachments } from "./message/TimelineMessageAttachments";
+export { useRoomHistoryWindow } from "../room/delivery/useRoomHistoryWindow";
+export { createRoomTimelineContentRenderer } from "../room/delivery/RoomTimelineContent";

@@ -1,3 +1,4 @@
+import { projectGrantAllows } from "../project-grants/ProjectGrants.ts";
 import type { BotId, RunId } from "@exodus/contracts/protocol/identity";
 import type { ExternalMcpTask } from "@exodus/contracts/protocol/mcp";
 import * as DateTime from "effect/DateTime";
@@ -26,10 +27,8 @@ const workerGrants = (sql: Sql, runId: RunId) => sql`
       AND EXISTS (
         SELECT 1 FROM exodus_execution_bindings parent
         WHERE parent.binding_id=work.origin_binding_id AND parent.status='valid'
-          AND parent.bot_id=g.bot_id AND (parent.project_id IS NULL OR EXISTS (
-            SELECT 1 FROM exodus_bot_project_grants pg
-            WHERE pg.bot_id=g.bot_id AND pg.project_id=parent.project_id AND pg.status='active'
-          ))
+          AND parent.bot_id=g.bot_id AND (parent.project_id IS NULL OR
+            ${projectGrantAllows(sql, sql`g.bot_id`, sql`parent.project_id`, "read")})
       ))
       OR (work.origin_initiator_kind='automation' AND g.automation=1 AND EXISTS (
         SELECT 1 FROM exodus_observation_deliveries d
@@ -65,9 +64,9 @@ export const activeGrants = (
       SELECT 1 FROM exodus_execution_snapshots snap
       JOIN exodus_execution_bindings binding ON binding.binding_id=snap.binding_id AND binding.generation=snap.binding_generation
       JOIN exodus_projects p ON p.project_id=binding.project_id AND p.deleted_at IS NULL
-      JOIN exodus_bot_project_grants pg ON pg.project_id=p.project_id AND pg.bot_id=g.bot_id AND pg.status='active'
       WHERE snap.run_id=${runId} AND binding.status='valid' AND binding.bot_id=g.bot_id
         AND p.project_id=s.local_project_id AND p.workspace_root=s.local_root AND binding.cwd=s.local_root
+        AND ${projectGrantAllows(sql, sql`g.bot_id`, sql`p.project_id`, "read")}
     ))`
     }
 `;

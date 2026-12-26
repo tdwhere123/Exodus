@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EventStore from "../../platform/sqlite/OrchestrationEventStore.ts";
-import { queueObservationExecutionInTx } from "./observationExecution.ts";
+import { finishOfflineWindowsInTx, queueObservationExecutionInTx } from "./observationExecution.ts";
 import {
   notifyObservationCommitted,
   ObservationProcessGeneration,
@@ -32,6 +32,7 @@ const decodeTiming = Schema.decodeUnknownEffect(
     Schema.Struct({
       group: Schema.String,
       offlineBatch: Schema.optionalKey(Schema.String),
+      awaitingCoverage: Schema.optionalKey(Schema.Boolean),
       expiresAt: Schema.optionalKey(Schema.Finite),
       defaultWindowMs: Schema.optionalKey(Schema.Finite),
     }),
@@ -83,6 +84,7 @@ const queueFact = Effect.fn("AutomationFeedConsumer.queueFact")(function* ({
     offlineBatch,
     timing?.expiresAt,
     timing?.defaultWindowMs,
+    timing?.awaitingCoverage,
   );
 });
 
@@ -99,6 +101,7 @@ const consumePage = Effect.fn("AutomationFeedConsumer.consumePage")(function* (
       for (const change of page.changes) {
         if (change._tag === "fact" && (yield* queueFact(change))) queued = true;
       }
+      if (yield* finishOfflineWindowsInTx(page.coverage.intervals)) queued = true;
       yield* advanceConsumerCursorInTx(scope, page.nextCursor);
       if (queued) yield* sql.afterCommit(notifyObservationCommitted);
       return page.hasMore;

@@ -1,3 +1,4 @@
+import { hasActiveProjectGrantInTx } from "../../access/project-grants/ProjectGrants.ts";
 import type { StartWorkerPayload } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -8,7 +9,6 @@ import {
 import { requireActiveBot } from "../../protocol/command/CommandPreconditions.ts";
 import {
   WorkBotParticipant,
-  hasWorkerGrant,
   readWorkerOrigin,
   requireWorkflowAncestorBotsInTx,
   resolveOriginWorkOrigin,
@@ -63,7 +63,7 @@ export const admitPendingGrantWorkerInTx = Effect.fn("WorkService.admitPendingGr
   yield* requireActiveBot(payload.responsibleBotId, preflight.botVersion);
   yield* requireWorkflowAncestorBotsInTx(actor, payload.projectId);
   const parent = yield* resolveParent(origin, actor, preflight.parent?.runId ?? null, false);
-  if (yield* hasWorkerGrant(payload.responsibleBotId, payload.projectId)) {
+  if (yield* hasActiveProjectGrantInTx(payload.responsibleBotId, payload.projectId)) {
     return yield* Effect.die(workerGrantChanged);
   }
   yield* verifyWorkflowStepRunningInTx(actor);

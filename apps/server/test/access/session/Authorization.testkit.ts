@@ -1,3 +1,6 @@
+import * as DateTime from "effect/DateTime";
+import * as Schema from "effect/Schema";
+import { ExecutionConversationMessageJson } from "@exodus/contracts/execution";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -7,6 +10,7 @@ import {
 } from "@exodus/contracts/access";
 import {
   ProjectId,
+  MessageId,
   ThreadId,
   BindingId,
   BotId,
@@ -261,7 +265,7 @@ export const operatorPrincipal = verifyHumanOperatePrincipal({
   sessionId: "authorization-fixture",
   subject: "owner",
   scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
-});
+})!;
 
 const dispatch = Effect.fn("AuthorizationFixture.dispatch")(function* (envelope: CommandEnvelope) {
   const run = yield* makeCommandDispatch(operatorPrincipal);
@@ -309,3 +313,73 @@ export const revokeProject = Effect.fn("AuthorizationFixture.revokeProject")(fun
     },
   });
 });
+
+export const persistUserMessageSource = Effect.fn("BotTest.persistUserMessageSource")(
+  function* (input: {
+    readonly sourceId: string;
+    readonly botId: BotId;
+    readonly threadId: ThreadId;
+    readonly messageId: string;
+    readonly createdBy?: "user" | "agent";
+    readonly role?: "user" | "assistant";
+    readonly ownerKind?: "bot_private" | "project" | "room";
+    readonly ownerId?: string;
+  }) {
+    const sql = yield* SqlClient.SqlClient;
+    const now = yield* DateTime.now;
+    const timestamp = DateTime.formatIso(now);
+    const projectId = input.ownerKind === "project" ? input.ownerId! : projectA;
+    yield* sql`
+    INSERT OR IGNORE INTO exodus_threads (thread_id, payload_json) VALUES (
+      ${input.threadId}, json_object(
+        'id', ${input.threadId},
+        'projectId', ${projectId},
+        'title', 'Test Thread',
+        'runtimeMode', 'full-access',
+        'interactionMode', 'default',
+        'activeProviderThreadId', NULL,
+        'createdAt', ${timestamp},
+        'updatedAt', ${timestamp},
+        'archivedAt', NULL,
+        'deletedAt', NULL,
+        'providerInstanceId', 'pi'
+      )
+    )
+  `;
+    const encodeMsg = Schema.encodeEffect(Schema.fromJsonString(ExecutionConversationMessageJson));
+    const msgJson = yield* encodeMsg({
+      id: MessageId.make(input.messageId),
+      threadId: input.threadId,
+      createdBy: input.createdBy ?? "user",
+      creationSource: "web",
+      role: input.role ?? "user",
+      text: "Please create helper bots.",
+      streaming: false,
+      createdAt: now,
+      updatedAt: now,
+      attachments: [],
+      runId: null,
+      nodeId: null,
+    });
+    yield* sql`
+    INSERT INTO exodus_messages (
+      message_id, thread_id, role, streaming, created_at, updated_at, payload_json
+    ) VALUES (
+      ${input.messageId}, ${input.threadId}, ${input.role ?? "user"}, 0,
+      ${timestamp}, ${timestamp}, ${msgJson}
+    )
+  `;
+    const sourceId = SourceId.make(input.sourceId);
+    yield* insertSource({
+      sourceId,
+      ownerKind: input.ownerKind ?? "bot_private",
+      ownerId: input.ownerId ?? input.botId,
+      nativeKind: "thread_message",
+      scopeId: input.threadId,
+      nativeId: input.messageId,
+      authorKind: input.createdBy === "agent" ? "bot" : "user",
+      ...(input.createdBy === "agent" ? { authorBotId: input.botId } : {}),
+    });
+    return sourceId;
+  },
+);

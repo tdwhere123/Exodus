@@ -50,11 +50,11 @@ export function parseCivil(value: string): Civil | undefined {
   return civil;
 }
 
-export function civilUtcMs(civil: Civil): number {
+function civilUtcMs(civil: Civil): number {
   return Date.UTC(civil.year, civil.month - 1, civil.day, civil.hour, civil.minute, civil.second);
 }
 
-export function compareCivil(left: Civil, right: Civil): number {
+function compareCivil(left: Civil, right: Civil): number {
   return civilUtcMs(left) - civilUtcMs(right);
 }
 
@@ -70,10 +70,6 @@ export function addCivilDays(civil: Civil, days: number): Civil {
     minute: civil.minute,
     second: civil.second,
   };
-}
-
-export function weekdayOf(civil: Civil): number {
-  return new Date(Date.UTC(civil.year, civil.month - 1, civil.day)).getUTCDay();
 }
 
 export function parseWeekdayOrdinal(value: string): WeekdayOrdinal | undefined {

@@ -212,7 +212,7 @@ const closeRunTranscript = Effect.fnUntraced(function* (
       candidate.type !== "subagent" &&
       // A link card waits on the user, not the run, and answers by message.
       candidate.type !== "link_request" &&
-      // The orchestrator queues a steer the provider never reported reading.
+      // Queue recovery reconciles each steer against its own receipt.
       !(
         candidate.type === "user_message" &&
         candidate.status === "pending" &&

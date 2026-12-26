@@ -445,6 +445,27 @@ export const browserTestDependencies = Layer.mergeAll(
     installed: Effect.die("mock Chromium does not need an executable"),
   }),
   Layer.succeed(DesktopChannel.DesktopBrowserChannel, {
+    nativeControlRequests: Stream.callback<
+      Extract<import("@exodus/contracts/host").DesktopBrowserEvent, { type: "nativeControl" }>
+    >((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const receive = (
+            event: Extract<
+              import("@exodus/contracts/host").DesktopBrowserEvent,
+              { type: "nativeControl" }
+            >,
+          ) => Queue.offerUnsafe(queue, event);
+          desktopDetaches.on("nativeControl", receive);
+          return receive;
+        }),
+        (receive) => Effect.sync(() => desktopDetaches.off("nativeControl", receive)),
+      ),
+    ),
+    replyNativeControl: (request, phase) =>
+      Effect.sync(() => {
+        desktopDetaches.emit("nativeReply", { ...request, phase });
+      }),
     available: true,
     awaitAttached: (key, timeout) =>
       !browserTestState.desktopAttachesLate || desktopRenders(key.tabId)

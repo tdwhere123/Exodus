@@ -14,6 +14,7 @@ import type {
   GitChangeFile,
   GitCommitSubmitPayload,
   GitCommitSummary,
+  GitDiscardScope,
 } from "../workbench/gitWorkbenchTypes";
 
 export interface GitWorkspaceCopyTarget {
@@ -344,16 +345,32 @@ export function useGitWorkbenchActions(options: UseGitWorkbenchActionsOptions) {
     setDiscardTargetFile(file);
   };
 
-  const confirmDiscardFile = async () => {
+  const confirmDiscardFile = async (scope: GitDiscardScope) => {
     const target = discardTargetFile;
     if (!target || readyEnvId === null || activeCwd === null || discarding) return;
+    if (!target.stateDigest) {
+      setDiscardTargetFile(null);
+      refreshAllQueries();
+      setActionError(
+        gt(
+          "Could not verify the current state of {path}. Status was refreshed; review the changes and try again.",
+          { path: target.path },
+        ),
+      );
+      return;
+    }
     setDiscarding(true);
     setActionError(null);
     return withUiCleanup(
       async () => {
         const result = await discardFilesCmd({
           environmentId: readyEnvId,
-          input: { cwd: activeCwd, filePaths: [target.path] },
+          input: {
+            cwd: activeCwd,
+            filePaths: [target.path],
+            scope,
+            expectedStates: [{ path: target.path, stateDigest: target.stateDigest! }],
+          },
         });
         if (AsyncResult.isSuccess(result)) {
           setDiscardTargetFile(null);
@@ -361,10 +378,13 @@ export function useGitWorkbenchActions(options: UseGitWorkbenchActionsOptions) {
           return;
         }
         setDiscardTargetFile(null);
+        refreshAllQueries();
         setActionError(
           extractCommandFailure(
             result,
-            gt("Could not discard changes for {path}.", { path: target.path }),
+            scope === "all"
+              ? gt("Could not discard all changes for {path}.", { path: target.path })
+              : gt("Could not discard unstaged changes for {path}.", { path: target.path }),
           ),
         );
       },
@@ -553,7 +573,7 @@ export function useGitWorkbenchActions(options: UseGitWorkbenchActionsOptions) {
       close: () => {
         if (!discarding) setDiscardTargetFile(null);
       },
-      confirm: () => void confirmDiscardFile(),
+      confirm: (scope: GitDiscardScope) => void confirmDiscardFile(scope),
     },
   };
 }

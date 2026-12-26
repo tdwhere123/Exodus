@@ -1,3 +1,4 @@
+import { readGrantFactsInTx } from "../../access/project-grants/ProjectGrants.ts";
 import {
   ProjectId,
   BotId,
@@ -170,11 +171,7 @@ export const verifyLiveCallerBinding = Effect.fn("MilestoneDeepLink.verifyLiveCa
 export const verifyBotProjectGrant = Effect.fn("MilestoneDeepLink.verifyBotProjectGrant")(
   function* (botId: BotId, projectId: ProjectId | null) {
     if (projectId === null) return undefined;
-    const sql = yield* SqlClient.SqlClient;
-    const [row] = yield* sql<{ readonly status: string }>`
-      SELECT status FROM exodus_bot_project_grants
-      WHERE bot_id = ${botId} AND project_id = ${projectId}
-    `;
+    const row = yield* readGrantFactsInTx(botId, projectId);
     if (row === undefined) return denyResolution("project_grant_missing");
     if (row.status !== "active") return denyResolution("project_grant_revoked");
     return undefined;

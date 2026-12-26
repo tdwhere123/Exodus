@@ -128,6 +128,19 @@ function renderTree(element: ReactNode) {
   );
 }
 
+it("shows the vacant main position with an explicit assignment action and never assigns on render", () => {
+  const onSetMainBot = vi.fn();
+  const html = renderTree(<BotConfigModal {...makeProps({ mainBotVacant: true, onSetMainBot })} />);
+  expect(html).toContain("No main Bot is assigned.");
+  expect(html).toContain("Restoring a Bot does not assign it automatically.");
+  expect(html).toContain("Set as main");
+  expect(onSetMainBot).not.toHaveBeenCalled();
+  const assigned = renderTree(
+    <BotConfigModal {...makeProps({ mainBotVacant: false, onSetMainBot })} />,
+  );
+  expect(assigned).not.toContain("No main Bot is assigned.");
+});
+
 const renderModal = (overrides: Partial<BotConfigModalProps> = {}) =>
   renderTree(<BotConfigModal {...makeProps(overrides)} />);
 

@@ -62,23 +62,8 @@ export const describeManagedAttachment = Effect.fn("AttachmentSources.describe")
   `;
   if (existing.length > 0) return Option.none();
   const config = yield* ServerConfig.ServerConfig;
-  const path = resolveAttachmentPath({
-    attachmentsDir: config.attachmentsDir,
-    attachment: input.attachment,
-  });
-  if (path === null) return Option.none();
-  const fs = yield* FileSystem.FileSystem;
-  const present = yield* fs.exists(path).pipe(Effect.orElseSucceed(() => false));
-  if (!present) return Option.none();
-  const sha256 = yield* sha256File(path);
-  const kind = resourceKind(input.attachment.mimeType);
-  const dimensions =
-    kind === "image"
-      ? yield* fs.readFile(path).pipe(
-          Effect.map((bytes) => readImageDimensions(bytes)),
-          Effect.orElseSucceed(() => null),
-        )
-      : null;
+  const metadata = yield* readAttachmentMetadata(config.attachmentsDir, input.attachment);
+  if (!metadata) return Option.none();
   return Option.some({
     sourceId,
     revision: Revision.make(1),
@@ -88,20 +73,46 @@ export const describeManagedAttachment = Effect.fn("AttachmentSources.describe")
       threadId: input.threadId,
       messageId: MessageId.make(input.attachment.id),
     },
-    digest: sha256,
+    digest: metadata.sha256,
     author: input.author,
     publicationStatus: input.publicationStatus,
     createdAt: input.createdAt,
-    metadata: {
-      resourceKind: kind,
-      mimeType: input.attachment.mimeType.toLowerCase(),
-      byteSize: input.attachment.sizeBytes,
-      filename: input.attachment.name,
-      sha256,
-      parentSourceId: input.parentSourceId,
-      ...(dimensions?.width === undefined ? {} : { width: dimensions.width }),
-      ...(dimensions?.height === undefined ? {} : { height: dimensions.height }),
-      location: { kind: "managed_attachment" as const, attachmentId: input.attachment.id },
-    },
+    metadata: { ...metadata, parentSourceId: input.parentSourceId },
   } satisfies Omit<SourceRef, "deletedAt">);
+});
+
+export const readAttachmentMetadata = Effect.fn("AttachmentSources.readMetadata")(function* (
+  attachmentsDir: string,
+  attachment: ChatAttachment,
+) {
+  const path = resolveAttachmentPath({ attachmentsDir, attachment });
+  if (path === null) return undefined;
+  const fs = yield* FileSystem.FileSystem;
+  const info = yield* fs.stat(path).pipe(
+    Effect.catchIf(
+      (error) => error.reason._tag === "NotFound",
+      () => Effect.undefined,
+    ),
+  );
+  if (info === undefined || info.type !== "File" || Number(info.size) !== attachment.sizeBytes)
+    return undefined;
+  const sha256 = yield* sha256File(path);
+  const kind = resourceKind(attachment.mimeType);
+  const dimensions =
+    kind === "image"
+      ? yield* fs.readFile(path).pipe(
+          Effect.map((bytes) => readImageDimensions(bytes)),
+          Effect.orElseSucceed(() => null),
+        )
+      : null;
+  return {
+    resourceKind: kind,
+    mimeType: attachment.mimeType.toLowerCase(),
+    byteSize: attachment.sizeBytes,
+    filename: attachment.name,
+    sha256,
+    ...(dimensions?.width === undefined ? {} : { width: dimensions.width }),
+    ...(dimensions?.height === undefined ? {} : { height: dimensions.height }),
+    location: { kind: "managed_attachment" as const, attachmentId: attachment.id },
+  };
 });

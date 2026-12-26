@@ -3,9 +3,14 @@ import { InternalCommandWrites } from "../../../src/execution/kernel/writeAuthor
 import * as NodeFS from "node:fs";
 import { EventSinkV2 } from "../../../src/execution/commit/EventSink.ts";
 import { expect, it } from "@effect/vitest";
-import { RoomSendMessageCommand } from "@exodus/contracts/conversation";
+import {
+  RoomSendMessageCommand,
+  RoomDecideInvitationCommand,
+  RoomSetInvitationGrantCommand,
+} from "@exodus/contracts/conversation";
 import {
   CommandId,
+  PositiveInt,
   RequestId,
   type BindingId,
   type BotId,
@@ -24,6 +29,7 @@ import {
 } from "../../../src/access/tool-policy/toolCatalog.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
+import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
 import { RoomCrudService } from "../../../src/conversation/room/crud/roomCrudService.ts";
 import { listRoomTimelineMessages } from "../../../src/conversation/room/timeline/roomHistoryQuery.ts";
 import { RuntimeRequestActor } from "../../../src/execution/commands/thread/runtimeRequests.ts";
@@ -40,6 +46,7 @@ import {
 } from "../pi/piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
+const question = "Which cases should we test?";
 
 it.live.each(["default", "single", "parallel", "all", "quoted"] as const)(
   "limits %s Room delivery to the selected members and replays the same send without new Runs",
@@ -131,7 +138,7 @@ it.live(
         }),
       );
       const invitationTool = "mcp__exodus__exodus_room_invite_member";
-      const retryArguments: { recipientBotId: string } = { recipientBotId: "" };
+      const retryArguments = { recipientBotId: "", question };
       const pi = yield* makePiTestHarness({
         replies: [
           {
@@ -186,7 +193,7 @@ it.live(
           memberBotIds: [],
         });
         const humanText = "Ask for help with the one actual Room question.";
-        const sent = yield* dispatch({
+        const sent = yield* dispatch<typeof RoomSendMessageCommand>({
           command: RoomSendMessageCommand,
           requestId: RequestId.make("invite:fixture-human-message"),
           payload: { roomId: room.roomId, text: humanText },
@@ -228,7 +235,7 @@ it.live(
                   recipientBotId === undefined
                     ? RoomInviteRosterToolName
                     : RoomInviteMemberToolName,
-                arguments: recipientBotId === undefined ? {} : { recipientBotId },
+                arguments: recipientBotId === undefined ? {} : { recipientBotId, question },
               },
               session,
             ).pipe(Effect.flatMap((res) => Effect.promise(() => res.text())));
@@ -248,7 +255,27 @@ it.live(
         }
 
         retryArguments.recipientBotId = recipient.botId;
-        const first = parseStructured(yield* call(recipient.botId));
+        const suggested = parseStructured(yield* call(recipient.botId));
+        expect(suggested).toMatchObject({ state: "suggested" });
+        expect(yield* listRoomTimelineMessages({ roomId: room.roomId })).toHaveLength(1);
+        expect(pi.endpoint.requests).toHaveLength(1);
+        if (sent.outcome.kind !== "success") return yield* Effect.die("Missing message");
+        const confirmation = yield* dispatch(
+          {
+            command: RoomDecideInvitationCommand,
+            requestId: RequestId.make("confirm-suggested-member"),
+            payload: {
+              roomId: room.roomId,
+              messageId: sent.outcome.value.message.messageId,
+              recipientBotId: recipient.botId,
+              decision: "invite",
+            },
+          },
+          { principal: operatorPrincipal },
+        );
+        if (confirmation.outcome.kind !== "success")
+          return yield* Effect.die("Missing confirmation");
+        const first = confirmation.outcome.value;
         expect(first).toMatchObject({ state: "accepted" });
         expect(parseStructured(yield* call(recipient.botId))).toEqual(first);
         expect(parseStructured(yield* call(other.botId))).not.toMatchObject({ state: "accepted" });
@@ -375,7 +402,7 @@ it.live(
   "lists recipients read-only and waits for human approval before the first real Pi invitation",
   () =>
     Effect.gen(function* () {
-      const actualRecipient: { recipientBotId: string } = { recipientBotId: "" };
+      const actualRecipient = { recipientBotId: "", question };
       const rosterTool = "mcp__exodus__exodus_room_invite_recipients";
       const actualInviteTool = "mcp__exodus__exodus_room_invite_member";
       const pi = yield* makePiTestHarness({
@@ -413,6 +440,19 @@ it.live(
         const { commits } = yield* events.subscribeExodusCommits;
         const { coordinator, recipient, room } = yield* createUsageRoom(defaultModel);
         actualRecipient.recipientBotId = recipient.botId;
+        yield* dispatch(
+          {
+            command: RoomSetInvitationGrantCommand,
+            requestId: RequestId.make("grant-one-invitation"),
+            payload: {
+              roomId: room.roomId,
+              expectedRevision: room.revision,
+              botId: recipient.botId,
+              allowance: PositiveInt.make(1),
+            },
+          },
+          { principal: operatorPrincipal },
+        );
         const sent = yield* dispatch({
           command: RoomSendMessageCommand,
           requestId: RequestId.make("first-invite-fixture-human-turn"),
@@ -507,7 +547,7 @@ it.live.each(["accept", "decline"] as const)(
       const inviteTool = "mcp__exodus__exodus_room_invite_member";
       const bMessage = "Birch to Alder: I prefer two narrow Room test cases.";
       const aReply = "Alder received Birch's recommendation and agrees.";
-      const invitation = { recipientBotId: "", allowReply: true };
+      const invitation = { recipientBotId: "", question, allowReply: true };
       const bCallId = "fixture-public-room-reply";
       const pi = yield* makePiTestHarness({
         replies: [
@@ -569,6 +609,19 @@ it.live.each(["accept", "decline"] as const)(
         const { commits } = yield* events.subscribeExodusCommits;
         const { coordinator: alder, recipient: birch, room } = yield* createUsageRoom(defaultModel);
         invitation.recipientBotId = birch.botId;
+        yield* dispatch(
+          {
+            command: RoomSetInvitationGrantCommand,
+            requestId: RequestId.make("grant-invitation-and-return"),
+            payload: {
+              roomId: room.roomId,
+              expectedRevision: room.revision,
+              botId: birch.botId,
+              allowance: PositiveInt.make(2),
+            },
+          },
+          { principal: operatorPrincipal },
+        );
         const bindingFor = (botId: BotId) =>
           Effect.gen(function* () {
             while (true) {
@@ -626,6 +679,11 @@ it.live.each(["accept", "decline"] as const)(
         yield* respond(aThread, aPending, "accept");
         const bThread = (yield* bindingFor(birch.botId)).threadId;
         const bPending = yield* pendingFor(bThread);
+        const publicMessages = yield* listRoomTimelineMessages({ roomId: room.roomId });
+        expect(publicMessages.some((message) => message.bodyText === question)).toBe(true);
+        expect(publicMessages.every((message) => !message.bodyText.includes("exodus_room_"))).toBe(
+          true,
+        );
         expect(
           (yield* listRoomTimelineMessages({ roomId: room.roomId })).map(
             ({ bodyText }) => bodyText,

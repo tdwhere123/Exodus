@@ -1,4 +1,6 @@
 import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
+import { AuthAccessWriteScope, AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import { useEnvironmentScope } from "~/environments/access";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type {
   BotId,
@@ -24,8 +26,8 @@ import {
   useExodusDomainProjection,
   useExodusPassivePhysicalResource,
 } from "~/environments/exodus";
-import { ArrowSquareOut, Clock, WarningCircle } from "~/ui/icons";
-import { Alert, AlertDescription } from "~/ui/layout/alert";
+import { ArrowSquareOut, Clock, Cpu, WarningCircle } from "~/ui/icons";
+import { Alert, AlertDescription, AlertTitle } from "~/ui/layout/alert";
 import {
   Empty,
   EmptyContent,
@@ -55,9 +57,11 @@ import {
   bringWorkerIntoConversationDraft,
   buildCancelWorkerEnvelope,
   buildRetryWorkerEnvelope,
+  describeGlobalHostResourceNotice,
   groupBackgroundWorkItems,
   projectWorkerDelegations,
   type BackgroundWorkDispatcherFilter,
+  type GlobalHostResourceNotice,
   type ProjectedWorkerDelegation,
   type WorkerThreadDetailInput,
 } from "../worker/connected/workerProjection";
@@ -65,6 +69,7 @@ import { BackgroundWorkSection, BackgroundWorkWidget } from "./BackgroundWorkLis
 import "./background-work.css";
 
 export interface BackgroundWorkWorkspaceProps {
+  readonly canDecideHostGrants?: boolean | undefined;
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly compact?: ViewProps<"background-work">["compact"];
   readonly onFloat?: ViewProps<"background-work">["onFloat"];
@@ -192,6 +197,10 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
     setDispatcherFilter("all");
     setBotFilter("all");
   };
+  const hostNotice =
+    loadStatus === "ready"
+      ? describeGlobalHostResourceNotice(props.physicalResourceWait, resolveMessages)
+      : null;
   return (
     <section data-slot="background-work-workspace" aria-busy={loadStatus === "loading"}>
       <header data-slot="background-work-header">
@@ -208,6 +217,7 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
           setBotFilter={setBotFilter}
           resetFilters={resetFilters}
         />
+        {hostNotice && <BackgroundWorkHostStatus notice={hostNotice} />}
         <BackgroundWorkFeedback feedback={feedback} error={actionError} />
       </header>
       <BackgroundWorkBody
@@ -245,6 +255,7 @@ function renderWorkerDetail(
       <RetainedWorker>
         {props.compact ? null : (
           <WorkerLayerSurface
+            canDecideHostGrants={props.canDecideHostGrants}
             environmentId={props.environmentId}
             readArtifact={props.readArtifact}
             domainState={props.domainState}
@@ -363,6 +374,21 @@ function BackgroundWorkTitle({
         </span>
       )}
     </div>
+  );
+}
+
+function BackgroundWorkHostStatus({ notice }: { readonly notice: GlobalHostResourceNotice }) {
+  return (
+    <Alert
+      variant={notice.status === "constrained" ? "warning" : "subtle"}
+      data-slot="background-work-host-status"
+      data-host-status={notice.status}
+      role="status"
+    >
+      <Cpu size={15} aria-hidden="true" />
+      <AlertTitle>{notice.title}</AlertTitle>
+      {notice.detail && <AlertDescription>{notice.detail}</AlertDescription>}
+    </Alert>
   );
 }
 
@@ -589,6 +615,8 @@ export default function BackgroundWorkResourceView(props: ViewProps<"background-
   ]);
   const physicalResource = useExodusPassivePhysicalResource(targetEnvironmentId);
   const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
+  const canWriteAccess = useEnvironmentScope(targetEnvironmentId, AuthAccessWriteScope);
+  const canOperate = useEnvironmentScope(targetEnvironmentId, AuthOrchestrationOperateScope);
   const [selectedWorkItemId, setSelectedWorkItemId] = useState<WorkItemId | null>(
     props.resource.filter.workItemId ?? null,
   );
@@ -617,6 +645,7 @@ export default function BackgroundWorkResourceView(props: ViewProps<"background-
 
   return (
     <BackgroundWorkWorkspace
+      canDecideHostGrants={canWriteAccess && canOperate}
       environmentId={targetEnvironmentId}
       compact={props.compact}
       onFloat={props.onFloat}

@@ -2,6 +2,7 @@ import type {
   DocumentExtensionResponse,
   DocumentExtensionState,
 } from "@exodus/contracts/observation";
+import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
 import { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -522,8 +523,64 @@ it("discards a checked package without publishing or installing it", async () =>
 
 it("does not read or edit a Host catalog without permission", async () => {
   await using screen = await mount([], false);
-  await expect.element(screen.getByText(/Managing packages requires/)).toBeVisible();
+  await expect.element(screen.getByText(/Viewing installed packages requires/)).toBeVisible();
   expect(run).not.toHaveBeenCalled();
+});
+
+it("shows installed metadata to a read-only user without package effects", async () => {
+  scope.mockImplementation((_environmentId, requested) => requested === AuthOrchestrationReadScope);
+  run.mockReset();
+  respond({ kind: "catalog", extensions: [entry] });
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <DocumentExtensions environmentId={environmentId} />
+    </GTProvider>,
+  );
+  await expect.element(screen.getByText(/Read-only access shows installed versions/)).toBeVisible();
+  await screen.getByText("Plain headings", { exact: true }).click();
+  await expect.element(screen.getByText("Disabled", { exact: true }).last()).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Enable", exact: true }))
+    .not.toBeInTheDocument();
+  await expect.element(screen.getByText("Discover from registry")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Import or create a package")).not.toBeInTheDocument();
+  expect(run.mock.calls.map(([request]) => request.input.action)).toEqual(["list"]);
+});
+
+it("drops the management catalog immediately when access becomes read-only", async () => {
+  await using screen = await mount([
+    { ...entry, installedDigest: null, releases: [{ ...release, title: "Private draft" }] },
+  ]);
+  await expect.element(screen.getByText("Private draft", { exact: true })).toBeVisible();
+  scope.mockImplementation((_environmentId, requested) => requested === AuthOrchestrationReadScope);
+  run.mockReturnValueOnce(new Promise(() => {}));
+  await screen.rerender(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <DocumentExtensions environmentId={environmentId} />
+    </GTProvider>,
+  );
+  await expect.element(screen.getByText("Private draft", { exact: true })).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/Read-only access shows installed versions/)).toBeVisible();
+});
+
+it("keeps cached results visible and identifies failed releases after partial discovery", async () => {
+  await using screen = await mount([entry]);
+  await expect.element(screen.getByText("Plain headings")).toBeVisible();
+  respond({
+    kind: "catalog",
+    extensions: [entry],
+    sources: [
+      {
+        origin: "local:directory:fixture",
+        status: "partial",
+        failures: [{ id: "broken.package", version: "2.0.0", digest, reason: "invalid_release" }],
+      },
+    ],
+  });
+  await screen.getByText("Discover from registry").click();
+  await expect.element(screen.getByText("Plain headings")).toBeVisible();
+  await expect.element(screen.getByText(/Partially refreshed/)).toBeVisible();
+  await expect.element(screen.getByText(/broken.package/)).toBeVisible();
 });
 
 it("asks the chosen Bot to search before drafting without sending the editor or authorizing installation", async () => {

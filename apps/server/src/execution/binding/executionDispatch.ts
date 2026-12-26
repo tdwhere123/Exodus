@@ -26,6 +26,7 @@ import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization
 import { DispatchExecutionSnapshot, readExecutionSnapshot } from "./executionSnapshots.ts";
 import { authorizeWorkflowWorkerContinuationInTx } from "./continuation/workflowWorkerContinuation.ts";
 import { executionDispatchSelection } from "./executionStart.ts";
+import { OriginNoticeAdmission } from "../kernel/BindingExecution.ts";
 import { isServerWorkerWake, prepareSystemWakeExecutionSnapshot } from "./systemWakeSnapshot.ts";
 
 export const ReturnUnreadSteer = Context.Reference<
@@ -416,6 +417,45 @@ export const provideDispatchContext =
       : withSnapshot;
   };
 
+const prepareProtectedSteer = Effect.fn("ExodusExecution.prepareProtectedSteer")(function* (
+  command: Extract<ExecutionServerCommand, { type: "message.dispatch" }>,
+  sql: SqlClient.SqlClient | undefined,
+  authorization: SourceAuthorization["Service"] | undefined,
+) {
+  const disposition = yield* (
+    authorization?.authorizeExecution({ threadId: command.threadId }) ?? Effect.undefined
+  );
+  if (disposition?.decision !== "deny") return { command };
+
+  const rejection = "Protected execution requires a frozen snapshot or its live steering Run.";
+  if (
+    command.dispatchMode.type !== "steer_active" ||
+    sql === undefined ||
+    authorization === undefined
+  ) {
+    return yield* Effect.fail(rejection);
+  }
+  const runId = command.dispatchMode.targetRunId;
+  const snapshot = yield* readExecutionSnapshot({ runId }).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+  );
+  if (snapshot === undefined) return yield* Effect.fail(rejection);
+  const decision = yield* authorization.authorizeExecution({
+    threadId: command.threadId,
+    providerInstanceId: snapshot.modelSelection.instanceId,
+    execution: {
+      runId,
+      bindingId: snapshot.bindingId,
+      bindingGeneration: snapshot.bindingGeneration,
+    },
+  });
+  if (decision.decision !== "allow") return yield* Effect.fail(rejection);
+  return {
+    protectedSteer: true,
+    command: { ...command, modelSelection: executionDispatchSelection(snapshot.modelSelection) },
+  };
+});
+
 export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispatch")(function* (
   command: ExecutionServerCommand,
   sql: SqlClient.SqlClient | undefined,
@@ -441,12 +481,24 @@ export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispat
   if (command.type !== "message.dispatch") return { command };
 
   const returnRunId = (yield* ReturnUnreadSteer)?.runId;
+  const originNotice = yield* OriginNoticeAdmission;
+  if (
+    originNotice !== undefined &&
+    (originNotice.threadId !== command.threadId ||
+      originNotice.messageId !== command.messageId ||
+      command.createdBy !== "agent" ||
+      command.creationSource !== "server" ||
+      command.notification?.source.kind !== "command" ||
+      command.dispatchMode.type !== "queue_after_active")
+  )
+    return yield* Effect.fail("Worker notice admission does not match this command.");
   let snapshotId =
     returnRunId === undefined
       ? yield* DispatchExecutionSnapshot
       : sql === undefined
         ? undefined
         : yield* freezeReturnedSteer(sql, command, returnRunId);
+  if (originNotice !== undefined) snapshotId = yield* originNotice.prepare;
   if (
     sql !== undefined &&
     returnRunId === undefined &&
@@ -503,36 +555,5 @@ export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispat
     };
   }
 
-  const disposition = yield* (
-    authorization?.authorizeExecution({ threadId: command.threadId }) ?? Effect.undefined
-  );
-  if (disposition?.decision !== "deny") return { command };
-
-  const rejection = "Protected execution requires a frozen snapshot or its live steering Run.";
-  if (
-    command.dispatchMode.type !== "steer_active" ||
-    sql === undefined ||
-    authorization === undefined
-  ) {
-    return yield* Effect.fail(rejection);
-  }
-  const runId = command.dispatchMode.targetRunId;
-  const snapshot = yield* readExecutionSnapshot({ runId }).pipe(
-    Effect.provideService(SqlClient.SqlClient, sql),
-  );
-  if (snapshot === undefined) return yield* Effect.fail(rejection);
-  const decision = yield* authorization.authorizeExecution({
-    threadId: command.threadId,
-    providerInstanceId: snapshot.modelSelection.instanceId,
-    execution: {
-      runId,
-      bindingId: snapshot.bindingId,
-      bindingGeneration: snapshot.bindingGeneration,
-    },
-  });
-  if (decision.decision !== "allow") return yield* Effect.fail(rejection);
-  return {
-    protectedSteer: true,
-    command: { ...command, modelSelection: executionDispatchSelection(snapshot.modelSelection) },
-  };
+  return { ...(yield* prepareProtectedSteer(command, sql, authorization)), snapshotId: undefined };
 });

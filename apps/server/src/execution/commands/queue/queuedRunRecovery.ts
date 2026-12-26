@@ -47,6 +47,7 @@ import {
 import {
   hasUserStopHold,
   pendingUnreadSteer,
+  unreadSteerCommand,
   unattendedHoldsToRelease,
 } from "../../kernel/queue/queuePolicy.ts";
 
@@ -477,28 +478,16 @@ export function makeQueuedRunRecovery(deps: RecoveryDeps) {
     message: ExecutionConversationMessage,
     interruptCommandId?: CommandId,
   ) =>
-    dispatchQueuedSteer({
-      type: "message.dispatch",
-      commandId: CommandId.make(`command:unread-steer:${run.id}:${message.id}`),
-      threadId,
-      messageId: message.id,
-      steerFollowUpOfRunId: run.id,
-      modelSelection: run.modelSelection,
-      text: message.text,
-      ...(message.context ? { context: message.context } : {}),
-      attachments: message.attachments,
-      ...(message.delegatedCompletion === undefined
-        ? {}
-        : { delegatedCompletion: message.delegatedCompletion }),
-      ...(message.notification === undefined ? {} : { notification: message.notification }),
-      dispatchMode: { type: "queue_after_active" },
-      createdBy: message.createdBy,
-      creationSource: message.creationSource,
-      ...(message.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
-      ...(message.linkedSender === undefined ? {} : { linkedSender: message.linkedSender }),
-    }).pipe(Effect.provideService(ReturnUnreadSteer, { runId: run.id, interruptCommandId }));
+    dispatchQueuedSteer(
+      unreadSteerCommand(
+        CommandId.make(`command:unread-steer:${run.id}:${message.id}`),
+        threadId,
+        run,
+        message,
+      ),
+    ).pipe(Effect.provideService(ReturnUnreadSteer, { runId: run.id, interruptCommandId }));
 
-  const requeueUnreadSteers = Effect.fn("Orchestrator.requeueUnreadSteers")(function* (
+  const reconcileTerminalSteers = Effect.fn("Orchestrator.reconcileTerminalSteers")(function* (
     threadId: ThreadId,
     runIds?: ReadonlyArray<RunId>,
   ) {
@@ -521,13 +510,29 @@ export function makeQueuedRunRecovery(deps: RecoveryDeps) {
       const message = projection.messages.find(
         (candidate) => candidate.id === item.messageId && candidate.runId === item.runId,
       );
-      if (
-        run === undefined ||
-        message === undefined ||
-        isActiveRun(run) ||
-        (yield* projectionStore.hasRunInterruptRequest(threadId, run.id))
-      )
+      if (run === undefined || message === undefined || isActiveRun(run)) continue;
+      if (item.steerReceipt !== "cleared") {
+        // A terminal turn, even a successful one, says nothing about individual prompts.
+        // Preserve the uncertainty and the original identity for late native receipts.
+        const now = yield* DateTime.now;
+        yield* writeSystemEvents([
+          {
+            type: "turn-item.updated",
+            threadId,
+            runId: run.id,
+            occurredAt: now,
+            payload: {
+              ...item,
+              status: "interrupted",
+              steerReceipt: "unknown",
+              updatedAt: now,
+              completedAt: now,
+            },
+          },
+        ]);
         continue;
+      }
+      if (yield* projectionStore.hasRunInterruptRequest(threadId, run.id)) continue;
       yield* returnUnreadSteer(threadId, run, message).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("Failed to requeue an unread steer", {
@@ -544,7 +549,7 @@ export function makeQueuedRunRecovery(deps: RecoveryDeps) {
     claimQueuedRun,
     retryContinuationStart,
     releaseUnattendedHolds,
-    requeueUnreadSteers,
+    reconcileTerminalSteers,
     reconcileSteerClear: makeSteerClear({ projectionStore, writeSystemEvents, returnUnreadSteer }),
   };
 }

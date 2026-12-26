@@ -1,5 +1,5 @@
 import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
-import type { ConversationId } from "@exodus/contracts/protocol/identity";
+import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useGT } from "gt-react";
 
 import { APP_VERSION } from "~/host/branding";
@@ -17,6 +17,7 @@ import type {
 } from "./mobileState";
 
 export interface MobileWorkspaceActions {
+  readonly selectEnvironment?: (environmentId: EnvironmentId) => void;
   readonly approvePending: (itemId: string, selectedGrant?: MobileAutomationGrantOption) => void;
   readonly rejectPending: (itemId: string) => void;
   readonly approveThreadDecision: (
@@ -32,8 +33,6 @@ export interface MobileWorkspaceActions {
   readonly dismissSendRecovery?: (() => void) | undefined;
   readonly selectModel: (modelId: string, providerId: string) => void;
   readonly selectEffort: (effort: MobileEffortLevel) => void;
-  readonly updateBotDefaultModel?: ((modelId: string, providerId: string) => void) | undefined;
-  readonly updateBotDefaultEffort?: ((effort: MobileEffortLevel) => void) | undefined;
   readonly toggleMonitoringSource: (source: MobileMonitoringSource) => void;
   readonly cycleTheme: () => void;
 }
@@ -122,8 +121,6 @@ export function useMobileWorkspaceData(input: {
     themeLabel: settings.themeLabel,
     defaultModelLabel: composer.defaultModelLabel,
     reasoningEffort: composer.reasoningEffort,
-    botDefaultReasoningEffort: composer.botDefaultReasoningEffort,
-    botDefaultModels: composer.botDefaultModels,
     automationRuleCount: settings.automationRuleCount,
     activeMonitoringCount: settings.activeMonitoringCount,
     activeConversation: conversation.target.activeConversation
@@ -139,6 +136,18 @@ export function useMobileWorkspaceData(input: {
     runningTasks: attention.runningTasks,
     activityEntries: attention.activityEntries,
     timelineItems: conversation.timelineItems,
+    history: conversation.history,
+    environments:
+      env.primaryEnvironmentId === null
+        ? env.environments.map((entry) => ({
+            environmentId: entry.environmentId,
+            label: entry.label,
+            connected: entry.connection.phase === "connected",
+          }))
+        : [],
+    environmentId: env.environmentId,
+    renderRoomContent: conversation.renderRoomContent,
+    roomMessages: conversation.roomMessages,
     models: composer.models,
     artifacts: conversation.artifacts,
     diffFiles: conversation.diffFiles,
@@ -149,6 +158,7 @@ export function useMobileWorkspaceData(input: {
   return {
     data,
     actions: {
+      selectEnvironment: env.selectEnvironment,
       approvePending,
       rejectPending,
       approveThreadDecision,
@@ -160,8 +170,6 @@ export function useMobileWorkspaceData(input: {
       dismissSendRecovery: composer.dismissSendRecovery,
       selectModel: composer.selectModel,
       selectEffort: composer.selectEffort,
-      updateBotDefaultModel: composer.updateBotDefaultModel,
-      updateBotDefaultEffort: composer.updateBotDefaultEffort,
       toggleMonitoringSource: settings.toggleMonitoringSource,
       cycleTheme: settings.cycleTheme,
     },

@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { DocumentTransferResult } from "../../content/portableDocument.ts";
 import { SourceLocator, SourceRevisionRef } from "../../source/catalog/sources.ts";
 import { strictCommandStruct } from "../../protocol/command/primitives.ts";
 import { ProjectId, RunId } from "../../protocol/identity/baseSchemas.ts";
@@ -35,7 +36,9 @@ export const WorkbenchDocument = Schema.Struct({
   recoveryRequired: Schema.optionalKey(Schema.Literal(true)),
   folder: Schema.optionalKey(Schema.NonEmptyString),
   byteSize: Schema.optionalKey(Schema.NullOr(FileContentRevision.fields.byteSize)),
+  missingFile: Schema.optionalKey(Schema.Literal(true)),
   trashToken: Schema.optionalKey(Schema.NonEmptyString),
+  pendingMove: Schema.optionalKey(Schema.Literals(["trash", "restore", "purge"])),
   sharedWith: Schema.Array(BotId),
 });
 export type WorkbenchDocument = typeof WorkbenchDocument.Type;
@@ -43,10 +46,19 @@ export type WorkbenchDocument = typeof WorkbenchDocument.Type;
 // A Bot filter narrows the human's view. It never establishes the caller's identity.
 export const WorkbenchDocumentCommand = Schema.Union([
   strictCommandStruct({ action: Schema.Literal("trash"), documentId }),
+  strictCommandStruct({ action: Schema.Literal("resumeMove"), documentId }),
+  strictCommandStruct({
+    action: Schema.Literal("forgetMissing"),
+    documentId,
+    title: Schema.NonEmptyString,
+    trashToken: Schema.NullOr(Schema.NonEmptyString),
+    confirmed: Schema.Literal(true),
+  }),
   strictCommandStruct({
     action: Schema.Literal("restore"),
     documentId,
     trashToken: Schema.NonEmptyString,
+    name: Schema.optionalKey(Schema.NonEmptyString),
   }),
   strictCommandStruct({
     action: Schema.Literal("purge"),
@@ -76,6 +88,24 @@ export const WorkbenchDocumentCommand = Schema.Union([
     line: Schema.optionalKey(line),
   }),
   strictCommandStruct({ action: Schema.Literal("delivery"), source: SourceRevisionRef }),
+  strictCommandStruct({
+    action: Schema.Literal("exportDocument"),
+    documentId,
+    digest,
+    mtimeNs,
+    format: Schema.Literals([
+      "package",
+      "html",
+      "pdf",
+      "docx",
+      "text",
+      "markdown",
+      "json",
+      "csv",
+      "xlsx",
+    ]),
+    acceptedLosses: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
   strictCommandStruct({ action: Schema.Literal("link"), documentId, source: SourceRevisionRef }),
   strictCommandStruct({ action: Schema.Literal("history"), documentId }),
   strictCommandStruct({ action: Schema.Literal("version"), documentId, digest }),
@@ -109,6 +139,8 @@ export const WorkbenchDocumentCommand = Schema.Union([
 export type WorkbenchDocumentCommand = typeof WorkbenchDocumentCommand.Type;
 
 export const WorkbenchDocumentResult = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("transfer"), result: DocumentTransferResult }),
+  Schema.Struct({ kind: Schema.Literal("losses"), losses: Schema.Array(Schema.String) }),
   Schema.Struct({
     kind: Schema.Literal("location"),
     documentId,
@@ -131,6 +163,8 @@ export const WorkbenchDocumentResult = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("paused") }),
   Schema.Struct({
     kind: Schema.Literal("delivery"),
+    ownerBotId: Schema.optionalKey(BotId),
+    reply: Schema.optionalKey(Schema.Struct({ documentId, runId: RunId })),
     source: SourceRevisionRef,
     locator: SourceLocator,
     digest,

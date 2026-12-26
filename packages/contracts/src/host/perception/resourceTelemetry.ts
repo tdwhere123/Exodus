@@ -99,6 +99,13 @@ export const PhysicalResourceContainmentLevel = Schema.Literals([
 ]);
 export type PhysicalResourceContainmentLevel = typeof PhysicalResourceContainmentLevel.Type;
 
+const PhysicalResourceOperationExecutionRef = Schema.Struct({
+  threadId: Schema.optionalKey(TrimmedNonEmptyString),
+  runId: Schema.optionalKey(TrimmedNonEmptyString),
+  workItemId: Schema.optionalKey(TrimmedNonEmptyString),
+  attemptId: Schema.optionalKey(TrimmedNonEmptyString),
+});
+
 export const PhysicalResourceOperationProjection = Schema.Struct({
   operationId: TrimmedNonEmptyString,
   phase: PhysicalResourceOperationPhase,
@@ -110,14 +117,7 @@ export const PhysicalResourceOperationProjection = Schema.Struct({
   epoch: TrimmedNonEmptyString,
   revision: NonNegativeInt,
   containmentLevel: PhysicalResourceContainmentLevel,
-  executionRef: Schema.NullOr(
-    Schema.Struct({
-      threadId: Schema.optionalKey(TrimmedNonEmptyString),
-      runId: Schema.optionalKey(TrimmedNonEmptyString),
-      workItemId: Schema.optionalKey(TrimmedNonEmptyString),
-      attemptId: Schema.optionalKey(TrimmedNonEmptyString),
-    }),
-  ),
+  executionRef: Schema.NullOr(PhysicalResourceOperationExecutionRef),
   updatedAt: NonNegativeInt,
 }).check(
   Schema.makeFilter(
@@ -147,6 +147,7 @@ export const PhysicalResourceOperationalNotice = Schema.Struct({
   epoch: TrimmedNonEmptyString,
   revision: NonNegativeInt,
   operationId: Schema.NullOr(TrimmedNonEmptyString),
+  executionRef: Schema.optionalKey(Schema.NullOr(PhysicalResourceOperationExecutionRef)),
   summary: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
   occurredAt: Schema.DateTimeUtc,
 });

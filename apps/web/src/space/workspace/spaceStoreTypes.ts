@@ -4,6 +4,7 @@ import type { ResourceRef, ResourceRefKind } from "@exodus/contracts/protocol/re
 import type { DockCommand } from "../dock/dockCommands";
 import type {
   SpaceLayout,
+  ComposerSlotLayout,
   SpaceRecord,
   ViewRef,
   FloatingBounds,
@@ -60,10 +61,12 @@ export interface SpaceStoreSnapshot {
   readonly heldRecoveryId: string | null;
   readonly layoutRecoveryFeedback: "saved" | "failed" | "checking" | null;
   readonly layoutSync: SpaceLayoutSync;
+  readonly layoutSaveError?: "local" | "server" | null;
 }
 
 export interface SpaceStoreOptions {
   readonly storage?: StorageLike | null;
+  readonly windowStorage?: StorageLike | null;
   readonly persistDebounceMs?: number;
   readonly viewManifests?: readonly AnyViewManifest[];
 }
@@ -82,6 +85,7 @@ export interface SpaceStore extends NavigationActions {
   deleteSpace(spaceId: string): boolean;
   restoreDefaultSpace(): void;
   updateSavedLayout(updater: (layout: SpaceLayout) => SpaceLayout): void;
+  setComposerSlot(composer: ComposerSlotLayout): void;
   applyDockCommand(command: DockCommand, expectedRevision?: number): boolean;
   addViewToResources(resource: ResourceRef, paneIndex?: number): boolean;
   openViewInPane(resource: ResourceRef, target: PaneDestination): boolean;

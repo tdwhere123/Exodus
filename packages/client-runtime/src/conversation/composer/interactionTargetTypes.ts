@@ -214,6 +214,7 @@ const Draft = Schema.Struct({
   roomRecipientBotIds: Schema.optionalKey(Schema.Array(BotId)),
   recordOnly: Schema.optionalKey(Schema.Boolean),
   replyToMessageId: Schema.optionalKey(Schema.NullOr(MessageId)),
+  replyBotId: Schema.optionalKey(Schema.NullOr(BotId)),
   roomRecipientSelectionInvalid: Schema.optionalKey(Schema.Literal(true)),
   updatedAtMs: NonNegativeInt,
   revision: PositiveInt,
@@ -247,7 +248,10 @@ function decodeDraftRecipients(value: unknown): ConversationDraft {
 export function decodeConversationDraft(value: unknown): ConversationDraft {
   const draft = decodeDraftRecipients(value);
   // A damaged direct reply must never silently route to the default coordinator.
-  return draft.replyToMessageId && !draft.roomRecipientBotIds?.length
+  // Explicit null retains only the parent after the user removed delivery items.
+  return draft.replyToMessageId &&
+    draft.replyBotId === undefined &&
+    !draft.roomRecipientBotIds?.length
     ? { ...draft, roomRecipientSelectionInvalid: true }
     : draft;
 }
@@ -259,6 +263,7 @@ export const decodeExplicitTargetReason = Schema.decodeUnknownSync(ExplicitTarge
 
 export interface FrozenComposerSubmission {
   readonly envelope: CommandEnvelope;
+  readonly confirmedModelVersion?: number;
   readonly conversationId: ConversationId;
   readonly submittedDraft: ConversationDraft | undefined;
   readonly activeRunPresent: boolean;

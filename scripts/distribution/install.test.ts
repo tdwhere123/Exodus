@@ -136,6 +136,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chan
             {
               env: {
                 ...process.env,
+                HOME: root,
                 EXODUS_VERSION: "",
                 EXODUS_CHANNEL: "stable",
                 EXODUS_HOME: NodePath.join(root, "home"),
@@ -188,6 +189,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
               {
                 env: {
                   ...process.env,
+                  HOME: root,
                   EXODUS_CHANNEL: "",
                   EXODUS_VERSION: "1.2.3",
                   EXODUS_HOME: NodePath.join(root, "home"),
@@ -237,6 +239,8 @@ async function installOver(input: {
     ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
     env: {
       ...process.env,
+      HOME: NodePath.dirname(NodePath.resolve(input.home)),
+      USERPROFILE: NodePath.dirname(NodePath.resolve(input.home)),
       EXODUS_CHANNEL: "",
       EXODUS_VERSION: "1.2.3",
       EXODUS_HOME: input.home,
@@ -403,6 +407,9 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3
 
       const again = await installOver({ script: "install.ps1", home, binDir });
       expect(again.code, again.output).toBe(0);
+      expect(
+        await NodeFSP.readFile(NodePath.join(home, "cli-runtime", "release-source"), "utf8"),
+      ).toBe(`stable\nhttp://127.0.0.1:9\n${process.env.EXODUS_RELEASE_REPOSITORY ?? ""}\n`);
 
       // Another t3 first on PATH still runs, so the installer names this one in full.
       const otherBin = NodePath.join(root, "other");
@@ -523,6 +530,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chec
                 {
                   env: {
                     ...process.env,
+                    HOME: root,
                     PATH: tools,
                     EXODUS_VERSION: version,
                     EXODUS_HOME: home,
@@ -545,6 +553,11 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chec
             expect(
               await NodeFSP.readFile(NodePath.join(versions, version, ".install-complete"), "utf8"),
             ).toBe("1.2.3\n");
+            expect(
+              await NodeFSP.readFile(NodePath.join(home, "cli-runtime/release-source"), "utf8"),
+            ).toBe(
+              `stable\nhttp://127.0.0.1:${address.port}/mirror\n${process.env.EXODUS_RELEASE_REPOSITORY ?? ""}\n`,
+            );
             expect(
               NodeChildProcess.execFileSync(NodePath.join(root, "bin/exodus"), ["--version"], {
                 encoding: "utf8",
@@ -635,6 +648,7 @@ if (process.env.EXODUS_TEST_INSTALLER === 'first') await fetch(process.env.EXODU
             {
               env: {
                 ...process.env,
+                HOME: root,
                 PATH: `${tools}:${process.env.PATH}`,
                 EXODUS_VERSION: version,
                 EXODUS_HOME: NodePath.join(root, "home"),

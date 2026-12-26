@@ -640,6 +640,17 @@ it.effect(
         INSERT INTO exodus_runs (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
         VALUES ('run:scratch-1', ${scratchThreadId}, 1, 'pi', 'completed', ${now}, '{}')
       `;
+      // A name or path alone cannot prove that a user project was a placeholder.
+      yield* sql`
+        INSERT INTO exodus_bots (bot_id, name, identity_color, lifecycle, version, created_at, updated_at)
+        VALUES ('bot:legacy-scratch', 'Legacy', '#000000', 'active', 1, ${now}, ${now})
+      `;
+      yield* sql`
+        INSERT INTO exodus_execution_bindings (
+          binding_id, bot_id, kind, generation, project_id, cwd, thread_id, status, version, created_at, updated_at
+        ) VALUES ('binding:legacy-scratch', 'bot:legacy-scratch', 'ephemeral_worker', 1, NULL,
+          '/tmp/exodus-home/scratch', ${scratchThreadId}, 'valid', 1, ${now}, ${now})
+      `;
       yield* sql`
         INSERT INTO exodus_messages (
           message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json, search_text
@@ -732,7 +743,7 @@ it.effect(
       assert.isDefined(badProjectWithoutId);
 
       // Apply Migration #6 (RoomSnapshotIndexes) and verify new indexes.
-      const applied6 = yield* runMigrations();
+      const applied6 = yield* runMigrations({ toMigrationInclusive: 6 });
       assert.deepStrictEqual(applied6, [[6, "RoomSnapshotIndexes"]]);
       const snapshotIndexes = yield* sql<{ readonly name: string }>`
         SELECT name FROM sqlite_master
@@ -748,6 +759,7 @@ it.effect(
         ["exodus_recipient_deliveries_status_idx", "exodus_room_messages_publishing_idx"],
       );
 
+      assert.deepStrictEqual(yield* runMigrations(), migrationManifest.slice(6));
       // Re-running migrations is completely idempotent.
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* readHistory, migrationManifest);

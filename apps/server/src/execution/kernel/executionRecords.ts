@@ -8,10 +8,11 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type * as SqlClient from "effect/sql/SqlClient";
+import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import type * as Statement from "effect/sql/Statement";
 import { isSearchEligibleMessage, normalizeMessageSearchText } from "./messageSearchIndex.ts";
+import { syncUsageLedgerInTx } from "../usage/usageLedger.ts";
 
 export const encodeRunPayload = Schema.encodeEffect(Schema.fromJsonString(ExecutionRunJson));
 const encodeRestartCancelledBackgroundWork = Schema.encodeEffect(
@@ -99,6 +100,9 @@ export const upsertRun = Effect.fn("ExecutionRecords.upsertRun")(function* (
           ),
         )}
     `;
+  yield* syncUsageLedgerInTx({ runId: event.payload.id }).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+  );
 });
 
 export const cancelRunBackgroundWork = Effect.fn("ExecutionRecords.cancelRunBackgroundWork")(

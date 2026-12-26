@@ -1,8 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { selectBotById } from "@exodus/client-runtime/bot";
-import { makeSendRoomMessageEnvelope } from "@exodus/client-runtime/conversation";
 import {
-  executeComposerSubmission,
   getComposerSendScope,
   retryComposerSend,
   resolveComposerAttachments,
@@ -16,7 +14,6 @@ import {
   selectRoomQueuePointer,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
-import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
   RequestId,
   type BotId,
@@ -28,8 +25,12 @@ import { useGT, useLocale } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
 
 import {
-  buildComposerSendEnvelope,
   resolveComposerSubmitEligibility,
+  buildComposerModelUpdateEnvelope,
+  executeComposerSend,
+  roomDraftRecipients,
+  roomProjectRecipients,
+  roomRecordConflict,
   toggleRoomDraftRecipient,
   resolveEffectiveRoomRecipients,
 } from "~/domains/interaction/composer/composerSendState";
@@ -39,19 +40,16 @@ import type {
   RoomComposerTargetBinding,
 } from "~/domains/interaction/composer/composerTypes";
 import { stagePreviewSelection } from "~/domains/interaction/target/useInteractionTarget";
-import { classifyQueueReceiptOutcome } from "~/domains/interaction/queue/queueController";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { useEnvironmentProviders } from "~/environments/environments";
 import { useExodusDispatchCommand } from "~/environments/exodus";
 import { primaryServerConfigAtom } from "~/environments/server";
 import { randomUUID } from "~/host/identity/clientIds";
 import type { ProviderMarkId } from "~/ui/brand/ProviderMark";
-import { useMobileQueues, type ResolvedMobileConversationTarget } from "./mobileConversation";
-import {
-  buildMobileModelUpdateEnvelope,
-  resolveMobileEffortFromSelection,
-  type MobileEffortLevel,
-} from "./mobileProjections";
+import { useMobileComposerControl } from "./components/mobileComposerControl";
+import { useMobileQueues } from "./mobileConversation";
+import type { ResolvedMobileConversationTarget } from "./conversation/target";
+import type { MobileEffortLevel } from "./mobileProjections";
 import type { MobileComposerState, MobileModelOption } from "./mobileState";
 
 const IDLE_SEND_STATE: ComposerSendState = { phase: "idle" };
@@ -110,7 +108,7 @@ export function buildMobileComposerTargetBinding(input: {
   if (target.conversationId === null) return null;
 
   if (target.kind === "room" && target.roomId !== null) {
-    const explicitRecipientBotIds = draft?.roomRecipientBotIds ?? [];
+    const explicitRecipientBotIds = roomDraftRecipients(draft);
     const recipientInput = {
       activeMemberBotIds: target.roomMemberBotIds,
       coordinatorBotId: target.roomCoordinatorBotId,
@@ -133,6 +131,11 @@ export function buildMobileComposerTargetBinding(input: {
       projectId: target.projectId,
       projectName: target.projectName,
       ...recipientInput,
+      projectMemberBotIds: roomProjectRecipients(
+        domainState,
+        target.roomMemberBotIds,
+        target.projectId,
+      ),
       recipientBotIds,
       recipientBindings,
     };
@@ -153,20 +156,6 @@ export function buildMobileComposerTargetBinding(input: {
   return mainBinding;
 }
 
-function recordConflict(
-  room: RoomComposerTargetBinding,
-  draft: ConversationDraft | undefined,
-  routing: ReturnType<typeof resolveEffectiveRoomRecipients>,
-) {
-  return Boolean(
-    room.roomRecipientSelectionInvalid ||
-    routing.explicitBotIds.length ||
-    draft?.attachments.length ||
-    draft?.selection ||
-    routing.extracted.messageContext,
-  );
-}
-
 /**
  * Executes a mobile composer send through the unified client-runtime frozen submission
  * state machine. Clears drafts strictly on accepted receipt and preserves frozen submission
@@ -179,7 +168,7 @@ export function submitMobileComposerMessage(input: {
   readonly domainState: DomainProjectionState;
   readonly dispatchEnvelope: ComposerDispatchHandler;
   readonly queues: Pick<ReturnType<typeof useMobileQueues>, "queueState" | "roomRecipientQueues">;
-  readonly recordOnly?: boolean;
+  readonly submittedDraft?: ConversationDraft | undefined;
   readonly requestId?: RequestId | undefined;
 }): Promise<ComposerSubmissionResult> {
   const requestId = input.requestId ?? RequestId.make(randomUUID());
@@ -191,110 +180,32 @@ export function submitMobileComposerMessage(input: {
   }
   const knownBotIds = [...botLabelsById.keys()];
 
-  return executeComposerSubmission({
+  return executeComposerSend({
     store: input.store,
     environmentId: input.environmentId,
-    conversationId: input.target.conversationId,
+    target: input.target,
+    submittedDraft: input.submittedDraft,
     requestId,
     dispatchEnvelope: input.dispatchEnvelope,
-    activeRunPresent: !input.recordOnly && queueState.activeRun !== null,
-    pausedQueue: queueState.pausedQueue,
-    steered: false,
-    buildEnvelope: ({ currentDraft, submittedDraft, attachments }) => {
-      let submitTarget = input.target;
-
-      if (input.target.kind === "room") {
-        const roomTarget = input.target;
-        const text = submittedDraft?.text ?? "";
-        const explicitRecipientBotIds = submittedDraft?.roomRecipientBotIds ?? [];
-        const recipientInput = {
-          activeMemberBotIds: roomTarget.activeMemberBotIds,
-          coordinatorBotId: roomTarget.coordinatorBotId,
-          explicitRecipientBotIds,
-          ...(currentDraft?.roomRecipientSelectionInvalid ||
-          submittedDraft?.roomRecipientSelectionInvalid ||
-          roomTarget.roomRecipientSelectionInvalid
-            ? { roomRecipientSelectionInvalid: true as const }
-            : {}),
-        };
-        const routing = resolveEffectiveRoomRecipients(recipientInput, text);
-        submitTarget = {
-          ...roomTarget,
-          ...recipientInput,
-          recipientBotIds: routing.recipientBotIds,
-        };
-        if (input.recordOnly) {
-          if (!text.trim()) return { kind: "empty" };
-          if (recordConflict(submitTarget, submittedDraft, routing))
-            return { kind: "error", reason: "record_only_conflict" };
-          return {
-            kind: "ready",
-            scopeKey: roomTarget.conversationId,
-            heldQueueDisposition: undefined,
-            envelope: makeSendRoomMessageEnvelope({
-              requestId,
-              roomId: roomTarget.roomId,
-              text,
-              recordOnly: true,
-            }),
-          };
-        }
-      }
-
-      return buildComposerSendEnvelope({
-        target: submitTarget,
-        requestId,
-        text: submittedDraft?.text ?? "",
-        attachments,
-        selection: submittedDraft?.selection ?? null,
-        queueState,
-        ...(roomRecipientQueues !== undefined ? { roomRecipientQueues } : {}),
-        knownBotIds,
-        botLabelsById,
-      });
-    },
+    queueState,
+    roomRecipientQueues,
+    knownBotIds,
+    botLabelsById,
   });
 }
 
-export interface SessionModelSelection {
-  readonly providerId: string;
-  readonly modelId: string;
-}
-
-/**
- * Pure helper resolving effective session model/effort without mutating Bot defaultModel.
- * In-chat overrides are keyed per conversationId so each chat keeps its own session choice.
- */
-export function resolveMobileSessionModelSelection(input: {
-  readonly conversationId: string | null;
-  readonly botDefaultModelId: string | null;
-  readonly botDefaultEffort: MobileEffortLevel;
-  readonly sessionModelByConversation: Readonly<Record<string, SessionModelSelection>>;
-  readonly sessionEffortByConversation: Readonly<Record<string, MobileEffortLevel>>;
-}): {
-  readonly activeModelId: string | null;
-  readonly activeEffort: MobileEffortLevel;
-} {
-  const sessionModel =
-    input.conversationId !== null ? input.sessionModelByConversation[input.conversationId] : null;
-  const sessionEffort =
-    input.conversationId !== null ? input.sessionEffortByConversation[input.conversationId] : null;
-  return {
-    activeModelId: sessionModel?.modelId ?? input.botDefaultModelId,
-    activeEffort: sessionEffort ?? input.botDefaultEffort,
-  };
-}
-
-export function useMobileComposer(input: {
-  readonly environmentId: EnvironmentId | null;
-  readonly primaryEnvironmentId: EnvironmentId | null;
-  readonly online: boolean;
-  readonly target: ResolvedMobileConversationTarget;
-  readonly domainState: DomainProjectionState;
-}) {
+export function useMobileComposer(
+  input: {
+    readonly environmentId: EnvironmentId | null;
+    readonly primaryEnvironmentId: EnvironmentId | null;
+    readonly online: boolean;
+    readonly target: ResolvedMobileConversationTarget;
+    readonly domainState: DomainProjectionState;
+  },
+  store: InteractionTargetStore = defaultInteractionTargetStore,
+) {
   const gt = useGT();
   const english = useLocale().startsWith("en");
-  const store = defaultInteractionTargetStore;
   const session = useSyncExternalStore(
     store.subscribeSession ?? store.subscribe,
     store.getSession,
@@ -303,15 +214,6 @@ export function useMobileComposer(input: {
   const serverConfig = useAtomValue(primaryServerConfigAtom);
   const providersByEnvironment = useEnvironmentProviders();
   const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
-
-  // Per-conversation session model & effort overrides (DESIGN.md §4: composer owns current session
-  // choice; modifying Bot's defaultModel lives explicitly in Settings).
-  const [sessionModelByConversation, setSessionModelByConversation] = useState<
-    Readonly<Record<string, SessionModelSelection>>
-  >({});
-  const [sessionEffortByConversation, setSessionEffortByConversation] = useState<
-    Readonly<Record<string, MobileEffortLevel>>
-  >({});
 
   const conversationId = input.target.conversationId;
   const draft = useNullableConversationDraft(conversationId, store);
@@ -336,36 +238,55 @@ export function useMobileComposer(input: {
     store.getDraftAttachmentUploads,
     store.getDraftAttachmentUploads,
   );
-  const [recordModes, setRecordModes] = useState<Readonly<Record<string, boolean>>>({});
   const room = composerTarget?.kind === "room" ? composerTarget : null;
   const routing = room ? resolveEffectiveRoomRecipients(room, draftText) : null;
   const ownerScope =
     sendScope && typeof session === "object"
       ? JSON.stringify([session.localSubjectId, sendScope])
       : null;
-  const recordOnly = room !== null && ownerScope !== null && recordModes[ownerScope] === true;
-  const conflict = room !== null && routing !== null && recordConflict(room, draft, routing);
+  const recordOnly = room !== null && draft?.recordOnly === true;
   const writable =
     input.online &&
     typeof session === "object" &&
     session?.environmentId === input.environmentId &&
     store.canSend(input.environmentId);
   const sendLocked = sendState.phase === "sending" || sendState.phase === "unknown";
+  const activeBotRecord =
+    input.target.kind === "main" && input.target.botId
+      ? selectBotById(input.domainState, input.target.botId)
+      : null;
+  const controlOwner = {
+    store,
+    environmentId: input.environmentId,
+    conversationId,
+    roomId: input.target.roomId,
+    dispatch: writable ? dispatchExodus : undefined,
+  };
+  const modelControl = useMobileComposerControl(
+    controlOwner,
+    activeBotRecord?.botId ?? null,
+    "model",
+    activeBotRecord?.version,
+  );
+  const eligibility = resolveComposerSubmitEligibility({
+    target: composerTarget,
+    draft,
+    sendPhase: sendState.phase,
+    queueState: queues.queueState,
+    roomRecipientQueues: queues.roomRecipientQueues,
+    attachmentsReady:
+      resolveComposerAttachments(draft?.attachments ?? [], uploads, input.environmentId) !== null,
+  });
+  const conflict =
+    routing !== null &&
+    roomRecordConflict(
+      routing,
+      Boolean(draft?.attachments.length),
+      draft?.selection != null,
+      false,
+    );
   const canSend =
-    writable &&
-    (recordOnly
-      ? !sendLocked && !conflict && draftText.trim().length > 0
-      : !queues.paused &&
-        resolveComposerSubmitEligibility({
-          target: composerTarget,
-          draft,
-          sendPhase: sendState.phase,
-          queueState: queues.queueState,
-          roomRecipientQueues: queues.roomRecipientQueues,
-          attachmentsReady:
-            resolveComposerAttachments(draft?.attachments ?? [], uploads, input.environmentId) !==
-            null,
-        }).canSubmit);
+    writable && !modelControl.pending && (recordOnly || !queues.paused) && eligibility.canSubmit;
 
   const dispatchEnvelope: ComposerDispatchHandler = (envelope) => {
     if (!input.environmentId) {
@@ -389,7 +310,13 @@ export function useMobileComposer(input: {
   };
 
   const sendMessage = () => {
-    if (composerTarget === null || !canSend) return;
+    if (
+      composerTarget === null ||
+      !canSend ||
+      store.getSession() !== session ||
+      store.getDraft(composerTarget.conversationId) !== draft
+    )
+      return;
     void submitMobileComposerMessage({
       store,
       environmentId: input.environmentId,
@@ -397,38 +324,43 @@ export function useMobileComposer(input: {
       domainState: input.domainState,
       dispatchEnvelope,
       queues,
-      recordOnly,
+      submittedDraft: draft,
     });
   };
 
   const retryUnknownSend = () => {
-    if (sendScope === null) return;
+    if (
+      !sendScope ||
+      !writable ||
+      session !== store.getSession() ||
+      store.getComposerSendState(sendScope) !== sendState
+    )
+      return;
     void retryComposerSend(store, sendScope, dispatchEnvelope);
   };
 
-  const dismissSendRecovery = () => {
-    if (sendScope === null) return;
+  const [collapsed, setCollapsed] = useState<ComposerSendState>();
+  const editAsNew = () => {
+    if (
+      !sendScope ||
+      session !== store.getSession() ||
+      store.getComposerSendState(sendScope) !== sendState
+    )
+      return;
     store.setComposerSendState(sendScope, { phase: "idle" });
   };
+  const dismissSendRecovery = () => {
+    if (sendState.phase === "unknown") setCollapsed(sendState);
+    else if (sendState.phase === "error") editAsNew();
+  };
 
-  const activeBotRecord = input.target.botId
-    ? selectBotById(input.domainState, input.target.botId)
-    : null;
   const providers =
-    input.primaryEnvironmentId === null && input.environmentId !== null
+    input.environmentId !== null && input.environmentId !== input.primaryEnvironmentId
       ? (providersByEnvironment.get(input.environmentId) ?? [])
       : (serverConfig?.providers ?? []);
 
   const botDefaultModelId = activeBotRecord?.defaultModel?.model ?? null;
-  const botDefaultEffort = resolveMobileEffortFromSelection(activeBotRecord?.defaultModel?.effort);
-  const { activeModelId, activeEffort } = resolveMobileSessionModelSelection({
-    conversationId,
-    botDefaultModelId,
-    botDefaultEffort,
-    sessionModelByConversation,
-    sessionEffortByConversation,
-  });
-
+  const botDefaultEffort = activeBotRecord?.defaultModel?.effort ?? null;
   const buildModelOptions = (selectedModelId: string | null): readonly MobileModelOption[] => {
     const result: MobileModelOption[] = [];
     for (const provider of providers) {
@@ -441,95 +373,80 @@ export function useMobileComposer(input: {
           name: model.name || model.slug,
           tag: driverName,
           description: model.slug,
-          isCurrent: selectedModelId ? model.slug === selectedModelId : result.length === 0,
+          isCurrent:
+            model.slug === selectedModelId &&
+            provider.instanceId === activeBotRecord?.defaultModel?.instanceId,
         });
       }
     }
     return result;
   };
 
-  const models = buildModelOptions(activeModelId);
-  const botDefaultModels = buildModelOptions(botDefaultModelId);
-
-  // In-chat model/effort selection updates current session/composer choice ONLY (never mutates bot.defaultModel).
-  const selectModel = (modelId: string, providerId: string) => {
-    if (conversationId === null) return;
-    setSessionModelByConversation((prev) => ({
-      ...prev,
-      [conversationId]: { providerId, modelId },
-    }));
-  };
-
-  const selectEffort = (nextEffort: MobileEffortLevel) => {
-    if (conversationId === null) return;
-    setSessionEffortByConversation((prev) => ({
-      ...prev,
-      [conversationId]: nextEffort,
-    }));
-  };
-
-  // Explicit Bot default model/effort mutation (invoked only from Settings -> Model).
+  const models = buildModelOptions(botDefaultModelId);
   const dispatchBotDefaultModelUpdate = (
     providerId: ProviderInstanceId,
     modelId: string,
-    effort: MobileEffortLevel,
+    effort: string | null,
   ) => {
-    if (!input.environmentId || !input.target.botId || !conversationId) return;
-    const envelope = buildMobileModelUpdateEnvelope({
-      botId: input.target.botId,
-      botVersion: activeBotRecord?.version ?? null,
-      conversationId,
-      targetLabel: activeBotRecord?.name ?? "Exodus",
-      projectName: input.target.projectName,
-      projectId: input.target.projectId,
-      providerId,
-      modelId,
-      effort,
-      requestId: randomUUID(),
-    });
-    if (envelope) {
-      void dispatchExodus(input.environmentId, envelope);
-    }
+    if (composerTarget?.kind !== "main" || !activeBotRecord || sendLocked) return;
+    const envelope = buildComposerModelUpdateEnvelope(
+      composerTarget,
+      { instanceId: providerId, model: modelId, effort },
+      RequestId.make(randomUUID()),
+    );
+    void modelControl.run?.(envelope);
   };
 
   const updateBotDefaultModel = (modelId: string, providerId: string) => {
-    const resolvedProviderId =
-      (providerId as ProviderInstanceId | undefined) ?? activeBotRecord?.defaultModel?.instanceId;
-    if (resolvedProviderId) {
-      dispatchBotDefaultModelUpdate(resolvedProviderId, modelId, botDefaultEffort);
+    const provider = providers.find((candidate) => candidate.instanceId === providerId);
+    if (provider?.models.some((model) => model.slug === modelId)) {
+      dispatchBotDefaultModelUpdate(
+        provider.instanceId,
+        modelId,
+        activeBotRecord?.defaultModel?.effort ?? null,
+      );
     }
   };
 
   const updateBotDefaultEffort = (nextEffort: MobileEffortLevel) => {
-    const currentDefault = botDefaultModels.find((model) => model.isCurrent) ?? botDefaultModels[0];
-    const providerId =
-      (currentDefault?.providerId as ProviderInstanceId | undefined) ??
-      activeBotRecord?.defaultModel?.instanceId;
-    const modelId = currentDefault?.id ?? activeBotRecord?.defaultModel?.model;
-    if (providerId && modelId) {
-      dispatchBotDefaultModelUpdate(providerId, modelId, nextEffort);
-    }
+    const model = activeBotRecord?.defaultModel;
+    if (model) dispatchBotDefaultModelUpdate(model.instanceId, model.model, nextEffort);
   };
 
   const controls = {
     scope: ownerScope,
+    controlOwner,
+    queueTargets: room ? room.activeMemberBotIds : activeBotRecord ? [activeBotRecord.botId] : [],
+    botNames: new Map(Object.values(input.domainState.bots).map((bot) => [bot.botId, bot.name])),
     queues: queues.controls,
     queueUnavailable: !recordOnly && queues.unavailable,
-    dispatch: writable
-      ? async (envelope: CommandEnvelope) => {
-          if (!input.environmentId || !store.canSend(input.environmentId))
-            return { kind: "error" } as const;
-          const result = await dispatchExodus(input.environmentId, envelope);
-          return result._tag === "Success"
-            ? classifyQueueReceiptOutcome(result.value)
-            : ({ kind: "unknown" } as const);
+    collapsed: sendState.phase === "unknown" && collapsed === sendState,
+    expand: () => setCollapsed(undefined),
+    editAsNew,
+    model: activeBotRecord
+      ? {
+          enabled: Boolean(modelControl.run) && !sendLocked,
+          selection: activeBotRecord.defaultModel,
+          state: modelControl.state,
+          retry: modelControl.retry,
         }
-      : undefined,
+      : null,
     room:
       room && routing && ownerScope
         ? {
+            target: room,
+            recipients: routing.recipientBotIds,
             recordOnly,
             conflict,
+            materials: [
+              ...routing.extracted.filePaths,
+              ...(draft?.attachments.map((file) => file.name) ?? []),
+              draft?.selection?.label,
+            ].filter(Boolean),
+            clearDelivery: () => {
+              if (draft && !sendLocked)
+                store.keepRoomDraftTextOnly(draft, routing.extracted.plainText);
+            },
             invalid: room.roomRecipientSelectionInvalid === true,
             members: [...room.activeMemberBotIds, ...routing.unavailableBotIds].map((id) => ({
               id,
@@ -538,14 +455,21 @@ export function useMobileComposer(input: {
               unavailable: routing.unavailableBotIds.includes(id),
             })),
             clearInvalid: () =>
-              store.setDraftRoomRecipientBotIds(room.conversationId, room.explicitRecipientBotIds),
+              store.setDraftRoomRecipientBotIds(
+                room.conversationId,
+                draft?.roomRecipientBotIds ?? [],
+              ),
             toggleMember: (id: string) => {
               if (!recordOnly && !sendLocked)
                 toggleRoomDraftRecipient(store, room.conversationId, room, id);
             },
             toggleRecordOnly: () => {
-              if (!sendLocked && (recordOnly || !conflict)) {
-                setRecordModes((prev) => ({ ...prev, [ownerScope]: !recordOnly }));
+              if (
+                !sendLocked &&
+                (recordOnly || !conflict) &&
+                store.getDraft(room.conversationId) === draft
+              ) {
+                store.setDraftRoomRecordOnly(room.conversationId, !recordOnly);
               }
             },
           }
@@ -592,9 +516,13 @@ export function useMobileComposer(input: {
           ? (sendState.retryBlockedReason ?? null)
           : null,
     canSend,
-    canRetryUnknown: sendState.phase === "unknown" && store.canSend(input.environmentId),
+    canRetryUnknown: sendState.phase === "unknown" && writable,
     roomCoordinatorHint:
-      room && !recordOnly && !routing?.explicitBotIds.length && input.target.roomCoordinatorName
+      room &&
+      !recordOnly &&
+      routing?.blockedReason === null &&
+      !routing.explicitBotIds.length &&
+      input.target.roomCoordinatorName
         ? english
           ? gt("{name} replies by default", { name: input.target.roomCoordinatorName })
           : gt("默认由 {name} 接话", {
@@ -607,21 +535,15 @@ export function useMobileComposer(input: {
     controls,
     composer,
     models,
-    botDefaultModels,
-    reasoningEffort: activeEffort,
-    botDefaultReasoningEffort: botDefaultEffort,
+    reasoningEffort: botDefaultEffort,
     defaultModelLabel:
-      botDefaultModels.find((model) => model.isCurrent)?.name ??
-      models.find((model) => model.isCurrent)?.name ??
-      gt("未配置模型"),
+      models.find((model) => model.isCurrent)?.name ?? botDefaultModelId ?? gt("未配置模型"),
     setComposerDraft,
     selectConversationTarget,
     sendMessage,
     retryUnknownSend,
     dismissSendRecovery,
-    selectModel,
-    selectEffort,
-    updateBotDefaultModel,
-    updateBotDefaultEffort,
+    selectModel: updateBotDefaultModel,
+    selectEffort: updateBotDefaultEffort,
   };
 }

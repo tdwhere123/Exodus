@@ -1,7 +1,8 @@
-import type { ProviderAdapterV2SteerClear } from "../policy/runtime/providerRuntimeTypes.ts";
+import type { AgentRuntimeSteerClear } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import * as Effect from "effect/Effect";
 
 import type { QueueRecoveryWrites } from "../kernel/writeAuthority.ts";
+import { steerClearOutcome } from "../kernel/queue/queuePolicy.ts";
 import type { ExecutionEffect } from "../outbox/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
 
@@ -11,17 +12,13 @@ export const reconcileInterruptedSteers = Effect.fn("EffectWorker.reconcileInter
     projections: Pick<ProjectionStoreV2["Service"], "findThread" | "getThreadRecords">,
     effect: ExecutionEffect,
     request: Extract<ExecutionEffect["request"], { readonly type: "provider-turn.interrupt" }>,
-    clear: ProviderAdapterV2SteerClear | undefined,
+    clear: AgentRuntimeSteerClear | void,
   ) {
     const thread = yield* projections.findThread(effect.threadId);
     const hold = thread?.queuePause?.hold;
-    if (
-      hold?.interruptCommandId !== effect.commandId ||
-      hold.steerClear.status === "reconciled" ||
-      hold.steerClear.status === "unknown"
-    ) {
-      return;
-    }
+    if (hold?.interruptCommandId !== effect.commandId) return;
+    const outcome = steerClearOutcome(hold.steerClear, clear);
+    if (!outcome) return;
     const { providerTurns } = yield* projections.getThreadRecords(
       effect.threadId,
       ["providerTurns"],
@@ -34,10 +31,6 @@ export const reconcileInterruptedSteers = Effect.fn("EffectWorker.reconcileInter
     });
     // A thread stop can also interrupt provider turns belonging to earlier runs.
     if (attempts[0]?.runId !== hold.runId) return;
-    const outcome =
-      hold.steerClear.status === "returning"
-        ? { status: "cleared" as const, unreadMessageIds: hold.steerClear.messageIds }
-        : (clear ?? { status: "unknown" as const });
     yield* queueRecovery.reconcileSteerClear({
       threadId: effect.threadId,
       interruptCommandId: effect.commandId,

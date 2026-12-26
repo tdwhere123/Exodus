@@ -14,6 +14,7 @@ import { usePrimaryEnvironmentId } from "~/environments/environments";
 const {
   documentExtensionsCommand,
   extensionRequestQuery,
+  pendingExtensionRequestsQuery,
   readObservationHistory,
   listExternalAccounts,
   createExternalAccount,
@@ -28,6 +29,7 @@ const {
 export {
   documentExtensionsCommand,
   extensionRequestQuery,
+  pendingExtensionRequestsQuery,
   readObservationHistory,
   listExternalAccounts,
   createExternalAccount,
@@ -133,3 +135,4 @@ export function useInvalidateDocumentCatalog(environmentId: EnvironmentId) {
   const registry = useContext(RegistryContext);
   return () => registry.update(documentRevision(environmentId), (value) => value + 1);
 }
+export { ExtensionInstallImpact } from "./ExtensionInstallImpact";

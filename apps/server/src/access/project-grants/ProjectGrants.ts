@@ -175,14 +175,39 @@ const revokeBotProject = Effect.fn("ExodusProjectGrants.revoke")(function* (
   };
 });
 
-// Correlate with the caller's row inside its statement, including INSERT ... SELECT
-// commit guards. Missing and explicitly revoked grants have different restart semantics.
+// Keep grant decisions correlated with the caller's statement/transaction. Bot,
+// project and binding lifecycle checks remain with their respective owners.
+export const projectGrantRevision = (
+  sql: SqlClient.SqlClient,
+  botId: Fragment,
+  projectId: Fragment,
+  action: "read" | "work",
+  expectedRevision?: Fragment,
+) => sql`(SELECT grant_row.revision FROM exodus_bot_project_grants AS grant_row
+  WHERE grant_row.bot_id = ${botId} AND grant_row.project_id = ${projectId}
+    AND grant_row.status = 'active'
+    ${action === "work" ? sql`AND grant_row.access = 'work'` : sql``}
+    ${expectedRevision === undefined ? sql`` : sql`AND grant_row.revision = ${expectedRevision}`}
+)`;
+
+export const projectGrantAllows = (
+  sql: SqlClient.SqlClient,
+  botId: Fragment,
+  projectId: Fragment,
+  action: "read" | "work",
+  expectedRevision?: Fragment,
+) => sql`(${projectGrantRevision(sql, botId, projectId, action, expectedRevision)} IS NOT NULL)`;
+
+// Missing and explicitly revoked grants have different restart/result semantics.
 export const projectGrantExists = (
   sql: SqlClient.SqlClient,
   botId: Fragment,
   projectId: Fragment,
   status: BotProjectGrant["status"],
-) => sql`EXISTS (
+) =>
+  status === "active"
+    ? projectGrantAllows(sql, botId, projectId, "read")
+    : sql`EXISTS (
   SELECT 1 FROM exodus_bot_project_grants AS grant_row
   WHERE grant_row.bot_id = ${botId} AND grant_row.project_id = ${projectId}
     AND grant_row.status = ${status}
@@ -210,12 +235,35 @@ export const readGrantFactsInTx = Effect.fn("ExodusProjectGrants.readFacts")(fun
   return row;
 });
 
+// Result reconciliation may predate a persisted grant. Only explicit revocation
+// defeats that historical result; this is never a new execution authorization.
+export const hasNoRevokedProjectGrantInTx = Effect.fn("ExodusProjectGrants.hasNoRevocation")(
+  function* (botId: BotId, projectId: ProjectId) {
+    return (yield* readGrantFactsInTx(botId, projectId))?.status !== "revoked";
+  },
+);
+
+// Active grants admit reads and read-only Workers. Mutating operations must use
+// the "work" action instead of inferring work permission from this result.
 export const hasActiveProjectGrantInTx = Effect.fn("ExodusProjectGrants.hasActive")(function* (
   botId: BotId,
   projectId: ProjectId,
 ) {
-  return (yield* readGrantFactsInTx(botId, projectId))?.status === "active";
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ allowed: number }>`
+    SELECT ${projectGrantAllows(sql, sql`${botId}`, sql`${projectId}`, "read")} AS allowed
+  `;
+  return row?.allowed === 1;
 });
+
+export const readActiveProjectIdsInTx = Effect.fn("ExodusProjectGrants.readActiveProjectIds")(
+  function* (sql: SqlClient.SqlClient, botId: BotId) {
+    return yield* sql<{ projectId: ProjectId }>`
+      SELECT project_id AS projectId FROM exodus_bot_project_grants
+      WHERE bot_id = ${botId} AND status = 'active'
+    `;
+  },
+);
 
 export function buildProjectGrantCommandWrite<K extends ProjectGrantCommandTag>(
   envelope: CommandEnvelope<K>,

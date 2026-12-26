@@ -17,6 +17,7 @@ import {
   ApprovalChoices,
 } from "~/domains/interaction/approval/ApprovalPrompt";
 import { newExodusRequestId } from "~/environments/exodus";
+import { ExtensionInstallCard } from "~/domains/conversation/rich-content/registry/RichContentHost";
 import { Button } from "~/ui/primitives/button";
 import { Textarea } from "~/ui/primitives/textarea";
 import {
@@ -72,7 +73,27 @@ export function AttentionItemActions({
 
   return (
     <div data-slot="attention-controls">
+      {action?.kind === "extension-install" && <ExtensionInstallCard {...action.request} />}
+      {action?.kind === "composer" && (
+        <>
+          <p>
+            <T>The Host may already have received this request. Retry with its original ID.</T>
+          </p>
+          <code>{action.request.requestId}</code>
+          <Button
+            size="compact"
+            onClick={() => void dispatch({ channel: "composer", request: action.request })}
+          >
+            <T>Check and retry original request</T>
+          </Button>
+        </>
+      )}
       {action?.kind === "approval" && <ApprovalDescription request={action.request} />}
+      {action?.kind === "host-grant" && (
+        <p>
+          <T>Remote host access</T> · {row.item.detail}
+        </p>
+      )}
       {action?.kind === "project-grant" && (
         <>
           <p>
@@ -141,6 +162,8 @@ function DecisionButtons({
   readonly action: AttentionActionContext;
 }) {
   switch (action.kind) {
+    case "extension-install":
+    case "composer":
     case "question":
       return null;
     case "workflow-question": {
@@ -171,6 +194,7 @@ function DecisionButtons({
           onChoose={(decision) => submit({ kind: "approval", decision })}
         />
       );
+    case "host-grant":
     case "project-grant":
       return (
         <>

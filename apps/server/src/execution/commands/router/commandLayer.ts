@@ -99,6 +99,7 @@ import { ThreadRetentionWrites } from "../thread/retention/ThreadRetention.ts";
 import { withThreadWrites } from "./threadWritePorts.ts";
 import { DelegationRecovery } from "../../recovery/DelegationRecovery.ts";
 import { makeDelegationRecovery } from "../delegation/delegationRecovery.ts";
+import { recoverSteers } from "./steerClear.ts";
 import { makeWritePlanner } from "../../kernel/commandPlan.ts";
 
 import { mapDispatchError, mapProjectionError } from "../../kernel/commandErrors.ts";
@@ -587,15 +588,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     commitSteer: (command) => dispatchWithReceiptEffect(command),
   });
 
-  const { reconcileWorkerCompletion, ...recovery } = makeDelegationRecovery({
-    ...(Option.isSome(executionSql) ? { executionSql: executionSql.value } : {}),
-    projectionStore,
-    threadDispatch,
-    settlement,
-    offers,
-    completions,
-    requeueUnreadSteers: queueActions.requeueUnreadSteers,
-  });
   const queueRecovery = makeQueueRecoveryWrites(
     writer,
     projectionStore,
@@ -603,6 +595,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     stopReachedRun,
     dispatchWithReceiptEffect,
   );
+  const { reconcileWorkerCompletion, ...recovery } = makeDelegationRecovery({
+    ...(Option.isSome(executionSql) ? { executionSql: executionSql.value } : {}),
+    projectionStore,
+    threadDispatch,
+    settlement,
+    offers,
+    completions,
+    recoverSteers: recoverSteers(
+      projectionStore,
+      threadDispatch,
+      queueRecovery,
+      queueActions.reconcileTerminalSteers,
+    ),
+  });
   return Context.make(InternalCommandWrites, writer.dispatch).pipe(
     Context.add(DelegatedTaskRequests, writer.requestDelegatedTask),
     Context.add(RemoteTaskWrites, writer.mutateRemoteTask),

@@ -8,7 +8,7 @@ import {
   PositiveInt,
   type ProjectId,
 } from "@exodus/contracts/protocol/identity";
-import { Var, T, useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useRef, useState } from "react";
 import { documentExtensionsCommand } from "~/domains/environment/observation/observationQueries";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
@@ -27,6 +27,7 @@ import {
 import { useConnectedAutomationRuntime } from "../connected/useAutomationRuntime";
 import { resolveContinuousGrantState } from "../connected/automationDisplayHelpers";
 import { WORKSPACE_FILES_SOURCE_KIND } from "../sources/subscriptionSourceConfig";
+import { ListenerTitleAccess } from "./ListenerTitleAccess";
 
 function listenerCeiling(
   subscription: ObservationSubscription,
@@ -200,10 +201,12 @@ export function WorkspaceWatchActions({
   if (
     !environmentId ||
     !projectId ||
-    liveStatus !== "ready" ||
+    liveStatus === "loading" ||
+    liveStatus === "error" ||
     observationState.subscriptions[subscription.subscriptionId]?.version !== subscription.version
   )
     return null;
+  const actionsReady = liveStatus === "ready";
   const rules = Object.values(observationState.rules).filter(
     (rule) =>
       rule.subscriptionId === subscription.subscriptionId &&
@@ -218,7 +221,7 @@ export function WorkspaceWatchActions({
       domainState.bots[grant.botId]?.lifecycle === "active",
   );
   async function send(plan: AutomationCommandPlan) {
-    if (sending.current) return;
+    if (!actionsReady || sending.current) return;
     if (plan.kind === "invalid") {
       setError(plan.message);
       return;
@@ -241,12 +244,19 @@ export function WorkspaceWatchActions({
       <p className="text-(--ex-text-muted)">
         <T>Changes appear in Activity. A report or ongoing task needs a separate rule.</T>
       </p>
+      {!actionsReady && (
+        <p role="status" className="text-(--ex-text-muted)">
+          <T>Syncing latest permissions and rules…</T>
+        </p>
+      )}
       {rules.map((rule) => {
         const botId = rule.responsibleBotId;
         const targetId = rule.action.reportTargetConversationId ?? rule.reportTargetConversationId;
         const target = targets.find((item) => item.conversationId === targetId);
+        const bound = resolveContinuousGrantState(observationState, rule);
         const grant = Object.values(observationState.automationGrants).find(
           (candidate) =>
+            (!rule.grantId || candidate.grantId === rule.grantId) &&
             candidate.botId === botId &&
             candidate.revokedAt === null &&
             candidate.ceiling.sourceSelectors.some(
@@ -256,7 +266,6 @@ export function WorkspaceWatchActions({
                 selector.subscription.subscriptionId === subscription.subscriptionId,
             ),
         );
-        const bound = resolveContinuousGrantState(observationState, rule);
         const allowed = access.some((row) => row.botId === botId);
         const audience = rule.action.audience;
         const canGrant =
@@ -277,17 +286,28 @@ export function WorkspaceWatchActions({
               {botId ? domainState.bots[botId]?.name : rule.workflowName} ·{" "}
               {targetId ? (target?.label ?? gt("Target unavailable")) : gt("Activity only")}
             </span>
-            {botId && !allowed ? (
-              <T>Project access required</T>
-            ) : rule.status === "active" && botId && bound.status !== "granted" ? (
-              <T>Execution grant unavailable</T>
-            ) : rule.status === "awaiting_approval" ? (
-              <T>Awaiting approval</T>
+            {rule.status === "awaiting_approval" ? (
+              <span>
+                <T>Awaiting approval</T>
+              </span>
             ) : rule.status === "paused" ? (
-              <T>Rule paused</T>
+              <span>
+                <T>Rule paused</T>
+              </span>
             ) : (
-              <T>Rule active</T>
+              <span>
+                <T>Rule active</T>
+              </span>
             )}
+            {botId && !allowed ? (
+              <span>
+                <T>Project access required</T>
+              </span>
+            ) : rule.status === "active" && botId && bound.status !== "granted" ? (
+              <span>
+                <T>Execution grant unavailable</T>
+              </span>
+            ) : null}
             {rule.status === "awaiting_approval" &&
               canGrant &&
               botId &&
@@ -313,7 +333,7 @@ export function WorkspaceWatchActions({
                         ])}
                         environmentId={environmentId}
                         botId={botId}
-                        pending={pending}
+                        pending={pending || !actionsReady}
                         approve={(transform) =>
                           void send(
                             buildApproveContinuousGrantPlan(domainState, observationState, {
@@ -327,10 +347,12 @@ export function WorkspaceWatchActions({
                         }
                       />
                     </>
-                  ) : bound.matchingActiveGrants.includes(grant) ? (
+                  ) : grant.ceiling.summaryTransform ? null : bound.matchingActiveGrants.includes(
+                      grant,
+                    ) ? (
                     <Button
                       size="xs"
-                      disabled={pending}
+                      disabled={pending || !actionsReady}
                       onClick={() =>
                         void send(
                           buildApproveAutomationProposalPlan(
@@ -352,18 +374,46 @@ export function WorkspaceWatchActions({
             {grant && (
               <div>
                 {grant.ceiling.summaryTransform && (
-                  <p className="wrap-anywhere text-(--ex-text-muted)">
-                    <T>File event title</T> · {grant.ceiling.summaryTransform.id} ·{" "}
-                    <T>
-                      Revision <Var>{grant.ceiling.summaryTransform.revision}</Var>
-                    </T>{" "}
-                    · {grant.ceiling.summaryTransform.digest.slice(0, 12)}
-                  </p>
+                  <ListenerTitleAccess
+                    environmentId={environmentId}
+                    rule={rule}
+                    grant={grant}
+                    disabled={
+                      pending ||
+                      !actionsReady ||
+                      !allowed ||
+                      subscription.status !== "active" ||
+                      !bound.matchingActiveGrants.includes(grant) ||
+                      (rule.status === "awaiting_approval" && !canGrant)
+                    }
+                    send={send}
+                    activate={() =>
+                      void send(
+                        buildApproveAutomationProposalPlan(
+                          observationState,
+                          rule,
+                          grant.grantId,
+                          makeAutomationRequestId(),
+                        ),
+                      )
+                    }
+                    authorize={(summaryTransform) =>
+                      void send(
+                        buildApproveContinuousGrantPlan(domainState, observationState, {
+                          requestId: makeAutomationRequestId(),
+                          grantId: grant.grantId,
+                          botId: grant.botId,
+                          projectId: grant.projectId,
+                          ceiling: { ...grant.ceiling, summaryTransform },
+                        }),
+                      )
+                    }
+                  />
                 )}
                 <Button
                   size="xs"
                   variant="ghost-muted"
-                  disabled={pending}
+                  disabled={pending || !actionsReady}
                   onClick={() =>
                     void send(buildRevokeContinuousGrantPlan(grant, makeAutomationRequestId()))
                   }
@@ -381,7 +431,12 @@ export function WorkspaceWatchActions({
           <T>Grant a Bot access in Projects &amp; Worktrees before adding a rule.</T>
         ) : (
           <div>
-            <Button size="xs" variant="secondary" onClick={() => setOpen(true)}>
+            <Button
+              size="xs"
+              variant="secondary"
+              disabled={!actionsReady}
+              onClick={() => setOpen(true)}
+            >
               <T>Add task or report</T>
             </Button>
           </div>

@@ -4,6 +4,7 @@ import {
   BotId,
   PositiveInt,
   ProjectId,
+  RequestId,
   Revision,
   SourceId,
   CommandId,
@@ -14,6 +15,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { projectGrantAllows } from "../project-grants/ProjectGrants.ts";
 
 export const RoomInvitationOrigin = Schema.Struct({
   issuerBotId: BotId,
@@ -26,15 +28,16 @@ export const RoomInvitationOrigin = Schema.Struct({
   issuerGrantRevision: Schema.NullOr(Revision),
   recipientGrantRevision: Schema.NullOr(Revision),
   allowReply: Schema.optionalKey(Schema.Boolean),
+  autonomousGrantId: Schema.optionalKey(RequestId),
   parentDeliveryId: Schema.optionalKey(DeliveryId),
   parentCommandId: Schema.optionalKey(CommandId),
   parentRunId: Schema.optionalKey(RunId),
 });
 
 /**
- * The coordinator may go idle (or another bot become coordinator) after admission.
- * Neither fact makes a queued invitation stale. Membership, bindings, the exact
- * human source, and equal project authority must still hold before dispatch/start.
+ * The coordinator may go idle after admission. A human decision stays bound to
+ * the accepted recipients. Autonomous authority must still match the exact
+ * grant that reserved the dispatch, even if another grant replaced it.
  */
 const readInvitationWitnessInTx = Effect.fn("RoomInvitation.deliveryWitness")(function* (
   commandId: CommandId,
@@ -71,6 +74,11 @@ const readInvitationWitnessInTx = Effect.fn("RoomInvitation.deliveryWitness")(fu
             ON target_binding.binding_id = delivery.binding_id
           WHERE origin.key = 'invitationOrigin' AND origin.type = 'object'
             AND room.project_id IS json_extract(origin.value, '$.projectId')
+            AND (json_type(origin.value, '$.autonomousGrantId') IS NULL OR EXISTS (
+              SELECT 1 FROM exodus_room_invitation_grants AS authority
+              WHERE authority.room_id = room.room_id AND authority.bot_id = recipient.bot_id
+                AND authority.grant_id = json_extract(origin.value, '$.autonomousGrantId')
+            ))
             AND invite.publication_status = 'committed'
             AND invite.revision = delivery.message_revision
             AND invite_source.publication_status = 'committed' AND invite_source.deleted_at IS NULL
@@ -102,15 +110,13 @@ const readInvitationWitnessInTx = Effect.fn("RoomInvitation.deliveryWitness")(fu
                 AND ((pointer.bot_id = issuer.bot_id AND pointer.binding_id = issuer_binding.binding_id)
                   OR (pointer.bot_id = recipient.bot_id AND pointer.binding_id = target_binding.binding_id))
             ) = 2
-            AND (room.project_id IS NULL OR (SELECT COUNT(*) FROM exodus_bot_project_grants AS grant_row
-              WHERE grant_row.project_id = room.project_id AND grant_row.status = 'active'
-                AND (
-                  (grant_row.bot_id = issuer.bot_id
-                    AND grant_row.revision = json_extract(origin.value, '$.issuerGrantRevision'))
-                  OR (grant_row.bot_id = recipient.bot_id
-                    AND grant_row.revision = json_extract(origin.value, '$.recipientGrantRevision'))
-                )
-            ) = 2)
+            AND (room.project_id IS NULL OR (
+              EXISTS (SELECT 1 FROM exodus_projects WHERE project_id = room.project_id
+                AND deleted_at IS NULL AND archived_at IS NULL)
+              AND
+              ${projectGrantAllows(sql, sql`issuer.bot_id`, sql`room.project_id`, "read", sql`json_extract(origin.value, '$.issuerGrantRevision')`)}
+              AND ${projectGrantAllows(sql, sql`recipient.bot_id`, sql`room.project_id`, "read", sql`json_extract(origin.value, '$.recipientGrantRevision')`)}
+            ))
         )
         END AS allowed,
         json_extract(delivery.frozen_input_json, '$.invitationOrigin.parentDeliveryId') AS parentDeliveryId,

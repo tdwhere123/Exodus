@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - verifies CSS token discipline and source hygiene.
 import * as NodeFS from "node:fs";
 import { foldDomainProjectionStream } from "@exodus/client-runtime/protocol/projection";
+import { createInteractionTargetStore } from "@exodus/client-runtime/conversation/composer";
 import {
   ForkAnchorL1,
   ForkBringBackConclusionCommand,
@@ -116,6 +117,95 @@ function renderEn(node: ReactNode) {
     </GTProvider>,
   );
 }
+
+it("keeps invalidated restored Fork history separate from native creation failure", () => {
+  const initial = makeState();
+  const binding = initial.bindings[BIND_FORK]!;
+  const domainState = {
+    ...initial,
+    bindings: {
+      ...initial.bindings,
+      [BIND_FORK]: {
+        ...binding,
+        status: "invalidated" as const,
+        invalidationReason: "bot_archived",
+      },
+    },
+  };
+  const html = renderEn(
+    <ForkLayerView forkConversationId={CONV_FORK} domainState={domainState} onBack={() => {}} />,
+  );
+  expect(html).toContain("Read-only history");
+  expect(html).toContain("Restoring its Bot does not reactivate this session.");
+  expect(html).not.toContain("Continue with summary");
+  expect(html).not.toContain("Native Fork failed");
+});
+
+it("replays the frozen conclusion after lost receipts, reload and edited inputs", async () => {
+  const records = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => records.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      records.set(key, value);
+    },
+    removeItem: (key: string) => {
+      records.delete(key);
+    },
+  };
+  const createRequestId = vi.fn(() => "req-frozen-conclusion");
+  const inputs = {
+    forkConversationId: CONV_FORK,
+    citedSource: { sourceId: SourceId.make("main-reply:reply"), revision: Revision.make(1) },
+    note: "Chosen excerpt",
+    createRequestId,
+  };
+  const sent: unknown[] = [];
+  const first = await submitBringBackConclusion({
+    ...inputs,
+    submissionStore: createInteractionTargetStore({ storage }),
+    onDispatchEnvelope: async (envelope) => {
+      sent.push(envelope);
+      throw new Error("Connection lost");
+    },
+  });
+  expect(first.ok).toBe(false);
+  const recovered = createInteractionTargetStore({ storage });
+  const result = await submitBringBackConclusion({
+    ...inputs,
+    note: "Changed while closed",
+    submissionStore: recovered,
+    onDispatchEnvelope: async (envelope) => {
+      sent.push(envelope);
+      return {
+        requestId: envelope.requestId,
+        receiptId: ReceiptId.make("receipt-frozen"),
+        command: ForkBringBackConclusionCommand,
+        createdAt: T0,
+        outcome: {
+          kind: "success",
+          value: {
+            kind: "brought_back",
+            zeroWake: true,
+            record: {
+              bringBackId: "saved",
+              forkConversationId: CONV_FORK,
+              targetConversationId: CONV_MAIN,
+              targetBindingId: BIND_MAIN,
+              citedSource: inputs.citedSource,
+              summaryText: inputs.note,
+              createdSourceId: SourceId.make("saved-source"),
+              createdAt: T0,
+            },
+          },
+        },
+      };
+    },
+  });
+  expect(result.ok).toBe(true);
+  expect(sent[1]).toEqual(sent[0]);
+  expect(createRequestId).toHaveBeenCalledTimes(1);
+  expect(recovered.getForkBringBackSubmission(CONV_FORK)).toBeUndefined();
+});
 
 function makeState(options?: {
   readonly status?: ForkProjection["status"];

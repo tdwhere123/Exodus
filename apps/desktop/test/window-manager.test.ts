@@ -29,6 +29,7 @@ import {
   primaryShellRequest,
   quickComposerShellRequest,
   releaseUnattendedQuickComposer,
+  resolveSecondaryWindowBounds,
   resourceFromMergeAction,
   shellCatalog,
   shellHost,
@@ -53,6 +54,63 @@ const space = (id: number, role: ShellWindowRecord["role"] = "space"): ShellWind
 });
 
 describe("desktop shell windows", () => {
+  it("restores each secondary role on a connected display and centers it after removal", () => {
+    const displays = [{ x: -1280, y: 0, width: 1280, height: 960 }];
+    const saved = { x: -970, y: 60, width: 480, height: 320 };
+    const request = quickComposerShellRequest();
+    assert.deepEqual(
+      resolveSecondaryWindowBounds(request, { "quick-composer": saved }, displays),
+      saved,
+    );
+    assert.deepEqual(resolveSecondaryWindowBounds(request, { "quick-composer": saved }, []), {
+      width: 480,
+      height: 320,
+      center: true,
+    });
+    assert.deepEqual(
+      resolveSecondaryWindowBounds(popoutShellRequest("{}"), { "quick-composer": saved }, displays),
+      {
+        width: 960,
+        height: 720,
+        center: true,
+      },
+    );
+  });
+
+  it("retains the popout until the main workspace acknowledges opening its exact resource", () => {
+    const previous = shellHost();
+    const main = fakeShellWindow(71);
+    const popout = fakeShellWindow(72);
+    const other = fakeShellWindow(73);
+    const resource = JSON.stringify({ kind: "terminal", terminalId: "term-1" });
+    const dispatchMerge = vi.fn();
+    attachLiveShellWindow(main, space(main.id));
+    attachLiveShellWindow(other, space(other.id));
+    attachLiveShellWindow(popout, space(popout.id, "popout"));
+    try {
+      installShellHost({
+        openWindow: vi.fn(),
+        revealMain: vi.fn(),
+        quit: vi.fn(),
+        setLocalEnvironmentEnabled: vi.fn(),
+        dispatchMerge,
+      });
+      const host = shellHost()!;
+      assert.isTrue(host.mergePopout(popout.webContents.id));
+      assert.equal(dispatchMerge.mock.calls[0]?.[0], mergeResourceAction(resource));
+      assert.isFalse(popout.isDestroyed());
+      assert.isFalse(host.acceptMerge(other.webContents.id, resource));
+      assert.isFalse(host.acceptMerge(main.webContents.id, "{}"));
+      assert.isTrue(host.replayMerges(main.webContents.id));
+      assert.equal(dispatchMerge.mock.calls.length, 2);
+      assert.isTrue(host.acceptMerge(main.webContents.id, resource));
+      assert.isTrue(popout.isDestroyed());
+      assert.isFalse(host.acceptMerge(main.webContents.id, resource));
+    } finally {
+      for (const window of [main, popout, other]) detachLiveShellWindow(window.id);
+      if (previous) bindShellHost(previous);
+    }
+  });
   it("remembers bounds and focuses another space window", () => {
     const catalog = createShellCatalog();
     catalog.open(space(1));

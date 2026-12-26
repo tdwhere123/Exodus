@@ -130,5 +130,8 @@
   "4c8f72e9f3adc8ad": "Masquer la rédaction rapide après l’envoi",
   "525a66ad8a230d2d": "Réduire dans la zone de notification à la fermeture",
   "9268423936e5989f": "Nouvelle fenêtre",
-  "1f561771bb3e66f1": "Activer la rédaction rapide"
+  "1f561771bb3e66f1": "Activer la rédaction rapide",
+  "4bc8d5c11e63e40d": "Impossible d’enregistrer les préférences du bureau. Vos réglages précédents restent actifs.",
+  "aba45536d2e4b83d": "Les raccourcis globaux sont indisponibles. Ouvrez la saisie rapide depuis le menu.",
+  "7518e7f0ab999a22": "Impossible d’enregistrer le raccourci d’affichage. Vérifiez si une autre application l’utilise."
 }

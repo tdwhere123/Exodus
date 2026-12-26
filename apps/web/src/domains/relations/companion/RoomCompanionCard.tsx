@@ -17,6 +17,8 @@ import {
 } from "~/ui/overlays/FloatingDetailsCard";
 import {
   Menu,
+  MenuGroup,
+  MenuGroupLabel,
   MenuItem,
   MenuItemLabel,
   MenuPopup,
@@ -314,12 +316,17 @@ export function RoomCompanionCard({
                 </span>
               </MenuTrigger>
               <MenuPopup align="end" side="bottom">
-                {availableBots.map((bot) => (
-                  <MenuItem key={bot.id} onClick={() => onAddMember(bot.id)}>
-                    <ContactPortrait contact={bot} size={20} shape="soft-round" />
-                    <MenuItemLabel>{bot.displayName}</MenuItemLabel>
-                  </MenuItem>
-                ))}
+                <MenuGroup>
+                  <MenuGroupLabel>
+                    <T>New members can read earlier Room messages. Attachments require access.</T>
+                  </MenuGroupLabel>
+                  {availableBots.map((bot) => (
+                    <MenuItem key={bot.id} onClick={() => onAddMember(bot.id)}>
+                      <ContactPortrait contact={bot} size={20} shape="soft-round" />
+                      <MenuItemLabel>{bot.displayName}</MenuItemLabel>
+                    </MenuItem>
+                  ))}
+                </MenuGroup>
               </MenuPopup>
             </Menu>
           )}

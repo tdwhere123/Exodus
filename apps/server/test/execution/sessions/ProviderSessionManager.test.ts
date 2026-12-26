@@ -508,7 +508,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
               resumeCount: current.resumeCount + 1,
             })).pipe(Effect.as(threadInput.providerThread)),
           startTurn: () => options.startTurn ?? Effect.void,
-          steerTurn: () => Effect.void,
+          steerTurn: () => Effect.succeed({ status: "handled" as const }),
           interruptTurn: () =>
             Ref.update(state, (current) => ({
               ...current,

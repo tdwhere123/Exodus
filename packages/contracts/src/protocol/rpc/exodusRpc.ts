@@ -16,6 +16,12 @@ import {
   InternalFault,
 } from "../command/command.ts";
 import { EvidenceQueryRequest, EvidenceQueryResponse } from "../../source/reader/evidence.ts";
+import { SourceReadResult } from "../../source/catalog/sources.ts";
+import { ForkConclusionSourceReadRequest } from "../../conversation/fork/fork.ts";
+import {
+  EditorMaterialSummaryInput,
+  EditorMaterialSummaryResponse,
+} from "../../execution/records/editorMaterial.ts";
 import { BotId, ObservationRuleId, ObservationSubscriptionId } from "../identity/ids.ts";
 import {
   BotArchiveImpact,
@@ -42,6 +48,7 @@ import {
   EXODUS_WS_METHODS,
 } from "../command/rpcMethods.ts";
 import { DeepLinkResolution, MilestoneDeepLinkOpenRequest } from "../resource-ref/notifications.ts";
+import { WorkAttemptId } from "../identity/ids.ts";
 import { ObservationSourceKind } from "../../observation/truth/sourceKind.ts";
 import {
   DocumentExtensionRequest,
@@ -325,6 +332,24 @@ export const InboxNotificationArchiveRpcGroup = RpcGroup.make(
 );
 
 export const ExodusQueryRpcGroup = RpcGroup.make(
+  Rpc.make(EXODUS_TIMELINE_QUERY_METHODS.editorMaterialSummary, {
+    payload: EditorMaterialSummaryInput,
+    success: EditorMaterialSummaryResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_TIMELINE_QUERY_METHODS.sourceRead, {
+    payload: ForkConclusionSourceReadRequest,
+    success: SourceReadResult,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_WS_METHODS.readRemoteWorkerDiff, {
+    payload: Schema.Struct({ attemptId: WorkAttemptId }),
+    success: Schema.Union([
+      Schema.Struct({ status: Schema.Literal("ready"), text: Schema.String }),
+      Schema.Struct({ status: Schema.Literals(["denied", "unavailable"]) }),
+    ]),
+    error: ExodusReadFaultError,
+  }),
   Rpc.make(EXODUS_WS_METHODS.subscribeProjection, {
     payload: DomainProjectionSubscribeRequest,
     success: DomainProjectionStreamItem,

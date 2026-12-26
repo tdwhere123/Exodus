@@ -1,6 +1,7 @@
 import { reserveRunIdentity, initialRunEvents } from "../../kernel/queue/runAdmission.ts";
 import { pendingProviderThread } from "../../provider/providerThread.ts";
 import { ReturnUnreadSteer } from "../../binding/executionDispatch.ts";
+import { OriginNoticeAdmission } from "../../kernel/BindingExecution.ts";
 import { isServerDelegatedWake } from "../../binding/systemWakeSnapshot.ts";
 import type { makeQueueMutationCommands } from "../queue/queueMutations.ts";
 import type {
@@ -82,7 +83,7 @@ const prepareHeldQueueDispatch = Effect.fn("Orchestrator.prepareHeldQueueDispatc
     hold.steerClear.status === "returning" &&
     hold.steerClear.messageIds.includes(command.messageId);
   if (hold != null && !isReturningSteer) {
-    if (isServerDelegatedWake(command)) {
+    if (isServerDelegatedWake(command) || (yield* OriginNoticeAdmission) !== undefined) {
       return {
         command: { ...command, dispatchMode: { type: "queue_after_active" } as const },
         projection,
@@ -189,6 +190,7 @@ const emitQueuedRunAdmission = Effect.fnUntraced(function* ({
         providerThreadId: queuedProviderThread.id,
         providerTurnId: null,
         inputIntent: "queued_turn",
+        ...(command.steerFollowUpOfRunId !== undefined ? { steerReceipt: "cleared" as const } : {}),
         status: "pending",
         startedAt: null,
         completedAt: null,

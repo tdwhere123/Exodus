@@ -7,6 +7,7 @@ import type { CommandError, CommandReceipt } from "@exodus/contracts/protocol/co
 import { RequestId, RoomId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import { hasActiveProjectGrantInTx } from "../../../access/project-grants/ProjectGrants.ts";
 
 import { MainQuestionContinuationBinding } from "../../../execution/binding/continuation/mainQuestionContinuation.ts";
 import { RoomDeliveryDispatch } from "../CommandDispatch.ts";
@@ -22,7 +23,6 @@ import {
   readBotState,
   readCallerFromBinding,
   readConversationState,
-  readProjectGrantStatus,
 } from "../../../content/rich/richContentLifecycleStore.ts";
 
 export const makeRichContinuationDispatch = Effect.gen(function* () {
@@ -104,7 +104,7 @@ export const makeRichContinuationDispatch = Effect.gen(function* () {
       if (bot?.lifecycle !== "active" || bot.deletionBarrierAt !== null) return yield* stale();
       if (
         caller.projectId !== null &&
-        (yield* readProjectGrantStatus(caller.botId, caller.projectId)) !== "active"
+        !(yield* hasActiveProjectGrantInTx(caller.botId, caller.projectId))
       )
         return yield* stale();
       const conversation = yield* readConversationState(caller.conversationId);

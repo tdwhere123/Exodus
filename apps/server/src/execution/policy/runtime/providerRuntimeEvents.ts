@@ -24,13 +24,6 @@ import type * as DateTime from "effect/DateTime";
 // In-process events receive their host identity once. The runtime protocol owns
 // the payload. Validation of persisted records belongs to the domain commit.
 type Native<K extends AgentRuntimeEvent["type"]> = Extract<AgentRuntimeEvent, { type: K }>;
-type NativePhase<
-  K extends AgentRuntimeEvent["type"],
-  P extends string,
-  HostType extends string,
-> = Omit<Extract<AgentRuntimeEvent, { readonly type: K; readonly phase: P }>, "type" | "phase"> & {
-  readonly type: HostType;
-};
 
 interface TurnOwner {
   readonly driver: ProviderDriverKind;
@@ -108,42 +101,33 @@ export type RuntimeRunEvent =
       readonly startedAt: DateTime.Utc;
       readonly nativeThreadRef?: ExecutionProviderRef | undefined;
     })
-  | (Positioned &
-      (
-        | NativePhase<"content.updated", "delta", "content.delta">
-        | NativePhase<"content.updated", "completed", "content.completed">
-      ))
+  | (Positioned & Native<"content.updated">)
   | (Positioned &
       Native<"tool.started" | "tool.completed"> & {
         readonly args: unknown;
         readonly interrupted: boolean;
       })
   | (Positioned &
-      (
-        | NativePhase<"compaction.updated", "started", "compaction.started">
-        | (NativePhase<"compaction.updated", "completed", "compaction.completed"> & {
-            readonly contextUsage?:
-              | { readonly usedTokens: number; readonly timestamp: DateTime.Utc }
-              | undefined;
-          })
-      ))
+      Native<"compaction.updated"> & {
+        readonly contextUsage?: { readonly usedTokens: number; readonly timestamp: DateTime.Utc };
+      })
   | (Interaction & Pick<Native<"interaction.requested">, "type" | "timestamp">)
   | (Interaction & Pick<Native<"interaction.resolved">, "type" | "timestamp" | "origin" | "status">)
-  | Settlement
-  | {
-      readonly type: "steer.updated";
-      readonly driver: ProviderDriverKind;
-      readonly threadId: ThreadId;
-      readonly runId: RunId;
-      readonly messageId: MessageId;
-      readonly status: "pending" | "completed" | "cancelled";
-    };
+  | Settlement;
+
+// A native receipt may outlive the run's subscription.
+export type RuntimeSteerEvent = Pick<Native<"steer.updated">, "type" | "status"> & {
+  readonly driver: ProviderDriverKind;
+  readonly threadId: ThreadId;
+  readonly providerTurnId: ProviderTurnId;
+  readonly messageId: MessageId;
+};
 
 type SessionStatus = { readonly type: "session.status" } & Pick<
   ExecutionProviderSession,
   "status" | "extensionStatuses" | "updatedAt" | "lastError"
 >;
-export type RuntimeSessionEvent = RuntimeRunEvent | SessionStatus;
+export type RuntimeSessionEvent = RuntimeRunEvent | RuntimeSteerEvent | SessionStatus;
 
 // Identity and capabilities belong to the opened session, never to an update.
 export function sessionStatusEvent({

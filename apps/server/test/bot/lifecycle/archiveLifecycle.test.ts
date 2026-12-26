@@ -161,10 +161,10 @@ it.effect(
       const subscribe = yield* makeProjectionSubscription();
 
       const first = yield* sql.withTransaction(
-        createBotInTx({ name: "Orchid", identityColor: "sage" }, undefined),
+        createBotInTx({ name: "Orchid", identityColor: "sage" }),
       );
       const second = yield* sql.withTransaction(
-        createBotInTx({ name: "Cedar", identityColor: "blue" }, undefined),
+        createBotInTx({ name: "Cedar", identityColor: "blue" }),
       );
       const mainBot = first.result.bot;
       const otherBot = second.result.bot;
@@ -267,10 +267,10 @@ it.effect(
       const sql = yield* SqlClient.SqlClient;
 
       const first = yield* sql.withTransaction(
-        createBotInTx({ name: "Mint", identityColor: "sage" }, undefined),
+        createBotInTx({ name: "Mint", identityColor: "sage" }),
       );
       const second = yield* sql.withTransaction(
-        createBotInTx({ name: "Birch", identityColor: "amber" }, undefined),
+        createBotInTx({ name: "Birch", identityColor: "amber" }),
       );
       const botA = first.result.bot;
       const botB = second.result.bot;
@@ -477,7 +477,7 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const created = yield* sql.withTransaction(
-        createBotInTx({ name: "SoleMain", identityColor: "sage" }, undefined),
+        createBotInTx({ name: "SoleMain", identityColor: "sage" }),
       );
       const soleBot = created.result.bot;
 
@@ -564,10 +564,10 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const first = yield* sql.withTransaction(
-        createBotInTx({ name: "Observer", identityColor: "sage" }, undefined),
+        createBotInTx({ name: "Observer", identityColor: "sage" }),
       );
       const second = yield* sql.withTransaction(
-        createBotInTx({ name: "Peer", identityColor: "blue" }, undefined),
+        createBotInTx({ name: "Peer", identityColor: "blue" }),
       );
       const targetBot = first.result.bot;
       const peerBot = second.result.bot;
@@ -749,7 +749,7 @@ it.effect(
       const auth = yield* SourceAuthorization;
 
       const first = yield* sql.withTransaction(
-        createBotInTx({ name: "Archivable", identityColor: "sage" }, undefined),
+        createBotInTx({ name: "Archivable", identityColor: "sage" }),
       );
       const bot = first.result.bot;
       const mainConvId = first.result.mainConversation.conversationId;
@@ -978,7 +978,7 @@ it.effect(
 
       // Deleting / deletion-barrier Bots cannot be inspected, archived, or restored, and deletion job store reads work cleanly.
       const deleting = yield* sql.withTransaction(
-        createBotInTx({ name: "Deleting", identityColor: "red" }, undefined),
+        createBotInTx({ name: "Deleting", identityColor: "red" }),
       );
       const deletingBot = deleting.result.bot;
       yield* sql`
@@ -1027,10 +1027,10 @@ it.effect(
       const now = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-26T00:01:00.000Z"));
       yield* TestClock.setTime(now);
       const primary = yield* sql.withTransaction(
-        createBotInTx({ name: "PrimaryMain", identityColor: "cobalt" }, undefined),
+        createBotInTx({ name: "PrimaryMain", identityColor: "cobalt" }),
       );
       const target = yield* sql.withTransaction(
-        createBotInTx({ name: "PrivateSched", identityColor: "amber" }, undefined),
+        createBotInTx({ name: "PrivateSched", identityColor: "amber" }),
       );
       assert.isTrue(primary.result.bot.isMain);
       assert.isFalse(target.result.bot.isMain);

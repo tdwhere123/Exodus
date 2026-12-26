@@ -1,6 +1,12 @@
 import { assert, it } from "@effect/vitest";
+import { createPendingAttachmentId } from "../../../../src/content/attachment/attachmentStore.ts";
+import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
+import * as FormalSourceCatalog from "../../../../src/source/catalog/FormalSourceCatalog.ts";
+import { readUnifiedBodyPage } from "../../../../src/source/reader/UnifiedSourceReader.ts";
+import { lookupFormalSource } from "../../../../src/source/reader/SourceReader.ts";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import {
+  MessageId as NativeMessageId,
   ProjectId,
   ProviderInstanceId,
   BotId,
@@ -11,6 +17,7 @@ import type { ServerProvider } from "@exodus/contracts/host";
 import { CommandError, type CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
   MessageId,
+  RoomReconcileDeliveryCommand,
   RoomRetryDeliveryCommand,
   RoomSendMessageCommand,
 } from "@exodus/contracts/conversation";
@@ -35,12 +42,15 @@ import {
 import * as PersonaFixture from "../../../bot/persona/storage/Persona.testkit.ts";
 import {
   createRoomInTx,
+  deleteRoomMessagesInTx,
   removeRoomMemberInTx,
 } from "../../../../src/conversation/room/crud/roomStore.ts";
 import { dispatchRoomDeliveryCommand } from "../../../../src/conversation/room/delivery/roomDeliveryCommands.ts";
 import { readRoomDelivery } from "../../../../src/conversation/room/delivery/roomDeliveryControl.ts";
 import { BindingExecution } from "../../../../src/execution/kernel/BindingExecution.ts";
 import { admitRoomMessage } from "../../../../src/conversation/room/admission/roomAdmission.ts";
+import { readRoomHistoryWindowInTx } from "../../../../src/conversation/room/timeline/roomHistoryQuery.ts";
+import * as SourceAuthorization from "../../../../src/access/disclosure/SourceAuthorization.ts";
 
 const first = BotId.make("room-first");
 const second = BotId.make("room-second");
@@ -154,16 +164,36 @@ it.effect("records history without an active coordinator or any execution resour
     const receipt = yield* send(record);
     assert.equal(receipt.outcome.kind, "success");
     assert.deepEqual(yield* send(record), receipt);
+    const parent = MessageId.make(`room-message:${record.requestId}`);
+    const child = yield* send({
+      ...record,
+      requestId: RequestId.make("record-reply"),
+      payload: { ...payload, text: "Follow up", replyToMessageId: parent },
+    });
+    assert.equal(child.outcome.kind, "success");
+    const history = yield* readRoomHistoryWindowInTx(sql, {
+      roomId: room.roomId,
+      messageId: parent,
+      beforeCount: 0,
+      afterCount: 0,
+    });
+    assert.lengthOf(history.messages, 1);
+    assert.equal(history.messages[0]?.recordOnly, true);
+    assert.deepEqual(history.recipientDeliveries, []);
     const conflict = yield* Effect.flip(
       send({ ...envelope, payload: { ...payload, recordOnly: false } }),
     );
     assert.equal(conflict._tag, "request_conflict");
     assert.deepEqual(
       yield* sql`
-      SELECT m.seq, m.body_text AS text FROM exodus_room_messages m
+      SELECT m.seq, m.body_text AS text, m.reply_to_message_id AS parent FROM exodus_room_messages m
       JOIN exodus_source_refs s ON s.source_id = m.source_id AND s.owner_id = m.room_id
+      ORDER BY m.seq
     `,
-      [{ seq: 1, text: payload.text }],
+      [
+        { seq: 1, text: payload.text, parent: null },
+        { seq: 2, text: "Follow up", parent },
+      ],
     );
     assert.deepEqual(
       yield* sql`
@@ -176,6 +206,38 @@ it.effect("records history without an active coordinator or any execution resour
     );
     assert.deepEqual(yield* fs.readDirectory(root), []);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("allows a later Room member turn to read a recorded source only while authorized", () =>
+  Effect.gen(function* () {
+    const { sql, room, envelope, send } = yield* seed();
+    const recorded = yield* send({
+      ...envelope,
+      requestId: RequestId.make("record-first"),
+      payload: { roomId: room.roomId, text: "Read this later", recordOnly: true },
+    });
+    assert(recorded.outcome.kind === "success");
+    const source = yield* lookupFormalSource(recorded.outcome.value.message.sourceId);
+    assert(source);
+    const sent = yield* send();
+    assert(sent.outcome.kind === "success");
+    const delivery = sent.outcome.value.deliveries.find((d) => d.recipientBotId === second)!;
+    const stored = yield* readRoomDelivery(delivery);
+    assert(stored);
+    const authorization = yield* SourceAuthorization.SourceAuthorization;
+    const caller = yield* authorization.readLiveCallerByThread(stored.threadId);
+    assert(caller);
+    const read = authorization.authorizeHistorySourceReadOnly(caller, source);
+    assert.equal((yield* read).decision, "allow");
+    yield* sql.withTransaction(
+      removeRoomMemberInTx({
+        roomId: room.roomId,
+        botId: second,
+        expectedRevision: room.revision,
+      }),
+    );
+    assert.equal((yield* read).decision, "deny");
+  }).pipe(Effect.provide(SourceAuthorization.layer.pipe(Layer.provideMerge(layer)))),
 );
 
 it.effect(
@@ -317,7 +379,7 @@ it.effect("retries only the rejected recipient and allocates a clean binding gen
         (SELECT thread_id FROM exodus_execution_bindings WHERE bot_id = ${first})
       WHERE delivery_id = ${a!.deliveryId}
     `;
-    yield* sql`UPDATE exodus_recipient_deliveries SET status = 'rejected' WHERE delivery_id = ${b!.deliveryId}`;
+    yield* sql`UPDATE exodus_recipient_deliveries SET status = 'unknown' WHERE delivery_id = ${b!.deliveryId}`;
     const original = yield* readRoomDelivery({ roomId: room.roomId, deliveryId: b!.deliveryId });
     yield* sql`
       INSERT INTO exodus_command_receipts
@@ -332,10 +394,41 @@ it.effect("retries only the rejected recipient and allocates a clean binding gen
       UPDATE exodus_execution_bindings SET status = 'invalidated', invalidation_reason = 'Fixture retained history'
       WHERE binding_id = ${original!.bindingId}
     `;
+    const check = yield* dispatchRoomDeliveryCommand({
+      command: RoomReconcileDeliveryCommand,
+      requestId: RequestId.make("check-refused-recipient"),
+      payload: {
+        roomId: room.roomId,
+        deliveryId: b!.deliveryId,
+        expectedVersion: original!.version,
+      },
+    });
+    assert(check.outcome.kind === "success");
+    assert.equal(check.outcome.value.status, "rejected");
+    assert.deepEqual(yield* sql`SELECT COUNT(*) AS count FROM exodus_effect_outbox`, [
+      { count: 2 },
+    ]);
+    const page = yield* sql.withTransaction(
+      readRoomHistoryWindowInTx(sql, {
+        roomId: room.roomId,
+        messageId: original!.messageId,
+        beforeCount: 0,
+        afterCount: 0,
+      }),
+    );
+    assert.deepEqual(page.recipientDeliveries.map((d) => d.status).sort(), [
+      "native_accepted",
+      "rejected",
+    ]);
+    assert.equal(page.messages[0]?.recordOnly, false);
     const retry = yield* dispatchRoomDeliveryCommand({
       command: RoomRetryDeliveryCommand,
       requestId: RequestId.make("retry-rejected-recipient"),
-      payload: { roomId: room.roomId, deliveryId: b!.deliveryId },
+      payload: {
+        roomId: room.roomId,
+        deliveryId: b!.deliveryId,
+        expectedVersion: check.outcome.value.version,
+      },
     }).pipe(Effect.provideService(ManagedProjectFolders, folders));
     assert.equal(retry.outcome.kind, "success");
     const successful = yield* readRoomDelivery({ roomId: room.roomId, deliveryId: a!.deliveryId });
@@ -486,4 +579,85 @@ it.effect("rejects an inactive coordinator before writing a receipt or allocatin
       [{ count: 0 }],
     );
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("registers uploads once across Room recipients, replay and single-message deletion", () =>
+  Effect.gen(function* () {
+    const { room, sql, envelope, send } = yield* seed();
+    const fs = yield* FileSystem.FileSystem;
+    const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+    const scope = { kind: "room" as const, roomId: room.roomId };
+    const { page } = yield* FormalSourceCatalog.FormalSourceCatalog;
+    const attachments = yield* Effect.forEach(["abc", "def"], (text) =>
+      Effect.gen(function* () {
+        const id = createPendingAttachmentId("txt");
+        yield* fs.writeFileString(`${attachmentsDir}/${id}.txt`, text);
+        return {
+          type: "file" as const,
+          id,
+          name: "notes.txt",
+          mimeType: "text/plain",
+          sizeBytes: 3,
+        };
+      }),
+    );
+    const request = { ...envelope, payload: { ...envelope.payload, text: "", attachments } };
+    const receipt = yield* send(request);
+    assert(receipt.outcome.kind === "success");
+    const { message, deliveries } = receipt.outcome.value;
+    assert.lengthOf(deliveries, 2);
+    assert.deepEqual(yield* send(request), receipt);
+    const initial = yield* page(scope, null, 10);
+    assert.lengthOf(initial.entries, 3);
+    const [body, ...files] = initial.entries;
+    assert.equal(body?.sourceId, message.sourceId);
+    const source = yield* lookupFormalSource(message.sourceId);
+    assert(source);
+    assert.deepEqual(yield* readUnifiedBodyPage(source, { offset: 0, limit: 8 }), {
+      kind: "page",
+      text: "",
+      hasMore: false,
+    });
+    for (const [index, entry] of files.entries()) {
+      const original = attachments[index]!;
+      assert.deepEqual(entry.locator, {
+        kind: "room_message",
+        roomId: room.roomId,
+        messageId: message.messageId,
+        attachmentId: original.id,
+      });
+      assert.equal(entry.metadata?.parentSourceId, message.sourceId);
+      const location = entry.metadata?.location;
+      assert(location?.kind === "managed_attachment");
+      assert.notEqual(location.attachmentId, original.id);
+      yield* fs.remove(`${attachmentsDir}/${original.id}.txt`);
+      assert.equal(
+        yield* fs.readFileString(`${attachmentsDir}/${location.attachmentId}.txt`),
+        index ? "def" : "abc",
+      );
+    }
+    const deletion = deleteRoomMessagesInTx({
+      roomId: room.roomId,
+      messageId: NativeMessageId.make(message.messageId),
+      deletedAt: time,
+    });
+    yield* sql.withTransaction(deletion);
+    const delta = yield* page(scope, initial.nextCursor, 10);
+    assert.sameMembers(
+      delta.entries.map((entry) => entry.sourceId),
+      initial.entries.map((entry) => entry.sourceId),
+    );
+    assert.isTrue(
+      delta.entries.every((entry) => entry.kind === "tombstone" && entry.deletedAt === time),
+    );
+    assert.equal(yield* sql.withTransaction(deletion), 0);
+    assert.isEmpty((yield* page(scope, delta.nextCursor, 10)).entries);
+  }).pipe(
+    Effect.provide(
+      FormalSourceCatalog.layer.pipe(
+        Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "room-upload-" })),
+        Layer.provideMerge(layer),
+      ),
+    ),
+  ),
 );

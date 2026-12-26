@@ -1,7 +1,11 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { PositiveInt, BotId, ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
-import { ObservationChangeFeed, ObservationTruthQuery } from "@exodus/observation-core/feed";
+import {
+  ObservationChangeFeed,
+  ObservationTruthQuery,
+  ObservationSourceCheckpoint,
+} from "@exodus/observation-core/feed";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import * as NodeSqlite from "node:sqlite";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -12,6 +16,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
+import * as Schema from "effect/Schema";
+import * as Catalog from "../../../src/source/catalog/FormalSourceCatalog.ts";
+import { tombstoneFormalSource } from "../../../src/source/reader/sourceStore.ts";
+import { readObservationSourceDelta } from "../../../src/observation/feed/ObservationFeedLive.ts";
 
 import { readObservationLedgerBaselineState } from "../../../src/observation/feed/ObservationFeedLive.ts";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
@@ -27,6 +35,9 @@ import {
   subscriptionId,
 } from "../truth/observationLedger.testkit.ts";
 
+const restoreCheckpoint = Schema.decodeUnknownSync(
+  Schema.fromJsonString(ObservationSourceCheckpoint),
+);
 const automation = { consumer: "automation", consumerId: "scheduler", subscriptionId } as const;
 const alaya = { consumer: "alaya", consumerId: "memory", sourceKind: externalKind } as const;
 const limit = PositiveInt.make(2);
@@ -367,4 +378,57 @@ it.effect("keeps the cursor, visible complete marker and entities in one read tr
       assert.deepEqual(after, { cursor: receipt.cursor, hasCompleteBaseline: false, entities: [] });
     }).pipe(Effect.provide(ledger.pipe(Layer.provideMerge(SqlitePersistence.layerFromPath(path)))));
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "withdraws a previously consumed fact on a quiet feed and resumes both scoped cursors",
+  () =>
+    Effect.gen(function* () {
+      const sink = yield* ObservationFactSink;
+      const scope = { ...alaya, subscriptionId };
+      const one = PositiveInt.make(1);
+      yield* seedSubscription();
+      const other = ObservationSubscriptionId.make("other");
+      yield* seedSubscription(other);
+      const initial = yield* sink.commit(batch(["old"]), null);
+      const first = yield* readObservationSourceDelta(scope, null, limit);
+      assert.isFalse(first.hasMore);
+      const stored = new Set(
+        first.changes.flatMap((change) =>
+          change._tag === "fact" ? [change.fact.sourceRef.sourceId] : [],
+        ),
+      );
+      assert.equal(stored.size, 1);
+      const unrelated = yield* sink.commit(
+        batch(["unrelated"], 1, { subscriptionId: other, sourceKind: externalKind }),
+        null,
+      );
+      for (const receipt of [unrelated, initial]) {
+        yield* tombstoneFormalSource({ ...receipt.recordedFacts[0]!.sourceRef, deletedAt: later });
+      }
+      const middle = yield* readObservationSourceDelta(
+        scope,
+        restoreCheckpoint(JSON.stringify(first.checkpoint)),
+        one,
+      );
+      assert.isEmpty(middle.withdrawals);
+      assert.isTrue(middle.hasMore);
+      const last = yield* readObservationSourceDelta(scope, middle.checkpoint, one);
+      assert.isEmpty(last.changes);
+      assert.deepEqual(last.checkpoint.feed, first.checkpoint.feed);
+      assert.deepEqual(last.withdrawals, [
+        { ...initial.recordedFacts[0]!.sourceRef, deletedAt: later },
+      ]);
+      for (const deletion of last.withdrawals) stored.delete(deletion.sourceId);
+      assert.equal(stored.size, 0);
+      const idle = yield* readObservationSourceDelta(scope, last.checkpoint, one);
+      assert.isEmpty(idle.withdrawals);
+      assert.deepEqual(idle.checkpoint, last.checkpoint);
+      assert.equal(
+        (yield* Effect.flip(
+          readObservationSourceDelta({ ...scope, subscriptionId: other }, last.checkpoint, one),
+        ))._tag,
+        "invalid_cursor",
+      );
+    }).pipe(Effect.provide(Catalog.layer.pipe(Layer.provideMerge(memoryLedger)))),
 );

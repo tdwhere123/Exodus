@@ -162,9 +162,9 @@ function requireSnapshot(
   state: DomainProjectionState,
   reason: NonNullable<DomainProjectionState["resync"]>["reason"],
 ): DomainProjectionState {
-  return state.resync?.reason === reason && state.pendingSnapshot === null
+  return state.resync?.reason === reason && state.pendingSnapshot === null && !state.replaying
     ? state
-    : { ...state, executionRuns: {}, pendingSnapshot: null, resync: { reason } };
+    : { ...state, executionRuns: {}, pendingSnapshot: null, resync: { reason }, replaying: false };
 }
 
 function applySnapshotPage(
@@ -304,6 +304,7 @@ function sameAuthor(left: RoomMessage["author"], right: RoomMessage["author"]): 
 function mergeRoomMessage(
   existing: RoomMessage,
   incoming: RoomMessage,
+  allowEqualRevision: boolean,
 ): EntityMergeOutcome<RoomMessage> {
   if (
     incoming.messageId !== existing.messageId ||
@@ -314,11 +315,16 @@ function mergeRoomMessage(
   ) {
     return { kind: "violation" };
   }
-  if (incoming.revision < existing.revision) {
+  if (
+    incoming.revision < existing.revision ||
+    (!allowEqualRevision && incoming.revision === existing.revision)
+  ) {
     return { kind: "stale" };
   }
+  // A higher revision with an unexplained status regression cannot be skipped as stale;
+  // force an authoritative snapshot resync without advancing the delta cursor.
   if (!allowedRoomMessageTransitions[existing.publicationStatus].has(incoming.publicationStatus)) {
-    return { kind: "stale" };
+    return { kind: "violation" };
   }
   return { kind: "accept", value: incoming };
 }
@@ -398,7 +404,7 @@ function applyRoomMessageUpsert(
       watermarks: { ...state.watermarks, [key]: version },
     };
   }
-  const merged = mergeRoomMessage(existing, incoming);
+  const merged = mergeRoomMessage(existing, incoming, false);
   if (merged.kind === "violation") return null;
   if (version <= (state.watermarks[key] ?? 0) || merged.kind === "stale") return state;
   return {
@@ -594,7 +600,7 @@ const domainProjectionEntitySpecs = {
     keyOfRemove: (key) => key.messageId,
     versionOfUpsert: (upsert) => revisionOf(upsert.value),
     snapshotVersion: revisionOf,
-    mergeSnapshot: mergeRoomMessage,
+    mergeSnapshot: (existing, incoming) => mergeRoomMessage(existing, incoming, true),
     applyUpsert: (state, id, key, upsert) =>
       applyRoomMessageUpsert(state, id, key, upsert.value, revisionOf(upsert.value)),
   },

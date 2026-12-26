@@ -227,7 +227,7 @@ function makeRestartAdapter(
                 });
               }
             }),
-          steerTurn: () => Effect.void,
+          steerTurn: () => Effect.succeed({ status: "handled" as const }),
           interruptTurn: () =>
             Effect.gen(function* () {
               // An exclusive handoff closes its session while the tool is still running.

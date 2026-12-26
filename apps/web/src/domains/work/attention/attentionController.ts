@@ -17,6 +17,7 @@ import {
   activityFeedItems,
   makeAnswerWorkRuntimeRequestEnvelope,
   makeCancelWorkEnvelope,
+  makeDecideHostGrantEnvelope,
   makeRetryWorkEnvelope,
   pendingAttentionItems,
   selectCurrentWorkAttempt,
@@ -43,6 +44,7 @@ import {
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type {
   WorkAttemptProjection,
+  HostGrantRequest,
   WorkItemProjection,
   WorkRuntimeRequestResponse,
 } from "@exodus/contracts/work";
@@ -84,6 +86,15 @@ export type AttentionActionContext =
       readonly attempt: WorkAttemptProjection | null;
     }
   | { readonly kind: "project-grant"; readonly request: ProjectGrantRequest }
+  | { readonly kind: "host-grant"; readonly request: HostGrantRequest }
+  | {
+      readonly kind: "extension-install";
+      readonly request: NonNullable<PendingAttentionItem["extensionRequest"]>;
+    }
+  | {
+      readonly kind: "composer";
+      readonly request: NonNullable<PendingAttentionItem["composerRequest"]>;
+    }
   | {
       readonly kind: "automation";
       readonly rule: PendingProposalRule;
@@ -104,6 +115,10 @@ export type AttentionResponse =
   | { readonly kind: "confirm-automation"; readonly grant: AutomationGrant };
 
 export type AttentionCommand =
+  | {
+      readonly channel: "composer";
+      readonly request: NonNullable<PendingAttentionItem["composerRequest"]>;
+    }
   | { readonly channel: "exodus"; readonly envelope: CommandEnvelope }
   | { readonly channel: "workflow"; readonly input: typeof WorkflowAnswerInput.Type }
   | {
@@ -120,6 +135,9 @@ const pendingKinds: Record<PendingAttentionItem["kind"], InboxPendingKind> = {
   runtime_user_input: "question",
   workflow_question: "question",
   project_grant_required: "project-access",
+  host_grant_required: "host-access",
+  extension_install: "approval",
+  composer_unknown: "decision",
   automation_approval: "approval",
   work_waiting: "decision",
 };
@@ -131,6 +149,12 @@ function getAction(
   observation: ObservationProjectionState,
 ): AttentionActionContext | null {
   switch (item.kind) {
+    case "extension_install":
+      return item.extensionRequest
+        ? { kind: "extension-install", request: item.extensionRequest }
+        : null;
+    case "composer_unknown":
+      return item.composerRequest ? { kind: "composer", request: item.composerRequest } : null;
     case "workflow_question":
       return null;
     case "runtime_approval":
@@ -153,6 +177,13 @@ function getAction(
         request.responseCapability !== "not_resumable" &&
         request.questions.length > 0
         ? { kind: "question", request, attempt }
+        : null;
+    }
+    case "host_grant_required": {
+      const request =
+        item.workItemId === null ? undefined : domain.workItems[item.workItemId]?.hostGrantRequest;
+      return request?.status === "pending" && request.requestId === item.hostGrantRequestId
+        ? { kind: "host-grant", request }
         : null;
     }
     case "project_grant_required": {
@@ -182,7 +213,11 @@ function getAction(
     }
     case "work_waiting": {
       const work = item.workItemId === null ? undefined : domain.workItems[item.workItemId];
-      if (work?.status !== "waiting" || work.waitingReason === "project_grant_approval")
+      if (
+        work?.status !== "waiting" ||
+        work.waitingReason === "project_grant_approval" ||
+        work.waitingReason === "host_grant_approval"
+      )
         return null;
       const attempt = selectCurrentWorkAttempt(domain, work.workItemId);
       const canRetry =
@@ -195,21 +230,29 @@ function getAction(
 }
 
 export function projectAttention({
+  pendingNotice,
+  extensionRequests = [],
+  composerRequests = [],
   domainState,
   observationState,
   threads = [],
   workflowQuestions,
   canAnswerWorkflowQuestions = true,
+  canDecideHostGrants = true,
   projectNames,
   resolve = m,
   locale,
   now = Date.now(),
 }: {
   readonly domainState: DomainProjectionState;
+  readonly pendingNotice?: string;
+  readonly extensionRequests?: readonly NonNullable<PendingAttentionItem["extensionRequest"]>[];
+  readonly composerRequests?: readonly NonNullable<PendingAttentionItem["composerRequest"]>[];
   readonly observationState: ObservationProjectionState;
   readonly threads?: ReadonlyArray<AttentionThread>;
   readonly workflowQuestions?: ReadonlyArray<WorkflowQuestion>;
   readonly canAnswerWorkflowQuestions?: boolean;
+  readonly canDecideHostGrants?: boolean;
   readonly projectNames?: ReadonlyMap<ProjectId, string>;
   readonly resolve?: MessageResolver;
   readonly locale?: string;
@@ -231,49 +274,65 @@ export function projectAttention({
     (id === null ? undefined : domainState.bots[id]?.name) ?? fallback;
 
   const pendingItems = pendingAttentionItems({
+    extensionRequests,
+    composerRequests,
     domainState,
     observationState,
     threads,
     workflowQuestions: workflowQuestions ?? [],
     resolve,
-  }).map((item): AttentionRow => {
-    const thread = item.threadId === null ? undefined : threadsById.get(item.threadId);
-    const action = item.workflowQuestion
-      ? {
-          kind: "workflow-question" as const,
-          question: item.workflowQuestion,
-          canAnswer: canAnswerWorkflowQuestions,
-        }
-      : getAction(item, thread, domainState, observationState);
-    const sourceItemId = item.runtimeRequestId && thread?.sourceItemIds?.get(item.runtimeRequestId);
-    const binding = item.threadId === null ? undefined : bindingByThread.get(item.threadId);
-    const sourceAnchor =
-      sourceItemId &&
-      item.target.kind === "conversation" &&
-      binding?.status === "valid" &&
-      (binding.bindingKind === "bot_main" || binding.bindingKind === "bot_fork") &&
-      binding.conversationId === item.target.conversationId
-        ? { bindingId: binding.bindingId, turnItemId: TurnItemId.make(sourceItemId) }
-        : undefined;
-    return {
-      id: item.id,
-      kind: pendingKinds[item.kind],
-      summary: item.title,
-      sourceLabel:
-        item.kind === "workflow_question"
-          ? resolve(msg("Workflow"))
-          : botName(
-              item.botId,
-              item.kind === "automation_approval"
-                ? resolve(msg("Automation"))
-                : resolve(msg("Exodus")),
-            ),
-      timestampLabel: timestamp.format(new Date(item.occurredAt)),
-      item,
-      action,
-      ...(sourceAnchor ? { sourceAnchor } : {}),
-    };
-  });
+  })
+    .filter((item) => item.kind !== "host_grant_required" || canDecideHostGrants)
+    .map((item): AttentionRow => {
+      const thread = item.threadId === null ? undefined : threadsById.get(item.threadId);
+      const action = item.workflowQuestion
+        ? {
+            kind: "workflow-question" as const,
+            question: item.workflowQuestion,
+            canAnswer: canAnswerWorkflowQuestions,
+          }
+        : getAction(item, thread, domainState, observationState);
+      const sourceItemId =
+        item.runtimeRequestId && thread?.sourceItemIds?.get(item.runtimeRequestId);
+      const binding = item.threadId === null ? undefined : bindingByThread.get(item.threadId);
+      const sourceAnchor =
+        sourceItemId &&
+        item.target.kind === "conversation" &&
+        binding?.status === "valid" &&
+        (binding.bindingKind === "bot_main" || binding.bindingKind === "bot_fork") &&
+        binding.conversationId === item.target.conversationId
+          ? { bindingId: binding.bindingId, turnItemId: TurnItemId.make(sourceItemId) }
+          : undefined;
+      const conversation =
+        item.composerRequest && domainState.conversations[item.composerRequest.conversationId];
+      const roomName =
+        conversation?.kind === "room" ? domainState.rooms[conversation.roomId]?.name : undefined;
+      return {
+        id: item.id,
+        kind: pendingKinds[item.kind],
+        ...((item.composerRequest || item.extensionRequest) && {
+          canApprove: false,
+          canDismiss: false,
+        }),
+        summary: item.title,
+        sourceLabel:
+          roomName ??
+          (item.kind === "workflow_question"
+            ? resolve(msg("Workflow"))
+            : botName(
+                item.botId,
+                item.kind === "automation_approval"
+                  ? resolve(msg("Automation"))
+                  : resolve(msg("Exodus")),
+              )),
+        timestampLabel: item.occurredAt
+          ? timestamp.format(new Date(item.occurredAt))
+          : resolve(msg("Time unknown")),
+        item,
+        action,
+        ...(sourceAnchor ? { sourceAnchor } : {}),
+      };
+    });
 
   const running = Object.values(domainState.workItems).filter((item) => item.status === "running");
   const runningTasks = running.map((item) => {
@@ -383,7 +442,7 @@ export function projectAttention({
     ],
     workflowReady: workflowQuestions !== undefined,
     anchor: { pendingCount: pendingItems.length, runningCount: running.length },
-    card: { pendingItems, runningTasks, activityEntries },
+    card: { pendingItems, runningTasks, activityEntries, ...(pendingNotice && { pendingNotice }) },
     activityTarget,
     activityTargets,
     runningTargets,
@@ -400,6 +459,9 @@ export function buildAttentionCommand(
   const { action, item } = row;
   if (!action) return null;
   switch (action.kind) {
+    case "extension-install":
+    case "composer":
+      return null;
     case "workflow-question": {
       const { runId, name } = action.question;
       return action.canAnswer &&
@@ -442,6 +504,17 @@ export function buildAttentionCommand(
           ...answer,
           answeredBy,
         },
+      };
+    }
+    case "host-grant": {
+      if (response.kind !== "approve" && response.kind !== "deny") return null;
+      return {
+        channel: "exodus",
+        envelope: makeDecideHostGrantEnvelope({
+          requestId,
+          grantRequestId: action.request.requestId,
+          decision: response.kind === "approve" ? "approve" : "reject",
+        }),
       };
     }
     case "project-grant": {

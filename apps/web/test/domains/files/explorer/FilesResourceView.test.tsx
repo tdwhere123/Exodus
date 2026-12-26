@@ -1,5 +1,12 @@
 import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@exodus/client-runtime/execution";
-import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import {
+  EnvironmentId,
+  ProjectId,
+  RunAttemptId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import type { WriterLeaseSnapshot } from "@exodus/contracts/workspace";
 import { GTProvider, initializeGT } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -7,11 +14,19 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { ProjectFileEditorIo } from "~/domains/editing/editingTypes";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 
-const { writeFile, previewQuery, captured } = vi.hoisted(() => ({
-  writeFile: vi.fn<ProjectFileEditorIo["writeFile"]>(),
-  previewQuery: vi.fn(),
-  captured: { editorIo: undefined as ProjectFileEditorIo | undefined },
-}));
+const { writeFile, previewQuery, captured, interrupt, writerSnapshot, refreshFile } = vi.hoisted(
+  () => ({
+    writeFile: vi.fn<ProjectFileEditorIo["writeFile"]>(),
+    previewQuery: vi.fn(),
+    interrupt: vi.fn(),
+    writerSnapshot: vi.fn<() => WriterLeaseSnapshot | null>(() => null),
+    refreshFile: vi.fn(),
+    captured: {
+      editorIo: undefined as ProjectFileEditorIo | undefined,
+      takeover: undefined as (() => Promise<boolean>) | undefined,
+    },
+  }),
+);
 
 vi.mock("~/domains/editing/projectFileEditorIo", () => ({
   createProjectFileEditorIo: () => ({ writeFile }),
@@ -24,6 +39,7 @@ vi.mock("~/domains/files/explorer/FilesExplorerWorkspace", async (importOriginal
     ...actual,
     FilesExplorerWorkspace: (props: Parameters<typeof actual.FilesExplorerWorkspace>[0]) => {
       captured.editorIo = props.editorIo;
+      captured.takeover = props.onTakeover;
       return <actual.FilesExplorerWorkspace {...props} />;
     },
   };
@@ -48,8 +64,28 @@ vi.mock("~/environments/exodus", () => ({
   useExodusDispatchCommand: () => vi.fn(async () => ({ _tag: "Success" })),
   useExodusDomainProjection: () => ({
     status: "ready",
-    state: { runs: {}, workItems: {}, grants: {} },
+    state: {
+      runs: {},
+      workItems: {},
+      grants: {},
+      conversations: {},
+      workAttempts: {},
+      bots: { bot: { name: "Ada" } },
+      bindings: {
+        main: { threadId: "thread", botId: "bot", kind: "bot_main", status: "valid", version: 1 },
+      },
+    },
   }),
+}));
+
+vi.mock("~/rpc/atomHooks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/rpc/atomHooks")>()),
+  useAtomCommand: () => interrupt,
+}));
+
+vi.mock("~/environments/workspace/collaboration", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/workspace/collaboration")>()),
+  useWriterLeaseSnapshot: writerSnapshot,
 }));
 
 vi.mock("~/environments/workspace/filesystem", () => ({
@@ -108,7 +144,7 @@ vi.mock("~/domains/files/preview-core/state/projectFilesQueryState", () => ({
     isPending: false,
     error: null,
     readError: null,
-    refresh: vi.fn(),
+    refresh: refreshFile,
   }),
 }));
 
@@ -121,6 +157,62 @@ await initializeGT({
 });
 
 describe("FilesResourceView", () => {
+  it("sends the displayed writer and refreshes only leases when ownership has changed", async () => {
+    const { workspaceCollaboration } = await import("~/environments/workspace/collaboration");
+    const environmentId = EnvironmentId.make("env-1");
+    const projectId = ProjectId.make("proj-1");
+    const relativePath = "docs/arch.mmd";
+    const cwd = "/repo/exodus";
+    const expectedWriter = {
+      threadId: ThreadId.make("thread"),
+      runId: RunId.make("displayed"),
+      attemptId: RunAttemptId.make("attempt"),
+    };
+    writerSnapshot.mockReturnValueOnce({
+      leases: [
+        {
+          resourceKind: "workspace_file",
+          projectId,
+          relativePath,
+          workspaceCwd: cwd,
+          writerKind: "bot",
+          phase: "write",
+          ...expectedWriter,
+        },
+      ],
+    });
+    using refresh = vi.spyOn(appAtomRegistry, "refresh").mockImplementation(() => undefined);
+    renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <FilesResourceView
+          resource={{ kind: "file", projectId, path: relativePath }}
+          container="resources"
+          visible
+        />
+      </GTProvider>,
+    );
+    interrupt.mockResolvedValueOnce({ _tag: "Success", value: { released: false } });
+    expect(await captured.takeover?.()).toBe(false);
+    expect(interrupt).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: {
+        botId: "bot",
+        expectedWriter,
+        resource: { kind: "workspace_file", projectId, cwd, relativePath },
+      },
+    });
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(
+      workspaceCollaboration.writerLeases({ environmentId, input: {} }),
+    );
+    expect(refreshFile).not.toHaveBeenCalled();
+    interrupt.mockResolvedValueOnce({
+      _tag: "Success",
+      value: { released: true, stoppedRunId: expectedWriter.runId },
+    });
+    expect(await captured.takeover?.()).toBe(true);
+    expect(refreshFile).toHaveBeenCalledTimes(1);
+  });
+
   it("supplies a working renderMermaid SVG renderer to FilesExplorerWorkspace", () => {
     const html = renderToStaticMarkup(
       <GTProvider locale="en" translations={{ en: {} }}>

@@ -25,8 +25,23 @@ import {
   AuthSourceControlWriteScope,
   type AuthSessionState,
 } from "@exodus/contracts/access";
-import { ThreadId, EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
-import { EXODUS_WS_METHODS, WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import {
+  BindingId,
+  ThreadId,
+  EnvironmentId,
+  ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
+import { CommandReceipt } from "@exodus/contracts/protocol/command";
+import {
+  makeDecideHostGrantEnvelope,
+  makeSetForkRemoteFocusEnvelope,
+} from "@exodus/client-runtime/work";
+import * as Schema from "effect/Schema";
+import {
+  EXODUS_OBSERVATION_QUERY_METHODS,
+  EXODUS_WS_METHODS,
+  WS_METHODS,
+} from "@exodus/contracts/protocol/rpc";
 import {
   createExodusDispatchCommand,
   makeCommandEnvelope,
@@ -53,6 +68,7 @@ vi.mock("../../../src/access/session/session.ts", () => ({
     verifiedSessionAtom: verifiedSessions,
   }),
 }));
+const decodeCommandReceipt = Schema.decodeEffect(CommandReceipt);
 const sessions = Atom.family((_id: EnvironmentId) =>
   Atom.make<AsyncResult.AsyncResult<AuthSessionState, string>>(AsyncResult.initial()),
 );
@@ -91,7 +107,95 @@ const setup = Effect.gen(function* () {
   return registry;
 });
 
+const dispatchOn = (session: EnvironmentSupervisor["Service"]["session"]) => {
+  const supervisor = {
+    target: { environmentId: env, label: "target" },
+    session,
+  } as unknown as EnvironmentSupervisor["Service"];
+  return createExodusDispatchCommand(
+    Atom.runtime(
+      Layer.succeed(EnvironmentRegistry, {
+        run: (_id, effect) => Effect.provideService(effect, EnvironmentSupervisor, supervisor),
+      } as EnvironmentRegistry["Service"]),
+    ),
+  );
+};
+
 describe("command permissions", () => {
+  it("allows readers to list extensions while keeping updates and requests restricted", () => {
+    const command = createCommandPermissions(
+      runtime,
+      EXODUS_OBSERVATION_QUERY_METHODS.documentExtensions,
+    );
+    expect(command.requiredScopes({ action: "list" })).toEqual([AuthOrchestrationReadScope]);
+    expect(command.requiredScopes({ action: "install" })).toEqual([AuthSettingsWriteScope]);
+    expect(command.requiredScopes({ action: "requests" })).toEqual([AuthSettingsWriteScope]);
+    expect(command.requiredScopes()).toEqual([AuthSettingsWriteScope]);
+  });
+
+  it.effect("allows a Fork operator to clear focus without authorizing a host grant", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const input = makeSetForkRemoteFocusEnvelope({
+        requestId: "clear-focus",
+        bindingId: BindingId.make("fork-binding"),
+        defaultTargetEnvironmentId: "local",
+        defaultRemoteProjectId: null,
+      });
+      const receipt = yield* decodeCommandReceipt({
+        command: "work.setForkRemoteFocus",
+        requestId: input.requestId,
+        receiptId: "focus-receipt",
+        outcome: { kind: "success", value: { focus: null } },
+        createdAt: "2026-11-28T00:00:00.000Z",
+      });
+      const calls: unknown[] = [];
+      const client = {
+        [EXODUS_WS_METHODS.dispatchCommand]: (wire: unknown) =>
+          Effect.sync(() => {
+            calls.push(wire);
+            return receipt;
+          }),
+      };
+      const dispatch = dispatchOn(
+        yield* SubscriptionRef.make(Option.some({ client } as unknown as RpcSession)),
+      );
+      const send = dispatch.run(registry, { environmentId: env, input });
+      registry.set(sessions(env), AsyncResult.success(grant(false)));
+      expect((yield* Effect.exit(send))._tag).toBe("Failure");
+      expect(calls).toEqual([]);
+      registry.set(sessions(env), AsyncResult.success(grant(true)));
+      expect(yield* send).toEqual(receipt);
+      for (const decision of ["approve", "reject"] as const) {
+        const approval = makeDecideHostGrantEnvelope({
+          requestId: "user-" + decision,
+          grantRequestId: "pending-on-host",
+          decision,
+        });
+        expect(dispatch.requiredScopes(approval)).toEqual([
+          AuthOrchestrationOperateScope,
+          AuthOrchestrationReadScope,
+          AuthAccessWriteScope,
+        ]);
+        const denied = yield* dispatch
+          .run(registry, { environmentId: env, input: approval })
+          .pipe(Effect.flip);
+        expect(denied._tag).toBe("EnvironmentAuthorizationError");
+      }
+      expect(calls).toEqual([
+        {
+          command: "work.setForkRemoteFocus",
+          requestId: "clear-focus",
+          payload: {
+            bindingId: "fork-binding",
+            defaultTargetEnvironmentId: "local",
+            defaultRemoteProjectId: null,
+          },
+        },
+      ]);
+    }),
+  );
+
   it("keeps host discovery and inspection read-only, and requires write access for host changes", () => {
     const host = createExecutionHostCommands(runtime);
     for (const command of [
@@ -131,17 +235,7 @@ describe("command permissions", () => {
       const original = { client } as unknown as RpcSession;
       const replacement = { client } as unknown as RpcSession;
       const session = yield* SubscriptionRef.make(Option.some(original));
-      const supervisor = {
-        target: { environmentId: env, label: "target" },
-        session,
-      } as unknown as EnvironmentSupervisor["Service"];
-      const dispatch = createExodusDispatchCommand(
-        Atom.runtime(
-          Layer.succeed(EnvironmentRegistry, {
-            run: (_id, effect) => Effect.provideService(effect, EnvironmentSupervisor, supervisor),
-          } as EnvironmentRegistry["Service"]),
-        ),
-      );
+      const dispatch = dispatchOn(session);
       let sameSubject = true;
       const send = () =>
         dispatch

@@ -104,7 +104,7 @@ async function dispatchAutomationPlan(
 type RulesProps = ConnectedGlobalAutomationsProps & { openWorkflow?: (tag: string) => void };
 type GroupedRules = ReturnType<typeof selectGlobalAutomationsGroupedByBot>;
 
-function useAutomationCommands(runtime: ConnectedAutomationRuntime) {
+function useAutomationCommands(runtime: ConnectedAutomationRuntime, canMutate: boolean) {
   const [pendingKeys, setPendingKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [commandError, setCommandError] = useState<string | null>(null);
   const [editorState, setEditorState] = useState<{
@@ -120,7 +120,7 @@ function useAutomationCommands(runtime: ConnectedAutomationRuntime) {
   });
 
   function runPlan(pendingKey: string, plan: AutomationCommandPlan) {
-    if (pendingKeys.has(pendingKey)) return;
+    if (!canMutate || pendingKeys.has(pendingKey)) return;
     if (plan.kind === "invalid") {
       setCommandError(plan.message);
       return;
@@ -136,11 +136,13 @@ function useAutomationCommands(runtime: ConnectedAutomationRuntime) {
   }
 
   function openCreateModal(defaultKind: AutomationKind) {
+    if (!canMutate) return;
     setCommandError(null);
     setEditorState({ open: true, defaultKind, editingRuleId: null, editingSubscriptionId: null });
   }
 
   function openEditRuleModal(ruleId: ObservationRuleId) {
+    if (!canMutate) return;
     setCommandError(null);
     setEditorState({
       open: true,
@@ -151,6 +153,7 @@ function useAutomationCommands(runtime: ConnectedAutomationRuntime) {
   }
 
   function openEditSubscriptionModal(subscriptionId: ObservationSubscriptionId) {
+    if (!canMutate) return;
     setCommandError(null);
     setEditorState({
       open: true,
@@ -367,11 +370,22 @@ function AutomationDirectory({
 function automationBanners(
   grouped: GroupedRules,
   commandError: string | null,
+  syncing: boolean,
   t: ReturnType<typeof useMessages>,
 ) {
-  const hasBanners = Boolean(commandError || grouped.historyGaps.length > 0);
+  const hasBanners = Boolean(syncing || commandError || grouped.historyGaps.length > 0);
   return hasBanners ? (
     <>
+      {syncing ? (
+        <Alert variant="info" data-testid="automation-syncing-banner">
+          <AlertTitle>
+            <T>Syncing latest automations…</T>
+          </AlertTitle>
+          <AlertDescription>
+            <T>Showing last synced state. Changes wait until reconnection finishes.</T>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {commandError ? (
         <Alert variant="error" data-testid="automation-command-error">
           <WarningCircle size={15} />
@@ -404,7 +418,10 @@ function automationBanners(
   ) : undefined;
 }
 
-function automationToolbar(openCreateModal: AutomationCommands["openCreateModal"]) {
+function automationToolbar(
+  openCreateModal: AutomationCommands["openCreateModal"],
+  disabled: boolean,
+) {
   return {
     title: <T>Automations & subscriptions</T>,
     subtitle: <T>Pausing a rule stops future triggers. Cancel an active run in Run history.</T>,
@@ -414,12 +431,19 @@ function automationToolbar(openCreateModal: AutomationCommands["openCreateModal"
           type="button"
           variant="secondary"
           size="xs"
+          disabled={disabled}
           onClick={() => openCreateModal("subscription")}
         >
           <Plus size={12} />
           <T>New subscription</T>
         </Button>
-        <Button type="button" variant="default" size="xs" onClick={() => openCreateModal("rule")}>
+        <Button
+          type="button"
+          variant="default"
+          size="xs"
+          disabled={disabled}
+          onClick={() => openCreateModal("rule")}
+        >
           <Plus size={12} />
           <T>New automation</T>
         </Button>
@@ -433,7 +457,9 @@ function AutomationRules(props: RulesProps) {
   const embeddedInSettings = useContext(AutomationSettingsContext);
   const monitoring = embeddedInSettings === "observation";
   const runtime = useConnectedAutomationRuntime(props);
-  const commands = useAutomationCommands(runtime);
+  const syncing = props.status === undefined && runtime.liveStatus === "syncing";
+  const canMutate = props.status ? props.status === "ready" : runtime.liveStatus === "ready";
+  const commands = useAutomationCommands(runtime, canMutate);
   const { commandError, openCreateModal, editorState, setEditorState } = commands;
   const [search, setSearch] = useState("");
   const [viewTab, setViewTab] = useState<"grouped" | "directory">("grouped");
@@ -469,11 +495,11 @@ function AutomationRules(props: RulesProps) {
         container={props.container}
         hidden={props.hidden}
         rules={grouped.allRuleSummaries}
-        status={props.status ?? runtime.liveStatus}
+        status={props.status ?? (runtime.liveStatus === "syncing" ? "ready" : runtime.liveStatus)}
         errorMessage={props.errorMessage ?? runtime.liveErrorMessage}
         onRetry={props.onRetry}
-        toolbar={monitoring ? undefined : automationToolbar(openCreateModal)}
-        banners={automationBanners(grouped, commandError, t)}
+        toolbar={monitoring ? undefined : automationToolbar(openCreateModal, !canMutate)}
+        banners={automationBanners(grouped, commandError, syncing, t)}
       >
         {!monitoring && (search || grouped.allRuleSummaries.length > 0) && (
           <div className="flex flex-wrap items-center gap-2">

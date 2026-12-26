@@ -6,7 +6,10 @@ import type { SourceRevisionRef } from "@exodus/contracts/source";
 import type { WorkbenchDocument } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import { readGrant } from "../../access/project-grants/ProjectGrants.ts";
+import {
+  hasActiveProjectGrantInTx,
+  projectGrantAllows,
+} from "../../access/project-grants/ProjectGrants.ts";
 import { documentDirectory } from "../../platform/filesystem/documentPath.ts";
 import { PROJECT_READ_FILE_MAX_BYTES } from "../../workspace/files/fs/io/WorkspaceFileReader.ts";
 
@@ -18,6 +21,9 @@ export const validWorkbenchContents = (contents: string) =>
 export type Receipt = Omit<WorkbenchDocument, "sharedWith"> & {
   projectRoot: string | null;
   trashIdentity?: string | null;
+  trashTitle?: string | null;
+  moveTo?: string | null;
+  moveIdentity?: string | null;
   pendingDigest: string | null;
 };
 export const active = Effect.fn("Workbench.active")(function* (botId: BotId) {
@@ -42,25 +48,25 @@ export const audience = Effect.fn("Workbench.audience")(function* (row: Receipt,
   const sql = yield* SqlClient.SqlClient;
   if (row.projectId && (yield* rootFor(row.projectId)) !== row.projectRoot) return null;
   if (viewer && !(yield* active(viewer))) return null;
-  if (viewer && row.projectId && (yield* readGrant(viewer, row.projectId))?.status !== "active")
+  if (viewer && row.projectId && !(yield* hasActiveProjectGrantInTx(viewer, row.projectId)))
     return null;
   const shares = yield* sql<{ botId: BotId }>`
     SELECT s.bot_id AS botId FROM exodus_workbench_shares s
     JOIN exodus_bots b ON s.bot_id=b.bot_id AND b.lifecycle='active' AND b.deletion_barrier_at IS NULL
-    LEFT JOIN exodus_bot_project_grants g ON s.bot_id=g.bot_id AND g.project_id=${row.projectId}
     WHERE s.document_id=${row.documentId}
-    AND (s.project_revision IS NULL OR (g.status='active' AND g.revision=s.project_revision))
+    AND (s.project_revision IS NULL OR ${projectGrantAllows(sql, sql`s.bot_id`, sql`${row.projectId}`, "read", sql`s.project_revision`)})
     ORDER BY s.bot_id`;
   if (viewer && row.ownerBotId !== viewer && !shares.some((s) => s.botId === viewer)) return null;
   const { documentId, ownerBotId, title, projectId, updatedAt } = row;
   return {
     documentId,
     ownerBotId,
-    title,
+    title: row.trashTitle ?? title,
     projectId,
     updatedAt,
     ...(row.folder ? { folder: row.folder } : {}),
     ...(row.trashToken ? { trashToken: row.trashToken } : {}),
+    ...(row.pendingMove ? { pendingMove: row.pendingMove } : {}),
     ...(row.pendingDigest ? { recoveryRequired: true as const } : {}),
     sharedWith: viewer ? [] : shares.map((s) => s.botId),
   };
@@ -120,6 +126,7 @@ export const capture = Effect.fn("Workbench.capture")(function* (
 export const documentRows = Effect.fn("Workbench.documentRows")(function* (id?: string) {
   const sql = yield* SqlClient.SqlClient;
   return yield* sql<Receipt>`SELECT folder,trash_token AS trashToken,trash_identity AS trashIdentity,
+    trash_title AS trashTitle, move_to AS moveTo, move_identity AS moveIdentity, move_kind AS pendingMove,
     document_id AS documentId,owner_bot_id AS ownerBotId,title,project_id AS projectId,
     project_root AS projectRoot,pending_digest AS pendingDigest,updated_at AS updatedAt
     FROM exodus_workbench_documents ${id ? sql`WHERE document_id=${id}` : sql``}

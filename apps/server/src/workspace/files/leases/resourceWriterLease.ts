@@ -236,6 +236,8 @@ const make = Effect.gen(function* () {
     const lease = calls && visible(calls);
     let stoppedRunId: RunId | undefined;
     if (lease !== undefined) {
+      // Compare the visible owner and capture the exact stop target without yielding.
+      if (!sameAttempt(lease, input.expectedWriter)) return { released: false };
       if (stop === undefined) {
         return yield* new WriterTakeoverUnavailableError({
           message: "Stopping the writer run is not available in this process.",
@@ -257,43 +259,33 @@ const make = Effect.gen(function* () {
         }
         if (current.size === 0) held.delete(key);
         yield* publishEffect();
-        if (held.has(key)) {
-          return yield* new WriterTakeoverStopError({
-            message: "A different writer now owns this file.",
-          });
-        }
       }
     }
     const cwd = lease?.cwd ?? input.resource.cwd;
     const relativePath = lease?.relativePath ?? input.resource.relativePath;
-    const outside = new WriterTakeoverUnavailableError({
-      message: "The file is outside the workspace.",
-    });
-    const contained =
-      lease === undefined
-        ? yield* files
-            .containWriteTarget({ cwd, relativePath })
-            .pipe(Effect.mapError(() => outside))
-        : yield* files.containWriteTarget({ cwd, relativePath }).pipe(Effect.option);
-    if (Option.isOption(contained) && Option.isNone(contained)) {
-      return {
-        released: true,
-        ...(stoppedRunId === undefined ? {} : { stoppedRunId }),
-      } satisfies WriterTakeoverResult;
+    const contained = yield* files.containWriteTarget({ cwd, relativePath }).pipe(Effect.option);
+    if (lease === undefined && Option.isNone(contained)) {
+      return yield* new WriterTakeoverUnavailableError({
+        message: "The file is outside the workspace.",
+      });
     }
-    const realTargetPath = Option.isOption(contained)
-      ? contained.value.realTargetPath
-      : contained.realTargetPath;
-    const revision = Option.getOrUndefined(
-      yield* Effect.tryPromise({
-        try: () => readContentRevision(realTargetPath),
-        catch: (cause) => new ContentRevisionReadError({ cause }),
-      }).pipe(Effect.option),
-    );
+    const sampled = Option.isNone(contained)
+      ? Option.none()
+      : yield* Effect.tryPromise({
+          try: () => readContentRevision(contained.value.realTargetPath),
+          catch: (cause) => new ContentRevisionReadError({ cause }),
+        }).pipe(Effect.option);
+    // A successor can arrive while checking containment or sampling the file.
+    if (lease !== undefined && key !== null && held.has(key)) {
+      return yield* new WriterTakeoverStopError({
+        message: "A different writer now owns this file.",
+      });
+    }
+    const revision = Option.getOrUndefined(sampled);
     return {
       released: lease !== undefined,
       ...(stoppedRunId === undefined ? {} : { stoppedRunId }),
-      exists: revision !== undefined,
+      ...(Option.isSome(sampled) ? { exists: revision !== undefined } : {}),
       ...(revision === undefined ? {} : { revision }),
     } satisfies WriterTakeoverResult;
   });

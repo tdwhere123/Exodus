@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import { vi } from "vite-plus/test";
 
 import * as ExternalTools from "../../../src/content/conversion/externalTools.ts";
+import { layerTestAdmission } from "../../host/admission/resourceAdmission.testkit.ts";
 
 import {
   convertAuthorized,
@@ -42,6 +43,7 @@ const layerFiles = WorkspaceFileSystem.layer.pipe(
     ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "be20-convert-files-" }),
   ),
   Layer.provideMerge(NodeServices.layer),
+  Layer.provideMerge(layerTestAdmission()),
 );
 
 const boundedOpen = (files: WorkspaceFileSystem.WorkspaceFileSystem["Service"]) => {

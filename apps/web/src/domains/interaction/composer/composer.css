@@ -769,9 +769,35 @@
 }
 
 [data-slot="composer-model-status"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   margin: 0 14px 4px;
   color: var(--ex-text-muted);
   font-size: var(--ex-text-caption);
+}
+
+[data-slot="composer-model-status-action"] {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ex-accent);
+  font: inherit;
+  font-weight: var(--ex-weight-medium);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+[data-slot="composer-model-status-action"]:hover {
+  color: var(--ex-text);
+}
+
+[data-slot="composer-model-status-action"]:focus-visible {
+  outline: 2px solid var(--ex-focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 [data-slot="composer-readonly-note"] {

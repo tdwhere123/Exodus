@@ -47,6 +47,10 @@ vi.mock("~/environments/server", async (importOriginal) => {
     ...actual,
     serverEnvironment: {
       ...actual.serverEnvironment,
+      configProjection: () =>
+        configProjectionAtom as unknown as ReturnType<
+          typeof actual.serverEnvironment.configProjection
+        >,
       providersValueAtom: () => providersAtom,
       providerAuthState: () => authAtom,
     },
@@ -78,7 +82,10 @@ const pi: ServerProvider = {
   skills: [],
   setup: { canAuthenticate: true, canInstall: false },
 };
-const providersAtom = Atom.make<ReadonlyArray<ServerProvider>>([pi]);
+const providersAtom = Atom.make<ReadonlyArray<ServerProvider> | null>([pi]);
+const configProjectionAtom = Atom.make<AsyncResult.AsyncResult<unknown, unknown>>(
+  AsyncResult.initial(),
+);
 const authAtom = Atom.make<AsyncResult.AsyncResult<ProviderAuthState, never>>(
   AsyncResult.initial(),
 );
@@ -121,7 +128,11 @@ function onboardingRegistry() {
   mocked.projectionStatus = "ready";
   mocked.startAuth.mockReset();
   mocked.refresh.mockReset();
-  return AtomRegistry.make();
+  const registry = AtomRegistry.make();
+  registry.set(providersAtom, [pi]);
+  registry.set(configProjectionAtom, AsyncResult.initial());
+  registry.set(authAtom, AsyncResult.initial());
+  return registry;
 }
 
 describe("connected onboarding", () => {
@@ -261,6 +272,93 @@ describe("connected onboarding", () => {
       .toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Retry" })).toBeVisible();
     expect(readBrowserClientSettings()?.language).toBe("en");
+  });
+
+  it("shows checking during a delayed initial provider probe without flashing empty, then becomes ready", async () => {
+    const registry = onboardingRegistry();
+    registry.set(providersAtom, null);
+    registry.set(configProjectionAtom, AsyncResult.initial());
+    await using screen = await render(onboarding(registry), { router: false });
+
+    await expect.element(screen.getByText("Checking model availability…")).toBeVisible();
+    await expect
+      .element(screen.getByText("Connect a provider to choose a model for your Bot."))
+      .not.toBeInTheDocument();
+    await expect.element(screen.getByRole("button", { name: "Recheck providers" })).toBeDisabled();
+    await expect.element(screen.getByRole("button", { name: skipModelLabel })).toBeEnabled();
+
+    // Server sends initial boot placeholder while Pi CLI check is still running.
+    await act(() => {
+      registry.set(providersAtom, [
+        {
+          ...pi,
+          version: null,
+          status: "warning",
+          auth: { status: "unknown" },
+          models: [],
+          message: "Checking Pi CLI availability...",
+        },
+      ]);
+    });
+    await expect.element(screen.getByText("Checking model availability…")).toBeVisible();
+    await expect
+      .element(screen.getByText("Connect a provider to choose a model for your Bot."))
+      .not.toBeInTheDocument();
+
+    // Delayed first check finishes with a ready model.
+    await act(() => {
+      registry.set(providersAtom, [
+        {
+          ...pi,
+          status: "ready",
+          auth: { status: "authenticated" },
+          models: [
+            {
+              slug: "local/fixture-model",
+              name: "Fixture Model",
+              isCustom: false,
+              isDefault: true,
+              capabilities: null,
+            },
+          ],
+        },
+      ]);
+    });
+    await expect.element(screen.getByText("Checking model availability…")).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("combobox", { name: "Default model" }))
+      .toHaveTextContent("Fixture Model · Pi");
+    await expect
+      .element(screen.getByRole("button", { name: "Continue", exact: true }))
+      .toBeVisible();
+  });
+
+  it("shows failure distinct from empty when initial model inspection fails, while keeping recheck and skip", async () => {
+    const registry = onboardingRegistry();
+    registry.set(providersAtom, null);
+    registry.set(
+      configProjectionAtom,
+      AsyncResult.failure(Cause.fail(new Error("Initial model catalog check failed."))),
+    );
+    mocked.refresh.mockResolvedValueOnce(AsyncResult.success({ providers: [] }));
+    await using screen = await render(onboarding(registry), { router: false });
+
+    await expect
+      .element(screen.getByRole("alert"))
+      .toHaveTextContent("Initial model catalog check failed.");
+    await expect
+      .element(screen.getByText("Connect a provider to choose a model for your Bot."))
+      .not.toBeInTheDocument();
+    const recheck = screen.getByRole("button", { name: "Recheck providers" });
+    await expect.element(recheck).toBeEnabled();
+    await recheck.click();
+    expect(mocked.refresh).toHaveBeenCalledOnce();
+
+    // Skipping without a model remains available after initial check failure.
+    await screen.getByRole("button", { name: skipModelLabel }).click();
+    await expect
+      .element(screen.getByRole("heading", { name: "Create your first Bot" }))
+      .toBeVisible();
   });
 });
 

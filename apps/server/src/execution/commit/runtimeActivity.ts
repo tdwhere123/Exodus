@@ -20,11 +20,7 @@ import { derive } from "@exodus/provider-core/server/IdAllocator";
 type RuntimeActivity = Extract<
   RuntimeRunEvent,
   {
-    type:
-      | "compaction.started"
-      | "compaction.completed"
-      | "interaction.requested"
-      | "interaction.resolved";
+    type: "compaction.updated" | "interaction.requested" | "interaction.resolved";
   }
 >;
 type ActivityRecord = Pick<ExecutionDomainEvent, "type" | "payload">;
@@ -39,7 +35,7 @@ type CommittedInteraction = Extract<
 
 // Commit owns compatibility records; the bridge carries native data and ownership only.
 export function runtimeActivityRecords(event: RuntimeActivity) {
-  if (event.type === "compaction.started" || event.type === "compaction.completed") {
+  if (event.type === "compaction.updated") {
     const nativeId = `${event.providerTurnId}:compact:${event.ordinal}`;
     const ref = { driver: event.driver, nativeItemId: nativeId };
     const nodeId = derive.nodeFromProviderItem(ref);
@@ -61,21 +57,21 @@ export function runtimeActivityRecords(event: RuntimeActivity) {
 }
 
 function compactionRecords(
-  event: Extract<RuntimeActivity, { type: "compaction.started" | "compaction.completed" }> & {
+  event: Extract<RuntimeActivity, { type: "compaction.updated" }> & {
     readonly nodeId: NodeId;
     readonly itemId: TurnItemId;
     readonly nativeId: string;
   },
 ): ReadonlyArray<ActivityRecord> {
   const status =
-    event.type === "compaction.started"
+    event.phase === "started"
       ? "running"
       : event.aborted
         ? "cancelled"
         : event.errorMessage
           ? "failed"
           : "completed";
-  const completedAt = event.type === "compaction.started" ? null : event.timestamp;
+  const completedAt = event.phase === "started" ? null : event.timestamp;
   const node: ExecutionNode = {
     id: event.nodeId,
     threadId: event.threadId,
@@ -93,8 +89,7 @@ function compactionRecords(
     startedAt: event.startedAt,
     completedAt,
   };
-  const summary =
-    event.type === "compaction.completed" ? (event.summary ?? event.errorMessage) : undefined;
+  const summary = event.phase === "completed" ? (event.summary ?? event.errorMessage) : undefined;
   const item: ExecutionTurnItem = {
     id: event.itemId,
     threadId: event.threadId,
@@ -117,21 +112,21 @@ function compactionRecords(
     startedAt: event.startedAt,
     completedAt,
     updatedAt:
-      event.type === "compaction.completed"
+      event.phase === "completed"
         ? (event.contextUsage?.timestamp ?? event.timestamp)
         : event.timestamp,
     type: "compaction",
     driver: event.driver,
     ...(summary ? { summary } : {}),
-    ...(event.type === "compaction.completed" && event.tokensBefore !== undefined
+    ...(event.phase === "completed" && event.tokensBefore !== undefined
       ? { beforeTokenCount: event.tokensBefore }
       : {}),
-    ...(event.type === "compaction.completed" &&
+    ...(event.phase === "completed" &&
     (event.contextUsage?.usedTokens ?? event.tokensAfter) !== undefined
       ? { afterTokenCount: event.contextUsage?.usedTokens ?? event.tokensAfter }
       : {}),
   };
-  return event.type === "compaction.completed" && event.contextUsage
+  return event.phase === "completed" && event.contextUsage
     ? [{ type: "turn-item.updated", payload: item }]
     : [
         { type: "node.updated", payload: node },

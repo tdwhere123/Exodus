@@ -40,8 +40,7 @@ import { persistableModelSelection } from "../readiness/botModelReadiness.ts";
 import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import type { ToolExecutionCredential } from "../../source/reader/personaAccess.ts";
-import { PersonaDocuments } from "../persona/storage/PersonaDocuments.ts";
-import { executeBatchCreateInTx, readRetryItems, retryFailedBatchInTx } from "./botBatch.ts";
+import { executeBatchCreateInTx, retryFailedBatchInTx } from "./botBatch.ts";
 import {
   authorizeBatchCreateCaller,
   authorizeBotModelCatalog,
@@ -61,7 +60,6 @@ import {
 } from "./botSkills.ts";
 import {
   createBotInTx,
-  withBotSeeds,
   listAllBots,
   readBotById,
   renameBotInTx,
@@ -168,12 +166,8 @@ function makeCommitWrite(sql: SqlClient.SqlClient, events: OrchestrationEventSto
       E | SqlError,
       SqlClient.SqlClient
     >,
-    seeds?: {
-      readonly documents: PersonaDocuments["Service"] | undefined;
-      readonly items: Parameters<typeof withBotSeeds>[1];
-    },
-  ): Effect.Effect<A, CommandError> => {
-    const commit = Effect.uninterruptibleMask((restore) =>
+  ): Effect.Effect<A, CommandError> =>
+    Effect.uninterruptibleMask((restore) =>
       sql
         .withTransaction(
           restore(
@@ -205,14 +199,6 @@ function makeCommitWrite(sql: SqlClient.SqlClient, events: OrchestrationEventSto
           Effect.mapError(mapSqlError),
         ),
     );
-    if (seeds === undefined) return commit;
-    return withBotSeeds(seeds.documents, seeds.items, commit).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.catchTags({
-        PersonaStorageError: () => Effect.fail({ _tag: "internal_fault" } as const),
-      }),
-    );
-  };
 }
 
 function makeReadOps(
@@ -293,7 +279,6 @@ function makeReadOps(
 
 function makeCrudOps(
   commitWrite: ReturnType<typeof makeCommitWrite>,
-  documents: PersonaDocuments["Service"] | undefined,
 ): Pick<
   BotService["Service"],
   "createBot" | "renameBot" | "updateAvatar" | "updateDefaultModel" | "setMainBot"
@@ -306,10 +291,9 @@ function makeCrudOps(
           : yield* persistableModelSelection(input.defaultModel);
       return yield* commitWrite(
         input.requestId ?? null,
-        createBotInTx({ ...input, defaultModel }, documents).pipe(
+        createBotInTx({ ...input, defaultModel }).pipe(
           Effect.map(({ result, changes }) => ({ value: result, changes })),
         ),
-        { documents, items: [{}] },
       );
     }),
     renameBot: Effect.fn("BotService.renameBot")((input) =>
@@ -359,7 +343,6 @@ function makeCrudOps(
 function makeBatchOps(
   sql: SqlClient.SqlClient,
   commitWrite: ReturnType<typeof makeCommitWrite>,
-  documents: PersonaDocuments["Service"] | undefined,
   authorization: SourceAuthorization["Service"] | undefined,
   providerRegistry: ProviderRegistry["Service"] | undefined,
 ): Pick<BotService["Service"], "batchCreateBots" | "retryFailedBatch" | "listBotModels"> {
@@ -401,20 +384,14 @@ function makeBatchOps(
                 ? {}
                 : { retryFailedOnly: input.retryFailedOnly }),
             },
-            documents,
             authorization,
             providerRegistry,
           );
           return { value: card, changes };
         }),
-        { documents, items: input.items },
       );
     }),
     retryFailedBatch: Effect.fn("BotService.retryFailedBatch")(function* (input) {
-      const { failedItems } = yield* readRetryItems(input).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.mapError(mapSqlError),
-      );
       return yield* commitWrite(
         input.batchRequestId,
         Effect.gen(function* () {
@@ -423,13 +400,11 @@ function makeBatchOps(
               batchRequestId: input.batchRequestId,
               ...(input.items === undefined ? {} : { items: input.items }),
             },
-            documents,
             authorization,
             providerRegistry,
           );
           return { value: card, changes };
         }),
-        { documents, items: failedItems },
       );
     }),
   };
@@ -472,13 +447,12 @@ function makeSkillOps(
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const events = yield* OrchestrationEventStore;
-  const documents = Option.getOrUndefined(yield* Effect.serviceOption(PersonaDocuments));
   const authorization = Option.getOrUndefined(yield* Effect.serviceOption(SourceAuthorization));
   const providerRegistry = Option.getOrUndefined(yield* Effect.serviceOption(ProviderRegistry));
   const commitWrite = makeCommitWrite(sql, events);
   return BotService.of({
-    ...makeCrudOps(commitWrite, documents),
-    ...makeBatchOps(sql, commitWrite, documents, authorization, providerRegistry),
+    ...makeCrudOps(commitWrite),
+    ...makeBatchOps(sql, commitWrite, authorization, providerRegistry),
     ...makeSkillOps(commitWrite),
     ...makeReadOps(sql, providerRegistry),
   });

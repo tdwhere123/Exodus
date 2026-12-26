@@ -88,6 +88,7 @@ export function steeringMessageRecords(
     completedAt: null,
     updatedAt: now,
     type: "user_message",
+    steerReceipt: "unknown",
     messageId: input.messageId,
     inputIntent:
       input.command.type === "queued-message.promote-to-steer"

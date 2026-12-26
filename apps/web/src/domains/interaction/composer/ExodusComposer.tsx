@@ -1,5 +1,5 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { T, useGT } from "gt-react";
+import { useGT } from "gt-react";
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 
 import { Tooltip, TooltipTrigger, TooltipPopup } from "~/ui/overlays/tooltip";
@@ -27,9 +27,9 @@ import {
 import {
   initialFullscreenComposerBounds,
   moveComposer,
-  readSavedComposer,
+  readCurrentComposer,
   useComposerMode,
-  useSavedComposer,
+  useCurrentComposer,
 } from "./placement/composerPlacement";
 import "./composer.css";
 
@@ -108,15 +108,16 @@ export function FloatingComposerOverlay({
   }
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- toggles dock and float from the window shortcut
   useLayoutEffect(() => {
+    if (standalone) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || !isComposerShortcut(event)) return;
       event.preventDefault();
-      const currentMode = readSavedComposer().mode;
+      const currentMode = readCurrentComposer().mode;
       changeComposerPlacement(currentMode === "floating" ? "docked" : "floating");
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [standalone]);
 
   const showFullscreenFab =
     !standalone && fullscreenResourceActive && mode !== "floating" && !fullscreenOpen;
@@ -126,10 +127,14 @@ export function FloatingComposerOverlay({
   return (
     <>
       <InlineSelectionHost />
-      {mode === "floating" && (
+      {(standalone || mode === "floating") && (
         <FloatingEditor
           environmentId={environmentId}
           standalone={standalone}
+          {...(standalone && {
+            ephemeralBounds: ephemeralBounds ?? DEFAULT_COMPOSER_FLOATING_BOUNDS,
+            onCommitEphemeralBounds: setEphemeralBounds,
+          })}
           onSendAccepted={onSendAccepted}
         />
       )}
@@ -241,7 +246,7 @@ function FloatingEditorHeader({
           <span>{hostLabel}</span>
         </span>
       </div>
-      {isEphemeral ? (
+      {standalone ? null : isEphemeral ? (
         <button
           type="button"
           data-slot="composer-placement-button"
@@ -258,7 +263,6 @@ function FloatingEditorHeader({
           onClick={() => changeComposerPlacement("docked")}
         >
           <ArrowsInSimple size={14} aria-hidden="true" />
-          {standalone ? <T>Dock composer</T> : null}
         </button>
       )}
     </>
@@ -285,7 +289,7 @@ function FloatingEditor({
     () => defaultSpaceStore.getSnapshot().activeSpaceId,
   );
   const gt = useGT();
-  const slot = useSavedComposer();
+  const slot = useCurrentComposer();
   const activeTarget = useActiveInteractionTarget();
   const domainState = useExodusDomainProjection(environmentId, [
     "bots",
@@ -370,7 +374,7 @@ function FloatingEditor({
     >
       <ConnectedExodusComposer
         placement="float"
-        ephemeralFloat={isEphemeral}
+        ephemeralFloat={standalone || isEphemeral}
         environmentId={environmentId}
         showTargetStrip={false}
         onSendAccepted={onSendAccepted}

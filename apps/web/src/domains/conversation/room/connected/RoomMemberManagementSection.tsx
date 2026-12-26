@@ -1,10 +1,12 @@
-import type { BotId } from "@exodus/contracts/protocol/identity";
+import { PositiveInt, type BotId } from "@exodus/contracts/protocol/identity";
 import { T, useGT, Var } from "gt-react";
+import { useState } from "react";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { Warning } from "~/ui/icons";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
+import { Input } from "~/ui/primitives/input";
 import {
   Select,
   SelectItem,
@@ -25,6 +27,7 @@ export interface RoomMemberManagementSectionProps {
   readonly selectedAddBotId: string;
   readonly onSelectedAddBotIdChange: (botId: string) => void;
   readonly onAddMember: () => void;
+  readonly onSetInvitationGrant: (botId: BotId, allowance: typeof PositiveInt.Type | null) => void;
   readonly onConfigureMember?: (botId: BotId) => void;
   readonly onStartRemoveMember: (botId: BotId) => void;
   readonly pendingRemoveMember: RoomMemberProjection | null;
@@ -41,6 +44,7 @@ export function RoomMemberManagementSection({
   selectedAddBotId,
   onSelectedAddBotIdChange,
   onAddMember,
+  onSetInvitationGrant,
   onConfigureMember,
   onStartRemoveMember,
   pendingRemoveMember,
@@ -52,6 +56,16 @@ export function RoomMemberManagementSection({
   isBusy,
 }: RoomMemberManagementSectionProps) {
   const gt = useGT();
+  const [invitee, setInvitee] = useState<string>("");
+  const [limit, setLimit] = useState("");
+  const eligible = projected.members.filter(
+    (member) =>
+      !member.isCoordinator &&
+      member.botLifecycle === "active" &&
+      (projected.projectId === null || member.hasProjectGrant),
+  );
+  const selected = eligible.find((member) => member.botId === invitee);
+  const units = Number(limit);
   const successorItems = projected.eligibleCoordinatorSuccessors.map((candidate) => ({
     label: candidate.name,
     value: candidate.botId,
@@ -130,40 +144,48 @@ export function RoomMemberManagementSection({
           <T>Members</T>
         </span>
         {projected.availableBots.length > 0 ? (
-          <div data-slot="connected-room-inline-row">
-            <Select
-              items={addBotItems}
-              value={selectedAddBotId || null}
-              disabled={isBusy}
-              onValueChange={(value) => {
-                if (typeof value === "string") {
-                  onSelectedAddBotIdChange(value);
-                }
-              }}
-            >
-              <SelectTrigger aria-label={gt("Add Bot to Room")}>
-                <SelectValue placeholder={gt("Choose active Bot")} />
-              </SelectTrigger>
-              <SelectPopup>
-                {projected.availableBots.map((bot) => (
-                  <SelectItem key={bot.id} value={bot.id}>
-                    {bot.displayName}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-            {selectedAddBotId && (
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
+          <>
+            <p data-slot="connected-room-field-hint">
+              <T>
+                New members can read earlier Room messages. Opening attachments requires current
+                access.
+              </T>
+            </p>
+            <div data-slot="connected-room-inline-row">
+              <Select
+                items={addBotItems}
+                value={selectedAddBotId || null}
                 disabled={isBusy}
-                onClick={onAddMember}
+                onValueChange={(value) => {
+                  if (typeof value === "string") {
+                    onSelectedAddBotIdChange(value);
+                  }
+                }}
               >
-                <T>Add member</T>
-              </Button>
-            )}
-          </div>
+                <SelectTrigger aria-label={gt("Add Bot to Room")}>
+                  <SelectValue placeholder={gt("Choose active Bot")} />
+                </SelectTrigger>
+                <SelectPopup>
+                  {projected.availableBots.map((bot) => (
+                    <SelectItem key={bot.id} value={bot.id}>
+                      {bot.displayName}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+              {selectedAddBotId && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={isBusy}
+                  onClick={onAddMember}
+                >
+                  <T>Add member</T>
+                </Button>
+              )}
+            </div>
+          </>
         ) : null}
 
         <div data-slot="connected-room-member-picker">
@@ -214,6 +236,86 @@ export function RoomMemberManagementSection({
             </div>
           ))}
         </div>
+        <details>
+          <summary>
+            <T>Automatic invitations</T>
+          </summary>
+          <p data-slot="connected-room-field-hint">
+            <T>
+              By default you decide each invitation. Set a delivery limit for one member in this
+              Room. An invitation uses one delivery, or two when a return is allowed. Setting a new
+              limit replaces the remaining allowance.
+            </T>
+          </p>
+          {projected.room.invitationGrants?.map(({ botId, remaining }) => (
+            <div key={botId} data-slot="connected-room-inline-row">
+              <span>
+                <T>
+                  <Var>
+                    {projected.members.find((member) => member.botId === botId)?.name ??
+                      gt("Unavailable member")}
+                  </Var>{" "}
+                  · <Var>{remaining}</Var> deliveries left
+                </T>
+              </span>
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost-muted"
+                disabled={isBusy}
+                onClick={() => onSetInvitationGrant(botId, null)}
+              >
+                <T>Revoke</T>
+              </Button>
+            </div>
+          ))}
+          {eligible.length > 0 && (
+            <div data-slot="connected-room-inline-row">
+              <Select
+                items={eligible.map(({ botId, name }) => ({ value: botId, label: name }))}
+                value={selected?.botId ?? null}
+                disabled={isBusy}
+                onValueChange={(value) => {
+                  setInvitee(value ?? "");
+                  setLimit("");
+                }}
+              >
+                <SelectTrigger aria-label={gt("Member for automatic invitations")}>
+                  <SelectValue placeholder={gt("Choose member")} />
+                </SelectTrigger>
+                <SelectPopup>
+                  {eligible.map(({ botId, name }) => (
+                    <SelectItem key={botId} value={botId}>
+                      {name}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+              <Input
+                type="number"
+                min={1}
+                step={1}
+                aria-label={gt("Delivery limit")}
+                placeholder={gt("Delivery limit")}
+                value={limit}
+                disabled={isBusy}
+                onChange={(event) => setLimit(event.currentTarget.value)}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={isBusy || !selected || !Number.isSafeInteger(units) || units < 1}
+                onClick={() => {
+                  if (selected) onSetInvitationGrant(selected.botId, PositiveInt.make(units));
+                  setLimit("");
+                }}
+              >
+                <T>Allow</T>
+              </Button>
+            </div>
+          )}
+        </details>
       </div>
     </div>
   );

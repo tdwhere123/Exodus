@@ -26,7 +26,10 @@ import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { runtimeActivityRecords, buildSettledTokenUsage } from "./runtimeActivity.ts";
 import { runtimeContentIdentity, runtimeToolIdentity } from "../provider/runtimeIdentity.ts";
 import { buildToolTurnItem } from "./runtimeToolItem.ts";
-import type { RuntimeRunEvent } from "../policy/runtime/providerRuntimeEvents.ts";
+import type {
+  RuntimeRunEvent,
+  RuntimeSteerEvent,
+} from "../policy/runtime/providerRuntimeEvents.ts";
 import type { DeliveredRuntimeEvent } from "../policy/messages/assistantStreaming.ts";
 import { stripUnservedToolOutputImageBytes } from "../policy/messages/toolOutputImageBytes.ts";
 import { boundFileChangeForStorage } from "../history/WireProjection.ts";
@@ -39,7 +42,7 @@ export interface ProviderEventIngestInput {
   readonly threadId: ThreadId;
   readonly runId?: RunId;
   readonly nodeId?: NodeId;
-  readonly event: DeliveredRuntimeEvent;
+  readonly event: DeliveredRuntimeEvent | RuntimeSteerEvent;
 }
 
 export function compactUndefined<T extends Record<string, unknown>>(record: T): T {
@@ -130,16 +133,24 @@ export interface NormalizationDeps {
 const normalizeSteerUpdated = Effect.fnUntraced(function* (
   deps: NormalizationDeps,
   input: ProviderEventIngestInput,
-  event: Extract<RuntimeRunEvent, { readonly type: "steer.updated" }>,
+  event: RuntimeSteerEvent,
 ) {
   const item = yield* deps.projections.getTurnItem({
     threadId: event.threadId,
     itemId: deps.idAllocator.derive.userTurnItem({ messageId: event.messageId }),
   });
+  const consumed = event.status === "consumed" || event.status === "handled";
   if (
     item?.type !== "user_message" ||
-    item.status === event.status ||
-    (item.status !== "pending" && item.status !== "completed")
+    item.threadId !== input.threadId ||
+    item.providerTurnId !== event.providerTurnId ||
+    item.messageId !== event.messageId ||
+    (item.inputIntent !== "steer" && item.inputIntent !== "promoted_queued_to_steer") ||
+    (item.status !== "pending" &&
+      !(item.status === "interrupted" && item.steerReceipt === "unknown" && consumed)) ||
+    item.steerReceipt === event.status ||
+    item.steerReceipt === "cleared" ||
+    (event.status === "unknown" && item.steerReceipt !== undefined)
   ) {
     return [];
   }
@@ -150,8 +161,9 @@ const normalizeSteerUpdated = Effect.fnUntraced(function* (
       threadId: item.threadId,
       payload: {
         ...item,
-        status: event.status,
-        completedAt: event.status === "pending" ? null : occurredAt,
+        steerReceipt: event.status,
+        status: consumed ? "completed" : "pending",
+        completedAt: consumed ? occurredAt : null,
         updatedAt: occurredAt,
       },
       runId: item.runId,
@@ -307,10 +319,10 @@ const normalizeRuntimeContent = Effect.fn("ProviderEventIngestor.normalizeRuntim
   function* (
     deps: NormalizationDeps,
     input: ProviderEventIngestInput,
-    event: Extract<DeliveredRuntimeEvent, { type: "content.delta" | "content.completed" }>,
+    event: Extract<DeliveredRuntimeEvent, { type: "content.updated" }>,
   ) {
     const ids = runtimeContentIdentity(deps.idAllocator, event);
-    const streaming = event.type === "content.delta";
+    const streaming = event.phase === "delta";
     const status = streaming ? ("running" as const) : ("completed" as const);
     const completedAt = streaming ? null : event.timestamp;
     const node = {
@@ -465,7 +477,7 @@ function normalizeRuntimeActivity(
   event: Parameters<typeof runtimeActivityRecords>[0],
 ) {
   const occurredAt =
-    event.type === "compaction.completed"
+    event.type === "compaction.updated"
       ? (event.contextUsage?.timestamp ?? event.timestamp)
       : event.timestamp;
   return Effect.forEach(runtimeActivityRecords(event), (record) =>
@@ -501,16 +513,14 @@ export const normalizeProviderEvent = Effect.fnUntraced(function* (
         }),
       ];
     }
-    case "compaction.started":
-    case "compaction.completed":
+    case "compaction.updated":
     case "interaction.requested":
     case "interaction.resolved":
       return yield* normalizeRuntimeActivity(deps, input, event);
     case "tool.started":
     case "tool.completed":
       return yield* normalizeRuntimeTool(deps, input, event);
-    case "content.delta":
-    case "content.completed":
+    case "content.updated":
       return yield* normalizeRuntimeContent(deps, input, event);
     case "steer.updated":
       return yield* normalizeSteerUpdated(deps, input, event);

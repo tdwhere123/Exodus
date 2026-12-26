@@ -36,13 +36,21 @@ import {
   SourceId,
 } from "../../protocol/identity/ids.ts";
 import { CompactionId, HandoffId } from "../segment/segments.ts";
-import { SourceRevisionRef } from "../../source/catalog/sources.ts";
+import { SourcePageCursor, SourceRevisionRef } from "../../source/catalog/sources.ts";
+import { ForkRemoteFocus } from "../../work/item/placement.ts";
 
 export const ForkCreateNativeCommand = "fork.createNative";
 export const ForkCreateSummaryContinuationCommand = "fork.createSummaryContinuation";
 export const ForkUpdateModelOverrideCommand = "fork.updateModelOverride";
 export const ForkSendMessageCommand = "fork.sendMessage";
 export const ForkBringBackConclusionCommand = "fork.bringBackConclusion";
+
+export const ForkConclusionSourceReadRequest = Schema.Struct({
+  bringBackId: TrimmedNonEmptyString,
+  cursor: Schema.NullOr(SourcePageCursor),
+  limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_536 })),
+});
+export type ForkConclusionSourceReadRequest = typeof ForkConclusionSourceReadRequest.Type;
 export const ForkStopRunCommand = "fork.stopRun";
 export const ForkResumeQueueCommand = "fork.resumeQueue";
 export const ForkClearQueueCommand = "fork.clearQueue";
@@ -66,6 +74,7 @@ export type ForkStatus = typeof ForkStatus.Type;
 
 export const ForkProjection = Schema.Struct({
   forkConversationId: ConversationId,
+  remoteFocus: Schema.optionalKey(ForkRemoteFocus),
   botId: BotId,
   originConversationId: ConversationId,
   originBindingId: BindingId,

@@ -155,10 +155,12 @@ export const persistRemotePiReceipt = Effect.fn("RemotePiExecutor.persistReceipt
   receipt: ExecutorReceipt,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`UPDATE inbound_peer_worker_runs SET status = ${receipt.phase},
+  const [stored] = yield* sql`UPDATE inbound_peer_worker_runs SET status = ${receipt.phase},
     completed_at = ${receipt.phase === "running" ? null : DateTime.formatIso(yield* DateTime.now)},
     receipt_json = ${encodeUnknownJson(receipt)}
-    WHERE run_id = ${receipt.runId} AND receipt_key = ${receiptKey}`;
+    WHERE run_id = ${receipt.runId} AND receipt_key = ${receiptKey}
+    RETURNING run_id`;
+  if (!stored) return yield* Effect.fail("unavailable" as const);
 });
 
 export const readRemotePiReceipt = Effect.fn("RemotePiExecutor.readDurableReceipt")(function* (

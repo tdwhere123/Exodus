@@ -7,6 +7,10 @@ export interface FileDraftAccess {
 
 export function createFileDraftSessions<Document>(retain: (state: Document) => boolean) {
   const owners = new WeakMap<object, Map<string, ReturnType<typeof create>>>();
+  const observers = new WeakMap<object, Set<() => void>>();
+  const notify = (scope: object) => {
+    for (const listener of observers.get(scope) ?? []) listener();
+  };
 
   function create(scope: object, key: string, initial: Document, access: FileDraftAccess) {
     const lifetime = new AbortController();
@@ -22,6 +26,7 @@ export function createFileDraftSessions<Document>(retain: (state: Document) => b
       stop?.();
       for (const listener of listeners) listener(null);
       listeners.clear();
+      notify(scope);
     }
 
     function releaseIfIdle() {
@@ -34,6 +39,7 @@ export function createFileDraftSessions<Document>(retain: (state: Document) => b
       set(next: Document) {
         if (retired || access.current() !== scope) return;
         state = next;
+        notify(scope);
         for (const listener of listeners) listener(state);
         releaseIfIdle();
       },
@@ -53,11 +59,22 @@ export function createFileDraftSessions<Document>(retain: (state: Document) => b
     };
   }
 
-  return (scope: object, key: string, initial: Document, access: FileDraftAccess) => {
+  const get = (scope: object, key: string, initial: Document, access: FileDraftAccess) => {
     let files = owners.get(scope);
     if (!files) owners.set(scope, (files = new Map()));
     let session = files.get(key);
     if (!session) files.set(key, (session = create(scope, key, initial, access)));
     return session;
   };
+  return Object.assign(get, {
+    current: (scope: object, key: string) => owners.get(scope)?.get(key)?.current() ?? null,
+    subscribe(scope: object, listener: () => void) {
+      let listeners = observers.get(scope);
+      if (!listeners) observers.set(scope, (listeners = new Set()));
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  });
 }

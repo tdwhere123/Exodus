@@ -101,6 +101,19 @@ import {
   PREVIEW_PICTURE_IN_PICTURE_FRAME_CHANNEL,
 } from "../ipc/channels.ts";
 import * as DesktopBrowserHost from "./DesktopBrowserHost.ts";
+import { DEFAULT_ANNOTATION_THEME } from "./presentation/annotationTheme.ts";
+import {
+  PICTURE_IN_PICTURE_FRAME_INTERVAL_MS,
+  PICTURE_IN_PICTURE_JPEG_QUALITY,
+  PICTURE_IN_PICTURE_INITIAL_WIDTH,
+  PICTURE_IN_PICTURE_INITIAL_HEIGHT,
+  PICTURE_IN_PICTURE_MIN_WIDTH,
+  PICTURE_IN_PICTURE_MIN_HEIGHT,
+  PICTURE_IN_PICTURE_ASPECT_RATIO_EPSILON,
+  buildPreviewPictureInPictureDataUrl,
+  fitPictureInPictureContentSize,
+} from "./presentation/pictureInPicture.ts";
+import { isHumanPointerInput, isSendingGuestInput } from "./guest/GuestInput.ts";
 import * as PreviewPasskeys from "./Passkeys.ts";
 import * as BrowserSession from "./BrowserSession.ts";
 import {
@@ -112,6 +125,8 @@ import {
   CANCEL_PICK_CHANNEL,
   ELEMENT_PICKED_CHANNEL,
   HUMAN_INPUT_CHANNEL,
+  NATIVE_CONTROL_CHANNEL,
+  NATIVE_CONTROL_RELEASE_CHANNEL,
   PAGE_UNHANDLED_SHORTCUT_CHANNEL,
   RECORDING_CURSOR_CHANNEL,
   RECORDING_INPUT_CHANNEL,
@@ -134,6 +149,7 @@ export interface PreviewTabState {
   audioMuted: boolean;
   audible: boolean;
   controller: "human" | "agent" | "none";
+  nativeControl?: "pending" | "human" | "agent" | "denied";
   capturing: boolean;
   favicon?: DesktopPreviewFavicon;
   serverTab?: { readonly threadId: string; readonly tabId: string };
@@ -141,81 +157,6 @@ export interface PreviewTabState {
 }
 
 const RECORDING_ARM_GRACE_MS = 10_000;
-const PICTURE_IN_PICTURE_FRAME_INTERVAL_MS = Math.ceil(1_000 / 12);
-const PICTURE_IN_PICTURE_JPEG_QUALITY = 80;
-const PICTURE_IN_PICTURE_INITIAL_WIDTH = 480;
-const PICTURE_IN_PICTURE_INITIAL_HEIGHT = 320;
-const PICTURE_IN_PICTURE_MIN_WIDTH = 240;
-const PICTURE_IN_PICTURE_MIN_HEIGHT = 160;
-const PICTURE_IN_PICTURE_ASPECT_RATIO_EPSILON = 0.002;
-const DEFAULT_ANNOTATION_THEME: DesktopPreviewAnnotationTheme = {
-  colorScheme: "light",
-  radius: "0.625rem",
-  background: "white",
-  foreground: "oklch(0.269 0 0)",
-  popover: "white",
-  popoverForeground: "oklch(0.269 0 0)",
-  primary: "oklch(0.488 0.217 264)",
-  primaryForeground: "white",
-  muted: "rgb(0 0 0 / 4%)",
-  mutedForeground: "oklch(0.556 0 0)",
-  accent: "rgb(0 0 0 / 4%)",
-  accentForeground: "oklch(0.269 0 0)",
-  border: "rgb(0 0 0 / 8%)",
-  input: "rgb(0 0 0 / 10%)",
-  ring: "oklch(0.488 0.217 264)",
-  fontSans: "system-ui, sans-serif",
-  fontMono: "ui-monospace, monospace",
-};
-
-const buildPreviewPictureInPictureDataUrl = (): string => {
-  const html = `<!doctype html>
-<html>
-  <head>
-    <meta charset="utf-8">
-    <meta
-      http-equiv="Content-Security-Policy"
-      content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
-    >
-    <meta name="color-scheme" content="dark">
-    <style>
-      html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #111; }
-      body { display: grid; place-items: center; }
-      img { width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
-    </style>
-  </head>
-  <body>
-    <img id="preview-frame" alt="Live browser preview">
-    <script>
-      const frame = document.getElementById("preview-frame");
-      window.previewPictureInPicture.onFrame((next) => {
-        frame.src = "data:image/jpeg;base64," + next.data;
-      });
-    </script>
-  </body>
-</html>`;
-  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
-};
-
-export const fitPictureInPictureContentSize = (
-  current: ReadonlyArray<number>,
-  aspectRatio: number,
-): readonly [width: number, height: number] => {
-  const currentWidth = Math.max(1, current[0] ?? PICTURE_IN_PICTURE_INITIAL_WIDTH);
-  const currentHeight = Math.max(1, current[1] ?? PICTURE_IN_PICTURE_INITIAL_HEIGHT);
-  const currentArea = currentWidth * currentHeight;
-  let width = Math.sqrt(currentArea * aspectRatio);
-  let height = width / aspectRatio;
-  const minimumScale = Math.max(
-    1,
-    PICTURE_IN_PICTURE_MIN_WIDTH / width,
-    PICTURE_IN_PICTURE_MIN_HEIGHT / height,
-  );
-  width *= minimumScale;
-  height *= minimumScale;
-  return [Math.round(width), Math.round(height)];
-};
-
 export const PreviewAutomationSelectorKind = Schema.Literals([
   "focused-element",
   "selector",
@@ -703,11 +644,14 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   const update = Effect.fn("PreviewManager.update")(function* (
     tabId: string,
     patch: Partial<PreviewTabState>,
+    expectedWebContentsId?: number,
   ) {
     const updatedAt = yield* currentIso;
     const next = yield* SynchronizedRef.modify(tabsRef, (tabs) => {
       const current = tabs.get(tabId);
       if (!current) return [Option.none<PreviewTabState>(), tabs] as const;
+      if (expectedWebContentsId !== undefined && current.webContentsId !== expectedWebContentsId)
+        return [Option.none<PreviewTabState>(), tabs] as const;
       const state: PreviewTabState = { ...current, ...patch, updatedAt };
       return [
         Option.some(state),
@@ -1074,6 +1018,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           const session = (yield* SynchronizedRef.get(frameCaptureSessionsRef)).get(tabId);
           if (!wc.isDestroyed()) {
             const tab = (yield* SynchronizedRef.get(tabsRef)).get(tabId);
+            if (tab?.nativeControl) wc.send(NATIVE_CONTROL_CHANNEL, tab.nativeControl);
             wc.send(
               RECORDING_CURSOR_CHANNEL,
               session?.consumers.has("recording") ?? false,
@@ -1278,6 +1223,10 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       rawSignal?: unknown,
     ) {
       if (!listening) return;
+      const tab = (yield* SynchronizedRef.get(tabsRef)).get(tabId);
+      if (tab?.webContentsId !== wc.id) return;
+      // DOM isTrusted also holds for CDP input; only Electron's native hook requests control.
+      if (tab.serverTab) return;
       humanInputDeadline = (yield* currentMillis) + 750;
       if (!humanInputWorker) {
         humanInputWorker = true;
@@ -1329,8 +1278,22 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     const humanInput = (_event: unknown, rawSignal?: unknown): void => {
       runFork(handleHumanInput(rawSignal));
     };
+    const nativeInput = Effect.fn("PreviewManager.nativeInput")(function* () {
+      const tab = (yield* SynchronizedRef.get(tabsRef)).get(tabId);
+      if (listening && tab?.webContentsId === wc.id && tab.serverTab)
+        browserHost.requestNativeControl(tab.serverTab, true);
+    });
+    const releaseNativeControl = () =>
+      runFork(
+        Effect.gen(function* () {
+          const tab = (yield* SynchronizedRef.get(tabsRef)).get(tabId);
+          if (tab?.webContentsId === wc.id && tab.serverTab && tab.nativeControl === "human")
+            browserHost.requestNativeControl(tab.serverTab, false);
+        }),
+      );
     // Chromium navigates the outermost WebContents (the host app) on thumb buttons, even from guest iframes.
     const beforeMouse = (event: Electron.Event, mouse: Electron.MouseInputEvent): void => {
+      if (isHumanPointerInput(wc, mouse.type)) runFork(nativeInput());
       // Electron reports thumb buttons as "back" and "forward", which its typings omit.
       const button: string | undefined = mouse.button;
       if (button !== "back" && button !== "forward") return;
@@ -1405,6 +1368,12 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           shiftKey: input.shift,
           altKey: input.alt,
         });
+      if (
+        input.type === "keyDown" &&
+        !isSendingGuestInput(wc) &&
+        (!forwarded || PREVIEW_PAGE_FIRST_FORWARDED_COMMANDS.has(forwarded.command))
+      )
+        runFork(nativeInput());
       if (forwarded && host) {
         // The page keeps these keys. Only the main-frame preload can report one it
         // left unhandled, so a focused iframe (e.g. Google Docs' input) keeps its own find or zoom.
@@ -1461,6 +1430,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         wc.off("before-input-event", beforeInput);
         wc.off("before-mouse-event", beforeMouse);
         wc.ipc.off(HUMAN_INPUT_CHANNEL, humanInput);
+        wc.ipc.off(NATIVE_CONTROL_RELEASE_CHANNEL, releaseNativeControl);
         wc.ipc.off(RECORDING_INPUT_CHANNEL, recordingInput);
         wc.ipc.off(PAGE_UNHANDLED_SHORTCUT_CHANNEL, pageUnhandledShortcut);
         detachPasskeys();
@@ -1481,6 +1451,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         wc.on("audio-state-changed", audioStateChanged);
         wc.on("found-in-page", foundInPage as never);
         wc.ipc.on(HUMAN_INPUT_CHANNEL, humanInput);
+        wc.ipc.on(NATIVE_CONTROL_RELEASE_CHANNEL, releaseNativeControl);
         wc.ipc.on(RECORDING_INPUT_CHANNEL, recordingInput);
         wc.ipc.on(PAGE_UNHANDLED_SHORTCUT_CHANNEL, pageUnhandledShortcut);
         detachPasskeys = passkeys.attachGuest(wc);
@@ -3448,6 +3419,34 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       [
         browserHost.pointers.pipe(Stream.runForEach(emitAgentPointer), listen),
         browserHost.painting.pipe(Stream.runForEach(updateServerTabCapturing), listen),
+        browserHost.nativeControls.pipe(
+          Stream.runForEach((control) =>
+            Effect.gen(function* () {
+              const tabs = yield* SynchronizedRef.get(tabsRef);
+              for (const tab of tabs.values()) {
+                if (
+                  tab.serverTab?.threadId !== control.key.threadId ||
+                  tab.serverTab.tabId !== control.key.tabId ||
+                  tab.webContentsId !== control.webContentsId
+                )
+                  continue;
+                yield* update(
+                  tab.tabId,
+                  {
+                    nativeControl: control.phase,
+                    controller: control.phase === "human" ? "human" : "none",
+                  },
+                  control.webContentsId,
+                );
+                if (tab.webContentsId !== null) {
+                  const wc = webContents.fromId(tab.webContentsId);
+                  if (wc && !wc.isDestroyed()) wc.send(NATIVE_CONTROL_CHANNEL, control.phase);
+                }
+              }
+            }),
+          ),
+          listen,
+        ),
       ],
       { discard: true },
     );

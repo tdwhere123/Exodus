@@ -149,6 +149,7 @@ function makeDeliveryRecord(input: {
 function copyWorkItemBaseFields(item: WorkItem) {
   return {
     workItemId: item.workItemId,
+    ...(item.hostGrantRequest ? { hostGrantRequest: item.hostGrantRequest } : {}),
     title: item.title,
     goal: item.goal,
     completionCondition: item.completionCondition,

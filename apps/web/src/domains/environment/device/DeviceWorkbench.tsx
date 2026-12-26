@@ -521,7 +521,7 @@ function DeviceControls({
             onClick={() => setDrawer(drawer === "development" ? null : "development")}
           />
         )}
-        {canOperate && selfSessionId && canStream && (offers.take || offers.release) && (
+        {canOperate && selfSessionId && (offers.release || (canStream && offers.take)) && (
           <DeviceButton
             label={offers.release ? gt("Exit manual control") : gt("Start manual control")}
             icon={offers.release ? Eye : CursorClick}

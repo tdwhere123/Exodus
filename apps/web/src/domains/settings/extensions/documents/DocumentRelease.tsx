@@ -1,17 +1,20 @@
 import { T, useGT, Var } from "gt-react";
 import type { DocumentExtensionState } from "@exodus/contracts/observation";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useState } from "react";
 import { Button } from "~/ui/primitives/button";
 import { InstallAction, PackagePermissions, type Actions } from "../DocumentAuthoring";
 import { Textarea } from "~/ui/primitives/textarea";
 
 export function DocumentRelease({
+  environmentId,
   entry,
   release,
   pending,
   request,
 }: Actions & {
   readonly entry: DocumentExtensionState;
+  readonly environmentId: EnvironmentId;
   readonly release: DocumentExtensionState["releases"][number];
 }) {
   const gt = useGT();
@@ -73,6 +76,7 @@ export function DocumentRelease({
               <T>Installed</T>
             ) : (
               <InstallAction
+                environmentId={environmentId}
                 entry={entry}
                 target={release}
                 pending={pending}

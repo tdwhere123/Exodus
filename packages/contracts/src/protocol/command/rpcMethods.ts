@@ -241,6 +241,7 @@ export const EXODUS_WS_METHODS = {
   dispatchCommand: "exodus.command.dispatch",
   subscribeProjection: "exodus.projection.subscribe",
   queryEvidence: "exodus.evidence.query",
+  readRemoteWorkerDiff: "exodus.work.readRemoteWorkerDiff",
 } as const;
 
 export const EXODUS_PERSONA_QUERY_METHODS = {
@@ -253,6 +254,8 @@ export const EXODUS_TIMELINE_QUERY_METHODS = {
   windowAround: "exodus.timeline.windowAround",
   search: "exodus.timeline.search",
   roomHistory: "exodus.timeline.roomHistory",
+  editorMaterialSummary: "exodus.timeline.editorMaterialSummary",
+  sourceRead: "exodus.timeline.sourceRead",
 } as const;
 
 export const EXODUS_RICH_CONTENT_QUERY_METHODS = {

@@ -108,6 +108,19 @@ describe("Bot and Skills contracts", () => {
         createdAt: timestamp,
         updatedAt: timestamp,
       },
+      personaSeedRevision: null,
+    });
+    // Historical persisted bot.create receipts may still record a prior seed revision.
+    expectRoundTrip(CreateBotResult, {
+      bot,
+      mainConversation: {
+        conversationId: "conv-1",
+        kind: "main",
+        botId: "bot-1",
+        version: 1,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
       personaSeedRevision: 1,
     });
     expectRoundTrip(RenameBotPayload, { botId: "bot-1", name: "Willow" });

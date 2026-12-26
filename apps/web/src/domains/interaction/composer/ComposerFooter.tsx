@@ -60,6 +60,8 @@ export interface ComposerFooterProps {
     | ((instanceId: ProviderInstanceId, model: string) => void)
     | undefined;
   readonly onManageModels?: (() => void) | undefined;
+  readonly modelPickerOpen?: boolean | undefined;
+  readonly onModelPickerOpenChange?: ((open: boolean) => void) | undefined;
   readonly leftToolbarSlot?: ReactNode;
   readonly voiceControl?: Omit<VoiceDictationControlProps, "onInsertTranscript"> | undefined;
   readonly onAttachFiles?: (() => void) | undefined;
@@ -87,6 +89,8 @@ export function ComposerFooter({
   modelFavorites,
   onToggleModelFavorite,
   onManageModels,
+  modelPickerOpen,
+  onModelPickerOpenChange,
   leftToolbarSlot,
   voiceControl,
   onAttachFiles,
@@ -163,6 +167,8 @@ export function ComposerFooter({
             effortDisplay={effortDisplay}
             favorites={modelFavorites}
             disabled={isInputDisabled}
+            open={modelPickerOpen}
+            onOpenChange={onModelPickerOpenChange}
             onSelectModel={onSelectModel}
             onToggleFavorite={onToggleModelFavorite}
             onManageModels={onManageModels}

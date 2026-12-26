@@ -493,7 +493,7 @@ interface ViewSlotProps {
   readonly registry: ViewRegistry;
 }
 
-function ViewSlotContent({
+export function ViewSlotContent({
   viewRef,
   registry,
   availabilityOverride,

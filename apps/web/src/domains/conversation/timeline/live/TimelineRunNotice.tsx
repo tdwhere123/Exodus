@@ -1,4 +1,5 @@
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 
@@ -6,6 +7,7 @@ import { GitFork } from "~/ui/icons";
 import { InlineButton } from "~/ui/primitives/button";
 
 import { isRetryableFailedTurnRow } from "../timelineState";
+import { ConnectedForkConclusionSource } from "../../fork/connected/ForkConclusionSource";
 
 type Failure = Extract<TimelineWindowItem["item"], { type: "error" }>["failure"];
 
@@ -66,8 +68,10 @@ export function TimelineRunNotice({
   row,
   onRetryRun,
   canRetry = false,
+  environmentId,
 }: {
   readonly row: TimelineWindowItem;
+  readonly environmentId?: EnvironmentId | null | undefined;
   readonly onRetryRun?:
     | ((item: TimelineWindowItem) => Promise<boolean> | boolean | void)
     | undefined;
@@ -139,6 +143,15 @@ export function TimelineRunNotice({
               <GitFork size={14} aria-hidden="true" />
               {gt("From branch · {title}", { title: item.title })}
             </figcaption>
+            {environmentId &&
+              (item.forkBringBackId || row.turnItemId.startsWith("bring-back-item:")) && (
+                <ConnectedForkConclusionSource
+                  environmentId={environmentId}
+                  bringBackId={
+                    item.forkBringBackId ?? row.turnItemId.slice("bring-back-item:".length)
+                  }
+                />
+              )}
           </figure>
         );
       }

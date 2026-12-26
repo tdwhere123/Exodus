@@ -42,11 +42,15 @@ export const RoomResourceMention = Schema.Struct({
   resourceKind: Schema.Literals(["file", "source", "artifact", "other"]),
   path: Schema.optionalKey(TrimmedNonEmptyString),
   sourceRef: Schema.optionalKey(SourceRevisionRef),
+  messageRef: Schema.optionalKey(Schema.Struct({ roomId: RoomId, messageId: MessageId })),
   label: Schema.optionalKey(TrimmedNonEmptyString),
 }).check(
   Schema.makeFilter(
     (mention) =>
-      mention.path !== undefined || mention.sourceRef !== undefined || mention.label !== undefined,
+      mention.path !== undefined ||
+      mention.sourceRef !== undefined ||
+      mention.messageRef !== undefined ||
+      mention.label !== undefined,
     { expected: "at least one resource locator or label on RoomResourceMention" },
   ),
 );
@@ -67,6 +71,20 @@ export function extractMentionedBotIds(mentions: ReadonlyArray<RoomMention>): Re
   return botIds;
 }
 
+export const RoomInvitationSuggestion = Schema.Struct({
+  messageId: MessageId,
+  recipientBotId: BotId,
+  question: TrimmedNonEmptyString,
+  allowReply: Schema.Boolean,
+});
+export type RoomInvitationSuggestion = typeof RoomInvitationSuggestion.Type;
+
+export const RoomInvitationGrant = Schema.Struct({
+  botId: BotId,
+  remaining: NonNegativeInt,
+});
+export type RoomInvitationGrant = typeof RoomInvitationGrant.Type;
+
 export const Room = Schema.Struct({
   roomId: RoomId,
   conversationId: ConversationId,
@@ -74,6 +92,8 @@ export const Room = Schema.Struct({
   coordinatorBotId: BotId,
   projectId: Schema.NullOr(ProjectId),
   nextSeq: PositiveInt,
+  invitationSuggestions: Schema.optionalKey(Schema.Array(RoomInvitationSuggestion)),
+  invitationGrants: Schema.optionalKey(Schema.Array(RoomInvitationGrant)),
   revision: Revision,
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
@@ -127,6 +147,7 @@ export const RoomMessage = Schema.Struct({
   sourceId: SourceId,
   revision: Revision,
   publicationStatus: RoomMessagePublicationStatus,
+  recordOnly: Schema.optionalKey(Schema.Boolean),
   replyToMessageId: Schema.NullOr(MessageId),
   mentions: Schema.Array(RoomMention),
   bodyText: Schema.String,

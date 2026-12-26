@@ -543,6 +543,92 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
+it.effect(
+  "resolves an anchored citation beyond recent history and rechecks membership before returning official text",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const provider = yield* RoomContextProvider;
+      const { room, betaBinding, insertRoomMessage, insertDelivery } = yield* seedFixtures;
+      const oldMessage = MessageId.make("old-cited-message");
+      const oldSource = yield* insertRoomMessage({
+        messageId: oldMessage,
+        seq: 1,
+        status: "committed",
+        bodyText: "Official text outside the recent window",
+      });
+      const excerptOnlySource = yield* insertRoomMessage({
+        messageId: MessageId.make("ordinary-excerpt"),
+        seq: 2,
+        status: "committed",
+        bodyText: "Ordinary quotation has no formal identity",
+      });
+      for (let seq = 3; seq <= 20; seq++) {
+        yield* insertRoomMessage({
+          messageId: MessageId.make(`recent-${seq}`),
+          seq,
+          status: "committed",
+          bodyText: `Recent ${seq}`,
+        });
+      }
+      const trigger = MessageId.make("citation-trigger");
+      yield* insertRoomMessage({
+        messageId: trigger,
+        seq: 21,
+        status: "committed",
+        bodyText: "Selected words from an old message",
+      });
+      const future = MessageId.make("future-citation");
+      const futureSource = yield* insertRoomMessage({
+        messageId: future,
+        seq: 22,
+        status: "committed",
+        bodyText: "Later text must not enter this turn",
+      });
+      const commandId = CommandId.make("room-delivery:anchored-citation:0");
+      yield* insertDelivery({ commandId, messageId: trigger, botId: BOT_BETA, ...betaBinding });
+      const input = {
+        threadId: betaBinding.threadId,
+        userMessageId: NativeMessageId.make(commandId),
+        snapshot: { bindingId: betaBinding.bindingId, bindingGeneration: ONE } as never,
+      };
+      const ordinary = yield* provider.readTurnReferences(input);
+      expect(ordinary.some(({ source }) => source.sourceId === oldSource)).toBe(false);
+      yield* sql`UPDATE exodus_room_messages SET mentions_json = ${JSON.stringify([
+        {
+          kind: "resource",
+          resourceKind: "source",
+          messageRef: { roomId: room.roomId, messageId: oldMessage },
+        },
+        {
+          kind: "resource",
+          resourceKind: "source",
+          messageRef: { roomId: "another-room", messageId: "ordinary-excerpt" },
+        },
+        {
+          kind: "resource",
+          resourceKind: "source",
+          messageRef: { roomId: room.roomId, messageId: future },
+        },
+      ])} WHERE message_id = ${trigger}`;
+      const cited = yield* provider.readTurnReferences(input);
+      expect(cited.find(({ source }) => source.sourceId === oldSource)?.text).toBe(
+        "Official text outside the recent window",
+      );
+      expect(cited.some(({ source }) => source.sourceId === excerptOnlySource)).toBe(false);
+      expect(cited.some(({ source }) => source.sourceId === futureSource)).toBe(false);
+      yield* sql`UPDATE exodus_source_refs SET deleted_at = ${timestamp} WHERE source_id = ${oldSource}`;
+      expect(
+        (yield* provider.readTurnReferences(input)).some(
+          ({ source }) => source.sourceId === oldSource,
+        ),
+      ).toBe(false);
+      yield* sql`UPDATE exodus_room_members SET status = 'removed', removed_at = ${timestamp}
+      WHERE room_id = ${room.roomId} AND bot_id = ${BOT_BETA}`;
+      expect(yield* provider.readTurnReferences(input)).toEqual([]);
+    }).pipe(Effect.provide(testLayer)),
+);
+
 it.effect("propagates a Room history query fault to the turn caller", () =>
   Effect.gen(function* () {
     const { betaBinding } = yield* seedFixtures;

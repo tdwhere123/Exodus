@@ -1,3 +1,7 @@
+import type {
+  AgentRuntimeSteerClear,
+  AgentRuntimeSteerResult,
+} from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -14,11 +18,8 @@ type Lane = (typeof lanes)[number];
 type NativeQueues = Record<Lane, ReadonlyArray<string>>;
 type Steer = { readonly messageId: string; readonly text: string; readonly hasImages: boolean };
 
-export type PiSteerAcknowledgement = "queued" | "handled" | "unknown";
-
-export type PiSteerClearResult =
-  | { readonly status: "cleared"; readonly unreadMessageIds: ReadonlyArray<string> }
-  | { readonly status: "unknown" };
+export type PiSteerAcknowledgement = AgentRuntimeSteerResult["status"];
+type PiSteerClearResult = AgentRuntimeSteerClear<string>;
 
 const unknown: PiSteerClearResult = { status: "unknown" };
 

@@ -1,7 +1,7 @@
 import { AuthOrchestrationOperateScope, sessionGrantsScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import { environmentCatalog } from "~/connection/catalog";
 import {
@@ -58,13 +58,17 @@ const mobileSessionAtomFamily = Atom.family((environmentId: EnvironmentId) =>
 export function useMobileEnvironment() {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { environments } = useEnvironments();
+  const [selectedEnvironmentId, setSelectedEnvironmentId] = useState<EnvironmentId | null>(null);
   const environmentId = selectMobileEnvironmentId({
     primaryEnvironmentId,
+    selectedEnvironmentId,
     savedEnvironments: environments.map((entry) => ({
       environmentId: entry.environmentId,
       connected: entry.connection.phase === "connected",
     })),
   });
+  if (selectedEnvironmentId === null && environmentId !== null)
+    setSelectedEnvironmentId(environmentId);
   const environment = useEnvironment(environmentId);
   const allProjects = useProjects();
   const envProjects = allProjects.filter(
@@ -93,5 +97,15 @@ export function useMobileEnvironment() {
     environment,
     envProjects,
     allEnvProjects,
+    selectEnvironment: (id: EnvironmentId) => {
+      if (
+        primaryEnvironmentId !== null ||
+        !environments.some((entry) => entry.environmentId === id)
+      )
+        return;
+      defaultInteractionTargetStore.setExplicitTarget(null, "user-select");
+      setSelectedEnvironmentId(id);
+    },
+    environments,
   };
 }

@@ -6,10 +6,7 @@ import {
 } from "@exodus/contracts/content";
 import type { ExecutionTurnItem } from "@exodus/contracts/execution";
 import {
-  BotId,
-  ConversationId,
   ProjectId,
-  ProviderInstanceId,
   Revision,
   SourceId,
   ThreadId,
@@ -20,7 +17,6 @@ import { describe, expect, it } from "@effect/vitest";
 
 import type { DiffSurfaceFile } from "~/domains/git/diff-surface/diffSurfaceTypes";
 import {
-  buildMobileModelUpdateEnvelope,
   deriveUserInitials,
   parseMobileAboutMeDocument,
   extractRichArtifactProps,
@@ -30,7 +26,6 @@ import {
   projectMobileArtifacts,
   projectTurnItemsToDiffFiles,
   resolveBoundProjectName,
-  resolveMobileEffortFromSelection,
 } from "~/mobile/mobileProjections";
 
 const BASE_TURN_ITEM = {
@@ -210,58 +205,6 @@ describe("mobileProjections (real data wiring for diff, artifacts, model/effort,
       "NOTES.md",
     ]);
     expect(artifacts[1]?.bullets).toEqual(["更新 SpaceShell.tsx", "跑视口回归"]);
-  });
-
-  it("builds real model and effort update envelopes via buildComposerModelUpdateEnvelope", () => {
-    const modelEnv = buildMobileModelUpdateEnvelope({
-      botId: BotId.make("bot-1"),
-      botVersion: 4,
-      conversationId: ConversationId.make("conv-1"),
-      targetLabel: "Ada",
-      projectName: "exodus-web",
-      projectId: ProjectId.make("proj-1"),
-      providerId: ProviderInstanceId.make("prov-anthropic"),
-      modelId: "claude-sonnet-4-5",
-      effort: "high",
-      requestId: "req-model-1",
-    });
-
-    expect(modelEnv).not.toBeNull();
-    expect(modelEnv?.command).toBe("main.updateModel");
-    expect(modelEnv?.payload).toMatchObject({
-      botId: "bot-1",
-      defaultModel: {
-        instanceId: "prov-anthropic",
-        model: "claude-sonnet-4-5",
-        effort: "high",
-      },
-    });
-
-    const offEffortEnv = buildMobileModelUpdateEnvelope({
-      botId: BotId.make("bot-1"),
-      botVersion: 4,
-      conversationId: ConversationId.make("conv-1"),
-      targetLabel: "Ada",
-      projectName: null,
-      projectId: null,
-      providerId: ProviderInstanceId.make("prov-anthropic"),
-      modelId: "claude-sonnet-4-5",
-      effort: "off",
-      requestId: "req-effort-off",
-    });
-
-    expect(offEffortEnv?.payload).toMatchObject({
-      defaultModel: {
-        instanceId: "prov-anthropic",
-        model: "claude-sonnet-4-5",
-        effort: null,
-      },
-    });
-
-    expect(resolveMobileEffortFromSelection(null)).toBe("off");
-    expect(resolveMobileEffortFromSelection("low")).toBe("low");
-    expect(resolveMobileEffortFromSelection("medium")).toBe("medium");
-    expect(resolveMobileEffortFromSelection("high")).toBe("high");
   });
 
   it("parses about_me persona document JSON and falls back cleanly on plain text", () => {

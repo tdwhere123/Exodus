@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import {
   ArrowBendUpLeft,
+  ArrowSquareOut,
   DotsThree,
   ArrowCounterClockwise,
   CaretDown,
@@ -27,6 +28,8 @@ import {
 } from "~/ui/overlays/alert-dialog";
 
 import { Button } from "~/ui/primitives/button";
+import { toastManager } from "~/ui/layout/toast";
+import { desktopShell } from "~/platform/desktopShell";
 import type { SpaceStore, SpaceStoreSnapshot } from "../space/spaceStore";
 import {
   Menu,
@@ -130,6 +133,7 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   const { activeSpace, spaces } = snapshot;
+  const shell = desktopShell();
   const activeSpaceName = activeSpace.isDefault ? gt("Default") : activeSpace.name;
 
   const closeMenu = () => {
@@ -232,7 +236,7 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
                       </MenuRadioButton>
                     )}
 
-                    {!space.isDefault && !isRenaming ? (
+                    {(shell || !space.isDefault) && !isRenaming ? (
                       <MenuSub
                         onOpenChange={(nextOpen, details) => {
                           if (!nextOpen && details.reason === "escape-key") {
@@ -251,29 +255,54 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
                           <DotsThree size={16} aria-hidden />
                         </MenuSubButton>
                         <MenuPopup align="end" finalFocus={isRenaming ? false : undefined}>
-                          <MenuItem closeOnClick={false} onClick={() => setRenamingId(space.id)}>
-                            <PencilSimple aria-hidden />
-                            {gt("Rename")}
-                          </MenuItem>
-                          <MenuItem
-                            onClick={() => {
-                              store.duplicateSpace(space.id);
-                              closeMenu();
-                            }}
-                          >
-                            <Copy aria-hidden />
-                            {gt("Duplicate")}
-                          </MenuItem>
-                          <MenuItem
-                            variant="destructive"
-                            onClick={() => {
-                              closeMenu();
-                              setPendingDeleteSpace({ id: space.id, name: space.name });
-                            }}
-                          >
-                            <Trash aria-hidden />
-                            {gt("Delete")}
-                          </MenuItem>
+                          {shell && (
+                            <MenuItem
+                              onClick={async () => {
+                                store.flushPersistence();
+                                const accepted = await shell
+                                  .command({ action: "open-space", spaceId: space.id })
+                                  .catch(() => false);
+                                if (!accepted)
+                                  toastManager.add({
+                                    type: "error",
+                                    title: gt("Could not open this space in a new window."),
+                                  });
+                              }}
+                            >
+                              <ArrowSquareOut aria-hidden />
+                              {gt("Open in new window")}
+                            </MenuItem>
+                          )}
+                          {!space.isDefault && (
+                            <>
+                              <MenuItem
+                                closeOnClick={false}
+                                onClick={() => setRenamingId(space.id)}
+                              >
+                                <PencilSimple aria-hidden />
+                                {gt("Rename")}
+                              </MenuItem>
+                              <MenuItem
+                                onClick={() => {
+                                  store.duplicateSpace(space.id);
+                                  closeMenu();
+                                }}
+                              >
+                                <Copy aria-hidden />
+                                {gt("Duplicate")}
+                              </MenuItem>
+                              <MenuItem
+                                variant="destructive"
+                                onClick={() => {
+                                  closeMenu();
+                                  setPendingDeleteSpace({ id: space.id, name: space.name });
+                                }}
+                              >
+                                <Trash aria-hidden />
+                                {gt("Delete")}
+                              </MenuItem>
+                            </>
+                          )}
                         </MenuPopup>
                       </MenuSub>
                     ) : null}

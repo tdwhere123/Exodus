@@ -7,6 +7,7 @@ import {
   EXODUS_PERSONA_QUERY_METHODS,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_RICH_CONTENT_QUERY_METHODS,
+  EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
   EXODUS_WS_METHODS,
 } from "@exodus/contracts/protocol/rpc";
@@ -126,6 +127,14 @@ export function createExodusEnvironmentStreams<R, E>(
     richContentReuse: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:exodus:rich-content-reuse",
       tag: EXODUS_RICH_CONTENT_QUERY_METHODS.reuse,
+    }),
+    editorMaterialSummary: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exodus:editor-material-summary",
+      tag: EXODUS_TIMELINE_QUERY_METHODS.editorMaterialSummary,
+    }),
+    sourceRead: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exodus:fork-conclusion-source",
+      tag: EXODUS_TIMELINE_QUERY_METHODS.sourceRead,
     }),
     documentExtensions: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:exodus:document-extensions",

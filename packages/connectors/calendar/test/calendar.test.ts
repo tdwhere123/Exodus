@@ -2410,15 +2410,30 @@ it.effect("restores a large calendar checkpoint and delivers pending work after 
     expect(first.continueCollection).toBe(true);
     expect(first.checkpoint?.length ?? 0).toBeGreaterThan(4096);
     expect([...pageTokenReads]).toEqual([undefined]);
-    const missing = yield* Effect.result(
-      makeCalendarCollectorDriver(exchange).collectCheckpoint(
-        scope,
-        first.batch.nextCursor,
-        budget,
-        null,
-      ),
+    const missing = yield* makeCalendarCollectorDriver(exchange).collectCheckpoint(
+      scope,
+      first.batch.nextCursor,
+      budget,
+      null,
     );
-    expect(missing._tag).toBe("Failure");
+    expect(missing.batch.historyGap?.reason).toBe("calendar_checkpoint_missing");
+    expect(missing.batch.facts).toEqual([]);
+    let rebuild = missing;
+    for (
+      let pass = 0;
+      pass <= meetings.length && rebuild.continueCollection && !rebuild.batch.baselineSnapshot;
+      pass++
+    ) {
+      rebuild = yield* makeCalendarCollectorDriver(exchange).collectCheckpoint(
+        scope,
+        rebuild.batch.nextCursor,
+        budget,
+        rebuild.checkpoint,
+      );
+      expect(rebuild.batch.facts).toEqual([]);
+    }
+    expect(rebuild.batch.baselineSnapshot?.replacesPriorBaseline).toBe(true);
+    expect(rebuild.batch.baselineSnapshot?.entities).toHaveLength(meetings.length);
 
     cancelled = true;
     let cursor = first.batch.nextCursor;

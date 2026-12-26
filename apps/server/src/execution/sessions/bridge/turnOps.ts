@@ -2,11 +2,7 @@
  * Turn operation builders adapting `AgentRuntimeSession` into the
  * server execution-engine session runtime.
  */
-import {
-  MessageId,
-  PositiveInt,
-  type ProviderDriverKind,
-} from "@exodus/contracts/protocol/identity";
+import { PositiveInt, type ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -16,6 +12,7 @@ import {
   ProviderAdapterProtocolError,
   ProviderAdapterRuntimeRequestResponseError,
   ProviderAdapterSteerRunError,
+  ProviderAdapterSteerDeclinedError,
   ProviderAdapterTurnStartError,
 } from "../../policy/runtime/providerRuntimeErrors.ts";
 import type {
@@ -23,7 +20,6 @@ import type {
   ProviderAdapterV2OpenSessionInput,
   ProviderAdapterV2RuntimeRequestResponseInput,
   ProviderAdapterV2SessionRuntime,
-  ProviderAdapterV2SteerClear,
   ProviderAdapterV2SteerInput,
   ProviderAdapterV2TurnInput,
 } from "../../policy/runtime/providerRuntimeTypes.ts";
@@ -180,14 +176,13 @@ const makeSteerAndInterruptOps = ({ driver, emit, state }: BridgeTurnOpsCtx) => 
       turn.providerThread.id !== steerInput.providerThread.id ||
       !runtime.owner.owns(steerInput.providerThread)
     ) {
-      return yield* new ProviderAdapterSteerRunError({
+      return yield* new ProviderAdapterSteerDeclinedError({
         driver,
         providerThreadId: steerInput.providerThread.id,
         providerTurnId: steerInput.providerTurnId,
-        cause: "The requested turn is no longer active.",
       });
     }
-    yield* runtime.session
+    return yield* runtime.session
       .steer({
         turnId: steerInput.providerTurnId,
         messageId: steerInput.message.messageId,
@@ -230,12 +225,7 @@ const makeSteerAndInterruptOps = ({ driver, emit, state }: BridgeTurnOpsCtx) => 
         ...(i.interruptCommandId ? { commandId: i.interruptCommandId } : {}),
       });
       yield* finishStoppedRuntime(state, emit, runtime);
-      return res && res.status === "cleared"
-        ? ({
-            status: "cleared",
-            unreadMessageIds: (res.unconsumedMessageIds ?? []).map((id) => MessageId.make(id)),
-          } satisfies ProviderAdapterV2SteerClear)
-        : ({ status: "unknown" } satisfies ProviderAdapterV2SteerClear);
+      return res;
     },
     (effect, i) =>
       effect.pipe(

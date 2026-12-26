@@ -33,8 +33,10 @@ const readRoomEffect = Effect.fn("RoomDeliveryReconciler.readEffect")(function* 
   delivery: StoredRoomDelivery,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const origin = delivery.frozenInput.invitationOrigin;
   const lookup =
-    delivery.retryCount === 0 && delivery.frozenInput.invitationOrigin !== undefined
+    delivery.retryCount === 0 &&
+    (origin?.autonomousGrantId !== undefined || origin?.parentDeliveryId !== undefined)
       ? readInternalReceipt
       : readReceipt;
   const stored = yield* lookup(sql, delivery.frozenInput.dispatchRequestId);

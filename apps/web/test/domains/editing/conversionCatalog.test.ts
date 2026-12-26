@@ -6,7 +6,7 @@ import {
   conversionTargets,
   projectOutputWrite,
   readFormatConversionFailure,
-} from "~/domains/editing/conversionCatalog";
+} from "~/domains/editing/conversion/conversionCatalog";
 import { exceedsEditByteLimit } from "~/domains/editing/editingTypes";
 
 describe("conversion catalog", () => {
@@ -45,6 +45,21 @@ describe("conversion catalog", () => {
       }),
     ).toEqual({ code: "UNSUPPORTED_IN_ENV", detail: "missing", tool: "libreoffice" });
     expect(readFormatConversionFailure(new Error("network"))).toBeNull();
+    expect(
+      readFormatConversionFailure({
+        cause: {
+          code: "LOSS_CONFIRMATION_REQUIRED",
+          detail: "Review losses.",
+          losses: ["Nested values become text."],
+          sheets: ["First", "Second"],
+        },
+      }),
+    ).toEqual({
+      code: "LOSS_CONFIRMATION_REQUIRED",
+      detail: "Review losses.",
+      losses: ["Nested values become text."],
+      sheets: ["First", "Second"],
+    });
   });
 });
 

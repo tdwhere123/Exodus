@@ -10,8 +10,13 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { WorkOriginNoticeWrites } from "../../execution/kernel/BindingExecution.ts";
+import { prepareOriginNoticeExecutionSnapshot } from "../../execution/binding/systemWakeSnapshot.ts";
 import { readWorkerOrigin } from "./workAdmission.ts";
-import { readWorkAttemptByChildThreadInTx, readWorkItemInTx } from "../item/workStore.ts";
+import {
+  readWorkAttemptByChildThreadInTx,
+  readWorkAttemptInTx,
+  readWorkItemInTx,
+} from "../item/workStore.ts";
 import {
   readPendingRemoteWorkerNotices,
   readRemoteNoticeOrigin,
@@ -116,6 +121,7 @@ export const deliverWorkerOriginNotice = Effect.fn("WorkReconciler.deliverOrigin
     readonly workerOutcome?: WorkAttemptTerminalOutcome;
     readonly text: string;
   },
+  admit?: Parameters<WorkOriginNoticeWrites["Service"]["deliver"]>[1],
 ) {
   const messageId = MessageId.make(
     input.kind === "unconfirmed"
@@ -126,21 +132,24 @@ export const deliverWorkerOriginNotice = Effect.fn("WorkReconciler.deliverOrigin
   // The envelope outcome is the Worker status. Sending the message is not itself "completed".
   const outcome =
     input.kind === "unconfirmed" || workerOutcome === "unknown" ? "unknown" : workerOutcome;
-  yield* deliver({
-    commandId: CommandId.make(`server:${messageId}`),
-    threadId: input.threadId,
-    messageId,
-    text: input.text,
-    notification: {
-      source: { kind: "command" },
-      outcome,
-      summary:
-        input.kind === "unconfirmed"
-          ? "Worker outcome is unconfirmed"
-          : `Worker outcome is ${workerOutcome}`,
-      detail: input.text,
+  yield* deliver(
+    {
+      commandId: CommandId.make(`server:${messageId}`),
+      threadId: input.threadId,
+      messageId,
+      text: input.text,
+      notification: {
+        source: { kind: "command" },
+        outcome,
+        summary:
+          input.kind === "unconfirmed"
+            ? "Worker outcome is unconfirmed"
+            : `Worker outcome is ${workerOutcome}`,
+        detail: input.text,
+      },
     },
-  });
+    admit,
+  );
 });
 
 const readBotOriginDelivery = Effect.fn("WorkOriginConfirmation.readBotOrigin")(function* (
@@ -181,6 +190,36 @@ const readTerminalResultText = Effect.fn("WorkOriginConfirmation.readResultText"
 });
 
 // Online settlement and restart recovery consume the same frozen remote command.
+const admitRemoteOriginNotice = Effect.fn("WorkOriginConfirmation.admitRemoteNotice")(function* (
+  attemptId: WorkAttemptId,
+  noticeId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const notice = (yield* readPendingRemoteWorkerNotices(attemptId)).find(
+        (candidate) => candidate.notice_id === noticeId,
+      );
+      const origin = notice === undefined ? undefined : yield* readRemoteNoticeOrigin(notice);
+      const attempt = yield* readWorkAttemptInTx(attemptId);
+      if (
+        notice === undefined ||
+        origin === undefined ||
+        attempt === undefined ||
+        (notice.kind === "confirmed" &&
+          (attempt.phase !== "result_committed" || attempt.terminalOutcome !== notice.outcome))
+      ) {
+        return yield* Effect.fail("Remote worker notice is no longer authorized.");
+      }
+      return yield* prepareOriginNoticeExecutionSnapshot(
+        origin,
+        MessageId.make(notice.notice_id),
+        attempt.parentRunId,
+      );
+    }),
+  );
+});
+
 export const flushRemoteWorkerNotices = Effect.fn("WorkOriginConfirmation.flushRemote")(function* (
   deliver: WorkOriginNoticeWrites["Service"]["deliver"],
   attemptId?: WorkAttemptId,
@@ -195,27 +234,40 @@ export const flushRemoteWorkerNotices = Effect.fn("WorkOriginConfirmation.flushR
       }
       const origin = yield* readRemoteNoticeOrigin(notice);
       if (!origin) return;
+      const admit = admitRemoteOriginNotice(notice.attempt_id, notice.notice_id).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError((cause) =>
+          typeof cause === "string" ? cause : "Remote worker notice admission failed.",
+        ),
+      );
       if (notice.kind === "confirmed") {
-        yield* deliverWorkerOriginNotice(deliver, {
-          threadId: origin.threadId,
-          attemptId: notice.attempt_id,
-          kind: "confirmed",
-          workerOutcome: notice.outcome,
-          text: notice.text,
-        });
-      } else {
-        yield* deliver({
-          commandId: CommandId.make(`server:${notice.notice_id}`),
-          messageId: MessageId.make(notice.notice_id),
-          threadId: origin.threadId,
-          text: notice.text,
-          notification: {
-            source: { kind: "command" },
-            outcome: "unknown",
-            summary: "Remote worker question",
-            detail: notice.text,
+        yield* deliverWorkerOriginNotice(
+          deliver,
+          {
+            threadId: origin.threadId,
+            attemptId: notice.attempt_id,
+            kind: "confirmed",
+            workerOutcome: notice.outcome,
+            text: notice.text,
           },
-        });
+          admit,
+        );
+      } else {
+        yield* deliver(
+          {
+            commandId: CommandId.make(`server:${notice.notice_id}`),
+            messageId: MessageId.make(notice.notice_id),
+            threadId: origin.threadId,
+            text: notice.text,
+            notification: {
+              source: { kind: "command" },
+              outcome: "unknown",
+              summary: "Remote worker question",
+              detail: notice.text,
+            },
+          },
+          admit,
+        );
       }
       yield* sql.withTransaction(
         Effect.gen(function* () {

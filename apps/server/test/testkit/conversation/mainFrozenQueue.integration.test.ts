@@ -227,24 +227,14 @@ describe("main frozen snapshot and barriers integration", () => {
             },
           });
           expect((yield* main.getState(bot.botId))?.binding).toBeNull();
-          expect(personaSeedRevision).toBe(1);
-          const seededHabits = yield* documents.readDocument({
+          expect(personaSeedRevision).toBeNull();
+          const initialHabits = yield* documents.readDocument({
             kind: "self_habits",
             botId: bot.botId,
           });
-          expect(seededHabits.revision).toBe(1);
-          expect(seededHabits.triggerSource).toBe("seed");
-          const staleHabitsCreate = yield* documents.updateSelfHabits({
-            botId: bot.botId,
-            expectedRevision: null,
-            change: "HABITS_STALE_CREATE",
-          });
-          expect(staleHabitsCreate.kind).toBe("conflict");
-          if (staleHabitsCreate.kind === "conflict") {
-            expect(staleHabitsCreate.expectedRevision).toBeNull();
-            expect(staleHabitsCreate.latest.revision).toBe(1);
-            expect(staleHabitsCreate.latest.content).toBe(seededHabits.content);
-          }
+          expect(initialHabits.revision).toBeNull();
+          expect(initialHabits.content).toBe("");
+          expect(initialHabits.triggerSource).toBeNull();
 
           const agreementV1 = committedDoc(
             yield* documents.updateSelfAgreement({
@@ -256,12 +246,23 @@ describe("main frozen snapshot and barriers integration", () => {
           const habitsV1 = committedDoc(
             yield* documents.updateSelfHabits({
               botId: bot.botId,
-              expectedRevision: personaSeedRevision,
+              expectedRevision: null,
               change: "HABITS_V1",
             }),
           );
           expect(agreementV1.revision).toBe(1);
-          expect(habitsV1.revision).toBe(2);
+          expect(habitsV1.revision).toBe(1);
+          const staleHabitsCreate = yield* documents.updateSelfHabits({
+            botId: bot.botId,
+            expectedRevision: null,
+            change: "HABITS_STALE_CREATE",
+          });
+          expect(staleHabitsCreate.kind).toBe("conflict");
+          if (staleHabitsCreate.kind === "conflict") {
+            expect(staleHabitsCreate.expectedRevision).toBeNull();
+            expect(staleHabitsCreate.latest.revision).toBe(1);
+            expect(staleHabitsCreate.latest.content).toBe("HABITS_V1");
+          }
 
           const skillsView = yield* bots.listAvailableSkills({
             botId: bot.botId,
@@ -337,7 +338,7 @@ describe("main frozen snapshot and barriers integration", () => {
           const snap2WhileQueued = yield* readExecutionSnapshot({ runId: queuedRun2.id });
           expect(snap2WhileQueued?.modelSelection.model).toBe("local-contract/baseline");
           expect(snap2WhileQueued?.personaVersionRefs.selfAgreementVersion).toBe(1);
-          expect(snap2WhileQueued?.personaVersionRefs.selfHabitsVersion).toBe(2);
+          expect(snap2WhileQueued?.personaVersionRefs.selfHabitsVersion).toBe(1);
           expect(snap2WhileQueued?.allowedSkillIds).toEqual([
             alphaWinner!.skillId,
             betaSkill!.skillId,
@@ -377,7 +378,7 @@ describe("main frozen snapshot and barriers integration", () => {
             effort: "high",
           });
           expect(snap3?.personaVersionRefs.selfAgreementVersion).toBe(2);
-          expect(snap3?.personaVersionRefs.selfHabitsVersion).toBe(3);
+          expect(snap3?.personaVersionRefs.selfHabitsVersion).toBe(2);
           expect(snap3?.allowedSkillIds).toEqual([betaSkill!.skillId]);
 
           // Verify Pi's observed execution adoptions record the exact frozen skills per Run.

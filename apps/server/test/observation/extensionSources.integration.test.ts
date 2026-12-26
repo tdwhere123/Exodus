@@ -74,6 +74,29 @@ const catalogHost = Effect.fn("CatalogTest.host")(function* (
   return { manage, install, release };
 });
 
+it.live("continues local discovery after an unavailable publisher and a broken local package", () =>
+  Effect.gen(function* () {
+    const root = yield* Effect.acquireRelease(
+      Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "catalog-local-"))),
+      (directory) => Effect.sync(() => NodeFS.rmSync(directory, { recursive: true, force: true })),
+    );
+    NodeFS.writeFileSync(NodePath.join(root, "exodus-extension.json"), buildDocumentPackage(pkg));
+    const config = ConfigProvider.fromUnknown({
+      EXODUS_EXTENSION_CATALOG_PORT: "1",
+      EXODUS_EXTENSION_LOCAL_SOURCES: JSON.stringify([
+        { kind: "directory", path: NodePath.join(root, "missing") },
+        { kind: "directory", path: root },
+      ]),
+    });
+    const { manage } = yield* catalogHost(config);
+    expect(yield* manage({ action: "discover" })).toMatchObject({
+      kind: "catalog",
+      extensions: expect.arrayContaining([expect.objectContaining({ id })]),
+      sources: [{ status: "unavailable" }, { status: "unavailable" }, { status: "refreshed" }],
+    });
+  }).pipe(Effect.provide(Sqlite.layerMemory), Effect.scoped),
+);
+
 it.live("discovers an Ed25519 SDK catalog and applies live withdrawal before approval", () =>
   Effect.gen(function* () {
     const { config, withdraw } = yield* startExtensionPublisher([pkg], true);

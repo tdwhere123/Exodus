@@ -37,16 +37,26 @@ import {
   type ManifestFile,
 } from "./backupManifest.ts";
 import {
-  CredentialCryptoError,
+  decryptCredentials,
   sealArchive,
   openArchive,
-  decryptCredentialPackage,
   encryptCredentialPackage,
 } from "./credentials.ts";
 import { assertHomeIsSafe, planBackupFiles, type PlannedFile } from "./layout.ts";
 import { readBackupScope, snapshotHasScope, type SpaceRestoreNotice } from "./portableSpace.ts";
-import { DATABASE_NAME, InstallJournal, installTree, isEnoent } from "./restoreInstall.ts";
 import {
+  DATABASE_NAME,
+  InstallJournal,
+  installTree,
+  isEnoent,
+  createInstallJournalRoot,
+  recoverInterruptedRestore,
+  discardInstallJournal,
+  hasPendingRestore,
+} from "./restoreInstall.ts";
+import {
+  assertAttachmentMembers,
+  pinSnapshotAttachments,
   assertWorkbenchMembers,
   clearClientTrust,
   integrityOk,
@@ -66,7 +76,6 @@ import {
 const { isWithin } = makeProtectedPathPolicy(NodePath);
 
 const isBackupError = Schema.is(BackupError);
-const isCredentialCryptoError = Schema.is(CredentialCryptoError);
 
 export const defaultHomeDirectory = () => NodeOS.homedir();
 
@@ -152,26 +161,6 @@ const collectArchive = async (
   return { manifest, files };
 };
 
-const decryptCredentials = async (packaged: string, passphrase: string | undefined) => {
-  if (passphrase === undefined || passphrase.length === 0) {
-    throw new BackupError({
-      code: "PASSPHRASE_REJECTED",
-      detail: "This backup's credential package needs the passphrase that created it.",
-    });
-  }
-  try {
-    return decryptCredentialPackage(await NodeFSP.readFile(packaged), passphrase);
-  } catch (cause) {
-    if (isCredentialCryptoError(cause)) {
-      throw new BackupError({
-        code: "PASSPHRASE_REJECTED",
-        detail: "The passphrase was rejected.",
-      });
-    }
-    throw cause;
-  }
-};
-
 type ArchiveHost = {
   readonly platform: NodeJS.Platform;
   readonly arch: NodeJS.Architecture;
@@ -189,6 +178,11 @@ const readArchiveHost = Effect.gen(function* () {
 const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
   const purpose = input.purpose ?? "export";
   const baseDir = NodePath.resolve(input.baseDir);
+  if (purpose === "export" && (await hasPendingRestore(baseDir)))
+    throw new BackupError({
+      code: "RESTORE_FAILED",
+      detail: "An unfinished restore must be recovered before exporting this home.",
+    });
   const outputPath = NodePath.resolve(input.outputPath);
   const blocked = assertHomeIsSafe(baseDir, input.homeDir);
   if (blocked !== undefined) throw new BackupError({ code: "PROTECTED_PATH", detail: blocked });
@@ -227,6 +221,7 @@ const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
     let spaceLayoutSourceScope: string | undefined;
     let projectPaths: BackupManifest["projectPaths"] = [];
     let workbench: ReturnType<typeof readWorkbenchCut> | undefined;
+    let pinnedAttachments: string[] = [];
     try {
       await NodeFSP.stat(databasePath);
       assertReleaseDatabase(databasePath);
@@ -234,6 +229,7 @@ const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
       await NodeFSP.mkdir(NodePath.dirname(snapshotPath), { recursive: true });
       const before = await readBackupScope(databasePath);
       vacuumInto(databasePath, snapshotPath);
+      pinnedAttachments = pinSnapshotAttachments(snapshotPath, baseDir, stageRoot);
       clearClientTrust(snapshotPath);
       if (!integrityOk(snapshotPath)) {
         throw new BackupError({
@@ -280,7 +276,12 @@ const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
       includePiAgent: input.includePiAgent === true,
       includeSecrets: purpose === "export" && includeSecrets,
     });
+    for (const path of pinnedAttachments) {
+      const stagedPath = NodePath.join(stageRoot, path);
+      staged.push({ path, stagedPath, ...(await hashFile(stagedPath)) });
+    }
     for (const file of planned.files) {
+      if (pinnedAttachments.includes(`files/${file.relativePath}`)) continue;
       staged.push(await stageCopy(file.sourcePath, `files/${file.relativePath}`, stageRoot));
     }
     if (workbench !== undefined) {
@@ -293,6 +294,11 @@ const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
         });
       assertWorkbenchMembers(workbench, new Set(staged.map(({ path }) => path)));
     }
+    if (staged.some(({ path }) => path === DATABASE_MEMBER))
+      assertAttachmentMembers(
+        NodePath.join(stageRoot, DATABASE_MEMBER),
+        new Map(staged.map((file) => [file.path, file])),
+      );
     let credentialsIncluded = false;
     if (purpose === "rollback") {
       for (const secret of planned.secrets) {
@@ -415,9 +421,10 @@ const verifyArchive = async (
     if (files.has(DATABASE_MEMBER)) {
       const database = NodePath.join(stage, DATABASE_MEMBER);
       assertReleaseDatabase(database);
-      if (revision === undefined)
+      if (revision === undefined) {
+        assertAttachmentMembers(database, files);
         assertWorkbenchMembers(readWorkbenchCut(database), new Set(files.keys()));
-      else {
+      } else {
         if (!integrityOk(database))
           throw new BackupError({
             code: "ARCHIVE_INVALID",
@@ -505,6 +512,7 @@ const stageVerifiedArchive = async (
     if (collected.files.has(DATABASE_MEMBER)) {
       const database = NodePath.join(stageRoot, DATABASE_MEMBER);
       assertReleaseDatabase(database);
+      assertAttachmentMembers(database, collected.files);
       assertWorkbenchMembers(readWorkbenchCut(database), new Set(collected.files.keys()));
     }
     if (collected.manifest.credentials.included) {
@@ -572,6 +580,7 @@ const restoreArchive = async (
   if (blocked !== undefined) throw new BackupError({ code: "PROTECTED_PATH", detail: blocked });
   rejectProtected(archivePath, input.homeDir);
   validatePathRemaps(input.remap ?? [], input.homeDir);
+  await recoverInterruptedRestore(baseDir, host.platform);
   const liveDatabase = NodePath.join(baseDir, "userdata", DATABASE_NAME);
   // Inspect only the main header here: SQLite even in read-only mode can update WAL reader marks.
   if (inspectDatabaseFormat(liveDatabase) === "unrecognized") {
@@ -629,10 +638,8 @@ const restoreArchive = async (
       NodePath.join(stageRoot, "files", "userdata", "secrets", `${sessionSigningKeyName}.bin`),
       { force: true },
     );
-    recoveryRoot = await NodeFSP.mkdtemp(
-      NodePath.join(NodeOS.tmpdir(), "exodus-restore-recovery-"),
-    );
-    journal = new InstallJournal(recoveryRoot);
+    recoveryRoot = await createInstallJournalRoot(baseDir, host.platform);
+    journal = new InstallJournal(recoveryRoot, host.platform);
     if (input.snapshotRollback) {
       rollbackArchivePath = NodePath.join(
         baseDir,
@@ -681,8 +688,6 @@ const restoreArchive = async (
       journal,
       staged.manifest.spaceLayoutSourceScope,
     );
-    installed = true;
-    discardRecovery = true;
     const result: OfflineBackupRestoreResult = {
       restored: true,
       rollbackArchivePath,
@@ -694,11 +699,19 @@ const restoreArchive = async (
       ...(missingReferences === undefined ? {} : { missingReferences }),
       ...(layoutNotice === undefined ? {} : { layoutNotice }),
     };
+    journal.commit();
+    installed = true;
+    discardRecovery = true;
     return { result, verified };
   } catch (cause) {
-    if (!installed && journal !== undefined && recoveryRoot !== undefined && journal.hasRecords) {
+    if (
+      !installed &&
+      journal !== undefined &&
+      recoveryRoot !== undefined &&
+      !journal.hasCommitted
+    ) {
       try {
-        await journal.rollback();
+        if (journal.hasRecords) await journal.rollback();
         discardRecovery = true;
       } catch (rollbackCause) {
         // The snapshot and the saved originals stay on disk so a failed undo can still be repaired.
@@ -712,7 +725,7 @@ const restoreArchive = async (
   } finally {
     await NodeFSP.rm(stageRoot, { recursive: true, force: true });
     if (discardRecovery && recoveryRoot !== undefined) {
-      await NodeFSP.rm(recoveryRoot, { recursive: true, force: true });
+      await discardInstallJournal(recoveryRoot, host.platform);
     }
   }
 };

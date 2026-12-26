@@ -1,4 +1,5 @@
 import { projectGrantExists } from "../../access/project-grants/ProjectGrants.ts";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import {
   ExecutionSnapshotId,
   ToolId,
@@ -29,6 +30,65 @@ import { workerRunLineage } from "./continuation/workerRunLineage.ts";
 import { checkWorkerWakeBudget, isWorkerDelegationId } from "./workerCausality.ts";
 
 type MessageDispatch = Extract<ExecutionServerCommand, { type: "message.dispatch" }>;
+
+export const prepareOriginNoticeExecutionSnapshot = Effect.fn(
+  "ExodusSystemWake.prepareOriginNotice",
+)(function* (origin: ExecutionCallerContext, messageId: MessageId, parentRunId: RunId | null) {
+  const sql = yield* SqlClient.SqlClient;
+  const binding = yield* readWakeBinding(origin.threadId);
+  if (
+    binding?.available !== 1 ||
+    binding.bindingId !== origin.bindingId ||
+    binding.generation !== origin.generation ||
+    binding.botId !== origin.botId
+  ) {
+    return yield* Effect.fail("Worker notice origin is unavailable.");
+  }
+  const [row] = yield* sql<{ snapshotId: ExecutionSnapshotId }>`
+      SELECT snapshot_id AS snapshotId FROM exodus_execution_snapshots
+      WHERE binding_id = ${origin.bindingId} AND binding_generation = ${origin.generation}
+        AND thread_id = ${origin.threadId}
+        AND (${parentRunId} IS NULL OR run_id = ${parentRunId})
+      ORDER BY rowid DESC LIMIT 1
+    `;
+  const baseline = row === undefined ? undefined : yield* readExecutionSnapshot(row);
+  if (
+    baseline === undefined ||
+    baseline.conversationId !== origin.conversationId ||
+    baseline.projectId !== origin.projectId
+  ) {
+    return yield* Effect.fail("Worker notice origin has no frozen execution.");
+  }
+  const snapshotId = ExecutionSnapshotId.make(`worker-notice:${messageId}`);
+  const existing = yield* readExecutionSnapshot({ snapshotId });
+  if (existing !== undefined) {
+    if (
+      existing.bindingId !== origin.bindingId ||
+      existing.bindingGeneration !== origin.generation ||
+      existing.t3ThreadId !== origin.threadId
+    ) {
+      return yield* Effect.fail("Worker notice snapshot belongs to a different origin.");
+    }
+    return snapshotId;
+  }
+  const frozen = yield* freezeExecutionSnapshot({
+    snapshotId,
+    bindingId: origin.bindingId,
+    bindingGeneration: origin.generation,
+    conversationId: origin.conversationId,
+    projectId: origin.projectId,
+    t3ThreadId: origin.threadId,
+    workspaceIdentity: baseline.workspaceIdentity,
+    modelSelection: baseline.modelSelection,
+    allowedToolIds: baseline.allowedToolIds,
+    toolPolicyRevision: baseline.toolPolicyRevision,
+    allowedSkillIds: baseline.allowedSkillIds,
+    origin: { kind: "bot", botId: origin.botId },
+    createdAt: DateTime.formatIso(yield* DateTime.now),
+  });
+  if (!frozen) return yield* Effect.fail("Worker notice origin could not be frozen.");
+  return snapshotId;
+});
 
 const questionWakePrefix = "message:delegated-task-question:";
 

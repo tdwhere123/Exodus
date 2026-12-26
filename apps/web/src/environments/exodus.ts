@@ -42,6 +42,7 @@ export const exodusStreams = getExodusEnvironmentStreams(connectionAtomRuntime);
 export type ExodusProjectionStatus<T> =
   | { readonly status: "idle"; readonly state: T; readonly error: null }
   | { readonly status: "loading"; readonly state: T; readonly error: null }
+  | { readonly status: "syncing"; readonly state: T; readonly error: null }
   | { readonly status: "ready"; readonly state: T; readonly error: null }
   | { readonly status: "error"; readonly state: T; readonly error: unknown };
 
@@ -70,6 +71,20 @@ function normalizeObservationInput(input?: {
   };
 }
 
+function isProjectionSyncing(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as {
+    readonly replaying?: unknown;
+    readonly resync?: unknown;
+    readonly pendingSnapshot?: unknown;
+  };
+  return (
+    candidate.replaying === true ||
+    (candidate.resync !== undefined && candidate.resync !== null) ||
+    (candidate.pendingSnapshot !== undefined && candidate.pendingSnapshot !== null)
+  );
+}
+
 export function mapAsyncResultToProjectionStatus<T, E = unknown>(
   result: AsyncResult.AsyncResult<T, E>,
   emptyState: T,
@@ -83,7 +98,7 @@ export function mapAsyncResultToProjectionStatus<T, E = unknown>(
       };
     case "Success":
       return {
-        status: "ready",
+        status: isProjectionSyncing(result.value) ? "syncing" : "ready",
         state: result.value,
         error: null,
       };

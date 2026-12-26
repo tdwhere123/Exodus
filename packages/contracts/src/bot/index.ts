@@ -87,8 +87,6 @@ export {
   type BuiltInBotPortraitId,
 } from "./identity/builtInBotPortraits.ts";
 
-export { BOT_COGNITIVE_SEEDS, selectCognitiveSeedByIndex } from "./persona/cognitiveSeeds.ts";
-
 export {
   EditAboutMeCommand,
   EditAboutMePayload,

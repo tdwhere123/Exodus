@@ -30,6 +30,8 @@ import {
   runMigrations,
 } from "../../../src/composition/startup/migrations/Migrations.ts";
 import * as ExecutionHostRegistry from "../../../src/host/connection/peer/ExecutionHostRegistry.ts";
+import { PhysicalResourceAdmission } from "../../../src/host/admission/resourceAdmission.ts";
+import { layerTestAdmission } from "../admission/resourceAdmission.testkit.ts";
 import * as PeerLinks from "../../../src/host/connection/peer/PeerLinks.ts";
 import * as SshManagedPeer from "../../../src/host/connection/peer/SshManagedPeer.ts";
 import * as HostResources from "../../../src/host/perception/telemetry/HostResources.ts";
@@ -208,6 +210,46 @@ const layer = (
 };
 
 const pi = ProviderInstanceId.make("pi");
+
+it.effect(
+  "reads local multi-slot capacity from the live reservation snapshot without retaining a cached count",
+  () =>
+    Effect.gen(function* () {
+      const registry = yield* ExecutionHostRegistry.ExecutionHostRegistry;
+      const broker = yield* PhysicalResourceAdmission;
+      assert.equal((yield* registry.resources("local")).resources?.heavyAdmissionFreeSlots, 4);
+      const request = {
+        cwd: "",
+        workload: { kind: "script" },
+        action: "reserve",
+        runId: "profile",
+        sessionId: "profile",
+        operationId: "profile",
+      } as const;
+      const permit = yield* broker.handle(request);
+      assert.equal(permit.status, 200);
+      assert.equal((yield* registry.resources("local")).resources?.heavyAdmissionFreeSlots, 3);
+      yield* broker.handle({
+        ...request,
+        action: "finish",
+        epoch: permit.epoch,
+        operationId: permit.operationId!,
+      });
+      assert.equal((yield* registry.resources("local")).resources?.heavyAdmissionFreeSlots, 4);
+    }).pipe(
+      Effect.provide(
+        layer({ attempts: 0, linked: false, confirmRemote: false }).pipe(
+          Layer.provideMerge(
+            layerTestAdmission({
+              safetyWatermarkBytes: 2 * 1024 ** 3,
+              maxConcurrentHeavy: 4,
+              maxQueue: 1,
+            }),
+          ),
+        ),
+      ),
+    ),
+);
 const extra = ProviderInstanceId.make("extra");
 const project = ProjectId.make("project-readiness");
 const piDriver = ProviderDriverKind.make("pi");

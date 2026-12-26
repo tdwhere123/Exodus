@@ -1,3 +1,4 @@
+import { projectGrantAllows } from "../../../access/project-grants/ProjectGrants.ts";
 import {
   CommandId,
   EventId,
@@ -373,6 +374,29 @@ export const markRoomDeliveryRejectedByRun = Effect.fn("RoomDelivery.markRejecte
   },
 );
 
+export const settleRoomDeliveryFromReceipt = Effect.fn("RoomDelivery.settleFromReceipt")(function* (
+  delivery: StoredRoomDelivery,
+) {
+  const outcome = yield* reconcileRoomNativeDelivery(delivery);
+  switch (outcome.kind) {
+    case "accepted":
+      return yield* updateRoomDeliveryStatus(delivery, "native_accepted", { runId: outcome.runId });
+    case "failed":
+    case "rejected":
+      return yield* updateRoomDeliveryStatus(delivery, "rejected", {
+        ...(outcome.kind === "failed" ? { runId: outcome.runId } : {}),
+        errorCode: "native_rejected",
+        ...(outcome.error === null ? {} : { errorMessage: outcome.error }),
+      });
+    case "absent":
+    case "unknown":
+      if (delivery.status === "unknown") return undefined;
+      return yield* updateRoomDeliveryStatus(delivery, "unknown", {
+        errorCode: "native_outcome_unknown",
+      });
+  }
+});
+
 const recordDispatchStatus = Effect.fn("RoomDelivery.recordDispatchStatus")(function* (
   commandId: CommandId,
   phase: "claim" | "settle",
@@ -390,11 +414,7 @@ const recordDispatchStatus = Effect.fn("RoomDelivery.recordDispatchStatus")(func
         JOIN exodus_room_members AS member ON member.bot_id = bot.bot_id AND member.status = 'active'
         WHERE member.room_id = ${delivery.roomId} AND binding.binding_id = ${delivery.bindingId}
           AND binding.status = 'valid' AND (
-            binding.project_id IS NULL OR EXISTS (
-              SELECT 1 FROM exodus_bot_project_grants AS grant
-              WHERE grant.bot_id = bot.bot_id AND grant.project_id = binding.project_id
-                AND grant.status = 'active'
-            )
+            binding.project_id IS NULL OR ${projectGrantAllows(sql, sql`bot.bot_id`, sql`binding.project_id`, "read")}
           )
       `;
         if (
@@ -414,25 +434,7 @@ const recordDispatchStatus = Effect.fn("RoomDelivery.recordDispatchStatus")(func
         return "settled";
       }
       if (delivery.status !== "dispatching" && delivery.status !== "unknown") return "ignore";
-      const outcome = yield* reconcileRoomNativeDelivery(delivery);
-      const updated = yield* outcome.kind === "accepted"
-        ? updateRoomDeliveryStatus(delivery, "native_accepted", { runId: outcome.runId })
-        : outcome.kind === "failed"
-          ? updateRoomDeliveryStatus(delivery, "rejected", {
-              runId: outcome.runId,
-              errorCode: "native_rejected",
-              ...(outcome.error === null ? {} : { errorMessage: outcome.error }),
-            })
-          : outcome.kind === "rejected"
-            ? updateRoomDeliveryStatus(delivery, "rejected", {
-                errorCode: "native_rejected",
-                ...(outcome.error === null ? {} : { errorMessage: outcome.error }),
-              })
-            : delivery.status === "unknown"
-              ? Effect.undefined
-              : updateRoomDeliveryStatus(delivery, "unknown", {
-                  errorCode: "native_outcome_unknown",
-                });
+      const updated = yield* settleRoomDeliveryFromReceipt(delivery);
       if (updated === undefined) return "ignore";
       yield* appendDeliveryProjection(events, updated);
       return "settled";

@@ -11,3 +11,4 @@ export {
   renderTimelineRichContent,
   useConversationRichViews,
 } from "../timelineRichContent";
+export { ExtensionInstallCard } from "../ExtensionInstallCard";

@@ -16,6 +16,9 @@ import * as TestClock from "effect/testing/TestClock";
 import { renderOfficePreviewPdf } from "../../../src/content/conversion/officePreviewPdf.ts";
 import { PhysicalResourceAdmission } from "../../../src/host/admission/resourceAdmission.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
+import { layerTestAdmission } from "../../host/admission/resourceAdmission.testkit.ts";
+
+const conversionLayer = Layer.merge(layerTestAdmission(), NodeServices.layer);
 
 const VALID_PDF = "%PDF-1.4\n1 0 obj << >> endobj\n%%EOF\n";
 
@@ -97,7 +100,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("renderOfficePr
         expect(fourth.cacheHit).toBe(false);
         expect(fourth.pdfPath).not.toBe(first.pdfPath);
         expect((yield* fs.readFileString(invocationsPath)).trim().split("\n")).toHaveLength(2);
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(conversionLayer)),
   );
 
   it.effect("evicts least-recently-used PDF entries when cache exceeds bounds", () =>
@@ -142,7 +145,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("renderOfficePr
       expect(yield* fs.exists(resA.pdfPath)).toBe(true);
       expect(yield* fs.exists(resC.pdfPath)).toBe(true);
       expect(yield* fs.exists(resB.pdfPath)).toBe(false);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(conversionLayer)),
   );
 
   it.effect(
@@ -173,7 +176,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("renderOfficePr
         expect(recovered.cacheHit).toBe(false);
         expect(yield* fs.readFileString(recovered.pdfPath)).toBe(VALID_PDF);
 
-        // When host admission reports zero available bytes, uncached conversion returns ADMISSION_DENIED.
+        // Broker refusal prevents an uncached conversion from starting.
         const docTwo = path.join(root, "report2.docx");
         yield* fs.writeFileString(docTwo, "docx-body-2");
         type AdmissionSnapshot =
@@ -188,10 +191,12 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("renderOfficePr
           operations: [],
           reservedBytes: 0,
           availableBytes: 0,
+          heavyAdmissionFreeSlots: 0,
           notices: [],
         });
         const admissionLayer = Layer.mock(PhysicalResourceAdmission)({
           snapshot: deniedSnapshot,
+          handle: () => Effect.succeed({ status: 503, reason: "containment_unavailable" }),
         });
         const deniedError = yield* renderOfficePreviewPdf({ filePath: docTwo, cacheDir }).pipe(
           Effect.provideService(HostProcess.Environment, { PATH: emptyBin }),
@@ -199,7 +204,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("renderOfficePr
           Effect.flip,
         );
         expect(deniedError.code).toBe("ADMISSION_DENIED");
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(conversionLayer)),
   );
 
   it.live(
@@ -291,6 +296,6 @@ if (content === "slow-first") {
 
         const cacheEntries = yield* fs.readDirectory(cacheDir);
         expect(cacheEntries.every((name) => !name.endsWith(".tmp"))).toBe(true);
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(conversionLayer)),
   );
 });

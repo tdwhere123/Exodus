@@ -36,6 +36,12 @@ export const WorkspaceResourceRef = Schema.Union([
 ]);
 export type WorkspaceResourceRef = typeof WorkspaceResourceRef.Type;
 
+const writerAttempt = {
+  threadId: ThreadId,
+  runId: RunId,
+  attemptId: RunAttemptId,
+};
+
 export const WriterLease = Schema.Struct({
   resourceKind: Schema.Literals(["workspace_file", "managed_document"]),
   projectId: Schema.optional(ProjectId),
@@ -43,9 +49,7 @@ export const WriterLease = Schema.Struct({
   workspaceCwd: Schema.optional(TrimmedNonEmptyString),
   documentId: Schema.optional(Schema.NonEmptyString),
   phase: Schema.NonEmptyString,
-  threadId: ThreadId,
-  runId: RunId,
-  attemptId: RunAttemptId,
+  ...writerAttempt,
   writerKind: Schema.Literal("bot"),
 });
 export type WriterLease = typeof WriterLease.Type;
@@ -58,6 +62,7 @@ export type WriterLeaseSnapshot = typeof WriterLeaseSnapshot.Type;
 export const WriterTakeoverInput = Schema.Struct({
   botId: BotId,
   resource: WorkspaceResourceRef,
+  expectedWriter: Schema.Struct(writerAttempt),
 });
 export type WriterTakeoverInput = typeof WriterTakeoverInput.Type;
 

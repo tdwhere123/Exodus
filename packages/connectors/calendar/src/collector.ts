@@ -339,7 +339,8 @@ const collectGoogleCheckpoint = Effect.fn("CalendarCollector.collectGoogleCheckp
     )
       return yield* Effect.fail(transient());
     const facts: NormalizedObservationFactInput[] = [];
-    let gap: ObservationHistoryGap | null = null;
+    const rebuilding = input.previous.rebuilding === true;
+    let gap = missingCheckpointGap(input.cursor, input.checkpoint, input.observedAt);
     let complete: {
       sync: string;
       fetchedAt: ObservationInstant;
@@ -376,7 +377,7 @@ const collectGoogleCheckpoint = Effect.fn("CalendarCollector.collectGoogleCheckp
         next = diff.cursor;
         if (!diff.sweepPending) {
           complete = { ...scan.final, kind: scan.kind };
-          baseline = calendarSnapshotWitness(next.known, scan.final.fetchedAt, false);
+          baseline = calendarSnapshotWitness(next.known, scan.final.fetchedAt, rebuilding);
         }
         break;
       }
@@ -516,7 +517,7 @@ const collectGoogleCheckpoint = Effect.fn("CalendarCollector.collectGoogleCheckp
     }
     const batch = calendarBatch({
       subscriptionId: input.subscription.subscriptionId,
-      facts,
+      facts: rebuilding ? [] : facts,
       cursor: input.cursor,
       next,
       observedAt: input.observedAt,
@@ -532,7 +533,7 @@ const collectGoogleCheckpoint = Effect.fn("CalendarCollector.collectGoogleCheckp
       calendarDelta: scan.kind === "incremental",
       continueCollection: complete === null || next.owedReminders.length > 0,
       checkpoint: encodeCalendarCheckpoint(
-        next,
+        rebuilding && !complete ? { ...next, rebuilding: true } : next,
         complete === null ? scan : undefined,
         input.authorityGeneration,
       ),
@@ -542,7 +543,21 @@ const collectGoogleCheckpoint = Effect.fn("CalendarCollector.collectGoogleCheckp
 
 export { calendarCheckpointHasWork } from "./facts.ts";
 
-export const CALENDAR_CHECKPOINT_TOKEN = "calendar-checkpoint:v1";
+const CALENDAR_CHECKPOINT_TOKEN = "calendar-checkpoint:v1";
+
+function missingCheckpointGap(
+  cursor: ObservationCursor | null,
+  checkpoint: string | null | undefined,
+  observed: ObservationInstant,
+): ObservationHistoryGap | null {
+  if (cursor?.cursorToken !== CALENDAR_CHECKPOINT_TOKEN || checkpoint !== null) return null;
+  return {
+    reason: "calendar_checkpoint_missing",
+    gapFromAt: cursor.coveredThroughAt,
+    gapThroughAt: observed,
+    detectedAt: observed,
+  };
+}
 
 export function makeCalendarCollectorDriver(exchange: CalendarReadExchange) {
   const collect = Effect.fn("CalendarCollector.collect")(function* (
@@ -558,12 +573,17 @@ export function makeCalendarCollectorDriver(exchange: CalendarReadExchange) {
     const observed = observedAt(now);
     const window = calendarWindow(config, nowMs);
     const durable = checkpoint !== undefined;
-    if (cursor?.cursorToken === CALENDAR_CHECKPOINT_TOKEN && checkpoint == null) {
+    if (cursor?.cursorToken === CALENDAR_CHECKPOINT_TOKEN && !durable) {
       return yield* Effect.fail(transient());
     }
-    const stored = readCalendarCursor(
-      cursor === null || checkpoint == null ? cursor : { ...cursor, cursorToken: checkpoint },
-    );
+    const missing = missingCheckpointGap(cursor, checkpoint, observed);
+    // A missing private checkpoint cannot establish changes. Relearn the
+    // entire snapshot across pages without publishing old entries as arrivals.
+    const stored = missing
+      ? { ...readCalendarCursor(null), rebuilding: true }
+      : readCalendarCursor(
+          cursor === null || checkpoint == null ? cursor : { ...cursor, cursorToken: checkpoint },
+        );
     // A legacy compressed cursor may have already forgotten events. Keep the
     // identities it still has, but reconcile once without old validators.
     const { calDavExpandedUntil: _droppedCalDavWindow, ...storedWithoutCalDavWindow } = stored;
@@ -633,26 +653,31 @@ export function makeCalendarCollectorDriver(exchange: CalendarReadExchange) {
       maxFacts: budget.maxFacts,
       durable,
       // As on Google, do not mark a reminder emitted during a DAV recovery gap.
-      deferReminders: durable && (read.gap !== null || previous.trimmed),
+      deferReminders:
+        durable && (read.gap !== null || previous.trimmed || previous.rebuilding === true),
     });
     const next =
       config.access === "ics" && !read.unchanged
         ? { ...diff.cursor, icsExpandedUntil: window.endMs }
         : diff.cursor;
-    const gap = diff.gapReason === null ? null : historyGap(diff.gapReason, cursor, observed);
+    const gap =
+      missing ?? (diff.gapReason === null ? null : historyGap(diff.gapReason, cursor, observed));
     const mode =
       read.mode === "incremental" && gap === null && !diff.pending
         ? "full_catchup"
         : "latest_snapshot";
     const batch = calendarBatch({
       subscriptionId: subscription.subscriptionId,
-      facts: diff.facts,
+      facts: previous.rebuilding ? [] : diff.facts,
       cursor,
       next,
       observedAt: observed,
       mode,
       gap,
-      baseline: diff.baseline,
+      baseline:
+        previous.rebuilding && diff.baseline
+          ? calendarSnapshotWitness(next.known, observed, true)
+          : diff.baseline,
       ...(durable ? { checkpointToken: CALENDAR_CHECKPOINT_TOKEN } : {}),
     });
     return {
@@ -660,7 +685,11 @@ export function makeCalendarCollectorDriver(exchange: CalendarReadExchange) {
       // ICS is snapshot-only: diff against the last complete baseline, not a sync token.
       calendarDelta: config.access === "ics" || read.mode === "incremental",
       continueCollection: diff.pending,
-      checkpoint: durable ? encodeCalendarCheckpoint(next) : null,
+      checkpoint: durable
+        ? encodeCalendarCheckpoint(
+            previous.rebuilding && !diff.baseline ? { ...next, rebuilding: true } : next,
+          )
+        : null,
     };
   });
   const driver = defineObservationCollectorDriver<CalendarSubscriptionConfig>({

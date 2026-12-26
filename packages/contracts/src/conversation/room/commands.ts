@@ -42,7 +42,10 @@ export const RoomAddMemberCommand = "room.addMember";
 export const RoomRemoveMemberCommand = "room.removeMember";
 export const RoomChangeCoordinatorCommand = "room.changeCoordinator";
 export const RoomSetProjectCommand = "room.setProject";
+export const RoomDecideInvitationCommand = "room.decideInvitation";
+export const RoomSetInvitationGrantCommand = "room.setInvitationGrant";
 export const RoomSendMessageCommand = "room.sendMessage";
+export const RoomReconcileDeliveryCommand = "room.reconcileDelivery";
 export const RoomRetryDeliveryCommand = "room.retryDelivery";
 export const RoomCancelDeliveryCommand = "room.cancelDelivery";
 export const RoomStopMemberRunCommand = "room.stopMemberRun";
@@ -60,13 +63,42 @@ export const RoomCrudCommands = [
 
 export const RoomUserCommands = [
   ...RoomCrudCommands,
+  RoomDecideInvitationCommand,
+  RoomSetInvitationGrantCommand,
   RoomSendMessageCommand,
+  RoomReconcileDeliveryCommand,
   RoomRetryDeliveryCommand,
   RoomCancelDeliveryCommand,
   RoomStopMemberRunCommand,
   RoomResumeMemberQueueCommand,
   RoomClearMemberQueueCommand,
 ] as const;
+
+export const DecideRoomInvitationPayload = strictCommandStruct({
+  roomId: RoomId,
+  messageId: MessageId,
+  recipientBotId: BotId,
+  decision: Schema.Literals(["invite", "skip"]),
+});
+export type DecideRoomInvitationPayload = typeof DecideRoomInvitationPayload.Type;
+
+export const SetRoomInvitationGrantPayload = strictCommandStruct({
+  roomId: RoomId,
+  botId: BotId,
+  expectedRevision: Revision,
+  allowance: Schema.NullOr(PositiveInt),
+});
+export type SetRoomInvitationGrantPayload = typeof SetRoomInvitationGrantPayload.Type;
+
+export const RoomInvitationDecisionResult = Schema.Union([
+  Schema.Struct({ state: Schema.Literal("skipped") }),
+  Schema.Struct({
+    state: Schema.Literal("accepted"),
+    messageId: MessageId,
+    deliveryId: DeliveryId,
+  }),
+]);
+export type RoomInvitationDecisionResult = typeof RoomInvitationDecisionResult.Type;
 
 export const CreateRoomPayload = strictCommandStruct({
   name: TrimmedNonEmptyString,
@@ -167,6 +199,13 @@ export const RoomSendMessageResult = Schema.Struct({
   deliveries: Schema.Array(RecipientDelivery),
 });
 export type RoomSendMessageResult = typeof RoomSendMessageResult.Type;
+
+export const ReconcileRoomDeliveryPayload = strictCommandStruct({
+  roomId: RoomId,
+  deliveryId: DeliveryId,
+  expectedVersion: EntityVersion,
+});
+export type ReconcileRoomDeliveryPayload = typeof ReconcileRoomDeliveryPayload.Type;
 
 export const RetryRoomDeliveryPayload = strictCommandStruct({
   roomId: RoomId,
@@ -272,12 +311,33 @@ export const RoomCommandDescriptors = {
     payload: SetRoomProjectPayload,
     result: Room,
   }),
+  [RoomDecideInvitationCommand]: defineCommandDescriptor({
+    command: RoomDecideInvitationCommand,
+    ...humanCommandPolicy(TargetInvalidated),
+    precondition: {},
+    payload: DecideRoomInvitationPayload,
+    result: RoomInvitationDecisionResult,
+  }),
+  [RoomSetInvitationGrantCommand]: defineCommandDescriptor({
+    command: RoomSetInvitationGrantCommand,
+    ...humanCommandPolicy(TargetInvalidated, VersionConflict),
+    precondition: {},
+    payload: SetRoomInvitationGrantPayload,
+    result: Room,
+  }),
   [RoomSendMessageCommand]: defineCommandDescriptor({
     command: RoomSendMessageCommand,
     ...commandPolicy(TargetInvalidated, PermissionDenied),
     precondition: {},
     payload: SendRoomMessagePayload,
     result: RoomSendMessageResult,
+  }),
+  [RoomReconcileDeliveryCommand]: defineCommandDescriptor({
+    command: RoomReconcileDeliveryCommand,
+    ...humanCommandPolicy(TargetInvalidated, VersionConflict),
+    precondition: {},
+    payload: ReconcileRoomDeliveryPayload,
+    result: RecipientDelivery,
   }),
   [RoomRetryDeliveryCommand]: defineCommandDescriptor({
     command: RoomRetryDeliveryCommand,
@@ -323,7 +383,10 @@ export const RoomCommand = Schema.Union([
   makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomRemoveMemberCommand]),
   makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomChangeCoordinatorCommand]),
   makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomSetProjectCommand]),
+  makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomDecideInvitationCommand]),
+  makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomSetInvitationGrantCommand]),
   makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomSendMessageCommand]),
+  makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomReconcileDeliveryCommand]),
   makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomRetryDeliveryCommand]),
   makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomCancelDeliveryCommand]),
   makeCommandEnvelopeSchema(RoomCommandDescriptors[RoomStopMemberRunCommand]),

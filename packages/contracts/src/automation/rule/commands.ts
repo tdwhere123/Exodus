@@ -119,6 +119,7 @@ const AutomationRuleCreatePayload = strictCommandStruct({
 });
 const AutomationRuleUpdatePayload = strictCommandStruct({
   ...RuleIdentity,
+  expectedGrantRevision: Schema.optionalKey(Revision),
   action: Schema.optionalKey(RuleAction),
   reportTargetConversationId: Schema.optionalKey(Schema.NullOr(ConversationId)),
   grantId: Schema.optionalKey(Schema.NullOr(AutomationGrantId)),

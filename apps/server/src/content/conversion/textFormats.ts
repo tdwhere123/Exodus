@@ -154,12 +154,20 @@ const csvCell = (value: string) =>
   /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 
 export const formatCsv = (rows: ReadonlyArray<ReadonlyArray<string>>) =>
-  rows.map((row) => row.map((cell) => csvCell(cell)).join(",")).join("\n");
+  rows
+    .map((row) =>
+      row.length === 0 || (row.length === 1 && row[0] === "")
+        ? '""'
+        : row.map((cell) => csvCell(cell)).join(","),
+    )
+    .join("\n");
 
-export const rowsToJson = (rows: ReadonlyArray<ReadonlyArray<string>>) => {
+export type TableCell = string | number | boolean | null;
+
+export const rowsToJson = (rows: ReadonlyArray<ReadonlyArray<TableCell>>) => {
   const [header, ...body] = rows;
   if (header === undefined) return "[]";
-  if (new Set(header).size !== header.length) {
+  if (header.some((key) => typeof key !== "string") || new Set(header).size !== header.length) {
     throw new Error("Use unique column names before converting the table to JSON.");
   }
   return JSON.stringify(
@@ -167,7 +175,9 @@ export const rowsToJson = (rows: ReadonlyArray<ReadonlyArray<string>>) => {
       if (row.length > header.length) {
         throw new Error("A table row has more fields than the header.");
       }
-      return Object.fromEntries(header.map((key, index) => [key, row[index] ?? ""]));
+      return Object.fromEntries(
+        header.map((key, index) => [key, index < row.length ? row[index] : ""]),
+      );
     }),
   );
 };
@@ -175,25 +185,84 @@ export const rowsToJson = (rows: ReadonlyArray<ReadonlyArray<string>>) => {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-export const jsonToRows = (text: string): string[][] => {
-  const parsed: unknown = JSON.parse(text);
+const decimalValue = (token: string) => {
+  const [mantissa = "", exponent = "0"] = token.toLowerCase().split("e");
+  const [integer = "", fraction = ""] = mantissa.split(".");
+  const digits = `${integer}${fraction}`.replace(/^-?0+/, "");
+  if (digits === "") return "0";
+  const significant = digits.replace(/0+$/, "");
+  return `${mantissa.startsWith("-") ? "-" : ""}${significant.replace(/^-/, "")}:${Number(exponent) - fraction.length + digits.length - significant.length}`;
+};
+
+export const tableNumber = (token: string): number | null => {
+  if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(token)) return null;
+  const value = Number(token);
+  if (
+    !Number.isFinite(value) ||
+    Object.is(value, -0) ||
+    (Number.isInteger(value) && !Number.isSafeInteger(value))
+  )
+    return null;
+  return decimalValue(token) === decimalValue(String(value)) ? value : null;
+};
+
+export const jsonToRows = (
+  text: string,
+  losses: string[],
+  limits: { readonly maxRows: number; readonly maxColumns: number },
+): TableCell[][] => {
+  const reportLoss = (message: string) => {
+    if (!losses.includes(message)) losses.push(message);
+  };
+  const cell = (value: unknown): TableCell => {
+    if (value === undefined) {
+      reportLoss("Missing JSON fields become empty strings.");
+      return "";
+    }
+    if (typeof value === "object" && value !== null) {
+      reportLoss("Nested JSON objects and arrays become JSON text in cells.");
+      return JSON.stringify(value);
+    }
+    return value as TableCell;
+  };
+  // JSON.parse supplies the original token for primitive values on the pinned Node runtime.
+  const parsed: unknown = JSON.parse(
+    text,
+    (_key, value: unknown, context?: { source?: string }) => {
+      if (typeof value === "number" && tableNumber(context!.source!) === null) {
+        reportLoss("Numbers outside the safe numeric range become text.");
+        return context!.source!;
+      }
+      return value;
+    },
+  );
   if (Array.isArray(parsed)) {
     if (parsed.every((row) => Array.isArray(row))) {
-      return parsed.map((row) => (row as unknown[]).map((cell) => String(cell ?? "")));
+      if (parsed.length > limits.maxRows) throw new Error("The table has too many rows.");
+      if (parsed.some((row) => row.length > limits.maxColumns))
+        throw new Error("The table has too many columns.");
+      reportLoss("JSON row arrays become a table whose first row is the column header.");
+      return parsed.map((row) => (row as unknown[]).map(cell));
     }
     if (parsed.every(isRecord)) {
+      if (parsed.length + 1 > limits.maxRows) throw new Error("The table has too many rows.");
       const keys: string[] = [];
       for (const row of parsed) {
         for (const key of Object.keys(row as Record<string, unknown>)) {
-          if (!keys.includes(key)) keys.push(key);
+          if (!keys.includes(key)) {
+            keys.push(key);
+            if (keys.length > limits.maxColumns) throw new Error("The table has too many columns.");
+          }
         }
       }
       return [
         keys,
         ...parsed.map((row) =>
           keys.map((key) => {
-            const value = (row as Record<string, unknown>)[key];
-            return value === undefined || value === null ? "" : String(value);
+            const value = Object.hasOwn(row, key)
+              ? (row as Record<string, unknown>)[key]
+              : undefined;
+            return cell(value);
           }),
         ),
       ];
@@ -201,7 +270,10 @@ export const jsonToRows = (text: string): string[][] => {
   }
   if (isRecord(parsed)) {
     const keys = Object.keys(parsed);
-    return [keys, keys.map((key) => String(parsed[key] ?? ""))];
+    if (limits.maxRows < 2) throw new Error("The table has too many rows.");
+    if (keys.length > limits.maxColumns) throw new Error("The table has too many columns.");
+    reportLoss("The single JSON object becomes a one-row table.");
+    return [keys, keys.map((key) => cell(parsed[key]))];
   }
   throw new Error("JSON is not a table of rows or objects.");
 };

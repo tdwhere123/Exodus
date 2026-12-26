@@ -19,6 +19,7 @@ import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { Textarea } from "~/ui/primitives/textarea";
 import { MatterWash } from "./MatterWash";
+import { MatterSourcePicker } from "./MatterSourcePicker";
 import { MatterPartners } from "./MatterPartners";
 import { type OpenMatter, useMatterChange, useMatterRead } from "./matterQueries";
 import "./matter.css";
@@ -150,6 +151,9 @@ function Reader({
               ? gt("No completed matters.")
               : gt("Choose a message in a conversation to start a matter.")}
           </p>
+        )}
+        {canEdit && !history && query.data.items.length === 0 && (
+          <MatterSourcePicker environmentId={environmentId} />
         )}
         {query.data.items.map((card) => (
           <button

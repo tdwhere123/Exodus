@@ -5,6 +5,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -13,6 +14,7 @@ import { vi } from "vite-plus/test";
 
 import { convertAuthorized } from "../../../src/content/conversion/FormatConversion.ts";
 import * as tools from "../../../src/content/conversion/externalTools.ts";
+import { layerTestAdmission } from "../../host/admission/resourceAdmission.testkit.ts";
 
 // The executable fixture is a POSIX shebang script.
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
@@ -104,7 +106,7 @@ if (fs.readFileSync(source,"utf8") === "first") {
           outputStaged: false,
           inputStaged: false,
         });
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerTestAdmission(), NodeServices.layer))),
     );
   },
 );

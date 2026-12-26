@@ -19,7 +19,7 @@ import * as DesktopCliShim from "./DesktopCliShim.ts";
 import * as DesktopCliCommand from "./DesktopCliCommand.ts";
 import * as DesktopApplicationMenu from "../window/DesktopApplicationMenu.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
-import { syncLocalEnvironmentPreference } from "../tray/DesktopResidence.ts";
+import { configureResidence, syncLocalEnvironmentPreference } from "../tray/DesktopResidence.ts";
 import * as DesktopBackendManager from "../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopHomeOwner from "../backend/DesktopHomeOwner.ts";
@@ -214,6 +214,7 @@ const startLocalBackend = Effect.gen(function* () {
       ? { targetOrigin: Option.getOrThrow(environment.devServerUrl) }
       : { assetDirectory: environment.clientAssetsDir }),
   });
+  configureResidence(desktopSettings, settings.shell?.residence);
   syncLocalEnvironmentPreference(settings.localEnvironmentEnabled);
   yield* installDesktopIpcHandlers();
   yield* logBootstrapInfo("bootstrap ipc handlers registered");

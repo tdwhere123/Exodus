@@ -1,8 +1,20 @@
 // @effect-diagnostics nodeBuiltinImport:off - suite registration needs the pinned Pi artifact.
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
-import { PUBLIC_BASELINE_CONTENT, type PersonaDocumentWriteResult } from "@exodus/contracts/bot";
-import { Revision } from "@exodus/contracts/protocol/identity";
+import {
+  CreateBotsToolName,
+  PUBLIC_BASELINE_CONTENT,
+  type PersonaDocumentWriteResult,
+} from "@exodus/contracts/bot";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import {
+  BindingId,
+  ConversationId,
+  RequestId,
+  Revision,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -11,11 +23,14 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
+import * as BotService from "../../../src/bot/identity/BotService.ts";
 import { readContextEvidence } from "../../../src/execution/context/contextEvidence.ts";
 import { ExodusTurnPrepareError } from "../../../src/execution/context/turnContext.ts";
 import {
   botId,
   grantProject,
+  insertBinding,
+  persistUserMessageSource,
   mainCaller,
   otherBotId,
   otherCaller,
@@ -29,13 +44,15 @@ import {
   blobRelativePath,
 } from "../../../src/bot/persona/storage/PersonaFiles.ts";
 import { PersonaDocuments } from "../../../src/bot/persona/storage/PersonaDocuments.ts";
+import { seedExecutionRun } from "../access/executionHttpTestkit.ts";
 import { fixture, launch } from "../pi/piGuardedSession.testkit.ts";
 import { piTestServices, requirePinnedPiExecutable } from "../pi/piTestHarness.ts";
 import { layer as personaRuntimeLayer } from "./personaRuntime.testkit.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
-const layer = Layer.merge(piTestServices, personaRuntimeLayer);
+const personaWithBotsLayer = Layer.provideMerge(BotService.layer, personaRuntimeLayer);
+const layer = Layer.merge(piTestServices, personaWithBotsLayer);
 const aboutMe = "USER_ABOUT_ME_MARKER_f4c1";
 const isPrepareError = Schema.is(ExodusTurnPrepareError);
 
@@ -231,4 +248,200 @@ it.live("omits present empty persona revisions from real Pi turns for multiple B
       expect(payload).not.toMatch(/## (about_me|self_agreement|self_habits)/);
     }
   }).pipe(Effect.provide(layer)),
+);
+
+it.live(
+  "omits self_habits and self_agreement on first Pi turns for direct and batch-created Bots while preserving later writes and legacy seeded documents",
+  () =>
+    Effect.gen(function* () {
+      const pi = yield* fixture([
+        { chunks: [{ text: "Direct first turn" }] },
+        { chunks: [{ text: "Batch first turn" }] },
+        { chunks: [{ text: "Autonomous second turn" }] },
+        { chunks: [{ text: "Legacy seed turn" }] },
+      ]);
+      const bots = yield* BotService.BotService;
+      const documents = yield* PersonaDocuments;
+      const sql = yield* SqlClient.SqlClient;
+
+      // 1. Direct Bot creation starts with empty self_habits and self_agreement.
+      const direct = yield* bots.createBot({
+        name: "DirectFresh",
+        identityColor: "sage",
+        requestId: RequestId.make("persona-d01:direct"),
+      });
+      expect(direct.bot.isMain).toBe(true);
+      expect(direct.personaSeedRevision).toBeNull();
+      expect(
+        yield* documents.readDocument({ kind: "self_habits", botId: direct.bot.botId }),
+      ).toMatchObject({ revision: null, content: "", triggerSource: null });
+
+      const directBindingId = BindingId.make("binding:direct-fresh");
+      const directThreadId = ThreadId.make("thread:direct-fresh");
+      yield* insertBinding({
+        bindingId: directBindingId,
+        conversationId: direct.mainConversation.conversationId,
+        botId: direct.bot.botId,
+        kind: "bot_main",
+        projectId: projectA,
+        threadId: directThreadId,
+      });
+      yield* grantProject("grant:direct-fresh", { botId: direct.bot.botId });
+      const directCaller: ExecutionCallerContext = {
+        bindingId: directBindingId,
+        conversationId: direct.mainConversation.conversationId,
+        botId: direct.bot.botId,
+        kind: "bot_main",
+        generation: 1,
+        projectId: projectA,
+        threadId: directThreadId,
+      };
+
+      const directSession = yield* launch(pi, { caller: directCaller });
+      yield* directSession.start("First direct turn.");
+      expect(yield* directSession.settle).toMatchObject({
+        type: "turn.settled",
+        outcome: "completed",
+      });
+      expect(pi.harness.endpoint.requests).toHaveLength(1);
+      const directFirstPayload = payloadText(pi.harness.endpoint.requests[0]?.body);
+      expect(directFirstPayload).toContain("## public_baseline");
+      expect(directFirstPayload).not.toContain("## self_habits");
+      expect(directFirstPayload).not.toContain("## self_agreement");
+      expect(directFirstPayload).not.toContain("Initial cognitive seed");
+      expect(yield* readContextEvidence(directSession.runId)).toMatchObject([
+        {
+          status: "submitted",
+          personaVersionRefs: { selfHabitsVersion: null, selfAgreementVersion: null },
+        },
+      ]);
+
+      // 2. Delegated batch Bot creation by Main Bot also starts with empty persona on first turn.
+      const userSourceId = yield* persistUserMessageSource({
+        sourceId: "source:batch-d01-request",
+        botId: direct.bot.botId,
+        threadId: directThreadId,
+        messageId: "msg:batch-d01",
+        ownerKind: "project",
+        ownerId: projectA,
+      });
+      const batchRunId = RunId.make("run:batch-d01");
+      yield* seedExecutionRun({
+        caller: directCaller,
+        runId: batchRunId,
+        ordinal: 2,
+        cwd: pi.harness.cwd,
+        modelSelection: {
+          instanceId: pi.harness.instanceId,
+          model: pi.harness.model,
+          effort: "off",
+        },
+        allowedToolIds: [CreateBotsToolName],
+      });
+      const batchCard = yield* bots.batchCreateBots({
+        batchRequestId: RequestId.make("persona-d01:batch"),
+        credential: {
+          threadId: directThreadId,
+          providerInstanceId: pi.harness.instanceId,
+          execution: {
+            runId: batchRunId,
+            bindingId: directBindingId,
+            bindingGeneration: 1,
+          },
+        },
+        sourceRef: userSourceId,
+        items: [{ itemKey: "delegated-1", name: "DelegatedFresh", identityColor: "blue" }],
+      });
+      expect(batchCard.status).toBe("succeeded");
+      const delegatedItem = batchCard.items[0];
+      expect(delegatedItem?.status).toBe("succeeded");
+      if (delegatedItem?.status !== "succeeded") return;
+      expect(
+        yield* documents.readDocument({ kind: "self_habits", botId: delegatedItem.botId }),
+      ).toMatchObject({ revision: null, content: "", triggerSource: null });
+
+      const [delegatedMain] = yield* sql<{ readonly conversationId: string }>`
+        SELECT conversation_id AS conversationId
+        FROM exodus_conversations
+        WHERE bot_id = ${delegatedItem.botId} AND kind = 'main'
+      `;
+      expect(delegatedMain).toBeDefined();
+      const delegatedConversationId = ConversationId.make(delegatedMain!.conversationId);
+      const delegatedBindingId = BindingId.make("binding:delegated-fresh");
+      const delegatedThreadId = ThreadId.make("thread:delegated-fresh");
+      yield* insertBinding({
+        bindingId: delegatedBindingId,
+        conversationId: delegatedConversationId,
+        botId: delegatedItem.botId,
+        kind: "bot_main",
+        projectId: projectA,
+        threadId: delegatedThreadId,
+      });
+      yield* grantProject("grant:delegated-fresh", { botId: delegatedItem.botId });
+      const delegatedCaller: ExecutionCallerContext = {
+        bindingId: delegatedBindingId,
+        conversationId: delegatedConversationId,
+        botId: delegatedItem.botId,
+        kind: "bot_main",
+        generation: 1,
+        projectId: projectA,
+        threadId: delegatedThreadId,
+      };
+      const delegatedSession = yield* launch(pi, { caller: delegatedCaller });
+      yield* delegatedSession.start("First delegated turn.");
+      expect(yield* delegatedSession.settle).toMatchObject({
+        type: "turn.settled",
+        outcome: "completed",
+      });
+      expect(pi.harness.endpoint.requests).toHaveLength(2);
+      const batchFirstPayload = payloadText(pi.harness.endpoint.requests[1]?.body);
+      expect(batchFirstPayload).toContain("## public_baseline");
+      expect(batchFirstPayload).not.toContain("## self_habits");
+      expect(batchFirstPayload).not.toContain("## self_agreement");
+      expect(batchFirstPayload).not.toContain("Initial cognitive seed");
+      expect(yield* readContextEvidence(delegatedSession.runId)).toMatchObject([
+        {
+          status: "submitted",
+          personaVersionRefs: { selfHabitsVersion: null, selfAgreementVersion: null },
+        },
+      ]);
+
+      // 3. Autonomous Bot self_habits write takes effect from empty rev null -> rev 1.
+      const autonomousMarker = "AUTONOMOUS_SELF_HABIT_MARKER_d01";
+      committed(
+        yield* documents.updateSelfHabits({
+          botId: delegatedItem.botId,
+          expectedRevision: null,
+          change: autonomousMarker,
+        }),
+      );
+      const evolvedSession = yield* launch(pi, { caller: delegatedCaller, ordinal: 2 });
+      yield* evolvedSession.start("Second delegated turn after autonomous write.");
+      expect(yield* evolvedSession.settle).toMatchObject({
+        type: "turn.settled",
+        outcome: "completed",
+      });
+      expect(pi.harness.endpoint.requests).toHaveLength(3);
+      const evolvedPayload = payloadText(pi.harness.endpoint.requests[2]?.body);
+      expect(evolvedPayload).toContain("## self_habits");
+      expect(evolvedPayload).toContain("Self-identity and habits you maintain autonomously");
+      expect(evolvedPayload).toContain(autonomousMarker);
+
+      // 4. Existing legacy seeded self_habits documents remain intact and readable.
+      yield* seedOtherBot();
+      yield* grantProject("grant:legacy-seed", { botId: otherBotId });
+      const legacySeedMarker = "LEGACY_SEED_PRESERVED_d01";
+      committed(yield* documents.seedInitialSelfHabits(otherBotId, legacySeedMarker, null));
+      const legacySession = yield* launch(pi, { caller: otherCaller });
+      yield* legacySession.start("Turn for existing legacy seeded Bot.");
+      expect(yield* legacySession.settle).toMatchObject({
+        type: "turn.settled",
+        outcome: "completed",
+      });
+      expect(pi.harness.endpoint.requests).toHaveLength(4);
+      const legacyPayload = payloadText(pi.harness.endpoint.requests[3]?.body);
+      expect(legacyPayload).toContain("## self_habits");
+      expect(legacyPayload).toContain("Initial cognitive seed");
+      expect(legacyPayload).toContain(legacySeedMarker);
+    }).pipe(Effect.provide(layer)),
 );

@@ -9,6 +9,7 @@ import {
 } from "~/domains/editing/ProjectFileEditor";
 import { createProjectFileEditorIo } from "~/domains/editing/projectFileEditorIo";
 import type { ProjectFileEditorIo } from "~/domains/editing/editingTypes";
+import { isFileDraftBlocked, useFileDraftBlocked } from "~/domains/editing/ProjectFileEditor";
 import type {
   RenderDocumentFrame,
   RenderExpandedImage,
@@ -168,6 +169,24 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
     readonly x: number;
     readonly y: number;
   } | null>(null);
+  const draftTarget = {
+    environmentId: props.environmentId,
+    projectId: props.projectId,
+    cwd: props.cwd,
+    io: props.editorIo,
+  };
+  const selectedDraftBlocked = useFileDraftBlocked({
+    ...draftTarget,
+    relativePath: normalizedSelectedPath,
+  });
+  const menuDraftBlocked = useFileDraftBlocked({
+    ...draftTarget,
+    relativePath: fileMenu?.path ?? null,
+  });
+  const conversionDraftBlocked = useFileDraftBlocked({
+    ...draftTarget,
+    relativePath: conversionPath,
+  });
   const [tableCell, setTableCell] = useState<{
     readonly path: string;
     readonly row: number;
@@ -362,9 +381,21 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
                   render={<span tabIndex={-1} />}
                 >
                   <FormatConversionButton
-                    disabled={normalizedSelectedPath === null || !props.environmentId || !props.cwd}
+                    disabled={
+                      selectedDraftBlocked ||
+                      normalizedSelectedPath === null ||
+                      !props.environmentId ||
+                      !props.cwd
+                    }
                     onClick={() => {
-                      if (normalizedSelectedPath) setConversionPath(normalizedSelectedPath);
+                      if (
+                        normalizedSelectedPath &&
+                        !isFileDraftBlocked({
+                          ...draftTarget,
+                          relativePath: normalizedSelectedPath,
+                        })
+                      )
+                        setConversionPath(normalizedSelectedPath);
                     }}
                   />
                 </TooltipTrigger>
@@ -606,7 +637,18 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
             onTakeover={props.onTakeover}
             reloadToken={props.reloadToken}
             draftProposal={props.draftProposal}
-            onReviewDraft={props.onReviewDraft}
+            onReviewDraft={
+              props.onReviewDraft
+                ? (id, decision) => {
+                    if (
+                      decision !== "apply" ||
+                      !isFileDraftBlocked({ ...draftTarget, relativePath: normalizedSelectedPath })
+                    )
+                      props.onReviewDraft!(id, decision);
+                  }
+                : undefined
+            }
+            draftBlocked={selectedDraftBlocked}
           />
         </div>
         {fileMenu ? (
@@ -647,8 +689,10 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
                 </MenuItem>
               ) : null}
               <MenuItem
+                disabled={menuDraftBlocked}
                 onClick={() => {
-                  setConversionPath(fileMenu.path);
+                  if (!isFileDraftBlocked({ ...draftTarget, relativePath: fileMenu.path }))
+                    setConversionPath(fileMenu.path);
                   setFileMenu(null);
                 }}
               >
@@ -659,7 +703,7 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
             </MenuPopup>
           </Menu>
         ) : null}
-        {conversionPath && props.environmentId && props.cwd ? (
+        {conversionPath && !conversionDraftBlocked && props.environmentId && props.cwd ? (
           <FormatConversionDialog
             open
             onOpenChange={(open) => {

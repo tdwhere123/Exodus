@@ -392,6 +392,7 @@ function encodeObligations(
 }
 
 export interface CalendarCursorState {
+  readonly rebuilding?: boolean;
   readonly sync: string | null;
   readonly etag: string | null;
   readonly modified: string | null;

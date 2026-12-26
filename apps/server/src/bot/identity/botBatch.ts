@@ -19,7 +19,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
-import type { PersonaDocuments } from "../persona/storage/PersonaDocuments.ts";
 import { authorizeBatchCreateCaller, readEligibleBotBatchResultsInTx } from "./botBatchAuth.ts";
 import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
 import { resolveBotBatchConfiguration } from "./botBatchConfiguration.ts";
@@ -197,7 +196,6 @@ const upsertBatchItemRow = Effect.fn("ExodusBotBatch.upsertItem")(function* (inp
 
 const runBatchItemCreation = Effect.fn("ExodusBotBatch.runItem")(function* (
   item: BotBatchCreateItem,
-  documents: PersonaDocuments["Service"] | undefined,
   providers: ReadonlyArray<ServerProvider>,
   portraitIndex: number,
 ) {
@@ -220,11 +218,11 @@ const runBatchItemCreation = Effect.fn("ExodusBotBatch.runItem")(function* (
           });
         }
         const configuration = yield* resolveBotBatchConfiguration(item, providers, portraitIndex);
-        return yield* createBotInTx(
-          { ...configuration, name: trimmedName, identityColor: trimmedColor },
-          documents,
-          item.itemKey,
-        );
+        return yield* createBotInTx({
+          ...configuration,
+          name: trimmedName,
+          identityColor: trimmedColor,
+        });
       }),
     ),
   );
@@ -237,7 +235,6 @@ const processBatchItem = Effect.fn("ExodusBotBatch.processItem")(function* (inpu
   readonly itemIndex: number;
   readonly retryFailedOnly: boolean;
   readonly now: string;
-  readonly documents: PersonaDocuments["Service"] | undefined;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly portraitIndex: number;
 }) {
@@ -253,12 +250,7 @@ const processBatchItem = Effect.fn("ExodusBotBatch.processItem")(function* (inpu
     return { reused: true, changes: [] as ReadonlyArray<DomainProjectionChange> };
   }
   const itemPayloadJson = yield* encodeBatchItem(item).pipe(Effect.mapError(() => unavailable));
-  const outcome = yield* runBatchItemCreation(
-    item,
-    input.documents,
-    input.providers,
-    input.portraitIndex,
-  );
+  const outcome = yield* runBatchItemCreation(item, input.providers, input.portraitIndex);
   if (Result.isSuccess(outcome)) {
     yield* upsertBatchItemRow({
       batchRequestId: input.batchRequestId,
@@ -370,7 +362,6 @@ export const executeBatchCreateInTx = Effect.fn("ExodusBotBatch.execute")(functi
     readonly items: ReadonlyArray<BotBatchCreateItem>;
     readonly retryFailedOnly?: boolean;
   },
-  documents: PersonaDocuments["Service"] | undefined,
   authorization: SourceAuthorization["Service"] | undefined,
   registryOverride?: ProviderRegistry["Service"],
 ) {
@@ -422,7 +413,6 @@ export const executeBatchCreateInTx = Effect.fn("ExodusBotBatch.execute")(functi
       itemIndex,
       retryFailedOnly: input.retryFailedOnly === true,
       now,
-      documents,
       providers,
       portraitIndex: portraitOffset + itemIndex,
     });
@@ -434,7 +424,7 @@ export const executeBatchCreateInTx = Effect.fn("ExodusBotBatch.execute")(functi
   return { card, changes: changes as ReadonlyArray<DomainProjectionChange> };
 });
 
-export const readRetryItems = Effect.fn("ExodusBotBatch.readRetryItems")(function* (input: {
+const readRetryItems = Effect.fn("ExodusBotBatch.readRetryItems")(function* (input: {
   readonly batchRequestId: RequestId;
   readonly items?: ReadonlyArray<BotBatchCreateItem>;
 }) {
@@ -459,7 +449,6 @@ export const retryFailedBatchInTx = Effect.fn("ExodusBotBatch.retryFailed")(func
     readonly batchRequestId: RequestId;
     readonly items?: ReadonlyArray<BotBatchCreateItem>;
   },
-  documents: PersonaDocuments["Service"] | undefined,
   authorization: SourceAuthorization["Service"] | undefined,
   registryOverride?: ProviderRegistry["Service"],
 ) {
@@ -491,7 +480,6 @@ export const retryFailedBatchInTx = Effect.fn("ExodusBotBatch.retryFailed")(func
       items: failedItems,
       retryFailedOnly: true,
     },
-    documents,
     authorization,
     registryOverride,
   );

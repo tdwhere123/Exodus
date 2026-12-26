@@ -147,6 +147,7 @@ const targetForRevision = Effect.fn("Workbench.revisionTarget")(function* (docum
   const { baseDir } = yield* ServerConfig;
   const [row] = yield* documentRows(documentId);
   if (!row || row.trashToken) return { kind: "missing" } as const;
+  if (row.pendingMove) return conflict;
   const document = yield* audience(row);
   if (!document) return { kind: "denied" } as const;
   const target = location(baseDir, row);
@@ -294,7 +295,7 @@ export const recoverRecordedRevision = Effect.fn("Workbench.recoverRecordedRevis
   target: ReturnType<typeof location>,
   snapshot?: { contents: string; digest: string; mtimeNs: string },
 ) {
-  if (!row.pendingDigest) return document;
+  if (!row.pendingDigest || row.pendingMove) return document;
   const sql = yield* SqlClient.SqlClient;
   return yield* sql
     .withTransaction(

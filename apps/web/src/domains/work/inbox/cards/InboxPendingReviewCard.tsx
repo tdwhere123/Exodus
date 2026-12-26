@@ -22,7 +22,8 @@ export function InboxPendingReviewCard({
 }) {
   const gt = useGT();
   const [reviewed, setReviewed] = useState(false);
-  const isApproval = row.kind === "approval" || row.kind === "project-access";
+  const isApproval =
+    row.kind === "approval" || row.kind === "project-access" || row.kind === "host-access";
   const isQuestion = row.kind === "question";
   return (
     <article

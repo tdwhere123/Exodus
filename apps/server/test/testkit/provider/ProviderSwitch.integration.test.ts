@@ -340,7 +340,8 @@ function makeTestAdapter(input: {
               const contextUsage = input.contextUsageByRunOrdinal?.[turnInput.runOrdinal];
               const providerEvents: ReadonlyArray<RuntimeSessionEvent> = [
                 {
-                  type: "content.completed",
+                  type: "content.updated",
+                  phase: "completed",
                   driver: input.driver,
                   threadId: turnInput.threadId,
                   runId: turnInput.runId,
@@ -400,7 +401,7 @@ function makeTestAdapter(input: {
                 yield* PubSub.publish(events, event);
               }
             }),
-          steerTurn: () => Effect.void,
+          steerTurn: () => Effect.succeed({ status: "handled" as const }),
           interruptTurn: () => Effect.void,
           respondToRuntimeRequest: () => Effect.void,
           rollbackThread: ({ providerThread }) =>

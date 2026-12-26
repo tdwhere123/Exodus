@@ -5,7 +5,7 @@ import {
 import type { NodeId, ProviderThreadId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import type * as SqlClient from "effect/sql/SqlClient";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   decodeProviderThreadPayload,
@@ -20,6 +20,7 @@ import {
   type PayloadRow,
 } from "../codecs.ts";
 import { attributePendingBackgroundTasks, upsertProviderTurn } from "./providerRunHelpers.ts";
+import { syncUsageLedgerInTx } from "../../usage/usageLedger.ts";
 
 export type ExecutionProjectionEvent = Extract<
   ExecutionDomainEvent,
@@ -52,6 +53,9 @@ const upsertRunAttempt = Effect.fnUntraced(function* (
       thread_id = excluded.thread_id,
       payload_json = excluded.payload_json
   `;
+  yield* syncUsageLedgerInTx({ runId: event.payload.runId }).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+  );
 });
 
 const upsertNode = Effect.fnUntraced(function* (
@@ -68,6 +72,10 @@ const upsertNode = Effect.fnUntraced(function* (
       payload_json = excluded.payload_json
   `;
   nodeReads?.set(event.payload.id, payloadJson);
+  if (event.payload.runId !== null)
+    yield* syncUsageLedgerInTx({ runId: event.payload.runId }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
 });
 
 const upsertProviderSession = Effect.fnUntraced(function* (
@@ -180,6 +188,15 @@ const upsertProviderTurnRow = Effect.fnUntraced(function* (
       thread_id = excluded.thread_id,
       payload_json = excluded.payload_json
   `;
+  const owners = yield* sql<{ readonly runId: string }>`
+    SELECT run_id AS runId FROM exodus_run_attempts WHERE attempt_id = ${providerTurn.runAttemptId}
+    UNION SELECT run_id AS runId FROM exodus_execution_nodes
+      WHERE node_id = ${providerTurn.nodeId} AND run_id IS NOT NULL
+  `;
+  for (const owner of owners)
+    yield* syncUsageLedgerInTx({ runId: owner.runId }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
 });
 
 export function makeSqliteRunWriter(sql: SqlClient.SqlClient) {

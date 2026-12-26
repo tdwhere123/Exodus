@@ -1,4 +1,7 @@
-import { MainHeldQueueDisposition } from "@exodus/contracts/conversation";
+import {
+  ForkBringBackConclusionCommand,
+  MainHeldQueueDisposition,
+} from "@exodus/contracts/conversation";
 import { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
   ConversationId,
@@ -26,12 +29,16 @@ import {
 } from "./interactionTargetTypes.ts";
 
 const DRAFT_KEY_PREFIX = "exodus:interaction-draft:v1:";
+const FORK_BRING_BACK_KEY_PREFIX = "exodus:fork-bring-back:v1:";
+const decodeCommandEnvelope = Schema.decodeUnknownSync(CommandEnvelope);
+type BringBackEnvelope = CommandEnvelope<typeof ForkBringBackConclusionCommand>;
 export const COMPOSER_SUBMISSION_KEY_PREFIX = "exodus:interaction-send:v1:";
 const decodeConversationId = Schema.decodeUnknownSync(ConversationId);
 
 const decodeSubmission = Schema.decodeUnknownSync(
   Schema.Struct({
     envelope: CommandEnvelope,
+    confirmedModelVersion: Schema.optionalKey(NonNegativeInt),
     conversationId: ConversationId,
     submittedDraft: Schema.optionalKey(Schema.Unknown),
     activeRunPresent: Schema.Boolean,
@@ -70,6 +77,8 @@ function createDraftPartition(prefix: string) {
   return {
     draftPrefix: prefix + DRAFT_KEY_PREFIX,
     submissionPrefix: prefix + COMPOSER_SUBMISSION_KEY_PREFIX,
+    bringBackPrefix: prefix + FORK_BRING_BACK_KEY_PREFIX,
+    bringBacks: new Map<ConversationId, { raw: string; envelope: BringBackEnvelope }>(),
     target: null as InteractionTarget | null,
     entries: new Map<ConversationId, DraftEntry>(),
     sendStates: new Map<string, { state: ComposerSendState; raw: string | null }>(),
@@ -141,6 +150,7 @@ type DraftEdit = Partial<{
   readonly roomRecipientBotIds: readonly BotId[];
   readonly recordOnly: boolean;
   readonly replyToMessageId: ConversationDraft["replyToMessageId"];
+  readonly replyBotId: ConversationDraft["replyBotId"];
 }>;
 
 type FreezeSubmissionResult =
@@ -324,6 +334,49 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
   if (options?.session !== undefined) setSession(options.session);
 
   const getDraft = (id: ConversationId) => (readable() ? visibleDraft(read(id).entry) : undefined);
+
+  const getForkBringBackSubmission = (id: ConversationId): BringBackEnvelope | undefined => {
+    if (!readable() || storageConfig === "unavailable")
+      throw new Error("Submission storage is unavailable.");
+    const cached = partition.bringBacks.get(id);
+    const raw = storage ? storage.getItem(partition.bringBackPrefix + id) : (cached?.raw ?? null);
+    if (raw === null) {
+      partition.bringBacks.delete(id);
+      return undefined;
+    }
+    if (cached?.raw === raw) return cached.envelope;
+    const envelope = decodeCommandEnvelope(JSON.parse(raw));
+    if (
+      envelope.command !== ForkBringBackConclusionCommand ||
+      envelope.payload.forkConversationId !== id
+    )
+      throw new Error("Saved conclusion request is invalid.");
+    freezeSnapshot(envelope);
+    partition.bringBacks.set(id, { raw, envelope });
+    return envelope;
+  };
+
+  const freezeForkBringBackSubmission = (envelope: BringBackEnvelope): BringBackEnvelope => {
+    if (typeof session === "object" && !session.canSend)
+      throw new Error("Command submission is unavailable.");
+    const id = envelope.payload.forkConversationId;
+    const pending = getForkBringBackSubmission(id);
+    if (pending) return pending;
+    const raw = JSON.stringify(envelope);
+    storage?.setItem(partition.bringBackPrefix + id, raw);
+    freezeSnapshot(envelope);
+    partition.bringBacks.set(id, { raw, envelope });
+    return envelope;
+  };
+
+  const clearForkBringBackSubmission = (
+    id: ConversationId,
+    requestId: BringBackEnvelope["requestId"],
+  ) => {
+    if (getForkBringBackSubmission(id)?.requestId !== requestId) return;
+    storage?.removeItem(partition.bringBackPrefix + id);
+    partition.bringBacks.delete(id);
+  };
 
   const getComposerSendState = (scopeKey: string) => {
     if (!readable()) return undefined;
@@ -530,6 +583,9 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
       notifyTarget();
     },
     getDraft,
+    getForkBringBackSubmission,
+    freezeForkBringBackSubmission,
+    clearForkBringBackSubmission,
     getComposerSendState,
     setComposerSendState,
     setFrozenSubmission,
@@ -547,8 +603,10 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
     setDraftText: (conversationId: ConversationId, text: string, richDoc?: unknown) => {
       editDraft(conversationId, { text, richDoc });
     },
-    setDraftRoomRecordOnly: (conversationId: ConversationId, recordOnly: boolean) =>
-      editDraft(conversationId, { recordOnly }),
+    setDraftRoomRecordOnly: (conversationId: ConversationId, recordOnly: boolean) => {
+      editDraft(conversationId, { recordOnly });
+      persistDraft(conversationId);
+    },
     keepRoomDraftTextOnly: (draft: ConversationDraft, text: string) => {
       if (!draft.recordOnly || getDraft(draft.conversationId) !== draft) return;
       forgetAttachmentUploads(draft.attachments.map(({ id }) => id));
@@ -558,7 +616,7 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
         selection: null,
         attachments: [],
         roomRecipientBotIds: [],
-        replyToMessageId: null,
+        replyBotId: null,
       });
     },
     setDraftRoomReply: (
@@ -570,20 +628,19 @@ export function createInteractionTargetStore(options?: InteractionTargetStoreOpt
     ) => {
       editDraft(conversationId, {
         replyToMessageId: reply?.messageId ?? null,
-        roomRecipientBotIds: reply ? [reply.botId] : [],
+        replyBotId: reply?.botId ?? null,
+        roomRecipientBotIds: getDraft(conversationId)?.roomRecipientBotIds ?? [],
       });
     },
     setDraftRoomRecipientBotIds: (
       conversationId: ConversationId,
       botIds: readonly BotId[],
-      options?: { readonly text: string },
+      options?: { readonly text?: string; readonly removeReplyRecipient?: boolean },
     ) => {
       editDraft(conversationId, {
         roomRecipientBotIds: botIds,
-        ...(botIds.length === 0 && getDraft(conversationId)?.replyToMessageId
-          ? { replyToMessageId: null }
-          : {}),
-        ...(options === undefined ? {} : { text: options.text, richDoc: undefined }),
+        ...(options?.removeReplyRecipient ? { replyBotId: null } : {}),
+        ...(options?.text === undefined ? {} : { text: options.text, richDoc: undefined }),
       });
     },
     addDraftAttachment: (conversationId: ConversationId, attachment: DraftAttachmentRef) => {

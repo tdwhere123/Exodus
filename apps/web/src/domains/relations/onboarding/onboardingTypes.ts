@@ -38,6 +38,13 @@ export type OnboardingStep = "model" | "create";
 
 export type OnboardingFlowStatus = "ready" | "loading" | "error";
 
+export type OnboardingModelCatalogStatus = "checking" | "failed" | "empty" | "ready";
+
+export interface OnboardingModelCatalogState {
+  readonly status: OnboardingModelCatalogStatus;
+  readonly error: string | null;
+}
+
 export type OnboardingPortraitDraft =
   | { readonly kind: "neighbor"; readonly id: NeighborAvatarId }
   | { readonly kind: "upload"; readonly fileName: string; readonly dataUrl: string };
@@ -57,6 +64,9 @@ export interface OnboardingProviderSummary {
   readonly status: ServerProviderState;
   readonly authStatus: ServerProvider["auth"]["status"];
   readonly readyModelCount: number;
+  readonly checking?: boolean | undefined;
+  readonly failed?: boolean | undefined;
+  readonly message?: string | undefined;
 }
 
 export interface OnboardingProviderModelsSummary {
@@ -91,6 +101,8 @@ export interface OnboardingFlowProps {
   readonly onboardingRequired?: boolean | undefined;
   readonly models?: ReadonlyArray<OnboardingModelOption | ServerProvider> | undefined;
   readonly providers?: ReadonlyArray<ServerProvider> | undefined;
+  readonly modelCatalogStatus?: OnboardingModelCatalogStatus | undefined;
+  readonly modelCatalogError?: string | null | undefined;
   readonly providerDirectory?: ReadonlyArray<UpstreamProviderAuthItem> | undefined;
   readonly providerAuth?: ProviderAuthActions | undefined;
   readonly refreshingProviders?: boolean | undefined;
@@ -219,6 +231,59 @@ function evaluateCandidateModel(
   return null;
 }
 
+export function isProviderAwaitingInitialCheck(provider: ServerProvider): boolean {
+  return (
+    provider.driver === PI_DRIVER_KIND &&
+    provider.enabled &&
+    provider.installed &&
+    provider.version === null &&
+    provider.status === "warning" &&
+    provider.auth.status === "unknown"
+  );
+}
+
+export function isProviderDiscoveryFailed(provider: ServerProvider): boolean {
+  if (provider.driver !== PI_DRIVER_KIND || !provider.enabled) return false;
+  if (provider.status === "error") return true;
+  return provider.status === "ready" && provider.auth.status === "unknown";
+}
+
+export function resolveOnboardingModelCatalogState(input: {
+  readonly readyModelCount: number;
+  readonly providers?: ReadonlyArray<OnboardingProviderSummary> | undefined;
+  readonly modelCatalogStatus?: OnboardingModelCatalogStatus | undefined;
+  readonly modelCatalogError?: string | null | undefined;
+  readonly refreshingProviders?: boolean | undefined;
+  readonly providerRefreshError?: string | null | undefined;
+  readonly catalogUnavailable?: boolean | undefined;
+}): OnboardingModelCatalogState {
+  const explicitError = input.providerRefreshError ?? input.modelCatalogError ?? null;
+  if (input.readyModelCount > 0) {
+    return { status: "ready", error: explicitError };
+  }
+  const providers = input.providers ?? [];
+  if (
+    input.refreshingProviders === true ||
+    input.modelCatalogStatus === "checking" ||
+    providers.some((provider) => provider.checking === true)
+  ) {
+    return { status: "checking", error: null };
+  }
+  const failedProvider = providers.find((provider) => provider.failed === true);
+  if (
+    input.modelCatalogStatus === "failed" ||
+    explicitError !== null ||
+    input.catalogUnavailable === true ||
+    failedProvider !== undefined
+  ) {
+    return {
+      status: "failed",
+      error: explicitError ?? failedProvider?.message ?? null,
+    };
+  }
+  return { status: "empty", error: null };
+}
+
 export function deriveOnboardingModelsFromProviders(
   providers: ReadonlyArray<ServerProvider>,
 ): OnboardingProviderModelsSummary {
@@ -247,6 +312,8 @@ export function deriveOnboardingModelsFromProviders(
       });
     }
 
+    const checking = readyModelCount === 0 && isProviderAwaitingInitialCheck(provider);
+    const failed = readyModelCount === 0 && !checking && isProviderDiscoveryFailed(provider);
     summaries.push({
       instanceId: provider.instanceId,
       name: providerName,
@@ -254,6 +321,9 @@ export function deriveOnboardingModelsFromProviders(
       status: provider.status,
       authStatus: provider.auth.status,
       readyModelCount,
+      ...(checking ? { checking: true } : {}),
+      ...(failed ? { failed: true } : {}),
+      ...(provider.message === undefined ? {} : { message: provider.message }),
     });
   }
 

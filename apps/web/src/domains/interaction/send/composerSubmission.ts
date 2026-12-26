@@ -9,6 +9,7 @@ import {
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
 import { buildComposerSendEnvelope } from "../composer/composerEnvelope";
+import { roomDraftRecipients } from "../composer/composerRoomRecipients";
 import type {
   ComposerDispatchHandler,
   ComposerSendDispositionPromptState,
@@ -65,7 +66,7 @@ export function executeComposerSend(
         target.kind === "room"
           ? {
               ...target,
-              explicitRecipientBotIds: submittedDraft?.roomRecipientBotIds ?? [],
+              explicitRecipientBotIds: roomDraftRecipients(submittedDraft),
               roomRecipientSelectionInvalid:
                 currentDraft?.roomRecipientSelectionInvalid ??
                 submittedDraft?.roomRecipientSelectionInvalid ??

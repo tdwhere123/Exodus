@@ -139,4 +139,34 @@ describe("Packaged Android shell connection", () => {
       selectMobileEnvironmentId({ primaryEnvironmentId: null, savedEnvironments: [] }),
     ).toBeNull();
   });
+
+  it("retains the chosen host through disconnect and removal instead of selecting an online peer", () => {
+    const savedEnvironments = [
+      { environmentId: "original", connected: false },
+      { environmentId: "another", connected: true },
+    ];
+    expect(
+      selectMobileEnvironmentId({
+        primaryEnvironmentId: null,
+        selectedEnvironmentId: "original",
+        savedEnvironments,
+      }),
+    ).toBe("original");
+    expect(
+      selectMobileEnvironmentId({
+        primaryEnvironmentId: null,
+        selectedEnvironmentId: "original",
+        savedEnvironments: savedEnvironments.slice(1),
+      }),
+    ).toBe("original");
+    expect(
+      selectMobileEnvironmentId({
+        primaryEnvironmentId: null,
+        savedEnvironments: [
+          { environmentId: "a-offline", connected: false },
+          { environmentId: "b-online", connected: true },
+        ],
+      }),
+    ).toBe("a-offline");
+  });
 });

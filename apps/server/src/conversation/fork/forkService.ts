@@ -36,6 +36,7 @@ import {
   type MainHeldQueueDisposition,
 } from "@exodus/contracts/conversation";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
+import { SetForkRemoteFocusPayload, WorkSetForkRemoteFocusCommand } from "@exodus/contracts/work";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -88,7 +89,11 @@ import {
   type ForkControlTag,
 } from "./forkControl.ts";
 import type { ForkSendDependencies } from "./forkSendContext.ts";
-import { type ForkBindingRow, readForkAndBindingInTx } from "./forkStore.ts";
+import {
+  type ForkBindingRow,
+  readForkAndBindingInTx,
+  setForkRemoteFocusInTx,
+} from "./forkStore.ts";
 
 export class ForkCommandError extends Schema.TaggedError<
   ForkCommandError,
@@ -106,6 +111,7 @@ export interface ForkStateView {
 }
 
 const decodeCreateResult = Schema.decodeUnknownEffect(ForkCreateResult);
+const decodeSetForkRemoteFocus = Schema.decodeUnknownEffect(SetForkRemoteFocusPayload);
 const decodeUpdateModelResult = Schema.decodeUnknownEffect(ForkUpdateModelOverrideResult);
 const decodeSendResult = Schema.decodeUnknownEffect(ForkSendMessageResult);
 const decodeBringBackResult = Schema.decodeUnknownEffect(ForkBringBackConclusionResult);
@@ -565,6 +571,14 @@ const make = Effect.gen(function* () {
         return yield* admitSummaryContinuation(envelope);
       case ForkUpdateModelOverrideCommand:
         return yield* admission.admit(envelope, handleUpdateForkModelOverride(envelope));
+      case WorkSetForkRemoteFocusCommand:
+        return yield* admission.admit(
+          envelope,
+          decodeSetForkRemoteFocus(envelope.payload).pipe(
+            Effect.mapError(() => ({ _tag: "target_invalidated" }) as const),
+            Effect.flatMap(setForkRemoteFocusInTx),
+          ),
+        );
       case ForkSendMessageCommand:
         return yield* admission.admit(envelope, handleForkSendMessage(envelope, deps));
       case ForkBringBackConclusionCommand:
@@ -635,6 +649,7 @@ const make = Effect.gen(function* () {
 });
 
 export type ForkCommandTag =
+  | typeof WorkSetForkRemoteFocusCommand
   | typeof ForkCreateNativeCommand
   | typeof ForkCreateSummaryContinuationCommand
   | typeof ForkUpdateModelOverrideCommand

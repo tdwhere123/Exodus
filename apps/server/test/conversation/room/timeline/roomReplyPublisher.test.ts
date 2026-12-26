@@ -244,10 +244,14 @@ it.effect(
         bindingId: bindAlpha,
         bindingGeneration: POS_ONE,
         bodyText: "Alpha streaming update...",
+        now: "2026-11-26T00:00:01.000Z",
       });
       assert(alphaStreamed.kind === "updated");
       assert.equal(alphaStreamed.message.seq, 2);
       assert.equal(alphaStreamed.message.revision, 2);
+      expect(
+        yield* sql`SELECT updated_at FROM exodus_source_refs WHERE source_id = ${alphaStreamed.message.sourceId}`,
+      ).toEqual([{ updated_at: alphaStreamed.message.updatedAt }]);
 
       const alphaCommitted = yield* commitRoomReply({
         roomId: room.roomId,
@@ -256,6 +260,7 @@ it.effect(
         bindingId: bindAlpha,
         bindingGeneration: POS_ONE,
         bodyText: "Alpha finished second.",
+        now: "2026-11-26T00:00:02.000Z",
       });
       assert(alphaCommitted.kind === "committed");
       assert.equal(alphaCommitted.message.seq, 2);
@@ -278,13 +283,15 @@ it.effect(
         readonly revision: number;
         readonly digest: string;
         readonly publicationStatus: string;
+        readonly updatedAt: string;
       }>`
-        SELECT revision, digest, publication_status AS publicationStatus
+        SELECT revision, digest, publication_status AS publicationStatus, updated_at AS updatedAt
         FROM exodus_source_refs WHERE source_id = ${alphaCommitted.message.sourceId}
       `;
       expect(alphaSrc).toEqual({
         revision: 3,
         digest: computeRoomMessageDigest("Alpha finished second."),
+        updatedAt: alphaCommitted.message.updatedAt,
         publicationStatus: "committed",
       });
 

@@ -11,6 +11,8 @@ import {
 import { ExecutionCommand, ExplicitPiModelSelection } from "@exodus/contracts/execution";
 import {
   CancelRoomDeliveryPayload,
+  ReconcileRoomDeliveryPayload,
+  RoomReconcileDeliveryCommand,
   RetryRoomDeliveryPayload,
   RoomCancelDeliveryCommand,
   RoomClearMemberQueueCommand,
@@ -59,6 +61,7 @@ import {
   projectRoomDelivery,
   readRoomDelivery,
   reconcileRoomNativeDelivery,
+  settleRoomDeliveryFromReceipt,
   updateRoomDeliveryStatus,
 } from "./roomDeliveryControl.ts";
 import {
@@ -67,6 +70,7 @@ import {
 } from "./roomMemberQueueControl.ts";
 
 const decodeRetry = Schema.decodeUnknownEffect(RetryRoomDeliveryPayload);
+const decodeReconcile = Schema.decodeUnknownEffect(ReconcileRoomDeliveryPayload);
 const decodeCancel = Schema.decodeUnknownEffect(CancelRoomDeliveryPayload);
 const decodeStop = Schema.decodeUnknownEffect(StopRoomMemberRunPayload);
 const decodeModelSelection = Schema.decodeUnknownEffect(ExplicitPiModelSelection);
@@ -115,7 +119,7 @@ const requireRetryTarget = Effect.fn("RoomDeliveryCommands.requireRetryTarget")(
 const readRetryDisposition = Effect.fn("RoomDeliveryCommands.retryDisposition")(function* (
   delivery: StoredRoomDelivery,
 ) {
-  if (delivery.status !== "unknown" && delivery.status !== "rejected") {
+  if (delivery.status !== "rejected") {
     return yield* Effect.fail(invalidRoomTarget);
   }
   const native = yield* reconcileRoomNativeDelivery(delivery);
@@ -142,6 +146,25 @@ function deliveryWrite(updated: StoredRoomDelivery) {
     effects: [],
   } as const;
 }
+
+const reconcileDelivery = Effect.fn("RoomDeliveryCommands.reconcile")(function* (
+  envelope: CommandEnvelope<typeof RoomReconcileDeliveryCommand>,
+) {
+  const payload = yield* decodeReconcile(envelope.payload).pipe(
+    Effect.mapError(() => invalidRoomTarget),
+  );
+  const admission = yield* CommandAdmission;
+  return yield* admission.admit(
+    envelope,
+    Effect.gen(function* () {
+      const delivery = yield* requireDelivery(payload);
+      if (delivery.status !== "unknown") return yield* Effect.fail(invalidRoomTarget);
+      const updated = yield* settleRoomDeliveryFromReceipt(delivery);
+      if (updated !== undefined) return deliveryWrite(updated);
+      return { value: projectRoomDelivery(delivery), changes: [], effects: [] };
+    }),
+  );
+});
 
 const commitRetry = Effect.fn("RoomDeliveryCommands.commitRetry")(function* (
   envelope: CommandEnvelope,
@@ -475,6 +498,7 @@ const stopRoomMemberRun = Effect.fn("RoomDeliveryCommands.stop")(function* (
 
 export type RoomDeliveryCommandTag =
   | typeof RoomSendMessageCommand
+  | typeof RoomReconcileDeliveryCommand
   | typeof RoomRetryDeliveryCommand
   | typeof RoomCancelDeliveryCommand
   | typeof RoomStopMemberRunCommand
@@ -486,6 +510,8 @@ const dispatchRoomDeliveryCommandImpl = Effect.fn("RoomDeliveryCommands.dispatch
   switch (envelope.command) {
     case RoomSendMessageCommand:
       return yield* admitRoomMessage(envelope);
+    case RoomReconcileDeliveryCommand:
+      return yield* reconcileDelivery(envelope);
     case RoomRetryDeliveryCommand:
       return yield* retryRoomDelivery(envelope);
     case RoomCancelDeliveryCommand:
@@ -504,7 +530,7 @@ type RoomDeliveryDispatchContext = Effect.Services<
 >;
 
 export function dispatchRoomDeliveryCommand<K extends RoomDeliveryCommandTag>(
-  envelope: CommandEnvelope<K>,
+  envelope: CommandEnvelope<K> & { readonly command: K },
 ): Effect.Effect<CommandReceipt<K>, RoomDeliveryDispatchError, RoomDeliveryDispatchContext>;
 export function dispatchRoomDeliveryCommand(envelope: CommandEnvelope<RoomDeliveryCommandTag>) {
   return dispatchRoomDeliveryCommandImpl(envelope);

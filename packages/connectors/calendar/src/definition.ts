@@ -14,9 +14,9 @@ import * as Schema from "effect/Schema";
 export const CALENDAR_SOURCE_KIND = ObservationSourceKind.make("external.calendar");
 export { CALENDAR_GOOGLE_CONNECTOR_KIND, CALENDAR_GOOGLE_READONLY_SCOPE };
 export const CALENDAR_GOOGLE_ORIGIN = "https://www.googleapis.com/calendar/v3";
-export const CALENDAR_MIN_POLL_INTERVAL_SECONDS = 300;
-export const CALENDAR_DEFAULT_POLL_INTERVAL_SECONDS = 900;
-export const CALENDAR_MAX_POLL_INTERVAL_SECONDS = 86_400;
+const CALENDAR_MIN_POLL_INTERVAL_SECONDS = 300;
+const CALENDAR_DEFAULT_POLL_INTERVAL_SECONDS = 900;
+const CALENDAR_MAX_POLL_INTERVAL_SECONDS = 86_400;
 export const CALENDAR_DEFAULT_PAST_DAYS = 1;
 export const CALENDAR_DEFAULT_FUTURE_DAYS = 14;
 export const CALENDAR_DEFAULT_REMINDER_LEAD_MINUTES = 30;
@@ -52,7 +52,7 @@ const Username = TrimmedNonEmptyString.check(
 );
 
 /** Canonical http(s) URL with no userinfo, or undefined when it cannot be a calendar target. */
-export function canonicalCalendarUrl(input: string): string | undefined {
+function canonicalCalendarUrl(input: string): string | undefined {
   let url: URL;
   try {
     url = new URL(input.trim());
@@ -166,7 +166,7 @@ export const CalendarSubscriptionConfig = strictStruct({
 );
 export type CalendarSubscriptionConfig = typeof CalendarSubscriptionConfig.Type;
 
-export function calendarGoogleTarget(accountId: string, calendarId: string | undefined): string {
+function calendarGoogleTarget(accountId: string, calendarId: string | undefined): string {
   return `google:${accountId}/${calendarId ?? "primary"}`;
 }
 
@@ -211,7 +211,7 @@ export function resolveCalendarPollIntervalMs(config: CalendarSubscriptionConfig
   return (config.pollIntervalSeconds ?? CALENDAR_DEFAULT_POLL_INTERVAL_SECONDS) * 1_000;
 }
 
-export function describeCalendarSource(config: CalendarSubscriptionConfig): string {
+function describeCalendarSource(config: CalendarSubscriptionConfig): string {
   return normalizeCalendarTarget(config);
 }
 

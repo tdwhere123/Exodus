@@ -31,6 +31,7 @@ import {
 } from "./remoteLease.ts";
 
 import { recordRemoteWorkerNoticeInTx, type RemoteNoticeGrants } from "./remoteWorkerNotices.ts";
+import { remoteDiffState } from "./artifacts/remoteWorkerDiff.ts";
 
 // Publish the same redacted attempt as a reconnect snapshot. No peer call holds this transaction.
 const commitReceipt = Effect.fn("RemoteWorker.commitReceipt")(function* <
@@ -69,6 +70,7 @@ interface RemoteProgress {
 
 const writeRemoteProgress = Effect.fn("RemoteWorker.writeProgress")(function* (
   input: RemoteProgress,
+  publicationGrants: RemoteNoticeGrants | null,
 ) {
   const { attemptId, dispatchReceiptKey } = input.attempt;
   const projected = locatorFromLease(
@@ -99,8 +101,17 @@ const writeRemoteProgress = Effect.fn("RemoteWorker.writeProgress")(function* (
               : item,
           ),
         };
+  // The lease cannot supply grant lineage or publish an artifact on a stale attempt.
+  const state = locator?.runId ? remoteDiffState(locator.runId, locator.diffRef) : null;
+  const remoteRun: RemoteRunLocator | null =
+    publicationGrants &&
+    locator &&
+    state &&
+    (input.lease.phase === "completed" || input.lease.phase === "failed")
+      ? { ...locator, diffArtifact: { state, grants: publicationGrants } }
+      : locator;
   const remoteRunJson =
-    locator === null ? null : yield* encodeRemoteRunJson(locator).pipe(Effect.orDie);
+    remoteRun === null ? null : yield* encodeRemoteRunJson(remoteRun).pipe(Effect.orDie);
   const sql = yield* SqlClient.SqlClient;
   const updated = yield* sql`
     UPDATE exodus_work_attempts
@@ -287,7 +298,9 @@ export const settleRemoteAttempt = Effect.fn("RemoteWorker.settleAttempt")(funct
         work.currentAttemptId === attempt.attemptId &&
         (work.status === "open" || work.status === "running") &&
         (yield* input.canPublish);
-      const progress = receipt ? yield* writeRemoteProgress(receipt) : { changes: [] };
+      const progress = receipt
+        ? yield* writeRemoteProgress(receipt, publish ? input.noticeGrants : null)
+        : { changes: [] };
       const questions =
         publish && receipt ? yield* recordReturns(current, work, receipt.lease.returns, now) : [];
       const terminal = outcome

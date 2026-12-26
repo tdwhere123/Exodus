@@ -307,6 +307,11 @@ function recoveryCandidates(sql: SqlClient.SqlClient, kind: ProjectionRecoveryKi
               `;
     case "unread-steers":
       return sql`
+                SELECT thread_id FROM exodus_threads
+                WHERE CASE WHEN json_valid(payload_json)
+                  THEN json_extract(payload_json, '$.queuePause.hold.steerClear.status') IN ('pending', 'returning')
+                  ELSE 0 END
+                UNION
                 SELECT item.thread_id FROM exodus_timeline_items AS item
                 JOIN exodus_runs AS run ON run.run_id = item.run_id
                 WHERE item.type = 'user_message' AND item.status = 'pending'

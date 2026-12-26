@@ -134,6 +134,23 @@ jobs:
       EXODUS_CLERK_CLI_OAUTH_CLIENT_ID: ${{ inputs.clerk_cli_oauth_client_id }}
       EXODUS_RELAY_URL: ${{ inputs.relay_url }}
     steps:
+      - name: Check allocated build runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected="${{ inputs.arch }}"
+          # Windows packages are cross-built on Linux x64; native verification has its own runner.
+          if [[ "${{ inputs.platform }}" == "win" ]]; then expected=x64; fi
+          actual=$(uname -m)
+          case "$actual" in aarch64|arm64) actual=arm64 ;; x86_64|amd64) actual=x64 ;; esac
+          # Both Mac builds share a runner pool. Only the Intel desktop can run under Rosetta.
+          if [[ "${{ inputs.platform }}" == mac && "$expected" == x64 && "$actual" == arm64 && "${{ inputs.cli_archive }}" == false ]]; then
+            echo 'macOS x64 launch uses Rosetta. Native Intel execution remains unverified.' >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$actual" != "$expected" ]]; then
+            echo "::error::Runner architecture $actual, expected $expected"
+            exit 1
+          fi
+          printf 'Allocated runner: %s (%s). Target: %s / %s.\n' '${{ inputs.runner }}' "$actual" '${{ inputs.platform }}' '${{ inputs.arch }}' >> "$GITHUB_STEP_SUMMARY"
       # The launch check and the CLI archive smoke test both run the bundle.
       - name: Reject running an untrusted bundle
         if: inputs.untrusted_bundle && (inputs.launch_check || inputs.cli_archive)
@@ -232,7 +249,7 @@ jobs:
             ~/.cache/electron-builder/7zip@*/7zip-linux-*.tar.gz
           key: electron-builder-linux-tools-${{ inputs.arch }}-${{ hashFiles('node_modules/.pnpm/app-builder-lib@*/node_modules/app-builder-lib/out/toolsets/linux.js', 'node_modules/.pnpm/app-builder-lib@*/node_modules/app-builder-lib/out/toolsets/7zip.js') }}
 
-      - name: Ensure Rosetta for macOS x64 bytecode generation
+      - name: Ensure Rosetta for macOS x64 bytecode generation and launch
         if: inputs.platform == 'mac' && inputs.arch == 'x64'
         shell: bash
         run: |
@@ -707,6 +724,7 @@ jobs:
       # backend or the bundle). This launches the app from the shipped
       # AppImage or DMG.
       - name: Launch check
+        id: native_launch
         if: inputs.launch_check
         shell: bash
         run: |
@@ -718,6 +736,9 @@ jobs:
             trap 'hdiutil detach "$mount" -force >/dev/null || true' EXIT
             app=$(ls -d "$mount"/*.app)
             executable=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app/Contents/Info.plist")
+            arch="${{ inputs.arch }}"
+            if [[ "$arch" == x64 ]]; then arch=x86_64; fi
+            lipo "$app/Contents/MacOS/$executable" -verify_arch "$arch"
             "${check[@]}" --executable "$app/Contents/MacOS/$executable"
           else
             sudo apt-get install -y xvfb
@@ -766,48 +787,32 @@ jobs:
           compression-level: 1
 
       - name: Collect release assets
+        id: release_assets
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p release-publish
 
-          shopt -s nullglob
-          patterns=(
-            "release/*.dmg"
-            "release/*.zip"
-            "release/*.AppImage"
-            "release/*.deb"
-            "release/*.exe"
-          )
-          # Preview builds have no publish config, so electron-builder writes
-          # no feed manifest for them, but it still emits blockmaps beside the
-          # installers. Neither belongs on a release no updater may follow.
-          if [[ "${{ inputs.release_channel }}" != "preview" ]]; then
-            patterns+=("release/*.blockmap" "release/*.yml")
-          fi
-          for pattern in "${patterns[@]}"; do
-            for file in $pattern; do
-              cp "$file" release-publish/
-            done
-          done
-
-          if [[ "${{ inputs.platform }}" == "mac" && "${{ inputs.arch }}" != "arm64" ]]; then
-            shopt -s nullglob
-            for manifest in release-publish/*-mac.yml; do
-              mv "$manifest" "${manifest%.yml}-${{ inputs.arch }}.yml"
-            done
-          fi
-
-          # Windows updater metadata (for example "latest.yml") carries no arch, so the x64 and
-          # arm64 jobs would upload the same name. Suffix each per-arch copy;
-          # the release job merges them back into one manifest per channel.
-          # builder-debug.yml is electron-builder's config dump, not a feed.
-          if [[ "${{ inputs.platform }}" == "win" ]]; then
-            for manifest in release-publish/*.yml; do
-              [[ "$manifest" == */builder-debug.yml ]] && continue
-              mv "$manifest" "${manifest%.yml}-win-${{ inputs.arch }}.yml"
-            done
-          fi
+          node scripts/distribution/release/release-assets.ts release "${{ inputs.version }}" \
+            --desktop --platform "${{ inputs.platform }}" --arch "${{ inputs.arch }}" \
+            --channel "${{ inputs.release_channel }}" > "$RUNNER_TEMP/desktop-release-files"
+          : > "$RUNNER_TEMP/desktop-publish-files"
+          while IFS= read -r file; do
+            name="${file##*/}"
+            # Separate architecture feeds until the release aggregation job merges them.
+            if [[ "$name" == latest-mac.yml && "${{ inputs.arch }}" == x64 ]]; then
+              name=latest-mac-x64.yml
+            elif [[ "$name" == latest.yml && "${{ inputs.platform }}" == win ]]; then
+              name="latest-win-${{ inputs.arch }}.yml"
+            fi
+            cp "$file" "release-publish/$name"
+            printf 'release-publish/%s\n' "$name" >> "$RUNNER_TEMP/desktop-publish-files"
+          done < "$RUNNER_TEMP/desktop-release-files"
+          {
+            echo 'files<<EOF'
+            cat "$RUNNER_TEMP/desktop-publish-files"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
 
       - name: Collect resource monitor
         shell: bash
@@ -826,7 +831,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ inputs.platform }}-${{ inputs.arch }}
-          path: release-publish/*
+          path: ${{ steps.release_assets.outputs.files }}
           if-no-files-found: error
           # Installers, zips and blockmaps are already compressed; deflating them again saves under 0.3%.
           compression-level: 0
@@ -838,6 +843,20 @@ jobs:
           path: resource-monitor-publish/${{ inputs.resource_key }}/*
           if-no-files-found: error
 
+      - name: Record platform verification boundary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo '### ${{ inputs.platform }} / ${{ inputs.arch }}'
+            echo 'Package inventory: ${{ steps.release_assets.outcome }}'
+            echo 'Packaged AppImage/DMG launch and seeded timeline rendering: ${{ steps.native_launch.outcome }}'
+            echo 'First live chat: NOT_VERIFIED by the default launch smoke.'
+            echo 'Windows GUI first launch: NOT_VERIFIED by this build job (native binary verification is separate).'
+            echo 'Installed restart / upgrade / rollback: NOT_VERIFIED by this build job.'
+            echo 'Runner allocation above proves only this run; third-party runner availability must be rechecked for each release.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   verify:
     name: Verify
     needs: [build]
@@ -845,6 +864,14 @@ jobs:
     runs-on: ${{ inputs.verify_runner }}
     timeout-minutes: 15
     steps:
+      - name: Check allocated native verification runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual=$(node -p 'process.env.PROCESSOR_ARCHITEW6432 || process.env.PROCESSOR_ARCHITECTURE')
+          case "$actual" in ARM64) actual=arm64 ;; AMD64) actual=x64 ;; esac
+          [[ "$actual" == "${{ inputs.arch }}" ]] || { echo "::error::Verification runner architecture mismatch"; exit 1; }
+          printf 'Native verifier allocated: %s / %s. This verifies packaged binaries, not the desktop GUI journey.\n' '${{ inputs.verify_runner }}' '${{ inputs.arch }}' >> "$GITHUB_STEP_SUMMARY"
       - name: Download verification inputs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

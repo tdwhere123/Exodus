@@ -1,5 +1,6 @@
 import type { ObservationSubscription } from "@exodus/contracts/observation";
 import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
+import type { ObservationFactSink } from "@exodus/observation-core/sink";
 import type {
   ObservationCursor,
   AnyEnvironmentSourceDefinition,
@@ -86,8 +87,8 @@ export function mountObservationCollectors<R>({
   return { mounted, ambiguous };
 }
 
-/** Extra poll and push drivers. Built-ins stay registered in the collector layer. */
+/** Drivers can consume the production sink after their definitions have been registered. */
 export class ObservationCollectorContributions extends Context.Service<
   ObservationCollectorContributions,
-  { readonly collectors: ReadonlyArray<MountedObservationCollector> }
+  { readonly collectors: ReadonlyArray<MountedObservationCollector<ObservationFactSink>> }
 >()("@exodus/server/observation/collectorDriverRegistry/ObservationCollectorContributions") {}

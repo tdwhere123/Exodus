@@ -17,6 +17,9 @@ import {
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import { ServerConfig } from "../../../../src/platform/config/ServerConfig.ts";
+import { createAttachmentId } from "../../../../src/content/attachment/attachmentStore.ts";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
@@ -539,6 +542,18 @@ it.live(
           "2026-11-26T00:00:20Z",
           "2026-11-26T00:00:00Z",
         ];
+        const file = {
+          type: "file",
+          id: createAttachmentId(delivery.threadId, "txt")!,
+          name: "answer.txt",
+          mimeType: "text/plain",
+          sizeBytes: 4,
+        };
+        const config = yield* ServerConfig;
+        yield* (yield* FileSystem.FileSystem).writeFileString(
+          `${config.attachmentsDir}/${file.id}.txt`,
+          "done",
+        );
         for (const [index, text] of blocks.entries()) {
           const nativeMessageId = MessageId.make(`assistant-block-${index}`);
           const timestamp = timestamps[index]!;
@@ -559,7 +574,7 @@ it.live(
           INSERT INTO exodus_messages
             (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
           VALUES (${nativeMessageId}, ${delivery.threadId}, ${delivery.nativeRunId}, 'assistant', 0,
-            ${timestamp}, ${timestamp}, json_object('text', ${text}))
+            ${timestamp}, ${timestamp}, ${JSON.stringify({ text, attachments: index === 2 ? [file] : [] })})
         `;
         }
         yield* sql`
@@ -580,6 +595,22 @@ it.live(
           }
         }).pipe(Effect.timeout("5 seconds"));
         const history = yield* selectOfficialRoomHistoryForContext({ roomId });
+        yield* RoomEventObserver.reconcileFinishedRoomReplies({ roomId });
+        const fs = yield* FileSystem.FileSystem;
+        yield* fs.remove(`${config.attachmentsDir}/${file.id}.txt`);
+        const copies = yield* sql<{ attachmentId: string }>`
+          SELECT json_extract(child.metadata_json, '$.location.attachmentId') AS attachmentId
+          FROM exodus_source_refs child JOIN exodus_room_messages message
+            ON json_extract(child.metadata_json, '$.parentSourceId') = message.source_id
+          WHERE child.owner_kind = 'room' AND child.owner_id = ${roomId}
+            AND message.body_text = ${blocks[2]!} AND child.author_bot_id = ${cedar}
+            AND child.publication_status = 'committed'
+        `;
+        assert.lengthOf(copies, 1);
+        assert.equal(
+          yield* fs.readFileString(`${config.attachmentsDir}/${copies[0]!.attachmentId}.txt`),
+          "done",
+        );
         assert.deepEqual(
           history.references.slice(1).map(({ text }) => text),
           blocks,

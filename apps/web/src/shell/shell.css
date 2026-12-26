@@ -234,6 +234,33 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   color: var(--ex-text);
 }
 
+[data-ex-window-mode] {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+[data-ex-window-mode] > [data-ex-window-controls-slot] {
+  justify-content: flex-end;
+  min-height: 36px;
+  -webkit-app-region: drag;
+}
+
+[data-ex-window-mode] button {
+  -webkit-app-region: no-drag;
+}
+
+[data-ex-popout-view] {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+[data-ex-window-mode="quick-composer"] [data-slot="floating-composer-layer"] {
+  inset-block-start: 36px;
+  overflow: auto;
+}
+
 [data-ex-window-controls-slot],
 [data-ex-window-controls] {
   display: flex;

@@ -1,7 +1,13 @@
 import { expect, it, vi } from "vite-plus/test";
 
-import { ELEMENT_PICKED_CHANNEL, START_PICK_CHANNEL } from "./GuestProtocol.ts";
+import {
+  ELEMENT_PICKED_CHANNEL,
+  START_PICK_CHANNEL,
+  NATIVE_CONTROL_CHANNEL,
+  HUMAN_INPUT_CHANNEL,
+} from "./GuestProtocol.ts";
 import "./PickPreload.ts";
+import { installNativeControlOverlay } from "./guest/NativeControlOverlay.ts";
 
 const ipcListeners = vi.hoisted(() => new Map<string, Array<(...args: unknown[]) => void>>());
 const ipcSend = vi.hoisted(() => ({ calls: [] as unknown[][] }));
@@ -38,6 +44,29 @@ const startAnnotation = (): ShadowRoot => {
   if (!(shadowRoot instanceof ShadowRoot)) throw new Error("annotation overlay did not start");
   return shadowRoot;
 };
+
+it("shows pending control until confirmation and offers an explicit native hand-back", () => {
+  expect(ipcListeners.has(NATIVE_CONTROL_CHANNEL)).toBe(true);
+  using shadow = vi.spyOn(Element.prototype, "attachShadow");
+  const release = vi.fn();
+  const report = installNativeControlOverlay(document, release);
+  report("pending");
+  const pending = shadow.mock.results.at(-1)!.value as ShadowRoot;
+  expect(pending.textContent).toContain("Taking control");
+  expect(pending.querySelector("button")?.hidden).toBe(true);
+  report("human");
+  const human = shadow.mock.results.at(-1)!.value as ShadowRoot;
+  const button = human.querySelector("button")!;
+  ipcSend.calls.length = 0;
+  button.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, composed: true }));
+  button.click();
+  expect(release).not.toHaveBeenCalled();
+  button.onclick?.({ isTrusted: true, stopPropagation() {} } as PointerEvent);
+  expect(release).toHaveBeenCalledOnce();
+  expect(ipcSend.calls.some(([channel]) => channel === HUMAN_INPUT_CHANNEL)).toBe(false);
+  report("agent");
+  expect(document.querySelector("[data-exodus-native-control]")).toBeNull();
+});
 
 it("switches tools from the keyboard after a toolbar button is clicked", () => {
   const shadowRoot = startAnnotation();

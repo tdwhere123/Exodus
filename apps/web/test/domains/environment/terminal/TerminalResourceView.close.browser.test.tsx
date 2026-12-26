@@ -185,6 +185,7 @@ function makeLiveKnownSession(): KnownTerminalSession {
     worktreePath: null,
     status: "running",
     pid: 12345,
+    processGeneration: "observed-pty",
     exitCode: null,
     exitSignal: null,
     hasRunningSubprocess: false,
@@ -247,6 +248,29 @@ function WorkspaceCloseHarness(props: {
 }
 
 describe("E25 terminal close and terminate regressions", () => {
+  it("sends the observed PTY generation with a toolbar interrupt", async () => {
+    resetMocks();
+    await using screen = await render(
+      <TerminalResourceView
+        container="resources"
+        resource={{ kind: "terminal", terminalId: TERMINAL_ID }}
+        visible={true}
+      />,
+    );
+    await screen.getByRole("region", { name: /Terminal 1/ }).click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Interrupt terminal process" }).click();
+    expect(mocks.noopSpy).toHaveBeenCalledWith({
+      environmentId: ENV_ID,
+      input: {
+        threadId: THREAD_ID,
+        terminalId: TERMINAL_ID,
+        data: "\u0003",
+        binary: true,
+        expectedProcessGeneration: "observed-pty",
+      },
+    });
+    expect(mocks.closeSpy).not.toHaveBeenCalled();
+  });
   it("does not respawn a new shell via terminal.attach after Terminate session removes metadata, and allows explicit Restart", async () => {
     resetMocks();
     const resource = { kind: "terminal" as const, terminalId: TERMINAL_ID };

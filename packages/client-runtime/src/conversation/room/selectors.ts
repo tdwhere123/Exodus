@@ -1,5 +1,6 @@
 import { sameDomainRecords } from "../../protocol/projection/projection.ts";
 import type { Bot, BotId, RoomId } from "@exodus/contracts/protocol/identity";
+import type { ExecutionRun } from "@exodus/contracts/execution";
 import type {
   MessageId,
   RecipientDelivery,
@@ -122,6 +123,7 @@ export function sameRoomTimelineRecords(
   const room = previous.rooms[roomId];
   if (
     room !== next.rooms[roomId] ||
+    previous.replaying !== next.replaying ||
     previous.resync !== next.resync ||
     previous.pendingSnapshot !== next.pendingSnapshot
   )
@@ -288,19 +290,11 @@ export function canRetryDelivery(
 
 export function canCancelDelivery(
   delivery: RecipientDelivery,
-  options?: {
-    readonly nativeRunStatus?:
-      | "queued"
-      | "running"
-      | "completed"
-      | "failed"
-      | "cancelled"
-      | "interrupted";
-  },
+  run?: Pick<ExecutionRun, "status" | "startedAt">,
 ): boolean {
-  if (delivery.status === "accepted" || delivery.status === "dispatching") return true;
+  if (delivery.status === "accepted") return true;
   if (delivery.status === "native_accepted") {
-    return options?.nativeRunStatus === "queued";
+    return run?.status === "queued" && run.startedAt === null;
   }
   return false;
 }

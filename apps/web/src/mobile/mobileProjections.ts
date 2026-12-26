@@ -8,20 +8,10 @@ import { turnDiffSections } from "@exodus/client-runtime/execution";
 import type { PersonaDocumentView } from "@exodus/contracts/bot";
 import type { ExecutionFileChangeDetail } from "@exodus/contracts/execution";
 import type { ThreadTurnDiff } from "@exodus/contracts/workspace";
-import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
-import {
-  type BotId,
-  type ConversationId,
-  type PiModelSelection,
-  type ProjectId,
-  type ProviderInstanceId,
-  RequestId,
-} from "@exodus/contracts/protocol/identity";
+import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import type { WorkItemProjection } from "@exodus/contracts/work";
 
 import type { DiffSurfaceFile } from "~/domains/git/diff-surface/diffSurfaceTypes";
-import { buildComposerModelUpdateEnvelope } from "~/domains/interaction/composer/composerSendState";
-import type { MainComposerTargetBinding } from "~/domains/interaction/composer/composerTypes";
 import type { MobileArtifactItem, MobileDiffFile, MobileWorkspaceViewData } from "./mobileState";
 
 export type MobileDiffLine = MobileDiffFile["lines"][number];
@@ -500,47 +490,6 @@ export function projectMobileArtifacts(input: {
   }
 
   return result;
-}
-
-/** Maps a persisted PiModelSelection.effort string into MobileEffortLevel. */
-export function resolveMobileEffortFromSelection(
-  effort: string | null | undefined,
-): MobileEffortLevel {
-  if (effort === null || effort === "off" || effort === "none") return "off";
-  if (effort === "low" || effort === "minimal") return "low";
-  if (effort === "high" || effort === "max" || effort === "xhigh") return "high";
-  return "medium";
-}
-
-/** Builds the real composer model/effort update command envelope via buildComposerModelUpdateEnvelope. */
-export function buildMobileModelUpdateEnvelope(input: {
-  readonly botId: BotId;
-  readonly botVersion: number | null;
-  readonly conversationId: ConversationId;
-  readonly targetLabel: string;
-  readonly projectName: string | null;
-  readonly projectId: ProjectId | null;
-  readonly providerId: ProviderInstanceId;
-  readonly modelId: string;
-  readonly effort: MobileEffortLevel;
-  readonly requestId: string;
-}): CommandEnvelope | null {
-  const target: MainComposerTargetBinding = {
-    kind: "main",
-    conversationId: input.conversationId,
-    botId: input.botId,
-    targetLabel: input.targetLabel,
-    projectName: input.projectName,
-    projectId: input.projectId,
-    botVersion: input.botVersion,
-    expectedVersion: input.botVersion,
-  };
-  const selection: PiModelSelection = {
-    instanceId: input.providerId,
-    model: input.modelId,
-    effort: input.effort === "off" ? null : input.effort,
-  };
-  return buildComposerModelUpdateEnvelope(target, selection, RequestId.make(input.requestId));
 }
 
 /** Derives 1-2 character avatar initials from a display name (supports Latin and CJK). */

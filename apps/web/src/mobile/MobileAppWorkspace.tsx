@@ -9,7 +9,6 @@ import {
   useSyncExternalStore,
   type Dispatch,
 } from "react";
-import { useGT } from "gt-react";
 
 import { useTheme } from "~/appearance/useTheme";
 import {
@@ -40,7 +39,7 @@ import { MobileBotsScreen } from "./screens/MobileBotsScreen";
 import { MobileChatScreen } from "./screens/MobileChatScreen";
 import { MobileConnectionPairingScreen } from "./screens/MobileConnectionPairingScreen";
 import { MobileInboxScreen } from "./screens/MobileInboxScreen";
-import { MobileModelPickerSheet, type MobileEffortOption } from "./screens/MobileModelPickerSheet";
+import { MobileModelPickerSheet, useMobileEffortOptions } from "./screens/MobileModelPickerSheet";
 import { MobileSettingsMonitoringScreen } from "./screens/MobileSettingsMonitoringScreen";
 import { MobileSettingsOverviewScreen } from "./screens/MobileSettingsOverviewScreen";
 import { MobileWorkspaceMenuScreen } from "./screens/MobileWorkspaceMenuScreen";
@@ -73,7 +72,6 @@ function MobileWorkspaceShell({
   readonly canPairRemotely?: boolean | undefined;
   readonly pairingLinkDraft?: string | undefined;
 }) {
-  const gt = useGT();
   const navGroupId = useId();
   const root = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keep the shell height in sync with Android keyboards that only resize the visual viewport.
@@ -90,20 +88,11 @@ function MobileWorkspaceShell({
     viewport.addEventListener("resize", resize);
     return () => viewport.removeEventListener("resize", resize);
   }, []);
-  const activeBot =
-    (nav.activeBotId ? data.bots.find((b) => b.id === nav.activeBotId) : null) ??
-    data.bots[0] ??
-    null;
+  const activeBot = nav.activeBotId
+    ? (data.bots.find((b) => b.id === nav.activeBotId) ?? null)
+    : null;
 
-  const effortOptions: readonly MobileEffortOption[] = [
-    { id: "off", label: gt("关闭"), hint: gt("关闭 · 最快响应") },
-    { id: "low", label: gt("低"), hint: gt("低 · 轻量推理") },
-    { id: "medium", label: gt("中"), hint: gt("中 · 平衡质量与耗时") },
-    { id: "high", label: gt("高"), hint: gt("高 · 深度推理") },
-  ];
-  const botDefaultEffort = data.botDefaultReasoningEffort ?? data.reasoningEffort;
-  const activeDefaultEffort =
-    effortOptions.find((option) => option.id === botDefaultEffort) ?? effortOptions[2]!;
+  const { effortOptions, activeEffort } = useMobileEffortOptions(data.reasoningEffort);
 
   const openBotChat = (botId: string) => {
     dispatch({ type: "open-bot-chat", botId });
@@ -232,29 +221,20 @@ function MobileWorkspaceShell({
               {nav.overlay === "settings-model-picker" ? (
                 <MobileModelPickerSheet
                   key="settings-model-picker"
-                  models={data.botDefaultModels ?? data.models}
-                  reasoningEffort={botDefaultEffort}
+                  models={data.models}
+                  reasoningEffort={data.reasoningEffort}
                   targetName={activeBot?.name ?? "Exodus"}
-                  projectName={activeBot?.projectName ?? null}
-                  scope="bot-default"
+                  disabled={
+                    actions.composerControls ? !actions.composerControls.model?.enabled : false
+                  }
                   effortOptions={effortOptions}
-                  activeEffort={activeDefaultEffort}
+                  activeEffort={activeEffort}
                   onCloseOverlay={() => dispatch({ type: "close-overlay" })}
                   onSelectModel={(modelId, providerId) => {
-                    if (actions.updateBotDefaultModel) {
-                      actions.updateBotDefaultModel(modelId, providerId);
-                    } else {
-                      actions.selectModel(modelId, providerId);
-                    }
+                    actions.selectModel(modelId, providerId);
                     dispatch({ type: "close-overlay" });
                   }}
-                  onSelectEffort={(effort) => {
-                    if (actions.updateBotDefaultEffort) {
-                      actions.updateBotDefaultEffort(effort);
-                    } else {
-                      actions.selectEffort(effort);
-                    }
-                  }}
+                  onSelectEffort={actions.selectEffort}
                 />
               ) : null}
             </AnimatePresence>
@@ -265,6 +245,13 @@ function MobileWorkspaceShell({
               onBack={() => dispatch({ type: "close-overlay" })}
               onSubmitPairingLink={onSubmitPairingLink ?? (async () => "配对不可用。")}
               initialLink={pairingLinkDraft}
+              environments={data.environments}
+              selectedEnvironmentId={data.environmentId}
+              onSelectEnvironment={(id) => {
+                if (id === data.environmentId) return;
+                actions.selectEnvironment?.(id);
+                dispatch({ type: "clear-conversation-target" });
+              }}
             />
           </MobileOverlayStage>
         ) : nav.overlay === "settings-monitoring" ? (

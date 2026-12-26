@@ -1,9 +1,10 @@
 import type { IdAllocatorV2Error } from "@exodus/provider-core/server/IdAllocator";
-import type { CommandId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { CommandId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   ExecutionConversationMessage,
   ExecutionDomainEvent,
   ExecutionRun,
+  ExecutionQueuePause,
   ExecutionServerCommand,
 } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
@@ -11,12 +12,80 @@ import * as Effect from "effect/Effect";
 
 import type { EventSinkV2Error } from "../../commit/EventSink.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import type { OrchestratorV2DispatchResult } from "../../kernel/writeAuthority.ts";
+import type {
+  OrchestratorV2DispatchResult,
+  QueueRecoveryWrites,
+} from "../../kernel/writeAuthority.ts";
+import type { ThreadCommandExecutor } from "../../kernel/ThreadCommandExecutor.ts";
+import { steerClearOutcome } from "../../kernel/queue/queuePolicy.ts";
 import {
   mapDispatchError,
   OrchestratorDispatchError,
   type OrchestratorV2Error,
 } from "../../kernel/commandErrors.ts";
+
+// No native operation survives process loss. A pinned return list survives even
+// after its final item moved to a new run and the old run has no pending rows.
+export const recoverSteers = Effect.fn("Orchestrator.recoverSteers")(function* <E>(
+  store: ProjectionStoreV2["Service"],
+  locks: ThreadCommandExecutor["Service"],
+  writes: QueueRecoveryWrites["Service"],
+  reconcileTerminal: (threadId: ThreadId) => Effect.Effect<void, E>,
+) {
+  const ids = yield* store
+    .getRecoveryThreadIds("unread-steers")
+    .pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Failed to inspect steers", { cause }).pipe(Effect.as([])),
+      ),
+    );
+  for (const threadId of ids) {
+    yield* Effect.gen(function* () {
+      const hold = (yield* store.getThread(threadId)).queuePause?.hold;
+      if (!hold) return yield* locks.withLock(threadId, reconcileTerminal(threadId));
+      const outcome = steerClearOutcome(hold.steerClear);
+      if (!outcome) return;
+      yield* writes.reconcileSteerClear({
+        threadId,
+        interruptCommandId: hold.interruptCommandId,
+        outcome,
+      });
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Failed to recover steers", { threadId, cause }),
+      ),
+    );
+  }
+});
+
+function matchesClear(
+  clear: NonNullable<ExecutionQueuePause["hold"]>["steerClear"],
+  ids: readonly MessageId[],
+) {
+  if (clear.status === "returning") {
+    return (
+      clear.messageIds.length === ids.length &&
+      ids.every((id, index) => id === clear.messageIds[index])
+    );
+  }
+  const allowed = new Set(clear.messageIds);
+  return clear.status === "pending" && ids.every((id) => allowed.delete(id));
+}
+
+function wasReturned(
+  messageId: MessageId,
+  source: ExecutionRun,
+  message: ExecutionConversationMessage | undefined,
+  runs: readonly ExecutionRun[],
+) {
+  return runs.some(
+    (run) =>
+      run.id === message?.runId &&
+      run.userMessageId === messageId &&
+      run.ordinal > source.ordinal &&
+      (run.status === "queued" || run.status === "cancelled"),
+  );
+}
 
 export function makeSteerClear({
   projectionStore,
@@ -68,24 +137,22 @@ export function makeSteerClear({
           },
         };
       }
-      const { unreadMessageIds } = outcome;
       const sourceRun = projection.runs.find((run) => run.id === hold.runId);
       if (sourceRun === undefined) return yield* reject("The stopped run is missing.");
-      if (clear.status !== "pending" && clear.status !== "returning") {
-        return yield* reject("The native steer clear outcome has already been recorded.");
-      }
-      const allowedIds = clear.messageIds;
-      if (
-        new Set(unreadMessageIds).size !== unreadMessageIds.length ||
-        unreadMessageIds.some((id) => !allowedIds.includes(id)) ||
-        (clear.status === "returning" &&
-          unreadMessageIds.some((id, index) => id !== allowedIds[index])) ||
-        (clear.status === "returning" && allowedIds.length !== unreadMessageIds.length)
-      ) {
+      if (!matchesClear(clear, outcome.unreadMessageIds)) {
         return yield* reject(
           "The steer clear result conflicts with the recorded message identities.",
         );
       }
+      const { turnItems } = yield* projectionStore.getThreadRecords(threadId, ["turnItems"], {
+        turnItemTypes: ["user_message"],
+        turnItemRunIds: [sourceRun.id],
+        turnItemStatuses: ["completed"],
+      });
+      const consumed = new Set(
+        turnItems.flatMap((item) => (item.type === "user_message" ? [item.messageId] : [])),
+      );
+      const unreadMessageIds = outcome.unreadMessageIds.filter((id) => !consumed.has(id));
       if (clear.status === "pending") {
         yield* writeSystemEvents([
           {
@@ -101,14 +168,7 @@ export function makeSteerClear({
       }
       for (const messageId of unreadMessageIds) {
         const message = projection.messages.find((candidate) => candidate.id === messageId);
-        const existingRun = projection.runs.find(
-          (run) =>
-            run.id === message?.runId &&
-            run.userMessageId === messageId &&
-            run.ordinal > sourceRun.ordinal &&
-            (run.status === "queued" || run.status === "cancelled"),
-        );
-        if (existingRun !== undefined) continue;
+        if (wasReturned(messageId, sourceRun, message, projection.runs)) continue;
         if (message === undefined || message.runId !== sourceRun.id) {
           return yield* reject(`Steer ${messageId} is missing from the stopped run.`);
         }

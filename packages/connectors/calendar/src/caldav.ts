@@ -33,11 +33,11 @@ const PROPFIND_BODY = `<?xml version="1.0" encoding="UTF-8"?>
   <d:prop><cs:getctag /><d:getctag /></d:prop>
 </d:propfind>`;
 
-export function calDavPropfindBody(): string {
+function calDavPropfindBody(): string {
   return PROPFIND_BODY;
 }
 
-export function calDavSyncBody(syncToken: string | null): string {
+function calDavSyncBody(syncToken: string | null): string {
   const token =
     syncToken === null ? "<d:sync-token/>" : `<d:sync-token>${escapeXml(syncToken)}</d:sync-token>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -61,7 +61,7 @@ function calDavUtcStamp(ms: number): string {
 }
 
 /** RFC 4791 §7.8 calendar-query for resources overlapping a newly entered time range. */
-export function calDavTimeRangeBody(startMs: number, endMs: number): string {
+function calDavTimeRangeBody(startMs: number, endMs: number): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
   <d:prop><d:getetag /></d:prop>
@@ -77,7 +77,7 @@ export function calDavTimeRangeBody(startMs: number, endMs: number): string {
 
 // RFC 6578 §3.2: only DAV:error/DAV:valid-sync-token identifies an expired
 // cursor. In particular, don't reinterpret a generic 403 as permission to resync.
-export function calDavSyncTokenExpired(status: number, body: Uint8Array): boolean {
+function calDavSyncTokenExpired(status: number, body: Uint8Array): boolean {
   if (status === 410) return true;
   if (status !== 403 && status !== 409) return false;
   const xml = new TextDecoder().decode(body);
@@ -211,7 +211,7 @@ export function parseCalDavReport(
 }
 
 /** Resolves a CalDAV href against the collection and refuses a different origin. */
-export function sameOriginHref(collectionUrl: string, href: string): string | undefined {
+function sameOriginHref(collectionUrl: string, href: string): string | undefined {
   let collection: URL;
   let target: URL;
   try {

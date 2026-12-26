@@ -2,6 +2,9 @@
   position: fixed;
   z-index: 56;
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  max-width: calc(100vw - 16px);
   gap: 2px;
   padding: 2px;
   border: 0;
@@ -9,6 +12,20 @@
   background-color: var(--ex-glass-base);
   box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
   color: var(--ex-text);
+}
+
+[data-slot="inline-selection-popover"] > span {
+  padding-inline: 8px;
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="inline-selection-popover"] [role="group"] {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+[data-slot="inline-selection-popover"] [aria-pressed="true"] {
+  background-color: var(--ex-surface-subtle);
 }
 
 [data-slot="inline-selection-popover"] button {

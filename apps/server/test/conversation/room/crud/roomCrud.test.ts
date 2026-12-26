@@ -1,3 +1,4 @@
+import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
@@ -538,6 +539,7 @@ it.effect(
         Layer.provide(
           Layer.mergeAll(
             ProjectStore.layer,
+            ServerConfig.layerTest(process.cwd(), { prefix: "room-command-" }),
             ServerSettings.layerTest(),
             Layer.mock(BindingExecution)({}),
             Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/tmp/projects" }),

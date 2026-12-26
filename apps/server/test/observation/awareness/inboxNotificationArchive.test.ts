@@ -58,7 +58,7 @@ import {
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
-import { makeInboxNotificationArchiveHandlers } from "../../../src/transport/ws/handlers/observationQueryHandlers.ts";
+import { makeInboxNotificationArchiveHandlers } from "../../../src/transport/ws/handlers/queries/observationQueryHandlers.ts";
 
 const desktop = { mode: "desktop", host: "127.0.0.1" } as const;
 const desktopSecret = "local-inbox-archive-test-secret";

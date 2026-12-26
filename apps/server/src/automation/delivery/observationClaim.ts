@@ -67,9 +67,11 @@ const BucketJson = Schema.fromJsonString(
     id: ObservationDeliveryId,
     group: Schema.String,
     offline: Schema.Boolean,
+    awaitingCoverage: Schema.optionalKey(Schema.Boolean),
     expiries: Schema.Record(Schema.String, Schema.NullOr(Schema.Finite)),
   }),
 );
+export type ObservationBucket = typeof BucketJson.Type;
 export const decodeBucket = Schema.decodeUnknownOption(BucketJson);
 export const encodeBucket = Schema.encodeEffect(BucketJson);
 
@@ -128,6 +130,7 @@ const readClaimMembers = Effect.fn("ObservationExecution.readClaimMembers")(func
   const wakeDisclosures = new Set<SourceDisclosureId>();
   const members = [];
   let sourceUnavailable = false;
+  let pausedBacklog = false;
   for (const eventId of delivery.eventIds) {
     if (!Object.hasOwn(expiries, eventId))
       return refused("failed", "The occurrence has incomplete member expiry data");
@@ -138,7 +141,8 @@ const readClaimMembers = Effect.fn("ObservationExecution.readClaimMembers")(func
     const [member] = yield* sql`
       SELECT event.event_id AS eventId, event.source_id AS sourceId,
         event.source_revision AS revision, event.summary_title AS summaryTitle,
-        event.occurred_at AS occurredAt
+        event.occurred_at AS occurredAt,
+        json_extract(event.fact_details_json, '$.automationTiming.observedAfterSequence') AS observedAfterSequence
       FROM exodus_observation_events AS event
       JOIN exodus_observation_changes AS change
         ON change.event_id = event.event_id AND change.subscription_id = event.subscription_id
@@ -157,6 +161,17 @@ const readClaimMembers = Effect.fn("ObservationExecution.readClaimMembers")(func
       if (subscription.ownerKind === "user_private")
         return refused("denied_auth", "The occurrence contains an unavailable private source");
       sourceUnavailable = true;
+      continue;
+    }
+    // A shared subscription can keep collecting while just one rule is
+    // paused. A later page of the same poll still belongs to its opening window.
+    if (
+      !rule.offlineCatchupEnabled &&
+      rule.resumeAfterSequence !== null &&
+      typeof member.observedAfterSequence === "number" &&
+      member.observedAfterSequence <= rule.resumeAfterSequence
+    ) {
+      pausedBacklog = true;
       continue;
     }
     const decoded = yield* decodeMember({
@@ -194,6 +209,8 @@ const readClaimMembers = Effect.fn("ObservationExecution.readClaimMembers")(func
     members.push({ ...decoded, expiresAt: expiry });
   }
   const last = members.at(-1);
+  if (last === undefined && pausedBacklog)
+    return refused("suppressed_offline", "The collection window predates rule resume");
   if (last === undefined)
     return sourceUnavailable
       ? refused("denied_auth", "The occurrence has no live authorized source revision")
@@ -398,6 +415,7 @@ export const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (
   const bucket = decodeBucket(delivery.coalesceKey);
   if (Option.isNone(bucket))
     return refused("suppressed_offline", "Pre-existing delivery has no valid timing provenance");
+  if (bucket.value.awaitingCoverage) return;
   if (
     (bucket.value.offline || delivery.timingGeneration !== generation) &&
     !rule.offlineCatchupEnabled

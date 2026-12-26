@@ -4,6 +4,7 @@ import {
 } from "@exodus/client-runtime/execution";
 import {
   CommandId,
+  EntityVersion,
   MessageId,
   PositiveInt,
   RunAttemptId,
@@ -16,7 +17,11 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import { defaultInteractionTargetStore as store } from "~/domains/interaction/target/interactionTargetStore";
+import {
+  createInteractionTargetStore,
+  defaultInteractionTargetStore as store,
+} from "~/domains/interaction/target/interactionTargetStore";
+import { MessageId as RoomMessageId } from "@exodus/contracts/conversation";
 import { MobileDynamicComposer } from "~/mobile/components/MobileComposerChrome";
 import { useMobileComposer } from "~/mobile/mobileComposer";
 import { resolveMobileActiveConversation } from "~/mobile/mobileConversation";
@@ -33,6 +38,7 @@ import {
   makeDomainFixture,
   NOW,
   PROJECTS,
+  PROVIDER_ID,
   ROOM_1,
   THREAD_ADA,
   THREAD_ROOM_ADA,
@@ -50,6 +56,20 @@ vi.mock("~/environments/threads", async (original) => ({
   ...(await original<typeof import("~/environments/threads")>()),
   useQuietEnvironmentThreads: () => threads,
 }));
+vi.mock("~/environments/environments", async (original) => ({
+  ...(await original<typeof import("~/environments/environments")>()),
+  useEnvironmentProviders: () =>
+    new Map([
+      [
+        ENV_ID,
+        [PROVIDER_ID, "another-provider"].map((instanceId) => ({
+          instanceId,
+          driver: "anthropic",
+          models: [{ slug: "claude-sonnet-4.5", name: "Sonnet" }],
+        })),
+      ],
+    ]),
+}));
 
 const runId = RunId.make("run-1");
 const attempt = RunAttemptId.make("attempt-1");
@@ -57,14 +77,29 @@ function Composer({
   room = true,
   paused = false,
   online = true,
+  owner = store,
+  updated = false,
 }: {
+  owner?: typeof store;
+  updated?: boolean;
   room?: boolean;
   paused?: boolean;
   online?: boolean;
 }) {
   const threadId = room ? THREAD_ROOM_ADA : THREAD_ADA;
+  const fixture = makeDomainFixture();
   const domainState = {
-    ...makeDomainFixture(),
+    ...fixture,
+    bots: updated
+      ? {
+          ...fixture.bots,
+          [BOT_ADA]: {
+            ...fixture.bots[BOT_ADA]!,
+            version: EntityVersion.make(4),
+            defaultModel: { instanceId: PROVIDER_ID, model: "claude-sonnet-4.5", effort: "high" },
+          },
+        }
+      : fixture.bots,
     cursor: ProjectionCursor.make({ streamId: "live", sequence: 1 }),
     executionRuns: {
       [runId]: {
@@ -91,15 +126,44 @@ function Composer({
     pendingCards: [],
     runningTasks: [],
   });
-  const { composer, controls, setComposerDraft, sendMessage } = useMobileComposer({
-    target,
-    domainState,
-    environmentId: ENV_ID,
-    primaryEnvironmentId: ENV_ID,
-    online,
-  });
+  const {
+    composer,
+    controls,
+    setComposerDraft,
+    sendMessage,
+    retryUnknownSend,
+    dismissSendRecovery,
+    selectEffort,
+    models,
+    selectModel,
+  } = useMobileComposer(
+    {
+      target,
+      domainState,
+      environmentId: ENV_ID,
+      primaryEnvironmentId: null,
+      online,
+    },
+    owner,
+  );
   return (
     <div data-mobile-slot="root" data-exodus-shell="">
+      {!room &&
+        models.map((model) => (
+          <button
+            type="button"
+            key={model.providerId}
+            aria-pressed={model.isCurrent}
+            onClick={() => selectModel(model.id, model.providerId)}
+          >
+            {model.providerId}
+          </button>
+        ))}
+      {!room && (
+        <button type="button" onClick={() => selectEffort("high")}>
+          High effort
+        </button>
+      )}
       <MobileDynamicComposer
         controls={controls}
         value={composer.draftText}
@@ -108,6 +172,9 @@ function Composer({
         onChange={setComposerDraft}
         onSend={sendMessage}
         sendPhase={composer.sendPhase}
+        onRetryUnknown={retryUnknownSend}
+        onDismissRecovery={dismissSendRecovery}
+        canRetryUnknown={composer.canRetryUnknown}
       />
     </div>
   );
@@ -267,4 +334,137 @@ it("stages a file on the captured target and removes its draft ref after an unav
   expect(store.getDraft(CONV_ROOM)?.attachments ?? []).toEqual([]);
   expect(store.getDraftAttachmentUploads().has(file!.id)).toBe(false);
   await expect.element(chip).not.toBeInTheDocument();
+});
+
+it("collapses an uncertain send without forgetting the original after remount and restart", async () => {
+  using _session = await composerSession();
+  dispatch.mockRejectedValueOnce(new Error("lost receipt"));
+  await using screen = await render(<Composer room={false} />);
+  await screen.getByRole("textbox").fill("Original");
+  await screen.getByRole("button", { name: /发送消息|Send message/ }).click();
+  await screen.getByRole("button", { name: /稍后|Later/ }).click();
+  await expect
+    .element(screen.getByRole("button", { name: /查看待核对消息|Review unconfirmed/ }))
+    .toBeVisible();
+  await expect.element(screen.getByRole("textbox")).toBeDisabled();
+  const restarted = createInteractionTargetStore({ session: store.getSession()! });
+  await screen.rerender(<Composer key="restart" room={false} owner={restarted} />);
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  await screen.getByRole("button", { name: /核对并重试原消息|Check and retry original/ }).click();
+  expect(dispatch.mock.calls[1]).toEqual(dispatch.mock.calls[0]);
+  await expect.element(screen.getByRole("textbox")).toHaveValue("");
+});
+
+it("recovers a lost queue receipt with the frozen version when the pause no longer projects", async () => {
+  using _session = await composerSession();
+  liveThread(THREAD_ROOM_ADA, true);
+  dispatch.mockRejectedValueOnce(new Error("lost queue receipt"));
+  await using screen = await render(<Composer paused />);
+  await screen.getByRole("button", { name: /Resume|继续/ }).click();
+  await expect.element(screen.getByRole("button", { name: /Clear|清空/ })).toBeDisabled();
+  const restarted = createInteractionTargetStore({ session: store.getSession()! });
+  liveThread(THREAD_ROOM_ADA);
+  await screen.rerender(<Composer key="restart" owner={restarted} />);
+  await screen.getByRole("button", { name: /核对原操作|Check original action/ }).click();
+  expect(dispatch.mock.calls[1]).toEqual(dispatch.mock.calls[0]);
+  await expect
+    .element(screen.getByRole("button", { name: /核对原操作|Check original action/ }))
+    .not.toBeInTheDocument();
+});
+
+it("restores a record-only conflict, preserves the reply link and never routes to the coordinator", async () => {
+  using _session = await composerSession();
+  const messageId = RoomMessageId.make("original");
+  store.setDraftText(CONV_ROOM, "Private note");
+  store.setDraftRoomReply(CONV_ROOM, { messageId, botId: BOT_ADA });
+  store.setDraftRoomRecordOnly(CONV_ROOM, true);
+  const restarted = createInteractionTargetStore({ session: store.getSession()! });
+  await using screen = await render(<Composer owner={restarted} />);
+  const save = screen.getByRole("button", { name: /保存记录|Save note/ });
+  await expect.element(save).toBeDisabled();
+  await screen.getByRole("button", { name: /清除投递项|Remove delivery items/ }).click();
+  await screen.rerender(<Composer key="other" owner={restarted} room={false} />);
+  await screen.rerender(<Composer key="back" owner={restarted} />);
+  await save.click();
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+    ENV_ID,
+    expect.objectContaining({
+      command: "room.sendMessage",
+      payload: {
+        roomId: ROOM_1,
+        text: "Private note",
+        recordOnly: true,
+        replyToMessageId: messageId,
+      },
+    }),
+  );
+});
+
+it("blocks Main until the accepted default model version projects", async () => {
+  using _session = await composerSession();
+  dispatch.mockImplementationOnce(async (_environmentId, envelope: CommandEnvelope) => ({
+    _tag: "Success",
+    value: {
+      receiptId: "update",
+      command: envelope.command,
+      requestId: envelope.requestId,
+      outcome: { kind: "success", value: { ...envelope.payload, version: 4 } },
+    },
+  }));
+  await using screen = await render(<Composer room={false} />);
+  await screen.getByRole("textbox").fill("Next");
+  await screen.getByRole("button", { name: "High effort" }).click();
+  expect(dispatch).toHaveBeenCalledWith(
+    ENV_ID,
+    expect.objectContaining({
+      command: "main.updateModel",
+      expectedVersion: 3,
+      payload: {
+        botId: BOT_ADA,
+        defaultModel: { instanceId: PROVIDER_ID, model: "claude-sonnet-4.5", effort: "high" },
+      },
+    }),
+  );
+  const send = screen.getByRole("button", { name: /发送消息|Send message/ });
+  await expect.element(send).toBeDisabled();
+  await screen.rerender(<Composer key="updated" room={false} updated />);
+  await expect.element(screen.getByText(/claude-sonnet-4.5 · high/)).toBeVisible();
+  await expect.element(send).toBeEnabled();
+});
+
+it("distinguishes equal model names by provider and preserves the accepted value on rejection", async () => {
+  using _session = await composerSession();
+  dispatch.mockImplementationOnce(async (_environmentId, envelope: CommandEnvelope) => ({
+    _tag: "Success",
+    value: {
+      receiptId: "rejected",
+      command: envelope.command,
+      requestId: envelope.requestId,
+      outcome: { kind: "error", error: { _tag: "version_conflict" } },
+    },
+  }));
+  await using screen = await render(<Composer room={false} />);
+  const current = screen.getByRole("button", { name: PROVIDER_ID, exact: true });
+  const alternate = screen.getByRole("button", { name: "another-provider" });
+  await expect.element(current).toHaveAttribute("aria-pressed", "true");
+  await expect.element(alternate).toHaveAttribute("aria-pressed", "false");
+  await alternate.click();
+  expect(dispatch).toHaveBeenCalledWith(
+    ENV_ID,
+    expect.objectContaining({
+      command: "main.updateModel",
+      expectedVersion: 3,
+      payload: {
+        botId: BOT_ADA,
+        defaultModel: {
+          instanceId: "another-provider",
+          model: "claude-sonnet-4.5",
+          effort: "medium",
+        },
+      },
+    }),
+  );
+  await expect.element(screen.getByText(/Change rejected|变更未受理/)).toBeVisible();
+  await expect.element(current).toHaveAttribute("aria-pressed", "true");
+  await expect.element(alternate).toHaveAttribute("aria-pressed", "false");
 });

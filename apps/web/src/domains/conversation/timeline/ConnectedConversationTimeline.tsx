@@ -210,6 +210,7 @@ export function ConnectedConversationTimeline({
         });
   const cursor = readState?.cursor ?? null;
   const ready = status === "ready";
+  const hasProjection = status === "ready" || status === "syncing";
   // Reads the projection when a citation opens, not the one this render saw.
   const activeRoomId = conversation?.kind === "room" ? conversation.roomId : null;
   const roomHistory = useRoomHistoryWindow({
@@ -239,9 +240,9 @@ export function ConnectedConversationTimeline({
   const source: TimelineSource =
     status === "error" || (ready && !conversation)
       ? { kind: "error" }
-      : !ready
+      : !hasProjection || !conversation
         ? { kind: "loading" }
-        : conversation?.kind === "room" && effectiveRoomState
+        : conversation.kind === "room" && effectiveRoomState
           ? {
               kind: "room",
               roomId: conversation.roomId,

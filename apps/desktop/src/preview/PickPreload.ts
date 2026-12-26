@@ -19,6 +19,7 @@ import type {
 } from "@exodus/contracts/host";
 
 import { createAnnotationIdSource } from "./AnnotationIds.ts";
+import { registerGuestInput } from "./guest/registerGuestInput.ts";
 import { resolveAnnotationSubmission } from "./AnnotationKeyboard.ts";
 import {
   addStrokePoint,
@@ -194,30 +195,7 @@ const applyAnnotationTheme = (
   }
 };
 
-const reportHumanPointerInput = (event: PointerEvent): void => {
-  if (!event.isTrusted) return;
-  // The guest does not always take focus on a click, so the host's webview
-  // `focus` event can't be relied on to dismiss open menus and popovers.
-  ipcRenderer.sendToHost(POINTER_DOWN_HOST_CHANNEL);
-  ipcRenderer.send(HUMAN_INPUT_CHANNEL, {
-    kind: "pointer",
-    x: event.clientX,
-    y: event.clientY,
-    button: event.button,
-  });
-};
-
-const reportHumanKeyInput = (event: KeyboardEvent): void => {
-  if (!event.isTrusted) return;
-  ipcRenderer.send(HUMAN_INPUT_CHANNEL, {
-    kind: "key",
-    key: event.key,
-    code: event.code,
-  });
-};
-
-window.addEventListener("pointerdown", reportHumanPointerInput, true);
-window.addEventListener("keydown", reportHumanKeyInput, true);
+registerGuestInput();
 
 // Capture runs before a page can stop the event; the task delay lets every page
 // listener call preventDefault before the host is told the key went unhandled.

@@ -91,7 +91,7 @@ function harness(runs: ReadonlyArray<ExecutionRun>) {
       Effect.sync(() => {
         released.push(runId);
       }),
-    requeueUnreadSteers: (_threadId, runIds) =>
+    reconcileTerminalSteers: (_threadId, runIds) =>
       Effect.sync(() => {
         requeued.push(runIds);
       }),

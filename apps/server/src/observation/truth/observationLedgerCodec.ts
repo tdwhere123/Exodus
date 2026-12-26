@@ -53,7 +53,18 @@ const CoverageDetails = Schema.Struct({
   coverageMode: ObservationCoverageMode,
   historyGap: Schema.NullOr(ObservationHistoryGap),
 });
-const CoverageDetailsJson = Schema.fromJsonString(CoverageDetails);
+// Automation consumes terminal markers by interval identity. Public coverage
+// keeps the same shape for both old and new ledger rows.
+const ArchivedCoverage = Schema.Struct({
+  ...CoverageDetails.fields,
+  offlineWindowEnd: Schema.optionalKey(
+    Schema.Struct({
+      batch: Schema.NonEmptyString,
+      state: Schema.Literals(["closed", "invalidated"]),
+    }),
+  ),
+});
+export type OfflineWindowEnd = NonNullable<typeof ArchivedCoverage.Type.offlineWindowEnd>;
 const CursorDetailsJson = Schema.fromJsonString(
   Schema.Struct({ ...CoverageDetails.fields, version: Schema.Int }),
 );
@@ -65,10 +76,12 @@ const FactDetailsJson = Schema.fromJsonString(
   }),
 );
 
-export const decodeCoverageDetails = Schema.decodeUnknownEffect(CoverageDetailsJson);
+export const decodeCoverageDetails = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(CoverageDetails),
+);
 export const decodeCursorDetails = Schema.decodeUnknownEffect(CursorDetailsJson);
 export const decodeFactDetails = Schema.decodeUnknownEffect(FactDetailsJson);
-export const encodeCoverageDetails = Schema.encodeEffect(CoverageDetailsJson);
+export const encodeCoverageDetails = Schema.encodeEffect(Schema.fromJsonString(ArchivedCoverage));
 export const encodeCursorDetails = Schema.encodeEffect(CursorDetailsJson);
 export const encodeFactDetails = Schema.encodeEffect(FactDetailsJson);
 

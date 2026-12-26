@@ -1,8 +1,11 @@
-import { verifyHumanOperatePrincipal } from "../../../access/session/HumanPrincipal.ts";
+import {
+  verifyHumanOperatePrincipal,
+  verifyHumanReadPrincipal,
+} from "../../../../access/session/HumanPrincipal.ts";
 import {
   DocumentExecutor,
   manageDocumentExtensions,
-} from "../../../observation/documentExtensions.ts";
+} from "../../../../observation/documentExtensions.ts";
 import type {
   InboxNotificationArchiveListRequest,
   InboxNotificationSetArchivedRequest,
@@ -23,17 +26,17 @@ import * as SqlClient from "effect/sql/SqlClient";
 import {
   listInboxNotificationArchive,
   setInboxNotificationArchived,
-} from "../../../observation/awareness/inboxNotificationArchive.ts";
-import { ServerConfig } from "../../../platform/config/ServerConfig.ts";
-import type { AuthenticatedSession } from "../../../protocol/auth/EnvironmentAuthTag.ts";
-import { ObservationQuery } from "../../../observation/awareness/observationQuery.ts";
-import { readWorkspaceFileWatchStatus } from "../../../observation/awareness/workspaceFileWatchStatus.ts";
+} from "../../../../observation/awareness/inboxNotificationArchive.ts";
+import { ServerConfig } from "../../../../platform/config/ServerConfig.ts";
+import type { AuthenticatedSession } from "../../../../protocol/auth/EnvironmentAuthTag.ts";
+import { ObservationQuery } from "../../../../observation/awareness/observationQuery.ts";
+import { readWorkspaceFileWatchStatus } from "../../../../observation/awareness/workspaceFileWatchStatus.ts";
 import {
   CurrentFileSource,
   previewWorkspaceFileWatch,
-} from "../../../workspace/files/observation/workspaceFilePreview.ts";
-import { WorkspaceFileWatchReadout } from "../../../workspace/files/observation/workspaceFileWatch.ts";
-import type { ServerExodusQueryRpcGroup } from "../session/rpcSessionSetup.ts";
+} from "../../../../workspace/files/observation/workspaceFilePreview.ts";
+import { WorkspaceFileWatchReadout } from "../../../../workspace/files/observation/workspaceFileWatch.ts";
+import type { ServerExodusQueryRpcGroup } from "../../session/rpcSessionSetup.ts";
 
 const decodeObservationSummary = Schema.decodeUnknownEffect(ObservationSummaryResponse);
 const decodeObservationHistory = Schema.decodeUnknownEffect(ObservationHistoryResponse);
@@ -89,9 +92,10 @@ export const makeObservationQueryHandlers = Effect.fn("ws.handlers.observationQu
     [EXODUS_OBSERVATION_QUERY_METHODS.documentExtensions]: (input) =>
       readHost(
         Effect.gen(function* () {
-          if (!executor) return { kind: "rejected", reason: "unavailable" } as const;
           return yield* manageDocumentExtensions(
-            verifyHumanOperatePrincipal(yield* session),
+            input.action === "list"
+              ? verifyHumanReadPrincipal(yield* session)
+              : verifyHumanOperatePrincipal(yield* session),
             input,
             executor,
           ).pipe(

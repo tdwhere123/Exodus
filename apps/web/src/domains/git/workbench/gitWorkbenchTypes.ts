@@ -8,8 +8,14 @@ export type GitBranchScope = "local" | "remote";
 
 export type GitChangeSection = "conflicts" | "staged" | "unstaged";
 
+export type GitDiscardScope = "worktree" | "all";
+
 export interface GitChangeFile extends DiffSurfaceFile {
   readonly section?: GitChangeSection | undefined;
+  readonly staged?: boolean | undefined;
+  readonly unstaged?: boolean | undefined;
+  readonly untracked?: boolean | undefined;
+  readonly stateDigest?: string | undefined;
 }
 
 export interface GitChangePreview {

@@ -20,26 +20,18 @@ import {
   UpdateBotDefaultModelPayload,
   type BotCommand,
 } from "@exodus/contracts/bot";
-import type {
-  CommandEnvelope,
-  CommandReceipt,
-  CommandError,
-} from "@exodus/contracts/protocol/command";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
-import type * as SqlClient from "effect/sql/SqlClient";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import type { CommandWrite } from "../../execution/binding/CommandAdmission.ts";
-import type { PersonaDocuments } from "../persona/storage/PersonaDocuments.ts";
-import { readRetryItems, retryFailedBatchInTx } from "./botBatch.ts";
+import { retryFailedBatchInTx } from "./botBatch.ts";
 import { readEligibleBotBatchResultsInTx } from "./botBatchAuth.ts";
 import { manageSkillPackageInTx } from "./managedSkills.ts";
 import { setBotSkillEnabledInTx, setBotSkillsConfigInTx } from "./botSkills.ts";
 import { persistableModelSelection } from "../readiness/botModelReadiness.ts";
 import {
   createBotInTx,
-  withBotSeeds,
   renameBotInTx,
   setMainBotInTx,
   setBotVoiceProfileInTx,
@@ -68,12 +60,13 @@ function decodeBotPayload<A>(
   return decode(raw).pipe(Effect.mapError(() => unavailableError));
 }
 
-const applyCreateBot = (documents: PersonaDocuments["Service"]) =>
-  Effect.fn("BotCommands.create")(function* (envelope: CommandEnvelope<typeof CreateBotCommand>) {
-    const payload = yield* decodeBotPayload(decodeCreate, envelope.payload);
-    const { result, changes } = yield* createBotInTx(payload, documents);
-    return { value: result, changes, effects: [] as const };
-  });
+const applyCreateBot = Effect.fn("BotCommands.create")(function* (
+  envelope: CommandEnvelope<typeof CreateBotCommand>,
+) {
+  const payload = yield* decodeBotPayload(decodeCreate, envelope.payload);
+  const { result, changes } = yield* createBotInTx(payload);
+  return { value: result, changes, effects: [] as const };
+});
 
 const applyRenameBot = Effect.fn("BotCommands.rename")(function* (
   envelope: CommandEnvelope<typeof RenameBotCommand>,
@@ -133,27 +126,25 @@ const applySetMainBot = Effect.fn("BotCommands.setMain")(function* (
   return { value: result, changes, effects: [] as const };
 });
 
-const applyRetryFailedBotBatch = (documents: PersonaDocuments["Service"]) =>
-  Effect.fn("BotCommands.retryFailedBatch")(function* (
-    envelope: CommandEnvelope<typeof RetryFailedBotBatchCommand>,
-  ) {
-    const payload = yield* decodeBotPayload(decodeRetryBatch, envelope.payload);
-    const eligible = yield* readEligibleBotBatchResultsInTx({
-      batchRequestId: payload.batchRequestId,
-    });
-    if (eligible.length === 0) return yield* Effect.fail({ _tag: "target_invalidated" } as const);
-    const { card, changes } = yield* retryFailedBatchInTx(
-      {
-        batchRequestId: payload.batchRequestId,
-        ...(payload.items === undefined ? {} : { items: payload.items }),
-      },
-      documents,
-      undefined,
-    ).pipe(
-      Effect.mapError((error) => (error._tag === "request_conflict" ? unavailableError : error)),
-    );
-    return { value: card, changes, effects: [] as const };
+const applyRetryFailedBotBatch = Effect.fn("BotCommands.retryFailedBatch")(function* (
+  envelope: CommandEnvelope<typeof RetryFailedBotBatchCommand>,
+) {
+  const payload = yield* decodeBotPayload(decodeRetryBatch, envelope.payload);
+  const eligible = yield* readEligibleBotBatchResultsInTx({
+    batchRequestId: payload.batchRequestId,
   });
+  if (eligible.length === 0) return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+  const { card, changes } = yield* retryFailedBatchInTx(
+    {
+      batchRequestId: payload.batchRequestId,
+      ...(payload.items === undefined ? {} : { items: payload.items }),
+    },
+    undefined,
+  ).pipe(
+    Effect.mapError((error) => (error._tag === "request_conflict" ? unavailableError : error)),
+  );
+  return { value: card, changes, effects: [] as const };
+});
 
 const applySetBotSkillEnabled = Effect.fn("BotCommands.setSkillEnabled")(function* (
   envelope: CommandEnvelope<typeof SetBotSkillEnabledCommand>,
@@ -179,16 +170,14 @@ const applySetBotSkillsConfig = Effect.fn("BotCommands.setSkillsConfig")(functio
 });
 
 export function buildBotCommandWrite<K extends BotCommandTag>(
-  documents: PersonaDocuments["Service"],
   envelope: CommandEnvelope<K>,
 ): CommandWrite<K>;
 export function buildBotCommandWrite(
-  documents: PersonaDocuments["Service"],
   envelope: CommandEnvelope<BotCommandTag>,
 ): CommandWrite<BotCommandTag> {
   switch (envelope.command) {
     case CreateBotCommand:
-      return applyCreateBot(documents)(envelope);
+      return applyCreateBot(envelope);
     case RenameBotCommand:
       return applyRenameBot(envelope);
     case UpdateBotAvatarCommand:
@@ -200,7 +189,7 @@ export function buildBotCommandWrite(
     case SetMainBotCommand:
       return applySetMainBot(envelope);
     case RetryFailedBotBatchCommand:
-      return applyRetryFailedBotBatch(documents)(envelope);
+      return applyRetryFailedBotBatch(envelope);
     case ManageSkillPackageCommand:
       return manageSkillPackageInTx(envelope);
     case SetBotSkillEnabledCommand:
@@ -209,53 +198,3 @@ export function buildBotCommandWrite(
       return applySetBotSkillsConfig(envelope);
   }
 }
-
-const decodeCreateBotPayloadOption = Schema.decodeUnknownOption(CreateBotPayload);
-const decodeRetryFailedBotBatchPayloadOption = Schema.decodeUnknownOption(
-  RetryFailedBotBatchPayload,
-);
-
-const prepareBotCommandImpl = (documents: PersonaDocuments["Service"]) =>
-  Effect.fn("BotCommands.prepare")(function* (
-    envelope: CommandEnvelope<BotCommandTag>,
-    commit: Effect.Effect<CommandReceipt<BotCommandTag>, CommandError>,
-  ) {
-    if (envelope.command === CreateBotCommand) {
-      const payload = decodeCreateBotPayloadOption(envelope.payload);
-      if (Option.isSome(payload)) {
-        return yield* withBotSeeds(documents, [{}], commit).pipe(
-          Effect.catchTags({
-            PersonaStorageError: () => Effect.fail({ _tag: "internal_fault" } as const),
-          }),
-        );
-      }
-    }
-    if (envelope.command === RetryFailedBotBatchCommand) {
-      const payload = decodeRetryFailedBotBatchPayloadOption(envelope.payload);
-      if (Option.isSome(payload)) {
-        const eligible = yield* readEligibleBotBatchResultsInTx({
-          batchRequestId: payload.value.batchRequestId,
-        }).pipe(Effect.mapError(() => ({ _tag: "internal_fault" }) as const));
-        if (eligible.length === 0) return yield* commit;
-        const { failedItems } = yield* readRetryItems(payload.value).pipe(
-          Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
-        );
-        return yield* withBotSeeds(documents, failedItems, commit).pipe(
-          Effect.catchTags({
-            PersonaStorageError: () => Effect.fail({ _tag: "internal_fault" } as const),
-          }),
-        );
-      }
-    }
-    return yield* commit;
-  });
-
-export const prepareBotCommand =
-  (documents: PersonaDocuments["Service"]) =>
-  <K extends BotCommandTag>(
-    envelope: CommandEnvelope<K>,
-    commit: Effect.Effect<CommandReceipt<K>, CommandError>,
-  ): Effect.Effect<CommandReceipt<K>, CommandError, SqlClient.SqlClient> =>
-    prepareBotCommandImpl(documents)(envelope, commit).pipe(
-      Effect.map((receipt) => receipt as CommandReceipt<K>),
-    );

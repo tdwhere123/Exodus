@@ -424,33 +424,30 @@ function makeReleaseUserStopPause({
     const emitEvent = emitCommandEvent(idAllocator, events, command);
     const reconciledSteerIds = new Set<ExecutionTurnItem["id"]>();
     const { hold } = pause;
-    if (hold.steerClear.status === "reconciled" || clear) {
-      const { turnItems } = yield* projectionStore
-        .getThreadRecords(command.threadId, ["turnItems"], {
-          turnItemTypes: ["user_message"],
-          turnItemRunIds: [hold.runId],
-          turnItemStatuses: ["pending"],
-        })
-        .pipe(mapDispatchError(command));
-      const unconsumed = new Set(hold.steerClear.messageIds);
-      for (const item of turnItems) {
-        if (item.type !== "user_message" || !pendingUnreadSteer(item)) continue;
-        const consumed = hold.steerClear.status === "reconciled" && !unconsumed.has(item.messageId);
-        if (!consumed && !clear) continue;
-        yield* emitEvent({
-          type: "turn-item.updated",
-          threadId: command.threadId,
-          runId: hold.runId,
-          occurredAt: now,
-          payload: {
-            ...item,
-            status: consumed ? "completed" : "interrupted",
-            completedAt: now,
-            updatedAt: now,
-          },
-        });
-        reconciledSteerIds.add(item.id);
-      }
+    const { turnItems } = yield* projectionStore
+      .getThreadRecords(command.threadId, ["turnItems"], {
+        turnItemTypes: ["user_message"],
+        turnItemRunIds: [hold.runId],
+        turnItemStatuses: ["pending"],
+      })
+      .pipe(mapDispatchError(command));
+    for (const item of turnItems) {
+      if (item.type !== "user_message" || !pendingUnreadSteer(item)) continue;
+      // Releasing a hold disposes unresolved delivery. Absence from a clear list is no ACK.
+      yield* emitEvent({
+        type: "turn-item.updated",
+        threadId: command.threadId,
+        runId: hold.runId,
+        occurredAt: now,
+        payload: {
+          ...item,
+          status: "interrupted",
+          steerReceipt: "unknown",
+          completedAt: now,
+          updatedAt: now,
+        },
+      });
+      reconciledSteerIds.add(item.id);
     }
     const cancelledRuns = clear
       ? yield* clearQueuedDeliveries(

@@ -23,6 +23,11 @@ import RetireProviderTitleEffects from "./RetireProviderTitleEffects.ts";
 import ProjectAccessRequestDirectory from "./ProjectAccessRequestDirectory.ts";
 import NativeThreadWorkspace from "./NativeThreadWorkspace.ts";
 import RoomSnapshotIndexes from "./RoomSnapshotIndexes.ts";
+import UsageLedgerJournal from "./UsageLedgerJournal.ts";
+import RoomAttachmentSources from "./RoomAttachmentSources.ts";
+import RoomInvitations from "./RoomInvitations.ts";
+import WorkbenchTrash from "./WorkbenchTrash.ts";
+import RoomRecordOnly from "./RoomRecordOnly.ts";
 
 export const migrationManifest = [...releaseMigrationManifest];
 export const migrationHistoryConflicts = releaseHistoryConflicts;
@@ -34,6 +39,11 @@ const loader = Migrator.fromRecord({
   [releaseMigrationManifest[3].join("_")]: ProjectAccessRequestDirectory,
   [releaseMigrationManifest[4].join("_")]: NativeThreadWorkspace,
   [releaseMigrationManifest[5].join("_")]: RoomSnapshotIndexes,
+  [releaseMigrationManifest[6].join("_")]: UsageLedgerJournal,
+  [releaseMigrationManifest[7].join("_")]: RoomAttachmentSources,
+  [releaseMigrationManifest[8].join("_")]: RoomInvitations,
+  [releaseMigrationManifest[9].join("_")]: WorkbenchTrash,
+  [releaseMigrationManifest[10].join("_")]: RoomRecordOnly,
 });
 const migrate = Migrator.make({});
 

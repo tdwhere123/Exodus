@@ -85,8 +85,22 @@ it.layer(layerTest)("Git worktree edits", (it) => {
       }),
   );
 
+  const expectedStatesFor = (
+    driver: GitVcsDriver.GitVcsDriver["Service"],
+    cwd: string,
+    filePaths: readonly string[],
+  ) =>
+    Effect.gen(function* () {
+      const status = yield* driver.statusDetailsLocal(cwd);
+      return filePaths.map((filePath) => {
+        const file = status.workingTree.files.find((entry) => entry.path === filePath);
+        assert.ok(file?.stateDigest, `Expected stateDigest for ${filePath}`);
+        return { path: filePath, stateDigest: file.stateDigest };
+      });
+    });
+
   it.effect(
-    "discards only selected tracked and untracked paths and rejects traversal before editing",
+    "discards only unstaged worktree edits while preserving staged index changes, and discards all when explicitly requested",
     () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();
@@ -94,35 +108,304 @@ it.layer(layerTest)("Git worktree edits", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         yield* commitInitialRepo(cwd, ["-b", "main"]);
-        yield* writeTextFile(cwd, "README.md", "staged\n");
+        yield* writeTextFile(cwd, "README.md", "staged-A\n");
         yield* git(cwd, ["add", "README.md"]);
-        yield* writeTextFile(cwd, "README.md", "unstaged\n");
+        yield* writeTextFile(cwd, "README.md", "unstaged-B\n");
         yield* writeTextFile(cwd, "discard/note.txt", "untracked\n");
         yield* writeTextFile(cwd, "keep.txt", "untracked\n");
+
+        const initialStates = yield* expectedStatesFor(driver, cwd, ["README.md", "discard/"]);
         const error = yield* driver
-          .discardFiles({ cwd, filePaths: ["README.md", "../outside"] })
+          .discardFiles({
+            cwd,
+            filePaths: ["README.md", "../outside"],
+            scope: "worktree",
+            expectedStates: [
+              initialStates[0]!,
+              { path: "../outside", stateDigest: "0".repeat(32) },
+            ],
+          })
           .pipe(Effect.flip);
         assert.include(error.detail, "relative");
-        assert.equal(yield* fs.readFileString(path.join(cwd, "README.md")), "unstaged\n");
-        yield* driver.discardFiles({ cwd, filePaths: ["README.md", "discard/"] });
-        assert.equal(yield* fs.readFileString(path.join(cwd, "README.md")), "# test\n");
+        assert.equal(yield* fs.readFileString(path.join(cwd, "README.md")), "unstaged-B\n");
+
+        // Discarding worktree changes restores README.md from index (staged-A) and deletes discard/.
+        yield* driver.discardFiles({
+          cwd,
+          filePaths: ["README.md", "discard/"],
+          scope: "worktree",
+          expectedStates: initialStates,
+        });
+        assert.equal(yield* fs.readFileString(path.join(cwd, "README.md")), "staged-A\n");
+        assert.equal(yield* git(cwd, ["show", ":README.md"]), "staged-A");
         assert.isFalse(yield* fs.exists(path.join(cwd, "discard/note.txt")));
+        assert.equal(yield* git(cwd, ["status", "--porcelain"]), "M  README.md\n?? keep.txt");
+
+        // A staged-only file cannot be discarded with scope "worktree".
+        const stagedOnlyStates = yield* expectedStatesFor(driver, cwd, ["README.md"]);
+        const noUnstagedError = yield* driver
+          .discardFiles({
+            cwd,
+            filePaths: ["README.md"],
+            scope: "worktree",
+            expectedStates: stagedOnlyStates,
+          })
+          .pipe(Effect.flip);
+        assert.include(noUnstagedError.detail, "no unstaged");
+        assert.equal(yield* fs.readFileString(path.join(cwd, "README.md")), "staged-A\n");
+        assert.equal(yield* git(cwd, ["show", ":README.md"]), "staged-A");
+
+        // Explicit scope "all" restores both index and worktree to HEAD while leaving keep.txt alone.
+        yield* driver.discardFiles({
+          cwd,
+          filePaths: ["README.md"],
+          scope: "all",
+          expectedStates: stagedOnlyStates,
+        });
+        assert.equal(yield* fs.readFileString(path.join(cwd, "README.md")), "# test\n");
         assert.equal(yield* git(cwd, ["status", "--porcelain"]), "?? keep.txt");
       }),
   );
 
-  it.effect("discards a staged addition before the initial commit", () =>
-    Effect.gen(function* () {
-      const cwd = yield* makeTmpDir();
-      const driver = yield* GitVcsDriver.GitVcsDriver;
-      yield* git(cwd, ["init", "-b", "main"]);
-      yield* writeTextFile(cwd, "draft.txt", "draft");
-      yield* driver.stageFiles({ cwd });
-      yield* driver.discardFiles({ cwd, filePaths: ["draft.txt"] });
-      assert.equal(yield* git(cwd, ["ls-files"]), "");
-      const fs = yield* FileSystem.FileSystem;
-      assert.isFalse(yield* fs.exists((yield* Path.Path).join(cwd, "draft.txt")));
-    }),
+  it.effect(
+    "preserves staged additions on worktree discard and removes them on full discard, both before and after the initial commit",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+
+        // 1. Before the initial commit (unborn HEAD)
+        const unbornCwd = yield* makeTmpDir();
+        yield* git(unbornCwd, ["init", "-b", "main"]);
+        yield* writeTextFile(unbornCwd, "draft.txt", "staged-draft\n");
+        yield* writeTextFile(unbornCwd, "untracked.txt", "temp\n");
+        yield* driver.stageFiles({ cwd: unbornCwd, filePaths: ["draft.txt"] });
+        yield* writeTextFile(unbornCwd, "draft.txt", "unstaged-draft\n");
+
+        const unbornMixed = yield* expectedStatesFor(driver, unbornCwd, [
+          "draft.txt",
+          "untracked.txt",
+        ]);
+        yield* driver.discardFiles({
+          cwd: unbornCwd,
+          filePaths: ["draft.txt", "untracked.txt"],
+          scope: "worktree",
+          expectedStates: unbornMixed,
+        });
+        assert.equal(yield* fs.readFileString(path.join(unbornCwd, "draft.txt")), "staged-draft\n");
+        assert.equal(yield* git(unbornCwd, ["ls-files"]), "draft.txt");
+        assert.isFalse(yield* fs.exists(path.join(unbornCwd, "untracked.txt")));
+
+        const unbornStagedOnly = yield* expectedStatesFor(driver, unbornCwd, ["draft.txt"]);
+        const unbornWorktreeErr = yield* driver
+          .discardFiles({
+            cwd: unbornCwd,
+            filePaths: ["draft.txt"],
+            scope: "worktree",
+            expectedStates: unbornStagedOnly,
+          })
+          .pipe(Effect.flip);
+        assert.include(unbornWorktreeErr.detail, "no unstaged");
+        assert.equal(yield* git(unbornCwd, ["ls-files"]), "draft.txt");
+
+        yield* driver.discardFiles({
+          cwd: unbornCwd,
+          filePaths: ["draft.txt"],
+          scope: "all",
+          expectedStates: unbornStagedOnly,
+        });
+        assert.equal(yield* git(unbornCwd, ["ls-files"]), "");
+        assert.isFalse(yield* fs.exists(path.join(unbornCwd, "draft.txt")));
+
+        // 2. After an initial commit (born HEAD): staged addition + unstaged edit, plus unstaged deletion
+        const bornCwd = yield* makeTmpDir();
+        yield* commitInitialRepo(bornCwd, ["-b", "main"]);
+        yield* writeTextFile(bornCwd, "added.txt", "staged-new\n");
+        yield* driver.stageFiles({ cwd: bornCwd, filePaths: ["added.txt"] });
+        yield* writeTextFile(bornCwd, "added.txt", "unstaged-new\n");
+
+        const bornMixed = yield* expectedStatesFor(driver, bornCwd, ["added.txt"]);
+        yield* driver.discardFiles({
+          cwd: bornCwd,
+          filePaths: ["added.txt"],
+          scope: "worktree",
+          expectedStates: bornMixed,
+        });
+        assert.equal(yield* fs.readFileString(path.join(bornCwd, "added.txt")), "staged-new\n");
+        assert.equal(yield* git(bornCwd, ["status", "--porcelain"]), "A  added.txt");
+
+        yield* fs.remove(path.join(bornCwd, "added.txt"));
+        const bornDeletedWorktree = yield* expectedStatesFor(driver, bornCwd, ["added.txt"]);
+        yield* driver.discardFiles({
+          cwd: bornCwd,
+          filePaths: ["added.txt"],
+          scope: "worktree",
+          expectedStates: bornDeletedWorktree,
+        });
+        assert.equal(yield* fs.readFileString(path.join(bornCwd, "added.txt")), "staged-new\n");
+        assert.equal(yield* git(bornCwd, ["status", "--porcelain"]), "A  added.txt");
+
+        const bornStagedOnly = yield* expectedStatesFor(driver, bornCwd, ["added.txt"]);
+        yield* driver.discardFiles({
+          cwd: bornCwd,
+          filePaths: ["added.txt"],
+          scope: "all",
+          expectedStates: bornStagedOnly,
+        });
+        assert.equal(yield* git(bornCwd, ["status", "--porcelain"]), "");
+        assert.isFalse(yield* fs.exists(path.join(bornCwd, "added.txt")));
+      }),
+  );
+
+  it.effect(
+    "handles staged deletion with untracked replacement and staged rename with unstaged edits",
+    () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* commitInitialRepo(cwd, ["-b", "main"]);
+        yield* writeTextFile(cwd, "move-me.txt", "original-body\n");
+        yield* git(cwd, ["add", "move-me.txt"]);
+        yield* git(cwd, ["commit", "-m", "Add move-me"]);
+
+        // Staged deletion + untracked replacement at the same path
+        yield* git(cwd, ["rm", "README.md"]);
+        yield* writeTextFile(cwd, "README.md", "untracked-replacement\n");
+        const replacementState = yield* expectedStatesFor(driver, cwd, ["README.md"]);
+        yield* driver.discardFiles({
+          cwd,
+          filePaths: ["README.md"],
+          scope: "worktree",
+          expectedStates: replacementState,
+        });
+        assert.isFalse(yield* fs.exists(path.join(cwd, "README.md")));
+        assert.equal(yield* git(cwd, ["status", "--porcelain"]), "D  README.md");
+
+        const deletedStagedState = yield* expectedStatesFor(driver, cwd, ["README.md"]);
+        yield* driver.discardFiles({
+          cwd,
+          filePaths: ["README.md"],
+          scope: "all",
+          expectedStates: deletedStagedState,
+        });
+        assert.equal(yield* fs.readFileString(path.join(cwd, "README.md")), "# test\n");
+
+        // Staged rename + unstaged edit on the renamed path
+        yield* git(cwd, ["mv", "move-me.txt", "moved.txt"]);
+        yield* writeTextFile(cwd, "moved.txt", "edited-after-rename\n");
+        const renamedState = yield* expectedStatesFor(driver, cwd, ["moved.txt"]);
+        yield* driver.discardFiles({
+          cwd,
+          filePaths: ["moved.txt"],
+          scope: "worktree",
+          expectedStates: renamedState,
+        });
+        assert.equal(yield* fs.readFileString(path.join(cwd, "moved.txt")), "original-body\n");
+        assert.equal(yield* git(cwd, ["status", "--porcelain"]), "R  move-me.txt -> moved.txt");
+      }),
+  );
+
+  it.effect(
+    "rejects stale discard requests when another window stages, unstages, or edits files before execution",
+    () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* commitInitialRepo(cwd, ["-b", "main"]);
+
+        // 1. Another window stages an unstaged edit before Window 1 confirms discard.
+        yield* writeTextFile(cwd, "README.md", "edit-v1\n");
+        const staleBeforeStage = yield* expectedStatesFor(driver, cwd, ["README.md"]);
+        yield* git(cwd, ["add", "README.md"]);
+        const stagedConflict = yield* driver
+          .discardFiles({
+            cwd,
+            filePaths: ["README.md"],
+            scope: "worktree",
+            expectedStates: staleBeforeStage,
+          })
+          .pipe(Effect.flip);
+        assert.include(stagedConflict.detail, "no longer match");
+        assert.equal(yield* git(cwd, ["show", ":README.md"]), "edit-v1");
+        assert.equal(yield* fs.readFileString(path.join(cwd, "README.md")), "edit-v1\n");
+
+        // 2. Another window edits worktree bytes (same byte length!) before Window 1 confirms.
+        yield* writeTextFile(cwd, "README.md", "edit-v2\n");
+        const staleBeforeEdit = yield* expectedStatesFor(driver, cwd, ["README.md"]);
+        yield* writeTextFile(cwd, "README.md", "edit-v3\n");
+        const editedConflict = yield* driver
+          .discardFiles({
+            cwd,
+            filePaths: ["README.md"],
+            scope: "worktree",
+            expectedStates: staleBeforeEdit,
+          })
+          .pipe(Effect.flip);
+        assert.include(editedConflict.detail, "no longer match");
+        assert.equal(yield* fs.readFileString(path.join(cwd, "README.md")), "edit-v3\n");
+
+        // 3. Another window unstages the staged half of a mixed file before Window 1 confirms.
+        const staleBeforeUnstage = yield* expectedStatesFor(driver, cwd, ["README.md"]);
+        yield* driver.unstageFiles({ cwd, filePaths: ["README.md"] });
+        const unstagedConflict = yield* driver
+          .discardFiles({
+            cwd,
+            filePaths: ["README.md"],
+            scope: "worktree",
+            expectedStates: staleBeforeUnstage,
+          })
+          .pipe(Effect.flip);
+        assert.include(unstagedConflict.detail, "no longer match");
+        assert.equal(yield* fs.readFileString(path.join(cwd, "README.md")), "edit-v3\n");
+
+        // 4. Another window stages an untracked file before Window 1 confirms delete.
+        yield* writeTextFile(cwd, "fresh.txt", "new-content\n");
+        const staleUntracked = yield* expectedStatesFor(driver, cwd, ["fresh.txt"]);
+        yield* git(cwd, ["add", "fresh.txt"]);
+        const untrackedStagedConflict = yield* driver
+          .discardFiles({
+            cwd,
+            filePaths: ["fresh.txt"],
+            scope: "worktree",
+            expectedStates: staleUntracked,
+          })
+          .pipe(Effect.flip);
+        assert.include(untrackedStagedConflict.detail, "no longer match");
+        assert.isTrue(yield* fs.exists(path.join(cwd, "fresh.txt")));
+        assert.equal(yield* git(cwd, ["show", ":fresh.txt"]), "new-content");
+
+        // 5. Another window modifies an untracked directory AND multi-file batch rejects atomically.
+        yield* writeTextFile(cwd, "dir/one.txt", "one\n");
+        const batchStates = yield* expectedStatesFor(driver, cwd, ["README.md", "dir/"]);
+        yield* writeTextFile(cwd, "dir/two.txt", "two\n");
+        const dirConflict = yield* driver
+          .discardFiles({
+            cwd,
+            filePaths: ["README.md", "dir/"],
+            scope: "worktree",
+            expectedStates: batchStates,
+          })
+          .pipe(Effect.flip);
+        assert.include(dirConflict.detail, "no longer match");
+        assert.equal(yield* fs.readFileString(path.join(cwd, "README.md")), "edit-v3\n");
+        assert.isTrue(yield* fs.exists(path.join(cwd, "dir/two.txt")));
+
+        // 6. Nested cwd verifies and discards relative to worktree root.
+        const nestedCwd = path.join(cwd, "dir");
+        const nestedState = yield* expectedStatesFor(driver, nestedCwd, ["README.md"]);
+        yield* driver.discardFiles({
+          cwd: nestedCwd,
+          filePaths: ["README.md"],
+          scope: "worktree",
+          expectedStates: nestedState,
+        });
+        assert.equal(yield* fs.readFileString(path.join(cwd, "README.md")), "# test\n");
+      }),
   );
 
   it.effect("cherry-picks a commit and aborts a later conflict without changing HEAD", () =>

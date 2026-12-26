@@ -44,6 +44,12 @@ import {
 } from "../../../protocol/command/UnifiedCommandReceiptStore.ts";
 import { executionDispatchSelection } from "../../../execution/binding/executionStart.ts";
 import { mainMessageDigest } from "../../../source/reader/mainMessageSources.ts";
+import {
+  prepareRoomUploads,
+  registerRoomAttachments,
+  releaseUnusedRoomUploads,
+  type RoomAttachment,
+} from "../timeline/roomAttachmentSources.ts";
 import { readRoomByIdInTx } from "../crud/roomStore.ts";
 import { routeRoomMessage } from "../routing/roomRouting.ts";
 import {
@@ -149,7 +155,7 @@ const readRoomCommandReplayImpl = Effect.fn("RoomAdmission.readReplay")(function
 });
 
 export function readRoomCommandReplay<K extends ExodusCommandTag>(
-  envelope: CommandEnvelope<K>,
+  envelope: CommandEnvelope<K> & { readonly command: K },
 ): Effect.Effect<CommandReceipt<K> | undefined, CommandError, SqlClient.SqlClient>;
 export function readRoomCommandReplay(envelope: CommandEnvelope) {
   return readRoomCommandReplayImpl(envelope);
@@ -236,9 +242,14 @@ export function roomDeliveryPrompt(
 ) {
   // A model's public Room post is carried by the authorized SourceRef, never by
   // the native command entry's verbatim text (including on operator retry).
-  return origin?.parentDeliveryId === undefined
-    ? bodyText
-    : "Read the attributed public Room reply in the attached conversation context and respond in this Room.";
+  if (origin?.parentDeliveryId !== undefined)
+    return "Read the attributed public Room reply in the attached conversation context and respond in this Room.";
+  if (origin?.allowReply)
+    return (
+      bodyText +
+      "\n\nIf the coordinator needs your conclusion, use exodus_room_reply_to_inviter once. The reply is public."
+    );
+  return bodyText;
 }
 
 export const prepareRoomDeliveryWrite = Effect.fn("RoomAdmission.prepareDeliveryWrite")(
@@ -374,7 +385,7 @@ export const revalidateRoomMember = Effect.fn("RoomAdmission.revalidateMember")(
 export const publishRoomMessage = Effect.fn("RoomAdmission.publishMessage")(function* (
   room: Room,
   requestId: CommandEnvelope["requestId"],
-  draft: Pick<RoomMessage, "author" | "bodyText" | "mentions" | "replyToMessageId">,
+  draft: Pick<RoomMessage, "author" | "bodyText" | "mentions" | "replyToMessageId" | "recordOnly">,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const now = DateTime.formatIso(yield* DateTime.now);
@@ -413,10 +424,11 @@ export const publishRoomMessage = Effect.fn("RoomAdmission.publishMessage")(func
   yield* sql`
     INSERT INTO exodus_room_messages (
       message_id, room_id, seq, author_kind, author_bot_id, source_id, revision, publication_status,
-      reply_to_message_id, mentions_json, body_text, created_at, updated_at
+      reply_to_message_id, mentions_json, body_text, record_only, created_at, updated_at
     ) VALUES (
       ${messageId}, ${room.roomId}, ${message.seq}, ${message.author.kind}, ${authorBotId}, ${sourceId}, ${revision}, 'committed',
-      ${message.replyToMessageId}, ${mentionsJson}, ${message.bodyText}, ${now}, ${now}
+      ${message.replyToMessageId}, ${mentionsJson}, ${message.bodyText},
+      ${message.recordOnly === undefined ? null : Number(message.recordOnly)}, ${now}, ${now}
     )
   `;
   return message;
@@ -492,6 +504,7 @@ const commitRoomMessage = Effect.fn("RoomAdmission.commitMessage")(function* (
   payload: SendRoomMessagePayload,
   preparedRoom: Room,
   prepared: ReadonlyArray<PreparedRoomMember>,
+  attachments: ReadonlyArray<RoomAttachment>,
 ) {
   const { room, botIds } = yield* loadRouting(payload).pipe(
     Effect.mapError((error) => (error._tag === "SqlError" ? error : invalidRoomTarget)),
@@ -510,9 +523,13 @@ const commitRoomMessage = Effect.fn("RoomAdmission.commitMessage")(function* (
   const message = yield* publishRoomMessage(room, envelope.requestId, {
     author: { kind: "user" },
     bodyText: payload.text,
+    recordOnly: payload.recordOnly ?? false,
     mentions: payload.mentions ?? [],
     replyToMessageId: payload.replyToMessageId ?? null,
   });
+  yield* registerRoomAttachments(message, attachments).pipe(
+    Effect.catchTags({ SchemaError: () => Effect.fail({ _tag: "internal_fault" } as const) }),
+  );
   const recipients = yield* Effect.forEach(prepared, (member) =>
     admitRecipient(room, message, member, envelope.requestId, payload),
   );
@@ -530,7 +547,7 @@ const commitRoomMessage = Effect.fn("RoomAdmission.commitMessage")(function* (
 export const admitRoomMessage = Effect.fn("RoomAdmission.send")(function* (
   envelope: CommandEnvelope<typeof RoomSendMessageCommand>,
 ) {
-  const prior = yield* readRoomCommandReplay(envelope);
+  const prior = yield* readRoomCommandReplay<typeof RoomSendMessageCommand>(envelope);
   if (prior !== undefined) return prior;
   const payload = yield* decodeSend(envelope.payload).pipe(
     Effect.mapError(() => invalidRoomTarget),
@@ -542,17 +559,20 @@ export const admitRoomMessage = Effect.fn("RoomAdmission.send")(function* (
   yield* assertReplyTarget(room.roomId, payload.replyToMessageId ?? null);
   const admission = yield* CommandAdmission;
   const prepared: Array<PreparedRoomMember> = [];
+  const staged = new Map<string, string>();
   return yield* Effect.gen(function* () {
     for (const botId of botIds) {
       const target = yield* readRoomMemberTarget(room, botId);
       prepared.push(yield* prepareRoomMemberExecution(room, target, payload.text));
     }
+    const attachments = yield* prepareRoomUploads(room.roomId, payload.attachments ?? [], staged);
     const receipt = yield* admission.admit(
       envelope,
-      commitRoomMessage(envelope, payload, room, prepared),
+      commitRoomMessage(envelope, payload, room, prepared, attachments),
     );
     return receipt;
   }).pipe(
+    Effect.ensuring(releaseUnusedRoomUploads(staged)),
     Effect.ensuring(
       Effect.forEach(prepared, (member) => discardUnboundRoomScratch(member), { discard: true }),
     ),

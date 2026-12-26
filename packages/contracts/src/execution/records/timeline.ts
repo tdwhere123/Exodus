@@ -94,6 +94,7 @@ const systemNoticeFields = {
   level: Schema.optional(ExecutionSystemNoticeLevel),
   /** The notice title is the source branch title recorded when the conclusion was brought back. */
   forkConclusion: Schema.optionalKey(Schema.Literal(true)),
+  forkBringBackId: Schema.optionalKey(TrimmedNonEmptyString),
 };
 
 const AssistantMessagePhase = Schema.Literals(["commentary", "partial_answer", "final_answer"]);
@@ -210,6 +211,11 @@ const ExecutionLinkRequestFields = {
   failure: Schema.optional(Schema.String),
 } as const;
 
+// Admission to the native queue does not establish consumption.
+const steerReceipt = Schema.optional(
+  Schema.Literals(["queued", "handled", "consumed", "unknown", "cleared"]),
+);
+
 export const ExecutionTurnItem = Schema.Union([
   Schema.Struct({
     ...ExecutionTurnItemBaseFields,
@@ -227,6 +233,7 @@ export const ExecutionTurnItem = Schema.Union([
     workflowScript: ExecutionConversationMessage.fields.workflowScript,
     freshContext: ExecutionRun.fields.freshContext,
     inputIntent: ExecutionUserMessageInputIntent,
+    steerReceipt,
     text: Schema.String,
     /** Same as the text of message `messageId`. */
     textOmitted: DedupedBodyMarker,
@@ -498,6 +505,7 @@ export const ExecutionTurnItemJson = Schema.Union([
     workflowScript: ExecutionConversationMessage.fields.workflowScript,
     freshContext: ExecutionRun.fields.freshContext,
     inputIntent: ExecutionUserMessageInputIntent,
+    steerReceipt,
     text: Schema.String,
     context: Schema.optional(OrchestrationMessageContext),
     attachments: Schema.Array(ChatAttachment),

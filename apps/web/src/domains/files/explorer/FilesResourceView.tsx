@@ -7,6 +7,7 @@ import { useContext, useRef, useState } from "react";
 import { withUiCleanup } from "~/ui/withUiCleanup";
 import { useAssetUrlState } from "~/assets/assetUrls";
 import { createProjectFileEditorIo } from "~/domains/editing/projectFileEditorIo";
+import { isFileDraftBlocked } from "~/domains/editing/ProjectFileEditor";
 import {
   getProjectFileQueryAtom,
   useProjectEntriesQuery,
@@ -262,16 +263,16 @@ export default function FilesResourceView({ resource, container: _container }: V
   };
 
   const handleTakeover = async () => {
-    const botId = resolvedWriter?.botId;
     if (
       environmentId === null ||
-      botId == null ||
+      resolvedWriter?.botId == null ||
       cwd.length === 0 ||
       selectedPath.length === 0 ||
       takeoverPending.current
     ) {
       return false;
     }
+    const { botId, expectedWriter } = resolvedWriter;
     takeoverPending.current = true;
     return withUiCleanup(
       async () => {
@@ -279,6 +280,7 @@ export default function FilesResourceView({ resource, container: _container }: V
           environmentId,
           input: {
             botId,
+            expectedWriter,
             resource: {
               kind: "workspace_file",
               projectId,
@@ -287,7 +289,13 @@ export default function FilesResourceView({ resource, container: _container }: V
             },
           },
         });
-        if (result._tag !== "Success" || !result.value.released) return false;
+        if (result._tag !== "Success") return false;
+        if (!result.value.released) {
+          appAtomRegistry.refresh(
+            workspaceCollaboration.writerLeases({ environmentId, input: {} }),
+          );
+          return false;
+        }
         handleReloadFile();
         return true;
       },
@@ -299,6 +307,17 @@ export default function FilesResourceView({ resource, container: _container }: V
 
   const handleReviewDraft = (proposalId: string, decision: "apply" | "reject") => {
     if (environmentId === null) return;
+    if (
+      decision === "apply" &&
+      isFileDraftBlocked({
+        environmentId,
+        projectId,
+        cwd,
+        relativePath: selectedPath,
+        io: editorIo ?? undefined,
+      })
+    )
+      return;
     void reviewDraft({ environmentId, input: { proposalId, decision } }).then((result) => {
       if (result._tag !== "Success") return;
       if (decision === "apply" && result.value.status === "applied") {

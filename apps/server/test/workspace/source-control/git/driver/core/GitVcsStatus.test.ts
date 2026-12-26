@@ -437,6 +437,9 @@ it.layer(layerTest)("GitVcsDriver status integration", (it) => {
             ? (yield* Deferred.await(largeFileDiffAbandonedAt)) - startedAt
             : 0;
           assert.isAtMost(statusHeldForMs, 5_000, "status waited on the untracked line count");
+          assert.isUndefined(
+            reported.workingTree.files.find((file) => file.path === "large.data")?.stateDigest,
+          );
           assert.isTrue(reported.isRepo);
           assert.strictEqual(reported.branch, "main");
         }).pipe(Effect.provide(layerServerConfig)),
@@ -499,16 +502,22 @@ it.layer(layerTest)("GitVcsDriver status integration", (it) => {
 
         assert.equal(status.isRepo, true);
         assert.equal(status.hasWorkingTreeChanges, true);
-        assert.deepInclude(status.workingTree.files, {
-          path: "HEAD",
-          insertions: 1,
-          deletions: 0,
-          staged: false,
-          unstaged: true,
-          untracked: false,
-          conflicted: false,
-          status: "modified",
-        });
+        assert.deepInclude(
+          status.workingTree.files.map(({ stateDigest, ...rest }) => {
+            assert.match(stateDigest ?? "", /^[0-9a-f]{32}$/);
+            return rest;
+          }),
+          {
+            path: "HEAD",
+            insertions: 1,
+            deletions: 0,
+            staged: false,
+            unstaged: true,
+            untracked: false,
+            conflicted: false,
+            status: "modified",
+          },
+        );
       }),
     );
 
@@ -527,39 +536,45 @@ it.layer(layerTest)("GitVcsDriver status integration", (it) => {
 
         const status = yield* driver.statusDetails(cwd);
 
-        assert.deepEqual(status.workingTree.files, [
-          {
-            path: "café notes.md",
-            insertions: 1,
-            deletions: 0,
-            staged: false,
-            unstaged: true,
-            untracked: false,
-            conflicted: false,
-            status: "modified",
-          },
-          {
-            path: "src/new.ts",
-            insertions: 1,
-            deletions: 0,
-            staged: true,
-            unstaged: true,
-            untracked: false,
-            conflicted: false,
-            status: "renamed",
-            oldPath: "src/old.ts",
-          },
-          {
-            path: "src/old.ts",
-            insertions: 0,
-            deletions: 0,
-            staged: true,
-            unstaged: false,
-            untracked: false,
-            conflicted: false,
-            status: "deleted",
-          },
-        ]);
+        assert.deepEqual(
+          status.workingTree.files.map(({ stateDigest, ...rest }) => {
+            assert.match(stateDigest ?? "", /^[0-9a-f]{32}$/);
+            return rest;
+          }),
+          [
+            {
+              path: "café notes.md",
+              insertions: 1,
+              deletions: 0,
+              staged: false,
+              unstaged: true,
+              untracked: false,
+              conflicted: false,
+              status: "modified",
+            },
+            {
+              path: "src/new.ts",
+              insertions: 1,
+              deletions: 0,
+              staged: true,
+              unstaged: true,
+              untracked: false,
+              conflicted: false,
+              status: "renamed",
+              oldPath: "src/old.ts",
+            },
+            {
+              path: "src/old.ts",
+              insertions: 0,
+              deletions: 0,
+              staged: true,
+              unstaged: false,
+              untracked: false,
+              conflicted: false,
+              status: "deleted",
+            },
+          ],
+        );
         yield* driver.commit(cwd, "Commit selection", "", {
           stage: { filePaths: status.workingTree.files.map((file) => file.path) },
         });
@@ -585,38 +600,44 @@ it.layer(layerTest)("GitVcsDriver status integration", (it) => {
 
         const status = yield* driver.statusDetails(nestedCwd);
 
-        assert.deepEqual(status.workingTree.files, [
-          {
-            path: "nested/new.txt",
-            insertions: 0,
-            deletions: 0,
-            staged: false,
-            unstaged: true,
-            untracked: true,
-            conflicted: false,
-            status: "untracked",
-          },
-          {
-            path: "nested/tracked.txt",
-            insertions: 1,
-            deletions: 0,
-            staged: false,
-            unstaged: true,
-            untracked: false,
-            conflicted: false,
-            status: "modified",
-          },
-          {
-            path: "README.md",
-            insertions: 1,
-            deletions: 0,
-            staged: false,
-            unstaged: true,
-            untracked: false,
-            conflicted: false,
-            status: "modified",
-          },
-        ]);
+        assert.deepEqual(
+          status.workingTree.files.map(({ stateDigest, ...rest }) => {
+            assert.match(stateDigest ?? "", /^[0-9a-f]{32}$/);
+            return rest;
+          }),
+          [
+            {
+              path: "nested/new.txt",
+              insertions: 0,
+              deletions: 0,
+              staged: false,
+              unstaged: true,
+              untracked: true,
+              conflicted: false,
+              status: "untracked",
+            },
+            {
+              path: "nested/tracked.txt",
+              insertions: 1,
+              deletions: 0,
+              staged: false,
+              unstaged: true,
+              untracked: false,
+              conflicted: false,
+              status: "modified",
+            },
+            {
+              path: "README.md",
+              insertions: 1,
+              deletions: 0,
+              staged: false,
+              unstaged: true,
+              untracked: false,
+              conflicted: false,
+              status: "modified",
+            },
+          ],
+        );
         // The root is what the paths above are relative to, not the nested cwd, and it keeps
         // the trailing space so the resolved editor target is the file that exists.
         assert.equal(status.workingTree.rootPath, NodeFS.realpathSync.native(cwd));
@@ -643,28 +664,34 @@ it.layer(layerTest)("GitVcsDriver status integration", (it) => {
 
         const status = yield* driver.statusDetails(nestedCwd);
 
-        assert.deepEqual(status.workingTree.files, [
-          {
-            path: "nested/new.txt",
-            insertions: 0,
-            deletions: 0,
-            staged: false,
-            unstaged: true,
-            untracked: true,
-            conflicted: false,
-            status: "untracked",
-          },
-          {
-            path: "nested/tracked.txt",
-            insertions: 1,
-            deletions: 0,
-            staged: false,
-            unstaged: true,
-            untracked: false,
-            conflicted: false,
-            status: "modified",
-          },
-        ]);
+        assert.deepEqual(
+          status.workingTree.files.map(({ stateDigest, ...rest }) => {
+            assert.match(stateDigest ?? "", /^[0-9a-f]{32}$/);
+            return rest;
+          }),
+          [
+            {
+              path: "nested/new.txt",
+              insertions: 0,
+              deletions: 0,
+              staged: false,
+              unstaged: true,
+              untracked: true,
+              conflicted: false,
+              status: "untracked",
+            },
+            {
+              path: "nested/tracked.txt",
+              insertions: 1,
+              deletions: 0,
+              staged: false,
+              unstaged: true,
+              untracked: false,
+              conflicted: false,
+              status: "modified",
+            },
+          ],
+        );
         assert.equal(
           NodeFS.realpathSync.native(status.workingTree.rootPath!),
           NodeFS.realpathSync.native(worktreePath),
@@ -861,18 +888,24 @@ it.layer(layerTest)("GitVcsDriver status integration", (it) => {
         const status = yield* driver.statusDetailsLocal(cwd);
 
         assert.equal(status.isRepo, true);
-        assert.deepStrictEqual(status.workingTree.files, [
-          {
-            path: "initial.ts",
-            insertions: 1,
-            deletions: 0,
-            staged: true,
-            unstaged: true,
-            untracked: false,
-            conflicted: false,
-            status: "added",
-          },
-        ]);
+        assert.deepStrictEqual(
+          status.workingTree.files.map(({ stateDigest, ...rest }) => {
+            assert.match(stateDigest ?? "", /^[0-9a-f]{32}$/);
+            return rest;
+          }),
+          [
+            {
+              path: "initial.ts",
+              insertions: 1,
+              deletions: 0,
+              staged: true,
+              unstaged: true,
+              untracked: false,
+              conflicted: false,
+              status: "added",
+            },
+          ],
+        );
       }),
     );
   });

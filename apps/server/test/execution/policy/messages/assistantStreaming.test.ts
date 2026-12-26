@@ -71,8 +71,8 @@ const content = (id: string, text: string) =>
   }) as const;
 const contentEvent = (id: string, text: string, streaming: boolean): RuntimeRunEvent =>
   streaming
-    ? { ...content(id, text), type: "content.delta", delta: text }
-    : { ...content(id, text), type: "content.completed" };
+    ? { ...content(id, text), type: "content.updated", phase: "delta", delta: text }
+    : { ...content(id, text), type: "content.updated", phase: "completed" };
 const shown = (event: DeliveredRuntimeEvent | null) =>
   event && "publishedText" in event ? event.publishedText : null;
 
@@ -81,13 +81,21 @@ it("completing one content block leaves the other block due for idle delivery", 
   const first = content("turn", "draft");
   const { text: _draft, ...owner } = first;
   const second = { ...content("turn", "next"), contentIndex: 1, ordinal: 2 };
-  assert.isNull(filter.filter({ ...first, type: "content.delta", delta: "draft" }, 0));
-  assert.isNull(filter.filter({ ...second, type: "content.delta", delta: "next" }, 10));
-  assert.deepEqual(filter.filter({ ...first, type: "content.completed", text: "done" }, 800), {
-    ...owner,
-    type: "content.completed",
-    publishedText: "done",
-  });
+  assert.isNull(
+    filter.filter({ ...first, type: "content.updated", phase: "delta", delta: "draft" }, 0),
+  );
+  assert.isNull(
+    filter.filter({ ...second, type: "content.updated", phase: "delta", delta: "next" }, 10),
+  );
+  assert.deepEqual(
+    filter.filter({ ...first, type: "content.updated", phase: "completed", text: "done" }, 800),
+    {
+      ...owner,
+      type: "content.updated",
+      phase: "completed",
+      publishedText: "done",
+    },
+  );
   assert.deepEqual(filter.takeIdleFlushes(810).map(shown), ["next"]);
 });
 

@@ -235,6 +235,7 @@ export interface FileSaveConflict {
 }
 
 interface FileEditorDocument {
+  readonly numberDrafts: ReadonlyMap<string, string>;
   readonly baselineContents: string;
   readonly baselineVersionToken: string | null;
   readonly baselineRevision: FileBaselineRevision | null;

@@ -1,5 +1,6 @@
 import {
   BindingExecution,
+  OriginNoticeAdmission,
   WorkOriginNoticeWrites,
   makeBindingExecution,
   makeWorkOriginNoticeWrites,
@@ -148,7 +149,22 @@ export function bindingPorts(
     Context.add(BindingExecution, bindings),
     Context.add(
       WorkOriginNoticeWrites,
-      makeWorkOriginNoticeWrites((message) => bindingWrite(sendMessage(message, null))),
+      makeWorkOriginNoticeWrites((message, admit) =>
+        bindingWrite(
+          sendMessage(message, null).pipe(
+            Effect.provideService(
+              OriginNoticeAdmission,
+              admit === undefined
+                ? undefined
+                : {
+                    threadId: message.threadId,
+                    messageId: message.messageId,
+                    prepare: admit,
+                  },
+            ),
+          ),
+        ),
+      ),
     ),
   );
 }

@@ -22,9 +22,11 @@ export {
   type WorkerDraftInsertResult,
 } from "./workerCommands";
 export {
+  describeGlobalHostResourceNotice,
   projectWorkerDelegations,
   type BackgroundWorkDispatcherFilter,
   type BackgroundWorkGroupKey,
+  type GlobalHostResourceNotice,
   type ProjectWorkerDelegationsInput,
   type ProjectedWorkerDelegation,
   type WorkerDispatcherKind,

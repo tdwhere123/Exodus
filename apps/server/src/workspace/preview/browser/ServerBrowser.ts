@@ -199,6 +199,50 @@ const make = Effect.gen(function* () {
     ),
     Effect.forkScoped,
   );
+  yield* desktopChannel.nativeControlRequests.pipe(
+    Stream.runForEach((request) =>
+      Effect.gen(function* () {
+        const key = tabKey(request.threadId, request.tabId);
+        let tab = rt.tabs.get(key);
+        if (!tab) {
+          const { sessions } = yield* manager.list({ threadId: ThreadId.make(request.threadId) });
+          const snapshot = sessions.find((session) => session.tabId === request.tabId);
+          if (snapshot) tab = yield* Effect.promise(() => rt.ensureTab(snapshot));
+        }
+        if (!tab?.desktop || !(yield* desktopChannel.isAttached(request))) {
+          yield* desktopChannel.replyNativeControl(request, "denied");
+          return;
+        }
+        const current = tab;
+        const owner = "desktop-native";
+        const phase = yield* Effect.tryPromise({
+          try: async () => {
+            const handoff = request.active
+              ? current.control.take(owner)
+              : current.control.controller === null
+                ? current.control.system(async () => {})
+                : current.control.release(owner);
+            rt.broadcastControl(current);
+            await handoff;
+            return request.active
+              ? current.control.controller === owner
+                ? ("human" as const)
+                : ("denied" as const)
+              : current.control.controller === null
+                ? ("agent" as const)
+                : ("denied" as const);
+          },
+          catch: () => "denied" as const,
+        }).pipe(Effect.orElseSucceed(() => "denied" as const));
+        yield* desktopChannel.replyNativeControl(request, phase);
+      }).pipe(
+        Effect.catchCause(() => desktopChannel.replyNativeControl(request, "denied")),
+        // A draining tab must not postpone another tab's control reservation.
+        Effect.forkScoped,
+      ),
+    ),
+    Effect.forkScoped,
+  );
   yield* Stream.fromSubscription(agentTurns).pipe(
     Stream.runForEach((change) => desktopChannel.turn(change.threadId, change.active)),
     Effect.forkScoped,

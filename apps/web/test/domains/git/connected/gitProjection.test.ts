@@ -460,6 +460,93 @@ describe("VCS, diff, commit, and branch mapping", () => {
     expect(partition.staged.map((f) => f.path)).toEqual(["src/auth.ts"]);
     expect(partition.unstaged.map((f) => f.path)).toEqual(["src/new.ts"]);
 
+    const explicitPartition = partitionWorkingTreeChanges({
+      status: {
+        ...status,
+        workingTree: {
+          files: [
+            {
+              path: "src/mixed.ts",
+              insertions: 3,
+              deletions: 1,
+              staged: true,
+              unstaged: true,
+              untracked: false,
+              conflicted: false,
+              status: "modified",
+              stateDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            },
+            {
+              path: "src/staged-only.ts",
+              insertions: 1,
+              deletions: 0,
+              staged: true,
+              unstaged: false,
+              untracked: false,
+              conflicted: false,
+              status: "added",
+              stateDigest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            },
+            {
+              path: "notes.txt",
+              insertions: 0,
+              deletions: 0,
+              staged: false,
+              unstaged: true,
+              untracked: true,
+              conflicted: false,
+              status: "untracked",
+              stateDigest: "cccccccccccccccccccccccccccccccc",
+            },
+          ],
+          insertions: 4,
+          deletions: 1,
+        },
+      },
+      workingTreeSource: null,
+    });
+    expect(explicitPartition.staged).toEqual([
+      expect.objectContaining({
+        id: "staged:src/mixed.ts",
+        path: "src/mixed.ts",
+        section: "staged",
+        staged: true,
+        unstaged: true,
+        untracked: false,
+        stateDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      }),
+      expect.objectContaining({
+        id: "staged:src/staged-only.ts",
+        path: "src/staged-only.ts",
+        section: "staged",
+        staged: true,
+        unstaged: false,
+        untracked: false,
+        status: "added",
+        stateDigest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      }),
+    ]);
+    expect(explicitPartition.unstaged).toEqual([
+      expect.objectContaining({
+        id: "unstaged:src/mixed.ts",
+        path: "src/mixed.ts",
+        section: "unstaged",
+        staged: true,
+        unstaged: true,
+        untracked: false,
+        stateDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      }),
+      expect.objectContaining({
+        id: "unstaged:notes.txt",
+        path: "notes.txt",
+        section: "unstaged",
+        staged: false,
+        unstaged: true,
+        untracked: true,
+        stateDigest: "cccccccccccccccccccccccccccccccc",
+      }),
+    ]);
+
     const commitsResult: ReviewBranchCommitsResult = {
       commits: [
         {

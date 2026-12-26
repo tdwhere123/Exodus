@@ -4,8 +4,13 @@ import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
 import { useGT, useLocale } from "gt-react";
+import { useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
 
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
+import { TimelineMessageAttachments } from "~/domains/conversation/timeline/ConversationTimelineView";
+import { environmentThreadDetails } from "~/environments/threads";
+import { Button } from "~/ui/primitives/button";
 import type { MobileWorkspaceActions } from "../useMobileWorkspaceData";
 import { WorkLogBlock, WorkLogList, WorkLogRow } from "~/domains/conversation/rows/WorkLog";
 import { ApprovalChoices } from "~/domains/interaction/approval/ApprovalPrompt";
@@ -29,14 +34,14 @@ import type {
   MobileBotSummary,
   MobileComposerSendPhase,
   MobileOverlay,
-  MobileRoomDeliveryStatus,
   MobileTab,
   MobileWorkspaceViewData,
 } from "../mobileState";
+import { MobileRoomDeliveries } from "../components/MobileRoomDeliveries";
 import { MobileArtifactSheet } from "./MobileArtifactSheet";
 import { MobileDiffStageScreen } from "./MobileDiffStageScreen";
 import { MobileExpandedIslandOverlay } from "./MobileExpandedIslandOverlay";
-import { MobileModelPickerSheet, type MobileEffortOption } from "./MobileModelPickerSheet";
+import { MobileModelPickerSheet, useMobileEffortOptions } from "./MobileModelPickerSheet";
 
 export interface MobileChatScreenProps {
   readonly data: MobileWorkspaceViewData;
@@ -66,27 +71,7 @@ export interface MobileChatScreenProps {
     selectedGrant?: MobileAutomationGrantOption,
   ) => void;
   readonly onSelectModel: (modelId: string, providerId: string) => void;
-  readonly onSelectEffort: (effort: "off" | "low" | "medium" | "high") => void;
-}
-
-function formatDeliveryStatusLabel(
-  status: MobileRoomDeliveryStatus["status"],
-  gt: ReturnType<typeof useGT>,
-): string {
-  switch (status) {
-    case "accepted":
-      return gt("已受理");
-    case "dispatching":
-      return gt("派发中");
-    case "native_accepted":
-      return gt("已送达");
-    case "rejected":
-      return gt("已拒绝");
-    case "unknown":
-      return gt("状态未知");
-    case "cancelled":
-      return gt("已取消");
-  }
+  readonly onSelectEffort: (effort: string | null) => void;
 }
 
 export function MobileChatScreen({
@@ -116,13 +101,7 @@ export function MobileChatScreen({
   onSelectEffort,
 }: MobileChatScreenProps) {
   const gt = useGT();
-  const effortOptions: readonly MobileEffortOption[] = [
-    { id: "off", label: gt("关闭"), hint: gt("关闭 · 最快响应") },
-    { id: "low", label: gt("低"), hint: gt("低 · 轻量推理") },
-    { id: "medium", label: gt("中"), hint: gt("中 · 平衡质量与耗时") },
-    { id: "high", label: gt("高"), hint: gt("高 · 深度推理") },
-  ];
-
+  const { effortOptions, activeEffort } = useMobileEffortOptions(data.reasoningEffort);
   const activeConversation = data.activeConversation ?? null;
   const isRoom = activeConversation?.kind === "room";
   const targetTitle = activeConversation?.title ?? activeBot?.name ?? "Exodus";
@@ -154,9 +133,7 @@ export function MobileChatScreen({
             : gt("在线");
 
   const isTyping = composerDraft.trim().length > 0 || composerDraft.includes("\n");
-  const currentModel = data.models.find((m) => m.isCurrent) ?? data.models[0] ?? null;
-  const activeEffort =
-    effortOptions.find((item) => item.id === data.reasoningEffort) ?? effortOptions[2]!;
+  const currentModel = data.models.find((m) => m.isCurrent) ?? null;
   const activeArtifact = data.artifacts[selectedArtifactIndex] ?? data.artifacts[0] ?? null;
 
   const resourceSummary =
@@ -218,6 +195,23 @@ export function MobileChatScreen({
       </div>
 
       <main data-mobile-slot="scroll" data-mobile-part="chat-scroll">
+        {data.composer && !activeConversation ? (
+          <p role="status">{gt("原交流对象不可用或尚未选择，请重新选择。草稿仍保留。")}</p>
+        ) : null}
+        {data.history?.loading ? <p role="status">{gt("正在加载历史…")}</p> : null}
+        {data.history?.failed ? (
+          <Button variant="outline" onClick={data.history.retry}>
+            {gt("历史加载失败，重试")}
+          </Button>
+        ) : data.history?.hasOlder ? (
+          <Button
+            variant="outline"
+            disabled={data.history.loading}
+            onClick={data.history.loadOlder}
+          >
+            {gt("加载更早的消息")}
+          </Button>
+        ) : null}
         {data.timelineItems.length === 0 ? (
           <div data-mobile-slot="paper-card" data-mobile-part="mt-md">
             <div data-mobile-slot="title" data-mobile-part="mb-sm">
@@ -235,6 +229,9 @@ export function MobileChatScreen({
           <MobileTimeline
             key={controls?.scope ?? activeConversation?.conversationId ?? targetTitle}
             items={data.timelineItems}
+            environmentId={data.environmentId ?? null}
+            renderRoomContent={data.renderRoomContent}
+            roomMessages={data.roomMessages}
             onApproveDecision={onApproveDecision}
           />
         )}
@@ -298,8 +295,7 @@ export function MobileChatScreen({
             models={data.models}
             reasoningEffort={data.reasoningEffort}
             targetName={targetTitle}
-            projectName={targetProject}
-            scope="chat"
+            disabled={controls ? !controls.model?.enabled : false}
             effortOptions={effortOptions}
             activeEffort={activeEffort}
             onCloseOverlay={onCloseOverlay}
@@ -415,9 +411,15 @@ function MobileAutomationApprovalControls({
 
 function MobileTimeline({
   items,
+  environmentId,
+  renderRoomContent,
+  roomMessages,
   onApproveDecision,
 }: {
   readonly items: MobileWorkspaceViewData["timelineItems"];
+  readonly environmentId: import("@exodus/contracts/protocol/identity").EnvironmentId | null;
+  readonly renderRoomContent: MobileWorkspaceViewData["renderRoomContent"];
+  readonly roomMessages: MobileWorkspaceViewData["roomMessages"];
   readonly onApproveDecision: MobileChatScreenProps["onApproveDecision"];
 }) {
   const gt = useGT();
@@ -434,24 +436,13 @@ function MobileTimeline({
     if (item.kind === "user") {
       return (
         <div data-mobile-part="user-row">
-          <div data-mobile-part="user-bubble">{item.text}</div>
-          {item.deliveries && item.deliveries.length > 0 ? (
-            <div data-mobile-part="room-deliveries">
-              {item.deliveries.map((delivery) => (
-                <span
-                  key={delivery.deliveryId}
-                  data-delivery-id={delivery.deliveryId}
-                  data-delivery-version={delivery.version}
-                  data-status={delivery.status}
-                  data-mobile-part="delivery-chip"
-                >
-                  <span>{delivery.recipientName}</span>
-                  <span>·</span>
-                  <span>{formatDeliveryStatusLabel(delivery.status, gt)}</span>
-                </span>
-              ))}
-            </div>
-          ) : null}
+          {item.text ? <div data-mobile-part="user-bubble">{item.text}</div> : null}
+          <TimelineMessageAttachments
+            attachments={item.attachments}
+            environmentId={environmentId}
+          />
+          {roomMessages?.[item.id] ? renderRoomContent?.(roomMessages[item.id]!) : null}
+          <MobileRoomDeliveries item={item} />
         </div>
       );
     }
@@ -538,14 +529,9 @@ function MobileTimeline({
             {item.publicationStatus === "publishing" ? <span>· {gt("回复中…")}</span> : null}
           </div>
         ) : null}
-        <div data-mobile-part="assistant-text">
-          <ChatMarkdown
-            text={item.text ?? ""}
-            cwd={undefined}
-            parseRawHtml={false}
-            isStreaming={item.publicationStatus === "publishing"}
-          />
-        </div>
+        <MobileAssistantText item={item} />
+        <TimelineMessageAttachments attachments={item.attachments} environmentId={environmentId} />
+        {roomMessages?.[item.id] ? renderRoomContent?.(roomMessages[item.id]!) : null}
       </div>
     );
   };
@@ -563,9 +549,8 @@ function MobileTimeline({
         initialScrollAtEnd
         maintainVisibleContentPosition
         maintainScrollAtEnd={following}
-        maintainScrollAtEndThreshold={0.05}
-        onScroll={syncFollowing}
-        onViewableItemsChanged={syncFollowing}
+        maintainScrollAtEndThreshold={0}
+        onScrollCapture={syncFollowing}
         renderItem={({ item }) => <div data-mobile-part="timeline-row">{renderRow(item)}</div>}
       />
       <AnimatePresence initial={false}>
@@ -588,5 +573,29 @@ function MobileTimeline({
         ) : null}
       </AnimatePresence>
     </>
+  );
+}
+
+const IDLE_TEXT = Atom.make<string | null>(null);
+
+function MobileAssistantText({
+  item,
+}: {
+  readonly item: MobileWorkspaceViewData["timelineItems"][number];
+}) {
+  const text = useAtomValue(
+    item.liveText
+      ? environmentThreadDetails.assistantMessageTextAtom(item.liveText, item.liveText.itemId)
+      : IDLE_TEXT,
+  );
+  return (
+    <div data-mobile-part="assistant-text">
+      <ChatMarkdown
+        text={text ?? item.text ?? ""}
+        cwd={undefined}
+        parseRawHtml={false}
+        isStreaming={item.publicationStatus === "publishing"}
+      />
+    </div>
   );
 }

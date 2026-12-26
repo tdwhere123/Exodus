@@ -1690,7 +1690,7 @@ const queuedMergeBackCapture = (
             startedRunIds.push(turn.runId);
             yield* Deferred.succeed(started, turn);
           }),
-          steerTurn: () => Effect.void,
+          steerTurn: () => Effect.succeed({ status: "handled" as const }),
           interruptTurn: () => Effect.void,
           respondToRuntimeRequest: () => Effect.void,
           rollbackThread: () => Effect.die("unused"),
@@ -2563,7 +2563,7 @@ const runForkWithFailingNativeSource = (forkFailures: number) => {
             }),
           resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
           startTurn: (turn) => Deferred.succeed(started, turn).pipe(Effect.asVoid),
-          steerTurn: () => Effect.void,
+          steerTurn: () => Effect.succeed({ status: "handled" as const }),
           interruptTurn: () => Effect.void,
           respondToRuntimeRequest: () => Effect.void,
           rollbackThread: () => Effect.die("unused"),

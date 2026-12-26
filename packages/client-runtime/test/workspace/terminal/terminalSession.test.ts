@@ -35,6 +35,24 @@ const BASE_SNAPSHOT: TerminalSessionSnapshot = {
 };
 
 describe("terminal session reducers", () => {
+  it("keeps the attached process generation when metadata describes a newer incarnation", () => {
+    const attached = applyTerminalAttachStreamEvent(EMPTY_TERMINAL_BUFFER_STATE, {
+      type: "snapshot",
+      snapshot: { ...BASE_SNAPSHOT, processGeneration: "seen" },
+    });
+    const summary = { ...BASE_SNAPSHOT, processGeneration: "newer", hasRunningSubprocess: false };
+    expect(combineTerminalSessionState(summary, attached).processGeneration).toBe("seen");
+    const restarted = applyTerminalAttachStreamEvent(attached, {
+      type: "restarted",
+      threadId: TARGET.threadId,
+      terminalId: TARGET.terminalId,
+      snapshot: { ...BASE_SNAPSHOT, processGeneration: "restarted" },
+    });
+    expect(combineTerminalSessionState(summary, restarted).processGeneration).toBe("restarted");
+    expect(
+      combineTerminalSessionState(summary, EMPTY_TERMINAL_BUFFER_STATE).processGeneration,
+    ).toBe("newer");
+  });
   it("prefers live attach status over stale metadata after the attach stream starts", () => {
     const summary = applyTerminalMetadataStreamEvent([], {
       type: "snapshot",

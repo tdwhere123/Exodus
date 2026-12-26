@@ -79,6 +79,7 @@ export interface TerminalSessionState {
   cols: number;
   rows: number;
   process: PtyAdapter.PtyProcess | null;
+  processGeneration?: string;
   shell: string | null;
   unsubscribeData: (() => void) | null;
   unsubscribeExit: (() => void) | null;
@@ -158,6 +159,9 @@ export function snapshot(session: TerminalSessionState): TerminalSessionSnapshot
     worktreePath: session.worktreePath,
     status: session.status,
     pid: session.pid,
+    ...(session.processGeneration === undefined
+      ? {}
+      : { processGeneration: session.processGeneration }),
     history: session.history.value(),
     exitCode: session.exitCode,
     exitSignal: session.exitSignal,
@@ -178,6 +182,9 @@ export function summary(session: TerminalSessionState): TerminalSummary {
     worktreePath: session.worktreePath,
     status: session.status,
     pid: session.pid,
+    ...(session.processGeneration === undefined
+      ? {}
+      : { processGeneration: session.processGeneration }),
     exitCode: session.exitCode,
     exitSignal: session.exitSignal,
     hasRunningSubprocess: session.hasRunningSubprocess,

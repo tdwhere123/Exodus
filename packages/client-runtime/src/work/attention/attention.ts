@@ -4,6 +4,9 @@ import * as DateTime from "effect/DateTime";
 import type { ExecutionRuntimeRequest, ExecutionThreadShell } from "@exodus/contracts/execution";
 import type {
   ProjectId,
+  ConversationId,
+  EnvironmentId,
+  RequestId,
   ThreadId,
   BotId,
   AutomationReportId,
@@ -15,10 +18,11 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import type {
   InboxNotificationReference,
+  DocumentExtensionResponse,
   ObservationDelivery,
 } from "@exodus/contracts/observation";
 import type { ResourceRef, ResourceRefOf } from "@exodus/contracts/protocol/resource-ref";
-import type { WorkWaitingReason } from "@exodus/contracts/work";
+import type { HostGrantRequest, WorkWaitingReason } from "@exodus/contracts/work";
 import type { WorkflowQuestion } from "@exodus/contracts/workflow";
 import { isThreadApprovalKind, threadRequestAction } from "../../execution/interaction.ts";
 import { workerRequestAction } from "../item/selectors.ts";
@@ -59,11 +63,14 @@ export interface ThreadAttentionInput {
 }
 
 export type PendingAttentionKind =
+  | "extension_install"
+  | "composer_unknown"
   | "runtime_approval"
   | "runtime_user_input"
   | "workflow_question"
   | "work_waiting"
   | "automation_approval"
+  | "host_grant_required"
   | "project_grant_required";
 
 export interface PendingAttentionItem {
@@ -76,11 +83,24 @@ export interface PendingAttentionItem {
   readonly threadId: ThreadId | null;
   readonly runtimeRequestId?: RuntimeRequestId;
   readonly projectGrantRequestId?: ProjectGrantRequestId;
+  readonly hostGrantRequestId?: string;
+  readonly extensionRequest?: Extract<
+    DocumentExtensionResponse,
+    { kind: "pendingRequests" }
+  >["items"][number] & { readonly environmentId: EnvironmentId };
+  readonly composerRequest?: {
+    readonly environmentId: EnvironmentId;
+    readonly conversationId: ConversationId;
+    readonly scope: string;
+    readonly requestId: RequestId;
+    readonly operation: "send" | "stop" | "queue" | "model";
+    readonly botId: BotId | null;
+  };
   readonly workflowQuestion?: WorkflowQuestion;
   readonly waitingReason: WorkWaitingReason | null;
   readonly title: string;
   readonly detail: string | null;
-  readonly occurredAt: string;
+  readonly occurredAt: string | null;
   readonly target: ResourceRef;
 }
 
@@ -111,6 +131,9 @@ const ATTENTION_KIND_PRIORITY: Record<PendingAttentionKind, number> = {
   runtime_user_input: 1,
   workflow_question: 1,
   project_grant_required: 2,
+  host_grant_required: 2,
+  extension_install: 2,
+  composer_unknown: 1,
   automation_approval: 3,
   work_waiting: 4,
 };
@@ -227,6 +250,21 @@ function collectThreadAttentionItems(
   return items;
 }
 
+export function describeHostGrant(request: HostGrantRequest, resolve: MFunctionType): string {
+  return request.projectId === null
+    ? resolve(
+        msg("Read and dispatch Workers on all projects on {host} until revoked.", {
+          host: request.environmentId,
+        }),
+      )
+    : resolve(
+        msg("Read and dispatch Workers on {host} for project {project} until revoked.", {
+          host: request.environmentId,
+          project: request.projectId,
+        }),
+      );
+}
+
 function collectDomainAttentionItems(
   domainState: DomainProjectionState,
   filter: { readonly botId?: BotId; readonly projectId?: ProjectId },
@@ -288,9 +326,13 @@ function collectDomainAttentionItems(
     ) {
       continue;
     }
+    const host =
+      workItem.waitingReason === "host_grant_approval" ? workItem.hostGrantRequest : undefined;
+    if (workItem.waitingReason === "host_grant_approval" && host?.status !== "pending") continue;
     const candidate: PendingAttentionItem = {
-      id: `work-waiting:${workItem.workItemId}`,
-      kind: "work_waiting",
+      id: host ? `host-grant-request:${host.requestId}` : `work-waiting:${workItem.workItemId}`,
+      kind: host ? "host_grant_required" : "work_waiting",
+      ...(host ? { hostGrantRequestId: host.requestId } : {}),
       botId: workItem.responsibleBotId,
       projectId: workItem.projectId,
       workItemId: workItem.workItemId,
@@ -298,7 +340,7 @@ function collectDomainAttentionItems(
       threadId: null,
       waitingReason: workItem.waitingReason,
       title: workItem.title ?? workItem.goal,
-      detail: workItem.waitingReason,
+      detail: host ? describeHostGrant(host, resolve) : workItem.waitingReason,
       occurredAt: workItem.updatedAt,
       target: { kind: "background-work", filter: { workItemId: workItem.workItemId } },
     };
@@ -337,6 +379,8 @@ function collectAutomationAttentionItems(
 }
 
 export function pendingAttentionItems(input: {
+  readonly extensionRequests?: readonly NonNullable<PendingAttentionItem["extensionRequest"]>[];
+  readonly composerRequests?: readonly NonNullable<PendingAttentionItem["composerRequest"]>[];
   readonly domainState: DomainProjectionState;
   readonly observationState?: ObservationProjectionState;
   readonly threads?: Iterable<ThreadAttentionInput>;
@@ -356,6 +400,48 @@ export function pendingAttentionItems(input: {
     ...collectDomainAttentionItems(input.domainState, input, resolve, runtimeWorkItemIds),
     ...collectAutomationAttentionItems(observationState, input, resolve),
   ];
+  const base = {
+    projectId: null,
+    workItemId: null,
+    ruleId: null,
+    threadId: null,
+    waitingReason: null,
+    detail: null,
+  };
+  for (const request of input.extensionRequests ?? []) {
+    const { conversationId, botId, requestId, title, version, createdAt } = request;
+    if (!matchesScope({ botId, projectId: null }, input)) continue;
+    items.push({
+      ...base,
+      botId,
+      id: `extension-install:${requestId}`,
+      kind: "extension_install",
+      extensionRequest: request,
+      title: resolve(msg("Install {title} {version}?", { title, version })),
+      occurredAt: createdAt,
+      target: { kind: "conversation", conversationId, presentation: "timeline" },
+    });
+  }
+  for (const request of input.composerRequests ?? []) {
+    const { conversationId, botId, requestId, operation } = request;
+    if (!matchesScope({ botId, projectId: null }, input)) continue;
+    const titles = {
+      send: msg("Check an unconfirmed message"),
+      stop: msg("Check an unconfirmed stop request"),
+      queue: msg("Check an unconfirmed queue change"),
+      model: msg("Check an unconfirmed model change"),
+    };
+    items.push({
+      ...base,
+      botId,
+      id: `composer:${request.scope}:${requestId}`,
+      kind: "composer_unknown",
+      composerRequest: request,
+      title: resolve(titles[operation]),
+      occurredAt: null,
+      target: { kind: "conversation", conversationId, presentation: "timeline" },
+    });
+  }
   if (input.botId === undefined && input.projectId === undefined) {
     for (const question of input.workflowQuestions ?? []) {
       const { title, body } = readWorkflowQuestion(question);
@@ -380,7 +466,7 @@ export function pendingAttentionItems(input: {
   items.sort(
     (left, right) =>
       ATTENTION_KIND_PRIORITY[left.kind] - ATTENTION_KIND_PRIORITY[right.kind] ||
-      right.occurredAt.localeCompare(left.occurredAt) ||
+      (right.occurredAt ?? "").localeCompare(left.occurredAt ?? "") ||
       left.id.localeCompare(right.id),
   );
   return items;

@@ -250,9 +250,26 @@ function mapWorkingTreeFileStatus(
   return fallback;
 }
 
-function workingTreeIndexRow(file: DiffSurfaceFile, section: "staged" | "unstaged"): GitChangeFile {
+interface WorkingTreeRowMeta {
+  readonly staged?: boolean | undefined;
+  readonly unstaged?: boolean | undefined;
+  readonly untracked?: boolean | undefined;
+  readonly stateDigest?: string | undefined;
+}
+
+function workingTreeIndexRow(
+  file: DiffSurfaceFile,
+  section: "staged" | "unstaged",
+  meta: WorkingTreeRowMeta,
+): GitChangeFile {
   const id = `${section}:${file.path}`;
-  if (file.status === "untracked") return { ...file, id, section };
+  const stateFields: WorkingTreeRowMeta = {
+    ...(meta.staged !== undefined ? { staged: meta.staged } : {}),
+    ...(meta.unstaged !== undefined ? { unstaged: meta.unstaged } : {}),
+    ...(meta.untracked !== undefined ? { untracked: meta.untracked } : {}),
+    ...(meta.stateDigest !== undefined ? { stateDigest: meta.stateDigest } : {}),
+  };
+  if (file.status === "untracked") return { ...file, id, section, ...stateFields };
 
   // Aggregate patch/line counts describe neither side of the index. Only an on-demand
   // scoped preview may supply those details for a tracked row.
@@ -264,6 +281,7 @@ function workingTreeIndexRow(file: DiffSurfaceFile, section: "staged" | "unstage
     status: file.status,
     additions: 0,
     deletions: 0,
+    ...stateFields,
   };
 }
 
@@ -325,7 +343,12 @@ export function partitionWorkingTreeChanges(input: {
       input.conflictPaths?.has(file.path) === true;
 
     if (isConflicted) {
-      conflicts.push({ ...file, id: `conflict:${file.path}`, section: "conflicts" });
+      conflicts.push({
+        ...file,
+        id: `conflict:${file.path}`,
+        section: "conflicts",
+        ...(statusFile?.stateDigest !== undefined ? { stateDigest: statusFile.stateDigest } : {}),
+      });
       continue;
     }
 
@@ -339,20 +362,40 @@ export function partitionWorkingTreeChanges(input: {
     if (hasExplicitIndexFlags) {
       const isStaged = statusFile.staged === true;
       const isUnstaged = statusFile.unstaged === true || statusFile.untracked === true || !isStaged;
+      const meta: WorkingTreeRowMeta = {
+        staged: isStaged,
+        unstaged: isUnstaged,
+        untracked: statusFile.untracked === true,
+        ...(statusFile.stateDigest !== undefined ? { stateDigest: statusFile.stateDigest } : {}),
+      };
 
       if (isStaged) {
-        staged.push(workingTreeIndexRow(file, "staged"));
+        staged.push(workingTreeIndexRow(file, "staged", meta));
       }
       if (isUnstaged) {
-        unstaged.push(workingTreeIndexRow(file, "unstaged"));
+        unstaged.push(workingTreeIndexRow(file, "unstaged", meta));
       }
       continue;
     }
 
     if (input.stagedPaths?.has(file.path)) {
-      staged.push(workingTreeIndexRow(file, "staged"));
+      staged.push(
+        workingTreeIndexRow(file, "staged", {
+          staged: true,
+          unstaged: false,
+          untracked: false,
+          ...(statusFile?.stateDigest !== undefined ? { stateDigest: statusFile.stateDigest } : {}),
+        }),
+      );
     } else {
-      unstaged.push(workingTreeIndexRow(file, "unstaged"));
+      unstaged.push(
+        workingTreeIndexRow(file, "unstaged", {
+          staged: false,
+          unstaged: true,
+          untracked: file.status === "untracked",
+          ...(statusFile?.stateDigest !== undefined ? { stateDigest: statusFile.stateDigest } : {}),
+        }),
+      );
     }
   }
 

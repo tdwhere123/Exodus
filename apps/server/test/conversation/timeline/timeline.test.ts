@@ -539,7 +539,7 @@ describe("Exodus cross-binding timeline queries", () => {
         const timeline = yield* TimelineQuery.TimelineQuery;
         const {
           result: { bot },
-        } = yield* createBotInTx({ name: "Room author", identityColor: "blue" }, undefined);
+        } = yield* createBotInTx({ name: "Room author", identityColor: "blue" });
         const {
           result: { room },
         } = yield* createRoomInTx({
@@ -708,10 +708,10 @@ describe("Exodus cross-binding timeline queries", () => {
       yield* seedMultiSegmentFixture;
       const sql = yield* SqlClient.SqlClient;
       const query = yield* TimelineQuery.TimelineQuery;
-      const { result: successor } = yield* createBotInTx(
-        { name: "Room coordinator", identityColor: "blue" },
-        undefined,
-      );
+      const { result: successor } = yield* createBotInTx({
+        name: "Room coordinator",
+        identityColor: "blue",
+      });
       const {
         result: { room },
       } = yield* createRoomInTx({

@@ -11,7 +11,13 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { RpcClientError } from "effect/rpc";
 
-import { Bot } from "@exodus/contracts/protocol/identity";
+import {
+  Bot,
+  BotProjectGrant,
+  CurrentExecutionBinding,
+  ExecutionBindingProjection,
+} from "@exodus/contracts/protocol/identity";
+import { Room, RoomMember, RoomMessage } from "@exodus/contracts/conversation";
 import {
   DomainProjectionStreamItem,
   DomainProjectionSubscribeRequest,
@@ -25,6 +31,12 @@ const timestamp = "2025-03-04T00:00:00.000Z";
 const decodeItem = Schema.decodeUnknownSync(DomainProjectionStreamItem);
 const decodeCursor = Schema.decodeUnknownSync(ProjectionCursor);
 const decodeBot = Schema.decodeUnknownSync(Bot);
+const decodeGrant = Schema.decodeUnknownSync(BotProjectGrant);
+const decodeBinding = Schema.decodeUnknownSync(ExecutionBindingProjection);
+const decodeCurrentBinding = Schema.decodeUnknownSync(CurrentExecutionBinding);
+const decodeRoom = Schema.decodeUnknownSync(Room);
+const decodeRoomMember = Schema.decodeUnknownSync(RoomMember);
+const decodeRoomMessage = Schema.decodeUnknownSync(RoomMessage);
 
 const cursor = (sequence: number, streamId = "stream-1") => decodeCursor({ streamId, sequence });
 
@@ -235,6 +247,257 @@ describe("domain projection subscription", () => {
       expect(yield* Fiber.join(fiber)).toEqual(denied);
       yield* TestClock.adjust("1 minute");
       expect(yield* Queue.size(requests)).toBe(0);
+    }),
+  );
+
+  it.effect(
+    "triggers authoritative snapshot resync on higher-revision anomalous Room message without advancing cursor and matches fresh snapshot",
+    () =>
+      Effect.gen(function* () {
+        const makeMessage = (
+          revision: number,
+          publicationStatus: "interrupted" | "committed",
+          bodyText: string,
+        ) =>
+          decodeRoomMessage({
+            messageId: "msg-1",
+            roomId: "room-1",
+            seq: 1,
+            author: { kind: "bot", botId: "bot-1" },
+            sourceId: "src-1",
+            revision,
+            publicationStatus,
+            replyToMessageId: null,
+            mentions: [],
+            bodyText,
+            nativeSource: { threadId: "thread-1", runId: "run-1", messageId: null },
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          });
+        const interrupted = makeMessage(3, "interrupted", "Stopped partial");
+        const authoritativeCommitted = makeMessage(4, "committed", "Authoritative body");
+        const authoritativeSnapshot = decodeItem({
+          kind: "snapshot",
+          page: 0,
+          last: true,
+          snapshot: {
+            cursor: cursor(6),
+            bots: [bot(1)],
+            grants: [],
+            conversations: [],
+            bindings: [],
+            currentBindings: [],
+            roomMessages: [authoritativeCommitted],
+          },
+        });
+
+        const { requests, send, open } = yield* scripted();
+        const fiber = yield* collect(open, 3);
+        expect(yield* Queue.take(requests)).toEqual({ after: null });
+        yield* send(
+          decodeItem({
+            kind: "snapshot",
+            page: 0,
+            last: true,
+            snapshot: {
+              cursor: cursor(5),
+              bots: [bot(1)],
+              grants: [],
+              conversations: [],
+              bindings: [],
+              currentBindings: [],
+              roomMessages: [interrupted],
+            },
+          }),
+          decodeItem({
+            kind: "delta",
+            delta: {
+              cursor: cursor(6),
+              event: {
+                eventId: "event-anomalous-6",
+                requestId: "request-6",
+                occurredAt: timestamp,
+                change: {
+                  kind: "upsert",
+                  entity: { entity: "room_message", value: authoritativeCommitted },
+                },
+              },
+            },
+          }),
+        );
+        yield* TestClock.adjust(250);
+        expect(yield* Queue.take(requests)).toEqual({ after: null });
+        yield* send(authoritativeSnapshot);
+
+        const states = Array.from(yield* Fiber.join(fiber));
+        expect(states[0]?.cursor).toEqual(cursor(5));
+        expect(states[0]?.roomMessages["msg-1"]).toEqual(interrupted);
+        expect(states[1]?.resync).toEqual({ reason: "gap" });
+        expect(states[1]?.replaying).toBe(false);
+        expect(states[1]?.cursor).toEqual(cursor(5));
+        expect(states[1]?.roomMessages["msg-1"]).toEqual(interrupted);
+
+        const fresh = yield* followDomainProjection(() => Stream.make(authoritativeSnapshot)).pipe(
+          Stream.take(1),
+          Stream.runCollect,
+        );
+        expect(states[2]).toEqual(Array.from(fresh)[0]);
+      }),
+  );
+
+  it.effect(
+    "resyncs Room grant revocation via authoritative snapshot without advancing cursor and matches fresh snapshot",
+    () =>
+      Effect.gen(function* () {
+        const room = decodeRoom({
+          roomId: "room-1",
+          conversationId: "conv-room-1",
+          name: "Room",
+          coordinatorBotId: "bot-1",
+          projectId: "project-1",
+          nextSeq: 1,
+          revision: 1,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        });
+        const member = decodeRoomMember({
+          roomId: "room-1",
+          botId: "bot-1",
+          status: "active",
+          revision: 1,
+          joinedAt: timestamp,
+          removedAt: null,
+          updatedAt: timestamp,
+        });
+        const activeGrant = decodeGrant({
+          botId: "bot-1",
+          projectId: "project-1",
+          status: "active",
+          revision: 1,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        });
+        const revokedGrant = decodeGrant({
+          ...activeGrant,
+          status: "revoked",
+          revision: 2,
+        });
+        const binding = decodeBinding({
+          bindingId: "binding-1",
+          conversationId: "conv-room-1",
+          botId: "bot-1",
+          kind: "room_member",
+          generation: 1,
+          projectId: "project-1",
+          threadId: "thread-1",
+          status: "valid",
+          invalidationReason: null,
+          version: 1,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        });
+        const pointer = decodeCurrentBinding({
+          scope: {
+            kind: "room_member",
+            roomId: "room-1",
+            botId: "bot-1",
+            scopeProjectId: "project-1",
+          },
+          bindingId: "binding-1",
+          version: 1,
+          updatedAt: timestamp,
+        });
+        const authoritativeSnapshot = decodeItem({
+          kind: "snapshot",
+          page: 0,
+          last: true,
+          snapshot: {
+            cursor: cursor(2),
+            bots: [bot(1)],
+            grants: [revokedGrant],
+            conversations: [],
+            bindings: [binding],
+            currentBindings: [pointer],
+            rooms: [room],
+            roomMembers: [member],
+          },
+        });
+
+        const { requests, send, open } = yield* scripted();
+        const fiber = yield* collect(open, 3);
+        expect(yield* Queue.take(requests)).toEqual({ after: null });
+        yield* send(
+          decodeItem({
+            kind: "snapshot",
+            page: 0,
+            last: true,
+            snapshot: {
+              cursor: cursor(1),
+              bots: [bot(1)],
+              grants: [activeGrant],
+              conversations: [],
+              bindings: [binding],
+              currentBindings: [pointer],
+              rooms: [room],
+              roomMembers: [member],
+            },
+          }),
+          decodeItem({
+            kind: "delta",
+            delta: {
+              cursor: cursor(2),
+              event: {
+                eventId: "event-revoke-2",
+                requestId: "request-2",
+                occurredAt: timestamp,
+                change: {
+                  kind: "upsert",
+                  entity: { entity: "grant", value: revokedGrant },
+                },
+              },
+            },
+          }),
+        );
+        yield* TestClock.adjust(250);
+        expect(yield* Queue.take(requests)).toEqual({ after: null });
+        yield* send(authoritativeSnapshot);
+
+        const states = Array.from(yield* Fiber.join(fiber));
+        expect(states[1]?.resync).toEqual({ reason: "gap" });
+        expect(states[1]?.cursor).toEqual(cursor(1));
+        expect(states[1]?.executionRuns).toEqual({});
+
+        const fresh = yield* followDomainProjection(() => Stream.make(authoritativeSnapshot)).pipe(
+          Stream.take(1),
+          Stream.runCollect,
+        );
+        expect(states[2]).toEqual(Array.from(fresh)[0]);
+      }),
+  );
+
+  it.effect("resets reconnect backoff when a resumed stream synchronizes without new deltas", () =>
+    Effect.gen(function* () {
+      const { requests, send, open } = yield* scripted();
+      const fiber = yield* collect(open, 5);
+      expect(yield* Queue.take(requests)).toEqual({ after: null });
+      yield* send(snapshot(3, [bot(1)]));
+      yield* TestClock.adjust(250);
+      expect(yield* Queue.take(requests)).toEqual({ after: cursor(3) });
+      yield* send(decodeItem({ kind: "synchronized", cursor: cursor(3) }));
+      // Because synchronized reset retries to 0, the next disconnect retries at the initial 250ms delay.
+      yield* TestClock.adjust(249);
+      expect(yield* Queue.size(requests)).toBe(0);
+      yield* TestClock.adjust(1);
+      expect(yield* Queue.take(requests)).toEqual({ after: cursor(3) });
+      yield* send(decodeItem({ kind: "synchronized", cursor: cursor(3) }));
+      const states = Array.from(yield* Fiber.join(fiber));
+      expect(states.map((state) => [state.cursor?.sequence, state.replaying])).toEqual([
+        [3, false],
+        [3, true],
+        [3, false],
+        [3, true],
+        [3, false],
+      ]);
     }),
   );
 });

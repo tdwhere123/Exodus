@@ -1,6 +1,7 @@
 import { MessageId } from "@exodus/contracts/conversation";
 import {
   currentBindingKey,
+  grantKey,
   emptyDomainProjectionState,
   roomMemberKey,
   type DomainProjectionState,
@@ -265,6 +266,30 @@ describe("Room composer recipient routing", () => {
     });
 
     const roomState = makeRoomProjection(BOT_ALPHA);
+    const projectTarget = deriveComposerTargetBinding({
+      domainState: {
+        ...roomState,
+        rooms: { [ROOM_ONE]: { ...roomState.rooms[ROOM_ONE]!, projectId: PROJECT_ONE } },
+        grants: {
+          [grantKey(BOT_ALPHA, PROJECT_ONE)]: {
+            botId: BOT_ALPHA,
+            projectId: PROJECT_ONE,
+            status: "active",
+            revision: Revision.make(1),
+            createdAt: now,
+            updatedAt: now,
+          },
+        },
+      },
+      activeTarget: { conversationId: CONV_ROOM },
+      projects: [{ id: PROJECT_ONE, title: "Project" }],
+      roomRecipientBotIds: [BOT_ALPHA],
+      draftText: "Ask @{bot:bot-beta:Beta}",
+    });
+    expect(projectTarget).toMatchObject({
+      recipientBotIds: [BOT_BETA, BOT_ALPHA],
+      projectMemberBotIds: new Set([BOT_ALPHA]),
+    });
     const renamedState: DomainProjectionState = {
       ...roomState,
       bots: {

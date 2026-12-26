@@ -15,6 +15,7 @@ import { PuzzlePiece } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import {
   documentExtensionsCommand,
+  ExtensionInstallImpact,
   extensionRequestQuery,
   useInvalidateDocumentCatalog,
 } from "~/domains/environment/observation/observationQueries";
@@ -70,10 +71,16 @@ function AuthorizedRequest({
   const [busy, setBusy] = useState(false);
   const [accepted, setAccepted] = useState<string | null>(null);
   const lock = useRef(false);
+  const current = query.data?.kind === "requests" ? query.data.current : undefined;
+  const stale =
+    record &&
+    ((current?.revision ?? 0) !== record.expectedRevision || (current && current.id !== record.id));
+  const preview = !!record?.permissions.includes("manualInput");
+  const summary = !!record?.permissions.includes("observationSummary");
 
   async function decide(decision: "approve" | "reject") {
     if (lock.current || query.isPending || record?.status !== "pending" || error) return;
-    if (decision === "approve" && record.runtime && accepted !== record.digest) return;
+    if (decision === "approve" && (stale || (record.runtime && accepted !== record.digest))) return;
     lock.current = true;
     setBusy(true);
     try {
@@ -84,14 +91,18 @@ function AuthorizedRequest({
           requestId,
           digest: record.digest,
           decision,
+          ...(decision === "approve" && preview ? { acceptPreview: true as const } : {}),
+          ...(decision === "approve" && summary ? { acceptSummary: true as const } : {}),
           ...(decision === "approve" && record.runtime ? { acceptScript: true as const } : {}),
         },
       });
       if (result._tag === "Failure") {
         setError(gt("Decision unknown. Refresh before trying again."));
-      } else if (result.value.kind === "decision" && result.value.requestId === requestId) {
-        query.refresh();
-      } else {
+      } else if (
+        result.value.kind !== "decision" ||
+        result.value.requestId !== requestId ||
+        result.value.status !== (decision === "approve" ? "approved" : "rejected")
+      ) {
         setError(gt("The Host declined this decision. Refresh to check the request."));
       }
     } catch {
@@ -152,6 +163,22 @@ function AuthorizedRequest({
               scope: record.permissions.map((permission) => access[permission]).join(" · "),
             })}
           </p>
+          {stale ? (
+            <p role="alert">
+              <T>
+                The installed version or its permissions changed. Decline this request and ask for a
+                new one.
+              </T>
+            </p>
+          ) : (
+            <ExtensionInstallImpact
+              environmentId={environmentId}
+              entry={current}
+              runtime={!!record.runtime}
+              preview={preview}
+              summary={summary}
+            />
+          )}
           <details>
             <summary className="cursor-pointer">
               <T>Review package</T>
@@ -184,7 +211,9 @@ function AuthorizedRequest({
           <div className="flex flex-wrap gap-1">
             <Button
               size="xs"
-              disabled={busy || query.isPending || (!!record.runtime && accepted !== record.digest)}
+              disabled={
+                busy || query.isPending || stale || (!!record.runtime && accepted !== record.digest)
+              }
               onClick={() => void decide("approve")}
             >
               <T>Approve installation</T>

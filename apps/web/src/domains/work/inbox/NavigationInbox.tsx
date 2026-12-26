@@ -140,7 +140,9 @@ function InboxContents({
   const time = new Intl.DateTimeFormat(locale, { timeStyle: "short" });
   const days = new Map<string, AttentionRow[]>();
   for (const row of pendingItems) {
-    const day = date.format(new Date(row.item.occurredAt));
+    const day = row.item.occurredAt
+      ? date.format(new Date(row.item.occurredAt))
+      : gt("Time unknown");
     const rows = days.get(day);
     if (rows) rows.push(row);
     else days.set(day, [row]);
@@ -148,6 +150,7 @@ function InboxContents({
   return (
     <>
       <div hidden={!cards} data-inbox-pending-list="">
+        {projection.card.pendingNotice && <p role="status">{projection.card.pendingNotice}</p>}
         {Array.from(days, ([day, rows]) => (
           <section key={day}>
             <h3>
@@ -161,7 +164,9 @@ function InboxContents({
                 <li key={row.id} data-inbox-review-row="">
                   {renderPendingCard({
                     ...row,
-                    timestampLabel: time.format(new Date(row.item.occurredAt)),
+                    timestampLabel: row.item.occurredAt
+                      ? time.format(new Date(row.item.occurredAt))
+                      : row.timestampLabel,
                   })}
                 </li>
               ))}
@@ -236,6 +241,7 @@ function InboxContents({
           </section>
         )}
         {cards &&
+          !projection.card.pendingNotice &&
           !archive?.onRetryVerification &&
           !notices.length &&
           !pendingItems.length &&

@@ -114,6 +114,14 @@ button[data-slot="fork-source"],
   line-height: 1.5;
 }
 
+[data-slot="fork-worker-location"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  max-block-size: min(42vh, 320px);
+  overflow-y: auto;
+}
+
 [data-slot="fork-details"] dl {
   display: grid;
   grid-template-columns: minmax(0, max-content) minmax(0, 1fr);

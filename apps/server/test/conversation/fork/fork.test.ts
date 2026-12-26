@@ -83,6 +83,9 @@ import { readExecutionSnapshot } from "../../../src/execution/binding/executionS
 import { ExecutionSkillCatalog } from "../../../src/execution/binding/skillResolution.ts";
 import * as TimelineQuery from "../../../src/conversation/timeline/timelineQuery.ts";
 import * as ForkServiceModule from "../../../src/conversation/fork/forkService.ts";
+import { readForkConclusionSource } from "../../../src/conversation/fork/forkConclusionSource.ts";
+import { verifyHumanReadPrincipal } from "../../../src/access/session/HumanPrincipal.ts";
+import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
 import * as MainRuntime from "../../../src/conversation/main/ExodusRuntimeAdapter.ts";
 import { projectComposerContextForProvider } from "@exodus/shared/composerContextReferences";
 
@@ -728,18 +731,21 @@ it.effect(
     }).pipe(Effect.provide(forkTestLayer)),
 );
 
-it.effect(
-  "validates cited sources on bring-back conclusion and writes pure citations with zero Run wakes",
-  () =>
+it.effect.each([
+  { owner: "project", projectId: projectA },
+  { owner: "bot_private", projectId: null },
+])(
+  "validates cited sources on bring-back conclusion and writes pure citations for $owner with zero Run wakes",
+  ({ projectId }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const forks = yield* ForkServiceModule.ForkService;
-      const { now } = yield* seedMainOrigin({ projectId: projectA });
+      const { now } = yield* seedMainOrigin({ projectId });
 
       const created = yield* forks.createSummaryContinuation({
         originConversationId: mainCaller.conversationId,
         originBindingId: mainCaller.bindingId,
-        targetProjectId: projectA,
+        targetProjectId: projectId,
         title: "Investigate parser bug",
       });
       if (created.result.kind !== "created") throw new Error("Expected created fork");
@@ -751,7 +757,7 @@ it.effect(
           source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
           author_kind, author_bot_id, revision, digest, publication_status, created_at
         ) VALUES (
-          ${citedId}, 'project', ${projectA}, 'thread_message', ${binding.threadId}, 'msg-fork-conclusion-1',
+          ${citedId}, ${projectId ? "project" : "bot_private"}, ${projectId ?? botId}, 'thread_message', ${binding.threadId}, 'msg-fork-conclusion-1',
           'bot', ${botId}, 2, ${digestText("Root cause in lexer escape handling.")}, 'committed', ${now}
         )
       `;
@@ -855,6 +861,7 @@ it.effect(
       expect(citation.items[0]?.item).toMatchObject({
         type: "system_notice",
         forkConclusion: true,
+        forkBringBackId: brought.result.record.bringBackId,
         title: fork.title,
         message: "Confirmed lexer escape handling fix in fork.",
       });
@@ -872,7 +879,97 @@ it.effect(
       expect(after.totalVisibleTurns).toBe(before.totalVisibleTurns + 1);
       expect(yield* bringBack).toEqual(brought);
       expect(yield* timeline.readRuler(origin)).toEqual(after);
-    }).pipe(Effect.provide(forkTestLayer)),
+      const principal = verifyHumanReadPrincipal({
+        sessionId: "citation-reader",
+        subject: "fixture-user",
+        scopes: [AuthOrchestrationReadScope],
+      })!;
+      const request = { bringBackId: brought.result.record.bringBackId, cursor: null, limit: 5 };
+      yield* sql`INSERT INTO exodus_messages (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
+        VALUES ('msg-fork-conclusion-1', ${binding.threadId}, 'assistant', 0, ${now}, ${now}, ${JSON.stringify({ text: "Root cause in lexer escape handling." })})`;
+      const firstPage = yield* readForkConclusionSource(principal, request);
+      expect(firstPage).toMatchObject({
+        kind: "page",
+        source: { sourceId: citedId, revision: 2 },
+        text: "Root ",
+      });
+      if (firstPage.kind !== "page") throw new Error("Expected source page");
+      expect(firstPage.nextCursor).not.toBeNull();
+      expect(
+        yield* readForkConclusionSource(principal, { ...request, cursor: firstPage.nextCursor }),
+      ).toMatchObject({ kind: "page", text: "cause" });
+      expect(
+        yield* readForkConclusionSource(
+          {
+            kind: "verified_human",
+            sessionId: "forged",
+            subject: "fixture-user",
+            scopes: [AuthOrchestrationReadScope],
+          } as never,
+          request,
+        ),
+      ).toEqual({ kind: "unauthorized" });
+      expect(
+        yield* readForkConclusionSource(principal, { ...request, bringBackId: citedId }),
+      ).toEqual({ kind: "not_found" });
+      expect(
+        yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* sql`UPDATE exodus_source_refs SET revision = 3 WHERE source_id = ${citedId}`;
+              expect(yield* readForkConclusionSource(principal, request)).toEqual({
+                kind: "revision_mismatch",
+              });
+              return yield* Effect.fail("rollback source_revision" as const);
+            }),
+          )
+          .pipe(Effect.flip),
+      ).toBe("rollback source_revision");
+      expect(
+        yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* sql`UPDATE exodus_messages SET payload_json = ${JSON.stringify({ text: "Changed original text" })} WHERE message_id = 'msg-fork-conclusion-1'`;
+              expect(yield* readForkConclusionSource(principal, request)).toEqual({
+                kind: "revision_mismatch",
+              });
+              return yield* Effect.fail("rollback changed_content" as const);
+            }),
+          )
+          .pipe(Effect.flip),
+      ).toBe("rollback changed_content");
+      expect(
+        yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* sql`UPDATE exodus_source_refs SET deleted_at = ${now} WHERE source_id = ${citedId}`;
+              expect(yield* readForkConclusionSource(principal, request)).toEqual({
+                kind: "deleted",
+              });
+              return yield* Effect.fail("rollback removed_source" as const);
+            }),
+          )
+          .pipe(Effect.flip),
+      ).toBe("rollback removed_source");
+      yield* sql`UPDATE exodus_bots SET lifecycle = 'deleting', is_main = 0, deletion_barrier_at = ${now} WHERE bot_id = ${botId}`;
+      const afterDeletion = yield* readForkConclusionSource(principal, {
+        ...request,
+        cursor: firstPage.nextCursor,
+      });
+      if (projectId === null) expect(afterDeletion).toEqual({ kind: "unauthorized" });
+      else expect(afterDeletion).toMatchObject({ kind: "page", text: "cause" });
+      expect(yield* sql`SELECT effect_id FROM exodus_effect_outbox`).toEqual(outboxAfter);
+    }).pipe(
+      Effect.provide(
+        ForkServiceModule.layer.pipe(
+          Layer.provide(
+            Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed(readyProviders) }),
+          ),
+          Layer.provideMerge(scratchFolders(false)),
+          Layer.provideMerge(forkServicesLayer),
+        ),
+      ),
+    ),
 );
 
 it.effect("rejects Fork send when the provider registry is empty", () =>
@@ -922,31 +1019,33 @@ it.effect("requires managed scratch for a projectless Fork continuation", () =>
   }).pipe(Effect.provide(forkTestLayer)),
 );
 
-const scratchFolders = Layer.effect(
-  ManagedProjectFolders,
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const fs = yield* FileSystem.FileSystem;
-    const root = yield* fs.makeTempDirectoryScoped().pipe(Effect.orDie);
-    return ManagedProjectFolders.of({
-      ensureScratchRoot: Effect.succeed("/tmp/scratch"),
-      folderForThread: Effect.fn("ForkTest.folderForThread")(function* ({ threadId }) {
-        expect(Option.isNone(yield* Effect.serviceOption(sql.transactionService))).toBe(true);
-        const cwd = `${root}/${threadId}`;
-        yield* fs.makeDirectory(cwd).pipe(Effect.orDie);
-        // The origin changes between preparation and transactional admission.
-        yield* sql`
+const scratchFolders = (invalidateOrigin: boolean) =>
+  Layer.effect(
+    ManagedProjectFolders,
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped().pipe(Effect.orDie);
+      return ManagedProjectFolders.of({
+        ensureScratchRoot: Effect.succeed(root),
+        folderForThread: Effect.fn("ForkTest.folderForThread")(function* ({ threadId }) {
+          expect(Option.isNone(yield* Effect.serviceOption(sql.transactionService))).toBe(true);
+          const cwd = `${root}/${threadId}`;
+          yield* fs.makeDirectory(cwd).pipe(Effect.orDie);
+          // The origin changes between preparation and transactional admission.
+          if (invalidateOrigin)
+            yield* sql`
           UPDATE exodus_execution_bindings SET status = 'invalidated', invalidation_reason = 'fixture'
           WHERE binding_id = ${mainCaller.bindingId}
         `.pipe(Effect.orDie);
-        return Option.some(cwd);
-      }),
-      namedProjectsRoot: root,
-      scratchRoot: Effect.succeedSome(root),
-      createNamedProject: () => Effect.die("Unexpected named project creation"),
-    });
-  }),
-);
+          return Option.some(cwd);
+        }),
+        namedProjectsRoot: root,
+        scratchRoot: Effect.succeedSome(root),
+        createNamedProject: () => Effect.die("Unexpected named project creation"),
+      });
+    }),
+  );
 
 it.effect("allocates scratch before admission and removes it when the origin changes", () =>
   Effect.gen(function* () {
@@ -972,7 +1071,7 @@ it.effect("allocates scratch before admission and removes it when the origin cha
         Layer.provide(
           Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed(readyProviders) }),
         ),
-        Layer.provideMerge(scratchFolders),
+        Layer.provideMerge(scratchFolders(true)),
         Layer.provideMerge(forkServicesLayer),
       ),
     ),

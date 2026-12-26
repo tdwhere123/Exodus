@@ -11,6 +11,7 @@ import { useAttentionController } from "./useAttentionController";
 import "./attention.css";
 
 export interface AttentionWorkspaceProps {
+  readonly pendingNotice?: string | undefined;
   readonly pendingItems: ReadonlyArray<AttentionRow>;
   readonly status?: "loading" | "ready" | "error";
   readonly dispatch: DispatchAttentionCommand;
@@ -18,6 +19,7 @@ export interface AttentionWorkspaceProps {
 }
 
 export function AttentionWorkspace({
+  pendingNotice,
   pendingItems,
   status = "ready",
   dispatch,
@@ -39,6 +41,7 @@ export function AttentionWorkspace({
           <T>Unable to load attention.</T>
         </p>
       )}
+      {status === "ready" && pendingNotice && <p role="status">{pendingNotice}</p>}
       {status === "ready" &&
         (pendingItems.length > 0 ? (
           <ul data-slot="attention-items">
@@ -47,16 +50,18 @@ export function AttentionWorkspace({
                 <h3>{row.summary}</h3>
                 <div data-slot="attention-meta">
                   <span>{row.sourceLabel}</span>
-                  <time dateTime={row.item.occurredAt}>{row.timestampLabel}</time>
+                  <time dateTime={row.item.occurredAt || undefined}>{row.timestampLabel}</time>
                 </div>
                 <AttentionItemActions row={row} dispatch={dispatch} onOpenSource={onOpenSource} />
               </li>
             ))}
           </ul>
         ) : (
-          <p data-slot="attention-state">
-            <T>Nothing waiting for you</T>
-          </p>
+          !pendingNotice && (
+            <p data-slot="attention-state">
+              <T>Nothing waiting for you</T>
+            </p>
+          )
         ))}
     </section>
   );
@@ -70,6 +75,7 @@ export default function AttentionResourceView(props: ViewProps<"attention">) {
   );
   return (
     <AttentionWorkspace
+      pendingNotice={projection.card.pendingNotice}
       status={status}
       pendingItems={projection.card.pendingItems}
       dispatch={dispatch}

@@ -1,6 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- verify ordinary files on the current Host.
 import * as NodeCrypto from "node:crypto";
-import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type { BotId, RunId } from "@exodus/contracts/protocol/identity";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
@@ -11,6 +10,10 @@ import {
   isVerifiedHumanPrincipal,
   type VerifiedHumanPrincipal,
 } from "../../access/session/HumanPrincipal.ts";
+import { confirmedMissing, manageDocument } from "./documentTrash.ts";
+import { exportWorkbenchDocument } from "./exportWorkbenchDocument.ts";
+import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
+import { mainReplySourceId } from "../../source/reader/mainMessageSources.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import { readUnifiedBodyPage } from "../../source/reader/UnifiedSourceReader.ts";
 import type {
@@ -42,50 +45,6 @@ import {
   type Receipt,
 } from "./workbenchDocumentCatalog.ts";
 
-const manageDocument = Effect.fn("Workbench.manageDocument")(function* (
-  input: Extract<WorkbenchDocumentCommand, { action: "trash" | "restore" | "purge" }>,
-  row: Receipt,
-  baseDir: string,
-  principal?: VerifiedHumanPrincipal,
-) {
-  if (
-    !isVerifiedHumanOperatePrincipal(principal) ||
-    !principal.scopes.includes(AuthFilesystemWriteScope) ||
-    row.projectId !== null ||
-    row.pendingDigest ||
-    !validDocumentName(row.title)
-  )
-    return { kind: "denied" } as const;
-  const sql = yield* SqlClient.SqlClient;
-  const id = row.documentId;
-  if (
-    input.action === "trash"
-      ? !!row.trashToken
-      : !row.trashToken || input.trashToken !== row.trashToken
-  )
-    return { kind: "conflict" } as const;
-  const file = yield* inspectFile(location(baseDir, row));
-  if (!file) return { kind: "missing" } as const;
-  if (input.action === "trash") {
-    yield* sql`UPDATE exodus_workbench_documents SET trash_token=${NodeCrypto.randomUUID()}, trash_identity=${file.identity} WHERE document_id=${id}`;
-  } else if (input.action === "restore") {
-    yield* sql`UPDATE exodus_workbench_documents SET trash_token=NULL, trash_identity=NULL WHERE document_id=${id}`;
-  } else {
-    if (input.confirmed !== true) return { kind: "denied" } as const;
-    if (file.identity !== row.trashIdentity) return { kind: "conflict" } as const;
-    yield* sql`DELETE FROM exodus_document_reply_edits WHERE document_id=${id}`;
-    yield* sql`DELETE FROM exodus_workbench_documents WHERE document_id=${id}`;
-    yield* Effect.tryPromise({
-      try: () => NodeFSP.unlink(file.full),
-      catch: (cause) => ({
-        _tag: "DocumentUnavailable" as const,
-        code: (cause as NodeJS.ErrnoException)?.code,
-      }),
-    });
-  }
-  return { kind: "ok" } as const;
-});
-
 const delivery = Effect.fn("Workbench.delivery")(function* (
   ref: SourceRevisionRef,
   principal?: VerifiedHumanPrincipal,
@@ -115,8 +74,37 @@ const delivery = Effect.fn("Workbench.delivery")(function* (
   const [link] = yield* sql<{
     id: string;
   }>`SELECT document_id AS id FROM exodus_workbench_origins WHERE source_id=${ref.sourceId} AND revision=${ref.revision} AND digest=${source.digest}`;
+  let reply: { documentId: string; runId: RunId } | undefined;
+  if (
+    source.locator.kind === "thread_message" &&
+    source.author.kind === "bot" &&
+    mainReplySourceId(source.locator.messageId) === ref.sourceId
+  ) {
+    const [message] = yield* sql<{ runId: RunId }>`SELECT run_id AS runId FROM exodus_messages
+      WHERE thread_id=${source.locator.threadId} AND message_id=${source.locator.messageId}
+      AND role='assistant' AND streaming=0 AND run_id IS NOT NULL`;
+    if (message) {
+      const pin = (yield* readExecutionSnapshot({ runId: message.runId }))?.editorDisclosure;
+      if (
+        pin &&
+        "documentId" in pin.target &&
+        pin.target.replaceSelection &&
+        pin.botId === source.author.botId &&
+        pin.target.ownerBotId === pin.botId
+      )
+        reply = { documentId: pin.target.documentId, runId: message.runId };
+    }
+  }
+  const ownerBotId =
+    source.owner.kind === "bot_private"
+      ? source.owner.botId
+      : source.author.kind === "bot"
+        ? source.author.botId
+        : undefined;
   return {
     kind: "delivery",
+    ...(ownerBotId ? { ownerBotId } : {}),
+    ...(reply ? { reply } : {}),
     source: ref,
     locator: source.locator,
     digest: source.digest,
@@ -145,6 +133,14 @@ const createDocument = Effect.fn("Workbench.create")(function* (
     return { kind: "denied" } as const;
   const projectRoot = input.projectId ? yield* rootFor(input.projectId) : null;
   if (input.projectId && !projectRoot) return { kind: "missing" } as const;
+  if (!input.projectId) {
+    const released = yield* manageDocument(
+      { action: "releaseName", botId: input.botId, name: input.name },
+      baseDir,
+      principal,
+    );
+    if (released.kind !== "ok") return released;
+  }
   const document = {
     documentId: NodeCrypto.randomUUID(),
     ownerBotId: input.botId,
@@ -159,10 +155,16 @@ const createDocument = Effect.fn("Workbench.create")(function* (
   yield* sql.withTransaction(
     Effect.gen(function* () {
       if (yield* existing(target)) return;
+      if (
+        !projectRoot &&
+        (yield* sql`SELECT 1 FROM exodus_workbench_documents WHERE owner_bot_id=${input.botId}
+        AND move_to=${input.name}`).length
+      )
+        return;
       yield* sql`INSERT INTO exodus_workbench_documents(document_id,owner_bot_id,title,project_id,project_root,updated_at,pending_digest)
         VALUES (${document.documentId},${input.botId},${input.name},${document.projectId},${projectRoot},${now},${pendingDigest})
         ON CONFLICT DO UPDATE SET pending_digest=excluded.pending_digest,updated_at=excluded.updated_at
-        WHERE pending_digest IS NOT NULL AND owner_bot_id=excluded.owner_bot_id AND project_id IS excluded.project_id
+        WHERE pending_digest IS NOT NULL AND move_kind IS NULL AND owner_bot_id=excluded.owner_bot_id AND project_id IS excluded.project_id
           AND NOT EXISTS (SELECT 1 FROM exodus_workbench_revision_intents i
             WHERE i.document_id=exodus_workbench_documents.document_id)`;
     }),
@@ -172,7 +174,7 @@ const createDocument = Effect.fn("Workbench.create")(function* (
       const [pending] = yield* sql<{ id: string; digest: string }>`
         SELECT document_id AS id,pending_digest AS digest FROM exodus_workbench_documents
         WHERE owner_bot_id=${input.botId} AND title=${input.name} AND project_id IS ${document.projectId}
-          AND project_root IS ${projectRoot} AND pending_digest IS NOT NULL
+          AND project_root IS ${projectRoot} AND pending_digest IS NOT NULL AND move_kind IS NULL
           AND NOT EXISTS (SELECT 1 FROM exodus_workbench_revision_intents i
             WHERE i.document_id=exodus_workbench_documents.document_id)`;
       if (!pending) return { kind: "conflict" } as const;
@@ -237,6 +239,37 @@ const readHistory = Effect.fn("Workbench.readHistory")(function* (
     ? ({ kind: "version", digest: input.digest, contents: version.contents } as const)
     : ({ kind: "missing" } as const);
 });
+const listDocuments = Effect.fn("Workbench.list")(function* (
+  input: Extract<WorkbenchDocumentCommand, { action: "list" }>,
+  baseDir: string,
+  principal?: VerifiedHumanPrincipal,
+) {
+  const rows = yield* documentRows(undefined);
+  const documents: WorkbenchDocument[] = [];
+  const inventory = input.includeTrash && !input.botId && isVerifiedHumanPrincipal(principal);
+  if (input.includeTrash && !inventory) return { kind: "denied" } as const;
+  for (const row of rows) {
+    if (row.trashToken && !inventory) continue;
+    const document = yield* audience(row, input.botId);
+    if (!document) continue;
+    const file = yield* inspectFile(location(baseDir, row)).pipe(Effect.orElseSucceed(() => null));
+    if (file || (inventory && !row.projectId)) {
+      const ready =
+        file && !input.botId
+          ? yield* recoverRecordedRevision(row, document, location(baseDir, row))
+          : document;
+      const missing = !file && !row.pendingDigest && (yield* confirmedMissing(baseDir, row));
+      documents.push({
+        ...ready,
+        byteSize: file?.size ?? null,
+        ...(missing ? { missingFile: true } : {}),
+      });
+    }
+    if (input.botId && documents.length === 12) break;
+  }
+  return { kind: "list", documents } as const;
+});
+
 const execute = Effect.fn("Workbench.execute")(function* (
   input: WorkbenchDocumentCommand,
   principal?: VerifiedHumanPrincipal,
@@ -249,33 +282,18 @@ const execute = Effect.fn("Workbench.execute")(function* (
   if ("contents" in input && !validWorkbenchContents(input.contents))
     return { kind: "invalid" } as const;
   if (input.action === "create") return yield* createDocument(input, principal);
-  const rows = yield* documentRows(input.action === "list" ? undefined : input.documentId);
-  if (input.action === "list") {
-    const documents: WorkbenchDocument[] = [];
-    const inventory = input.includeTrash && !input.botId && isVerifiedHumanPrincipal(principal);
-    if (input.includeTrash && !inventory) return { kind: "denied" } as const;
-    for (const row of rows) {
-      if (row.trashToken && !inventory) continue;
-      const document = yield* audience(row, input.botId);
-      if (!document) continue;
-      const file = yield* inspectFile(location(baseDir, row)).pipe(
-        Effect.orElseSucceed(() => null),
-      );
-      if (file || (inventory && !row.projectId)) {
-        const ready =
-          file && !input.botId
-            ? yield* recoverRecordedRevision(row, document, location(baseDir, row))
-            : document;
-        documents.push({ ...ready, byteSize: file?.size ?? null });
-      }
-      if (input.botId && documents.length === 12) break;
-    }
-    return { kind: "list", documents } as const;
-  }
-  const row = rows[0];
+  if (
+    input.action === "trash" ||
+    input.action === "restore" ||
+    input.action === "purge" ||
+    input.action === "forgetMissing" ||
+    input.action === "resumeMove"
+  )
+    return yield* manageDocument(input, baseDir, principal);
+  if (input.action === "list") return yield* listDocuments(input, baseDir, principal);
+  const [row] = yield* documentRows(input.documentId);
   if (!row) return { kind: "missing" } as const;
-  if (input.action === "trash" || input.action === "restore" || input.action === "purge")
-    return yield* manageDocument(input, row, baseDir, principal);
+  if (row.pendingMove) return { kind: "conflict" } as const;
   if (input.action === "revoke") {
     yield* sql`DELETE FROM exodus_workbench_shares WHERE document_id=${input.documentId} AND bot_id=${input.botId}`;
     return { kind: "ok" } as const;
@@ -361,8 +379,27 @@ export const workbenchDocuments = Effect.fn("Workbench.documents")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const operation = Effect.gen(function* () {
+    if (input.action === "exportDocument") {
+      if (
+        !isVerifiedHumanOperatePrincipal(principal) ||
+        !principal.scopes.includes(AuthFilesystemWriteScope)
+      )
+        return { kind: "denied" } as const;
+      const read = yield* sql.withTransaction(
+        execute({ action: "read", documentId: input.documentId }, principal),
+      );
+      return yield* exportWorkbenchDocument(input, read);
+    }
     if ("expectedDigest" in input) return yield* saveRevision(input, principal);
-    if (input.action === "create") return yield* execute(input, principal);
+    if (
+      input.action === "create" ||
+      input.action === "trash" ||
+      input.action === "restore" ||
+      input.action === "purge" ||
+      input.action === "forgetMissing" ||
+      input.action === "resumeMove"
+    )
+      return yield* execute(input, principal);
     return yield* sql.withTransaction(execute(input, principal));
   });
   return yield* operation.pipe(

@@ -48,6 +48,10 @@ export function sourceLocator(nativeKind: string, scopeId: string, nativeId: str
     case "thread_message":
       return { kind: nativeKind, threadId: scopeId, messageId: nativeId };
     case "room_message":
+      if (nativeId.startsWith("room-attachment:")) {
+        const [, attachmentId, ...message] = nativeId.split(":");
+        return { kind: nativeKind, roomId: scopeId, messageId: message.join(":"), attachmentId };
+      }
       return { kind: nativeKind, roomId: scopeId, messageId: nativeId };
     case "project_file":
       return { kind: nativeKind, projectId: scopeId, path: nativeId };

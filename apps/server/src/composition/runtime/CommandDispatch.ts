@@ -18,8 +18,11 @@ import {
   RoomCancelDeliveryCommand,
   RoomClearMemberQueueCommand,
   RoomCrudCommands,
+  RoomDecideInvitationCommand,
+  RoomSetInvitationGrantCommand,
   RoomRemoveMemberCommand,
   RoomResumeMemberQueueCommand,
+  RoomReconcileDeliveryCommand,
   RoomRetryDeliveryCommand,
   RoomSendMessageCommand,
   RoomStopMemberRunCommand,
@@ -34,6 +37,7 @@ import {
 import { CommandDispatcher } from "../../protocol/command/CommandDispatcher.ts";
 import {
   AuthSettingsWriteScope,
+  AuthAccessWriteScope,
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
   GrantBotProjectCommand,
@@ -46,10 +50,15 @@ import {
   RichViewActionCommandPayload,
   type RichViewActionError,
 } from "@exodus/contracts/content";
-import { WorkUserCommands } from "@exodus/contracts/work";
+import {
+  WorkDecideHostGrantCommand,
+  WorkSetForkRemoteFocusCommand,
+  WorkUserCommands,
+} from "@exodus/contracts/work";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -78,11 +87,7 @@ import {
   type VerifiedHumanPrincipal,
 } from "../../access/session/HumanPrincipal.ts";
 import { dispatchDisclosureCommand } from "../../access/disclosure/sourceDisclosureStore.ts";
-import {
-  buildBotCommandWrite,
-  prepareBotCommand,
-  type BotCommandTag,
-} from "../../bot/identity/botCommands.ts";
+import { buildBotCommandWrite, type BotCommandTag } from "../../bot/identity/botCommands.ts";
 import {
   buildChapterCommandWrite,
   type ChapterCommandTag,
@@ -119,8 +124,12 @@ import {
 } from "../../conversation/room/crud/roomCrudCommands.ts";
 import { dispatchStopForRemovedMember } from "../../conversation/room/crud/roomCrudService.ts";
 import {
+  dispatchRoomInvitationCommand,
+  type RoomInvitationCommandTag,
+} from "../../conversation/room/admission/roomInvitation.ts";
+import {
   dispatchRoomDeliveryCommand,
-  type RoomDeliveryCommandTag,
+  type RoomDeliveryCommandTag as MemberDeliveryCommandTag,
 } from "../../conversation/room/delivery/roomDeliveryCommands.ts";
 import type { RoomRoutingError } from "../../conversation/room/routing/roomRouting.ts";
 import { interruptRemovedMemberReplies } from "../../conversation/room/timeline/roomMemberInterrupt.ts";
@@ -137,17 +146,23 @@ import {
 import { WorkService, type WorkCommandTag } from "../../work/item/workService.ts";
 import { CommandAdmission, type CommandWrite } from "../../execution/binding/CommandAdmission.ts";
 
-const forkCommands = new Set<string>(ForkUserCommands);
+const forkCommands = new Set<string>([...ForkUserCommands, WorkSetForkRemoteFocusCommand]);
 const readCursorCommands = new Set<string>(ConversationReadCursorUserCommands);
 const lifecycleCommands = new Set<string>(LifecycleUserCommands);
-const workCommands = new Set<string>(WorkUserCommands);
+const workCommands = new Set<string>(
+  WorkUserCommands.filter((command) => command !== WorkSetForkRemoteFocusCommand),
+);
 type ObservationHumanCommandTag = (typeof ObservationHumanCommands)[number];
 const observationCrudCommands = new Set<string>(ObservationCrudCommands);
 const automationHumanCommands = new Set<string>(AutomationHumanCommands);
 const disclosureHumanCommands = new Set<string>(DisclosureHumanCommands);
 const observationHumanCommands = new Set<string>(ObservationHumanCommands);
+type RoomDeliveryCommandTag = MemberDeliveryCommandTag | RoomInvitationCommandTag;
 const roomDeliveryCommands = new Set<string>([
+  RoomDecideInvitationCommand,
+  RoomSetInvitationGrantCommand,
   RoomSendMessageCommand,
+  RoomReconcileDeliveryCommand,
   RoomRetryDeliveryCommand,
   RoomCancelDeliveryCommand,
   RoomStopMemberRunCommand,
@@ -319,16 +334,23 @@ export const layerRoomDeliveryDispatch = Layer.effect(
       Layer.succeed(ProviderInstanceRegistry, yield* ProviderInstanceRegistry),
       Layer.succeed(ProviderRegistry, yield* ProviderRegistry),
       Layer.succeed(FileSystem.FileSystem, yield* FileSystem.FileSystem),
+      Layer.succeed(ServerConfig, yield* ServerConfig),
       Layer.succeed(Path.Path, yield* Path.Path),
     );
     const dispatchRoomImpl = Effect.fn("ExodusCommandDispatch.roomDelivery")(function* (
       envelope: CommandEnvelope<RoomDeliveryCommandTag>,
-    ): Effect.fn.Return<CommandReceipt<RoomDeliveryCommandTag>, CommandError> {
-      return yield* dispatchRoomDeliveryCommand(envelope).pipe(
-        Effect.provide(runtime),
-        Effect.mapError(mapRoomDispatchError),
-      );
-    });
+    ): Effect.fn.Return<
+      CommandReceipt<RoomDeliveryCommandTag>,
+      Parameters<typeof mapRoomDispatchError>[0]
+    > {
+      if (
+        envelope.command === RoomDecideInvitationCommand ||
+        envelope.command === RoomSetInvitationGrantCommand
+      ) {
+        return yield* dispatchRoomInvitationCommand(envelope).pipe(Effect.provide(runtime));
+      }
+      return yield* dispatchRoomDeliveryCommand(envelope).pipe(Effect.provide(runtime));
+    }, Effect.mapError(mapRoomDispatchError));
     function dispatchRoom<K extends RoomDeliveryCommandTag>(
       envelope: CommandEnvelope<K>,
     ): Effect.Effect<CommandReceipt<K>, CommandError>;
@@ -345,7 +367,6 @@ export const layerCommandHandlers = Layer.effect(
   CommandHandlers,
   Effect.gen(function* () {
     const documents = yield* PersonaDocuments;
-    const prepareBot = prepareBotCommand(documents);
     const preparePersona = preparePersonaCommand(documents);
     return new Map<string, CommandHandler>([
       ...buildProjectGrantHandlerEntries(),
@@ -365,13 +386,7 @@ export const layerCommandHandlers = Layer.effect(
         ),
       ),
       ...(BotUserCommands as ReadonlyArray<BotCommandTag>).map((command) =>
-        bindCommandHandler(
-          command,
-          (envelope) => buildBotCommandWrite(documents, envelope),
-          command === "bot.create" || command === "bot.batchRetryFailed"
-            ? (envelope, commit) => prepareBot(envelope, commit)
-            : undefined,
-        ),
+        bindCommandHandler(command, (envelope) => buildBotCommandWrite(envelope)),
       ),
       ...(
         [
@@ -554,8 +569,10 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
       return yield* Effect.fail({ _tag: "permission_denied" } as const);
     }
     if (
-      envelope.command === ManageSkillPackageCommand &&
-      !effectivePrincipal?.scopes.includes(AuthSettingsWriteScope)
+      (envelope.command === ManageSkillPackageCommand &&
+        !effectivePrincipal?.scopes.includes(AuthSettingsWriteScope)) ||
+      (envelope.command === WorkDecideHostGrantCommand &&
+        !effectivePrincipal?.scopes.includes(AuthAccessWriteScope))
     ) {
       return yield* Effect.fail({ _tag: "permission_denied" } as const);
     }

@@ -296,7 +296,13 @@ function parseAppUpdateYml(raw: string): Effect.Effect<Option.Option<AppUpdateYm
   }
 
   return decodeAppUpdateYmlConfig(entries).pipe(
-    Effect.map((config) => (config.provider ? Option.some(config) : Option.none())),
+    Effect.map((config) => {
+      const valid =
+        config.provider === "github"
+          ? !!config.owner && !!config.repo
+          : config.provider === "generic" && URL.parse(config.url ?? "")?.protocol === "https:";
+      return valid ? Option.some(config) : Option.none();
+    }),
     Effect.orElseSucceed(() => Option.none<AppUpdateYmlConfig>()),
   );
 }

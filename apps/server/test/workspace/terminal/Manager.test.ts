@@ -35,7 +35,12 @@ vi.mock("effect/SynchronizedRef", async (importOriginal) => {
 
 // The server omits DOM types, which include TypeScript's WebAssembly declarations.
 
-import { FakePtyAdapter, createManager, openInput } from "./TerminalManagerHarness.ts";
+import {
+  FakePtyAdapter,
+  FakePtyProcess,
+  createManager,
+  openInput,
+} from "./TerminalManagerHarness.ts";
 
 it.layer(
   Layer.mergeAll(
@@ -45,6 +50,40 @@ it.layer(
   ),
   { excludeTestServices: true },
 )("TerminalManager", (it) => {
+  it.effect(
+    "rejects a delayed interrupt after the terminal is reopened, even when the PID is reused",
+    () =>
+      Effect.gen(function* () {
+        const { manager, ptyAdapter } = yield* createManager();
+        const input = openInput();
+        const first = yield* manager.open(input);
+        expect(first.processGeneration).toBeTypeOf("string");
+        yield* manager.close(input);
+        // The operating system may recycle a PID. It is not an incarnation identity.
+        vi.spyOn(ptyAdapter, "spawn").mockImplementationOnce(() =>
+          Effect.sync(() => {
+            const process = new FakePtyProcess(first.pid!);
+            ptyAdapter.processes.push(process);
+            return process;
+          }),
+        );
+        const next = yield* manager.open(input);
+        expect(next.pid).toBe(first.pid);
+        expect(next.processGeneration).not.toBe(first.processGeneration);
+        const current = ptyAdapter.processes.at(-1)!;
+        const stale = yield* manager
+          .write({ ...input, data: "\u0003", expectedProcessGeneration: first.processGeneration! })
+          .pipe(Effect.flip);
+        expect(stale).toMatchObject({ _tag: "TerminalWriteError", reason: "process-changed" });
+        expect(current.writes).toEqual([]);
+        yield* manager.write({
+          ...input,
+          data: "\u0003",
+          expectedProcessGeneration: next.processGeneration!,
+        });
+        expect(current.writes).toEqual(["\u0003"]);
+      }),
+  );
   it.effect.each([
     { method: "open", location: "managed" },
     { method: "attach", location: "managed" },

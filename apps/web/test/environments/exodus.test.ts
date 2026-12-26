@@ -255,6 +255,52 @@ describe("apps/web/src/state/exodus", () => {
       error: null,
     });
 
+    const replayingState: DomainProjectionState = {
+      ...readyState,
+      replaying: true,
+    };
+    expect(
+      mapAsyncResultToProjectionStatus(
+        AsyncResult.success(replayingState, { timestamp: 1_100 }),
+        emptyDomainProjectionState,
+      ),
+    ).toEqual({
+      status: "syncing",
+      state: replayingState,
+      error: null,
+    });
+
+    const resyncingState: DomainProjectionState = {
+      ...readyState,
+      resync: { reason: "gap" },
+    };
+    expect(
+      mapAsyncResultToProjectionStatus(
+        AsyncResult.success(resyncingState, { timestamp: 1_200 }),
+        emptyDomainProjectionState,
+      ),
+    ).toEqual({
+      status: "syncing",
+      state: resyncingState,
+      error: null,
+    });
+
+    const obsReplayingState: ObservationProjectionState = {
+      ...emptyObservationProjectionState,
+      cursor: ProjectionCursor.make({ streamId: "obs-1", sequence: 2 }),
+      replaying: true,
+    };
+    expect(
+      mapAsyncResultToProjectionStatus(
+        AsyncResult.success(obsReplayingState, { timestamp: 1_300 }),
+        emptyObservationProjectionState,
+      ),
+    ).toEqual({
+      status: "syncing",
+      state: obsReplayingState,
+      error: null,
+    });
+
     const typedError = new globalThis.Error("projection unavailable");
     const failedWithoutPrevious = mapAsyncResultToProjectionStatus(
       AsyncResult.failure<DomainProjectionState, Error>(Cause.fail(typedError)),
@@ -328,11 +374,36 @@ describe("apps/web/src/state/exodus", () => {
       ...emptyDomainProjectionState,
       cursor: ProjectionCursor.make({ streamId: "dom-1", sequence: 9 }),
     };
+    const obsAtomDefault = exodusStreams.observationProjection({
+      environmentId: ENV_PRIMARY,
+      input: {},
+    });
+    const obsAtomFiltered = exodusStreams.observationProjection({
+      environmentId: ENV_PRIMARY,
+      input: { botId: BOT_ATLAS },
+    });
+    const obsError = new globalThis.Error("observation stream failed");
+    const obsStale: ObservationProjectionState = {
+      ...emptyObservationProjectionState,
+      cursor: ProjectionCursor.make({ streamId: "obs-1", sequence: 3 }),
+    };
     testState.projectionRegistry = AtomRegistry.make({
       initialValues: [
         [
           domainAtom,
           AsyncResult.success(domainReady, { timestamp: 1_000 }),
+          { skipInitialRun: true },
+        ],
+        [
+          obsAtomDefault,
+          AsyncResult.initial<ObservationProjectionState, Error>(true),
+          { skipInitialRun: true },
+        ],
+        [
+          obsAtomFiltered,
+          AsyncResult.failWithPrevious(obsError, {
+            previous: Option.some(AsyncResult.success(obsStale, { timestamp: 950 })),
+          }),
           { skipInitialRun: true },
         ],
       ],
@@ -348,30 +419,6 @@ describe("apps/web/src/state/exodus", () => {
       bot: undefined,
     });
 
-    const obsAtomDefault = exodusStreams.observationProjection({
-      environmentId: ENV_PRIMARY,
-      input: {},
-    });
-    const obsAtomFiltered = exodusStreams.observationProjection({
-      environmentId: ENV_PRIMARY,
-      input: { botId: BOT_ATLAS },
-    });
-    const obsError = new globalThis.Error("observation stream failed");
-    const obsStale: ObservationProjectionState = {
-      ...emptyObservationProjectionState,
-      cursor: ProjectionCursor.make({ streamId: "obs-1", sequence: 3 }),
-    };
-    testState.atomOverrides.set(
-      obsAtomDefault,
-      AsyncResult.initial<ObservationProjectionState, Error>(true),
-    );
-    testState.atomOverrides.set(
-      obsAtomFiltered,
-      AsyncResult.failWithPrevious(obsError, {
-        previous: Option.some(AsyncResult.success(obsStale, { timestamp: 950 })),
-      }),
-    );
-
     expect(useExodusObservationProjection(ENV_PRIMARY, { botId: undefined })).toEqual({
       status: "loading",
       state: emptyObservationProjectionState,
@@ -382,6 +429,35 @@ describe("apps/web/src/state/exodus", () => {
       state: obsStale,
       error: obsError,
     });
+
+    // Reconnect replay preserves old projection tables while reporting syncing until caught up.
+    const domainReplaying: DomainProjectionState = { ...domainReady, replaying: true };
+    testState.projectionRegistry.dispose();
+    testState.projectionRegistry = AtomRegistry.make({
+      initialValues: [
+        [
+          domainAtom,
+          AsyncResult.success(domainReplaying, { timestamp: 1_100 }),
+          { skipInitialRun: true },
+        ],
+      ],
+    });
+    expect(useExodusDomainProjection(ENV_PRIMARY, ["bots"])).toEqual({
+      status: "syncing",
+      state: domainReplaying,
+      error: null,
+    });
+    testState.projectionRegistry.dispose();
+    testState.projectionRegistry = AtomRegistry.make({
+      initialValues: [
+        [
+          domainAtom,
+          AsyncResult.success(domainReady, { timestamp: 1_200 }),
+          { skipInitialRun: true },
+        ],
+      ],
+    });
+    expect(useExodusDomainProjection(ENV_PRIMARY, ["bots"]).status).toBe("ready");
   });
 
   it("exposes physical resource admission, host resources, telemetry, and waitSummary without hiding failures", () => {

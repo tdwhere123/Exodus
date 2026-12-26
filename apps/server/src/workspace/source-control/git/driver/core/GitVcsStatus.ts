@@ -1,4 +1,5 @@
 import * as Cache from "effect/Cache";
+import * as Digest from "effect/crypto/Digest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -19,6 +20,7 @@ import {
   type GitVcsExec,
   type GitVcsRepositoryPaths,
 } from "./GitVcsExec.ts";
+import { worktreeStateDigests } from "./review/gitWorktreeFileState.ts";
 
 const REPOSITORY_PATHS_CACHE_CAPACITY = 2_048;
 const REPOSITORY_PATHS_CACHE_TTL = Duration.minutes(10);
@@ -92,6 +94,7 @@ export interface GitVcsStatusDeps {
   readonly exec: GitVcsExec;
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
+  readonly digest: Digest.Digest["Service"];
   readonly readConfigValue: GitVcsDriver.GitVcsDriver["Service"]["readConfigValue"];
   readonly currentListRefsGeneration: (gitCommonDir: string) => number;
   readonly parseReviewNumstat: (
@@ -135,6 +138,7 @@ export const makeGitVcsStatus = Effect.fn("makeGitVcsStatus")(function* (deps: G
     exec,
     fileSystem,
     path,
+    digest,
     readConfigValue,
     currentListRefsGeneration,
     parseReviewNumstat,
@@ -674,6 +678,11 @@ export const makeGitVcsStatus = Effect.fn("makeGitVcsStatus")(function* (deps: G
       fileStatMap.set(entry.path, stat);
     }
 
+    const stateDigests = yield* worktreeStateDigests(
+      { fileSystem, path, digest, worktreeRoot: repositoryPaths?.worktreeRoot ?? cwd },
+      statusStdout,
+    );
+
     let insertions = 0;
     let deletions = 0;
     const files: WorkingTreeFile[] = Array.from(fileStatMap.entries()).map(([filePath, stat]) => {
@@ -681,15 +690,21 @@ export const makeGitVcsStatus = Effect.fn("makeGitVcsStatus")(function* (deps: G
       deletions += stat.deletions;
       return {
         path: filePath,
-        insertions: stat.insertions,
-        deletions: stat.deletions,
+        ...stat,
         ...fileFlags.get(filePath),
+        stateDigest: stateDigests.get(filePath),
       };
     });
 
     for (const [filePath, flags] of fileFlags) {
       if (fileStatMap.has(filePath)) continue;
-      files.push({ path: filePath, insertions: 0, deletions: 0, ...flags });
+      files.push({
+        path: filePath,
+        insertions: 0,
+        deletions: 0,
+        ...flags,
+        stateDigest: stateDigests.get(filePath),
+      });
     }
     files.sort((a, b) => a.path.localeCompare(b.path));
 

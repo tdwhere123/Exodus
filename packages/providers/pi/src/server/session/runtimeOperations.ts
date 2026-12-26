@@ -1,3 +1,4 @@
+import { MessageId } from "@exodus/contracts/protocol/identity";
 import type {
   AgentRuntimeAbortInput,
   AgentRuntimeForkInput,
@@ -40,7 +41,6 @@ import { readPiExecutionAdoption } from "./modelCapabilities.ts";
 import {
   emitEvent,
   isSessionError,
-  PI_DRIVER,
   PI_REQUEST_TIMEOUT_MS,
   piSessionErr,
   sendPiPrompt,
@@ -48,7 +48,7 @@ import {
   type PiRuntimeSessionCtx,
   type SteerReply,
 } from "./runtimeEvents.ts";
-import { piSessionTreeCursor, type PiForkBoundary, type PiTreeTurnRecord } from "./sessionTree.ts";
+import { piSessionTreeCursor, piForkBoundary } from "./sessionTree.ts";
 
 const createActiveTurnState = (
   ctx: PiRuntimeSessionCtx,
@@ -204,12 +204,15 @@ const piSteerTurn = Effect.fn("PiRuntime.steer")(function* (
   steerInput: AgentRuntimeSteerInput,
 ) {
   const turn = ctx.activeTurn;
+  if (!turn || turn.settled || turn.abortRequested || steerInput.turnId !== turn.turnId) {
+    return yield* piSessionErr("steer", "The requested Pi turn is no longer active.");
+  }
   // Starting compact would abort a running prompt. In the opposite direction, normal
   // steers are held by the existing queue until compaction finishes.
   if (parsePiCompactCommand(steerInput.prompt, steerInput.attachments)) {
     return yield* piSessionErr("steer", "Context compaction requires a separate turn.");
   }
-  if (steerInput.contextAssembly && ctx.permit?.registerSteerContext && turn?.deliveryId) {
+  if (steerInput.contextAssembly && ctx.permit?.registerSteerContext && turn.deliveryId) {
     const registered = yield* ctx.permit
       .registerSteerContext(turn.deliveryId, steerInput.contextAssembly.assemblyId)
       .pipe(
@@ -225,7 +228,6 @@ const piSteerTurn = Effect.fn("PiRuntime.steer")(function* (
   } else if (ctx.openInput.executionIdentity !== undefined) {
     return yield* piSessionErr("steer", "Pi cannot register steer context for this Run");
   }
-  const turnId = turn?.turnId ?? steerInput.turnId ?? "steer";
   const record = yield* resolvePromptRecord(ctx.host, ctx.fileSystem, {
     text: steerInput.prompt,
     attachments: steerInput.attachments,
@@ -234,34 +236,27 @@ const piSteerTurn = Effect.fn("PiRuntime.steer")(function* (
   }).pipe(
     Effect.mapError((cause) => piSessionErr("steer", "Failed to prepare steer prompt", cause)),
   );
-  const promptRecord = {
-    ...record,
-    streamingBehavior: steerInput.mode === "followUp" ? "followUp" : "steer",
-  };
-  if (
-    ctx.compactionPrompts.hold({
-      turnId,
-      kind: "steer",
-      record: promptRecord,
-      ...(steerInput.messageId ? { messageId: steerInput.messageId } : {}),
-      ...(steerInput.contextAssembly ? { assemblyId: steerInput.contextAssembly.assemblyId } : {}),
-    })
-  ) {
-    return { status: "queued" as const };
+  // Attachment reads and permit registration can outlive the addressed turn.
+  if (ctx.activeTurn !== turn || turn.settled || turn.abortRequested) {
+    return yield* piSessionErr("steer", "The requested Pi turn ended during prompt preparation.");
   }
+  const prompt = {
+    turnId: turn.turnId,
+    kind: "steer" as const,
+    record: { ...record, streamingBehavior: steerInput.mode },
+    messageId: steerInput.messageId,
+    ...(steerInput.contextAssembly ? { assemblyId: steerInput.contextAssembly.assemblyId } : {}),
+  };
+  if (ctx.compactionPrompts.hold(prompt)) return { status: "queued" as const };
   // Extension commands can open an interaction before returning a native response.
   const steerReply: SteerReply | undefined = steerInput.prompt.trimStart().startsWith("/")
     ? undefined
     : Deferred.makeUnsafe();
   yield* sendPiPrompt(ctx, {
-    turnId,
-    kind: "steer",
-    record: promptRecord,
-    ...(steerInput.messageId ? { messageId: steerInput.messageId } : {}),
-    ...(steerInput.contextAssembly ? { assemblyId: steerInput.contextAssembly.assemblyId } : {}),
+    ...prompt,
     ...(steerReply ? { steerReply } : {}),
   }).pipe(Effect.mapError((cause) => piSessionErr("steer", "Failed to send steer", cause)));
-  if (steerReply === undefined) return { status: "queued" as const };
+  if (steerReply === undefined) return { status: "unknown" as const };
   const status = yield* Deferred.await(steerReply).pipe(
     Effect.timeoutOrElse({
       duration: PI_REQUEST_TIMEOUT_MS,
@@ -316,7 +311,10 @@ const piAbortTurn = Effect.fn("PiRuntime.abort")(function* (
         );
   }
   return native.status === "cleared"
-    ? { status: "cleared" as const, unconsumedMessageIds: native.unreadMessageIds }
+    ? {
+        status: "cleared" as const,
+        unreadMessageIds: native.unreadMessageIds.map((id) => MessageId.make(id)),
+      }
     : { status: "unknown" as const };
 });
 
@@ -452,50 +450,36 @@ const piForkSessionOp = Effect.fn("PiRuntime.forkSession")(function* (
   ctx: PiRuntimeSessionCtx,
   forkInput: AgentRuntimeForkInput,
 ) {
-  if (forkInput.sourceSessionId !== undefined) {
-    const now = yield* DateTime.now;
-    const makeTurnRef = (id: string) => ({
-      driver: PI_DRIVER,
-      nativeId: id,
-      strength: "strong" as const,
+  if ("sourceProviderThread" in forkInput) {
+    const { sourceProviderThread, providerTurnId, expectedForkCut: expected } = forkInput;
+    const sessionFile = sourceProviderThread.nativeThreadRef?.nativeId;
+    const providerThreadTurns = (forkInput.sourceProviderTurns ?? []).filter(
+      (turn) => turn.providerThreadId === sourceProviderThread.id,
+    );
+    const target = providerThreadTurns.find((turn) => turn.id === providerTurnId);
+    if (!sessionFile || (providerTurnId !== undefined && !target)) {
+      return yield* piSessionErr("forkSession", "The native fork source or target is unavailable.");
+    }
+    const boundary = piForkBoundary({
+      target: target ? { type: "provider_turn", providerTurn: target } : { type: "thread_start" },
+      providerThreadTurns,
+      sessionFile,
     });
-    const boundary: PiForkBoundary =
-      forkInput.entryId !== undefined
-        ? {
-            type: "entry",
-            entryId: forkInput.entryId,
-            turn: {
-              id: "fork-boundary",
-              providerThreadId: ctx.openInput.sessionId,
-              ordinal: 2,
-              status: "completed",
-              startedAt: now,
-              completedAt: now,
-              nativeTurnRef: makeTurnRef(forkInput.entryId),
-            } satisfies PiTreeTurnRecord,
-            target:
-              forkInput.targetEntryId !== undefined
-                ? ({
-                    id: "fork-target",
-                    providerThreadId: ctx.openInput.sessionId,
-                    ordinal: 1,
-                    status: "completed",
-                    startedAt: null,
-                    completedAt:
-                      forkInput.targetCompletedAtMs !== undefined
-                        ? DateTime.makeUnsafe(forkInput.targetCompletedAtMs)
-                        : null,
-                    nativeTurnRef: makeTurnRef(forkInput.targetEntryId),
-                  } satisfies PiTreeTurnRecord)
-                : null,
-          }
-        : { type: "nothing" };
-    const sessionFile = yield* ctx
+    if (
+      forkInput.strictNativeFork &&
+      (!expected ||
+        expected.sessionFile !== sessionFile ||
+        boundary.type !== "entry" ||
+        boundary.entryId !== expected.entryId)
+    ) {
+      return yield* piSessionErr("forkSession", "The pinned native fork boundary changed.");
+    }
+    const childSession = yield* ctx
       .forkSessionIntoCwd(
-        forkInput.sourceSessionId,
+        sessionFile,
         boundary,
-        now,
-        forkInput.strictBoundary === true,
+        sourceProviderThread.createdAt,
+        forkInput.strictNativeFork === true,
       )
       .pipe(
         Effect.mapError((cause) =>
@@ -503,8 +487,8 @@ const piForkSessionOp = Effect.fn("PiRuntime.forkSession")(function* (
         ),
       );
     return {
-      sessionId: sessionFile,
-      ...(forkInput.entryId ? { forkEntryId: forkInput.entryId } : {}),
+      sessionId: childSession,
+      ...(boundary.type === "entry" ? { forkEntryId: boundary.entryId } : {}),
       cancelled: false,
     };
   }

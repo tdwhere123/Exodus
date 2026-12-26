@@ -3,6 +3,7 @@ import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import {
   isUserViewed,
+  describeHostGrant,
   selectCurrentWorkAttempt,
   workerRequestAction,
 } from "@exodus/client-runtime/work";
@@ -187,6 +188,25 @@ function projectWorkerRequests(input: {
     }
   }
 
+  const host = workItem.hostGrantRequest;
+  if (host) {
+    requests.push({
+      kind: "permission_approval",
+      id: host.requestId,
+      scope: resolve(msg("Remote host access")),
+      action: describeHostGrant(host, resolve),
+      status:
+        host.status === "approved"
+          ? "approved"
+          : workItem.status === "cancelled"
+            ? "expired"
+            : host.status === "rejected"
+              ? "denied"
+              : workItem.status === "waiting" && workItem.waitingReason === "host_grant_approval"
+                ? "awaiting_user"
+                : "expired",
+    });
+  }
   for (const grantRequest of Object.values(domainState.projectGrantRequests)) {
     if (grantRequest.workItemId !== workItem.workItemId) continue;
     projectGrantRequestsById[grantRequest.requestId] = grantRequest;

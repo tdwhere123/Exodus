@@ -392,7 +392,7 @@ export function makeTerminalSessionStreams(input: {
     );
   };
 
-  const write = Effect.fn("terminal.write")(function* (
+  const writeLocked = Effect.fn("terminal.write")(function* (
     writeInput: TerminalWriteInput,
     viewerId?: string,
   ) {
@@ -404,6 +404,18 @@ export function makeTerminalSessionStreams(input: {
       return yield* new TerminalNotRunningError({
         threadId: writeInput.threadId,
         terminalId,
+      });
+    }
+    if (
+      writeInput.expectedProcessGeneration !== undefined &&
+      writeInput.expectedProcessGeneration !== session.processGeneration
+    ) {
+      return yield* new TerminalWriteError({
+        threadId: writeInput.threadId,
+        terminalId,
+        terminalPid: process.pid,
+        reason: "process-changed",
+        cause: new Error("The observed PTY incarnation has ended."),
       });
     }
     if (
@@ -424,6 +436,9 @@ export function makeTerminalSessionStreams(input: {
         }),
     });
   });
+
+  const write = (writeInput: TerminalWriteInput, viewerId?: string) =>
+    withThreadLock(writeInput.threadId, writeLocked(writeInput, viewerId));
 
   const resizeLocked = Effect.fn("terminal.resize")(function* (
     resizeInput: TerminalResizeInput,

@@ -582,6 +582,11 @@ export function SpaceWorkspace({
         <DockContextMenu
           x={contextMenu.x}
           y={contextMenu.y}
+          resource={
+            registry.get(contextMenu.viewRef.resource.kind)?.containers.includes("resources")
+              ? contextMenu.viewRef.resource
+              : undefined
+          }
           actions={getDockMoveActions(
             contextMenu.viewRef,
             contextMenu.source,

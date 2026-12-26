@@ -15,10 +15,8 @@ import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import type { TerminalSurfaceConnection } from "~/domains/environment/terminal/KeepAliveTerminalSurface";
 import { resolveTerminalThemeFromTokens } from "~/domains/environment/terminal/terminalTheme";
-import {
-  ConnectedTerminalWorkspace,
-  type TerminalWorkspaceStatus,
-} from "~/domains/environment/terminal/TerminalResourceView";
+import type { TerminalWorkspaceStatus } from "~/domains/environment/terminal/terminalTakeover";
+import { ConnectedTerminalWorkspace } from "~/domains/environment/terminal/TerminalResourceView";
 import { useTerminalTermination } from "~/domains/environment/terminal/terminalTermination";
 import { __setClientSettingsForTests } from "~/environments/settings/clientSettings";
 import { render } from "../../../render";

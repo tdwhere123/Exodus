@@ -20,9 +20,12 @@ import {
   RoomRemoveMemberCommand,
   RoomRenameCommand,
   RoomResumeMemberQueueCommand,
+  RoomReconcileDeliveryCommand,
   RoomRetryDeliveryCommand,
   RoomSendMessageCommand,
   RoomSetProjectCommand,
+  RoomDecideInvitationCommand,
+  RoomSetInvitationGrantCommand,
   RoomStopMemberRunCommand,
   RoomUserCommands,
   SendRoomMessagePayload,
@@ -41,6 +44,19 @@ const decodeCreatePayload = Schema.decodeUnknownSync(CreateRoomPayload);
 const decodeRoomCommand = Schema.decodeUnknownSync(RoomCommand);
 const decodeEnvelope = Schema.decodeUnknownSync(CommandEnvelope);
 const decodeReceipt = Schema.decodeUnknownSync(CommandReceipt);
+
+it("preserves a Room message citation identity and rejects an incomplete locator", () => {
+  const mention = {
+    kind: "resource",
+    resourceKind: "source",
+    messageRef: { roomId: "room-1", messageId: "old-message" },
+  };
+  expect(decodeMention(mention)).toEqual(mention);
+  expect(() => decodeMention({ ...mention, messageRef: { roomId: "room-1" } })).toThrow();
+  expect(() =>
+    decodeMention({ ...mention, messageRef: { roomId: "", messageId: "old-message" } }),
+  ).toThrow();
+});
 
 it.each([
   { command: RoomResumeMemberQueueCommand, result: { resumedRunIds: ["run-1"] } },
@@ -313,7 +329,10 @@ describe("Exodus Room contracts", () => {
       RoomRemoveMemberCommand,
       RoomChangeCoordinatorCommand,
       RoomSetProjectCommand,
+      RoomDecideInvitationCommand,
+      RoomSetInvitationGrantCommand,
       RoomSendMessageCommand,
+      RoomReconcileDeliveryCommand,
       RoomRetryDeliveryCommand,
       RoomCancelDeliveryCommand,
       RoomStopMemberRunCommand,
@@ -321,6 +340,28 @@ describe("Exodus Room contracts", () => {
       RoomClearMemberQueueCommand,
     ]);
 
+    expectRoundTrip(RoomCommand, {
+      requestId: "decide-invitation",
+      command: RoomDecideInvitationCommand,
+      payload: {
+        roomId: "room-1",
+        messageId: "message-1",
+        recipientBotId: "bot-reviewer",
+        decision: "skip",
+      },
+    });
+    expectRoundTrip(RoomCommand, {
+      requestId: "allow-invitation",
+      command: RoomSetInvitationGrantCommand,
+      payload: { roomId: "room-1", botId: "bot-reviewer", expectedRevision: 1, allowance: 2 },
+    });
+    expect(() =>
+      decodeRoomCommand({
+        requestId: "invalid-limit",
+        command: RoomSetInvitationGrantCommand,
+        payload: { roomId: "room-1", botId: "bot-reviewer", expectedRevision: 1, allowance: 0 },
+      }),
+    ).toThrow();
     expectRoundTrip(RoomCommand, {
       requestId: "req-room-create",
       command: RoomCreateCommand,

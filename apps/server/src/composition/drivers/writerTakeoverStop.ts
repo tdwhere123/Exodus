@@ -31,8 +31,8 @@ export const makeStopWriterRun = Effect.gen(function* () {
         message: "The writer has not confirmed that it stopped.",
       });
       if (!isVerifiedHumanOperatePrincipal(principal)) return yield* unavailable;
-      // The browser supplies no thread, run, attempt, or room. The host lease is
-      // the authority, with the claimed Bot revalidated against the exact binding.
+      // The browser's observed writer is only a precondition. Resolve the Bot and
+      // Room against the host lease's binding before dispatching the exact stop.
       const [binding] = yield* sql<{ kind: string; cwd: string; roomId: string | null }>`
         SELECT binding.kind, binding.cwd, room.room_id AS roomId
         FROM exodus_execution_bindings AS binding

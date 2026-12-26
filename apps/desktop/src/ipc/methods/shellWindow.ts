@@ -3,10 +3,9 @@ import * as Schema from "effect/Schema";
 import * as Electron from "electron";
 
 import { forgetShellWebContents, shellWebContentsHas } from "../../electron/ElectronWindow.ts";
-import { installDesktopResidence } from "../../tray/DesktopResidence.ts";
+import { saveResidence } from "../../tray/DesktopResidence.ts";
 import {
   parsePopoutResource,
-  shellCatalog,
   shellHost,
   shellRecordByWebContents,
 } from "../../window/DesktopWindowManager.ts";
@@ -22,13 +21,14 @@ const ChromeAction = Schema.Literals([
   "toggleAlwaysOnTop",
   "hide-quick-composer",
   "merge-popout",
+  "merge-ready",
   "focus-quick-composer",
 ]);
 
 const ShellCommand = Schema.Union([
   Schema.Struct({ action: ChromeAction }),
   Schema.Struct({
-    action: Schema.Literal("open-popout"),
+    action: Schema.Literals(["open-popout", "merge-accepted"]),
     resource: Schema.String.check(Schema.isMaxLength(8_000)),
   }),
   Schema.Struct({
@@ -87,7 +87,10 @@ function runChromeAction(window: Electron.BrowserWindow, action: string): boolea
     const record = shellRecordByWebContents(window.webContents.id);
     // Host hide recomputes quit. Hiding this BrowserWindow alone leaves no closed event.
     if (record?.role === "quick-composer") shellHost()?.hideQuickComposer();
-  } else if (action === "merge-popout") shellHost()?.mergePopout(window.webContents.id);
+  } else if (action === "merge-popout")
+    return shellHost()?.mergePopout(window.webContents.id) ?? false;
+  else if (action === "merge-ready")
+    return shellHost()?.replayMerges(window.webContents.id) ?? false;
   else if (action === "focus-quick-composer") shellHost()?.focusQuickComposer();
   return window.isDestroyed() ? false : window.isMaximized();
 }
@@ -97,24 +100,18 @@ function runShellCommand(
   event: Parameters<DesktopIpc.DesktopIpcHandleListener>[0] | undefined,
 ): boolean {
   const host = shellHost();
+  if (command.action === "merge-accepted") {
+    return event ? (host?.acceptMerge(event.sender.id, command.resource) ?? false) : false;
+  }
   if (command.action === "open-popout") {
     const parsed = parsePopoutResource(command.resource);
-    if (!parsed.ok) return false;
-    host?.openPopout(parsed.resource);
+    if (!parsed.ok || !host) return false;
+    host.openPopout(parsed.resource);
     return true;
   }
   if (command.action === "open-space") {
-    host?.openSpace(command.spaceId ?? "new");
-    return true;
-  }
-  if (command.action === "set-residence") {
-    shellCatalog().setResidence({
-      closeToTray: command.closeToTray,
-      trayEnabled: command.trayEnabled,
-      shortcut: command.shortcut,
-      autoHideQuickComposer: command.autoHideQuickComposer,
-    });
-    installDesktopResidence();
+    if (!host || command.spaceId?.trim() === "") return false;
+    host.openSpace(command.spaceId ?? "new");
     return true;
   }
   if (command.action === "focus-quick-composer") {
@@ -133,7 +130,13 @@ export const shellWindowCommand = DesktopIpc.makeIpcMethod({
   payload: ShellCommand,
   result: Schema.Boolean,
   handler: (command, event) =>
-    Effect.sync(() => runShellCommand(command, event)).pipe(
-      Effect.withSpan("desktop.ipc.shellWindow.command"),
-    ),
+    (command.action === "set-residence"
+      ? saveResidence({
+          closeToTray: command.closeToTray,
+          trayEnabled: command.trayEnabled,
+          shortcut: command.shortcut,
+          autoHideQuickComposer: command.autoHideQuickComposer,
+        })
+      : Effect.sync(() => runShellCommand(command, event))
+    ).pipe(Effect.withSpan("desktop.ipc.shellWindow.command")),
 });

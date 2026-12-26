@@ -23,10 +23,11 @@ import {
   selectCurrentWorkAttempt,
   type ActivityFeedItem,
 } from "@exodus/client-runtime/work";
-import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
+import type { ObservationSubscriptionId, WorkItemId } from "@exodus/contracts/protocol/identity";
 import type { ActivityFeedFilter } from "@exodus/contracts/protocol/resource-ref";
 import { msg } from "gt-react";
 
+import { formatUtilizationRatioPercent } from "~/domains/environment/resources/hostCapacity";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { collectWiredObservationFacts, connectorUpdateTitle } from "./activityObservationFacts";
 import {
@@ -437,6 +438,7 @@ function collectStandaloneAutomationReports(
 }
 
 function collectHostStatusEntries(
+  domainState: DomainProjectionState,
   physicalResource: ActivityPhysicalResourceInput | null | undefined,
   filter: ActivityFeedFilter | undefined,
   alertPreferences: ActivitySourceAlertPreferences | undefined,
@@ -457,21 +459,25 @@ function collectHostStatusEntries(
         : wait.status === "stale"
           ? resolve(msg("Host telemetry stale"))
           : resolve(msg("Host status unavailable"));
+  const cpuPercent =
+    wait.status === "stale" || wait.status === "unavailable"
+      ? null
+      : formatUtilizationRatioPercent(wait.cpuUtilization, 0);
   const detailLabel =
-    wait.status === "unavailable"
+    wait.status === "unavailable" || wait.status === "stale"
       ? null
       : physicalResource.telemetry.state === null
-        ? wait.cpuUtilization === null
+        ? cpuPercent === null
           ? null
           : resolve(
               msg("CPU utilization {percent}", {
-                percent: `${Math.round(wait.cpuUtilization * 100)}%`,
+                percent: `${cpuPercent}%`,
               }),
             )
-        : wait.cpuUtilization !== null
+        : cpuPercent !== null
           ? resolve(
               msg("CPU {cpu}% · {processes} processes", {
-                cpu: String(Math.round(wait.cpuUtilization * 100)),
+                cpu: cpuPercent,
                 processes: String(wait.trackedProcessCount),
               }),
             )
@@ -488,12 +494,25 @@ function collectHostStatusEntries(
   const operationsById = new Map(
     (admission?.operations ?? []).map((operation) => [operation.operationId, operation]),
   );
+  const workItemIdByRunId = new Map<string, WorkItemId | null>();
+  for (const attempt of Object.values(domainState.workAttempts)) {
+    if (attempt.runId === null) continue;
+    const existing = workItemIdByRunId.get(attempt.runId);
+    if (existing === undefined) {
+      workItemIdByRunId.set(attempt.runId, attempt.workItemId);
+    } else if (existing !== attempt.workItemId) {
+      workItemIdByRunId.set(attempt.runId, null);
+    }
+  }
   const entries: ActivityStreamEntry[] = (admission?.notices ?? []).map((notice) => {
     const occurredAt = formatInstantIso(notice.occurredAt);
     const meta = formatHostNoticeMeta(notice.kind, resolve);
-    const workItemId = notice.operationId
-      ? operationsById.get(notice.operationId)?.executionRef?.workItemId
-      : undefined;
+    const operation = notice.operationId ? operationsById.get(notice.operationId) : undefined;
+    const runId = notice.executionRef?.runId ?? operation?.executionRef?.runId;
+    const workItemId =
+      notice.executionRef?.workItemId ??
+      operation?.executionRef?.workItemId ??
+      (runId !== undefined ? (workItemIdByRunId.get(runId) ?? undefined) : undefined);
     return {
       id: `host-notice:${notice.noticeId}`,
       entryKind: "host_status",
@@ -624,6 +643,7 @@ export function projectActivityFeed(input: ProjectActivityFeedInput): ProjectedA
   );
 
   const { entries: hostEntries, hostStatus } = collectHostStatusEntries(
+    input.domainState,
     input.physicalResource,
     input.filter,
     input.alertPreferences,

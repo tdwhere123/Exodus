@@ -10,7 +10,13 @@ import {
   type CommandEnvelope,
   type CommandReceipt,
 } from "@exodus/contracts/protocol/command";
-import type { ConversationId, EnvironmentId, RequestId } from "@exodus/contracts/protocol/identity";
+import type {
+  BotId,
+  ConversationId,
+  EnvironmentId,
+  RequestId,
+  RoomId,
+} from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 
@@ -401,7 +407,12 @@ async function dispatchFrozenComposerSend(
   let classification: ComposerSendReceiptClassification;
   try {
     rawResult = await dispatch(envelope);
-    classification = classifyComposerDispatchResult(rawResult, submission);
+    const hasReceipt =
+      isCommandReceiptValue(rawResult) || ("_tag" in rawResult && rawResult._tag === "Success");
+    classification =
+      hasReceipt && !extractCorrelatedCommandReceipt(rawResult, envelope)
+        ? { kind: "unknown", accepted: false, requestId }
+        : classifyComposerDispatchResult(rawResult, submission);
   } catch {
     classification = { kind: "unknown", accepted: false, requestId };
   }
@@ -460,4 +471,119 @@ async function dispatchFrozenComposerSend(
   }
 
   return classification;
+}
+
+export type ComposerControlKind = "model" | "queue" | "stop";
+
+export function getComposerControlScope(
+  environmentId: EnvironmentId | null,
+  conversationId: ConversationId | null,
+  roomId: RoomId | null,
+  botId: BotId | null,
+  kind: ComposerControlKind,
+) {
+  return JSON.stringify([environmentId, conversationId, roomId, botId, kind]);
+}
+
+function controlTarget(
+  envelope: CommandEnvelope,
+): { kind: ComposerControlKind; botId: BotId; roomId: RoomId | null } | null {
+  switch (envelope.command) {
+    case "main.updateModel":
+      return { kind: "model", botId: envelope.payload.botId, roomId: null };
+    case "main.stopRun":
+    case "main.resumeQueue":
+    case "main.clearQueue":
+      return {
+        kind: envelope.command === "main.stopRun" ? "stop" : "queue",
+        botId: envelope.payload.botId,
+        roomId: null,
+      };
+    case "room.stopMemberRun":
+    case "room.resumeMemberQueue":
+    case "room.clearMemberQueue":
+      return {
+        kind: envelope.command === "room.stopMemberRun" ? "stop" : "queue",
+        botId: envelope.payload.botId,
+        roomId: envelope.payload.roomId,
+      };
+    default:
+      return null;
+  }
+}
+
+export async function executeComposerControl(input: {
+  readonly store: InteractionTargetStore;
+  readonly scope: string;
+  readonly environmentId: EnvironmentId;
+  readonly conversationId: ConversationId;
+  readonly envelope: CommandEnvelope;
+  readonly dispatch: ComposerDispatchHandler;
+}) {
+  const { store, scope, environmentId, conversationId, envelope, dispatch } = input;
+  const session = store.getSession();
+  const target = controlTarget(envelope);
+  if (
+    !store.canSend(environmentId) ||
+    !target ||
+    getComposerControlScope(
+      environmentId,
+      conversationId,
+      target.roomId,
+      target.botId,
+      target.kind,
+    ) !== scope
+  )
+    return;
+  const current = store.getComposerSendState(scope);
+  if (
+    current?.phase === "sending" ||
+    (current?.phase === "unknown" && current.submission.envelope !== envelope)
+  )
+    return;
+  const { requestId } = envelope;
+  const frozen = store.setFrozenSubmission(scope, {
+    envelope,
+    conversationId,
+    submittedDraft: undefined,
+    activeRunPresent: false,
+    steered: false,
+    heldQueueDisposition: undefined,
+    pausedQueue: { isPaused: false, heldCount: 0, pauseVersion: 0 },
+  });
+  if (!frozen.ok) {
+    if (current?.phase === "unknown")
+      store.markFrozenSubmissionUnknown(scope, { retryBlockedReason: frozen.reason });
+    else store.setComposerSendState(scope, { phase: "error", reason: frozen.reason, requestId });
+    return;
+  }
+  const started = store.getComposerSendState(scope);
+  if (store.getSession() !== session || started?.phase !== "sending" || !started.submission) return;
+  let receipt: CommandReceipt | null = null;
+  try {
+    receipt = extractCorrelatedCommandReceipt(await dispatch(envelope), envelope);
+  } catch {
+    // Transport failure cannot determine whether the host committed the command.
+  }
+  if (store.getSession() !== session || store.getComposerSendState(scope) !== started) return;
+  if (!receipt) {
+    store.markFrozenSubmissionUnknown(scope);
+  } else if (receipt.outcome.kind === "error") {
+    const reason = receipt.outcome.error._tag;
+    if (
+      reason === "unknown_outcome" ||
+      (current?.phase === "unknown" && !isPersistedBusinessRejectionReceipt(receipt))
+    ) {
+      store.markFrozenSubmissionUnknown(scope);
+    } else store.setComposerSendState(scope, { phase: "error", reason, requestId });
+  } else if (receipt.command === "main.updateModel" && receipt.outcome.kind === "success") {
+    const { botId, version } = receipt.outcome.value;
+    if (
+      botId !== target.botId ||
+      !store.setFrozenSubmission(scope, { ...started.submission, confirmedModelVersion: version })
+        .ok
+    ) {
+      store.markFrozenSubmissionUnknown(scope);
+    }
+  } else store.setComposerSendState(scope, { phase: "idle" });
 }

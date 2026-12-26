@@ -1,6 +1,5 @@
 import * as HostProcess from "@exodus/shared/HostProcess";
 import {
-  CLI_RELEASE_BASE_URL_ENV,
   CLI_RELEASE_CHANNELS,
   cliReleaseIndexPageUrl,
   cliReleaseChannelOf,
@@ -43,6 +42,10 @@ import {
 import { runStagedServicePreflight } from "../../../../host/connection/service/preflight/servicePreflight.ts";
 import * as ProcessRunner from "../../../../platform/process/processRunner.ts";
 import {
+  recordReleaseSource,
+  resolveReleaseSource,
+} from "../../../../platform/lifecycle/releaseSource.ts";
+import {
   isProcessAlive,
   readPersistedServerRuntimeState,
 } from "../../../../platform/lifecycle/serverRuntimeState.ts";
@@ -72,14 +75,15 @@ const RELEASE_INDEX_MAX_PAGES = 10;
 
 export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(function* (
   channel: CliReleaseChannel,
+  savedRepository?: string,
 ) {
   const httpClient = yield* HttpClient.HttpClient;
   const environment = yield* HostProcess.Environment;
-  const repository = environment.EXODUS_RELEASE_REPOSITORY?.trim();
+  const repository = environment.EXODUS_RELEASE_REPOSITORY?.trim() || savedRepository;
   if (!repository) {
     return yield* new CliUpdateError({
       reason:
-        "No Exodus release index is configured. Set EXODUS_RELEASE_REPOSITORY to enable updates.",
+        "No Exodus release index is configured. Set EXODUS_RELEASE_REPOSITORY, or run `exodus update <version>` with EXODUS_RELEASE_BASE_URL set to your trusted mirror.",
     });
   }
   const githubToken = environment.GH_TOKEN?.trim() || environment.GITHUB_TOKEN?.trim() || undefined;
@@ -101,7 +105,13 @@ export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(funct
     const body = yield* httpClient.execute(authenticatedRequest).pipe(
       Effect.flatMap(HttpClientResponse.filterStatusOk),
       Effect.flatMap((response) => response.text),
-      Effect.mapError(() => new CliUpdateError({ reason: "Could not list exodus releases." })),
+      Effect.mapError(
+        () =>
+          new CliUpdateError({
+            reason:
+              "Could not list Exodus releases. Check your connection and release source, then retry; the installed version has not changed.",
+          }),
+      ),
       Effect.timeoutOrElse({
         duration: RELEASE_INDEX_TIMEOUT,
         orElse: () =>
@@ -341,7 +351,20 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   const service = yield* BootService.BootService;
 
   const currentVersion = packageJson.version;
-  const channel = input.channel ?? cliReleaseChannelOf(currentVersion);
+  const source = yield* resolveReleaseSource(input.baseDir).pipe(
+    Effect.mapError(
+      (cause) =>
+        new CliUpdateError({
+          reason:
+            "Could not read the saved Exodus release source. Set EXODUS_RELEASE_BASE_URL to a trusted source or reinstall.",
+          cause,
+        }),
+    ),
+  );
+  const channel =
+    input.channel ??
+    (environment.EXODUS_NPM_LAUNCHER_PATH ? undefined : source.channel) ??
+    cliReleaseChannelOf(currentVersion);
   if (input.requestedVersion !== undefined && !isExactServiceVersion(input.requestedVersion)) {
     return yield* new CliUpdateError({
       reason: `'${input.requestedVersion}' is not an exact exodus version.`,
@@ -352,9 +375,15 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   const targetVersion = yield* (
     input.requestedVersion !== undefined
       ? Effect.succeed(input.requestedVersion)
-      : resolveNewestVersion(channel)
+      : resolveNewestVersion(channel, source.repository)
   ).pipe(Effect.ensuring(Effect.sync(progress.finish)));
   const targetChannel = cliReleaseChannelOf(targetVersion);
+  if (environment.EXODUS_NPM_LAUNCHER_PATH) {
+    yield* Console.log(
+      `This CLI is selected by npm. Run \`npm install -g @exodus/cli@${targetVersion}\` to update it, or rerun with the previous exact version to roll back.`,
+    );
+    return;
+  }
 
   const currentChannel = cliReleaseChannelOf(currentVersion);
   if (targetChannel === "preview" && currentChannel !== "preview") {
@@ -467,7 +496,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
     httpClient,
     platform,
     arch,
-    releaseBaseUrl: environment[CLI_RELEASE_BASE_URL_ENV]?.trim() || undefined,
+    releaseBaseUrl: source.baseUrl,
     validate: (runtime) =>
       runStagedServicePreflight({
         runner,
@@ -557,6 +586,21 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
     });
   }
 
+  if (source.baseUrl !== undefined) {
+    yield* recordReleaseSource(input.baseDir, {
+      channel: targetChannel,
+      baseUrl: source.baseUrl,
+      repository: source.repository,
+    }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new CliUpdateError({
+            reason: `Exodus ${targetVersion} is installed, but its update source could not be saved. Keep EXODUS_RELEASE_BASE_URL set for the next update.`,
+            cause,
+          }),
+      ),
+    );
+  }
   progress.success(`Installed Exodus ${targetVersion}`);
   if (Option.isSome(repointed)) {
     yield* Console.log("  Run exodus to get started.\n");

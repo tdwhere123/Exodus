@@ -365,7 +365,7 @@ const handlePromptOrCompactResponse = Effect.fn("PiRuntime.handleRpcResponse")(f
   const turn = sent.turnId === ctx.activeTurn?.turnId ? ctx.activeTurn : null;
   if (record["success"] === false) {
     const err = recordString(record, "error") ?? "Pi rejected prompt.";
-    if (ctx.compactionPrompts.compacting && err.includes(PI_COMPACTING_PROMPT_REJECTION)) {
+    if (turn && ctx.compactionPrompts.compacting && err.includes(PI_COMPACTING_PROMPT_REJECTION)) {
       const { steerReply, ...held } = sent;
       ctx.compactionPrompts.holdRejected(held);
       // A held steer can wait for interactive compaction; the caller has no native ACK yet.
@@ -380,16 +380,20 @@ const handlePromptOrCompactResponse = Effect.fn("PiRuntime.handleRpcResponse")(f
     turn.errorMessage = err;
     if (sent.kind === "turn_start") return yield* settleActiveTurn(ctx, turn, now);
   } else if (sent.kind === "steer") {
-    const status = turn
-      ? ctx.steerQueue.acknowledgeDisposition(sent.messageId, sent.record, record)
-      : "unknown";
-    if (status === "queued" && sent.messageId !== undefined) {
+    // Only the addressed turn can contribute to the current native queue.
+    // The original ID still owns a late, explicit handled receipt.
+    const status = ctx.steerQueue.acknowledgeDisposition(
+      turn ? sent.messageId : undefined,
+      sent.record,
+      record,
+    );
+    if (status !== "unknown" && sent.messageId !== undefined) {
       const q = ctx.steerQueue.snapshot();
       yield* emitEvent(ctx, {
         type: "steer.updated",
         turnId: sent.turnId,
         timestamp: now,
-        status: "queued",
+        status,
         messageId: sent.messageId,
         steering: q.steering,
         followUp: q.followUp,

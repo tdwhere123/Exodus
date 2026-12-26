@@ -1,10 +1,16 @@
 import { GitCommandError } from "@exodus/contracts/workspace";
+import type * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
 
 import type { GitVcsDriver } from "./GitVcsDriverContract.ts";
 import { REVIEW_METADATA_MAX_OUTPUT_BYTES, type GitVcsExec } from "./core/GitVcsExec.ts";
+import {
+  computeWorktreePathStateDigest,
+  parsePorcelainV2WorktreeStates,
+  type WorktreePathGitState,
+} from "./core/review/gitWorktreeFileState.ts";
 
 type Driver = GitVcsDriver["Service"];
 
@@ -14,6 +20,7 @@ export function makeGitVcsWorktreeEdits(deps: {
   readonly exec: GitVcsExec;
   readonly path: Path.Path;
   readonly fileSystem: FileSystem.FileSystem;
+  readonly digest: Digest.Digest["Service"];
 }) {
   const { executeGit } = deps.exec;
   const commandError = (operation: string, cwd: string, detail: string) =>
@@ -84,71 +91,232 @@ export function makeGitVcsWorktreeEdits(deps: {
   const discardFiles: Driver["discardFiles"] = Effect.fn("GitVcsDriver.discardFiles")(function* ({
     cwd,
     filePaths,
+    scope,
+    expectedStates,
   }) {
     const operation = "GitVcsDriver.discardFiles";
     if (filePaths.length === 0) {
       return yield* commandError(operation, cwd, "Select at least one path to discard.");
     }
     yield* validatePaths(operation, cwd, filePaths);
+
+    const requestedPaths = new Set<string>();
+    for (const filePath of filePaths) {
+      if (requestedPaths.has(filePath)) {
+        return yield* commandError(
+          operation,
+          cwd,
+          `Duplicate path ${quoteConflictPath(filePath)} in discard request.`,
+        );
+      }
+      requestedPaths.add(filePath);
+    }
+
+    const expectedByPath = new Map<string, string>();
+    for (const expected of expectedStates) {
+      if (!requestedPaths.has(expected.path) || expectedByPath.has(expected.path)) {
+        return yield* commandError(
+          operation,
+          cwd,
+          "Expected file versions must match the selected discard paths.",
+        );
+      }
+      expectedByPath.set(expected.path, expected.stateDigest);
+    }
+    if (expectedByPath.size !== requestedPaths.size) {
+      return yield* commandError(
+        operation,
+        cwd,
+        "Expected file versions are required for every path being discarded.",
+      );
+    }
+
+    const rootResult = yield* executeGit(operation, cwd, ["rev-parse", "--show-toplevel"]);
+    const rawRoot = rootResult.stdout.replace(/\r?\n$/, "");
+    const worktreeRoot = rawRoot.length > 0 ? deps.path.normalize(rawRoot) : cwd;
+
     const { stdout } = yield* executeGit(
       operation,
-      cwd,
+      worktreeRoot,
       [
         "--literal-pathspecs",
         "status",
-        "--porcelain=v1",
+        "--porcelain=2",
+        "--branch",
         "--no-renames",
         "--untracked-files=normal",
+        "--no-ahead-behind",
         "-z",
         "--",
         ...filePaths,
       ],
       { maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES },
     );
-    const tracked = new Set<string>();
-    const untracked = new Set<string>();
-    for (const record of stdout.split("\0")) {
-      if (!record) continue;
-      const file = record.slice(3);
-      (record.startsWith("?? ") ? untracked : tracked).add(file);
+    const { headOid, entries } = parsePorcelainV2WorktreeStates(stdout);
+
+    const verifiedStates = new Map<string, WorktreePathGitState>();
+    for (const filePath of filePaths) {
+      const currentState = entries.get(filePath);
+      if (!currentState) {
+        return yield* commandError(
+          operation,
+          cwd,
+          `Changes in ${quoteConflictPath(filePath)} no longer match the version you viewed (they may have been staged, edited, or reverted in another window). Refresh Git status and try again.`,
+        );
+      }
+      const liveDigest = yield* computeWorktreePathStateDigest({
+        fileSystem: deps.fileSystem,
+        path: deps.path,
+        digest: deps.digest,
+        worktreeRoot,
+        filePath,
+        headOid,
+        state: currentState,
+      }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new GitCommandError({
+              operation,
+              command: "git",
+              cwd,
+              detail: `Could not verify the current working tree version of ${quoteConflictPath(filePath)}.`,
+              cause,
+            }),
+        ),
+      );
+      if (liveDigest === undefined || liveDigest !== expectedByPath.get(filePath)) {
+        return yield* commandError(
+          operation,
+          cwd,
+          `Changes in ${quoteConflictPath(filePath)} no longer match the version you viewed (they may have been staged, edited, or committed in another window). Refresh Git status and try again.`,
+        );
+      }
+      if (scope === "worktree") {
+        if (currentState.conflicted) {
+          return yield* commandError(
+            operation,
+            cwd,
+            `Cannot discard unstaged changes for conflicted path ${quoteConflictPath(filePath)}.`,
+          );
+        }
+        if (!currentState.unstaged && !currentState.untracked) {
+          return yield* commandError(
+            operation,
+            cwd,
+            `${quoteConflictPath(filePath)} has no unstaged working tree changes to discard.`,
+          );
+        }
+      } else if (currentState.conflicted && headOid === null) {
+        return yield* commandError(
+          operation,
+          cwd,
+          `Cannot discard conflicted path ${quoteConflictPath(filePath)} before the initial commit.`,
+        );
+      }
+      verifiedStates.set(filePath, currentState);
     }
-    if (tracked.size > 0) {
-      if (yield* head(operation, cwd)) {
-        yield* executeGit(operation, cwd, [
+
+    if (scope === "worktree") {
+      const restoreFromIndex: string[] = [];
+      const intentToAdd: string[] = [];
+      const untracked: string[] = [];
+      for (const [filePath, state] of verifiedStates) {
+        if (state.intentToAdd) {
+          intentToAdd.push(filePath);
+          continue;
+        }
+        if (state.untracked) {
+          untracked.push(filePath);
+          continue;
+        }
+        if (state.tracked && state.worktreeCode !== ".") {
+          restoreFromIndex.push(filePath);
+        }
+      }
+      if (restoreFromIndex.length > 0) {
+        yield* executeGit(operation, worktreeRoot, [
+          "--literal-pathspecs",
+          "restore",
+          "--worktree",
+          "--",
+          ...restoreFromIndex,
+        ]);
+      }
+      if (intentToAdd.length > 0) {
+        yield* executeGit(operation, worktreeRoot, [
+          "--literal-pathspecs",
+          "rm",
+          "--cached",
+          "-rf",
+          "--",
+          ...intentToAdd,
+        ]);
+        yield* executeGit(operation, worktreeRoot, [
+          "--literal-pathspecs",
+          "clean",
+          "-fdx",
+          "--",
+          ...intentToAdd,
+        ]);
+      }
+      if (untracked.length > 0) {
+        yield* executeGit(operation, worktreeRoot, [
+          "--literal-pathspecs",
+          "clean",
+          "-fd",
+          "--",
+          ...untracked,
+        ]);
+      }
+      return;
+    }
+
+    const trackedAll: string[] = [];
+    const untrackedOnly: string[] = [];
+    for (const [filePath, state] of verifiedStates) {
+      if (state.tracked) {
+        trackedAll.push(filePath);
+      } else if (state.untracked) {
+        untrackedOnly.push(filePath);
+      }
+    }
+    if (trackedAll.length > 0) {
+      if (headOid !== null) {
+        yield* executeGit(operation, worktreeRoot, [
           "--literal-pathspecs",
           "restore",
           "--source=HEAD",
           "--staged",
           "--worktree",
           "--",
-          ...tracked,
+          ...trackedAll,
         ]);
       } else {
-        yield* executeGit(operation, cwd, [
+        yield* executeGit(operation, worktreeRoot, [
           "--literal-pathspecs",
           "rm",
           "--cached",
           "-rf",
           "--",
-          ...tracked,
+          ...trackedAll,
         ]);
         // Force-added ignored files were tracked before removing their index entries.
-        yield* executeGit(operation, cwd, [
+        yield* executeGit(operation, worktreeRoot, [
           "--literal-pathspecs",
           "clean",
           "-fdx",
           "--",
-          ...tracked,
+          ...trackedAll,
         ]);
       }
     }
-    if (untracked.size > 0) {
-      yield* executeGit(operation, cwd, [
+    if (untrackedOnly.length > 0) {
+      yield* executeGit(operation, worktreeRoot, [
         "--literal-pathspecs",
         "clean",
         "-fd",
         "--",
-        ...untracked,
+        ...untrackedOnly,
       ]);
     }
   }, Effect.uninterruptible);

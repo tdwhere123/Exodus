@@ -15,6 +15,7 @@ import { T, Var, useGT } from "gt-react";
 import { useState, type ReactNode, type Ref } from "react";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
+import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { randomUUID } from "~/host/identity/clientIds";
 import { useProjects } from "~/environments/entities";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/environments/environments";
@@ -38,6 +39,7 @@ import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 
 import { ForkHeaderBar } from "../ForkHeaderBar";
+import { ForkWorkerLocation, useForkHostChoices, type ForkHostChoices } from "./ForkWorkerLocation";
 import {
   BringBackConclusionDialog,
   submitBringBackConclusion,
@@ -113,6 +115,8 @@ export async function submitForkModelOverride(input: {
 }
 
 export interface ForkLayerViewProps {
+  readonly bringBackSubmissionStore?: BringBackConclusionDialogProps["submissionStore"];
+  readonly hostChoices?: ForkHostChoices | undefined;
   readonly forkConversationId: ConversationId;
   readonly domainState: DomainProjectionState;
   readonly projects?: ReadonlyArray<ForkProjectLike> | undefined;
@@ -134,6 +138,8 @@ export interface ForkLayerViewProps {
 }
 
 export function ForkLayerView({
+  bringBackSubmissionStore,
+  hostChoices,
   forkConversationId,
   domainState,
   projects,
@@ -163,6 +169,13 @@ export function ForkLayerView({
     projects,
     forkTimelineItems,
   });
+  let hasPendingBringBack = false;
+  try {
+    hasPendingBringBack =
+      bringBackSubmissionStore?.getForkBringBackSubmission(forkConversationId) !== undefined;
+  } catch {
+    /* A storage error is reported when the conclusion dialog opens. */
+  }
 
   const handleModelOverrideChange = async (modelOverride: PiModelSelection | null) => {
     if (modelUpdating || !view.canUpdateModelOverride || !onDispatchEnvelope) return;
@@ -314,22 +327,41 @@ export function ForkLayerView({
             )
           }
           statusBadge={
-            view.fork?.status !== "active" && (
-              <Badge variant={view.isFailed ? "error" : "secondary"} size="sm">
+            (view.fork?.status !== "active" || view.isReadOnly) && (
+              <Badge variant={view.isFailed && !view.isReadOnly ? "error" : "secondary"} size="sm">
                 <span>{view.statusLabel}</span>
               </Badge>
             )
           }
           modelControlSlot={composerSlot && view.canUpdateModelOverride ? null : modelControlSlot}
+          workerLocationSlot={
+            view.fork && (
+              <ForkWorkerLocation
+                key={`${view.fork.bindingId}:${view.fork.version}`}
+                fork={view.fork}
+                choices={hostChoices}
+                dispatch={view.canSend ? onDispatchEnvelope : undefined}
+                createRequestId={createRequestId}
+              />
+            )
+          }
           backLabel={gt("Back to origin conversation")}
           onBack={onBack}
-          {...(view.canBringBack ? { onBringBack: () => setBringBackOpen(true) } : {})}
+          {...(view.canBringBack || hasPendingBringBack
+            ? { onBringBack: () => setBringBackOpen(true) }
+            : {})}
           companionOpen={companionOpen}
           {...(companionAnchorRef ? { companionAnchorRef } : {})}
           {...(onToggleCompanion ? { onToggleCompanion } : {})}
         />
 
-        {view.isFailed && view.failure !== null ? (
+        {view.isReadOnly ? (
+          <div data-slot="fork-layer-notice" role="status">
+            <T>
+              This Fork is read-only history. Restoring its Bot does not reactivate this session.
+            </T>
+          </div>
+        ) : view.isFailed && view.failure !== null ? (
           <div data-slot="fork-layer-failure-banner" role="alert">
             <div data-slot="fork-layer-failure-copy">
               <WarningCircle size={15} weight="fill" aria-hidden="true" />
@@ -343,7 +375,7 @@ export function ForkLayerView({
                 ) : null}
               </div>
             </div>
-            {view.fork !== null ? (
+            {view.canContinueWithSummary ? (
               <Button size="compact" variant="secondary" onClick={() => setFailureDialogOpen(true)}>
                 <T>Continue with summary</T>
               </Button>
@@ -392,6 +424,7 @@ export function ForkLayerView({
       {view.fork !== null ? (
         <>
           <BringBackConclusionDialog
+            submissionStore={bringBackSubmissionStore}
             open={bringBackOpen}
             onOpenChange={setBringBackOpen}
             forkConversationId={forkConversationId}
@@ -426,7 +459,7 @@ export function ForkLayerView({
 
 export interface ConnectedForkLayerViewProps extends Omit<
   ForkLayerViewProps,
-  "domainState" | "projects" | "onDispatchEnvelope" | "createRequestId"
+  "domainState" | "projects" | "onDispatchEnvelope" | "createRequestId" | "hostChoices"
 > {
   readonly environmentId?: EnvironmentId | null | undefined;
 }
@@ -453,6 +486,7 @@ export function ConnectedForkLayerView({
   const allProjects = useProjects();
   const providersByEnv = useEnvironmentProviders();
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
+  const hostChoices = useForkHostChoices(targetEnvironmentId);
   const envProjects =
     targetEnvironmentId === null
       ? []
@@ -467,15 +501,16 @@ export function ConnectedForkLayerView({
   return (
     <ForkLayerView
       {...props}
+      bringBackSubmissionStore={defaultInteractionTargetStore}
       domainState={domain.state}
+      hostChoices={hostChoices}
       projects={envProjects}
       modelOptions={resolvedModelOptions}
-      onDispatchEnvelope={(envelope) => {
-        if (targetEnvironmentId === null) {
-          return Promise.resolve(undefined);
-        }
-        return dispatchCommand(targetEnvironmentId, envelope);
-      }}
+      onDispatchEnvelope={
+        domain.status === "ready" && targetEnvironmentId !== null
+          ? (envelope) => dispatchCommand(targetEnvironmentId, envelope)
+          : undefined
+      }
       createRequestId={newExodusRequestId}
     />
   );

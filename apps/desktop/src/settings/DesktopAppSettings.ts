@@ -31,6 +31,7 @@ import { desktopUpdateChannelOf } from "@exodus/shared/cliRelease";
 import { isValidDistroName } from "../wsl/wslPathParsing.ts";
 
 export interface DesktopSettings {
+  readonly shell?: DesktopShellPreferences;
   readonly localEnvironmentEnabled: boolean;
   readonly linuxPasswordStore: LinuxPasswordStorePreference;
   readonly mainWindowBounds: DesktopWindowBounds | null;
@@ -100,7 +101,39 @@ const DesktopWindowBoundsDocument = Schema.Struct({
 const optionalReadableKey = <S extends Schema.Top>(schema: S) =>
   Schema.optionalKey(schema.pipe(Schema.catchDecoding(() => Effect.succeedNone)));
 
+const DesktopShellPreferencesSchema = Schema.Struct({
+  residence: optionalReadableKey(
+    Schema.Struct({
+      trayEnabled: Schema.Boolean,
+      closeToTray: Schema.Boolean,
+      shortcut: Schema.NullOr(Schema.String.check(Schema.isMaxLength(64))),
+      shortcutTarget: Schema.Literals(["main", "quick-composer"]),
+      autoHideQuickComposer: Schema.Boolean,
+    }),
+  ),
+  space: optionalReadableKey(DesktopWindowBoundsSchema),
+  popout: optionalReadableKey(DesktopWindowBoundsSchema),
+  "quick-composer": optionalReadableKey(
+    Schema.Struct({
+      x: Schema.Int,
+      y: Schema.Int,
+      width: Schema.Int.check(Schema.isGreaterThanOrEqualTo(320)),
+      height: Schema.Int.check(Schema.isGreaterThanOrEqualTo(200)),
+    }),
+  ),
+});
+export type DesktopShellPreferences = typeof DesktopShellPreferencesSchema.Type;
+const shellEquivalent = Schema.toEquivalence(DesktopShellPreferencesSchema);
+
+function updateShellPreferences(settings: DesktopSettings, patch: DesktopShellPreferences) {
+  const shell = { ...settings.shell, ...patch };
+  return settings.shell && shellEquivalent(settings.shell, shell)
+    ? settings
+    : { ...settings, shell };
+}
+
 const DesktopSettingsDocument = Schema.Struct({
+  shell: optionalReadableKey(DesktopShellPreferencesSchema),
   localEnvironmentEnabled: optionalReadableKey(Schema.Boolean),
   linuxPasswordStore: optionalReadableKey(Schema.Unknown),
   mainWindowBounds: optionalReadableKey(Schema.NullOr(DesktopWindowBoundsDocument)),
@@ -160,6 +193,9 @@ export class DesktopAppSettings extends Context.Service<
   {
     readonly load: Effect.Effect<DesktopSettings>;
     readonly get: Effect.Effect<DesktopSettings>;
+    readonly setShellPreferences: (
+      patch: DesktopShellPreferences,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly setLocalEnvironmentEnabled: (
       enabled: boolean,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
@@ -221,6 +257,7 @@ function normalizeDesktopSettingsDocument(
       : undefined);
 
   return {
+    ...(parsed.shell && { shell: parsed.shell }),
     localEnvironmentEnabled: parsed.localEnvironmentEnabled !== false,
     linuxPasswordStore: normalizeLinuxPasswordStorePreference(parsed.linuxPasswordStore),
     mainWindowBounds,
@@ -249,6 +286,7 @@ function toDesktopSettingsDocument(
   defaults: DesktopSettings,
 ): DesktopSettingsDocument {
   const document: Mutable<DesktopSettingsDocument> = {};
+  if (settings.shell) document.shell = settings.shell;
 
   if (settings.localEnvironmentEnabled !== defaults.localEnvironmentEnabled) {
     document.localEnvironmentEnabled = settings.localEnvironmentEnabled;
@@ -528,6 +566,9 @@ export const make = Effect.gen(function* () {
 
   return DesktopAppSettings.of({
     get: SynchronizedRef.get(settingsRef),
+    setShellPreferences: Effect.fn("desktop.settings.setShellPreferences")((patch) =>
+      persist((settings) => updateShellPreferences(settings, patch), true),
+    ),
     load: Effect.gen(function* () {
       const settings = yield* readSettings(
         fileSystem,
@@ -609,6 +650,9 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
 
       return DesktopAppSettings.of({
         get: SynchronizedRef.get(settingsRef),
+        setShellPreferences: Effect.fn("DesktopAppSettings.setShellPreferences")((patch) =>
+          update((settings) => updateShellPreferences(settings, patch)),
+        ),
         load: SynchronizedRef.get(settingsRef),
         setMainWindowBounds: Effect.fn("DesktopAppSettings.setMainWindowBounds")(
           function (bounds, isMaximized) {

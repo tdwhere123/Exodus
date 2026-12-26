@@ -33,6 +33,7 @@ import {
 import { requireSettingsSecret } from "../../access/secrets/settingsSecretValue.ts";
 import { nodeOutboundLookup, OutboundDnsLookup } from "../../platform/http/outboundUrlGuard.ts";
 import { ServerSecretStore } from "../../platform/secrets/ServerSecretStoreTag.ts";
+import { ObservationProcessGeneration } from "../../observation/truth/observationStore.ts";
 
 const isImapReadError = Schema.is(ImapReadError);
 const definition = imapCollectionDefinition;
@@ -102,6 +103,8 @@ export function imapObservationCollector(deps: {
         credential.passwordReference,
       ).pipe(Effect.mapError(() => denied));
       const callback = Effect.runPromiseWith(yield* Effect.context());
+      const process = scope.processGeneration ?? (yield* ObservationProcessGeneration);
+      const continuity = `${process}:${scope.version}:${anchor.generation}`;
       const batch = yield* Effect.tryPromise({
         try: (signal) =>
           deps.transport(
@@ -112,7 +115,11 @@ export function imapObservationCollector(deps: {
               signal,
               authorize: () => callback(checkLive, { signal }),
             },
-            (reader) => readImapBatch(reader, previous, budget.maxFacts),
+            (reader) =>
+              readImapBatch(reader, previous, budget.maxFacts, {
+                continuity,
+                cursorVersion: cursor?.version ?? 0,
+              }),
           ),
         catch: (e): ObservationCollectorError =>
           isImapReadError(e) && e.kind === "auth_failed" ? denied : unavailable,
@@ -146,6 +153,22 @@ export function imapObservationCollector(deps: {
       return {
         subscriptionId: scope.subscriptionId,
         sourceKind,
+        ...(batch.window === undefined
+          ? {}
+          : {
+              observedAfterCursorVersion: EntityVersion.make(batch.window.openedAfterVersion),
+            }),
+        ...(batch.window?.offline
+          ? {
+              offlineBatch: `imap:${batch.next.uidValidity}:v${batch.window.openedAfterVersion}`,
+              offlineWindowState: batch.next.window ? ("open" as const) : ("closed" as const),
+            }
+          : batch.historyGap === "uidvalidity_changed" && previous?.window?.offline
+            ? {
+                offlineBatch: `imap:${previous.uidValidity}:v${previous.window.openedAfterVersion}`,
+                offlineWindowState: "invalidated" as const,
+              }
+            : {}),
         facts:
           batch.mode === "snapshot"
             ? []

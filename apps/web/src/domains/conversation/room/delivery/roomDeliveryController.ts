@@ -100,7 +100,7 @@ type ReportedTurn = Pick<
 
 export type RoomDeliveryRun = Pick<
   ExecutionRun,
-  "id" | "threadId" | "status" | "activeAttemptId"
+  "id" | "threadId" | "status" | "activeAttemptId" | "startedAt"
 > & {
   readonly userMessageId?: ExecutionRun["userMessageId"];
   readonly activity?: "using_tool" | "replying" | undefined;
@@ -261,7 +261,7 @@ export interface RoomMemberDelivery {
 // A newer server fact retires feedback from commands scoped to the previous fact.
 export function roomDeliveryActionKey(
   environmentId: EnvironmentId,
-  action: "retry" | "stop" | "cancel",
+  action: RoomDeliveryAttemptAction | "reconcile",
   { delivery, run }: RoomMemberDelivery,
 ) {
   return JSON.stringify([
@@ -273,22 +273,6 @@ export function roomDeliveryActionKey(
     run?.id,
     run?.activeAttemptId,
   ]);
-}
-
-function nativeRunStatus(
-  run: RoomDeliveryRun | undefined,
-): "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted" | undefined {
-  switch (run?.status) {
-    case "queued":
-    case "running":
-    case "completed":
-    case "failed":
-    case "cancelled":
-    case "interrupted":
-      return run.status;
-    default:
-      return undefined;
-  }
 }
 
 function canStopRun(run: RoomDeliveryRun | undefined) {
@@ -308,7 +292,21 @@ export function projectRoomMessageDeliveries(
   messageId: MessageId,
   runsByThread?: ReadonlyMap<ThreadId, readonly RoomDeliveryRun[]>,
 ): readonly RoomMemberDelivery[] {
-  return selectRoomMessageDeliveries(state, roomId, messageId).map((delivery) => {
+  return projectRoomDeliveryRows(
+    state,
+    roomId,
+    selectRoomMessageDeliveries(state, roomId, messageId),
+    runsByThread,
+  );
+}
+
+export function projectRoomDeliveryRows(
+  state: DomainProjectionState,
+  roomId: RoomId,
+  deliveries: readonly RecipientDelivery[],
+  runsByThread?: ReadonlyMap<ThreadId, readonly RoomDeliveryRun[]>,
+): readonly RoomMemberDelivery[] {
+  return deliveries.map((delivery) => {
     const binding = state.bindings[delivery.bindingId];
     const botId = delivery.recipientBotId ?? binding?.botId;
     const acceptance = delivery.status === "native_accepted" ? delivery.nativeAcceptance : null;
@@ -329,7 +327,6 @@ export function projectRoomMessageDeliveries(
     const canShowLiveDetail =
       isRoomMemberBinding &&
       currentMemberBinding(state, roomId, binding.botId)?.bindingId === binding.bindingId;
-    const status = nativeRunStatus(run);
     return {
       delivery,
       botId,
@@ -340,10 +337,7 @@ export function projectRoomMessageDeliveries(
           : run,
       canRetry: botId !== undefined && canRetryDelivery(delivery, state),
       canStop: isRoomMemberBinding && canStopRun(run),
-      canCancel: canCancelDelivery(
-        delivery,
-        status === undefined ? {} : { nativeRunStatus: status },
-      ),
+      canCancel: canCancelDelivery(delivery, run),
     };
   });
 }

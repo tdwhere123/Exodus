@@ -59,14 +59,14 @@ it("blocks Send and Enter, retries the frozen request, and permits a new ID afte
   await userEvent.keyboard("{Enter}");
   expect(createRequestId).toHaveBeenCalledTimes(1);
 
-  const retry = screen.getByRole("button", { name: "Retry with same request ID" });
+  const retry = screen.getByRole("button", { name: "Check and retry original message" });
   await retry.click();
   expect(dispatch).toHaveBeenCalledTimes(2);
   expect(dispatch.mock.calls[1]?.[0]).toEqual(dispatch.mock.calls[0]?.[0]);
   expect(dispatch.mock.calls[1]?.[0].requestId).toBe(REQ_1);
   expect(createRequestId).toHaveBeenCalledTimes(1);
 
-  await screen.getByRole("button", { name: "I understand. Edit as new" }).click();
+  await screen.getByRole("button", { name: "Edit as a new message" }).click();
   await expect.element(composer).toBeEnabled();
   await send.click();
   expect(dispatch.mock.calls[2]?.[0].requestId).toBe(freshId);
@@ -353,9 +353,9 @@ it("uses the configured shortcut and preserves the original steer target on retr
     payload: { steerTargetRunId: RUN_ACTIVE },
   });
   await screen.rerender(view("queue"));
-  await screen.getByRole("button", { name: "Retry with same request ID" }).click();
+  await screen.getByRole("button", { name: "Check and retry original message" }).click();
   expect(dispatch.mock.calls[1]?.[0]).toEqual(dispatch.mock.calls[0]?.[0]);
-  await screen.getByRole("button", { name: "I understand. Edit as new" }).click();
+  await screen.getByRole("button", { name: "Edit as a new message" }).click();
   await screen.getByRole("button", { name: "Send", exact: true }).click();
   expect(dispatch).toHaveBeenCalledTimes(3);
   expect(dispatch.mock.calls[2]![0].payload).not.toHaveProperty("steerTargetRunId");

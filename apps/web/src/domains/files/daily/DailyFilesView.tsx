@@ -1,4 +1,5 @@
 import { useAtomMount } from "@effect/atom-react";
+import { makeMainSendEnvelope } from "@exodus/client-runtime/conversation";
 import { selectActiveBots, selectMainBot } from "@exodus/client-runtime/bot";
 import {
   AuthFilesystemReadScope,
@@ -16,7 +17,11 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentSession, sessionHasScope, useEnvironmentScope } from "~/environments/access";
 import { useProjects } from "~/environments/entities";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
-import { useExodusDomainProjection } from "~/environments/exodus";
+import {
+  newExodusRequestId,
+  useExodusDispatchCommand,
+  useExodusDomainProjection,
+} from "~/environments/exodus";
 import { useFilesystemReadAccess } from "~/environments/workspace/filesystem";
 import { projectEnvironment } from "~/environments/workspace/projects";
 import { useAtomCommand } from "~/rpc/atomHooks";
@@ -56,6 +61,7 @@ export default function DailyFilesView({ visible, resource }: ViewProps<"daily-f
   const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const projects = useProjects();
   const command = useAtomCommand(projectEnvironment.workbenchDocuments);
+  const dispatch = useExodusDispatchCommand({ reportFailure: false });
   // Keep the authority alive across the first read/create RPC, before a draft can subscribe.
   const authority = dailyDraftAccess(environmentId);
   useAtomMount(authority);
@@ -69,7 +75,11 @@ export default function DailyFilesView({ visible, resource }: ViewProps<"daily-f
         </div>
       </section>
     );
-  if (!files.canReadFiles || !read)
+  if (
+    !files.canReadFiles ||
+    !read ||
+    (resource.delivery && resource.delivery.environmentId !== environmentId)
+  )
     return (
       <section data-slot="daily-files">
         <div data-slot="daily-state">
@@ -87,6 +97,25 @@ export default function DailyFilesView({ visible, resource }: ViewProps<"daily-f
     <DailyFiles
       key={environmentId}
       initialBotId={resource.botId}
+      deliverySource={resource.delivery}
+      ask={async (target, text) => {
+        const response = await dispatch(
+          environmentId,
+          makeMainSendEnvelope({
+            requestId: newExodusRequestId(),
+            botId: target.ownerBotId,
+            text,
+            editorDisclosure: target,
+          }),
+        );
+        if (response._tag === "Failure") return "unknown";
+        const outcome = response.value.outcome;
+        return outcome.kind === "success"
+          ? "accepted"
+          : outcome.error._tag === "unknown_outcome"
+            ? "unknown"
+            : "denied";
+      }}
       environmentId={environmentId}
       visible={visible}
       canWrite={write && operate}

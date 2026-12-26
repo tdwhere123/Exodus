@@ -6,17 +6,23 @@ const historicalScratchProjectIdsCte = `
     SELECT p.project_id
     FROM exodus_projects p
     WHERE p.title IN ('No project', 'Scratch')
-      AND (
-        replace(rtrim(p.workspace_root, '/\\'), '\\', '/') LIKE '%/scratch'
-        OR replace(rtrim(p.workspace_root, '/\\'), '\\', '/') LIKE '%/.exodus-scratch/%'
-        OR replace(rtrim(p.workspace_root, '/\\'), '\\', '/') LIKE '%/no-project/%'
-        OR EXISTS (
+      AND EXISTS (
           SELECT 1
           FROM exodus_threads t
           JOIN exodus_execution_bindings b ON b.thread_id = t.thread_id
           WHERE b.project_id IS NULL
             AND json_extract(t.payload_json, '$.projectId') = p.project_id
-        )
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM exodus_execution_bindings b WHERE b.project_id = p.project_id
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM exodus_threads t
+        WHERE json_extract(t.payload_json, '$.projectId') = p.project_id
+          AND NOT EXISTS (
+            SELECT 1 FROM exodus_execution_bindings b
+            WHERE b.thread_id = t.thread_id AND b.project_id IS NULL
+          )
       )
   )
 `;

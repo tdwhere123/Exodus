@@ -24,6 +24,7 @@ import { AgentScope } from "@exodus/shared/AgentScope";
 import * as ProviderInstanceRegistry from "../provider/registry/ProviderInstanceRegistry.ts";
 
 import * as EventSink from "./EventSink.ts";
+import * as ThreadCommandExecutor from "../kernel/ThreadCommandExecutor.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import {
@@ -107,6 +108,7 @@ export const layer: Layer.Layer<
   ProviderEventIngestorV2,
   Effect.gen(function* () {
     const eventSink = yield* EventSink.EventSinkV2;
+    const commands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const agentScope = yield* AgentScope;
@@ -322,26 +324,28 @@ export const layer: Layer.Layer<
             return result.storedEvents;
           },
           (effect, input) =>
-            effect.pipe(
-              Effect.tap((storedEvents) =>
-                Effect.gen(function* () {
-                  if (
-                    storedEvents.length === 0 ||
-                    input.event.type !== "turn.settled" ||
-                    input.event.outcome !== "failed" ||
-                    input.event.failure.class !== "usage_limit"
-                  )
-                    return;
-                  const instance = yield* instances.getInstance(input.providerInstanceId);
-                  if (!instance?.snapshot.refreshUsage) return;
-                  yield* instance.snapshot.refreshUsage.pipe(
-                    Effect.ignoreCause({ log: true }),
-                    Effect.forkIn(scope, { startImmediately: true }),
-                  );
-                }),
-              ),
-            ),
+            input.event.type === "steer.updated"
+              ? commands.withLock(input.threadId, effect)
+              : effect.pipe(
+                  Effect.tap((storedEvents) =>
+                    Effect.gen(function* () {
+                      if (
+                        storedEvents.length === 0 ||
+                        input.event.type !== "turn.settled" ||
+                        input.event.outcome !== "failed" ||
+                        input.event.failure.class !== "usage_limit"
+                      )
+                        return;
+                      const instance = yield* instances.getInstance(input.providerInstanceId);
+                      if (!instance?.snapshot.refreshUsage) return;
+                      yield* instance.snapshot.refreshUsage.pipe(
+                        Effect.ignoreCause({ log: true }),
+                        Effect.forkIn(scope, { startImmediately: true }),
+                      );
+                    }),
+                  ),
+                ),
         ),
     });
   }),
-);
+).pipe(Layer.provide(ThreadCommandExecutor.layer));

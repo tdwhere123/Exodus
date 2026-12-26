@@ -31,6 +31,7 @@ import type {
 } from "@exodus/contracts/work";
 import { msg } from "gt-react";
 
+import { formatUtilizationRatioPercent } from "~/domains/environment/resources/hostCapacity";
 import { resolveNeighborPortrait } from "~/domains/relations/avatar/NeighborAvatar";
 import { m, type MessageResolver } from "~/i18n/messages";
 
@@ -172,16 +173,35 @@ function formatWaitReasonLabel(
   }
 }
 
-function formatWaitingResourceNotice(input: {
-  readonly operation: PhysicalResourceOperationProjection | null;
-  readonly physicalResourceWait?: PhysicalResourceWaitSummary | null | undefined;
-  readonly resolve?: MessageResolver | undefined;
-}): string {
-  const resolve = input.resolve ?? m;
-  const summary = input.physicalResourceWait;
-  const parts: string[] = [formatWaitReasonLabel(input.operation?.waitReason ?? null, resolve)];
+export interface GlobalHostResourceNotice {
+  readonly status: "constrained" | "stale";
+  readonly title: string;
+  readonly detail: string | null;
+}
 
-  if (summary && summary.limitingHeadroomBytes !== null && summary.totalBytes !== null) {
+export function describeGlobalHostResourceNotice(
+  summary: PhysicalResourceWaitSummary | null | undefined,
+  resolve: MessageResolver = m,
+): GlobalHostResourceNotice | null {
+  if (!summary) return null;
+  if (summary.status === "stale") {
+    return {
+      status: "stale",
+      title: resolve(msg("Host telemetry sample is stale")),
+      detail: resolve(
+        msg(
+          "Showing the last recorded host sample; sampling pauses while idle and does not indicate a blocked Worker.",
+        ),
+      ),
+    };
+  }
+  if (summary.status !== "constrained") return null;
+
+  const parts: string[] = [];
+  if (summary.containment === "unknown") {
+    parts.push(resolve(msg("Host resource limits are unknown")));
+  }
+  if (summary.limitingHeadroomBytes !== null && summary.totalBytes !== null) {
     parts.push(
       resolve(
         msg("{available} free of {total}", {
@@ -190,16 +210,46 @@ function formatWaitingResourceNotice(input: {
         }),
       ),
     );
-  } else if (summary && summary.status === "stale") {
-    parts.push(resolve(msg("Host telemetry sample is stale")));
-  } else if (summary && summary.status === "unavailable") {
-    parts.push(resolve(msg("Host resource telemetry is currently unavailable")));
   }
+  const cpuPercent = formatUtilizationRatioPercent(summary.cpuUtilization, 0);
+  if (cpuPercent !== null) {
+    parts.push(resolve(msg("CPU {percent}%", { percent: cpuPercent })));
+  }
+  return {
+    status: "constrained",
+    title: resolve(msg("Host resources constrained")),
+    detail: parts.length > 0 ? parts.join(" · ") : null,
+  };
+}
 
-  if (summary && summary.cpuUtilization !== null) {
-    parts.push(
-      resolve(msg("CPU {percent}%", { percent: Math.round(summary.cpuUtilization * 100) })),
-    );
+function formatWaitingResourceNotice(input: {
+  readonly operation: PhysicalResourceOperationProjection;
+  readonly physicalResourceWait?: PhysicalResourceWaitSummary | null | undefined;
+  readonly resolve?: MessageResolver | undefined;
+}): string {
+  const resolve = input.resolve ?? m;
+  const summary = input.physicalResourceWait;
+  const parts: string[] = [formatWaitReasonLabel(input.operation.waitReason, resolve)];
+
+  if (summary?.status === "stale") {
+    parts.push(resolve(msg("Host telemetry sample is stale")));
+  } else if (summary?.status === "unavailable") {
+    parts.push(resolve(msg("Host resource telemetry is currently unavailable")));
+  } else {
+    if (summary && summary.limitingHeadroomBytes !== null && summary.totalBytes !== null) {
+      parts.push(
+        resolve(
+          msg("{available} free of {total}", {
+            available: formatMemoryGib(summary.limitingHeadroomBytes),
+            total: formatMemoryGib(summary.totalBytes),
+          }),
+        ),
+      );
+    }
+    const cpuPercent = formatUtilizationRatioPercent(summary?.cpuUtilization, 0);
+    if (cpuPercent !== null) {
+      parts.push(resolve(msg("CPU {percent}%", { percent: cpuPercent })));
+    }
   }
 
   return parts.join(" · ");
@@ -209,7 +259,6 @@ function deriveWorkerStatus(input: {
   readonly workItem: WorkItemProjection;
   readonly currentAttempt: WorkAttemptProjection | null;
   readonly waitingOperation: PhysicalResourceOperationProjection | null;
-  readonly physicalResourceWait?: PhysicalResourceWaitSummary | null | undefined;
   readonly threadDetail?: WorkerThreadDetailInput | undefined;
   readonly hasPendingHumanRequest: boolean;
 }): WorkerStatus {
@@ -225,6 +274,7 @@ function deriveWorkerStatus(input: {
   if (workItem.status === "waiting") {
     switch (workItem.waitingReason) {
       case "project_grant_approval":
+      case "host_grant_approval":
         return "waiting_approval";
       case "user_decision":
         return hasPendingApproval ? "waiting_approval" : "waiting_question";
@@ -237,13 +287,6 @@ function deriveWorkerStatus(input: {
 
   if (currentAttempt?.phase === "dispatch_unknown") return "unknown";
   if (waitingOperation !== null) return "waiting_resource";
-  if (
-    workItem.status === "open" &&
-    (input.physicalResourceWait?.status === "constrained" ||
-      input.physicalResourceWait?.status === "stale")
-  ) {
-    return "waiting_resource";
-  }
   if (hasPendingApproval) return "waiting_approval";
   if (input.hasPendingHumanRequest) return "waiting_question";
   // Accepting a WorkItem is not evidence that its Worker has a native Run.
@@ -301,6 +344,8 @@ function resolveRestrictedReason(
   resolve: MessageResolver,
 ): string | undefined {
   if (workItem.status === "rejected") {
+    if (workItem.rejectionReason === "host_grant_rejected")
+      return resolve(msg("Remote host access was denied. This Worker did not start."));
     return (
       workItem.rejectionReason ??
       resolve(msg("This Worker request was rejected before execution could begin."))
@@ -370,7 +415,6 @@ export function projectWorkerDelegations(
       workItem,
       currentAttempt,
       waitingOperation,
-      physicalResourceWait: input.physicalResourceWait,
       threadDetail,
       hasPendingHumanRequest: row.hasPendingHumanRequest,
     });
@@ -386,7 +430,7 @@ export function projectWorkerDelegations(
       !isUiDelivered(latestDelivery);
 
     const waitingResourceNotice =
-      status === "waiting_resource"
+      status === "waiting_resource" && waitingOperation !== null
         ? formatWaitingResourceNotice({
             operation: waitingOperation,
             physicalResourceWait: input.physicalResourceWait,

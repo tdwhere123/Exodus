@@ -40,9 +40,17 @@ import {
 import {
   matchesRoomRecipientQueue,
   roomRecordConflict,
+  roomDraftRecipients,
   resolveEffectiveRoomRecipients,
 } from "./composerRoomRecipients";
-export { resolveEffectiveRoomRecipients, toggleRoomDraftRecipient } from "./composerRoomRecipients";
+export {
+  roomDraftRecipients,
+  roomProjectRecipients,
+  roomRecordConflict,
+  resolveEffectiveRoomRecipients,
+  toggleRoomDraftRecipient,
+} from "./composerRoomRecipients";
+export { executeComposerSend } from "../send/composerSubmission";
 import type {
   ComposerSendState,
   ComposerTargetBinding,
@@ -134,7 +142,9 @@ export function resolveComposerSubmitEligibility(input: {
       : resolveEffectiveRoomRecipients(
           {
             ...room,
-            explicitRecipientBotIds: draft?.roomRecipientBotIds ?? room.explicitRecipientBotIds,
+            explicitRecipientBotIds: draft
+              ? roomDraftRecipients(draft)
+              : room.explicitRecipientBotIds,
             roomRecipientSelectionInvalid:
               draft?.roomRecipientSelectionInvalid ?? room.roomRecipientSelectionInvalid,
           },

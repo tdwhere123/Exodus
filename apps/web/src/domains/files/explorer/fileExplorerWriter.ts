@@ -1,8 +1,8 @@
 import { selectThreadBindingIndex } from "@exodus/client-runtime/protocol/projection";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import type { BotId, ProjectId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { BotId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { normalizeProjectPathForComparison } from "@exodus/shared/path";
-import type { WriterLease } from "@exodus/contracts/workspace";
+import type { WriterLease, WriterTakeoverInput } from "@exodus/contracts/workspace";
 
 import type { ActiveFileWriter } from "~/domains/files/writer-status/FileWriterBanner";
 
@@ -13,8 +13,7 @@ export interface ResolvedFileWriter {
   readonly writer: ActiveFileWriter;
   readonly phase: string;
   readonly botId: BotId | null;
-  readonly threadId: ThreadId;
-  readonly runId: RunId;
+  readonly expectedWriter: WriterTakeoverInput["expectedWriter"];
 }
 
 function bindingIndex(state: DomainProjectionState | null | undefined) {
@@ -103,7 +102,10 @@ export function resolveFileWriter(input: {
     writer,
     phase: lease.phase,
     botId: context?.botId ?? null,
-    threadId: lease.threadId,
-    runId: lease.runId,
+    expectedWriter: {
+      threadId: lease.threadId,
+      runId: lease.runId,
+      attemptId: lease.attemptId,
+    },
   };
 }

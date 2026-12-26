@@ -5,7 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../render";
-import { FormatConversionDialog } from "~/domains/editing/FormatConversionDialog";
+import { FormatConversionDialog } from "~/domains/editing/conversion/FormatConversionDialog";
 import { ProjectFileEditor } from "~/domains/editing/ProjectFileEditor";
 import type { ProjectFileEditorIo, ProjectFileEditorProps } from "~/domains/editing/editingTypes";
 import "~/index.css";
@@ -435,6 +435,11 @@ it("edits a JSON number from the form without rounding it", async () => {
   await id.fill("abc");
   await expect.element(id).toHaveValue("abc");
   await userEvent.tab();
+  await expect.element(id).toHaveValue("abc");
+  await expect.element(screen.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  await screen
+    .getByRole("button", { name: 'Discard unfinished number at ["id"]', exact: true })
+    .click();
   await expect.element(id).toHaveValue("1");
   await id.fill("9007199254740993");
   await expect.element(id).toHaveValue("9007199254740993");
@@ -516,6 +521,17 @@ it("does not save an unfinished number while focus stays in the field", async ()
   await userEvent.keyboard("{Control>}s{/Control}");
   expect(editor.writeFile).not.toHaveBeenCalled();
   await expect.element(huge).toHaveValue("1e");
+  await userEvent.tab();
+  await expect.element(huge).toHaveValue("1e");
+  await screen.getByRole("button", { name: "Source", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  await userEvent.keyboard("{Control>}s{/Control}");
+  expect(editor.writeFile).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Tree", exact: true }).click();
+  await expect.element(screen.getByRole("textbox", { name: "huge" })).toHaveValue("1e");
+  await expect.element(screen.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  await screen.getByRole("button", { name: "Form", exact: true }).click();
+  await screen.getByRole("textbox", { name: "huge" }).click();
   await userEvent.keyboard("309");
   await expect.element(huge).toHaveValue("1e309");
   await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
@@ -1031,5 +1047,62 @@ it("queries disk metadata only on demand and discards a late read after switchin
   await trigger.click();
   await expect.element(page.getByText("Access denied")).toBeVisible();
   expect(currentFile.mock.calls[2]?.[0].relativePath).toBe("other.md");
+  expect(editor.writeFile).not.toHaveBeenCalled();
+});
+
+it("shares unfinished numbers across panes and file switches and retires them with draft authority", async () => {
+  const editor = fixture();
+  editor.setDisk('{"n":0,"name":"Ada"}');
+  let authority: object | null = {};
+  const checks = new Set<() => void>();
+  const io = {
+    readFile: editor.readFile,
+    writeFile: editor.writeFile,
+    draftAccess: () => ({
+      current: () => authority,
+      subscribe: (check: () => void) => {
+        checks.add(check);
+        return () => {
+          checks.delete(check);
+        };
+      },
+    }),
+  };
+  await using screen = await render(
+    <>
+      {editor.view({ io, relativePath: "data.json" })}
+      {editor.view({ io, relativePath: "data.json" })}
+    </>,
+  );
+  await screen.getByRole("button", { name: "Form", exact: true }).first().click();
+  await screen.getByRole("textbox", { name: "name", exact: true }).fill("Grace");
+  await screen.getByRole("textbox", { name: "n", exact: true }).fill("1e");
+  await expect
+    .element(screen.getByRole("button", { name: "Save", exact: true }).nth(1))
+    .toBeDisabled();
+  await screen.rerender(editor.view({ io, relativePath: "other.json" }));
+  await screen.rerender(editor.view({ io, relativePath: "data.json" }));
+  await screen.getByRole("button", { name: "Form", exact: true }).click();
+  await expect.element(screen.getByRole("textbox", { name: "n", exact: true })).toHaveValue("1e");
+  await expect
+    .element(screen.getByRole("textbox", { name: "name", exact: true }))
+    .toHaveValue("Grace");
+  await expect.element(screen.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  authority = null;
+  await act(async () => {
+    for (const check of checks) check();
+  });
+  authority = {};
+  await act(async () => {
+    for (const check of checks) check();
+  });
+  await screen.getByRole("button", { name: "Form", exact: true }).click();
+  await expect.element(screen.getByRole("textbox", { name: "n", exact: true })).toHaveValue("0");
+  await screen.getByRole("textbox", { name: "n", exact: true }).fill("-");
+  await screen.rerender(editor.view({ io, relativePath: "other.json" }));
+  await screen.rerender(editor.view({ io, relativePath: "data.json" }));
+  await screen.getByRole("button", { name: "Form", exact: true }).click();
+  await expect.element(screen.getByRole("textbox", { name: "n", exact: true })).toHaveValue("-");
+  await expect.element(screen.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
   expect(editor.writeFile).not.toHaveBeenCalled();
 });

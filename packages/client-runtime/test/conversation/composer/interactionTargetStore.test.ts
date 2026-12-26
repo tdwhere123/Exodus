@@ -200,6 +200,12 @@ describe("client-runtime InteractionTargetStore & composerSubmission", () => {
       createdAt: "2026-01-01T00:00:00.000Z" as CommandReceipt["createdAt"],
     };
 
+    const unrelated = await retryComposerSend(reloaded, scope, async () => ({
+      ...acceptedReceipt,
+      requestId: RequestId.make("other-request"),
+    }));
+    expect(unrelated?.kind).toBe("unknown");
+    expect(reloaded.getDraft(convA)?.text).toBe("persist me");
     const retried = await retryComposerSend(reloaded, scope, async (dispatched) => {
       expect(dispatched.requestId).toBe(requestId);
       return acceptedReceipt;
@@ -217,7 +223,6 @@ it("persists Room recording intent even before typing and refuses a delivery fal
   const { port } = createTestStoragePort();
   const store = createInteractionTargetStore({ storage: port });
   store.setDraftRoomRecordOnly(convA, true);
-  store.flushPersistence();
   const restored = createInteractionTargetStore({ storage: port });
   expect(restored.getDraft(convA)?.recordOnly).toBe(true);
   expect(restored.getDraft(convB)).toBeUndefined();

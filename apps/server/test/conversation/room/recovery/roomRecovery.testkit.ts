@@ -136,6 +136,7 @@ export function recoveryLayer(directory: string) {
     }),
   );
   const room = Layer.mergeAll(
+    ServerConfig.layerTest(process.cwd(), directory),
     folders,
     Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([provider]) }),
     Layer.mock(ProviderInstanceRegistry)({

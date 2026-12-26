@@ -120,8 +120,11 @@ import {
   RoomRenameCommand,
   RoomResumeMemberQueueCommand,
   RoomRetryDeliveryCommand,
+  RoomReconcileDeliveryCommand,
   RoomSendMessageCommand,
   RoomSetProjectCommand,
+  RoomDecideInvitationCommand,
+  RoomSetInvitationGrantCommand,
   RoomStopMemberRunCommand,
 } from "../../conversation/room/commands.ts";
 import {
@@ -366,8 +369,11 @@ const RoomCommandReceipt = Schema.Union([
   makeCommandReceiptSchema(ExodusCommandCatalog[RoomRemoveMemberCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[RoomChangeCoordinatorCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[RoomSetProjectCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RoomDecideInvitationCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RoomSetInvitationGrantCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[RoomSendMessageCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[RoomRetryDeliveryCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[RoomReconcileDeliveryCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[RoomCancelDeliveryCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[RoomStopMemberRunCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[RoomResumeMemberQueueCommand]),

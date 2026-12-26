@@ -1,5 +1,5 @@
 import { T, useGT } from "gt-react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId } from "react";
 
 import { Input } from "~/ui/primitives/input";
 
@@ -20,7 +20,8 @@ function JsonNumberField({
   source,
   path,
   onReplace,
-  onUnfinished,
+  numberDrafts,
+  onNumberDraft,
 }: {
   readonly raw: string;
   readonly label: string;
@@ -28,23 +29,14 @@ function JsonNumberField({
   readonly source: string;
   readonly path: readonly (string | number)[];
   readonly onReplace: (next: string) => void;
-  readonly onUnfinished: (path: string, unfinished: boolean) => void;
+  readonly numberDrafts: ReadonlyMap<string, string>;
+  readonly onNumberDraft: (path: string, draft: string | null) => void;
 }) {
   const gt = useGT();
   const errorId = useId();
-  const [draft, setDraft] = useState<string | null>(null);
-  const settled = useRef(raw);
   const pathKey = JSON.stringify(path);
-  const unfinished = draft !== null && jsonNumberToken(draft) === null;
-  const report = (pending: boolean) => onUnfinished(pathKey, pending);
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- an unfinished number must stop blocking save when its field unmounts.
-  useLayoutEffect(() => {
-    return () => onUnfinished(pathKey, false);
-  }, [onUnfinished, pathKey]);
-  const restoreSettled = () => {
-    const restored = replaceJsonNumber(source, path, settled.current);
-    if (restored !== null && restored !== source) onReplace(restored);
-  };
+  const draft = numberDrafts.get(pathKey);
+  const unfinished = draft !== undefined;
   return (
     <>
       <Input
@@ -54,37 +46,20 @@ function JsonNumberField({
         aria-errormessage={unfinished ? errorId : undefined}
         value={draft ?? raw}
         readOnly={readOnly}
-        onFocus={() => {
-          if (draft === null) settled.current = raw;
-        }}
         onChange={(event) => {
           const text = event.currentTarget.value;
           const token = jsonNumberToken(text);
           if (token === null) {
-            setDraft(text);
-            report(true);
-            restoreSettled();
+            onNumberDraft(pathKey, text);
             return;
           }
           const next = replaceJsonNumber(source, path, token);
           if (next === null) {
-            setDraft(text);
-            report(true);
+            onNumberDraft(pathKey, text);
             return;
           }
-          setDraft(null);
-          report(false);
+          onNumberDraft(pathKey, null);
           if (next !== source) onReplace(next);
-        }}
-        onBlur={() => {
-          const text = draft;
-          if (text === null) return;
-          const token = jsonNumberToken(text);
-          setDraft(null);
-          report(false);
-          if (token === null) return;
-          const next = replaceJsonNumber(source, path, token);
-          if (next !== null && next !== source) onReplace(next);
         }}
       />
       {unfinished ? (
@@ -104,7 +79,8 @@ function JsonNode({
   depth,
   source,
   onReplace,
-  onUnfinished,
+  numberDrafts,
+  onNumberDraft,
 }: {
   readonly value: JsonView;
   readonly path: readonly (string | number)[];
@@ -113,7 +89,8 @@ function JsonNode({
   readonly depth: number;
   readonly source: string;
   readonly onReplace: (next: string) => void;
-  readonly onUnfinished: (path: string, unfinished: boolean) => void;
+  readonly numberDrafts: ReadonlyMap<string, string>;
+  readonly onNumberDraft: (path: string, draft: string | null) => void;
 }) {
   const gt = useGT();
   if (depth > 8) {
@@ -136,7 +113,8 @@ function JsonNode({
           depth={depth + 1}
           source={source}
           onReplace={onReplace}
-          onUnfinished={onUnfinished}
+          numberDrafts={numberDrafts}
+          onNumberDraft={onNumberDraft}
         />
       </div>
     ));
@@ -162,7 +140,8 @@ function JsonNode({
           depth={depth + 1}
           source={source}
           onReplace={onReplace}
-          onUnfinished={onUnfinished}
+          numberDrafts={numberDrafts}
+          onNumberDraft={onNumberDraft}
         />
       </label>
     ));
@@ -186,7 +165,8 @@ function JsonNode({
         source={source}
         path={path}
         onReplace={onReplace}
-        onUnfinished={onUnfinished}
+        numberDrafts={numberDrafts}
+        onNumberDraft={onNumberDraft}
       />
     );
   }
@@ -224,13 +204,15 @@ export function JsonStructureEditor({
   readOnly,
   mode,
   onChange,
-  onUnfinished,
+  numberDrafts,
+  onNumberDraft,
 }: {
   readonly contents: string;
   readonly readOnly: boolean;
   readonly mode: "tree" | "form";
   readonly onChange: (contents: string) => void;
-  readonly onUnfinished: (path: string, unfinished: boolean) => void;
+  readonly numberDrafts: ReadonlyMap<string, string>;
+  readonly onNumberDraft: (path: string, draft: string | null) => void;
 }) {
   const message = jsonError(contents);
   if (message) {
@@ -265,7 +247,8 @@ export function JsonStructureEditor({
         depth={0}
         source={contents}
         onReplace={onChange}
-        onUnfinished={onUnfinished}
+        numberDrafts={numberDrafts}
+        onNumberDraft={onNumberDraft}
       />
     </div>
   );

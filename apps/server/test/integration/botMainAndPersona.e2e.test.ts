@@ -11,7 +11,6 @@ import {
   Revision,
 } from "@exodus/contracts/protocol/identity";
 import {
-  BOT_COGNITIVE_SEEDS,
   CreateBotsToolName,
   EditAboutMeCommand,
   ResetPersonaDocumentCommand,
@@ -88,13 +87,14 @@ it.effect(
         requestId: RequestId.make("journey:create-primary"),
       });
       expect(created.bot.isMain).toBe(true);
-      expect(created.personaSeedRevision).toBe(rev1);
-      const seededDoc = yield* docs.readDocument({
+      expect(created.personaSeedRevision).toBeNull();
+      const emptyHabits = yield* docs.readDocument({
         kind: "self_habits",
         botId: created.bot.botId,
       });
-      expect(BOT_COGNITIVE_SEEDS).toContain(seededDoc.content);
-      expect(seededDoc.triggerSource).toBe("seed");
+      expect(emptyHabits.revision).toBeNull();
+      expect(emptyHabits.content).toBe("");
+      expect(emptyHabits.triggerSource).toBeNull();
       const emptyAgreement = yield* docs.readDocument({
         kind: "self_agreement",
         botId: created.bot.botId,
@@ -256,6 +256,13 @@ it.effect(
       const cedarItem = batchResult.items[0];
       expect(cedarItem?.status).toBe("succeeded");
       if (cedarItem?.status !== "succeeded") return;
+      const cedarHabits = yield* docs.readDocument({
+        kind: "self_habits",
+        botId: cedarItem.botId,
+      });
+      expect(cedarHabits.revision).toBeNull();
+      expect(cedarHabits.content).toBe("");
+      expect(cedarHabits.triggerSource).toBeNull();
       expect(yield* bots.getModelReadiness(cedarItem.botId)).toMatchObject({
         status: "ready",
         model: DEFAULT_MODEL_A,
@@ -292,6 +299,13 @@ it.effect(
       const birchItem = retried.items[1];
       expect(birchItem?.status).toBe("succeeded");
       if (birchItem?.status !== "succeeded") return;
+      const birchHabits = yield* docs.readDocument({
+        kind: "self_habits",
+        botId: birchItem.botId,
+      });
+      expect(birchHabits.revision).toBeNull();
+      expect(birchHabits.content).toBe("");
+      expect(birchHabits.triggerSource).toBeNull();
       expect(yield* bots.getModelReadiness(birchItem.botId)).toMatchObject({
         status: "ready",
         model: { model: "custom/unannotated", effort: "high" },
@@ -719,7 +733,13 @@ it.effect(
       });
       expect(selfWrite2.kind).toBe("committed");
 
-      // Revert & Reset on self_habits (which starts at rev1 cognitive seed) / about_me preserve monotonic versions.
+      // Revert & Reset on self_habits (starting empty) / about_me preserve monotonic versions.
+      const habitInitial = yield* docs.updateSelfHabits({
+        botId: bot.botId,
+        expectedRevision: null,
+        change: "Initial self-identity and habit v1",
+      });
+      expect(habitInitial.kind).toBe("committed");
       const habitEvolution = yield* docs.updateSelfHabits({
         botId: bot.botId,
         expectedRevision: rev1,

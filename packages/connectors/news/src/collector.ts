@@ -69,6 +69,7 @@ const decodeInstantOption = Schema.decodeUnknownOption(ObservationInstant);
 const NewsCursorState = Schema.Struct({
   etag: Schema.NullOr(Schema.String),
   lastModified: Schema.NullOr(Schema.String),
+  continuity: Schema.optionalKey(Schema.String),
 });
 const decodeCursorState = Schema.decodeUnknownOption(NewsCursorState);
 const decodeCollectorError = Schema.decodeUnknownSync(ObservationCollectorError, {
@@ -85,17 +86,14 @@ function header(headers: Readonly<Record<string, string>>, name: string): string
   return undefined;
 }
 
-export function safeNewsValidator(value: string | undefined, maxLength: number): string | null {
+function safeNewsValidator(value: string | undefined, maxLength: number): string | null {
   if (value === undefined) return null;
   const trimmed = value.trim();
   if (trimmed.length === 0 || trimmed.length > maxLength) return null;
   return VALIDATOR_PATTERN.test(trimmed) ? trimmed : null;
 }
 
-function readCursorState(cursor: ObservationCursor | null): {
-  readonly etag: string | null;
-  readonly lastModified: string | null;
-} {
+function readCursorState(cursor: ObservationCursor | null): typeof NewsCursorState.Type {
   if (cursor?.cursorToken == null) return { etag: null, lastModified: null };
   let parsed: unknown;
   try {
@@ -106,16 +104,15 @@ function readCursorState(cursor: ObservationCursor | null): {
   const state = decodeCursorState(parsed);
   if (Option.isNone(state)) return { etag: null, lastModified: null };
   return {
+    ...state.value,
     etag: safeNewsValidator(state.value.etag ?? undefined, 256),
     lastModified: safeNewsValidator(state.value.lastModified ?? undefined, 128),
   };
 }
 
-function encodeCursorState(state: {
-  readonly etag: string | null;
-  readonly lastModified: string | null;
-}): string {
+function encodeCursorState(state: typeof NewsCursorState.Type): string {
   return JSON.stringify({
+    continuity: state.continuity,
     etag: safeNewsValidator(state.etag ?? undefined, 256),
     lastModified: safeNewsValidator(state.lastModified ?? undefined, 128),
   });
@@ -156,7 +153,7 @@ function occurredAt(raw: string | undefined, fallback: ObservationInstant): Obse
   return Option.getOrElse(decodeInstantOption(iso), () => fallback);
 }
 
-export function retryAfterMs(headerValue: string | undefined, nowMs: number): number | undefined {
+function retryAfterMs(headerValue: string | undefined, nowMs: number): number | undefined {
   if (headerValue === undefined) return undefined;
   const trimmed = headerValue.trim();
   if (/^\d+$/.test(trimmed)) {
@@ -227,7 +224,7 @@ function batchFor(input: {
   readonly facts: ReadonlyArray<NormalizedObservationFactInput>;
   readonly cursor: ObservationCursor | null;
   readonly observedAt: ObservationInstant;
-  readonly validators: { readonly etag: string | null; readonly lastModified: string | null };
+  readonly validators: typeof NewsCursorState.Type;
 }): ObservationFactBatch {
   const nextVersion = (input.cursor?.version ?? 0) + 1;
   let earliest: ObservationInstant = input.observedAt;
@@ -240,6 +237,7 @@ function batchFor(input: {
     subscriptionId: input.subscription.subscriptionId,
     sourceKind: newsSourceDefinition.kind,
     facts: input.facts,
+    ...(input.cursor === null ? {} : { observedAfterCursorVersion: input.cursor.version }),
     nextCursor: {
       subscriptionId: input.subscription.subscriptionId,
       cursorToken: encodeCursorState(input.validators),
@@ -301,7 +299,8 @@ export function makeNewsCollectorDriver(
       const etag = safeNewsValidator(header(response.headers, "etag"), 256) ?? previous.etag;
       const lastModified =
         safeNewsValidator(header(response.headers, "last-modified"), 128) ?? previous.lastModified;
-      const validators = { etag, lastModified };
+      const continuity = `${subscription.processGeneration ?? ""}:${subscription.version}`;
+      const validators = { etag, lastModified, continuity };
       if (response.status === 304) {
         return batchFor({
           subscription,
@@ -349,22 +348,31 @@ export function makeNewsCollectorDriver(
         );
       }
       const limit = Math.min(resolveNewsMaxItems(config), budget.maxFacts);
+      // The first successful read after a discontinuity establishes the
+      // baseline. In a continuous feed an undated entry is new on first sight.
+      const since = previous.continuity === continuity ? cursor?.syncedAt : undefined;
       const facts: NormalizedObservationFactInput[] = selectLatestSnapshot(
         parsed.filter((item) => matchesFilter(item, config)),
         limit,
-      ).map((item) => ({
-        dedupeKey: item.dedupeKey,
-        occurredAt: occurredAt(item.rawPublished, observedAt),
-        summary: item.title,
-        payload: {
-          title: item.title,
-          link: item.link,
-          publishedAt: item.publishedAt,
-          author: item.author,
-          text: item.text,
-          feedUrl,
-        },
-      }));
+      ).map((item) => {
+        const published = occurredAt(item.rawPublished, observedAt);
+        return {
+          dedupeKey: item.dedupeKey,
+          occurredAt: published,
+          ...(since === undefined || published < since
+            ? { offlineBatch: `news:${observedAt}` }
+            : {}),
+          summary: item.title,
+          payload: {
+            title: item.title,
+            link: item.link,
+            publishedAt: item.publishedAt,
+            author: item.author,
+            text: item.text,
+            feedUrl,
+          },
+        };
+      });
       return batchFor({ subscription, facts, cursor, observedAt, validators });
     }),
   });

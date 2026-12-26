@@ -14,11 +14,18 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
-import { isVerifiedHumanOperatePrincipal } from "../access/session/HumanPrincipal.ts";
+import {
+  isVerifiedHumanPrincipal,
+  isVerifiedHumanOperatePrincipal,
+} from "../access/session/HumanPrincipal.ts";
 import type { VerifiedHumanPrincipal } from "../protocol/command/CommandDispatcher.ts";
 import { manageInstallRequests } from "./extensionRequests.ts";
 import { referenceId } from "./documentReference.ts";
-import { discoverExtensions, checkPublishedVersion } from "./extensionCatalog.ts";
+import {
+  discoverExtensions,
+  checkPublishedVersion,
+  unrefreshedExtensionSources,
+} from "./extensionCatalog.ts";
 import {
   acceptsDocumentIdentity,
   availableDocumentExtensions,
@@ -90,17 +97,53 @@ function previewResult(
   return { kind: "preview", text, workUnits } as const;
 }
 
+const extensionCatalog = Effect.fn("DocumentExtensions.catalog")(function* (
+  principal: VerifiedHumanPrincipal,
+) {
+  const extensions = yield* availableDocumentExtensions();
+  const manage =
+    isVerifiedHumanOperatePrincipal(principal) && principal.scopes.includes(AuthSettingsWriteScope);
+  // Read-only sessions see installed metadata, never private drafts, grants or package bytes.
+  return {
+    kind: "catalog",
+    extensions: manage
+      ? extensions
+      : extensions.flatMap((entry) => {
+          const releases = entry.releases.filter(
+            (release) => release.digest === entry.installedDigest,
+          );
+          return releases.length
+            ? [
+                {
+                  id: entry.id,
+                  revision: entry.revision,
+                  installedDigest: entry.installedDigest,
+                  enabled: entry.enabled,
+                  botIds: [],
+                  releases,
+                },
+              ]
+            : [];
+        }),
+    ...(manage ? { sources: yield* unrefreshedExtensionSources() } : {}),
+  } as const;
+});
+
 export const manageDocumentExtensions = Effect.fn("DocumentExtensions.manage")(function* (
   principal: VerifiedHumanPrincipal | undefined,
   request: DocumentExtensionRequest,
-  executor: DocumentExecutor["Service"],
+  executor: DocumentExecutor["Service"] | undefined,
 ) {
+  if (request.action === "list" && isVerifiedHumanPrincipal(principal)) {
+    return yield* extensionCatalog(principal);
+  }
   if (
     !isVerifiedHumanOperatePrincipal(principal) ||
     !principal.scopes.includes(AuthSettingsWriteScope)
   ) {
     return { kind: "rejected", reason: "permission_denied" } as const;
   }
+  if (!executor) return { kind: "rejected", reason: "unavailable" } as const;
   if (request.action === "requests" || request.action === "decide")
     return yield* manageInstallRequests(principal, request, executor);
   if (request.action === "preview") {
@@ -190,10 +233,11 @@ export const manageDocumentExtensions = Effect.fn("DocumentExtensions.manage")(f
     if (!trial.passed) return { kind: "rejected", reason: "tests_failed" } as const;
     if (input.action === "install") yield* checkPublishedVersion(input.id, input.digest);
   }
-  if (input.action === "discover") yield* discoverExtensions();
-  else if (input.action !== "list") yield* changeDocumentExtension(input);
+  const sources = input.action === "discover" ? yield* discoverExtensions() : undefined;
+  if (input.action !== "discover" && input.action !== "list") yield* changeDocumentExtension(input);
   return {
     kind: "catalog",
     extensions: yield* availableDocumentExtensions(),
+    ...(sources ? { sources } : {}),
   } as const satisfies DocumentExtensionResponse;
 });

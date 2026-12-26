@@ -315,7 +315,14 @@ const SAMPLE_STATUS: VcsStatusResult = {
   refName: "main",
   hasWorkingTreeChanges: true,
   workingTree: {
-    files: [{ path: "src/app.ts", insertions: 2, deletions: 1 }],
+    files: [
+      {
+        path: "src/app.ts",
+        insertions: 2,
+        deletions: 1,
+        stateDigest: "11111111111111111111111111111111",
+      },
+    ],
     insertions: 2,
     deletions: 1,
   },

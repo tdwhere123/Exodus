@@ -144,12 +144,12 @@ async function download(url, file, usesDefaultRelease) {
   return hash.digest("hex");
 }
 
-async function install(dir, key) {
+async function install(dir, key, base, repository) {
   // The producer and each standalone installer use the same archive and executable names.
   const archive = `exodus-${version}-${key}.${process.platform === "win32" ? "zip" : "tar.gz"}`;
-  const mirror = process.env.EXODUS_RELEASE_BASE_URL?.trim();
-  const base = mirror || DEFAULT_RELEASE_BASE_URL;
-  const usesDefaultRelease = !mirror;
+  const usesDefaultRelease = base === DEFAULT_RELEASE_BASE_URL;
+  if (/[\r\n]/.test(base + repository))
+    throw new Error("release source values must be single-line");
   const sums = await (await get(releaseAssetUrl(base, "SHA256SUMS"), usesDefaultRelease)).text();
   const expected = /^([0-9a-f]{64})\s+\*?(.+)$/im;
   const line = sums
@@ -197,6 +197,14 @@ async function install(dir, key) {
     }
     fs.writeFileSync(path.join(staging, ".install-complete"), `${version}\n`);
     publish(staging, dir);
+    const source = path.join(path.dirname(path.dirname(dir)), "release-source");
+    const temporary = `${source}.${process.pid}.tmp`;
+    fs.writeFileSync(
+      temporary,
+      `${version.includes("-preview.") ? "preview" : "stable"}\n${base}\n${repository}\n`,
+      { mode: 0o600 },
+    );
+    fs.renameSync(temporary, source);
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }
@@ -254,8 +262,34 @@ async function main() {
       `no Exodus CLI build is available for ${key} (supported: ${SUPPORTED.join(", ")}).`,
     );
   }
-  const dir = path.join(exodusHome(), "cli-runtime", "versions", version);
-  if (!isComplete(dir)) await install(dir, key);
+  const home = exodusHome();
+  const sourceFile = path.join(home, "cli-runtime", "release-source");
+  const override = process.env.EXODUS_RELEASE_BASE_URL?.trim();
+  let saved = [];
+  if (!override) {
+    try {
+      saved = fs.readFileSync(sourceFile, "utf8").split(/\r?\n/);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+  if (
+    saved.length &&
+    (!["stable", "preview"].includes(saved[0]) ||
+      !["https:", "http:"].includes(URL.parse(saved[1] ?? "")?.protocol))
+  ) {
+    throw new Error(
+      "The saved Exodus release source is invalid. Set EXODUS_RELEASE_BASE_URL to your trusted source or reinstall.",
+    );
+  }
+  const base = override || saved[1] || DEFAULT_RELEASE_BASE_URL;
+  const repository =
+    process.env.EXODUS_RELEASE_REPOSITORY?.trim() ||
+    saved[2] ||
+    /^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases\/download\/?$/.exec(base)?.[1] ||
+    "";
+  const dir = path.join(home, "cli-runtime", "versions", version);
+  if (!isComplete(dir)) await install(dir, key, base, repository);
 
   // Service IPC and signals must reach the child; terminal Ctrl-C already does, so do not forward SIGINT twice.
   const ipc = process.send !== undefined;
@@ -265,7 +299,12 @@ async function main() {
     {
       stdio: ipc ? ["inherit", "inherit", "inherit", "ipc"] : "inherit",
       // The executable lives in the Exodus home, so this is how it knows npm launched it.
-      env: { ...process.env, EXODUS_NPM_LAUNCHER_PATH: import.meta.filename },
+      env: {
+        ...process.env,
+        EXODUS_RELEASE_BASE_URL: base,
+        EXODUS_RELEASE_REPOSITORY: repository || undefined,
+        EXODUS_NPM_LAUNCHER_PATH: import.meta.filename,
+      },
     },
   );
   if (ipc) {

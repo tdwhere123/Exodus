@@ -1,5 +1,4 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import type { TerminalSessionState } from "@exodus/client-runtime/workspace";
 import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { TerminalResourceRef } from "@exodus/contracts/protocol/resource-ref";
@@ -40,8 +39,11 @@ import {
   useKnownTerminalSessions,
 } from "~/environments/workspace/terminalSessions";
 import { useAtomCommand } from "~/rpc/atomHooks";
+import { formatEnvironmentQueryError } from "~/rpc/environmentQuery";
 import {
   TERMINAL_INTERRUPT,
+  statusFromSession,
+  type TerminalWorkspaceStatus,
   terminalInterruptOffer,
   terminalThreadActivity,
 } from "./terminalTakeover";
@@ -60,15 +62,6 @@ import {
   type TerminalCloseCheckResult,
 } from "./terminalTermination";
 import "./terminal-view.css";
-
-export type TerminalWorkspaceStatus =
-  | "connecting"
-  | "live"
-  | "closing"
-  | "close_unknown"
-  | "exited"
-  | "unavailable"
-  | "error";
 
 export type TerminalUnavailableReason = "shell_directory" | "disconnected" | "missing_environment";
 
@@ -101,17 +94,6 @@ export interface ConnectedTerminalWorkspaceProps {
   readonly onInterrupt?: () => void;
   readonly readOnly?: boolean;
   readonly className?: string;
-}
-
-function statusFromSession(
-  sessionStatus: TerminalSessionState["status"] | undefined,
-  hasError: string | null,
-): TerminalWorkspaceStatus {
-  if (sessionStatus === "exited" || sessionStatus === "closed") return "exited";
-  if (hasError) return "error";
-  if (sessionStatus === "running") return "live";
-  if (sessionStatus === "error") return "error";
-  return "connecting";
 }
 
 function TerminalUnavailableNotice(props: {
@@ -738,20 +720,30 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
   };
 
   const threadRunActive = terminalThreadActivity(quietThreadShells, resolution.threadId).active;
+  const processGeneration = currentAttached
+    ? currentAttached.processGeneration
+    : sessionState?.processGeneration;
   const interruptOffer = terminalInterruptOffer({
-    sessionLive: effectiveStatus === "live",
+    sessionLive: effectiveStatus === "live" && processGeneration != null,
     threadRunActive,
   });
   const interruptTerminal = () => {
-    if (environmentId === null || interruptOffer.kind !== "process") return;
+    if (environmentId === null || interruptOffer.kind !== "process" || processGeneration == null)
+      return;
+    const interruptTargetKey = targetKey;
+    setTargetCommandError(null);
     void writeTerminal({
       environmentId,
       input: {
         threadId: resolution.threadId,
         terminalId: resolution.terminalId,
         data: TERMINAL_INTERRUPT,
+        expectedProcessGeneration: processGeneration,
         binary: true,
       },
+    }).then((result) => {
+      if (result._tag === "Failure")
+        setTargetCommandError(formatEnvironmentQueryError(result.cause), interruptTargetKey);
     });
   };
 

@@ -77,6 +77,40 @@ it.effect("protects unknown desktop visibility until an explicit hidden report a
   ),
 );
 
+it.effect("retains native takeover requests until the browser service subscribes", () =>
+  Effect.gen(function* () {
+    const input = yield* Queue.unbounded<Uint8Array>();
+    vi.mocked(NodeStream.fromReadable).mockReturnValue(Stream.fromQueue(input));
+    const config = yield* ServerConfig.ServerConfig;
+    yield* Effect.gen(function* () {
+      const channel = yield* DesktopBrowserChannel.DesktopBrowserChannel;
+      const key = { threadId: "thread-native", tabId: "native" };
+      const send = (event: object) =>
+        Queue.offer(input, new TextEncoder().encode(`${JSON.stringify(event)}\n`));
+      yield* send({ type: "attached", ...key });
+      yield* send({ type: "nativeControl", ...key, requestId: "first", active: true });
+      yield* send({ type: "attached", threadId: key.threadId, tabId: "sentinel" });
+      yield* channel.awaitAttached({ threadId: key.threadId, tabId: "sentinel" }, "5 seconds");
+      const first = yield* channel.nativeControlRequests.pipe(Stream.runHead);
+      expect(first).toMatchObject({ value: { ...key, requestId: "first", active: true } });
+    }).pipe(
+      Effect.provide(
+        DesktopBrowserChannel.layer.pipe(
+          Layer.provide(
+            ServerConfig.layer({ ...config, desktopBrowserFd: 43, desktopBrowserControlFd: 44 }),
+          ),
+        ),
+      ),
+    );
+  }).pipe(
+    Effect.provide(
+      ServerConfig.layerTest(process.cwd(), { prefix: "desktop-native-channel-" }).pipe(
+        Layer.provide(NodeServices.layer),
+      ),
+    ),
+  ),
+);
+
 it.live("closes a tab's relay connection when the desktop detaches the tab", () =>
   Effect.gen(function* () {
     const input = yield* Queue.unbounded<Uint8Array>();

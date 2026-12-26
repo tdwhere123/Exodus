@@ -1,9 +1,12 @@
 import {
+  hasActiveProjectGrantInTx,
+  hasNoRevokedProjectGrantInTx,
+} from "../../access/project-grants/ProjectGrants.ts";
+import {
   EventId,
   Revision,
   SourceId,
   type MessageId,
-  type ProjectId,
   type RunId,
   type ThreadId,
   type BotId,
@@ -63,19 +66,6 @@ export class WorkResultAutomationReportParticipant extends Context.Reference<{
 }>("@exodus/server/work/result/workResultPublication/WorkResultAutomationReportParticipant", {
   defaultValue: () => ({}),
 }) {}
-
-export const hasActiveProjectGrant = Effect.fn("WorkResultPublication.hasProjectGrant")(function* (
-  botId: BotId,
-  projectId: ProjectId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [grant] = yield* sql`
-    SELECT 1 FROM exodus_bot_project_grants
-    WHERE bot_id = ${botId} AND project_id = ${projectId} AND status = 'active'
-    LIMIT 1
-  `;
-  return grant !== undefined;
-});
 
 export const hasActiveRoomMembership = Effect.fn("WorkResultPublication.hasRoomMember")(function* (
   roomId: string,
@@ -198,7 +188,10 @@ const verifyDependencySourceAccess = Effect.fn("WorkResultPublication.verifyDepe
     if (source.deletedAt !== null || source.revision !== expectedRevision) return false;
     if (
       source.metadata?.location.kind === "project_relative" &&
-      !(yield* hasActiveProjectGrant(workItem.responsibleBotId, source.metadata.location.projectId))
+      !(yield* hasActiveProjectGrantInTx(
+        workItem.responsibleBotId,
+        source.metadata.location.projectId,
+      ))
     ) {
       return false;
     }
@@ -235,7 +228,7 @@ const verifyDependencySourceAccess = Effect.fn("WorkResultPublication.verifyDepe
         if (workItem.projectId !== null && workItem.projectId !== source.owner.projectId) {
           return false;
         }
-        return yield* hasActiveProjectGrant(workItem.responsibleBotId, source.owner.projectId);
+        return yield* hasActiveProjectGrantInTx(workItem.responsibleBotId, source.owner.projectId);
       case "room":
         return yield* hasActiveRoomMembership(source.owner.roomId, workItem.responsibleBotId);
       case "restricted_work":
@@ -248,18 +241,6 @@ const verifyDependencySourceAccess = Effect.fn("WorkResultPublication.verifyDepe
   },
 );
 
-const hasNoRevokedProjectGrant = Effect.fn("WorkResultPublication.hasNoRevokedProjectGrant")(
-  function* (botId: BotId, projectId: ProjectId) {
-    const sql = yield* SqlClient.SqlClient;
-    const [grant] = yield* sql<{ readonly status: string }>`
-      SELECT status FROM exodus_bot_project_grants
-      WHERE bot_id = ${botId} AND project_id = ${projectId}
-      LIMIT 1
-    `;
-    return grant?.status !== "revoked";
-  },
-);
-
 export const verifyWorkerSnapshotAccessInTx = Effect.fn(
   "WorkResultPublication.verifySnapshotAccess",
 )(function* (input: {
@@ -269,7 +250,7 @@ export const verifyWorkerSnapshotAccessInTx = Effect.fn(
 }) {
   const { workItem, attempt, now } = input;
   if (workItem.projectId !== null) {
-    if (!(yield* hasNoRevokedProjectGrant(workItem.responsibleBotId, workItem.projectId))) {
+    if (!(yield* hasNoRevokedProjectGrantInTx(workItem.responsibleBotId, workItem.projectId))) {
       return false;
     }
   }
@@ -346,7 +327,7 @@ const verifyAndPublishWorkerArtifactInTx = Effect.fn("WorkResultPublication.veri
       projectId === null ||
       snapshot?.projectId !== projectId ||
       Option.isNone(filesystem) ||
-      !(yield* hasActiveProjectGrant(workItem.responsibleBotId, projectId))
+      !(yield* hasActiveProjectGrantInTx(workItem.responsibleBotId, projectId))
     ) {
       return null;
     }

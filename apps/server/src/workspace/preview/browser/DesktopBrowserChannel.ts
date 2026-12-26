@@ -6,6 +6,7 @@ import {
   DesktopBrowserCommand,
   DesktopBrowserEvent,
   type DesktopBrowserCommand as DesktopBrowserCommandType,
+  type DesktopBrowserEvent as DesktopBrowserEventType,
 } from "@exodus/contracts/host";
 import type { PreviewAutomationLoadError } from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
@@ -38,6 +39,7 @@ const keyOf = ({ threadId, tabId }: DesktopTabKey) => `${threadId}\u0000${tabId}
 
 // Guard against concurrent or re-entrant wraps of the same OS input fd.
 const activeInputFds = new Set<number>();
+type NativeControlRequest = Extract<DesktopBrowserEventType, { type: "nativeControl" }>;
 
 const makeUnavailableChannel = () =>
   DesktopBrowserChannel.of({
@@ -47,6 +49,8 @@ const makeUnavailableChannel = () =>
     }),
     detached: Stream.empty,
     attached: Stream.empty,
+    nativeControlRequests: Stream.empty,
+    replyNativeControl: Effect.fn("DesktopBrowserChannel.replyNativeControl")(() => Effect.void),
     isAttached: Effect.fn("DesktopBrowserChannel.isAttached")(function () {
       return Effect.succeed(false);
     }),
@@ -74,6 +78,11 @@ export class DesktopBrowserChannel extends Context.Service<
     readonly awaitAttached: (key: DesktopTabKey, timeout: Duration.Input) => Effect.Effect<boolean>;
     readonly detached: Stream.Stream<DesktopTabKey>;
     readonly attached: Stream.Stream<DesktopTabKey>;
+    readonly nativeControlRequests: Stream.Stream<NativeControlRequest>;
+    readonly replyNativeControl: (
+      request: NativeControlRequest,
+      phase: "human" | "agent" | "denied",
+    ) => Effect.Effect<void>;
     readonly isAttached: (key: DesktopTabKey) => Effect.Effect<boolean>;
     /** Whether a desktop window draws the tab on screen, which no streamed viewer counts. */
     readonly isShown: (key: DesktopTabKey) => boolean;
@@ -96,6 +105,8 @@ const make = Effect.gen(function* () {
   const inputFd = config.desktopBrowserFd;
   const controlFd = config.desktopBrowserControlFd;
   const changes = yield* PubSub.unbounded<{ key: DesktopTabKey; attached: boolean }>();
+  const nativeChanges = yield* PubSub.unbounded<NativeControlRequest>();
+  const nativeRequests = new Map<string, NativeControlRequest>();
   const attachedTabs = new Set<string>();
   // Missing reports protect desktop tabs until the renderer explicitly marks them hidden.
   const shownTabs = new Map<string, boolean>();
@@ -174,6 +185,10 @@ const make = Effect.gen(function* () {
       const key = { threadId: event.threadId, tabId: event.tabId };
       const id = keyOf(key);
       switch (event.type) {
+        case "nativeControl":
+          if (!attachedTabs.has(id)) return Effect.void;
+          nativeRequests.set(id, event);
+          return PubSub.publish(nativeChanges, event);
         case "cdp": {
           const queue = inbound.get(id);
           return queue ? Queue.offer(queue, event.message).pipe(Effect.asVoid) : Effect.void;
@@ -189,6 +204,7 @@ const make = Effect.gen(function* () {
           });
           return Effect.void;
         case "detached": {
+          nativeRequests.delete(id);
           attachedTabs.delete(id);
           shownTabs.delete(id);
           loadFailures.delete(id);
@@ -277,6 +293,29 @@ const make = Effect.gen(function* () {
   const isShown = (key: DesktopTabKey) => shownTabs.get(keyOf(key)) ?? true;
 
   return DesktopBrowserChannel.of({
+    nativeControlRequests: Stream.unwrap(
+      Effect.gen(function* () {
+        const live = yield* PubSub.subscribe(nativeChanges);
+        return Stream.concat(
+          Stream.fromIterable([...nativeRequests.values()]),
+          Stream.fromSubscription(live),
+        );
+      }),
+    ),
+    replyNativeControl: Effect.fn("DesktopBrowserChannel.replyNativeControl")(
+      function* (request, phase) {
+        const id = keyOf(request);
+        if (nativeRequests.get(id)?.requestId !== request.requestId) return;
+        nativeRequests.delete(id);
+        yield* command({
+          type: "nativeControl",
+          threadId: request.threadId,
+          tabId: request.tabId,
+          requestId: request.requestId,
+          phase,
+        });
+      },
+    ),
     available: true,
     awaitAttached: Effect.fn("DesktopBrowserChannel.awaitAttached")(function (key, timeout) {
       return Effect.scoped(

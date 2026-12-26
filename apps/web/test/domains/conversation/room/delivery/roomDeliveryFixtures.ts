@@ -108,6 +108,7 @@ export function makeRun(
     id: RunId.make(`run-${botId}`),
     threadId: makeBinding(botId).threadId,
     activeAttemptId: RunAttemptId.make(`attempt-${botId}`),
+    startedAt: null,
     status,
   };
 }

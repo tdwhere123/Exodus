@@ -494,6 +494,44 @@ it.effect("Stop still stops the thread when a delegated child cannot be read", (
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("a stale writer cannot pause its successor after the previous stop was released", () =>
+  Effect.gen(function* () {
+    const dispatch = yield* InternalCommandWrites;
+    const reads = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:stale-writer");
+    yield* createTestThread(threadId);
+    yield* send(threadId, "previous", "start_immediately");
+    const read = reads.getThreadProjection(threadId);
+    const previous = (yield* read).runs[0]!;
+    yield* dispatch({
+      type: "run.interrupt",
+      commandId: CommandId.make("stop-previous"),
+      threadId,
+      runId: previous.id,
+    });
+    yield* dispatch({
+      type: "queue.resume",
+      commandId: CommandId.make("resume-previous"),
+      threadId,
+      expectedPauseVersion: (yield* read).thread.queuePause!.version,
+    });
+    yield* send(threadId, "successor", "start_immediately");
+    const before = yield* read;
+    yield* dispatch({
+      type: "run.interrupt",
+      reason: "writer-takeover",
+      commandId: CommandId.make("takeover-previous"),
+      threadId,
+      runId: previous.id,
+      expectedVersion: previous.activeAttemptId!,
+    }).pipe(Effect.flip);
+    const after = yield* read;
+    assert.deepEqual(after.thread.queuePause, before.thread.queuePause);
+    assert.deepEqual(after.runs, before.runs);
+    assert.isTrue(liveRunStatus.has(after.runs.at(-1)!.status));
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("writer takeover stops a run whose queue is already paused and keeps that pause", () =>
   Effect.gen(function* () {
     const orchestrator = yield* InternalCommandWrites;
@@ -578,6 +616,49 @@ const pausedTakeoverLayer = ResourceWriterLease.layer.pipe(
   Layer.provideMerge(layerTest),
 );
 
+it.effect("a stale writer run or attempt cannot interrupt its successor or pause its queue", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* InternalCommandWrites;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:writer-successor");
+    yield* createTestThread(threadId);
+    yield* send(threadId, "original", "start_immediately");
+    const first = (yield* projections.getThreadProjection(threadId)).runs[0]!;
+    const now = yield* DateTime.now;
+    yield* projections.apply({
+      id: EventId.make("event:original-writer-completed"),
+      type: "run.updated",
+      threadId,
+      runId: first.id,
+      occurredAt: now,
+      payload: { ...first, status: "completed", completedAt: now },
+    });
+    yield* send(threadId, "successor", "start_immediately");
+    yield* send(threadId, "pending", "queue_after_active");
+    const before = yield* projections.getThreadProjection(threadId);
+    const successor = before.runs[1]!;
+    assert.isTrue(liveRunStatus.has(successor.status));
+    assert.equal(before.runs[2]?.status, "queued");
+    assert.isNotNull(first.activeAttemptId);
+    assert.notEqual(first.activeAttemptId, successor.activeAttemptId);
+    for (const runId of [first.id, successor.id]) {
+      const result = yield* orchestrator({
+        type: "run.interrupt",
+        commandId: CommandId.make(`stop:stale-writer:${runId}`),
+        threadId,
+        runId,
+        reason: "writer-takeover",
+        expectedVersion: first.activeAttemptId!,
+      }).pipe(Effect.exit);
+      assert.equal(result._tag, "Failure");
+      const after = yield* projections.getThreadProjection(threadId);
+      assert.deepEqual(after.runs, before.runs);
+      assert.deepEqual(after.thread.queuePause, before.thread.queuePause);
+      assert.deepEqual(after.attempts, before.attempts);
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("writer takeover of a paused running queue stops the run and releases the lease", () =>
   Effect.gen(function* () {
     const orchestrator = yield* InternalCommandWrites;
@@ -623,6 +704,7 @@ it.effect("writer takeover of a paused running queue stops the run and releases 
     const stopped = yield* leases.interrupt(
       {
         botId: BotId.make("bot-takeover"),
+        expectedWriter: { threadId, runId: run.id, attemptId: run.activeAttemptId! },
         resource: {
           kind: "workspace_file",
           projectId,
@@ -697,6 +779,11 @@ it.effect("a writer takeover that cannot stop the running queue keeps the lease"
       .interrupt(
         {
           botId: BotId.make("bot-takeover"),
+          expectedWriter: {
+            threadId,
+            runId: run.id,
+            attemptId: RunAttemptId.make("attempt-does-not-match"),
+          },
           resource: {
             kind: "workspace_file",
             projectId,

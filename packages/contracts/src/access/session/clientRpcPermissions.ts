@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { ManageSkillPackageCommand } from "../../bot/identity/bots.ts";
+import { WorkDecideHostGrantCommand } from "../../work/item/work.ts";
 import {
   GitPreparePullRequestThreadInput,
   GitRunStackedActionInput,
@@ -56,6 +57,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WORKSPACE_COLLAB_METHODS.releaseDeviceControl]: AuthOrchestrationOperateScope,
   [EXODUS_WS_METHODS.subscribeProjection]: AuthOrchestrationReadScope,
   [EXODUS_WS_METHODS.queryEvidence]: AuthDiagnosticsReadScope,
+  [EXODUS_WS_METHODS.readRemoteWorkerDiff]: AuthOrchestrationReadScope,
   [EXODUS_WS_METHODS.dispatchCommand]: AuthOrchestrationOperateScope,
   [EXODUS_PERSONA_QUERY_METHODS.current]: AuthOrchestrationReadScope,
   [EXODUS_PERSONA_QUERY_METHODS.history]: AuthOrchestrationReadScope,
@@ -63,6 +65,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: AuthOrchestrationReadScope,
   [EXODUS_TIMELINE_QUERY_METHODS.search]: AuthOrchestrationReadScope,
   [EXODUS_TIMELINE_QUERY_METHODS.roomHistory]: AuthOrchestrationReadScope,
+  [EXODUS_TIMELINE_QUERY_METHODS.editorMaterialSummary]: AuthOrchestrationReadScope,
+  [EXODUS_TIMELINE_QUERY_METHODS.sourceRead]: AuthOrchestrationReadScope,
   [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: AuthOrchestrationReadScope,
   [EXODUS_RICH_CONTENT_QUERY_METHODS.replay]: AuthOrchestrationReadScope,
   [EXODUS_RICH_CONTENT_QUERY_METHODS.listSaved]: AuthOrchestrationReadScope,
@@ -205,6 +209,14 @@ export function clientRpcRequiredScopes(
 ): readonly AuthEnvironmentScope[] {
   if (method === EXODUS_MATTER_METHODS.change)
     return [AuthOrchestrationOperateScope, AuthOrchestrationReadScope];
+  if (
+    method === EXODUS_OBSERVATION_QUERY_METHODS.documentExtensions &&
+    typeof input === "object" &&
+    input !== null &&
+    "action" in input &&
+    input.action === "list"
+  )
+    return [AuthOrchestrationReadScope];
   if (method === WS_METHODS.workbenchFolder) {
     const read = [AuthFilesystemReadScope, AuthOrchestrationReadScope] as const;
     if (input && typeof input === "object" && "action" in input) {
@@ -233,6 +245,9 @@ export function clientRpcRequiredScopes(
     "command" in input &&
     typeof input.command === "string"
   ) {
+    if (input.command === WorkDecideHostGrantCommand) {
+      return [AuthOrchestrationOperateScope, AuthOrchestrationReadScope, AuthAccessWriteScope];
+    }
     if (input.command === ManageSkillPackageCommand) {
       return [AuthOrchestrationOperateScope, AuthOrchestrationReadScope, AuthSettingsWriteScope];
     }

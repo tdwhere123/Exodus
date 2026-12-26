@@ -23,11 +23,18 @@ import {
   type ForkStatus,
   type HandoffId,
 } from "@exodus/contracts/conversation";
-import type { WorkItemStatus, WorkWaitingReason } from "@exodus/contracts/work";
+import {
+  LOCAL_TARGET_ENVIRONMENT,
+  type SetForkRemoteFocusPayload,
+  type WorkItemStatus,
+  type WorkWaitingReason,
+} from "@exodus/contracts/work";
+import { environmentIsRegistered } from "../../work/remote/remoteWorkerAuthorization.ts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
-import type * as SqlClient from "effect/sql/SqlClient";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import type { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import {
@@ -43,6 +50,9 @@ const decodeForkAnchor = Schema.decodeUnknownEffect(ForkAnchorL1);
 const decodeWorkerAnchor = Schema.decodeUnknownEffect(WorkerDispatchAnchorL1);
 
 export interface ForkRow {
+  readonly focusEnvironment: string | null;
+  readonly focusProject: string | null;
+  readonly focusUpdatedAt: string | null;
   readonly forkConversationId: string;
   readonly botId: string;
   readonly originConversationId: string;
@@ -98,6 +108,8 @@ interface WorkerItemAnchorRow {
 }
 
 const FORK_SELECT_COLUMNS = `
+  focus.default_target_environment_id AS focusEnvironment,
+  focus.default_remote_project_id AS focusProject, focus.updated_at AS focusUpdatedAt,
   f.fork_conversation_id AS forkConversationId, f.bot_id AS botId,
   f.origin_conversation_id AS originConversationId, f.origin_binding_id AS originBindingId,
   f.origin_thread_id AS originThreadId, f.origin_cut_run_id AS originCutRunId,
@@ -120,6 +132,16 @@ function toForkModelOverride(row: ForkRow): PiModelSelection | null {
 
 const toForkProjection = Effect.fn("ExodusForkStore.toProjection")(function* (row: ForkRow) {
   return yield* decodeForkProjection({
+    ...(row.focusEnvironment === null
+      ? {}
+      : {
+          remoteFocus: {
+            bindingId: row.bindingId,
+            defaultTargetEnvironmentId: row.focusEnvironment,
+            defaultRemoteProjectId: row.focusProject,
+            updatedAt: row.focusUpdatedAt,
+          },
+        }),
     forkConversationId: row.forkConversationId,
     botId: row.botId,
     originConversationId: row.originConversationId,
@@ -204,6 +226,7 @@ export const readForkAndBindingInTx = Effect.fn("ExodusForkStore.readForkAndBind
     SELECT ${sql.unsafe(FORK_SELECT_COLUMNS)}
     FROM exodus_forks AS f
     JOIN exodus_execution_bindings AS b ON b.binding_id = f.binding_id
+    LEFT JOIN exodus_fork_remote_focus AS focus ON focus.binding_id = f.binding_id
     WHERE f.fork_conversation_id = ${forkConversationId}
     LIMIT 1
   `;
@@ -539,6 +562,57 @@ export const updateForkModelOverrideInTx = Effect.fn("ExodusForkStore.updateMode
   },
 );
 
+export const setForkRemoteFocusInTx = Effect.fn("ExodusForkStore.setRemoteFocus")(function* (
+  input: SetForkRemoteFocusPayload,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const invalidated = { _tag: "target_invalidated" } as const;
+  const local = input.defaultTargetEnvironmentId === LOCAL_TARGET_ENVIRONMENT;
+  if (
+    local
+      ? input.defaultRemoteProjectId !== null
+      : !(yield* environmentIsRegistered(input.defaultTargetEnvironmentId))
+  )
+    return yield* Effect.fail(invalidated);
+  const now = DateTime.formatIso(yield* DateTime.now);
+  const [target] = yield* sql<{ conversationId: ConversationId }>`
+    UPDATE exodus_forks SET version = version + 1, updated_at = ${now}
+    WHERE binding_id = ${input.bindingId} AND status IN ('active', 'pending_native_fork')
+      AND EXISTS (
+        SELECT 1 FROM exodus_execution_bindings b JOIN exodus_bots bot ON bot.bot_id = b.bot_id
+        WHERE b.binding_id = exodus_forks.binding_id AND b.kind = 'bot_fork' AND b.status = 'valid'
+          AND b.bot_id = exodus_forks.bot_id AND b.conversation_id = exodus_forks.fork_conversation_id
+          AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
+      )
+    RETURNING fork_conversation_id AS conversationId
+  `;
+  if (!target) return yield* Effect.fail(invalidated);
+  if (local) {
+    yield* sql`DELETE FROM exodus_fork_remote_focus WHERE binding_id = ${input.bindingId}`;
+  } else {
+    yield* sql`
+      INSERT INTO exodus_fork_remote_focus (
+        binding_id, default_target_environment_id, default_remote_project_id, updated_at
+      ) VALUES (
+        ${input.bindingId}, ${input.defaultTargetEnvironmentId}, ${input.defaultRemoteProjectId}, ${now}
+      )
+      ON CONFLICT(binding_id) DO UPDATE SET
+        default_target_environment_id = excluded.default_target_environment_id,
+        default_remote_project_id = excluded.default_remote_project_id,
+        updated_at = excluded.updated_at
+    `;
+  }
+  const loaded = yield* readForkAndBindingInTx(sql, target.conversationId).pipe(
+    Effect.catchTags({ SchemaError: () => Effect.fail({ _tag: "internal_fault" } as const) }),
+  );
+  if (!loaded) return yield* Effect.fail(invalidated);
+  return {
+    value: { focus: loaded.fork.remoteFocus ?? null },
+    changes: [forkProjectionChange(loaded.fork)],
+    effects: [] as const,
+  };
+});
+
 export const readForkSnapshotBatchInTx = Effect.fn("ExodusForkStore.readSnapshotBatch")(function* (
   sql: SqlClient.SqlClient,
   afterForkConversationId: string | undefined,
@@ -548,6 +622,7 @@ export const readForkSnapshotBatchInTx = Effect.fn("ExodusForkStore.readSnapshot
     SELECT ${sql.unsafe(FORK_SELECT_COLUMNS)}
     FROM exodus_forks AS f
     JOIN exodus_execution_bindings AS b ON b.binding_id = f.binding_id
+    LEFT JOIN exodus_fork_remote_focus AS focus ON focus.binding_id = f.binding_id
     ${afterForkConversationId === undefined ? sql`` : sql`WHERE f.fork_conversation_id > ${afterForkConversationId}`}
     ORDER BY f.fork_conversation_id
     LIMIT ${pageSize}
@@ -605,6 +680,7 @@ export const readForkAnchorsForConversationInTx = Effect.fn(
     SELECT ${sql.unsafe(FORK_SELECT_COLUMNS)}
     FROM exodus_forks AS f
     JOIN exodus_execution_bindings AS b ON b.binding_id = f.binding_id
+    LEFT JOIN exodus_fork_remote_focus AS focus ON focus.binding_id = f.binding_id
     WHERE f.origin_conversation_id = ${conversationId}
     ORDER BY f.created_at, f.fork_conversation_id
   `;

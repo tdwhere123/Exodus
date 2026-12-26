@@ -187,6 +187,7 @@ const basePhysicalAdmissionLayer = Layer.effect(
   PhysicalResourceAdmission,
   SubscriptionRef.make<PhysicalResourceAdmission["Service"]["snapshot"]["value"]>({
     epoch: "epoch-res-base",
+    heavyAdmissionFreeSlots: null,
     revision: 0,
     operations: [],
     notices: [],
@@ -763,6 +764,26 @@ it.effect("wires Exodus WS RPCs and rich_view.action with scope enforcement and 
       knownRunCount: 1,
       knownTotals: { inputTokens: 12, outputTokens: 8 },
     });
+
+    yield* expectUnauthorized(none[EXODUS_USAGE_QUERY_METHODS.export]({ format: "json" }));
+    for (const format of ["json", "csv"] as const) {
+      const exported = yield* readOnly[EXODUS_USAGE_QUERY_METHODS.export]({ format, botId });
+      expect(exported.completeness).toBe("unknown");
+      expect(exported.body).toContain(runId);
+    }
+    yield* sql`UPDATE exodus_runtime_turns SET payload_json = json_set(payload_json, '$.turnTokenUsage.inputTokens', 20)
+      WHERE provider_turn_id = 'pt-rpc-1'`;
+    yield* sql`CREATE TRIGGER deny_usage_export BEFORE INSERT ON exodus_usage_cost_ledger
+      BEGIN SELECT RAISE(ABORT, 'usage storage unavailable'); END`;
+    for (const format of ["json", "csv"] as const) {
+      const failed = yield* readOnly[EXODUS_USAGE_QUERY_METHODS.export]({ format, botId }).pipe(
+        Effect.flip,
+      );
+      expect(failed).toMatchObject({ _tag: "internal_fault" });
+    }
+    yield* sql`DROP TRIGGER deny_usage_export`;
+    const repaired = yield* readOnly[EXODUS_USAGE_QUERY_METHODS.export]({ format: "json", botId });
+    expect(JSON.parse(repaired.body).rows[0].inputTokens).toBe(20);
 
     // observation.snapshot + observation.subscribe
     const subId = ObservationSubscriptionId.make("sub:rpc-1");

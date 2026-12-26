@@ -9,6 +9,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import { layerTestAdmission } from "../../../host/admission/resourceAdmission.testkit.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -77,7 +78,11 @@ const buildAssetHttpClient = Effect.fn("OfficePreviewHttpTest.buildAssetHttpClie
     HttpRouter.serve(ServerHttp.layerAssetRoute, {
       disableListenLog: true,
       disableLogger: true,
-    }).pipe(Layer.provideMerge(layerAccess), Layer.provideMerge(NodeHttpServer.layerTest)),
+    }).pipe(
+      Layer.provideMerge(layerTestAdmission()),
+      Layer.provideMerge(layerAccess),
+      Layer.provideMerge(NodeHttpServer.layerTest),
+    ),
   );
   const client = Context.get(services, HttpClient.HttpClient);
   return {

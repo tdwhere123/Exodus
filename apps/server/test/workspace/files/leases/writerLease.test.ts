@@ -10,6 +10,7 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import {
+  WriterTakeoverInput,
   WriterTakeoverStopError,
   WriterTakeoverUnavailableError,
 } from "@exodus/contracts/workspace";
@@ -17,6 +18,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import { vi } from "vite-plus/test";
 
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as ServerEnvironment from "../../../../src/platform/identity/ServerEnvironmentTag.ts";
@@ -66,9 +69,62 @@ const files = WorkspaceFileSystem.layer.pipe(
 );
 
 const leaseLayer = ResourceWriterLease.layer.pipe(
-  Layer.provide(files),
+  Layer.provideMerge(files),
   Layer.provide(environment),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
+const isTakeover = Schema.is(WriterTakeoverInput);
+const decodeTakeover = Schema.decodeUnknownSync(WriterTakeoverInput);
+const observedWriter = {
+  threadId: ThreadId.make("thread-be11"),
+  runId: RunId.make("run-held"),
+  attemptId: RunAttemptId.make("attempt-held"),
+};
+
+it.effect(
+  "requires the displayed writer and never redirects a stale takeover to its successor",
+  () =>
+    Effect.gen(function* () {
+      const leases = yield* ResourceWriterLease.ResourceWriterLease;
+      const resource = {
+        kind: "workspace_file",
+        projectId: ProjectId.make("project-be11"),
+        cwd: "/workspace",
+        relativePath: "note.txt",
+      } as const;
+      const unbound = { botId: BotId.make("bot-be11"), resource };
+      expect(isTakeover(unbound)).toBe(false);
+      const request = decodeTakeover({
+        ...unbound,
+        expectedWriter: observedWriter,
+      });
+      const start = {
+        ...observedWriter,
+        phase: "start",
+        toolName: "write",
+        toolCallId: "file-call",
+        args: { path: resource.relativePath },
+        cwd: resource.cwd,
+        projectId: resource.projectId,
+      } as const;
+      yield* leases.noteFileTool(start);
+      for (const successor of [
+        { ...start, runId: RunId.make("next-run") },
+        { ...start, attemptId: RunAttemptId.make("next-attempt") },
+        { ...start, threadId: ThreadId.make("next-thread") },
+      ]) {
+        yield* leases.noteFileTool(successor);
+        const before = leases.snapshot();
+        const outcome = yield* leases.interrupt(request, () =>
+          Effect.die("stale takeover dispatched a stop"),
+        );
+        expect(outcome).toEqual({ released: false });
+        expect(leases.snapshot()).toEqual(before);
+        yield* leases.releaseAttempt(successor);
+      }
+      expect(leases.snapshot().leases).toMatchObject([observedWriter]);
+    }).pipe(Effect.provide(leaseLayer)),
 );
 
 it.effect("stops only the leased run before releasing that file", () =>
@@ -102,6 +158,7 @@ it.effect("stops only the leased run before releasing that file", () =>
     const stopped = yield* leases.interrupt(
       {
         botId: BotId.make("bot-be11"),
+        expectedWriter: observedWriter,
         resource: {
           kind: "workspace_file",
           projectId,
@@ -151,6 +208,7 @@ it.effect("keeps the lease when stopping the writer run fails", () =>
       .interrupt(
         {
           botId: BotId.make("bot-be11"),
+          expectedWriter: observedWriter,
           resource: {
             kind: "workspace_file",
             projectId,
@@ -169,42 +227,55 @@ it.effect("keeps the lease when stopping the writer run fails", () =>
   }).pipe(Effect.provide(leaseLayer)),
 );
 
-it.effect("does not report a released editor if the lease was replaced while stopping", () =>
-  Effect.gen(function* () {
-    const leases = yield* ResourceWriterLease.ResourceWriterLease;
-    const projectId = ProjectId.make("project-writer-replacement");
-    const file = {
-      kind: "workspace_file",
-      projectId,
-      cwd: "/workspace",
-      relativePath: "note.txt",
-    } as const;
-    const firstWriter = {
-      phase: "start",
-      toolCallId: "file-call",
-      toolName: "write",
-      cwd: file.cwd,
-      args: { path: file.relativePath },
-      projectId,
-      threadId: ThreadId.make("writer-original"),
-      runId: RunId.make("run-original"),
-      attemptId: RunAttemptId.make("attempt-original"),
-    } as const;
-    const replacement = {
-      ...firstWriter,
-      threadId: ThreadId.make("writer-replacement"),
-      runId: RunId.make("run-replacement"),
-      attemptId: RunAttemptId.make("attempt-replacement"),
-    };
-    yield* leases.noteFileTool(firstWriter);
-    const failure = yield* leases
-      .interrupt({ botId: BotId.make("bot-be11"), resource: file }, () =>
-        leases.noteFileTool(replacement),
-      )
-      .pipe(Effect.flip);
-    expect(failure).toBeInstanceOf(WriterTakeoverStopError);
-    expect(leases.snapshot().leases).toMatchObject([{ runId: replacement.runId }]);
-  }).pipe(Effect.provide(leaseLayer)),
+it.effect.each(["stop", "revision check"] as const)(
+  "keeps a successor that arrives during the %s",
+  (phase) =>
+    Effect.gen(function* () {
+      const leases = yield* ResourceWriterLease.ResourceWriterLease;
+      const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+      const projectId = ProjectId.make("project-writer-replacement");
+      const file = {
+        kind: "workspace_file",
+        projectId,
+        cwd: "/workspace",
+        relativePath: "note.txt",
+      } as const;
+      const firstWriter = {
+        phase: "start",
+        toolCallId: "file-call",
+        toolName: "write",
+        cwd: file.cwd,
+        args: { path: file.relativePath },
+        projectId,
+        threadId: ThreadId.make("writer-original"),
+        runId: RunId.make("run-original"),
+        attemptId: RunAttemptId.make("attempt-original"),
+      } as const;
+      const replacement = {
+        ...firstWriter,
+        threadId: ThreadId.make("writer-replacement"),
+        runId: RunId.make("run-replacement"),
+        attemptId: RunAttemptId.make("attempt-replacement"),
+      };
+      yield* leases.noteFileTool(firstWriter);
+      if (phase === "revision check") {
+        const contain = workspace.containWriteTarget;
+        const check = vi
+          .spyOn(workspace, "containWriteTarget")
+          .mockImplementationOnce((input) =>
+            leases.noteFileTool(replacement).pipe(Effect.andThen(contain(input))),
+          );
+        yield* Effect.addFinalizer(() => Effect.sync(() => check.mockRestore()));
+      }
+      const failure = yield* leases
+        .interrupt(
+          { botId: BotId.make("bot-be11"), resource: file, expectedWriter: firstWriter },
+          () => (phase === "stop" ? leases.noteFileTool(replacement) : Effect.void),
+        )
+        .pipe(Effect.flip);
+      expect(failure).toBeInstanceOf(WriterTakeoverStopError);
+      expect(leases.snapshot().leases).toMatchObject([{ runId: replacement.runId }]);
+    }).pipe(Effect.provide(leaseLayer)),
 );
 
 it.effect("a takeover with no lease rejects an escaping path without a file oracle", () =>
@@ -212,7 +283,9 @@ it.effect("a takeover with no lease rejects an escaping path without a file orac
     const leases = yield* ResourceWriterLease.ResourceWriterLease;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "be11-lease-" });
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "be11-lease-" });
+    const cwd = path.join(root, "workspace");
+    yield* fs.makeDirectory(cwd);
     allowedRoots.push(yield* fs.realPath(cwd));
     yield* fs.writeFileString(path.join(cwd, "note.txt"), "inside\n");
     const outside = path.resolve(cwd, "..", "secret.txt");
@@ -223,6 +296,7 @@ it.effect("a takeover with no lease rejects an escaping path without a file orac
         .interrupt(
           {
             botId: BotId.make("bot-be11"),
+            expectedWriter: observedWriter,
             resource: { kind: "workspace_file", projectId, relativePath, cwd },
           },
           () => Effect.die("no lease should not stop a run"),
@@ -238,6 +312,7 @@ it.effect("a takeover with no lease rejects an escaping path without a file orac
     const read = yield* leases.interrupt(
       {
         botId: BotId.make("bot-be11"),
+        expectedWriter: observedWriter,
         resource: {
           kind: "workspace_file",
           projectId,
@@ -296,6 +371,7 @@ it.effect("keeps same-named files in two checkouts independent", () =>
     const outcome = yield* leases.interrupt(
       {
         botId: BotId.make("bot-be11"),
+        expectedWriter: first,
         resource: { kind: "workspace_file", projectId, cwd: primary, relativePath: "note.txt" },
       },
       (target) =>

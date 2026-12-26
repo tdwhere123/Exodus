@@ -4,6 +4,8 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import * as PtyAdapter from "@exodus/shared/PtyAdapter";
 import type { SpawnExecutableResolver } from "@exodus/shared/shell";
 import * as Effect from "effect/Effect";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- A PTY incarnation stays unique across manager restarts and PID reuse.
+import * as NodeCrypto from "node:crypto";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { increment, terminalSessionsTotal } from "../../platform/observability/Metrics.ts";
@@ -230,6 +232,7 @@ export function makeTerminalSessionSpawn(input: {
             startedShell = spawnResult.shellLabel;
 
             const processPid = ptyProcess.pid;
+            const processGeneration = NodeCrypto.randomUUID();
             let eventsActivated = false;
 
             let eventStamp: ReturnType<typeof advanceEventSequence> = {
@@ -238,6 +241,7 @@ export function makeTerminalSessionSpawn(input: {
             };
             yield* modifyManagerState((state) => {
               session.process = ptyProcess;
+              session.processGeneration = processGeneration;
               session.shell = spawnResult.shell;
               session.pid = processPid;
               session.status = "running";

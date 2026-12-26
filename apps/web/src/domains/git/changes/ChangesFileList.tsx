@@ -205,11 +205,13 @@ export function ChangesFileList(props: ChangesFileListProps) {
             renderRowActions={(file) => {
               const discard = "discard" in entry && entry.discard;
               if (!discard && !action) return null;
+              const discardLabel =
+                "discardLabel" in entry ? entry.discardLabel(file) : gt("Discard changes");
               return (
                 <>
                   {discard && (
                     <RowIconAction
-                      label={gt("Discard changes")}
+                      label={discardLabel}
                       icon={<ArrowCounterClockwise size={12} aria-hidden="true" />}
                       onClick={() => discard(file)}
                     />
@@ -251,6 +253,8 @@ function changeSections(props: ChangesFileListProps, gt: ReturnType<typeof useGT
       action: props.onUnstageFile,
       all: props.onUnstageAll,
       allLabel: gt("Unstage all"),
+      discard: props.onDiscardFile,
+      discardLabel: () => gt("Discard all changes"),
     },
     {
       section: "unstaged",
@@ -262,6 +266,10 @@ function changeSections(props: ChangesFileListProps, gt: ReturnType<typeof useGT
       all: props.onStageAll,
       allLabel: gt("Stage all"),
       discard: props.onDiscardFile,
+      discardLabel: (file: GitChangeFile) =>
+        file.untracked === true && file.staged !== true
+          ? gt("Delete untracked file")
+          : gt("Discard unstaged changes"),
     },
   ] as const;
 }

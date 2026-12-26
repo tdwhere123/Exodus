@@ -10,7 +10,3 @@ export function sanitizeCalendarText(input: string, maxLength: number): string {
   if (text.length <= maxLength) return text;
   return text.slice(0, maxLength).trimEnd();
 }
-
-export function clip(value: string, maxLength: number): string {
-  return value.length <= maxLength ? value : value.slice(0, maxLength);
-}

@@ -3,6 +3,9 @@ import { useState } from "react";
 import { useGT } from "gt-react";
 
 import { describeMobilePairingHost } from "../mobilePairing";
+import type { MobileWorkspaceViewData } from "../mobileState";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { Button } from "~/ui/primitives/button";
 
 /**
  * 设备与连接 pairing screen. A deep link only fills in the link; pairing via
@@ -12,10 +15,16 @@ export function MobileConnectionPairingScreen({
   onBack,
   onSubmitPairingLink,
   initialLink = "",
+  environments,
+  selectedEnvironmentId,
+  onSelectEnvironment,
 }: {
   readonly onBack: () => void;
   readonly onSubmitPairingLink: (link: string) => Promise<string | null>;
   readonly initialLink?: string | undefined;
+  readonly environments?: MobileWorkspaceViewData["environments"];
+  readonly selectedEnvironmentId?: EnvironmentId | null | undefined;
+  readonly onSelectEnvironment?: ((environmentId: EnvironmentId) => void) | undefined;
 }) {
   const gt = useGT();
   const [link, setLink] = useState(initialLink);
@@ -57,6 +66,20 @@ export function MobileConnectionPairingScreen({
       </header>
 
       <main data-mobile-slot="linen-stage" data-mobile-part="stage-sheet-scroll">
+        {environments && environments.length > 0 && onSelectEnvironment ? (
+          <section aria-label={gt("已保存的主机")}>
+            {environments.map((entry) => (
+              <Button
+                key={entry.environmentId}
+                variant="outline"
+                aria-pressed={entry.environmentId === selectedEnvironmentId}
+                onClick={() => onSelectEnvironment(entry.environmentId)}
+              >
+                {entry.label} · {entry.connected ? gt("在线") : gt("离线")}
+              </Button>
+            ))}
+          </section>
+        ) : null}
         <section aria-label={gt("配对链接")}>
           <div data-mobile-slot="kicker" data-mobile-part="kicker-pad-md">
             {gt("配对链接")}

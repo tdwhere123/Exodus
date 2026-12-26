@@ -27,6 +27,9 @@ import type {
 import * as ProviderMcpCredentialPort from "@exodus/provider-core/server/ProviderMcpCredentialPort";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as VcsDriverRegistry from "../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
+import * as VcsProcess from "../../../src/workspace/source-control/git/driver/VcsProcess.ts";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -339,6 +342,7 @@ const makeReceiverExecutorLayer = (driver: AgentRuntimeDriver) => {
     registry,
     creds,
     Layer.mock(GitWorkflowService)({}),
+    VcsDriverRegistry.layer.pipe(Layer.provide(VcsProcess.layer), Layer.provide(NodeCrypto.layer)),
   ).pipe(Layer.provideMerge(db), Layer.provideMerge(NodeServices.layer));
   return layerProductionRemoteWorkerExecutor.pipe(Layer.provideMerge(base));
 };

@@ -1,0 +1,164 @@
+import {
+  EnvironmentId,
+  ProjectId,
+  RequestId,
+  WorkItemId,
+} from "@exodus/contracts/protocol/identity";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import { WorkDecideHostGrantCommand } from "@exodus/contracts/work";
+import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+
+import "~/index.css";
+import { WorkerLayerSurface } from "~/domains/work/worker/connected/ConnectedWorkerLayerView";
+import { InboxPendingReviewCard } from "~/domains/work/inbox/cards/InboxPendingReviewCard";
+import { AttentionWorkspace } from "~/domains/work/attention/AttentionResourceView";
+import { projectAttention } from "~/domains/work/attention/attentionController";
+import { render } from "../../../../render";
+import { emptyObservation, grantRequest } from "../../attention/attentionFixtures";
+import {
+  BOT_ADA,
+  TEST_ISO_TS,
+  makeWorkerBaseDomainState,
+  makeWorkerItem,
+} from "./workerTestFixtures";
+
+const workItemId = WorkItemId.make("worker-before-attempt");
+const environmentId = EnvironmentId.make("remote-build-host");
+const projectId = ProjectId.make("remote-docs");
+const request = {
+  requestId: "original-host-request",
+  botId: BOT_ADA,
+  environmentId,
+  projectId,
+  workItemId,
+  createdAt: TEST_ISO_TS,
+  updatedAt: TEST_ISO_TS,
+};
+
+function domain(status: "pending" | "approved" | "rejected") {
+  const item = makeWorkerItem({
+    workItemId,
+    projectId: null,
+    targetEnvironmentId: environmentId,
+    remoteProjectId: projectId,
+    hostGrantRequest: { ...request, status },
+    ...(status === "pending"
+      ? ({
+          status: "waiting",
+          waitingReason: "host_grant_approval",
+          currentAttemptId: null,
+        } as const)
+      : status === "rejected"
+        ? ({
+            status: "rejected",
+            rejectionReason: "host_grant_rejected",
+            currentAttemptId: null,
+          } as const)
+        : ({ status: "running" } as const)),
+  });
+  return { ...makeWorkerBaseDomainState(), workItems: { [workItemId]: item } };
+}
+
+it("approves the original host request from Inbox without settling the project request", async () => {
+  const dispatch = vi.fn(async () => true);
+  const project = (status: "pending" | "approved", canDecideHostGrants = true) =>
+    projectAttention({
+      domainState: {
+        ...domain(status),
+        projectGrantRequests: { [grantRequest.requestId]: grantRequest },
+      },
+      observationState: emptyObservation,
+      canDecideHostGrants,
+    });
+  const rows = project("pending").card.pendingItems;
+  expect(rows.map((row) => row.kind).sort()).toEqual(["host-access", "project-access"]);
+  expect(project("pending", false).card.pendingItems.map((row) => row.kind)).toEqual([
+    "project-access",
+  ]);
+  const row = rows.find((row) => row.kind === "host-access")!;
+  await using screen = await render(<InboxPendingReviewCard row={row} dispatch={dispatch} />);
+  await screen.getByRole("button", { name: "View approval" }).click();
+  const approval = page.getByRole("dialog", { name: row.summary });
+  await expect
+    .poll(() => approval.element().textContent)
+    .toContain(
+      "Read and dispatch Workers on remote-build-host for project remote-docs until revoked.",
+    );
+  expect(dispatch).not.toHaveBeenCalled();
+  await approval.getByRole("button", { name: "Approve", exact: true }).click();
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith({
+    channel: "exodus",
+    envelope: expect.objectContaining({
+      command: WorkDecideHostGrantCommand,
+      payload: { requestId: request.requestId, decision: "approve" },
+    }),
+  });
+  await expect
+    .element(approval.getByRole("status"))
+    .toHaveTextContent("Confirmed. Waiting for the update…");
+  expect(project("approved").card.pendingItems.map((item) => item.kind)).toEqual([
+    "project-access",
+  ]);
+});
+
+it("denies the host request from Attention and removes the waiting row on projection", async () => {
+  const dispatch = vi.fn(async () => true);
+  const view = (status: "pending" | "rejected") => (
+    <AttentionWorkspace
+      dispatch={dispatch}
+      pendingItems={
+        projectAttention({ domainState: domain(status), observationState: emptyObservation }).card
+          .pendingItems
+      }
+    />
+  );
+  await using screen = await render(view("pending"));
+  await screen.getByRole("button", { name: "Deny" }).click();
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith({
+    channel: "exodus",
+    envelope: expect.objectContaining({
+      command: WorkDecideHostGrantCommand,
+      payload: { requestId: request.requestId, decision: "reject" },
+    }),
+  });
+  await screen.rerender(view("rejected"));
+  await expect.element(screen.getByText("Nothing waiting for you")).toBeVisible();
+});
+
+it.each([
+  ["Approve", "approve", "approved", "Approved"],
+  ["Deny", "reject", "rejected", "Denied"],
+] as const)(
+  "handles %s in Worker details before any attempt exists",
+  async (label, decision, status, result) => {
+    const dispatch = vi.fn((_envelope: CommandEnvelope) => true).mockReturnValueOnce(false);
+    const view = (value: Parameters<typeof domain>[0]) => (
+      <div data-exodus-shell="" style={{ height: "85vh", width: "min(100vw,740px)" }}>
+        <WorkerLayerSurface
+          canDecideHostGrants
+          domainState={domain(value)}
+          workItemId={workItemId}
+          dispatchCommand={dispatch}
+          createRequestId={() => RequestId.make("worker-decision")}
+        />
+      </div>
+    );
+    await using screen = await render(view("pending"), { router: false });
+    await expect.element(screen.getByText("Remote host access")).toBeVisible();
+    const button = screen.getByRole("button", { name: label, exact: true });
+    await button.click();
+    await expect.element(screen.getByText("Could not confirm the Worker action.")).toBeVisible();
+    await button.click();
+    expect(dispatch).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        command: WorkDecideHostGrantCommand,
+        requestId: "worker-decision",
+        payload: { requestId: request.requestId, decision },
+      }),
+    );
+    await screen.rerender(view(status));
+    await expect.element(screen.getByText(result, { exact: true })).toBeVisible();
+    await expect.element(button).not.toBeInTheDocument();
+  },
+);

@@ -41,7 +41,8 @@ import type {
 } from "../../policy/runtime/providerRuntimeTypes.ts";
 import { RuntimeTurnOwner } from "../../binding/RuntimeTurnOwner.ts";
 import { translateRuntimeEvent } from "./events.ts";
-import { forkBoundaryEntryId, makeBridgeThreadOps } from "./ops.ts";
+import { nativeForkSuccessor } from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import { makeBridgeThreadOps } from "./ops.ts";
 import { makeBridgeTurnOps } from "./turnOps.ts";
 import {
   type BridgeMutableState,
@@ -182,7 +183,12 @@ const makeBridgeTranscriptOps = (driver: ProviderDriverKind, state: BridgeMutabl
     r: Parameters<ProviderAdapterV2SessionRuntime["rollbackThread"]>[0],
   ) {
     const targetOrdinal = r.target.type === "provider_turn" ? r.target.providerTurn.ordinal : 0;
-    const entryId = forkBoundaryEntryId(r.providerThread, r.providerThreadTurns, targetOrdinal);
+    const ref = nativeForkSuccessor(
+      r.providerThreadTurns,
+      targetOrdinal,
+      r.providerThread.nativeThreadRef?.nativeId,
+    )?.nativeTurnRef;
+    const entryId = ref?.strength === "strong" ? (ref.nativeId ?? undefined) : undefined;
     if (r.target.type === "provider_turn" && entryId === undefined) {
       return {
         providerThread: r.providerThread,
@@ -192,15 +198,19 @@ const makeBridgeTranscriptOps = (driver: ProviderDriverKind, state: BridgeMutabl
       };
     }
     return yield* state.currentRuntime!.session.forkSession(entryId ? { entryId } : {}).pipe(
-      Effect.map((f) => ({
-        providerThread: {
-          ...r.providerThread,
-          nativeThreadRef: { driver, nativeId: f.sessionId, strength: "strong" as const },
-        },
-        providerTurns: [],
-        messages: [],
-        runtimeRequests: [],
-      })),
+      Effect.flatMap((f) =>
+        f.cancelled
+          ? Effect.fail("Native rollback cancelled.")
+          : Effect.succeed({
+              providerThread: {
+                ...r.providerThread,
+                nativeThreadRef: { driver, nativeId: f.sessionId, strength: "strong" as const },
+              },
+              providerTurns: [],
+              messages: [],
+              runtimeRequests: [],
+            }),
+      ),
       Effect.mapError(
         (cause) =>
           new ProviderAdapterRollbackThreadError({

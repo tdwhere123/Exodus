@@ -314,13 +314,6 @@ export function defaultSpaceRecord(name: string): SpaceRecord {
   };
 }
 
-export function nextCustomSpaceId(spaces: readonly SpaceRecord[]): string {
-  const used = new Set(spaces.map((space) => space.id));
-  let index = 1;
-  while (used.has(`space-${index}`)) index += 1;
-  return `space-${index}`;
-}
-
 export function createDefaultSpaceLayout(): SpaceLayout {
   return {
     version: 3,

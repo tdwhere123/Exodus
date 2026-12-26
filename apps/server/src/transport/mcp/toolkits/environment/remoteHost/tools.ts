@@ -72,7 +72,8 @@ const HostsListTool = Tool.make(HostsListToolName, {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const RemoteWorkspaceReadTool = Tool.make(RemoteWorkspaceReadToolName, {
-  description: "Read a file, diff, git status, or preview port on an authorized remote host.",
+  description:
+    "Read a file, diff, git status, or preview port on an authorized remote host. For a frozen Worker diff, pass its attemptId as path and the exact remote projectId.",
   parameters: Schema.Struct({
     environmentId: Schema.String,
     projectId: Schema.NullOr(ProjectId),

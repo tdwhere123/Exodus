@@ -91,6 +91,8 @@ export function resourceRefIdentityKey(ref: ResourceRef): string {
     case "matter":
       return ref.matterId === undefined ? "matter" : `matter:${ref.matterId}`;
     case "daily-files":
+      if (ref.delivery)
+        return `daily-files:delivery:${JSON.stringify([ref.delivery.environmentId, ref.delivery.sourceId, ref.delivery.revision])}`;
       return ref.botId === undefined ? "daily-files" : `daily-files:${ref.botId}`;
     case "activity-feed":
       return `activity-feed:${stableFilterKey(ref.filter)}`;

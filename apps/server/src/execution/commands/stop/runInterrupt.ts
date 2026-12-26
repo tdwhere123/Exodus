@@ -36,7 +36,10 @@ import {
 import { WORKSPACE_PREPARATION_INPUT } from "../thread/threadLifecycle.ts";
 import type { makeBackgroundSettle } from "./backgroundSettle.ts";
 
-import { isTerminalRunStatus } from "../../../protocol/command/rpcCommandPolicy.ts";
+import {
+  isTerminalRunStatus,
+  latestActiveRun,
+} from "../../../protocol/command/rpcCommandPolicy.ts";
 
 const settleRunInterrupt = Effect.fn("Orchestrator.settleRunInterrupt")(function* (
   command: Extract<ExecutionCommand, { readonly type: "run.interrupt" }>,
@@ -63,13 +66,20 @@ const settleRunInterrupt = Effect.fn("Orchestrator.settleRunInterrupt")(function
       cause: "The thread already has an active user-stop pause.",
     });
   }
-  // A terminal run has already stopped. A missing run is not that state: termination reports it.
-  if (
-    command.reason === "writer-takeover" &&
-    pause?.hold != null &&
-    run !== undefined &&
-    isTerminalRunStatus(run.status)
-  ) {
+  // The file lease can outlive its run. Never pause a successor on the old writer's behalf.
+  if (command.reason === "writer-takeover" && latestActiveRun(projection)?.id !== command.runId) {
+    if (
+      !run ||
+      !isTerminalRunStatus(run.status) ||
+      pause?.hold?.runId !== run.id ||
+      (command.expectedVersion !== undefined && command.expectedVersion !== run.activeAttemptId)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The requested writer is no longer active.",
+      });
+    }
     return { effects: undefined, keepPause: true };
   }
   const terminated = yield* Effect.exit(terminate);

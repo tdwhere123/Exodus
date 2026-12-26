@@ -7,10 +7,6 @@ import {
   EXODUS_PERSONA_QUERY_METHODS,
 } from "../../../src/protocol/rpc/exodusRpc.ts";
 import {
-  BOT_COGNITIVE_SEEDS,
-  selectCognitiveSeedByIndex,
-} from "../../../src/bot/persona/cognitiveSeeds.ts";
-import {
   EditAboutMeCommand,
   EditAboutMePayload,
   PERSONA_DOCUMENT_MAX_BYTES,
@@ -83,7 +79,7 @@ const emptyAboutMe = {
 } as const;
 
 describe("persona contracts", () => {
-  it("publishes a size cap, minimal product baseline, and open-ended cognitive seed pool", () => {
+  it("publishes a size cap and minimal product baseline", () => {
     expect(PERSONA_DOCUMENT_MAX_BYTES).toBe(65_536);
     expect(PUBLIC_BASELINE_REVISION).toBe(2);
     expect(new TextEncoder().encode(PUBLIC_BASELINE_CONTENT).byteLength).toBeLessThan(
@@ -91,16 +87,6 @@ describe("persona contracts", () => {
     );
     expect(PUBLIC_BASELINE_CONTENT.length).toBeGreaterThan(0);
     expect(PUBLIC_BASELINE_CONTENT).not.toContain("Stay in character");
-
-    expect(BOT_COGNITIVE_SEEDS.length).toBeGreaterThanOrEqual(16);
-    for (const seed of BOT_COGNITIVE_SEEDS) {
-      expect(seed.trim().length).toBeGreaterThan(0);
-      expect(seed.length).toBeLessThan(96);
-      expect(seed).not.toMatch(/^(You are|Act as|Always|Never)\b/i);
-    }
-    expect(selectCognitiveSeedByIndex(0)).toBe(BOT_COGNITIVE_SEEDS[0]);
-    expect(selectCognitiveSeedByIndex(BOT_COGNITIVE_SEEDS.length)).toBe(BOT_COGNITIVE_SEEDS[0]);
-    expect(selectCognitiveSeedByIndex(-1)).toBe(BOT_COGNITIVE_SEEDS.at(-1));
   });
 
   it("round-trips document views, history, write results, and selectors", () => {

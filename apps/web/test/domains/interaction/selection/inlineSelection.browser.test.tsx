@@ -321,7 +321,7 @@ it("does not focus a different conversation when the requested editor is parked"
   store.setExplicitTarget(null, "command");
 });
 
-it("routes a keyboard file quote to the visible Fork, not the hidden origin draft", async () => {
+it("requires choosing between the input and viewed conversation and rejects a stale choice", async () => {
   using space = memorySpace();
   const interaction = createInteractionTargetStore({ storage: null });
   const forkId = ConversationId.make("fork-browser-selection");
@@ -375,6 +375,7 @@ it("routes a keyboard file quote to the visible Fork, not the hidden origin draf
   await act(async () => {
     space.popTemporaryLayer();
   });
+  await screen.getByRole("button", { name: `Viewed conversation: ${forkId}` }).click();
   await screen.getByRole("button", { name: "Bring into conversation" }).click();
   expect(interaction.getDraft(conversationId)?.selection).toBeFalsy();
   expect(interaction.getDraft(forkId)?.selection).toBeFalsy();
@@ -382,6 +383,8 @@ it("routes a keyboard file quote to the visible Fork, not the hidden origin draf
     space.pushTemporaryLayer(forkLayout);
   });
   await invoke();
+  await expect.element(screen.getByRole("button", { name: "Quick ask" })).toBeDisabled();
+  await screen.getByRole("button", { name: `Viewed conversation: ${forkId}` }).click();
   await screen.getByRole("button", { name: "Quick ask" }).click();
   expect(interaction.getActiveTarget()).toEqual({ conversationId });
   expect(interaction.getDraft(conversationId)?.selection).toBeFalsy();
@@ -392,4 +395,57 @@ it("routes a keyboard file quote to the visible Fork, not the hidden origin draf
     range: { startLine: 2, endLine: 2 },
   });
   await expect.element(screen.getByRole("textbox", { name: "Fork composer" })).toHaveFocus();
+});
+
+it("keeps quote destinations local to each window while sharing conversation drafts", async () => {
+  using space = memorySpace();
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      values.set(key, value);
+    },
+    removeItem: (key: string) => {
+      values.delete(key);
+    },
+  };
+  const firstWindow = createInteractionTargetStore({ storage, persistDebounceMs: 0 });
+  const secondWindow = createInteractionTargetStore({ storage });
+  const otherId = ConversationId.make("second-window-conversation");
+  firstWindow.setExplicitTarget({ conversationId }, "user-select");
+  secondWindow.setExplicitTarget({ conversationId: otherId }, "user-select");
+  secondWindow.setDraftText(otherId, "Other window draft");
+  await using screen = await render(
+    <>
+      <InlineSelectionHost space={space} store={firstWindow} />
+      <InlineSelectionRoot
+        source={fileInlineSelectionSource({
+          projectId,
+          path: "window.txt",
+          getText: () => "Window quote",
+        })}
+      >
+        <p>Window quote</p>
+      </InlineSelectionRoot>
+    </>,
+    { router: false },
+  );
+  const sample = screen.getByText("Window quote").element();
+  await act(() => {
+    const range = document.createRange();
+    range.selectNodeContents(sample);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    sample.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0 }));
+    secondWindow.setExplicitTarget(
+      { conversationId: ConversationId.make("third-conversation") },
+      "user-select",
+    );
+  });
+  await expect.element(screen.getByText(`Quote to: ${conversationId}`)).toBeVisible();
+  await screen.getByRole("button", { name: "Bring into conversation" }).click();
+  expect(firstWindow.getActiveTarget()?.conversationId).toBe(conversationId);
+  expect(secondWindow.getDraft(conversationId)?.selection?.excerpt).toBe("Window quote");
+  expect(secondWindow.getDraft(otherId)?.text).toBe("Other window draft");
+  expect(secondWindow.getDraft(otherId)?.selection).toBeFalsy();
 });

@@ -43,6 +43,7 @@ import { readLiveInboundPeerWorkerGrantInTx } from "../../access/project-grants/
 import { canonicalizeToolId, resolveToolCeiling } from "@exodus/provider-core/server/toolCeiling";
 import * as AuthSessions from "../../access/session/store/AuthSessions.ts";
 import { WorkspaceFileSystem } from "../../workspace/files/fs/WorkspaceFileSystem.ts";
+import { remoteDiffRef } from "./artifacts/remoteWorkerDiff.ts";
 import {
   acceptanceOf,
   insertRemoteAcceptClaim,
@@ -610,6 +611,36 @@ export const inspectRemoteWorkspace = Effect.fn("RemoteWorkerLease.inspect")(fun
   peer: RemotePeerCaller,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  if (input.kind === "diff") {
+    const { projectId, path: diffRef } = input;
+    if (!projectId || !diffRef) return yield* Effect.fail("denied" as const);
+    return yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const [match] = yield* sql<{ receipt_key: string }>`
+        SELECT receipt_key FROM exodus_remote_worker_leases
+        WHERE project_id = ${projectId} AND diff_ref = ${diffRef}
+          AND json_extract(usage_json, '$.ownerSessionId') = ${peer.sessionId}
+      `;
+        if (!match) return yield* Effect.fail("denied" as const);
+        // A grant for a different Worker in the same project cannot reopen this receipt.
+        const access = yield* authorizeLease(match.receipt_key, peer, "read");
+        const row = access?.row;
+        if (!row || !access.claim || (row.phase !== "completed" && row.phase !== "failed"))
+          return yield* Effect.fail("denied" as const);
+        const executor = yield* RemoteWorkerExecutor;
+        const receipt = yield* executor.read(match.receipt_key);
+        if (
+          typeof receipt?.diff?.patch !== "string" ||
+          !sameReceiptIdentity(row, receipt) ||
+          receipt.phase !== row.phase ||
+          receipt.diffRef !== diffRef ||
+          remoteDiffRef(receipt.runId, receipt.diff.patch) !== diffRef
+        )
+          return yield* Effect.fail("unavailable" as const);
+        return { text: receipt.diff.patch };
+      }),
+    );
+  }
   const rows = yield* sql<LeaseRow>`
     SELECT receipt_key, workspace_strategy, project_id, workspace_path, thread_id, binding_id,
            run_id, phase, result_text, diff_ref, commit_ref, usage_json, returns_json

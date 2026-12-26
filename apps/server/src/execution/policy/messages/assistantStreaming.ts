@@ -122,7 +122,7 @@ interface StreamTrack {
   readonly scan: AssistantTextScan;
 }
 
-type RuntimeContent = Extract<RuntimeRunEvent, { type: "content.delta" | "content.completed" }>;
+type RuntimeContent = Extract<RuntimeRunEvent, { type: "content.updated" }>;
 // The provider's delta can contain text beyond the current Markdown boundary.
 // Only the Run chooses the cumulative text that may enter the transaction.
 type PublishedContent = Omit<RuntimeContent, "text" | "delta"> & { readonly publishedText: string };
@@ -150,9 +150,9 @@ export function makeAssistantStreamingFilter(
   };
   return {
     filter(event: RuntimeRunEvent, now: number): DeliveredRuntimeEvent | null {
-      if (event.type !== "content.delta" && event.type !== "content.completed") return event;
+      if (event.type !== "content.updated") return event;
       const key = contentKey(event);
-      if (event.type === "content.completed") {
+      if (event.phase === "completed") {
         tracks.delete(key);
         const { text, ...owner } = event;
         return { ...owner, publishedText: text };

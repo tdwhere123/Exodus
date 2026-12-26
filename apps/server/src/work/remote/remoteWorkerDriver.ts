@@ -32,13 +32,20 @@ import {
   FrozenWorkerDispatchActor,
   PendingWorkerDispatchPayload,
 } from "../../access/project-grants/projectGrantRequestStore.ts";
-import type { WorkerActor } from "../attempt/workAdmission.ts";
+import {
+  readWorkerOrigin,
+  requireWorkflowAncestorBotsInTx,
+  verifyWorkflowStepRunningInTx,
+  type WorkerActor,
+} from "../attempt/workAdmission.ts";
+import { requireActiveBot } from "../../protocol/command/CommandPreconditions.ts";
 import {
   createWaitingWorkItemInTx,
   createWorkItemWithInitialAttemptInTx,
   readWorkAttemptInTx,
   readWorkItemInTx,
   resumeWaitingWorkItemWithInitialAttemptInTx,
+  workItemChange,
 } from "../item/workStore.ts";
 import * as Context from "effect/Context";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
@@ -265,7 +272,8 @@ const createPendingRemoteHostGrant = Effect.fn("RemoteWorker.createPendingHostGr
     createdAt: now,
     updatedAt: now,
   }).pipe(Effect.orDie);
-  return { request, workItem: created.workItem, changes: created.changes };
+  const workItem = { ...created.workItem, hostGrantRequest: request };
+  return { request, workItem, changes: [workItemChange(workItem)] };
 });
 
 const freezeRemoteWorkerPrompt = Effect.fn("RemoteWorker.freezePrompt")(function* (
@@ -476,85 +484,33 @@ export const reconcileRemoteWorkers = Effect.fn("RemoteWorker.reconcile")(functi
   return remaining.length > 0;
 });
 
-export const setForkRemoteFocus = Effect.fn("RemoteWorker.setForkFocus")(function* (input: {
-  readonly bindingId: BindingId;
-  readonly defaultTargetEnvironmentId: string;
-  readonly defaultRemoteProjectId: ProjectId | null;
-}) {
-  const sql = yield* SqlClient.SqlClient;
-  const [binding] = yield* sql<{ readonly kind: string }>`
-    SELECT kind FROM exodus_execution_bindings WHERE binding_id = ${input.bindingId}
-  `;
-  if (binding === undefined || binding.kind !== "bot_fork") return yield* Effect.fail(invalidated);
-  const now = yield* nowIso;
-  if (input.defaultTargetEnvironmentId === LOCAL_TARGET_ENVIRONMENT) {
-    yield* sql`DELETE FROM exodus_fork_remote_focus WHERE binding_id = ${input.bindingId}`;
-    return { focus: null };
-  }
-  yield* sql`
-    INSERT INTO exodus_fork_remote_focus (
-      binding_id, default_target_environment_id, default_remote_project_id, updated_at
-    ) VALUES (
-      ${input.bindingId}, ${input.defaultTargetEnvironmentId}, ${input.defaultRemoteProjectId}, ${now}
-    )
-    ON CONFLICT(binding_id) DO UPDATE SET
-      default_target_environment_id = excluded.default_target_environment_id,
-      default_remote_project_id = excluded.default_remote_project_id,
-      updated_at = excluded.updated_at
-  `;
-  return {
-    focus: {
-      bindingId: input.bindingId,
-      defaultTargetEnvironmentId: input.defaultTargetEnvironmentId as EnvironmentId,
-      defaultRemoteProjectId: input.defaultRemoteProjectId,
-      updatedAt: now,
-    },
-  };
-});
-
-interface HostGrantRequestRow {
-  readonly request_id: string;
-  readonly bot_id: string;
-  readonly environment_id: string;
-  readonly project_id: string | null;
-  readonly work_item_id: string;
-  readonly status: string;
-  readonly pending_payload_json: string;
-  readonly created_at: string;
-}
-
 const rejectHostGrantRequest = Effect.fn("RemoteWorker.rejectHostGrant")(function* (
-  requestId: string,
-  row: HostGrantRequestRow,
+  request: HostGrantRequest,
   now: IsoDateTime,
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
     UPDATE exodus_host_grant_requests
     SET status = 'rejected', updated_at = ${now}
-    WHERE request_id = ${requestId} AND status = 'pending'
+    WHERE request_id = ${request.requestId} AND status = 'pending'
   `;
   yield* sql`
     UPDATE exodus_work_items
     SET status = 'rejected', waiting_reason = NULL, rejection_reason = 'host_grant_rejected',
         version = version + 1, updated_at = ${now}
-    WHERE work_item_id = ${row.work_item_id}
+    WHERE work_item_id = ${request.workItemId}
       AND status = 'waiting'
       AND waiting_reason = 'host_grant_approval'
   `;
-  const workItem = yield* readWorkItemInTx(WorkItemId.make(row.work_item_id));
-  if (workItem === undefined) return yield* Effect.fail(unavailable);
-  const request = yield* decodeHostGrantRequest({
-    requestId: row.request_id,
-    botId: row.bot_id,
-    environmentId: row.environment_id,
-    projectId: row.project_id,
-    workItemId: row.work_item_id,
-    status: "rejected",
-    createdAt: row.created_at,
-    updatedAt: now,
-  }).pipe(Effect.mapError(() => unavailable));
-  return { request, workItem, attemptId: null };
+  const workItem = yield* readWorkItemInTx(request.workItemId);
+  if (workItem?.status !== "rejected" || workItem.hostGrantRequest?.status !== "rejected")
+    return yield* Effect.fail(invalidated);
+  return {
+    request: workItem.hostGrantRequest,
+    workItem,
+    attemptId: null,
+    changes: [workItemChange(workItem)],
+  };
 });
 
 export const decideHostGrant = Effect.fn("RemoteWorker.decideHostGrant")(function* (input: {
@@ -562,40 +518,77 @@ export const decideHostGrant = Effect.fn("RemoteWorker.decideHostGrant")(functio
   readonly decision: "approve" | "reject";
 }) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<HostGrantRequestRow>`
-    SELECT request_id, bot_id, environment_id, project_id, work_item_id, status,
-           pending_payload_json, created_at
+  const [row] = yield* sql<{ workItemId: WorkItemId; pending: string }>`
+    SELECT work_item_id AS workItemId, pending_payload_json AS pending
     FROM exodus_host_grant_requests
-    WHERE request_id = ${input.requestId}
+    WHERE request_id = ${input.requestId} AND status = 'pending'
   `;
-  if (row === undefined || row.status !== "pending") return yield* Effect.fail(invalidated);
-  const now = yield* nowIso;
-  if (input.decision === "reject") return yield* rejectHostGrantRequest(input.requestId, row, now);
-  const workItemId = WorkItemId.make(row.work_item_id);
+  if (!row) return yield* Effect.fail(invalidated);
+  const { workItemId } = row;
   const existingItem = yield* readWorkItemInTx(workItemId);
-  if (existingItem === undefined) return yield* Effect.fail(unavailable);
+  const request = existingItem?.hostGrantRequest;
+  if (
+    existingItem?.status !== "waiting" ||
+    existingItem.waitingReason !== "host_grant_approval" ||
+    existingItem.currentAttemptId !== null ||
+    request?.requestId !== input.requestId ||
+    request.botId !== existingItem.responsibleBotId ||
+    request.environmentId !== existingItem.targetEnvironmentId ||
+    request.projectId !== (existingItem.remoteProjectId ?? null)
+  )
+    return yield* Effect.fail(invalidated);
+  const now = yield* nowIso;
+  if (input.decision === "reject") return yield* rejectHostGrantRequest(request, now);
+  const pending = yield* decodePending(row.pending).pipe(Effect.mapError(() => unavailable));
+  const placement = resolveWorkPlacement(pending.payload);
+  if (
+    placement.targetEnvironmentId !== request.environmentId ||
+    placement.remoteProjectId !== request.projectId ||
+    pending.payload.responsibleBotId !== request.botId ||
+    !(yield* environmentIsRegistered(request.environmentId))
+  )
+    return yield* Effect.fail(invalidated);
   if (!(yield* allowsAutonomousWorkerInTx(existingItem.origin.conversationId)))
     return yield* Effect.fail(denied);
+  if (pending.actor.kind === "bot") {
+    if (pending.actor.caller.botId !== request.botId) return yield* Effect.fail(denied);
+    yield* readWorkerOrigin(existingItem.origin, pending.actor);
+  } else {
+    yield* requireActiveBot(request.botId, null);
+    yield* requireWorkflowAncestorBotsInTx(pending.actor, null);
+    yield* verifyWorkflowStepRunningInTx(pending.actor);
+  }
   const execution = yield* RemoteDispatchCapability;
-  if (!execution.allows(row.environment_id)) return yield* Effect.fail(unavailable);
+  if (!execution.allows(request.environmentId)) return yield* Effect.fail(unavailable);
   const grants = yield* Effect.serviceOption(BotHostGrants);
   if (Option.isNone(grants)) return yield* Effect.fail(unavailable);
-  const listed = yield* grants.value.list({ botId: BotId.make(row.bot_id) });
+  const listed = yield* grants.value.list({ botId: request.botId });
   const existing = listed.grants.find(
-    (grant) => grant.environmentId === row.environment_id && grant.projectId === row.project_id,
+    (grant) =>
+      grant.environmentId === request.environmentId && grant.projectId === request.projectId,
   );
-  yield* grants.value
-    .grant({
-      botId: BotId.make(row.bot_id),
-      environmentId: EnvironmentId.make(row.environment_id),
-      projectId: row.project_id === null ? null : ProjectId.make(row.project_id),
-      capabilityCeiling: ["read", "dispatch"],
-      expectedRevision: existing === undefined ? null : Revision.make(existing.revision),
-    })
-    .pipe(Effect.mapError(() => unavailable));
-  const pending = yield* decodePending(row.pending_payload_json).pipe(
-    Effect.mapError(() => unavailable),
-  );
+  if (
+    !hostGrantAllows(
+      listed.grants,
+      request.botId,
+      request.environmentId,
+      request.projectId,
+      "dispatch",
+    )
+  )
+    yield* grants.value
+      .grant({
+        botId: request.botId,
+        environmentId: request.environmentId,
+        projectId: request.projectId,
+        capabilityCeiling: ["read", "dispatch"],
+        expectedRevision: existing === undefined ? null : Revision.make(existing.revision),
+      })
+      .pipe(Effect.mapError(() => unavailable));
+  yield* sql`
+    UPDATE exodus_host_grant_requests SET status = 'approved', updated_at = ${now}
+    WHERE request_id = ${input.requestId} AND status = 'pending'
+  `;
   const wake = completionWakeForInitiator(
     existingItem.origin.initiator.kind === "bot"
       ? "bot"
@@ -606,10 +599,9 @@ export const decideHostGrant = Effect.fn("RemoteWorker.decideHostGrant")(functio
   const attemptId = WorkAttemptId.make(uuidV4Unsafe());
   const bindingId = BindingId.make(`remote-bind:${attemptId}`);
   const threadId = ThreadId.make(`remote:${attemptId}`);
-  const placement = resolveWorkPlacement(pending.payload);
   yield* insertRemoteBinding({
     bindingId,
-    botId: BotId.make(row.bot_id),
+    botId: request.botId,
     environmentId: placement.targetEnvironmentId,
     projectId: placement.remoteProjectId,
     threadId,
@@ -635,22 +627,9 @@ export const decideHostGrant = Effect.fn("RemoteWorker.decideHostGrant")(functio
     now,
   });
   yield* freezeRemoteWorkerPrompt(resumed.attempt.attemptId, pending.payload.prompt);
-  yield* sql`
-    UPDATE exodus_host_grant_requests
-    SET status = 'approved', updated_at = ${now}
-    WHERE request_id = ${input.requestId}
-  `;
-  const request = yield* decodeHostGrantRequest({
-    requestId: row.request_id,
-    botId: row.bot_id,
-    environmentId: row.environment_id,
-    projectId: row.project_id,
-    workItemId: row.work_item_id,
-    status: "approved",
-    createdAt: row.created_at,
-    updatedAt: now,
-  }).pipe(Effect.mapError(() => unavailable));
-  return { request, workItem: resumed.workItem, attemptId: resumed.attempt.attemptId };
+  const approved = resumed.workItem.hostGrantRequest;
+  if (approved?.status !== "approved") return yield* Effect.fail(invalidated);
+  return { request: approved, workItem: resumed.workItem, attemptId, changes: resumed.changes };
 });
 
 export const listHostsForBot = Effect.fn("RemoteWorker.listHosts")(function* (botId: BotId) {

@@ -97,6 +97,7 @@ describe("Web architecture boundaries", () => {
         'export const load = () => import("~/domains/interaction/composer");',
       ].join("\n"),
       [`${web}/ui/entry.ts`]: 'import "/src/index.css";',
+      [`${web}/mobile/screen.tsx`]: 'import "~/components/ChatView";',
       [`${web}/ui/bad.css`]: '@import "../index.css";\n@import "../gallery/safe.css";',
       [`${web}/gallery/bad.css`]: "@import url(/src/index.css?inline);",
       [`${web}/gallery/safe.css`]: "/* @import '../index.css'; */\n@import '../ui/tokens.css';",
@@ -150,6 +151,9 @@ describe("Web architecture boundaries", () => {
       `${web}/index.css`,
     ]);
     expect(targets(legacyBoundary, "ui/entry.ts")).toEqual([`${web}/index.css`]);
+    expect(targets(legacyBoundary, "mobile/screen.tsx")).toEqual([
+      `${web}/components/ChatView.tsx`,
+    ]);
     expect(targets(legacyBoundary, "ui/bad.css")).toEqual([`${web}/index.css`]);
     expect(targets(legacyBoundary, "gallery/bad.css")).toEqual([`${web}/index.css`]);
     expect(targets("web-ui-pure-boundary", "ui/dialog.tsx")).toEqual([
@@ -165,9 +169,56 @@ describe("Web architecture boundaries", () => {
       `${composer}/mention/botMentionMapper.ts`,
     ]);
     expect(targets(domainBoundary, "ui/dialog.tsx")).toEqual([`${composer}/index.ts`]);
-    expect(errors.filter(({ rule }) => rule !== "retired-paths")).toHaveLength(13);
+    expect(errors.filter(({ rule }) => rule !== "retired-paths")).toHaveLength(14);
     const retired = errors.filter(({ rule }) => rule === "retired-paths").map(({ file }) => file);
     expect(retired.toSorted()).toEqual([`${web}/components`, `${web}/exodus`]);
+  });
+
+  it("covers execution recovery, foundation imports and project grant joins outside access", async () => {
+    const { runStructureCheck } = await loadChecker();
+    const live = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as Record<
+      string,
+      Array<{ id: string }>
+    >;
+    const server = "apps/server/src";
+    using fixture = createFixture({
+      "pnpm-workspace.yaml": workspaceConfig,
+      "apps/server/package.json": '{"name":"@exodus/server"}',
+      [`${server}/execution/commands/start.ts`]: source,
+      [`${server}/execution/recovery/resume.ts`]: 'import "../commands/start.ts";',
+      [`${server}/execution/kernel/write.ts`]: 'import "../commands/start.ts";',
+      [`${server}/work/attempt/read.ts`]:
+        'const query = "SELECT g.* FROM jobs j LEFT JOIN exodus_bot_project_grants g ON g.bot_id = j.bot_id";',
+      [`${server}/conversation/scope.ts`]:
+        "const query = 'select * from main.\"exodus_bot_project_grants\"';",
+      [`${server}/access/grants.ts`]: 'const query = "SELECT * FROM exodus_bot_project_grants";',
+    });
+    const policyPath = fixture.writePolicy({
+      directoryRanks: live.directoryRanks!.filter(({ id }) => id === "execution-lifecycle-dag"),
+      disallowedImports: live.disallowedImports!.filter(
+        ({ id }) => id === "execution-foundations-no-command-lifecycle",
+      ),
+      contentGuards: live.contentGuards!.filter(
+        ({ id }) => id === "no-direct-project-grant-sql-outside-access",
+      ),
+    });
+    const result = runStructureCheck({
+      rootDir: fixture.rootDir,
+      policyPath,
+      checkMergeBase: false,
+      env: {},
+    });
+    expect(
+      result.findings
+        .filter(({ severity }) => severity === "error")
+        .map(({ file }) => file)
+        .toSorted(),
+    ).toEqual([
+      `${server}/conversation/scope.ts`,
+      `${server}/execution/kernel/write.ts`,
+      `${server}/execution/recovery/resume.ts`,
+      `${server}/work/attempt/read.ts`,
+    ]);
   });
 
   it("uses the base tree to admit only existing direct tests when freezing them", async () => {

@@ -79,7 +79,7 @@ export {
   readWorkItemInTx,
 } from "./workReads.ts";
 
-const workItemChange = (value: WorkItem): DomainProjectionChange => ({
+export const workItemChange = (value: WorkItem): DomainProjectionChange => ({
   kind: "upsert",
   entity: { entity: "work_item", value },
 });

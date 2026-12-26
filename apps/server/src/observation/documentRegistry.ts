@@ -1,7 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Hash the exact UTF-8 package bytes.
 import * as NodeCrypto from "node:crypto";
 import { DocumentExtensionState, type DocumentRegistryChange } from "@exodus/contracts/observation";
-import type { BotId } from "@exodus/contracts/protocol/identity";
+import { BotId } from "@exodus/contracts/protocol/identity";
 import {
   documentCapabilities,
   parseDocumentPackage,
@@ -28,8 +28,8 @@ export class DocumentRegistryError extends Schema.TaggedError<
   ]),
 }) {}
 
-const readBots = Schema.decodeUnknownSync(
-  Schema.fromJsonString(DocumentExtensionState.fields.botIds),
+const readGrants = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Array(Schema.Tuple([BotId, Schema.Int]))),
 );
 const readReleases = Schema.decodeUnknownSync(
   Schema.fromJsonString(DocumentExtensionState.fields.releases),
@@ -62,12 +62,12 @@ export const listDocumentExtensions = Effect.fn("DocumentRegistry.list")(functio
     revision: number;
     installedDigest: string | null;
     enabled: number;
-    botIds: string;
+    grants: string;
     releases: string;
   }>`
     SELECT extension_id AS id, revision, installed_digest AS installedDigest, enabled,
-      (SELECT json_group_array(g.bot_id ORDER BY g.bot_id)
-       FROM exodus_document_grants g WHERE g.extension_id = e.extension_id) AS botIds,
+      (SELECT json_group_array(json_array(g.bot_id,g.valid_from) ORDER BY g.bot_id)
+       FROM exodus_document_grants g WHERE g.extension_id = e.extension_id) AS grants,
       (SELECT json_group_array(json_patch(json_object(
         'digest', p.digest, 'source', CASE WHEN e.origin IS NULL THEN p.source ELSE 'registry' END, 'version', p.version,
         'title', json_extract(p.document, '$.title'),
@@ -90,17 +90,21 @@ export const listDocumentExtensions = Effect.fn("DocumentRegistry.list")(functio
     ${id === undefined ? sql`` : sql`WHERE extension_id = ${id}`}
     ORDER BY extension_id
   `;
-  return rows.map((row): DocumentExtensionState => ({
-    ...row,
-    enabled: row.enabled === 1,
-    botIds: readBots(row.botIds),
-    releases: readReleases(row.releases).map((release) =>
-      row.id === referenceId
-        ? (bundledDocuments.find((pkg) => pkg.release.digest === release.digest)?.release ??
-          release)
-        : release,
-    ),
-  }));
+  return rows.map(({ grants, ...row }): DocumentExtensionState => {
+    const active = readGrants(grants);
+    return {
+      ...row,
+      enabled: row.enabled === 1,
+      botIds: active.map(([botId]) => botId),
+      ...(active.length && { grantValidFrom: Object.fromEntries(active) }),
+      releases: readReleases(row.releases).map((release) =>
+        row.id === referenceId
+          ? (bundledDocuments.find((pkg) => pkg.release.digest === release.digest)?.release ??
+            release)
+          : release,
+      ),
+    };
+  });
 });
 
 export const getDocumentPackage = Effect.fn("DocumentRegistry.getPackage")(function* (
@@ -332,6 +336,7 @@ export const availableDocumentExtensions = Effect.fn("DocumentRegistry.available
     installedDigest: installed?.installedDigest ?? null,
     enabled: installed?.enabled ?? false,
     botIds: installed?.botIds ?? [],
+    ...(installed?.grantValidFrom && { grantValidFrom: installed.grantValidFrom }),
     releases: bundledDocuments.map((pkg) => pkg.release),
   };
   return [reference, ...stored.filter((entry) => entry.id !== referenceId)];

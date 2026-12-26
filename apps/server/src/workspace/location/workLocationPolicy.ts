@@ -1,3 +1,7 @@
+import {
+  projectGrantAllows,
+  projectGrantRevision,
+} from "../../access/project-grants/ProjectGrants.ts";
 import type { BindingId, ConversationId } from "@exodus/contracts/protocol/identity";
 import type { WorkLocationTarget } from "@exodus/contracts/workspace";
 import { StartWorkerPayload, type WorkItem, type WorkAttempt } from "@exodus/contracts/work";
@@ -48,7 +52,8 @@ export const inspectWorkerWorkLocationInTx = Effect.fn("WorkLocationPolicy.inspe
       originGrantRevision: number | null;
     }>`SELECT b.binding_id AS bindingId, b.version AS bindingVersion,
       b.environment_id AS environmentId, p.workspace_root AS cwd,
-      g.revision AS grantRevision, og.revision AS originGrantRevision
+      ${projectGrantRevision(sql, sql`worker_bot.bot_id`, sql`p.project_id`, "work")} AS grantRevision,
+      ${projectGrantRevision(sql, sql`b.bot_id`, sql`b.project_id`, "work")} AS originGrantRevision
       FROM exodus_execution_bindings b
       JOIN exodus_runs r ON r.thread_id = b.thread_id AND r.run_id = ${runId}
         AND (r.status IN ('preparing','starting','running','waiting')
@@ -56,13 +61,10 @@ export const inspectWorkerWorkLocationInTx = Effect.fn("WorkLocationPolicy.inspe
       JOIN exodus_bots origin_bot ON origin_bot.bot_id = b.bot_id AND origin_bot.lifecycle = 'active' AND origin_bot.deletion_barrier_at IS NULL
       JOIN exodus_bots worker_bot ON worker_bot.bot_id = ${payload.responsibleBotId} AND worker_bot.lifecycle = 'active' AND worker_bot.deletion_barrier_at IS NULL
       JOIN exodus_projects p ON p.project_id = ${payload.projectId} AND p.archived_at IS NULL AND p.deleted_at IS NULL
-      JOIN exodus_bot_project_grants g ON g.bot_id = worker_bot.bot_id AND g.project_id = p.project_id
-        AND g.status = 'active' AND g.access = 'work'
-      LEFT JOIN exodus_bot_project_grants og ON og.bot_id = b.bot_id AND og.project_id = b.project_id
-        AND og.status = 'active' AND og.access = 'work'
       WHERE b.binding_id = ${payload.origin.bindingId} AND b.conversation_id = ${conversationId}
         AND b.bot_id = ${payload.origin.initiator.botId} AND b.status = 'valid'
-        AND (b.project_id IS NULL OR og.revision IS NOT NULL)`;
+        AND ${projectGrantAllows(sql, sql`worker_bot.bot_id`, sql`p.project_id`, "work")}
+        AND (b.project_id IS NULL OR ${projectGrantAllows(sql, sql`b.bot_id`, sql`b.project_id`, "work")})`;
     if (!row) return yield* Effect.fail(denied);
     if (row.environmentId !== "local") return yield* Effect.fail(unavailable);
     const canonicalCwd = yield* canonicalLocalWorkLocation(row.cwd);
@@ -258,11 +260,9 @@ export const inspectWorkLocationTargetInTx = Effect.fn("WorkLocationPolicy.inspe
       grantRevision: number | null;
     }>`
     SELECT b.version, b.environment_id AS environmentId, b.cwd, b.project_id AS projectId,
-      g.revision AS grantRevision
+      ${projectGrantRevision(sql, sql`b.bot_id`, sql`b.project_id`, "work")} AS grantRevision
     FROM exodus_execution_bindings b
     JOIN exodus_bots bot ON bot.bot_id = b.bot_id AND bot.lifecycle = 'active'
-    LEFT JOIN exodus_bot_project_grants g ON g.bot_id = b.bot_id AND g.project_id = b.project_id
-      AND g.status = 'active' AND g.access = 'work'
     WHERE b.binding_id = ${target.bindingId} AND b.status = 'valid'
       AND b.conversation_id = ${conversationId}
   `;

@@ -10,7 +10,7 @@ import { ArrowClockwise, DownloadSimple } from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { ProviderMark, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
 import { Button } from "~/ui/primitives/button";
-import { buildUsageExportCsv, buildUsageExportJson } from "./connected/usageProjection";
+import { buildUsageExportCsv, buildUsageExportJson } from "./connected/controllers/usageExport";
 import { SettingsGroup, settingsPage, SettingsPager } from "./fields/SettingsFields";
 import { BudgetEditor } from "./sections/UsageBudgetEditor";
 import { UsagePreferencesSection } from "./fields/UsagePreferencesSection";
@@ -587,6 +587,11 @@ export function UsageSettingsSection({
               <T>Export JSON</T>
             </ActBtn>
           </div>
+          {usage.attributionStatus === "unavailable" && (
+            <p data-slot="usage-data-status" role="status">
+              <T>Exports include totals and attribution availability separately.</T>
+            </p>
+          )}
         </>
       )}
       <details data-slot="usage-metric-category">

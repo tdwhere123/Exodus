@@ -347,7 +347,8 @@ const guard = Object.freeze({
     const pending = assemblies?.filter(({ id }) => id !== undefined);
     const body = pending === undefined
       ? { phase: "authorize" }
-      : { phase: "send", assemblyIds: pending.map(({ id }) => id) };
+      : { phase: "send", assemblyIds: pending.map(({ id }) => id),
+          ...(privatePrompt ? { editorMaterialId: privatePrompt.materialId } : {}) };
     await permit(endpoint, signal, JSON.stringify(body));
     for (const assembly of pending ?? []) assembly.id = undefined;
   },
@@ -373,9 +374,9 @@ const guard = Object.freeze({
   isMaintenanceSession: () => maintenanceAtStartup !== undefined,
   // This guard and its credentials are scoped to one protected Run. Never let
   // Pi retain a one-shot disclosure as an idle refresh request.
-  beginEditorDisclosure() {
+  beginEditorDisclosure(materialId) {
     if (privatePrompt) throw new Error("The editor disclosure requires a new Run.");
-    privatePrompt = { ready: false, sent: false };
+    privatePrompt = { materialId, ready: false, sent: false };
     promptCache = undefined;
   },
   editorMaterialAttached() {

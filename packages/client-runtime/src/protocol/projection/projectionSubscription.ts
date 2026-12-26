@@ -41,7 +41,9 @@ function projectionFollower() {
             if (
               next.pendingSnapshot === null &&
               next.resync === null &&
-              (next.cursor !== current.cursor || (item.kind === "snapshot" && item.last))
+              (next.cursor !== current.cursor ||
+                (item.kind === "snapshot" && item.last) ||
+                item.kind === "synchronized")
             ) {
               retries = 0;
             }

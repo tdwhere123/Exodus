@@ -20,15 +20,14 @@ import {
   resolvePullRequestPollIntervalMs,
 } from "@exodus/connector-pull-request/definition";
 import { webhookSourceDefinition } from "@exodus/connector-webhook/definition";
-import { PositiveInt, type ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
+import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import { imapConfigFromRecord, type ObservationSubscription } from "@exodus/contracts/observation";
-import {
-  ObservationSubscriptionOwner,
-  ScopedObservationSubscription,
-  type ObservationCollectorDriver,
-} from "@exodus/observation-core/collector";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
-import { layerFromDefinitions, type ObservationCursor } from "@exodus/observation-core/source";
+import {
+  EnvironmentSourceRegistry,
+  layerFromDefinitions,
+  type ObservationCursor,
+} from "@exodus/observation-core/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -38,7 +37,6 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { drainAutomationFeed } from "../../automation/delivery/automationFeedConsumer.ts";
@@ -46,7 +44,6 @@ import {
   readObservationLedgerBaselineState,
   readObservationLedgerCursor,
 } from "../../observation/feed/ObservationFeedLive.ts";
-import { sourceOwnerInput } from "../../observation/truth/observationLedgerCodec.ts";
 import {
   ObservationCollectorContributions,
   ObservationCollectorFailed,
@@ -55,11 +52,6 @@ import {
   type PollObservationCollector,
   type PushObservationCollector,
 } from "../../observation/collectorDriverRegistry.ts";
-import {
-  applicablePrivateCollectionPolicy,
-  readExternalCollectionGeneration,
-  recordExternalCollectionOutcome,
-} from "../../observation/subscription/externalCollectionAuthority.ts";
 import { builtinObservationSourceDefinitions } from "../../observation/subscription/builtinSourceCatalog.ts";
 import { sourceKindAliases } from "../../observation/subscription/sourceKindSupport.ts";
 import {
@@ -114,21 +106,55 @@ import {
   gmailObservationCollector,
   GmailObservationTransport,
 } from "./gmailObservationCollector.ts";
-import { notificationSourceInTx, recordConnectorNoticesInTx } from "./connectorNotifications.ts";
+import { collectConnectorBatch } from "./collectConnectorBatch.ts";
 import { makeImapObservationCollector } from "./imapObservationCollector.ts";
 
-export const layerObservationSources = layerFromDefinitions([
+const pollDefinitions = {
+  host: hostPerceptionSourceDefinition,
+  issue: issueSourceDefinition,
+  pullRequest: pullRequestSourceDefinition,
+  news: newsSourceDefinition,
+  calendar: calendarSourceDefinition,
+  mail: mailSourceDefinition,
+};
+const ingressDefinitions = [
   webhookSourceDefinition,
-  pullRequestSourceDefinition,
-  issueSourceDefinition,
-  newsSourceDefinition,
-  calendarSourceDefinition,
-  mailSourceDefinition,
-  workspaceFileSourceDefinition,
   ...builtinObservationSourceDefinitions.filter(
-    (definition) => definition.trustTier === "host_local",
+    (definition) =>
+      definition.trustTier === "host_local" && definition !== hostPerceptionSourceDefinition,
   ),
-]).pipe(Layer.orDie);
+];
+
+class RegisteredCollectors extends Context.Service<
+  RegisteredCollectors,
+  ObservationCollectorContributions["Service"]
+>()("@exodus/server/composition/connectors/observationCollectors/RegisteredCollectors") {}
+
+export const layerObservationSources = Layer.unwrap(
+  Effect.gen(function* () {
+    const input = Option.getOrUndefined(
+      yield* Effect.serviceOption(ObservationCollectorContributions),
+    );
+    const collectors = (input?.collectors ?? []).filter(
+      (driver) => driver.definition.kind !== workspaceFileSourceDefinition.kind,
+    );
+    const polls = Object.values(pollDefinitions);
+    const definitions = [...ingressDefinitions, workspaceFileSourceDefinition];
+    for (const driver of collectors) {
+      const builtin = polls.find(({ kind }) => kind === driver.definition.kind);
+      if (builtin && builtin !== driver.definition)
+        return yield* Effect.die(new Error("Conflicting observation definition: " + builtin.kind));
+      definitions.push(driver.definition);
+    }
+    for (const definition of polls) {
+      if (!definitions.includes(definition)) definitions.push(definition);
+    }
+    return Layer.merge(
+      layerFromDefinitions(definitions).pipe(Layer.orDie),
+      Layer.succeed(RegisteredCollectors, { collectors }),
+    );
+  }),
+);
 
 const HOST_POLL_INTERVAL_MS = 5_000;
 const FEED_RETRY_MS = 5_000;
@@ -137,138 +163,7 @@ const CATCHUP_BURST = 6;
 const CATCHUP_COOLDOWN_MS = 60_000;
 export const observationPollDueAt = (last: number, interval: number, notBefore?: number) =>
   Math.max(last + interval, notBefore ?? -Infinity);
-const budget = { maxFacts: PositiveInt.make(64), timeoutMs: PositiveInt.make(30_000) };
 const hostTransition = makeHostTransitionCollector();
-const decodeOwner = Schema.decodeUnknownEffect(ObservationSubscriptionOwner);
-const decodeScope = Schema.decodeUnknownEffect(ScopedObservationSubscription);
-
-const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <Config, R>(
-  sub: ObservationSubscription,
-  cursor: ObservationCursor | null,
-  driver: ObservationCollectorDriver<Config, R>,
-  config: Config,
-  collectCheckpoint?: typeof CalendarObservationTransport.Service.collectCheckpoint,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const sink = yield* ObservationFactSink;
-  const definition = driver.definition;
-  const authority = applicablePrivateCollectionPolicy(definition, sub);
-  const generation =
-    authority === undefined ? null : yield* readExternalCollectionGeneration(sub, authority);
-  if (authority !== undefined && generation === null) return;
-  const owner = yield* decodeOwner(sourceOwnerInput(sub.ownerKind, sub.ownerId));
-  const scope = yield* decodeScope({
-    subscriptionId: sub.subscriptionId,
-    hostScope: {
-      owner,
-      credentialScopeKey: sub.credentialScopeKey,
-      projectId: sub.projectId,
-      exclusiveBotId: sub.exclusiveBotId,
-    },
-    sourceKind: definition.kind,
-    trustTier: definition.trustTier,
-    configVersion: definition.configVersion,
-    config,
-    normalizedTarget: definition.normalizeTarget(config),
-    normalizedFilter: sub.filterDigest,
-    audience: owner,
-    version: sub.version,
-    cursor,
-  });
-  const collect = Effect.gen(function* () {
-    if (collectCheckpoint === undefined) {
-      return {
-        batch: yield* driver.collect(scope, cursor, budget),
-        checkpoint: null,
-        calendarDelta: false,
-        continueCollection: false,
-      };
-    }
-    const checkpoint =
-      cursor === null
-        ? null
-        : yield* readCalendarCollectionCheckpoint(sub.subscriptionId, cursor.version);
-    return yield* collectCheckpoint(scope, cursor, budget, checkpoint, generation);
-  });
-  const { batch, checkpoint, calendarDelta, continueCollection } = yield* collect.pipe(
-    Effect.timeout(budget.timeoutMs),
-    Effect.tapError((error) =>
-      sql
-        .withTransaction(
-          Effect.gen(function* () {
-            if (generation !== null)
-              yield* recordExternalCollectionOutcome(
-                sub,
-                generation,
-                cursor?.version ?? 0,
-                error._tag,
-              );
-            if (error._tag !== "rate_limited" || error.retryAfterMs === undefined) return;
-            if (
-              authority !== undefined &&
-              (yield* readExternalCollectionGeneration(sub, authority)) !== generation
-            )
-              return;
-            const notBeforeMs = DateTime.toEpochMillis(yield* DateTime.now) + error.retryAfterMs;
-            yield* sql`
-          INSERT INTO exodus_observation_collector_backoff AS previous
-            (subscription_id, subscription_version, account_generation, not_before_ms)
-          SELECT subscription_id, version, ${generation}, ${notBeforeMs}
-          FROM exodus_observation_subscriptions
-          WHERE subscription_id = ${sub.subscriptionId} AND version = ${sub.version} AND status = 'active'
-          ON CONFLICT (subscription_id) DO UPDATE SET
-            subscription_version = excluded.subscription_version,
-            account_generation = excluded.account_generation,
-            not_before_ms = CASE
-              WHEN previous.subscription_version = excluded.subscription_version
-                AND previous.account_generation IS excluded.account_generation
-              THEN MAX(previous.not_before_ms, excluded.not_before_ms)
-              ELSE excluded.not_before_ms
-            END
-        `;
-          }),
-        )
-        .pipe(Effect.orDie),
-    ),
-  );
-  return yield* sql.withTransaction(
-    Effect.gen(function* () {
-      const live = yield* readSubscriptionInTx(sub.subscriptionId);
-      if (
-        live?.status === "active" &&
-        live.version === sub.version &&
-        (yield* hasActiveOwningBotInTx(live))
-      ) {
-        if (
-          authority !== undefined &&
-          (yield* readExternalCollectionGeneration(live, authority)) !== generation
-        )
-          return;
-        const source = yield* notificationSourceInTx(live, cursor, batch, calendarDelta);
-        const receipt = yield* sink.commit(batch, cursor?.version ?? null);
-        yield* recordConnectorNoticesInTx(source, live, batch, receipt);
-        if (generation !== null)
-          yield* recordExternalCollectionOutcome(sub, generation, batch.nextCursor.version, null);
-        if (checkpoint !== null) {
-          // The new cursor, facts and private state become visible together.
-          yield* sql`
-            INSERT INTO exodus_calendar_checkpoints (subscription_id, cursor_version, state_json)
-            VALUES (${sub.subscriptionId}, ${batch.nextCursor.version}, ${checkpoint})
-            ON CONFLICT (subscription_id) DO UPDATE SET
-              cursor_version = excluded.cursor_version, state_json = excluded.state_json
-          `;
-        }
-        return (
-          continueCollection ||
-          (definition.kind === mailSourceDefinition.kind &&
-            batch.nextCursor.coveredThroughAt === null &&
-            batch.nextCursor.cursorToken !== cursor?.cursorToken)
-        );
-      }
-    }),
-  );
-});
-
 const collectHost = Effect.fn("ObservationCollectors.collectHost")(function* (
   sub: ObservationSubscription,
   cursor: ObservationCursor | null,
@@ -385,11 +280,20 @@ export const layerObservationCollectors = Layer.effectContext(
     );
     const pushSessions = new Map<
       ObservationSubscriptionId,
-      { version: number; driver: PushObservationCollector }
+      { version: number; driver: PushObservationCollector<ObservationFactSink> }
     >();
-    const releasePush = (id: ObservationSubscriptionId, driver: PushObservationCollector) =>
-      driver.stop(id).pipe(Effect.tap(() => Effect.sync(() => pushSessions.delete(id))));
-    const stopForUpdate = (id: ObservationSubscriptionId, driver: PushObservationCollector) =>
+    const releasePush = (
+      id: ObservationSubscriptionId,
+      driver: PushObservationCollector<ObservationFactSink>,
+    ) =>
+      driver.stop(id).pipe(
+        Effect.provideService(ObservationFactSink, sink),
+        Effect.tap(() => Effect.sync(() => pushSessions.delete(id))),
+      );
+    const stopForUpdate = (
+      id: ObservationSubscriptionId,
+      driver: PushObservationCollector<ObservationFactSink>,
+    ) =>
       releasePush(id, driver).pipe(
         Effect.as(true),
         Effect.catch((error) =>
@@ -428,9 +332,7 @@ export const layerObservationCollectors = Layer.effectContext(
           );
       }),
     );
-    const contributions =
-      Option.getOrUndefined(yield* Effect.serviceOption(ObservationCollectorContributions))
-        ?.collectors ?? [];
+    const { collectors: contributions } = yield* RegisteredCollectors;
     const collectorFailed = (error: { readonly _tag: string }) =>
       new ObservationCollectorFailed({ detail: error._tag });
     const settle = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
@@ -440,17 +342,16 @@ export const layerObservationCollectors = Layer.effectContext(
         Effect.provideService(ObservationFactSink, sink),
         Effect.provideService(PhysicalResourceProjection, host),
       );
-    const builtinPolls: ReadonlyArray<PollObservationCollector> = [
-      {
-        lifecycle: "poll",
-        definition: hostPerceptionSourceDefinition,
+    const polls: Record<
+      keyof typeof pollDefinitions,
+      Omit<PollObservationCollector, "lifecycle" | "definition">
+    > = {
+      host: {
         intervalMs: () => HOST_POLL_INTERVAL_MS,
         pace: "due",
         collect: (subscription, cursor) => settle(collectHost(subscription, cursor)),
       },
-      {
-        lifecycle: "poll",
-        definition: issueSourceDefinition,
+      issue: {
         intervalMs: (subscription) => {
           const config = issueCollectionConfig(subscription);
           return config === undefined ? undefined : resolveIssuePollIntervalMs(config);
@@ -460,12 +361,10 @@ export const layerObservationCollectors = Layer.effectContext(
           const config = issueCollectionConfig(subscription);
           return config === undefined
             ? Effect.void
-            : settle(collectForge(subscription, cursor, drivers.issue, config));
+            : settle(collectConnectorBatch(subscription, cursor, drivers.issue, config));
         },
       },
-      {
-        lifecycle: "poll",
-        definition: pullRequestSourceDefinition,
+      pullRequest: {
         intervalMs: (subscription) => {
           const config = pullRequestCollectionConfig(subscription);
           return config === undefined ? undefined : resolvePullRequestPollIntervalMs(config);
@@ -475,24 +374,20 @@ export const layerObservationCollectors = Layer.effectContext(
           const config = pullRequestCollectionConfig(subscription);
           return config === undefined
             ? Effect.void
-            : settle(collectForge(subscription, cursor, drivers.pullRequest, config));
+            : settle(collectConnectorBatch(subscription, cursor, drivers.pullRequest, config));
         },
       },
-      {
-        lifecycle: "poll",
-        definition: newsSourceDefinition,
+      news: {
         intervalMs: newsPollIntervalMs,
         pace: "interval",
         collect: (subscription, cursor) => {
           const config = newsCollectionConfig(subscription);
           return config === undefined
             ? Effect.void
-            : settle(collectForge(subscription, cursor, newsDriver, config));
+            : settle(collectConnectorBatch(subscription, cursor, newsDriver, config));
         },
       },
-      {
-        lifecycle: "poll",
-        definition: mailSourceDefinition,
+      mail: {
         intervalMs: (subscription) =>
           gmailConfigFromRecord(subscription) === undefined &&
           imapConfigFromRecord(subscription) === undefined
@@ -502,16 +397,14 @@ export const layerObservationCollectors = Layer.effectContext(
         collect: (subscription, cursor) => {
           const gmail = gmailConfigFromRecord(subscription);
           if (gmail !== undefined)
-            return settle(collectForge(subscription, cursor, gmailDriver, gmail));
+            return settle(collectConnectorBatch(subscription, cursor, gmailDriver, gmail));
           const imap = imapConfigFromRecord(subscription);
           return imap === undefined
             ? Effect.void
-            : settle(collectForge(subscription, cursor, imapDriver, imap));
+            : settle(collectConnectorBatch(subscription, cursor, imapDriver, imap));
         },
       },
-      {
-        lifecycle: "poll",
-        definition: calendarSourceDefinition,
+      calendar: {
         intervalMs: calendarPollIntervalMs,
         pace: "interval",
         collect: (subscription, cursor) => {
@@ -519,7 +412,7 @@ export const layerObservationCollectors = Layer.effectContext(
           return config === undefined
             ? Effect.void
             : settle(
-                collectForge(
+                collectConnectorBatch(
                   subscription,
                   cursor,
                   calendarDriver,
@@ -529,7 +422,14 @@ export const layerObservationCollectors = Layer.effectContext(
               );
         },
       },
-    ];
+    };
+    const builtinPolls = (Object.keys(pollDefinitions) as Array<keyof typeof pollDefinitions>).map(
+      (key): PollObservationCollector => ({
+        lifecycle: "poll",
+        definition: pollDefinitions[key],
+        ...polls[key],
+      }),
+    );
     const workspaceFiles: PushObservationCollector = {
       lifecycle: "push",
       definition: workspaceFileSourceDefinition,
@@ -564,9 +464,16 @@ export const layerObservationCollectors = Layer.effectContext(
       contributions,
     });
     if (ambiguous.length > 0) {
-      yield* Effect.logWarning("Skipped ambiguous observation collectors", {
-        sourceKinds: ambiguous,
-      });
+      return yield* Effect.die(
+        new Error("Ambiguous observation collectors: " + ambiguous.join(", ")),
+      );
+    }
+    const registry = yield* EnvironmentSourceRegistry;
+    for (const { definition } of mounted) {
+      if (!registry.definitions.includes(definition))
+        return yield* Effect.die(
+          new Error("Unregistered observation collector: " + definition.kind),
+        );
     }
     const pollDrivers = mounted.filter((driver) => driver.lifecycle === "poll");
     const pushDrivers = mounted.filter((driver) => driver.lifecycle === "push");
@@ -766,6 +673,7 @@ export const layerObservationCollectors = Layer.effectContext(
         if (closing || inFlight) return Effect.void;
         inFlight = fiber;
         return collectSubscriptions().pipe(
+          Effect.provideService(ObservationFactSink, sink),
           Effect.ensuring(
             Effect.sync(() => {
               inFlight = undefined;

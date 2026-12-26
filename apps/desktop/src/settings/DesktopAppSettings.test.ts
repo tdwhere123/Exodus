@@ -100,6 +100,32 @@ function writeSettingsPatch(patch: typeof DesktopSettingsPatch.Type) {
 }
 
 describe("DesktopSettings", () => {
+  it.effect(
+    "round trips residence choices and independent secondary window bounds through disk",
+    () =>
+      withSettings(
+        Effect.gen(function* () {
+          const settings = yield* DesktopAppSettings.DesktopAppSettings;
+          const residence = {
+            trayEnabled: true,
+            closeToTray: true,
+            shortcut: null,
+            shortcutTarget: "main",
+            autoHideQuickComposer: false,
+          } as const;
+          const quick = { x: -1024, y: 30, width: 480, height: 320 };
+          const popout = { x: 20, y: 100, width: 640, height: 500 };
+          yield* settings.setShellPreferences({ residence });
+          yield* settings.setShellPreferences({ "quick-composer": quick });
+          yield* settings.setShellPreferences({ popout });
+          const restored = yield* settings.load;
+          assert.deepEqual(restored.shell, { residence, "quick-composer": quick, popout });
+          assert.isNull(restored.mainWindowBounds);
+          assert.isFalse((yield* settings.setShellPreferences({ popout })).changed);
+        }),
+      ),
+  );
+
   it.effect("records one bounds operation span with its input attributes", () =>
     Effect.gen(function* () {
       const spans: Array<Tracer.Span> = [];

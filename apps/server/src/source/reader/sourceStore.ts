@@ -19,11 +19,20 @@ function ownerId(owner: (typeof SourceRef.Encoded)["owner"]) {
   }
 }
 
+export const roomAttachmentKey = (messageId: string, attachmentId: string) =>
+  `room-attachment:${attachmentId}:${messageId}`;
+
 function locatorIds(locator: (typeof SourceRef.Encoded)["locator"]) {
   switch (locator.kind) {
     case "thread_message":
       return [locator.threadId, locator.messageId] as const;
     case "room_message":
+      if (locator.attachmentId !== undefined) {
+        return [
+          locator.roomId,
+          roomAttachmentKey(locator.messageId, locator.attachmentId),
+        ] as const;
+      }
       return [locator.roomId, locator.messageId] as const;
     case "project_file":
       return [locator.projectId, locator.path] as const;

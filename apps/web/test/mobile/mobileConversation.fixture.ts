@@ -35,7 +35,7 @@ export const BOT_MIRA = BotId.make("bot-mira");
 export const BOT_CLARA = BotId.make("bot-clara");
 
 export const CONV_ADA = ConversationId.make("conv-ada");
-export const CONV_MIRA = ConversationId.make("conv-mira");
+const CONV_MIRA = ConversationId.make("conv-mira");
 const CONV_CLARA = ConversationId.make("conv-clara");
 export const CONV_ROOM = ConversationId.make("conv-room-1");
 export const ROOM_1 = RoomId.make("room-1");

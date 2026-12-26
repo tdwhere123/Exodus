@@ -46,6 +46,16 @@ export function readGpuCapacity(
   return readMeasuredCapacity(host.gpuAvailableBytes, host.gpuProvenance, "nvidia_smi");
 }
 
+/** Format a normalized `[0, 1]` utilization ratio as percentage digits (e.g. `0.5` -> `"50.0"`). */
+export function formatUtilizationRatioPercent(
+  ratio: number | null | undefined,
+  fractionDigits = 1,
+): string | null {
+  if (typeof ratio !== "number" || !Number.isFinite(ratio) || ratio < 0) return null;
+  const percent = Math.min(1, ratio) * 100;
+  return fractionDigits === 0 ? String(Math.round(percent)) : percent.toFixed(fractionDigits);
+}
+
 export function watermarkMiBDraft(bytes: number): string {
   if (!Number.isSafeInteger(bytes) || bytes % MiB !== 0) return "";
   return String(bytes / MiB);

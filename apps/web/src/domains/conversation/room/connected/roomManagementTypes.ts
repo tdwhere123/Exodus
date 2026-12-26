@@ -7,6 +7,7 @@ import type {
   makeRemoveRoomMemberEnvelope,
   makeRenameRoomEnvelope,
   makeSetRoomProjectEnvelope,
+  makeSetRoomInvitationGrantEnvelope,
   makeStopRoomMemberRunEnvelope,
   selectActiveRoomMembers,
   selectRoomById,
@@ -56,6 +57,7 @@ export type AnyRoomManagementEnvelope =
   | RemoveRoomMemberEnvelope
   | ChangeRoomCoordinatorEnvelope
   | SetRoomProjectEnvelope
+  | ReturnType<typeof makeSetRoomInvitationGrantEnvelope>
   | StopRoomMemberRunEnvelope
   | GrantBotProjectEnvelope;
 

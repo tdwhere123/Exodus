@@ -1,3 +1,4 @@
+import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import { InternalCommandWrites } from "../../../../src/execution/kernel/writeAuthority.ts";
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -68,7 +69,11 @@ const layer = Layer.mergeAll(
   Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/tmp" }),
   Layer.mock(ProviderInstanceRegistry)({}),
   Layer.mock(ProviderRegistry)({}),
-).pipe(Layer.provideMerge(database), Layer.provideMerge(NodeServices.layer));
+).pipe(
+  Layer.provideMerge(database),
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "delivery-" })),
+  Layer.provideMerge(NodeServices.layer),
+);
 
 it.effect("rejects Room queue controls when binding execution is unavailable", () =>
   Effect.gen(function* () {

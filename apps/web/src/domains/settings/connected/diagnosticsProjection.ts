@@ -9,6 +9,7 @@ import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
 
 import {
+  formatUtilizationRatioPercent,
   readDiskCapacity,
   readGpuCapacity,
   type CapacityReading,
@@ -141,14 +142,17 @@ function buildHostResourceMetrics(
       metricRow(
         "host-cpu-utilization",
         tr(msg("Host CPU utilization")),
-        h.cpuUtilization !== null
-          ? tr(
-              msg("{cpu}% ({cores} cores)", {
-                cpu: h.cpuUtilization.toFixed(1),
-                cores: String(h.cpuCount),
-              }),
-            )
-          : tr(msg("{cores} cores", { cores: String(h.cpuCount) })),
+        (() => {
+          const cpuPercent = formatUtilizationRatioPercent(h.cpuUtilization, 1);
+          return cpuPercent !== null
+            ? tr(
+                msg("{cpu}% ({cores} cores)", {
+                  cpu: cpuPercent,
+                  cores: String(h.cpuCount),
+                }),
+              )
+            : tr(msg("{cores} cores", { cores: String(h.cpuCount) }));
+        })(),
         h.cpuQuotaPercent != null
           ? tr(msg("CPU quota limit: {quota}%", { quota: String(h.cpuQuotaPercent) }))
           : undefined,

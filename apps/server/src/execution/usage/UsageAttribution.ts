@@ -132,6 +132,7 @@ function makeMessageCounter(sql: SqlClient.SqlClient) {
         AND b.thread_id = s.native_scope_id AND b.kind = 'bot_main'
       LEFT JOIN exodus_bots active ON active.bot_id=b.bot_id AND active.lifecycle='active'
       WHERE s.native_kind IN ('thread_message','room_message') AND s.author_kind = 'user'
+        AND json_extract(s.metadata_json, '$.location.kind') IS NOT 'managed_attachment'
         AND s.publication_status = 'committed' AND s.deleted_at IS NULL
         AND s.created_at >= date(${scanStart}, '-1 day')
         AND s.created_at < date(${window.untilDay}, '+2 days')

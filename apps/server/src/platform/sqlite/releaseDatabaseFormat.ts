@@ -12,6 +12,11 @@ export const releaseMigrationManifest = [
   [4, "ProjectAccessRequestDirectory"],
   [5, "NativeThreadWorkspace"],
   [6, "RoomSnapshotIndexes"],
+  [7, "UsageLedgerJournal"],
+  [8, "RoomAttachmentSources"],
+  [9, "RoomInvitations"],
+  [10, "WorkbenchTrash"],
+  [11, "RoomRecordOnly"],
 ] as const;
 export const differentProfileMessage =
   "This is not a compatible Exodus release database. Start with a new Exodus profile, or open the original profile with its matching build. No migration or reset was attempted.";

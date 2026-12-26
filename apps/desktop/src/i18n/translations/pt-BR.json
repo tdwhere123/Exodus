@@ -130,5 +130,8 @@
   "4c8f72e9f3adc8ad": "Ocultar composição rápida após enviar",
   "525a66ad8a230d2d": "Minimizar para a bandeja ao fechar",
   "9268423936e5989f": "Nova janela",
-  "1f561771bb3e66f1": "Focar na composição rápida"
+  "1f561771bb3e66f1": "Focar na composição rápida",
+  "4bc8d5c11e63e40d": "Não foi possível salvar as preferências da área de trabalho. As configurações anteriores continuam em uso.",
+  "aba45536d2e4b83d": "Os atalhos globais estão indisponíveis. Abra a composição rápida pelo menu.",
+  "7518e7f0ab999a22": "Não foi possível registrar o atalho para exibir a janela. Verifique se outro aplicativo está usando esse atalho."
 }

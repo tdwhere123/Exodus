@@ -1,11 +1,15 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - Linux tray host availability is probed synchronously when initializing Electron.Tray.
 import * as NodeChildProcess from "node:child_process";
 import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 
 import { m } from "../i18n/messages.ts";
-import type { DesktopAppSettings } from "../settings/DesktopAppSettings.ts";
+import type {
+  DesktopAppSettings,
+  DesktopShellPreferences,
+} from "../settings/DesktopAppSettings.ts";
 import { applySummonShortcut, shellCatalog, shellHost } from "../window/DesktopWindowManager.ts";
 
 const TRAY_ICON =
@@ -65,6 +69,57 @@ let attentionCount = 0;
 let registeredShortcut: string | null = null;
 let installed = false;
 let linuxTrayHostProbe: () => boolean = () => hasLinuxTrayHost();
+const preferenceWrites = Semaphore.makeUnsafe(1);
+type ResidencePreferences = NonNullable<DesktopShellPreferences["residence"]>;
+let preferences: ResidencePreferences | null = null;
+let settings: Pick<DesktopAppSettings["Service"], "setShellPreferences"> | null = null;
+
+export function configureResidence(
+  service: Pick<DesktopAppSettings["Service"], "setShellPreferences">,
+  saved: ResidencePreferences | undefined,
+) {
+  settings = service;
+  const { trayEnabled, closeToTray, shortcut, shortcutTarget, autoHideQuickComposer } =
+    shellCatalog().residence();
+  preferences = saved ?? {
+    trayEnabled,
+    closeToTray,
+    shortcut,
+    shortcutTarget,
+    autoHideQuickComposer,
+  };
+  shellCatalog().setResidence(preferences);
+}
+
+function showWarning(message: string) {
+  void Electron.dialog.showMessageBox({ type: "warning", message });
+}
+
+export const saveResidence = Effect.fn("desktop.tray.saveResidence")(function* (
+  patch: Partial<ResidencePreferences>,
+) {
+  if (!settings || !preferences) return false;
+  const residence = { ...preferences, ...patch };
+  const saved = yield* settings.setShellPreferences({ residence }).pipe(Effect.option);
+  if (saved._tag === "None") {
+    showWarning(
+      m(msg("Could not save the desktop preferences. Your previous settings are still in use.")),
+    );
+    rebuildTrayMenu();
+    return false;
+  }
+  const shortcutChanged = preferences.shortcut !== residence.shortcut;
+  preferences = residence;
+  shellCatalog().setResidence({ ...residence, shortcut: registeredShortcut });
+  if (shortcutChanged) syncShortcut();
+  ensureTray();
+  rebuildTrayMenu();
+  return !shortcutChanged || registeredShortcut === residence.shortcut;
+}, preferenceWrites.withPermits(1));
+
+function changeResidence(patch: Partial<ResidencePreferences>) {
+  Effect.runFork(saveResidence(patch));
+}
 
 export function noteTrayAttention(count: number): void {
   attentionCount = count;
@@ -92,14 +147,18 @@ function summon(): void {
 
 function syncShortcut(): void {
   const shortcut = Electron.globalShortcut;
+  const next = preferences ? preferences.shortcut : shellCatalog().residence().shortcut;
+  if (next === registeredShortcut) return;
   if (
     !shortcut ||
     typeof shortcut.register !== "function" ||
     typeof shortcut.unregister !== "function"
   ) {
+    shellCatalog().setResidence({ shortcut: null });
+    if (preferences && next)
+      showWarning(m(msg("Global shortcuts are unavailable. Open Quick Composer from the menu.")));
     return;
   }
-  const next = shellCatalog().residence().shortcut;
   const applied = applySummonShortcut({
     previous: registeredShortcut,
     next,
@@ -109,6 +168,11 @@ function syncShortcut(): void {
   });
   registeredShortcut = applied.accelerator;
   shellCatalog().setResidence({ shortcut: applied.accelerator });
+  if (applied.status === "conflict") {
+    showWarning(
+      m(msg("Could not register the summon shortcut. Check whether another app is using it.")),
+    );
+  }
 }
 
 // The tray edits a startup preference. It never stops or starts a running Host.
@@ -145,24 +209,21 @@ function rebuildTrayMenu(): void {
       type: "checkbox",
       checked: policy.shortcutTarget === "main",
       click: () => {
-        shellCatalog().setResidence({
+        changeResidence({
           shortcutTarget:
             shellCatalog().residence().shortcutTarget === "main" ? "quick-composer" : "main",
         });
-        rebuildTrayMenu();
       },
     },
     {
       label: m(msg("Enable Summon Shortcut")),
       type: "checkbox",
-      checked: policy.shortcut !== null,
+      checked: (preferences ?? policy).shortcut !== null,
       click: () => {
-        shellCatalog().setResidence({
+        changeResidence({
           shortcut:
-            shellCatalog().residence().shortcut === null ? "CommandOrControl+Shift+Space" : null,
+            (preferences ?? policy).shortcut === null ? "CommandOrControl+Shift+Space" : null,
         });
-        syncShortcut();
-        rebuildTrayMenu();
       },
     },
     {
@@ -170,10 +231,9 @@ function rebuildTrayMenu(): void {
       type: "checkbox",
       checked: policy.autoHideQuickComposer,
       click: () => {
-        shellCatalog().setResidence({
+        changeResidence({
           autoHideQuickComposer: !shellCatalog().residence().autoHideQuickComposer,
         });
-        rebuildTrayMenu();
       },
     },
     {
@@ -181,8 +241,7 @@ function rebuildTrayMenu(): void {
       type: "checkbox",
       checked: policy.closeToTray,
       click: () => {
-        shellCatalog().setResidence({ closeToTray: !shellCatalog().residence().closeToTray });
-        rebuildTrayMenu();
+        changeResidence({ closeToTray: !shellCatalog().residence().closeToTray });
       },
     },
     { type: "separator" },

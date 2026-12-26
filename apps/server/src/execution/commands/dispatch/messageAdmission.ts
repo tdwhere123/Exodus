@@ -54,6 +54,7 @@ import {
   resolveInitialMessageDispatchMode,
 } from "./messageDispatchPlanning.ts";
 import { ReturnUnreadSteer } from "../../binding/executionDispatch.ts";
+import { OriginNoticeAdmission } from "../../kernel/BindingExecution.ts";
 import { isServerDelegatedWake } from "../../binding/systemWakeSnapshot.ts";
 import { DispatchExecutionSnapshot } from "../../binding/executionSnapshots.ts";
 import { completionCohortsForMessage } from "../delegation/completionCohort.ts";
@@ -545,7 +546,7 @@ const resolveNoticeSteering = Effect.fnUntraced(function* (
   const noticeKind = command.notification?.source.kind;
   const commandNotice = noticeKind === "command" && command.creationSource === "server";
   const fifoWake =
-    isServerDelegatedWake(command) &&
+    (isServerDelegatedWake(command) || (yield* OriginNoticeAdmission) !== undefined) &&
     (projection.thread.queuePause?.hold != null ||
       (yield* DispatchExecutionSnapshot) !== undefined);
   if (

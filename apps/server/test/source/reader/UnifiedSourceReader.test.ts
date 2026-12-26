@@ -21,6 +21,7 @@ import {
   layer,
   mainCaller,
   projectA,
+  revokeProject,
   seedMainBot,
 } from "../../access/session/Authorization.testkit.ts";
 
@@ -125,4 +126,68 @@ it.effect.skipIf(!symlinksSupported)(
         { kind: "not_found" },
       );
     }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("distinguishes empty files from absence and rejects stale or revoked media ranges", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* seedMainBot();
+    yield* grantProject("media-grant");
+    const root = yield* fs.makeTempDirectoryScoped();
+    yield* sql`
+      INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+      VALUES (${projectA}, 'Project', ${root}, '[]', ${now}, ${now})
+    `;
+    const publish = Effect.fn("UnifiedReaderTest.publish")(function* (name: string, text: string) {
+      const sourceId = SourceId.make(name);
+      yield* fs.writeFileString(path.join(root, name), text);
+      yield* createFormalSource({
+        sourceId,
+        revision: Revision.make(1),
+        owner: { kind: "project", projectId: projectA },
+        locator: { kind: "project_file", projectId: projectA, path: name },
+        author: { kind: "user" },
+        digest: mainMessageDigest(text),
+        publicationStatus: "committed",
+        createdAt: now,
+        metadata: {
+          resourceKind: "text",
+          mimeType: "text/plain",
+          byteSize: text.length,
+          location: { kind: "project_relative", projectId: projectA, relativePath: name },
+        },
+      });
+      const source = yield* lookupFormalSource(sourceId);
+      if (!source) throw new Error("missing source");
+      const stream = yield* openAuthorizedMediaStream(mainCaller, sourceId, source.revision);
+      if (stream.kind !== "stream") throw new Error(stream.kind);
+      return { source, stream };
+    });
+    const empty = yield* publish("empty", "");
+    const range = { offset: 0, limit: 10 };
+    expect(yield* readUnifiedBodyPage(empty.source, range)).toEqual({
+      kind: "page",
+      text: "",
+      hasMore: false,
+    });
+    expect(yield* empty.stream.read(0, 10)).toHaveLength(0);
+    yield* fs.remove(path.join(root, "empty"));
+    expect(yield* readUnifiedBodyPage(empty.source, range)).toEqual({ kind: "not_found" });
+    for (const name of ["replace", "overwrite", "revoke"]) {
+      const { stream } = yield* publish(name, "abcd");
+      expect(new TextDecoder().decode(yield* stream.read(0, 2))).toBe("ab");
+      const file = path.join(root, name);
+      if (name === "replace") {
+        yield* fs.writeFileString(file + ".next", "wxyz");
+        yield* fs.rename(file + ".next", file);
+      } else if (name === "overwrite") {
+        yield* fs.writeFileString(file, "wxyz");
+      } else {
+        yield* revokeProject("media-revoked");
+      }
+      expect(yield* Effect.flip(stream.read(2, 2))).toEqual({ _tag: "internal_fault" });
+    }
+  }).pipe(Effect.provide(testLayer)),
 );

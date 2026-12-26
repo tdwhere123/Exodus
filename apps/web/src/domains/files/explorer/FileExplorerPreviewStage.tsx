@@ -74,6 +74,7 @@ export interface FileExplorerPreviewStageProps {
   readonly fileError?: string | null | undefined;
   readonly resolvedMode: ResolvedFilePreviewMode | null;
   readonly isEditing: boolean;
+  readonly draftBlocked?: boolean;
   readonly retainEditor?: boolean;
   readonly canEdit: boolean;
   readonly environmentId?: EnvironmentId | null | undefined;
@@ -521,7 +522,7 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
           }
           {...(props.onReviewDraft
             ? {
-                ...(!props.activeWriter && !props.previewContent?.readOnly
+                ...(!props.draftBlocked && !props.activeWriter && !props.previewContent?.readOnly
                   ? {
                       onApply: () => props.onReviewDraft!(props.draftProposal!.proposalId, "apply"),
                     }

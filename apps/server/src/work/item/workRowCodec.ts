@@ -1,6 +1,7 @@
 import { SourceOwner, SourceRevisionRef } from "@exodus/contracts/source";
 import { ToolId } from "@exodus/contracts/execution";
 import {
+  HostGrantRequest,
   RemoteRunLocator,
   WorkAttempt,
   type WorkAttemptProjection,
@@ -11,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 export interface WorkItemRow {
+  readonly hostGrantJson: string | null;
   readonly workItemId: string;
   readonly title: string | null;
   readonly goal: string;
@@ -102,6 +104,7 @@ const decodeArtifactsJson = Schema.decodeUnknownEffect(SourceArtifactsJson);
 export const encodeArtifactsJson = Schema.encodeEffect(SourceArtifactsJson);
 
 const decodeWorkItem = Schema.decodeUnknownEffect(WorkItem);
+const decodeHostGrant = Schema.decodeEffect(Schema.fromJsonString(HostGrantRequest));
 
 const decodeWorkAttempt = Schema.decodeUnknownEffect(WorkAttempt);
 const RemoteRunJson = Schema.fromJsonString(RemoteRunLocator);
@@ -127,6 +130,9 @@ export const toWorkItem = Effect.fn("ExodusWorkStore.toWorkItem")(function* (row
         : { kind: "workflow_step", runId: row.workflowRunId, stepName: row.workflowStepName };
   return yield* decodeWorkItem({
     workItemId: row.workItemId,
+    ...(row.hostGrantJson === null
+      ? {}
+      : { hostGrantRequest: yield* decodeHostGrant(row.hostGrantJson) }),
     title: row.title,
     goal: row.goal,
     completionCondition: row.completionCondition,
@@ -219,6 +225,11 @@ export function projectWorkAttempt({ remoteRun, ...attempt }: WorkAttempt): Work
   return {
     ...attempt,
     ...(remoteRun.workspacePath ? { remoteWorkspacePath: remoteRun.workspacePath } : {}),
+    ...(attempt.phase === "result_committed" &&
+    !attempt.isArchivedLateResult &&
+    (attempt.terminalOutcome === "completed" || attempt.terminalOutcome === "failed")
+      ? { remoteDiff: remoteRun.diffArtifact?.state ?? "unavailable" }
+      : {}),
     ...(pendingInteractions ? { remotePendingInteractions: pendingInteractions } : {}),
   };
 }

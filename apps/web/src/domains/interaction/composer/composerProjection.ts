@@ -47,6 +47,7 @@ import type { InteractionTarget } from "../target/interactionTargetTypes";
 import { createDefaultQueueState } from "./composerEnvelope";
 import {
   projectRoomRecipientMembership,
+  roomProjectRecipients,
   resolveEffectiveRoomRecipients,
 } from "./composerRoomRecipients";
 import type { ComposerSkillSource } from "./composerTriggers";
@@ -171,6 +172,7 @@ function deriveRoomTargetBinding(input: {
     targetLabel: room?.name ?? input.roomId,
     projectId,
     projectName: resolveProjectName(input.projects, projectId),
+    projectMemberBotIds: roomProjectRecipients(input.domainState, activeMemberBotIds, projectId),
     ...recipientInput,
     recipientBotIds,
     ...(unavailableBotIds.length

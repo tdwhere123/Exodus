@@ -40,6 +40,7 @@ import {
 } from "./roomDeliveryFixtures";
 
 const mock = vi.hoisted(() => ({
+  status: "ready" as "idle" | "loading" | "syncing" | "ready" | "error",
   state: undefined as DomainProjectionState | undefined,
   runs: new Map<ThreadId, readonly RoomDeliveryRun[]>(),
 }));
@@ -50,7 +51,7 @@ vi.mock("~/environments/exodus", () => ({
   useExodusDispatchCommand: vi.fn(),
 }));
 vi.mock("~/domains/conversation/room/delivery/roomDeliveryProjection", () => ({
-  useRoomDeliveryProjection: () => ({ status: "ready", state: mock.state, error: null }),
+  useRoomDeliveryProjection: () => ({ status: mock.status, state: mock.state, error: null }),
 }));
 
 vi.mock("~/environments/threads", () => ({
@@ -71,7 +72,10 @@ initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () 
 
 const environmentId = EnvironmentId.make("environment");
 
-beforeEach(() => mock.runs.clear());
+beforeEach(() => {
+  mock.status = "ready";
+  mock.runs.clear();
+});
 
 function render(
   node: ReactNode = (
@@ -98,9 +102,25 @@ it("shows unknown delivery as checking and offers retry only for the rejected re
   const html = render();
   expect(html).toContain('data-status="unknown"');
   expect(html).toContain("Checking status…");
+  expect(html).toContain("Check delivery to Ada");
   expect(html).not.toContain("Retry delivery to Ada");
   expect(html).not.toContain("Retry delivery to Ren");
   expect(html).toContain("Retry delivery to Lin");
+});
+
+it("withholds cancellation while dispatching and labels only an explicit record", () => {
+  mock.state = makeRoomState([makeDelivery(adaId, "dispatching")]);
+  expect(render()).not.toContain("Cancel delivery to Ada");
+  const show = (item: typeof message) =>
+    render(
+      <TimelineRow
+        row={{ kind: "room", key: item.messageId, message: item }}
+        environmentId={null}
+        onOpenAnchor={() => {}}
+      />,
+    );
+  expect(show({ ...message, recordOnly: true })).toContain("Record only");
+  expect(show(message)).not.toContain("Record only");
 });
 
 it("keeps a lone thinking member and its stop control on one line", () => {
@@ -251,7 +271,7 @@ it("excludes deleted rounds and only hands off thinking to matching readable rep
         placement="history"
       />,
     ),
-  ).toContain("Completed");
+  ).toContain("Checking status…");
 });
 
 it("keeps a removed author's reply visible as Interrupted", () => {
@@ -369,4 +389,43 @@ it("keeps an unresolved request when the control is no longer offered", () => {
   );
   expect(readRoomDeliveryAttempt(environmentId, "retry", linRejected.deliveryId)).toBeNull();
   clearRoomDeliveryAttempt(environmentId, "retry", adaRejected.deliveryId);
+});
+
+it("retains delivery rows while withholding retry, stop, and cancel controls during reconnect catch-up", () => {
+  const adaRun = makeRun(adaId, "running");
+  mock.runs.set(adaRun.threadId, [adaRun]);
+  const base = makeRoomState([
+    makeDelivery(adaId, "native_accepted"),
+    makeDelivery(linId, "rejected"),
+    makeDelivery(renId, "accepted"),
+  ]);
+
+  mock.status = "syncing";
+  mock.state = { ...base, replaying: true };
+  const syncingHtml = render();
+  expect(syncingHtml).toContain("Ada");
+  expect(syncingHtml).toContain("Lin");
+  expect(syncingHtml).toContain("Ren");
+  expect(syncingHtml).not.toContain("Retry delivery to Lin");
+  expect(syncingHtml).not.toContain("Stop Ada");
+  expect(syncingHtml).not.toContain("Cancel delivery to Ren");
+
+  mock.state = { ...makeRoomState([]), replaying: true };
+  const syncingEmptyHistory = render(
+    <ConnectedRoomDeliveryStrip
+      environmentId={environmentId}
+      roomId={roomId}
+      messageId={message.messageId}
+      placement="history"
+    />,
+  );
+  expect(syncingEmptyHistory).toContain("Checking status…");
+  expect(syncingEmptyHistory).not.toContain("No deliveries");
+
+  mock.status = "ready";
+  mock.state = base;
+  const readyHtml = render();
+  expect(readyHtml).toContain("Retry delivery to Lin");
+  expect(readyHtml).toContain("Stop Ada");
+  expect(readyHtml).toContain("Cancel delivery to Ren");
 });

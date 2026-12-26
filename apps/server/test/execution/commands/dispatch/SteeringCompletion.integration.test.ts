@@ -21,15 +21,10 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
-  ProviderTurnId,
   ThreadId,
   PositiveInt,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  ModelSelection,
-  ExecutionDomainEvent,
-  ExecutionProviderTurn,
-} from "@exodus/contracts/execution";
+import type { ExecutionDomainEvent, ExecutionProviderTurn } from "@exodus/contracts/execution";
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import {
   expandAssistantCitationsForProvider,
@@ -61,14 +56,9 @@ import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
 import {
   ProviderAdapterSteerDeclinedError,
   ProviderAdapterSteerRunError,
-  ProviderAdapterV2Error,
 } from "../../../../src/execution/policy/runtime/providerRuntimeErrors.ts";
 import type { RuntimeSessionEvent } from "../../../../src/execution/policy/runtime/providerRuntimeEvents.ts";
-import type {
-  ProviderAdapterV2SteerClear,
-  ProviderAdapterV2SteerInput,
-  ProviderAdapterV2TurnInput,
-} from "../../../../src/execution/policy/runtime/providerRuntimeTypes.ts";
+import { nextTurnSelectionHarness, runSelection } from "./steeringHarness.testkit.ts";
 import type { ProviderRuntimeEntry } from "../../../../src/execution/sessions/ProviderAdapterRegistry.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/projection/ProjectionStore.ts";
 
@@ -119,6 +109,7 @@ it.effect.each(
   (
     [
       [false, "during delivery"],
+      [false, "with lost acknowledgement"],
       [false, "before dispatch"],
       [true, "after delivery"],
       [true, "without native steering"],
@@ -134,7 +125,7 @@ it.effect.each(
     label:
       kind === "question" ? "delegated task question" : kind ? "mailbox notification" : "steering",
   })),
-)("delivers $label when completion wins $timing", ({ mailbox, question, timing }) =>
+)("reconciles $label when completion wins $timing", ({ mailbox, question, timing }) =>
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace(`steering-completion-${timing.replaceAll(" ", "-")}`);
     const events = yield* Queue.unbounded<RuntimeSessionEvent>();
@@ -205,14 +196,22 @@ it.effect.each(
             steerTurn: (turn) =>
               Effect.gen(function* () {
                 steerCalls += 1;
-                if (timing === "after delivery" || timing === "during continuation") return;
+                if (timing === "after delivery" || timing === "during continuation")
+                  return { status: "handled" as const };
                 yield* Deferred.succeed(steerEntered, undefined);
                 yield* Deferred.await(rejectSteer);
-                return yield* new ProviderAdapterSteerRunError({
+                if (timing === "with lost acknowledgement") {
+                  return yield* new ProviderAdapterSteerRunError({
+                    driver,
+                    providerThreadId: turn.providerThread.id,
+                    providerTurnId: turn.providerTurnId,
+                    cause: "Lost native acknowledgement",
+                  });
+                }
+                return yield* new ProviderAdapterSteerDeclinedError({
                   driver,
                   providerThreadId: turn.providerThread.id,
                   providerTurnId: turn.providerTurnId,
-                  cause: "turn already completed",
                 });
               }),
             interruptTurn: () => Effect.void,
@@ -395,7 +394,9 @@ it.effect.each(
       }
       if (timing === "after delivery") yield* worker.drain();
       const delivery =
-        timing === "during delivery" ? yield* worker.runOnce().pipe(Effect.forkScoped) : null;
+        timing === "during delivery" || timing === "with lost acknowledgement"
+          ? yield* worker.runOnce().pipe(Effect.forkScoped)
+          : null;
       if (delivery !== null) yield* Deferred.await(steerEntered);
       const queueWakeAfter = yield* (yield* EventSink.EventSinkV2).latestSequence();
       const completed = yield* watch(
@@ -409,6 +410,20 @@ it.effect.each(
       if (delivery !== null) {
         yield* Deferred.succeed(rejectSteer, undefined);
         yield* Fiber.join(delivery);
+      }
+      if (timing === "with lost acknowledgement") {
+        yield* worker.drain();
+        const observed = yield* projectionReads.getThreadProjection(threadId);
+        assert.equal(steerCalls, 1);
+        assert.lengthOf(started, 1);
+        assert.lengthOf(observed.runs, 1);
+        assert.deepInclude(
+          observed.turnItems.find(
+            (item) => item.type === "user_message" && item.messageId === messageId,
+          ),
+          { runId: first.runId, steerReceipt: "unknown" },
+        );
+        return;
       }
       if (delivery !== null && !question) {
         const requeued = yield* projectionReads.getThreadProjection(threadId);
@@ -527,203 +542,10 @@ it.effect.each(
   }),
 );
 
-const runSelection = {
-  instanceId,
-  model: "test-model",
-  options: [{ id: "effort", value: "xhigh" }],
-};
 const composerSelection = {
   ...runSelection,
   options: [...runSelection.options, { id: "fastMode", value: false }],
 };
-
-const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function* (
-  name: string,
-  canSteer = true,
-  interruptTurn: Effect.Effect<void | ProviderAdapterV2SteerClear> = Effect.void,
-  steeringAcceptsAttachments = true,
-  nativeGoals?: boolean,
-  onSteer?: (turn: ProviderAdapterV2SteerInput) => Effect.Effect<void, ProviderAdapterV2Error>,
-  extraAdapters: ReadonlyArray<ProviderRuntimeEntry> = [],
-) {
-  const cwd = yield* checkpointWorkspace(name);
-  const threadId = ThreadId.make(`thread:${name}`);
-  const events = yield* Queue.unbounded<RuntimeSessionEvent>();
-  const threadEvents = new Map([[threadId, events]]);
-  const started: NativeTurn[] = [];
-  const steered: string[] = [];
-  const steeredSelections: Array<ModelSelection | undefined> = [];
-  const interrupted: ProviderTurnId[] = [];
-  const capabilities = {
-    ...PiProviderCapabilitiesV2,
-    turns: {
-      ...PiProviderCapabilitiesV2.turns,
-      supportsActiveSteering: canSteer,
-      activeSteeringAcceptsAttachments: steeringAcceptsAttachments,
-      ...(nativeGoals === undefined ? {} : { supportsNativeGoals: nativeGoals }),
-    },
-  };
-  const adapter: ProviderRuntimeEntry = {
-    instanceId,
-    driver,
-    continuationKey: `test:instance:${instanceId}`,
-    enabled: true,
-    getCapabilities: () => Effect.succeed(capabilities),
-    planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
-    openSession: (input) =>
-      Effect.gen(function* () {
-        let sessionEvents = threadEvents.get(input.threadId);
-        if (sessionEvents === undefined) {
-          sessionEvents = yield* Queue.unbounded<RuntimeSessionEvent>();
-          threadEvents.set(input.threadId, sessionEvents);
-        }
-        const eventQueue = sessionEvents;
-        const now = yield* DateTime.now;
-        const startTurn = (turn: ProviderAdapterV2TurnInput) =>
-          Effect.gen(function* () {
-            const active = nativeTurn(turn, yield* DateTime.now);
-            started.push(active);
-            yield* Queue.offer(eventQueue, active.admitted);
-          });
-        return {
-          instanceId,
-          driver,
-          providerSessionId: input.providerSessionId,
-          providerSession: {
-            id: input.providerSessionId,
-            driver,
-            providerInstanceId: instanceId,
-            status: "ready",
-            cwd,
-            model: runSelection.model,
-            capabilities,
-            createdAt: now,
-            updatedAt: now,
-            lastError: null,
-          },
-          events: Stream.fromQueue(eventQueue),
-          ensureThread: ({ threadId }) =>
-            Effect.succeed({
-              id: ProviderThreadId.make(`provider-thread:${threadId}`),
-              driver,
-              providerInstanceId: instanceId,
-              providerSessionId: input.providerSessionId,
-              appThreadId: threadId,
-              ownerNodeId: null,
-              nativeThreadRef: { driver, nativeId: "native-thread", strength: "strong" },
-              nativeConversationHeadRef: null,
-              status: "idle",
-              firstRunOrdinal: null,
-              lastRunOrdinal: null,
-              handoffIds: [],
-              forkedFrom: null,
-              createdAt: now,
-              updatedAt: now,
-            }),
-          resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
-          startTurn,
-          steerTurn: (turn) =>
-            Effect.sync(() => {
-              steered.push(turn.message.text);
-              steeredSelections.push(turn.modelSelection);
-            }).pipe(
-              Effect.andThen(
-                onSteer?.(turn) ??
-                  Queue.offer(eventQueue, {
-                    type: "steer.updated",
-                    driver,
-                    threadId: turn.threadId,
-                    runId: turn.runId,
-                    messageId: turn.message.messageId,
-                    status: "completed",
-                  }).pipe(Effect.asVoid),
-              ),
-            ),
-          interruptTurn: ({ providerTurnId }) =>
-            Effect.sync(() => {
-              interrupted.push(providerTurnId);
-            }).pipe(
-              Effect.andThen(interruptTurn),
-              Effect.tap(
-                Effect.forEach(
-                  started.filter((turn) => turn.admitted.providerTurnId === providerTurnId),
-                  (turn) =>
-                    Effect.gen(function* () {
-                      yield* Queue.offer(
-                        eventQueue,
-                        turn.settle("interrupted", yield* DateTime.now),
-                      );
-                    }),
-                  { discard: true },
-                ),
-              ),
-            ),
-          respondToRuntimeRequest: () => Effect.void,
-          rollbackThread: () => Effect.die("unused"),
-          forkThread: () => Effect.die("unused"),
-        };
-      }),
-  };
-  const layer = ProviderReplayHarness.layerWithRegistry(
-    { name },
-    TestProviderAdapterRegistry.layerFromAdapters([adapter, ...extraAdapters]),
-    { runEffectWorker: false },
-  );
-  const startFirstTurn = Effect.gen(function* () {
-    const orchestrator = yield* InternalCommandWrites;
-    const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-    yield* orchestrator({
-      type: "thread.create",
-      commandId: CommandId.make("create"),
-      threadId,
-      projectId: ProjectId.make(`project:${name}`),
-      title: "Steer with changed options",
-      modelSelection: runSelection,
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      branch: null,
-      worktreePath: cwd,
-      createdBy: "user",
-      creationSource: "web",
-    });
-    const running = yield* liveCommittedEvents.pipe(
-      Stream.filter(
-        (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
-      ),
-      Stream.take(1),
-      Stream.runDrain,
-      Effect.forkScoped,
-    );
-    yield* orchestrator({
-      type: "message.dispatch",
-      commandId: CommandId.make("first"),
-      threadId,
-      messageId: MessageId.make("message:first"),
-      text: "first",
-      attachments: [],
-      modelSelection: runSelection,
-      dispatchMode: { type: "start_immediately" },
-      createdBy: "user",
-      creationSource: "web",
-    });
-    yield* worker.drain();
-    yield* Fiber.join(running);
-    // Ingestion checks turn ownership under this lock after committing the running turn.
-    yield* (yield* ThreadCommandExecutor.ThreadCommandExecutor).withLock(threadId, Effect.void);
-    return threadId;
-  });
-  return {
-    cwd,
-    events,
-    threadEvents,
-    started,
-    steered,
-    steeredSelections,
-    interrupted,
-    layer,
-    startFirstTurn,
-  };
-});
 
 it.effect.each([
   { notice: "delegated task question", goal: null, steers: true },
@@ -1750,8 +1572,8 @@ it.effect("keeps a held commentary draft before the steer when turn end flushes 
           timestamp: now,
           text,
           ...(streaming
-            ? { type: "content.delta" as const, delta: text }
-            : { type: "content.completed" as const }),
+            ? { type: "content.updated" as const, phase: "delta" as const, delta: text }
+            : { type: "content.updated" as const, phase: "completed" as const }),
         }) satisfies RuntimeSessionEvent;
       const watch = (predicate: (event: ExecutionDomainEvent) => boolean) =>
         liveCommittedEvents.pipe(

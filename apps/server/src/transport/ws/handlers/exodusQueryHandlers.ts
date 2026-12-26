@@ -1,4 +1,5 @@
 import { changeMatter, queryMatters } from "../../../work/matter/matters.ts";
+import { readRemoteWorkerDiff } from "../../../work/remote/artifacts/remoteWorkerDiffRead.ts";
 import type { MatterChange, MatterQuery } from "@exodus/contracts/work";
 import {
   EXODUS_LIFECYCLE_QUERY_METHODS,
@@ -32,13 +33,15 @@ import { MilestoneDeepLink } from "../../../observation/awareness/milestoneDeepL
 import {
   makeObservationQueryHandlers,
   makeInboxNotificationArchiveHandlers,
-} from "./observationQueryHandlers.ts";
+} from "./queries/observationQueryHandlers.ts";
 import { PersonaDocuments } from "../../../bot/persona/storage/PersonaDocuments.ts";
 import { makePersonaQuery } from "../../../bot/persona/service/PersonaQuery.ts";
 import { makeProjectionSubscription } from "../streams/ProjectionStream.ts";
 import { withExecutionQueueProjection } from "../../../protocol/projection/ExecutionQueueProjection.ts";
 import { RichContentService } from "../../../content/rich/richContentService.ts";
 import * as TimelineQuery from "../../../conversation/timeline/timelineQuery.ts";
+import { readForkConclusionSource } from "../../../conversation/fork/forkConclusionSource.ts";
+import { makeEditorMaterialQueryHandlers } from "./queries/editorMaterialQueryHandlers.ts";
 import {
   UsageAttribution,
   type AttributedUsageFilter,
@@ -216,6 +219,57 @@ const makeRichContentQueryHandlers = (
   ),
 });
 
+const makeConversationReadHandlers = Effect.fn("ws.handlers.conversationReads")(function* (deps?: {
+  readonly currentSession?: EnvironmentAuth.AuthenticatedSession;
+}) {
+  const remoteDiffContext =
+    yield* Effect.context<Effect.Services<ReturnType<typeof readRemoteWorkerDiff>>>();
+  const timelineHandlers = yield* resolveTimelineHandlers();
+  const editorMaterialHandlers = yield* makeEditorMaterialQueryHandlers(
+    resolveVerifiedHostWsSession(deps),
+  );
+  const conclusionContext =
+    yield* Effect.context<Effect.Services<ReturnType<typeof readForkConclusionSource>>>();
+  const matterContext =
+    yield* Effect.context<
+      Effect.Services<ReturnType<typeof changeMatter> | ReturnType<typeof queryMatters>>
+    >();
+  return {
+    [EXODUS_WS_METHODS.readRemoteWorkerDiff]: Effect.fn(
+      "ws.handlers.exodusQuery.readRemoteWorkerDiff",
+    )(function* ({ attemptId }: { attemptId: Parameters<typeof readRemoteWorkerDiff>[0] }) {
+      const principal = verifyHumanReadPrincipal(yield* resolveVerifiedHostWsSession(deps));
+      if (!principal) return { status: "denied" } as const;
+      return yield* readRemoteWorkerDiff(attemptId, principal).pipe(
+        Effect.provide(remoteDiffContext),
+        Effect.catch(asInternalFault),
+      );
+    }),
+    ...timelineHandlers,
+    ...editorMaterialHandlers,
+    [EXODUS_TIMELINE_QUERY_METHODS.sourceRead]: Effect.fn("ws.handlers.forkConclusionSource")(
+      function* (input: Parameters<typeof readForkConclusionSource>[1]) {
+        const principal = verifyHumanReadPrincipal(yield* resolveVerifiedHostWsSession(deps));
+        if (!principal) return { kind: "unauthorized" } as const;
+        return yield* readForkConclusionSource(principal, input).pipe(
+          Effect.provide(conclusionContext),
+          Effect.catch(asInternalFault),
+        );
+      },
+    ),
+    [EXODUS_MATTER_METHODS.query]: Effect.fn("ws.matters.query")(function* (input: MatterQuery) {
+      const principal = verifyHumanReadPrincipal(yield* resolveVerifiedHostWsSession(deps));
+      if (!principal) return yield* Effect.fail(internalFault);
+      return yield* queryMatters(principal, input).pipe(Effect.provide(matterContext));
+    }),
+    [EXODUS_MATTER_METHODS.change]: Effect.fn("ws.matters.change")(function* (input: MatterChange) {
+      const principal = verifyHumanOperatePrincipal(yield* resolveVerifiedHostWsSession(deps));
+      if (!principal) return yield* Effect.fail({ _tag: "permission_denied" } as const);
+      return yield* changeMatter(principal, input).pipe(Effect.provide(matterContext));
+    }),
+  };
+});
+
 export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(function* (deps?: {
   readonly currentSession?: EnvironmentAuth.AuthenticatedSession;
 }) {
@@ -223,22 +277,18 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
     withExecutionQueueProjection,
   );
   const evidenceQuery = yield* makeEvidenceQuery();
+  const conversationReads = yield* makeConversationReadHandlers(deps);
   const personaDocuments = Option.getOrUndefined(yield* Effect.serviceOption(PersonaDocuments));
   const personaQuery =
     personaDocuments === undefined
       ? { current: asInternalFault, history: asInternalFault }
       : yield* makePersonaQuery(personaDocuments);
-  const timelineHandlers = yield* resolveTimelineHandlers();
   const richContent = yield* RichContentService;
   const observationHandlers = yield* makeObservationQueryHandlers(
     internalFault,
     resolveVerifiedHostWsSession(deps),
   );
   const usageAttribution = yield* UsageAttribution;
-  const matterContext =
-    yield* Effect.context<
-      Effect.Services<ReturnType<typeof changeMatter> | ReturnType<typeof queryMatters>>
-    >();
   const lifecycle = yield* LifecycleService;
   const milestoneDeepLink = yield* MilestoneDeepLink;
   const physicalResourceProjection = yield* PhysicalResourceProjection;
@@ -251,24 +301,14 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
   return {
     [EXODUS_WS_METHODS.subscribeProjection]: subscribeExodusProjection,
     [EXODUS_WS_METHODS.queryEvidence]: evidenceQuery,
+    ...conversationReads,
     [EXODUS_PERSONA_QUERY_METHODS.current]: personaQuery.current,
     [EXODUS_PERSONA_QUERY_METHODS.history]: personaQuery.history,
-    ...timelineHandlers,
     ...makeRichContentQueryHandlers(richContent, deps),
     ...observationHandlers,
     ...externalAccounts,
     ...externalMcp,
     ...inboxArchive,
-    [EXODUS_MATTER_METHODS.query]: Effect.fn("ws.matters.query")(function* (input: MatterQuery) {
-      const principal = verifyHumanReadPrincipal(yield* resolveVerifiedHostWsSession(deps));
-      if (!principal) return yield* Effect.fail(internalFault);
-      return yield* queryMatters(principal, input).pipe(Effect.provide(matterContext));
-    }),
-    [EXODUS_MATTER_METHODS.change]: Effect.fn("ws.matters.change")(function* (input: MatterChange) {
-      const principal = verifyHumanOperatePrincipal(yield* resolveVerifiedHostWsSession(deps));
-      if (!principal) return yield* Effect.fail({ _tag: "permission_denied" } as const);
-      return yield* changeMatter(principal, input).pipe(Effect.provide(matterContext));
-    }),
     [EXODUS_USAGE_QUERY_METHODS.query]: (input) => attributedUsageQuery(usageAttribution, input),
     [EXODUS_USAGE_QUERY_METHODS.export]: Effect.fn("ws.handlers.exodusQuery.exportUsage")(
       function* (input) {

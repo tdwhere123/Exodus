@@ -130,5 +130,8 @@
   "4c8f72e9f3adc8ad": "Dölj snabbinmatning efter att meddelandet har skickats",
   "525a66ad8a230d2d": "Minimera till meddelandefältet vid stängning",
   "9268423936e5989f": "Nytt fönster",
-  "1f561771bb3e66f1": "Fokusera snabbinmatning"
+  "1f561771bb3e66f1": "Fokusera snabbinmatning",
+  "4bc8d5c11e63e40d": "Det gick inte att spara skrivbordsinställningarna. Dina tidigare inställningar gäller fortfarande.",
+  "aba45536d2e4b83d": "Globala kortkommandon är inte tillgängliga. Öppna snabbinmatning via menyn.",
+  "7518e7f0ab999a22": "Det gick inte att registrera kortkommandot för att visa fönstret. Kontrollera om en annan app använder det."
 }

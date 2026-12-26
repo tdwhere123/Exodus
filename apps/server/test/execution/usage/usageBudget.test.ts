@@ -3,6 +3,7 @@ import { BotId } from "@exodus/contracts/protocol/identity";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 import {
@@ -52,6 +53,7 @@ it("does not treat an unknown cost as zero", () => {
 
 it.effect("blocks a grant ceiling when known spend is over the limit or cost is unknown", () =>
   Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-12-05T12:00:00.000Z"));
     yield* runMigrations();
     const unreadable = yield* enforceUsageBudgetsInTx({
       botId,

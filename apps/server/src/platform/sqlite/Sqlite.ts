@@ -8,6 +8,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 
+import { hasPendingRestore } from "./backup/restoreInstall.ts";
 import {
   differentProfileMessage,
   profileDatabaseIncompatibility,
@@ -189,7 +190,24 @@ const makeLayerConfig = <E, R>(
 ) =>
   Layer.unwrap(
     Effect.gen(function* () {
-      const { dbPath } = yield* ServerConfig.ServerConfig;
+      const { baseDir, dbPath } = yield* ServerConfig.ServerConfig;
+      // A CLI reader may not own this home. Only server startup or offline restore can replay the journal.
+      yield* Effect.tryPromise({
+        try: async () => {
+          if (await hasPendingRestore(baseDir)) {
+            throw new Error("An Exodus restore is unfinished.");
+          }
+        },
+        catch: (cause) =>
+          new SqlError.SqlError({
+            reason: new SqlError.UnknownError({
+              cause,
+              operation: "open",
+              message:
+                "Cannot verify restore completion. Start the Exodus server to recover before opening the database.",
+            }),
+          }),
+      });
       return fromPath(dbPath);
     }),
   );

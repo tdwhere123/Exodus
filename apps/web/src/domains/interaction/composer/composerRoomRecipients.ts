@@ -1,9 +1,11 @@
 import {
   selectActiveRoomMembers,
+  selectMainActiveProjectGrant,
   selectRoomCoordinator,
 } from "@exodus/client-runtime/conversation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import type { BotId, ConversationId, RoomId } from "@exodus/contracts/protocol/identity";
+import type { BotId, ConversationId, ProjectId, RoomId } from "@exodus/contracts/protocol/identity";
+import type { ConversationDraft } from "../target/interactionTargetTypes";
 
 import { extractStructuredMentions } from "../controls/composerMentions";
 import type { ConversationQueueState } from "../queue/queueTypes";
@@ -31,6 +33,23 @@ export function projectRoomRecipientMembership(state: DomainProjectionState, roo
     activeMemberBotIds: members.map(({ botId }) => botId),
     coordinatorBotId: coordinator?.botId ?? null,
   };
+}
+
+export function roomDraftRecipients(draft: ConversationDraft | undefined) {
+  const selected = draft?.roomRecipientBotIds ?? [];
+  return draft?.replyBotId ? [...new Set([draft.replyBotId, ...selected])] : selected;
+}
+
+export function roomProjectRecipients(
+  state: DomainProjectionState,
+  memberIds: readonly BotId[],
+  projectId: ProjectId | null,
+) {
+  return new Set(
+    memberIds.filter(
+      (id) => projectId !== null && selectMainActiveProjectGrant(state, id, projectId) !== null,
+    ),
+  );
 }
 
 export function resolveEffectiveRoomRecipients(
@@ -104,7 +123,7 @@ export function toggleRoomDraftRecipient(
   const text = draft?.text ?? "";
   const selectedIds = draft?.roomRecipientBotIds ?? [];
   const routing = resolveEffectiveRoomRecipients(
-    { ...membership, explicitRecipientBotIds: selectedIds },
+    { ...membership, explicitRecipientBotIds: roomDraftRecipients(draft) },
     text,
   );
   if (routing.explicitBotIds.some((id) => id === botId)) {
@@ -116,7 +135,10 @@ export function toggleRoomDraftRecipient(
     store.setDraftRoomRecipientBotIds(
       conversationId,
       selectedIds.filter((id) => id !== botId),
-      mentions.length > 0 ? { text: remainingText } : undefined,
+      {
+        ...(mentions.length > 0 ? { text: remainingText } : {}),
+        removeReplyRecipient: draft?.replyBotId === botId,
+      },
     );
     return;
   }
@@ -162,7 +184,7 @@ export function serializeRoomDraftRoutingKey(
   if (!current) return "";
   const mentionedBotIds = extractStructuredMentions(current.text ?? "", "room").mentionedBotIds;
   return JSON.stringify([
-    current.roomRecipientBotIds ?? null,
+    roomDraftRecipients(current),
     current.roomRecipientSelectionInvalid === true,
     mentionedBotIds,
     current.recordOnly === true,

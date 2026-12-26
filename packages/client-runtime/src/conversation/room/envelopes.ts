@@ -14,9 +14,15 @@ import {
   CancelRoomDeliveryPayload,
   ChangeRoomCoordinatorPayload,
   CreateRoomPayload,
+  type DecideRoomInvitationPayload,
+  type SetRoomInvitationGrantPayload,
+  RoomDecideInvitationCommand,
+  RoomSetInvitationGrantCommand,
   RemoveRoomMemberPayload,
   RenameRoomPayload,
   RetryRoomDeliveryPayload,
+  ReconcileRoomDeliveryPayload,
+  RoomReconcileDeliveryCommand,
   RoomAddMemberCommand,
   RoomCancelDeliveryCommand,
   RoomChangeCoordinatorCommand,
@@ -213,6 +219,26 @@ export const makeSetRoomProjectEnvelope = (input: {
   });
 };
 
+export const makeDecideRoomInvitationEnvelope = ({
+  requestId,
+  ...payload
+}: DecideRoomInvitationPayload & { readonly requestId: string }) =>
+  makeCommandEnvelope<typeof RoomDecideInvitationCommand>({
+    requestId,
+    command: RoomDecideInvitationCommand,
+    payload,
+  });
+
+export const makeSetRoomInvitationGrantEnvelope = ({
+  requestId,
+  ...payload
+}: SetRoomInvitationGrantPayload & { readonly requestId: string }) =>
+  makeCommandEnvelope<typeof RoomSetInvitationGrantCommand>({
+    requestId,
+    command: RoomSetInvitationGrantCommand,
+    payload,
+  });
+
 export const makeSendRoomMessageEnvelope = (input: {
   readonly requestId: string;
   readonly roomId: RoomId;
@@ -239,6 +265,19 @@ export const makeSendRoomMessageEnvelope = (input: {
         ? {}
         : { heldQueueDispositions: input.heldQueueDispositions }),
     }),
+  });
+
+const decodeReconcileDelivery = Schema.decodeUnknownSync(ReconcileRoomDeliveryPayload);
+const encodeReconcileDelivery = Schema.encodeSync(ReconcileRoomDeliveryPayload);
+
+export const makeReconcileRoomDeliveryEnvelope = ({
+  requestId,
+  ...payload
+}: ReconcileRoomDeliveryPayload & { readonly requestId: string }) =>
+  makeCommandEnvelope<typeof RoomReconcileDeliveryCommand>({
+    command: RoomReconcileDeliveryCommand,
+    requestId,
+    payload: encodeReconcileDelivery(decodeReconcileDelivery(payload)),
   });
 
 export const makeRetryRoomDeliveryEnvelope = (input: {

@@ -3,7 +3,7 @@ import type {
   ExecutionServerCommand,
   ExecutionThreadProjection,
 } from "@exodus/contracts/execution";
-import type { CommandId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { CommandId, MessageId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
@@ -110,28 +110,48 @@ type OriginNotice = Pick<MessageCommand, "commandId" | "threadId" | "messageId" 
   readonly notification: NonNullable<MessageCommand["notification"]>;
 };
 
+// Only the Work owner can attach admission; no wire field can manufacture it.
+export const OriginNoticeAdmission = Context.Reference<
+  | {
+      readonly threadId: ThreadId;
+      readonly messageId: MessageId;
+      readonly prepare: Effect.Effect<ExecutionSnapshotId, string>;
+    }
+  | undefined
+>("@exodus/server/execution/kernel/BindingExecution/OriginNoticeAdmission", {
+  defaultValue: () => undefined,
+});
+
 export class WorkOriginNoticeWrites extends Context.Service<
   WorkOriginNoticeWrites,
   {
-    readonly deliver: (notice: OriginNotice) => Write;
+    readonly deliver: (
+      notice: OriginNotice,
+      admit?: Effect.Effect<ExecutionSnapshotId, string>,
+    ) => Write;
   }
 >()("@exodus/server/execution/kernel/BindingExecution/WorkOriginNoticeWrites") {}
 
-export function makeWorkOriginNoticeWrites(commit: (command: MessageCommand) => Write) {
+export function makeWorkOriginNoticeWrites(
+  commit: (command: MessageCommand, admit?: Effect.Effect<ExecutionSnapshotId, string>) => Write,
+) {
   return WorkOriginNoticeWrites.of({
-    deliver: Effect.fn("ExecutionKernel.deliverOriginNotice")((notice) =>
-      commit({
-        type: "message.dispatch",
-        commandId: notice.commandId,
-        threadId: notice.threadId,
-        messageId: notice.messageId,
-        text: notice.text,
-        notification: notice.notification,
-        attachments: [],
-        dispatchMode: { type: "queue_after_active" },
-        createdBy: "agent",
-        creationSource: "server",
-      }),
+    deliver: Effect.fn("ExecutionKernel.deliverOriginNotice")((notice, admit) =>
+      commit(
+        {
+          type: "message.dispatch",
+          commandId: notice.commandId,
+          threadId: notice.threadId,
+          messageId: notice.messageId,
+          text: notice.text,
+          notification: notice.notification,
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "agent",
+          creationSource: "server",
+        },
+        admit,
+      ),
     ),
   });
 }

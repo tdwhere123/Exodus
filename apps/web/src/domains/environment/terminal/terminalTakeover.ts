@@ -33,3 +33,22 @@ export function terminalInterruptOffer(input: {
     pausesBot: false,
   };
 }
+import type { TerminalSessionState } from "@exodus/client-runtime/workspace";
+export type TerminalWorkspaceStatus =
+  | "connecting"
+  | "live"
+  | "closing"
+  | "close_unknown"
+  | "exited"
+  | "unavailable"
+  | "error";
+export function statusFromSession(
+  sessionStatus: TerminalSessionState["status"] | undefined,
+  hasError: string | null,
+): TerminalWorkspaceStatus {
+  if (sessionStatus === "exited" || sessionStatus === "closed") return "exited";
+  if (hasError) return "error";
+  if (sessionStatus === "running") return "live";
+  if (sessionStatus === "error") return "error";
+  return "connecting";
+}

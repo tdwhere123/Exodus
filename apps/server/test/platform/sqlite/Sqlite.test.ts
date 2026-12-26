@@ -29,6 +29,7 @@ import {
   runMigrations,
 } from "../../../src/composition/startup/migrations/Migrations.ts";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
+import { createInstallJournalRoot } from "../../../src/platform/sqlite/backup/restoreInstall.ts";
 
 const workerData = vi.hoisted((): Array<unknown> => []);
 
@@ -382,6 +383,20 @@ it.effect("opens a fresh baseline beside a pre-release legacy database", () =>
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig", (it) => {
   const layerCliConfigProvided = SqlitePersistence.layerCliConfig.pipe(
     Layer.provide(Layer.merge(layerSqliteMigrator, ServerOwnership.layerDatabaseOwnershipLock)),
+  );
+
+  it.effect("refuses an interrupted install before opening or creating the database", () =>
+    Effect.gen(function* () {
+      const { baseDir, dbPath } = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const platform = yield* HostProcess.Platform;
+      const pending = yield* Effect.promise(() => createInstallJournalRoot(baseDir, platform));
+      const opened = yield* Effect.void.pipe(Effect.provide(layerCliConfigProvided), Effect.result);
+      assert.equal(opened._tag, "Failure");
+      if (opened._tag === "Failure") assert.instanceOf(opened.failure, SqlError.SqlError);
+      assert.isFalse(yield* fs.exists(dbPath));
+      assert.isTrue(yield* fs.exists(pending));
+    }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
   );
 
   it.effect("does not migrate a T3 home a running server owns", () =>

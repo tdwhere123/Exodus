@@ -23,7 +23,7 @@ import {
   getDocumentPackage,
   listDocumentExtensions,
 } from "./documentRegistry.ts";
-import { checkPublishedVersion, discoverExtensions } from "./extensionCatalog.ts";
+import { checkPublishedVersion, unrefreshedExtensionSources } from "./extensionCatalog.ts";
 
 type Caller = Pick<ExtensionInstallRequest, "botId" | "conversationId" | "runId">;
 type RecordRow = { snapshot: string; status: ExtensionInstallRequest["status"] };
@@ -57,8 +57,8 @@ const search = Effect.fn("ExtensionRequests.search")(function* (
   input: Extract<ExtensionAssistantInput, { action: "search" }>,
   live: Effect.Effect<boolean>,
 ) {
-  // Refresh only configured sources. The private query never leaves this Host.
-  yield* discoverExtensions(true);
+  // Search the trusted local snapshot without waiting for a publisher or sending the query.
+  const sources = yield* unrefreshedExtensionSources();
   const query = input.query.toLowerCase().trim();
   const items = [];
   for (const entry of yield* availableDocumentExtensions()) {
@@ -96,6 +96,7 @@ const search = Effect.fn("ExtensionRequests.search")(function* (
         kind: "matches",
         items: items.slice(0, 8),
         more: items.length > 8,
+        sources,
         ...(items.length === 0 ? { example } : {}),
       } as const)
     : rejected("permission_denied");
@@ -214,16 +215,36 @@ export const manageInstallRequests = Effect.fn("ExtensionRequests.manage")(funct
     return rejected("permission_denied");
   const sql = yield* SqlClient.SqlClient;
   if (input.action === "requests") {
-    const rows = yield* sql<RecordRow>`SELECT snapshot,status FROM exodus_extension_requests
+    const filter = sql`
       WHERE (${input.conversationId ?? null} IS NULL OR conversation_id=${input.conversationId ?? null})
       ${input.requestId ? sql`AND request_id=${input.requestId}` : sql``}
       ${input.runId ? sql`AND run_id=${input.runId}` : sql``}
-      AND (${input.before ?? null} IS NULL OR rowid < (SELECT rowid FROM exodus_extension_requests WHERE request_id=${input.before ?? null}))
+      AND (${input.before ?? null} IS NULL OR rowid < (SELECT rowid FROM exodus_extension_requests WHERE request_id=${input.before ?? null}))`;
+    if (input.pendingOnly) {
+      // The inbox needs identities, never package source or a page of completed decisions.
+      const items = yield* sql<
+        Pick<
+          ExtensionInstallRequest,
+          "requestId" | "conversationId" | "runId" | "botId" | "title" | "version" | "createdAt"
+        >
+      >`
+        SELECT request_id AS requestId, conversation_id AS conversationId, run_id AS runId,
+          bot_id AS botId, json_extract(snapshot,'$.title') AS title,
+          json_extract(snapshot,'$.version') AS version, json_extract(snapshot,'$.createdAt') AS createdAt
+        FROM exodus_extension_requests ${filter} AND status='pending' ORDER BY rowid DESC`;
+      return { kind: "pendingRequests", items } as const;
+    }
+    const rows =
+      yield* sql<RecordRow>`SELECT snapshot,status FROM exodus_extension_requests ${filter}
       ORDER BY rowid DESC LIMIT 9`;
     const items = yield* Effect.forEach(rows.slice(0, 8), (row) =>
       decode(row.snapshot).pipe(Effect.map((request) => ({ ...request, status: row.status }))),
     );
-    return { kind: "requests", items, more: rows.length > 8 } as const;
+    const current =
+      input.requestId && items[0]?.status === "pending"
+        ? (yield* listDocumentExtensions(items[0].id))[0]
+        : undefined;
+    return { kind: "requests", items, more: rows.length > 8, ...(current && { current }) } as const;
   }
   const { requestId, digest } = input;
   const status = input.decision === "approve" ? "approved" : "rejected";
@@ -263,9 +284,9 @@ export const manageInstallRequests = Effect.fn("ExtensionRequests.manage")(funct
           id,
           expectedRevision,
           digest,
-          acceptPreview: true,
+          ...(input.acceptPreview ? { acceptPreview: true as const } : {}),
           ...(input.acceptScript ? { acceptScript: true as const } : {}),
-          acceptSummary: true,
+          ...(input.acceptSummary ? { acceptSummary: true as const } : {}),
         } as const;
         yield* changeDocumentExtension(
           source === "personal" || source === "bundled"

@@ -38,12 +38,14 @@ import {
   type OnboardingCreateBotResult,
   type OnboardingCreateReceiptResolution,
   type OnboardingFlowProps,
+  type OnboardingModelCatalogState,
   type OnboardingModelOption,
   type OnboardingPortraitDraft,
   type OnboardingProviderSummary,
   type OnboardingStep,
   resolveOnboardingAvatarValue,
   resolveOnboardingCreateReceipt,
+  resolveOnboardingModelCatalogState,
   resolveOnboardingModelsInput,
 } from "./onboardingTypes";
 import "./onboarding.css";
@@ -91,8 +93,9 @@ function formatProviderSummaryStatus(
       ? gt("1 model ready")
       : gt("{count} models ready", { count: provider.readyModelCount });
   }
+  if (provider.checking) return gt("Checking model availability…");
   if (provider.authStatus === "unauthenticated") return gt("Needs sign-in");
-  if (provider.status === "error") return gt("Unavailable");
+  if (provider.status === "error" || provider.failed) return gt("Unavailable");
   if (provider.status === "disabled") return gt("Disabled");
   return gt("No ready models");
 }
@@ -311,10 +314,10 @@ function OnboardingPortraitPicker({
 
 function OnboardingModelStep({
   providers,
+  catalogState,
   providerDirectory,
   providerAuth,
   refreshingProviders,
-  providerRefreshError,
   readyModels,
   selectedModel,
   onSelectModel,
@@ -322,11 +325,9 @@ function OnboardingModelStep({
   onContinueWithoutModel,
   onOpenProviderSettings,
   onRefreshProviders,
-}: Pick<
-  OnboardingFlowProps,
-  "providerDirectory" | "providerAuth" | "refreshingProviders" | "providerRefreshError"
-> & {
+}: Pick<OnboardingFlowProps, "providerDirectory" | "providerAuth" | "refreshingProviders"> & {
   readonly providers: ReadonlyArray<OnboardingProviderSummary>;
+  readonly catalogState: OnboardingModelCatalogState;
   readonly readyModels: ReadonlyArray<OnboardingModelOption>;
   readonly selectedModel: OnboardingModelOption | null;
   readonly onSelectModel: (id: string | null) => void;
@@ -338,7 +339,9 @@ function OnboardingModelStep({
   const gt = useGT();
   const manageProvidersId = useId();
   const [manageProviders, setManageProviders] = useState(false);
-  const hasModels = readyModels.length > 0;
+  const hasModels = catalogState.status === "ready";
+  const isChecking = catalogState.status === "checking";
+  const isFailed = catalogState.status === "failed";
   const hasDirectory = Boolean(providerDirectory?.length && providerAuth);
   const hasConnectedProvider =
     providerDirectory?.some((provider) => provider.connected) ||
@@ -348,7 +351,7 @@ function OnboardingModelStep({
     <Button
       type="button"
       variant="secondary"
-      disabled={refreshingProviders || providerAuth?.busy}
+      disabled={isChecking || refreshingProviders || providerAuth?.busy}
       onClick={onRefreshProviders}
     >
       <ArrowCounterClockwise size={14} weight="regular" aria-hidden="true" />
@@ -357,7 +360,7 @@ function OnboardingModelStep({
   ) : null;
 
   return (
-    <div data-slot="onboarding-step-panel">
+    <div data-slot="onboarding-step-panel" data-model-catalog-status={catalogState.status}>
       {!hasDirectory ? <ProviderSummaryList providers={providers} /> : null}
       {hasModels ? (
         <>
@@ -378,12 +381,12 @@ function OnboardingModelStep({
           ) : null}
         </>
       ) : null}
-      {refreshingProviders ? (
+      {isChecking || refreshingProviders ? (
         <p data-slot="onboarding-provider-prompt" role="status">
           <Spinner size="sm" aria-hidden="true" />
-          <T>Discovering models…</T>
+          {refreshingProviders ? <T>Discovering models…</T> : <T>Checking model availability…</T>}
         </p>
-      ) : !hasModels ? (
+      ) : catalogState.status === "empty" ? (
         <p data-slot="onboarding-provider-prompt">
           {hasConnectedProvider ? (
             <T>You’re signed in, but no models were discovered.</T>
@@ -392,9 +395,9 @@ function OnboardingModelStep({
           )}
         </p>
       ) : null}
-      {providerRefreshError ? (
+      {isFailed || catalogState.error ? (
         <div role="alert" data-slot="onboarding-error">
-          {providerRefreshError}
+          {catalogState.error ?? <T>Could not recheck providers. Try refreshing again.</T>}
         </div>
       ) : null}
       <div data-slot="onboarding-actions">
@@ -458,6 +461,8 @@ export function OnboardingFlow({
   onboardingRequired,
   models,
   providers,
+  modelCatalogStatus,
+  modelCatalogError,
   providerDirectory,
   providerAuth,
   refreshingProviders,
@@ -560,6 +565,15 @@ export function OnboardingFlow({
 
   const resolvedCatalog = resolveOnboardingModelsInput(models, providers);
   const readyModels = resolvedCatalog.models;
+  const catalogState = resolveOnboardingModelCatalogState({
+    readyModelCount: readyModels.length,
+    providers: resolvedCatalog.providers,
+    modelCatalogStatus,
+    modelCatalogError,
+    refreshingProviders,
+    providerRefreshError,
+    catalogUnavailable: providerAuth?.catalogUnavailable,
+  });
   const selectedModel = resolveSelectedModel(modelChoice, readyModels);
   const activeNeighbor =
     portrait.kind === "neighbor" ? getNeighborAvatarById(portrait.id) : undefined;
@@ -619,6 +633,7 @@ export function OnboardingFlow({
       data-slot="onboarding-flow"
       data-status="ready"
       data-step={currentStep}
+      data-model-catalog-status={catalogState.status}
       data-unready-bot={selectedModel === null ? "true" : "false"}
     >
       {header}
@@ -649,10 +664,10 @@ export function OnboardingFlow({
         {currentStep === "model" ? (
           <OnboardingModelStep
             providers={resolvedCatalog.providers}
+            catalogState={catalogState}
             providerDirectory={providerDirectory}
             providerAuth={providerAuth}
             refreshingProviders={refreshingProviders}
-            providerRefreshError={providerRefreshError}
             readyModels={readyModels}
             selectedModel={selectedModel}
             onSelectModel={handleSelectModel}
@@ -706,6 +721,21 @@ export function OnboardingFlow({
               disabled={isSubmitting}
               onSelect={handleSelectModel}
             />
+
+            {selectedModel === null && catalogState.status === "checking" ? (
+              <p data-slot="onboarding-provider-prompt" role="status">
+                <Spinner size="sm" aria-hidden="true" />
+                <T>Checking model availability…</T>
+              </p>
+            ) : null}
+
+            {selectedModel === null && catalogState.status === "failed" ? (
+              <div role="alert" data-slot="onboarding-error">
+                <span>
+                  {catalogState.error ?? <T>Could not recheck providers. Try refreshing again.</T>}
+                </span>
+              </div>
+            ) : null}
 
             {selectedModel === null ? (
               <div data-slot="onboarding-unready-note">

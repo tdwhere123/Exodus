@@ -551,4 +551,54 @@ describe("BackgroundWorkResourceView and BackgroundWorkWorkspace", () => {
     expect(layerHtml).toContain("Audit release notes");
     expect(layerHtml).toContain("Read-only Worker view");
   });
+
+  it("renders global host pressure and stale telemetry separately without marking unmatched open Workers as waiting_resource", () => {
+    const state = makeMultiWorkDomainState();
+    const staleWait: PhysicalResourceWaitSummary = {
+      status: "stale",
+      containment: "cgroup_and_host",
+      memoryDomain: "cgroup_clamped_host",
+      freshnessStatus: "stale",
+      availableBytes: 1024 * 1024 * 1024,
+      totalBytes: 16 * 1024 * 1024 * 1024,
+      limitingHeadroomBytes: 1024 * 1024 * 1024,
+      cpuUtilization: 0.91,
+      cpuQuotaPercent: 100,
+      trackedProcessCount: 2,
+    };
+
+    const staleHtml = render(
+      <BackgroundWorkWorkspace
+        domainState={state}
+        physicalResourceWait={staleWait}
+        physicalResourceAdmission={{ operations: [] }}
+      />,
+    );
+    expect(staleHtml).toContain('data-slot="background-work-host-status"');
+    expect(staleHtml).toContain('data-host-status="stale"');
+    expect(staleHtml).toContain("Host telemetry sample is stale");
+    expect(staleHtml).not.toContain("91%");
+    const openItem = capturedSections
+      .get("running")
+      ?.items.find((item) => item.id === WorkItemId.make("work-res"));
+    expect(openItem?.status).toBe("queued");
+    expect(openItem?.waitingResourceNotice).toBeUndefined();
+
+    capturedSections.clear();
+    const constrainedHtml = render(
+      <BackgroundWorkWorkspace
+        domainState={state}
+        physicalResourceWait={{ ...staleWait, status: "constrained", freshnessStatus: "fresh" }}
+        physicalResourceAdmission={{ operations: [] }}
+      />,
+    );
+    expect(constrainedHtml).toContain('data-host-status="constrained"');
+    expect(constrainedHtml).toContain("Host resources constrained");
+    expect(constrainedHtml).toContain("CPU 91%");
+    const constrainedOpen = capturedSections
+      .get("running")
+      ?.items.find((item) => item.id === WorkItemId.make("work-res"));
+    expect(constrainedOpen?.status).toBe("queued");
+    expect(constrainedOpen?.waitingResourceNotice).toBeUndefined();
+  });
 });

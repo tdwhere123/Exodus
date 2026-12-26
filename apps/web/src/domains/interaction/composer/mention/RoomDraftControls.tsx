@@ -1,5 +1,8 @@
 import { useGT, useLocale } from "gt-react";
-import { ConnectedRoomRecipientBar } from "~/domains/conversation/room/delivery/ConnectedRoomRecipientBar";
+import {
+  ConnectedRoomRecipientBar,
+  RoomRoutePreview,
+} from "~/domains/conversation/room/delivery/ConnectedRoomRecipientBar";
 import { Warning, X } from "~/ui/icons";
 import { Menu, MenuTrigger, MenuPopup, MenuItem } from "~/ui/overlays/menu";
 import { Button, InlineButton } from "~/ui/primitives/button";
@@ -9,6 +12,7 @@ import { toggleRoomDraftRecipient, type EffectiveRoomRecipients } from "../compo
 import type { ExodusComposerProps, RoomComposerTargetBinding } from "../composerTypes";
 
 export function RoomDraftControls({
+  environmentId,
   target,
   draft,
   store,
@@ -19,6 +23,7 @@ export function RoomDraftControls({
   onResolved,
   recordLabel,
 }: {
+  environmentId: ExodusComposerProps["environmentId"];
   target: RoomComposerTargetBinding;
   draft: ConversationDraft | undefined;
   store: InteractionTargetStore;
@@ -34,7 +39,17 @@ export function RoomDraftControls({
   const { conversationId } = target;
   const recording = draft?.recordOnly === true;
   const reply = draft?.replyToMessageId;
-  const replyBot = draft?.roomRecipientBotIds?.[0];
+  const replyBot = draft?.replyBotId;
+  const names = new Map(members.map((member) => [member.botId, member.name]));
+  const removals = [
+    ...routing.explicitBotIds.map((id) => `@${names.get(id) ?? id}`),
+    ...routing.extracted.filePaths,
+    ...(draft?.attachments.map((file) => file.name) ?? []),
+    draft?.selection?.label,
+    draft?.roomRecipientSelectionInvalid && (zh ? gt("无效点名") : gt("Invalid recipients")),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const replyName = members.find((m) => m.botId === replyBot)?.name ?? gt("Unavailable member");
   const toggle = () => {
     if (store.getDraft(conversationId) !== draft) return;
@@ -57,8 +72,10 @@ export function RoomDraftControls({
             <Warning size={14} aria-hidden />
             <span>
               {zh
-                ? gt("仅记录保留文字，不投递或更改队列")
-                : gt("Keep text without delivery or queue changes")}
+                ? gt("保留正文和回复关系，将移除 {items}", { items: removals || gt("队列选择") })
+                : gt("Keep text and reply link. Remove {items}", {
+                    items: removals || gt("Queue selection"),
+                  })}
             </span>
             <InlineButton
               onClick={() => {
@@ -66,7 +83,7 @@ export function RoomDraftControls({
                 onResolved();
               }}
             >
-              {zh ? gt("清除投递项") : gt("Keep text only")}
+              {zh ? gt("清除投递项") : gt("Remove delivery items")}
             </InlineButton>
             <InlineButton tone="muted" onClick={toggle}>
               {zh ? gt("改为发送") : gt("Switch to send")}
@@ -85,9 +102,13 @@ export function RoomDraftControls({
             <div data-slot="room-reply-target">
               <Menu>
                 <MenuTrigger render={<InlineButton data-slot="room-reply-trigger" tone="muted" />}>
-                  {zh
-                    ? gt("回复 {name}", { name: replyName })
-                    : gt("Reply to {name}", { name: replyName })}
+                  {!replyBot
+                    ? zh
+                      ? gt("选择回复对象")
+                      : gt("Choose reply recipient")
+                    : zh
+                      ? gt("回复 {name}", { name: replyName })
+                      : gt("Reply to {name}", { name: replyName })}
                 </MenuTrigger>
                 <MenuPopup side="top">
                   {members.map(({ botId, name }) => (
@@ -121,7 +142,6 @@ export function RoomDraftControls({
             coordinator={members.find(({ botId }) => botId === target.coordinatorBotId) ?? null}
             selectedBotIds={routing.explicitBotIds}
             inlineMentionBotIds={routing.extracted.mentionedBotIds}
-            replyBotId={reply ? replyBot : undefined}
             unavailableRecipientLabels={routing.unavailableBotIds.map(
               (id) => target.unavailableNames?.get(id) ?? gt("Unavailable member"),
             )}
@@ -139,6 +159,18 @@ export function RoomDraftControls({
               : {})}
             onToggleMember={(id) => toggleRoomDraftRecipient(store, conversationId, target, id)}
           />
+          {(draft?.text.trim() ||
+            draft?.attachments.length ||
+            draft?.selection ||
+            routing.explicitBotIds.length > 0) && (
+            <RoomRoutePreview
+              key={target.roomId}
+              environmentId={environmentId}
+              target={target}
+              recipients={routing.recipientBotIds}
+              names={names}
+            />
+          )}
         </>
       )}
     </div>

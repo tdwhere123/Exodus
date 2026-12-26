@@ -212,6 +212,7 @@ export function createShellCatalog(
 
 const processCatalog = createShellCatalog();
 const liveWindows = new Map<number, Electron.BrowserWindow>();
+const mergingPopouts = new Map<string, number>();
 
 export function shellCatalog(): ShellCatalog {
   return processCatalog;
@@ -241,6 +242,9 @@ export function attachLiveShellWindow(
 }
 
 export function detachLiveShellWindow(id: number): void {
+  const record = processCatalog.record(id);
+  if (record?.resource && mergingPopouts.get(record.resource) === record.webContentsId)
+    mergingPopouts.delete(record.resource);
   liveWindows.delete(id);
   processCatalog.close(id);
 }
@@ -327,6 +331,31 @@ export function quickComposerShellRequest(): ShellWindowRequest {
     center: true,
     bounds: { x: 0, y: 0, width: 480, height: 320 },
   };
+}
+
+export function resolveSecondaryWindowBounds(
+  request: ShellWindowRequest,
+  saved: DesktopAppSettings.DesktopShellPreferences | undefined,
+  displays: readonly DisplayBounds[],
+) {
+  const bounds = saved?.[request.role] ?? (request.center ? null : request.bounds);
+  if (bounds && displays.some((display) => windowFitsWithinDisplay(bounds, display))) return bounds;
+  const fallback = request.bounds ?? DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE;
+  return { width: fallback.width, height: fallback.height, center: true };
+}
+
+export function persistableWindowBounds(role: ShellWindowRole, bounds: DisplayBounds) {
+  const rounded = {
+    x: Math.round(bounds.x),
+    y: Math.round(bounds.y),
+    width: Math.round(bounds.width),
+    height: Math.round(bounds.height),
+  };
+  return role === "quick-composer"
+    ? rounded.width >= 320 && rounded.height >= 200
+      ? rounded
+      : null
+    : DesktopAppSettings.normalizeMainWindowBounds(rounded);
 }
 
 export function shellWindowUrl(applicationUrl: string, request: ShellWindowRequest): string {
@@ -603,7 +632,9 @@ export interface ShellHost {
   readonly openPopout: (resource: string) => void;
   readonly focusQuickComposer: () => void;
   readonly hideQuickComposer: () => void;
-  readonly mergePopout: (senderWebContentsId: number) => void;
+  readonly mergePopout: (senderWebContentsId: number) => boolean;
+  readonly replayMerges: (senderWebContentsId: number) => boolean;
+  readonly acceptMerge: (senderWebContentsId: number, resource: string) => boolean;
   readonly setLocalEnvironmentEnabled: (enabled: boolean) => void;
   readonly quit: () => void;
   readonly revealMain: () => void;
@@ -696,9 +727,26 @@ export function installShellHost(deps: {
     },
     mergePopout: (senderWebContentsId) => {
       const record = shellRecordByWebContents(senderWebContentsId);
-      if (!record || record.role !== "popout" || record.resource === null) return;
+      if (!record || record.role !== "popout" || record.resource === null) return false;
+      const pending = mergingPopouts.get(record.resource);
+      if (pending !== undefined && pending !== senderWebContentsId) return false;
+      mergingPopouts.set(record.resource, senderWebContentsId);
       deps.dispatchMerge(mergeResourceAction(record.resource));
-      liveShellWindowByWebContents(senderWebContentsId)?.close();
+      return true;
+    },
+    replayMerges: (senderWebContentsId) => {
+      if (liveShellWindowByRole("space")?.webContents.id !== senderWebContentsId) return false;
+      for (const resource of mergingPopouts.keys())
+        deps.dispatchMerge(mergeResourceAction(resource));
+      return true;
+    },
+    acceptMerge: (senderWebContentsId, resource) => {
+      if (liveShellWindowByRole("space")?.webContents.id !== senderWebContentsId) return false;
+      const source = mergingPopouts.get(resource);
+      if (source === undefined) return false;
+      mergingPopouts.delete(resource);
+      liveShellWindowByWebContents(source)?.close();
+      return true;
     },
     setLocalEnvironmentEnabled: deps.setLocalEnvironmentEnabled,
     quit: () => deps.quit(),

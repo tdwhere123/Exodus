@@ -563,6 +563,7 @@ jobs:
       # (the SEA docs list macOS as arm64 only) and the built binary segfaults
       # on start. The x64 desktop app is Electron and unaffected.
       cli_archive: false
+      launch_check: true
 
   desktop_linux_x64:
     name: Desktop Linux x64
@@ -612,6 +613,7 @@ jobs:
       rust_target: aarch64-unknown-linux-gnu
       resource_key: linux-arm64
       cli_archive: true
+      launch_check: true
 
   # The Windows jobs start with the other platforms and wait for the same-arch
   # Linux CLI archive after their other setup. Packaging is mostly CPU and
@@ -729,12 +731,14 @@ jobs:
         run: |
           set -euo pipefail
           cd release-assets
-          shopt -s nullglob
-          archives=(exodus-*.tar.gz exodus-*.zip)
-          if [[ ${#archives[@]} -eq 0 ]]; then
-            echo "No CLI archives were produced." >&2
-            exit 1
-          fi
+          version="${{ needs.preflight.outputs.version }}"
+          archives=(
+            "exodus-${version}-darwin-arm64.tar.gz"
+            "exodus-${version}-linux-x64.tar.gz"
+            "exodus-${version}-linux-arm64.tar.gz"
+            "exodus-${version}-win32-x64.zip"
+            "exodus-${version}-win32-arm64.zip"
+          )
           sha256sum "${archives[@]}" > SHA256SUMS
           cat SHA256SUMS
 
@@ -769,19 +773,12 @@ jobs:
         name: Resolve release asset list
         shell: bash
         run: |
+          set -euo pipefail
+          node scripts/distribution/release/release-assets.ts release-assets "${{ needs.preflight.outputs.version }}" \
+            --channel "${{ needs.preflight.outputs.release_channel }}" > "$RUNNER_TEMP/release-files"
           {
             echo 'files<<EOF'
-            echo 'release-assets/*.dmg'
-            echo 'release-assets/*.zip'
-            echo 'release-assets/*.AppImage'
-            echo 'release-assets/*.deb'
-            echo 'release-assets/*.exe'
-            if [[ "${{ needs.preflight.outputs.release_channel }}" != "preview" ]]; then
-              echo 'release-assets/*.blockmap'
-              echo 'release-assets/*.yml'
-            fi
-            echo 'release-assets/*.tar.gz'
-            echo 'release-assets/SHA256SUMS'
+            cat "$RUNNER_TEMP/release-files"
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
 

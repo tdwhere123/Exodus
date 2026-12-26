@@ -72,19 +72,43 @@ const readRoomHistoryReferencesForTurn = Effect.fn("RoomContextProvider.readHist
     const citedSources: ReadonlyArray<SourceRevisionRef> = mentions.flatMap((mention) =>
       mention.kind === "resource" && mention.sourceRef !== undefined ? [mention.sourceRef] : [],
     );
+    const citedMessageIds = mentions.flatMap((mention) =>
+      mention.kind === "resource" && mention.messageRef?.roomId === trigger.roomId
+        ? [mention.messageRef.messageId]
+        : [],
+    );
     const history = yield* selectOfficialRoomHistoryForContextInTx({
       roomId: trigger.roomId,
       beforeSeq: trigger.seq,
       replyToMessageId: trigger.replyToMessageId,
       citedSources,
+      citedMessageIds: [
+        ...citedMessageIds,
+        ...(trigger.replyNeedsSource === 1 ? [trigger.messageId] : []),
+      ],
       // A bounded reply uses a fixed native prompt. Unlike ordinary delivery,
       // its exact committed trigger is required as attributed Room data.
       ...(trigger.replyNeedsSource === 1
-        ? { citedMessageIds: [trigger.messageId] }
+        ? {}
         : { excludeMessageId: trigger.messageId, excludeSourceId: trigger.sourceId }),
     });
 
-    return history.references;
+    const priorSources = new Set(
+      history.items
+        .filter(
+          ({ message }) =>
+            message.seq < trigger.seq ||
+            (trigger.replyNeedsSource === 1 && message.messageId === trigger.messageId),
+        )
+        .map(({ source }) => source.sourceId),
+    );
+    return yield* Effect.filter(history.references, (reference) =>
+      priorSources.has(reference.source.sourceId)
+        ? authorization
+            .authorizeHistorySourceReadOnly(caller, reference.source)
+            .pipe(Effect.map((decision) => decision.decision === "allow"))
+        : Effect.succeed(false),
+    );
   },
 );
 

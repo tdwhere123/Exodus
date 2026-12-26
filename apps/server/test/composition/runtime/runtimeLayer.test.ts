@@ -603,7 +603,7 @@ it.layer(layerTest)("ExecutionLayerLive", (it) => {
   );
 
   it.effect.each([true, false])(
-    "preserves consumed and unread steering across turn completion (%s)",
+    "does not repeat a consumed or unconfirmed steer after completion (%s)",
     (consumed) =>
       Effect.gen(function* () {
         const orchestrator = yield* InternalCommandWrites;
@@ -741,9 +741,9 @@ it.layer(layerTest)("ExecutionLayerLive", (it) => {
               type: "steer.updated",
               driver,
               threadId,
-              runId: run.id,
+              providerTurnId: providerTurn.id,
               messageId: steerMessageId,
-              status: "completed",
+              status: "consumed",
             },
           });
         }
@@ -785,15 +785,15 @@ it.layer(layerTest)("ExecutionLayerLive", (it) => {
         const restarted = yield* projectionReads.getThreadProjection(threadId);
         assert.deepEqual(
           restarted.runs.map((candidate) => candidate.status),
-          consumed ? ["completed", "starting"] : ["completed", "starting", "queued"],
+          ["completed", "starting"],
         );
         assert.equal(
           restarted.messages.find((message) => message.id === steerMessageId)?.runId,
-          consumed ? run.id : restarted.runs[1]?.id,
+          run.id,
         );
         assert.deepEqual(
           (yield* outbox.listByCommandId(nextCommandId)).map((effect) => effect.request.type),
-          consumed ? ["provider-turn.start"] : [],
+          ["provider-turn.start"],
         );
         if (consumed) {
           const commandId = CommandId.make("restart-before-provider-turn");

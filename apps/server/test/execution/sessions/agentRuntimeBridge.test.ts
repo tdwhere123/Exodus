@@ -294,13 +294,28 @@ describe("AgentRuntimeBridge", () => {
             timestamp,
             outcome: "completed",
           });
+          const messageId = MessageId.make("late");
+          yield* Queue.offer(eventQueue, {
+            type: "steer.updated",
+            turnId,
+            messageId,
+            timestamp,
+            status: "handled",
+            steering: [],
+            followUp: [],
+          });
           yield* Queue.end(eventQueue);
           // Subscription starts after native input is ended; buffered events still drain.
           const seen = yield* Stream.runCollect(runtime.events);
           assert.deepEqual(
             seen.map((event) => event.type),
-            ["turn.admitted", "content.delta", "session.status", "turn.settled"],
+            ["turn.admitted", "content.updated", "session.status", "turn.settled", "steer.updated"],
           );
+          assert.include(seen.at(-1), {
+            providerTurnId: ProviderTurnId.make(turnId),
+            messageId,
+            status: "handled",
+          });
           assert.strictEqual(runtime.providerSession.status, "ready");
         }),
       );
@@ -608,7 +623,7 @@ describe("AgentRuntimeBridge", () => {
             const items = [];
             while (true) {
               const event = yield* Queue.take(received);
-              if (event.type === "compaction.started" || event.type === "compaction.completed") {
+              if (event.type === "compaction.updated") {
                 items.push(event);
               }
               if (
@@ -623,29 +638,27 @@ describe("AgentRuntimeBridge", () => {
               }
             }
             assert.deepEqual(
-              items.map((item) => item.type),
+              items.map((item) => item.phase),
               usedTokens === undefined
-                ? ["compaction.started", "compaction.completed"]
-                : ["compaction.started", "compaction.completed", "compaction.completed"],
+                ? ["started", "completed"]
+                : ["started", "completed", "completed"],
             );
             assert.isDefined(items[0]?.ordinal);
             assert.deepEqual(items[0]?.ordinal, items[1]?.ordinal);
             assert.notProperty(items[0], "itemId");
             assert.notProperty(items[0], "nodeId");
             assert.notProperty(items[0], "nativeId");
-            assert.isTrue(items[1]?.type === "compaction.completed");
+            assert.isTrue(items[1]?.phase === "completed");
             const completed = items[1];
             assert.isUndefined(
-              completed?.type === "compaction.completed" ? completed.tokensAfter : undefined,
+              completed?.phase === "completed" ? completed.tokensAfter : undefined,
             );
             if (usedTokens !== undefined) {
               const enriched = items[2];
               assert.strictEqual(enriched?.ordinal, completed?.ordinal);
               assert.deepEqual(enriched?.timestamp, completed?.timestamp);
               assert.strictEqual(
-                enriched?.type === "compaction.completed"
-                  ? enriched.contextUsage?.usedTokens
-                  : undefined,
+                enriched?.phase === "completed" ? enriched.contextUsage?.usedTokens : undefined,
                 usedTokens,
               );
             }
@@ -671,11 +684,18 @@ describe("AgentRuntimeBridge", () => {
             yield* Stream.runForEach(runtime.events, (event) => Queue.offer(received, event)).pipe(
               Effect.forkScoped,
             );
-            const until = Effect.fn("test.until")(function* (type: RuntimeSessionEvent["type"]) {
+            const until = Effect.fn("test.until")(function* (
+              type: RuntimeSessionEvent["type"],
+              phase?: "delta" | "completed",
+            ) {
               while (true) {
                 const event = yield* Queue.take(received);
                 adapted.push(event);
-                if (event.type === type) return;
+                if (
+                  event.type === type &&
+                  (event.type !== "content.updated" || event.phase === phase)
+                )
+                  return;
               }
             });
             const timestamp = yield* DateTime.now;
@@ -750,7 +770,7 @@ describe("AgentRuntimeBridge", () => {
                 text: "fresh",
               },
             ]);
-            yield* until("content.delta");
+            yield* until("content.updated", "delta");
             const pending = adapted.flatMap((ev) =>
               ev.type === "interaction.requested" ? [ev] : [],
             );
@@ -759,11 +779,13 @@ describe("AgentRuntimeBridge", () => {
               [[b, "interaction.requested"]],
             );
             assert.deepEqual(
-              adapted.flatMap((ev) => (ev.type === "content.delta" ? [ev.delta] : [])),
+              adapted.flatMap((ev) =>
+                ev.type === "content.updated" && ev.phase === "delta" ? [ev.delta] : [],
+              ),
               ["fresh"],
             );
-            const fresh = adapted.find((ev) => ev.type === "content.delta");
-            assert.strictEqual(fresh?.type === "content.delta" && fresh.ordinal, 2);
+            const fresh = adapted.find((ev) => ev.type === "content.updated");
+            assert.strictEqual(fresh?.ordinal, 2);
             yield* Queue.offerAll(eventQueue, [
               {
                 type: "tool.started",
@@ -809,23 +831,21 @@ describe("AgentRuntimeBridge", () => {
                 text: "fresh final",
               },
             ]);
-            yield* until("content.completed");
+            yield* until("content.updated", "completed");
             assert.deepEqual(
               adapted.flatMap((ev) => {
-                if (ev.type === "content.delta" || ev.type === "content.completed")
-                  return [[ev.type, ev.ordinal]];
+                if (ev.type === "content.updated" || ev.type === "compaction.updated")
+                  return [[ev.phase, ev.ordinal]];
                 if (ev.type === "tool.started") return [["tool", ev.ordinal]];
-                if (ev.type === "compaction.started" || ev.type === "compaction.completed")
-                  return [[ev.type, ev.ordinal]];
                 return [];
               }),
               [
-                ["content.delta", 2],
+                ["delta", 2],
                 ["tool", 3],
-                ["compaction.started", 4],
-                ["compaction.completed", 4],
-                ["content.delta", 5],
-                ["content.completed", 2],
+                ["started", 4],
+                ["completed", 4],
+                ["delta", 5],
+                ["completed", 2],
               ],
             );
             assert.isFalse(isSessionInteraction(pending[0]!));
@@ -852,7 +872,9 @@ describe("AgentRuntimeBridge", () => {
               ),
             );
             assert.deepEqual([aborted.length, steered.length], [0, 0]);
-            yield* runtime.steerTurn({ ...second, providerTurnId: b });
+            assert.deepEqual(yield* runtime.steerTurn({ ...second, providerTurnId: b }), {
+              status: "queued",
+            });
             yield* runtime.interruptTurn({ providerThread, providerTurnId: b });
             assert.deepEqual([aborted.length, steered.length], [1, 1]);
             yield* Queue.offerAll(eventQueue, [
@@ -1214,7 +1236,7 @@ describe("AgentRuntimeBridge", () => {
               text: "B",
               timestamp,
             });
-            yield* until("content.delta");
+            yield* until("content.updated");
             yield* Deferred.succeed(ack, undefined);
             yield* Fiber.join(starting);
             assert.isTrue(

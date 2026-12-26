@@ -77,13 +77,13 @@ const runtime = Layer.mergeAll(
   Layer.provideMerge(authorizationLayer),
 );
 
-function article(id: string, title: string): string {
+function article(id: string, title: string, dated = false): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"><channel><item>
   <title>${title}</title>
   <link>http://example.com/${id}</link>
   <guid>${id}</guid>
-  <pubDate>Tue, 01 Dec 2026 00:00:00 GMT</pubDate>
+  ${dated ? "<pubDate>Tue, 01 Dec 2020 00:00:00 GMT</pubDate>" : ""}
   <description>Plain ${id} &lt;script&gt;alert(1)&lt;/script&gt;</description>
 </item></channel></rss>`;
 }
@@ -226,11 +226,15 @@ it.live(
       const driver = makeNewsObservationDriver({ permitLoopback: true });
       const budget = decodeBudget({ maxFacts: 20, timeoutMs: 5_000 });
       const sink = yield* ObservationFactSink;
-      const first = yield* driver.collect(scope, null, budget);
+      const initial = yield* driver.collect(scope, null, budget);
+      yield* sink.commit(initial, null);
+      yield* drainAutomationFeed();
+      bodies.current = article("denied", "Private @Bot");
+      const first = yield* driver.collect(scope, initial.nextCursor, budget);
       expect(first.facts).toHaveLength(1);
       expect(first.facts[0]?.summary.includes("@Bot")).toBe(false);
       expect(first.facts[0]?.summary.includes("<script")).toBe(false);
-      yield* sink.commit(first, null);
+      yield* sink.commit(first, initial.nextCursor.version);
       yield* drainAutomationFeed();
       yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE subscription_id = ${subscriptionId}`;
       let calls = 0;
@@ -255,13 +259,16 @@ it.live(
       expect(calls).toBe(0);
       expect(
         yield* sql<{ status: string }>`
-      SELECT status FROM exodus_observation_deliveries WHERE subscription_id = ${subscriptionId}
+      SELECT status FROM exodus_observation_deliveries WHERE subscription_id = ${subscriptionId} ORDER BY rowid
     `,
-      ).toEqual([{ status: "denied_auth" }]);
+      ).toEqual([{ status: "suppressed_offline" }, { status: "denied_auth" }]);
 
-      bodies.current = article("two", "Second headline");
+      bodies.current = article("old", "Delayed publication", true).replace(
+        "</channel>",
+        "<item><title>Undated entry</title><guid>undated</guid></item></channel>",
+      );
       const second = yield* driver.collect(scope, first.nextCursor, budget);
-      expect(second.facts).toHaveLength(1);
+      expect(second.facts).toHaveLength(2);
       yield* sink.commit(second, first.nextCursor.version);
       const disclosed = yield* dispatchDisclosureCommand({
         command: GrantSourceDisclosureCommand,
@@ -278,6 +285,22 @@ it.live(
       yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE subscription_id = ${subscriptionId} AND status = 'pending'`;
       yield* execution.drain();
       expect(calls).toBe(1);
+      const repeated = yield* driver.collect(scope, second.nextCursor, budget);
+      expect((yield* sink.commit(repeated, second.nextCursor.version)).duplicateCount).toBe(2);
+      yield* drainAutomationFeed();
+      yield* execution.drain();
+      expect(calls).toBe(1);
+      expect(
+        yield* sql`
+        SELECT e.summary_title AS title, d.status
+        FROM exodus_observation_events e JOIN exodus_observation_deliveries d
+          ON d.event_ids_json ->> '$[0]' = e.event_id
+        WHERE e.summary_title IN ('Delayed publication', 'Undated entry') ORDER BY title
+      `,
+      ).toEqual([
+        { title: "Delayed publication", status: "suppressed_offline" },
+        { title: "Undated entry", status: "admitted" },
+      ]);
       const [runs] = yield* sql<{ runs: number }>`
       SELECT count(*) AS runs FROM exodus_runs
     `;
@@ -288,6 +311,11 @@ it.live(
       WHERE subscription_id = ${subscriptionId}
       ORDER BY rowid
     `,
-      ).toEqual([{ status: "denied_auth" }, { status: "admitted" }]);
+      ).toEqual([
+        { status: "suppressed_offline" },
+        { status: "denied_auth" },
+        { status: "suppressed_offline" },
+        { status: "admitted" },
+      ]);
     }).pipe(Effect.provide(runtime)),
 );

@@ -297,6 +297,7 @@ it.effect.each(storageCases)(
               Effect.sync(() => {
                 assert.equal(input.runId, runId);
                 calls.push(input.message.text);
+                return { status: "handled" as const };
               }),
             respondToRuntimeRequest: () =>
               Effect.sync(() => {

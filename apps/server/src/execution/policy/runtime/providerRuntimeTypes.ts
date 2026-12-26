@@ -29,6 +29,11 @@ import {
 import { ChatAttachment } from "@exodus/contracts/content";
 import type { CompactIdle } from "@exodus/provider-core/server/maintenanceCompaction";
 import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
+import type {
+  AgentRuntimeSteerResult,
+  AgentRuntimeSteerClear,
+  AgentRuntimeForkSource,
+} from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import type * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
 import * as Schema from "effect/Schema";
@@ -131,10 +136,6 @@ export interface ProviderAdapterV2InterruptInput {
   readonly interruptCommandId?: CommandId;
 }
 
-export type ProviderAdapterV2SteerClear =
-  | { readonly status: "cleared"; readonly unreadMessageIds: ReadonlyArray<MessageId> }
-  | { readonly status: "unknown" };
-
 export interface ProviderAdapterV2RuntimeRequestResponseInput {
   readonly requestId: RuntimeRequestId;
   readonly decision?: ProviderApprovalDecision;
@@ -172,16 +173,12 @@ export interface ProviderAdapterV2RollbackThreadInput {
   readonly providerThreadTurns: ReadonlyArray<ExecutionProviderTurn>;
 }
 
-export interface ProviderAdapterV2ForkThreadInput {
-  readonly sourceProviderThread: ExecutionProviderThread;
-  readonly sourceProviderTurns?: ReadonlyArray<ExecutionProviderTurn>;
-  readonly providerTurnId?: ProviderTurnId;
+export interface ProviderAdapterV2ForkThreadInput extends AgentRuntimeForkSource {
   readonly targetThreadId: ThreadId;
   readonly targetProviderThreadId: ExecutionProviderThread["id"];
   readonly ownerNodeId?: NodeId;
   readonly modelSelection?: ModelSelection;
   readonly runtimePolicy?: ProviderRuntimePolicy;
-  readonly strictNativeFork?: boolean;
 }
 
 export interface RuntimeSessionSubscription {
@@ -233,7 +230,7 @@ export interface ProviderAdapterV2SessionRuntime {
   readonly compactIdle?: CompactIdle;
   readonly steerTurn: (
     input: ProviderAdapterV2SteerInput,
-  ) => Effect.Effect<void, ProviderAdapterV2Error>;
+  ) => Effect.Effect<AgentRuntimeSteerResult, ProviderAdapterV2Error>;
   /** Applies a thread's new selection to its running process when supported. */
   readonly applyModelSelection?: (input: {
     readonly providerThread: ExecutionProviderThread;
@@ -241,7 +238,7 @@ export interface ProviderAdapterV2SessionRuntime {
   }) => Effect.Effect<void, ProviderAdapterV2Error>;
   readonly interruptTurn: (
     input: ProviderAdapterV2InterruptInput,
-  ) => Effect.Effect<void | ProviderAdapterV2SteerClear, ProviderAdapterV2Error>;
+  ) => Effect.Effect<void | AgentRuntimeSteerClear, ProviderAdapterV2Error>;
   readonly respondToRuntimeRequest: (
     input: ProviderAdapterV2RuntimeRequestResponseInput,
   ) => Effect.Effect<void, ProviderAdapterV2Error>;

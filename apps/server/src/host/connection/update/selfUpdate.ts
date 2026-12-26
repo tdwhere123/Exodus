@@ -27,6 +27,7 @@ import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as DesktopAppUpdate from "../../identity/DesktopAppUpdate.ts";
 import * as DesktopUpdateMarker from "../../identity/DesktopUpdateMarker.ts";
 import * as ProcessRunner from "../../../platform/process/processRunner.ts";
+import { resolveReleaseSource } from "../../../platform/lifecycle/releaseSource.ts";
 import {
   ensurePinnedRuntimeInstalled,
   pinnedRuntimePaths,
@@ -144,7 +145,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         );
       }
       return yield* failWith(
-        "This server is managed by the T3 Code desktop app on its machine; update the desktop app to update it.",
+        "This server is managed by the Exodus desktop app on its machine; update the desktop app to update it.",
       );
     }
     // The target must accept the launcher that will run it, which can be older than this server.
@@ -174,7 +175,15 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         httpClient,
         platform,
         arch,
-        releaseBaseUrl,
+        releaseBaseUrl:
+          releaseBaseUrl ||
+          (yield* resolveReleaseSource(serverConfig.baseDir).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, path),
+            Effect.mapError((cause) =>
+              failWith("Could not read the saved Exodus release source.", cause),
+            ),
+          )).baseUrl,
         validate: (runtime) =>
           runStagedServicePreflight({
             runner,

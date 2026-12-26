@@ -8,7 +8,8 @@ import {
   AuthSettingsWriteScope,
 } from "@exodus/contracts/access";
 import type { DocumentExtensionRequest } from "@exodus/contracts/observation";
-import { BotId } from "@exodus/contracts/protocol/identity";
+import { BotId, ConversationId, RunId } from "@exodus/contracts/protocol/identity";
+import { extensionAssistant } from "../../src/observation/extensionRequests.ts";
 import {
   buildDocumentPackage,
   parseDocumentPackage,
@@ -227,10 +228,22 @@ it.live(
       current = yield* state({ action: "grant", id, expectedRevision: current.revision, botId });
 
       // Valid manifest, different bytes. A failed refresh must not create a version reservation.
-      releases.unshift({ ...second, json: second.json + "\n" });
-      expect(yield* Effect.flip(manage(discover))).toMatchObject({ reason: "invalid_release" });
-      expect(yield* state({ action: "list" })).toEqual(current);
-      releases.splice(0, 1, broken, second);
+      const later = release("4.0.0", false);
+      releases.unshift(later, { ...second, json: second.json + "\n" });
+      expect(yield* manage(discover)).toMatchObject({
+        kind: "catalog",
+        sources: [
+          { status: "partial", failures: [{ id, version: "2.0.0", reason: "invalid_release" }] },
+        ],
+      });
+      const partial = yield* state({ action: "list" });
+      expect(partial).toMatchObject({
+        installedDigest: first.record.digest,
+        enabled: true,
+        botIds: [botId],
+      });
+      expect(partial.releases.some((item) => item.digest === later.record.digest)).toBe(true);
+      releases.splice(0, releases.length, broken, second, first);
       current = yield* state(discover);
       expect(yield* Effect.flip(manage(install(second)))).toMatchObject({
         reason: "confirmation_required",
@@ -268,7 +281,29 @@ it.live(
       current = yield* state(install(first));
       current = yield* state({ action: "enable", id, expectedRevision: current.revision });
       yield* Effect.promise(() => server[Symbol.asyncDispose]());
-      expect(yield* Effect.flip(manage(discover))).toMatchObject({ reason: "catalog_unavailable" });
+      expect(yield* manage(discover)).toMatchObject({
+        kind: "catalog",
+        sources: [{ status: "unavailable" }],
+      });
+      expect(
+        yield* extensionAssistant(
+          { action: "search", query: "Warnings" },
+          {
+            botId,
+            conversationId: ConversationId.make("search"),
+            runId: RunId.make("offline-search"),
+          },
+          executor,
+          Effect.succeed(true),
+        ).pipe(
+          Effect.provideService(ConfigProvider.ConfigProvider, config),
+          Effect.timeout("1 second"),
+        ),
+      ).toMatchObject({
+        kind: "matches",
+        items: expect.arrayContaining([expect.objectContaining({ id })]),
+        sources: [{ status: "not_refreshed" }],
+      });
       expect(yield* preview()).toMatchObject({ kind: "preview", text: "WARN power" });
     }).pipe(Effect.provide(Sqlite.layerMemory)),
 );

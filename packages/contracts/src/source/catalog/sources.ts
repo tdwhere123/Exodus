@@ -37,7 +37,15 @@ export const SourceLocator = Schema.Union([
     threadId: ThreadId,
     messageId: NativeMessageId,
   }),
-  Schema.Struct({ kind: Schema.Literal("room_message"), roomId: RoomId, messageId: MessageId }),
+  Schema.Struct({
+    kind: Schema.Literal("room_message"),
+    roomId: RoomId,
+    messageId: MessageId,
+    // The original upload is stable across recipients. Managed copies have their own storage id.
+    attachmentId: Schema.optionalKey(
+      TrimmedNonEmptyString.check(Schema.isMaxLength(128), Schema.isPattern(/^[a-z0-9_-]+$/i)),
+    ),
+  }),
   Schema.Struct({
     kind: Schema.Literal("project_file"),
     projectId: ProjectId,

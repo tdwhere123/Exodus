@@ -1,5 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- xlsx is a stored zip of XML, written without a new dependency.
 import * as Yauzl from "yauzl";
+import { SaxesParser } from "saxes";
+import * as NodePath from "node:path";
+import { tableNumber, type TableCell } from "./textFormats.ts";
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -97,7 +100,14 @@ const readZip = (buffer: Buffer) =>
         return;
       }
       const files = new Map<string, Buffer>();
+      let expandedBytes = 0;
       zip.on("entry", (entry: Yauzl.Entry) => {
+        expandedBytes += entry.uncompressedSize;
+        if (expandedBytes > 64 * 1024 * 1024) {
+          reject(new Error("The workbook has too many expanded bytes."));
+          zip.close();
+          return;
+        }
         if (/\/$/.test(entry.fileName)) {
           zip.readEntry();
           return;
@@ -125,6 +135,11 @@ const readZip = (buffer: Buffer) =>
 
 const xmlEscape = (value: string) =>
   value
+    .replaceAll(/_(x[\dA-Fa-f]{4}_)/g, "_x005F_$1")
+    .replaceAll(
+      /[\u0000-\u0008\u000b-\u001f]/g,
+      (char) => `_x${char.charCodeAt(0).toString(16).padStart(4, "0")}_`,
+    )
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
@@ -141,7 +156,7 @@ const columnName = (index: number) => {
   return name;
 };
 
-export const rowsToXlsx = (rows: ReadonlyArray<ReadonlyArray<string>>) => {
+export const rowsToXlsx = (rows: ReadonlyArray<ReadonlyArray<TableCell>>) => {
   const strings: string[] = [];
   const indexOf = new Map<string, number>();
   const shared = (value: string) => {
@@ -157,6 +172,10 @@ export const rowsToXlsx = (rows: ReadonlyArray<ReadonlyArray<string>>) => {
       const cells = row
         .map((value, column) => {
           const reference = `${columnName(column)}${rowIndex + 1}`;
+          if (value === null) return `<c r="${reference}"/>`;
+          if (typeof value === "number") return `<c r="${reference}"><v>${value}</v></c>`;
+          if (typeof value === "boolean")
+            return `<c r="${reference}" t="b"><v>${value ? 1 : 0}</v></c>`;
           return `<c r="${reference}" t="s"><v>${shared(value)}</v></c>`;
         })
         .join("");
@@ -165,7 +184,7 @@ export const rowsToXlsx = (rows: ReadonlyArray<ReadonlyArray<string>>) => {
     .join("");
   const sharedXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${strings.length}" uniqueCount="${strings.length}">${strings
-    .map((value) => `<si><t>${xmlEscape(value)}</t></si>`)
+    .map((value) => `<si><t xml:space="preserve">${xmlEscape(value)}</t></si>`)
     .join("")}</sst>`;
   const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetRows}</sheetData></worksheet>`;
@@ -206,42 +225,173 @@ export const rowsToXlsx = (rows: ReadonlyArray<ReadonlyArray<string>>) => {
   ]);
 };
 
-const decodeXml = (value: string) =>
-  value
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&amp;", "&");
+type XmlNode = {
+  name: string;
+  attrs: Record<string, string>;
+  children: XmlNode[];
+  text: string;
+};
 
-export const xlsxToRows = async (buffer: Buffer) => {
-  const files = await readZip(buffer);
-  const shared = files.get("xl/sharedStrings.xml")?.toString("utf8") ?? "";
-  const strings = [...shared.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((match) =>
-    decodeXml(match[1] ?? ""),
+const xmlTree = (bytes: Buffer | undefined) => {
+  if (!bytes) throw new Error("A workbook part is missing.");
+  const root: XmlNode = { name: "root", attrs: {}, children: [], text: "" };
+  const stack = [root];
+  let nodes = 0;
+  const parser = new SaxesParser({ xmlns: true });
+  parser.on("doctype", () => {
+    throw new Error("Workbook XML declarations are not supported.");
+  });
+  parser.on("opentag", (tag) => {
+    if (++nodes > 1_000_000 || stack.length > 100)
+      throw new Error("Workbook XML has too many nodes.");
+    const node: XmlNode = {
+      name: tag.local,
+      attrs: Object.fromEntries(
+        Object.values(tag.attributes).flatMap((attr) => [
+          [attr.name, attr.value],
+          [attr.local, attr.value],
+        ]),
+      ),
+      children: [],
+      text: "",
+    };
+    stack.at(-1)!.children.push(node);
+    stack.push(node);
+  });
+  const append = (text: string) => {
+    stack.at(-1)!.text += text;
+  };
+  parser.on("text", append);
+  parser.on("cdata", append);
+  parser.on("closetag", () => {
+    stack.pop();
+  });
+  parser.write(bytes.toString("utf8")).close();
+  return root;
+};
+
+const descendants = (node: XmlNode, name: string): XmlNode[] =>
+  node.children.flatMap((child) => (child.name === name ? [child] : descendants(child, name)));
+
+const decodeXstring = (text: string) =>
+  text.replaceAll(
+    /_x005[Ff]_(x[\dA-Fa-f]{4}_)|_x([\dA-Fa-f]{4})_/g,
+    (_, literal: string | undefined, hex: string | undefined) =>
+      literal ? `_${literal}` : String.fromCharCode(Number.parseInt(hex!, 16)),
   );
-  const sheet = files.get("xl/worksheets/sheet1.xml")?.toString("utf8") ?? "";
-  const rows: string[][] = [];
-  for (const row of sheet.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
-    const cells: string[] = [];
-    for (const cell of (row[1] ?? "").matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)) {
-      const attrs = cell[1] ?? "";
-      const body = cell[2] ?? "";
-      const inline = /<is>[\s\S]*?<t[^>]*>([\s\S]*?)<\/t>/.exec(body);
-      if (inline) {
-        cells.push(decodeXml(inline[1] ?? ""));
-        continue;
-      }
-      const value = /<v>([\s\S]*?)<\/v>/.exec(body)?.[1] ?? "";
-      if (/\bt="s"/.test(attrs)) cells.push(strings[Number(value)] ?? "");
-      else cells.push(decodeXml(value));
+
+const richText = (node: XmlNode): string => {
+  if (node.name === "rPh") return "";
+  if (node.name === "t") return decodeXstring(node.text);
+  return node.children.map(richText).join("");
+};
+
+export const readXlsxWorkbook = async (
+  buffer: Buffer,
+  limits: { readonly maxRows: number; readonly maxColumns: number },
+) => {
+  const files = await readZip(buffer);
+  const workbook = xmlTree(files.get("xl/workbook.xml"));
+  const relations = descendants(xmlTree(files.get("xl/_rels/workbook.xml.rels")), "Relationship");
+  const sharedRelation = relations.find((item) => item.attrs.Type?.endsWith("/sharedStrings"));
+  const sharedPath = sharedRelation?.attrs.Target;
+  const sharedPart = sharedPath
+    ? files.get(NodePath.posix.resolve("/xl", sharedPath).slice(1))
+    : undefined;
+  const shared = sharedPart ? descendants(xmlTree(sharedPart), "si") : [];
+  const strings = shared.map(richText);
+  const sheets = descendants(workbook, "sheet").map((sheet) => {
+    const name = sheet.attrs.name;
+    const relation = relations.find((item) => item.attrs.Id === sheet.attrs.id);
+    if (
+      !name ||
+      !relation ||
+      relation.attrs.TargetMode === "External" ||
+      !relation.attrs.Type?.endsWith("/worksheet")
+    ) {
+      throw new Error("The workbook sheet relationship is invalid.");
     }
-    rows.push(cells);
-  }
-  return rows;
+    const path = NodePath.posix.resolve("/xl", relation.attrs.Target ?? "").slice(1);
+    const tree = xmlTree(files.get(path));
+    const losses = new Set<string>();
+    const rows: TableCell[][] = [];
+    for (const row of descendants(tree, "row")) {
+      const firstReference = row.children.find((item) => item.name === "c")?.attrs.r;
+      const impliedRow = firstReference
+        ? /^[A-Z]+([1-9]\d*)$/.exec(firstReference)?.[1]
+        : undefined;
+      const rowIndex =
+        row.attrs.r === undefined
+          ? impliedRow === undefined
+            ? rows.length
+            : Number(impliedRow) - 1
+          : Number(row.attrs.r) - 1;
+      if (!Number.isInteger(rowIndex) || rowIndex < rows.length)
+        throw new Error("Workbook row coordinates are invalid.");
+      if (rowIndex >= limits.maxRows) throw new Error("The table has too many rows.");
+      while (rows.length <= rowIndex) rows.push([]);
+      const cells = rows[rowIndex]!;
+      for (const cell of row.children.filter((item) => item.name === "c")) {
+        const ref = cell.attrs.r;
+        const coordinate = ref === undefined ? null : /^([A-Z]+)([1-9]\d*)$/.exec(ref);
+        if (ref !== undefined && (!coordinate || Number(coordinate[2]) !== rowIndex + 1))
+          throw new Error("Workbook cell coordinates are invalid.");
+        const column = coordinate
+          ? [...coordinate[1]!].reduce((index, char) => index * 26 + char.charCodeAt(0) - 64, 0) - 1
+          : cells.length;
+        if (column >= limits.maxColumns) throw new Error("The table has too many columns.");
+        if (column < cells.length)
+          throw new Error("Workbook cell coordinates overlap or are out of order.");
+        while (cells.length < column) cells.push("");
+        const raw = cell.children.find((item) => item.name === "v")?.text;
+        const type = cell.attrs.t ?? "n";
+        let value: TableCell = null;
+        if (type === "s") {
+          const index = Number(raw);
+          if (raw === undefined || !Number.isInteger(index) || strings[index] === undefined)
+            throw new Error("A workbook shared string is missing.");
+          value = strings[index]!;
+          if (descendants(shared[index]!, "r").length)
+            losses.add("Rich text formatting is removed; text is retained.");
+        } else if (type === "inlineStr") {
+          value = richText(cell);
+          if (descendants(cell, "r").length)
+            losses.add("Rich text formatting is removed; text is retained.");
+        } else if (type === "b") {
+          if (raw !== "0" && raw !== "1") throw new Error("A workbook boolean is invalid.");
+          value = raw === "1";
+        } else if (type === "n" && raw !== undefined) {
+          const number = tableNumber(raw);
+          value = number;
+          if (number === null) {
+            value = raw;
+            losses.add("Numbers outside the safe numeric range become text.");
+          }
+        } else if (raw !== undefined) {
+          value = decodeXstring(raw);
+          if (type !== "str") losses.add("Date or error cell types become text.");
+        }
+        if (cell.children.some((item) => item.name === "f"))
+          losses.add(
+            "Formulas are replaced by their cached values, or empty cells when no cache exists.",
+          );
+        if (cell.attrs.s !== undefined)
+          losses.add(
+            "Cell styles and number/date display formats are removed; stored values are retained.",
+          );
+        cells.push(value);
+      }
+    }
+    if (descendants(tree, "mergeCell").length) losses.add("Merged cell layout is removed.");
+    return { name, rows, losses: [...losses] };
+  });
+  if (sheets.length === 0 || new Set(sheets.map((sheet) => sheet.name)).size !== sheets.length)
+    throw new Error("The workbook has no sheets or duplicate sheet names.");
+  return sheets;
 };
 
 export const assertTableBounds = (
-  rows: ReadonlyArray<ReadonlyArray<string>>,
+  rows: ReadonlyArray<ReadonlyArray<TableCell>>,
   limits: {
     readonly maxRows: number;
     readonly maxColumns: number;

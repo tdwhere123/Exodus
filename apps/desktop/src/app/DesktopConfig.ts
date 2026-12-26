@@ -57,7 +57,7 @@ export const DesktopConfig = Config.all({
   ),
   desktopLauncherPath: trimmedString("EXODUS_DESKTOP_LAUNCHER_PATH"),
   appImagePath: trimmedString("APPIMAGE"),
-  disableAutoUpdate: Config.Boolean("EXODUS_DISABLE_AUTO_UPDATE").pipe(Config.withDefault(true)),
+  disableAutoUpdate: Config.Boolean("EXODUS_DISABLE_AUTO_UPDATE").pipe(Config.withDefault(false)),
   mockUpdates: optionalBoolean("EXODUS_DESKTOP_MOCK_UPDATES"),
   mockUpdateServerPort: Config.Port("EXODUS_DESKTOP_MOCK_UPDATE_SERVER_PORT").pipe(
     Config.withDefault(3000),

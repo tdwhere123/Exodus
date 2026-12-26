@@ -42,7 +42,7 @@ import {
 } from "../../../../src/observation/truth/observationStore.ts";
 import * as OrchestrationEventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
-import { makeObservationQueryHandlers } from "../../../../src/transport/ws/handlers/observationQueryHandlers.ts";
+import { makeObservationQueryHandlers } from "../../../../src/transport/ws/handlers/queries/observationQueryHandlers.ts";
 import {
   CurrentFileSource,
   previewWorkspaceFileWatch,

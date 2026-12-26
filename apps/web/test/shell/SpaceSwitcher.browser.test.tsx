@@ -12,6 +12,24 @@ function SpaceSwitcherChrome({ store }: { readonly store: SpaceStore }) {
   return <SpaceSwitcher store={store} snapshot={snapshot} />;
 }
 
+it("opens a specified space in another desktop window without switching this one", async () => {
+  const store = createSpaceStore({ storage: null });
+  const reading = store.createSpace({ name: "Reading", mode: "blank", activate: false });
+  const command = vi.fn().mockResolvedValue(true);
+  vi.stubGlobal("desktopShell", { command });
+  try {
+    await using screen = await render(<SpaceSwitcherChrome store={store} />, { router: false });
+    await screen.getByTestId("space-switcher-trigger").click();
+    await page.getByRole("menuitem", { name: "More actions for Reading" }).click();
+    await page.getByRole("menuitem", { name: "Open in new window" }).click();
+    expect(command).toHaveBeenCalledWith({ action: "open-space", spaceId: reading.id });
+    expect(store.getSnapshot().activeSpace.isDefault).toBe(true);
+  } finally {
+    store.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keeps focus in a portaled submenu when the outer SpaceSwitcher menu finishes opening", async () => {
   const store = createSpaceStore({ storage: null });
   const reading = store.createSpace({ name: "Reading", mode: "blank", activate: false });

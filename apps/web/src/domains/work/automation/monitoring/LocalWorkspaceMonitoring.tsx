@@ -43,7 +43,7 @@ export function LocalWorkspaceMonitoring({
   renderActions,
 }: {
   readonly host: MonitorHost;
-  readonly readiness: "ready" | "loading" | "unavailable";
+  readonly readiness: "ready" | "loading" | "syncing" | "unavailable";
   readonly canConfigure: boolean;
   readonly resourceTrendSlot?: ReactNode;
   readonly diagnosticsSlot?: ReactNode;
@@ -119,7 +119,7 @@ export function LocalWorkspaceMonitoring({
       <div data-slot="monitoring-overview">
         <MonitorHostSummary host={host} />
         <SourceSummary
-          subscriptions={readiness === "ready" ? subscriptions : null}
+          subscriptions={readiness === "ready" || readiness === "syncing" ? subscriptions : null}
           events={events}
           onOpen={(id) => {
             if (!openSource(id))
@@ -174,6 +174,11 @@ export function LocalWorkspaceMonitoring({
         {readiness === "loading" && (
           <p role="status">
             <T>Loading workspace monitoring on this Host…</T>
+          </p>
+        )}
+        {readiness === "syncing" && (
+          <p role="status">
+            <T>Syncing workspace monitoring on this Host…</T>
           </p>
         )}
         {writable && !projects.length && (

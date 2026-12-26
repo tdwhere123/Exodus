@@ -2,6 +2,10 @@ import { makeMainSendEnvelope } from "@exodus/client-runtime/conversation";
 import { useAtomValue } from "@effect/atom-react";
 import { environmentSessionGenerationAtom } from "@exodus/client-runtime/transport/rpc";
 import type { CurrentFileRequest } from "@exodus/contracts/observation";
+import { MainSendResult } from "@exodus/contracts/conversation";
+import type { EditorMaterialSummaryInput } from "@exodus/contracts/execution";
+import * as Schema from "effect/Schema";
+import * as Option from "effect/Option";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { documentNavigationQuery } from "~/domains/environment/observation/observationQueries";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
@@ -16,6 +20,9 @@ import {
 import { Button } from "~/ui/primitives/button";
 import { Checkbox } from "~/ui/primitives/checkbox";
 import type { CodeEditorSelection } from "../editingTypes";
+import { EditorMaterialSummary } from "./EditorMaterialSummary";
+
+const decodeSendResult = Schema.decodeUnknownOption(MainSendResult);
 
 export function AskAboutFile({
   environmentId,
@@ -53,6 +60,7 @@ export function AskAboutFile({
   }
   const [check, setCheck] = useState(false);
   const busy = useRef(false);
+  const [accepted, setAccepted] = useState<EditorMaterialSummaryInput | null>(null);
   const [status, setStatus] = useState<
     "ready" | "sending" | "accepted" | "changed" | "rejected" | "unknown"
   >("ready");
@@ -147,6 +155,11 @@ export function AskAboutFile({
           },
         }),
       );
+      if (result._tag === "Success" && result.value.outcome.kind === "success") {
+        const decoded = decodeSendResult(result.value.outcome.value);
+        if (Option.isSome(decoded))
+          setAccepted({ threadId: decoded.value.threadId, messageId: decoded.value.messageId });
+      }
       setStatus(
         result._tag === "Failure"
           ? "unknown"
@@ -163,19 +176,22 @@ export function AskAboutFile({
 
   if (status !== "ready")
     return (
-      <p role="status" className="mt-3 text-xs">
-        {status === "sending" ? (
-          <T>Sending question…</T>
-        ) : status === "accepted" ? (
-          <T>Question accepted. Check the Bot’s Main conversation.</T>
-        ) : status === "changed" ? (
-          <T>Selection changed. Refresh to review it again.</T>
-        ) : status === "rejected" ? (
-          <T>Question declined. Check access and reload the file.</T>
-        ) : (
-          <T>Delivery unknown. Check Main before sending again.</T>
-        )}
-      </p>
+      <div className="mt-3 text-xs">
+        <p role="status">
+          {status === "sending" ? (
+            <T>Sending question…</T>
+          ) : status === "accepted" ? (
+            <T>Question accepted. Check the Bot’s Main conversation.</T>
+          ) : status === "changed" ? (
+            <T>Selection changed. Refresh to review it again.</T>
+          ) : status === "rejected" ? (
+            <T>Question declined. Check access and reload the file.</T>
+          ) : (
+            <T>Delivery unknown. Check Main before sending again.</T>
+          )}
+        </p>
+        {accepted && <EditorMaterialSummary environmentId={environmentId} input={accepted} />}
+      </div>
     );
   if (projection.status !== "ready")
     return (

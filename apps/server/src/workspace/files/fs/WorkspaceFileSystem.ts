@@ -16,6 +16,7 @@ import type {
 } from "@exodus/contracts/workspace";
 import {
   commitWorkspaceWrite,
+  type VerifiedWriteResult,
   withFileLock,
   WorkspaceFileConflictError,
 } from "./fileContentRevision.ts";
@@ -175,7 +176,7 @@ async function writeVerifiedTarget(
   canonicalTarget: string,
   contents: string | Uint8Array,
   exclusive = false,
-): Promise<"created" | "replaced" | "exists" | null> {
+): Promise<VerifiedWriteResult> {
   const flags = NodeFS.constants.O_RDWR | noFollow | (NodeFS.constants.O_NONBLOCK ?? 0);
   let created = true;
   const handle = await NodeFSP.open(
@@ -224,9 +225,10 @@ async function writeVerifiedTarget(
       info.size >= 3n &&
       !contents.startsWith(UTF8_BOM) &&
       (await startsWithUtf8Bom(handle));
+    const output = keepsBom ? UTF8_BOM + contents : contents;
     await handle.truncate(0);
-    await handle.writeFile(keepsBom ? UTF8_BOM + contents : contents);
-    return created ? "created" : "replaced";
+    await handle.writeFile(output);
+    return { created, contents: output };
   } finally {
     await handle.close();
   }
@@ -631,7 +633,7 @@ export const make = Effect.gen(function* () {
     const write = Effect.fn("WorkspaceFileSystem.boundedWrite")(function* (body: Uint8Array) {
       const written = yield* commitBytes(body, false);
       if (written === null) return yield* escaped();
-      if (written === "created") yield* workspaceEntries.refresh(input.cwd);
+      if (written !== "exists" && written.created) yield* workspaceEntries.refresh(input.cwd);
     });
     const create = Effect.fn("WorkspaceFileSystem.boundedCreate")(function* (body: Uint8Array) {
       const written = yield* commitBytes(body, true);
@@ -642,7 +644,7 @@ export const make = Effect.gen(function* () {
         });
       }
       if (written === null) return yield* escaped();
-      if (written === "created") yield* workspaceEntries.refresh(input.cwd);
+      if (written.created) yield* workspaceEntries.refresh(input.cwd);
     });
     return { read, write, create };
   });

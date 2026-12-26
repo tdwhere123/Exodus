@@ -1,7 +1,9 @@
+import type { ResolvedMobileConversationTarget } from "./conversation/target";
 import { useAtomValue } from "@effect/atom-react";
-import { selectActiveBots, selectBotById } from "@exodus/client-runtime/bot";
+import { selectBotById } from "@exodus/client-runtime/bot";
 import {
   selectActiveRoomMemberBindings,
+  canRetryDelivery,
   selectActiveRoomMembers,
   selectDeliveriesForMessage,
   selectMainBindingForBot,
@@ -22,9 +24,9 @@ import {
 import { createTurnDiffQuery } from "@exodus/client-runtime/workspace";
 import type { RichViewRecord } from "@exodus/contracts/content";
 import type { ExecutionRuntimeRequest } from "@exodus/contracts/execution";
+import type { TimelineWindowItem } from "@exodus/contracts/conversation";
 import type {
   BotId,
-  ConversationId,
   EnvironmentId,
   ProjectId,
   RoomId,
@@ -55,6 +57,8 @@ import {
   type MobileApprovalTurnItemInput,
 } from "./mobileApprovals";
 import type { MobileAttentionThreadEntry } from "./mobileAttention";
+import { useMobileConversationHistory } from "./conversation/mobileConversationHistory";
+import { createRoomTimelineContentRenderer } from "~/domains/conversation/timeline/ConversationTimelineView";
 import type { MobileProjectEntry } from "./mobileContacts";
 import {
   mergeMobileDiffFiles,
@@ -64,7 +68,6 @@ import {
   resolveBoundProjectName,
 } from "./mobileProjections";
 import type {
-  MobileActiveConversation,
   MobileChatTimelineItem,
   MobilePendingCard,
   MobileRoomDeliveryStatus,
@@ -114,22 +117,6 @@ const mobileConversationDomainSlice = makeConversationDomainSlice(
   },
 );
 
-export interface ResolvedMobileConversationTarget {
-  readonly kind: "main" | "room";
-  readonly conversationId: ConversationId | null;
-  readonly botId: BotId | null;
-  readonly roomId: RoomId | null;
-  readonly threadId: ThreadId | null;
-  readonly bindingVersion: number | null;
-  readonly botVersion: number | null;
-  readonly projectId: ProjectId | null;
-  readonly projectName: string | null;
-  readonly activeConversation: MobileActiveConversation | null;
-  readonly roomCoordinatorBotId: BotId | null;
-  readonly roomCoordinatorName: string | null;
-  readonly roomMemberBotIds: readonly BotId[];
-}
-
 /**
  * Pure resolver separating Room conversations from Bot Main conversations.
  * Project binding is derived strictly from the active Room or Bot Main binding (null when unbound).
@@ -147,6 +134,21 @@ export function resolveMobileActiveConversation(input: {
     input.projects.filter((project) => project.isScratch === true).map((project) => project.id),
   );
   const isScratch = (projectId: ProjectId) => scratchIds.has(projectId);
+  const unavailable: ResolvedMobileConversationTarget = {
+    kind: input.activeRoomId ? "room" : "main",
+    conversationId: null,
+    botId: null,
+    roomId: null,
+    threadId: null,
+    bindingVersion: null,
+    botVersion: null,
+    projectId: null,
+    projectName: null,
+    activeConversation: null,
+    roomCoordinatorBotId: null,
+    roomCoordinatorName: null,
+    roomMemberBotIds: [],
+  };
 
   if (input.activeRoomId) {
     const room = selectRoomById(input.domainState, input.activeRoomId as RoomId);
@@ -197,36 +199,28 @@ export function resolveMobileActiveConversation(input: {
         },
       };
     }
+    return unavailable;
   }
 
-  const activeBots = selectActiveBots(input.domainState);
-  const resolvedBotId: BotId | null =
-    input.activeBotId && selectBotById(input.domainState, input.activeBotId as BotId)
-      ? (input.activeBotId as BotId)
-      : (activeBots[0]?.botId ?? null);
-  const bot = resolvedBotId ? selectBotById(input.domainState, resolvedBotId) : null;
-  const mainConversation = resolvedBotId
-    ? (Object.values(input.domainState.conversations).find(
-        (conv) => conv.kind === "main" && conv.botId === resolvedBotId,
-      ) ?? null)
-    : null;
-  const binding = resolvedBotId
-    ? selectMainBindingForBot(input.domainState, resolvedBotId, isScratch)
-    : null;
+  const resolvedBotId = input.activeBotId as BotId | null;
+  if (!resolvedBotId) return unavailable;
+  const bot = selectBotById(input.domainState, resolvedBotId);
+  if (!bot || bot.lifecycle !== "active") return unavailable;
+  const mainConversation = Object.values(input.domainState.conversations).find(
+    (conv) => conv.kind === "main" && conv.botId === resolvedBotId,
+  );
+  const binding = selectMainBindingForBot(input.domainState, resolvedBotId, isScratch);
   const projectId =
     binding?.projectId != null && !isScratch(binding.projectId) ? binding.projectId : null;
   const projectName = resolveBoundProjectName(projectId, input.projects);
-  const pendingCount = resolvedBotId
-    ? input.pendingCards.filter(
-        (card) =>
-          (mainConversation && card.conversationId === mainConversation.conversationId) ||
-          (card.botId === resolvedBotId && card.roomId == null),
-      ).length
-    : 0;
-  const isRunning = resolvedBotId
-    ? input.runningTasks.some((task) => task.botId === resolvedBotId) ||
-      (binding?.threadId != null && input.runningThreadIds?.has(binding.threadId) === true)
-    : false;
+  const pendingCount = input.pendingCards.filter(
+    (card) =>
+      (mainConversation && card.conversationId === mainConversation.conversationId) ||
+      (card.botId === resolvedBotId && card.roomId == null),
+  ).length;
+  const isRunning =
+    input.runningTasks.some((task) => task.botId === resolvedBotId) ||
+    (binding?.threadId != null && input.runningThreadIds?.has(binding.threadId) === true);
 
   return {
     kind: "main",
@@ -267,27 +261,80 @@ export function projectMainConversationTimeline(input: {
       readonly id: string;
       readonly role: string;
       readonly text: string;
+      readonly attachments?: readonly import("@exodus/contracts/content").ChatAttachment[];
+      readonly streaming?: boolean;
     }>;
     readonly turnItems: Parameters<typeof derivePendingThreadRequests>[0]["turnItems"];
     readonly runtimeRequests?: readonly ExecutionRuntimeRequest[] | undefined;
   } | null;
   readonly liveApprovals: readonly ThreadPendingApproval[];
   readonly approvalLabels: MobileApprovalStatusLabels;
+  readonly activeThreadRef?: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+  } | null;
+  readonly windowItems?: readonly TimelineWindowItem[];
 }): readonly MobileChatTimelineItem[] {
   const { projection, liveApprovals, approvalLabels } = input;
-  if (!projection) return [];
+  if (!projection && !input.windowItems) return [];
+  const messages =
+    input.windowItems?.flatMap(({ item }) =>
+      item.type === "user_message" || item.type === "assistant_message"
+        ? [
+            {
+              id: item.messageId,
+              role: item.type === "user_message" ? "user" : "assistant",
+              text: item.text,
+              attachments: item.attachments,
+              streaming: item.type === "assistant_message" && item.streaming,
+            },
+          ]
+        : [],
+    ) ?? projection!.messages;
+  const turnItems = input.windowItems?.map(({ item }) => item) ?? projection!.turnItems;
+  const assistantItems = new Map(
+    turnItems.flatMap((item) =>
+      item.type === "assistant_message" ? [[item.messageId, item] as const] : [],
+    ),
+  );
+  const messageThreads = new Map(input.windowItems?.map((row) => [row.messageId, row.threadId]));
 
   const timelineItems: MobileChatTimelineItem[] = [];
-  for (const message of projection.messages) {
+  for (const message of messages) {
     if (message.role === "user") {
-      timelineItems.push({ id: message.id, kind: "user", text: message.text });
-    } else if (message.role === "assistant" && message.text.trim()) {
-      timelineItems.push({ id: message.id, kind: "assistant", text: message.text });
+      timelineItems.push({
+        id: message.id,
+        kind: "user",
+        text: message.text,
+        attachments: message.attachments,
+      });
+    } else if (
+      message.role === "assistant" &&
+      (message.text.trim() || message.streaming || message.attachments?.length)
+    ) {
+      const item = assistantItems.get(
+        message.id as import("@exodus/contracts/protocol/identity").MessageId,
+      );
+      const ref = input.activeThreadRef && {
+        ...input.activeThreadRef,
+        threadId:
+          messageThreads.get(
+            message.id as import("@exodus/contracts/protocol/identity").MessageId,
+          ) ?? input.activeThreadRef.threadId,
+      };
+      timelineItems.push({
+        id: message.id,
+        kind: "assistant",
+        text: message.text,
+        attachments: message.attachments,
+        publicationStatus: message.streaming ? "publishing" : "committed",
+        ...(message.streaming && ref && item ? { liveText: { ...ref, itemId: item.id } } : {}),
+      });
     }
   }
 
   const workRows: Array<{ id: string; icon: "wrench" | "check" | "clock"; label: string }> = [];
-  for (const turnItem of projection.turnItems) {
+  for (const turnItem of turnItems) {
     if (turnItem.type === "approval_request") {
       timelineItems.push({
         id: turnItem.id,
@@ -296,7 +343,7 @@ export function projectMainConversationTimeline(input: {
           turnItem,
           liveApprovals,
           approvalLabels,
-          projection.runtimeRequests,
+          projection?.runtimeRequests,
         ),
       });
     } else if (turnItem.type === "file_change") {
@@ -327,6 +374,7 @@ export function projectMainConversationTimeline(input: {
  * and pending approvals scoped strictly to THIS Room's member threads.
  */
 export function projectRoomConversationTimeline(input: {
+  readonly environmentId?: EnvironmentId | null;
   readonly domainState: DomainProjectionState;
   readonly roomId: RoomId;
   readonly roomPendingCards: readonly MobilePendingCard[];
@@ -351,26 +399,40 @@ export function projectRoomConversationTimeline(input: {
       const deliveries: MobileRoomDeliveryStatus[] = selectDeliveriesForMessage(
         input.domainState,
         message.messageId,
-      ).map((delivery) => ({
-        deliveryId: delivery.deliveryId,
-        version: delivery.version,
-        recipientBotId: delivery.recipientBotId,
-        recipientName:
-          selectBotById(input.domainState, delivery.recipientBotId)?.name ??
-          delivery.recipientBotId,
-        status: delivery.status,
-        errorMessage: delivery.errorMessage ?? null,
-      }));
+      )
+        .filter((delivery) => delivery.roomId === input.roomId)
+        .map((delivery) => ({
+          deliveryId: delivery.deliveryId,
+          canRetry: canRetryDelivery(delivery, input.domainState),
+          version: delivery.version,
+          recipientBotId: delivery.recipientBotId,
+          recipientName:
+            selectBotById(input.domainState, delivery.recipientBotId)?.name ??
+            delivery.recipientBotId,
+          status: delivery.status,
+          errorMessage: delivery.errorMessage ?? null,
+        }));
       timelineItems.push({
         id: message.messageId,
         kind: "user",
         text: message.bodyText,
+        ...(message.recordOnly ? { recordOnly: true } : {}),
+        ...(input.environmentId &&
+        !input.domainState.replaying &&
+        !input.domainState.resync &&
+        !input.domainState.pendingSnapshot
+          ? { roomDeliveryScope: { environmentId: input.environmentId, roomId: input.roomId } }
+          : {}),
         ...(mentions.length > 0 ? { mentions } : {}),
         ...(deliveries.length > 0 ? { deliveries } : {}),
       });
     } else if (message.author.kind === "bot") {
       const bot = selectBotById(input.domainState, message.author.botId);
-      if (message.bodyText.trim().length > 0 || message.publicationStatus === "publishing") {
+      if (
+        message.bodyText.trim().length > 0 ||
+        message.publicationStatus === "publishing" ||
+        message.nativeSource !== null
+      ) {
         timelineItems.push({
           id: message.messageId,
           kind: "assistant",
@@ -456,6 +518,17 @@ export function useMobileConversationData(input: {
   const threadDetail = useAtomValue(
     activeThreadRef ? environmentThreadDetails.quietThreadAtom(activeThreadRef) : IDLE_THREAD_ATOM,
   );
+  const ready =
+    conversationSlice?.status === "ready" &&
+    !conversationSlice.domainState.replaying &&
+    conversationSlice.domainState.resync === null &&
+    conversationSlice.domainState.pendingSnapshot === null;
+  const history = useMobileConversationHistory({
+    environmentId: input.environmentId,
+    target,
+    state: conversationSlice?.domainState ?? lookupDomain.state,
+    ready,
+  });
 
   const [richViewsState, setRichViewsState] = useState<{
     readonly key: string;
@@ -509,7 +582,8 @@ export function useMobileConversationData(input: {
   const timelineItems: readonly MobileChatTimelineItem[] =
     target.kind === "room" && target.roomId && conversationSlice
       ? projectRoomConversationTimeline({
-          domainState: conversationSlice.domainState,
+          environmentId: conversationSlice.status === "ready" ? input.environmentId : null,
+          domainState: history.roomState,
           roomId: target.roomId,
           roomPendingCards: input.pendingCards.filter(
             (card) =>
@@ -519,6 +593,8 @@ export function useMobileConversationData(input: {
         })
       : projectMainConversationTimeline({
           projection,
+          activeThreadRef,
+          windowItems: history.nativeItems,
           liveApprovals: activeLiveApprovals,
           approvalLabels: {
             pending: gt("待审批"),
@@ -567,13 +643,22 @@ export function useMobileConversationData(input: {
 
   return {
     target,
-    ready:
-      conversationSlice?.status === "ready" &&
-      !conversationSlice.domainState.replaying &&
-      conversationSlice.domainState.resync === null &&
-      conversationSlice.domainState.pendingSnapshot === null,
+    ready,
     domainState: conversationSlice?.domainState ?? lookupDomain.state,
     timelineItems,
+    history: history.history,
+    roomMessages: history.roomState.roomMessages,
+    renderRoomContent:
+      input.environmentId && target.roomId && target.conversationId
+        ? createRoomTimelineContentRenderer({
+            state: history.roomState,
+            roomId: target.roomId,
+            environmentId: input.environmentId,
+            conversationId: target.conversationId,
+            readWindow: history.queries.windowAround,
+            renderRichContent: undefined,
+          })
+        : undefined,
     diffFiles,
     artifacts,
     activeLiveApprovals,

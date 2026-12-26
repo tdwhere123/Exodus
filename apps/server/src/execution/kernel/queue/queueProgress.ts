@@ -45,7 +45,7 @@ interface QueuePorts<E> {
     stale: ReadonlySet<RunId>,
   ) => Effect.Effect<"started" | "blocked" | "failed", E>;
   readonly releaseUnattendedHolds: (threadId: ThreadId, runId: RunId) => Effect.Effect<void, E>;
-  readonly requeueUnreadSteers: (
+  readonly reconcileTerminalSteers: (
     threadId: ThreadId,
     runIds?: ReadonlyArray<RunId>,
   ) => Effect.Effect<void, E>;
@@ -87,16 +87,16 @@ function makeQueueProgress<E>(
   ports: QueuePorts<E>,
   startNextQueuedRun: (threadId: ThreadId, options: QueueStartOptions) => Effect.Effect<void, E>,
 ) {
-  const { releaseUnattendedHolds, requeueUnreadSteers } = ports;
+  const { releaseUnattendedHolds, reconcileTerminalSteers } = ports;
   // Live terminal advancement and accepted commands reach the same claim under the caller's lock.
   const advanceAfterTerminal = Effect.fn("BindingQueue.advanceAfterTerminal")(function* (
     threadId: ThreadId,
     run: Pick<ExecutionRun, "id" | "status">,
   ) {
     if (run.status === "completed") yield* releaseUnattendedHolds(threadId, run.id);
-    yield* requeueUnreadSteers(threadId, [run.id]).pipe(
+    yield* reconcileTerminalSteers(threadId, [run.id]).pipe(
       Effect.catchCause((cause) =>
-        Effect.logWarning("Failed to read unread steers", { threadId, cause }),
+        Effect.logWarning("Failed to reconcile terminal steers", { threadId, cause }),
       ),
     );
     yield* startNextQueuedRun(threadId, {
@@ -121,7 +121,7 @@ function makeQueueProgress<E>(
     advanceAfterTerminal,
     advanceAfterSteer: advanceAfterLatestTerminal,
     catchUpBeforeSend: Effect.fn("BindingQueue.catchUpBeforeSend")((threadId: ThreadId) =>
-      requeueUnreadSteers(threadId).pipe(Effect.andThen(advanceAfterLatestTerminal(threadId))),
+      reconcileTerminalSteers(threadId).pipe(Effect.andThen(advanceAfterLatestTerminal(threadId))),
     ),
     startSelected: Effect.fn("BindingQueue.startSelected")(
       (threadId: ThreadId, runId: RunId, replayingReceipt: boolean) =>

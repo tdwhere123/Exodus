@@ -83,6 +83,13 @@ export function ConnectedRoomCompanionCard({
 
   const resolvedState =
     stateOverride !== undefined ? stateOverride : resolvedEnvironmentId ? domainStatus.state : null;
+  const actionsReady =
+    stateOverride !== undefined
+      ? stateOverride !== null &&
+        !stateOverride.replaying &&
+        stateOverride.resync === null &&
+        stateOverride.pendingSnapshot === null
+      : domainStatus.status === "ready";
   const resolvedProjects = projectsOverride ?? storeProjects;
   const memberThreads = useRoomMemberThreads(
     resolvedEnvironmentId,
@@ -130,7 +137,7 @@ export function ConnectedRoomCompanionCard({
   }
 
   async function handleAddMember(botId: string) {
-    if (!resolvedState || !projected) {
+    if (!actionsReady || !resolvedState || !projected) {
       return;
     }
     const plan = buildAddRoomMemberPlan(resolvedState, projected.room, {
@@ -145,7 +152,7 @@ export function ConnectedRoomCompanionCard({
   }
 
   async function handleSetCoordinator(botId: string | null) {
-    if (!resolvedState || !projected) {
+    if (!actionsReady || !resolvedState || !projected) {
       return;
     }
     if (!botId) {
@@ -167,7 +174,7 @@ export function ConnectedRoomCompanionCard({
   }
 
   async function handleStopMember(botId: string) {
-    if (!projected) {
+    if (!actionsReady || !projected) {
       return;
     }
     const plan = buildStopRoomMemberRunPlan(projected, {
@@ -193,10 +200,14 @@ export function ConnectedRoomCompanionCard({
         {...(onSelectMember
           ? { onSelectMember: (botId: string) => onSelectMember(botId as BotId) }
           : {})}
-        onStopMember={(botId) => void handleStopMember(botId)}
-        onAddMember={(botId) => void handleAddMember(botId)}
-        onRemoveMember={(botId) => openManage("remove_member", botId as BotId)}
-        onSetCoordinator={(botId) => void handleSetCoordinator(botId)}
+        {...(actionsReady
+          ? {
+              onStopMember: (botId: string) => void handleStopMember(botId),
+              onAddMember: (botId: string) => void handleAddMember(botId),
+              onRemoveMember: (botId: string) => openManage("remove_member", botId as BotId),
+              onSetCoordinator: (botId: string | null) => void handleSetCoordinator(botId),
+            }
+          : {})}
         {...(onConfigureMember
           ? { onConfigureMember: (botId: string) => onConfigureMember(botId as BotId) }
           : {})}

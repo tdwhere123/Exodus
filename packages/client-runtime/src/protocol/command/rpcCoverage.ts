@@ -50,10 +50,24 @@ export const EXODUS_RPC_BINDING_MATRIX = {
     binding: "createTimelineQueryInvoker",
     member: "search",
   },
+  "exodus.work.readRemoteWorkerDiff": {
+    kind: "server_only",
+    reason: "The remote Worker result view reads a single diff via its environment command.",
+  },
   "exodus.timeline.roomHistory": {
     kind: "client_runtime",
     binding: "createTimelineQueryInvoker",
     member: "roomHistory",
+  },
+  "exodus.timeline.editorMaterialSummary": {
+    kind: "client_runtime",
+    binding: "getExodusEnvironmentStreams",
+    member: "editorMaterialSummary",
+  },
+  "exodus.timeline.sourceRead": {
+    kind: "client_runtime",
+    binding: "getExodusEnvironmentStreams",
+    member: "sourceRead",
   },
   "exodus.richContent.list": {
     kind: "client_runtime",
@@ -295,7 +309,16 @@ export const EXODUS_COMMAND_BINDING_MATRIX = {
     binding: "makeChangeRoomCoordinatorEnvelope",
   },
   "room.setProject": { kind: "client_runtime", binding: "makeSetRoomProjectEnvelope" },
+  "room.decideInvitation": { kind: "client_runtime", binding: "makeDecideRoomInvitationEnvelope" },
+  "room.setInvitationGrant": {
+    kind: "client_runtime",
+    binding: "makeSetRoomInvitationGrantEnvelope",
+  },
   "room.sendMessage": { kind: "client_runtime", binding: "makeSendRoomMessageEnvelope" },
+  "room.reconcileDelivery": {
+    kind: "client_runtime",
+    binding: "makeReconcileRoomDeliveryEnvelope",
+  },
   "room.retryDelivery": { kind: "client_runtime", binding: "makeRetryRoomDeliveryEnvelope" },
   "room.cancelDelivery": { kind: "client_runtime", binding: "makeCancelRoomDeliveryEnvelope" },
   "room.stopMemberRun": { kind: "client_runtime", binding: "makeStopRoomMemberRunEnvelope" },

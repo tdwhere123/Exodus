@@ -14,6 +14,38 @@ const FOCUS_ROUTED_INPUT = new Set([
 const CROSS_SITE_FOCUS_MESSAGE =
   "The page's focus is inside a cross-site frame, which takes typed input only while the preview has focus. Click the field first.";
 
+const injectedInput = new WeakSet<Electron.WebContents>();
+/** Unfocused keyboard input crosses Electron's native input hook synchronously. */
+export const isSendingGuestInput = (webContents: Electron.WebContents) =>
+  injectedInput.has(webContents);
+
+// Chromium also reports CDP presses and wheel events through before-mouse-event.
+// Pointer commands are serialized per guest. Consume only the expected event once.
+const pendingPointer = new WeakMap<Electron.WebContents, string>();
+export function isHumanPointerInput(contents: Electron.WebContents, type: string) {
+  if (type !== "mouseDown" && type !== "mouseWheel") return false;
+  if (pendingPointer.get(contents) !== type) return true;
+  pendingPointer.delete(contents);
+  return false;
+}
+
+async function dispatchPointer(
+  contents: Electron.WebContents,
+  debuggee: Electron.Debugger,
+  method: string,
+  params: Record<string, unknown>,
+  sessionId: string | undefined,
+) {
+  const type = params["type"];
+  if (type === "mousePressed" || type === "mouseWheel")
+    pendingPointer.set(contents, type === "mousePressed" ? "mouseDown" : "mouseWheel");
+  try {
+    return await debuggee.sendCommand(method, params, sessionId);
+  } finally {
+    pendingPointer.delete(contents);
+  }
+}
+
 const evaluate = async (debuggee: Electron.Debugger, expression: string) => {
   const reply = (await debuggee.sendCommand("Runtime.evaluate", {
     expression,
@@ -35,7 +67,7 @@ const sendPointerPress = async (
 ) => {
   const host = webContents.hostWebContents;
   if (!host || host.isDestroyed() || webContents.focusedFrame) {
-    return debuggee.sendCommand(method, params, sessionId);
+    return dispatchPointer(webContents, debuggee, method, params, sessionId);
   }
   // Focus in a webview with a press in flight came from that press, so keep the earlier save.
   await host.executeJavaScript(`(() => {
@@ -51,7 +83,7 @@ const sendPointerPress = async (
     state.presses.push(${webContents.id});
   })()`);
   try {
-    return await debuggee.sendCommand(method, params, sessionId);
+    return await dispatchPointer(webContents, debuggee, method, params, sessionId);
   } finally {
     if (!host.isDestroyed()) {
       // Membership check: a host reload starts a new state without this press.
@@ -87,7 +119,7 @@ const sendPointerCommand = async (
     .then(() =>
       params["type"] === "mousePressed" || params["type"] === "touchStart"
         ? sendPointerPress(webContents, debuggee, method, params, sessionId)
-        : debuggee.sendCommand(method, params, sessionId),
+        : dispatchPointer(webContents, debuggee, method, params, sessionId),
     );
   pointerCommands.set(webContents, current);
   try {
@@ -130,7 +162,12 @@ export const sendPageCommand = async (
       await webContents.insertText(typeof params["text"] === "string" ? params["text"] : "");
       return {};
     case "Input.dispatchKeyEvent": {
-      for (const event of toKeyboardInputEvents(params)) webContents.sendInputEvent(event);
+      injectedInput.add(webContents);
+      try {
+        for (const event of toKeyboardInputEvents(params)) webContents.sendInputEvent(event);
+      } finally {
+        injectedInput.delete(webContents);
+      }
       const commands = Array.isArray(params["commands"])
         ? params["commands"].filter((command) => DESKTOP_EDITING_COMMANDS.has(command))
         : [];

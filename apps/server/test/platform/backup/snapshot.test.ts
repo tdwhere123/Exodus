@@ -5,7 +5,12 @@ import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import { expect, it } from "@effect/vitest";
 
-import { applyPathRemaps } from "../../../src/platform/sqlite/backup/snapshot.ts";
+import {
+  applyPathRemaps,
+  assertAttachmentMembers,
+  pinSnapshotAttachments,
+} from "../../../src/platform/sqlite/backup/snapshot.ts";
+import { hashFile } from "../../../src/platform/sqlite/backup/archive.ts";
 
 function mappedBindings(
   paths: readonly string[],
@@ -104,6 +109,98 @@ it("pins the actual document root when restoring through a directory alias", () 
     expect(
       db.prepare("SELECT project_root FROM exodus_workbench_documents").get()?.project_root,
     ).toBe(NodeFS.realpathSync.native(actual));
+  } finally {
+    db.close();
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("retains formal attachment sources independently of history and rejects changed source bytes", async () => {
+  const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "source-attachment-cut-"));
+  const database = NodePath.join(root, "state.sqlite");
+  const base = NodePath.join(root, "home");
+  const stage = NodePath.join(root, "stage");
+  const relative = "files/userdata/attachments/retained.bin";
+  const source = NodePath.join(base, "userdata", "attachments", "retained.bin");
+  const db = new NodeSqlite.DatabaseSync(database);
+  try {
+    NodeFS.mkdirSync(NodePath.dirname(source), { recursive: true });
+    NodeFS.writeFileSync(source, "retained version");
+    const original = await hashFile(source);
+    db.exec(
+      "CREATE TABLE exodus_source_refs (source_id TEXT, digest TEXT, metadata_json TEXT, deleted_at TEXT)",
+    );
+    db.prepare("INSERT INTO exodus_source_refs VALUES ('attachment:retained', ?, ?, NULL)").run(
+      original.sha256,
+      JSON.stringify({ byteSize: original.bytes }),
+    );
+    expect(pinSnapshotAttachments(database, base, stage)).toEqual([relative]);
+    const copied = await hashFile(NodePath.join(stage, relative));
+    expect(() => assertAttachmentMembers(database, new Map([[relative, copied]]))).not.toThrow();
+    NodeFS.writeFileSync(source, "replaced version");
+    pinSnapshotAttachments(database, base, stage);
+    const replaced = await hashFile(NodePath.join(stage, relative));
+    expect(() => assertAttachmentMembers(database, new Map([[relative, replaced]]))).toThrow(
+      /retained source version/,
+    );
+  } finally {
+    db.close();
+    NodeFS.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("remaps thread worktrees and detaches external checkouts even when the old name exists", () => {
+  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "thread-remap-"));
+  const dbPath = NodePath.join(dir, "state.sqlite");
+  const target = NodePath.join(dir, "new-project");
+  const outside = NodePath.join(dir, "old-external-checkout");
+  const db = new NodeSqlite.DatabaseSync(dbPath);
+  try {
+    NodeFS.mkdirSync(NodePath.join(target, "trees", "branch"), { recursive: true });
+    NodeFS.mkdirSync(outside);
+    db.exec(`
+      CREATE TABLE exodus_projects (project_id TEXT, workspace_root TEXT, deleted_at TEXT, tracked_folders_json TEXT);
+      CREATE TABLE exodus_threads (thread_id TEXT, payload_json TEXT);
+      CREATE TABLE exodus_execution_bindings (thread_id TEXT, cwd TEXT);
+      INSERT INTO exodus_projects VALUES ('p', '/old/project', NULL, '[]');
+    `);
+    for (const [id, worktreePath] of [
+      ["nested", "/old/project/trees/branch"],
+      ["external", outside],
+      ["missing", "/missing/checkout"],
+    ]) {
+      db.prepare("INSERT INTO exodus_threads VALUES (?, ?)").run(
+        id!,
+        JSON.stringify({ id, projectId: "p", worktreePath }),
+      );
+      db.prepare("INSERT INTO exodus_execution_bindings VALUES (?, ?)").run(id!, worktreePath!);
+    }
+    const unresolved: string[] = [];
+    applyPathRemaps(
+      dbPath,
+      [{ from: "/old/project", to: target }],
+      undefined,
+      (_kind, original, _next, missing) => {
+        if (missing) unresolved.push(original);
+      },
+    );
+    const rows = db
+      .prepare("SELECT payload_json FROM exodus_threads ORDER BY thread_id")
+      .all()
+      .map((r) => JSON.parse(String(r.payload_json)));
+    expect(rows.map((r) => r.worktreePath)).toEqual([
+      null,
+      null,
+      NodePath.join(target, "trees", "branch"),
+    ]);
+    expect(unresolved).toEqual([outside, "/missing/checkout"]);
+    expect(
+      db.prepare("SELECT cwd FROM exodus_execution_bindings WHERE thread_id = 'external'").get()
+        ?.cwd,
+    ).toBe(target);
+    expect(db.prepare("SELECT workspace_root FROM exodus_projects").get()?.workspace_root).toBe(
+      target,
+    );
   } finally {
     db.close();
     NodeFS.rmSync(dir, { recursive: true, force: true });

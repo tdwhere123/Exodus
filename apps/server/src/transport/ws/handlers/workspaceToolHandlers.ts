@@ -2,10 +2,12 @@ import { DeviceOperationError } from "@exodus/contracts/workspace";
 import { FormatConversionError, type FormatConversionRequest } from "@exodus/contracts/content";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { RpcGroup } from "effect/rpc";
 
 import type { AuthenticatedSession } from "../../../access/session/EnvironmentAuth.ts";
+import { PhysicalResourceAdmission } from "../../../host/admission/resourceAdmission.ts";
 import { requiredScopeForDeviceList } from "../../../access/policy/PolicyEngine.ts";
 import {
   convertAuthorized,
@@ -108,9 +110,10 @@ export const makeWorkspacePreviewHandlers = Effect.fn("ws.handlers.workspacePrev
   } satisfies WorkspaceToolHandlers;
 });
 
-export function workspaceConversionHandlers(
+export const workspaceConversionHandlers = Effect.fn("ws.handlers.workspaceConversion")(function* (
   projectService: ProjectService.ProjectService["Service"],
 ) {
+  const admission = yield* Effect.serviceOption(PhysicalResourceAdmission);
   return {
     [WS_METHODS.contentConvert]: Effect.fn("ws.content.convert")(function* (
       input: FormatConversionRequest,
@@ -134,6 +137,8 @@ export function workspaceConversionHandlers(
         from: input.from,
         to: input.to,
         inline: input.inline,
+        sheetName: input.sheetName,
+        acceptedLosses: input.acceptedLosses,
         open: (workspaceRoot, relativePath) => {
           const denied = () =>
             new FormatConversionError({
@@ -173,8 +178,12 @@ export function workspaceConversionHandlers(
             })),
           );
         },
-      });
+      }).pipe((conversion) =>
+        Option.isSome(admission)
+          ? Effect.provideService(conversion, PhysicalResourceAdmission, admission.value)
+          : conversion,
+      );
     }),
     [WS_METHODS.contentProbeConverters]: (_input) => probeConverters(),
   } satisfies WorkspaceToolHandlers;
-}
+});

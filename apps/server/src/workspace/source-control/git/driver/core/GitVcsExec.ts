@@ -239,6 +239,7 @@ export interface GitVcsExecDeps {
   readonly configuredAdmission: Option.Option<PhysicalResourceAdmission["Service"]>;
   readonly resolveRepositoryPaths: (
     cwd: string,
+    refresh?: boolean,
   ) => Effect.Effect<GitVcsRepositoryPaths | null, GitCommandError, never>;
 }
 
@@ -398,22 +399,56 @@ export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
   const execute: GitVcsDriver.GitVcsDriver["Service"]["execute"] = Effect.fnUntraced(
     function* (input) {
       const unmanaged = executeRaw(input);
+      const lockExecution = <A, E, R>(work: Effect.Effect<A, E, R>) =>
+        input.writesSharedConfig ? withSharedConfigLock(input.cwd, work) : work;
       if (isHeavyGitCommand(input.args)) {
         const admission = Option.isSome(configuredAdmission)
           ? configuredAdmission
           : yield* Effect.serviceOption(PhysicalResourceAdmission);
         if (Option.isSome(admission)) {
+          const canonicalCwd = yield* fileSystem.realPath(input.cwd).pipe(
+            Effect.mapError(
+              (cause) =>
+                new GitCommandError({
+                  ...gitCommandContext(input),
+                  detail: "Cannot resolve the Git working directory.",
+                  cause,
+                }),
+            ),
+          );
+          const target = yield* resolveRepositoryPaths(input.cwd, true);
           const managed = yield* prepareManagedLaunch(admission.value, fileSystem, path, {
             cwd: input.cwd,
             runId: `native:${input.operation}`,
           });
-          return yield* managed.supervise(executeRaw(input, managed));
+          return yield* managed.supervise(
+            lockExecution(
+              Effect.gen(function* () {
+                const currentCwd = yield* fileSystem
+                  .realPath(input.cwd)
+                  .pipe(Effect.orElseSucceed(() => null));
+                const current = yield* resolveRepositoryPaths(input.cwd, true);
+                if (
+                  currentCwd !== canonicalCwd ||
+                  current?.gitCommonDir !== target?.gitCommonDir ||
+                  current?.worktreeRoot !== target?.worktreeRoot
+                ) {
+                  return yield* new GitCommandError({
+                    ...gitCommandContext(input),
+                    detail:
+                      "The Git target changed while waiting for host resources. Retry the operation.",
+                  });
+                }
+                return yield* executeRaw(input, managed);
+              }),
+            ),
+          );
         }
       }
       if (input.timeoutMs === null || (input.timeoutMs ?? DEFAULT_TIMEOUT_MS) > DEFAULT_TIMEOUT_MS)
-        return yield* unmanaged;
+        return yield* lockExecution(unmanaged);
       const lane = (yield* GitVcsDriver.BackgroundGitWork) ? backgroundGitProcesses : gitProcesses;
-      return yield* lane.withPermits(1)(unmanaged);
+      return yield* lockExecution(lane.withPermits(1)(unmanaged));
     },
     (effect, input) =>
       effect.pipe(
@@ -437,9 +472,6 @@ export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
             "git.args_count": input.args.length,
           },
         }),
-        // Outside the process permit: resolving the repository may itself need one.
-        (execution) =>
-          input.writesSharedConfig ? withSharedConfigLock(input.cwd, execution) : execution,
       ),
   );
   const executeGit = (

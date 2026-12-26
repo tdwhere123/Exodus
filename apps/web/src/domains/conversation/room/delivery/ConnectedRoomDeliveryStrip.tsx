@@ -1,17 +1,22 @@
 import { useAtomValue } from "@effect/atom-react";
+import { createTimelineCommands } from "@exodus/client-runtime/conversation/timeline";
 import { parseThreadKey, threadKey } from "@exodus/client-runtime/protocol/identity";
-import type { MessageId, RecipientDelivery, RoomMessage } from "@exodus/contracts/conversation";
-import { CommandError, type CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type {
+  MessageId,
+  RecipientDelivery,
+  RoomMessage,
+  TimelineRoomHistoryResponse,
+} from "@exodus/contracts/conversation";
 import type { EnvironmentId, RoomId, ThreadId } from "@exodus/contracts/protocol/identity";
-import * as Cause from "effect/Cause";
-import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 import { T, useGT, useLocale } from "gt-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
-import { newExodusRequestId, useExodusDispatchCommand } from "~/environments/exodus";
-import { environmentThreadDetails } from "~/environments/threads";
+import { RoomDeliveryAction } from "./RoomDeliveryAction";
+import { connectionAtomRuntime } from "~/connection/runtime";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { InlineButton } from "~/ui/primitives/button";
+import { environmentThreadDetails } from "~/environments/threads";
 import { ThinkingDots } from "~/ui/motion/ActivityShimmer";
 import { CaretDown, DotsThree } from "~/ui/icons";
 import { Popover, PopoverTrigger, PopoverPopup } from "~/ui/overlays/popover";
@@ -25,13 +30,11 @@ import { makeCancelRoomDeliveryEnvelope } from "@exodus/client-runtime/conversat
 import {
   buildRetryFailedRecipientsEnvelope,
   buildStopRoomMemberEnvelope,
-  clearRoomDeliveryAttempt,
   projectRoomDeliveryRuns,
+  projectRoomDeliveryRows,
   projectRoomMessageDeliveries,
-  readRoomDeliveryAttempt,
-  rememberRoomDeliveryAttempt,
   roomDeliveryActionKey,
-  roomDeliveryAttemptSettled,
+  type RoomDeliveryAttemptAction,
   unresolvedRoomDeliveryAttempt,
   type RoomDeliveryRun,
   type RoomMemberDelivery,
@@ -40,6 +43,7 @@ import "./roomDelivery.css";
 
 // oxlint-disable-next-line exodus/no-em-dash-copy -- numeric placeholder for unreported token usage
 const UNKNOWN_USAGE_PLACEHOLDER = "—";
+const { readRoomHistory } = createTimelineCommands(connectionAtomRuntime);
 
 const deliveryRunsAtom = Atom.family((keys: string) => {
   const [inspectUsage, refs] = JSON.parse(keys) as [boolean, string[]];
@@ -54,89 +58,6 @@ const deliveryRunsAtom = Atom.family((keys: string) => {
     return runs;
   });
 });
-
-type Action = "retry" | "stop" | "cancel";
-type Feedback = "pending" | "accepted" | "unknown" | "error";
-const isCommandError = Schema.is(CommandError);
-
-function DeliveryAction({
-  action,
-  name,
-  unresolved,
-  locked,
-  submit,
-}: {
-  readonly action: Action;
-  readonly name: string;
-  readonly unresolved: boolean;
-  readonly locked: boolean;
-  readonly submit: () => Promise<Exclude<Feedback, "pending">>;
-}) {
-  const gt = useGT();
-  const inFlight = useRef(false);
-  const [feedback, setFeedback] = useState<Feedback | null>(unresolved ? "unknown" : null);
-  const [trackedUnresolved, setTrackedUnresolved] = useState(unresolved);
-  if (unresolved !== trackedUnresolved) {
-    setTrackedUnresolved(unresolved);
-    if (!unresolved && feedback === "unknown") setFeedback("accepted");
-  }
-  const isRetry = action === "retry";
-  const isCancel = action === "cancel";
-
-  async function handleClick() {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setFeedback("pending");
-    let outcome: Exclude<Feedback, "pending">;
-    try {
-      outcome = await submit();
-    } catch {
-      outcome = "unknown";
-    }
-    inFlight.current = false;
-    setFeedback(outcome);
-  }
-
-  return (
-    <>
-      <InlineButton
-        data-slot="room-delivery-action"
-        tone={isRetry ? "muted" : "destructive"}
-        aria-label={
-          isRetry
-            ? gt("Retry delivery to {name}", { name })
-            : isCancel
-              ? gt("Cancel delivery to {name}", { name })
-              : gt("Stop {name}", { name })
-        }
-        disabled={locked || feedback === "pending" || feedback === "accepted"}
-        onClick={() => void handleClick()}
-      >
-        {isRetry ? <T>Retry</T> : isCancel ? <T>Cancel</T> : <T>Stop</T>}
-      </InlineButton>
-      {feedback === "pending" && (
-        <span role="status">
-          <T>Sending request…</T>
-        </span>
-      )}
-      {feedback === "accepted" && (
-        <span role="status">
-          <T>Request accepted.</T>
-        </span>
-      )}
-      {feedback === "unknown" && (
-        <span role="status">
-          <T>The same request is still unresolved.</T>
-        </span>
-      )}
-      {feedback === "error" && (
-        <span role="alert">
-          <T>Could not complete the request.</T>
-        </span>
-      )}
-    </>
-  );
-}
 
 function stripStatus(
   { delivery, run }: RoomMemberDelivery,
@@ -315,109 +236,195 @@ export function RoomComposerActivity({
   );
 }
 
-export function ConnectedRoomDeliveryStrip({
+export function ConnectedRoomDeliveryStrip(props: ConnectedRoomDeliveryStripProps) {
+  if (props.placement === "history") {
+    return (
+      <MessageDeliveryDetails
+        key={JSON.stringify([props.environmentId, props.roomId, props.messageId])}
+        {...props}
+      />
+    );
+  }
+  return <DeliveryStrip {...props} />;
+}
+
+function MessageDeliveryDetails(props: ConnectedRoomDeliveryStripProps) {
+  const { environmentId, roomId, messageId } = props;
+  const gt = useGT();
+  const zh = useLocale().startsWith("zh");
+  const read = useAtomCommand(readRoomHistory, { reportFailure: false });
+  const [page, setPage] = useState<TimelineRoomHistoryResponse | null>();
+  const request = useEffectEvent((signal: AbortSignal) =>
+    read(
+      { environmentId, input: { roomId, messageId, beforeCount: 0, afterCount: 0 } },
+      { signal },
+    ),
+  );
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- A bounded timeline projection cannot prove an empty recipient list.
+  useEffect(() => {
+    const controller = new AbortController();
+    void request(controller.signal).then(
+      (result) => {
+        if (!controller.signal.aborted) setPage(result._tag === "Success" ? result.value : null);
+      },
+      () => {
+        if (!controller.signal.aborted) setPage(null);
+      },
+    );
+    return () => controller.abort();
+  }, []);
+  if (page === undefined)
+    return <span role="status">{zh ? gt("正在核对投递…") : gt("Checking status…")}</span>;
+  if (
+    page === null ||
+    page.roomId !== roomId ||
+    page.recipientDeliveries.some(
+      (delivery) => delivery.roomId !== roomId || delivery.messageId !== messageId,
+    )
+  )
+    return (
+      <span role="alert">{zh ? gt("无法读取投递状态") : gt("Could not load delivery status")}</span>
+    );
+  const message = page.messages.find((m) => m.messageId === messageId && m.roomId === roomId);
+  if (!message || message.publicationStatus === "deleted") {
+    return <span role="status">{zh ? gt("消息不可见") : gt("Message unavailable")}</span>;
+  }
+  return <DeliveryStrip {...props} history={{ message, deliveries: page.recipientDeliveries }} />;
+}
+
+function DeliveryStrip({
   environmentId,
   roomId,
   messageId,
   defaultExpanded,
   placement,
+  history,
   replies,
   activity,
   multiple,
-}: ConnectedRoomDeliveryStripProps) {
+}: ConnectedRoomDeliveryStripProps & {
+  readonly history?: {
+    readonly message: RoomMessage;
+    readonly deliveries: readonly RecipientDelivery[];
+  };
+}) {
   const gt = useGT();
   const zh = useLocale().startsWith("zh");
   const projection = useRoomDeliveryProjection(environmentId, roomId);
   const { state } = projection;
-  const dispatch = useExodusDispatchCommand({ reportFailure: false });
+  // Preserve every returned recipient even when the current roster or binding has changed.
+  const deliveries =
+    history?.deliveries.map((delivery) => {
+      const live = state.recipientDeliveries[delivery.deliveryId];
+      return live &&
+        live.roomId === roomId &&
+        live.messageId === messageId &&
+        live.version > delivery.version
+        ? live
+        : delivery;
+    }) ?? (activity ? [] : selectRoomMessageDeliveries(state, roomId, messageId));
   const threadKeys = new Set<string>();
-  if (!activity)
-    for (const delivery of selectRoomMessageDeliveries(state, roomId, messageId)) {
-      if (delivery.status === "native_accepted" && delivery.nativeAcceptance.runId !== null) {
-        threadKeys.add(threadKey({ environmentId, threadId: delivery.nativeAcceptance.threadId }));
-      }
+  for (const delivery of deliveries) {
+    if (delivery.status === "native_accepted" && delivery.nativeAcceptance.runId !== null) {
+      threadKeys.add(threadKey({ environmentId, threadId: delivery.nativeAcceptance.threadId }));
     }
+  }
   const historyRuns = useAtomValue(
     deliveryRunsAtom(JSON.stringify([placement === "history", [...threadKeys].sort()])),
   );
   const runsByThread = activity?.runs ?? historyRuns;
-  const rows =
-    activity?.rows ?? projectRoomMessageDeliveries(state, roomId, messageId, runsByThread);
-  const message = state.roomMessages[messageId];
+  const rows = activity?.rows ?? projectRoomDeliveryRows(state, roomId, deliveries, runsByThread);
+  const message = state.roomMessages[messageId] ?? history?.message;
   const [expanded, setExpanded] = useState(defaultExpanded ?? false);
+  const [missingActivity, setMissingActivity] = useState(false);
+  if (history && message?.publicationStatus === "deleted")
+    return <span>{zh ? gt("消息不可见") : gt("Message unavailable")}</span>;
   if (message?.roomId !== roomId) return null;
 
-  async function submit(envelope: CommandEnvelope | undefined | null) {
-    if (envelope == null) return "error";
-    const result = await dispatch(environmentId, envelope);
-    if (result._tag === "Failure") {
-      const error = Cause.squash(result.cause);
-      return isCommandError(error) && error._tag !== "unknown_outcome" ? "error" : "unknown";
-    }
-    const { outcome } = result.value;
-    if (outcome.kind === "success") return "accepted";
-    return outcome.error._tag === "unknown_outcome" ? "unknown" : "error";
-  }
-
-  const allowActions = projection.status === "ready" && state.resync === null;
+  const allowActions =
+    projection.status === "ready" &&
+    state.resync === null &&
+    !state.replaying &&
+    state.pendingSnapshot === null;
   const presented = rows.map((row) => {
     return {
       row,
       display: {
         botId: row.botId ?? row.delivery.deliveryId,
         name: row.bot?.name ?? gt("Unavailable member"),
-        status: stripStatus(row, allowActions),
+        status:
+          history && row.delivery.status === "native_accepted" && !row.run
+            ? ("accepted" as const)
+            : stripStatus(row, allowActions),
       },
     };
   });
   if (placement === "history")
     return presented.length ? (
-      <ul data-slot="room-activity-list" aria-label={gt("Delivery by recipient")}>
-        {presented.map(({ row, display }) => (
-          <DeliveryRow
-            key={row.delivery.deliveryId}
-            delivery={display}
-            detail={
-              <>
-                {display.status === "failed" &&
-                  (row.delivery.errorMessage || (zh ? gt("投递失败") : gt("Delivery failed")))}
-                {row.delivery.status === "native_accepted" && (
-                  <div className="grid w-full gap-1 tabular-nums">
-                    {row.run?.turnUsage?.length ? (
-                      row.run.turnUsage.map(({ id, turnTokenUsage: usage }) => (
-                        <span key={id}>
-                          {gt("Token usage")} · {zh ? gt("输入") : gt("Input")}{" "}
-                          {usage?.inputTokens ?? UNKNOWN_USAGE_PLACEHOLDER} ·{" "}
-                          {zh ? gt("输出") : gt("Output")}{" "}
-                          {usage?.outputTokens ?? UNKNOWN_USAGE_PLACEHOLDER}
-                          {usage?.usageStatus === "partial" && (
-                            <> · {zh ? gt("部分用量") : gt("Partial")}</>
-                          )}
+      <>
+        <ul data-slot="room-activity-list" aria-label={gt("Delivery by recipient")}>
+          {presented.map(({ row, display }) => (
+            <DeliveryRow
+              key={row.delivery.deliveryId}
+              delivery={display}
+              detail={
+                <>
+                  {display.status === "failed" &&
+                    (row.delivery.errorMessage || (zh ? gt("投递失败") : gt("Delivery failed")))}
+                  {row.delivery.status === "native_accepted" && (
+                    <div className="grid w-full gap-1 tabular-nums">
+                      {row.run?.turnUsage?.length ? (
+                        row.run.turnUsage.map(({ id, turnTokenUsage: usage }) => (
+                          <span key={id}>
+                            {gt("Token usage")} · {zh ? gt("输入") : gt("Input")}{" "}
+                            {usage?.inputTokens ?? UNKNOWN_USAGE_PLACEHOLDER} ·{" "}
+                            {zh ? gt("输出") : gt("Output")}{" "}
+                            {usage?.outputTokens ?? UNKNOWN_USAGE_PLACEHOLDER}
+                            {usage?.usageStatus === "partial" && (
+                              <> · {zh ? gt("部分用量") : gt("Partial")}</>
+                            )}
+                          </span>
+                        ))
+                      ) : (
+                        <span>
+                          {gt("Token usage")} · {UNKNOWN_USAGE_PLACEHOLDER}
                         </span>
-                      ))
-                    ) : (
-                      <span>
-                        {gt("Token usage")} · {UNKNOWN_USAGE_PLACEHOLDER}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </>
-            }
-          />
-        ))}
-      </ul>
+                      )}
+                    </div>
+                  )}
+                </>
+              }
+            />
+          ))}
+        </ul>
+        {presented.some(
+          ({ display }) => !["completed", "cancelled", "stopped"].includes(display.status),
+        ) && (
+          <InlineButton
+            tone="muted"
+            onClick={() => {
+              const target = document.querySelector<HTMLElement>(
+                `[data-room-activity="${CSS.escape(JSON.stringify([environmentId, roomId, messageId]))}"]`,
+              );
+              if (!target) {
+                setMissingActivity(true);
+                return;
+              }
+              const older = target.closest("details");
+              if (older) older.open = true;
+              target.scrollIntoView({ block: "nearest" });
+              target.focus();
+            }}
+          >
+            {zh ? gt("定位到投递活动") : gt("Show in activity")}
+          </InlineButton>
+        )}
+        {missingActivity && (
+          <span role="status">{zh ? gt("当前没有对应活动") : gt("No matching activity")}</span>
+        )}
+      </>
     ) : (
-      <span>
-        {projection.status === "ready" &&
-        !state.resync &&
-        !state.replaying &&
-        !state.pendingSnapshot
-          ? zh
-            ? gt("未投递给成员")
-            : gt("No deliveries")
-          : gt("Checking status…")}
-      </span>
+      <span>{zh ? gt("未投递给成员") : gt("No deliveries")}</span>
     );
   if (!presented.length) return null;
 
@@ -438,72 +445,58 @@ export function ConnectedRoomDeliveryStrip({
               ? "cancel"
               : null
         : null;
-    const action = saved?.action ?? offered;
+    const action =
+      delivery.status === "unknown" || delivery.status === "dispatching"
+        ? null
+        : (saved?.action ?? offered);
     // A lost retry/cancel receipt must not block stopping the newly confirmed run.
-    const actions: Action[] = action ? [action] : [];
+    const actions: Array<RoomDeliveryAttemptAction | "reconcile"> = action ? [action] : [];
+    if (allowActions && delivery.status === "unknown") actions.push("reconcile");
     if (allowActions && saved && saved.action !== "stop" && row.canStop) actions.push("stop");
     const waiting =
       delivery.status === "native_accepted" &&
       run?.status === "waiting" &&
       !run.approvalRequestIds?.length;
-    if (action === null && !waiting) continue;
+    if (!actions.length && !waiting) continue;
 
     details.set(
       botId,
       <div data-slot="room-delivery-detail">
         {waiting && <T>Waiting</T>}
         {actions.map((action) => (
-          <DeliveryAction
+          <RoomDeliveryAction
             key={roomDeliveryActionKey(environmentId, action, row)}
+            environmentId={environmentId}
+            roomId={roomId}
+            delivery={delivery}
             action={action}
             name={name}
             locked={!allowActions}
-            unresolved={saved?.action === action}
-            submit={() => {
-              const remembered = readRoomDeliveryAttempt(environmentId, action, deliveryId);
-              const envelope =
-                remembered?.envelope ??
-                (action === "retry"
-                  ? buildRetryFailedRecipientsEnvelope({
+            createEnvelope={(requestId) =>
+              action === "retry"
+                ? buildRetryFailedRecipientsEnvelope({
+                    state,
+                    roomId,
+                    messageId,
+                    deliveryIds: [deliveryId],
+                    createRequestId: () => requestId,
+                  })[0]
+                : action === "cancel"
+                  ? makeCancelRoomDeliveryEnvelope({
+                      requestId,
+                      roomId,
+                      deliveryId,
+                      expectedVersion: delivery.version,
+                    })
+                  : buildStopRoomMemberEnvelope({
                       state,
                       roomId,
                       messageId,
-                      deliveryIds: [deliveryId],
-                      createRequestId: () => remembered?.requestId ?? newExodusRequestId(),
-                    })[0]
-                  : action === "cancel"
-                    ? makeCancelRoomDeliveryEnvelope({
-                        requestId: remembered?.requestId ?? newExodusRequestId(),
-                        roomId,
-                        deliveryId,
-                        ...(delivery.version === undefined
-                          ? {}
-                          : { expectedVersion: delivery.version }),
-                      })
-                    : buildStopRoomMemberEnvelope({
-                        state,
-                        roomId,
-                        messageId,
-                        deliveryId,
-                        runsByThread,
-                        createRequestId: () => remembered?.requestId ?? newExodusRequestId(),
-                      }));
-              if (envelope == null) return Promise.resolve("error" as const);
-              if (remembered === null) {
-                rememberRoomDeliveryAttempt(environmentId, {
-                  action,
-                  deliveryId,
-                  requestId: envelope.requestId,
-                  envelope,
-                });
-              }
-              return submit(envelope).then((outcome) => {
-                if (roomDeliveryAttemptSettled(outcome)) {
-                  clearRoomDeliveryAttempt(environmentId, action, deliveryId);
-                }
-                return outcome;
-              });
-            }}
+                      deliveryId,
+                      runsByThread,
+                      createRequestId: () => requestId,
+                    })
+            }
           />
         ))}
       </div>,
@@ -537,7 +530,7 @@ export function ConnectedRoomDeliveryStrip({
   const singleThinking = !multiple && active.length === 1 ? thinking[0] : undefined;
   const singleAction = active.length === 1 ? active[0] : undefined;
   return (
-    <div>
+    <div tabIndex={-1} data-room-activity={JSON.stringify([environmentId, roomId, messageId])}>
       {allowActions &&
         presented.map(({ row, display }) =>
           row.run?.approvalRequestIds?.length ? (
@@ -600,3 +593,4 @@ export function ConnectedRoomDeliveryStrip({
     </div>
   );
 }
+export { RoomDeliveryAction } from "./RoomDeliveryAction";

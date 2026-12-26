@@ -25,6 +25,7 @@ interface ForkHeaderBarProps {
   readonly modeBadge?: ReactNode;
   readonly statusBadge?: ReactNode;
   readonly modelControlSlot?: ReactNode;
+  readonly workerLocationSlot?: ReactNode;
   readonly backLabel?: string;
   readonly onBack?: () => void;
   readonly onBringBack?: () => void;
@@ -49,6 +50,7 @@ export function ForkHeaderBar({
   modeBadge,
   statusBadge,
   modelControlSlot,
+  workerLocationSlot,
   backLabel,
   onBack,
   onBringBack,
@@ -60,7 +62,7 @@ export function ForkHeaderBar({
   const back = backLabel ?? gt("Back to main");
   const bring = gt("Bring back conclusion");
   const hasDetails = Boolean(
-    modeBadge || statusBadge || modelControlSlot || projectName || botAvatar,
+    modeBadge || statusBadge || modelControlSlot || workerLocationSlot || projectName || botAvatar,
   );
   const source = botAvatar ?? sourceLabel;
   return (
@@ -138,6 +140,7 @@ export function ForkHeaderBar({
                     </div>
                   )}
                   {modelControlSlot}
+                  {workerLocationSlot}
                 </div>
               </PopoverPopup>
             </Popover>

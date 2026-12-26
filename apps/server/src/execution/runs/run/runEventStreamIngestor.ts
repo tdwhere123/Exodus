@@ -372,7 +372,8 @@ export const startRunEventStream = Effect.fnUntraced(function* (params: RunEvent
     Stream.runForEachWhile(
       Effect.fnUntraced(function* (event) {
         if (event.type === "idle_flush") yield* flushIdleAssistantText(event.at);
-        else if (event.type !== "session.status") yield* ingestEvent(yield* routeEvent(event));
+        else if (event.type !== "session.status" && event.type !== "steer.updated")
+          yield* ingestEvent(yield* routeEvent(event));
         return !(yield* shouldStopProviderEventIngestion);
       }),
     ),

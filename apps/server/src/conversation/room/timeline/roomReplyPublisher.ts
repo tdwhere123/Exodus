@@ -33,6 +33,7 @@ import { isRoomReplyRunLiveInTx } from "../../../access/disclosure/roomInvitatio
 import { OrchestrationEventStore } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import * as DomainEvents from "../../../platform/sqlite/DomainEvents.ts";
 import { readRoomReadStateChangeInTx } from "../../read-cursor/readCursorStore.ts";
+import { registerRoomAttachments, type RoomAttachment } from "./roomAttachmentSources.ts";
 
 type PositiveIntValue = typeof PositiveInt.Type;
 
@@ -47,6 +48,7 @@ export interface RoomMessageRow {
   readonly publicationStatus: string;
   readonly replyToMessageId: string | null;
   readonly mentionsJson: string;
+  readonly recordOnly: number | null;
   readonly bodyText: string;
   readonly nativeThreadId: string | null;
   readonly nativeRunId: string | null;
@@ -60,6 +62,7 @@ export const ROOM_MESSAGE_COLUMNS = `
   author_kind AS authorKind, author_bot_id AS authorBotId,
   source_id AS sourceId, revision, publication_status AS publicationStatus,
   reply_to_message_id AS replyToMessageId, mentions_json AS mentionsJson,
+  record_only AS recordOnly,
   body_text AS bodyText, native_thread_id AS nativeThreadId,
   native_run_id AS nativeRunId, native_message_id AS nativeMessageId,
   created_at AS createdAt, updated_at AS updatedAt
@@ -94,6 +97,7 @@ export const decodeRoomMessageRow = Effect.fn("RoomReplyPublisher.decodeRow")(fu
     sourceId: row.sourceId,
     revision: row.revision,
     publicationStatus: row.publicationStatus,
+    ...(row.recordOnly === null ? {} : { recordOnly: row.recordOnly === 1 }),
     replyToMessageId: row.replyToMessageId,
     mentions,
     bodyText: row.bodyText,
@@ -220,6 +224,7 @@ export type UpdatePublishingRoomReplyResult =
   | RoomPublicationBlockedResult;
 
 export interface CommitRoomReplyInput {
+  readonly attachments?: ReadonlyArray<RoomAttachment>;
   readonly roomId: RoomId;
   readonly messageId: MessageId;
   readonly botId: BotId;
@@ -339,7 +344,7 @@ export const markMessagesInterruptedInTx = Effect.fn("RoomReplyPublisher.markMes
       yield* sql`
         UPDATE exodus_source_refs
         SET publication_status = 'interrupted', revision = revision + 1,
-            digest = ${computeRoomMessageDigest(message.bodyText)}
+            digest = ${computeRoomMessageDigest(message.bodyText)}, updated_at = ${message.updatedAt}
         WHERE source_id = ${message.sourceId} AND deleted_at IS NULL
       `;
     }
@@ -526,7 +531,7 @@ export const updatePublishingRoomReplyInTx = Effect.fn("RoomReplyPublisher.updat
     const now = yield* resolveRoomTimelineNow(input.now);
     const digest = computeRoomMessageDigest(input.bodyText);
     const updatedSources = yield* sql<{ readonly sourceId: string }>`
-      UPDATE exodus_source_refs SET revision = revision + 1, digest = ${digest}
+      UPDATE exodus_source_refs SET revision = revision + 1, digest = ${digest}, updated_at = ${now}
       WHERE source_id = ${guard.message.sourceId} AND deleted_at IS NULL RETURNING source_id AS sourceId
     `;
     if (updatedSources.length === 0) {
@@ -559,7 +564,7 @@ export const commitRoomReplyInTx = Effect.fn("RoomReplyPublisher.commitInTx")(fu
   const now = yield* resolveRoomTimelineNow(input.now);
   const digest = computeRoomMessageDigest(input.bodyText);
   const updatedSources = yield* sql<{ readonly sourceId: string }>`
-    UPDATE exodus_source_refs SET revision = revision + 1, digest = ${digest}, publication_status = 'committed'
+    UPDATE exodus_source_refs SET revision = revision + 1, digest = ${digest}, publication_status = 'committed', updated_at = ${now}
     WHERE source_id = ${guard.message.sourceId} AND deleted_at IS NULL RETURNING source_id AS sourceId
   `;
   if (updatedSources.length === 0) {
@@ -583,6 +588,9 @@ export const commitRoomReplyInTx = Effect.fn("RoomReplyPublisher.commitInTx")(fu
     RETURNING ${sql.unsafe(ROOM_MESSAGE_COLUMNS)}
   `;
   const message = yield* decodeRoomMessageRow(row!);
+  yield* registerRoomAttachments(message, input.attachments ?? []).pipe(
+    Effect.catchTags({ SchemaError: Effect.die }),
+  );
   const readStateChange = yield* readRoomReadStateChangeInTx(sql, input.roomId);
   return {
     kind: "committed",

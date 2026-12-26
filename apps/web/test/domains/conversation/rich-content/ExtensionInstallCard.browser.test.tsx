@@ -5,6 +5,10 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../render";
 import { renderTimelineRichContent } from "~/domains/conversation/rich-content/timelineRichContent";
+import { projectAttention } from "~/domains/work/attention/attentionController";
+import { AttentionWorkspace } from "~/domains/work/attention/AttentionResourceView";
+import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import { emptyObservationProjectionState } from "@exodus/client-runtime/observation";
 import "~/index.css";
 
 const host = vi.hoisted(() => ({
@@ -14,6 +18,11 @@ const host = vi.hoisted(() => ({
   refresh: vi.fn(),
   read: vi.fn(),
   invalidate: vi.fn(),
+  listeners: vi.fn(),
+}));
+vi.mock("~/environments/exodus", async (original) => ({
+  ...(await original<typeof import("~/environments/exodus")>()),
+  useExodusObservationProjection: host.listeners,
 }));
 vi.mock("~/environments/environments", async (original) => ({
   ...(await original<typeof import("~/environments/environments")>()),
@@ -31,7 +40,8 @@ vi.mock("@exodus/client-runtime/transport/rpc", async (original) => {
     environmentSessionGenerationAtom: () => generation,
   };
 });
-vi.mock("~/domains/environment/observation/observationQueries", () => ({
+vi.mock("~/domains/environment/observation/observationQueries", async (original) => ({
+  ...(await original<typeof import("~/domains/environment/observation/observationQueries")>()),
   extensionRequestQuery: host.read,
   documentExtensionsCommand: {},
   useInvalidateDocumentCatalog: () => host.invalidate,
@@ -118,9 +128,15 @@ it.each(["approve", "reject"] as const)(
       .click();
     expect(host.mutate).toHaveBeenCalledExactlyOnceWith({
       environmentId,
-      input: { action: "decide", requestId, digest, decision },
+      input: {
+        action: "decide",
+        requestId,
+        digest,
+        decision,
+        ...(decision === "approve" && { acceptPreview: true }),
+      },
     });
-    expect(host.refresh).toHaveBeenCalledOnce();
+    expect(host.invalidate).toHaveBeenCalledOnce();
     loaded({ ...record, status });
     await screen.rerender(content());
     await expect
@@ -188,6 +204,86 @@ it("binds explicit script consent to the inspected bytes", async () => {
   await approve.click();
   expect(host.mutate).toHaveBeenCalledExactlyOnceWith({
     environmentId,
-    input: { action: "decide", requestId, digest: other, decision: "approve", acceptScript: true },
+    input: {
+      action: "decide",
+      requestId,
+      digest: other,
+      decision: "approve",
+      acceptScript: true,
+      acceptPreview: true,
+    },
   });
+});
+
+it("opens the original request from attention and discloses affected rules before replacing an installation", async () => {
+  resetHost();
+  const old = "b".repeat(64);
+  const current = {
+    id: record.id,
+    revision: 4,
+    installedDigest: old,
+    enabled: true,
+    botIds: [record.botId],
+    releases: [{ version: "0.9.0", digest: old, summary: true }],
+  };
+  host.listeners.mockReturnValue({
+    status: "ready",
+    state: {
+      automationGrants: {
+        grant: { revokedAt: null, ceiling: { summaryTransform: { id: record.id, digest: old } } },
+      },
+      rules: {
+        listener: {
+          grantId: "grant",
+          ruleId: "listener",
+          status: "active",
+          action: { subject: "Watch my files" },
+        },
+      },
+    },
+  });
+  const request = { ...record, expectedRevision: 4 };
+  host.query.mockReturnValue({
+    isSuccess: true,
+    data: { kind: "requests", items: [request], current },
+  });
+  const { card, anchor } = projectAttention({
+    domainState: emptyDomainProjectionState,
+    observationState: emptyObservationProjectionState,
+    extensionRequests: [
+      {
+        requestId,
+        conversationId,
+        runId,
+        environmentId,
+        botId: record.botId,
+        createdAt: record.createdAt,
+        title: record.title,
+        version: record.version,
+      },
+    ],
+  });
+  expect(anchor.pendingCount).toBe(1);
+  const dispatch = vi.fn();
+  const view = () => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <AttentionWorkspace dispatch={dispatch} pendingItems={card.pendingItems} />
+    </GTProvider>
+  );
+  await using screen = await render(view());
+  expect(host.read).toHaveBeenCalledWith({
+    environmentId,
+    input: { environmentId, conversationId, runId, requestId, generation: 1 },
+  });
+  await expect.element(screen.getByText(/adds access to text/)).toBeVisible();
+  await expect.element(screen.getByText("Watch my files")).toBeVisible();
+  await expect.element(screen.getByText(/Replacing version/)).toBeVisible();
+  host.query.mockReturnValue({
+    isSuccess: true,
+    data: { kind: "requests", items: [request], current: { ...current, revision: 5 } },
+  });
+  await screen.rerender(view());
+  await expect.element(screen.getByRole("button", { name: "Approve installation" })).toBeDisabled();
+  await expect.element(screen.getByRole("button", { name: "Decline" })).toBeEnabled();
+  expect(dispatch).not.toHaveBeenCalled();
 });

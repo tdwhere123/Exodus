@@ -120,6 +120,7 @@ import * as DirectEndpoints from "../../../src/host/connection/endpoints/DirectE
 import * as EnvironmentAuth from "../../../src/access/session/EnvironmentAuth.ts";
 import * as EnvironmentTheme from "../../../src/host/settings/environmentTheme.ts";
 import * as GitWorkflowService from "../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
+import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
 import * as HostResources from "../../../src/host/perception/telemetry/HostResources.ts";
 import * as ManagedProjectFolders from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import * as ModelManifest from "../../../src/execution/provider/catalog/ModelManifest.ts";
@@ -905,6 +906,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(EnvironmentTheme.EnvironmentThemeService)({}),
   Layer.mock(GitWorkflowService.GitWorkflowService)({}),
   Layer.mock(HostResources.HostResources)({}),
+  Layer.mock(SourceAuthorization)({}),
   Layer.mock(ModelManifest.ModelManifest)({}),
   Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({}),
   Layer.mock(CommandAdmission)({}),
@@ -1121,7 +1123,7 @@ it.live.each([
       assert.equal(missingRes.status, 426);
       assert.deepEqual(missingRes.body, {
         code: "schema_fingerprint_missing",
-        message: `Missing required ${SCHEMA_FINGERPRINT_QUERY_PARAM} handshake parameter (expected ${ORCHESTRATION_SCHEMA_FINGERPRINT}). Update this client to match the server schema.`,
+        message: `Missing required ${SCHEMA_FINGERPRINT_QUERY_PARAM} handshake parameter (expected ${ORCHESTRATION_SCHEMA_FINGERPRINT}). Update this client to match the server RPC and stream schemas.`,
         orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
         expectedSchemaFingerprint: ORCHESTRATION_SCHEMA_FINGERPRINT,
         receivedSchemaFingerprint: null,

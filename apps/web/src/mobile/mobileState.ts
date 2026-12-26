@@ -1,4 +1,10 @@
 import { msg } from "gt-react";
+import type {
+  DeliveryId,
+  EntityVersion,
+  EnvironmentId,
+  RoomId,
+} from "@exodus/contracts/protocol/identity";
 
 import { m } from "../i18n/messages";
 import type { InboxActivityEntry, InboxObservedKind } from "~/domains/work/inbox/inboxTypes";
@@ -76,6 +82,7 @@ export const INITIAL_MOBILE_NAV_STATE: MobileNavState = {
 };
 
 export type MobileNavAction =
+  | { readonly type: "clear-conversation-target" }
   | { readonly type: "select-tab"; readonly tab: MobileTab }
   | { readonly type: "select-inbox-category"; readonly category: MobileInboxCategory }
   | { readonly type: "step-inbox-category"; readonly delta: -1 | 1 }
@@ -97,6 +104,8 @@ export function getInboxCategoryLabel(category: MobileInboxCategory): string {
 
 export function mobileNavReducer(state: MobileNavState, action: MobileNavAction): MobileNavState {
   switch (action.type) {
+    case "clear-conversation-target":
+      return { ...state, activeBotId: null, activeRoomId: null };
     case "select-tab":
       return {
         ...state,
@@ -256,8 +265,9 @@ export interface MobileNotificationDeckGroup {
 }
 
 export interface MobileRoomDeliveryStatus {
-  readonly deliveryId: string;
-  readonly version: number;
+  readonly deliveryId: DeliveryId;
+  readonly version: EntityVersion;
+  readonly canRetry: boolean;
   readonly recipientBotId: string;
   readonly recipientName: string;
   readonly status:
@@ -274,11 +284,19 @@ export interface MobileChatTimelineItem {
   readonly id: string;
   readonly kind: "assistant" | "user" | "worklog" | "approval" | "system";
   readonly text?: string;
+  readonly attachments?: readonly import("@exodus/contracts/content").ChatAttachment[] | undefined;
+  readonly liveText?: {
+    readonly environmentId: import("@exodus/contracts/protocol/identity").EnvironmentId;
+    readonly threadId: import("@exodus/contracts/protocol/identity").ThreadId;
+    readonly itemId: string;
+  };
   readonly authorName?: string | undefined;
   readonly authorAvatar?: string | null | undefined;
   readonly publicationStatus?: "publishing" | "committed" | "interrupted" | "deleted" | undefined;
   readonly mentions?: readonly string[] | undefined;
   readonly deliveries?: readonly MobileRoomDeliveryStatus[] | undefined;
+  readonly recordOnly?: boolean;
+  readonly roomDeliveryScope?: { readonly environmentId: EnvironmentId; readonly roomId: RoomId };
   readonly workRows?: ReadonlyArray<{
     readonly id: string;
     readonly icon: "wrench" | "check" | "clock";
@@ -390,12 +408,28 @@ export interface MobileWorkspaceViewData {
   readonly appVersion: string;
   readonly themeLabel: string;
   readonly defaultModelLabel: string;
-  readonly reasoningEffort: "off" | "low" | "medium" | "high";
-  readonly botDefaultReasoningEffort?: "off" | "low" | "medium" | "high" | undefined;
-  readonly botDefaultModels?: readonly MobileModelOption[] | undefined;
+  readonly reasoningEffort: string | null;
   readonly automationRuleCount: number;
   readonly activeMonitoringCount: number;
   readonly activeConversation?: MobileActiveConversation | null | undefined;
+  readonly environmentId?:
+    | import("@exodus/contracts/protocol/identity").EnvironmentId
+    | null
+    | undefined;
+  readonly environments?: readonly {
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+    readonly connected: boolean;
+  }[];
+  readonly history?:
+    | {
+        readonly hasOlder: boolean;
+        readonly loading: boolean;
+        readonly failed: boolean;
+        readonly loadOlder: () => void;
+        readonly retry: () => void;
+      }
+    | undefined;
   readonly composer?: MobileComposerState | undefined;
   readonly bots: readonly MobileBotSummary[];
   readonly rooms: readonly MobileRoomSummary[];
@@ -403,6 +437,12 @@ export interface MobileWorkspaceViewData {
   readonly runningTasks: readonly MobileRunningTask[];
   readonly activityEntries: readonly InboxActivityEntry[];
   readonly timelineItems: readonly MobileChatTimelineItem[];
+  readonly renderRoomContent?:
+    | ((message: import("@exodus/contracts/conversation").RoomMessage) => import("react").ReactNode)
+    | undefined;
+  readonly roomMessages?:
+    | Readonly<Record<string, import("@exodus/contracts/conversation").RoomMessage>>
+    | undefined;
   readonly models: readonly MobileModelOption[];
   readonly artifacts: readonly MobileArtifactItem[];
   readonly diffFiles: readonly MobileDiffFile[];
@@ -474,19 +514,21 @@ export function resolveMobileBackAction(state: MobileNavState): MobileNavAction 
 
 /**
  * Environment the R10 shell shows. Hosts with a primary environment keep it. The packaged
- * Android shell has no primary (hosted-static), so it shows a saved paired environment,
- * preferring a connected one, then the lowest id for a stable choice.
+ * Android shell has no primary (hosted-static). Keep its chosen host through connection
+ * changes; only the first selection uses stable saved-host ordering.
  */
 export function selectMobileEnvironmentId<Id extends string>(input: {
   readonly primaryEnvironmentId: Id | null;
+  readonly selectedEnvironmentId?: Id | null;
   readonly savedEnvironments: ReadonlyArray<{
     readonly environmentId: Id;
     readonly connected: boolean;
   }>;
 }): Id | null {
   if (input.primaryEnvironmentId !== null) return input.primaryEnvironmentId;
+  if (input.selectedEnvironmentId != null) return input.selectedEnvironmentId;
   const sorted = [...input.savedEnvironments].sort((a, b) =>
     a.environmentId < b.environmentId ? -1 : a.environmentId > b.environmentId ? 1 : 0,
   );
-  return (sorted.find((entry) => entry.connected) ?? sorted[0])?.environmentId ?? null;
+  return sorted[0]?.environmentId ?? null;
 }

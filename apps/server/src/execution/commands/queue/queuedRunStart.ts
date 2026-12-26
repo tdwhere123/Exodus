@@ -131,7 +131,7 @@ type QueueStartProjection = Pick<
 
 type QueueStartRecovery = Pick<
   ReturnType<typeof makeQueuedRunRecovery>,
-  "claimQueuedRun" | "releaseUnattendedHolds" | "requeueUnreadSteers"
+  "claimQueuedRun" | "releaseUnattendedHolds" | "reconcileTerminalSteers"
 >;
 
 interface QueueStartDeps {
@@ -445,7 +445,7 @@ export function makeQueuedRunStart(deps: QueueStartDeps) {
       cancelStale: writeQueueWakeEvents,
       start: startEligibleQueuedRun,
       releaseUnattendedHolds: recovery.releaseUnattendedHolds,
-      requeueUnreadSteers: recovery.requeueUnreadSteers,
+      reconcileTerminalSteers: recovery.reconcileTerminalSteers,
     }),
   };
 }

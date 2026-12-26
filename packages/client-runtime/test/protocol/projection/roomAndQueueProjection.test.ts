@@ -354,7 +354,7 @@ it("hydrates Room entities, deduplicates reconnect replays, and protects message
         }),
       },
     }),
-    // Interrupted message never regresses to publishing or committed even at higher revision.
+    // True stale older revision never regresses interrupted publication finality.
     delta(8, {
       kind: "upsert",
       entity: {
@@ -362,9 +362,9 @@ it("hydrates Room entities, deduplicates reconnect replays, and protects message
         value: roomMessage({
           messageId: "msg-2",
           seq: 2,
-          revision: 4,
-          publicationStatus: "committed",
-          bodyText: "Late overwrite",
+          revision: 2,
+          publicationStatus: "publishing",
+          bodyText: "Stale replay overwrite",
         }),
       },
     }),
@@ -434,6 +434,118 @@ it("hydrates Room entities, deduplicates reconnect replays, and protects message
   expect(state.roomMessages["msg-2"]?.bodyText).toBe("Partial stopped");
   expect(state.recipientDeliveries["del-versioned"]).toBeUndefined();
   expect(state.watermarks["recipient_delivery:del-versioned"]).toBe(5);
+});
+
+it("triggers authoritative snapshot resync without advancing cursor on higher-revision anomalous Room message status and matches full snapshot", () => {
+  const roomMessage = (input: {
+    readonly revision: number;
+    readonly publicationStatus: "publishing" | "committed" | "interrupted" | "deleted";
+    readonly bodyText: string;
+  }) =>
+    decodeRoomMessage({
+      messageId: "msg-anomalous",
+      roomId: "room-1",
+      seq: 2,
+      author: { kind: "bot", botId: "bot-1" },
+      sourceId: "src-msg-anomalous",
+      revision: input.revision,
+      publicationStatus: input.publicationStatus,
+      replyToMessageId: null,
+      mentions: [],
+      bodyText: input.bodyText,
+      nativeSource: { threadId: "thread-room-1", runId: "run-1", messageId: null },
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+
+  const interrupted = roomMessage({
+    revision: 3,
+    publicationStatus: "interrupted",
+    bodyText: "Partial stopped",
+  });
+  const staleLower = roomMessage({
+    revision: 2,
+    publicationStatus: "publishing",
+    bodyText: "Old partial",
+  });
+  const higherCommitted = roomMessage({
+    revision: 4,
+    publicationStatus: "committed",
+    bodyText: "Authoritative committed body",
+  });
+
+  const afterStale = foldDomainProjectionStream([
+    snapshot(7, { roomMessages: [interrupted] }),
+    delta(8, { kind: "upsert", entity: { entity: "room_message", value: staleLower } }),
+  ]);
+  expect(afterStale.resync).toBeNull();
+  expect(afterStale.cursor).toEqual(cursor(8));
+  expect(afterStale.roomMessages["msg-anomalous"]).toEqual(interrupted);
+
+  // Higher revision with disallowed status transition must NOT be skipped as stale and must NOT advance cursor.
+  const resynced = applyDomainProjectionStreamItem(
+    afterStale,
+    delta(9, { kind: "upsert", entity: { entity: "room_message", value: higherCommitted } }),
+  );
+  expect(resynced.resync).toEqual({ reason: "gap" });
+  expect(resynced.replaying).toBe(false);
+  expect(resynced.cursor).toEqual(cursor(8));
+  expect(resynced.roomMessages["msg-anomalous"]).toEqual(interrupted);
+  expect(domainProjectionSubscribeRequest(resynced)).toEqual({ after: null });
+
+  // Deltas arriving while awaiting snapshot are held without advancing cursor.
+  const held = applyDomainProjectionStreamItem(
+    resynced,
+    delta(10, { kind: "upsert", entity: { entity: "bot", value: bot(2) } }),
+  );
+  expect(held).toBe(resynced);
+
+  // Authoritative snapshot replaces state and matches a fresh full snapshot identically.
+  const authoritativeSnapshot = snapshot(9, { roomMessages: [higherCommitted] });
+  const recovered = applyDomainProjectionStreamItem(held, authoritativeSnapshot);
+  const fresh = foldDomainProjectionStream([authoritativeSnapshot]);
+  expect(recovered).toEqual(fresh);
+  expect(recovered.roomMessages["msg-anomalous"]?.publicationStatus).toBe("committed");
+  expect(recovered.roomMessages["msg-anomalous"]?.revision).toBe(4);
+
+  // Also verify committed -> publishing and deleted -> committed higher-revision anomalies trigger resync.
+  for (const [before, after] of [
+    [
+      roomMessage({ revision: 2, publicationStatus: "committed", bodyText: "Final" }),
+      roomMessage({ revision: 3, publicationStatus: "publishing", bodyText: "Regressed" }),
+    ],
+    [
+      roomMessage({ revision: 2, publicationStatus: "deleted", bodyText: "" }),
+      roomMessage({ revision: 3, publicationStatus: "committed", bodyText: "Resurrected" }),
+    ],
+  ] as const) {
+    const base = foldDomainProjectionStream([snapshot(1, { roomMessages: [before] })]);
+    const anomaly = applyDomainProjectionStreamItem(
+      base,
+      delta(2, { kind: "upsert", entity: { entity: "room_message", value: after } }),
+    );
+    expect(anomaly.resync).toEqual({ reason: "gap" });
+    expect(anomaly.cursor).toEqual(cursor(1));
+    expect(anomaly.roomMessages["msg-anomalous"]).toEqual(before);
+  }
+
+  // Conflicting status at the same revision across snapshot pages also fails closed into resync.
+  const page0 = snapshot(12, {
+    roomMessages: [
+      roomMessage({ revision: 4, publicationStatus: "interrupted", bodyText: "Page 0" }),
+    ],
+  });
+  const page1 = snapshot(12, { roomMessages: [higherCommitted] });
+  if (page0.kind !== "snapshot" || page1.kind !== "snapshot") throw new Error("Expected snapshot");
+  const conflictingPages = foldDomainProjectionStream(
+    [
+      { ...page0, page: 0, last: false },
+      { ...page1, page: 1, last: true },
+    ],
+    afterStale,
+  );
+  expect(conflictingPages.resync).toEqual({ reason: "gap" });
+  expect(conflictingPages.cursor).toEqual(cursor(8));
 });
 
 it("accepts server-authoritative native_accepted to rejected transitions on versioned Room deliveries", () => {
@@ -718,9 +830,25 @@ it("rebuilds a Room queue when visibility changes even without a binding event",
     },
   ]) {
     const revoked = applyDomainProjectionStreamItem(queued, delta(3, { kind: "upsert", entity }));
+    expect(revoked.resync).toEqual({ reason: "gap" });
+    expect(revoked.cursor).toEqual(cursor(2));
     expect(revoked.executionRuns).toEqual({});
     expect(selectThreadQueueRuns(revoked, scoped.threadId)).toBeNull();
     expect(domainProjectionSubscribeRequest(revoked)).toEqual({ after: null });
+    if (entity.entity === "grant") {
+      const authoritative = snapshot(3, {
+        bots: [bot(1)],
+        rooms: [room],
+        roomMembers: [member],
+        grants: [grant(2)],
+        bindings: [scoped],
+        currentBindings: [pointer],
+      });
+      const recovered = applyDomainProjectionStreamItem(revoked, authoritative);
+      const fresh = foldDomainProjectionStream([authoritative]);
+      expect(recovered).toEqual(fresh);
+      expect(selectThreadQueueRuns(recovered, scoped.threadId)).toBeNull();
+    }
   }
   const hidden = { ...initial, roomMembers: {} };
   expect(selectThreadQueueRuns(hidden, scoped.threadId)).toBeNull();

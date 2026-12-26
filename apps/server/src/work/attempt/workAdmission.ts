@@ -43,6 +43,7 @@ import {
   type SourceAuthorization,
 } from "../../access/disclosure/SourceAuthorization.ts";
 import type { FrozenWorkerDispatchActor } from "../../access/project-grants/projectGrantRequestStore.ts";
+import { hasActiveProjectGrantInTx } from "../../access/project-grants/ProjectGrants.ts";
 import { requireActiveBot } from "../../protocol/command/CommandPreconditions.ts";
 import {
   workerDelegationCommandId,
@@ -183,7 +184,10 @@ export const readWorkerOrigin = Effect.fn("WorkerAdmission.readOrigin")(function
       actor.caller.botId !== binding.botId)
   )
     return yield* Effect.fail(denied);
-  if (binding.projectId !== null && !(yield* hasWorkerGrant(binding.botId, binding.projectId))) {
+  if (
+    binding.projectId !== null &&
+    !(yield* hasActiveProjectGrantInTx(binding.botId, binding.projectId))
+  ) {
     return yield* Effect.fail(denied);
   }
   return binding;
@@ -220,18 +224,6 @@ export const resolveParent = Effect.fn("WorkerAdmission.resolveParent")(function
   }
   if (!retry && origin.kind !== "bot_main") return yield* Effect.fail(invalidated);
   return null;
-});
-
-export const hasWorkerGrant = Effect.fn("WorkerAdmission.hasGrant")(function* (
-  botId: ExecutionCallerContext["botId"],
-  projectId: ProjectId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [grant] = yield* sql`
-    SELECT 1 FROM exodus_bot_project_grants
-    WHERE bot_id = ${botId} AND project_id = ${projectId} AND status = 'active'
-  `;
-  return grant !== undefined;
 });
 
 export type OriginContext = Effect.Success<ReturnType<typeof readWorkerOrigin>>;
@@ -515,7 +507,7 @@ export const requireWorkflowAncestorBotsInTx = Effect.fn(
   if (actor.kind !== "workflow_step") return;
   for (const ancestorBotId of actor.ancestorBotIds ?? []) {
     yield* requireActiveBot(ancestorBotId, null);
-    if (projectId !== null && !(yield* hasWorkerGrant(ancestorBotId, projectId))) {
+    if (projectId !== null && !(yield* hasActiveProjectGrantInTx(ancestorBotId, projectId))) {
       return yield* Effect.fail(denied);
     }
   }
@@ -734,7 +726,7 @@ export const admitWorkerAttempt = Effect.fn("WorkerAdmission.admitAttempt")(func
   );
   const needsGrant =
     payload.projectId !== null &&
-    !(yield* hasWorkerGrant(payload.responsibleBotId, payload.projectId));
+    !(yield* hasActiveProjectGrantInTx(payload.responsibleBotId, payload.projectId));
   if (needsGrant) {
     if (actor.kind === "bot" || actor.kind === "workflow_step") {
       return yield* Effect.die(workerGrantChanged);
@@ -779,7 +771,7 @@ export const admitResumedWorkerAttemptInTx = Effect.fn("WorkerAdmission.admitRes
       return yield* Effect.fail(invalidated);
     if (
       payload.projectId !== null &&
-      !(yield* hasWorkerGrant(payload.responsibleBotId, payload.projectId))
+      !(yield* hasActiveProjectGrantInTx(payload.responsibleBotId, payload.projectId))
     ) {
       return yield* Effect.fail(denied);
     }

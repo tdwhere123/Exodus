@@ -1,10 +1,8 @@
 import {
-  TurnTokenUsage,
   UsageCompleteness,
   type UsageExportRequest,
   type UsagePeriodBudgetSettings,
 } from "@exodus/contracts/execution";
-import { deriveRunUsageFromTurns } from "@exodus/shared/exodusUsageAttribution";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -12,11 +10,12 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { SqlError, UnknownError } from "effect/sql/SqlError";
 
 import * as ServerSettings from "../../host/settings/serverSettings.ts";
 import { hasRoomReservationInTx } from "./roomReservations.ts";
-
-const decodeTurnUsage = Schema.decodeUnknownOption(TurnTokenUsage);
+import { syncUsageLedgerInTx, type UsageLedgerRow } from "./usageLedger.ts";
+export { recordUsageCostInTx, syncUsageLedgerInTx } from "./usageLedger.ts";
 
 export interface CostCeilingDecision {
   readonly kind: "allow" | "unknown" | "exceeded";
@@ -68,80 +67,6 @@ export interface UsageBudgetAlert {
   readonly kind: "unknown" | "exceeded";
 }
 
-interface LedgerWrite {
-  readonly runId: string;
-  readonly attemptId: string;
-  readonly botId: string;
-  readonly providerInstanceId: string;
-  readonly occurredAt: string;
-  readonly inputTokens: number | null;
-  readonly outputTokens: number | null;
-  readonly costUnits: number | null;
-  readonly costState: "known" | "unknown";
-  readonly tokenState: "known" | "partial" | "unknown";
-}
-
-interface LedgerRead extends LedgerWrite {}
-
-const parseJson = (value: unknown): unknown => {
-  if (typeof value !== "string") return value;
-  try {
-    return JSON.parse(value) as unknown;
-  } catch {
-    return undefined;
-  }
-};
-
-const finiteCost = (value: unknown): number | undefined =>
-  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
-
-const costFromPayload = (payload: unknown): number | undefined => {
-  const parsed = parseJson(payload);
-  if (parsed === null || typeof parsed !== "object") return undefined;
-  const record = parsed as {
-    readonly costUsd?: unknown;
-    readonly cost?: { readonly amount?: unknown } | null;
-  };
-  return (
-    finiteCost(record.costUsd) ??
-    (record.cost === null || typeof record.cost !== "object"
-      ? undefined
-      : finiteCost(record.cost.amount))
-  );
-};
-
-const tokensFromPayloads = (payloads: ReadonlyArray<unknown>) => {
-  const turns = payloads.map((payload) => {
-    const parsed = parseJson(payload);
-    if (parsed === null || typeof parsed !== "object") return undefined;
-    return Option.getOrUndefined(
-      decodeTurnUsage((parsed as { readonly turnTokenUsage?: unknown }).turnTokenUsage),
-    );
-  });
-  const derived = deriveRunUsageFromTurns(turns);
-  if (derived.tokens === null || derived.usageStatus === "unavailable") {
-    return { inputTokens: null, outputTokens: null, tokenState: "unknown" as const };
-  }
-  return {
-    inputTokens: derived.tokens.inputTokens,
-    outputTokens: derived.tokens.outputTokens,
-    tokenState: derived.usageStatus === "complete" ? ("known" as const) : ("partial" as const),
-  };
-};
-
-const costFromPayloads = (payloads: ReadonlyArray<unknown>) => {
-  if (payloads.length === 0) return { costUnits: null, costState: "unknown" as const };
-  let total = 0;
-  for (const payload of payloads) {
-    const cost = costFromPayload(payload);
-    if (cost === undefined) return { costUnits: null, costState: "unknown" as const };
-    total += cost;
-  }
-  return Number.isFinite(total)
-    ? { costUnits: total, costState: "known" as const }
-    : { costUnits: null, costState: "unknown" as const };
-};
-
 /** Period boundaries are UTC so they compare directly with stored ISO timestamps. */
 function periodStartIso(nowMs: number, period: UsagePeriodCheck["period"]): string {
   const parts = DateTime.toParts(DateTime.makeUnsafe(nowMs));
@@ -169,31 +94,6 @@ const tableExists = Effect.fn("UsageBudget.tableExists")(function* (name: string
   `;
   return rows.length > 0;
 });
-
-const upsertLedger = Effect.fn("UsageBudget.upsert")(function* (row: LedgerWrite) {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`
-    INSERT INTO exodus_usage_cost_ledger (
-      run_id, attempt_id, bot_id, provider_instance_id, occurred_at,
-      input_tokens, output_tokens, cost_units, cost_state, token_state
-    ) VALUES (
-      ${row.runId}, ${row.attemptId}, ${row.botId}, ${row.providerInstanceId}, ${row.occurredAt},
-      ${row.inputTokens}, ${row.outputTokens}, ${row.costUnits}, ${row.costState}, ${row.tokenState}
-    )
-    ON CONFLICT(run_id) DO UPDATE SET
-      attempt_id = excluded.attempt_id,
-      bot_id = excluded.bot_id,
-      provider_instance_id = excluded.provider_instance_id,
-      occurred_at = excluded.occurred_at,
-      input_tokens = excluded.input_tokens,
-      output_tokens = excluded.output_tokens,
-      cost_units = excluded.cost_units,
-      cost_state = excluded.cost_state,
-      token_state = excluded.token_state
-  `;
-});
-
-export const recordUsageCostInTx = upsertLedger;
 
 type PeriodResolution =
   | { readonly _tag: "confirmed"; readonly periods: ReadonlyArray<UsagePeriodCheck> }
@@ -255,6 +155,7 @@ const sumWindow = Effect.fn("UsageBudget.sumWindow")(function* (
   botId: string,
   start: string,
   scope: UsagePeriodCheck["scope"],
+  end: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<WindowTotals>`
@@ -264,7 +165,7 @@ const sumWindow = Effect.fn("UsageBudget.sumWindow")(function* (
       COALESCE(SUM(CASE WHEN token_state = 'known' THEN input_tokens + output_tokens ELSE 0 END), 0) AS knownTokens,
       COALESCE(SUM(CASE WHEN token_state <> 'known' THEN 1 ELSE 0 END), 0) AS unknownTokens
     FROM exodus_usage_cost_ledger
-    WHERE occurred_at >= ${start}
+    WHERE occurred_at >= ${start} AND occurred_at <= ${end}
       ${scope === "bot" ? sql`AND bot_id = ${botId}` : sql``}
   `;
   return row ?? { knownCost: 0, unknownCost: 0, knownTokens: 0, unknownTokens: 0 };
@@ -294,96 +195,6 @@ const evaluateWindow = (
   return alerts;
 };
 
-export const syncUsageLedgerInTx = Effect.fn("UsageBudget.sync")(function* () {
-  if (!(yield* tableExists("exodus_runs"))) return;
-  if (!(yield* tableExists("exodus_execution_bindings"))) return;
-  if (!(yield* tableExists("exodus_usage_cost_ledger"))) return;
-  const sql = yield* SqlClient.SqlClient;
-  const runs = yield* sql<{
-    readonly botId: string;
-    readonly runId: string;
-    readonly attemptId: string | null;
-    readonly providerInstanceId: string;
-    readonly requestedAt: string | null;
-    readonly cancelledBeforeStart: number | null;
-  }>`
-    SELECT binding.bot_id AS botId, run.run_id AS runId, work.attempt_id AS attemptId,
-           run.provider_instance_id AS providerInstanceId, run.requested_at AS requestedAt,
-           (run.status = 'cancelled' AND json_type(run.payload_json, '$.startedAt') = 'null'
-             AND json_extract(run.payload_json, '$.queueRevision') > 0) AS cancelledBeforeStart
-    FROM exodus_runs AS run
-    JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id
-    LEFT JOIN exodus_work_attempts AS work ON work.run_id = run.run_id
-    WHERE run.provider_instance_id IS NOT NULL AND binding.bot_id IS NOT NULL
-  `;
-  const turnsReady =
-    (yield* tableExists("exodus_runtime_turns")) &&
-    (yield* tableExists("exodus_run_attempts")) &&
-    (yield* tableExists("exodus_execution_nodes"));
-  const payloads = new Map<string, unknown[]>();
-  if (turnsReady && runs.length > 0) {
-    const runIds = [...new Set(runs.map((run) => run.runId))];
-    const turnRows = yield* sql<{
-      readonly runId: string;
-      readonly turnId: string;
-      readonly payloadJson: unknown;
-    }>`
-      SELECT attempt.run_id AS runId, turn.provider_turn_id AS turnId, turn.payload_json AS payloadJson
-      FROM exodus_runtime_turns AS turn
-      JOIN exodus_run_attempts AS attempt ON attempt.attempt_id = turn.run_attempt_id
-      WHERE attempt.run_id IN ${sql.in(runIds)}
-      UNION
-      SELECT node.run_id AS runId, turn.provider_turn_id AS turnId, turn.payload_json AS payloadJson
-      FROM exodus_runtime_turns AS turn
-      JOIN exodus_execution_nodes AS node ON node.node_id = turn.node_id
-      WHERE node.run_id IS NOT NULL AND node.run_id IN ${sql.in(runIds)}
-    `;
-    const seen = new Set<string>();
-    for (const turn of turnRows) {
-      const key = `${turn.runId}\0${turn.turnId}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const list = payloads.get(turn.runId);
-      if (list === undefined) payloads.set(turn.runId, [turn.payloadJson]);
-      else list.push(turn.payloadJson);
-    }
-  }
-  const written = new Set<string>();
-  for (const run of runs) {
-    if (written.has(run.runId)) continue;
-    written.add(run.runId);
-    const parsedAt = run.requestedAt === null ? Option.none() : DateTime.make(run.requestedAt);
-    const stamped = Option.isSome(parsedAt);
-    const occurredAt = stamped
-      ? DateTime.formatIso(parsedAt.value)
-      : DateTime.formatIso(yield* DateTime.now);
-    const runPayloads = payloads.get(run.runId) ?? [];
-    // A cancelled queue entry with no start or provider turn consumed no budget.
-    // Failed, interrupted or unreported requests are never proof of zero usage.
-    const unstarted = turnsReady && run.cancelledBeforeStart === 1 && runPayloads.length === 0;
-    const tokens = unstarted
-      ? { inputTokens: 0, outputTokens: 0, tokenState: "known" as const }
-      : tokensFromPayloads(runPayloads);
-    const cost = unstarted
-      ? { costUnits: 0, costState: "known" as const }
-      : stamped
-        ? costFromPayloads(runPayloads)
-        : { costUnits: null, costState: "unknown" as const };
-    yield* upsertLedger({
-      runId: run.runId,
-      attemptId: run.attemptId ?? "",
-      botId: run.botId,
-      providerInstanceId: run.providerInstanceId,
-      occurredAt,
-      inputTokens: tokens.tokenState === "unknown" ? null : tokens.inputTokens,
-      outputTokens: tokens.tokenState === "unknown" ? null : tokens.outputTokens,
-      costUnits: cost.costUnits,
-      costState: cost.costState,
-      tokenState: tokens.tokenState,
-    });
-  }
-});
-
 const reasonFor = (kind: "unknown" | "exceeded", limit: "cost" | "tokens") =>
   kind === "unknown"
     ? limit === "cost"
@@ -400,81 +211,111 @@ export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function
   readonly quotaWindowMs: number;
   readonly periods?: ReadonlyArray<UsagePeriodCheck>;
 }) {
-  const resolution =
-    input.periods === undefined
-      ? yield* configuredPeriods(input.botId)
-      : { _tag: "confirmed" as const, periods: input.periods };
-  // An unreadable budget must not look like "no limit" and let the task start.
-  if (resolution._tag === "unconfirmable") {
-    return {
-      kind: "unknown",
-      reason: "Usage budget settings could not be confirmed, so the task cannot start",
-    } satisfies UsageBudgetBlock;
-  }
-  const periods = resolution.periods;
-  const hard = periods.filter((period) => period.enforcement === "hard");
-  if (input.maxCostUnitsPerWindow === null && hard.length === 0) return undefined;
-  if (!(yield* tableExists("exodus_usage_cost_ledger"))) {
-    return {
-      kind: "unknown",
-      reason: "The usage ledger is unavailable, so the cost limit cannot be confirmed",
-    } satisfies UsageBudgetBlock;
-  }
-  const synced = yield* Effect.exit(syncUsageLedgerInTx());
-  if (Exit.isFailure(synced)) {
-    return {
-      kind: "unknown",
-      reason: "Usage could not be confirmed from recorded runs",
-    } satisfies UsageBudgetBlock;
-  }
-  if (input.maxCostUnitsPerWindow !== null) {
-    if (!Number.isFinite(input.quotaWindowMs) || input.quotaWindowMs < 0) {
-      return {
-        kind: "unknown",
-        reason: "The configured cost window cannot be confirmed",
-      } satisfies UsageBudgetBlock;
-    }
-    const nowMs = yield* Clock.currentTimeMillis;
-    const start = DateTime.formatIso(DateTime.makeUnsafe(nowMs - input.quotaWindowMs));
-    const totals = yield* sumWindow(input.botId, start, "bot");
-    const decision = decideCostCeiling({
-      ceiling: input.maxCostUnitsPerWindow,
-      knownCostUnits: totals.knownCost,
-      unknownCostCount: totals.unknownCost,
-    });
-    if (decision.kind !== "allow") {
-      return {
-        kind: decision.kind,
-        reason: reasonFor(decision.kind, "cost"),
-      } satisfies UsageBudgetBlock;
-    }
-  }
-  if (
-    hard.length > 0 &&
-    (yield* hasRoomReservationInTx({
-      reconciledRetry: input.reconciledRetry,
-      botId: input.botId,
-      global: hard.some((period) => period.scope === "global"),
-    }))
-  ) {
-    return {
-      kind: "unknown",
-      reason: "An outstanding Room delivery has not settled its usage",
-    } satisfies UsageBudgetBlock;
-  }
-  const now = yield* Clock.currentTimeMillis;
-  for (const period of hard) {
-    const totals = yield* sumWindow(input.botId, periodStartIso(now, period.period), period.scope);
-    const alerts = evaluateWindow(period, totals);
-    const first = alerts[0];
-    if (first !== undefined) {
-      return {
-        kind: first.kind,
-        reason: reasonFor(first.kind, first.limit),
-      } satisfies UsageBudgetBlock;
-    }
-  }
-  return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const resolution =
+        input.periods === undefined
+          ? yield* configuredPeriods(input.botId)
+          : { _tag: "confirmed" as const, periods: input.periods };
+      // An unreadable budget must not look like "no limit" and let the task start.
+      if (resolution._tag === "unconfirmable") {
+        return {
+          kind: "unknown",
+          reason: "Usage budget settings could not be confirmed, so the task cannot start",
+        } satisfies UsageBudgetBlock;
+      }
+      const periods = resolution.periods;
+      const hard = periods.filter((period) => period.enforcement === "hard");
+      if (input.maxCostUnitsPerWindow === null && hard.length === 0) return undefined;
+      if (!(yield* tableExists("exodus_usage_cost_ledger"))) {
+        return {
+          kind: "unknown",
+          reason: "The usage ledger is unavailable, so the cost limit cannot be confirmed",
+        } satisfies UsageBudgetBlock;
+      }
+      if (
+        input.maxCostUnitsPerWindow !== null &&
+        (!Number.isFinite(input.quotaWindowMs) || input.quotaWindowMs < 0)
+      ) {
+        return {
+          kind: "unknown",
+          reason: "The configured cost window cannot be confirmed",
+        } satisfies UsageBudgetBlock;
+      }
+      const nowMs = yield* Clock.currentTimeMillis;
+      const end = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
+      const synced = yield* Effect.exit(
+        Effect.gen(function* () {
+          if (input.maxCostUnitsPerWindow !== null) {
+            yield* syncUsageLedgerInTx({
+              botId: input.botId,
+              from: DateTime.formatIso(DateTime.makeUnsafe(nowMs - input.quotaWindowMs)),
+              to: end,
+            });
+          }
+          for (const period of hard) {
+            yield* syncUsageLedgerInTx({
+              ...(period.scope === "bot" ? { botId: input.botId } : {}),
+              from: periodStartIso(nowMs, period.period),
+              to: end,
+            });
+          }
+        }),
+      );
+      if (Exit.isFailure(synced)) {
+        return {
+          kind: "unknown",
+          reason: "Usage could not be confirmed from recorded runs",
+        } satisfies UsageBudgetBlock;
+      }
+      if (input.maxCostUnitsPerWindow !== null) {
+        const start = DateTime.formatIso(DateTime.makeUnsafe(nowMs - input.quotaWindowMs));
+        const totals = yield* sumWindow(input.botId, start, "bot", end);
+        const decision = decideCostCeiling({
+          ceiling: input.maxCostUnitsPerWindow,
+          knownCostUnits: totals.knownCost,
+          unknownCostCount: totals.unknownCost,
+        });
+        if (decision.kind !== "allow") {
+          return {
+            kind: decision.kind,
+            reason: reasonFor(decision.kind, "cost"),
+          } satisfies UsageBudgetBlock;
+        }
+      }
+      if (
+        hard.length > 0 &&
+        (yield* hasRoomReservationInTx({
+          reconciledRetry: input.reconciledRetry,
+          botId: input.botId,
+          global: hard.some((period) => period.scope === "global"),
+        }))
+      ) {
+        return {
+          kind: "unknown",
+          reason: "An outstanding Room delivery has not settled its usage",
+        } satisfies UsageBudgetBlock;
+      }
+      for (const period of hard) {
+        const totals = yield* sumWindow(
+          input.botId,
+          periodStartIso(nowMs, period.period),
+          period.scope,
+          end,
+        );
+        const alerts = evaluateWindow(period, totals);
+        const first = alerts[0];
+        if (first !== undefined) {
+          return {
+            kind: first.kind,
+            reason: reasonFor(first.kind, first.limit),
+          } satisfies UsageBudgetBlock;
+        }
+      }
+      return undefined;
+    }),
+  );
 });
 
 /** Check immediately before inserting or retrying the delivery in the admission transaction. */
@@ -494,24 +335,69 @@ export const readBudgetStatus = Effect.fn("UsageBudget.status")(function* (input
   readonly botId: string;
   readonly periods?: ReadonlyArray<UsagePeriodCheck>;
 }) {
-  const resolution =
-    input.periods === undefined
-      ? yield* configuredPeriods(input.botId)
-      : { _tag: "confirmed" as const, periods: input.periods };
-  const periods = resolution._tag === "confirmed" ? resolution.periods : [];
-  if (periods.length === 0 || !(yield* tableExists("exodus_usage_cost_ledger"))) {
-    return { alerts: [] as ReadonlyArray<UsageBudgetAlert> };
-  }
-  yield* Effect.exit(syncUsageLedgerInTx());
-  const now = yield* Clock.currentTimeMillis;
-  const alerts: UsageBudgetAlert[] = [];
-  for (const period of periods) {
-    const totals = yield* sumWindow(input.botId, periodStartIso(now, period.period), period.scope);
-    for (const alert of evaluateWindow(period, totals)) {
-      alerts.push({ period: period.period, scope: period.scope, ...alert });
-    }
-  }
-  return { alerts };
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const resolution =
+        input.periods === undefined
+          ? yield* configuredPeriods(input.botId)
+          : { _tag: "confirmed" as const, periods: input.periods };
+      const periods = resolution._tag === "confirmed" ? resolution.periods : [];
+      if (periods.length === 0 || !(yield* tableExists("exodus_usage_cost_ledger"))) {
+        return { alerts: [] as ReadonlyArray<UsageBudgetAlert> };
+      }
+      const now = yield* Clock.currentTimeMillis;
+      const end = DateTime.formatIso(DateTime.makeUnsafe(now));
+      const synced = yield* Effect.exit(
+        Effect.forEach(periods, (period) =>
+          syncUsageLedgerInTx({
+            ...(period.scope === "bot" ? { botId: input.botId } : {}),
+            from: periodStartIso(now, period.period),
+            to: end,
+          }),
+        ),
+      );
+      if (Exit.isFailure(synced)) {
+        return {
+          alerts: periods.flatMap((period) => [
+            ...(period.maxCostUnits === null
+              ? []
+              : [
+                  {
+                    period: period.period,
+                    scope: period.scope,
+                    limit: "cost" as const,
+                    kind: "unknown" as const,
+                  },
+                ]),
+            ...(period.maxTokens === null
+              ? []
+              : [
+                  {
+                    period: period.period,
+                    scope: period.scope,
+                    limit: "tokens" as const,
+                    kind: "unknown" as const,
+                  },
+                ]),
+          ]),
+        };
+      }
+      const alerts: UsageBudgetAlert[] = [];
+      for (const period of periods) {
+        const totals = yield* sumWindow(
+          input.botId,
+          periodStartIso(now, period.period),
+          period.scope,
+          end,
+        );
+        for (const alert of evaluateWindow(period, totals)) {
+          alerts.push({ period: period.period, scope: period.scope, ...alert });
+        }
+      }
+      return { alerts };
+    }),
+  );
 });
 
 const UsageExportDocument = Schema.Struct({
@@ -535,7 +421,7 @@ const encodeExportDocument = Schema.encodeEffect(Schema.fromJsonString(UsageExpo
 const csvField = (value: string) =>
   /[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 
-const completenessOf = (rows: ReadonlyArray<LedgerRead>): UsageCompleteness => {
+const completenessOf = (rows: ReadonlyArray<UsageLedgerRow>): UsageCompleteness => {
   if (rows.length === 0) return "complete";
   const unknown = rows.filter(
     (row) => row.costState === "unknown" || row.tokenState !== "known",
@@ -547,25 +433,32 @@ const completenessOf = (rows: ReadonlyArray<LedgerRead>): UsageCompleteness => {
 export const exportUsageLedger = Effect.fn("UsageBudget.export")(function* (
   input: UsageExportRequest,
 ) {
-  const header =
-    "botId,runId,attemptId,occurredAt,inputTokens,outputTokens,costUnits,costState,tokenState";
-  if (!(yield* tableExists("exodus_usage_cost_ledger"))) {
-    const body = input.format === "json" ? '{"completeness":"unknown","rows":[]}' : `${header}\n`;
-    return { format: input.format, body, completeness: "unknown" as const };
-  }
-  yield* Effect.exit(syncUsageLedgerInTx());
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{
-    readonly botId: string;
-    readonly runId: string;
-    readonly attemptId: string;
-    readonly occurredAt: string;
-    readonly inputTokens: number | null;
-    readonly outputTokens: number | null;
-    readonly costUnits: number | null;
-    readonly costState: "known" | "unknown";
-    readonly tokenState: "known" | "partial" | "unknown";
-  }>`
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const header =
+        "botId,runId,attemptId,occurredAt,inputTokens,outputTokens,costUnits,costState,tokenState";
+      if (!(yield* tableExists("exodus_usage_cost_ledger"))) {
+        return yield* new SqlError({
+          reason: new UnknownError({
+            cause: undefined,
+            operation: "exportUsage",
+            message: "The usage ledger is unavailable",
+          }),
+        });
+      }
+      yield* syncUsageLedgerInTx(input);
+      const rows = yield* sql<{
+        readonly botId: string;
+        readonly runId: string;
+        readonly attemptId: string;
+        readonly occurredAt: string;
+        readonly inputTokens: number | null;
+        readonly outputTokens: number | null;
+        readonly costUnits: number | null;
+        readonly costState: "known" | "unknown";
+        readonly tokenState: "known" | "partial" | "unknown";
+      }>`
     SELECT bot_id AS botId, run_id AS runId, attempt_id AS attemptId, occurred_at AS occurredAt,
            input_tokens AS inputTokens, output_tokens AS outputTokens, cost_units AS costUnits,
            cost_state AS costState, token_state AS tokenState
@@ -576,33 +469,35 @@ export const exportUsageLedger = Effect.fn("UsageBudget.export")(function* (
       ${input.to === undefined ? sql`` : sql`AND occurred_at <= ${input.to}`}
     ORDER BY occurred_at, run_id
   `;
-  const ledger = rows.map((row) => ({
-    ...row,
-    providerInstanceId: "",
-  })) satisfies ReadonlyArray<LedgerRead>;
-  const completeness = completenessOf(ledger);
-  if (input.format === "csv") {
-    const lines = ledger.map((row) =>
-      [
-        row.botId,
-        row.runId,
-        row.attemptId,
-        row.occurredAt,
-        row.inputTokens === null ? "" : String(row.inputTokens),
-        row.outputTokens === null ? "" : String(row.outputTokens),
-        row.costUnits === null ? "" : String(row.costUnits),
-        row.costState,
-        row.tokenState,
-      ]
-        .map(csvField)
-        .join(","),
-    );
-    return {
-      format: input.format,
-      body: `${header}\n${lines.join("\n")}${lines.length === 0 ? "" : "\n"}`,
-      completeness,
-    };
-  }
-  const body = yield* encodeExportDocument({ completeness, rows: ledger }).pipe(Effect.orDie);
-  return { format: input.format, body, completeness };
+      const ledger = rows.map((row) => ({
+        ...row,
+        providerInstanceId: "",
+      })) satisfies ReadonlyArray<UsageLedgerRow>;
+      const completeness = completenessOf(ledger);
+      if (input.format === "csv") {
+        const lines = ledger.map((row) =>
+          [
+            row.botId,
+            row.runId,
+            row.attemptId,
+            row.occurredAt,
+            row.inputTokens === null ? "" : String(row.inputTokens),
+            row.outputTokens === null ? "" : String(row.outputTokens),
+            row.costUnits === null ? "" : String(row.costUnits),
+            row.costState,
+            row.tokenState,
+          ]
+            .map(csvField)
+            .join(","),
+        );
+        return {
+          format: input.format,
+          body: `${header}\n${lines.join("\n")}${lines.length === 0 ? "" : "\n"}`,
+          completeness,
+        };
+      }
+      const body = yield* encodeExportDocument({ completeness, rows: ledger }).pipe(Effect.orDie);
+      return { format: input.format, body, completeness };
+    }),
+  );
 });

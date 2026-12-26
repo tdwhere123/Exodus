@@ -35,6 +35,7 @@ import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import * as WorkspaceFileSystem from "../../../src/workspace/files/fs/WorkspaceFileSystem.ts";
 import { documentFiles } from "./documentFiles.testkit.ts";
 import { workbenchDocuments } from "../../../src/work/document/workbenchDocuments.ts";
+import { inspectFile } from "../../../src/work/document/workbenchDocumentCatalog.ts";
 import { organizeDocuments } from "../../../src/work/document/documentOrganization.ts";
 import { personalDocumentTitle } from "../../../src/access/disclosure/personalDocument.ts";
 import { insertBot } from "../../access/session/Authorization.testkit.ts";
@@ -562,18 +563,26 @@ it.effect(
       const current = { ...purge, trashToken: yield* move() };
       expect(yield* workbenchDocuments(purge, human)).toEqual({ kind: "conflict" });
       expect(yield* workbenchDocuments(current)).toEqual({ kind: "denied" });
-      yield* fs.writeFileString(file, "changed");
+      const sql = yield* SqlClient.SqlClient;
+      const [stored] = yield* sql<{
+        title: string;
+      }>`SELECT title FROM exodus_workbench_documents WHERE document_id=${documentId}`;
+      const path = yield* Path.Path;
+      const bin = path.join(path.dirname(file), stored!.title);
+      yield* fs.writeFileString(bin, "changed");
       expect(yield* workbenchDocuments(current, human)).toEqual({ kind: "conflict" });
-      expect(yield* fs.readFileString(file)).toBe("changed");
-      yield* workbenchDocuments(
-        { action: "restore", documentId, trashToken: current.trashToken },
-        human,
-      );
+      expect(yield* fs.readFileString(bin)).toBe("changed");
+      yield* fs.writeFileString(bin, draft.contents);
+      expect(
+        yield* workbenchDocuments(
+          { action: "restore", documentId, trashToken: current.trashToken },
+          human,
+        ),
+      ).toEqual({ kind: "ok" });
       expect(yield* workbenchDocuments({ ...purge, trashToken: yield* move() }, human)).toEqual({
         kind: "ok",
       });
       expect(yield* fs.exists(file)).toBe(false);
-      const sql = yield* SqlClient.SqlClient;
       expect(
         yield* sql`SELECT * FROM exodus_workbench_versions WHERE document_id=${documentId}`,
       ).toHaveLength(0);
@@ -595,7 +604,7 @@ it.effect(
       yield* fs.remove(file);
       expect(yield* workbenchDocuments(inventory, fileManager)).toMatchObject({
         kind: "list",
-        documents: [{ byteSize: null }],
+        documents: [{ byteSize: null, missingFile: true }],
       });
       expect(yield* workbenchDocuments({ ...inventory, botId: owner }, fileManager)).toEqual({
         kind: "denied",
@@ -782,4 +791,182 @@ it.effect("keeps a durable revision intent and reconciles the exact on-disk revi
       versions: [{ digest: recovered.digest }, { digest: saved.digest }],
     });
   }).pipe(Effect.provide(runtime())),
+);
+
+it.effect(
+  "reuses active names and restores old and new trash without overwriting files or history",
+  () =>
+    Effect.gen(function* () {
+      const { fs, file, path } = yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const original = yield* workbenchDocuments(draft);
+      if (original.kind !== "saved") return yield* Effect.die(original);
+      const { documentId } = original.document;
+      const fileInfo = yield* inspectFile({ cwd: path.dirname(file), relativePath: draft.name });
+      yield* sql`UPDATE exodus_workbench_documents SET trash_token='old', trash_identity=${fileInfo!.identity} WHERE document_id=${documentId}`;
+      const replacement = yield* workbenchDocuments({ ...draft, contents: "new" }, fileManager);
+      if (replacement.kind !== "saved") return yield* Effect.die(replacement);
+      const list = yield* workbenchDocuments({ action: "list", includeTrash: true }, fileManager);
+      if (list.kind !== "list") return yield* Effect.die(list);
+      expect(list.documents.map((d) => d.title)).toEqual([draft.name, draft.name]);
+      const trashToken = list.documents.find((d) => d.documentId === documentId)!.trashToken!;
+      const restore = { action: "restore", documentId, trashToken } as const;
+      expect(yield* workbenchDocuments(restore, fileManager)).toEqual({ kind: "conflict" });
+      expect(yield* workbenchDocuments({ ...restore, name: "../escape" }, fileManager)).toEqual({
+        kind: "invalid",
+      });
+      const other = path.join(path.dirname(file), "another.md");
+      yield* fs.writeFileString(other, "external");
+      expect(yield* workbenchDocuments({ ...restore, name: "another.md" }, fileManager)).toEqual({
+        kind: "conflict",
+      });
+      expect(yield* fs.readFileString(other)).toBe("external");
+      expect(yield* workbenchDocuments({ ...restore, name: "saved.md" }, fileManager)).toEqual({
+        kind: "ok",
+      });
+      expect(yield* fs.readFileString(file)).toBe("new");
+      expect(yield* workbenchDocuments({ action: "read", documentId })).toMatchObject({
+        kind: "read",
+        contents: "first",
+        document: { title: "saved.md", documentId },
+      });
+      expect(
+        yield* workbenchDocuments({ action: "version", documentId, digest: original.digest }),
+      ).toMatchObject({ contents: "first" });
+      expect(yield* workbenchDocuments({ action: "trash", documentId }, fileManager)).toEqual({
+        kind: "ok",
+      });
+      expect(
+        (yield* workbenchDocuments({ ...draft, name: "saved.md", contents: "third" })).kind,
+      ).toBe("saved");
+    }).pipe(Effect.provide(runtime())),
+);
+
+it.effect("only forgets a confirmed missing receipt and never deletes a replacement", () =>
+  Effect.gen(function* () {
+    const { fs, file } = yield* setup();
+    const saved = yield* workbenchDocuments(draft);
+    if (saved.kind !== "saved") return yield* Effect.die(saved);
+    const documentId = saved.document.documentId;
+    const forget = {
+      action: "forgetMissing",
+      documentId,
+      title: draft.name,
+      trashToken: null,
+      confirmed: true,
+    } as const;
+    yield* fs.remove(file);
+    expect(yield* workbenchDocuments(forget)).toEqual({ kind: "denied" });
+    yield* fs.writeFileString(file, "replacement");
+    expect(yield* workbenchDocuments(forget, fileManager)).toEqual({ kind: "conflict" });
+    expect(yield* fs.readFileString(file)).toBe("replacement");
+    yield* fs.remove(file);
+    expect(yield* workbenchDocuments(forget, fileManager)).toEqual({ kind: "ok" });
+    expect(yield* workbenchDocuments({ action: "history", documentId }, fileManager)).toEqual({
+      kind: "missing",
+    });
+  }).pipe(Effect.provide(runtime())),
+);
+
+it.effect("resumes the exact trash move after a failed receipt transaction", () =>
+  Effect.gen(function* () {
+    const { fs, file } = yield* setup();
+    const saved = yield* workbenchDocuments(draft);
+    if (saved.kind !== "saved") return yield* Effect.die(saved);
+    const documentId = saved.document.documentId;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TRIGGER fail_move BEFORE UPDATE OF title ON exodus_workbench_documents BEGIN SELECT RAISE(ABORT,'interrupted'); END`;
+    expect(yield* workbenchDocuments({ action: "trash", documentId }, fileManager)).toEqual({
+      kind: "failed",
+    });
+    expect(yield* fs.exists(file)).toBe(false);
+    expect(
+      yield* workbenchDocuments({ action: "list", includeTrash: true }, fileManager),
+    ).toMatchObject({ documents: [{ pendingMove: "trash" }] });
+    expect((yield* workbenchDocuments(draft)).kind).toBe("conflict");
+    yield* sql`DROP TRIGGER fail_move`;
+    expect(yield* workbenchDocuments({ action: "resumeMove", documentId }, fileManager)).toEqual({
+      kind: "ok",
+    });
+    const list = yield* workbenchDocuments({ action: "list", includeTrash: true }, fileManager);
+    if (list.kind !== "list") return yield* Effect.die(list);
+    expect(
+      yield* workbenchDocuments(
+        { action: "restore", documentId, trashToken: list.documents[0]!.trashToken! },
+        fileManager,
+      ),
+    ).toEqual({ kind: "ok" });
+    expect(yield* fs.readFileString(file)).toBe(draft.contents);
+  }).pipe(Effect.provide(runtime())),
+);
+
+it.effect(
+  "exports pinned managed bytes and reports portable dependencies and table losses without a project",
+  () =>
+    Effect.gen(function* () {
+      const { fs, file } = yield* setup();
+      const saved = yield* workbenchDocuments(draft);
+      if (saved.kind !== "saved") return yield* Effect.die(saved);
+      const input = {
+        action: "exportDocument",
+        documentId: saved.document.documentId,
+        digest: saved.digest,
+        mtimeNs: saved.mtimeNs,
+        format: "package",
+      } as const;
+      expect(yield* workbenchDocuments(input)).toEqual({ kind: "denied" });
+      expect(yield* workbenchDocuments({ ...input, mtimeNs: "1" }, fileManager)).toEqual({
+        kind: "conflict",
+      });
+      const exported = yield* workbenchDocuments(input, fileManager);
+      if (exported.kind !== "transfer" || exported.result.kind !== "exported")
+        return yield* Effect.die(exported);
+      expect(
+        JSON.parse(Buffer.from(exported.result.files[0]!.base64, "base64").toString()),
+      ).toEqual({
+        version: 1,
+        markdown: "first",
+        resources: [],
+        views: [],
+      });
+      expect(yield* fs.readFileString(file)).toBe("first");
+      const withImage = yield* workbenchDocuments({
+        ...draft,
+        name: "image.md",
+        contents: "![ref](assets/a.png)",
+      });
+      if (withImage.kind !== "saved") return yield* Effect.die(withImage);
+      expect(
+        yield* workbenchDocuments(
+          {
+            ...input,
+            documentId: withImage.document.documentId,
+            digest: withImage.digest,
+            mtimeNs: withImage.mtimeNs,
+          },
+          fileManager,
+        ),
+      ).toMatchObject({
+        kind: "transfer",
+        result: { kind: "preflight", missing: ["assets/a.png"] },
+      });
+      const table = yield* workbenchDocuments({
+        ...draft,
+        name: "table.json",
+        contents: '[{"amount":1}]',
+      });
+      if (table.kind !== "saved") return yield* Effect.die(table);
+      const convert = {
+        ...input,
+        format: "csv",
+        documentId: table.document.documentId,
+        digest: table.digest,
+        mtimeNs: table.mtimeNs,
+      } as const;
+      const review = yield* workbenchDocuments(convert, fileManager);
+      if (review.kind !== "losses") return yield* Effect.die(review);
+      expect(
+        yield* workbenchDocuments({ ...convert, acceptedLosses: review.losses }, fileManager),
+      ).toMatchObject({ kind: "transfer", result: { kind: "exported" } });
+    }).pipe(Effect.provide(runtime())),
 );

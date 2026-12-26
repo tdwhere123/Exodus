@@ -168,7 +168,9 @@ describe("Pinned Pi RPC compatibility", () => {
             yield* startTurn(session, "Local question");
             const events = yield* collectTurn(session.runtime);
             expect(events.at(-1)).toMatchObject({ type: "turn.settled", outcome: "completed" });
-            const message = events.findLast((event) => event.type === "content.completed");
+            const message = events.findLast(
+              (event) => event.type === "content.updated" && event.phase === "completed",
+            );
             expect(message).toMatchObject({ text: "Local response", kind: "text" });
           }),
         );
@@ -295,11 +297,16 @@ describe("Pinned Pi RPC compatibility", () => {
         const session = yield* openPiThread(harness);
         yield* startTurn(session, "Start a stream");
         const events = yield* session.runtime.events.pipe(
-          Stream.takeUntil((event) => event.type === "content.delta" && event.kind === "text"),
+          Stream.takeUntil(
+            (event) =>
+              event.type === "content.updated" && event.phase === "delta" && event.kind === "text",
+          ),
           Stream.runCollect,
           Effect.timeout("10 seconds"),
         );
-        const message = events.findLast((event) => event.type === "content.delta");
+        const message = events.findLast(
+          (event) => event.type === "content.updated" && event.phase === "delta",
+        );
         expect(message).toMatchObject({ delta: "Active stream", kind: "text" });
         const active = events.findLast((event) => event.type === "turn.admitted");
         expect(active?.type).toBe("turn.admitted");

@@ -12,11 +12,17 @@ import {
   ObservationDeliveryId,
   ProjectId,
   ProviderInstanceId,
+  RequestId,
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import { ToolId } from "@exodus/contracts/execution";
+import { WorkDecideHostGrantCommand, WorkSetForkRemoteFocusCommand } from "@exodus/contracts/work";
+import { WorkService } from "../../../src/work/item/workService.ts";
+import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
+import { JourneyHarness, makeJourneyLayer } from "../../integration/journeyTestkit.ts";
+import { readReceipt } from "../../../src/protocol/command/UnifiedCommandReceiptStore.ts";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Deferred from "effect/Deferred";
@@ -37,6 +43,8 @@ import {
   type InboundPeerWorkerProfile,
 } from "../../../src/access/project-grants/InboundPeerWorkerGrants.ts";
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
+import { remoteDiffRef } from "../../../src/work/remote/artifacts/remoteWorkerDiff.ts";
+import { readRemoteWorkerDiff } from "../../../src/work/remote/artifacts/remoteWorkerDiffRead.ts";
 import * as AuthSessions from "../../../src/access/session/store/AuthSessions.ts";
 import { layer as botHostGrantLayer } from "../../../src/access/project-grants/BotHostGrants.ts";
 import * as SourceAuthorization from "../../../src/access/disclosure/SourceAuthorization.ts";
@@ -60,6 +68,7 @@ import {
 import {
   readWorkAttemptProjectionPageInTx,
   readWorkAttemptInTx,
+  readWorkItemPageInTx,
 } from "../../../src/work/item/workReads.ts";
 import { projectWorkAttempt } from "../../../src/work/item/workRowCodec.ts";
 import { WorkspaceFileSystem } from "../../../src/workspace/files/fs/WorkspaceFileSystem.ts";
@@ -82,9 +91,13 @@ import {
   reconcileRemoteWorkers,
   RemoteDispatchCapability,
   RemoteWorkerPeer,
-  setForkRemoteFocus,
+  resolveStartPlacement,
   type RemoteWorkerPeerShape,
 } from "../../../src/work/remote/remoteWorkerDriver.ts";
+import {
+  readForkSnapshotBatchInTx,
+  setForkRemoteFocusInTx,
+} from "../../../src/conversation/fork/forkStore.ts";
 
 const t1 = "2026-12-05T00:00:00.000Z";
 const workspaceRoot = "/work/remote-project";
@@ -148,6 +161,17 @@ const seed = Effect.gen(function* () {
        ${caller.threadId}, 'valid', 1, ${t1}, ${t1}),
       ('bind-fork', 'conv-fork', ${botId}, 'bot_fork', 1, NULL, '/fork', 'thread-fork',
        'valid', 1, ${t1}, ${t1})
+  `;
+});
+
+const seedFork = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO exodus_forks (
+      fork_conversation_id, bot_id, origin_conversation_id, origin_binding_id, origin_thread_id,
+      origin_cut_run_id, mode, binding_id, title, status, version, created_at, updated_at
+    ) VALUES ('conv-fork', ${botId}, ${origin.conversationId}, ${origin.bindingId}, ${caller.threadId},
+              'cut', 'native_fork', 'bind-fork', 'Branch', 'active', 1, ${t1}, ${t1})
   `;
 });
 
@@ -621,6 +645,194 @@ it.effect("routes only new remote questions through the current authorized Bot o
   ),
 );
 
+it.effect("publishes the Fork default and its removal once, including after reconnect", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* registerHost;
+    yield* seedFork;
+    const dispatch = yield* makeCommandDispatch(grantOwner);
+    const envelope = {
+      command: WorkSetForkRemoteFocusCommand,
+      requestId: RequestId.make("set-focus"),
+      payload: {
+        bindingId: BindingId.make("bind-fork"),
+        defaultTargetEnvironmentId: environmentId,
+        defaultRemoteProjectId: projectId,
+      },
+    } as const;
+    const saved = yield* dispatch(envelope);
+    assert.equal(saved.outcome.kind, "success");
+    assert.deepEqual(yield* dispatch(envelope), saved);
+    const { paths } = yield* JourneyHarness;
+    const snapshot = Effect.gen(function* () {
+      const [fork] = yield* readForkSnapshotBatchInTx(yield* SqlClient.SqlClient, undefined, 1);
+      return fork;
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: paths.dbPath })));
+    const before = yield* snapshot;
+    assert.equal(before?.remoteFocus?.defaultRemoteProjectId, projectId);
+    const clear = yield* dispatch({
+      ...envelope,
+      requestId: RequestId.make("clear-focus"),
+      payload: {
+        ...envelope.payload,
+        defaultTargetEnvironmentId: "local",
+        defaultRemoteProjectId: null,
+      },
+    });
+    assert.equal(clear.outcome.kind, "success");
+    assert.deepEqual(yield* dispatch(envelope), saved);
+    const after = yield* snapshot;
+    assert.isUndefined(after?.remoteFocus);
+    assert.equal(after?.threadId, "thread-fork");
+    const events = yield* OrchestrationEventStore;
+    const changes = yield* events.readExodusEventsPage({
+      afterSequence: 0,
+      throughSequence: yield* events.latestExodusSequence,
+      limit: 100,
+    });
+    assert.deepEqual(
+      changes.flatMap(({ event: { change } }) =>
+        change.kind === "upsert" && change.entity.entity === "fork" ? [change.entity.value] : [],
+      ),
+      [before, after],
+    );
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE exodus_forks SET status='archived', version = version + 1 WHERE binding_id='bind-fork'`;
+    const denied = yield* dispatch({ ...envelope, requestId: RequestId.make("archived-focus") });
+    assert.equal(denied.outcome.kind, "error");
+  }).pipe(Effect.provide(makeJourneyLayer())),
+);
+
+const startWaitingWorker = Effect.fn("Test.startWaitingWorker")(function* (id: string) {
+  const work = yield* WorkService;
+  const receipt = yield* work.startWorker(
+    { requestId: RequestId.make(id), payload },
+    { kind: "bot", caller, runId: RunId.make("host-run") },
+  );
+  if (
+    receipt.outcome.kind !== "success" ||
+    !("kind" in receipt.outcome.value) ||
+    receipt.outcome.value.kind !== "host_grant_pending"
+  )
+    return yield* Effect.die(receipt);
+  return receipt.outcome.value.request;
+});
+
+it.effect("requires host write access to reject and closes only the original request", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    yield* registerHost;
+    const first = yield* startWaitingWorker("first");
+    const second = yield* startWaitingWorker("second");
+    const deny = {
+      command: WorkDecideHostGrantCommand,
+      requestId: RequestId.make("deny"),
+      payload: { requestId: first.requestId, decision: "reject" },
+    } as const;
+    const anonymous = yield* makeCommandDispatch();
+    assert.deepEqual(yield* Effect.flip(anonymous(deny)), { _tag: "permission_denied" });
+    const owner = yield* makeCommandDispatch(grantOwner);
+    const denied = yield* owner(deny);
+    if (denied.command !== WorkDecideHostGrantCommand || denied.outcome.kind !== "success")
+      return yield* Effect.die(denied);
+    assert.equal(denied.outcome.value.request.status, "rejected");
+    assert.equal(denied.outcome.value.workItem.status, "rejected");
+    assert.equal(denied.outcome.value.workItem.currentAttemptId, null);
+    assert.deepEqual(yield* owner(deny), denied);
+    const items = yield* readWorkItemPageInTx(yield* SqlClient.SqlClient, undefined, 2);
+    assert.deepEqual(
+      items.find((item) => item.workItemId === second.workItemId)?.hostGrantRequest,
+      second,
+    );
+    assert.equal(items.find((item) => item.workItemId === first.workItemId)?.status, "rejected");
+  }).pipe(
+    Effect.provideService(RemoteDispatchCapability, remoteExecution),
+    Effect.provide(makeJourneyLayer()),
+  ),
+);
+
+it.effect(
+  "requires host write access even for replay and restores the original dispatch after a lost reply",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* registerHost;
+      const request = yield* startWaitingWorker("start-grant");
+      const envelope = {
+        command: WorkDecideHostGrantCommand,
+        requestId: RequestId.make("decision"),
+        payload: { requestId: request.requestId, decision: "approve" },
+      } as const;
+      const operator = yield* makeCommandDispatch(
+        verifyHumanOperatePrincipal({
+          sessionId: "operator",
+          subject: "owner",
+          scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+        }),
+      );
+      const owner = yield* makeCommandDispatch(grantOwner);
+      assert.deepEqual(yield* Effect.flip(operator(envelope)), { _tag: "permission_denied" });
+      const calls: string[] = [];
+      const peer: RemoteWorkerPeerShape = {
+        accept: (_, input) => {
+          calls.push(input.receiptKey);
+          return Effect.fail("unreachable");
+        },
+        status: () => Effect.die("no lease yet"),
+        inspect: () => Effect.die("unexpected inspect"),
+        stop: () => Effect.die("unexpected stop"),
+      };
+      const approve = owner(envelope).pipe(
+        Effect.provide(botHostGrantLayer),
+        Effect.provideService(RemoteWorkerPeer, peer),
+      );
+      const receipt = yield* approve;
+      if (receipt.command !== WorkDecideHostGrantCommand || receipt.outcome.kind !== "success")
+        return yield* Effect.die(receipt);
+      const { workItem } = receipt.outcome.value;
+      assert.equal(workItem.hostGrantRequest?.status, "approved");
+      assert.deepEqual(yield* approve, receipt);
+      assert.deepEqual(yield* Effect.flip(operator(envelope)), { _tag: "permission_denied" });
+      assert.deepEqual(calls, [`remote-worker:${workItem.currentAttemptId}`]);
+      const late = yield* owner({
+        ...envelope,
+        requestId: RequestId.make("late"),
+        payload: { ...envelope.payload, decision: "reject" },
+      });
+      assert.equal(late.outcome.kind, "error");
+      const events = yield* OrchestrationEventStore;
+      const changes = yield* events.readExodusEventsPage({
+        afterSequence: 0,
+        throughSequence: yield* events.latestExodusSequence,
+        limit: 100,
+      });
+      assert.deepEqual(
+        changes
+          .flatMap(({ event: { change } }) =>
+            change.kind === "upsert" && change.entity.entity === "work_item"
+              ? [change.entity.value.hostGrantRequest?.status]
+              : [],
+          )
+          .slice(0, 2),
+        ["pending", "approved"],
+      );
+      const { paths } = yield* JourneyHarness;
+      yield* Effect.gen(function* () {
+        const reopened = yield* SqlClient.SqlClient;
+        assert.deepEqual((yield* readReceipt(reopened, envelope.requestId))?.receipt, receipt);
+        const [restored] = yield* readWorkItemPageInTx(reopened, undefined, 1);
+        assert.deepEqual(restored?.hostGrantRequest, workItem.hostGrantRequest);
+        yield* reconcileRemoteWorkers().pipe(Effect.provideService(RemoteWorkerPeer, peer));
+        const attempts = yield* reopened`SELECT attempt_id FROM exodus_work_attempts`;
+        assert.equal(attempts.length, 1);
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: paths.dbPath })));
+      assert.deepEqual(calls, [calls[0], calls[0]]);
+    }).pipe(
+      Effect.provideService(RemoteDispatchCapability, remoteExecution),
+      Effect.provide(makeJourneyLayer()),
+    ),
+);
+
 it.effect("places, reconciles, and stops a remote worker without a second run", () =>
   Effect.gen(function* () {
     yield* seed;
@@ -642,6 +854,12 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
     assert.equal(pending.value.kind, "host_grant_pending");
     if (pending.value.kind !== "host_grant_pending") return;
     const requestId = pending.value.request.requestId;
+    const sqlBefore = yield* SqlClient.SqlClient;
+    const [waiting] = yield* readWorkItemPageInTx(sqlBefore, undefined, 1);
+    assert.deepEqual(waiting?.hostGrantRequest, pending.value.request);
+    assert.deepEqual(pending.changes, [
+      { kind: "upsert", entity: { entity: "work_item", value: pending.value.workItem } },
+    ]);
 
     const remoteFile = `/tmp/exodus-be13-remote-${process.pid}-place.sqlite`;
     const remoteLayer = receivingDatabase({ filename: remoteFile });
@@ -710,6 +928,11 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
       Effect.provide(botHostGrantLayer),
     );
     assert.notEqual(approved.attemptId, null);
+    assert.equal(approved.workItem.hostGrantRequest?.status, "approved");
+    assert.deepEqual(
+      approved.changes.map((change) => change.kind === "upsert" && change.entity.entity),
+      ["work_item", "work_attempt"],
+    );
     const attemptId = approved.attemptId!;
     const sql = yield* SqlClient.SqlClient;
     const [storedTools] = yield* sql<{ readonly remote_allowed_tool_ids_json: string | null }>`
@@ -781,7 +1004,8 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
       ...runningReceipt(receiptKey!),
       phase: "completed",
       resultText: "Remote conclusion",
-      diffRef: "diff:1",
+      diffRef: remoteDiffRef(runningReceipt(receiptKey!).runId, "frozen patch"),
+      diff: { baseline: "before", result: "after", patch: "frozen patch" },
       commitRef: "abc123",
       usage: null,
       returns: [
@@ -816,6 +1040,39 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
     const finished = reconnected.find((a) => a.attemptId === attemptId);
     assert.equal(finished?.remoteWorkspacePath, workspaceRoot);
     assert.notProperty(finished!, "remoteRun");
+    assert.equal(finished?.remoteDiff, "changed");
+    assert.notProperty(finished!, "diffRef");
+    const readDiff = withPeer(readRemoteWorkerDiff(attemptId, grantOwner));
+    assert.deepEqual(yield* readDiff, { status: "ready", text: "frozen patch" });
+    const botReader = {
+      kind: "bot" as const,
+      botId,
+      bindingId: origin.bindingId,
+      environmentId,
+      projectId,
+    };
+    assert.deepEqual(yield* withPeer(readRemoteWorkerDiff(attemptId, botReader)), {
+      status: "ready",
+      text: "frozen patch",
+    });
+    assert.deepEqual(
+      yield* withPeer(
+        readRemoteWorkerDiff(attemptId, {
+          ...botReader,
+          bindingId: BindingId.make("bind-fork"),
+        }),
+      ),
+      { status: "denied" },
+    );
+    assert.deepEqual(
+      yield* readRemoteWorkerDiff(attemptId, grantOwner).pipe(
+        Effect.provideService(RemoteWorkerPeer, {
+          ...peer,
+          inspect: () => Effect.succeed({ text: "different patch" }),
+        }),
+      ),
+      { status: "unavailable" },
+    );
     const events = yield* OrchestrationEventStore;
     const page = yield* events.readExodusEventsPage({
       afterSequence: 0,
@@ -872,6 +1129,7 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
       UPDATE exodus_bot_host_grants SET status = 'revoked', revoked_at = ${t1}, revision = 2
       WHERE bot_id = ${botId}
     `;
+    assert.deepEqual(yield* readDiff, { status: "denied" });
     yield* withPeer(driveRemoteAttempt(stopped.value.attempt.attemptId));
     const offline = yield* sql<{
       readonly phase: string;
@@ -903,6 +1161,10 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
     const rejectedRequestId = blocked.value.request.requestId;
     const rejected = yield* decideHostGrant({ requestId: rejectedRequestId, decision: "reject" });
     assert.equal(rejected.request.status, "rejected");
+    assert.deepEqual(rejected.workItem.hostGrantRequest, rejected.request);
+    assert.deepEqual(rejected.changes, [
+      { kind: "upsert", entity: { entity: "work_item", value: rejected.workItem } },
+    ]);
     if (rejected.workItem.status !== "rejected") return yield* Effect.die("not rejected");
     assert.equal(rejected.workItem.rejectionReason, "host_grant_rejected");
     assert.equal(rejected.attemptId, null);
@@ -946,13 +1208,33 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
       }),
     );
     assert.match(read.text, new RegExp(workspaceRoot.replaceAll("/", "\\/")));
+    assert.deepEqual(yield* readDiff, { status: "denied" });
 
-    const focus = yield* setForkRemoteFocus({
+    yield* seedFork;
+    const focus = yield* setForkRemoteFocusInTx({
       bindingId: BindingId.make("bind-fork"),
       defaultTargetEnvironmentId: environmentId,
       defaultRemoteProjectId: projectId,
     });
-    assert.equal(focus.focus?.defaultTargetEnvironmentId, environmentId);
+    assert.equal(focus.value.focus?.defaultTargetEnvironmentId, environmentId);
+    const [forkSnapshot] = yield* readForkSnapshotBatchInTx(sql, undefined, 1);
+    assert(forkSnapshot);
+    assert.deepEqual(forkSnapshot?.remoteFocus, focus.value.focus);
+    assert.equal(forkSnapshot?.threadId, "thread-fork");
+    assert.deepEqual(focus.changes, [
+      { kind: "upsert", entity: { entity: "fork", value: forkSnapshot } },
+    ]);
+    const forkOrigin = {
+      ...origin,
+      bindingId: BindingId.make("bind-fork"),
+      conversationId: ConversationId.make("conv-fork"),
+    };
+    const explicit = yield* resolveStartPlacement({
+      ...payload,
+      origin: forkOrigin,
+      targetEnvironmentId: "local",
+    });
+    assert.equal(explicit.targetEnvironmentId, "local");
     const focused = yield* admitRemoteStartWorker({
       actor: {
         kind: "bot",
@@ -983,6 +1265,24 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
     if (!("attempt" in focused.value)) return yield* Effect.die("fork focus did not dispatch");
     assert.equal(focused.value.attempt.targetEnvironmentId, environmentId);
     assert.equal(focused.value.attempt.completionWake, "origin");
+    const cleared = yield* setForkRemoteFocusInTx({
+      bindingId: forkOrigin.bindingId,
+      defaultTargetEnvironmentId: "local",
+      defaultRemoteProjectId: null,
+    });
+    assert.isNull(cleared.value.focus);
+    const [after] = yield* readForkSnapshotBatchInTx(sql, undefined, 1);
+    assert(after);
+    assert.equal(after?.remoteFocus, undefined);
+    assert.equal(after?.version, 3);
+    assert.deepEqual(cleared.changes, [
+      { kind: "upsert", entity: { entity: "fork", value: after } },
+    ]);
+    assert.equal(
+      (yield* resolveStartPlacement({ ...payloadUsingHostFocus, origin: forkOrigin }))
+        .targetEnvironmentId,
+      "local",
+    );
   }).pipe(
     Effect.provideService(RemoteDispatchCapability, remoteExecution),
     Effect.provide(
