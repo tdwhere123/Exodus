@@ -1,7 +1,7 @@
 @import "../fonts/misans/misans.css";
 :root {
   --desk-ui-family:
-    "MiSans VF", "Inter Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+    "Inter Variable", "MiSans VF", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif;
   --desk-code-family: "JetBrains Mono Variable", "Noto Sans SC", ui-monospace, monospace;
   --desk-regular: 330;
   --desk-medium: 380;

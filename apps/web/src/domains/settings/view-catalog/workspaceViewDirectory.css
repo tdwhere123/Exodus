@@ -108,7 +108,7 @@
   }
 }
 [data-view-mark] {
-  font-size: 22px;
+  font-size: clamp(22px, var(--ex-text-display), 24px);
   inline-size: 32px;
   block-size: 32px;
   flex: none;
@@ -170,7 +170,7 @@
       color: var(--ex-text-muted);
     }
     [data-view-mark] {
-      font-size: 28px;
+      font-size: clamp(28px, calc(var(--ex-text-display) * 1.35), 32px);
       inline-size: 46px;
       block-size: 46px;
       border-radius: var(--ex-radius-card);

@@ -14,7 +14,7 @@ export function useDeskTypography(enabled: boolean) {
       "--desk-ui-size": `${ui.size}px`,
       "--desk-code-size": `${code.size}px`,
       "--desk-ui-family": mi
-        ? `"MiSans VF", ${DEFAULT_SANS_FONT_STACK}`
+        ? '"Inter Variable", "MiSans VF", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif'
         : ui.family === "system"
           ? "system-ui, sans-serif"
           : DEFAULT_SANS_FONT_STACK,

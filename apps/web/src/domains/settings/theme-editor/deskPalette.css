@@ -238,7 +238,7 @@
 
 /* A local font override on the document must not leak into a bundled-font sample. */
 [data-palette-variant] [data-ui-font="misans"] {
-  --desk-ui-family: "MiSans VF", "Inter Variable", "Noto Sans SC", sans-serif;
+  --desk-ui-family: "Inter Variable", "MiSans VF", "Noto Sans SC", sans-serif;
   --desk-regular: 330;
   --desk-medium: 380;
 }
