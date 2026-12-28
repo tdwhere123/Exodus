@@ -149,7 +149,15 @@ export function SpaceWorkspace({
   const anchorViewRef =
     anchor && !findViewLocation(snapshot.effectiveLayout, anchor.identityKey) ? anchor : null;
   const retainedKeepAliveKeys = useRetainedKeepAliveKeys(snapshot, registry, anchorViewRef);
-  const [stageWidthPx, setStageWidthPx] = useState<number>(0);
+  const resourceOpenRequest = snapshot.resourceOpenRequest;
+  const navigation = snapshot.effectiveLayout.navigation;
+  const navEdge = resolveNavigationEdge(navigation);
+  const stageLayout = `${navEdge}:${navigation.expanded}:${compactNavigation?.open}:${compactNavigation?.hideRail}:${fullscreenMode}`;
+  const [stageSize, setStageSize] = useState({
+    width: 0,
+    request: resourceOpenRequest,
+    layout: stageLayout,
+  });
   const [contextMenu, setContextMenu] = useState<TabContextMenuState | null>(null);
   const [outlets, setOutlets] = useState<ReadonlyMap<LayoutOutletSlot, HTMLElement>>(
     () => new Map(),
@@ -166,7 +174,7 @@ export function SpaceWorkspace({
   const { layout: effectiveLayout, presentation: effectivePresentation } = useResponsiveResources(
     snapshot,
     store,
-    stageWidthPx,
+    stageSize,
     stageRef,
     lastWorkspaceFocus,
     onWorkbenchHidden,
@@ -187,12 +195,26 @@ export function SpaceWorkspace({
   useLayoutEffect(() => {
     const stageEl = stageRef.current;
     if (!stageEl) return;
-    setStageWidthPx(stageEl.clientWidth);
-    return observeResize(stageEl, (entries) => {
-      const entry = entries[0];
-      if (entry) setStageWidthPx(entry.contentRect.width);
+    return observeResize(stageEl, () => {
+      const width = stageEl.clientWidth;
+      setStageSize((previous) => (previous.width === width ? previous : { ...previous, width }));
     });
   }, []);
+
+  // Shell-driven rail changes and explicit opens can reflow before an observer
+  // delivery. If the width returns to its previous value in that frame, the
+  // native observer won't report it, so measure on those commits as well.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- pair shell and resource-open changes with the committed DOM width
+  useLayoutEffect(() => {
+    const width = stageRef.current?.clientWidth ?? 0;
+    setStageSize((previous) =>
+      previous.width === width &&
+      previous.request === resourceOpenRequest &&
+      previous.layout === stageLayout
+        ? previous
+        : { width, request: resourceOpenRequest, layout: stageLayout },
+    );
+  }, [resourceOpenRequest, stageLayout]);
 
   const resourcesOpen = !effectiveLayout.resources.collapsed;
 
@@ -311,7 +333,6 @@ export function SpaceWorkspace({
     store.focusConversationView(view === anchorViewRef ? null : key);
   }
 
-  const navEdge = resolveNavigationEdge(effectiveLayout.navigation);
   const isIslandMode = !compactNavigation && (navEdge === "top" || navEdge === "bottom");
   const navDrag = useNavigationEdgeDrag({
     workspaceRef,
@@ -473,7 +494,7 @@ export function SpaceWorkspace({
               engine={internalEngine}
               registry={registry}
               frame={frame}
-              availableWidthPx={stageWidthPx}
+              availableWidthPx={stageSize.width}
               bindOutlet={bindOutlet}
               tabPanelIdBase={idBase}
               activityHeader={

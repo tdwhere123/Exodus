@@ -15,7 +15,7 @@ import { defineViewManifest, type ViewProps } from "~/space/viewRegistry";
 import { ChatCircle } from "~/ui/icons";
 import { Badge } from "~/ui/primitives/badge";
 
-import { render } from "../render";
+import { act, render } from "../render";
 
 it("opens a Fork over the original draft and returns through nested Forks without changing the saved Space", async () => {
   await page.viewport(1280, 800);
@@ -105,17 +105,20 @@ it("opens a Fork over the original draft and returns through nested Forks withou
   await expect.element(screen.getByText("Child fork transcript", { exact: true })).toBeVisible();
   expect(store.getSnapshot().temporaryStack).toHaveLength(2);
   expect(popWorkspaceForkLayer(forkId, store)).toBe(false);
-  await page.viewport(660, 800);
-  await expect
-    .poll(() => host.querySelector("[data-ex-workspace-stage]")?.clientWidth)
-    .toBeLessThan(701);
-  expect(
-    store.applyDockCommand({
-      kind: "move-to-resources",
-      identityKey: resourceRefIdentityKey({ kind: "conversation", conversationId: childId }),
-      paneIndex: 0,
-    }),
-  ).toBe(true);
+  // Move the Fork in the same turn as the layout narrows, before the browser can
+  // deliver a ResizeObserver notification. The explicit open must not be consumed
+  // against the previously measured dock width.
+  await act(() => {
+    host.style.width = "660px";
+    expect(host.querySelector("[data-ex-workspace-stage]")?.clientWidth).toBeLessThan(701);
+    expect(
+      store.applyDockCommand({
+        kind: "move-to-resources",
+        identityKey: resourceRefIdentityKey({ kind: "conversation", conversationId: childId }),
+        paneIndex: 0,
+      }),
+    ).toBe(true);
+  });
   await expect
     .element(
       screen
@@ -124,7 +127,7 @@ it("opens a Fork over the original draft and returns through nested Forks withou
     )
     .toBeVisible();
   expect(store.getSnapshot().viewConversationId).toBe(childId);
-  await page.viewport(1280, 800);
+  host.style.width = "100vw";
   await expect.poll(() => host.querySelector("[data-ex-sheet-panel]")).toBeNull();
   expect(document.activeElement?.closest("[data-ex-resources-panel]")).not.toBeNull();
   expect(store.getSnapshot().viewConversationId).toBe(childId);

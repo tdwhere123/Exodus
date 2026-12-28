@@ -40,6 +40,7 @@ import {
   pdfPageWidth,
   pdfRestoredScrollTop,
   PDF_MAX_ZOOM,
+  PDF_PAGE_GAP,
   PDF_MIN_ZOOM,
   stepPdfZoom,
   visiblePdfPages,
@@ -348,6 +349,7 @@ export default function PdfViewer(props: {
     return observeResize(node, update);
   }, []);
   const { scale, width } = pdfPageWidth(viewport.width, pageWidth, zoom);
+  const fitWidth = zoom === null;
   const offsets = pdfPageOffsets(ratios, width);
   const current = currentPdfPage(offsets, ratios.length, scrollTop);
   const visible = visiblePdfPages(ratios, offsets, scrollTop, viewport.height);
@@ -600,7 +602,7 @@ export default function PdfViewer(props: {
             className="relative"
             style={{
               height: `max(${offsets.at(-1) ?? 0}px, calc(100% + ${(offsets.at(-2) ?? 16) - 16}px))`,
-              minWidth: width + 32,
+              minWidth: fitWidth ? undefined : width + 2 * PDF_PAGE_GAP,
             }}
           >
             {visible.map(({ index, ratio }) => (
@@ -610,9 +612,13 @@ export default function PdfViewer(props: {
                 style={
                   {
                     top: offsets[index],
-                    left: Math.max(16, (viewport.width - width) / 2),
-                    width,
-                    height: width * ratio,
+                    left: fitWidth
+                      ? PDF_PAGE_GAP
+                      : Math.max(PDF_PAGE_GAP, (viewport.width - width) / 2),
+                    // Fit the painted page in CSS immediately; React schedules a new
+                    // bitmap once the observer reports the viewport measurement.
+                    width: fitWidth ? `max(1px, calc(100% - ${2 * PDF_PAGE_GAP}px))` : width,
+                    aspectRatio: `1 / ${ratio}`,
                     "--total-scale-factor": 1,
                   } as CSSProperties
                 }

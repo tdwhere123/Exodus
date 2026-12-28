@@ -15,11 +15,11 @@ interface Target {
 
 let observer: ResizeObserver | null = null;
 const targets = new Map<Element, Target>();
-const pendingBatches = new Map<Subscription, ResizeObserverEntry[]>();
-let flushScheduled = false;
+const pendingBatches = new Map<Subscription, Map<Element, ResizeObserverEntry>>();
+let frame: number | undefined;
 
 function flushPending() {
-  flushScheduled = false;
+  frame = undefined;
   if (pendingBatches.size === 0) return;
   const batches = Array.from(pendingBatches.entries());
   pendingBatches.clear();
@@ -27,7 +27,7 @@ function flushPending() {
     for (const [subscription, batch] of batches) {
       if (!subscription.active) continue;
       try {
-        subscription.callback(batch);
+        subscription.callback([...batch.values()]);
       } catch (error) {
         queueMicrotask(() => {
           throw error;
@@ -58,19 +58,19 @@ function deliver(entries: readonly ResizeObserverEntry[]) {
     for (const subscription of recipients) {
       if (!subscription.active) continue;
       const batch = pendingBatches.get(subscription);
-      if (batch) batch.push(entry);
-      else pendingBatches.set(subscription, [entry]);
+      if (batch) batch.set(entry.target, entry);
+      else pendingBatches.set(subscription, new Map([[entry.target, entry]]));
       queued = true;
     }
   }
-  if (!queued || flushScheduled) return;
-  flushScheduled = true;
-  // Defer flushSync to a microtask so ResizeObserver notifications never re-enter
-  // an active React render/commit lifecycle while still flushing before paint.
-  queueMicrotask(flushPending);
+  if (!queued || frame !== undefined) return;
+  // Microtasks still run during the native ResizeObserver delivery. A callback
+  // that changes the layout can requeue a node the browser already visited.
+  // Commit the latest measurements together before the next frame instead.
+  frame = requestAnimationFrame(flushPending);
 }
 
-/** Flushes callbacks together before paint; ordinary React updates would leave a stale frame. */
+/** Coalesces size changes and applies them before the next frame, outside observer delivery. */
 export function observeResize(
   elements: Element | readonly Element[],
   callback: ResizeCallback,
@@ -106,6 +106,8 @@ export function observeResize(
       for (const element of unobserved) shared.unobserve(element);
     } else {
       pendingBatches.clear();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
       observer?.disconnect();
       observer = null;
     }

@@ -10,7 +10,7 @@ type Mode = "dock" | "hidden" | "sheet";
 export function useResponsiveResources(
   snapshot: SpaceStoreSnapshot,
   store: SpaceStore,
-  width: number,
+  size: { readonly width: number; readonly request: number | undefined },
   stage: RefObject<HTMLElement | null>,
   lastFocus: RefObject<HTMLElement | null>,
   onHidden?: (hidden: boolean) => void,
@@ -27,10 +27,13 @@ export function useResponsiveResources(
   const previous = sameSpace && depth === last.depth ? last.mode : "dock";
   const margin = previous === "dock" ? 0 : RESTORE_MARGIN;
   let mode: Mode = "dock";
-  if (shouldUseSheetPresentation(width, open, minimum + margin)) {
+  if (shouldUseSheetPresentation(size.width, open, minimum + margin)) {
     mode = requested || previous === "sheet" ? "sheet" : "hidden";
   }
-  if (!sameSpace || last.depth !== depth || requested || mode !== last.mode) {
+  if (
+    size.request === request &&
+    (!sameSpace || last.depth !== depth || requested || mode !== last.mode)
+  ) {
     setLast({ activeSpaceId, depth, request, mode });
   }
 
