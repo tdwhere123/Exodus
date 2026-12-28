@@ -29,17 +29,12 @@
   overflow-wrap: anywhere;
 }
 
-[data-slot="file-writer-message"] > :is(svg, img) {
+[data-slot="file-writer-message"] > svg {
   flex: none;
 }
 
 [data-slot="file-writer-portrait"] {
-  width: 18px;
-  height: 18px;
-  border-radius: var(--ex-radius-pill);
-  overflow: hidden;
-  object-fit: cover;
-  background: var(--ex-avatar-backdrop);
+  display: inline-flex;
   flex: none;
 }
 

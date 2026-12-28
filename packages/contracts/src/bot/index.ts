@@ -83,6 +83,12 @@ export {
 
 export {
   BUILT_IN_BOT_PORTRAIT_IDS,
+  type BotLook,
+  botLookOptions,
+  normalizeBotLook,
+  parseBotLook,
+  formatBotLook,
+  botLookKey,
   isBuiltInBotPortraitId,
   type BuiltInBotPortraitId,
 } from "./identity/builtInBotPortraits.ts";

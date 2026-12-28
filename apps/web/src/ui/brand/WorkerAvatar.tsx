@@ -1,5 +1,6 @@
 import { useGT } from "gt-react";
 
+import { PortraitStage } from "../motion/PortraitStage";
 import {
   normalizeProviderMarkId,
   ProviderMark,
@@ -53,7 +54,7 @@ export function WorkerAvatar({
       aria-hidden={ariaLabel ? undefined : true}
     >
       <ProviderMark id={markId} size={markSize} />
-      {responsibleBotPortraitSrc && <img src={responsibleBotPortraitSrc} alt="" />}
+      {responsibleBotPortraitSrc && <PortraitStage src={responsibleBotPortraitSrc} size={8.5} />}
     </span>
   );
 }

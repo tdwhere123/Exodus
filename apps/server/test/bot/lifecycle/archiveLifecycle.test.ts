@@ -46,7 +46,11 @@ import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import { layerSourceAuthorizationWithFolders } from "../../access/session/Authorization.testkit.ts";
 import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
-import { createBotInTx, readBotById } from "../../../src/bot/identity/botStore.ts";
+import {
+  createBotInTx,
+  readBotById,
+  updateBotAvatarInTx,
+} from "../../../src/bot/identity/botStore.ts";
 import {
   createRuleInTx,
   createSubscriptionInTx,
@@ -1118,5 +1122,50 @@ it.effect(
         yield* sql`SELECT event_id FROM exodus_observation_events WHERE subscription_id = ${subId}`,
         [],
       );
+    }).pipe(Effect.provide(makeTestLayer())),
+);
+
+it.effect(
+  "releases archived looks and refuses conflicting restores without changing the archived Bot",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const create = (avatar: string) =>
+        sql.withTransaction(createBotInTx({ name: "Mira", identityColor: "sage", avatar }));
+      const occupied = {
+        _tag: "configuration_unavailable",
+        message: "This Bot portrait is already in use.",
+      };
+      const main = (yield* create(" MIRA ")).result.bot;
+      expect(main.avatar).toBe("mira");
+      expect(yield* Effect.flip(create("look1:mira:0000002"))).toMatchObject(occupied);
+      const second = (yield* create("look1:mira:1000003")).result.bot;
+      const update = (avatar: string) =>
+        sql.withTransaction(
+          updateBotAvatarInTx({ botId: second.botId, expectedVersion: second.version, avatar }),
+        );
+      expect(yield* Effect.flip(update("mira"))).toMatchObject(occupied);
+      const updated = (yield* update("look1:mira:1000001")).bot;
+      const archived = yield* archiveBotInTx({
+        botId: updated.botId,
+        expectedVersion: updated.version,
+      });
+      const replacement = (yield* create("look1:mira:1000002")).result.bot;
+      const request = { botId: second.botId };
+      const version = archived.result.bot.version;
+      const denied = yield* dispatchLifecycle(
+        commandEnvelope("req-restore-conflict", BotRestoreCommand, request, version),
+      );
+      expect(denied.outcome).toMatchObject({ kind: "error", error: occupied });
+      expect(yield* readBotById(second.botId)).toMatchObject({ lifecycle: "archived", version });
+      yield* archiveBotInTx({ botId: replacement.botId, expectedVersion: replacement.version });
+      const restored = yield* dispatchLifecycle(
+        commandEnvelope("req-restore-free", BotRestoreCommand, request, version),
+      );
+      expect(restored.outcome.kind).toBe("success");
+      expect(yield* readBotById(second.botId)).toMatchObject({
+        lifecycle: "active",
+        avatar: updated.avatar,
+      });
     }).pipe(Effect.provide(makeTestLayer())),
 );

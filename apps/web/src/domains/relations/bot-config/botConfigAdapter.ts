@@ -558,6 +558,7 @@ export function mapDomainBotToConfigView(
       id: bot.botId,
       displayName: bot.name,
       avatarId: portrait.catalogId,
+      avatar: bot.avatar,
       ...(portrait.src ? { portraitSrc: portrait.src } : {}),
       ...(portrait.opticalCenter ? { opticalCenter: portrait.opticalCenter } : {}),
       modelId: bot.defaultModel ? (matched?.optionId ?? bot.defaultModel.model) : null,

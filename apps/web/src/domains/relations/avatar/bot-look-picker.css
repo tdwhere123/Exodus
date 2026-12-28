@@ -1,0 +1,106 @@
+[data-slot="bot-look-picker"] {
+  container-type: inline-size;
+  font-size: var(--ex-text-caption);
+  color: var(--ex-text-muted);
+}
+
+[data-slot="look-editor"] {
+  display: grid;
+  grid-template-columns: minmax(176px, 2fr) minmax(258px, 3.4fr);
+  gap: 12px;
+  align-items: center;
+}
+
+[data-slot="look-preview"] {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+[data-slot="look-preview"] [data-variant="headshot"][data-slot="neighbor-avatar"] {
+  margin-block-start: 4px;
+}
+
+[data-slot="look-swatch"] {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--ex-radius-pill);
+  box-shadow: inset 0 0 0 1px var(--ex-control-border);
+  forced-color-adjust: none;
+}
+
+[data-slot="look-choice"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+[data-slot="look-controls"] {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 156px;
+}
+
+[data-slot="look-option"],
+[data-slot="look-footer"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+[data-slot="look-option"] {
+  min-width: 0;
+  flex: 1;
+}
+
+[data-slot="look-action"] {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-top: 1px solid var(--ex-control-border);
+  padding-block-start: 4px;
+}
+
+[data-slot="look-gesture"] {
+  margin-inline-start: auto;
+  color: var(--ex-text);
+  text-align: end;
+}
+
+[data-slot="look-footer"] {
+  flex-wrap: wrap;
+  margin-block-start: 8px;
+}
+
+[data-slot="look-accessory"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  color: var(--ex-text);
+  cursor: pointer;
+}
+
+[data-slot="look-conflict"]:not(:empty) {
+  color: var(--ex-warning-text);
+  margin-block-start: 6px;
+}
+
+@container (width < 446px) {
+  [data-slot="look-editor"] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  [data-slot="look-footer"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-items: start;
+    gap: 4px 12px;
+  }
+}

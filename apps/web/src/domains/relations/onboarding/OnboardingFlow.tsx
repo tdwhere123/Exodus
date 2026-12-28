@@ -2,26 +2,21 @@ import { selectIsOnboardingRequired } from "@exodus/client-runtime/bot";
 import { T, useGT, Var } from "gt-react";
 import { useId, useRef, useState } from "react";
 
+import { getNeighborAvatarById } from "~/assets/avatars/avatarCatalog";
+import { BotLookPicker } from "../avatar/BotLookPicker";
 import {
-  getNeighborAvatarById,
-  NEIGHBOR_AVATARS,
-  type NeighborAvatarId,
-} from "~/assets/avatars/avatarCatalog";
+  draftFromLook,
+  initialPortrait,
+  isLookTaken,
+  lookFromDraft,
+  occupiedBotLooks,
+} from "../avatar/botLookDraft";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { ProviderAuthDirectory } from "~/domains/settings/providers/ProviderAuthDirectory";
 import { newExodusRequestId } from "~/environments/exodus";
 import { ExodusWordmark } from "~/ui/brand/ExodusWordmark";
 import { cn } from "~/ui/cn";
-import {
-  ArrowCounterClockwise,
-  CaretLeft,
-  CaretRight,
-  Check,
-  Gear,
-  UploadSimple,
-  WarningCircle,
-  X,
-} from "~/ui/icons";
+import { ArrowCounterClockwise, CaretLeft, CaretRight, Gear, WarningCircle } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
 import { Button } from "~/ui/primitives/button";
@@ -48,15 +43,11 @@ import {
   resolveOnboardingModelCatalogState,
   resolveOnboardingModelsInput,
 } from "./onboardingTypes";
+import { OnboardingPortraitPicker } from "./OnboardingPortraitPicker";
 import "./onboarding.css";
 
 export { buildOnboardingCreateBotEnvelope, type OnboardingPortraitDraft };
 export { deriveOnboardingModelsFromProviders } from "./onboardingTypes";
-
-const DEFAULT_PORTRAIT: OnboardingPortraitDraft = {
-  kind: "neighbor",
-  id: NEIGHBOR_AVATARS[0]!.id,
-};
 
 type ModelChoice =
   | { readonly kind: "auto" }
@@ -213,102 +204,6 @@ function OnboardingModelSelect({
         </SelectPopup>
       </Select>
     </div>
-  );
-}
-
-function OnboardingPortraitPicker({
-  portrait,
-  disabled,
-  onPickNeighbor,
-  onUploadFile,
-  onResetPortrait,
-  onUploadError,
-}: {
-  readonly portrait: OnboardingPortraitDraft;
-  readonly disabled: boolean;
-  readonly onPickNeighbor: (id: NeighborAvatarId) => void;
-  readonly onUploadFile: (file: File) => void;
-  readonly onResetPortrait: () => void;
-  readonly onUploadError: (message: string) => void;
-}) {
-  const gt = useGT();
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const selectedId = portrait.kind === "neighbor" ? portrait.id : null;
-
-  return (
-    <fieldset data-slot="onboarding-portrait-picker" disabled={disabled}>
-      <legend>
-        <T>Portrait</T>
-      </legend>
-      <div data-slot="onboarding-portrait-grid">
-        {NEIGHBOR_AVATARS.map((avatar) => (
-          <button
-            key={avatar.id}
-            type="button"
-            data-slot="onboarding-portrait-option"
-            aria-label={gt("{name} portrait", { name: avatar.displayName })}
-            aria-pressed={selectedId === avatar.id}
-            disabled={disabled}
-            onClick={() => onPickNeighbor(avatar.id)}
-          >
-            <NeighborAvatar
-              avatar={avatar.id}
-              name={avatar.displayName}
-              variant="headshot"
-              size={38}
-            />
-            {selectedId === avatar.id ? (
-              <span data-slot="onboarding-portrait-selected" aria-hidden="true">
-                <Check size={9} weight="bold" />
-              </span>
-            ) : null}
-          </button>
-        ))}
-      </div>
-      <div data-slot="onboarding-upload-row">
-        <input
-          ref={fileInputRef}
-          hidden
-          type="file"
-          accept="image/*"
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = "";
-            if (!file) return;
-            if (!file.type.startsWith("image/")) {
-              onUploadError(gt("Choose an image file for the portrait."));
-              return;
-            }
-            onUploadFile(file);
-          }}
-        />
-        <Button
-          type="button"
-          variant="secondary"
-          size="compact"
-          disabled={disabled}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <UploadSimple size={14} weight="regular" aria-hidden="true" />
-          <T>Upload portrait</T>
-        </Button>
-        {portrait.kind === "upload" ? (
-          <>
-            <span data-slot="onboarding-upload-name">{portrait.fileName}</span>
-            <Button
-              type="button"
-              variant="ghost-muted"
-              size="compact"
-              disabled={disabled}
-              onClick={onResetPortrait}
-            >
-              <X size={13} weight="regular" aria-hidden="true" />
-              <T>Reset</T>
-            </Button>
-          </>
-        ) : null}
-      </div>
-    </fieldset>
   );
 }
 
@@ -485,7 +380,10 @@ export function OnboardingFlow({
   const nameInputId = useId();
   const [internalStep, setInternalStep] = useState<OnboardingStep>(defaultStep);
   const [modelChoice, setModelChoice] = useState<ModelChoice>({ kind: "auto" });
-  const [portrait, setPortrait] = useState<OnboardingPortraitDraft>(DEFAULT_PORTRAIT);
+  const occupiedLooks = domainState && occupiedBotLooks(domainState);
+  const [portrait, setPortrait] = useState<OnboardingPortraitDraft>(() =>
+    initialPortrait(occupiedLooks),
+  );
   const [name, setName] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
@@ -579,7 +477,9 @@ export function OnboardingFlow({
     portrait.kind === "neighbor" ? getNeighborAvatarById(portrait.id) : undefined;
   const previewName = name.trim() || activeNeighbor?.displayName || gt("Bot");
   const trimmedName = name.trim();
-  const canSubmit = trimmedName.length > 0 && !isSubmitting;
+  const look = portrait.kind === "neighbor" ? lookFromDraft(portrait) : null;
+  const taken = look !== null && isLookTaken(look, occupiedLooks);
+  const canSubmit = trimmedName.length > 0 && !isSubmitting && !taken;
 
   const handleSelectModel = (nextId: string | null) => {
     setModelChoice(nextId === null ? { kind: "none" } : { kind: "selected", id: nextId });
@@ -639,16 +539,17 @@ export function OnboardingFlow({
       {header}
 
       <div data-slot="onboarding-center">
-        <div data-slot="onboarding-stage">
-          <NeighborAvatar
-            variant="half-body"
-            size={156}
-            pose="rest"
-            avatar={resolveOnboardingAvatarValue(portrait)}
-            name={previewName}
-            decorative={false}
-          />
-        </div>
+        {(currentStep === "model" || !look) && (
+          <div data-slot="onboarding-stage">
+            <NeighborAvatar
+              variant="half-body"
+              size={156}
+              avatar={resolveOnboardingAvatarValue(portrait)}
+              name={previewName}
+              decorative={false}
+            />
+          </div>
+        )}
 
         <div data-slot="onboarding-heading-group">
           <h1 data-slot="onboarding-title">
@@ -685,16 +586,28 @@ export function OnboardingFlow({
               portrait={portrait}
               disabled={isSubmitting}
               onPickNeighbor={(id) => {
-                setPortrait({ kind: "neighbor", id });
+                setPortrait(look ? draftFromLook({ ...look, id }) : { kind: "neighbor", id });
                 setSubmissionError(null);
               }}
               onUploadFile={handleUploadFile}
               onResetPortrait={() => {
-                setPortrait(DEFAULT_PORTRAIT);
+                setPortrait(initialPortrait(occupiedLooks));
                 setSubmissionError(null);
               }}
               onUploadError={setSubmissionError}
             />
+            {look && (
+              <BotLookPicker
+                look={look}
+                name={previewName}
+                taken={taken}
+                disabled={isSubmitting}
+                onChange={(next) => {
+                  setPortrait(draftFromLook(next));
+                  setSubmissionError(null);
+                }}
+              />
+            )}
 
             <div data-slot="onboarding-field">
               <label htmlFor={nameInputId}>

@@ -1,4 +1,8 @@
-import type { BuiltInBotPortraitId } from "@exodus/contracts/bot";
+import {
+  isBuiltInBotPortraitId,
+  parseBotLook,
+  type BuiltInBotPortraitId,
+} from "@exodus/contracts/bot";
 
 import xiHeadshot from "./young/xi-headshot.webp";
 import xiHalfBody from "./young/xi-half-body.webp";
@@ -53,15 +57,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "young",
     headshot: {
       src: xiHeadshot,
-      width: 199,
-      height: 256,
-      opticalCenter: { x: 0.521, y: 0.477 },
+      width: 244,
+      height: 244,
+      opticalCenter: { x: 0.471, y: 0.583 },
     },
     halfBody: {
       src: xiHalfBody,
-      width: 276,
-      height: 443,
-      opticalCenter: { x: 0.456, y: 0.537 },
+      width: 320,
+      height: 400,
+      opticalCenter: { x: 0.467, y: 0.585 },
     },
   },
   {
@@ -71,15 +75,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "young",
     headshot: {
       src: noahHeadshot,
-      width: 180,
-      height: 256,
-      opticalCenter: { x: 0.509, y: 0.499 },
+      width: 244,
+      height: 244,
+      opticalCenter: { x: 0.444, y: 0.568 },
     },
     halfBody: {
       src: noahHalfBody,
-      width: 321,
-      height: 454,
-      opticalCenter: { x: 0.455, y: 0.593 },
+      width: 320,
+      height: 400,
+      opticalCenter: { x: 0.466, y: 0.581 },
     },
   },
   {
@@ -89,15 +93,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "young",
     headshot: {
       src: miraHeadshot,
-      width: 215,
-      height: 256,
-      opticalCenter: { x: 0.486, y: 0.496 },
+      width: 244,
+      height: 244,
+      opticalCenter: { x: 0.448, y: 0.571 },
     },
     halfBody: {
       src: miraHalfBody,
-      width: 316,
-      height: 451,
-      opticalCenter: { x: 0.461, y: 0.572 },
+      width: 320,
+      height: 400,
+      opticalCenter: { x: 0.466, y: 0.589 },
     },
   },
   {
@@ -107,33 +111,33 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "young",
     headshot: {
       src: finnHeadshot,
-      width: 186,
-      height: 256,
-      opticalCenter: { x: 0.523, y: 0.483 },
+      width: 244,
+      height: 244,
+      opticalCenter: { x: 0.474, y: 0.526 },
     },
     halfBody: {
       src: finnHalfBody,
-      width: 301,
-      height: 477,
-      opticalCenter: { x: 0.489, y: 0.579 },
+      width: 320,
+      height: 400,
+      opticalCenter: { x: 0.486, y: 0.592 },
     },
   },
   {
     id: "ren",
     slug: "05-ren",
-    displayName: "Ren",
+    displayName: "Theo",
     generation: "middle",
     headshot: {
       src: renHeadshot,
-      width: 194,
-      height: 256,
-      opticalCenter: { x: 0.512, y: 0.481 },
+      width: 244,
+      height: 244,
+      opticalCenter: { x: 0.452, y: 0.536 },
     },
     halfBody: {
       src: renHalfBody,
-      width: 287,
-      height: 467,
-      opticalCenter: { x: 0.486, y: 0.582 },
+      width: 320,
+      height: 400,
+      opticalCenter: { x: 0.479, y: 0.599 },
     },
   },
   {
@@ -143,15 +147,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "middle",
     headshot: {
       src: adaHeadshot,
-      width: 228,
-      height: 256,
-      opticalCenter: { x: 0.508, y: 0.488 },
+      width: 244,
+      height: 244,
+      opticalCenter: { x: 0.469, y: 0.547 },
     },
     halfBody: {
       src: adaHalfBody,
-      width: 315,
-      height: 462,
-      opticalCenter: { x: 0.489, y: 0.547 },
+      width: 320,
+      height: 400,
+      opticalCenter: { x: 0.506, y: 0.55 },
     },
   },
   {
@@ -161,15 +165,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "middle",
     headshot: {
       src: arunHeadshot,
-      width: 202,
-      height: 256,
-      opticalCenter: { x: 0.487, y: 0.49 },
+      width: 244,
+      height: 244,
+      opticalCenter: { x: 0.496, y: 0.572 },
     },
     halfBody: {
       src: arunHalfBody,
-      width: 313,
-      height: 436,
-      opticalCenter: { x: 0.493, y: 0.586 },
+      width: 320,
+      height: 400,
+      opticalCenter: { x: 0.499, y: 0.601 },
     },
   },
   {
@@ -179,15 +183,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "middle",
     headshot: {
       src: claraHeadshot,
-      width: 236,
-      height: 256,
-      opticalCenter: { x: 0.499, y: 0.493 },
+      width: 244,
+      height: 244,
+      opticalCenter: { x: 0.444, y: 0.551 },
     },
     halfBody: {
       src: claraHalfBody,
-      width: 304,
-      height: 455,
-      opticalCenter: { x: 0.494, y: 0.555 },
+      width: 320,
+      height: 400,
+      opticalCenter: { x: 0.471, y: 0.552 },
     },
   },
   {
@@ -197,15 +201,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "senior",
     headshot: {
       src: lanHeadshot,
-      width: 226,
-      height: 256,
-      opticalCenter: { x: 0.508, y: 0.499 },
+      width: 244,
+      height: 244,
+      opticalCenter: { x: 0.472, y: 0.574 },
     },
     halfBody: {
       src: lanHalfBody,
-      width: 275,
-      height: 436,
-      opticalCenter: { x: 0.485, y: 0.543 },
+      width: 320,
+      height: 400,
+      opticalCenter: { x: 0.489, y: 0.576 },
     },
   },
   {
@@ -215,15 +219,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "senior",
     headshot: {
       src: ellisHeadshot,
-      width: 187,
-      height: 256,
-      opticalCenter: { x: 0.494, y: 0.498 },
+      width: 244,
+      height: 244,
+      opticalCenter: { x: 0.484, y: 0.551 },
     },
     halfBody: {
       src: ellisHalfBody,
-      width: 322,
-      height: 452,
-      opticalCenter: { x: 0.489, y: 0.593 },
+      width: 320,
+      height: 400,
+      opticalCenter: { x: 0.487, y: 0.599 },
     },
   },
   {
@@ -233,15 +237,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "senior",
     headshot: {
       src: nilaHeadshot,
-      width: 198,
-      height: 256,
-      opticalCenter: { x: 0.509, y: 0.483 },
+      width: 244,
+      height: 244,
+      opticalCenter: { x: 0.445, y: 0.58 },
     },
     halfBody: {
       src: nilaHalfBody,
-      width: 324,
-      height: 464,
-      opticalCenter: { x: 0.476, y: 0.573 },
+      width: 320,
+      height: 400,
+      opticalCenter: { x: 0.482, y: 0.585 },
     },
   },
   {
@@ -251,15 +255,15 @@ export const NEIGHBOR_AVATARS: readonly NeighborAvatarEntry[] = [
     generation: "senior",
     headshot: {
       src: hugoHeadshot,
-      width: 204,
-      height: 256,
-      opticalCenter: { x: 0.522, y: 0.479 },
+      width: 244,
+      height: 244,
+      opticalCenter: { x: 0.487, y: 0.541 },
     },
     halfBody: {
       src: hugoHalfBody,
-      width: 295,
-      height: 445,
-      opticalCenter: { x: 0.502, y: 0.583 },
+      width: 320,
+      height: 400,
+      opticalCenter: { x: 0.475, y: 0.589 },
     },
   },
 ];
@@ -269,5 +273,17 @@ const NEIGHBOR_AVATAR_BY_ID = new Map<string, NeighborAvatarEntry>(
 );
 
 export function getNeighborAvatarById(id: string): NeighborAvatarEntry | undefined {
-  return NEIGHBOR_AVATAR_BY_ID.get(id);
+  const key = id.trim().toLowerCase();
+  if (isBuiltInBotPortraitId(key)) return NEIGHBOR_AVATAR_BY_ID.get(key);
+  const look = parseBotLook(key);
+  const base = look && NEIGHBOR_AVATAR_BY_ID.get(look.id);
+  if (!base) return undefined;
+  // Contact, room and worker projections carry a portrait URL. A fragment
+  // preserves the look through those projections and the browser still
+  // fetches the same cacheable catalog image for the static fallback.
+  return {
+    ...base,
+    headshot: { ...base.headshot, src: base.headshot.src + "#" + key },
+    halfBody: { ...base.halfBody, src: base.halfBody.src + "#" + key },
+  };
 }

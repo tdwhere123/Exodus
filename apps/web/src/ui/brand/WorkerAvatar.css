@@ -41,13 +41,9 @@
   height: 16px;
 }
 
-[data-slot="worker-avatar"] > img:not([data-slot="provider-mark"]) {
+[data-slot="worker-avatar"] > [data-slot="portrait-stage"][data-variant="headshot"] {
   position: absolute;
   right: -2px;
   bottom: -2px;
-  width: 8.5px;
-  height: 8.5px;
-  border-radius: var(--ex-radius-pill);
-  object-fit: cover;
   box-shadow: 0 0 0 1.25px var(--ex-canvas);
 }

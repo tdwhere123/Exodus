@@ -34,6 +34,10 @@ it.effect("saves a stable built-in portrait and leaves an omitted model unconfig
     );
     expect(bySlot.map((bot) => bot.avatar)).toEqual([...BUILT_IN_BOT_PORTRAIT_IDS]);
     expect(bySlot.every((bot) => bot.defaultModel === null)).toBe(true);
+    expect(
+      (yield* resolveBotBatchConfiguration({ ...base, avatar: "LOOK1:HUGO:1101223" }, [], 0))
+        .avatar,
+    ).toBe("look1:hugo:1101223");
     expect(yield* resolveBotBatchConfiguration({ ...base, avatar: " HUGO " }, [], 0)).toEqual({
       avatar: "hugo",
       defaultModel: null,
@@ -43,6 +47,7 @@ it.effect("saves a stable built-in portrait and leaves an omitted model unconfig
 it.effect("rejects unknown portrait IDs without loading remote or file URLs", () =>
   Effect.gen(function* () {
     for (const avatar of [
+      "look1:mira:0000080",
       "made-up",
       "https://example.test/photo.webp",
       "file:///external/photo.png",

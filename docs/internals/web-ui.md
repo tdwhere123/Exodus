@@ -255,9 +255,12 @@ motion acceptance remain NOT_VERIFIED.
   navigation and actions, `fill` for selected and primary send/stop, `light` for
   secondary metadata, `duotone` sparingly for Space identity. File-type icons use
   the workspace entry icons; model and Worker marks use `ui/brand/ProviderMark`.
-- Neighbor avatars are transparent WebP compiled from the watercolor sources
-  with an inset silhouette mask; `avatarCatalog.ts` records each optical center.
-  `test/ui/assetBudget.test.ts` guards font and avatar budgets.
+- From `apps/web`, run `node scripts/build-neighbor-avatars.mts` with Playwright
+  Chromium installed to rebuild the 24 transparent WebP headshots and half-body
+  portraits. The script uses the same `paintPortrait` renderer and frame 60
+  of the daily actions as the resting pose. It records optical centers in
+  `avatarCatalog.ts`. Theo retains the stored ID `ren`. The 500 KiB poster
+  budget and the motion assets are checked separately in `test/ui/assetBudget.test.ts`.
 
 ## Dependency baseline
 

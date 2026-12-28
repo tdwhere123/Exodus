@@ -78,7 +78,7 @@ function mapItemFailure(error: unknown): {
         message: "Persona storage failed integrity check.",
       };
     }
-    if (tag === "invalid_input") {
+    if (tag === "invalid_input" || tag === "configuration_unavailable") {
       const msg = (error as { readonly message?: unknown }).message;
       return {
         code: "invalid_input",
@@ -218,11 +218,14 @@ const runBatchItemCreation = Effect.fn("ExodusBotBatch.runItem")(function* (
           });
         }
         const configuration = yield* resolveBotBatchConfiguration(item, providers, portraitIndex);
-        return yield* createBotInTx({
-          ...configuration,
-          name: trimmedName,
-          identityColor: trimmedColor,
-        });
+        return yield* createBotInTx(
+          {
+            ...configuration,
+            name: trimmedName,
+            identityColor: trimmedColor,
+          },
+          { batchDefault: !item.avatar?.trim() },
+        );
       }),
     ),
   );

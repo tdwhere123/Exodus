@@ -16,6 +16,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { msg, T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { occupiedBotLooks } from "../avatar/botLookDraft";
 import { usePortraitUpload } from "../avatar/usePortraitUpload";
 import { useProviderSkillCatalogs } from "~/environments/server";
 import { m } from "~/i18n/messages";
@@ -589,6 +590,7 @@ function ConnectedBotConfigSession(props: SessionProps) {
       {...(props.initialSection === undefined ? {} : { initialSection: props.initialSection })}
       {...(props.automationsSlot === undefined ? {} : { automationsSlot: props.automationsSlot })}
       bot={view.bot}
+      occupiedLooks={occupiedBotLooks(domainState, bot.botId)}
       voiceSettings={voiceSettings}
       models={view.models}
       efforts={view.efforts}

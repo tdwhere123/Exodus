@@ -1,4 +1,4 @@
-import { BUILT_IN_BOT_PORTRAIT_IDS } from "@exodus/contracts/bot";
+import { BUILT_IN_BOT_PORTRAIT_IDS, formatBotLook, parseBotLook } from "@exodus/contracts/bot";
 // @effect-diagnostics nodeBuiltinImport:off - validates compiled avatar WebP assets on disk.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 import { getNeighborAvatarById, NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
+import { resolveBotPortrait } from "~/assets/avatars/portraitMedia";
 
 interface SharpMetadata {
   readonly width?: number;
@@ -64,7 +65,30 @@ describe("avatarCatalog", () => {
     expect(getNeighborAvatarById("unknown-neighbor")).toBeUndefined();
   });
 
-  it("keeps the 24 paintings plus all pose and blink assets below 500 KB", async () => {
+  it("keeps the same person and saved look when switching between portrait sizes", () => {
+    for (const entry of NEIGHBOR_AVATARS) {
+      expect(resolveBotPortrait(entry.id, "headshot")?.src).toBe(entry.headshot.src);
+      expect(resolveBotPortrait(entry.halfBody.src, "headshot")?.src).toBe(entry.headshot.src);
+    }
+    const token = formatBotLook({ ...parseBotLook("lan")!, outfit: 17, skin: 1 });
+    const saved = getNeighborAvatarById(token)!;
+    expect(resolveBotPortrait(saved.headshot.src, "half-body")).toEqual({
+      src: saved.halfBody.src,
+      look: parseBotLook(token),
+      customized: true,
+    });
+  });
+
+  it("ignores look fragments on unrelated and mismatched images", () => {
+    const token = formatBotLook({ ...parseBotLook("lan")!, outfit: 17, skin: 1 });
+    expect(
+      resolveBotPortrait(`https://example.org/avatar.webp#${token}`, "headshot"),
+    ).toBeUndefined();
+    const mira = getNeighborAvatarById("mira")!;
+    expect(resolveBotPortrait(`${mira.headshot.src}#${token}`, "headshot")).toBeUndefined();
+  });
+
+  it("keeps the 24 transparent daily posters below 500 KiB", async () => {
     let totalBytes = 0;
 
     for (const entry of NEIGHBOR_AVATARS) {
@@ -117,16 +141,6 @@ describe("avatarCatalog", () => {
       }
     }
 
-    const posesDir = NodePath.join(avatarsDir, "mira");
-    for (const name of NodeFS.readdirSync(posesDir)) {
-      const path = NodePath.join(posesDir, name);
-      totalBytes += NodeFS.statSync(path).size;
-      const meta = await sharp(path).metadata();
-      expect(meta.hasAlpha).toBe(true);
-      const strip = /^(?:nav|island)(\d+)-([124])x\.webp$/.exec(name);
-      const side = strip ? Number(strip[1]) * Number(strip[2]) : 0;
-      expect([meta.width, meta.height]).toEqual(strip ? [side, side * 3] : [273, 390]);
-    }
     expect(totalBytes).toBeLessThan(MAX_TOTAL_AVATAR_BYTES);
   });
 });

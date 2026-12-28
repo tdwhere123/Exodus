@@ -1,3 +1,4 @@
+import { botLookKey } from "@exodus/contracts/bot";
 import { T, useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 import { CaretRight, WarningCircle } from "~/ui/icons";
@@ -275,6 +276,7 @@ export function isPermanentDeleteConfirmDisabled(
 
 export function LifecycleSection({
   bot,
+  occupiedLooks,
   automationsSlot,
   deletionImpact,
   lifecycleBlockers,
@@ -301,6 +303,10 @@ export function LifecycleSection({
     (lifecycleBlockers?.pendingRoomDeliveryCount ?? 0) > 0,
   );
   const isDeleting = bot.lifecycle === "deleting" || bot.lifecycle === "deleted";
+  const gt = useGT();
+  const appearance = botLookKey(bot.avatar ?? bot.avatarId);
+  const restoreBlocked =
+    bot.archived && appearance !== null && occupiedLooks?.has(appearance) === true;
   const canSubmitArchive =
     !bot.archived &&
     !isDeleting &&
@@ -326,6 +332,11 @@ export function LifecycleSection({
       {automationsSlot}
       <FormSection title={<T>Lifecycle</T>}>
         <FormRow
+          description={
+            restoreBlocked
+              ? gt("Another Bot uses this look. Change its appearance before restoring this Bot.")
+              : null
+          }
           label={
             bot.lifecycle === "deleting" ? (
               <T>Deleting</T>
@@ -342,7 +353,7 @@ export function LifecycleSection({
               <Button
                 variant="secondary"
                 size="compact"
-                disabled={!bot.archived && !canSubmitArchive}
+                disabled={bot.archived ? restoreBlocked : !canSubmitArchive}
                 onClick={() => (bot.archived ? onRestoreBot() : onArchiveBot(handoverSelection()))}
               >
                 {bot.archived ? <T>Restore</T> : <T>Archive Bot</T>}

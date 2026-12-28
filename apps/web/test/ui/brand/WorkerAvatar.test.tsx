@@ -2,6 +2,7 @@ import { GTProvider, initializeGT } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
+import { getNeighborAvatarById } from "~/assets/avatars/avatarCatalog";
 import { resolveProviderMarkId } from "~/ui/brand/ProviderMark";
 import { WorkerAvatar, type WorkerAvatarProps } from "~/ui/brand/WorkerAvatar";
 
@@ -60,9 +61,21 @@ describe("WorkerAvatar", () => {
       expect(html).toContain('class="chip"');
       expect(html).toContain("<svg");
       expect(html).toContain('data-slot="provider-mark"');
-      expect(html).toContain('<img src="/portrait.webp" alt=""');
+      expect(html).toContain('data-slot="portrait-stage"');
+      expect(html).toContain('src="/portrait.webp"');
+      expect(html).toContain('alt=""');
     },
   );
+
+  it("keeps the projected Bot look in the badge beside the provider mark", () => {
+    const portrait = getNeighborAvatarById("look1:clara:1211151")!.headshot.src;
+    const html = renderAvatar({ responsibleBotPortraitSrc: portrait });
+    expect(html).toContain('data-slot="provider-mark"');
+    expect(html).toContain('data-slot="portrait-stage"');
+    expect(html).toContain("width:8.5px;height:8.5px");
+    expect(html).toContain('data-slot="portrait-turn"');
+    expect(html).not.toContain("<video");
+  });
 
   it("maps invoked model strings to their official vendor ProviderMark", () => {
     expect(resolveProviderMarkId("anthropic/claude-sonnet-5-5")).toBe("anthropic");

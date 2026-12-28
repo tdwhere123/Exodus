@@ -1,6 +1,8 @@
+import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { BotVoiceProfile } from "@exodus/contracts/protocol/identity";
 import type { ReactNode } from "react";
 import type { NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
+import type { NeighborPortraitDraft } from "../avatar/botLookDraft";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
 import type { ContactIdentity } from "../contacts/contactsTypes";
 
@@ -111,10 +113,12 @@ export interface BotVoiceSettingsProps {
 }
 
 export interface BotConfigModalProps extends ModalControls {
+  readonly occupiedLooks?: ReadonlySet<string>;
   readonly voiceSettings?: BotVoiceSettingsProps;
   initialSection?: "general" | "access" | "skills" | "persona" | "more";
   bot: ContactIdentity & {
     avatarId: NeighborAvatarId | null;
+    avatar?: string | null;
     modelId: string | null;
     effortId: string | null;
     modelReady: boolean;
@@ -139,7 +143,7 @@ export interface BotConfigModalProps extends ModalControls {
   deletionImpact: string;
   lifecycleBlockers?: BotLifecycleHandoverProps;
   onNameChange: (name: string) => void;
-  onPickAvatar: (id: NeighborAvatarId) => void;
+  onPickAvatar: (avatar: string) => void;
   onUploadAvatar?: (file: File) => void;
   onSelectModel: (id: string | null) => void;
   onSelectEffort: (id: string | null) => void;
@@ -154,11 +158,10 @@ export interface BotConfigModalProps extends ModalControls {
   onDeleteBot: (handover?: BotLifecycleHandoverSelection) => void;
 }
 
-export type DraftPortrait =
-  | { kind: "neighbor"; id: NeighborAvatarId }
-  | { kind: "upload"; file: File };
+export type DraftPortrait = NeighborPortraitDraft | { kind: "upload"; file: File };
 
 export interface CreateBotModalProps extends ModalControls {
+  readonly domainState?: DomainProjectionState;
   models: readonly ConfigOption[];
   isSubmitting?: boolean;
   errorMessage?: string | null;

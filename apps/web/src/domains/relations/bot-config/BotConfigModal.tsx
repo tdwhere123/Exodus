@@ -2,7 +2,10 @@ import { ProjectAccessSelect } from "./ProjectAccessSelect";
 import { T, useGT } from "gt-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useId, useRef, useState, type ReactNode } from "react";
-import { resolveNeighborPortrait } from "~/domains/relations/avatar/NeighborAvatar";
+import { formatBotLook, normalizeBotLook, parseBotLook, type BotLook } from "@exodus/contracts/bot";
+import { BotLookPicker } from "../avatar/BotLookPicker";
+import { isLookTaken } from "../avatar/botLookDraft";
+import { NeighborAvatar, resolveNeighborPortrait } from "~/domains/relations/avatar/NeighborAvatar";
 import { WarningCircle } from "~/ui/icons";
 import { AutosaveStatus } from "~/ui/form/AutosaveStatus";
 import { FormRow } from "~/ui/form/FormRow";
@@ -293,13 +296,18 @@ function General({
   bot,
   readOnly,
   onNameChange,
+  occupiedLooks,
   onPickAvatar,
   onUploadAvatar,
 }: BotModalSettingsProps & { readonly readOnly: boolean }) {
   const gt = useGT();
   const nameId = useId();
   const [choosing, setChoosing] = useState(false);
-  const catalogPortrait = resolveNeighborPortrait(bot.avatarId);
+  const currentLook = parseBotLook(bot.avatar) ?? parseBotLook(bot.avatarId);
+  const initialLook = currentLook && normalizeBotLook(currentLook);
+  const [draft, setDraft] = useState<BotLook | null>(null);
+  const taken = draft !== null && isLookTaken(draft, occupiedLooks);
+  const catalogPortrait = resolveNeighborPortrait(bot.avatar ?? bot.avatarId);
   const portrait = bot.portraitSrc ?? catalogPortrait.src;
   const opticalCenter =
     bot.opticalCenter ?? (!bot.portraitSrc ? catalogPortrait.opticalCenter : null);
@@ -316,17 +324,30 @@ function General({
           type="button"
           disabled={readOnly}
           aria-expanded={choosing}
-          onClick={() => setChoosing(!choosing)}
+          onClick={() => {
+            setDraft(initialLook);
+            setChoosing(!choosing);
+          }}
         >
-          <PortraitStage
-            src={portrait}
-            alt=""
-            variant="headshot"
-            size={44}
-            shape="soft-round"
-            fallbackLabel={bot.displayName}
-            {...(opticalCenter ? { opticalCenter } : {})}
-          />
+          {currentLook ? (
+            <NeighborAvatar
+              surface="picker"
+              avatar={formatBotLook(currentLook)}
+              name={bot.displayName}
+              size={44}
+              shape="soft-round"
+            />
+          ) : (
+            <PortraitStage
+              src={portrait}
+              alt=""
+              variant="headshot"
+              size={44}
+              shape="soft-round"
+              fallbackLabel={bot.displayName}
+              {...(opticalCenter ? { opticalCenter } : {})}
+            />
+          )}
           <span>{gt("Change avatar")}</span>
         </button>
         <div data-relation="relation-field">
@@ -351,13 +372,62 @@ function General({
           />
         </div>
       </div>
-      {choosing && (
-        <PortraitPicker
-          selected={bot.avatarId}
-          disabled={readOnly}
-          onPick={onPickAvatar}
-          onUpload={onUploadAvatar}
-        />
+      {choosing && !readOnly && (
+        <div data-relation="edit-look">
+          <PortraitPicker
+            selected={draft?.id ?? null}
+            onPick={(id) => setDraft(draft ? normalizeBotLook({ ...draft, id }) : parseBotLook(id))}
+            onUpload={
+              onUploadAvatar &&
+              ((file) => {
+                setChoosing(false);
+                onUploadAvatar(file);
+              })
+            }
+          />
+          {draft && (
+            <BotLookPicker
+              look={draft}
+              name={bot.displayName}
+              taken={taken}
+              disabled={false}
+              onChange={(next) => setDraft(normalizeBotLook(next))}
+            />
+          )}
+          {currentLook &&
+            initialLook &&
+            formatBotLook(currentLook) !== formatBotLook(initialLook) && (
+              <p data-relation="relation-note">
+                <T>Your saved look stays unchanged until you apply a new one.</T>
+              </p>
+            )}
+          <div data-relation="edit-look-actions">
+            <Button
+              type="button"
+              variant="ghost-muted"
+              size="compact"
+              onClick={() => setChoosing(false)}
+            >
+              {gt("Cancel")}
+            </Button>
+            <Button
+              type="button"
+              size="compact"
+              disabled={
+                !draft ||
+                taken ||
+                (currentLook !== null && formatBotLook(currentLook) === formatBotLook(draft))
+              }
+              onClick={() => {
+                if (!draft || taken) return;
+                onPickAvatar(formatBotLook(draft));
+                setChoosing(false);
+              }}
+            >
+              {gt("Apply look")}
+            </Button>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 import { T, useGT } from "gt-react";
 import { WorkerAvatar } from "~/ui/brand/WorkerAvatar";
 import { ChatCircle, Lock, LockOpen, UserCircle, Warning } from "~/ui/icons";
+import { PortraitStage } from "~/ui/motion/PortraitStage";
 import { Button } from "~/ui/primitives/button";
 import type { ActiveFileWriter } from "./fileEditHighlights";
 import "./writer-status.css";
@@ -43,7 +44,9 @@ export function FileWriterAvatar({
     );
   }
   return writer.portraitSrc ? (
-    <img data-slot="file-writer-portrait" src={writer.portraitSrc} alt="" />
+    <span data-slot="file-writer-portrait" aria-hidden="true">
+      <PortraitStage src={writer.portraitSrc} size={18} />
+    </span>
   ) : (
     <UserCircle size={18} aria-hidden />
   );

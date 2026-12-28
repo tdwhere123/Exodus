@@ -1,4 +1,11 @@
-import type { SetBotVoiceProfilePayload } from "@exodus/contracts/bot";
+import {
+  BUILT_IN_BOT_PORTRAIT_IDS,
+  botLookKey,
+  botLookOptions,
+  formatBotLook,
+  parseBotLook,
+  type SetBotVoiceProfilePayload,
+} from "@exodus/contracts/bot";
 import { BotVoiceProfile } from "@exodus/contracts/protocol/identity";
 import {
   Bot,
@@ -91,12 +98,84 @@ export const listAllBots = Effect.fn("ExodusBotStore.listAllBots")(function* () 
   return yield* Effect.forEach(rows, toBot);
 });
 
-export const createBotInTx = Effect.fn("ExodusBotStore.createBot")(function* (input: {
-  readonly name: string;
-  readonly avatar?: string | null;
-  readonly identityColor: string;
-  readonly defaultModel?: PiModelSelection | null;
-}) {
+// Only an omitted batch choice may be replaced. Try all original portraits
+// before introducing a variant, retaining the deterministic batch offset.
+function freeBatchPortrait(start: number, occupied: ReadonlySet<string>) {
+  const ids = BUILT_IN_BOT_PORTRAIT_IDS;
+  // Cycle through each sitter's current cuts before recolouring. An older
+  // saved outfit can still be read, but must never be offered as a default.
+  const styles = ids
+    .flatMap((_, i) => {
+      const look = parseBotLook(ids[(start + i) % ids.length])!;
+      return botLookOptions(look).outfits.map((outfit, order) => ({
+        look: { ...look, outfit },
+        order,
+      }));
+    })
+    .sort((a, b) => a.order - b.order);
+  const clothColours = 13;
+  const hairColours = 11;
+  const skinTones = 9;
+  for (let variant = 0; variant < clothColours * hairColours * skinTones; variant++) {
+    for (const { look } of styles) {
+      const candidate = formatBotLook({
+        ...look,
+        color: variant % clothColours,
+        hairColor: Math.floor(variant / clothColours) % hairColours,
+        skin: Math.floor(variant / (clothColours * hairColours)),
+      });
+      if (!occupied.has(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+// All callers perform the read and the corresponding write inside one SQLite
+// transaction. Archived/deleted portraits remain part of history but are free.
+export const availableBotAvatarInTx = Effect.fn("ExodusBotStore.availableAvatar")(function* (
+  avatar: string | null | undefined,
+  options: { readonly botId?: BotId; readonly batchDefault?: boolean } = {},
+) {
+  const look = parseBotLook(avatar);
+  if (look === null) {
+    if (avatar && /^look\d+:/i.test(avatar.trimStart())) {
+      return yield* Effect.fail({
+        _tag: "configuration_unavailable" as const,
+        message: "Invalid built-in Bot portrait configuration.",
+      });
+    }
+    return avatar ?? null;
+  }
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ readonly avatar: string }>`
+    SELECT avatar FROM exodus_bots
+    WHERE lifecycle = 'active' AND deletion_barrier_at IS NULL
+      AND bot_id IS NOT ${options.botId ?? null}
+      AND avatar IS NOT NULL AND avatar NOT LIKE 'data:%'
+  `;
+  const occupied = new Set(
+    rows.map(({ avatar }) => botLookKey(avatar)).filter((key) => key !== null),
+  );
+  if (!occupied.has(formatBotLook({ ...look, habit: 0 }))) return formatBotLook(look);
+  if (options.batchDefault) {
+    const next = freeBatchPortrait(BUILT_IN_BOT_PORTRAIT_IDS.indexOf(look.id), occupied);
+    if (next !== null) return next;
+  }
+  return yield* Effect.fail({
+    _tag: "configuration_unavailable" as const,
+    message: "This Bot portrait is already in use.",
+  });
+});
+
+export const createBotInTx = Effect.fn("ExodusBotStore.createBot")(function* (
+  input: {
+    readonly name: string;
+    readonly avatar?: string | null;
+    readonly identityColor: string;
+    readonly defaultModel?: PiModelSelection | null;
+  },
+  options: { readonly batchDefault?: boolean } = {},
+) {
   const sql = yield* SqlClient.SqlClient;
   const now = DateTime.formatIso(yield* DateTime.now);
   const botId = BotId.make(uuidV4Unsafe());
@@ -106,13 +185,14 @@ export const createBotInTx = Effect.fn("ExodusBotStore.createBot")(function* (in
   `;
   const isMain = existingMain.length === 0 ? 1 : 0;
   const model = input.defaultModel ?? null;
+  const avatar = yield* availableBotAvatarInTx(input.avatar, options);
 
   const [botRow] = yield* sql<BotRow>`
     INSERT INTO exodus_bots (
       bot_id, name, avatar, identity_color, lifecycle, deletion_barrier_at, is_main,
       default_provider_instance_id, default_model, default_effort, version, created_at, updated_at
     ) VALUES (
-      ${botId}, ${input.name}, ${input.avatar ?? null}, ${input.identityColor},
+      ${botId}, ${input.name}, ${avatar}, ${input.identityColor},
       'active', NULL, ${isMain},
       ${model?.instanceId ?? null}, ${model?.model ?? null}, ${model?.effort ?? null},
       1, ${now}, ${now}
@@ -163,10 +243,11 @@ export const updateBotAvatarInTx = Effect.fn("ExodusBotStore.updateAvatar")(func
 }) {
   const sql = yield* SqlClient.SqlClient;
   yield* requireActiveBot(input.botId, input.expectedVersion);
+  const avatar = yield* availableBotAvatarInTx(input.avatar, { botId: input.botId });
   const now = DateTime.formatIso(yield* DateTime.now);
   const [row] = yield* sql<BotRow>`
     UPDATE exodus_bots
-    SET avatar = ${input.avatar}, version = version + 1, updated_at = ${now}
+    SET avatar = ${avatar}, version = version + 1, updated_at = ${now}
     WHERE bot_id = ${input.botId} AND lifecycle = 'active' AND deletion_barrier_at IS NULL
     RETURNING ${sql.unsafe(BOT_COLUMNS)}
   `;

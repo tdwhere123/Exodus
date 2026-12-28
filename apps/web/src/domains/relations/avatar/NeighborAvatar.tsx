@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 
 import { getNeighborAvatarById, type NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
-import { poses, type PortraitPose } from "~/assets/avatars/portraitPoses";
 import { cn } from "~/ui/cn";
 import {
   PortraitStage,
@@ -31,7 +30,6 @@ export interface NeighborAvatarProps {
   readonly shape?: NeighborAvatarShape;
   readonly decorative?: boolean;
   readonly gesture?: boolean | "interactive";
-  readonly pose?: PortraitPose;
   readonly activity?: PortraitActivity | undefined;
   readonly gaze?: PortraitGaze | undefined;
   readonly reaction?: PortraitReaction | undefined;
@@ -57,8 +55,7 @@ export function resolveNeighborPortrait(
     return { src: null, opticalCenter: null, catalogId: null };
   }
 
-  const catalogEntry =
-    getNeighborAvatarById(trimmed) ?? getNeighborAvatarById(trimmed.toLowerCase());
+  const catalogEntry = getNeighborAvatarById(trimmed);
   if (catalogEntry) {
     const metrics = variant === "half-body" ? catalogEntry.halfBody : catalogEntry.headshot;
     return {
@@ -87,7 +84,6 @@ export function NeighborAvatar({
   shape = "open",
   decorative = true,
   gesture,
-  pose,
   activity,
   gaze,
   reaction,
@@ -98,18 +94,12 @@ export function NeighborAvatar({
 }: NeighborAvatarProps) {
   const resolvedSize = size ?? DEFAULT_AVATAR_SIZE[variant];
   const resolved = resolveNeighborPortrait(avatar, variant);
-  const painting =
-    variant === "half-body" && resolved.catalogId && pose
-      ? poses[resolved.catalogId]?.[pose]
-      : undefined;
-
   return (
     <span
       data-slot="neighbor-avatar"
       data-variant={variant}
       data-shape={shape}
       data-catalog-id={resolved.catalogId ?? undefined}
-      data-pose={painting ? pose : undefined}
       className={cn(className)}
     >
       <span
@@ -118,7 +108,7 @@ export function NeighborAvatar({
         aria-hidden={decorative ? true : undefined}
       >
         <PortraitStage
-          src={painting ?? resolved.src}
+          src={resolved.src}
           alt={decorative ? "" : name}
           variant={variant}
           {...(variant === "half-body" ? { height: resolvedSize } : { size: resolvedSize })}

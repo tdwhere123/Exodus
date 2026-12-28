@@ -2,6 +2,7 @@ import { GTProvider, initializeGT } from "gt-react";
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { getNeighborAvatarById } from "~/assets/avatars/avatarCatalog";
 import { ActiveWriterVeil } from "~/domains/files/writer-status/ActiveWriterVeil";
 import { FileWriterBanner } from "~/domains/files/writer-status/FileWriterBanner";
 
@@ -51,6 +52,15 @@ describe("file writer banner", () => {
     expect(html).toContain("Editing unlocked");
     expect(html).toContain("Re-lock");
     expect(html).not.toContain("Edit anyway");
+  });
+  it.each(["lan", "look1:ren:1201151"])("resolves the file lease's Bot avatar %s", (avatar) => {
+    const html = banner({ activeWriter: { kind: "bot", name: "Jun", portraitSrc: avatar } });
+    const src = getNeighborAvatarById(avatar)!.headshot.src;
+    expect(html).toContain('data-slot="file-writer-portrait"');
+    expect(html).toContain('data-slot="portrait-stage"');
+    expect(html).toContain("width:18px;height:18px");
+    expect(html).toContain(`src="${src}"`);
+    expect(html).not.toContain(`src="${avatar}"`);
   });
   it("prioritizes the disk conflict and keeps all three resolution choices separate", () => {
     const html = banner({

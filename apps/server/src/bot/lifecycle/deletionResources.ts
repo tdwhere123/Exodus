@@ -10,7 +10,7 @@ import {
   type ThreadId,
   type BotId,
 } from "@exodus/contracts/protocol/identity";
-import type { BotDeletionJob } from "@exodus/contracts/bot";
+import { parseBotLook, type BotDeletionJob } from "@exodus/contracts/bot";
 import { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -382,7 +382,7 @@ export const deleteAttachmentsAndAvatar = Effect.fn("ExodusLifecycle.deleteAttac
       );
     }
     const bot = yield* readBotById(botId);
-    if (bot?.avatar == null) return;
+    if (bot?.avatar == null || parseBotLook(bot.avatar)) return;
     const [otherBot] = yield* sql`
       SELECT 1 FROM exodus_bots WHERE bot_id <> ${botId} AND avatar = ${bot.avatar}
     `;

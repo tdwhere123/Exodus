@@ -1289,3 +1289,71 @@ it.effect("allows Main Bot room_member binding with granted project user sourceR
     assert.equal(card.succeededCount, 1);
   }).pipe(Effect.provide(makeTestLayer())),
 );
+
+it.effect(
+  "admits a portrait once, replays the same request and rejects duplicate active appearances",
+  () =>
+    Effect.gen(function* () {
+      const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+      const create = (id: string, avatar: string) =>
+        dispatch(env(id, CreateBotCommand, { name: "Mira", avatar, identityColor: "sage" }));
+      const first = yield* create("req:mira", "mira");
+      assert.equal(first.outcome.kind, "success");
+      const replay = yield* create("req:mira", "mira");
+      assert.deepEqual(replay.outcome, first.outcome);
+      const duplicate = yield* create("req:same", "look1:mira:0000001");
+      assert.deepEqual(duplicate.outcome, {
+        kind: "error",
+        error: {
+          _tag: "configuration_unavailable",
+          message: "This Bot portrait is already in use.",
+        },
+      });
+      const variant = yield* create("req:variant", "look1:mira:0010003");
+      assert.equal(variant.outcome.kind, "success");
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepEqual(yield* sql`SELECT COUNT(*) AS count FROM exodus_bots`, [{ count: 2 }]);
+      assert.deepEqual(yield* sql`SELECT COUNT(*) AS count FROM exodus_conversations`, [
+        { count: 2 },
+      ]);
+    }).pipe(Effect.provide(makeTestLayer())),
+);
+
+it.effect(
+  "reserves the same visible appearance across portrait versions and action-only changes",
+  () =>
+    Effect.gen(function* () {
+      const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+      const create = (id: string, avatar: string) =>
+        dispatch(env(id, CreateBotCommand, { name: id, avatar, identityColor: "sage" }));
+      const occupied = {
+        kind: "error",
+        error: {
+          _tag: "configuration_unavailable",
+          message: "This Bot portrait is already in use.",
+        },
+      } as const;
+
+      const original = yield* create("req:v1", "look1:noah:1010012");
+      assert.equal(original.outcome.kind, "success");
+      const changedAction = yield* create("req:v2-action", "look2:noah:10100180000");
+      assert.deepEqual(changedAction.outcome, occupied);
+      const changedFrames = yield* create("req:v2-frame", "look2:noah:10100182000");
+      assert.equal(changedFrames.outcome.kind, "success");
+      const sameFrames = yield* create("req:v2-frame-action", "look2:noah:10100112000");
+      assert.deepEqual(sameFrames.outcome, occupied);
+
+      const expanded = yield* create("req:v2", "look2:mira:00000080000");
+      assert.equal(expanded.outcome.kind, "success");
+      const earlier = yield* create("req:back-to-v1", "look1:mira:0000002");
+      assert.deepEqual(earlier.outcome, occupied);
+      const bare = yield* create("req:bare", "mira");
+      assert.deepEqual(bare.outcome, occupied);
+
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepEqual(yield* sql`SELECT COUNT(*) AS count FROM exodus_bots`, [{ count: 3 }]);
+      assert.deepEqual(yield* sql`SELECT COUNT(*) AS count FROM exodus_conversations`, [
+        { count: 3 },
+      ]);
+    }).pipe(Effect.provide(makeTestLayer())),
+);

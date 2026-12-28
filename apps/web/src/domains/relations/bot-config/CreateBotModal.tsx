@@ -1,6 +1,14 @@
 import { T, useGT } from "gt-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { NEIGHBOR_AVATARS, type NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
+import { BotLookPicker } from "../avatar/BotLookPicker";
+import {
+  draftFromLook,
+  initialPortrait,
+  isLookTaken,
+  lookFromDraft,
+  occupiedBotLooks,
+} from "../avatar/botLookDraft";
 import { Check, UploadSimple, WarningCircle } from "~/ui/icons";
 import { Alert, AlertDescription } from "~/ui/layout/alert";
 import { Spinner } from "~/ui/layout/spinner";
@@ -78,6 +86,7 @@ export function PortraitPicker({
             onClick={() => onPick(avatar.id)}
           >
             <PortraitStage
+              surface="picker"
               src={avatar.headshot.src}
               size={44}
               shape="soft-round"
@@ -209,16 +218,23 @@ export function CreateBotModal({ open, onOpenChange, ...props }: CreateBotModalP
 
 function CreateBotForm({
   models,
+  domainState,
   isSubmitting = false,
   errorMessage = null,
   onCreate,
   onCancel,
-}: Pick<CreateBotModalProps, "models" | "isSubmitting" | "errorMessage" | "onCreate"> & {
+}: Pick<
+  CreateBotModalProps,
+  "domainState" | "models" | "isSubmitting" | "errorMessage" | "onCreate"
+> & {
   onCancel: () => void;
 }) {
   const gt = useGT();
   const [name, setName] = useState("");
-  const [portrait, setPortrait] = useState<DraftPortrait>({ kind: "neighbor", id: "xi" });
+  const occupiedLooks = domainState && occupiedBotLooks(domainState);
+  const [portrait, setPortrait] = useState<DraftPortrait>(() => initialPortrait(occupiedLooks));
+  const look = portrait.kind === "neighbor" ? lookFromDraft(portrait) : null;
+  const taken = look !== null && isLookTaken(look, occupiedLooks);
   const [uploadPreviewUrl, setUploadPreviewUrl] = useState<string | null>(null);
   const [modelId, setModelId] = useState<string | null>(null);
   const nameId = useId();
@@ -240,7 +256,7 @@ function CreateBotForm({
       data-relation="relation-form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!isSubmitting && name.trim())
+        if (!isSubmitting && !taken && name.trim())
           onCreate({
             name: name.trim(),
             portrait,
@@ -253,11 +269,20 @@ function CreateBotForm({
           selected={portrait.kind === "neighbor" ? portrait.id : null}
           disabled={isSubmitting}
           onPick={(id) => {
-            setPortrait({ kind: "neighbor", id });
+            setPortrait(look ? draftFromLook({ ...look, id }) : { kind: "neighbor", id });
             setUploadPreviewUrl(null);
           }}
           onUpload={handleUploadPortrait}
         />
+        {look && (
+          <BotLookPicker
+            look={look}
+            name={name}
+            taken={taken}
+            disabled={isSubmitting}
+            onChange={(next) => setPortrait(draftFromLook(next))}
+          />
+        )}
         {portrait.kind === "upload" && (
           <div data-relation="config-identity">
             <PortraitStage
@@ -305,7 +330,7 @@ function CreateBotForm({
       </div>
       <CreationActions
         onCancel={onCancel}
-        disabled={!name.trim()}
+        disabled={!name.trim() || taken}
         submitting={isSubmitting}
         label={isSubmitting ? <T>Creating Bot…</T> : <T>Create Bot</T>}
       />

@@ -25,7 +25,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import type { CommandWrite } from "../../execution/binding/CommandAdmission.ts";
-import { readBotById } from "../identity/botStore.ts";
+import { availableBotAvatarInTx, readBotById } from "../identity/botStore.ts";
 import { BotLifecycleParticipants } from "./botLifecycleParticipants.ts";
 import {
   archiveBotRecordInTx,
@@ -351,6 +351,7 @@ export const restoreBotInTx = Effect.fn("ExodusLifecycle.restoreBot")(function* 
         });
       }
       yield* checkBotExpectedVersion(input.expectedVersion, existing.version);
+      yield* availableBotAvatarInTx(existing.avatar);
 
       const now = DateTime.formatIso(yield* DateTime.now);
       const restored = yield* restoreBotRecordInTx(input.botId, now);
@@ -377,9 +378,13 @@ export const restoreBotInTx = Effect.fn("ExodusLifecycle.restoreBot")(function* 
 });
 
 export function mapLifecycleError(
-  error: BotLifecycleError | SqlError,
+  error:
+    | BotLifecycleError
+    | SqlError
+    | Extract<CommandError, { _tag: "configuration_unavailable" }>,
 ): PreconditionError | SqlError {
   switch (error._tag) {
+    case "configuration_unavailable":
     case "SqlError":
       return error;
     case "version_conflict":

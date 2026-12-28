@@ -187,6 +187,17 @@ describe("BotConfigModal", () => {
     expect(html).not.toContain('role="switch"');
   });
 
+  it("explains why a reused look blocks restore until the active Bot changes it", () => {
+    const props = {
+      initialSection: "more" as const,
+      bot: { ...makeProps().bot, archived: true, avatar: "look1:clara:0000031" },
+    };
+    const blocked = renderModal({ ...props, occupiedLooks: new Set(["look1:clara:0000030"]) });
+    expect(blocked).toContain("Change its appearance before restoring this Bot.");
+    const available = renderModal({ ...props, occupiedLooks: new Set(["clara"]) });
+    expect(available).not.toContain("Change its appearance before restoring this Bot.");
+  });
+
   it("renders Project access section with grant levels and read-only note when archived", () => {
     const activeHtml = renderModal({ initialSection: "access" });
     expect(activeHtml).toContain("~/vibe/Exodus");

@@ -1,5 +1,10 @@
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import { CreateBotCommand } from "@exodus/contracts/bot";
+import { CreateBotCommand, parseBotLook } from "@exodus/contracts/bot";
+import {
+  draftFromLook,
+  isLookTaken,
+  occupiedBotLooks,
+} from "~/domains/relations/avatar/botLookDraft";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import { CommandReceipt } from "@exodus/contracts/protocol/command";
@@ -205,6 +210,72 @@ describe("OnboardingFlow model & envelope helpers", () => {
     );
     expect(merged.providers).toHaveLength(1);
     expect(merged.models.map((item) => item.id)).toEqual(["manual:openai/gpt-5"]);
+  });
+
+  it("submits the native gesture and exact outfit shown by the onboarding picker", () => {
+    for (const outfit of [0, 17, 18]) {
+      const look = {
+        ...parseBotLook("mira")!,
+        hair: 2,
+        hairColor: 2,
+        skin: 1,
+        outfit,
+        color: 3,
+        accessories: 5,
+      };
+      const envelope = buildOnboardingCreateBotEnvelope({
+        requestId: "req-custom-look",
+        name: "Aster",
+        portrait: draftFromLook(look),
+        defaultModel: null,
+      });
+      expect(parseBotLook(envelope.payload.avatar)).toEqual(look);
+      expect(envelope.payload.identityColor).toBe(NEIGHBOR_IDENTITY_COLORS.mira);
+    }
+  });
+
+  it("distinguishes tailored clothes without releasing an occupied native pose", () => {
+    const keys = new Set(["look3:mira:000h0000000"]);
+    const mira = parseBotLook("mira")!;
+    expect(isLookTaken({ ...mira, outfit: 17 }, keys)).toBe(true);
+    expect(isLookTaken({ ...mira, outfit: 18 }, keys)).toBe(false);
+    expect(isLookTaken(mira, keys)).toBe(false);
+  });
+
+  it("reserves only active appearances, ignoring the activity and the Bot being edited", () => {
+    const active = makeBot({ avatar: "look1:mira:0000003" });
+    const archived = makeBot({
+      botId: BotId.make("bot-2"),
+      avatar: "ada",
+      lifecycle: "archived",
+      isMain: false,
+    });
+    const deleted = makeBot({
+      botId: BotId.make("bot-3"),
+      avatar: "finn",
+      lifecycle: "deleted",
+      deletionBarrierAt: active.createdAt,
+      isMain: false,
+    });
+    const uploaded = makeBot({
+      botId: BotId.make("bot-4"),
+      avatar: "data:image/png;base64,AAA",
+      isMain: false,
+    });
+    const state = {
+      ...emptyDomainProjectionState,
+      bots: Object.fromEntries(
+        [active, archived, deleted, uploaded].map((bot) => [bot.botId, bot]),
+      ),
+    };
+    const taken = occupiedBotLooks(state);
+    const mira = parseBotLook("mira")!;
+    expect(taken).toEqual(new Set(["mira"]));
+    expect(isLookTaken({ ...mira, habit: 1 }, taken)).toBe(true);
+    for (const feature of ["hair", "hairColor", "skin", "outfit", "color", "accessories"]) {
+      expect(isLookTaken({ ...mira, [feature]: 1 }, taken)).toBe(false);
+    }
+    expect(occupiedBotLooks(state, active.botId).size).toBe(0);
   });
 
   it("builds makeCreateBotEnvelope payloads for unready Bots (defaultModel: null) and ready Bots", () => {

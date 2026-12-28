@@ -6,48 +6,28 @@ import { NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { resolveExodusThemeAttributes } from "~/ui/theme";
 
-import { act, render } from "../../../render";
+import { render } from "../../../render";
 
-function artLayers(container: ParentNode) {
-  return Array.from(container.querySelectorAll<SVGSVGElement>('[data-slot="portrait-eye-art"]'));
+async function decodePosters(host: ParentNode) {
+  const posters = [...host.querySelectorAll("img")];
+  await Promise.all(posters.map((poster) => poster.decode()));
+  expect(host.querySelector('[data-slot="portrait-eye-art"], [data-blink-strip]')).toBeNull();
+  return posters;
 }
 
-function eyeAnimations(container: ParentNode) {
-  return Array.from(container.querySelectorAll('[data-slot="portrait-eye-ink"]')).flatMap((ink) =>
-    ink.getAnimations(),
-  );
-}
-
-function assertEyeRegistration(layer: SVGSVGElement) {
-  const image = layer.parentElement?.querySelector("img");
-  if (!image) throw new Error("Portrait artwork has no base image");
-  const imageBox = image.getBoundingClientRect();
-  const eyeBox = layer.getBoundingClientRect();
-  const scale = Math.min(
-    imageBox.width / image.naturalWidth,
-    imageBox.height / image.naturalHeight,
-  );
-  const [x, y] = getComputedStyle(image)
-    .objectPosition.split(" ")
-    .map((axis) => Number.parseFloat(axis) / 100);
-  const width = scale * image.naturalWidth;
-  const height = scale * image.naturalHeight;
-  expect(eyeBox.width).toBeCloseTo(width, 0);
-  expect(eyeBox.height).toBeCloseTo(height, 0);
-  expect(eyeBox.left).toBeCloseTo(imageBox.left + (imageBox.width - width) * x!, 0);
-  expect(eyeBox.top).toBeCloseTo(imageBox.top + (imageBox.height - height) * y!, 0);
-}
-
-it("retains the compact face at its actual 24 and 38px sizes and registers static eye detail to the art in both themes", async () => {
+it("uses the same square poster at compact and prominent sizes in both themes", async () => {
+  using play = vi.spyOn(HTMLMediaElement.prototype, "play");
   await page.viewport(920, 620);
+  const sizes = [24, 38, 64];
   await using screen = await render(
     <>
       {(["ember", "dark"] as const).map((theme) => (
         <div key={theme} data-testid={theme} {...resolveExodusThemeAttributes(theme)}>
           {NEIGHBOR_AVATARS.map(({ id, displayName }) => (
             <span key={id}>
-              <NeighborAvatar avatar={id} name={displayName} gesture={false} size={24} />
-              <NeighborAvatar avatar={id} name={displayName} gesture={false} size={38} />
+              {sizes.map((size) => (
+                <NeighborAvatar key={size} avatar={id} name={displayName} size={size} />
+              ))}
             </span>
           ))}
         </div>
@@ -57,80 +37,55 @@ it("retains the compact face at its actual 24 and 38px sizes and registers stati
   );
   for (const theme of ["ember", "dark"] as const) {
     const host = screen.getByTestId(theme).element();
-    await expect.poll(() => artLayers(host).length).toBe(8);
-    expect(eyeAnimations(host)).toHaveLength(0);
-    const stages = [...host.querySelectorAll('[data-slot="portrait-stage"]')];
-    expect(stages.map((stage) => stage.getBoundingClientRect().width)).toEqual(
-      NEIGHBOR_AVATARS.flatMap(() => [24, 38]),
+    const posters = await decodePosters(host);
+    expect(posters.map((image) => image.getAttribute("src"))).toEqual(
+      NEIGHBOR_AVATARS.flatMap(({ headshot }) => sizes.map(() => headshot.src)),
     );
-    artLayers(host).forEach(assertEyeRegistration);
+    expect(host.querySelector("canvas, video")).toBeNull();
+    for (const [index, image] of posters.entries()) {
+      expect([image.naturalWidth, image.naturalHeight]).toEqual([244, 244]);
+      const size = sizes[index % sizes.length]!;
+      const box = image.closest('[data-slot="portrait-stage"]')!.getBoundingClientRect();
+      expect([box.width, box.height]).toEqual([size, size]);
+    }
   }
+  expect(play).not.toHaveBeenCalled();
 });
 
-it("gives every prominent neighbor a distinct local one-shot gesture and keeps the offscreen portrait still", async () => {
-  using consoleError = vi.spyOn(console, "error");
-  await page.viewport(1040, 640);
+it("plays a prominent face once on arrival, pauses offscreen and starts the next half-body when visible", async () => {
+  using play = vi.spyOn(HTMLMediaElement.prototype, "play");
+  await page.viewport(920, 620);
   await using screen = await render(
-    <>
-      <div data-testid="cast">
-        {NEIGHBOR_AVATARS.map(({ id, displayName }) => (
-          <NeighborAvatar key={id} avatar={id} name={displayName} size={64} gesture />
-        ))}
-      </div>
-      <div style={{ blockSize: 900 }} />
-      <div data-testid="outside">
-        <NeighborAvatar avatar="xi" name="Outside" size={64} gesture />
-      </div>
-    </>,
+    <div data-testid="scroll" style={{ height: 180, overflow: "auto" }}>
+      <NeighborAvatar avatar="ren" name="Theo" size={50} gesture />
+      <NeighborAvatar avatar="mira" name="Mira" size={38} gesture />
+      <div style={{ height: 420 }} />
+      <NeighborAvatar avatar="lan" name="Lan" variant="half-body" size={156} />
+    </div>,
     { router: false },
   );
-  const cast = screen.getByTestId("cast").element();
-  await expect.poll(() => eyeAnimations(cast).length).toBe(12);
-  expect(consoleError.mock.calls.map(([message]) => String(message))).not.toContainEqual(
-    expect.stringContaining("Encountered two children with the same key"),
-  );
-  const animations = eyeAnimations(cast);
-  const gestures = animations.map((animation) => {
-    const effect = animation.effect as KeyframeEffect;
-    const timing = effect.getTiming();
-    expect(timing.iterations).toBe(1);
-    expect(Number(timing.duration) + (timing.delay ?? 0)).toBeLessThan(2100);
-    return JSON.stringify(effect.getKeyframes().map(({ transform }) => transform));
-  });
-  expect(new Set(gestures).size).toBe(12);
-  expect(eyeAnimations(screen.getByTestId("outside").element())).toHaveLength(0);
-  for (const layer of artLayers(cast)) {
-    assertEyeRegistration(layer);
-    expect(layer.closest('[data-slot="portrait-stage"]')?.getAnimations()).toHaveLength(0);
-  }
+  const panel = screen.getByTestId("scroll").element();
+  await decodePosters(panel);
+  await expect.poll(() => play.mock.instances.length).toBe(1);
+  const first = play.mock.instances[0]! as HTMLVideoElement;
+  await expect.poll(() => first.currentTime).toBeGreaterThan(0);
+  expect(first.loop).toBe(false);
+  expect(panel.querySelector('[data-catalog-id="lan"] canvas[data-ready]')).toBeNull();
+  panel.scrollTop = panel.scrollHeight;
+  await expect.poll(() => first.paused).toBe(true);
+  await expect.poll(() => play.mock.instances.length).toBe(2);
+  const second = play.mock.instances[1]! as HTMLVideoElement;
+  await expect.poll(() => second.currentTime).toBeGreaterThan(0);
+  expect(second.src).not.toBe(first.src);
+  expect(second.loop).toBe(false);
+  await expect
+    .poll(() => panel.querySelector('[data-catalog-id="lan"] canvas[data-ready]'))
+    .not.toBeNull();
 });
 
-it("keeps the open resting detail with reduced motion and does not animate a custom or failed portrait", async () => {
-  await using screen = await render(
-    <MotionConfig reducedMotion="always">
-      <div data-testid="reduced">
-        <NeighborAvatar avatar="noah" name="Noah" variant="half-body" size={156} />
-        <NeighborAvatar avatar="xi" name="Xi" size={52} gesture />
-        <NeighborAvatar
-          avatar="/missing-artwork-for-gesture"
-          name="Custom"
-          size={52}
-          gesture
-          decorative={false}
-        />
-      </div>
-    </MotionConfig>,
-    { router: false },
-  );
-  const host = screen.getByTestId("reduced").element();
-  await expect.poll(() => artLayers(host).length).toBe(2);
-  await expect.element(screen.getByRole("img", { name: "Custom" })).toHaveTextContent("C");
-  expect(host.querySelector('[data-person="noah"][data-ink-lid="true"]')).not.toBeNull();
-  expect(eyeAnimations(host)).toHaveLength(0);
-  artLayers(host).forEach(assertEyeRegistration);
-});
-
-it("plays one targeted gesture per contact without starting a wall of animations", async () => {
+it("waits for a keyboard or pointer request before playing each interactive contact", async () => {
+  // Exercise event routing for all twelve without running twelve decoders together.
+  using play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   await page.viewport(920, 620);
   await using screen = await render(
     <div data-testid="rail">
@@ -143,86 +98,80 @@ it("plays one targeted gesture per contact without starting a wall of animations
     { router: false },
   );
   const rail = screen.getByTestId("rail").element();
-  // The sprite is an image, not an SVG. Waiting for the eleven ink layers alone
-  // can race Mira's load event and the effect that attaches the input handlers.
-  await act(async () => {
-    await Promise.all([...rail.querySelectorAll("img")].map((image) => image.decode()));
-  });
-  await expect.poll(() => artLayers(rail).length).toBe(11);
-  expect(eyeAnimations(rail)).toHaveLength(0);
+  await decodePosters(rail);
   const buttons = [...rail.querySelectorAll("button")];
-  const gestures = new Set<string>();
+  await expect.poll(() => rail.querySelectorAll("canvas[data-ready]").length).toBe(buttons.length);
+  expect(play).not.toHaveBeenCalled();
+  buttons[0]!.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "touch" }));
+  expect(play).not.toHaveBeenCalled();
+  await userEvent.tab();
+  expect(play).toHaveBeenCalledTimes(1);
   for (const [index, button] of buttons.entries()) {
-    const stage = button.querySelector('[data-slot="portrait-stage"]')!;
-    const image = button.querySelector("img")!;
-    expect(getComputedStyle(stage).overflow).toBe("visible");
-    expect(stage.getBoundingClientRect().width).toBe(32);
-    button.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "touch" }));
-    expect(button.getAnimations({ subtree: true })).toHaveLength(0);
-    // Record the actual local animation on the event turn. A slow automation
-    // roundtrip can outlast the entire 202 ms blink, even though it really ran.
-    const keyboard = index === 0;
-    const motion: Animation[] = [];
-    button.addEventListener(
-      keyboard ? "focus" : "pointerenter",
-      () => {
-        const animations = image.hasAttribute("data-blink-strip")
-          ? image.getAnimations()
-          : eyeAnimations(button);
-        for (const animation of animations) {
-          animation.pause();
-          motion.push(animation);
-        }
-      },
-      { once: true },
-    );
-    if (keyboard) await userEvent.tab();
-    else await userEvent.hover(page.elementLocator(button));
-    expect(
-      motion,
-      button.querySelector("[data-catalog-id]")?.getAttribute("data-catalog-id") ?? "unknown",
-    ).toHaveLength(1);
-    const effect = motion[0]!.effect as KeyframeEffect;
-    expect(effect.getTiming().iterations).toBe(1);
-    gestures.add(JSON.stringify(effect.getKeyframes()));
-    if (image.hasAttribute("data-blink-strip")) {
-      expect(image.naturalHeight).toBe(3 * image.naturalWidth);
-      expect(getComputedStyle(image).objectFit).toBe("cover");
-      motion[0]!.currentTime = 96;
-      expect(getComputedStyle(image).objectPosition).toBe("50% 100%");
-      motion[0]!.finish();
-      expect(getComputedStyle(image).objectPosition).toBe("50% 0%");
-    }
+    button.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+    expect(play).toHaveBeenCalledTimes(index + 1);
   }
-  expect(gestures.size).toBe(12);
+  const clips = play.mock.instances.map((media) => (media as HTMLVideoElement).src);
+  expect(new Set(clips).size).toBe(NEIGHBOR_AVATARS.length);
 });
 
-it("keeps reduced-motion Mira still, with her own poses and no substitutions for Xi", async () => {
+it("keeps the daily posters still when motion is reduced, including focused Mira", async () => {
+  using play = vi.spyOn(HTMLMediaElement.prototype, "play");
   await using screen = await render(
     <MotionConfig reducedMotion="always">
-      <div data-testid="poses">
-        <button type="button">
-          <NeighborAvatar avatar="mira" name="Mira" size={24} gesture="interactive" />
-        </button>
-        {(["rest", "read", "work"] as const).map((pose) => (
-          <NeighborAvatar key={pose} variant="half-body" avatar="Mira" name="Mira" pose={pose} />
-        ))}
-        <NeighborAvatar variant="half-body" avatar="xi" name="15" pose="read" />
-      </div>
+      <button type="button">
+        <NeighborAvatar avatar="mira" name="Mira" size={24} gesture="interactive" />
+      </button>
+      <NeighborAvatar avatar="noah" name="Noah" variant="half-body" size={156} />
+      <NeighborAvatar avatar="xi" name="Xi" size={52} gesture />
     </MotionConfig>,
     { router: false },
   );
-  const host = screen.getByTestId("poses").element();
-  await expect.poll(() => artLayers(host).length).toBe(4);
-  const poses = [...host.querySelectorAll("[data-pose]")];
-  expect(poses.map((el) => el.getAttribute("data-pose"))).toEqual(["rest", "read", "work"]);
-  expect(new Set(poses.map((el) => el.querySelector("img")!.src)).size).toBe(3);
-  expect(host.querySelector('[data-catalog-id="xi"] img')!.getAttribute("src")).toBe(
-    NEIGHBOR_AVATARS[0]!.halfBody.src,
+  const posters = await decodePosters(screen.container);
+  expect(posters.map((image) => [image.naturalWidth, image.naturalHeight])).toEqual([
+    [244, 244],
+    [320, 400],
+    [244, 244],
+  ]);
+  const button = screen.container.querySelector("button")!;
+  button.focus();
+  button.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+  expect(play).not.toHaveBeenCalled();
+  expect(
+    screen.container
+      .getAnimations({ subtree: true })
+      .filter((animation) => animation instanceof CSSAnimation),
+  ).toHaveLength(0);
+});
+
+it("respects activity art from a supplied media pack and retains the custom image fallback", async () => {
+  using play = vi.spyOn(HTMLMediaElement.prototype, "play");
+  const [rest, work] = NEIGHBOR_AVATARS;
+  await using screen = await render(
+    <>
+      <NeighborAvatar
+        avatar="mira"
+        name="Mira"
+        variant="half-body"
+        activity="working"
+        mediaPack={{
+          kind: "static",
+          posterSrc: rest!.halfBody.src,
+          activitySrc: { working: work!.halfBody.src },
+        }}
+      />
+      <NeighborAvatar
+        avatar="/missing-artwork-for-gesture"
+        name="Custom"
+        size={52}
+        gesture
+        decorative={false}
+      />
+    </>,
+    { router: false },
   );
-  host
-    .querySelector("button")!
-    .dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
-  expect(host.querySelector("[data-blink-strip]")!.getAnimations()).toHaveLength(0);
-  expect(eyeAnimations(host)).toHaveLength(0);
+  await expect.element(screen.getByRole("img", { name: "Custom" })).toHaveTextContent("C");
+  const posters = await decodePosters(screen.container);
+  expect(posters.map((image) => image.getAttribute("src"))).toEqual([work!.halfBody.src]);
+  expect(screen.container.querySelector("canvas, video")).toBeNull();
+  expect(play).not.toHaveBeenCalled();
 });

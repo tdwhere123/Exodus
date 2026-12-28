@@ -27,6 +27,8 @@ import {
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import { evaluateBotModelReadiness } from "@exodus/shared/exodusModelReadiness";
 
+import { formatBotLook } from "@exodus/contracts/bot";
+import { lookFromDraft, type NeighborPortraitDraft } from "../avatar/botLookDraft";
 import type { NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
 import type {
   ProviderAuthActions,
@@ -46,7 +48,7 @@ export interface OnboardingModelCatalogState {
 }
 
 export type OnboardingPortraitDraft =
-  | { readonly kind: "neighbor"; readonly id: NeighborAvatarId }
+  | NeighborPortraitDraft
   | { readonly kind: "upload"; readonly fileName: string; readonly dataUrl: string };
 
 export interface OnboardingModelOption {
@@ -182,7 +184,7 @@ export function resolveOnboardingIdentityColor(portrait: OnboardingPortraitDraft
 }
 
 export function resolveOnboardingAvatarValue(portrait: OnboardingPortraitDraft): string {
-  return portrait.kind === "neighbor" ? portrait.id : portrait.dataUrl;
+  return portrait.kind === "neighbor" ? formatBotLook(lookFromDraft(portrait)) : portrait.dataUrl;
 }
 
 function isServerProvider(value: OnboardingModelOption | ServerProvider): value is ServerProvider {

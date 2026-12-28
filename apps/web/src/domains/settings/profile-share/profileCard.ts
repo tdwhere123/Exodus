@@ -1,8 +1,5 @@
 import { WORDMARK_GEOMETRY } from "~/ui/brand/wordmarkPaths";
-import {
-  resolvePortraitFallbackInitial,
-  type PortraitOpticalCenter,
-} from "~/ui/motion/PortraitStage";
+import { resolvePortraitFallbackInitial } from "~/ui/motion/PortraitStage";
 import { buildHeatmapWeeks, type ActivityHeatmapDay } from "../settingsTypes";
 
 interface Metric {
@@ -22,8 +19,7 @@ interface Card {
   companion:
     | (Metric & {
         detail: string;
-        portrait: HTMLImageElement | null;
-        center: PortraitOpticalCenter | null;
+        portrait: HTMLCanvasElement | HTMLImageElement | null;
       })
     | null;
 }
@@ -215,25 +211,17 @@ export function drawProfileCard(
   });
   if (card.companion) {
     block(30, bottom, 480, 100, 18, green);
-    const { portrait: image, center, value } = card.companion;
+    const { portrait: image, value } = card.companion;
     block(46, bottom + 18, 64, 64, 32, paper);
     if (image) {
       ctx.save();
       ctx.beginPath();
       ctx.arc(78, bottom + 50, 32, 0, Math.PI * 2);
       ctx.clip();
-      const scale = center
-        ? 58 / Math.max(image.naturalWidth, image.naturalHeight)
-        : 64 / Math.min(image.naturalWidth, image.naturalHeight);
-      const w = image.naturalWidth * scale;
-      const h = image.naturalHeight * scale;
-      ctx.drawImage(
-        image,
-        46 + (64 - w) * (center?.x ?? 0.5),
-        bottom + 18 + (64 - h) * (center?.y ?? 0.5),
-        w,
-        h,
-      );
+      const w = image instanceof HTMLImageElement ? image.naturalWidth : image.width;
+      const h = image instanceof HTMLImageElement ? image.naturalHeight : image.height;
+      const side = Math.min(w, h);
+      ctx.drawImage(image, (w - side) / 2, (h - side) / 2, side, side, 46, bottom + 18, 64, 64);
       ctx.restore();
     } else {
       ctx.textAlign = "center";

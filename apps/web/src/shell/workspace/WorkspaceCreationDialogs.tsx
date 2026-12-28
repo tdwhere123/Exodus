@@ -38,6 +38,7 @@ import {
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusObservationProjection,
+  useExodusDomainProjection,
 } from "~/environments/exodus";
 import { toastManager } from "~/ui/layout/toast";
 
@@ -188,6 +189,7 @@ function WorkspaceCreationDialogsActive({
   const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
   const providersByEnvironment = useEnvironmentProviders();
+  const bots = useExodusDomainProjection(environmentId, ["bots"]);
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const [creatingBot, setCreatingBot] = useState(false);
   const [createBotError, setCreateBotError] = useState<string | null>(null);
@@ -232,6 +234,7 @@ function WorkspaceCreationDialogsActive({
     return (
       <CreateBotModal
         open
+        domainState={bots.state}
         isSubmitting={creatingBot}
         errorMessage={createBotError}
         onOpenChange={(visible) => {

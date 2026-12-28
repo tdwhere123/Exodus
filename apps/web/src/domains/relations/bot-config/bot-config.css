@@ -62,6 +62,16 @@
 [data-relation="change-avatar"]:is(:hover, [aria-expanded="true"]) {
   color: var(--ex-text);
 }
+[data-relation="edit-look"] {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+[data-relation="edit-look-actions"] {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 [data-relation="bot-profile"] [data-relation="portrait-picker"] {
   margin-block: 8px 0;
 }

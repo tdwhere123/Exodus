@@ -225,6 +225,25 @@
   object-position: center bottom;
 }
 
+[data-slot="portrait-stage"][data-variant="headshot"]:has([data-slot="portrait-stage-paint"]) {
+  padding: 0;
+}
+
+[data-slot="portrait-turn"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+[data-slot="portrait-stage-paint"]:has(> [data-slot="portrait-turn"][data-ready])
+  > [data-slot="portrait-stage-image"] {
+  transition: none;
+  opacity: 0;
+}
+
 [data-slot="portrait-stage-video"] {
   display: block;
   width: 100%;
@@ -240,37 +259,6 @@
   inline-size: 100%;
   block-size: 100%;
   container-type: size;
-}
-
-[data-slot="portrait-stage-paint"][data-compact] {
-  /* Give the face more of a list-sized frame without cutting off the forehead. */
-  scale: 1.11;
-  transform-origin: center 39%;
-}
-
-[data-slot="portrait-eye-art"] {
-  display: none;
-}
-
-@supports (width: 1cqw) and (container-type: size) {
-  [data-slot="portrait-eye-art"] {
-    --art-width: min(100cqw, calc(100cqh * var(--portrait-art-ratio)));
-    --art-height: min(100cqh, calc(100cqw / var(--portrait-art-ratio)));
-    display: block;
-    position: absolute;
-    width: var(--art-width);
-    height: var(--art-height);
-    /* Same contain/object-position math as the image, in physical artwork coordinates. */
-    left: calc((100cqw - var(--art-width)) * var(--portrait-art-position-x));
-    top: calc((100cqh - var(--art-height)) * var(--portrait-art-position-y));
-    pointer-events: none;
-    forced-color-adjust: none;
-  }
-}
-
-[data-slot="portrait-eye-ink"] {
-  transform-box: fill-box;
-  transform-origin: center;
 }
 
 [data-slot="portrait-stage-fallback"] {
@@ -467,22 +455,6 @@
 
 /* Individual Bot controls: keep the crown and side profile, rounding only the base.
    Stacked Room portraits, custom images, and fallback monograms retain their frames. */
-[data-slot="portrait-stage"][data-variant="headshot"][data-interactive-portrait] {
-  overflow: visible;
-  padding: 0;
-  background: none;
-  box-shadow: none;
-
-  [data-slot="portrait-stage-paint"] {
-    clip-path: inset(0 round 0 0 50% 50% / 0 0 20% 20%);
-  }
-
-  [data-slot="portrait-stage-image"][data-blink-strip] {
-    object-fit: cover;
-    image-rendering: auto;
-  }
-}
-
 /* Unified portrait state-machine poses: subtle GPU breathing, gaze, and live-activity cues. */
 @media (prefers-reduced-motion: no-preference) {
   [data-exodus-shell]:not([data-ex-reduced-motion="true"]) [data-slot="portrait-stage"] {

@@ -5,7 +5,7 @@ import {
   BotModelListEntry,
   type BotModelListInput,
   type BotModelListResult,
-  isBuiltInBotPortraitId,
+  parseBotLook,
   type BotBatchCreateItem,
 } from "@exodus/contracts/bot";
 import type { ServerProvider } from "@exodus/contracts/host";
@@ -31,7 +31,7 @@ export const resolveBotBatchConfiguration = Effect.fn("BotBatch.resolveConfigura
   portraitIndex: number,
 ) {
   const requested = item.avatar?.trim().toLowerCase() ?? "";
-  if (requested.length > 0 && !isBuiltInBotPortraitId(requested)) {
+  if (requested.length > 0 && parseBotLook(requested) === null) {
     return yield* Effect.fail(
       invalidInput("Use a built-in Bot portrait ID, or omit avatar to use a built-in portrait."),
     );

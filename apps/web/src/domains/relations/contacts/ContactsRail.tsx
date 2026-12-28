@@ -55,6 +55,7 @@ export function ContactPortrait({
         src={contact.portraitSrc ?? null}
         size={size}
         shape={shape}
+        surface="rail"
         gesture={interactive ? "interactive" : false}
         {...(contact.opticalCenter ? { opticalCenter: contact.opticalCenter } : {})}
         fallbackLabel={contact.displayName}

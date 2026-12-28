@@ -1,3 +1,4 @@
+import { formatBotLook, parseBotLook } from "@exodus/contracts/bot";
 import { GTProvider, initializeGT } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -204,6 +205,19 @@ it("draws only the selected companion portrait and falls back without fetching r
   await screen.rerender(share("mira"));
   await expect.poll(() => canvas.toDataURL() !== initial).toBe(true);
   expect(images()).toHaveLength(2);
+  const original = canvas.toDataURL();
+  const previewLook = async (hairColor: number) => {
+    const token = formatBotLook({ ...parseBotLook("mira")!, outfit: 18, hairColor });
+    await screen.rerender(share(token));
+    await expect.element(dialog.getByRole("button", { name: "Save image" })).toBeEnabled();
+    const preview = canvas.toDataURL();
+    expect(preview).not.toEqual(initial);
+    expect(preview).not.toEqual(original);
+    return preview;
+  };
+  const copper = await previewLook(1);
+  expect(await previewLook(3)).not.toEqual(copper);
+  expect(await previewLook(1)).toEqual(copper);
   await screen.rerender(share("data:image/png;base64,AA=="));
   await expect.poll(() => images()[1]?.complete).toBe(true);
   await expect.poll(() => canvas.toDataURL() === initial).toBe(true);

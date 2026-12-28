@@ -98,7 +98,12 @@ export function BotBatchCreateCard({
               >
                 <div data-slot="batch-create-row-main">
                   <span data-slot="batch-create-row-dot" aria-hidden="true" />
-                  <NeighborAvatar avatar={item.bot.avatar} name={item.name} size={24} />
+                  <NeighborAvatar
+                    surface="picker"
+                    avatar={item.bot.avatar}
+                    name={item.name}
+                    size={24}
+                  />
                   <span data-slot="batch-create-row-name">{item.name}</span>
                   {item.reusedExisting ? (
                     <span data-slot="batch-create-row-meta">
