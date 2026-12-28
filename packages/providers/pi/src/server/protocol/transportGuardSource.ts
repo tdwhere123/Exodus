@@ -625,9 +625,9 @@ registerHooks({
     const expected = hashes.get(url);
     if (expected === undefined) return nextLoad(url, options);
     let source = verifiedSource(url, expected);
-    if (url.endsWith("/chunk-3GVEFQVD.js")) source = modelRuntime(source);
-    if (url.endsWith("/chunk-MQWENWES.js")) source = codingAgent(source);
-    if (url.endsWith("/openai-codex-responses-JK6J5WHU.js")) source = codex(source);
+    if (url.endsWith("/chunk-CFLQIQSB.js")) source = modelRuntime(source);
+    if (url.endsWith("/chunk-I52WLI6L.js")) source = codingAgent(source);
+    if (url.endsWith("/openai-codex-responses-Q5PFL2F6.js")) source = codex(source);
     return { format: "module", source, shortCircuit: true };
   },
 });
