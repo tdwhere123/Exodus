@@ -1,4 +1,4 @@
-const PDF_PAGE_GAP = 16;
+export const PDF_PAGE_GAP = 16;
 export const PDF_MIN_ZOOM = 0.25;
 export const PDF_MAX_ZOOM = 3;
 const PDF_ZOOM_STEP = 0.25;

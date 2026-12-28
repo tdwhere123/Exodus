@@ -150,7 +150,14 @@ export function SpaceWorkspace({
     anchor && !findViewLocation(snapshot.effectiveLayout, anchor.identityKey) ? anchor : null;
   const retainedKeepAliveKeys = useRetainedKeepAliveKeys(snapshot, registry, anchorViewRef);
   const resourceOpenRequest = snapshot.resourceOpenRequest;
-  const [stageSize, setStageSize] = useState({ width: 0, request: resourceOpenRequest });
+  const navigation = snapshot.effectiveLayout.navigation;
+  const navEdge = resolveNavigationEdge(navigation);
+  const stageLayout = `${navEdge}:${navigation.expanded}:${compactNavigation?.open}:${compactNavigation?.hideRail}:${fullscreenMode}`;
+  const [stageSize, setStageSize] = useState({
+    width: 0,
+    request: resourceOpenRequest,
+    layout: stageLayout,
+  });
   const [contextMenu, setContextMenu] = useState<TabContextMenuState | null>(null);
   const [outlets, setOutlets] = useState<ReadonlyMap<LayoutOutletSlot, HTMLElement>>(
     () => new Map(),
@@ -194,17 +201,20 @@ export function SpaceWorkspace({
     });
   }, []);
 
-  // An explicit resource open may arrive before ResizeObserver catches up.
-  // Measure the committed layout before acknowledging that request.
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- pairs a resource-open request with the current DOM width
+  // Shell-driven rail changes and explicit opens can reflow before an observer
+  // delivery. If the width returns to its previous value in that frame, the
+  // native observer won't report it, so measure on those commits as well.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- pair shell and resource-open changes with the committed DOM width
   useLayoutEffect(() => {
     const width = stageRef.current?.clientWidth ?? 0;
     setStageSize((previous) =>
-      previous.width === width && previous.request === resourceOpenRequest
+      previous.width === width &&
+      previous.request === resourceOpenRequest &&
+      previous.layout === stageLayout
         ? previous
-        : { width, request: resourceOpenRequest },
+        : { width, request: resourceOpenRequest, layout: stageLayout },
     );
-  }, [resourceOpenRequest]);
+  }, [resourceOpenRequest, stageLayout]);
 
   const resourcesOpen = !effectiveLayout.resources.collapsed;
 
@@ -323,7 +333,6 @@ export function SpaceWorkspace({
     store.focusConversationView(view === anchorViewRef ? null : key);
   }
 
-  const navEdge = resolveNavigationEdge(effectiveLayout.navigation);
   const isIslandMode = !compactNavigation && (navEdge === "top" || navEdge === "bottom");
   const navDrag = useNavigationEdgeDrag({
     workspaceRef,
