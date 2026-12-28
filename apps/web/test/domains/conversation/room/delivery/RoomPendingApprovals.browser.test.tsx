@@ -134,14 +134,16 @@ vi.mock("~/environments/access", async (importOriginal) => ({
       _tag: (await sendResponse(input)) ? "Success" : "Failure",
     }),
 }));
-vi.mock("~/environments/exodus", () => ({
+vi.mock("~/environments/exodus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/exodus")>()),
   newExodusRequestId: () => RequestId.make("user-action"),
   useExodusDispatchCommand: () => vi.fn(),
 }));
 vi.mock("~/domains/conversation/room/delivery/roomDeliveryProjection", () => ({
   useRoomDeliveryProjection: () => ({ status: "ready", state: state.domain, error: null }),
 }));
-vi.mock("~/environments/threads", () => ({
+vi.mock("~/environments/threads", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/threads")>()),
   environmentThreadDetails: {
     quietThreadAtom: ({ threadId }: { threadId: ThreadId }) => structure(threadId),
     pendingRequestsAtom: ({ threadId }: { threadId: ThreadId }) => prompts(threadId),
