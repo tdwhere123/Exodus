@@ -217,6 +217,13 @@ it.live(
         const { bot: other } = yield* create("Other");
         const grant = { botId: bot.botId, projectId };
         expect((yield* grantProject("editor-grant", grant)).outcome.kind).toBe("success");
+        expect(
+          (yield* revokeProject("deny-other-editor-reader", {
+            botId: other.botId,
+            projectId,
+            expectedVersion: null,
+          })).outcome.kind,
+        ).toBe("success");
         const { ask, wait } = yield* editorSender(bot.botId, target);
         expect((yield* ask(other.botId, "Read without a grant")).outcome.kind).toBe("error");
         expect(pi.endpoint.requestCount).toBe(0);
