@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeChildProcess from "node:child_process";
-import { createHash } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -93,7 +93,11 @@ function writeFixtureFeed(
     const url = `Exodus-${version}-${suffix}`;
     const bytes = Buffer.from(`smoke fixture: ${url}`);
     NodeFS.writeFileSync(NodePath.join(directory, url), bytes);
-    return { url, size: bytes.length, sha512: createHash("sha512").update(bytes).digest("base64") };
+    return {
+      url,
+      size: bytes.length,
+      sha512: NodeCrypto.createHash("sha512").update(bytes).digest("base64"),
+    };
   });
   const path = NodePath.join(directory, manifest);
   NodeFS.writeFileSync(
