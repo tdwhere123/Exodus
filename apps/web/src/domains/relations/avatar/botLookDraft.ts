@@ -42,7 +42,11 @@ export function isLookTaken(look: BotLook, occupied?: ReadonlySet<string>): bool
   return occupied?.has(formatBotLook({ ...look, habit: 0 })) ?? false;
 }
 
-export function initialPortrait(occupied?: ReadonlySet<string>): NeighborPortraitDraft {
-  const firstFree = NEIGHBOR_AVATARS.find(({ id }) => !occupied?.has(id));
-  return { kind: "neighbor", id: firstFree?.id ?? NEIGHBOR_AVATARS[0]!.id };
+export function initialPortrait(
+  occupied?: ReadonlySet<string>,
+  preferred: NeighborAvatarId = NEIGHBOR_AVATARS[0]!.id,
+): NeighborPortraitDraft {
+  if (!occupied?.has(preferred)) return { kind: "neighbor", id: preferred };
+  const firstFree = NEIGHBOR_AVATARS.find(({ id }) => !occupied.has(id));
+  return { kind: "neighbor", id: firstFree?.id ?? preferred };
 }

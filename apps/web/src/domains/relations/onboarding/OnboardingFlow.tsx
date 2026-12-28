@@ -382,7 +382,7 @@ export function OnboardingFlow({
   const [modelChoice, setModelChoice] = useState<ModelChoice>({ kind: "auto" });
   const occupiedLooks = domainState && occupiedBotLooks(domainState);
   const [portrait, setPortrait] = useState<OnboardingPortraitDraft>(() =>
-    initialPortrait(occupiedLooks),
+    initialPortrait(occupiedLooks, "mira"),
   );
   const [name, setName] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -418,33 +418,35 @@ export function OnboardingFlow({
   if (status === "loading" || status === "error") {
     return (
       <section className={cn(className)} data-slot="onboarding-flow" data-status={status}>
-        {header}
-        <div
-          data-slot="onboarding-state"
-          aria-busy={status === "loading" ? "true" : undefined}
-          role={status === "error" ? "alert" : undefined}
-        >
-          {status === "loading" ? (
-            <>
-              <Spinner size="md" tone="muted" />
-              <p data-slot="onboarding-state-text">
-                <T>Preparing your study…</T>
-              </p>
-            </>
-          ) : (
-            <>
-              <WarningCircle size={24} weight="light" aria-hidden="true" />
-              <p data-slot="onboarding-state-text">
-                {errorMessage ?? <T>Unable to load your workspace right now.</T>}
-              </p>
-              {onRetry ? (
-                <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
-                  <ArrowCounterClockwise size={14} weight="regular" aria-hidden="true" />
-                  <T>Retry</T>
-                </Button>
-              ) : null}
-            </>
-          )}
+        <div data-slot="onboarding-center">
+          {header}
+          <div
+            data-slot="onboarding-state"
+            aria-busy={status === "loading" ? "true" : undefined}
+            role={status === "error" ? "alert" : undefined}
+          >
+            {status === "loading" ? (
+              <>
+                <Spinner size="md" tone="muted" />
+                <p data-slot="onboarding-state-text">
+                  <T>Preparing your study…</T>
+                </p>
+              </>
+            ) : (
+              <>
+                <WarningCircle size={24} weight="light" aria-hidden="true" />
+                <p data-slot="onboarding-state-text">
+                  {errorMessage ?? <T>Unable to load your workspace right now.</T>}
+                </p>
+                {onRetry ? (
+                  <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
+                    <ArrowCounterClockwise size={14} weight="regular" aria-hidden="true" />
+                    <T>Retry</T>
+                  </Button>
+                ) : null}
+              </>
+            )}
+          </div>
         </div>
       </section>
     );
@@ -536,14 +538,13 @@ export function OnboardingFlow({
       data-model-catalog-status={catalogState.status}
       data-unready-bot={selectedModel === null ? "true" : "false"}
     >
-      {header}
-
       <div data-slot="onboarding-center">
+        {header}
         {(currentStep === "model" || !look) && (
           <div data-slot="onboarding-stage">
             <NeighborAvatar
               variant="half-body"
-              size={156}
+              size={168}
               avatar={resolveOnboardingAvatarValue(portrait)}
               name={previewName}
               decorative={false}
@@ -591,7 +592,7 @@ export function OnboardingFlow({
               }}
               onUploadFile={handleUploadFile}
               onResetPortrait={() => {
-                setPortrait(initialPortrait(occupiedLooks));
+                setPortrait(initialPortrait(occupiedLooks, "mira"));
                 setSubmissionError(null);
               }}
               onUploadError={setSubmissionError}

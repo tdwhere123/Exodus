@@ -9,6 +9,7 @@ import { GTProvider } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
+import { NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
 import { act, render } from "../../../render";
 import { ConnectedOnboardingFlow } from "~/domains/relations/onboarding/ConnectedOnboardingFlow";
 import {
@@ -414,14 +415,14 @@ it.each(["ember", "dark"])(
   },
 );
 
-it("marks the chosen portrait without rings and keeps focus visible for keyboard selection", async () => {
+it("uses the shared round portrait choices and keeps focus visible for keyboard selection", async () => {
   using _resetTheme = onboardingTheme("ember");
   const registry = onboardingRegistry();
   await using screen = await render(onboarding(registry), { router: false });
   await screen.getByRole("button", { name: skipModelLabel }).click();
 
   const choices = Array.from(
-    document.querySelectorAll<HTMLButtonElement>('[data-slot="onboarding-portrait-option"]'),
+    document.querySelectorAll<HTMLButtonElement>('[data-relation="portrait-options"] button'),
   );
   const second = choices[1];
   const label = second?.getAttribute("aria-label");
@@ -430,13 +431,19 @@ it("marks the chosen portrait without rings and keeps focus visible for keyboard
   await screen.getByRole("button", { name: label, exact: true }).click();
 
   expect(second.getAttribute("aria-pressed")).toBe("true");
-  expect(document.querySelectorAll('[data-slot="onboarding-portrait-selected"]')).toHaveLength(1);
-  expect(second.querySelector('[data-slot="onboarding-portrait-selected"]')).not.toBeNull();
-  expect(getComputedStyle(second).boxShadow).toBe("none");
+  expect(document.querySelectorAll('[data-relation="portrait-selected"]')).toHaveLength(1);
+  expect(second.querySelector('[data-relation="portrait-selected"]')).not.toBeNull();
+  expect(getComputedStyle(second).boxShadow).not.toBe("none");
+  expect(choices).toHaveLength(12);
+  expect(choices.map((choice) => choice.querySelector("img")?.getAttribute("src"))).toEqual(
+    NEIGHBOR_AVATARS.map(({ headshot }) => headshot.src),
+  );
   for (const choice of choices) {
     const portrait = choice.querySelector('[data-slot="portrait-stage"]')!;
     expect(getComputedStyle(portrait).boxShadow).toBe("none");
-    expect(getComputedStyle(portrait).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(getComputedStyle(choice).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(portrait.getBoundingClientRect().width).toBe(44);
+    expect(getComputedStyle(portrait).borderRadius).toBe(getComputedStyle(choice).borderRadius);
   }
 
   await userEvent.keyboard("{Tab}");
@@ -446,4 +453,54 @@ it("marks the chosen portrait without rings and keeps focus visible for keyboard
   await userEvent.keyboard("{Enter}");
   expect(next.getAttribute("aria-pressed")).toBe("true");
   expect(second.getAttribute("aria-pressed")).toBe("false");
+});
+
+it("keeps the active outfit in the grid, round preview and both onboarding steps", async () => {
+  using _resetTheme = onboardingTheme("grove");
+  await using screen = await render(onboarding(onboardingRegistry()), { router: false });
+  const flow = document.querySelector('[data-slot="onboarding-flow"]')!;
+  const checkBackground = () => {
+    for (const element of [flow, flow.querySelector('[data-slot="onboarding-center"]')!]) {
+      const style = getComputedStyle(element);
+      expect(style.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+      expect(style.backgroundImage).toBe("none");
+      expect(style.boxShadow).toBe("none");
+    }
+  };
+  checkBackground();
+  const mira = NEIGHBOR_AVATARS.find(({ id }) => id === "mira")!;
+  expect(flow.querySelector('[data-slot="onboarding-stage"] img')?.getAttribute("src")).toBe(
+    mira.halfBody.src,
+  );
+  const next = () => screen.getByRole("button", { name: skipModelLabel }).click();
+  await next();
+  checkBackground();
+  await expect
+    .element(screen.getByRole("button", { name: "Mira portrait" }))
+    .toHaveAttribute("aria-pressed", "true");
+  expect(
+    flow
+      .querySelector('[data-slot="look-preview"] [data-variant="headshot"] img')
+      ?.getAttribute("src"),
+  ).toBe(mira.headshot.src);
+  await screen.getByRole("button", { name: "Theo portrait" }).click();
+  await screen.getByRole("combobox", { name: "Clothing" }).click();
+  await screen.getByRole("option", { name: "Studio apron" }).click();
+  const src = (parent: string) => flow.querySelector(parent + " img")?.getAttribute("src");
+  const head = src('[data-slot="look-preview"] [data-variant="headshot"]');
+  const body = src('[data-slot="look-preview"] [data-variant="half-body"]');
+  const theo = NEIGHBOR_AVATARS.find((entry) => entry.displayName === "Theo")!;
+  expect(head).toContain(theo.headshot.src + "#look3:ren:");
+  expect(body).toBe(theo.halfBody.src + "#" + head?.split("#")[1]);
+  expect(src('[data-relation="portrait-options"] [aria-pressed="true"]')).toBe(head);
+  await expect
+    .poll(() => flow.querySelectorAll('[data-slot="look-preview"] canvas[data-ready]').length)
+    .toBe(2);
+  await screen.getByRole("button", { name: "Back", exact: true }).click();
+  expect(src('[data-slot="onboarding-stage"]')).toBe(body);
+  await expect
+    .poll(() => flow.querySelector('[data-slot="onboarding-stage"] canvas[data-ready]'))
+    .not.toBeNull();
+  await next();
+  expect(src('[data-slot="look-preview"] [data-variant="half-body"]')).toBe(body);
 });

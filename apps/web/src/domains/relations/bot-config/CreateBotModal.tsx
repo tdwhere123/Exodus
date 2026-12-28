@@ -1,6 +1,8 @@
+import type { BotLook } from "@exodus/contracts/bot";
+import { PortraitChoices } from "../avatar/PortraitChoices";
 import { T, useGT } from "gt-react";
 import { useId, useRef, useState, type ReactNode } from "react";
-import { NEIGHBOR_AVATARS, type NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
+import type { NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
 import { BotLookPicker } from "../avatar/BotLookPicker";
 import {
   draftFromLook,
@@ -9,7 +11,7 @@ import {
   lookFromDraft,
   occupiedBotLooks,
 } from "../avatar/botLookDraft";
-import { Check, UploadSimple, WarningCircle } from "~/ui/icons";
+import { UploadSimple, WarningCircle } from "~/ui/icons";
 import { Alert, AlertDescription } from "~/ui/layout/alert";
 import { Spinner } from "~/ui/layout/spinner";
 import { PortraitStage } from "~/ui/motion/PortraitStage";
@@ -62,45 +64,18 @@ export function PortraitPicker({
   onPick,
   onUpload,
 }: {
-  selected: NeighborAvatarId | null;
+  selected: NeighborAvatarId | BotLook | null;
   disabled?: boolean;
   onPick: (id: NeighborAvatarId) => void;
   onUpload?: ((file: File) => void) | undefined;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
-  const gt = useGT();
   return (
     <fieldset data-relation="portrait-picker" disabled={disabled}>
       <legend>
         <T>Portrait</T>
       </legend>
-      <div data-relation="portrait-options">
-        {NEIGHBOR_AVATARS.map((avatar) => (
-          <button
-            type="button"
-            data-ex-avatar-stage=""
-            key={avatar.id}
-            disabled={disabled}
-            aria-label={gt("{name} portrait", { name: avatar.displayName })}
-            aria-pressed={selected === avatar.id}
-            onClick={() => onPick(avatar.id)}
-          >
-            <PortraitStage
-              surface="picker"
-              src={avatar.headshot.src}
-              size={44}
-              shape="soft-round"
-              opticalCenter={avatar.headshot.opticalCenter}
-              fallbackLabel={avatar.displayName}
-            />
-            {selected === avatar.id && (
-              <span data-relation="portrait-selected" aria-hidden="true">
-                <Check size={9} weight="bold" />
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
+      <PortraitChoices selected={selected} disabled={disabled} onPick={onPick} />
       {onUpload && (
         <>
           <input
@@ -266,7 +241,7 @@ function CreateBotForm({
     >
       <div data-relation="relation-body">
         <PortraitPicker
-          selected={portrait.kind === "neighbor" ? portrait.id : null}
+          selected={look}
           disabled={isSubmitting}
           onPick={(id) => {
             setPortrait(look ? draftFromLook({ ...look, id }) : { kind: "neighbor", id });

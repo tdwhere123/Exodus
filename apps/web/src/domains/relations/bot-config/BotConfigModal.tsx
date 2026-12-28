@@ -375,7 +375,7 @@ function General({
       {choosing && !readOnly && (
         <div data-relation="edit-look">
           <PortraitPicker
-            selected={draft?.id ?? null}
+            selected={draft}
             onPick={(id) => setDraft(draft ? normalizeBotLook({ ...draft, id }) : parseBotLook(id))}
             onUpload={
               onUploadAvatar &&

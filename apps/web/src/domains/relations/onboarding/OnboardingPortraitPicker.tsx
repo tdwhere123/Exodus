@@ -1,9 +1,10 @@
 import { T, useGT } from "gt-react";
 import { useRef } from "react";
-import { NEIGHBOR_AVATARS, type NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
-import { Check, UploadSimple, X } from "~/ui/icons";
+import type { NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
+import { UploadSimple, X } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
-import { NeighborAvatar } from "../avatar/NeighborAvatar";
+import { PortraitChoices } from "../avatar/PortraitChoices";
+import { lookFromDraft } from "../avatar/botLookDraft";
 import type { OnboardingPortraitDraft } from "./onboardingTypes";
 
 export function OnboardingPortraitPicker({
@@ -23,39 +24,14 @@ export function OnboardingPortraitPicker({
 }) {
   const gt = useGT();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const selectedId = portrait.kind === "neighbor" ? portrait.id : null;
+  const selected = portrait.kind === "neighbor" ? lookFromDraft(portrait) : null;
 
   return (
     <fieldset data-slot="onboarding-portrait-picker" disabled={disabled}>
       <legend>
         <T>Portrait</T>
       </legend>
-      <div data-slot="onboarding-portrait-grid">
-        {NEIGHBOR_AVATARS.map((avatar) => (
-          <button
-            key={avatar.id}
-            type="button"
-            data-slot="onboarding-portrait-option"
-            aria-label={gt("{name} portrait", { name: avatar.displayName })}
-            aria-pressed={selectedId === avatar.id}
-            disabled={disabled}
-            onClick={() => onPickNeighbor(avatar.id)}
-          >
-            <NeighborAvatar
-              surface="picker"
-              avatar={avatar.id}
-              name={avatar.displayName}
-              variant="headshot"
-              size={38}
-            />
-            {selectedId === avatar.id ? (
-              <span data-slot="onboarding-portrait-selected" aria-hidden="true">
-                <Check size={9} weight="bold" />
-              </span>
-            ) : null}
-          </button>
-        ))}
-      </div>
+      <PortraitChoices selected={selected} disabled={disabled} onPick={onPickNeighbor} />
       <div data-slot="onboarding-upload-row">
         <input
           ref={fileInputRef}
