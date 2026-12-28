@@ -77,7 +77,7 @@ export async function retryAfterReload({
   markStage("main-retry-persist-after-reload");
   NodeAssert.ok(await hasFrozenSend());
   markStage("main-retry-recovery-control");
-  const retry = page.getByRole("button", { name: "Retry with same request ID", exact: true });
+  const retry = page.getByRole("button", { name: "Check and retry original message", exact: true });
   await retry.waitFor();
   NodeAssert.equal(requests.length, 1);
   await retry.click();

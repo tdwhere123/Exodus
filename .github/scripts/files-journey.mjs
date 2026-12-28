@@ -338,9 +338,9 @@ async function openFile(page, markStage, phase) {
     if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
 
     markStage(`files-${phase}-add-menu`);
-    // Activity and Resources each have their own Add view. The button is a
-    // sibling of the tab scroller; the popup is portalled outside that shell.
-    const resources = page.locator('[data-connected="tabbar-shell"]').filter({
+    // A populated pane places Add view in its tab strip; an empty pane places it
+    // in the body. Scope both to Resources, never the Activity pane.
+    const resources = page.locator('[data-connected="panel"][data-pane-id]').filter({
       has: page.getByRole("tablist", { name: "Resources", exact: true }),
     });
     await resources.getByRole("button", { name: "Add view", exact: true }).click();
