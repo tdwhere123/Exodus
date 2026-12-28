@@ -149,7 +149,7 @@ const UpdateSelfHabitsTool = Tool.make(UpdateSelfHabitsToolName, {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const CreateBotsTool = Tool.make(CreateBotsToolName, {
-  description: `Create persistent Bots only on explicit human request. Use source.sourceId as sourceRef; keep batch/item keys stable. Optional avatar: ${BUILT_IN_BOT_PORTRAIT_IDS.join(", ")}. Choose defaultModel via exodus_list_bot_models or omit for unready. Retry corrected failures with retryFailedOnly and unchanged source/keys. Host seeds self-identity.`,
+  description: `Create persistent Bots only on explicit human request. Use source.sourceId as sourceRef; keep batch/item keys stable. Optional avatar: ${BUILT_IN_BOT_PORTRAIT_IDS.join(", ")}. Choose defaultModel via exodus_list_bot_models or omit for unready. Retry corrected failures with retryFailedOnly and unchanged source/keys.`,
   parameters: Schema.Struct({ ...BatchCreateBotsPayload.fields, sourceRef: SourceId }),
   success: BotBatchCreateResultCard,
   failure: OrchestratorMcpFailure,
