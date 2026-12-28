@@ -15,9 +15,9 @@ Read the task, the exact diff or current implementation, and
 [AGENTS.md](../../../AGENTS.md). Identify affected consumers and mount sites.
 Compare with [DESIGN.md](../../../.do-it/ui-ux/DESIGN.md), relevant specs from
 the [document map](../../../.do-it/README.md), and the
-[frontend architecture](../../../docs/internals/web-ui.md).
+[frontend architecture](../../../docs/web-ui.md).
 
-Use the current [verification gates](../../../docs/handbook/README.md).
+Use the current [verification gates](../../../docs/testing.md).
 Read [review evidence](references/review-evidence.md) to choose a focused set of
 scenarios or to assess a claim supported only by screenshots, mocks, or benchmarks.
 Treat old screenshots as comparison evidence, not automatic design authority.

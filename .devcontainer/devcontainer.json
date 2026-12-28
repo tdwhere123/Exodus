@@ -1,6 +1,6 @@
 // Dev container for Exodus. Mirrors CI (ubuntu-24.04, Node 26, Rust stable)
-// and the canonical setup in docs/operations/development.md: global `vp`, `vp i`.
-// Contributor doc: docs/internals/devcontainer.md
+// and the canonical setup in docs/development.md: global `vp`, `vp i`.
+// Contributor doc: docs/development.md
 {
   "name": "Exodus",
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
@@ -52,7 +52,7 @@
   },
   "customizations": {
     "codespaces": {
-      "openFiles": ["docs/internals/devcontainer.md"]
+      "openFiles": ["docs/development.md"]
     },
     "vscode": {
       "extensions": ["oxc.oxc-vscode", "rust-lang.rust-analyzer"],

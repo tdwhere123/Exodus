@@ -5,7 +5,7 @@ description: Verify Exodus web or desktop flows against isolated development sta
 
 # Test Exodus App
 
-Read the task's acceptance criteria and [repository gates](../../../docs/handbook/README.md).
+Read the task's acceptance criteria and [repository gates](../../../docs/testing.md).
 Use `frontend-review` for visual and interaction judgment; this skill owns the
 test environment and evidence. Do not repeat the full repository suite for
 every small change.

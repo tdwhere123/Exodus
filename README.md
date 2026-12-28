@@ -198,7 +198,7 @@ pnpm --filter @exodus/web cap:sync:android # Build mobile web bundle and sync Ca
 <details>
 <summary>Platform build prerequisites and full verification gates</summary>
 
-Desktop packaging requires platform-specific native toolchains (Rust, C/C++ build tools, `libsecret` headers on Linux, Xcode Command Line Tools on macOS, Visual Studio C++ Build Tools on Windows). See the [development runbook](./docs/operations/development.md#desktop-artifacts) for exact setup commands and the [Exodus handbook](./docs/handbook/README.md) for full serial verification gates.
+Desktop packaging requires platform-specific native toolchains (Rust, C/C++ build tools, `libsecret` headers on Linux, Xcode Command Line Tools on macOS, Visual Studio C++ Build Tools on Windows). See the [development runbook](./docs/development.md#desktop-artifacts) for exact setup commands and [testing & verification](./docs/testing.md) for full serial verification gates.
 
 </details>
 
@@ -210,9 +210,9 @@ Desktop packaging requires platform-specific native toolchains (Rust, C/C++ buil
 ## Documentation
 
 - [Docs index](./docs/README.md)
-- [Development runbook](./docs/operations/development.md)
-- [Exodus handbook](./docs/handbook/README.md)
-- [Release checklist](./docs/operations/release.md)
+- [Development runbook](./docs/development.md)
+- [Testing & verification](./docs/testing.md)
+- [Release checklist](./docs/release.md)
 - [Repository instructions](./AGENTS.md)
 - [Contributing](./CONTRIBUTING.md)
 

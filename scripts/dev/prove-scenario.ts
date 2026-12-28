@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs one scenario with `e2e run` on a base and a head commit and says whether it fails on
-// base and passes on head. See docs/operations/scenarios.md.
+// base and passes on head. See docs/testing.md.
 // @effect-diagnostics nodeBuiltinImport:off - Pure path joining keeps proof output and report paths aligned on POSIX and Windows.
 import * as NodePath from "node:path";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";

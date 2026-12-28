@@ -959,7 +959,7 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     ).toEqual(expect.arrayContaining([expoT3codeEnv, expoT3Env, t3TestEnv]));
   });
 
-  it("checks tracked root configuration and live docs around the historical ledger", async () => {
+  it("checks tracked root configuration and docs with zero legacy doc exemptions", async () => {
     const { cli } = await loadModules();
     const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
       scan: unknown;
@@ -971,8 +971,6 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     const scenario = ["T3", "SCENARIO_APP_DIR"].join("_");
     const context = ["<", "t3", "_context>"].join("");
     const mcpToolName = ["t3", "thread", "read"].join("_");
-    const preservedBaselineRow = `| \`apps/server/src/cli/browser.ts\`, \`cli/config.ts\` | \`EXODUS_HOME\` then \`${["T3CODE", "HOME"].join("_")}\` then \`~/.exodus\` | CLI serve / browser open | \`cli/config.test.ts\` |`;
-    const newTableRow = `| new-file.ts | calls ${mcpToolName} | runtime | test |`;
     using fixture = createFixture({
       ".env.example": `${serviceContext}=example\n`,
       ".pnpmfile.cjs": `module.exports = { retired: "${packageName}" };\n`,
@@ -980,25 +978,7 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
       "pnpm-lock.yaml": `packages:\n  ${packageName}: {}\n`,
       "root-guide.txt": `Set ${serviceUnit} here.\n`,
       ".vite-hooks/pre-commit": `vp staged\n${mcpToolName}\n`,
-      "docs/user/install.md": `Set ${scenario} here.\n`,
-      "docs/handbook/fork-baseline.md": [
-        "# Fork baseline",
-        `See ${packageName}.`,
-        "## Change ledger",
-        "### B0 — local isolation",
-        preservedBaselineRow,
-        `Closed on (\`0123456789abcdef0123456789abcdef01234567\`) mentioning ${packageName}.`,
-        `Ordinary non-SHA prose under B0 calling ${mcpToolName}.`,
-        "```md",
-        "## Example heading inside the historical section",
-        `| \`b.ts\` | ${serviceUnit} | x | y |`,
-        "```",
-        newTableRow,
-        "### B14 — naming unification",
-        `| \`c.ts\` | ${packageName} | x | y |`,
-        "## Current behavior",
-        `Use ${context}.`,
-      ].join("\n"),
+      "docs/development.md": `Set ${scenario} here.\nUse ${context}.\n`,
     });
     runGitInFixture(fixture.root, ["init", "--initial-branch=main"]);
     NodeFS.chmodSync(NodePath.join(fixture.root, ".vite-hooks/pre-commit"), 0o755);
@@ -1018,14 +998,8 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
         [".env.example", 1],
         [".pnpmfile.cjs", 1],
         [".vite-hooks/pre-commit", 2],
-        ["docs/handbook/fork-baseline.md", 10],
-        ["docs/handbook/fork-baseline.md", 12],
-        ["docs/handbook/fork-baseline.md", 14],
-        ["docs/handbook/fork-baseline.md", 16],
-        ["docs/handbook/fork-baseline.md", 2],
-        ["docs/handbook/fork-baseline.md", 6],
-        ["docs/handbook/fork-baseline.md", 7],
-        ["docs/user/install.md", 1],
+        ["docs/development.md", 1],
+        ["docs/development.md", 2],
         ["pnpm-lock.yaml", 2],
         ["root-guide.txt", 1],
         ["tsconfig.base.json", 1],
@@ -1033,7 +1007,7 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     );
   });
 
-  it("scans ndjson fixtures, VITE_T3CODE env, retired MCP tool names, specs, active plans, and excludes completion/gitignore files", async () => {
+  it("scans ndjson fixtures, VITE_T3CODE env, retired MCP tool names, specs, and excludes gitignored files", async () => {
     const { cli } = await loadModules();
     const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
       scan: unknown;
@@ -1049,16 +1023,6 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     const t3SetEnv = ["T3", "SET"].join("_");
     const t3PathEnv = ["T3", "PATH"].join("_");
     const bareMcpName = ["'", "t3", "-code", "'"].join("");
-    const t3codeHomeEnv = ["T3CODE", "HOME"].join("_");
-    const preservedBaselineLine = `\`${t3codeHomeEnv}\`); env \`EXODUS_HOME\` preferred over \`${t3codeHomeEnv}\`; production`;
-    const acceptanceFile = ".do-it/plans/acceptance.md";
-    const acceptanceRow = NodeFS.readFileSync(
-      new URL(`../../${acceptanceFile}`, import.meta.url),
-      "utf8",
-    )
-      .split(/\r?\n/)
-      .find((line) => line.startsWith("| S35 "));
-    expect(acceptanceRow).toBeDefined();
     using fixture = createFixture({
       ".gitignore": "*.ignored.md\n.do-it/worklog/\n",
       "apps/server/src/replay.ndjson": `{"tool":"${mcpToolName}"}\n`,
@@ -1067,15 +1031,6 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
       "packages/shared/src/host/process/subprocessEnvironment.ts": `export const stripped = ["${t3SshSecret}", "${t3EvalEnv}", "${t3E2eEnv}", "${t3UninstallEnv}", "${t3SetEnv}", "${t3PathEnv}"];\n`,
       "apps/server/src/env-leak.ts": `export const leaked = ["${t3SshSecret}", "${t3EvalEnv}", "${t3E2eEnv}", "${t3UninstallEnv}", "${t3SetEnv}", "${t3PathEnv}"];\n`,
       ".do-it/specs/architecture.md": `Set ${viteT3codeEnv} here.\nCall ${mcpToolName}.\nCard ${cardId} stays in specs.\n`,
-      ".do-it/plans/polish/P1-active.md": `Active plan must not use ${viteT3codeEnv} or ${mcpToolName}.\n`,
-      "docs/handbook/fork-baseline.md": [
-        "# Fork Baseline",
-        "Active spec line.",
-        "### B0",
-        preservedBaselineLine,
-        `Use ${mcpToolName} here.`,
-      ].join("\n"),
-      [acceptanceFile]: `${acceptanceRow}\n${acceptanceRow} ${mcpToolName}\n`,
       ".do-it/worklog/notes.md": `Worklog mentions ${mcpToolName}.\n`,
       "docs/scratch.ignored.md": `Ignored doc mentions ${mcpToolName}.\n`,
     });
@@ -1141,57 +1096,9 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     ).toBe(false);
     expect(
       namingFindings.some(
-        (f) => f.file === ".do-it/plans/polish/P1-active.md" && f.ruleId === "legacy-t3-env-prefix",
-      ),
-    ).toBe(true);
-    expect(
-      namingFindings.some(
-        (f) =>
-          f.file === ".do-it/plans/polish/P1-active.md" && f.ruleId === "legacy-t3-mcp-tool-name",
-      ),
-    ).toBe(true);
-    expect(
-      namingFindings
-        .filter((f) => f.file === "docs/handbook/fork-baseline.md")
-        .map((f) => [f.line, f.ruleId]),
-    ).toEqual([[5, "legacy-t3-mcp-tool-name"]]);
-    expect(
-      namingFindings.filter((f) => f.file === acceptanceFile).map((f) => [f.line, f.ruleId]),
-    ).toEqual([[2, "legacy-t3-mcp-tool-name"]]);
-    expect(
-      namingFindings.some(
         (f) => f.file === ".do-it/worklog/notes.md" || f.file === "docs/scratch.ignored.md",
       ),
     ).toBe(false);
-  });
-
-  it.each([
-    { result: "Verified at candidate", rules: [] },
-    { result: "Verified with t3_thread_read", rules: ["legacy-t3-mcp-tool-name"] },
-  ])("scans the acceptance result cell in '$result'", async ({ result, rules }) => {
-    const { cli } = await loadModules();
-    const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
-      scan: unknown;
-      forbiddenIds: unknown;
-    };
-    const acceptanceFile = ".do-it/plans/acceptance.md";
-    const row = NodeFS.readFileSync(NodePath.join(repoRoot, acceptanceFile), "utf8")
-      .split(/\r?\n/)
-      .find((line) => line.startsWith("| S35 "));
-    expect(row).toBeDefined();
-    const updatedRow = row!.replace(/\|[^|]*\|$/, `| ${result} |\n`);
-    expect(updatedRow).toContain(result);
-    using fixture = createFixture({
-      [acceptanceFile]: updatedRow,
-    });
-    const policy = fixture.writePolicy({
-      scan: livePolicy.scan,
-      forbiddenIds: livePolicy.forbiddenIds,
-      ratchetOwners: {},
-    });
-    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
-    expect(report.ok).toBe(rules.length === 0);
-    expect(report.findings.map((finding) => finding.ruleId)).toEqual(rules);
   });
 
   it("scans tracked Python and non-ignored env examples while skipping binary and ignored files", async () => {

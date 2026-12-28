@@ -198,7 +198,7 @@ pnpm --filter @exodus/web cap:sync:android # 构建移动端 Web 资源并同步
 <details>
 <summary>各平台打包前置依赖与完整校验门禁</summary>
 
-本地打桌面端安装包需要对应平台的原生构建工具链（Rust、C/C++ 编译工具、Linux 下的 `libsecret` 开发头文件、macOS 下的 Xcode Command Line Tools、Windows 下的 Visual Studio C++ 生成工具）。具体安装步骤见[开发与构建手册](./docs/operations/development.md#desktop-artifacts)，完整串行验证门禁见[Exodus 手册](./docs/handbook/README.md)。
+本地打桌面端安装包需要对应平台的原生构建工具链（Rust、C/C++ 编译工具、Linux 下的 `libsecret` 开发头文件、macOS 下的 Xcode Command Line Tools、Windows 下的 Visual Studio C++ 生成工具）。具体安装步骤见[开发与构建手册](./docs/development.md#desktop-artifacts)，完整串行验证门禁见[测试与验证](./docs/testing.md)。
 
 </details>
 
@@ -210,9 +210,9 @@ pnpm --filter @exodus/web cap:sync:android # 构建移动端 Web 资源并同步
 ## 文档索引
 
 - [文档总览](./docs/README.md)
-- [开发与构建手册](./docs/operations/development.md)
-- [Exodus 工程手册](./docs/handbook/README.md)
-- [发布检查清单](./docs/operations/release.md)
+- [开发与构建手册](./docs/development.md)
+- [测试与验证](./docs/testing.md)
+- [发布检查清单](./docs/release.md)
 - [仓库协作规范](./AGENTS.md)
 - [参与贡献](./CONTRIBUTING.md)
 

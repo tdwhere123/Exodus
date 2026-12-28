@@ -8,7 +8,7 @@
 | 当前界面长什么样                               | 代码，以及 `/_gallery`、`/_gallery/specimen` 的实际渲染                                                                         |
 | 设计探索与方案比较                             | 优先用隔离的正式应用做同场景对照，方法见 [frontend-design](../../.agents/skills/frontend-design/SKILL.md)                       |
 | 产品行为与业务语义                             | [product.md](../specs/product.md)、[conversations.md](../specs/conversations.md)、[rich-content.md](../specs/rich-content.md)   |
-| 前端架构、生命周期与性能预算                   | [web-ui.md](../../docs/internals/web-ui.md)                                                                                     |
+| 前端架构、生命周期与性能预算                   | [web-ui.md](../../docs/web-ui.md)                                                                                               |
 
 下文分四层，约束力从强到弱：**产品契约**（§3）、**已确认的审美偏好**（§4）、**当前方案**（§5）、**开放假设**（§6）。只有前两层是规则；后两层是现状和起点，可以被更好的方案替代。
 

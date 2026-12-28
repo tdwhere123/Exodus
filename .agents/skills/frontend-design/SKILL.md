@@ -35,7 +35,7 @@ Load a reference only when the question at hand needs it:
 | [critique](references/critique.md)                             | Judging a design, comparing variants, or preparing evidence                               |
 | [lab](references/lab.md)                                       | Running, adding, or retiring Gallery lab experiments                                      |
 
-Read [web-ui.md](../../../docs/internals/web-ui.md) before touching production
+Read [web-ui.md](../../../docs/web-ui.md) before touching production
 implementation, and only the product specs relevant to the behavior involved.
 
 ## Calibrate depth

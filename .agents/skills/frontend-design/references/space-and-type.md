@@ -121,7 +121,7 @@ show how weight and contrast distinguish a heading from its subtitle.
 separates productive and expressive type. Keep Exodus fonts and scale.
 
 - If lists scan poorly, align label starts and numeric ends. Try one weight
-  step for the current item. Mute secondary ink within the [contrast budget](../../../../docs/internals/web-ui.md#performance-budgets).
+  step for the current item. Mute secondary ink within the [contrast budget](../../../../docs/web-ui.md#performance-budgets).
   Compare finding the same item in both schemes.
 - If Chinese paragraphs merge, open leading for dense glyphs, then separate
   paragraphs more than lines. Keep captions close. Vary one axis at a time

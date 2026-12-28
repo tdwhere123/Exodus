@@ -1,4 +1,4 @@
-// Scenarios: e2e tests that run against the real dev stack. See docs/operations/scenarios.md.
+// Scenarios: e2e tests that run against the real dev stack. See docs/testing.md.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { web } from "@e2e-dev/web";
 import * as HostProcess from "@exodus/shared/HostProcess";

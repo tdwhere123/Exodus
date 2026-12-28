@@ -1,6 +1,6 @@
 # Exodus 架构、数据与运行时合同
 
-产品决定见 [product.md](product.md)，会话行为见 [conversations.md](conversations.md)，富内容见 [rich-content.md](rich-content.md)。现行不变量以本文件为准。当前任务见 [计划总入口](../plans/README.md)，已验证结果见 [验收记录](../plans/acceptance.md)。
+产品决定见 [product.md](product.md)，会话行为见 [conversations.md](conversations.md)，富内容见 [rich-content.md](rich-content.md)。现行不变量以本文件为准。
 
 ## 1. 运行结构、目标 Agent OS 分层与目录
 
@@ -56,7 +56,7 @@ Layer 0 · Effect 4.1.5 原生底座 + 最小平台适配层
 - **编辑器到 Pi。** 编辑器持有当前目标、选区与未保存草稿。用户打开文件详情时只查元数据。按次提问绑定 Bot、消息、授权版本和已保存文件版本。执行许可在组装和提交前经 `SourceAuthorization` 复核，`CurrentFileSource` 按选择读取文件名、选区或 JSON 语法诊断。Pi 只向本次请求的临时上下文副本附加材料，禁止无材料重试。公开回答仍属于会话历史。当前状态不产生监听历史。
 - **订阅到报告。** 订阅及版本归 SQLite，Effect 采集器按版本启动、停止并排空句柄，挂载回执只由实际实例提供。事实、游标、覆盖缺口经 `ObservationFactSink` 同事务提交，经 `ObservationChangeFeed` 驱动 Automation。显式暂停仅重建基线，离线差异带离线标识。领取时复核规则、授权及版本，Worker 报告按已批准目标投递。浏览、采集、披露和执行各自准入。
 - **迁移与删减。** 文件订阅缺少历史提供者标识，固定由同一观察实例启动、停止并回报挂载状态。测试与基准复用实例工厂，移除独立全局监听状态。新闻保留抓取策略，日历和邮件保留账号授权、增量游标及恢复逻辑。共享选择器拒绝歧义，不再按注册顺序覆盖。后续换源须验证逐账号授权和游标连续性，无法连续时保留历史并标记缺口。
-- **安装与恢复。** [声明式服务 SDK v1](../../docs/handbook/document-extensions.md) 只解释有界声明式程序，随附、第三方与本地创作共用固定工作线程入口，不开放原生代码加载。独立作者通过回环发布源发布，宿主只从已配置端口发现和复核版本。发行方自述不代表身份认证。SQLite 保留来源、版本字节、摘要、安装状态及逐 Bot 授权生效版本。更换版本清权并停用。预览和选区支持一个显式选择的上游，分别固定双方的包 ID、摘要和修订。手动预览由用户逐次输入，选区由原 Bot 授权，调用结束释放临时绑定。监听标题另需限定订阅、规则、Bot 和版本的持续授权，领取时重新检查，不授予文件正文或额外模型工具。
+- **安装与恢复。** [声明式服务 SDK v1](../../docs/document-extensions.md) 只解释有界声明式程序，随附、第三方与本地创作共用固定工作线程入口，不开放原生代码加载。独立作者通过回环发布源发布，宿主只从已配置端口发现和复核版本。发行方自述不代表身份认证。SQLite 保留来源、版本字节、摘要、安装状态及逐 Bot 授权生效版本。更换版本清权并停用。预览和选区支持一个显式选择的上游，分别固定双方的包 ID、摘要和修订。手动预览由用户逐次输入，选区由原 Bot 授权，调用结束释放临时绑定。监听标题另需限定订阅、规则、Bot 和版本的持续授权，领取时重新检查，不授予文件正文或额外模型工具。
 - **不在 Effect 上再造通用框架**：生命周期、结构化并发、依赖装配、引用计数资源池、缓存、退避调度与事务队列直接使用 Effect 4.1.5 原生模块；彻底清退模块级可变全局锁/调度器、手写 JS 信号量与冗余多层封装。
 - **现有物理目录落点**（向目标七层逐步收敛，受 `pnpm check:structure` 无环 DAG 与棘轮守卫）：
 
@@ -67,7 +67,7 @@ Layer 0 · Effect 4.1.5 原生底座 + 最小平台适配层
 | `apps/server/src/`                                      | 按核心领域与静态内置应用分域，辅以 `platform/`、`transport/{ws,http,mcp,cli}` 与 `composition/{runtime,startup,drivers,connectors}`；`legacy-ade/` 与旧 T3 `execution/engine/` 随本轮重构彻底退役。                                                                                                                          |
 | `packages/client-runtime/src/`                          | 同构领域投影、查询、follower 与 `transport/rpc`，是前端唯一业务状态权威；随着重构彻底删除 `client-runtime/execution/engine/` 双轨投影与 `client-runtime/legacy-ade/`。                                                                                                                                                       |
 | `apps/web/src/{ui,shell,space,gallery,domains}/`        | 严格遵守 5 层单向架构（`Shell → Space → Container → View → Component`）；清退 `apps/web/src/state/` 平行包装层与 `cloud/`/`routes/-connect/` 死栈。                                                                                                                                                                          |
-| `test/<domain>/<subdomain>/`                            | 与 `src/` 按统一领域镜像分离（跨域旅程归 `test/integration/`，共享夹具归 `test/testkit/`）；核心改动登记于 `docs/handbook/fork-baseline.md`。                                                                                                                                                                                |
+| `test/<domain>/<subdomain>/`                            | 与 `src/` 按统一领域镜像分离（跨域旅程归 `test/integration/`，共享夹具归 `test/testkit/`）。                                                                                                                                                                                                                                 |
 
 **工程简洁与演进准则（Pi/Alaya 风格 · 面向 Agent 维护）**
 

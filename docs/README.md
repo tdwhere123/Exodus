@@ -1,46 +1,20 @@
 # Exodus docs
 
-Start with the [Exodus handbook](./handbook/README.md), the
-[fork baseline ledger](./handbook/fork-baseline.md), the
-[development runbook](./operations/development.md), and our
-[contribution policy](../CONTRIBUTING.md).
+Architecture, conventions, and operational guides for Exodus. Product requirements live in
+`.do-it/specs/`, agent rules in [`AGENTS.md`](../AGENTS.md), and pinned toolchain versions in
+[`pins.json`](../pins.json).
 
-Internal notes preserve architectural decisions, constraints, and implementation traps that the
-source alone does not explain. Most code changes do not need an internal documentation update.
-Follow [AGENTS.md](../AGENTS.md) before adding or modifying documentation.
+## Architecture & Runtime
 
-## Internals
+- [Architecture](./architecture.md) — system layout, 12+2 domain model, execution and isolation boundaries
+- [Effect services](./effect-services.md) — Effect service, layer, lifecycle, cancellation, and error patterns
+- [Web UI](./web-ui.md) — frontend layers, state ownership, view lifecycle, motion, and performance budgets
+- [Translating the UI](./i18n.md) — `gt-react` APIs, string rules, and offline catalog regeneration
+- [Workflows](./workflows.md) — durable workflow engine invariants, Worker admission boundaries, and traps
+- [Document extensions](./document-extensions.md) — standalone SDK, operator sources, QuickJS sandbox, and limits
 
-- [Architecture overview](./internals/overview.md)
-- [Connection runtime](./internals/connection-runtime.md)
-- [Remote environments](./internals/remote.md)
-- [Server updates](./internals/server-updates.md)
-- [Resource telemetry](./internals/resource-telemetry.md)
-- [Environment authentication](./internals/environment-auth.md)
-- [T3 Connect](./internals/t3-connect.md)
-- [Effect services](./internals/effect-services.md)
-- [Testing](./internals/testing.md)
-- [Performance regression checks](./internals/performance-regressions.md)
-- [Workflows](./internals/workflows.md)
-- [Context handoffs](./internals/context-handoffs.md)
-- [Pull request file revisions](./internals/pull-request-file-revisions.md)
-- [Composer context references](./internals/composer-context-references.md)
-- [Composer coordinates and serialization](./internals/composer-editors.md)
-- [Assistant citations](./internals/assistant-citations.md)
-- [Web UI](./internals/web-ui.md)
-- [Translating the UI](./internals/i18n.md)
-- [Action names agree across presentations](./internals/consistency-action-names.md)
-- [Terminal runtime](./internals/terminal-runtime.md)
-- [Devices](./internals/devices.md)
-- [Voice input](./internals/voice-input.md)
-- [Linux window capture](./internals/linux-snap-shot.md)
-- [Open source license notices](./internals/open-source-licenses.md)
-- [Dev container](./internals/devcontainer.md)
+## Development & Delivery
 
-## Operations & Runbooks
-
-- [Development and local builds](./operations/development.md)
-- [Scenarios: real-app proof for a fix](./operations/scenarios.md)
-- [T3 Connect setup](./operations/connect-setup.md)
-- [Observability](./operations/observability.md)
-- [Release checklist](./operations/release.md)
+- [Development](./development.md) — local setup, dev stack, and replay server workflow
+- [Testing](./testing.md) — verification gates, test rules, performance budgets, and e2e scenarios
+- [Release](./release.md) — packaging, desktop distribution, and release checklist

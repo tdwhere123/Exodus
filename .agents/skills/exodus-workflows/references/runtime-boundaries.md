@@ -66,4 +66,4 @@
 6. `observation/forgeApi.ts` / `WorkflowForge.ts`：Issue/PR 适配和返回 schema。
 7. `transport/cli/commands/workflow.ts` / `transport/mcp/toolkits/communication/workflow/{tools,handlers}.ts`：现有外部入口。
 
-以上路径相对于 `apps/server/src/workflow/`，已写出完整 transport 路径的项相对于 `apps/server/src/`。目录清单中的路径是定位提示；打开文件后按函数和参数检查。不要臆造 `libs/` 或 SDK 导入路径。旧 `docs/internals/workflows.md` 与旧技能中的普通 thread 示例可能滞后，以已核对的执行链为准。
+以上路径相对于 `apps/server/src/workflow/`，已写出完整 transport 路径的项相对于 `apps/server/src/`。目录清单中的路径是定位提示；打开文件后按函数和参数检查。不要臆造 `libs/` 或 SDK 导入路径。旧 `docs/workflows.md` 与旧技能中的普通 thread 示例可能滞后，以已核对的执行链为准。

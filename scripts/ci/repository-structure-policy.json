@@ -1578,39 +1578,8 @@
       ".env",
       "**/.env"
     ],
-    "maskFileLinePatterns": {
-      ".do-it/plans/acceptance.md": [
-        "(?<=^\\| S35\\s*\\| Exodus 命名统一与安全边界回归\\s*\\| )`@t3tools/\\*` 统一为 `@exodus/\\*`（零白名单外残留）；MCP server/工具前缀、Prompt 标签与内部运行时环境变量收口为 Exodus/`EXODUS_\\*`；工具上限、发送屏障、人格自写权限钩子与防回流结构守卫在真实 Pi 边界下零回归；白名单（MIT/NOTICE/`t3ThreadId`/T3 Connect/原生桥接）未被误改；`S01` 与独立全量门禁全绿（`B13` 终验再复核全旅程零回流）(?=\\s*\\|)"
-      ]
-    },
-    "ignoreMarkdownSectionLinePatterns": {
-      "docs/handbook/fork-baseline.md": {
-        "headings": [
-          "### B0",
-          "### B1",
-          "### B2",
-          "### B3",
-          "### B4",
-          "### B4R1",
-          "### B4R2",
-          "### B4R3"
-        ],
-        "patterns": [
-          "^`T3CODE_HOME`\\); env `EXODUS_HOME` preferred over `T3CODE_HOME`; production$",
-          "^Removed 10 standalone non-Pi packages \\(`provider-\\{acp,acp-registry,cursor,fx,grok,kiro,muse,opencode\\}`, `effect-acp`, `effect-codex-app-server`\\), inline server Codex/Claude/Antigravity/ACP drivers and fixtures, retired SDK dependencies/patches, and retired UI selectors/setup dialogs\\. Preserved `IdleCompaction` scheduling chain \\(still targeting legacy Claude until B6\\), `@t3tools/shared/claudeCompaction`, MCP Apps \\(`McpAppSnapshot\\.ts` \\+ `packages/shared/src/mcpApp\\.ts`\\), `provider-core`/`provider-pi`/`provider-testing`, `source-control-\\*` \\(including `source-control-cursor-origin`\\), `secret-provider-\\*`, `issue-tracker-\\*`, T3 Connect, and historical SQLite migrations\\.$",
-          "^Closed on local `main` \\(`427d343b83ce06902466b6dcf681517a8554228a`, relative to `ed72754`: `666 files changed, \\+11,624 / -20,424`\\): eliminated the remaining pluggable-provider dependencies on `@t3tools/provider-core`, organized `packages/contracts/src/` \\(11 domains \\+ split `orchestrationV2`/`rpc` B5/B8 seams\\), `packages/shared/src/` \\(12 domains, zero root barrel, 326/326 verified export targets\\), and `scripts/` \\(domain subfolders, only `package\\.json` \\+ `tsconfig\\.json` at root\\), retired 19 upstream community/preview/AUR/EAS/showcase workflows and consumer chains, tightened browser-safe/cross-workspace/root-allowlist AST structure guards \\(`errors=0 staleRatchets=0`\\), and refreshed `B5–B14` paths to close \\*\\*S36\\*\\*\\. Approved by Astra \\+ Neon Double Review \\(Round 7 double `APPROVE`\\) and verified by the independent serial full gate \\(`install`, `build` 6/6, `typecheck` 29/29, `lint` 0 errors, `check:structure` & `--base-ref ed72754` `errors=0 staleRatchets=0`, `knip:check:files` & `knip:check:exports` 0 issues, `apps/server` 500/500 files / 7,138 passed, `apps/web` unit 391/391 / 5,773 passed, `scripts` 44/44 / 322 passed, all other 10 workspaces green, and `@t3tools/shared` 111/111 / 1,896 passed across 3 consecutive post-gate re-runs after one transient 5000ms SIGTERM timeout in `spawnAndCollect\\.test\\.ts`; web browser 247 files and device E2E `NOT_VERIFIED`\\)\\.$",
-          "^`--seed` / `T3CODE_DEV_SEED` remain as flags and are ignored\\.$",
-          "^Mobile release checks use `EXPO_PUBLIC_T3CODE_RELEASES_PAGE_URL` and an optional$",
-          "^`EXPO_PUBLIC_T3CODE_RELEASE_REPOSITORY` for GitHub index pagination\\. Both are$",
-          "^\\| `apps/server/src/cli/browser\\.ts`, `cli/config\\.ts`\\s*\\| `EXODUS_HOME` then `T3CODE_HOME` then `~/.exodus`\\s*\\| CLI serve / browser open\\s*\\| `cli/config\\.test\\.ts`\\s*\\|$",
-          "^\\| `apps/server/src/provider/ModelManifest\\.ts`\\s*\\| Empty `T3CODE_MODEL_MANIFEST_URL`; no pingdotgg GitHub fetch\\s*\\| Catalog refresh on server start\\s*\\| `ModelManifest\\.test\\.ts`\\s*\\|$",
-          "^\\| `apps/marketing/src/lib/stats\\.ts`\\s*\\| Do not fetch `pingdotgg/t3code` GitHub stars unless `T3CODE_MARKETING_GITHUB_REPO` is set\\s*\\| Marketing static build\\s*\\| `pnpm build`\\s*\\|$",
-          "^\\| `packages/provider-pi/src/server\\.ts`, `evals/\\{package\\.json,pr-content,thread-titles,voice-cleanup\\}`\\s*\\| Export `makePiTextGeneration` .*\\| `@t3tools/evals`\\s*\\| `pnpm --filter @t3tools/evals test` \\(496/496\\)\\s*\\|$",
-          "^\\| `packages/contracts/package\\.json`, `packages/client-runtime/package\\.json`\\s*\\| Export public `@t3tools/contracts/exodus` and `@t3tools/client-runtime/exodus` subpaths\\s*\\| All Exodus contract and client-runtime consumers\\s*\\| `packages/contracts/src/exodus/contracts\\.test\\.ts`, `packages/client-runtime/src/exodus/\\*\\.test\\.ts`\\s*\\|$",
-          "^\\| `packages/shared/src/streams/collectStreamText\\.ts`, `packages/shared/src/host/process/spawnAndCollect\\.ts`, `packages/source-control-\\{github,forgejo,bitbucket\\}/`, `packages/secret-provider-onepassword/` \\| Move pure Web-API `collectStreamText` and generic `spawnAndCollect`/`isWindowsCommandNotFound` into `@t3tools/shared`; drop all `@t3tools/provider-core` imports and manifest dependencies from pluggable providers\\s*\\| Pluggable forges, 1Password secret provider, provider probes\\s*\\| `collectStreamText\\.test\\.ts`, `spawnAndCollect\\.test\\.ts`, `github`/`forgejo`/`bitbucket`/`onepassword` suites, `pnpm check:structure`\\s*\\|$"
-        ]
-      }
-    },
+    "maskFileLinePatterns": {},
+    "ignoreMarkdownSectionLinePatterns": {},
     "ignoreFileLinePatterns": {},
     "rules": [
       {

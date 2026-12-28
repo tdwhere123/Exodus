@@ -18,8 +18,7 @@ environment**: one human maintains persistent `Bot`s across direct timelines
 
 - **Base:** one-time snapshot fork of T3 Code (`pins.json`; upstream untracked).
   Pre-release with no legacy compatibility obligation: refactor or replace
-  inherited modules directly when a card requires it, and log core changes in
-  [`docs/handbook/fork-baseline.md`](docs/handbook/fork-baseline.md).
+  inherited modules directly when needed.
 - **Runtime & memory:** Pi is the sole agent runtime (`pins.json`); Pi's own
   providers and model selection remain available. Alaya (associative memory) is
   phase 2; phase 1 keeps stable `SourceRef` identities and a disabled
@@ -36,12 +35,11 @@ Key references before making changes:
   [`.do-it/specs/architecture.md`](.do-it/specs/architecture.md),
   [`.do-it/specs/conversations.md`](.do-it/specs/conversations.md),
   [`.do-it/specs/rich-content.md`](.do-it/specs/rich-content.md)
-- Active plan & coordination: [`.do-it/plans/README.md`](.do-it/plans/README.md)
 - Design identity, principles & interface contracts:
   [`.do-it/ui-ux/DESIGN.md`](.do-it/ui-ux/DESIGN.md); frontend architecture:
-  [`docs/internals/web-ui.md`](docs/internals/web-ui.md)
-- Verification gates & internals: [`docs/handbook/README.md`](docs/handbook/README.md),
-  `docs/internals/`
+  [`docs/web-ui.md`](docs/web-ui.md)
+- Engineering docs & verification gates: [`docs/README.md`](docs/README.md),
+  [`docs/testing.md`](docs/testing.md)
 
 ## Working scope and multi-agent coordination
 
@@ -118,7 +116,7 @@ Key references before making changes:
 ## Backend and runtime conventions
 
 - Follow Effect service, lifecycle, cancellation, and error patterns in
-  `docs/internals/effect-services.md`; do not add a parallel async framework.
+  `docs/effect-services.md`; do not add a parallel async framework.
 - Use `Effect.fn("Service.operation")` for reusable operations (not a function
   wrapping `Effect.gen`); reserve `Effect.gen` for inline programs and layer
   construction, and explain any `Effect.fnUntraced` usage nearby.
@@ -131,7 +129,7 @@ Key references before making changes:
 
 - **5-layer separation & component contracts:** keep unidirectional
   `Shell -> Space -> Container -> View -> Component` flow
-  ([`docs/internals/web-ui.md`](docs/internals/web-ui.md)).
+  ([`docs/web-ui.md`](docs/web-ui.md)).
   Components own standalone testable contracts; pages/routes only compose layout
   and wire inputs.
 - **Single client state authority:** `client-runtime` is the sole domain state
@@ -148,12 +146,12 @@ Key references before making changes:
 - **Runtime baseline:** React 19 + React Compiler (`no useMemo`, `no
   useCallback`, no hookless `use*`; stabilize only where virtualized/large lists
   require it), Tailwind v4 + Base UI, TanStack Router, `@legendapp/list`,
-  incremental subscriptions, and `gt-react` (`docs/internals/web-ui.md`). Never
+  incremental subscriptions, and `gt-react` (`docs/web-ui.md`). Never
   set `VITE_HTTP_URL` or `VITE_WS_URL` in dev.
 
 ## Verification, isolation, and delivery
 
-- **Tiered gates ([`docs/handbook/README.md`](docs/handbook/README.md)):**
+- **Tiered gates ([`docs/testing.md`](docs/testing.md)):**
   use pinned Node `26.13.1` and pnpm `12.14.0` (`pins.json`). Routine checks:
   `pnpm typecheck`, `pnpm lint`, `pnpm check:structure`,
   `pnpm run knip:check:files && pnpm run knip:check:exports`, targeted

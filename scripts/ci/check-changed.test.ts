@@ -77,7 +77,7 @@ describe("check:changed", () => {
 
   it("leaves docs edits inert", () => {
     const packages = readWorkspace();
-    const result = decide(["docs/README.md", "docs/internals/effect-services.md"], packages, false);
+    const result = decide(["docs/README.md", "docs/effect-services.md"], packages, false);
     assert.deepStrictEqual(result.affected, []);
     assert.isFalse(result.outputs.test_server);
   });
@@ -548,7 +548,7 @@ it("runs the repository structure check for workspace and tsconfig changes", () 
   assert.isTrue(shouldRunStructureCheck(["tsconfig.effect.json"]));
   assert.isTrue(shouldRunStructureCheck(["apps/web/tsconfig.base.json"]));
   assert.isFalse(shouldRunStructureCheck(["apps/web/my-tsconfig.json"]));
-  assert.isFalse(shouldRunStructureCheck(["docs/handbook/README.md"]));
+  assert.isFalse(shouldRunStructureCheck(["docs/testing.md"]));
 });
 
 it("runs the repository structure check when only the structure policy changes", () => {

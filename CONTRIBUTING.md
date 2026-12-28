@@ -3,9 +3,9 @@
 Exodus is a pre-release, single-user local-first personal agent and
 collaborative environment. Work happens as scoped local slices on this tree.
 
-Canonical instructions are in [AGENTS.md](./AGENTS.md). Product decisions,
-cards, and write-scope rules live there and in `.do-it/`. Verification gates
-are in [docs/handbook/README.md](./docs/handbook/README.md).
+Canonical instructions are in [AGENTS.md](./AGENTS.md). Product specs and
+design contracts live in `.do-it/`. Verification gates are in
+[docs/testing.md](./docs/testing.md).
 
 ## Local verification
 
