@@ -33,10 +33,9 @@ export function ForkConclusionSource({
       setResult(await read({ bringBackId, cursor, limit: 4096 }));
     } catch {
       setFailed(true);
-    } finally {
-      inFlight.current = false;
-      setBusy(false);
     }
+    inFlight.current = false;
+    setBusy(false);
   };
   const unavailable =
     result && result.kind !== "page"

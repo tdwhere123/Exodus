@@ -43,7 +43,7 @@ export function RoomParentMessage({
     const controller = new AbortController();
     pending.current = controller;
     setStatus("loading");
-    try {
+    const findParent = async () => {
       const result = await read(
         {
           environmentId,
@@ -65,13 +65,13 @@ export function RoomParentMessage({
       }
       setStatus("idle");
       onOpenAnchor({ roomMessageKey: roomTimelineMessageKey(roomId, parent.seq) });
-    } catch {
+    };
+    await findParent().catch(() => {
       if (!controller.signal.aborted) setStatus("error");
-    } finally {
-      if (pending.current === controller) {
-        pending.current = null;
-        if (controller.signal.aborted) setStatus("idle");
-      }
+    });
+    if (pending.current === controller) {
+      pending.current = null;
+      if (controller.signal.aborted) setStatus("idle");
     }
   }
 

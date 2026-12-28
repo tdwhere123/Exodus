@@ -1,11 +1,14 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeChildProcess from "node:child_process";
+import { createHash } from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+
+import { serializeUpdateManifest } from "../../lib/packaging/update-manifest.ts";
 
 const repoRoot = NodePath.resolve(
   NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
@@ -78,91 +81,47 @@ function copyWorkspaceManifestFixture(targetRoot: string): void {
   }
 }
 
-function writeMacManifestFixtures(targetRoot: string): { arm64Path: string; x64Path: string } {
-  const assetDirectory = NodePath.resolve(targetRoot, "release-assets");
-  NodeFS.mkdirSync(assetDirectory, { recursive: true });
-
-  const arm64Path = NodePath.resolve(assetDirectory, "latest-mac.yml");
-  const x64Path = NodePath.resolve(assetDirectory, "latest-mac-x64.yml");
-
+function writeFixtureFeed(
+  targetRoot: string,
+  manifest: string,
+  suffixes: readonly string[],
+): string {
+  const directory = NodePath.join(targetRoot, "release-assets");
+  NodeFS.mkdirSync(directory, { recursive: true });
+  const version = "9.9.9-smoke.0";
+  const files = suffixes.map((suffix) => {
+    const url = `Exodus-${version}-${suffix}`;
+    const bytes = Buffer.from(`smoke fixture: ${url}`);
+    NodeFS.writeFileSync(NodePath.join(directory, url), bytes);
+    return { url, size: bytes.length, sha512: createHash("sha512").update(bytes).digest("base64") };
+  });
+  const path = NodePath.join(directory, manifest);
   NodeFS.writeFileSync(
-    arm64Path,
-    `version: 9.9.9-smoke.0
-files:
-  - url: Exodus-9.9.9-smoke.0-arm64.zip
-    sha512: arm64zip
-    size: 125621344
-  - url: Exodus-9.9.9-smoke.0-arm64.dmg
-    sha512: arm64dmg
-    size: 131754935
-path: Exodus-9.9.9-smoke.0-arm64.zip
-sha512: arm64zip
-releaseDate: '2026-03-08T10:32:14.587Z'
-`,
+    path,
+    serializeUpdateManifest(
+      {
+        version,
+        files,
+        extras: { path: files[0]!.url, sha512: files[0]!.sha512 },
+        releaseDate: "2026-03-08T10:32:14.587Z",
+      },
+      { platformLabel: "desktop" },
+    ),
   );
-
-  NodeFS.writeFileSync(
-    x64Path,
-    `version: 9.9.9-smoke.0
-files:
-  - url: Exodus-9.9.9-smoke.0-x64.zip
-    sha512: x64zip
-    size: 132000112
-  - url: Exodus-9.9.9-smoke.0-x64.dmg
-    sha512: x64dmg
-    size: 138148807
-path: Exodus-9.9.9-smoke.0-x64.zip
-sha512: x64zip
-releaseDate: '2026-03-08T10:36:07.540Z'
-`,
-  );
-
-  return { arm64Path, x64Path };
+  return path;
 }
 
-function writeWindowsManifestFixtures(
-  targetRoot: string,
-  channel: string,
-): { arm64Path: string; x64Path: string } {
-  const assetDirectory = NodePath.resolve(targetRoot, "release-assets");
-  NodeFS.mkdirSync(assetDirectory, { recursive: true });
-
-  const arm64Path = NodePath.resolve(assetDirectory, `${channel}-win-arm64.yml`);
-  const x64Path = NodePath.resolve(assetDirectory, `${channel}-win-x64.yml`);
-
-  NodeFS.writeFileSync(
-    arm64Path,
-    `version: 9.9.9-smoke.0
-files:
-  - url: Exodus-9.9.9-smoke.0-arm64.exe
-    sha512: arm64exe
-    size: 126621344
-  - url: Exodus-9.9.9-smoke.0-arm64.exe.blockmap
-    sha512: arm64blockmap
-    size: 152344
-path: Exodus-9.9.9-smoke.0-arm64.exe
-sha512: arm64exe
-releaseDate: '2026-03-08T10:32:14.587Z'
-`,
-  );
-
-  NodeFS.writeFileSync(
-    x64Path,
-    `version: 9.9.9-smoke.0
-files:
-  - url: Exodus-9.9.9-smoke.0-x64.exe
-    sha512: x64exe
-    size: 132000112
-  - url: Exodus-9.9.9-smoke.0-x64.exe.blockmap
-    sha512: x64blockmap
-    size: 160112
-path: Exodus-9.9.9-smoke.0-x64.exe
-sha512: x64exe
-releaseDate: '2026-03-08T10:36:07.540Z'
-`,
-  );
-
-  return { arm64Path, x64Path };
+function writeWindowsManifestFixtures(targetRoot: string, channel: string) {
+  return {
+    arm64Path: writeFixtureFeed(targetRoot, `${channel}-win-arm64.yml`, [
+      "arm64.exe",
+      "arm64.exe.blockmap",
+    ]),
+    x64Path: writeFixtureFeed(targetRoot, `${channel}-win-x64.yml`, [
+      "x64.exe",
+      "x64.exe.blockmap",
+    ]),
+  };
 }
 
 function writeWindowsBuilderDebugFixtures(targetRoot: string): {
@@ -289,7 +248,10 @@ function runReleaseSmoke(): void {
       "Expected preview metadata to include the short commit SHA in the release name.",
     );
 
-    const { arm64Path, x64Path } = writeMacManifestFixtures(tempRoot);
+    const arm64Path = writeFixtureFeed(tempRoot, "latest-mac.yml", ["arm64.zip", "arm64.dmg"]);
+    const x64Path = writeFixtureFeed(tempRoot, "latest-mac-x64.yml", ["x64.zip", "x64.dmg"]);
+    writeFixtureFeed(tempRoot, "latest-linux.yml", ["x86_64.AppImage", "amd64.deb"]);
+    writeFixtureFeed(tempRoot, "latest-linux-arm64.yml", ["arm64.AppImage", "arm64.deb"]);
     const { arm64Path: winArm64Path, x64Path: winX64Path } = writeWindowsManifestFixtures(
       tempRoot,
       "latest",

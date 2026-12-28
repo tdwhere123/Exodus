@@ -67,7 +67,10 @@ function RecentMessages({
           makeTimelineRoomHistoryRequest({ roomId, limit: 40 }),
           signal,
         );
-        if (page?.roomId !== roomId) throw new Error("Room history unavailable");
+        if (page?.roomId !== roomId) {
+          if (!signal.aborted) setChoices("failed");
+          return;
+        }
         for (const message of page.messages) {
           if (message.publicationStatus === "committed" && message.bodyText?.trim()) {
             messages.push({
@@ -78,7 +81,10 @@ function RecentMessages({
         }
       } else {
         const page = await queries.latest(signal);
-        if (page && page.conversationId !== conversationId) throw new Error("Conversation changed");
+        if (page && page.conversationId !== conversationId) {
+          if (!signal.aborted) setChoices("failed");
+          return;
+        }
         for (const { item, sourceRef } of page?.items ?? []) {
           if (
             sourceRef &&

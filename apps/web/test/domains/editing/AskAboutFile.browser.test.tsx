@@ -15,7 +15,8 @@ vi.mock("@effect/atom-react", async (importOriginal) => ({
 vi.mock("~/rpc/environmentQuery", () => ({
   useEnvironmentQuery: (atom: unknown) => (atom ? query() : { isSuccess: false }),
 }));
-vi.mock("~/environments/exodus", () => ({
+vi.mock("~/environments/exodus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/exodus")>()),
   useExodusDomainProjection: () => ({
     status: "ready",
     state: {

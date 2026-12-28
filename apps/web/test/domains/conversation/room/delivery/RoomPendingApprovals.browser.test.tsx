@@ -124,7 +124,8 @@ const sendResponse = vi.fn(
     return true;
   },
 );
-vi.mock("~/environments/access", () => ({
+vi.mock("~/environments/access", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/access")>()),
   useEnvironmentScope: () => state.canOperate,
   dispatchOrchestrationCommand: {},
   useOrchestrationCommand:

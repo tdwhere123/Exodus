@@ -133,7 +133,7 @@ it.live("transfers only the reconciled delivery reservation to a manual retry", 
       assert.equal((yield* send(roomId, cedar, "original")).outcome.kind, "success");
       const [pending] = yield* sql<{
         deliveryId: DeliveryId;
-      }>`UPDATE exodus_recipient_deliveries SET status='unknown' RETURNING delivery_id AS deliveryId`;
+      }>`UPDATE exodus_recipient_deliveries SET status='rejected' RETURNING delivery_id AS deliveryId`;
       yield* sql`UPDATE exodus_effect_outbox SET status='failed',outcome_code='failed',lease_owner=NULL WHERE effect_type='exodus.native.dispatch'`;
       const retry = yield* dispatchRoomDeliveryCommand({
         command: RoomRetryDeliveryCommand,

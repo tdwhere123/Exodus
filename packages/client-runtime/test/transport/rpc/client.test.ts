@@ -182,7 +182,7 @@ it.effect(
       );
       expect(yield* Queue.take(requests)).toEqual({ after: cursor });
       expect(yield* Queue.take(states)).toEqual([cursor, true, undefined]);
-      expect(yield* Queue.take(states)).toEqual([cursor, true, "stream_changed"]);
+      expect(yield* Queue.take(states)).toEqual([cursor, false, "stream_changed"]);
       yield* TestClock.adjust(249);
       expect(yield* Queue.size(requests)).toBe(0);
       yield* TestClock.adjust(1);

@@ -131,7 +131,7 @@ describe("shared Exodus client-runtime subscriptions", () => {
       });
 
       const fiber = yield* followObservationProjection(open).pipe(
-        Stream.take(4),
+        Stream.take(5),
         Stream.runCollect,
         Effect.forkChild,
       );
@@ -189,11 +189,13 @@ describe("shared Exodus client-runtime subscriptions", () => {
       expect(req2.after).toBeNull();
 
       expect(states[0]?.subscriptions[sub.subscriptionId]).toBeDefined();
-      expect(states[1]?.cursor?.sequence).toBe(3);
-      expect(states[1]?.cursors[sub.subscriptionId]?.coverageMode).toBe("latest_snapshot");
-      expect(states[2]?.resync).toEqual({ reason: "cursor_expired" });
-      expect(states[3]?.resync).toBeNull();
-      expect(states[3]?.cursor?.sequence).toBe(5);
+      expect(states[1]?.cursor?.sequence).toBe(2);
+      expect(states[1]?.replaying).toBe(true);
+      expect(states[2]?.cursor?.sequence).toBe(3);
+      expect(states[2]?.cursors[sub.subscriptionId]?.coverageMode).toBe("latest_snapshot");
+      expect(states[3]?.resync).toEqual({ reason: "cursor_expired" });
+      expect(states[4]?.resync).toBeNull();
+      expect(states[4]?.cursor?.sequence).toBe(5);
     }),
   );
 

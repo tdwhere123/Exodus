@@ -93,6 +93,7 @@ export function RoomDeliveryAction({
               : null);
       if (!envelope) {
         setFeedback("error");
+        inFlight.current = false;
         return;
       }
       if (!check && !saved)
@@ -103,9 +104,8 @@ export function RoomDeliveryAction({
       setFeedback(outcome);
     } catch {
       setFeedback("unknown");
-    } finally {
-      inFlight.current = false;
     }
+    inFlight.current = false;
   }
 
   const isRetry = action === "retry";
