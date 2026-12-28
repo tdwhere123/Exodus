@@ -159,6 +159,12 @@ async function exerciseRegistryUpgrade({ page, bot, markStage }, registry, detai
 
   markStage("extensions-registry-rollback");
   await button(first, "Roll back").click();
+  await first
+    .getByText(
+      `Replacing version ${upgrade.manifest.version} disables the extension and clears access for 1 Bot`,
+    )
+    .waitFor();
+  await button(first, "Allow new permissions and install").click();
   await previewExtension(detail, bot, sample.input, sample.expected);
   await button(detail, `Allow ${bot.name}`).click();
   await button(detail, `Revoke access for ${bot.name}`).waitFor();
