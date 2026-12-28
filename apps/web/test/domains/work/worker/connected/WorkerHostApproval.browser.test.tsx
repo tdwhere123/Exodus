@@ -172,7 +172,7 @@ it.each([
   },
 );
 
-it("shows the operation scope and forwards an exact once decision from the owning Worker", async () => {
+it("preserves the original scoped Worker decision until a matching receipt", async () => {
   const workId = WorkItemId.make("worker-project-consent");
   const item = makeWorkerItem({ workItemId: workId });
   const runId = RunId.make("worker-project-consent-run");
@@ -194,7 +194,14 @@ it("shows the operation scope and forwards an exact once decision from the ownin
     createdAt: TEST_ISO_TS,
     updatedAt: TEST_ISO_TS,
   };
-  const dispatch = vi.fn(async (_envelope: CommandEnvelope) => true);
+  let receipts = 0;
+  const dispatch = vi.fn(async (envelope: CommandEnvelope) => ({
+    receiptId: "worker-project-receipt",
+    requestId: ++receipts === 1 ? RequestId.make("unrelated-command") : envelope.requestId,
+    command: envelope.command,
+    outcome: { kind: "success" },
+  }));
+  let calls = 0;
   await using screen = await render(
     <div data-exodus-shell="" style={{ height: "85vh", width: "min(100vw,740px)" }}>
       <WorkerLayerSurface
@@ -206,20 +213,18 @@ it("shows the operation scope and forwards an exact once decision from the ownin
           projectGrantRequests: { [consent.requestId]: consent },
         }}
         workItemId={workId}
-        dispatchCommand={dispatch}
-        createRequestId={() => RequestId.make("worker-once-choice")}
+        dispatchCommand={async () => true}
+        dispatchProjectDecision={dispatch}
+        createRequestId={() => RequestId.make(`worker-consent-attempt-${++calls}`)}
       />
     </div>,
     { router: false },
   );
-  const card = screen.getByText("Update the local project note");
-  await expect.element(card).toBeVisible();
+  const once = screen.getByRole("button", { name: "Allow once", exact: true });
+  await expect.element(screen.getByText("Update the local project note")).toBeVisible();
   await expect.element(screen.getByText("Allow edits and commands")).toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: "Allow for project", exact: true }))
-    .toBeVisible();
   expect(dispatch).not.toHaveBeenCalled();
-  await screen.getByRole("button", { name: "Allow once", exact: true }).click();
+  await once.click();
   expect(dispatch).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
       command: ApproveProjectGrantRequestCommand,
@@ -231,4 +236,17 @@ it("shows the operation scope and forwards an exact once decision from the ownin
       },
     }),
   );
+  await expect.element(screen.getByText("Decision not yet confirmed.")).toBeVisible();
+  await expect.element(once).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Deny" })).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Allow for project", exact: true }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Check and retry original request" }).click();
+  expect(dispatch).toHaveBeenCalledTimes(2);
+  expect(dispatch.mock.calls[1]?.[0]).toEqual(dispatch.mock.calls[0]?.[0]);
+  await expect.element(screen.getByText("Saved", { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Check and retry original request" }))
+    .not.toBeInTheDocument();
 });

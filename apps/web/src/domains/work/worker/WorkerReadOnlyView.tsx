@@ -222,7 +222,27 @@ function WorkerApproval({
           </p>
         )}
       </div>
-      {pending && (onDenyRequest || onApproveRequest) && (
+      {pending && request.decisionReceipt === "confirmed" && (
+        <p data-slot="worker-caption">
+          <T>Saved</T>
+        </p>
+      )}
+      {pending && request.decisionReceipt === "unconfirmed" && onApproveRequest && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <p data-slot="worker-caption" role="status">
+            <T>Decision not yet confirmed.</T>
+          </p>
+          <Button
+            size="xs"
+            variant="secondary"
+            disabled={request.submitting}
+            onClick={() => onApproveRequest(request.id)}
+          >
+            <T>Check and retry original request</T>
+          </Button>
+        </div>
+      )}
+      {pending && request.decisionReceipt === undefined && (onDenyRequest || onApproveRequest) && (
         <div className="flex flex-wrap items-center justify-end gap-2">
           {onDenyRequest && (
             <Button

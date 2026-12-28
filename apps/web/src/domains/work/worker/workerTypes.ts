@@ -66,6 +66,7 @@ export interface WorkerPermissionApproval {
   readonly scope: string;
   readonly projectName?: string;
   readonly projectDecision?: { readonly access: "read" | "work"; readonly allowOnce: boolean };
+  readonly decisionReceipt?: "unconfirmed" | "confirmed";
   readonly action: string;
   readonly status: "awaiting_user" | "approved" | "denied" | "expired";
   readonly submitting?: boolean;

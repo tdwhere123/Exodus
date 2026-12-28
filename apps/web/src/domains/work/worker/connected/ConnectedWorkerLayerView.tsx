@@ -1,3 +1,5 @@
+import { receiveProjectGrantDecision } from "@exodus/client-runtime/access";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { ProviderUserInputAnswers } from "@exodus/contracts/execution";
 import { AuthAccessWriteScope, AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import { useEnvironmentScope } from "~/environments/access";
@@ -10,6 +12,7 @@ import type { DomainProjectionState } from "@exodus/client-runtime/protocol/proj
 import { makeDecideHostGrantEnvelope, selectCurrentWorkAttempt } from "@exodus/client-runtime/work";
 import type {
   EnvironmentId,
+  EntityVersion,
   RequestId,
   RuntimeRequestId,
   ThreadId,
@@ -42,6 +45,7 @@ import { useEnvironmentThread } from "~/environments/threads";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 
 import { WorkerReadOnlyView } from "../WorkerReadOnlyView";
+import type { WorkerRuntimeRequest } from "../workerTypes";
 import { RemoteWorkerDiff } from "./RemoteWorkerDiff";
 import type { DispatchWorkerCommand } from "./ConnectedWorkerDelegation";
 import {
@@ -101,10 +105,17 @@ export interface WorkerLayerSurfaceProps {
     | Pick<SpaceStore, "popTemporaryLayer" | "openResourceInTemporaryLayer">
     | undefined;
   readonly dispatchCommand?: DispatchWorkerCommand | undefined;
+  readonly dispatchProjectDecision?: ((envelope: CommandEnvelope) => Promise<unknown>) | undefined;
   readonly createRequestId?: (() => RequestId) | undefined;
   readonly onBack?: (() => void) | undefined;
   readonly onOpenWorkspaceCopy?: ((delegation: ProjectedWorkerDelegation) => void) | undefined;
   readonly onOpenArtifact?: ((artifactId: string) => void) | undefined;
+}
+
+interface WorkerProjectDecision {
+  readonly version: EntityVersion;
+  readonly envelope: CommandEnvelope;
+  readonly receipt: "sending" | "checking" | "unconfirmed" | "confirmed";
 }
 
 async function dispatchWorkerAction(
@@ -127,6 +138,10 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
   const resolveMessages = useMessages();
   const { theme, attachTheme } = useSurfaceTheme();
   const viewedDeliveryKeysRef = useRef<Set<string>>(new Set());
+  const decidingProjects = useRef(new Set<string>());
+  const [projectDecisions, setProjectDecisions] = useState<
+    ReadonlyMap<string, WorkerProjectDecision>
+  >(() => new Map());
   const [actionStatus, setActionStatus] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [submittingRequestIds, setSubmittingRequestIds] = useState<ReadonlySet<string>>(
@@ -275,7 +290,45 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
         )
       )
         return;
-      if (grantRequest.targetKind === "project_access" && !props.canDecideHostGrants) return;
+      if (grantRequest.targetKind === "project_access") {
+        const send = props.dispatchProjectDecision;
+        if (!props.canDecideHostGrants || !send || decidingProjects.current.has(requestId)) return;
+        const existing = projectDecisions.get(requestId);
+        const decision = existing?.version === grantRequest.version ? existing : undefined;
+        if (decision?.receipt === "confirmed") return;
+        const envelope =
+          decision?.envelope ??
+          buildRespondProjectGrantEnvelope({
+            request: grantRequest,
+            approve,
+            once,
+            requestId: createRequestId(),
+          });
+        const version = grantRequest.version;
+        const storeDecision = (receipt: WorkerProjectDecision["receipt"] | null) => {
+          setProjectDecisions((current) => {
+            const next = new Map(current);
+            if (receipt === null) next.delete(requestId);
+            else next.set(requestId, { envelope, version, receipt });
+            return next;
+          });
+        };
+        decidingProjects.current.add(requestId);
+        setActionError(null);
+        storeDecision(decision ? "checking" : "sending");
+        void receiveProjectGrantDecision(send, envelope).then(({ receipt }) => {
+          decidingProjects.current.delete(requestId);
+          if (receipt === null) {
+            storeDecision("unconfirmed");
+          } else if (receipt.outcome.kind === "success") {
+            storeDecision("confirmed");
+          } else {
+            storeDecision(null);
+            setActionError(gt("Could not confirm the Worker action."));
+          }
+        });
+        return;
+      }
       const envelope = buildRespondProjectGrantEnvelope({
         request: grantRequest,
         approve,
@@ -350,9 +403,19 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
       setActionError(gt("Delivery record unavailable."));
   };
 
-  const requestsWithSubmitting = projected.requests.map((request) =>
-    submittingRequestIds.has(request.id) ? { ...request, submitting: true } : request,
-  );
+  const requestsWithSubmitting = projected.requests.map((request): WorkerRuntimeRequest => {
+    const decision = projectDecisions.get(request.id);
+    const grant = projected.projectGrantRequestsById[request.id];
+    if (request.kind === "permission_approval" && grant?.targetKind === "project_access") {
+      if (decision && decision.version === grant.version) {
+        if (decision.receipt === "sending") return { ...request, submitting: true };
+        if (decision.receipt === "checking")
+          return { ...request, decisionReceipt: "unconfirmed", submitting: true };
+        return { ...request, decisionReceipt: decision.receipt };
+      }
+    }
+    return submittingRequestIds.has(request.id) ? { ...request, submitting: true } : request;
+  });
 
   const workCanAcceptAnswers =
     projected.delegation.currentAttempt != null &&
@@ -589,6 +652,9 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
       interactionStore={props.interactionStore}
       spaceStore={props.spaceStore}
       dispatchCommand={dispatchCommand}
+      dispatchProjectDecision={
+        environmentId === null ? undefined : (envelope) => dispatchExodus(environmentId, envelope)
+      }
       onBack={props.onBack}
       onOpenWorkspaceCopy={props.onOpenWorkspaceCopy}
       onOpenArtifact={props.onOpenArtifact}
