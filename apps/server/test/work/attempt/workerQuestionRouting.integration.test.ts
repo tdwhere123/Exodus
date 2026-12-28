@@ -122,7 +122,11 @@ const waitForThread = Effect.fn("WorkerQuestionTest.waitForThread")(function* (
   );
 }, Effect.timeout("15 seconds"));
 
-const startBot = Effect.fn("WorkerQuestionTest.startBot")(function* (pi: PiHarness, name: string) {
+const startBot = Effect.fn("WorkerQuestionTest.startBot")(function* (
+  pi: PiHarness,
+  name: string,
+  access: "read" | "work" = "read",
+) {
   const orchestration = yield* InternalCommandWrites;
   const sql = yield* SqlClient.SqlClient;
   const bots = yield* BotService;
@@ -142,7 +146,7 @@ const startBot = Effect.fn("WorkerQuestionTest.startBot")(function* (pi: PiHarne
   const bindingId = BindingId.make(`question-binding:${name}`);
   const threadId = ThreadId.make(`question-thread:${name}`);
   const bindingGeneration = PositiveInt.make(1);
-  yield* grantProject(`question-grant:${name}`, { botId: bot.botId, projectId });
+  yield* grantProject(`question-grant:${name}`, { botId: bot.botId, projectId, access });
   yield* sql`
     INSERT INTO exodus_execution_bindings (
       binding_id, conversation_id, bot_id, kind, generation, project_id, cwd, thread_id,
@@ -460,6 +464,7 @@ const startScenario = Effect.fn("WorkerQuestionTest.startScenario")(function* (
   pi: PiHarness,
   channel: "bot" | "automation",
   { waitForModelRequest }: ScenarioControls,
+  access: "read" | "work" = "read",
 ) {
   yield* (yield* ProjectService).create({
     projectId,
@@ -472,7 +477,7 @@ const startScenario = Effect.fn("WorkerQuestionTest.startScenario")(function* (
   );
   const orchestration = yield* InternalCommandWrites;
   const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
-  const parent = yield* startBot(pi, "Origin");
+  const parent = yield* startBot(pi, "Origin", access);
   const parentState = projectionReads.getThreadProjection(parent.threadId);
   const active = yield* waitForThread(parent.threadId, ({ runs }) => runs[0]?.status === "running");
   const parentRunId = active.runs[0]!.id;
@@ -980,7 +985,7 @@ it.live("keeps a native Worker write approval human-only even for the origin Bot
     Effect.fn("WorkerQuestionTest.approval")(function* (pi: PiHarness, controls: ScenarioControls) {
       const fullProjectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const { parent, parentRunId, parentState, childThreadId, orchestration } =
-        yield* startScenario(pi, "bot", controls);
+        yield* startScenario(pi, "bot", controls, "work");
       const childState = fullProjectionReads.getThreadProjection(childThreadId);
       const waiting = yield* waitForThread(childThreadId, ({ runtimeRequests }) =>
         runtimeRequests.some(({ kind, status }) => kind !== "user_input" && status === "pending"),
