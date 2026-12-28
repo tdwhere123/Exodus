@@ -12,6 +12,40 @@ import { useWorkspaceSurfaceNavigation } from "~/shell/workspace/useWorkspaceSur
 import { render } from "../render";
 import "~/index.css";
 
+it("keeps the usual title bar above a fullscreen paper surface during onboarding", async () => {
+  const view = (welcome: boolean) => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <ExodusShell theme="grove" onboardingMode={welcome}>
+        {welcome ? <OnboardingFlow /> : <div />}
+      </ExodusShell>
+    </GTProvider>
+  );
+  await using screen = await render(view(true), { router: false });
+  const desktop = screen.container.querySelector("[data-ex-desktop]")!;
+  const checkPaper = () => {
+    const flow = desktop.querySelector('[data-slot="onboarding-flow"]')!;
+    const body = desktop.querySelector("[data-ex-shell-body]")!;
+    const top = desktop.querySelector("[data-ex-shell-topbar]")!;
+    expect(getComputedStyle(flow).backgroundImage).toContain("paper-fiber");
+    expect(getComputedStyle(desktop).backgroundImage).not.toContain("paper-fiber");
+    expect(getComputedStyle(top).backgroundImage).not.toContain("paper-fiber");
+    const bounds = flow.getBoundingClientRect();
+    const frame = body.getBoundingClientRect();
+    expect(bounds.top).toBeCloseTo(top.getBoundingClientRect().bottom);
+    expect(bounds.left - frame.left).toBeCloseTo(8);
+    expect(frame.right - bounds.right).toBeCloseTo(8);
+    expect(frame.bottom - bounds.bottom).toBeCloseTo(8);
+    const center = getComputedStyle(flow.querySelector('[data-slot="onboarding-center"]')!);
+    expect(center.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(center.boxShadow).toBe("none");
+  };
+  checkPaper();
+  await screen.getByRole("button", { name: /Create Bot without model/ }).click();
+  checkPaper();
+  await screen.rerender(view(false));
+  expect(getComputedStyle(desktop).backgroundImage).not.toContain("paper-fiber");
+});
+
 it("opens only the restore form from onboarding and returns to the original Bot draft", async () => {
   const actions = { create: vi.fn(), verify: vi.fn() };
   function FirstLaunch() {

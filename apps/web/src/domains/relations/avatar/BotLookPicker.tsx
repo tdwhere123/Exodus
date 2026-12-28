@@ -11,7 +11,7 @@ import { getNeighborAvatarById } from "~/assets/avatars/avatarCatalog";
 import { skin as skinSwatch } from "~/assets/avatars/pastimes/portraitBrush";
 import { costumes, portraitPigments } from "~/assets/avatars/portraitDetails";
 import { textileColours } from "~/assets/avatars/portraitTextiles";
-import { Play } from "~/ui/icons";
+import { ArrowCounterClockwise, Play } from "~/ui/icons";
 import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
 import { Button } from "~/ui/primitives/button";
@@ -157,7 +157,7 @@ export function BotLookPicker({
     ...(choice > 1 ? { frames: choice - 1 } : {}),
   });
   const accessories = [
-    { bit: 1, label: eyewear[frameChoice || 1] },
+    ...(options.eyewear.length === 2 ? [{ bit: 1, label: eyewear[1] }] : []),
     { bit: 2, label: gt("Brooch") },
     ...(options.clip
       ? [{ bit: 4, label: look.id === "hugo" ? gt("Lapel pin") : gt("Hair clip") }]
@@ -167,35 +167,66 @@ export function BotLookPicker({
     <section data-slot="bot-look-picker" aria-label={appearance}>
       <div data-slot="look-editor">
         <div data-slot="look-preview">
-          <NeighborAvatar
-            key={`${look.id}:${replay}`}
-            avatar={avatar}
-            variant="half-body"
-            surface="picker"
-            size={160}
-            name={displayName}
-            decorative={false}
-            gesture="interactive"
-          />
-          <NeighborAvatar
-            avatar={avatar}
-            variant="headshot"
-            surface="picker"
-            size={32}
-            name={displayName}
-          />
+          <div data-slot="look-portraits">
+            <NeighborAvatar
+              key={`${look.id}:${replay}`}
+              avatar={avatar}
+              variant="half-body"
+              surface="picker"
+              size={160}
+              name={displayName}
+              decorative={false}
+              gesture="interactive"
+            />
+            <NeighborAvatar
+              avatar={avatar}
+              variant="headshot"
+              surface="picker"
+              size={32}
+              name={displayName}
+            />
+          </div>
+          {reducedMotion ? (
+            <span data-slot="look-gesture">{gesture}</span>
+          ) : (
+            <Button
+              type="button"
+              size="compact"
+              variant="ghost-muted"
+              disabled={disabled}
+              aria-label={gt("Replay action")}
+              title={gt("Replay action")}
+              onClick={() => setReplay((count) => count + 1)}
+            >
+              <Play size={12} weight="fill" aria-hidden="true" />
+              <span>{gesture}</span>
+            </Button>
+          )}
         </div>
         <div data-slot="look-controls">
-          <SegmentedControl<LookSection>
-            ariaLabel={appearance}
-            value={section}
-            onValueChange={setSection}
-            items={[
-              { id: "outfit", label: gt("Outfit"), count: options.outfits.length },
-              { id: "hair", label: gt("Hair & skin") },
-              { id: "accessories", label: gt("Accessories") },
-            ]}
-          />
+          <div data-slot="look-toolbar">
+            <SegmentedControl<LookSection>
+              ariaLabel={appearance}
+              value={section}
+              onValueChange={setSection}
+              items={[
+                { id: "outfit", label: gt("Outfit"), count: options.outfits.length },
+                { id: "hair", label: gt("Hair & skin") },
+                { id: "accessories", label: gt("Accessories") },
+              ]}
+            />
+            <Button
+              type="button"
+              variant="ghost-muted"
+              size="icon-sm"
+              aria-label={gt("Reset look")}
+              title={gt("Reset look")}
+              disabled={disabled || avatar === formatBotLook(originalLook)}
+              onClick={() => onChange(originalLook)}
+            >
+              <ArrowCounterClockwise size={15} aria-hidden="true" />
+            </Button>
+          </div>
           {section === "outfit" && (
             <>
               <LookOption
@@ -358,54 +389,28 @@ export function BotLookPicker({
                 lookFor={(hat) => ({ ...look, hat })}
                 onChange={onChange}
               />
+              <div data-slot="look-extras">
+                {accessories.map(({ bit, label }) => (
+                  <label data-slot="look-accessory" key={bit}>
+                    <Checkbox
+                      checked={Boolean(look.accessories & bit)}
+                      disabled={disabled}
+                      onCheckedChange={(checked) => {
+                        if (bit === 1) onChange(lookWithFrames(checked ? 1 : 0));
+                        else
+                          onChange({
+                            ...look,
+                            accessories: checked ? look.accessories | bit : look.accessories & ~bit,
+                          });
+                      }}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
             </>
           )}
-          <div data-slot="look-action">
-            <span>{gt("Action")}</span>
-            <span data-slot="look-gesture">{gesture}</span>
-            {!reducedMotion && (
-              <Button
-                type="button"
-                size="icon-tiny"
-                variant="ghost-muted"
-                disabled={disabled}
-                aria-label={gt("Replay action")}
-                title={gt("Replay action")}
-                onClick={() => setReplay((count) => count + 1)}
-              >
-                <Play size={14} weight="fill" aria-hidden="true" />
-              </Button>
-            )}
-          </div>
         </div>
-      </div>
-      <div data-slot="look-footer">
-        {accessories.map(({ bit, label }) => (
-          <label data-slot="look-accessory" key={bit}>
-            <Checkbox
-              checked={Boolean(look.accessories & bit)}
-              disabled={disabled}
-              onCheckedChange={(checked) => {
-                if (bit === 1) onChange(lookWithFrames(checked ? 1 : 0));
-                else
-                  onChange({
-                    ...look,
-                    accessories: checked ? look.accessories | bit : look.accessories & ~bit,
-                  });
-              }}
-            />
-            {label}
-          </label>
-        ))}
-        <Button
-          type="button"
-          variant="ghost-muted"
-          size="compact"
-          disabled={disabled || avatar === formatBotLook(originalLook)}
-          onClick={() => onChange(originalLook)}
-        >
-          {gt("Reset look")}
-        </Button>
       </div>
       <div role="status" data-slot="look-conflict">
         {taken ? gt("Another Bot uses this look. Change a detail to continue.") : null}

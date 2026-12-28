@@ -194,6 +194,27 @@ body[data-exodus-shell]:has(
 
 /* Paper belongs to the sheet. Keep embedded media, previews and terminals clean. */
 @media (forced-colors: none) and (prefers-contrast: no-preference) {
+  /* Match a fullscreen workspace stage and leave the native shell wash visible. */
+  [data-ex-desktop][data-exodus-shell]:not([data-exodus-theme="dark"])
+    > [data-ex-shell-body]
+    > [data-slot="onboarding-flow"] {
+    min-height: 0;
+    width: auto;
+    margin: 0 8px 8px;
+    border-radius: var(--ex-radius-floating);
+    background-color: var(--ex-reading-paper);
+    background-image:
+      radial-gradient(
+        ellipse at 50% 45%,
+        color-mix(in srgb, var(--ex-reading-paper) 72%, transparent) 20%,
+        transparent 90%
+      ),
+      url("./paper-fiber.webp");
+    background-size:
+      cover,
+      288px 216px;
+  }
+
   [data-slot="popover-popup"]:has([data-slot="fork-details"]) {
     border-radius: var(--ex-radius-card);
   }
@@ -318,6 +339,9 @@ body[data-exodus-shell]:has(
   }
 
   [data-ex-desktop] [data-slot="settings-main"],
+  [data-ex-desktop]:not([data-exodus-theme="dark"])
+    > [data-ex-shell-body]
+    > [data-slot="onboarding-flow"],
   [data-ex-desktop]
     [data-ex-workspace-stage]:has([data-slot="conversation-timeline"]):not(
       :has([data-ex-resources-panel])

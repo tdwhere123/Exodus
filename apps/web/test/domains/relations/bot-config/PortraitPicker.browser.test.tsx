@@ -108,6 +108,13 @@ it("lets an occupied character be restyled but only submits a distinct look", as
     await screen.getByRole("combobox", { name }).click();
     await screen.getByRole("option", { name: option, exact: true }).click();
   };
+  const tabs = screen.getByRole("tablist", { name: "Appearance" }).element();
+  const lastTab = screen.getByRole("tab", { name: "Accessories" }).element();
+  expect(tabs.scrollWidth).toBeLessThanOrEqual(tabs.clientWidth + 1);
+  expect(tabs.getBoundingClientRect().right - lastTab.getBoundingClientRect().right).toBeLessThan(
+    6,
+  );
+  await expect.element(screen.getByRole("checkbox", { name: "Brooch" })).not.toBeInTheDocument();
   await expect.element(screen.getByRole("combobox", { name: "Action" })).not.toBeInTheDocument();
   await expect.element(screen.getByText("Looks up from a book")).toBeVisible();
   using play = vi.spyOn(HTMLMediaElement.prototype, "play");
@@ -130,7 +137,7 @@ it("lets an occupied character be restyled but only submits a distinct look", as
   await choose("Clothing", "Pinafore dress");
   await choose("Outfit color", "Teal");
   await screen.getByRole("tab", { name: "Accessories" }).click();
-  await screen.getByRole("checkbox", { name: "Round glasses" }).click();
+  await choose("Eyewear", "Round glasses");
   await screen.getByRole("checkbox", { name: "Hair clip" }).click();
   await submit.click();
   expect(create).toHaveBeenCalledTimes(1);
@@ -254,8 +261,10 @@ it("guides Chinese readers through changing an occupied portrait in the Create B
   await expect.element(screen.getByText("阅读抬眼")).toBeVisible();
   await expect.element(screen.getByRole("combobox", { name: "动作" })).not.toBeInTheDocument();
   await screen.getByRole("tab", { name: "配饰" }).click();
-  await screen.getByRole("checkbox", { name: "圆框眼镜" }).click();
-  await expect.element(screen.getByRole("checkbox", { name: "圆框眼镜" })).toBeChecked();
+  const eyewear = screen.getByRole("combobox", { name: "眼镜" });
+  await eyewear.click();
+  await screen.getByRole("option", { name: "圆框眼镜", exact: true }).click();
+  await expect.element(eyewear).toHaveTextContent("圆框眼镜");
 });
 
 it("keeps compatible styling when switching characters and clears details that no longer fit", async () => {
