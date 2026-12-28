@@ -24,6 +24,8 @@ export interface TimelineProjectAccessCardProps {
   readonly onDispatchEnvelope: (envelope: CommandEnvelope) => Promise<unknown>;
 }
 
+const unconfirmedDecision = Symbol("unconfirmed project access decision");
+
 type ProjectAccessDecision = "approve" | "once" | "deny";
 
 interface PendingProjectDecision {
@@ -148,7 +150,7 @@ export function TimelineProjectAccessCard({
   const [access, setAccess] = useState<"read" | "work">(request.requestedAccess ?? "read");
   const [busy, setBusy] = useState(false);
   const [pendingDecision, setPendingDecision] = useState<PendingProjectDecision | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | typeof unconfirmedDecision | null>(null);
   const [localDecision, setLocalDecision] = useState<"approved" | "declined" | null>(null);
   const inFlight = useRef(false);
   const folderName = deriveFolderName(projectPath, projectTitle);
@@ -180,7 +182,7 @@ export function TimelineProjectAccessCard({
             : null;
         setError(
           (cause === null ? null : errorDisplayMessage(cause, resolveMessage)) ??
-            gt("Decision not yet confirmed."),
+            unconfirmedDecision,
         );
         // No matching receipt: never guess whether the Host committed this decision.
         return;
@@ -192,7 +194,7 @@ export function TimelineProjectAccessCard({
         setError(fallback);
       }
     } catch {
-      setError(gt("Decision not yet confirmed."));
+      setError(unconfirmedDecision);
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -247,7 +249,7 @@ export function TimelineProjectAccessCard({
           ) : null}
           {error ? (
             <p data-slot="timeline-runtime-request-error" role="alert">
-              {error}
+              {error === unconfirmedDecision ? <T>Decision not yet confirmed.</T> : error}
             </p>
           ) : null}
           <div data-slot="timeline-runtime-request-actions">
