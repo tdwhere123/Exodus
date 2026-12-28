@@ -55,6 +55,7 @@ import { ProjectService } from "../../../src/workspace/project/store/ProjectServ
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
 import { SourceAuthorization } from "../../../src/access/disclosure/SourceAuthorization.ts";
+import { PersonaDocuments } from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { listAllBots, readBotById } from "../../../src/bot/identity/botStore.ts";
 import * as Lifecycle from "../../../src/bot/lifecycle/lifecycleService.ts";
@@ -313,6 +314,11 @@ it.live(
             identityColor: "blue",
             defaultModel: model,
           })).bot;
+          // A newly created Bot has no persona rows. Give both subjects real private state
+          // so the injected cleanup fault and the sibling-retention assertion are meaningful.
+          const persona = yield* PersonaDocuments;
+          yield* persona.seedInitialSelfHabits(primary.botId, "Private persona", null);
+          yield* persona.seedInitialSelfHabits(sibling.botId, "Sibling persona", null);
           const daemon = yield* runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
           const first = (yield* main.send({
             botId: primary.botId,

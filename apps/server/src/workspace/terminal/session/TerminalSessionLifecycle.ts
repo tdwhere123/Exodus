@@ -460,47 +460,67 @@ export function makeTerminalSessionLifecycle(input: {
       }),
     );
 
-  const closeIdle: TerminalSessionLifecycle["closeIdle"] = (idleInput) =>
-    withThreadLock(
-      idleInput.threadId,
-      Effect.gen(function* () {
-        const running = (yield* sessionsForThread(idleInput.threadId)).filter(
-          (session): session is TerminalSessionState & { pid: number } =>
-            session.status === "running" &&
-            Number.isInteger(session.pid) &&
-            (idleInput.terminalId === undefined || session.terminalId === idleInput.terminalId),
-        );
-        if (running.length === 0) return;
-        const marks = new Map(
-          running.map((session) => [session.terminalId, terminalActivityMark(session)]),
-        );
-        // Inspect now so commands started after the last poll still protect their terminals.
-        const { inspector: inspectorResult } = yield* inspectorSource.acquireSubprocessInspector(
-          platform === "win32" ? CLOSE_IDLE_QUERY_TIMEOUT.win32 : CLOSE_IDLE_QUERY_TIMEOUT.posix,
-        );
-        const inspector = yield* Effect.fromResult(inspectorResult);
-        yield* Effect.forEach(
-          running,
-          (session) =>
-            inspector(session.pid, session.shell).pipe(
-              Effect.flatMap((result) =>
-                result.hasRunningSubprocess ||
-                terminalActivityMark(session) !== marks.get(session.terminalId)
-                  ? Effect.void
-                  : closeSession(idleInput.threadId, session.terminalId, false),
-              ),
+  const closeIdle = Effect.fn("terminal.closeIdle")(
+    function* (idleInput: Parameters<TerminalSessionLifecycle["closeIdle"]>[0]) {
+      const running = yield* withThreadLock(
+        idleInput.threadId,
+        sessionsForThread(idleInput.threadId).pipe(
+          Effect.map((sessions) =>
+            sessions.flatMap((session) =>
+              session.status === "running" &&
+              session.pid !== null &&
+              Number.isInteger(session.pid) &&
+              (idleInput.terminalId === undefined || session.terminalId === idleInput.terminalId)
+                ? [
+                    {
+                      session,
+                      pid: session.pid,
+                      process: session.process,
+                      mark: terminalActivityMark(session),
+                    },
+                  ]
+                : [],
             ),
-          { discard: true },
+          ),
+        ),
+      );
+      if (running.length === 0) return;
+      // Process inspection can block. Let terminal input and process replacement run while it does.
+      const { inspector: inspectorResult } = yield* inspectorSource.acquireSubprocessInspector(
+        platform === "win32" ? CLOSE_IDLE_QUERY_TIMEOUT.win32 : CLOSE_IDLE_QUERY_TIMEOUT.posix,
+      );
+      const inspector = yield* Effect.fromResult(inspectorResult);
+      for (const { session, pid, process, mark } of running) {
+        const result = yield* inspector(pid, session.shell);
+        if (result.hasRunningSubprocess) continue;
+        yield* withThreadLock(
+          idleInput.threadId,
+          Effect.gen(function* () {
+            const current = yield* getSession(idleInput.threadId, session.terminalId);
+            if (
+              Option.isSome(current) &&
+              current.value === session &&
+              session.status === "running" &&
+              session.process === process &&
+              session.pid === pid &&
+              terminalActivityMark(session) === mark
+            ) {
+              yield* closeSession(idleInput.threadId, session.terminalId, false);
+            }
+          }),
         );
-      }),
-    ).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("failed to close idle terminals", {
-          threadId: idleInput.threadId,
-          error: error.message,
-        }),
+      }
+    },
+    (effect, idleInput) =>
+      effect.pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("failed to close idle terminals", {
+            threadId: idleInput.threadId,
+            error: error.message,
+          }),
+        ),
       ),
-    );
+  );
 
   const closeOnSettle = Effect.fn("terminal.closeOnSettle")(function* (settleInput: {
     readonly threadId: string;

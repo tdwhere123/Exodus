@@ -469,7 +469,7 @@ it.effect(
           id: unreadableId,
           msgId: "msg-unreadable-empty",
           revision: 1,
-          digest: mainMessageDigest("empty"),
+          digest: mainMessageDigest(""),
         },
         {
           id: revDriftId,
@@ -554,7 +554,7 @@ it.effect(
               {
                 sourceId: unreadableId,
                 revision: Revision.make(1),
-                digest: mainMessageDigest("empty"),
+                digest: mainMessageDigest(""),
                 category: "explicit_reference",
               },
             ],

@@ -128,7 +128,7 @@ async function exerciseWorkerInbox({ page, timeline }, worker, jobs, draft, mark
     has: page.getByText(latest.title, { exact: true }),
   });
   const tucked = deck.locator('[data-peek="1"][inert][aria-hidden="true"]');
-  const expand = button(deck, "Expand group · 2 items");
+  const expand = button(deck, "Expand results");
   await expand.waitFor();
   await tucked.getByText(title, { exact: true }).waitFor({ state: "attached" });
   await expand.click();

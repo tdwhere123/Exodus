@@ -165,6 +165,7 @@ export function RoomConversation({
     roomRecipientSelectionInvalid: draft?.roomRecipientSelectionInvalid,
   };
   const routing = resolveEffectiveRoomRecipients(membership, draft?.text ?? "");
+  const inlineRecipients = routing.extracted.mentionedBotIds;
   const roomId = RoomId.make(room.id);
   const target: RoomComposerTargetBinding = {
     ...membership,
@@ -266,13 +267,17 @@ export function RoomConversation({
           }))}
           leftToolbarSlot={
             <div data-room-address="" ref={address}>
-              <RoomRecipientBar
-                members={members}
-                {...(coordinator && { coordinator })}
-                hideMemberOptions
-                selectedBotIds={routing.explicitBotIds}
-                onToggleMember={toggle}
-              />
+              {/* The composer already provides removal controls for saved recipients. */}
+              {(inlineRecipients.length > 0 ||
+                (routing.explicitBotIds.length === 0 && coordinator)) && (
+                <RoomRecipientBar
+                  members={members}
+                  {...(coordinator && { coordinator })}
+                  hideMemberOptions
+                  selectedBotIds={inlineRecipients}
+                  onToggleMember={toggle}
+                />
+              )}
               <Menu>
                 <MenuTrigger
                   data-room-pick=""

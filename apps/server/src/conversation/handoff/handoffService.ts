@@ -141,7 +141,11 @@ const readFormalSourceBodyPage = Effect.fn("SegmentHandoff.readFormalBodyPage")(
       return { kind: "source_unreadable" } as const;
     }
   }
-  if (page.success.kind === "page" && page.success.text.length > MAX_VERIFIED_REFERENCE_CHARS) {
+  if (
+    page.success.kind === "page" &&
+    (page.success.text.length > MAX_VERIFIED_REFERENCE_CHARS ||
+      (source.locator.kind === "thread_message" && page.success.text.length === 0))
+  ) {
     return { kind: "source_unreadable" } as const;
   }
   return page.success;

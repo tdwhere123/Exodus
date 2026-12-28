@@ -181,7 +181,13 @@ it.effect("keeps both windows' edits on one layout service when their saves conf
       { id: "neighbors", visible: false, expanded: true },
     ];
     yield* Effect.promise(() =>
-      expect.poll(() => storeB.getSnapshot().effectiveLayout.navigation.sections).toEqual(expected),
+      expect
+        .poll(
+          () =>
+            storeB.getSnapshot().spaces.find((space) => space.id === copy.id)?.saved.navigation
+              .sections,
+        )
+        .toEqual(expected),
     );
     const fresh = createSpaceStore({ storage: null });
     const detach = fresh.attachServer(connect());
@@ -191,7 +197,16 @@ it.effect("keeps both windows' edits on one layout service when their saves conf
         fresh.dispose();
       }),
     );
-    yield* Effect.promise(() => expect.poll(() => fresh.getSnapshot().activeSpaceId).toBe(copy.id));
+    yield* Effect.promise(() =>
+      expect
+        .poll(() => fresh.getSnapshot().spaces.some((space) => space.id === copy.id))
+        .toBe(true),
+    );
+    // Space contents are shared, but choosing a space stays local to each window.
+    expect(fresh.getSnapshot().activeSpaceId).toBe(DEFAULT_SPACE_ID);
+    expect(storeB.getSnapshot().activeSpaceId).toBe(DEFAULT_SPACE_ID);
+    expect(fresh.switchSpace(copy.id)).toBe(true);
+    expect(storeB.switchSpace(copy.id)).toBe(true);
     expect(fresh.getSnapshot().effectiveLayout.navigation.sections).toEqual(expected);
     expect(fresh.getSnapshot().effectiveLayout.navigation.extensionSections).toEqual([extension]);
     expect(storeB.getSnapshot().effectiveLayout.navigation.extensionSections).toEqual([extension]);

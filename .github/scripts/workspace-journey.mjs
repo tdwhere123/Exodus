@@ -122,7 +122,14 @@ export async function exerciseDailyFiles({ app, bot, prompt, reopen, markStage }
   await confirmation.getByText(/Journey\.md/).waitFor();
   await button(confirmation, "Cancel").click();
   await confirmation.waitFor({ state: "hidden" });
+  markStage("daily-confirm-restore-name");
   await button(daily, "Restore").click();
+  const restore = app.page.getByRole("alertdialog", { name: "Restore documents", exact: true });
+  NodeAssert.equal(
+    await restore.getByRole("textbox", { name: "Restore name for Journey.md" }).inputValue(),
+    "Journey.md",
+  );
+  await button(restore, "Restore").click();
   await row.waitFor({ state: "hidden" });
   await button(daily, "Trash").click();
   await row.waitFor();

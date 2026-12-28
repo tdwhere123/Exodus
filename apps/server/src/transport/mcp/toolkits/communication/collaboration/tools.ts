@@ -149,7 +149,7 @@ const UpdateSelfHabitsTool = Tool.make(UpdateSelfHabitsToolName, {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const CreateBotsTool = Tool.make(CreateBotsToolName, {
-  description: `Create persistent Bots only on explicit human request. Pass source.sourceId as sourceRef and stable batch/item keys. Omit avatar or use one of: ${BUILT_IN_BOT_PORTRAIT_IDS.join(", ")}. Use exodus_list_bot_models before choosing a model; omit defaultModel to save as unready. Retry corrected failures with retryFailedOnly and the same source, batch and item keys. The Host seeds self-identity.`,
+  description: `Create persistent Bots only on explicit human request. Use source.sourceId as sourceRef; keep batch/item keys stable. Optional avatar: ${BUILT_IN_BOT_PORTRAIT_IDS.join(", ")}. Choose defaultModel via exodus_list_bot_models or omit for unready. Retry corrected failures with retryFailedOnly and unchanged source/keys.`,
   parameters: Schema.Struct({ ...BatchCreateBotsPayload.fields, sourceRef: SourceId }),
   success: BotBatchCreateResultCard,
   failure: OrchestratorMcpFailure,
@@ -168,7 +168,7 @@ const CreateBotsTool = Tool.make(CreateBotsToolName, {
 
 const RoomInviteRosterTool = Tool.make(RoomInviteRosterToolName, {
   description:
-    "Read eligible member IDs for a single Room invitation from the current Coordinator Run. This never queues anyone.",
+    "List eligible member IDs for one invitation in this Coordinator Run; queues nobody.",
   parameters: Schema.Struct({
     limit: Schema.optionalKey(PositiveInt.check(Schema.isLessThanOrEqualTo(32))),
   }),
@@ -223,7 +223,7 @@ const RoomInviteMemberTool = Tool.make(RoomInviteMemberToolName, {
 
 const RoomReplyToInviterTool = Tool.make(RoomReplyToInviterToolName, {
   description:
-    "Publish one explicitly addressed Room message to the Coordinator who invited you. This text is visible to the whole current Room. Include only content intended for this Room; do not include private context, credentials, or links to private threads. This authorizes no further dispatch. An accepted receipt means queued, not replied.",
+    "Reply once to your inviting Coordinator, explicitly addressed and visible to the whole Room. Exclude private context, credentials and private thread links. No further dispatch is authorized. Accepted means queued, not replied.",
   parameters: Schema.Struct({
     publicMessage: RoomPublicReplyText,
   }),
@@ -244,7 +244,7 @@ const RoomReplyToInviterTool = Tool.make(RoomReplyToInviterToolName, {
 
 const ListBotModelsTool = Tool.make(ListBotModelsToolName, {
   description:
-    "List ready Bot models in this Host's configured Pi instances. Search by model or instance ID, then reuse instanceId and model exactly in exodus_create_bots. Set effort to an allowedEfforts value or null for automatic. If present, pass nextOffset with the same query to continue.",
+    "Find ready Pi models on this Host by model or instance ID. In exodus_create_bots copy instanceId and model exactly; use an allowedEfforts value or null (auto). Page with nextOffset and the same query.",
   parameters: BotModelListInput,
   success: BotModelListResult,
   failure: OrchestratorMcpFailure,

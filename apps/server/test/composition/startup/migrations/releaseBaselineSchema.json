@@ -187,6 +187,12 @@
   },
   {
     "type": "index",
+    "name": "exodus_execution_nodes_run_usage",
+    "tbl_name": "exodus_execution_nodes",
+    "sql": "CREATE INDEX exodus_execution_nodes_run_usage\n    ON exodus_execution_nodes(run_id)"
+  },
+  {
+    "type": "index",
     "name": "exodus_execution_nodes_settled_leaf_idx",
     "tbl_name": "exodus_execution_nodes",
     "sql": "CREATE INDEX exodus_execution_nodes_settled_leaf_idx\n    ON exodus_execution_nodes(\n      thread_id,\n      (kind IN ('tool_call', 'assistant_message', 'reasoning')\n        AND status IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')\n        AND run_id IS NOT NULL)\n    )\n  "
@@ -403,6 +409,24 @@
   },
   {
     "type": "index",
+    "name": "exodus_room_attachment_file_idx",
+    "tbl_name": "exodus_source_refs",
+    "sql": "CREATE INDEX exodus_room_attachment_file_idx ON exodus_source_refs (\n      json_extract(metadata_json, '$.location.attachmentId')\n    ) WHERE owner_kind = 'room' AND json_extract(metadata_json, '$.location.kind') = 'managed_attachment'\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_room_attachment_parent_idx",
+    "tbl_name": "exodus_source_refs",
+    "sql": "CREATE INDEX exodus_room_attachment_parent_idx ON exodus_source_refs (\n      owner_id, json_extract(metadata_json, '$.parentSourceId')\n    ) WHERE owner_kind = 'room' AND json_extract(metadata_json, '$.location.kind') = 'managed_attachment'\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_room_invitations_pending",
+    "tbl_name": "exodus_room_invitations",
+    "sql": "CREATE INDEX exodus_room_invitations_pending ON exodus_room_invitations(room_id)\n    WHERE decision_json IS NULL"
+  },
+  {
+    "type": "index",
     "name": "exodus_room_members_bot_idx",
     "tbl_name": "exodus_room_members",
     "sql": "CREATE INDEX exodus_room_members_bot_idx\n    ON exodus_room_members (bot_id, status, room_id)\n  "
@@ -568,6 +592,12 @@
     "name": "exodus_runtime_turns_attempt_idx",
     "tbl_name": "exodus_runtime_turns",
     "sql": "CREATE INDEX exodus_runtime_turns_attempt_idx ON exodus_runtime_turns(run_attempt_id)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_runtime_turns_node_usage",
+    "tbl_name": "exodus_runtime_turns",
+    "sql": "CREATE INDEX exodus_runtime_turns_node_usage\n    ON exodus_runtime_turns(node_id)"
   },
   {
     "type": "index",
@@ -778,6 +808,24 @@
     "name": "exodus_usage_cost_ledger_bot_time",
     "tbl_name": "exodus_usage_cost_ledger",
     "sql": "CREATE INDEX exodus_usage_cost_ledger_bot_time\n    ON exodus_usage_cost_ledger (bot_id, occurred_at)\n  "
+  },
+  {
+    "type": "index",
+    "name": "exodus_usage_cost_ledger_time",
+    "tbl_name": "exodus_usage_cost_ledger",
+    "sql": "CREATE INDEX exodus_usage_cost_ledger_time\n    ON exodus_usage_cost_ledger(occurred_at)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_usage_ledger_dirty_bot_time",
+    "tbl_name": "exodus_usage_ledger_dirty",
+    "sql": "CREATE INDEX exodus_usage_ledger_dirty_bot_time\n    ON exodus_usage_ledger_dirty(bot_id, occurred_at)"
+  },
+  {
+    "type": "index",
+    "name": "exodus_usage_ledger_dirty_time",
+    "tbl_name": "exodus_usage_ledger_dirty",
+    "sql": "CREATE INDEX exodus_usage_ledger_dirty_time\n    ON exodus_usage_ledger_dirty(occurred_at)"
   },
   {
     "type": "index",
@@ -1549,6 +1597,18 @@
   },
   {
     "type": "index",
+    "name": "sqlite_autoindex_exodus_room_invitation_grants_1",
+    "tbl_name": "exodus_room_invitation_grants",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_room_invitations_1",
+    "tbl_name": "exodus_room_invitations",
+    "sql": null
+  },
+  {
+    "type": "index",
     "name": "sqlite_autoindex_exodus_room_members_1",
     "tbl_name": "exodus_room_members",
     "sql": null
@@ -1695,6 +1755,12 @@
     "type": "index",
     "name": "sqlite_autoindex_exodus_usage_cost_ledger_1",
     "tbl_name": "exodus_usage_cost_ledger",
+    "sql": null
+  },
+  {
+    "type": "index",
+    "name": "sqlite_autoindex_exodus_usage_ledger_dirty_1",
+    "tbl_name": "exodus_usage_ledger_dirty",
     "sql": null
   },
   {
@@ -2431,6 +2497,18 @@
   },
   {
     "type": "table",
+    "name": "exodus_room_invitation_grants",
+    "tbl_name": "exodus_room_invitation_grants",
+    "sql": "CREATE TABLE exodus_room_invitation_grants (\n    room_id TEXT NOT NULL REFERENCES exodus_rooms(room_id) ON DELETE CASCADE,\n    bot_id TEXT NOT NULL,\n    grant_id TEXT NOT NULL,\n    remaining INTEGER NOT NULL CHECK (remaining >= 0),\n    PRIMARY KEY (room_id, bot_id),\n    FOREIGN KEY (room_id, bot_id) REFERENCES exodus_room_members(room_id, bot_id)\n  ) STRICT"
+  },
+  {
+    "type": "table",
+    "name": "exodus_room_invitations",
+    "tbl_name": "exodus_room_invitations",
+    "sql": "CREATE TABLE exodus_room_invitations (\n    room_id TEXT NOT NULL REFERENCES exodus_rooms(room_id) ON DELETE CASCADE,\n    message_id TEXT PRIMARY KEY,\n    recipient_bot_id TEXT NOT NULL,\n    question TEXT NOT NULL,\n    witness_json TEXT NOT NULL CHECK (json_valid(witness_json)),\n    decision_json TEXT CHECK (decision_json IS NULL OR json_valid(decision_json)),\n    FOREIGN KEY (room_id, message_id) REFERENCES exodus_room_messages(room_id, message_id) ON DELETE CASCADE,\n    FOREIGN KEY (room_id, recipient_bot_id) REFERENCES exodus_room_members(room_id, bot_id)\n  ) STRICT"
+  },
+  {
+    "type": "table",
     "name": "exodus_room_members",
     "tbl_name": "exodus_room_members",
     "sql": "CREATE TABLE exodus_room_members (\n      room_id TEXT NOT NULL REFERENCES exodus_rooms(room_id),\n      bot_id TEXT NOT NULL REFERENCES exodus_bots(bot_id),\n      status TEXT NOT NULL CHECK (status IN ('active', 'removed')),\n      revision INTEGER NOT NULL CHECK (revision >= 1),\n      joined_at TEXT NOT NULL,\n      removed_at TEXT CHECK (removed_at IS NULL OR length(trim(removed_at)) > 0),\n      updated_at TEXT NOT NULL,\n      CHECK ((removed_at IS NOT NULL) = (status = 'removed')),\n      PRIMARY KEY (room_id, bot_id)\n    ) STRICT\n  "
@@ -2439,7 +2517,7 @@
     "type": "table",
     "name": "exodus_room_messages",
     "tbl_name": "exodus_room_messages",
-    "sql": "CREATE TABLE exodus_room_messages (\n      message_id TEXT PRIMARY KEY CHECK (length(trim(message_id)) > 0),\n      room_id TEXT NOT NULL REFERENCES exodus_rooms(room_id),\n      seq INTEGER NOT NULL CHECK (seq >= 1),\n      author_kind TEXT NOT NULL CHECK (author_kind IN ('user', 'bot', 'system')),\n      author_bot_id TEXT REFERENCES exodus_bots(bot_id),\n      source_id TEXT NOT NULL UNIQUE REFERENCES exodus_source_refs(source_id),\n      revision INTEGER NOT NULL CHECK (revision >= 1),\n      publication_status TEXT NOT NULL CHECK (\n        publication_status IN ('publishing', 'committed', 'interrupted', 'deleted')\n      ),\n      reply_to_message_id TEXT REFERENCES exodus_room_messages(message_id),\n      mentions_json TEXT NOT NULL DEFAULT '[]' CHECK (\n        json_valid(mentions_json) AND json_type(mentions_json) = 'array'\n      ),\n      body_text TEXT NOT NULL,\n      native_thread_id TEXT CHECK (native_thread_id IS NULL OR length(trim(native_thread_id)) > 0),\n      native_run_id TEXT CHECK (native_run_id IS NULL OR length(trim(native_run_id)) > 0),\n      native_message_id TEXT CHECK (native_message_id IS NULL OR length(trim(native_message_id)) > 0),\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      CHECK ((author_bot_id IS NOT NULL) = (author_kind = 'bot')),\n      CHECK (native_run_id IS NULL OR native_thread_id IS NOT NULL),\n      UNIQUE (room_id, seq),\n      UNIQUE (room_id, message_id),\n      FOREIGN KEY (room_id, reply_to_message_id)\n        REFERENCES exodus_room_messages(room_id, message_id)\n    ) STRICT\n  "
+    "sql": "CREATE TABLE exodus_room_messages (\n      message_id TEXT PRIMARY KEY CHECK (length(trim(message_id)) > 0),\n      room_id TEXT NOT NULL REFERENCES exodus_rooms(room_id),\n      seq INTEGER NOT NULL CHECK (seq >= 1),\n      author_kind TEXT NOT NULL CHECK (author_kind IN ('user', 'bot', 'system')),\n      author_bot_id TEXT REFERENCES exodus_bots(bot_id),\n      source_id TEXT NOT NULL UNIQUE REFERENCES exodus_source_refs(source_id),\n      revision INTEGER NOT NULL CHECK (revision >= 1),\n      publication_status TEXT NOT NULL CHECK (\n        publication_status IN ('publishing', 'committed', 'interrupted', 'deleted')\n      ),\n      reply_to_message_id TEXT REFERENCES exodus_room_messages(message_id),\n      mentions_json TEXT NOT NULL DEFAULT '[]' CHECK (\n        json_valid(mentions_json) AND json_type(mentions_json) = 'array'\n      ),\n      body_text TEXT NOT NULL,\n      native_thread_id TEXT CHECK (native_thread_id IS NULL OR length(trim(native_thread_id)) > 0),\n      native_run_id TEXT CHECK (native_run_id IS NULL OR length(trim(native_run_id)) > 0),\n      native_message_id TEXT CHECK (native_message_id IS NULL OR length(trim(native_message_id)) > 0),\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL, record_only INTEGER\n    CHECK (record_only IN (0, 1)),\n      CHECK ((author_bot_id IS NOT NULL) = (author_kind = 'bot')),\n      CHECK (native_run_id IS NULL OR native_thread_id IS NOT NULL),\n      UNIQUE (room_id, seq),\n      UNIQUE (room_id, message_id),\n      FOREIGN KEY (room_id, reply_to_message_id)\n        REFERENCES exodus_room_messages(room_id, message_id)\n    ) STRICT\n  "
   },
   {
     "type": "table",
@@ -2559,7 +2637,13 @@
     "type": "table",
     "name": "exodus_usage_cost_ledger",
     "tbl_name": "exodus_usage_cost_ledger",
-    "sql": "CREATE TABLE exodus_usage_cost_ledger (\n      run_id TEXT PRIMARY KEY,\n      attempt_id TEXT NOT NULL DEFAULT '',\n      bot_id TEXT NOT NULL,\n      provider_instance_id TEXT NOT NULL,\n      occurred_at TEXT NOT NULL,\n      input_tokens INTEGER,\n      output_tokens INTEGER,\n      cost_units REAL,\n      cost_state TEXT NOT NULL CHECK (cost_state IN ('known', 'unknown')),\n      token_state TEXT NOT NULL CHECK (token_state IN ('known', 'partial', 'unknown')),\n      CHECK ((cost_state = 'known') = (cost_units IS NOT NULL)),\n      CHECK (cost_units IS NULL OR cost_units >= 0),\n      CHECK (token_state <> 'unknown' OR (input_tokens IS NULL AND output_tokens IS NULL)),\n      CHECK (token_state <> 'known' OR (input_tokens IS NOT NULL AND output_tokens IS NOT NULL))\n    ) STRICT\n  "
+    "sql": "CREATE TABLE exodus_usage_cost_ledger (\n      run_id TEXT PRIMARY KEY,\n      attempt_id TEXT NOT NULL DEFAULT '',\n      bot_id TEXT NOT NULL,\n      provider_instance_id TEXT NOT NULL,\n      occurred_at TEXT NOT NULL,\n      input_tokens INTEGER,\n      output_tokens INTEGER,\n      cost_units REAL,\n      cost_state TEXT NOT NULL CHECK (cost_state IN ('known', 'unknown')),\n      token_state TEXT NOT NULL CHECK (token_state IN ('known', 'partial', 'unknown')), facts_pruned INTEGER NOT NULL DEFAULT 0,\n      CHECK ((cost_state = 'known') = (cost_units IS NOT NULL)),\n      CHECK (cost_units IS NULL OR cost_units >= 0),\n      CHECK (token_state <> 'unknown' OR (input_tokens IS NULL AND output_tokens IS NULL)),\n      CHECK (token_state <> 'known' OR (input_tokens IS NOT NULL AND output_tokens IS NOT NULL))\n    ) STRICT\n  "
+  },
+  {
+    "type": "table",
+    "name": "exodus_usage_ledger_dirty",
+    "tbl_name": "exodus_usage_ledger_dirty",
+    "sql": "CREATE TABLE exodus_usage_ledger_dirty (\n    run_id TEXT PRIMARY KEY NOT NULL,\n    bot_id TEXT NOT NULL,\n    occurred_at TEXT\n  ) STRICT"
   },
   {
     "type": "table",
@@ -2607,7 +2691,7 @@
     "type": "table",
     "name": "exodus_workbench_documents",
     "tbl_name": "exodus_workbench_documents",
-    "sql": "CREATE TABLE exodus_workbench_documents (\n    document_id TEXT PRIMARY KEY,\n    owner_bot_id TEXT NOT NULL,\n    title TEXT NOT NULL,\n    project_id TEXT,\n    project_root TEXT,\n    pending_digest TEXT,\n    updated_at TEXT NOT NULL, folder TEXT, trash_token TEXT, trash_identity TEXT,\n    CHECK ((project_id IS NULL) = (project_root IS NULL))\n  )"
+    "sql": "CREATE TABLE exodus_workbench_documents (\n    document_id TEXT PRIMARY KEY,\n    owner_bot_id TEXT NOT NULL,\n    title TEXT NOT NULL,\n    project_id TEXT,\n    project_root TEXT,\n    pending_digest TEXT,\n    updated_at TEXT NOT NULL, folder TEXT, trash_token TEXT, trash_identity TEXT, trash_title TEXT, move_to TEXT, move_identity TEXT, move_kind TEXT,\n    CHECK ((project_id IS NULL) = (project_root IS NULL))\n  )"
   },
   {
     "type": "table",
@@ -2809,6 +2893,42 @@
   },
   {
     "type": "trigger",
+    "name": "exodus_execution_bindings_usage_delete",
+    "tbl_name": "exodus_execution_bindings",
+    "sql": "CREATE TRIGGER exodus_execution_bindings_usage_delete BEFORE DELETE ON exodus_execution_bindings BEGIN\n      INSERT INTO exodus_usage_cost_ledger (\n        run_id, attempt_id, bot_id, provider_instance_id, occurred_at,\n        input_tokens, output_tokens, cost_units, cost_state, token_state, facts_pruned\n      ) SELECT run.run_id, COALESCE(work.attempt_id, ''), binding.bot_id,\n          COALESCE(run.provider_instance_id, 'unknown'),\n          COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', run.requested_at), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),\n          NULL, NULL, NULL, 'unknown', 'unknown', 1\n        FROM exodus_runs AS run\n        JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id\n        LEFT JOIN exodus_work_attempts AS work ON work.run_id = run.run_id\n        WHERE binding.bot_id IS NOT NULL AND run.run_id IN (SELECT run_id FROM exodus_runs WHERE thread_id = OLD.thread_id)\n        ON CONFLICT(run_id) DO UPDATE SET facts_pruned = 1,\n          input_tokens = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN NULL ELSE input_tokens END,\n          output_tokens = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN NULL ELSE output_tokens END,\n          cost_units = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN NULL ELSE cost_units END,\n          cost_state = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN 'unknown' ELSE cost_state END,\n          token_state = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN 'unknown' ELSE token_state END;\n      DELETE FROM exodus_usage_ledger_dirty WHERE run_id IN (SELECT run_id FROM exodus_runs WHERE thread_id = OLD.thread_id);\n    END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_execution_bindings_usage_insert",
+    "tbl_name": "exodus_execution_bindings",
+    "sql": "CREATE TRIGGER exodus_execution_bindings_usage_insert\n        AFTER INSERT ON exodus_execution_bindings BEGIN \n  INSERT INTO exodus_usage_ledger_dirty (run_id, bot_id, occurred_at)\n  SELECT run.run_id, COALESCE(binding.bot_id, ledger.bot_id), strftime('%Y-%m-%dT%H:%M:%fZ', run.requested_at)\n  FROM exodus_runs AS run\n  LEFT JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id\n  LEFT JOIN exodus_usage_cost_ledger AS ledger ON ledger.run_id = run.run_id\n  WHERE COALESCE(binding.bot_id, ledger.bot_id) IS NOT NULL AND run.run_id IN (SELECT run_id FROM exodus_runs WHERE thread_id = NEW.thread_id)\n  UNION ALL\n  SELECT ledger.run_id, ledger.bot_id, ledger.occurred_at FROM exodus_usage_cost_ledger AS ledger\n  WHERE ledger.run_id IN (SELECT run_id FROM exodus_runs WHERE thread_id = NEW.thread_id) AND NOT EXISTS (SELECT 1 FROM exodus_runs WHERE run_id = ledger.run_id)\n  ON CONFLICT(run_id) DO UPDATE SET\n    bot_id = excluded.bot_id, occurred_at = excluded.occurred_at;\n END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_execution_bindings_usage_update",
+    "tbl_name": "exodus_execution_bindings",
+    "sql": "CREATE TRIGGER exodus_execution_bindings_usage_update\n        AFTER UPDATE ON exodus_execution_bindings BEGIN \n  INSERT INTO exodus_usage_ledger_dirty (run_id, bot_id, occurred_at)\n  SELECT run.run_id, COALESCE(binding.bot_id, ledger.bot_id), strftime('%Y-%m-%dT%H:%M:%fZ', run.requested_at)\n  FROM exodus_runs AS run\n  LEFT JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id\n  LEFT JOIN exodus_usage_cost_ledger AS ledger ON ledger.run_id = run.run_id\n  WHERE COALESCE(binding.bot_id, ledger.bot_id) IS NOT NULL AND run.run_id IN (SELECT run_id FROM exodus_runs WHERE thread_id = OLD.thread_id UNION SELECT run_id FROM exodus_runs WHERE thread_id = NEW.thread_id)\n  UNION ALL\n  SELECT ledger.run_id, ledger.bot_id, ledger.occurred_at FROM exodus_usage_cost_ledger AS ledger\n  WHERE ledger.run_id IN (SELECT run_id FROM exodus_runs WHERE thread_id = OLD.thread_id UNION SELECT run_id FROM exodus_runs WHERE thread_id = NEW.thread_id) AND NOT EXISTS (SELECT 1 FROM exodus_runs WHERE run_id = ledger.run_id)\n  ON CONFLICT(run_id) DO UPDATE SET\n    bot_id = excluded.bot_id, occurred_at = excluded.occurred_at;\n END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_execution_nodes_usage_delete",
+    "tbl_name": "exodus_execution_nodes",
+    "sql": "CREATE TRIGGER exodus_execution_nodes_usage_delete BEFORE DELETE ON exodus_execution_nodes BEGIN\n      INSERT INTO exodus_usage_cost_ledger (\n        run_id, attempt_id, bot_id, provider_instance_id, occurred_at,\n        input_tokens, output_tokens, cost_units, cost_state, token_state, facts_pruned\n      ) SELECT run.run_id, COALESCE(work.attempt_id, ''), binding.bot_id,\n          COALESCE(run.provider_instance_id, 'unknown'),\n          COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', run.requested_at), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),\n          NULL, NULL, NULL, 'unknown', 'unknown', 1\n        FROM exodus_runs AS run\n        JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id\n        LEFT JOIN exodus_work_attempts AS work ON work.run_id = run.run_id\n        WHERE binding.bot_id IS NOT NULL AND run.run_id IN (SELECT OLD.run_id)\n        ON CONFLICT(run_id) DO UPDATE SET facts_pruned = 1,\n          input_tokens = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN NULL ELSE input_tokens END,\n          output_tokens = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN NULL ELSE output_tokens END,\n          cost_units = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN NULL ELSE cost_units END,\n          cost_state = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN 'unknown' ELSE cost_state END,\n          token_state = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN 'unknown' ELSE token_state END;\n      DELETE FROM exodus_usage_ledger_dirty WHERE run_id IN (SELECT OLD.run_id);\n    END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_execution_nodes_usage_insert",
+    "tbl_name": "exodus_execution_nodes",
+    "sql": "CREATE TRIGGER exodus_execution_nodes_usage_insert\n        AFTER INSERT ON exodus_execution_nodes BEGIN \n  INSERT INTO exodus_usage_ledger_dirty (run_id, bot_id, occurred_at)\n  SELECT run.run_id, COALESCE(binding.bot_id, ledger.bot_id), strftime('%Y-%m-%dT%H:%M:%fZ', run.requested_at)\n  FROM exodus_runs AS run\n  LEFT JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id\n  LEFT JOIN exodus_usage_cost_ledger AS ledger ON ledger.run_id = run.run_id\n  WHERE COALESCE(binding.bot_id, ledger.bot_id) IS NOT NULL AND run.run_id IN (SELECT NEW.run_id)\n  UNION ALL\n  SELECT ledger.run_id, ledger.bot_id, ledger.occurred_at FROM exodus_usage_cost_ledger AS ledger\n  WHERE ledger.run_id IN (SELECT NEW.run_id) AND NOT EXISTS (SELECT 1 FROM exodus_runs WHERE run_id = ledger.run_id)\n  ON CONFLICT(run_id) DO UPDATE SET\n    bot_id = excluded.bot_id, occurred_at = excluded.occurred_at;\n END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_execution_nodes_usage_update",
+    "tbl_name": "exodus_execution_nodes",
+    "sql": "CREATE TRIGGER exodus_execution_nodes_usage_update\n        AFTER UPDATE ON exodus_execution_nodes BEGIN \n  INSERT INTO exodus_usage_ledger_dirty (run_id, bot_id, occurred_at)\n  SELECT run.run_id, COALESCE(binding.bot_id, ledger.bot_id), strftime('%Y-%m-%dT%H:%M:%fZ', run.requested_at)\n  FROM exodus_runs AS run\n  LEFT JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id\n  LEFT JOIN exodus_usage_cost_ledger AS ledger ON ledger.run_id = run.run_id\n  WHERE COALESCE(binding.bot_id, ledger.bot_id) IS NOT NULL AND run.run_id IN (SELECT OLD.run_id UNION SELECT NEW.run_id)\n  UNION ALL\n  SELECT ledger.run_id, ledger.bot_id, ledger.occurred_at FROM exodus_usage_cost_ledger AS ledger\n  WHERE ledger.run_id IN (SELECT OLD.run_id UNION SELECT NEW.run_id) AND NOT EXISTS (SELECT 1 FROM exodus_runs WHERE run_id = ledger.run_id)\n  ON CONFLICT(run_id) DO UPDATE SET\n    bot_id = excluded.bot_id, occurred_at = excluded.occurred_at;\n END"
+  },
+  {
+    "type": "trigger",
     "name": "exodus_fork_bring_backs_immutable_delete",
     "tbl_name": "exodus_fork_bring_backs",
     "sql": "CREATE TRIGGER exodus_fork_bring_backs_immutable_delete\n    BEFORE DELETE ON exodus_fork_bring_backs\n    BEGIN\n      SELECT RAISE(ABORT, 'exodus_fork_bring_backs rows cannot be deleted');\n    END"
@@ -2935,6 +3055,12 @@
   },
   {
     "type": "trigger",
+    "name": "exodus_room_attachment_tombstones",
+    "tbl_name": "exodus_source_refs",
+    "sql": "CREATE TRIGGER exodus_room_attachment_tombstones\n    AFTER UPDATE OF deleted_at ON exodus_source_refs\n    WHEN NEW.native_kind = 'room_message' AND OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL\n    BEGIN\n      UPDATE exodus_source_refs SET deleted_at = NEW.deleted_at, updated_at = NEW.deleted_at\n      WHERE owner_kind = 'room' AND owner_id = NEW.owner_id AND deleted_at IS NULL\n        AND json_extract(metadata_json, '$.location.kind') = 'managed_attachment'\n        AND json_extract(metadata_json, '$.parentSourceId') = NEW.source_id;\n    END"
+  },
+  {
+    "type": "trigger",
     "name": "exodus_room_members_preserve_invariants",
     "tbl_name": "exodus_room_members",
     "sql": "CREATE TRIGGER exodus_room_members_preserve_invariants\n    BEFORE UPDATE ON exodus_room_members\n    WHEN NEW.room_id <> OLD.room_id\n      OR NEW.bot_id <> OLD.bot_id\n      OR NEW.joined_at <> OLD.joined_at\n      OR NEW.revision < OLD.revision\n      OR (NEW.status = 'removed' AND EXISTS (\n        SELECT 1 FROM exodus_rooms\n        WHERE room_id = NEW.room_id AND coordinator_bot_id = NEW.bot_id\n      ))\n    BEGIN\n      SELECT RAISE(ABORT, 'Room member identity is immutable and active coordinator cannot be removed without a successor');\n    END"
@@ -2962,6 +3088,60 @@
     "name": "exodus_rooms_verify_conversation",
     "tbl_name": "exodus_rooms",
     "sql": "CREATE TRIGGER exodus_rooms_verify_conversation\n    BEFORE INSERT ON exodus_rooms\n    WHEN NOT EXISTS (\n      SELECT 1 FROM exodus_conversations\n      WHERE conversation_id = NEW.conversation_id\n        AND kind = 'room'\n        AND room_id = NEW.room_id\n    )\n    BEGIN\n      SELECT RAISE(ABORT, 'Room must bind to a room conversation with matching room_id');\n    END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_run_attempts_usage_delete",
+    "tbl_name": "exodus_run_attempts",
+    "sql": "CREATE TRIGGER exodus_run_attempts_usage_delete BEFORE DELETE ON exodus_run_attempts BEGIN\n      INSERT INTO exodus_usage_cost_ledger (\n        run_id, attempt_id, bot_id, provider_instance_id, occurred_at,\n        input_tokens, output_tokens, cost_units, cost_state, token_state, facts_pruned\n      ) SELECT run.run_id, COALESCE(work.attempt_id, ''), binding.bot_id,\n          COALESCE(run.provider_instance_id, 'unknown'),\n          COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', run.requested_at), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),\n          NULL, NULL, NULL, 'unknown', 'unknown', 1\n        FROM exodus_runs AS run\n        JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id\n        LEFT JOIN exodus_work_attempts AS work ON work.run_id = run.run_id\n        WHERE binding.bot_id IS NOT NULL AND run.run_id IN (SELECT OLD.run_id)\n        ON CONFLICT(run_id) DO UPDATE SET facts_pruned = 1,\n          input_tokens = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN NULL ELSE input_tokens END,\n          output_tokens = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN NULL ELSE output_tokens END,\n          cost_units = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN NULL ELSE cost_units END,\n          cost_state = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN 'unknown' ELSE cost_state END,\n          token_state = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN 'unknown' ELSE token_state END;\n      DELETE FROM exodus_usage_ledger_dirty WHERE run_id IN (SELECT OLD.run_id);\n    END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_run_attempts_usage_insert",
+    "tbl_name": "exodus_run_attempts",
+    "sql": "CREATE TRIGGER exodus_run_attempts_usage_insert\n        AFTER INSERT ON exodus_run_attempts BEGIN \n  INSERT INTO exodus_usage_ledger_dirty (run_id, bot_id, occurred_at)\n  SELECT run.run_id, COALESCE(binding.bot_id, ledger.bot_id), strftime('%Y-%m-%dT%H:%M:%fZ', run.requested_at)\n  FROM exodus_runs AS run\n  LEFT JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id\n  LEFT JOIN exodus_usage_cost_ledger AS ledger ON ledger.run_id = run.run_id\n  WHERE COALESCE(binding.bot_id, ledger.bot_id) IS NOT NULL AND run.run_id IN (SELECT NEW.run_id)\n  UNION ALL\n  SELECT ledger.run_id, ledger.bot_id, ledger.occurred_at FROM exodus_usage_cost_ledger AS ledger\n  WHERE ledger.run_id IN (SELECT NEW.run_id) AND NOT EXISTS (SELECT 1 FROM exodus_runs WHERE run_id = ledger.run_id)\n  ON CONFLICT(run_id) DO UPDATE SET\n    bot_id = excluded.bot_id, occurred_at = excluded.occurred_at;\n END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_run_attempts_usage_update",
+    "tbl_name": "exodus_run_attempts",
+    "sql": "CREATE TRIGGER exodus_run_attempts_usage_update\n        AFTER UPDATE ON exodus_run_attempts BEGIN \n  INSERT INTO exodus_usage_ledger_dirty (run_id, bot_id, occurred_at)\n  SELECT run.run_id, COALESCE(binding.bot_id, ledger.bot_id), strftime('%Y-%m-%dT%H:%M:%fZ', run.requested_at)\n  FROM exodus_runs AS run\n  LEFT JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id\n  LEFT JOIN exodus_usage_cost_ledger AS ledger ON ledger.run_id = run.run_id\n  WHERE COALESCE(binding.bot_id, ledger.bot_id) IS NOT NULL AND run.run_id IN (SELECT OLD.run_id UNION SELECT NEW.run_id)\n  UNION ALL\n  SELECT ledger.run_id, ledger.bot_id, ledger.occurred_at FROM exodus_usage_cost_ledger AS ledger\n  WHERE ledger.run_id IN (SELECT OLD.run_id UNION SELECT NEW.run_id) AND NOT EXISTS (SELECT 1 FROM exodus_runs WHERE run_id = ledger.run_id)\n  ON CONFLICT(run_id) DO UPDATE SET\n    bot_id = excluded.bot_id, occurred_at = excluded.occurred_at;\n END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_runs_usage_delete",
+    "tbl_name": "exodus_runs",
+    "sql": "CREATE TRIGGER exodus_runs_usage_delete BEFORE DELETE ON exodus_runs BEGIN\n      INSERT INTO exodus_usage_cost_ledger (\n        run_id, attempt_id, bot_id, provider_instance_id, occurred_at,\n        input_tokens, output_tokens, cost_units, cost_state, token_state, facts_pruned\n      ) SELECT run.run_id, COALESCE(work.attempt_id, ''), binding.bot_id,\n          COALESCE(run.provider_instance_id, 'unknown'),\n          COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', run.requested_at), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),\n          NULL, NULL, NULL, 'unknown', 'unknown', 1\n        FROM exodus_runs AS run\n        JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id\n        LEFT JOIN exodus_work_attempts AS work ON work.run_id = run.run_id\n        WHERE binding.bot_id IS NOT NULL AND run.run_id IN (SELECT OLD.run_id)\n        ON CONFLICT(run_id) DO UPDATE SET facts_pruned = 1,\n          input_tokens = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN NULL ELSE input_tokens END,\n          output_tokens = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN NULL ELSE output_tokens END,\n          cost_units = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN NULL ELSE cost_units END,\n          cost_state = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN 'unknown' ELSE cost_state END,\n          token_state = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN 'unknown' ELSE token_state END;\n      DELETE FROM exodus_usage_ledger_dirty WHERE run_id IN (SELECT OLD.run_id);\n    END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_runs_usage_insert",
+    "tbl_name": "exodus_runs",
+    "sql": "CREATE TRIGGER exodus_runs_usage_insert\n        AFTER INSERT ON exodus_runs BEGIN \n  INSERT INTO exodus_usage_ledger_dirty (run_id, bot_id, occurred_at)\n  SELECT run.run_id, COALESCE(binding.bot_id, ledger.bot_id), strftime('%Y-%m-%dT%H:%M:%fZ', run.requested_at)\n  FROM exodus_runs AS run\n  LEFT JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id\n  LEFT JOIN exodus_usage_cost_ledger AS ledger ON ledger.run_id = run.run_id\n  WHERE COALESCE(binding.bot_id, ledger.bot_id) IS NOT NULL AND run.run_id IN (SELECT NEW.run_id)\n  UNION ALL\n  SELECT ledger.run_id, ledger.bot_id, ledger.occurred_at FROM exodus_usage_cost_ledger AS ledger\n  WHERE ledger.run_id IN (SELECT NEW.run_id) AND NOT EXISTS (SELECT 1 FROM exodus_runs WHERE run_id = ledger.run_id)\n  ON CONFLICT(run_id) DO UPDATE SET\n    bot_id = excluded.bot_id, occurred_at = excluded.occurred_at;\n END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_runs_usage_update",
+    "tbl_name": "exodus_runs",
+    "sql": "CREATE TRIGGER exodus_runs_usage_update\n        AFTER UPDATE ON exodus_runs BEGIN \n  INSERT INTO exodus_usage_ledger_dirty (run_id, bot_id, occurred_at)\n  SELECT run.run_id, COALESCE(binding.bot_id, ledger.bot_id), strftime('%Y-%m-%dT%H:%M:%fZ', run.requested_at)\n  FROM exodus_runs AS run\n  LEFT JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id\n  LEFT JOIN exodus_usage_cost_ledger AS ledger ON ledger.run_id = run.run_id\n  WHERE COALESCE(binding.bot_id, ledger.bot_id) IS NOT NULL AND run.run_id IN (SELECT OLD.run_id UNION SELECT NEW.run_id)\n  UNION ALL\n  SELECT ledger.run_id, ledger.bot_id, ledger.occurred_at FROM exodus_usage_cost_ledger AS ledger\n  WHERE ledger.run_id IN (SELECT OLD.run_id UNION SELECT NEW.run_id) AND NOT EXISTS (SELECT 1 FROM exodus_runs WHERE run_id = ledger.run_id)\n  ON CONFLICT(run_id) DO UPDATE SET\n    bot_id = excluded.bot_id, occurred_at = excluded.occurred_at;\n END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_runtime_turns_usage_delete",
+    "tbl_name": "exodus_runtime_turns",
+    "sql": "CREATE TRIGGER exodus_runtime_turns_usage_delete BEFORE DELETE ON exodus_runtime_turns BEGIN\n      INSERT INTO exodus_usage_cost_ledger (\n        run_id, attempt_id, bot_id, provider_instance_id, occurred_at,\n        input_tokens, output_tokens, cost_units, cost_state, token_state, facts_pruned\n      ) SELECT run.run_id, COALESCE(work.attempt_id, ''), binding.bot_id,\n          COALESCE(run.provider_instance_id, 'unknown'),\n          COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', run.requested_at), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),\n          NULL, NULL, NULL, 'unknown', 'unknown', 1\n        FROM exodus_runs AS run\n        JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id\n        LEFT JOIN exodus_work_attempts AS work ON work.run_id = run.run_id\n        WHERE binding.bot_id IS NOT NULL AND run.run_id IN (SELECT run_id FROM exodus_run_attempts WHERE attempt_id = OLD.run_attempt_id\n      UNION SELECT run_id FROM exodus_execution_nodes WHERE node_id = OLD.node_id)\n        ON CONFLICT(run_id) DO UPDATE SET facts_pruned = 1,\n          input_tokens = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN NULL ELSE input_tokens END,\n          output_tokens = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN NULL ELSE output_tokens END,\n          cost_units = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN NULL ELSE cost_units END,\n          cost_state = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN 'unknown' ELSE cost_state END,\n          token_state = CASE WHEN EXISTS (SELECT 1 FROM exodus_usage_ledger_dirty WHERE run_id = excluded.run_id) THEN 'unknown' ELSE token_state END;\n      DELETE FROM exodus_usage_ledger_dirty WHERE run_id IN (SELECT run_id FROM exodus_run_attempts WHERE attempt_id = OLD.run_attempt_id\n      UNION SELECT run_id FROM exodus_execution_nodes WHERE node_id = OLD.node_id);\n    END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_runtime_turns_usage_insert",
+    "tbl_name": "exodus_runtime_turns",
+    "sql": "CREATE TRIGGER exodus_runtime_turns_usage_insert\n        AFTER INSERT ON exodus_runtime_turns BEGIN \n  INSERT INTO exodus_usage_ledger_dirty (run_id, bot_id, occurred_at)\n  SELECT run.run_id, COALESCE(binding.bot_id, ledger.bot_id), strftime('%Y-%m-%dT%H:%M:%fZ', run.requested_at)\n  FROM exodus_runs AS run\n  LEFT JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id\n  LEFT JOIN exodus_usage_cost_ledger AS ledger ON ledger.run_id = run.run_id\n  WHERE COALESCE(binding.bot_id, ledger.bot_id) IS NOT NULL AND run.run_id IN (SELECT run_id FROM exodus_run_attempts WHERE attempt_id = NEW.run_attempt_id\n      UNION SELECT run_id FROM exodus_execution_nodes WHERE node_id = NEW.node_id)\n  UNION ALL\n  SELECT ledger.run_id, ledger.bot_id, ledger.occurred_at FROM exodus_usage_cost_ledger AS ledger\n  WHERE ledger.run_id IN (SELECT run_id FROM exodus_run_attempts WHERE attempt_id = NEW.run_attempt_id\n      UNION SELECT run_id FROM exodus_execution_nodes WHERE node_id = NEW.node_id) AND NOT EXISTS (SELECT 1 FROM exodus_runs WHERE run_id = ledger.run_id)\n  ON CONFLICT(run_id) DO UPDATE SET\n    bot_id = excluded.bot_id, occurred_at = excluded.occurred_at;\n END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_runtime_turns_usage_update",
+    "tbl_name": "exodus_runtime_turns",
+    "sql": "CREATE TRIGGER exodus_runtime_turns_usage_update\n        AFTER UPDATE ON exodus_runtime_turns BEGIN \n  INSERT INTO exodus_usage_ledger_dirty (run_id, bot_id, occurred_at)\n  SELECT run.run_id, COALESCE(binding.bot_id, ledger.bot_id), strftime('%Y-%m-%dT%H:%M:%fZ', run.requested_at)\n  FROM exodus_runs AS run\n  LEFT JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id\n  LEFT JOIN exodus_usage_cost_ledger AS ledger ON ledger.run_id = run.run_id\n  WHERE COALESCE(binding.bot_id, ledger.bot_id) IS NOT NULL AND run.run_id IN (SELECT run_id FROM exodus_run_attempts WHERE attempt_id = OLD.run_attempt_id\n      UNION SELECT run_id FROM exodus_execution_nodes WHERE node_id = OLD.node_id UNION SELECT run_id FROM exodus_run_attempts WHERE attempt_id = NEW.run_attempt_id\n      UNION SELECT run_id FROM exodus_execution_nodes WHERE node_id = NEW.node_id)\n  UNION ALL\n  SELECT ledger.run_id, ledger.bot_id, ledger.occurred_at FROM exodus_usage_cost_ledger AS ledger\n  WHERE ledger.run_id IN (SELECT run_id FROM exodus_run_attempts WHERE attempt_id = OLD.run_attempt_id\n      UNION SELECT run_id FROM exodus_execution_nodes WHERE node_id = OLD.node_id UNION SELECT run_id FROM exodus_run_attempts WHERE attempt_id = NEW.run_attempt_id\n      UNION SELECT run_id FROM exodus_execution_nodes WHERE node_id = NEW.node_id) AND NOT EXISTS (SELECT 1 FROM exodus_runs WHERE run_id = ledger.run_id)\n  ON CONFLICT(run_id) DO UPDATE SET\n    bot_id = excluded.bot_id, occurred_at = excluded.occurred_at;\n END"
   },
   {
     "type": "trigger",
@@ -3004,6 +3184,24 @@
     "name": "exodus_work_attempts_preserve_invariants",
     "tbl_name": "exodus_work_attempts",
     "sql": "CREATE TRIGGER exodus_work_attempts_preserve_invariants\n    BEFORE UPDATE ON exodus_work_attempts\n    WHEN NEW.attempt_id <> OLD.attempt_id\n      OR NEW.work_item_id <> OLD.work_item_id\n      OR NEW.attempt_ordinal <> OLD.attempt_ordinal\n      OR NEW.binding_id <> OLD.binding_id\n      OR NEW.child_thread_id <> OLD.child_thread_id\n      OR NEW.launch_mode <> OLD.launch_mode\n      OR NEW.parent_run_id IS NOT OLD.parent_run_id\n      OR NEW.remote_allowed_tool_ids_json IS NOT OLD.remote_allowed_tool_ids_json\n      OR NEW.created_at <> OLD.created_at\n      OR NEW.version < OLD.version\n      OR (OLD.run_id IS NOT NULL AND NEW.run_id IS NOT OLD.run_id)\n      OR (OLD.delegated_task_id IS NOT NULL AND NEW.delegated_task_id IS NOT OLD.delegated_task_id)\n      OR (OLD.phase = 'result_committed' AND (\n        NEW.phase <> 'result_committed'\n        OR NEW.terminal_outcome IS NOT OLD.terminal_outcome\n        OR NEW.is_archived_late_result <> OLD.is_archived_late_result\n      ))\n    BEGIN\n      SELECT RAISE(\n        ABORT,\n        'WorkAttempt identity, confirmed RunId, and committed terminal outcome are immutable'\n      );\n    END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_work_attempts_usage_delete",
+    "tbl_name": "exodus_work_attempts",
+    "sql": "CREATE TRIGGER exodus_work_attempts_usage_delete AFTER DELETE ON exodus_work_attempts\n        BEGIN \n  INSERT INTO exodus_usage_ledger_dirty (run_id, bot_id, occurred_at)\n  SELECT run.run_id, COALESCE(binding.bot_id, ledger.bot_id), strftime('%Y-%m-%dT%H:%M:%fZ', run.requested_at)\n  FROM exodus_runs AS run\n  LEFT JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id\n  LEFT JOIN exodus_usage_cost_ledger AS ledger ON ledger.run_id = run.run_id\n  WHERE COALESCE(binding.bot_id, ledger.bot_id) IS NOT NULL AND run.run_id IN (SELECT OLD.run_id)\n  UNION ALL\n  SELECT ledger.run_id, ledger.bot_id, ledger.occurred_at FROM exodus_usage_cost_ledger AS ledger\n  WHERE ledger.run_id IN (SELECT OLD.run_id) AND NOT EXISTS (SELECT 1 FROM exodus_runs WHERE run_id = ledger.run_id)\n  ON CONFLICT(run_id) DO UPDATE SET\n    bot_id = excluded.bot_id, occurred_at = excluded.occurred_at;\n END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_work_attempts_usage_insert",
+    "tbl_name": "exodus_work_attempts",
+    "sql": "CREATE TRIGGER exodus_work_attempts_usage_insert\n        AFTER INSERT ON exodus_work_attempts BEGIN \n  INSERT INTO exodus_usage_ledger_dirty (run_id, bot_id, occurred_at)\n  SELECT run.run_id, COALESCE(binding.bot_id, ledger.bot_id), strftime('%Y-%m-%dT%H:%M:%fZ', run.requested_at)\n  FROM exodus_runs AS run\n  LEFT JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id\n  LEFT JOIN exodus_usage_cost_ledger AS ledger ON ledger.run_id = run.run_id\n  WHERE COALESCE(binding.bot_id, ledger.bot_id) IS NOT NULL AND run.run_id IN (SELECT NEW.run_id)\n  UNION ALL\n  SELECT ledger.run_id, ledger.bot_id, ledger.occurred_at FROM exodus_usage_cost_ledger AS ledger\n  WHERE ledger.run_id IN (SELECT NEW.run_id) AND NOT EXISTS (SELECT 1 FROM exodus_runs WHERE run_id = ledger.run_id)\n  ON CONFLICT(run_id) DO UPDATE SET\n    bot_id = excluded.bot_id, occurred_at = excluded.occurred_at;\n END"
+  },
+  {
+    "type": "trigger",
+    "name": "exodus_work_attempts_usage_update",
+    "tbl_name": "exodus_work_attempts",
+    "sql": "CREATE TRIGGER exodus_work_attempts_usage_update\n        AFTER UPDATE ON exodus_work_attempts BEGIN \n  INSERT INTO exodus_usage_ledger_dirty (run_id, bot_id, occurred_at)\n  SELECT run.run_id, COALESCE(binding.bot_id, ledger.bot_id), strftime('%Y-%m-%dT%H:%M:%fZ', run.requested_at)\n  FROM exodus_runs AS run\n  LEFT JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id\n  LEFT JOIN exodus_usage_cost_ledger AS ledger ON ledger.run_id = run.run_id\n  WHERE COALESCE(binding.bot_id, ledger.bot_id) IS NOT NULL AND run.run_id IN (SELECT OLD.run_id UNION SELECT NEW.run_id)\n  UNION ALL\n  SELECT ledger.run_id, ledger.bot_id, ledger.occurred_at FROM exodus_usage_cost_ledger AS ledger\n  WHERE ledger.run_id IN (SELECT OLD.run_id UNION SELECT NEW.run_id) AND NOT EXISTS (SELECT 1 FROM exodus_runs WHERE run_id = ledger.run_id)\n  ON CONFLICT(run_id) DO UPDATE SET\n    bot_id = excluded.bot_id, occurred_at = excluded.occurred_at;\n END"
   },
   {
     "type": "trigger",

@@ -1,4 +1,4 @@
-import { AuthSettingsWriteScope } from "@exodus/contracts/access";
+import { AuthOrchestrationReadScope, AuthSettingsWriteScope } from "@exodus/contracts/access";
 import { ManageSkillPackageCommand, type ManagedSkillPackage } from "@exodus/contracts/bot";
 import { SkillId } from "@exodus/contracts/execution";
 import { EntityVersion, EnvironmentId } from "@exodus/contracts/protocol/identity";
@@ -58,6 +58,7 @@ const hostConfig = {
   managedSkillsSupported: true,
 };
 let enabledSettingsWrite: boolean;
+let enabledRead: boolean;
 let connected: boolean;
 let managedSkills: Record<string, ManagedSkillPackage>;
 let servers: ExternalMcpServer[];
@@ -163,7 +164,9 @@ vi.mock("~/environments/exodus", async (original) => ({
 vi.mock("~/environments/access", async (original) => ({
   ...(await original<typeof import("~/environments/access")>()),
   useEnvironmentScope: (id: EnvironmentId | null, scope: string) =>
-    id === env && (scope !== AuthSettingsWriteScope || enabledSettingsWrite),
+    id === env &&
+    (scope !== AuthSettingsWriteScope || enabledSettingsWrite) &&
+    (scope !== AuthOrchestrationReadScope || enabledRead),
 }));
 vi.mock("~/environments/server", async (original) => {
   const value = await original<typeof import("~/environments/server")>();
@@ -324,6 +327,7 @@ function Workspace({
 function renderWorkspace({
   store = setupStore(),
   allowSettingsWrite = true,
+  allowRead = true,
   hostConnected = true,
   seededSkill = true,
   theme = "ember",
@@ -331,12 +335,14 @@ function renderWorkspace({
 }: {
   store?: SpaceStore;
   allowSettingsWrite?: boolean;
+  allowRead?: boolean;
   hostConnected?: boolean;
   seededSkill?: boolean;
   theme?: ExodusThemeId;
   locale?: "en" | "zh";
 } = {}) {
   enabledSettingsWrite = allowSettingsWrite;
+  enabledRead = allowRead;
   connected = hostConnected;
   managedSkills = seededSkill ? { [skill.skillId]: skill } : {};
   servers = [originalService];
@@ -747,11 +753,11 @@ it("uses the existing MCP connection form and only changes Host state after an e
   await expect.element(dialog.getByText("Paper", { exact: true })).toBeVisible();
 });
 
-it("asks for neither a hidden read nor a write without Host settings access", async () => {
+it("shows read-only installed packages without requesting privileged MCP reads or writes", async () => {
   await page.viewport(1100, 880);
   await using screen = await renderWorkspace({ allowSettingsWrite: false });
   await screen.getByRole("button", { name: "Extensions", exact: true }).click();
-  expect(documentList).not.toHaveBeenCalled();
+  await expect.poll(() => documentList.mock.calls.length).toBe(1);
   const dialog = screen.getByRole("dialog", { name: "Extensions" });
   await dialog.getByRole("tab", { name: "Installed & connected" }).click();
   await expect
@@ -764,6 +770,15 @@ it("asks for neither a hidden read nor a write without Host settings access", as
   expect(mcpList).not.toHaveBeenCalled();
   expect(mcpChange).not.toHaveBeenCalled();
   expect(skillCommand).not.toHaveBeenCalled();
+});
+
+it("does not load installed packages without read access", async () => {
+  await using screen = await renderWorkspace({ allowSettingsWrite: false, allowRead: false });
+  await screen.getByRole("button", { name: "Extensions", exact: true }).click();
+  await expect
+    .element(screen.getByText("Viewing installed packages requires Host read access."))
+    .toBeVisible();
+  expect(documentList).not.toHaveBeenCalled();
 });
 
 it("uses a disconnected state rather than displaying cached data from another Host", async () => {

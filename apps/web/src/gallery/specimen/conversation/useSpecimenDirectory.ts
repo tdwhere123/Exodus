@@ -16,7 +16,12 @@ import type {
 import { INITIAL_SPECIMEN_MODELS } from "../composer/modelCatalog";
 import type { SpecimenLocale } from "../i18n/localizedCopy";
 
-const originalBots = ["mira", "ren", "xi", "ellis"] as const;
+const originalBots = [
+  ["mira", "Mira"],
+  ["ren", "Ren"],
+  ["xi", "Xi"],
+  ["ellis", "Ellis"],
+] as const;
 const habits = {
   mira: {
     zh: "读完一本书，我会把它和另一本书摊在一起，找两处遥相呼应的句子。",
@@ -107,14 +112,9 @@ export function useSpecimenDirectory(locale: SpecimenLocale) {
   const [activeId, select] = useState("mira");
   const [profiles, setProfiles] = useState<Record<string, BotProfile>>(() =>
     Object.fromEntries(
-      originalBots.map((id) => {
+      originalBots.map(([id, name]) => {
         const avatar = getNeighborAvatarById(id)!;
-        const neighbor = profile(
-          avatar.displayName,
-          id,
-          avatar.headshot.src,
-          avatar.headshot.opticalCenter,
-        );
+        const neighbor = profile(name, id, avatar.headshot.src, avatar.headshot.opticalCenter);
         neighbor.documents.self_habits.push({ id: "2", body: habits[id] });
         return [
           id,

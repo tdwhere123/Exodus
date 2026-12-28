@@ -270,7 +270,10 @@ it.each([forkId, roomConversationId])(
       field.setSelectionRange(11, source.length);
     });
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
-    await screen.getByRole("button", { name: "Quick ask" }).click();
+    const ask = screen.getByRole("button", { name: "Quick ask" });
+    await expect.element(ask).toBeDisabled();
+    await screen.getByRole("button", { name: `Viewed conversation: ${conversationId}` }).click();
+    await ask.click();
     await expect.element(screen.getByRole("textbox", { name: "Draft" })).toHaveFocus();
     expect(interaction.getDraft(conversationId)).toMatchObject({
       text: "unfinished",

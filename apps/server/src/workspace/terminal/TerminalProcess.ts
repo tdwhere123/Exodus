@@ -13,8 +13,7 @@ const MAX_SUBPROCESS_POLL_INTERVAL_MS = 60_000;
 // `ps` and WMI can take seconds on a loaded host and their tables are still
 // valid then; the timeout only ends a query that is truly stuck.
 export const PROCESS_TABLE_QUERY_TIMEOUT = "15 seconds";
-// closeIdle queries while holding the thread lock, so it keeps a short budget
-// rather than stalling other operations on that thread behind a slow table.
+// Keep interactive settlement bounded even on a host with a slow process table.
 export const CLOSE_IDLE_QUERY_TIMEOUT = { posix: "1 second", win32: "1500 millis" } as const;
 // Discover children started without terminal input or output.
 export const QUIET_SUBPROCESS_SNAPSHOT_EVERY_TICKS = 30;

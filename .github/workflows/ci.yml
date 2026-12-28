@@ -459,12 +459,29 @@ jobs:
             node apps/web/node_modules/playwright/cli.js install-deps chromium
           fi
 
-      - name: Test Web shards
+      # Keep Chromium in a separate process from unit tests that spin up their own
+      # Vite servers; unlimited parallel pages can lose the Vitest WebSocket on CI.
+      - name: Test Web unit shard
+        id: web_unit
+        working-directory: apps/web
+        run: vp test run --project unit --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+
+      - name: Test Web browser shard
         id: sharded_web
-        run: >-
-          vp run --filter @exodus/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
-          --exclude '**/test/gallery/DomainCratesExhibit.browser.test.tsx'
-          --exclude '**/test/performance/architectureBaseline.browser.test.tsx'
+        if: ${{ !cancelled() && (steps.web_unit.outcome == 'success' || steps.web_unit.outcome == 'failure') }}
+        working-directory: apps/web
+        # Recycle Chromium and its Vite server between bounded groups. Both jobs
+        # together run every browser file, with no exclusions or automatic retry.
+        env:
+          JOB_SHARD: ${{ matrix.shard }}
+          JOB_TOTAL: ${{ strategy.job-total }}
+        run: |
+          failed=0
+          for ((batch=0; batch<4; batch++)); do
+            shard=$((JOB_SHARD + batch * JOB_TOTAL))
+            vp test run --project browser --maxWorkers 1 --shard "$shard/$((4 * JOB_TOTAL))" || failed=1
+          done
+          exit "$failed"
 
       # Frame timings are meaningful without other files competing for CPU.
       # The separate cold Gallery check stays on shard 2.
@@ -474,7 +491,7 @@ jobs:
         run: vp test run --project browser --no-file-parallelism --maxWorkers 1 test/performance/architectureBaseline.browser.test.tsx
 
       # Verify the cold page and real diff-worker output without other test
-      # files competing for Vite transforms. Both shards omit the same file.
+      # files competing for Vite transforms. Keep this dedicated cold run as well.
       - name: Test cold gallery and domain crates
         if: ${{ !cancelled() && matrix.shard == 2 && (steps.sharded_web.outcome == 'success' || steps.sharded_web.outcome == 'failure') }}
         working-directory: apps/web
