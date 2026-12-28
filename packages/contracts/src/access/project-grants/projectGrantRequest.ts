@@ -34,6 +34,8 @@ export const ProjectGrantRequest = Schema.Struct({
   targetKind: ProjectGrantRequestTargetKind,
   botId: BotId,
   projectId: Schema.NullOr(ProjectId),
+  approvalScope: Schema.optionalKey(Schema.NullOr(Schema.Literal("project"))),
+  operation: Schema.optionalKey(Schema.NullOr(Schema.String)),
   requestedWorkspaceRoot: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   requestedAccess: Schema.optionalKey(Schema.NullOr(BotProjectGrant.fields.access)),
   conversationId: Schema.NullOr(ConversationId),

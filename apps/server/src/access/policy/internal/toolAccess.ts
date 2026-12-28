@@ -102,7 +102,10 @@ export function restrictLiveTools(
   },
   grant: BotProjectGrant | undefined,
 ) {
-  const tools = live.caller.projectId === null ? frozen : restrictProjectTools(frozen, grant);
+  const tools =
+    live.caller.projectId === null
+      ? frozen.filter((id) => !workerProjectWriteTools.has(canonicalizeToolId(id)))
+      : restrictProjectTools(frozen, grant);
   const createBotsId = canonicalizeToolId(CreateBotsToolName);
   if (!tools.some((id) => canonicalizeToolId(id) === createBotsId)) {
     return tools;

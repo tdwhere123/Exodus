@@ -1,4 +1,5 @@
 import {
+  grantKey,
   applyDomainProjectionStreamItem,
   emptyDomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
@@ -286,7 +287,10 @@ describe("mapDomainBotToConfigView", () => {
     const input = { state, bot, forkId: fork.forkConversationId, mainProjectId: PROJ_APP };
     const skillScope = resolveBotSkillScope(input);
     expect(skillScope).toEqual({ projectId: PROJ_DOCS, modelSelection: forkModel });
-    expect(resolveBotSkillScope({ ...input, forkId: undefined })).toBeNull();
+    expect(resolveBotSkillScope({ ...input, forkId: undefined })).toEqual({
+      projectId: PROJ_APP,
+      modelSelection: mainModel,
+    });
     const viewInput = {
       domainState: state,
       botId: BOT_MAIN,
@@ -301,8 +305,12 @@ describe("mapDomainBotToConfigView", () => {
     const companion = mapDomainProjectionToCompanionBot({ ...viewInput, skillScope });
     expect(companion?.skills.map((skill) => skill.name)).toEqual(["Fork global", "Notes repo"]);
 
-    const withNoGrant = { ...state, grants: {} };
-    const unresolved = resolveBotSkillScope({ ...input, state: withNoGrant });
+    expect(resolveBotSkillScope({ ...input, state: { ...state, grants: {} } })).toEqual(skillScope);
+    const revoked = {
+      ...state,
+      grants: { [grantKey(BOT_MAIN, PROJ_DOCS)]: { ...grant, status: "revoked" as const } },
+    };
+    const unresolved = resolveBotSkillScope({ ...input, state: revoked });
     expect(unresolved).toBeNull();
     expect(mapDomainBotToConfigView({ ...viewInput, skillScope: unresolved })).toMatchObject({
       globalSkills: { state: "loading" },
@@ -918,9 +926,13 @@ describe("pure envelope builders", () => {
         projectId: PROJ_APP,
         access: null,
       }),
-    ).toEqual({
-      ok: false,
-      error: "Project grant was not found.",
+    ).toMatchObject({
+      ok: true,
+      envelope: {
+        command: "bot.project.revoke",
+        expectedVersion: null,
+        payload: { botId: BOT_MAIN, projectId: PROJ_APP },
+      },
     });
 
     const stateWithExisting = makeProjectionState({

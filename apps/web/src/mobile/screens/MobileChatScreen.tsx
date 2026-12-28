@@ -485,10 +485,46 @@ function MobileTimeline({
               <span data-slot="timeline-runtime-request-app">{req.badge}</span>
             </div>
             <div data-slot="timeline-runtime-request-detail">
-              <div data-slot="timeline-runtime-request-command">{req.command}</div>
+              <div data-slot="timeline-runtime-request-command" data-grant-kind={req.grantKind}>
+                {req.command}
+              </div>
             </div>
             <div data-slot="timeline-runtime-request-actions">
-              {req.automationGrants !== undefined ? (
+              {req.grantKind ? (
+                <div data-mobile-part="approval-btn-row">
+                  <button
+                    type="button"
+                    disabled={!req.canApprove}
+                    data-mobile-slot="text-action"
+                    onClick={() => onApproveDecision(req.id, "decline")}
+                  >
+                    {gt("拒绝")}
+                  </button>
+                  {req.allowOnce && (
+                    <button
+                      type="button"
+                      disabled={!req.canApprove}
+                      data-mobile-slot="text-action"
+                      onClick={() => onApproveDecision(req.id, "accept")}
+                    >
+                      {gt("仅允许本次")}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!req.canApprove}
+                    data-mobile-slot="text-action"
+                    data-primary="true"
+                    onClick={() => onApproveDecision(req.id, "acceptAlways")}
+                  >
+                    {req.grantKind === "work"
+                      ? gt("允许编辑和执行命令")
+                      : req.grantKind === "read"
+                        ? gt("允许只读")
+                        : gt("允许访问主机")}
+                  </button>
+                </div>
+              ) : req.automationGrants !== undefined ? (
                 <MobileAutomationApprovalControls
                   requestId={req.id}
                   grants={req.automationGrants}

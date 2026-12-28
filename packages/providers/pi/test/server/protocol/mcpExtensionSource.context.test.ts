@@ -64,6 +64,12 @@ type NativeToolExecute = (id: string, params: object) => Promise<unknown>;
 async function loadExtension(
   env: NodeJS.ProcessEnv = {},
   options: {
+    projectAccess?: (operation: {
+      id: string;
+      path: string;
+      tool: string;
+      requestId?: string;
+    }) => Promise<unknown>;
     platform?: NodeJS.Platform;
     mcp?: boolean;
     tools?: ReadonlyArray<string>;
@@ -103,6 +109,7 @@ async function loadExtension(
       platform: options.platform ?? HostProcess.Platform.defaultValue(),
       cwd: () => options.cwd ?? "/fixture",
       pid: process.pid,
+      getBuiltinModule: process.getBuiltinModule,
     },
     createEditToolDefinition,
     createFindToolDefinition,
@@ -125,7 +132,16 @@ async function loadExtension(
           __exodusTransportGuard: {
             bridgeToken: () => "fixture-token",
             enableBridge: () => undefined,
-            resource: options.resource,
+            resource: (
+              request: { action: string; operation: { id: string; path: string; tool: string } },
+              signal?: AbortSignal,
+            ) =>
+              request.action === "project"
+                ? (options.projectAccess?.(request.operation) ?? {
+                    status: 200,
+                    root: options.cwd ?? "/fixture",
+                  })
+                : options.resource?.(request, signal),
           },
         }),
     NodeCrypto,
@@ -302,7 +318,7 @@ describe("protected Pi filesystem paths", () => {
         const input = { path: "alias/note", content: "overwritten" };
         expect(
           await hook(
-            { toolName: "write", input },
+            { toolName: "write", toolCallId: "test-write", input },
             {
               cwd,
               ui: { confirm: async () => true },
@@ -404,7 +420,7 @@ describe("protected Pi filesystem paths", () => {
           let confirmed = false;
           expect(
             await hook(
-              { toolName: "write", input },
+              { toolName: "write", toolCallId: "test-write", input },
               {
                 ui: {
                   confirm: async () => {
@@ -515,7 +531,10 @@ describe("protected Pi filesystem paths", () => {
           });
         }
         expect(
-          await hook({ toolName: "write", input: { path: "new/normal" } }, ctx),
+          await hook(
+            { toolName: "write", toolCallId: "create", input: { path: "new/normal" } },
+            ctx,
+          ),
         ).toBeUndefined();
         expect(await hook({ toolName: "read", input: { path: ".env" } }, ctx)).toBeUndefined();
         expect(await hook({ toolName: "grep", input: {} }, ctx)).toBeUndefined();
@@ -571,7 +590,7 @@ describe("Pi Run context", () => {
       },
     );
     const hook = handlers.get("tool_call") as ToolCallHook;
-    const event = { toolName: "bash", input: { command: "echo fixture" } };
+    const event = { toolName: "bash", toolCallId: "shell", input: { command: "echo fixture" } };
     expect((await hook(event, { ui: { confirm: async () => false } }))?.block).toBe(true);
     expect(await hook(event, { ui: { confirm: async () => true } })).toBeUndefined();
     expect(calls).toEqual([]);
@@ -888,4 +907,65 @@ describe("protected Windows conversation tools", () => {
         ?.block,
     );
   });
+});
+
+it("waits for the host and resumes only the original cross-project write", async () => {
+  const temp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "project-resume-"));
+  try {
+    const cwd = NodePath.join(temp, "a");
+    const other = NodePath.join(temp, "b");
+    await NodeFSP.mkdir(cwd);
+    await NodeFSP.mkdir(other);
+    const target = NodePath.join(other, "note.txt");
+    const operations: string[] = [];
+    let previews = 0;
+    const { handlers, nativeTools } = await loadExtension(
+      { [EXODUS_PI_REQUIRE_GUARD_ENV]: "1", [EXODUS_PI_RUNTIME_MODE_ENV]: "approval-required" },
+      {
+        cwd,
+        mcp: true,
+        context: () => new Response(null, { status: 204 }),
+        projectAccess: async (op) => {
+          if (op.tool === "ls") return { status: 200, root: other };
+          operations.push(op.id);
+          expect(NodeFS.existsSync(target)).toBe(false);
+          if (!op.requestId) return { status: 202, requestId: "request" };
+          expect(op.requestId).toBe("request");
+          return { status: 200, root: other };
+        },
+        resource: async (event) => {
+          if ((event as { file?: { phase: string } }).file?.phase === "preview") previews++;
+          expect(event.path).toBe(event.tool === "ls" ? other : target);
+          return { status: 200 };
+        },
+      },
+    );
+    const input = { path: target, content: "approved once" };
+    const hook = handlers.get("tool_call") as ToolCallHook;
+    expect(
+      await hook(
+        { toolName: "write", toolCallId: "write-b", input },
+        { cwd, ui: { confirm: async () => false } },
+      ),
+    ).toBeUndefined();
+    expect(operations).toHaveLength(2);
+    expect(new Set(operations).size).toBe(1);
+    expect(previews).toBe(1);
+    expect(NodeFS.existsSync(target)).toBe(false);
+    const execute = nativeTools.get("write")!;
+    await execute("write-b", input);
+    expect(await NodeFSP.readFile(target, "utf8")).toBe("approved once");
+    const list = { path: other };
+    expect(
+      await hook(
+        { toolName: "ls", toolCallId: "list-b", input: list },
+        { cwd, ui: { confirm: async () => false } },
+      ),
+    ).toBeUndefined();
+    expect(JSON.stringify(await nativeTools.get("ls")!("list-b", list))).toContain("note.txt");
+    await expect(execute("write-b", { ...input, content: "replay" })).rejects.toThrow();
+    expect(await NodeFSP.readFile(target, "utf8")).toBe("approved once");
+  } finally {
+    await NodeFSP.rm(temp, { recursive: true, force: true });
+  }
 });

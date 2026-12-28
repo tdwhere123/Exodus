@@ -1,4 +1,8 @@
 import {
+  makeApproveProjectGrantRequestEnvelope,
+  makeRejectProjectGrantRequestEnvelope,
+} from "@exodus/client-runtime/access";
+import {
   makeConfirmAutomationProposalEnvelope,
   makeRejectAutomationProposalEnvelope,
   selectAutomationGrants,
@@ -7,6 +11,7 @@ import type { ThreadPendingApproval } from "@exodus/client-runtime/execution";
 import type { ObservationProjectionState } from "@exodus/client-runtime/observation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import {
+  makeDecideHostGrantEnvelope,
   makeAnswerWorkRuntimeRequestEnvelope,
   selectCurrentWorkAttempt,
   type PendingAttentionItem,
@@ -171,6 +176,7 @@ export function canApproveMobilePendingItem(
   liveApprovals: ReadonlyArray<Pick<ThreadPendingApproval, "requestId" | "responseCapability">>,
   activeThreadId: ThreadId | null,
 ): boolean {
+  if (item.kind === "project_grant_required" || item.kind === "host_grant_required") return true;
   if (item.kind === "automation_approval") {
     const context = resolveMobileAutomationApproval(item, observationState);
     return context !== null && context.grants.length === 1;
@@ -225,6 +231,65 @@ export function buildMobileApprovalDispatch(input: {
     (item) => item.runtimeRequestId === requestId || item.id === requestId,
   );
 
+  const decline = decision === "decline" || decision === "cancel";
+  if (matched?.kind === "project_grant_required") {
+    const request =
+      matched.projectGrantRequestId &&
+      input.domainState.projectGrantRequests[matched.projectGrantRequestId];
+    if (
+      !request ||
+      request.status !== "pending" ||
+      request.botId !== matched.botId ||
+      request.projectId !== matched.projectId
+    )
+      return null;
+    const base = {
+      requestId: newId(),
+      grantRequestId: request.requestId,
+      expectedVersion: request.version,
+    };
+    if (decline)
+      return { channel: "exodus", envelope: makeRejectProjectGrantRequestEnvelope(base) };
+    if (decision !== "accept" && decision !== "acceptAlways") return null;
+    return {
+      channel: "exodus",
+      envelope: makeApproveProjectGrantRequestEnvelope({
+        ...base,
+        access: request.requestedAccess ?? "read",
+        once:
+          decision === "accept" &&
+          !!request.operation &&
+          !request.approvalScope &&
+          request.projectId !== null &&
+          request.requestedAccess === "work",
+      }),
+    };
+  }
+  if (matched?.kind === "host_grant_required") {
+    const host =
+      matched.workItemId && input.domainState.workItems[matched.workItemId]?.hostGrantRequest;
+    if (
+      !host ||
+      host.status !== "pending" ||
+      host.requestId !== matched.hostGrantRequestId ||
+      host.workItemId !== matched.workItemId ||
+      host.botId !== matched.botId
+    )
+      return null;
+    return {
+      channel: "exodus",
+      envelope: makeDecideHostGrantEnvelope({
+        requestId: newId(),
+        grantRequestId: host.requestId,
+        decision: decline ? "reject" : "approve",
+      }),
+    };
+  }
+  if (
+    !matched &&
+    (requestId.startsWith("project-grant-request:") || requestId.startsWith("host-grant-request:"))
+  )
+    return null;
   if (matched?.kind === "automation_approval") {
     const context = resolveMobileAutomationApproval(matched, observationState);
     if (!context) return null;

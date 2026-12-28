@@ -169,7 +169,10 @@ function makeState(options?: {
             ...META,
           },
         ],
-        grants: options?.grantProjB === false ? [grant(PROJ_A)] : [grant(PROJ_A), grant(PROJ_B)],
+        grants:
+          options?.grantProjB === false
+            ? [grant(PROJ_A), { ...grant(PROJ_UNGRANTED), status: "revoked" as const }]
+            : [grant(PROJ_A), grant(PROJ_B)],
         conversations: [
           { conversationId: CONV_MAIN, kind: "main", botId: BOT_MAIN, ...META },
           {

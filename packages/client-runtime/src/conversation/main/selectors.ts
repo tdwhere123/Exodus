@@ -15,6 +15,7 @@ import { selectBotById, selectBotModelReadiness } from "../../bot/identity/selec
 import {
   currentBindingKey,
   type DomainProjectionState,
+  canReadRegisteredProject,
   grantKey,
 } from "../../protocol/projection/projectionReducer.ts";
 
@@ -210,7 +211,7 @@ export function selectMainSendEligibility(
       modelReadiness,
     };
   }
-  if (projectId !== null && selectMainActiveProjectGrant(state, botId, projectId) === null) {
+  if (projectId !== null && !canReadRegisteredProject(state, botId, projectId)) {
     return {
       eligible: false,
       reason: "project_grant_required",

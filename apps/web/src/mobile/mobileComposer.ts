@@ -39,7 +39,10 @@ import type {
   MainComposerTargetBinding,
   RoomComposerTargetBinding,
 } from "~/domains/interaction/composer/composerTypes";
-import { stagePreviewSelection } from "~/domains/interaction/target/useInteractionTarget";
+import {
+  retryDraftAttachment,
+  stagePreviewSelection,
+} from "~/domains/interaction/target/useInteractionTarget";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { useEnvironmentProviders } from "~/environments/environments";
 import { useExodusDispatchCommand } from "~/environments/exodus";
@@ -413,6 +416,7 @@ export function useMobileComposer(
     if (model) dispatchBotDefaultModelUpdate(model.instanceId, model.model, nextEffort);
   };
 
+  const attachmentEnvironment = writable && !sendLocked && !recordOnly ? input.environmentId : null;
   const controls = {
     scope: ownerScope,
     controlOwner,
@@ -474,33 +478,47 @@ export function useMobileComposer(
             },
           }
         : null,
-    attachments: (draft?.attachments ?? []).map(({ id, name }) => {
+    attachments: (draft?.attachments ?? []).map(({ id, name, mimeType }) => {
       const upload = uploads.get(id);
+      const status = !upload
+        ? "missing"
+        : upload.status === "uploaded" && upload.environmentId === input.environmentId
+          ? "ready"
+          : upload.status === "pending" || upload.status === "uploading"
+            ? "uploading"
+            : "failed";
       return {
         id,
         name,
-        status:
-          upload?.status === "uploaded" && upload.environmentId === input.environmentId
-            ? "ready"
-            : upload?.status === "pending" || upload?.status === "uploading"
-              ? "uploading"
-              : "failed",
+        image: /^image\//i.test(mimeType) ? upload?.file : undefined,
+        status,
+        retry:
+          status === "failed" && conversationId && attachmentEnvironment
+            ? () => {
+                if (
+                  store.getSession() !== session ||
+                  store.getDraftAttachmentUploads().get(id) !== upload
+                )
+                  return;
+                void retryDraftAttachment(store, conversationId, attachmentEnvironment, id);
+              }
+            : undefined,
         remove: () => {
           if (conversationId !== null) store.removeDraftAttachment(conversationId, id);
         },
       };
     }),
     attach:
-      writable && conversationId && !sendLocked && !recordOnly
+      attachmentEnvironment && conversationId
         ? (files: readonly File[]) => {
-            const environmentId = input.environmentId;
-            if (environmentId === null) return;
+            if (store.getSession() !== session) return;
             store.setExplicitTarget({ conversationId }, "composer-focus");
             const target = store.getActiveTarget();
             if (!target || target.conversationId !== conversationId) return;
             // The public staging entry binds uploads to the captured draft owner and target.
             // Files chosen directly have no preview attribution.
-            for (const file of files) void stagePreviewSelection(target, environmentId, file, "");
+            for (const file of files)
+              void stagePreviewSelection(target, attachmentEnvironment, file, "", store);
           }
         : undefined,
   };

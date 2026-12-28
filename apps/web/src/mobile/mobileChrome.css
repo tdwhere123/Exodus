@@ -400,7 +400,9 @@
   min-width: 0;
   min-height: 44px;
   max-height: min(7lh, 24dvh);
-  padding: 9px 4px;
+  /* Center one line against the 44px controls, including at larger type scales. */
+  padding-block: max(0px, calc((44px - 1lh) / 2));
+  padding-inline: 4px;
   field-sizing: content;
   border: none;
   outline: none;
@@ -505,7 +507,7 @@
 :is([data-mode="typing"], [data-conversation-kind="room"]) [data-mobile-part~="composer-textarea"] {
   order: -1;
   flex-basis: 100%;
-  padding-inline: 10px;
+  padding: 14px 10px 6px;
 }
 
 [data-mobile-part~="queue-strip"],
@@ -548,6 +550,7 @@
 
 [data-mobile-part~="queue-actions"] > button,
 [data-mobile-part~="chip-strip"] > button,
+[data-mobile-part~="attachment-chip"] > button,
 [data-mobile-part~="record-toggle"] {
   display: inline-flex;
   align-items: center;
@@ -570,8 +573,41 @@
 
 [data-mobile-part~="chip-strip"] > button {
   max-width: 75vw;
+}
+
+[data-mobile-part~="chip-strip"] > button,
+[data-mobile-part~="attachment-chip"] {
   color: var(--ex-text);
   background: var(--ex-surface-subtle);
+}
+
+/* Keep both actions reachable without a horizontal swipe, even for long names. */
+[data-mobile-part~="attachments"] {
+  flex-wrap: wrap;
+  max-block-size: 102px;
+  overflow-y: auto;
+}
+
+[data-mobile-part~="attachment-chip"] {
+  display: inline-flex;
+  flex: none;
+  max-width: 100%;
+  align-items: center;
+  gap: 4px;
+  padding-inline-start: 10px;
+  border-radius: var(--ex-radius-pill);
+
+  > svg {
+    flex: none;
+  }
+  > button {
+    padding-inline: 0;
+    color: var(--ex-text-muted);
+  }
+  > [data-mobile-part="retry-upload"] {
+    color: var(--ex-accent);
+    padding-inline: 4px;
+  }
 }
 
 [data-mobile-part~="record-toggle"] {

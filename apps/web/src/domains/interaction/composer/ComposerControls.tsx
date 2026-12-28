@@ -35,7 +35,7 @@ export function SendStatusPill({ state }: { readonly state: ComposerSendState })
   if (state.phase === "sending") {
     return (
       <span data-slot="composer-send-status" data-status="sending" role="status" aria-live="polite">
-        <Spinner size="xs" tone="muted" />
+        <Spinner size="sm" tone="muted" aria-hidden="true" />
         <T>Sending…</T>
       </span>
     );
@@ -104,12 +104,10 @@ export function SendStatusPill({ state }: { readonly state: ComposerSendState })
 
 export function ComposerTargetStrip({
   target,
-  sendState,
   showProject = true,
 }: {
   readonly showProject?: boolean;
   readonly target: ComposerTargetBinding | null;
-  readonly sendState: ComposerSendState;
 }) {
   return (
     <div data-slot="composer-target-strip">
@@ -131,7 +129,6 @@ export function ComposerTargetStrip({
           </span>
         )}
       </div>
-      <SendStatusPill state={sendState} />
     </div>
   );
 }

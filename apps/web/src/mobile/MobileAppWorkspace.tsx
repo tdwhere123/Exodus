@@ -177,6 +177,7 @@ function MobileWorkspaceShell({
                 dispatch({ type: "select-tab", tab: "chat" });
                 dispatch({ type: "open-overlay", overlay: "diff-stage" });
               }}
+              onGrantDecision={actions.approveThreadDecision}
               onApprovePending={actions.approvePending}
               onRejectPending={actions.rejectPending}
               onToggleDeck={(deckId) => dispatch({ type: "toggle-deck", deckId })}

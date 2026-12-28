@@ -7,7 +7,6 @@ import {
 import { makeSetMainBotEnvelope, selectBotById } from "@exodus/client-runtime/bot";
 import {
   makeSegmentSwitchProjectEnvelope,
-  selectMainActiveProjectGrant,
   selectMainBindingForBot,
   selectMainConversationForBot,
 } from "@exodus/client-runtime/conversation";
@@ -392,13 +391,13 @@ function useProjectSelection(data: CompanionData) {
     rawBot.lifecycle === "active";
   const projectOptions: ReadonlyArray<CompanionProjectOption> = canSwitchProjects
     ? projects.map((project) => {
-        const grant = selectMainActiveProjectGrant(domain.state, botId, project.id);
+        const grant = domain.state.grants[grantKey(botId, project.id)];
         return {
           id: project.id,
           name: project.title,
           active: data.companionBot?.project?.id === project.id,
-          needsGrant: grant === null,
-          access: grant ? (grant.access ?? "read") : null,
+          needsGrant: grant?.status === "revoked",
+          access: grant?.status === "revoked" ? null : (grant?.access ?? "read"),
         };
       })
     : [];
@@ -450,7 +449,7 @@ function useProjectSelection(data: CompanionData) {
     }
     const targetProject = projects.find((project) => project.id === nextProjectId);
     if (!targetProject) return;
-    const hasGrant = selectMainActiveProjectGrant(domain.state, botId, targetProject.id) !== null;
+    const hasGrant = domain.state.grants[grantKey(botId, targetProject.id)]?.status !== "revoked";
     if (!hasGrant) {
       setAccess("read");
       setGrantPromptProject({

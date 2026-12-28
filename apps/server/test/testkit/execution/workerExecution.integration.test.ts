@@ -5,9 +5,14 @@ import {
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Verify the pinned fixture before registering tests.
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
-import { RejectProjectGrantRequestCommand } from "@exodus/contracts/access";
+import {
+  ApproveProjectGrantRequestCommand,
+  RejectProjectGrantRequestCommand,
+} from "@exodus/contracts/access";
 import {
   CommandId,
+  ProjectGrantRequestId,
+  EntityVersion,
   EventId,
   MessageId,
   NodeId,
@@ -142,6 +147,19 @@ it.live("runs protected Workers in a granted target project from active and idle
         },
         { chunks: [{ text: "Target Worker result." }] },
         { chunks: [{ text: "Worker completion received." }] },
+        {
+          chunks: [
+            {
+              toolCalls: [
+                {
+                  id: "worker-once",
+                  name: "write",
+                  arguments: { path: "once.txt", content: "one decision" },
+                },
+              ],
+            },
+          ],
+        },
         { chunks: [{ text: "Standalone Worker result." }] },
         { status: 401, message: "Local fixture rejects this attempt" },
         { chunks: [{ text: "Retry result." }] },
@@ -227,6 +245,8 @@ it.live("runs protected Workers in a granted target project from active and idle
       const bindingId = BindingId.make("worker-origin-binding");
       const timestamp = "2026-11-25T00:00:00.000Z";
       const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO exodus_bot_project_grants (bot_id,project_id,status,revision,created_at,updated_at)
+        VALUES (${bot.botId},${projectId},'revoked',1,${timestamp},${timestamp})`;
       yield* sql`
           INSERT INTO exodus_execution_bindings (binding_id, conversation_id, bot_id, kind,
             generation, project_id, cwd, thread_id, status, version, created_at, updated_at)
@@ -490,11 +510,16 @@ it.live("runs protected Workers in a granted target project from active and idle
       });
       expect(
         yield* sql`
-        SELECT bot_id FROM exodus_bot_project_grants WHERE bot_id = ${bot.botId} AND project_id = ${projectId}
+        SELECT bot_id FROM exodus_bot_project_grants WHERE status='active' AND bot_id = ${bot.botId} AND project_id = ${projectId}
       `,
       ).toEqual([]);
       expect(pi.endpoint.requests).toHaveLength(1);
-      yield* grantProject("target-grant", { botId: bot.botId, projectId });
+      yield* grantProject("target-grant", {
+        botId: bot.botId,
+        projectId,
+        expectedVersion: 1,
+        access: "work",
+      });
 
       const delegated = readAccepted(yield* startFromMcp("cross-project-worker"));
       expect(delegated.attempt.launchMode).toBe("parent_run_delegation");
@@ -680,11 +705,19 @@ it.live("runs protected Workers in a granted target project from active and idle
           Effect.map(Option.getOrThrow),
         );
 
-      yield* revokeProject("revoke-before-human-confirm", { botId: bot.botId, projectId });
+      yield* revokeProject("revoke-before-human-confirm", {
+        botId: bot.botId,
+        projectId,
+        expectedVersion: 2,
+      });
       expect(yield* auth.authorizeSourceRead(caller, workerResult!)).toMatchObject({
         decision: "deny",
       });
-      yield* grantProject("regrant-before-bot-worker", { botId: bot.botId, projectId });
+      yield* grantProject("regrant-before-bot-worker", {
+        botId: bot.botId,
+        projectId,
+        expectedVersion: 3,
+      });
       const idleThreadId = ThreadId.make("worker-idle-main");
       const idleBindingId = BindingId.make("worker-idle-binding");
       const idleGeneration = caller.generation + 1;
@@ -799,6 +832,29 @@ it.live("runs protected Workers in a granted target project from active and idle
           commandId: workerDelegationCommandId(standalone.attempt.executionSnapshotId),
         }),
       });
+      const onceRequest = yield* Effect.gen(function* () {
+        const { commits } = yield* (yield* OrchestrationEventStore).subscribeExodusCommits;
+        while (true) {
+          const [pending] = yield* sql<{ id: string; version: number; reason: string }>`
+          SELECT request_id AS id,version,reason FROM exodus_project_grant_requests WHERE status='pending'
+            AND target_kind='project_access' AND project_id=${projectId}`;
+          if (pending) return pending;
+          yield* PubSub.take(commits);
+        }
+      }).pipe(Effect.scoped, Effect.timeout("15 seconds"));
+      expect(onceRequest.reason).toContain("once.txt");
+      expect(yield* fs.exists(path.join(targetCwd, "once.txt"))).toBe(false);
+      const approvedOnce = yield* dispatch({
+        requestId: RequestId.make("approve-one-worker-write"),
+        command: ApproveProjectGrantRequestCommand,
+        payload: {
+          requestId: ProjectGrantRequestId.make(onceRequest.id),
+          expectedVersion: EntityVersion.make(onceRequest.version),
+          access: "work",
+          once: true,
+        },
+      });
+      expect(approvedOnce.outcome.kind).toBe("success");
       expect(yield* waitForWork(standalone.childThreadId)).toMatchObject({
         terminalOutcome: "completed",
       });
@@ -809,7 +865,11 @@ it.live("runs protected Workers in a granted target project from active and idle
         { id: run.id, status: "completed" },
         { userMessageId: completionMessageId, status: "completed" },
       ]);
-      expect(pi.endpoint.requests).toHaveLength(5);
+      expect(pi.endpoint.requests).toHaveLength(6);
+      expect(yield* fs.readFileString(path.join(targetCwd, "once.txt"))).toBe("one decision");
+      expect(
+        yield* sql`SELECT access FROM exodus_bot_project_grants WHERE bot_id=${bot.botId} AND project_id=${projectId}`,
+      ).toEqual([{ access: "read" }]);
 
       const startIdle = Effect.fn("WorkerExecutionTest.startIdle")(function* (key: string) {
         const receipt = yield* work.startWorker(

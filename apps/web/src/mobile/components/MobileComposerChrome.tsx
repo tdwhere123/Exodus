@@ -1,6 +1,15 @@
-import { ArrowUp, At, CaretUp, Paperclip, Plus, Stop, X } from "@phosphor-icons/react";
+import {
+  ArrowUp,
+  At,
+  CaretUp,
+  Paperclip,
+  Plus,
+  Stop,
+  WarningCircle,
+  X,
+} from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
-import { useGT, useLocale } from "gt-react";
+import { T, useGT, useLocale } from "gt-react";
 import { useRef, useState } from "react";
 import type { BotId } from "@exodus/contracts/protocol/identity";
 import { RoomRoutePreview } from "~/domains/conversation/room/delivery/ConnectedRoomRecipientBar";
@@ -18,6 +27,8 @@ import {
   INSTANT_TRANSITION,
   useExodusReducedMotion,
 } from "~/ui/motion/motionTokens";
+import { ComposerImageThumbnail } from "~/ui/surfaces/ComposerImageThumbnail";
+import { Spinner } from "~/ui/layout/spinner";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 import type { MobileComposerSendPhase } from "../mobileState";
 
@@ -85,6 +96,7 @@ export function MobileDynamicComposer({
   const reduced = useExodusReducedMotion();
   const isTyping = value.trim().length > 0 || value.includes("\n");
   const mode = isTyping ? "typing" : "idle";
+  const thinking = controls?.queues.filter((entry) => entry.thinking) ?? [];
   const isSending = sendPhase === "sending";
   const isUnknown = sendPhase === "unknown";
   const isError = sendPhase === "error";
@@ -126,7 +138,10 @@ export function MobileDynamicComposer({
       </AnimatePresence>
       {isSending ? (
         <div role="status" data-mobile-part="composer-status-bar">
-          <span>{gt("发送中，等待服务端回执…")}</span>
+          <span className="inline-flex items-center gap-1.5">
+            <Spinner size="sm" aria-hidden="true" />
+            {gt("Sending…")}
+          </span>
         </div>
       ) : isUnknown && controls?.collapsed ? (
         <button type="button" data-mobile-part="composer-status-btn" onClick={controls.expand}>
@@ -299,34 +314,66 @@ export function MobileDynamicComposer({
           </motion.div>
         ) : null}
       </AnimatePresence>
+      {thinking.length > 0 && (
+        <ComposerSurface.Activity names={thinking.flatMap(({ name }) => (name ? [name] : []))} />
+      )}
       <AnimatePresence initial={false}>
         {controls && controls.attachments.length > 0 ? (
-          <motion.div key="attachment-strip" data-mobile-part="chip-strip" {...stripMotion}>
+          <motion.div
+            key="attachment-strip"
+            data-mobile-part="chip-strip attachments"
+            {...stripMotion}
+          >
             {controls.attachments.map((file) => (
-              <button
-                key={file.id}
-                type="button"
-                disabled={isUnknown}
-                aria-label={
-                  english
-                    ? gt("Remove {name}", { name: file.name })
-                    : gt("移除 {name}", { name: file.name })
-                }
-                onClick={file.remove}
-              >
-                <Paperclip aria-hidden size={16} />
-                <span data-mobile-part="truncate">{file.name}</span>
-                {file.status === "ready" ? null : (
-                  <span role="status">
-                    {file.status === "uploading"
-                      ? gt("Uploading…")
-                      : english
-                        ? gt("Reattach file")
-                        : gt("请重新添加")}
+              <div key={file.id} data-mobile-part="attachment-chip">
+                {file.image ? (
+                  <span className="size-5 shrink-0 overflow-hidden rounded">
+                    <ComposerImageThumbnail
+                      file={file.image}
+                      alt=""
+                      className="size-full object-cover"
+                      fallback={<Paperclip aria-hidden size={16} />}
+                    />
                   </span>
+                ) : (
+                  <Paperclip aria-hidden size={16} />
                 )}
-                <X aria-hidden size={14} />
-              </button>
+                <span data-mobile-part="truncate">{file.name}</span>
+                {file.status === "failed" ? (
+                  <button
+                    type="button"
+                    data-mobile-part="retry-upload"
+                    disabled={!file.retry}
+                    onClick={file.retry}
+                  >
+                    <WarningCircle size={16} aria-hidden />
+                    <T>Retry upload</T>
+                    <span className="sr-only"> {file.name}</span>
+                  </button>
+                ) : file.status === "uploading" ? (
+                  <span
+                    role="status"
+                    className="inline-flex items-center gap-1 text-(color:--ex-text-muted)"
+                  >
+                    <Spinner size="xs" aria-hidden="true" />
+                    {gt("Uploading…")}
+                  </span>
+                ) : file.status === "missing" ? (
+                  <span role="status">{english ? gt("Reattach file") : gt("请重新添加")}</span>
+                ) : null}
+                <button
+                  type="button"
+                  disabled={isLocked}
+                  aria-label={
+                    english
+                      ? gt("Remove {name}", { name: file.name })
+                      : gt("移除 {name}", { name: file.name })
+                  }
+                  onClick={file.remove}
+                >
+                  <X aria-hidden size={14} />
+                </button>
+              </div>
             ))}
           </motion.div>
         ) : null}

@@ -233,6 +233,8 @@ export interface MobilePendingCard {
   readonly body: string;
   readonly pathSummary: string | null;
   readonly canApprove: boolean;
+  readonly grantKind?: "read" | "work" | "host";
+  readonly allowOnce?: boolean;
   readonly canDeny?: boolean;
   readonly automationGrants?: readonly MobileAutomationGrantOption[];
   readonly canDismiss: boolean;
@@ -308,6 +310,8 @@ export interface MobileChatTimelineItem {
     readonly badge: string;
     readonly command: string;
     readonly canApprove: boolean;
+    readonly grantKind?: "read" | "work" | "host";
+    readonly allowOnce?: boolean;
     readonly canDeny?: boolean;
     readonly automationGrants?: readonly MobileAutomationGrantOption[];
   };

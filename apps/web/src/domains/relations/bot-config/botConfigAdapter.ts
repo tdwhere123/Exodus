@@ -578,7 +578,7 @@ export function mapDomainBotToConfigView(
           id: p.id,
           name: p.title,
           pathHint: p.workspaceRoot,
-          access: grant?.status === "active" ? (grant.access ?? "read") : null,
+          access: grant?.status === "revoked" ? null : (grant?.access ?? "read"),
         };
       }),
     globalSkills,

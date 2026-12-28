@@ -1,9 +1,22 @@
+import { ProjectGrantRequest } from "@exodus/contracts/access";
 import { emptyObservationProjectionState } from "@exodus/client-runtime/observation";
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import { pendingAttentionItems } from "@exodus/client-runtime/work";
 import { AutomationGrant } from "@exodus/contracts/automation";
 import { ObservationRule } from "@exodus/contracts/observation";
-import { Revision, RuntimeRequestId, ThreadId } from "@exodus/contracts/protocol/identity";
+import {
+  BOT_ADA,
+  makeWorkerBaseDomainState,
+  makeWorkerItem,
+} from "../domains/work/worker/connected/workerTestFixtures";
+import {
+  EnvironmentId,
+  ProjectId,
+  WorkItemId,
+  Revision,
+  RuntimeRequestId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -477,4 +490,110 @@ describe("automation_approval resolution & confirm-automation dispatch", () => {
       },
     });
   });
+});
+
+const decodeProjectRequest = Schema.decodeSync(ProjectGrantRequest);
+it("dispatches one-time, persistent, and rejected project decisions with their original version", () => {
+  const request = decodeProjectRequest({
+    requestId: "pending-grant",
+    botId: "bot",
+    projectId: "p",
+    conversationId: "room",
+    operation: "edit",
+    targetKind: "project_access",
+    requestedAccess: "work",
+    requestedWorkspaceRoot: "/p",
+    status: "pending",
+    reason: "update",
+    workItemId: null,
+    version: 3,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    decidedAt: null,
+  });
+  const domainState = {
+    ...emptyDomainProjectionState,
+    projectGrantRequests: { [request.requestId]: request },
+  };
+  const observationState = emptyObservationProjectionState;
+  const rawPendingAttention = pendingAttentionItems({ domainState, observationState, threads: [] });
+  const item = rawPendingAttention[0]!;
+  expect(canApproveMobilePendingItem(item, observationState, [], null)).toBe(true);
+  const dispatch = (decision: "accept" | "acceptAlways" | "decline", state = domainState) =>
+    buildMobileApprovalDispatch({
+      requestId: item.id,
+      decision,
+      rawPendingAttention,
+      domainState: state,
+      observationState,
+      activeThreadId: null,
+      liveApprovals: [],
+      newId: () => "cmd-project",
+    });
+  expect(dispatch("accept")).toMatchObject({
+    channel: "exodus",
+    envelope: {
+      command: "access.approveProjectGrantRequest",
+      payload: { expectedVersion: 3, requestId: request.requestId, once: true, access: "work" },
+    },
+  });
+  expect(dispatch("acceptAlways")).toMatchObject({
+    channel: "exodus",
+    envelope: { command: "access.approveProjectGrantRequest", payload: { access: "work" } },
+  });
+  expect(dispatch("acceptAlways")).not.toHaveProperty("envelope.payload.once");
+  expect(dispatch("decline")).toMatchObject({
+    channel: "exodus",
+    envelope: { command: "access.rejectProjectGrantRequest" },
+  });
+  expect(dispatch("accept", { ...domainState, projectGrantRequests: {} })).toBeNull();
+});
+
+it("answers only the current remote Worker host request from mobile", () => {
+  const workItemId = WorkItemId.make("remote-worker");
+  const environmentId = EnvironmentId.make("remote-host");
+  const projectId = ProjectId.make("remote-folder");
+  const item = makeWorkerItem({
+    workItemId,
+    projectId: null,
+    targetEnvironmentId: environmentId,
+    remoteProjectId: projectId,
+    hostGrantRequest: {
+      requestId: "original-host-request",
+      botId: BOT_ADA,
+      environmentId,
+      projectId,
+      workItemId,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      status: "pending",
+    },
+    status: "waiting",
+    waitingReason: "host_grant_approval",
+    currentAttemptId: null,
+  });
+  const domainState = { ...makeWorkerBaseDomainState(), workItems: { [workItemId]: item } };
+  const observationState = emptyObservationProjectionState;
+  const rawPendingAttention = pendingAttentionItems({ domainState, observationState, threads: [] });
+  const requestId = "host-grant-request:original-host-request";
+  const answer = (decision: "acceptAlways" | "decline", state = domainState) =>
+    buildMobileApprovalDispatch({
+      requestId,
+      decision,
+      rawPendingAttention,
+      domainState: state,
+      observationState,
+      activeThreadId: null,
+      liveApprovals: [],
+      newId: () => "mobile-host",
+    });
+  expect(answer("acceptAlways")).toMatchObject({
+    channel: "exodus",
+    envelope: {
+      command: "work.decideHostGrant",
+      payload: { requestId: "original-host-request", decision: "approve" },
+    },
+  });
+  expect(answer("decline")).toMatchObject({ envelope: { payload: { decision: "reject" } } });
+  expect(answer("acceptAlways", { ...domainState, workItems: {} })).toBeNull();
 });

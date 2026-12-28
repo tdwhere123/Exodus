@@ -358,11 +358,16 @@ export function mapProjectsFromState(input: {
     .filter((p) => p.isScratch !== true)
     .map((p) => {
       const granted = new Map(
-        grants
-          .filter((g) => g.projectId === p.id && g.status === "active")
-          .map((g) => [g.botId, g.access ?? "read"] as const),
+        bots.flatMap((bot) => {
+          const record = grants.find((g) => g.projectId === p.id && g.botId === bot.botId);
+          return record?.status === "revoked"
+            ? []
+            : [[bot.botId, record?.access ?? "read"] as const];
+        }),
       );
-      const n = granted.size;
+      const n = bots.length
+        ? granted.size
+        : grants.filter((g) => g.projectId === p.id && g.status === "active").length;
       const scopeLabel =
         n === 1
           ? translate(msg("1 Bot granted"))
@@ -380,7 +385,9 @@ export function mapProjectsFromState(input: {
             const action =
               r.targetKind === "worker_dispatch"
                 ? translate(msg("Approve and resume Worker"))
-                : translate(msg("Approve and switch project"));
+                : r.targetKind === "project_access"
+                  ? translate(msg("Allow folder access"))
+                  : translate(msg("Approve and switch project"));
             return {
               id: r.requestId,
               label: work ? `${action} · ${work.title ?? work.goal}` : action,

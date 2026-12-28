@@ -12,6 +12,7 @@ import {
   INSTANT_TRANSITION,
   useExodusReducedMotion,
 } from "~/ui/motion/motionTokens";
+import { Spinner } from "~/ui/layout/spinner";
 import { Button } from "~/ui/primitives/button";
 
 import { DraftMessageJump } from "../../selection/InlineSelectionRoot";
@@ -23,7 +24,7 @@ import type {
   SelectionReference,
 } from "../../target/interactionTargetTypes";
 import { DraftChip } from "./DraftChip";
-import { ComposerImageThumbnail } from "./ComposerImageThumbnail";
+import { ComposerImageThumbnail } from "~/ui/surfaces/ComposerImageThumbnail";
 
 function AttachmentUploadFeedback({
   upload,
@@ -37,7 +38,11 @@ function AttachmentUploadFeedback({
   if (upload?.status === "uploaded" && upload.environmentId === environmentId) return null;
   if (upload?.status === "pending" || upload?.status === "uploading") {
     return (
-      <span role="status">
+      <span
+        role="status"
+        className="inline-flex items-center gap-1 text-(length:--ex-text-caption) text-(color:--ex-text-muted)"
+      >
+        <Spinner size="xs" aria-hidden="true" />
         <T>Uploading…</T>
       </span>
     );
@@ -191,7 +196,7 @@ export function ComposerDraftChips({
                         <ComposerImageThumbnail
                           file={upload.file}
                           alt=""
-                          className="size-full rounded object-cover"
+                          className="size-full object-cover"
                           fallback={<Image size={12} aria-hidden />}
                         />
                       </span>

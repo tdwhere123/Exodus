@@ -111,7 +111,7 @@ export interface AttentionRow extends InboxPendingItem {
 export type AttentionResponse =
   | WorkRuntimeRequestResponse
   | { readonly kind: "workflow-answer"; readonly choice: string }
-  | { readonly kind: "approve" | "deny" | "retry" | "cancel" }
+  | { readonly kind: "approve" | "deny" | "retry" | "cancel"; readonly once?: boolean }
   | { readonly kind: "confirm-automation"; readonly grant: AutomationGrant };
 
 export type AttentionCommand =
@@ -524,6 +524,7 @@ export function buildAttentionCommand(
           channel: "exodus",
           envelope: makeApproveProjectGrantRequestEnvelope({
             requestId,
+            once: !!response.once,
             grantRequestId: action.request.requestId,
             expectedVersion: action.request.version,
             ...(action.request.requestedAccess ? { access: action.request.requestedAccess } : {}),

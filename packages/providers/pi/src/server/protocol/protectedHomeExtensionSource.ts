@@ -141,6 +141,24 @@ function allowedSkillReadRoots(
   return [...roots];
 }
 
+type ProjectOperation = { id: string; path: string; tool: string; summary?:string; requestId?: string };
+type ProjectPermit = { operation: ProjectOperation; root: string };
+const AsyncStorage = process.getBuiltinModule?.("node:async_hooks").AsyncLocalStorage;
+const projectScope = AsyncStorage && new AsyncStorage<ProjectPermit>();
+const pendingScopes = new Map<string, ProjectPermit>();
+
+// Preserve Pi's original invocation and isolate concurrent calls. Drop the permission
+// before starting the invocation so a second execute cannot consume the same decision.
+function registerNative(pi: ExtensionAPI, tool: Parameters<ExtensionAPI["registerTool"]>[0]) {
+  pi.registerTool({ ...tool, execute(...args) {
+    const scope = pendingScopes.get(args[0]);
+    pendingScopes.delete(args[0]);
+    if (!scope) return tool.execute(...args);
+    if (!projectScope || scope.operation.tool !== tool.name || (scope.operation.summary && scope.operation.summary!==toolInputSummary(args[1]))) throw new Error("Invalid project approval.");
+    return projectScope.run(scope, () => tool.execute(...args));
+  } });
+}
+
 const WORKSPACE_OUTSIDE_DENIAL =
   "Access outside the current workspace is denied. Call mcp__exodus__exodus_request_project_access to request user approval for another local folder.";
 
@@ -153,6 +171,13 @@ function isOutsideWorkspaceNativePath(
 ): boolean {
   const resolved = canonical ?? canonicalToolPath(path);
   const workspace = canonicalToolPath(cwd);
+  const scope = projectScope?.getStore();
+  if (scope && scope.operation.tool === tool) {
+    return !(isWithin(scope.root, resolved) &&
+      (scope.operation.path === resolved ||
+       (tool === "ls" && NodePath.dirname(resolved) === scope.operation.path) ||
+       ((tool === "write" || tool === "edit") && isWithin(resolved, scope.operation.path))));
+  }
   if (isWithin(workspace, resolved)) return false;
   if (tool === "write" || tool === "edit") return true;
   const skillRoots = allowedSkillReadRoots(cwd, allowedSkills);

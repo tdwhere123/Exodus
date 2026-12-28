@@ -397,44 +397,6 @@ export function hasLiveComposerResourceDemand(
   );
 }
 
-export function isMainThinking(state: EnvironmentThreadState, queue: ConversationQueueState) {
-  const active = queue.activeRun;
-  if (
-    !active?.canSteer ||
-    queue.scope?.kind !== "main" ||
-    state.status !== "live" ||
-    Option.isNone(state.data) ||
-    Option.isSome(state.error)
-  )
-    return false;
-  const thread = state.data.value;
-  if (
-    thread.thread.id !== queue.threadId ||
-    thread.runtimeRequests.some((request) => request.status === "pending")
-  )
-    return false;
-  let turn: (typeof thread.providerTurns)[number] | undefined;
-  for (const candidate of thread.providerTurns) {
-    if (
-      candidate.runAttemptId === active.attemptVersion &&
-      (!turn || candidate.ordinal > turn.ordinal)
-    )
-      turn = candidate;
-  }
-  if (
-    turn?.status !== "running" ||
-    thread.nodes.some(
-      (node) =>
-        node.providerTurnId === turn.id && node.kind === "tool_call" && node.status === "running",
-    )
-  )
-    return false;
-  return !thread.visibleTurnItems.some(
-    ({ item }) =>
-      item.runId === active.runId && item.type === "assistant_message" && item.text.trim(),
-  );
-}
-
 export function deriveConversationQueueStateFromThread(input: {
   readonly bindingError?: string | undefined;
   readonly queueRuns: Parameters<typeof deriveThreadQueue>[0]["runs"] | null;

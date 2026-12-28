@@ -1,3 +1,5 @@
+import { AuthAccessWriteScope, AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import { useEnvironmentScope } from "~/environments/access";
 import { useAtomValue } from "@effect/atom-react";
 import { selectBotById } from "@exodus/client-runtime/bot";
 import {
@@ -48,6 +50,7 @@ import { resolveBoundProjectName } from "./mobileProjections";
 import type {
   MobileAutomationGrantOption,
   MobilePendingCard,
+  MobileChatTimelineItem,
   MobileRunningTask,
 } from "./mobileState";
 
@@ -174,6 +177,7 @@ export function projectMobileAttention(input: {
     readonly isScratch?: boolean | undefined;
   }>;
   readonly labels: MobileAttentionLabels;
+  readonly canDecideHostGrants?: boolean;
 }) {
   const bindingByThread = selectThreadBindingIndex(input.domainState);
   const threadsById = new Map(input.threads.map((thread) => [thread.id, thread]));
@@ -182,7 +186,7 @@ export function projectMobileAttention(input: {
     domainState: input.domainState,
     observationState: input.observationState,
     threads: input.threads,
-  });
+  }).filter((item) => item.kind !== "host_grant_required" || input.canDecideHostGrants);
 
   const pendingCards: readonly MobilePendingCard[] = rawPendingAttention.map((item) => {
     const bot = item.botId ? selectBotById(input.domainState, item.botId) : null;
@@ -204,7 +208,17 @@ export function projectMobileAttention(input: {
     const sourceLabel =
       sourceParts.length > 0 ? sourceParts.join(" · ") : input.labels.fallbackSource;
 
-    const summaryText = item.detail ?? item.title;
+    const projectRequest = item.projectGrantRequestId
+      ? input.domainState.projectGrantRequests[item.projectGrantRequestId]
+      : undefined;
+    const summaryText = projectRequest
+      ? [
+          projectRequest.requestedWorkspaceRoot ?? itemProjectName ?? item.detail,
+          projectRequest.reason,
+        ]
+          .filter(Boolean)
+          .join("\n")
+      : (item.detail ?? item.title);
     const [firstLine, ...restLines] = summaryText.split("\n");
     const automationContext =
       item.kind === "automation_approval"
@@ -227,8 +241,20 @@ export function projectMobileAttention(input: {
       botAvatar: bot?.avatar ?? null,
       sourceLabel,
       timestampLabel: item.occurredAt ? item.occurredAt.slice(11, 16) : input.labels.justNow,
-      title: firstLine?.trim() || item.title,
-      body: restLines.join(" ").trim() || summaryText,
+      title: projectRequest ? item.title : firstLine?.trim() || item.title,
+      body: projectRequest ? summaryText : restLines.join(" ").trim() || summaryText,
+      ...(projectRequest
+        ? {
+            grantKind: projectRequest.requestedAccess ?? "read",
+            allowOnce:
+              !!projectRequest.operation &&
+              !projectRequest.approvalScope &&
+              projectRequest.projectId !== null &&
+              projectRequest.requestedAccess === "work",
+          }
+        : item.kind === "host_grant_required"
+          ? { grantKind: "host" as const }
+          : {}),
       pathSummary: null,
       canApprove,
       canDeny: item.kind === "automation_approval" ? automationContext !== null : canApprove,
@@ -364,7 +390,10 @@ export function useMobileAttentionData(input: {
       .map((thread) => thread.id),
   );
 
+  const canOperate = useEnvironmentScope(input.environmentId, AuthOrchestrationOperateScope);
+  const canWriteAccess = useEnvironmentScope(input.environmentId, AuthAccessWriteScope);
   const projected = projectMobileAttention({
+    canDecideHostGrants: canOperate && canWriteAccess,
     domainState: domain.state,
     observationState: observation.state,
     threads,
@@ -431,5 +460,29 @@ export function useMobileAttentionData(input: {
     threadsById,
     runningThreadIds,
     dispatchApprovalDecision,
+  };
+}
+
+export function toMobilePendingItem(
+  pending: MobilePendingCard,
+  badge: string,
+): MobileChatTimelineItem {
+  return {
+    id: pending.roomId ? `room-pending-${pending.id}` : pending.id,
+    kind: "approval",
+    approval: {
+      id: pending.id,
+      title: pending.title,
+      badge: badge,
+      command: pending.pathSummary ?? pending.body,
+      canApprove: pending.canApprove,
+      ...(pending.grantKind
+        ? { grantKind: pending.grantKind, allowOnce: !!pending.allowOnce }
+        : {}),
+      ...(pending.canDeny !== undefined ? { canDeny: pending.canDeny } : {}),
+      ...(pending.automationGrants !== undefined
+        ? { automationGrants: pending.automationGrants }
+        : {}),
+    },
   };
 }

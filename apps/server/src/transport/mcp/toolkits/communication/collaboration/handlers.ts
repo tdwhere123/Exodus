@@ -34,7 +34,6 @@ import { ExecutionPolicy } from "../../../../../execution/binding/executionStart
 import { ProviderInstanceRegistry } from "../../../../../execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../../../execution/provider/registry/ProviderRegistry.ts";
 import { ManagedProjectFolders } from "../../../../../workspace/project/store/ManagedProjectFolders.ts";
-import { ProjectService } from "../../../../../workspace/project/store/ProjectService.ts";
 import { ProjectStoreV2 } from "../../../../../workspace/project/store/ProjectStore.ts";
 import { SecretRequests } from "../../../../../access/secrets/SecretRequests.ts";
 import * as ThreadManagementService from "../../../../../execution/threads/ThreadManagementService.ts";
@@ -65,6 +64,8 @@ import {
   type ToolExecutionCredential,
 } from "../../../../../source/reader/personaAccess.ts";
 import { ExodusToolkit, RequestProjectAccessToolName, StartWorkerToolName } from "./tools.ts";
+import { readProjectGrantRequestWithPayloadInTx } from "../../../../../access/project-grants/projectGrantRequestStore.ts";
+import { readGrant } from "../../../../../access/project-grants/ProjectGrants.ts";
 import { requestBotProjectAccess } from "../../../../../conversation/segment/projectAccessRequest.ts";
 import { BotHistoryService } from "../../../../../conversation/history/BotHistoryService.ts";
 import type {
@@ -273,23 +274,18 @@ const withProjectAccessCapabilities = Effect.fn("ProjectAccessMcp.withCapabiliti
   E,
   R,
 >(call: Effect.Effect<A, E, R>) {
-  const [admission, projects, fs, path] = yield* Effect.all([
+  const [admission, fs, path] = yield* Effect.all([
     Effect.serviceOption(CommandAdmission),
-    Effect.serviceOption(ProjectService),
+
     Effect.serviceOption(FileSystem.FileSystem),
     Effect.serviceOption(Path.Path),
   ]);
-  if (
-    Option.isNone(admission) ||
-    Option.isNone(projects) ||
-    Option.isNone(fs) ||
-    Option.isNone(path)
-  ) {
+  if (Option.isNone(admission) || Option.isNone(fs) || Option.isNone(path)) {
     return yield* failWrite("Folder access requests are unavailable on this host.");
   }
   return yield* call.pipe(
     Effect.provideService(CommandAdmission, admission.value),
-    Effect.provideService(ProjectService, projects.value),
+
     Effect.provideService(FileSystem.FileSystem, fs.value),
     Effect.provideService(Path.Path, path.value),
   );
@@ -439,9 +435,17 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
       if (caller === undefined || (caller.kind !== "bot_main" && caller.kind !== "room_member")) {
         return yield* unauthorized;
       }
-      return yield* withProjectAccessCapabilities(
+      const result = yield* withProjectAccessCapabilities(
         requestBotProjectAccess({
           caller,
+          operation: {
+            id: "folder:" + credential.execution.runId,
+            runId: credential.execution.runId,
+            bindingId: caller.bindingId,
+            tool: RequestProjectAccessToolName,
+            path,
+            projectOnly: "project",
+          },
           path,
           access: access ?? "read",
           reason,
@@ -461,6 +465,41 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
               }),
         ),
       );
+      if (result.status !== "pending_approval" || !result.requestId) return result;
+      // Keep the MCP invocation open. A decision is a tool result, never a Main send.
+      for (;;) {
+        yield* Effect.sleep("600 millis");
+        const live = yield* readToolExecutionCaller(
+          auth,
+          credential,
+          RequestProjectAccessToolName,
+        ).pipe(Effect.mapError(() => unauthorized));
+        if (live?.bindingId !== caller.bindingId) return yield* unauthorized;
+        const stored = yield* readProjectGrantRequestWithPayloadInTx(result.requestId).pipe(
+          Effect.mapError(() => unauthorized),
+        );
+        if (stored?.request.status === "pending") continue;
+        if (stored?.request.status !== "approved" || !stored.request.projectId)
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "The folder access request was declined or cancelled.",
+          });
+        const grant = yield* readGrant(caller.botId, stored.request.projectId).pipe(
+          Effect.mapError(() => unauthorized),
+        );
+        if (grant?.status !== "active") return yield* unauthorized;
+        return {
+          ...result,
+          status: "already_accessible" as const,
+          projectId: stored.request.projectId,
+          requestedAccess: grant.access ?? "read",
+          alreadyRegistered: true,
+          message:
+            "Approved " +
+            (grant.access ?? "read") +
+            " access. Use the absolute path without changing the conversation.",
+        };
+      }
     }),
   ),
   [StartWorkerToolName]: McpToolAccess.actsAsCaller(({ requestId, externalMcp, ...input }) =>

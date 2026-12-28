@@ -117,7 +117,7 @@ export function AddProjectFolderDialog(p: {
   readonly onSubmit: (input: WorkbenchFolderCommand) => Promise<WorkbenchFolderResult>;
 }) {
   const gt = useGT();
-  const defaultAccess = p.grantTarget?.defaultAccess ?? "work";
+  const defaultAccess = p.grantTarget?.defaultAccess ?? "read";
   const [path, setPath] = useState("");
   const [childName, setChildName] = useState("");
   const [access, setAccess] = useState<"read" | "work">(defaultAccess);

@@ -43,7 +43,7 @@ export const makeRevokeBotProjectEnvelope = ({
   reason,
 }: BotProjectGrantPayload & {
   readonly requestId: string;
-  readonly expectedVersion: number;
+  readonly expectedVersion: number | null;
 }) =>
   makeCommandEnvelope<typeof RevokeBotProjectCommand>({
     requestId,
@@ -55,6 +55,7 @@ export const makeRevokeBotProjectEnvelope = ({
 export const makeApproveProjectGrantRequestEnvelope = (input: {
   readonly access?: "read" | "work";
   readonly requestId: string;
+  readonly once?: boolean;
   readonly grantRequestId: ProjectGrantRequestId;
   readonly expectedVersion: EntityVersion;
 }) =>
@@ -62,6 +63,7 @@ export const makeApproveProjectGrantRequestEnvelope = (input: {
     requestId: input.requestId,
     command: ApproveProjectGrantRequestCommand,
     payload: encodeApproveProjectGrantRequestPayload({
+      ...(input.once ? { once: true as const } : {}),
       ...(input.access ? { access: input.access } : {}),
       requestId: input.grantRequestId,
       expectedVersion: input.expectedVersion,

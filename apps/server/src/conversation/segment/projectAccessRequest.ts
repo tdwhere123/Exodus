@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { readGrant } from "../../access/project-grants/ProjectGrants.ts";
+import { readGrant, readStoredGrant } from "../../access/project-grants/ProjectGrants.ts";
 import {
   createProjectGrantRequestInTx,
   type PendingProjectAccessPayload,
@@ -22,9 +22,8 @@ import {
 import { readBotById } from "../../bot/identity/botStore.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { identifyProjectRoot } from "../../platform/filesystem/projectDirectory.ts";
-import { ProjectService } from "../../workspace/project/store/ProjectService.ts";
+
 import { checkProjectAccessDirectory } from "../../access/policy/PolicyEngine.ts";
-import { readCurrentMainBindingInTx } from "../main/mainStore.ts";
 
 export const RequestProjectAccessResult = Schema.Struct({
   status: Schema.Literals(["pending_approval", "already_accessible"]),
@@ -90,41 +89,42 @@ export const validateDirectoryAccessPath = Effect.fn("ProjectAccessRequest.valid
   },
 );
 
-const findContainingRegisteredProject = Effect.fn("ProjectAccessRequest.findRegisteredProject")(
-  function* (realPath: string) {
-    const path = yield* Path.Path;
-    const fs = yield* FileSystem.FileSystem;
-    const projects = yield* ProjectService;
-    const snapshot = yield* projects.snapshot.pipe(
-      Effect.mapError((): ProjectAccessDirectoryError => ({
-        code: "unavailable",
-        message: "Could not inspect registered projects.",
-      })),
-    );
-    let best: {
-      readonly projectId: ProjectId;
-      readonly workspaceRoot: string;
-      readonly realRoot: string;
-    } | null = null;
-    for (const project of snapshot.projects) {
-      if (project.deletedAt !== null) continue;
-      const projectReal = yield* fs
-        .realPath(project.workspaceRoot)
-        .pipe(Effect.orElseSucceed(() => undefined));
-      if (projectReal === undefined) continue;
-      if (projectReal === realPath || isPathWithin(path, projectReal, realPath)) {
-        if (best === null || projectReal.length > best.realRoot.length) {
-          best = {
-            projectId: project.id,
-            workspaceRoot: project.workspaceRoot,
-            realRoot: projectReal,
-          };
-        }
+export const findContainingRegisteredProject = Effect.fn(
+  "ProjectAccessRequest.findRegisteredProject",
+)(function* (realPath: string) {
+  const path = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
+  const sql = yield* SqlClient.SqlClient;
+  const projects = yield* sql<{ id: ProjectId; workspaceRoot: string }>`
+      SELECT project_id AS id, workspace_root AS workspaceRoot FROM exodus_projects
+      WHERE deleted_at IS NULL AND project_id NOT LIKE 'exodus-isolated-worker:%'`.pipe(
+    Effect.mapError((): ProjectAccessDirectoryError => ({
+      code: "unavailable",
+      message: "Could not inspect registered projects.",
+    })),
+  );
+  let best: {
+    readonly projectId: ProjectId;
+    readonly workspaceRoot: string;
+    readonly realRoot: string;
+  } | null = null;
+  for (const project of projects) {
+    const projectReal = yield* fs
+      .realPath(project.workspaceRoot)
+      .pipe(Effect.orElseSucceed(() => undefined));
+    if (projectReal === undefined) continue;
+    if (projectReal === realPath || isPathWithin(path, projectReal, realPath)) {
+      if (best === null || projectReal.length > best.realRoot.length) {
+        best = {
+          projectId: project.id,
+          workspaceRoot: project.workspaceRoot,
+          realRoot: projectReal,
+        };
       }
     }
-    return best;
-  },
-);
+  }
+  return best;
+});
 
 const resolveGrantTarget = Effect.fn("ProjectAccessRequest.resolveGrantTarget")(function* (input: {
   readonly caller: ExecutionCallerContext;
@@ -160,7 +160,6 @@ const precheckExistingProjectAccess = Effect.fn("ProjectAccessRequest.precheck")
   readonly caller: ExecutionCallerContext;
   readonly resolvedProjectId: ProjectId | null;
   readonly requestedAccess: "read" | "work";
-  readonly switchMainConversation: boolean;
 }) {
   const bot = yield* readBotById(input.caller.botId);
   if (bot?.lifecycle !== "active") return { kind: "inactive_bot" } as const;
@@ -168,18 +167,22 @@ const precheckExistingProjectAccess = Effect.fn("ProjectAccessRequest.precheck")
     input.resolvedProjectId === null
       ? undefined
       : yield* readGrant(input.caller.botId, input.resolvedProjectId);
-  const currentBinding = input.switchMainConversation
-    ? yield* readCurrentMainBindingInTx(input.caller.conversationId)
-    : undefined;
+
   const accessSufficient =
     existingGrant?.status === "active" &&
     (input.requestedAccess === "read" || existingGrant.access === "work");
-  const bindingSufficient =
-    !input.switchMainConversation || currentBinding?.projectId === input.resolvedProjectId;
-  if (input.resolvedProjectId !== null && accessSufficient && bindingSufficient) {
+  if (input.resolvedProjectId !== null && accessSufficient) {
     return { kind: "already_accessible", access: existingGrant.access } as const;
   }
-  return { kind: "request", grantRevision: existingGrant?.revision ?? null } as const;
+  const stored =
+    input.resolvedProjectId === null
+      ? undefined
+      : yield* readStoredGrant(input.caller.botId, input.resolvedProjectId);
+  return {
+    kind: "request",
+    revoked: stored?.status === "revoked",
+    grantRevision: stored?.revision ?? null,
+  } as const;
 });
 
 const commitProjectAccessRequest = Effect.fn("ProjectAccessRequest.commit")(function* (input: {
@@ -255,10 +258,11 @@ const commitProjectAccessRequest = Effect.fn("ProjectAccessRequest.commit")(func
 export const requestBotProjectAccess = Effect.fn("ProjectAccessRequest.request")(function* (input: {
   readonly caller: ExecutionCallerContext;
   readonly path: string;
+  readonly operation?: PendingProjectAccessPayload["operation"];
   readonly access: "read" | "work";
   readonly reason: string;
 }) {
-  if (input.caller.kind !== "bot_main" && input.caller.kind !== "room_member") {
+  if (!input.operation && input.caller.kind !== "bot_main" && input.caller.kind !== "room_member") {
     return yield* Effect.fail<ProjectAccessDirectoryError>({
       code: "permission_denied",
       message: "Only direct or Room Bot conversations may request local folder access.",
@@ -277,12 +281,20 @@ export const requestBotProjectAccess = Effect.fn("ProjectAccessRequest.request")
     requestedAccess: input.access,
   });
   const sql = yield* SqlClient.SqlClient;
-  const switchMainConversation = input.caller.kind === "bot_main";
+  if (
+    input.caller.kind !== "bot_main" &&
+    (resolved.projectId !== input.caller.projectId || resolved.projectId === null)
+  ) {
+    return yield* Effect.fail<ProjectAccessDirectoryError>({
+      code: "permission_denied",
+      message: "Only the assigned project is available in this conversation.",
+    });
+  }
+
   const precheck = yield* precheckExistingProjectAccess({
     caller: input.caller,
     resolvedProjectId: resolved.projectId,
     requestedAccess: input.access,
-    switchMainConversation,
   }).pipe(
     Effect.provideService(SqlClient.SqlClient, sql),
     Effect.mapError((): ProjectAccessDirectoryError => ({
@@ -304,7 +316,7 @@ export const requestBotProjectAccess = Effect.fn("ProjectAccessRequest.request")
       workspaceRoot: resolved.workspaceRoot,
       requestedAccess: precheck.access ?? "read",
       alreadyRegistered: true,
-      message: "This folder is already bound and accessible in this conversation.",
+      message: "This folder is accessible. Use its absolute path.",
     } satisfies RequestProjectAccessResult;
   }
   return yield* commitProjectAccessRequest({
@@ -321,7 +333,15 @@ export const requestBotProjectAccess = Effect.fn("ProjectAccessRequest.request")
       projectId: resolved.projectId,
       requestedWorkspaceRoot: resolved.workspaceRoot,
       requestedAccess: input.access,
-      switchMainConversation,
+      switchMainConversation: false,
+      ...(input.operation
+        ? {
+            operation: {
+              ...input.operation,
+              ...(precheck.revoked ? { projectOnly: "project" as const } : {}),
+            },
+          }
+        : {}),
       target: {
         ...resolved.targetIdentity,
         grantRevision: precheck.grantRevision,

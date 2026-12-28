@@ -254,22 +254,15 @@ it.live(
           return receipt.outcome.value;
         });
 
-        const denied = yield* change("denied", null, "segment.switchProject", {
-          projectId: projectA,
-        });
-        expect(denied).toMatchObject({
-          kind: "project_grant_pending",
-          request: { projectId: projectA, targetKind: "main_project_switch", status: "pending" },
-        });
+        // Project selection is explicit and read access is implicit.
+        expect(yield* sql`SELECT request_id FROM exodus_project_grant_requests`).toEqual([]);
         expect(yield* sql`SELECT binding_id FROM exodus_execution_bindings`).toEqual([]);
         expect(yield* sql`SELECT thread_id FROM exodus_threads`).toEqual([]);
-        for (const projectId of [projectA, projectB]) {
-          const grant = yield* dispatch(`grant-${projectId}`, null, GrantBotProjectCommand, {
-            projectId,
-            reason: "Allow segment execution",
-          });
-          expect(grant.outcome.kind).toBe("success");
-        }
+        const grant = yield* dispatch("grant-a", null, GrantBotProjectCommand, {
+          projectId: projectA,
+          reason: "Allow segment execution",
+        });
+        expect(grant.outcome.kind).toBe("success");
         const a = decodeSwitch(
           yield* change("enter-a", null, "segment.switchProject", { projectId: projectA }),
         );
@@ -286,6 +279,10 @@ it.live(
           }),
         );
         assert(b.kind === "switched");
+        expect(yield* sql`SELECT request_id FROM exodus_project_grant_requests`).toEqual([]);
+        expect(
+          yield* sql`SELECT access FROM exodus_bot_project_grants WHERE project_id=${projectB}`,
+        ).toEqual([]);
         const sentB = (yield* main.send({
           botId: bot.botId,
           text: "PROJECT_B_INTERVENING_QUESTION",
@@ -446,7 +443,7 @@ it.live(
         );
         assert(continued.kind === "switched");
         expect(continued.binding.threadId).not.toBe(authorizedRestart.binding.threadId);
-        const revoked = yield* dispatch("revoke-b", Revision.make(1), RevokeBotProjectCommand, {
+        const revoked = yield* dispatch("revoke-b", null, RevokeBotProjectCommand, {
           projectId: projectB,
           reason: "Revoke before the first destination prompt",
         });

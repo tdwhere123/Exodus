@@ -1,3 +1,4 @@
+import { projectedProjectReadable } from "./ExecutionQueueProjection.ts";
 import {
   PositiveInt,
   ProviderInstanceId,
@@ -199,10 +200,7 @@ const readBindingAndSkillSnapshotPages = Effect.fn("ExodusProjection.readBinding
                generation, project_id AS projectId, thread_id AS threadId, status, version,
                CASE WHEN project_id IS NOT NULL AND status = 'valid' AND environment_id = 'local'
                     AND (kind IN ('bot_main', 'bot_fork') OR (
-                      kind = 'ephemeral_worker' AND cwd NOT LIKE 'remote://%' AND EXISTS (
-                        SELECT 1 FROM exodus_bot_project_grants AS g
-                        WHERE g.bot_id = b.bot_id AND g.project_id = b.project_id AND g.status = 'active'
-                      )
+                      kind = 'ephemeral_worker' AND cwd NOT LIKE 'remote://%' AND ${projectedProjectReadable(sql, sql`b.bot_id`, sql`b.project_id`)}
                     ))
                     THEN cwd END AS workLocationCwd,
                invalidation_reason AS invalidationReason,

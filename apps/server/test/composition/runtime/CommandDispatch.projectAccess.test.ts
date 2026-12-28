@@ -67,7 +67,7 @@ const makeTestLayer = (baseDir: string, dispatchedMainCommands: Array<unknown>) 
 };
 
 it.effect(
-  "approves project_access by cutting the segment without synthesizing MainSendCommand or forged messages",
+  "approves project_access without changing segments or synthesizing MainSendCommand or forged messages",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -114,8 +114,8 @@ it.effect(
           !("grant" in receipt.outcome.value)
         )
           return;
-        // Must still cut/resume the Main segment
-        expect(receipt.outcome.value.resumedSegmentBindingId).not.toBeNull();
+        // The original invocation keeps its binding.
+        expect(receipt.outcome.value.resumedSegmentBindingId).toBeNull();
         expect(receipt.outcome.value.request.status).toBe("approved");
         // Must NOT dispatch MainSendCommand or synthesize any user message
         expect(dispatchedMainCommands).toHaveLength(0);

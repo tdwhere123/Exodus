@@ -1,3 +1,4 @@
+import { TOOL_APPROVAL_EXTENSION_SOURCE } from "./mcp/toolApprovalExtensionSource.ts";
 import { MCP_TOOL_EXPOSURE_HEADER } from "@exodus/provider-core/server/mcpSession";
 // No Exodus imports inside the string; resolve Pi and typebox from the user's Pi install.
 import { EXODUS_ORCHESTRATION_INSTRUCTIONS } from "@exodus/provider-core/server/orchestrationInstructions";
@@ -258,7 +259,7 @@ export default async function exodusMcpExtension(pi: ExtensionAPI) {
       enableBridge(token: string): void;
       bridgeToken(): string;
       resource(body: Record<string, unknown>, signal?: AbortSignal): Promise<{
-        status: number; reason: string; epoch: string; directory?: string; operationId?: string;
+        status: number; root?: string; requestId?: string; reason: string; epoch: string; directory?: string; operationId?: string;
       }>;
       claimIdleCacheWarm?(sessionId: string): Promise<boolean>;
       isIdleCompaction?(): boolean;
@@ -284,7 +285,7 @@ export default async function exodusMcpExtension(pi: ExtensionAPI) {
     (allowedToolIds === undefined || isToolAllowed(allowedToolIds, name));
 ${MANAGED_BASH_EXTENSION_SOURCE}
   if (requiresGuard && !bridgeOnly) registerManagedFilesystemTools(pi, allows, async (path, tool, file) => {
-    await guard!.resource({ action: "filesystem", tool, path, file });
+    await guard!.resource({ action: "filesystem", tool, path, file, operation:projectScope?.getStore()?.operation });
   }, allowedSkills);
   pi.on("cache_warming_decision", async (event, ctx) => {
     if (
@@ -469,70 +470,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
     return searchEnabled ? "deferred" : "hidden";
   };
 
-  pi.on("tool_call", async (event, ctx) => {
-    if (bridgeOnly && (!HOST_CONVERSATION_TOOLS.has(event.toolName) ||
-      !isRegisteredBridgeTool(event.toolName, registeredConversationTools))) {
-      return { block: true, reason: CAPABILITY_NOTE };
-    }
-    if (!allows(event.toolName)) {
-      return { block: true, reason: event.toolName + " is outside the Pi tool ceiling." };
-    }
-    const checkNativePath = () => requiresGuard &&
-      (READ_ONLY_TOOLS.has(event.toolName) || FILE_CHANGE_TOOLS.has(event.toolName))
-      ? protectedNativeToolCall(event.input, ctx.cwd || process.cwd(), event.toolName, allowedSkills) : undefined;
-    const blocked = checkNativePath();
-    if (blocked) return blocked;
-    if (
-      event.toolName.startsWith(TOOL_PREFIX) &&
-      catalog.length > 0 &&
-      !discoveryEnabled &&
-      !isDeclaredDirectTool(event.toolName.slice(TOOL_PREFIX.length))
-    ) {
-      return {
-        block: true,
-        reason: event.toolName + " is disabled because tool discovery is inactive.",
-      };
-    }
-    const checkProjectFile = async () => {
-      // Unknown native/extension tools have no trusted effect classification. The host
-      // refuses them under a location lock; MCP tools retain their own domain admission.
-      if (!requiresGuard || event.toolName === "bash" ||
-          isRegisteredBridgeTool(event.toolName, registeredBridgeTools) ||
-          (event.toolName === "tool_search" && hasTrustedToolSearch())) return;
-      try {
-        const input = event.input as { path?: unknown; content?: unknown; edits?: unknown };
-        const path = FILE_CHANGE_TOOLS.has(event.toolName) && typeof input.path === "string"
-          ? assertAllowedNativePath(resolveNativeInput(input.path, ctx.cwd || process.cwd()),
-              ctx.cwd || process.cwd(), event.toolName, allowedSkills) : undefined;
-        const intent = path && fileIntent(event.toolCallId, event.toolName, input);
-        await guard!.resource({ action: "filesystem", tool: event.toolName,
-          ...(intent ? { file: { ...intent, phase: "preview" } } : {}),
-          ...(path === undefined ? {} : { path }) }, ctx.signal);
-      } catch {
-        return checkNativePath() ?? { block: true, reason: "Project file access was denied by Exodus." };
-      }
-      return checkNativePath();
-    };
-    const mode = runtimeMode();
-    if (mode === "full-access") return checkProjectFile();
-    if (
-      isRegisteredBridgeTool(event.toolName, registeredPersonaTools) ||
-      (event.toolName === "tool_search" ? hasTrustedToolSearch() : READ_ONLY_TOOLS.has(event.toolName)) ||
-      isRegisteredBridgeTool(event.toolName, readOnlyMcpTools)
-    ) return checkProjectFile();
-    if (mode === "auto-accept-edits" && FILE_CHANGE_TOOLS.has(event.toolName)) {
-      return checkProjectFile();
-    }
-    const approved = await ctx.ui.confirm(
-      \`Allow \${event.toolName}?\`,
-      toolInputSummary(event.input),
-      { signal: ctx.signal },
-    );
-    if (!approved) {
-      return { block: true, reason: \`\${event.toolName} was declined in Exodus.\` };
-    }
-    return checkProjectFile();
-  });
+  ${TOOL_APPROVAL_EXTENSION_SOURCE}
 
   if (endpoint === undefined || token === undefined) {
     pi.on("session_start", async (_event, ctx) => {

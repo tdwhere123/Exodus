@@ -327,7 +327,7 @@ export function ConversationWorkLocation({
           environmentId={environmentId}
           grantTarget={
             projection
-              ? { botName: projection.bot?.name ?? gt("This Bot"), defaultAccess: "work" }
+              ? { botName: projection.bot?.name ?? gt("This Bot"), defaultAccess: "read" }
               : undefined
           }
           description={<T>Add a local folder on this host and switch this conversation into it.</T>}

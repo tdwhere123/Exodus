@@ -16,7 +16,6 @@ import "./composerContext.css";
 
 import { ComposerSend, Paperclip } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
-import { Spinner } from "~/ui/layout/spinner";
 import {
   CRISP_TRANSITION,
   INSTANT_TRANSITION,
@@ -225,11 +224,7 @@ export function ComposerFooter({
                   disabled={!canSubmit}
                   onClick={onSend}
                 >
-                  {sendState.phase === "sending" ? (
-                    <Spinner size="xs" />
-                  ) : (
-                    <ComposerSend size={16} aria-hidden />
-                  )}
+                  <ComposerSend size={16} aria-hidden />
                 </button>
               </motion.div>
             )}

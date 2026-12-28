@@ -1,7 +1,13 @@
+import type { ChatAttachmentId } from "@exodus/contracts/content";
 import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useSyncExternalStore } from "react";
 
-import { defaultInteractionTargetStore, draftOwnerKey } from "./interactionTargetStore";
+import type { ComposerAttachmentUploadTarget } from "../controls/attachments/composerAttachments";
+import {
+  defaultInteractionTargetStore,
+  draftOwnerKey,
+  type InteractionTargetStore,
+} from "./interactionTargetStore";
 import type { InteractionTarget } from "./interactionTargetTypes";
 
 const getServerTarget = () => null;
@@ -21,28 +27,53 @@ export function useInteractionOwner(environmentId: EnvironmentId | null) {
     : null;
 }
 
+async function loadAttachmentTarget(
+  environmentId: EnvironmentId,
+): Promise<ComposerAttachmentUploadTarget> {
+  const { uploadComposerAttachment } =
+    await import("../controls/attachments/uploadComposerAttachment");
+  return {
+    environmentId,
+    upload: (attachment, bytes) => uploadComposerAttachment(environmentId, attachment, bytes),
+  };
+}
+
 export async function stagePreviewSelection(
   target: InteractionTarget,
   environmentId: EnvironmentId,
   file: File,
   previewLabel: string,
+  store = defaultInteractionTargetStore,
 ) {
-  const [{ stageComposerFiles }, { uploadComposerAttachment }] = await Promise.all([
+  const [{ stageComposerFiles }, uploadTarget] = await Promise.all([
     import("../controls/attachments/composerAttachments"),
-    import("../controls/attachments/uploadComposerAttachment"),
+    loadAttachmentTarget(environmentId),
   ]);
-  const store = defaultInteractionTargetStore;
   if (!store.canSend(environmentId) || store.getActiveTarget() !== target) return;
   await stageComposerFiles({
     conversationId: target.conversationId,
     store,
     files: [file],
     previewLabel,
-    uploadTarget: {
-      environmentId,
-      upload: (attachment, bytes) => uploadComposerAttachment(environmentId, attachment, bytes),
-    },
+    uploadTarget,
   });
+}
+
+export async function retryDraftAttachment(
+  store: InteractionTargetStore,
+  conversationId: ConversationId,
+  environmentId: EnvironmentId,
+  id: ChatAttachmentId,
+) {
+  const previous = store.getDraftAttachmentUploads().get(id);
+  if (!previous || previous.status === "uploading" || previous.status === "pending") return;
+  const [{ uploadComposerDraftAttachment }, uploadTarget] = await Promise.all([
+    import("../controls/attachments/composerAttachments"),
+    loadAttachmentTarget(environmentId),
+  ]);
+  // A removal, owner change or another retry can invalidate the original file while loading.
+  if (store.getDraftAttachmentUploads().get(id) !== previous) return;
+  await uploadComposerDraftAttachment({ conversationId, store, uploadTarget }, id);
 }
 
 export function useConversationDraft(

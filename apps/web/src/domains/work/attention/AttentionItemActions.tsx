@@ -97,11 +97,19 @@ export function AttentionItemActions({
       {action?.kind === "project-grant" && (
         <>
           <p>
+            {action.request.requestedAccess === "work" ? (
+              <T>Editing and commands</T>
+            ) : (
+              <T>Read-only</T>
+            )}{" "}
+            ·{" "}
             <T>
               Project <Var>{action.request.requestedWorkspaceRoot ?? action.request.projectId}</Var>
             </T>
           </p>
-          {action.request.reason && <p>{action.request.reason}</p>}
+          {action.request.reason && (
+            <p className="whitespace-pre-wrap break-words">{action.request.reason}</p>
+          )}
         </>
       )}
       {row.item.waitingReason === "failed" && (
@@ -198,8 +206,25 @@ function DecisionButtons({
     case "project-grant":
       return (
         <>
+          {action.kind === "project-grant" &&
+            action.request.operation &&
+            !action.request.approvalScope &&
+            action.request.projectId &&
+            action.request.requestedAccess === "work" && (
+              <Button
+                disabled={disabled}
+                onClick={() => submit({ kind: "approve", once: true })}
+                size="compact"
+              >
+                <T>Allow once</T>
+              </Button>
+            )}
           <Button disabled={disabled} onClick={() => submit({ kind: "approve" })} size="compact">
-            <T>Approve</T>
+            {action.kind === "project-grant" && action.request.operation ? (
+              <T>Allow for project</T>
+            ) : (
+              <T>Approve</T>
+            )}
           </Button>
           <Button
             disabled={disabled}

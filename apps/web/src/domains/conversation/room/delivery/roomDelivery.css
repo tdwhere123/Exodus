@@ -25,7 +25,7 @@
   max-block-size: min(24vh, 12rem);
   overflow: auto;
   padding-inline: 12px;
-  margin-block-end: 2px;
+  margin-block-end: 6px;
   & > details > summary {
     cursor: pointer;
     min-block-size: 24px;
@@ -52,7 +52,7 @@
   &:hover {
     color: var(--ex-text);
   }
-  &[aria-expanded="true"] svg {
+  &[aria-expanded="true"] > svg:last-child {
     transform: rotate(180deg);
   }
 }

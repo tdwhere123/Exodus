@@ -1,7 +1,7 @@
 import { selectDeliveriesForMessage } from "@exodus/client-runtime/conversation";
 import {
   currentBindingKey,
-  grantKey,
+  canReadRegisteredProject,
   roomMemberKey,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
@@ -30,7 +30,7 @@ export function currentMemberBinding(state: DomainProjectionState, roomId: RoomI
     bot?.lifecycle !== "active" ||
     bot.deletionBarrierAt != null ||
     state.roomMembers[roomMemberKey(roomId, botId)]?.status !== "active" ||
-    (room.projectId !== null && state.grants[grantKey(botId, room.projectId)]?.status !== "active")
+    (room.projectId !== null && !canReadRegisteredProject(state, botId, room.projectId))
   )
     return;
   const pointer =

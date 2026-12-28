@@ -131,6 +131,8 @@ it("keeps a lone thinking member and its stop control on one line", () => {
     <ConnectedRoomDeliveryStrip {...{ environmentId, roomId }} messageId={message.messageId} />,
   );
   expect(html).toContain("Ada Thinking…");
+  expect(html).toContain('data-slot="thinking-dots"');
+  expect(html).not.toContain('data-slot="spinner"');
   expect(html).toContain("Stop Ada");
   expect(html).not.toContain('data-slot="room-activity-toggle"');
 });

@@ -113,11 +113,11 @@ function makeFixtureState(options?: {
   }
 
   const grants: Record<string, DomainProjectionState["grants"][string]> = {};
-  for (const botId of options?.grantedBotIds ?? []) {
+  for (const botId of options?.grantedBotIds ? [ALPHA_BOT_ID, BETA_BOT_ID] : []) {
     grants[grantKey(botId, PROJECT_ID)] = {
       botId,
       projectId: PROJECT_ID,
-      status: "active",
+      status: options?.grantedBotIds?.includes(botId) ? "active" : "revoked",
       revision: Revision.make(2),
       grantedAt: TS,
       revokedAt: null,
@@ -310,11 +310,11 @@ describe("roomManagementController", () => {
       });
       expect(grantEnvelopes).toHaveLength(1);
       expect(grantEnvelopes[0]?.command).toBe("bot.project.grant");
-      expect(grantEnvelopes[0]?.expectedVersion).toBeNull();
+      expect(grantEnvelopes[0]?.expectedVersion).toBe(2);
       expect(grantEnvelopes[0]?.payload.access).toBe("read");
     }
 
-    const grantedState = makeFixtureState({ grantedBotIds: [ALPHA_BOT_ID, BETA_BOT_ID] });
+    const grantedState = makeFixtureState();
     const ready = buildSetRoomProjectPlan(grantedState, grantedState.rooms[ROOM_ID]!, projects, {
       requestId: "req-mount-ready",
       projectId: PROJECT_ID,

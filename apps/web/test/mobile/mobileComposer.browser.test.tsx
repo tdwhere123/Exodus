@@ -6,6 +6,9 @@ import {
   CommandId,
   EntityVersion,
   MessageId,
+  NodeId,
+  ProviderThreadId,
+  ProviderTurnId,
   PositiveInt,
   RunAttemptId,
   RunId,
@@ -44,6 +47,10 @@ import {
   THREAD_ROOM_ADA,
 } from "./mobileConversation.fixture";
 
+const upload = vi.hoisted(() => vi.fn());
+vi.mock("~/domains/interaction/controls/attachments/uploadComposerAttachment", () => ({
+  uploadComposerAttachment: upload,
+}));
 const { dispatch, threads } = vi.hoisted(() => ({
   dispatch: vi.fn(),
   threads: new Map<ThreadId, EnvironmentThreadState>(),
@@ -187,6 +194,21 @@ function liveThread(threadId: ThreadId, paused = false) {
     status: "live",
     data: Option.some({
       ...fixture,
+      providerTurns: paused
+        ? []
+        : [
+            {
+              id: ProviderTurnId.make("turn"),
+              nodeId: NodeId.make("node"),
+              providerThreadId: ProviderThreadId.make("provider"),
+              runAttemptId: attempt,
+              nativeTurnRef: null,
+              ordinal: PositiveInt.make(1),
+              status: "running",
+              startedAt: DateTime.makeUnsafe(NOW),
+              completedAt: null,
+            },
+          ],
       thread: {
         ...fixture.thread,
         id: threadId,
@@ -213,6 +235,7 @@ async function composerSession() {
     localSubjectId: "mobile-composer-test",
     canSend: true,
   });
+  upload.mockReset().mockRejectedValue(new Error("offline"));
   liveThread(THREAD_ADA);
   liveThread(THREAD_ROOM_ADA);
   dispatch.mockReset().mockImplementation(async (_environmentId, envelope: CommandEnvelope) => ({
@@ -245,6 +268,13 @@ it.each([true, false])(
     await screen.getByRole("textbox").fill("Next question");
     const stop = screen.getByRole("button", { name: /Stop|停止/ });
     await expect.element(stop).toBeVisible();
+    const activity = screen.container.querySelector('[data-slot="composer-activity"]')!;
+    expect(activity.querySelector('[data-slot="thinking-dots"]')).not.toBeNull();
+    expect(activity.querySelector('[data-slot="spinner"]')).toBeNull();
+    const surface = screen.container.querySelector('[data-slot="composer-surface"]')!;
+    expect(activity.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      surface.getBoundingClientRect().top,
+    );
     await stop.click();
     expect(dispatch).toHaveBeenCalledWith(
       ENV_ID,
@@ -260,6 +290,7 @@ it.each([true, false])(
     );
     await screen.rerender(<Composer room={room} online={false} />);
     await expect.element(stop).not.toBeInTheDocument();
+    expect(screen.container.querySelector('[data-slot="composer-activity"]')).toBeNull();
   },
 );
 
@@ -325,7 +356,7 @@ it("stages a file on the captured target and removes its draft ref after an unav
     screen.container.querySelector<HTMLInputElement>('input[type="file"]')!,
     new File(["notes"], "notes.txt", { type: "text/plain" }),
   );
-  const chip = screen.getByRole("button", { name: /notes.txt/ });
+  const chip = screen.getByRole("button", { name: /Remove notes.txt|移除 notes.txt/ });
   await expect.element(chip).toBeVisible();
   const file = store.getDraft(CONV_ROOM)?.attachments[0];
   expect(file?.name).toBe("notes.txt");
@@ -334,6 +365,117 @@ it("stages a file on the captured target and removes its draft ref after an unav
   expect(store.getDraft(CONV_ROOM)?.attachments ?? []).toEqual([]);
   expect(store.getDraftAttachmentUploads().has(file!.id)).toBe(false);
   await expect.element(chip).not.toBeInTheDocument();
+});
+
+it.each([false, true])(
+  "retries the retained mobile file in place without sending (room %s)",
+  async (room) => {
+    using _session = await composerSession();
+    const conversation = room ? CONV_ROOM : CONV_ADA;
+    const retryResult = Promise.withResolvers<string>();
+    upload.mockRejectedValueOnce(new Error("interrupted")).mockReturnValueOnce(retryResult.promise);
+    await using screen = await render(<Composer room={room} />);
+    await screen.getByRole("textbox").fill("Keep this draft");
+    await userEvent.upload(
+      screen.container.querySelector<HTMLInputElement>('input[type="file"]')!,
+      new File(["notes"], "notes.txt", { type: "text/plain" }),
+    );
+    const retry = screen.getByRole("button", { name: /Retry upload|重试上传/ });
+    await expect.element(retry).toBeEnabled();
+    const attachment = store.getDraft(conversation)!.attachments[0]!;
+    const send = screen.getByRole("button", { name: /发送消息|Send message/ });
+    await expect.element(send).toBeDisabled();
+    await screen.rerender(<Composer room={room} online={false} />);
+    await expect.element(retry).toBeDisabled();
+    await screen.rerender(<Composer room={room} />);
+    await retry.click();
+    await expect.poll(() => upload.mock.calls.length).toBe(2);
+    expect(upload.mock.calls[1]![0]).toBe(ENV_ID);
+    expect(upload.mock.calls[1]![2]).toBe(upload.mock.calls[0]![2]);
+    await expect.element(retry).not.toBeInTheDocument();
+    await expect.element(send).toBeDisabled();
+    retryResult.resolve("host-id");
+    await expect.element(send).toBeEnabled();
+    expect(store.getDraftAttachmentUploads().get(attachment.id)).toMatchObject({
+      status: "uploaded",
+      attachmentId: "host-id",
+    });
+    expect(store.getDraft(conversation)?.attachments).toEqual([attachment]);
+    await expect.element(screen.getByRole("textbox")).toHaveValue("Keep this draft");
+    expect(dispatch).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps retry and remove reachable for a failed second attachment on a narrow phone", async () => {
+  using _session = await composerSession();
+  for (const [id, name] of [
+    ["first", "notes.txt"],
+    ["second", "very-long-file-name-with-multiple-words.pdf"],
+  ] as const) {
+    store.addDraftAttachment(CONV_ADA, { id, name, mimeType: "text/plain", sizeBytes: 5 });
+    const file = new File(["notes"], name);
+    store.setDraftAttachmentUpload(
+      CONV_ADA,
+      id,
+      id === "first"
+        ? { status: "uploaded", attachmentId: id, environmentId: ENV_ID, file }
+        : { status: "failed", file, reason: "upload" },
+    );
+  }
+  await using screen = await render(<Composer room={false} />);
+  const strip = screen.container.querySelector('[data-mobile-part~="attachments"]')!;
+  expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth);
+  expect(strip.scrollHeight).toBeLessThanOrEqual(strip.clientHeight);
+  const retry = screen.getByRole("button", { name: /Retry upload|重试上传/ });
+  const remove = screen.getByRole("button", { name: /Remove very-long|移除 very-long/ });
+  for (const button of [retry, remove]) {
+    const rect = button.element().getBoundingClientRect();
+    expect(rect.right).toBeLessThanOrEqual(window.innerWidth);
+    expect(rect.height).toBeGreaterThanOrEqual(44);
+  }
+  await remove.click();
+  expect(store.getDraft(CONV_ADA)?.attachments.map((file) => file.id)).toEqual(["first"]);
+  expect(upload).not.toHaveBeenCalled();
+});
+
+it("only asks to reattach when the local file is missing", async () => {
+  using _session = await composerSession();
+  store.addDraftAttachment(CONV_ADA, {
+    id: "lost",
+    name: "missing.txt",
+    sizeBytes: 5,
+    mimeType: "text/plain",
+  });
+  await using screen = await render(<Composer room={false} />);
+  await expect.element(screen.getByText(/Reattach file|请重新添加/)).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /Retry upload|重试上传/ }))
+    .not.toBeInTheDocument();
+  expect(upload).not.toHaveBeenCalled();
+});
+
+it("shows a sending spinner above the mobile input, leaving the editor height unchanged", async () => {
+  const view = (sending: boolean) => (
+    <div data-mobile-slot="root" data-exodus-shell="">
+      <MobileDynamicComposer
+        value="Message"
+        placeholder="Draft"
+        sendPhase={sending ? "sending" : "idle"}
+        onChange={() => {}}
+        onSend={() => {}}
+      />
+    </div>
+  );
+  await using screen = await render(view(false));
+  const surface = screen.container.querySelector('[data-slot="composer-surface"]')!;
+  const height = surface.clientHeight;
+  await screen.rerender(view(true));
+  const spinner = screen.container.querySelector('[data-slot="spinner"]')!;
+  expect(spinner.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    surface.getBoundingClientRect().top,
+  );
+  expect(surface.clientHeight).toBe(height);
+  expect(surface.querySelector('[data-slot="spinner"]')).toBeNull();
 });
 
 it("collapses an uncertain send without forgetting the original after remount and restart", async () => {

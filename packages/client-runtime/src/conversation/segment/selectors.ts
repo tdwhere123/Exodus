@@ -15,6 +15,7 @@ import {
   selectMainConversationForBot,
 } from "../main/selectors.ts";
 import {
+  canReadRegisteredProject,
   currentBindingKey,
   type DomainProjectionState,
 } from "../../protocol/projection/projectionReducer.ts";
@@ -107,7 +108,8 @@ export function selectProjectSwitchTargetState(
   const conversation = selectMainConversationForBot(state, botId);
   const current = selectCurrentSegmentBindingForBot(state, botId);
   const grant = projectId === null ? null : selectMainActiveProjectGrant(state, botId, projectId);
-  const requiresGrantPrompt = projectId !== null && grant === null;
+  const requiresGrantPrompt =
+    projectId !== null && !canReadRegisteredProject(state, botId, projectId);
   const existingValidBinding =
     conversation === null
       ? null

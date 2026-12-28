@@ -1,5 +1,6 @@
+import { canReadRegisteredProject } from "@exodus/client-runtime/protocol/projection";
 import { selectBotById } from "@exodus/client-runtime/bot";
-import { selectForkById, selectMainActiveProjectGrant } from "@exodus/client-runtime/conversation";
+import { selectForkById } from "@exodus/client-runtime/conversation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
 import type { ExecutionRun } from "@exodus/contracts/execution";
@@ -175,8 +176,7 @@ export function evaluateForkCutPointEligibility(
   }
 
   const hasTargetProjectGrant =
-    targetProjectId === null ||
-    selectMainActiveProjectGrant(domainState, bot.botId, targetProjectId) !== null;
+    targetProjectId === null || canReadRegisteredProject(domainState, bot.botId, targetProjectId);
 
   if (
     binding === undefined ||

@@ -28,6 +28,16 @@ export function grantKey(botId: string, projectId: string): string {
   return JSON.stringify([botId, projectId]);
 }
 
+// This selector is for projects already supplied by the host. A missing
+// override is distinct from a user explicitly revoking the built-in read grant.
+export function canReadRegisteredProject(
+  state: Pick<RoomBindingState, "grants">,
+  botId: string,
+  projectId: string,
+) {
+  return state.grants[grantKey(botId, projectId)]?.status !== "revoked";
+}
+
 export function skillConfigKey(botId: string, skillId: string): string {
   return JSON.stringify([botId, skillId]);
 }
@@ -49,7 +59,7 @@ export function selectRoomQueuePointer(
   )
     return undefined;
   const scopeProjectId =
-    room.projectId !== null && state.grants[grantKey(botId, room.projectId)]?.status === "active"
+    room.projectId !== null && canReadRegisteredProject(state, botId, room.projectId)
       ? room.projectId
       : null;
   const pointer =

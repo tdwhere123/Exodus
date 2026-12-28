@@ -119,7 +119,7 @@ export function projectConversationHeaderState(input: {
         title: project.title,
         workspaceRoot: project.workspaceRoot ?? null,
         isCurrent: project.id === currentProjectId,
-        hasGrant: !targetState.requiresGrantPrompt && targetState.grant !== null,
+        hasGrant: !targetState.requiresGrantPrompt,
         requiresGrantPrompt: targetState.requiresGrantPrompt,
         grant: targetState.grant,
         pendingGrantRequest: selectPendingProjectGrantRequestForMainSwitch(

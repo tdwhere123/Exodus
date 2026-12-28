@@ -31,6 +31,14 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Local project approval during native tool execution
+
+The managed Pi extension pauses a file or shell call at the host execution barrier.
+The project request binds the run, binding, operation, canonical target and input.
+A one-time decision travels with the original invocation through resource checks.
+Keep the native tool wrapper and the guard protocol in sync when upgrading Pi.
+The provider context tests cover waiting, resumption and attempted reuse.
+
 ### Restore ownership and Main continuity
 
 Server startup replays an interrupted offline restore while it owns the home,

@@ -204,6 +204,7 @@ export function useSettingsHost(props: HostProps) {
     hostAddress: activeEnv?.displayUrl,
     serverConfig: serverCfg,
     projects: projectSettings?.hostProjects ?? [],
+    bots: domainProjection.state.bots,
     grants: domainProjection.state.grants,
     projectGrantRequests: domainProjection.state.projectGrantRequests,
     dispatchCommand,
