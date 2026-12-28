@@ -1,5 +1,7 @@
 import { type ComponentProps } from "react";
 
+import { useGT } from "gt-react";
+import { ThinkingDots } from "../motion/ActivityShimmer";
 import { cn } from "../cn";
 
 function Shell({
@@ -77,4 +79,21 @@ function Veil({ className, ...props }: Omit<ComponentProps<"div">, "children">) 
   );
 }
 
-export const ComposerSurface = { Shell, Host, Main, ContextStrip, Veil };
+function Activity({ names = [] }: { readonly names?: readonly string[] }) {
+  const gt = useGT();
+  return (
+    <div
+      data-slot="composer-activity"
+      role="status"
+      className="flex min-h-7 items-center gap-1.5 px-3 pb-1.5 text-(length:--ex-text-caption) text-(color:--ex-text-muted)"
+    >
+      <ThinkingDots floating />
+      <span className="min-w-0 wrap-anywhere">
+        {names.length > 0 ? names.join(" · ") + " " : null}
+        {gt("Thinking")}…
+      </span>
+    </div>
+  );
+}
+
+export const ComposerSurface = { Shell, Host, Main, ContextStrip, Veil, Activity };

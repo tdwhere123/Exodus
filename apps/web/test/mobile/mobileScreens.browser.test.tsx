@@ -767,3 +767,61 @@ it("windows long histories and lets a reader return to the latest reply", async 
   await expect.poll(endGap).toBeLessThanOrEqual(2);
   expect(rows().length).toBeLessThan(60);
 });
+
+it("offers the same project grant in the inbox and conversation without sending chat text", async () => {
+  await page.viewport(390, 844);
+  const actions = makeActions();
+  const id = "project-grant-request:folder";
+  const data: MobileWorkspaceViewData = {
+    ...makeFixtureData(),
+    pendingCards: [
+      {
+        id,
+        botId: "bot-ada",
+        botName: "Ada",
+        botAvatar: null,
+        sourceLabel: "Ada",
+        timestampLabel: "刚刚",
+        title: "项目权限",
+        body: "/project",
+        pathSummary: null,
+        canApprove: true,
+        canDeny: true,
+        canDismiss: false,
+        primaryActionLabel: "允许",
+        hasDiff: false,
+        grantKind: "work",
+        allowOnce: true,
+      },
+    ],
+    timelineItems: [
+      {
+        id,
+        kind: "approval",
+        approval: {
+          id,
+          title: "项目权限",
+          badge: "待审批",
+          command: "/project",
+          canApprove: true,
+          canDeny: true,
+          grantKind: "work",
+          allowOnce: true,
+        },
+      },
+    ],
+  };
+  await using screen = await render(
+    <MobileAppWorkspaceView
+      data={data}
+      actions={actions}
+      initialNavState={{ tab: "inbox", overlay: null }}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "仅允许本次" }));
+  expect(actions.approveThreadDecision).toHaveBeenCalledWith(id, "accept");
+  await userEvent.click(document.querySelectorAll('[data-mobile-slot="nav-tab"]')[1]!);
+  await userEvent.click(screen.getByRole("button", { name: "允许编辑和执行命令" }));
+  expect(actions.approveThreadDecision).toHaveBeenCalledWith(id, "acceptAlways");
+  expect(actions.sendMessage).not.toHaveBeenCalled();
+});

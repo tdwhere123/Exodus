@@ -12,6 +12,8 @@ import {
   makeRoomResumeMemberQueueEnvelope,
   makeStopRoomMemberRunEnvelope,
 } from "@exodus/client-runtime/conversation";
+import type { EnvironmentThreadState } from "@exodus/client-runtime/execution";
+import * as Option from "effect/Option";
 import type { MainHeldQueueDisposition } from "@exodus/contracts/conversation";
 import type { CommandReceipt } from "@exodus/contracts/protocol/command";
 import { CommandId, NonNegativeInt, type RunId } from "@exodus/contracts/protocol/identity";
@@ -39,6 +41,43 @@ type QueuedEditEligibility =
 
 export function isQueueStateAuthoritative(state: ConversationQueueState): boolean {
   return state.loadState === undefined || state.loadState.status === "ready";
+}
+
+export function isComposerThinking(state: EnvironmentThreadState, queue: ConversationQueueState) {
+  const active = queue.activeRun;
+  if (
+    !active?.canSteer ||
+    state.status !== "live" ||
+    Option.isNone(state.data) ||
+    Option.isSome(state.error)
+  )
+    return false;
+  const thread = state.data.value;
+  if (
+    thread.thread.id !== queue.threadId ||
+    thread.runtimeRequests.some((request) => request.status === "pending")
+  )
+    return false;
+  let turn: (typeof thread.providerTurns)[number] | undefined;
+  for (const candidate of thread.providerTurns) {
+    if (
+      candidate.runAttemptId === active.attemptVersion &&
+      (!turn || candidate.ordinal > turn.ordinal)
+    )
+      turn = candidate;
+  }
+  if (
+    turn?.status !== "running" ||
+    thread.nodes.some(
+      (node) =>
+        node.providerTurnId === turn.id && node.kind === "tool_call" && node.status === "running",
+    )
+  )
+    return false;
+  return !thread.visibleTurnItems.some(
+    ({ item }) =>
+      item.runId === active.runId && item.type === "assistant_message" && item.text.trim(),
+  );
 }
 
 export function canEditQueuedItem(

@@ -68,7 +68,7 @@ const makeTestLayer = (baseDir: string) => {
 };
 
 it.effect(
-  "registers an unregistered folder, grants access, and switches Main only after human approval",
+  "registers an unregistered folder, grants access, after human approval without switching Main",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -135,7 +135,7 @@ it.effect(
         expect(approved.outcome.value.request.status).toBe("approved");
         expect(approved.outcome.value.request.projectId).toBe(resolvedProjectId);
         expect(approved.outcome.value.grant.access).toBe("work");
-        expect(approved.outcome.value.resumedSegmentBindingId).not.toBeNull();
+        expect(approved.outcome.value.resumedSegmentBindingId).toBeNull();
 
         const activeProjects = (yield* projects.snapshot).projects;
         expect(activeProjects).toHaveLength(1);
@@ -151,9 +151,7 @@ it.effect(
           JOIN exodus_execution_bindings b ON b.binding_id = c.binding_id
           WHERE c.conversation_id = ${mainCaller.conversationId}
         `;
-        expect(currentBindings).toEqual([
-          { project_id: resolvedProjectId, cwd: requested.workspaceRoot },
-        ]);
+        expect(currentBindings).toEqual([]);
 
         const alreadyAccessible = yield* requestBotProjectAccess({
           caller: mainCaller,

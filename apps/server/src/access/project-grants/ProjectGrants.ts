@@ -47,7 +47,16 @@ const decodeProjectGrantPayload = Effect.fn("ExodusProjectGrants.decodePayload")
   );
 });
 
-export const readGrant = Effect.fn("ExodusProjectGrants.read")(function* (
+// A registered local project is readable until an explicit grant overrides it.
+// Keep the absence of a stored revision observable for compare-and-set writes.
+const defaultRead = (sql: SqlClient.SqlClient, botId: Fragment, projectId: Fragment) => sql`
+  EXISTS (SELECT 1 FROM exodus_projects AS registered
+    WHERE registered.project_id = ${projectId} AND registered.deleted_at IS NULL
+      AND registered.project_id NOT LIKE 'exodus-isolated-worker:%')
+  AND NOT EXISTS (SELECT 1 FROM exodus_bot_project_grants AS override
+    WHERE override.bot_id = ${botId} AND override.project_id = ${projectId})`;
+
+export const readStoredGrant = Effect.fn("ExodusProjectGrants.read")(function* (
   botId: BotId,
   projectId: ProjectId,
 ) {
@@ -58,6 +67,20 @@ export const readGrant = Effect.fn("ExodusProjectGrants.read")(function* (
     FROM exodus_bot_project_grants
     WHERE bot_id = ${botId} AND project_id = ${projectId}
   `;
+  return row === undefined ? undefined : yield* decodeGrant(row).pipe(Effect.orDie);
+});
+
+export const readGrant = Effect.fn("ExodusProjectGrants.effective")(function* (
+  botId: BotId,
+  projectId: ProjectId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const stored = yield* readStoredGrant(botId, projectId);
+  if (stored) return stored;
+  const [row] = yield* sql`SELECT ${botId} AS botId, project_id AS projectId,
+      'active' AS status, 'read' AS access, 1 AS revision, created_at AS createdAt, updated_at AS updatedAt
+    FROM exodus_projects WHERE project_id = ${projectId}
+      AND ${defaultRead(sql, sql`${botId}`, sql`${projectId}`)}`;
   return row === undefined ? undefined : yield* decodeGrant(row).pipe(Effect.orDie);
 });
 
@@ -125,7 +148,7 @@ export const grantBotProject = Effect.fn("ExodusProjectGrants.grant")(function* 
 ) {
   const payload = yield* decodeProjectGrantPayload(envelope.payload);
   yield* requireActiveBot(payload.botId, null);
-  const existing = yield* readGrant(payload.botId, payload.projectId);
+  const existing = yield* readStoredGrant(payload.botId, payload.projectId);
   if (existing === undefined) {
     if (envelope.expectedVersion !== null) {
       return yield* Effect.fail({ _tag: "target_invalidated" as const });
@@ -157,7 +180,20 @@ const revokeBotProject = Effect.fn("ExodusProjectGrants.revoke")(function* (
 ) {
   const payload = yield* decodeProjectGrantPayload(envelope.payload);
   yield* requireActiveBot(payload.botId, null);
-  const existing = yield* readGrant(payload.botId, payload.projectId);
+  let existing = yield* readStoredGrant(payload.botId, payload.projectId);
+  if (
+    existing === undefined &&
+    envelope.expectedVersion === null &&
+    (yield* readGrant(payload.botId, payload.projectId))?.status === "active"
+  ) {
+    existing = yield* insertGrant(
+      payload.botId,
+      payload.projectId,
+      DateTime.formatIso(yield* DateTime.now),
+      "read",
+    );
+  } else if (envelope.expectedVersion === null)
+    return yield* Effect.fail({ _tag: "target_invalidated" } as const);
   if (existing === undefined) {
     return yield* Effect.fail({ _tag: "target_invalidated" as const });
   }
@@ -188,6 +224,12 @@ export const projectGrantRevision = (
     AND grant_row.status = 'active'
     ${action === "work" ? sql`AND grant_row.access = 'work'` : sql``}
     ${expectedRevision === undefined ? sql`` : sql`AND grant_row.revision = ${expectedRevision}`}
+    ${
+      action === "read"
+        ? sql`UNION ALL SELECT 1 WHERE ${defaultRead(sql, botId, projectId)}
+      ${expectedRevision === undefined ? sql`` : sql`AND ${expectedRevision} = 1`}`
+        : sql``
+    }
 )`;
 
 export const projectGrantAllows = (
@@ -231,6 +273,7 @@ export const readGrantFactsInTx = Effect.fn("ExodusProjectGrants.readFacts")(fun
     SELECT revision, status
     FROM exodus_bot_project_grants
     WHERE bot_id = ${botId} AND project_id = ${projectId}
+    UNION ALL SELECT 1, 'active' WHERE ${defaultRead(sql, sql`${botId}`, sql`${projectId}`)}
   `;
   return row;
 });
@@ -261,6 +304,8 @@ export const readActiveProjectIdsInTx = Effect.fn("ExodusProjectGrants.readActiv
     return yield* sql<{ projectId: ProjectId }>`
       SELECT project_id AS projectId FROM exodus_bot_project_grants
       WHERE bot_id = ${botId} AND status = 'active'
+      UNION ALL SELECT p.project_id AS projectId FROM exodus_projects AS p
+      WHERE ${defaultRead(sql, sql`${botId}`, sql`p.project_id`)}
     `;
   },
 );

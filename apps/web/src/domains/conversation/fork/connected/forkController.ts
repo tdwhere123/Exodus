@@ -1,3 +1,4 @@
+import { canReadRegisteredProject } from "@exodus/client-runtime/protocol/projection";
 import { selectBotById } from "@exodus/client-runtime/bot";
 import {
   makeBringBackForkConclusionEnvelope,
@@ -7,7 +8,6 @@ import {
   makeForkStopRunEnvelope,
   makeUpdateForkModelOverrideEnvelope,
   selectForkById,
-  selectMainActiveProjectGrant,
 } from "@exodus/client-runtime/conversation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { ServerProvider } from "@exodus/contracts/host";
@@ -227,7 +227,7 @@ export function buildSummaryContinuationEnvelope(input: {
   }
   if (
     input.targetProjectId !== null &&
-    selectMainActiveProjectGrant(input.domainState, bot.botId, input.targetProjectId) === null
+    !canReadRegisteredProject(input.domainState, bot.botId, input.targetProjectId)
   ) {
     return {
       kind: "grant_required",

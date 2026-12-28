@@ -27,13 +27,14 @@ import * as Schema from "effect/Schema";
 import {
   currentBindingKey,
   grantKey,
+  canReadRegisteredProject,
   roomMemberKey,
   roomQueueVisibilityChanged,
   type RoomBindingState,
   skillConfigKey,
 } from "./projectionBindings.ts";
 
-export { currentBindingKey, grantKey, roomMemberKey, skillConfigKey };
+export { currentBindingKey, grantKey, canReadRegisteredProject, roomMemberKey, skillConfigKey };
 
 const isDomainProjectionStreamItem = Schema.is(DomainProjectionStreamItem);
 

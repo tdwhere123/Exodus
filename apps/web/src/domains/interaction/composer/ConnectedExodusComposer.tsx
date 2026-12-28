@@ -41,12 +41,12 @@ import { useEnvironmentThread, useQuietEnvironmentThreads } from "~/environments
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { WarningCircle } from "~/ui/icons";
-import { ThinkingDots } from "~/ui/motion/ActivityShimmer";
+import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 import { toastManager } from "~/ui/layout/toast";
 import type { ComposerBannerStackItem } from "~/ui/surfaces/ComposerBanner";
 
 import { uploadComposerAttachment } from "../controls/attachments/uploadComposerAttachment";
-import { isOrchestrationQueueCommand } from "../queue/queueController";
+import { isComposerThinking, isOrchestrationQueueCommand } from "../queue/queueController";
 import type { QueueDispatchAction, QueueReceiptOutcome } from "../queue/queueTypes";
 import { defaultInteractionTargetStore, draftOwnerKey } from "../target/interactionTargetStore";
 import { useActiveInteractionTarget } from "../target/useInteractionTarget";
@@ -62,7 +62,6 @@ import { changeComposerPlacement } from "./placement/composerFocus";
 import { composerSurfaceVisibility, useComposerMode } from "./placement/composerPlacement";
 import {
   deriveComposerContextUsage,
-  isMainThinking,
   deriveComposerContextCompaction,
   deriveComposerModelSummary,
   deriveComposerSkills,
@@ -653,18 +652,13 @@ function ConnectedExodusComposerLive({
         {...(onManageModels === undefined ? {} : { onManageModels })}
         onCursorOffsetChange={onCursorOffsetChange}
         {...(showTargetStrip === undefined ? {} : { showTargetStrip })}
-        {...(resolvedTopSlot !== undefined
-          ? { topSlot: resolvedTopSlot }
-          : target?.kind === "main" && isMainThinking(threadState, queueState)
-            ? {
-                topSlot: (
-                  <div data-slot="main-thinking" role="status">
-                    <ThinkingDots floating />
-                    {gt("Thinking")}…
-                  </div>
-                ),
-              }
-            : {})}
+        topSlot={
+          resolvedTopSlot !== undefined ? (
+            resolvedTopSlot
+          ) : target && target.kind !== "room" && isComposerThinking(threadState, queueState) ? (
+            <ComposerSurface.Activity />
+          ) : null
+        }
         extraBanners={threadBanners}
         {...(leftToolbarSlot === undefined ? {} : { leftToolbarSlot })}
         mentionBots={mentionBots}

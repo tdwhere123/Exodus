@@ -106,6 +106,8 @@ export const readProjectGrantRequestSnapshotPages = Effect.fn(
     (after) => sql<ProjectGrantRequestRow>`
       SELECT request_id AS requestId, target_kind AS targetKind, bot_id AS botId,
              project_id AS projectId, requested_workspace_root AS requestedWorkspaceRoot,
+             json_extract(pending_payload_json, '$.operation.tool') AS operation,
+             json_extract(pending_payload_json, '$.operation.projectOnly') AS approvalScope,
              requested_access AS requestedAccess, conversation_id AS conversationId,
              work_item_id AS workItemId, status, reason, decided_at AS decidedAt,
              version, created_at AS createdAt, updated_at AS updatedAt

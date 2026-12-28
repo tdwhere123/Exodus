@@ -1,8 +1,8 @@
+import { canReadRegisteredProject } from "@exodus/client-runtime/protocol/projection";
 import { selectPendingProjectGrantRequests } from "@exodus/client-runtime/access";
 import { selectActiveBots, selectBotById } from "@exodus/client-runtime/bot";
 import {
   selectActiveRoomMembers,
-  selectMainActiveProjectGrant,
   selectRoomById,
   selectRoomDeliveriesByMember,
 } from "@exodus/client-runtime/conversation";
@@ -210,7 +210,7 @@ export function buildRoomProjectGrantBlocker(
   }
   const missingMembers: Array<RoomMissingProjectGrantMember> = [];
   for (const entry of input.memberRecords) {
-    if (selectMainActiveProjectGrant(state, entry.botId, input.projectId)) {
+    if (canReadRegisteredProject(state, entry.botId, input.projectId)) {
       continue;
     }
     missingMembers.push({
@@ -330,8 +330,7 @@ export function projectRoomManagementState(
     const isCoordinator = record.botId === room.coordinatorBotId;
     const botName = record.bot?.name ?? record.botId;
     const hasProjectGrant =
-      room.projectId === null ||
-      selectMainActiveProjectGrant(state, record.botId, room.projectId) !== null;
+      room.projectId === null || canReadRegisteredProject(state, record.botId, room.projectId);
 
     let removeBlockedReason: RoomMemberProjection["removeBlockedReason"] = null;
     if (activeBotRecords.length <= 1) {

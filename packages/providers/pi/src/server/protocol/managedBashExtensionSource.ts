@@ -52,7 +52,7 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
             const shell = toolCallId && toolCallId.length <= 512 && command &&
               Buffer.byteLength(JSON.stringify(["bash", command])) <= 16384 ? { toolCallId, command } : undefined;
             const send = (action: string, extra: Record<string, unknown> = {}) =>
-              guard.resource({ action, operationId, cwd, epoch, shell: action === "finish" ? undefined : shell,
+              guard.resource({ action, operationId, cwd, epoch, operation:projectScope?.getStore()?.operation, shell: action === "finish" ? undefined : shell,
                 ...extra }, action === "finish" ? undefined : signal);
             let child: ReturnType<typeof NodeChild.spawn> | undefined;
             let heartbeat: Promise<void> | undefined;
@@ -140,7 +140,7 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
         },
       });
       const definition = managedBash();
-      pi.registerTool({
+      registerNative(pi, {
         ...definition,
         async execute(...args: Parameters<typeof definition.execute>) {
           let directory: string | undefined;

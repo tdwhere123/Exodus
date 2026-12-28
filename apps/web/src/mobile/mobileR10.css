@@ -83,6 +83,7 @@
 
 [data-mobile-slot="approval-actions"] {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
@@ -523,6 +524,14 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+[data-mobile-slot="root"] [data-slot="timeline-runtime-request-command"][data-grant-kind],
+[data-mobile-slot="root"] [data-mobile-slot="body"][data-grant-kind] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 36dvh;
+  overflow-y: auto;
 }
 
 [data-mobile-slot="root"] [data-slot="timeline-runtime-request-actions"] {

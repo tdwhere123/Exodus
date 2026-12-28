@@ -235,6 +235,8 @@ const seedBotAndProject = Effect.fn("GrantRequestTest.seedBotAndProject")(functi
     INSERT INTO exodus_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
     VALUES (${projectB}, 'Project B', ${root}, '[]', ${fixtureTime}, ${fixtureTime})
   `;
+  yield* sql`INSERT INTO exodus_bot_project_grants (bot_id,project_id,status,revision,created_at,updated_at)
+    VALUES (${botId},${projectB},'revoked',1,${fixtureTime},${fixtureTime})`;
   return root;
 });
 
@@ -336,7 +338,7 @@ it.effect(
         access: "work",
         projectId: projectB,
         status: "active",
-        revision: 1,
+        revision: 2,
       });
       expect(approved.resumedSegmentBindingId).toBeNull();
       expect(approved.resumedWorkItem).toMatchObject({
@@ -474,7 +476,7 @@ it.effect(
       });
       expect(
         yield* sql`SELECT status FROM exodus_bot_project_grants WHERE bot_id = ${botId} AND project_id = ${projectB}`,
-      ).toEqual([]);
+      ).toEqual([{ status: "revoked" }]);
       expect(
         yield* sql`SELECT attempt_id FROM exodus_work_attempts WHERE work_item_id = ${toRejectPending.workItem.workItemId}`,
       ).toEqual([]);
@@ -745,7 +747,7 @@ it.effect(
       });
       expect(
         yield* sql`SELECT status FROM exodus_bot_project_grants WHERE bot_id = ${botId} AND project_id = ${projectB}`,
-      ).toEqual([]);
+      ).toEqual([{ status: "revoked" }]);
 
       // Clean pending switch at pointer version 1, followed by approval switches Main to projectB.
       const freshSwitch = yield* switchToB("switch-b-fresh", 1);

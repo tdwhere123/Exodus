@@ -288,7 +288,7 @@ describe("Room composer recipient routing", () => {
     });
     expect(projectTarget).toMatchObject({
       recipientBotIds: [BOT_BETA, BOT_ALPHA],
-      projectMemberBotIds: new Set([BOT_ALPHA]),
+      projectMemberBotIds: new Set([BOT_ALPHA, BOT_BETA]),
     });
     const renamedState: DomainProjectionState = {
       ...roomState,

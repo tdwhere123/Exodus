@@ -1,8 +1,5 @@
-import {
-  selectForkById,
-  selectForkEffectiveModel,
-  selectMainActiveProjectGrant,
-} from "@exodus/client-runtime/conversation";
+import { canReadRegisteredProject } from "@exodus/client-runtime/protocol/projection";
+import { selectForkById, selectForkEffectiveModel } from "@exodus/client-runtime/conversation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type {
   Bot,
@@ -27,7 +24,7 @@ export function resolveBotSkillScope(input: {
   if (input.forkId === undefined) {
     if (
       input.mainProjectId !== null &&
-      !selectMainActiveProjectGrant(input.state, input.bot.botId, input.mainProjectId)
+      !canReadRegisteredProject(input.state, input.bot.botId, input.mainProjectId)
     ) {
       return null;
     }
@@ -47,10 +44,7 @@ export function resolveBotSkillScope(input: {
     return null;
   const projectId =
     fork.projectId !== null && input.isScratch?.(fork.projectId) ? null : fork.projectId;
-  if (
-    projectId !== null &&
-    !selectMainActiveProjectGrant(input.state, input.bot.botId, projectId)
-  ) {
+  if (projectId !== null && !canReadRegisteredProject(input.state, input.bot.botId, projectId)) {
     return null;
   }
   return {

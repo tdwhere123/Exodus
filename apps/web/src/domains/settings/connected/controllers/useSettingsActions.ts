@@ -81,15 +81,30 @@ async function dispatchOutcome(
   }
 }
 
+function folderRecipients(
+  projectId: string,
+  grants: DomainProjectionState["grants"],
+  bots?: DomainProjectionState["bots"],
+) {
+  const entries = Object.values(grants).filter((g) => g.projectId === projectId);
+  if (!bots) return entries.filter((g) => g.status === "active");
+  return Object.values(bots).flatMap((bot) => {
+    const grant = entries.find((g) => g.botId === bot.botId);
+    if (bot.lifecycle !== "active" || grant?.status === "revoked") return [];
+    return [
+      { botId: bot.botId, projectId: ProjectId.make(projectId), revision: grant?.revision ?? null },
+    ];
+  });
+}
+
 export async function revokeProjectFolderAccess(input: {
+  readonly bots?: DomainProjectionState["bots"];
   readonly environmentId: EnvironmentId;
   readonly projectId: string;
   readonly grants: DomainProjectionState["grants"];
   readonly dispatchCommand: SettingsDispatchCommand;
 }): Promise<{ readonly ok: true } | { readonly ok: false; readonly message: string }> {
-  const active = Object.values(input.grants).filter(
-    (g) => g.projectId === input.projectId && g.status === "active",
-  );
+  const active = folderRecipients(input.projectId, input.grants, input.bots);
   if (active.length === 0)
     return { ok: false, message: m(msg("No Bots currently have access to this folder.")) };
   const fallback = m(msg("Could not revoke folder access."));
@@ -165,6 +180,7 @@ const cfgObj = (cfg: unknown) =>
   cfg && typeof cfg === "object" && !Array.isArray(cfg) ? (cfg as Record<string, unknown>) : {};
 
 interface UseSettingsActionsOptions extends StatusCallbacks {
+  readonly bots: DomainProjectionState["bots"];
   readonly projectGrantRequests: DomainProjectionState["projectGrantRequests"];
   readonly resolvedEnvId: EnvironmentId | null;
   readonly hostAddress?: string | null | undefined;
@@ -480,14 +496,11 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
                 expectedVersion: ex?.revision ?? null,
                 reason: "User granted folder access in Settings",
               })
-            : ex
-              ? makeRevokeBotProjectEnvelope({
-                  ...base,
-                  expectedVersion: ex.revision,
-                  reason: "User revoked folder access in Settings",
-                })
-              : null;
-      if (!env) return o.markError(fallback);
+            : makeRevokeBotProjectEnvelope({
+                ...base,
+                expectedVersion: ex?.revision ?? null,
+                reason: "User revoked folder access in Settings",
+              });
       o.setSaving();
       void dispatchOutcome(o.dispatchCommand, envId, env, fallback).then((out) =>
         out.ok ? o.markSaved() : o.markError(out.message),
@@ -495,9 +508,7 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
     },
     onRevokeProjectFolder: (projectId) => {
       if (!envId) return;
-      const n = Object.values(o.grants).filter(
-        (g) => g.projectId === projectId && g.status === "active",
-      ).length;
+      const n = folderRecipients(projectId, o.grants, o.bots).length;
       if (n === 0) return o.markError(gt("No Bots currently have access to this folder."));
       const t = o.projects.find((p) => p.id === projectId);
       confirmEnv(
@@ -524,6 +535,7 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
             environmentId,
             projectId,
             grants: o.grants,
+            bots: o.bots,
             dispatchCommand: o.dispatchCommand,
           }),
         gt("Could not revoke folder access."),

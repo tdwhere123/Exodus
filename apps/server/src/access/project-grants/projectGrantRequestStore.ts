@@ -80,6 +80,18 @@ export const PendingProjectAccessPayload = Schema.Struct({
   requestedWorkspaceRoot: TrimmedNonEmptyString,
   requestedAccess: BotProjectGrant.fields.access,
   switchMainConversation: Schema.Boolean,
+  operation: Schema.optionalKey(
+    Schema.Struct({
+      runId: RunId,
+      bindingId: BindingId,
+      id: Schema.String,
+      tool: Schema.String,
+      path: Schema.String,
+      summary: Schema.optionalKey(Schema.String),
+      projectOnly: Schema.optionalKey(Schema.Literal("project")),
+      once: Schema.optionalKey(Schema.Literal(true)),
+    }),
+  ),
   target: Schema.Struct({
     realPath: Schema.NonEmptyString,
     device: Schema.String,
@@ -140,6 +152,8 @@ const REQUEST_COLUMNS = `
   bot_id AS botId,
   project_id AS projectId,
   requested_workspace_root AS requestedWorkspaceRoot,
+  json_extract(pending_payload_json, '$.operation.tool') AS operation,
+             json_extract(pending_payload_json, '$.operation.projectOnly') AS approvalScope,
   requested_access AS requestedAccess,
   conversation_id AS conversationId,
   work_item_id AS workItemId,
@@ -214,6 +228,7 @@ export const readProjectGrantRequestWithPayloadInTx = Effect.fn(
 
 const findExistingPendingRequestInTx = Effect.fn("ProjectGrantRequestStore.findExistingPending")(
   function* (input: {
+    readonly operationId?: string | undefined;
     readonly targetKind: ProjectGrantRequestTargetKind;
     readonly botId: BotId;
     readonly projectId: ProjectId | null;
@@ -239,6 +254,7 @@ const findExistingPendingRequestInTx = Effect.fn("ProjectGrantRequestStore.findE
                 AND bot_id = ${input.botId}
                 AND conversation_id IS ${input.conversationId}
                 AND requested_workspace_root IS ${input.requestedWorkspaceRoot ?? null}
+                AND json_extract(pending_payload_json, '$.operation.id') IS ${input.operationId ?? null}
               LIMIT 1
             `
           : yield* sql<ProjectGrantRequestWithPayloadRow>`
@@ -288,7 +304,13 @@ export const createProjectGrantRequestInTx = Effect.fn("ProjectGrantRequestStore
     const rawPayloadJson = yield* encodePendingPayload(input.pendingPayload).pipe(
       Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
     );
-    const existing = yield* findExistingPendingRequestInTx(input);
+    const existing = yield* findExistingPendingRequestInTx({
+      ...input,
+      operationId:
+        input.pendingPayload.kind === "project_access"
+          ? input.pendingPayload.operation?.id
+          : undefined,
+    });
     const now = yield* resolveNow(input.now);
     const normalizedReason = normalizeReason(input.reason);
     const changes: DomainProjectionChange[] = [];
@@ -354,6 +376,7 @@ const decidePendingRequestInTx = Effect.fnUntraced(function* (input: {
   readonly status: "approved" | "rejected" | "cancelled";
   readonly reason: string | null | undefined;
   readonly resolvedProjectId?: ProjectId;
+  readonly once?: boolean;
   readonly now?: IsoDateTime;
 }): Effect.fn.Return<
   {
@@ -388,6 +411,7 @@ const decidePendingRequestInTx = Effect.fnUntraced(function* (input: {
     UPDATE exodus_project_grant_requests
     SET status = ${input.status},
         project_id = ${nextProjectId},
+        pending_payload_json = ${input.once ? sql`json_set(pending_payload_json, '$.operation.once', json('true'))` : sql`pending_payload_json`},
         reason = ${nextReason},
         decided_at = ${now},
         version = version + 1,
@@ -412,7 +436,13 @@ export const markProjectGrantRequestApprovedInTx = Effect.fn(
 )(function* (
   requestId: ProjectGrantRequestId,
   expectedVersion: EntityVersion,
-  options?: IsoDateTime | { readonly resolvedProjectId?: ProjectId; readonly now?: IsoDateTime },
+  options?:
+    | IsoDateTime
+    | {
+        readonly once?: boolean;
+        readonly resolvedProjectId?: ProjectId;
+        readonly now?: IsoDateTime;
+      },
 ) {
   const now = typeof options === "string" ? options : options?.now;
   const resolvedProjectId = typeof options === "string" ? undefined : options?.resolvedProjectId;
@@ -420,6 +450,7 @@ export const markProjectGrantRequestApprovedInTx = Effect.fn(
     requestId,
     expectedVersion,
     status: "approved",
+    once: typeof options !== "string" && !!options?.once,
     reason: undefined,
     ...(resolvedProjectId === undefined ? {} : { resolvedProjectId }),
     ...(now === undefined ? {} : { now }),
@@ -445,6 +476,7 @@ export const markProjectGrantRequestRejectedInTx = Effect.fn(
 
 const cancelPendingRequestsInTx = Effect.fnUntraced(function* (
   input: (
+    | { readonly scope: "ended_operations" }
     | { readonly scope: "work_item"; readonly workItemId: WorkItemId }
     | { readonly scope: "main_switch_conversation"; readonly conversationId: ConversationId }
     | { readonly scope: "bot"; readonly botId: BotId }
@@ -470,11 +502,18 @@ const cancelPendingRequestsInTx = Effect.fnUntraced(function* (
         updated_at = ${at}
     WHERE status = 'pending'
       AND ${
-        input.scope === "work_item"
-          ? sql`work_item_id = ${input.workItemId}`
-          : input.scope === "bot"
-            ? sql`bot_id = ${input.botId}`
-            : sql`target_kind = 'main_project_switch' AND conversation_id = ${input.conversationId}`
+        input.scope === "ended_operations"
+          ? sql`target_kind='project_access' AND json_extract(pending_payload_json,'$.operation.runId') IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM exodus_runs r JOIN exodus_execution_snapshots e ON e.run_id=r.run_id
+            JOIN exodus_execution_bindings b ON b.binding_id=e.binding_id
+            WHERE r.run_id=json_extract(pending_payload_json,'$.operation.runId')
+              AND b.binding_id=json_extract(pending_payload_json,'$.operation.bindingId')
+              AND b.status='valid' AND r.status IN ('preparing','starting','running','waiting'))`
+          : input.scope === "work_item"
+            ? sql`work_item_id = ${input.workItemId}`
+            : input.scope === "bot"
+              ? sql`bot_id = ${input.botId}`
+              : sql`target_kind = 'main_project_switch' AND conversation_id = ${input.conversationId}`
       }
     RETURNING ${sql.unsafe(REQUEST_COLUMNS)}
   `;
@@ -513,3 +552,9 @@ export const cancelPendingMainSwitchRequestsInTx = Effect.fn(
     ...(now === undefined ? {} : { now }),
   });
 });
+
+export const cancelEndedProjectOperationsInTx = () =>
+  cancelPendingRequestsInTx({
+    scope: "ended_operations",
+    reason: "The original operation is no longer running.",
+  });

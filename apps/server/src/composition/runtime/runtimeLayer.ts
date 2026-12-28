@@ -45,6 +45,7 @@ import { RoomContextProvider } from "../../conversation/room/context/roomContext
 import * as RoomCrudService from "../../conversation/room/crud/roomCrudService.ts";
 import * as RoomRecoveryService from "../../conversation/room/recovery/roomRecoveryService.ts";
 import * as RoomEventObserver from "../../conversation/room/runtime/roomEventObserver.ts";
+import * as ProjectOperationObserver from "../../access/project-grants/projectOperationObserver.ts";
 import * as ConversationReadCursorObserver from "../../conversation/read-cursor/readCursorObserver.ts";
 import * as CompactionSink from "../../conversation/segment/compactionSink.ts";
 import * as BotHistoryService from "../../conversation/history/BotHistoryService.ts";
@@ -719,6 +720,7 @@ export const layerProduction = Layer.merge(
     ),
     RoomEventObserver.layer,
     ConversationReadCursorObserver.layer,
+    ProjectOperationObserver.layer,
     ChapterService.layer,
     TimelineQuery.layer,
     BotHistoryService.layer,

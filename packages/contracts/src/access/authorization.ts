@@ -34,7 +34,7 @@ export const AuthorizationCommandDescriptors = {
   }),
   [RevokeBotProjectCommand]: defineCommandDescriptor({
     command: RevokeBotProjectCommand,
-    precondition: { expectedVersion: Revision },
+    precondition: { expectedVersion: Schema.NullOr(Revision) },
     payload: BotProjectGrantPayload,
     result: BotProjectGrant,
   }),

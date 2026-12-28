@@ -179,8 +179,7 @@ describe("main client-runtime envelopes and selectors", () => {
       },
     };
     expect(selectMainSendEligibility(projectStateWithoutGrant, botId)).toMatchObject({
-      eligible: false,
-      reason: "project_grant_required",
+      eligible: true,
       projectId: projectA,
     });
 
@@ -197,6 +196,24 @@ describe("main client-runtime envelopes and selectors", () => {
         }),
       },
     };
+    expect(
+      selectMainSendEligibility(
+        {
+          ...projectStateWithGrant,
+          grants: {
+            [grantKey(botId, projectA)]: decodeGrant({
+              botId,
+              projectId: projectA,
+              status: "revoked",
+              revision: 2,
+              createdAt: timestamp,
+              updatedAt: timestamp,
+            }),
+          },
+        },
+        botId,
+      ),
+    ).toMatchObject({ eligible: false, reason: "project_grant_required" });
     expect(selectMainActiveProjectGrant(projectStateWithoutGrant, botId, projectA)).toBeNull();
     expect(selectMainActiveProjectGrant(projectStateWithGrant, botId, null)).toBeNull();
     expect(selectMainActiveProjectGrant(projectStateWithGrant, botId, projectA)?.status).toBe(

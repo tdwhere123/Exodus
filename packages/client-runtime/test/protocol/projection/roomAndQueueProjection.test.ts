@@ -797,6 +797,7 @@ it("rebuilds a Room queue when visibility changes even without a binding event",
     }),
   ]);
   expect(selectThreadQueueRuns(initial, scoped.threadId)).toEqual([]);
+  expect(selectThreadQueueRuns({ ...initial, grants: {} }, scoped.threadId)).toEqual([]);
   const queued = applyDomainProjectionStreamItem(
     initial,
     delta(2, {

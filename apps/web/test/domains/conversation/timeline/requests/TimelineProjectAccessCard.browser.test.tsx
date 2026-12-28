@@ -193,3 +193,29 @@ describe("TimelineProjectAccessCard", () => {
     await expect.element(page.getByRole("button", { name: "Allow & continue" })).toBeVisible();
   });
 });
+
+it("resumes a pending tool once without changing the project access level", async () => {
+  const dispatch = vi.fn().mockResolvedValue(makeSuccessReceipt(ApproveProjectGrantRequestCommand));
+  await using _screen = await render(
+    <GTProvider locale="en" translations={{}}>
+      <TimelineProjectAccessCard
+        request={makePendingRequest({
+          operation: "write",
+          requestedAccess: "work",
+          projectId: ProjectId.make("local"),
+        })}
+        botName="Orbit"
+        projectPath="/local"
+        isMainConversation={false}
+        onDispatchEnvelope={dispatch}
+      />
+    </GTProvider>,
+    { router: false },
+  );
+  await userEvent.click(page.getByRole("button", { name: "Allow once" }));
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  expect(dispatch.mock.calls[0]?.[0]).toMatchObject({
+    command: ApproveProjectGrantRequestCommand,
+    payload: { once: true, access: "work", requestId: REQ_ID, expectedVersion: 1 },
+  });
+});

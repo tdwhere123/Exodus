@@ -154,12 +154,12 @@ export function buildToggleProjectGrantEnvelope(input: {
       }),
     };
   }
-  if (!existing) return { ok: false, error: m(msg("Project grant was not found.")) };
+
   return {
     ok: true,
     envelope: makeRevokeBotProjectEnvelope({
       requestId,
-      expectedVersion: existing.revision,
+      expectedVersion: existing?.revision ?? null,
       botId: input.botId,
       projectId: input.projectId,
       reason: input.reason?.trim() || "User revoked project access",

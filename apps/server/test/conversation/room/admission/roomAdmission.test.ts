@@ -341,7 +341,7 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("uses the Room project only for the recipient with a live grant", () =>
+it.effect("uses default Room project reads and leaves a revoked recipient projectless", () =>
   Effect.gen(function* () {
     const { sql, room, send, root } = yield* seed();
     const projectId = ProjectId.make("room-project");
@@ -352,7 +352,7 @@ it.effect("uses the Room project only for the recipient with a live grant", () =
     yield* sql`UPDATE exodus_rooms SET project_id = ${projectId} WHERE room_id = ${room.roomId}`;
     yield* sql`
       INSERT INTO exodus_bot_project_grants (bot_id, project_id, status, revision, created_at, updated_at)
-      VALUES (${first}, ${projectId}, 'active', 1, ${time}, ${time})
+      VALUES (${second}, ${projectId}, 'revoked', 1, ${time}, ${time})
     `;
     assert.equal((yield* send()).outcome.kind, "success");
     assert.deepEqual(

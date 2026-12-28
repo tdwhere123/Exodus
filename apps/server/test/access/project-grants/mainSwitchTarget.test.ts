@@ -49,6 +49,8 @@ it.effect.each(["moved", "replaced", "revoked", "different binding"] as const)(
       const now = "2026-11-20T00:00:00.000Z";
       yield* sql`INSERT INTO exodus_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
         VALUES (${projectB}, 'Main folder', ${folder}, '[]', ${now}, ${now})`;
+      yield* sql`INSERT INTO exodus_bot_project_grants (bot_id, project_id, status,revision,created_at,updated_at)
+        VALUES (${botId},${projectB},'revoked',1,${now},${now})`;
       const request = Effect.fn("GrantRequestTest.switch")(function* (
         id: string,
         createNew: boolean,
@@ -79,7 +81,7 @@ it.effect.each(["moved", "replaced", "revoked", "different binding"] as const)(
         yield* fs.makeDirectory(folder);
       } else if (change === "revoked") {
         yield* grantProject("grant-during-switch", { projectId: projectB });
-        yield* revokeProject("revoke-during-switch", { projectId: projectB });
+        yield* revokeProject("revoke-during-switch", { projectId: projectB, expectedVersion: 2 });
       } else {
         yield* insertBinding({
           bindingId: BindingId.make("other-directory"),
@@ -100,7 +102,7 @@ it.effect.each(["moved", "replaced", "revoked", "different binding"] as const)(
       expect(yield* sql`SELECT binding_id FROM exodus_current_bindings`).toEqual([]);
       expect(
         yield* sql`SELECT status FROM exodus_bot_project_grants WHERE project_id=${projectB}`,
-      ).toEqual(change === "revoked" ? [{ status: "revoked" }] : []);
+      ).toEqual([{ status: "revoked" }]);
 
       const fresh = yield* request("switch-after-change", change === "different binding");
       expect(fresh.requestId).not.toBe(first.requestId);
@@ -129,6 +131,8 @@ it.effect("Main approval replay and stale confirmation preserve revocation after
       const now = "2026-11-20T00:00:00.000Z";
       yield* sql`INSERT INTO exodus_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
         VALUES (${projectB}, 'Main folder', ${folder}, '[]', ${now}, ${now})`;
+      yield* sql`INSERT INTO exodus_bot_project_grants (bot_id, project_id, status,revision,created_at,updated_at)
+        VALUES (${botId},${projectB},'revoked',1,${now},${now})`;
       const first = yield* makeCommandDispatch(operatorPrincipal);
       const second = yield* makeCommandDispatch(operatorPrincipal);
       const requested = yield* first({
@@ -147,7 +151,10 @@ it.effect("Main approval replay and stale confirmation preserve revocation after
       } as const;
       const receipt = yield* second(approval);
       expect(receipt.outcome.kind).toBe("success");
-      const revoked = yield* revokeProject("revoke-switch", { projectId: projectB });
+      const revoked = yield* revokeProject("revoke-switch", {
+        projectId: projectB,
+        expectedVersion: 2,
+      });
       expect(revoked.outcome.kind).toBe("success");
       return { approval, receipt };
     }).pipe(Effect.provide(open()));

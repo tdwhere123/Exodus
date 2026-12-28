@@ -3,6 +3,18 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import type { Fragment } from "effect/sql/Statement";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 
+// Display only. An explicit decision overrides the default for a registered local project.
+// Execution still uses the access service and the live binding.
+export const projectedProjectReadable = (
+  sql: SqlClient.SqlClient,
+  botId: Fragment,
+  projectId: Fragment,
+) => sql`
+  COALESCE((SELECT g.status = 'active' FROM exodus_bot_project_grants AS g
+    WHERE g.bot_id=${botId} AND g.project_id=${projectId}),
+    EXISTS (SELECT 1 FROM exodus_projects p WHERE p.project_id=${projectId}
+      AND p.deleted_at IS NULL AND p.project_id NOT LIKE 'exodus-isolated-worker:%'))`;
+
 // Match RoomMemberQueueControl's effective project scope. An ungranted member
 // can use only its separate projectless binding, never the project queue.
 const queueBindingVisible = (sql: SqlClient.SqlClient) => sql`
@@ -12,12 +24,9 @@ const queueBindingVisible = (sql: SqlClient.SqlClient) => sql`
         SELECT 1 FROM exodus_rooms AS room
         JOIN exodus_room_members AS member ON member.room_id = room.room_id
         JOIN exodus_bots AS bot ON bot.bot_id = member.bot_id
-        LEFT JOIN exodus_bot_project_grants AS permission
-          ON permission.bot_id = member.bot_id AND permission.project_id = room.project_id
-          AND permission.status = 'active'
         WHERE room.conversation_id = binding.conversation_id AND member.bot_id = binding.bot_id
           AND member.status = 'active' AND bot.lifecycle = 'active'
-          AND binding.project_id IS permission.project_id
+          AND binding.project_id IS (CASE WHEN ${projectedProjectReadable(sql, sql`member.bot_id`, sql`room.project_id`)} THEN room.project_id END)
       )
     )
   )`;

@@ -94,6 +94,14 @@ function makeDomainState(options?: {
         grants: [
           {
             botId: BOT_ID,
+            projectId: PROJ_UNGRANTED,
+            status: "revoked",
+            revision: 1,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          },
+          {
+            botId: BOT_ID,
             projectId: PROJ_GRANTED,
             status: "active",
             revision: 1,

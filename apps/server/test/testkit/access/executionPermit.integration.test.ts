@@ -1,4 +1,20 @@
 // @effect-diagnostics globalFetchInEffect:off - exercise the loopback HTTP routes.
+import { reconcileProjectOperations } from "../../../src/access/project-grants/projectOperationObserver.ts";
+import * as FileSystem from "effect/FileSystem";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
+import { makeProjectGrantRequestDispatch } from "../../../src/composition/runtime/projectGrantRequestCommands.ts";
+import {
+  ApproveProjectGrantRequestCommand,
+  RejectProjectGrantRequestCommand,
+} from "@exodus/contracts/access";
+import {
+  EntityVersion,
+  ProjectGrantRequestId,
+  RequestId,
+} from "@exodus/contracts/protocol/identity";
+import { projectA, projectB } from "../../access/session/Authorization.testkit.ts";
 import { expect, it } from "@effect/vitest";
 import { ProviderInstanceId, RunId } from "@exodus/contracts/protocol/identity";
 import { RevokeBotProjectCommand } from "@exodus/contracts/access";
@@ -19,6 +35,11 @@ import {
   grantProject,
   revokeProject,
   seedMainBot,
+  mainCaller,
+  seedWorker,
+  workerCaller,
+  seedRoomMember,
+  roomCaller,
 } from "../../access/session/Authorization.testkit.ts";
 import {
   persistContextEvidence,
@@ -43,15 +64,20 @@ function postContext(config: McpProviderSessionConfig, path: string, body?: stri
 
 const setup = Effect.fn("ExecutionPermitFixture.setup")(function* (
   beforePermitDecision?: Effect.Effect<void>,
+  cwd = "/workspace",
+  caller = mainCaller,
 ) {
   yield* seedMainBot();
+  if (caller.kind === "ephemeral_worker") yield* seedWorker();
+  if (caller.kind === "room_member") yield* seedRoomMember();
   yield* grantProject("permit-lifecycle");
   const runId = RunId.make("run:permit-lifecycle");
   const instanceId = ProviderInstanceId.make("pi");
   const snapshot = yield* seedExecutionRun({
     runId,
     ordinal: 1,
-    cwd: "/workspace",
+    caller,
+    cwd,
     allowedToolIds: ["read", "write", "edit", "bash"],
     modelSelection: { instanceId, model: "local/fixture", effort: "off" },
   });
@@ -59,7 +85,7 @@ const setup = Effect.fn("ExecutionPermitFixture.setup")(function* (
     Layer.empty,
     beforePermitDecision === undefined ? {} : { beforePermitDecision: () => beforePermitDecision },
   );
-  const { config } = yield* http.issue(runId, instanceId);
+  const { config } = yield* http.issue(runId, instanceId, caller);
   const execution = config.execution!;
   const permit = (
     url: string | URL = execution.barrierEndpoint,
@@ -230,4 +256,98 @@ it.live(
       yield* revokeProject("permit-revoke", { expectedVersion: 3 });
       expect((yield* check("read")).status).toBe(403);
     }).pipe(Effect.provide(layer)),
+);
+
+it.live.each([mainCaller, roomCaller, workerCaller])(
+  "$kind parks the original file operation and never sends a message",
+  (caller) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.makeTempDirectoryScoped();
+      const other = yield* fs.makeTempDirectoryScoped();
+      const home = yield* fs.makeTempDirectoryScoped();
+      yield* Effect.gen(function* () {
+        const { config, execution, permit } = yield* setup(undefined, cwd, caller);
+        const deliveryId = yield* execution.armContext!("frozen prefix", "active-assembly");
+        expect((yield* acknowledge(config, deliveryId)).status).toBe(204);
+        const sql = yield* SqlClient.SqlClient;
+        const now = "2026-12-01T00:00:00.000Z";
+        for (const [id, root] of [
+          [projectA, cwd],
+          [projectB, other],
+        ] as const) {
+          yield* sql`INSERT INTO exodus_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at)
+          VALUES (${id},'permit',${root},'[]',${now},${now})`;
+        }
+        const decide = yield* makeProjectGrantRequestDispatch();
+        const call = (operation: object, extra: object = {}) =>
+          permit(
+            undefined,
+            JSON.stringify({ phase: "resource", action: "project", operation, ...extra }),
+          );
+        const op = {
+          id: uuidV4Unsafe(),
+          tool: "write",
+          path: cwd + "/file.txt",
+          summary: "file contents",
+        };
+        expect((yield* call({ ...op, tool: "read", path: other + "/readme" })).status).toBe(
+          caller.kind === "bot_main" ? 200 : 403,
+        );
+        const blocked = yield* call(op);
+        expect(blocked.status).toBe(202);
+        const result = (yield* Effect.promise(() => blocked.json())) as { requestId: string };
+        const waiting = { ...op, requestId: result.requestId };
+        expect((yield* call(waiting)).status).toBe(202);
+        const approve = {
+          requestId: RequestId.make("approve-once"),
+          command: ApproveProjectGrantRequestCommand,
+          payload: {
+            requestId: ProjectGrantRequestId.make(result.requestId),
+            expectedVersion: EntityVersion.make(1),
+            access: "work",
+            once: true,
+          },
+        } as const;
+        const approved = yield* decide(approve);
+        expect(approved.outcome.kind).toBe("success");
+        expect(yield* decide(approve)).toEqual(approved);
+        expect((yield* call(waiting)).status).toBe(200);
+        expect(
+          (yield* call(waiting, { action: "filesystem", tool: "write", path: op.path })).status,
+        ).toBe(200);
+        expect((yield* call({ ...waiting, summary: "changed" })).status).toBe(403);
+        expect((yield* call({ ...waiting, id: uuidV4Unsafe() })).status).toBe(403);
+        expect((yield* call({ ...waiting, path: other + "/file.txt" })).status).toBe(403);
+        expect(yield* sql`SELECT access FROM exodus_bot_project_grants`).toEqual([
+          { access: "read" },
+        ]);
+        const second = { ...op, id: uuidV4Unsafe() };
+        const again = yield* call(second);
+        expect(again.status).toBe(202);
+        const rejected = (yield* Effect.promise(() => again.json())) as { requestId: string };
+        yield* decide({
+          command: RejectProjectGrantRequestCommand,
+          requestId: RequestId.make("deny"),
+          payload: {
+            requestId: ProjectGrantRequestId.make(rejected.requestId),
+            expectedVersion: EntityVersion.make(1),
+          },
+        });
+        expect((yield* call({ ...second, requestId: rejected.requestId })).status).toBe(403);
+        const stopped = yield* call({ ...op, id: uuidV4Unsafe() });
+        expect(stopped.status).toBe(202);
+        const stale = (yield* Effect.promise(() => stopped.json())) as { requestId: string };
+        yield* reconcileProjectOperations();
+        expect(
+          yield* sql`SELECT status FROM exodus_project_grant_requests WHERE request_id=${stale.requestId}`,
+        ).toEqual([{ status: "pending" }]);
+        yield* sql`UPDATE exodus_runs SET status='interrupted' WHERE run_id='run:permit-lifecycle'`;
+        yield* reconcileProjectOperations();
+        expect(
+          yield* sql`SELECT status FROM exodus_project_grant_requests WHERE request_id=${stale.requestId}`,
+        ).toEqual([{ status: "cancelled" }]);
+        expect(yield* sql`SELECT * FROM exodus_messages`).toEqual([]);
+      }).pipe(Effect.provide(ServerConfig.layerTest(home, home)));
+    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(NodeServices.layer)))),
 );

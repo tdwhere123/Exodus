@@ -29,7 +29,11 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
-import { grantBotProject, readGrant } from "../../access/project-grants/ProjectGrants.ts";
+import {
+  grantBotProject,
+  readStoredGrant,
+  readGrant,
+} from "../../access/project-grants/ProjectGrants.ts";
 import {
   decodePendingProjectGrantPayload,
   markProjectGrantRequestApprovedInTx,
@@ -145,6 +149,19 @@ const prepareProjectAccessApproval = Effect.fn("ProjectGrantRequestCommands.prep
   },
 );
 
+const ensureLiveOperation = Effect.fn("ProjectGrantRequestCommands.ensureLiveOperation")(function* (
+  sql: SqlClient.SqlClient,
+  pending: PendingProjectAccessPayload,
+  op: NonNullable<PendingProjectAccessPayload["operation"]>,
+) {
+  const [live] = yield* sql`SELECT 1 FROM exodus_execution_bindings
+              WHERE EXISTS (SELECT 1 FROM exodus_runs r JOIN exodus_execution_snapshots e ON e.run_id = r.run_id
+              WHERE e.binding_id = ${op.bindingId} AND r.run_id = ${op.runId} AND r.status IN ('starting','running','waiting'))
+              AND binding_id = ${op.bindingId} AND bot_id = ${pending.botId}
+              AND conversation_id = ${pending.conversationId} AND status = 'valid'`;
+  if (!live) return yield* Effect.fail(invalidated);
+});
+
 const prepareGrantApproval = Effect.fn("ProjectGrantRequestCommands.prepareApproval")(function* (
   sql: SqlClient.SqlClient,
   rawPayload: unknown,
@@ -183,6 +200,17 @@ const prepareGrantApproval = Effect.fn("ProjectGrantRequestCommands.prepareAppro
   const pendingPayload = yield* decodePendingProjectGrantPayload(found.pendingPayloadJson).pipe(
     Effect.mapError(() => internalFault),
   );
+  if (
+    payload.once &&
+    (pendingPayload.kind !== "project_access" ||
+      !pendingPayload.operation ||
+      pendingPayload.operation.projectOnly ||
+      !pendingPayload.projectId ||
+      pendingPayload.requestedAccess !== "work" ||
+      payload.access !== "work")
+  ) {
+    return yield* Effect.fail(invalidated);
+  }
   if (pendingPayload.kind === "worker_dispatch") {
     if (services.work === undefined) return yield* Effect.fail(unavailable);
     return {
@@ -194,6 +222,12 @@ const prepareGrantApproval = Effect.fn("ProjectGrantRequestCommands.prepareAppro
     };
   }
   if (pendingPayload.kind === "project_access") {
+    if (pendingPayload.operation) {
+      if (payload.access !== pendingPayload.requestedAccess) return yield* Effect.fail(invalidated);
+      yield* ensureLiveOperation(sql, pendingPayload, pendingPayload.operation).pipe(
+        Effect.mapError(() => invalidated),
+      );
+    }
     return {
       payload,
       plan: yield* prepareProjectAccessApproval(pendingPayload, services),
@@ -239,24 +273,53 @@ export const makeProjectGrantRequestDispatch = Effect.fn("ProjectGrantRequestDis
                 ? plan.projectId
                 : null;
           if (plan.kind === "main_project_switch") {
-            const prior = yield* readGrant(plan.botId, plan.projectId);
+            const prior = yield* readStoredGrant(plan.botId, plan.projectId);
             if ((prior?.revision ?? null) !== plan.target?.grantRevision) {
               return yield* Effect.fail(invalidated);
             }
           } else if (plan.kind === "project_access") {
-            const prior = yield* readGrant(plan.pending.botId, plan.resolvedProjectId);
+            const [registered] = yield* sql<{
+              root: string;
+            }>`SELECT workspace_root AS root FROM exodus_projects
+              WHERE project_id=${plan.resolvedProjectId} AND deleted_at IS NULL`;
+            if (
+              !registered ||
+              !fileSystem ||
+              (yield* fileSystem
+                .realPath(registered.root)
+                .pipe(Effect.orElseSucceed(() => undefined))) !== plan.pending.target.realPath
+            )
+              return yield* Effect.fail(invalidated);
+            const prior = yield* readStoredGrant(plan.pending.botId, plan.resolvedProjectId);
             if ((prior?.revision ?? null) !== plan.pending.target.grantRevision) {
               return yield* Effect.fail(invalidated);
             }
           }
+          if (plan.kind === "project_access" && plan.pending.operation) {
+            yield* ensureLiveOperation(sql, plan.pending, plan.pending.operation);
+          }
           const approved = yield* markProjectGrantRequestApprovedInTx(
             payload.requestId,
             payload.expectedVersion,
-            resolvedProjectId === null ? undefined : { resolvedProjectId },
+            resolvedProjectId === null ? undefined : { resolvedProjectId, once: !!payload.once },
           );
           const targetProjectId = approved.request.projectId ?? resolvedProjectId;
           if (targetProjectId === null) return yield* Effect.fail(invalidated);
-          const current = yield* readGrant(approved.request.botId, targetProjectId);
+          if (payload.once) {
+            const grant = yield* readGrant(approved.request.botId, targetProjectId);
+            if (grant?.status !== "active") return yield* Effect.fail(invalidated);
+            return {
+              value: {
+                request: approved.request,
+                grant,
+                resumedWorkItem: null,
+                resumedSegmentBindingId: null,
+              } satisfies ApproveProjectGrantRequestResult,
+              changes: approved.changes,
+              effects: [] as const,
+            };
+          }
+          const current = yield* readStoredGrant(approved.request.botId, targetProjectId);
           const granted = yield* grantBotProject({
             requestId: RequestId.make(`grant-request-approval:${envelope.requestId}`),
             expectedVersion: current?.revision ?? null,

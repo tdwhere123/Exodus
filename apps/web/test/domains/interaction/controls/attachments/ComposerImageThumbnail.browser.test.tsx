@@ -2,7 +2,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../../render";
 import { createComposerImageThumbnail } from "~/assets/imageCompression";
-import { ComposerImageThumbnail } from "~/domains/interaction/controls/attachments/ComposerImageThumbnail";
+import { ComposerImageThumbnail } from "~/ui/surfaces/ComposerImageThumbnail";
 
 it("keeps a native preview available after thumbnail generation has failed", async () => {
   const canvas = document.createElement("canvas");

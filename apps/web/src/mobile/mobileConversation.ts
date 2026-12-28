@@ -1,3 +1,4 @@
+import { toMobilePendingItem } from "./mobileAttention";
 import type { ResolvedMobileConversationTarget } from "./conversation/target";
 import { useAtomValue } from "@effect/atom-react";
 import { selectBotById } from "@exodus/client-runtime/bot";
@@ -42,6 +43,7 @@ import {
   makeConversationDomainSlice,
   useExodusDomainProjection,
 } from "~/environments/exodus";
+import { isComposerThinking } from "~/domains/interaction/queue/queueController";
 import { createDefaultQueueState } from "~/domains/interaction/composer/composerSendState";
 import type {
   ComposerTargetBinding,
@@ -452,24 +454,8 @@ export function projectRoomConversationTimeline(input: {
     }
   }
 
-  for (const pending of input.roomPendingCards) {
-    timelineItems.push({
-      id: `room-pending-${pending.id}`,
-      kind: "approval",
-      approval: {
-        id: pending.id,
-        title: pending.title,
-        badge: input.pendingBadgeLabel,
-        command: pending.pathSummary ?? pending.body,
-        canApprove: pending.canApprove,
-        ...(pending.canDeny !== undefined ? { canDeny: pending.canDeny } : {}),
-        ...(pending.automationGrants !== undefined
-          ? { automationGrants: pending.automationGrants }
-          : {}),
-      },
-    });
-  }
-
+  for (const pending of input.roomPendingCards)
+    timelineItems.push(toMobilePendingItem(pending, input.pendingBadgeLabel));
   return timelineItems;
 }
 
@@ -579,7 +565,7 @@ export function useMobileConversationData(input: {
   const activeThreadPendingRequests = projection ? derivePendingThreadRequests(projection) : null;
   const activeLiveApprovals = activeThreadPendingRequests?.approvals ?? [];
 
-  const timelineItems: readonly MobileChatTimelineItem[] =
+  const projectedTimeline: readonly MobileChatTimelineItem[] =
     target.kind === "room" && target.roomId && conversationSlice
       ? projectRoomConversationTimeline({
           environmentId: conversationSlice.status === "ready" ? input.environmentId : null,
@@ -605,6 +591,22 @@ export function useMobileConversationData(input: {
           },
         });
 
+  const timelineItems: readonly MobileChatTimelineItem[] =
+    target.kind === "main"
+      ? [
+          ...projectedTimeline,
+          ...input.pendingCards
+            .filter(
+              (card) =>
+                card.grantKind &&
+                !card.roomId &&
+                (card.conversationId
+                  ? card.conversationId === target.conversationId
+                  : card.botId === target.botId),
+            )
+            .map((card) => toMobilePendingItem(card, gt("待审批"))),
+        ]
+      : projectedTimeline;
   const turnItems = projection?.turnItems ?? [];
   const turnDiffFiles =
     target.kind === "main" && turnDiffQuery.data && turnDiffQuery.data.threadId === target.threadId
@@ -771,7 +773,8 @@ function projectMobileQueues(
         queue.scope.kind === "room_member"
           ? (state.bots[queue.scope.botId]?.name ?? queue.scope.botId)
           : null;
-      return [{ queue, name }];
+      const thread = queue.threadId ? threads.get(queue.threadId) : undefined;
+      return [{ queue, name, thinking: thread !== undefined && isComposerThinking(thread, queue) }];
     }),
   };
 }

@@ -1,24 +1,18 @@
-[data-slot="main-thinking"] {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-block-size: 26px;
-  margin-block-end: 2px;
-  padding-inline: 12px;
-  color: var(--ex-text-muted);
-  font-size: var(--ex-text-caption);
-}
-
 [data-slot="composer-shell"] {
   box-sizing: border-box;
   padding: 0 16px 16px;
 }
 
+[data-slot="composer-top"],
+[data-slot="composer-send-status"],
 [data-slot="exodus-composer"] {
-  container: composer / inline-size;
   width: 100%;
   max-width: var(--ex-timeline-lane-max, 740px);
   margin-inline: auto;
+}
+
+[data-slot="exodus-composer"] {
+  container: composer / inline-size;
 }
 
 [data-slot="exodus-composer"][data-drag-active="true"]
@@ -35,13 +29,6 @@
   justify-content: center;
   overflow: hidden;
   border-radius: var(--ex-radius-inline);
-}
-
-[data-slot="composer-inline-status"] {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 6px 16px 0;
 }
 
 [data-slot="composer-target-strip"] {
@@ -93,12 +80,18 @@
 }
 
 [data-slot="composer-send-status"] {
-  display: inline-flex;
-  flex: none;
+  display: flex;
   align-items: center;
-  gap: 5px;
-  font-size: var(--ex-text-micro);
+  min-block-size: 28px;
+  gap: 6px;
+  padding: 0 12px 6px;
   color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  overflow-wrap: anywhere;
+
+  > svg {
+    flex: none;
+  }
 }
 
 [data-slot="composer-send-status"][data-status="error"] {
@@ -113,7 +106,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 6px 16px 0;
+  padding: 10px 16px 0;
 }
 
 [data-slot="composer-selection-chip"],
@@ -198,23 +191,35 @@
   white-space: nowrap;
 }
 
-[data-slot="composer-input"] {
-  display: block;
-  width: 100%;
+/* Share the full line box so the caret, placeholder and mention highlights
+   stay aligned when the editor wraps or scrolls. */
+[data-slot="composer-input"],
+[data-slot="composer-mention-backdrop"] {
+  box-sizing: border-box;
   min-height: 54px;
-  padding: 10px 18px 8px;
+  padding: var(--ex-composer-text-top, 18px) 18px 7px;
   border: 0;
-  background: transparent;
   color: var(--ex-text);
   font: inherit;
   font-size: var(--ex-text-body);
   line-height: 1.58;
-  outline: none;
-  resize: none;
 }
 
-[data-slot="exodus-composer"][data-target-kind="main"] [data-slot="composer-input"] {
-  padding-top: 14px;
+/* A target or attachment row already separates the first line from the rim. */
+:is(
+    [data-slot="composer-target-strip"],
+    [data-slot="composer-chip-region"]:not([aria-hidden="true"])
+  )
+  ~ [data-slot="composer-mention-editor"] {
+  --ex-composer-text-top: 14px;
+}
+
+[data-slot="composer-input"] {
+  display: block;
+  width: 100%;
+  background: transparent;
+  outline: none;
+  resize: none;
 }
 
 /* Keep a one-line note light and longer drafts readable. Past this cap the
@@ -251,21 +256,9 @@
 }
 
 [data-slot="composer-mention-backdrop"] {
-  box-sizing: border-box;
-  min-height: 54px;
   max-block-size: min(31dvh, 9lh);
-  padding: 10px 18px 8px;
-  border: 0;
-  font: inherit;
-  font-size: var(--ex-text-body);
-  line-height: 1.58;
-  color: var(--ex-text);
   pointer-events: none;
   overflow: hidden;
-}
-
-[data-slot="exodus-composer"][data-target-kind="main"] [data-slot="composer-mention-backdrop"] {
-  padding-top: 14px;
 }
 
 [data-slot="composer-input"][data-has-mentions="true"] {

@@ -99,6 +99,8 @@ it.effect("keeps versioned Main pointers isolated across project and projectless
     assert.deepEqual(yield* dispatch(update), receipt);
     const switchProject = (id: string, version: number | null, projectId: ProjectId | null) =>
       dispatch(request(id, version, "segment.switchProject", { botId, projectId }));
+    yield* sql`INSERT INTO exodus_bot_project_grants(bot_id,project_id,status,revision,created_at,updated_at)
+      VALUES (${botId},${projectA},'revoked',1,${now},${now})`;
     const denied = yield* switchProject("denied", null, projectA);
     assert(denied.outcome.kind === "success");
     const pendingDenied = decodeSwitch(denied.outcome.value);
@@ -114,7 +116,7 @@ it.effect("keeps versioned Main pointers isolated across project and projectless
     assert.deepEqual(yield* sql`SELECT binding_id FROM exodus_current_bindings`, []);
     assert.deepEqual(yield* sql`SELECT binding_id FROM exodus_execution_bindings`, []);
     yield* grantProject("grant-a");
-    yield* grantProject("grant-b", { projectId: projectB });
+    // Project B has default read access with no explicit grant.
 
     const personal = yield* switchProject("personal", null, null);
     assert(personal.outcome.kind === "success", JSON.stringify(personal.outcome));
@@ -172,7 +174,7 @@ it.effect("keeps versioned Main pointers isolated across project and projectless
     const anchors =
       yield* sql`SELECT anchor_id FROM exodus_chapter_anchors WHERE binding_id = ${a.binding.bindingId}`;
     assert.lengthOf(anchors, 2);
-    yield* revokeProject("revoke-a");
+    yield* revokeProject("revoke-a", { expectedVersion: 2 });
     const revoked = yield* switchProject("try-revoked", 8, projectA);
     assert(revoked.outcome.kind === "success");
     assert.equal(decodeSwitch(revoked.outcome.value).kind, "project_grant_pending");

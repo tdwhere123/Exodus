@@ -1,3 +1,7 @@
+import { isPathWithin } from "@exodus/shared/devHome";
+import * as Path from "effect/Path";
+import { ProjectGrantRequestId } from "@exodus/contracts/protocol/identity";
+import { checkNativeProjectAccess } from "../../../conversation/segment/nativeProjectAccess.ts";
 import { getAuthorizedDocumentPackage } from "../../../observation/documentRegistry.ts";
 import {
   EXECUTION_BARRIER_PATH,
@@ -91,10 +95,23 @@ const serviceUnavailable = HttpServerResponse.jsonUnsafe(
   { status: 503, headers: { "cache-control": "no-store" } },
 );
 const permitted = HttpServerResponse.empty({ status: 204 });
+const projectOperation = Schema.Struct({
+  id: Schema.String.check(Schema.isUUID(4)),
+  tool: Schema.Literals(["read", "grep", "find", "ls", "edit", "write", "bash"]),
+  path: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
+  summary: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4500))),
+  requestId: Schema.optionalKey(ProjectGrantRequestId),
+});
 const permitBody = Schema.Union([
   Schema.Struct({
     phase: Schema.Literal("resource"),
+    action: Schema.Literal("project"),
+    operation: projectOperation,
+  }),
+  Schema.Struct({
+    phase: Schema.Literal("resource"),
     action: Schema.Literal("filesystem"),
+    operation: Schema.optionalKey(projectOperation),
     tool: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
     path: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096))),
     file: Schema.optionalKey(
@@ -110,6 +127,7 @@ const permitBody = Schema.Union([
   Schema.Struct({
     phase: Schema.Literal("resource"),
     action: Schema.Literals(["reserve", "launch", "confirm", "renew", "finish"]),
+    operation: Schema.optionalKey(projectOperation),
     shell: Schema.optionalKey(
       Schema.Struct({
         toolCallId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
@@ -345,13 +363,67 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
         ...run.caller,
         execution: run.execution,
       });
-      const tool = body.action === "filesystem" ? body.tool : "bash";
-      if (!ids?.some((id) => id === tool)) return forbidden;
+      if (!ids) return forbidden;
+      const tool =
+        body.action === "project"
+          ? body.operation.tool
+          : body.action === "filesystem"
+            ? body.tool
+            : "bash";
       const active = yield* (
         run.registry.authorizeExecutionSend?.(run.caller, undefined, () => Effect.succeed(true)) ??
           Effect.succeed(false)
       );
       if (!active) return forbidden;
+      if (body.operation) {
+        const op = body.operation;
+        if (op.tool !== tool) return forbidden;
+        const auth = run.authorization.value;
+        if (
+          body.action === "filesystem" &&
+          body.path !== op.path &&
+          !(
+            tool === "write" &&
+            body.file === undefined &&
+            body.path &&
+            op.path.startsWith(body.path + "/")
+          )
+        )
+          return forbidden;
+        const inbound = yield* readInboundPeerWorkerSnapshotInTx(run.execution.runId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+        if (inbound) {
+          const root = inbound.workspaceIdentity.cwd;
+          if (
+            op.requestId ||
+            !ids.some((id) => id === tool) ||
+            (op.path !== root &&
+              (tool === "bash" || !isPathWithin(yield* Path.Path, root, op.path)))
+          )
+            return forbidden;
+          if (body.action === "project")
+            return HttpServerResponse.jsonUnsafe({ status: 200, root });
+        } else {
+          const caller = yield* auth.readLiveCallerByThread(run.caller.threadId);
+          if (!caller || caller.bindingId !== run.execution.bindingId) return forbidden;
+          const decision = yield* checkNativeProjectAccess(
+            caller,
+            run.execution.runId,
+            op,
+            body.action === "project",
+          ).pipe(
+            Effect.provideService(SourceAuthorization.SourceAuthorization, auth),
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.orElseSucceed(() => undefined),
+          );
+          if (!decision) return forbidden;
+          if (body.action === "project")
+            return HttpServerResponse.jsonUnsafe(decision, { status: decision.status });
+          if (decision.status !== 200) return forbidden;
+        }
+      } else if (!ids.some((id) => id === tool)) return forbidden;
+      if (body.action === "project") return forbidden;
       if (body.action !== "filesystem") {
         const snapshot =
           (yield* readExecutionSnapshot({ runId: run.execution.runId }).pipe(

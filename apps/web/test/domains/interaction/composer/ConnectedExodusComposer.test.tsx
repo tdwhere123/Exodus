@@ -32,11 +32,11 @@ import { GTProvider, initializeGT } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { isComposerThinking } from "~/domains/interaction/queue/queueController";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import {
   deriveComposerContextCompaction,
   deriveConversationQueueStateFromThread,
-  isMainThinking,
   deriveComposerModelSummary,
   deriveComposerTargetBinding,
   deriveMentionBotsFromProjection,
@@ -337,7 +337,8 @@ describe("ConnectedExodusComposer projection wiring", () => {
       projects = mockedConnectedState.projects,
     ) => deriveComposerContextCompaction(scratchState, derivedScratchTarget, threadState, projects);
     expect(compact(liveThread)?.busy).toBe(false);
-    expect(compact(liveThread, [])).toBeUndefined(); // No grant for a regular project.
+    // A bound project without an explicit grant still has read access.
+    expect(compact(liveThread, [])?.busy).toBe(false);
     expect(compact({ ...liveThread, status: "cached" })).toBeUndefined();
     expect(compact({ ...liveThread, error: Option.some("offline") })).toBeUndefined();
     const withProjection = (fields: object) =>
@@ -413,7 +414,7 @@ describe("ConnectedExodusComposer projection wiring", () => {
         threadId,
         resourceWait: null,
       });
-      return isMainThinking(threadState, queueState);
+      return isComposerThinking(threadState, queueState);
     };
     expect(thinking({})).toBe(true);
     expect(

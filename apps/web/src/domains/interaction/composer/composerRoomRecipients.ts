@@ -1,6 +1,6 @@
+import { canReadRegisteredProject } from "@exodus/client-runtime/protocol/projection";
 import {
   selectActiveRoomMembers,
-  selectMainActiveProjectGrant,
   selectRoomCoordinator,
 } from "@exodus/client-runtime/conversation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
@@ -46,9 +46,7 @@ export function roomProjectRecipients(
   projectId: ProjectId | null,
 ) {
   return new Set(
-    memberIds.filter(
-      (id) => projectId !== null && selectMainActiveProjectGrant(state, id, projectId) !== null,
-    ),
+    memberIds.filter((id) => projectId !== null && canReadRegisteredProject(state, id, projectId)),
   );
 }
 

@@ -128,6 +128,10 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   if (input.kind === "bot_main" && input.isMainBot === true) {
     tools.push(mcp(CreateBotsToolName), mcp(ListBotModelsToolName));
   }
+  if (input.grantedProjectId === null && input.kind === "bot_main") {
+    // A direct conversation may name an absolute project path without changing its cwd.
+    tools.push(...nativeProjectTools.filter((id) => id !== "bash"));
+  }
   if (input.grantedProjectId !== null) {
     tools.push(...nativeProjectTools);
     if (worker) {

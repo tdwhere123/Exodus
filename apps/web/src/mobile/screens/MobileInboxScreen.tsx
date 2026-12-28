@@ -39,6 +39,7 @@ export interface MobileInboxScreenProps {
   readonly onOpenBotChat: (botId: string) => void;
   readonly onOpenRoomChat?: ((roomId: string) => void) | undefined;
   readonly onOpenDiff: () => void;
+  readonly onGrantDecision?: (itemId: string, decision: "accept" | "acceptAlways") => void;
   readonly onApprovePending: (itemId: string, selectedGrant?: MobileAutomationGrantOption) => void;
   readonly onRejectPending?: (itemId: string) => void;
   readonly onToggleDeck: (deckId: string) => void;
@@ -57,6 +58,7 @@ export function MobileInboxScreen({
   onOpenBotChat,
   onOpenRoomChat,
   onOpenDiff,
+  onGrantDecision,
   onApprovePending,
   onRejectPending,
   onToggleDeck,
@@ -90,8 +92,10 @@ export function MobileInboxScreen({
         )
       : decks;
 
-  const primaryPending = data.pendingCards[0] ?? null;
-  const secondaryPending = data.pendingCards.slice(1);
+  const [focusedRequest, setFocusedRequest] = useState<string | null>(null);
+  const primaryPending =
+    data.pendingCards.find((card) => card.id === focusedRequest) ?? data.pendingCards[0] ?? null;
+  const secondaryPending = data.pendingCards.filter((card) => card !== primaryPending);
   const expandedDeck = visibleDecks.find((deck) => expandedDeckIds[deck.id]);
   const categoryLabel = getInboxCategoryLabel(category);
 
@@ -257,7 +261,11 @@ export function MobileInboxScreen({
                       <div data-mobile-slot="title-primary" data-mobile-part="mb-md">
                         {primaryPending.title}
                       </div>
-                      <p data-mobile-slot="body" data-mobile-part="card-body-reset">
+                      <p
+                        data-mobile-slot="body"
+                        data-mobile-part="card-body-reset"
+                        data-grant-kind={primaryPending.grantKind}
+                      >
                         {primaryPending.body}
                       </p>
                       {primaryPending.pathSummary ? (
@@ -309,6 +317,17 @@ export function MobileInboxScreen({
                             {gt("拒绝")}
                           </button>
                         ) : null}
+                        {primaryPending.allowOnce &&
+                          onGrantDecision &&
+                          primaryPending.canApprove && (
+                            <button
+                              type="button"
+                              data-mobile-slot="text-action"
+                              onClick={() => onGrantDecision(primaryPending.id, "accept")}
+                            >
+                              {gt("仅允许本次")}
+                            </button>
+                          )}
                         {(() => {
                           const grants = primaryPending.automationGrants;
                           const resolvedGrant = grants
@@ -324,9 +343,17 @@ export function MobileInboxScreen({
                               type="button"
                               data-mobile-slot="text-action"
                               data-primary="true"
-                              onClick={() => onApprovePending(primaryPending.id, resolvedGrant)}
+                              onClick={() =>
+                                primaryPending.grantKind && onGrantDecision
+                                  ? onGrantDecision(primaryPending.id, "acceptAlways")
+                                  : onApprovePending(primaryPending.id, resolvedGrant)
+                              }
                             >
-                              {primaryPending.primaryActionLabel}
+                              {primaryPending.grantKind === "work"
+                                ? gt("允许编辑和执行命令")
+                                : primaryPending.grantKind === "read"
+                                  ? gt("允许只读")
+                                  : primaryPending.primaryActionLabel}
                             </button>
                           ) : null;
                         })()}
@@ -349,7 +376,9 @@ export function MobileInboxScreen({
                       type="button"
                       data-mobile-slot="paper-card"
                       data-mobile-part="card-button mb-card"
-                      onClick={() => openPendingConversation(item)}
+                      onClick={() =>
+                        item.grantKind ? setFocusedRequest(item.id) : openPendingConversation(item)
+                      }
                     >
                       <div data-mobile-part="row-between-mb-sm">
                         <div data-mobile-part="row-inline">

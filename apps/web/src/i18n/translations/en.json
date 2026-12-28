@@ -2240,7 +2240,6 @@
   "b1c122c4d589d078": "展开产物面板",
   "488bf67bd6020d90": "收起",
   "cf752306af6d05a1": "展开",
-  "53b71e6766cc5eee": "发送中，等待服务端回执…",
   "3ff0ee1498906c75": "稍后",
   "cf132aad76c4b2e0": "发送未受理：{reason}",
   "48338ddba099756a": "发送未受理，草稿已保留",
@@ -4692,7 +4691,6 @@
   "27a9f085e8b0c927": "A conflicting request is already in flight.",
   "66d4dec2c09c12e1": "Outcome is unknown. Check status before retrying.",
   "1e5ec96c0cb7e23b": "Bot name cannot be empty.",
-  "a64b6a7bc09d1f43": "Project grant was not found.",
   "5ca3f43225dc3921": "Bot was not found.",
   "55f847482253c96a": "Only active Bots can be archived.",
   "0f21b001488ab646": "Bot deletion is already in progress.",
@@ -8968,5 +8966,13 @@
   "31c595912f63ce47": "Host resource limits are unknown",
   "ef35882ae475c4c3": "Host resources constrained",
   "78f33beba5c17e88": "Remote host access was denied. This Worker did not start.",
-  "3baf8ebb3ca9d009": "Remote host access"
+  "3baf8ebb3ca9d009": "Remote host access",
+  "acd55d1c15cada43": "仅允许本次",
+  "8e7d9a26d87c198f": "允许编辑和执行命令",
+  "29a822e06b02db9c": "允许只读",
+  "4c31a25865f20ff0": "允许访问主机",
+  "dbdca5abb5c7c3f2": "Allow folder access",
+  "4f52e4702704bbec": "Editing and commands",
+  "0908e3da9252753f": "Allow edits and commands",
+  "364a989730ed82b8": "Allow for project"
 }

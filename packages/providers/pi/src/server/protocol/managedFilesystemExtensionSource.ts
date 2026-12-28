@@ -124,7 +124,7 @@ function registerManagedFilesystemTools(
   const { O_RDONLY, O_DIRECTORY } = NodeFS.constants;
   const operations = managedFilesystemOperations(cwd, authorizeWrite, allowedSkills);
   const { checked, openVerifiedHandle, withVerifiedHandle, withReadableFile, mkdir, writeFile } = operations;
-  if (allows("read")) pi.registerTool(createReadToolDefinition(cwd, {
+  if (allows("read")) registerNative(pi, createReadToolDefinition(cwd, {
     operations: {
       access: (path) => NodeFSP.access(checked(path, "read"), NodeFS.constants.R_OK),
       readFile: (path) => withReadableFile(path, "read", (file) => file.readFile()),
@@ -156,19 +156,19 @@ function registerManagedFilesystemTools(
       writeFile: (path, content) => writeFile(path, content, "edit", intent),
     },
   });
-  if (allows("write")) pi.registerTool({
+  if (allows("write")) registerNative(pi, {
     ...writer(),
     execute(...args: Parameters<ReturnType<typeof writer>["execute"]>) {
       return writer(fileIntent(args[0], "write", args[1])).execute(...args);
     },
   });
-  if (allows("edit")) pi.registerTool({
+  if (allows("edit")) registerNative(pi, {
     ...editor(),
     execute(...args: Parameters<ReturnType<typeof editor>["execute"]>) {
       return editor(fileIntent(args[0], "edit", args[1])).execute(...args);
     },
   });
-  if (allows("ls")) pi.registerTool(createLsToolDefinition(cwd, {
+  if (allows("ls")) registerNative(pi, createLsToolDefinition(cwd, {
     operations: {
       exists: (path) => NodeFS.existsSync(checked(path, "ls")),
       stat: (path) => NodeFSP.stat(checked(path, "ls")),
@@ -198,7 +198,7 @@ function registerManagedSearchTools(
     const tool = createGrepToolDefinition(cwd, {
       operations: { isDirectory: (path) => NodeFS.statSync(checked(path, "grep")).isDirectory() },
     });
-    pi.registerTool({
+    registerNative(pi, {
       ...tool,
       async execute(...[id, params, signal, update, ctx]: Parameters<typeof tool.execute>) {
         const path = checked(resolveNativeInput(params.path || ".", ctx?.cwd || cwd), "grep");
@@ -221,7 +221,7 @@ function registerManagedSearchTools(
   }
   if (allows("find")) {
     const tool = createFindToolDefinition(cwd);
-    pi.registerTool({
+    registerNative(pi, {
       ...tool,
       async execute(...[id, params, signal, update, ctx]: Parameters<typeof tool.execute>) {
         const path = checked(resolveNativeInput(params.path || ".", ctx?.cwd || cwd), "find");

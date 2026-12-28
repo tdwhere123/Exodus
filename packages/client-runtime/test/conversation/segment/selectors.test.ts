@@ -182,8 +182,8 @@ describe("Exodus client-runtime segments", () => {
     expect(grantedTarget.existingValidBinding?.bindingId).toBe(BIND_2);
 
     const ungrantedTarget = selectProjectSwitchTargetState(state, BOT_ID, PROJ_UNGRANTED);
-    expect(ungrantedTarget.eligible).toBe(false);
-    expect(ungrantedTarget.requiresGrantPrompt).toBe(true);
+    expect(ungrantedTarget.eligible).toBe(true);
+    expect(ungrantedTarget.requiresGrantPrompt).toBe(false);
 
     const card = decodeRestartCard({
       kind: "restart_summary_confirmation",

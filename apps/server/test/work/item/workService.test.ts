@@ -602,6 +602,8 @@ it.effect(
         VALUES (${projectB}, 'Project B', '/tmp/project-b', '[]', ${now}, ${now})
       `;
 
+      yield* sql`INSERT INTO exodus_bot_project_grants (bot_id,project_id,status,revision,created_at,updated_at)
+        VALUES (${mainCaller.botId},${projectB},'revoked',1,${now},${now})`;
       const pendingReceipt = yield* service.startWorker(
         {
           requestId: RequestId.make("req-bot-ungranted-worker"),
@@ -854,6 +856,8 @@ it.effect(
       });
 
       // If both child and ancestor lack the target project's grant, ancestor denial takes precedence over queuing a pending grant request.
+      yield* sql`INSERT INTO exodus_bot_project_grants (bot_id,project_id,status,revision,created_at,updated_at)
+        VALUES (${mainCaller.botId},${projectB},'revoked',1,${now},${now}),(${otherBotId},${projectB},'revoked',1,${now},${now})`;
       const deniedBothUngranted = yield* startChildWorker("req-wf-ancestor-ungranted-b", projectB);
       expect(deniedBothUngranted.outcome).toEqual({
         kind: "error",

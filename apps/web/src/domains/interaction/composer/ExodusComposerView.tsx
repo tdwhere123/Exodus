@@ -408,10 +408,6 @@ export function ExodusComposer({
       !effectiveQueueState.queuedItems.some((item) => item.status === "queued"))
       ? IDLE_SEND_STATE
       : sendState;
-  const showInlineStatus =
-    !showTargetStrip &&
-    displayedSendState.phase !== "idle" &&
-    displayedSendState.phase !== "accepted_running";
   const queueBanners = buildComposerQueueBannerItems({
     queueState: effectiveQueueState,
     queueAuthoritative,
@@ -469,6 +465,12 @@ export function ExodusComposer({
 
   return (
     <ComposerSurface.Shell {...(className === undefined ? {} : { className })}>
+      {topSlot == null ? null : (
+        <div data-slot="composer-top" inert={sendUncertain}>
+          {topSlot}
+        </div>
+      )}
+      <SendStatusPill state={displayedSendState} />
       <div
         data-slot="exodus-composer"
         data-target-kind={target?.kind ?? "none"}
@@ -489,7 +491,6 @@ export function ExodusComposer({
           stageFiles(dropped);
         }}
       >
-        {topSlot == null ? null : <div inert={sendUncertain}>{topSlot}</div>}
         <ComposerBanner.Stack items={stackedBanners} />
         {target?.kind === "room" && eligibility.roomRouting && (
           <RoomDraftControls
@@ -528,17 +529,7 @@ export function ExodusComposer({
             </div>
           ) : null}
           <ComposerSurface.Main>
-            {showTargetStrip ? (
-              <ComposerTargetStrip
-                target={target}
-                sendState={displayedSendState}
-                showProject={!workLocation}
-              />
-            ) : showInlineStatus ? (
-              <div data-slot="composer-inline-status">
-                <SendStatusPill state={displayedSendState} />
-              </div>
-            ) : null}
+            {showTargetStrip && <ComposerTargetStrip target={target} showProject={!workLocation} />}
             {sendUncertain && (
               <ComposerSendRecovery
                 onRetry={

@@ -26,7 +26,7 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
-import { readGrant } from "../../access/project-grants/ProjectGrants.ts";
+import { readStoredGrant } from "../../access/project-grants/ProjectGrants.ts";
 import {
   cancelPendingMainSwitchRequestsInTx,
   createProjectGrantRequestInTx,
@@ -357,7 +357,7 @@ export const writeSegmentCommandInTx = Effect.fn("SegmentCommands.write")(functi
     if (command.command === SegmentSwitchProjectCommand) {
       if (decision.project === undefined) return yield* Effect.fail(unavailable);
       const root = yield* identifyProjectRoot(decision.project.cwd, fileSystem);
-      const priorGrant = yield* readGrant(botId, projectId);
+      const priorGrant = yield* readStoredGrant(botId, projectId);
       const created = yield* createProjectGrantRequestInTx({
         targetKind: "main_project_switch",
         botId,

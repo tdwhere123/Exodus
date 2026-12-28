@@ -73,7 +73,7 @@ function resolveDecision(
 async function dispatchProjectAccessDecision(input: {
   readonly request: ProjectGrantRequest;
   readonly access: "read" | "work";
-  readonly decision: "approve" | "deny";
+  readonly decision: "approve" | "once" | "deny";
   readonly resolveMessage: ReturnType<typeof useMessages>;
   readonly fallback: string;
   readonly onDispatchEnvelope: (envelope: CommandEnvelope) => Promise<unknown>;
@@ -87,8 +87,12 @@ async function dispatchProjectAccessDecision(input: {
     expectedVersion: input.request.version,
   };
   const envelope =
-    input.decision === "approve"
-      ? makeApproveProjectGrantRequestEnvelope({ ...base, access: input.access })
+    input.decision !== "deny"
+      ? makeApproveProjectGrantRequestEnvelope({
+          ...base,
+          access: input.access,
+          once: input.decision === "once",
+        })
       : makeRejectProjectGrantRequestEnvelope(base);
   try {
     const failure = extractDispatchFailure(
@@ -98,7 +102,7 @@ async function dispatchProjectAccessDecision(input: {
     );
     return {
       error: failure,
-      decision: failure !== null ? null : input.decision === "approve" ? "approved" : "declined",
+      decision: failure !== null ? null : input.decision !== "deny" ? "approved" : "declined",
     };
   } catch {
     return { error: input.fallback, decision: null };
@@ -150,7 +154,7 @@ export function TimelineProjectAccessCard({
   const gt = useGT();
   const resolveMessage = useMessages();
   const [access, setAccess] = useState<"read" | "work">(request.requestedAccess ?? "read");
-  const [busy, setBusy] = useState<"approve" | "deny" | null>(null);
+  const [busy, setBusy] = useState<"approve" | "once" | "deny" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [localDecision, setLocalDecision] = useState<"approved" | "declined" | null>(null);
   const inFlight = useRef(false);
@@ -158,13 +162,13 @@ export function TimelineProjectAccessCard({
   const heading = gt("{botName} requests access to {folderName}", { botName, folderName });
   const resolved = resolveDecision(request.status, localDecision);
 
-  const submit = async (decision: "approve" | "deny") => {
+  const submit = async (decision: "approve" | "once" | "deny") => {
     if (inFlight.current || resolved !== null) return;
     inFlight.current = true;
     setBusy(decision);
     setError(null);
     const fallback =
-      decision === "approve"
+      decision !== "deny"
         ? gt("Could not approve folder access. Check that the folder is still available.")
         : gt("Could not decline folder access. Try again.");
     const result = await dispatchProjectAccessDecision({
@@ -220,7 +224,12 @@ export function TimelineProjectAccessCard({
             <bdi dir="ltr">{projectPath}</bdi>
           </div>
           {request.reason ? (
-            <p data-slot="timeline-runtime-request-reason">{request.reason}</p>
+            <p
+              className="whitespace-pre-wrap break-words"
+              data-slot="timeline-runtime-request-reason"
+            >
+              {request.reason}
+            </p>
           ) : null}
           {error ? (
             <p data-slot="timeline-runtime-request-error" role="alert">
@@ -228,7 +237,13 @@ export function TimelineProjectAccessCard({
             </p>
           ) : null}
           <div data-slot="timeline-runtime-request-actions">
-            <AccessLevelToggle value={access} disabled={busy !== null} onChange={setAccess} />
+            {request.operation ? (
+              <span className="me-auto text-xs">
+                {access === "work" ? <T>Allow edits and commands</T> : <T>Read-only</T>}
+              </span>
+            ) : (
+              <AccessLevelToggle value={access} disabled={busy !== null} onChange={setAccess} />
+            )}
             <Button
               type="button"
               size="compact"
@@ -238,6 +253,20 @@ export function TimelineProjectAccessCard({
             >
               <T>Decline</T>
             </Button>
+            {request.operation &&
+              !request.approvalScope &&
+              request.projectId &&
+              access === "work" && (
+                <Button
+                  type="button"
+                  size="compact"
+                  variant="secondary"
+                  disabled={busy !== null}
+                  onClick={() => void submit("once")}
+                >
+                  <T>Allow once</T>
+                </Button>
+              )}
             <Button
               type="button"
               size="compact"
@@ -245,7 +274,13 @@ export function TimelineProjectAccessCard({
               disabled={busy !== null}
               onClick={() => void submit("approve")}
             >
-              {isMainConversation ? <T>Allow &amp; continue</T> : <T>Allow</T>}
+              {request.operation ? (
+                <T>Allow for project</T>
+              ) : isMainConversation ? (
+                <T>Allow &amp; continue</T>
+              ) : (
+                <T>Allow</T>
+              )}
             </Button>
           </div>
         </div>

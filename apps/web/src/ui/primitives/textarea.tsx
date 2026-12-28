@@ -33,19 +33,15 @@ function Textarea({
         render={(defaultProps) => (
           <textarea
             className={cn(
-              "field-sizing-content max-h-64 w-full rounded-[inherit] border-0 bg-transparent px-3 py-1.5 text-(color:--ex-text) outline-none placeholder:text-(color:--ex-text-muted) wrap-anywhere",
-              rows === undefined && "min-h-17.5 max-sm:min-h-20.5",
-              size === "sm" && "px-2.5 py-1",
-              size === "sm" && rows === undefined && "min-h-16.5 max-sm:min-h-19.5",
-              size === "lg" && "py-2",
-              size === "lg" && rows === undefined && "min-h-18.5 max-sm:min-h-21.5",
+              "field-sizing-content max-h-64 w-full rounded-[inherit] border-0 bg-transparent px-3 py-(--ex-textarea-inset) [--ex-textarea-inset:0.625rem] text-(color:--ex-text) outline-none placeholder:text-(color:--ex-text-muted) wrap-anywhere",
+              rows === undefined && "min-h-[calc(3lh+2*var(--ex-textarea-inset))]",
+              size === "sm" && "px-2.5 [--ex-textarea-inset:0.5rem]",
+              size === "lg" && "[--ex-textarea-inset:0.75rem]",
             )}
             style={
               rows === undefined
                 ? undefined
-                : {
-                    minHeight: `calc(${rows}lh + 2 * (var(--spacing) * ${size === "sm" ? 1 : size === "lg" ? 2 : 1.5} - 1px))`,
-                  }
+                : { minHeight: `calc(${rows}lh + 2 * var(--ex-textarea-inset))` }
             }
             data-slot="textarea"
             rows={rows}
