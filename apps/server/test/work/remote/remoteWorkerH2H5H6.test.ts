@@ -998,13 +998,11 @@ it.live(
               SELECT COUNT(*) AS count FROM inbound_peer_worker_runs
               WHERE status = 'completed' AND receipt_key LIKE 'h6-batch-%'
             `;
+            if (row?.count !== keys.length) yield* Effect.yieldNow;
             return row?.count ?? 0;
           }).pipe(
-            // A scheduler yield is not an I/O barrier; stay within a real time budget.
-            Effect.repeat({
-              schedule: Schedule.spaced("20 millis"),
-              until: (count) => count === keys.length,
-            }),
+            // Query the durable state; scheduler iterations do not measure SQLite progress.
+            Effect.repeat({ until: (count) => count === keys.length }),
             Effect.timeout("8 seconds"),
           ),
         );
@@ -1054,10 +1052,8 @@ it.live(
             const executor = yield* RemoteWorkerExecutor;
             // Wait until in-memory worker reaches completed phase while DB stays 'starting'.
             yield* executor.read(failKey).pipe(
-              Effect.repeat({
-                schedule: Schedule.spaced("20 millis"),
-                until: (entry) => entry?.phase === "completed",
-              }),
+              Effect.tap((entry) => (entry?.phase === "completed" ? Effect.void : Effect.yieldNow)),
+              Effect.repeat({ until: (entry) => entry?.phase === "completed" }),
               Effect.timeout("8 seconds"),
             );
             const [dbRow] = yield* sql<{ readonly status: string }>`
