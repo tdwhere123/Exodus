@@ -459,10 +459,19 @@ jobs:
             node apps/web/node_modules/playwright/cli.js install-deps chromium
           fi
 
-      - name: Test Web shards
+      # Keep Chromium in a separate process from unit tests that spin up their own
+      # Vite servers; unlimited parallel pages can lose the Vitest WebSocket on CI.
+      - name: Test Web unit shard
+        id: web_unit
+        working-directory: apps/web
+        run: vp test run --project unit --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+
+      - name: Test Web browser shard
         id: sharded_web
+        if: ${{ !cancelled() && (steps.web_unit.outcome == 'success' || steps.web_unit.outcome == 'failure') }}
+        working-directory: apps/web
         run: >-
-          vp run --filter @exodus/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+          vp test run --project browser --maxWorkers 2 --shard ${{ matrix.shard }}/${{ strategy.job-total }}
           --exclude '**/test/gallery/DomainCratesExhibit.browser.test.tsx'
           --exclude '**/test/performance/architectureBaseline.browser.test.tsx'
 

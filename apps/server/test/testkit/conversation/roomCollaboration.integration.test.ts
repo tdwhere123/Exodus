@@ -1135,7 +1135,7 @@ it.live(
           "tools/call",
           {
             name: UpdateSelfHabitsToolName,
-            arguments: { expectedRevision: 1, change: "HABIT_SHARED_FROM_ROOM_TO_MAIN" },
+            arguments: { expectedRevision: null, change: "HABIT_SHARED_FROM_ROOM_TO_MAIN" },
           },
           mcpSession,
         );
