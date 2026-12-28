@@ -1,5 +1,5 @@
 // Must load before react-dom so the fiber commit hook attaches cleanly.
-import { startCounting, stopCounting } from "../renderCounter";
+import { commitsSoFar, startCounting, stopCounting } from "../renderCounter";
 
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
 import {
@@ -439,6 +439,19 @@ describe("Frontend hotspot behavioral regressions", () => {
     await expect
       .element(screen.getByText("第 16 执行段 · 回合 1200 分析结论", { exact: false }))
       .toBeVisible();
+
+    // Tail text can be visible before the virtual rows and branch rail finish
+    // their initial measurements. Measure projection updates only after a full
+    // paint cycle with no layout-driven React commits.
+    await expect
+      .poll(async () => {
+        await nextAnimationFrame();
+        const before = commitsSoFar();
+        await nextAnimationFrame();
+        await nextAnimationFrame();
+        return commitsSoFar() - before;
+      })
+      .toBe(0);
 
     const primary = base.conversations[atomStore.ds.primaryConversationId];
     const primaryBotId = primary && "botId" in primary ? primary.botId : null;

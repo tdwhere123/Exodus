@@ -149,7 +149,8 @@ export function SpaceWorkspace({
   const anchorViewRef =
     anchor && !findViewLocation(snapshot.effectiveLayout, anchor.identityKey) ? anchor : null;
   const retainedKeepAliveKeys = useRetainedKeepAliveKeys(snapshot, registry, anchorViewRef);
-  const [stageWidthPx, setStageWidthPx] = useState<number>(0);
+  const resourceOpenRequest = snapshot.resourceOpenRequest;
+  const [stageSize, setStageSize] = useState({ width: 0, request: resourceOpenRequest });
   const [contextMenu, setContextMenu] = useState<TabContextMenuState | null>(null);
   const [outlets, setOutlets] = useState<ReadonlyMap<LayoutOutletSlot, HTMLElement>>(
     () => new Map(),
@@ -166,7 +167,7 @@ export function SpaceWorkspace({
   const { layout: effectiveLayout, presentation: effectivePresentation } = useResponsiveResources(
     snapshot,
     store,
-    stageWidthPx,
+    stageSize,
     stageRef,
     lastWorkspaceFocus,
     onWorkbenchHidden,
@@ -187,12 +188,23 @@ export function SpaceWorkspace({
   useLayoutEffect(() => {
     const stageEl = stageRef.current;
     if (!stageEl) return;
-    setStageWidthPx(stageEl.clientWidth);
-    return observeResize(stageEl, (entries) => {
-      const entry = entries[0];
-      if (entry) setStageWidthPx(entry.contentRect.width);
+    return observeResize(stageEl, () => {
+      const width = stageEl.clientWidth;
+      setStageSize((previous) => (previous.width === width ? previous : { ...previous, width }));
     });
   }, []);
+
+  // An explicit resource open may arrive before ResizeObserver catches up.
+  // Measure the committed layout before acknowledging that request.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- pairs a resource-open request with the current DOM width
+  useLayoutEffect(() => {
+    const width = stageRef.current?.clientWidth ?? 0;
+    setStageSize((previous) =>
+      previous.width === width && previous.request === resourceOpenRequest
+        ? previous
+        : { width, request: resourceOpenRequest },
+    );
+  }, [resourceOpenRequest]);
 
   const resourcesOpen = !effectiveLayout.resources.collapsed;
 
@@ -473,7 +485,7 @@ export function SpaceWorkspace({
               engine={internalEngine}
               registry={registry}
               frame={frame}
-              availableWidthPx={stageWidthPx}
+              availableWidthPx={stageSize.width}
               bindOutlet={bindOutlet}
               tabPanelIdBase={idBase}
               activityHeader={

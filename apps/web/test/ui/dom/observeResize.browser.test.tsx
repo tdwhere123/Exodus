@@ -93,4 +93,31 @@ describe("observeResize (LD-09 / E13 flushSync)", () => {
       globalThis.ResizeObserver = originalResizeObserver;
     }
   });
+
+  it("delivers resize-driven layout changes without entering the native observer loop", async () => {
+    const errors: string[] = [];
+    const onError = (event: ErrorEvent) => {
+      if (event.message.includes("ResizeObserver")) errors.push(event.message);
+    };
+    const target = document.createElement("div");
+    target.style.width = "100px";
+    target.style.height = "10px";
+    document.body.append(target);
+    window.addEventListener("error", onError);
+    const widths: number[] = [];
+    const stop = observeResize(target, ([entry]) => {
+      if (!entry) return;
+      const width = entry.contentRect.width;
+      widths.push(width);
+      if (width === 100) target.style.width = "200px";
+    });
+    try {
+      await expect.poll(() => widths).toEqual([100, 200]);
+      expect(errors).toEqual([]);
+    } finally {
+      stop();
+      window.removeEventListener("error", onError);
+      target.remove();
+    }
+  });
 });
