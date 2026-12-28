@@ -61,6 +61,17 @@ function readDecisionReceipt(raw: unknown, envelope: CommandEnvelope): CommandRe
   return null;
 }
 
+async function receiveDecision(
+  dispatch: TimelineProjectAccessCardProps["onDispatchEnvelope"],
+  envelope: CommandEnvelope,
+): Promise<unknown> {
+  try {
+    return await dispatch(envelope);
+  } catch {
+    return undefined;
+  }
+}
+
 function deriveFolderName(projectPath: string, projectTitle?: string | null): string {
   const title = projectTitle?.trim();
   if (title) return title;
@@ -168,37 +179,31 @@ export function TimelineProjectAccessCard({
       pending.decision !== "deny"
         ? gt("Could not approve folder access. Check that the folder is still available.")
         : gt("Could not decline folder access. Try again.");
-    try {
-      const raw = await onDispatchEnvelope(pending.envelope);
-      const receipt = readDecisionReceipt(raw, pending.envelope);
-      if (receipt === null) {
-        const cause =
-          typeof raw === "object" &&
-          raw !== null &&
-          "_tag" in raw &&
-          raw._tag === "Failure" &&
-          "cause" in raw
-            ? Cause.squash(raw.cause as Cause.Cause<unknown>)
-            : null;
-        setError(
-          (cause === null ? null : errorDisplayMessage(cause, resolveMessage)) ??
-            unconfirmedDecision,
-        );
-        // No matching receipt: never guess whether the Host committed this decision.
-        return;
-      }
+    const raw = await receiveDecision(onDispatchEnvelope, pending.envelope);
+    const receipt = readDecisionReceipt(raw, pending.envelope);
+    if (receipt === null) {
+      const cause =
+        typeof raw === "object" &&
+        raw !== null &&
+        "_tag" in raw &&
+        raw._tag === "Failure" &&
+        "cause" in raw
+          ? Cause.squash(raw.cause as Cause.Cause<unknown>)
+          : null;
+      // No matching receipt: never guess whether the Host committed this decision.
+      setError(
+        (cause === null ? null : errorDisplayMessage(cause, resolveMessage)) ?? unconfirmedDecision,
+      );
+    } else {
       setPendingDecision(null);
       if (receipt.outcome.kind === "success") {
         setLocalDecision(pending.decision === "deny" ? "declined" : "approved");
       } else {
         setError(fallback);
       }
-    } catch {
-      setError(unconfirmedDecision);
-    } finally {
-      inFlight.current = false;
-      setBusy(false);
     }
+    inFlight.current = false;
+    setBusy(false);
   };
 
   return (
