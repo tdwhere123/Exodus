@@ -119,7 +119,7 @@ it.effect(
           reason: "Inspect brainstorm notes",
         });
 
-        const approved = yield* decide({
+        const approval = {
           requestId: RequestId.make("approve-folder-access"),
           command: ApproveProjectGrantRequestCommand,
           payload: {
@@ -127,7 +127,8 @@ it.effect(
             expectedVersion: pendingRow!.version as never,
             access: "work",
           },
-        });
+        } as const;
+        const approved = yield* decide(approval);
         expect(approved.outcome.kind).toBe("success");
         if (approved.outcome.kind !== "success" || !("grant" in approved.outcome.value)) return;
 
@@ -136,6 +137,14 @@ it.effect(
         expect(approved.outcome.value.request.projectId).toBe(resolvedProjectId);
         expect(approved.outcome.value.grant.access).toBe("work");
         expect(approved.outcome.value.resumedSegmentBindingId).toBeNull();
+
+        // A lost response is reconciled under the original command identity.
+        expect(yield* decide(approval)).toEqual(approved);
+        const [effectiveGrant] = yield* sql<{ readonly revision: number }>`
+          SELECT revision FROM exodus_bot_project_grants
+          WHERE bot_id = ${mainCaller.botId} AND project_id = ${resolvedProjectId}
+        `;
+        expect(effectiveGrant?.revision).toBe(approved.outcome.value.grant.revision);
 
         const activeProjects = (yield* projects.snapshot).projects;
         expect(activeProjects).toHaveLength(1);
