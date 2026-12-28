@@ -6,6 +6,7 @@ import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -348,6 +349,31 @@ it.layer(
         expect(ptyAdapter.processes[0]!.killed).toBe(false);
         yield* manager.close({ threadId: "thread-1" });
       }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("does not close a replacement terminal using its predecessor's idle result", () =>
+    Effect.gen(function* () {
+      const inspecting = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        subprocessPollIntervalMs: 60_000,
+        subprocessInspector: () =>
+          Deferred.succeed(inspecting, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as({ hasRunningSubprocess: false, childCommand: null, processIds: [] }),
+          ),
+      });
+      yield* manager.open(openInput());
+      const closing = yield* manager
+        .closeIdle({ threadId: "thread-1" })
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.await(inspecting);
+      yield* manager.close({ threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID });
+      yield* manager.open(openInput());
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(closing);
+      expect(ptyAdapter.processes.map((process) => process.killed)).toEqual([true, false]);
+    }),
   );
 
   it.effect("keeps terminals that get input or output while closeIdle checks them", () =>
