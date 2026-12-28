@@ -252,7 +252,7 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
     return dispatchCommand(envelope);
   };
 
-  const handleApprovalDecision = (requestId: string, approve: boolean) => {
+  const handleApprovalDecision = (requestId: string, approve: boolean, once = false) => {
     const work = projected.delegation.workItem;
     if (work.status === "waiting" && work.waitingReason === "host_grant_approval") {
       const host = work.hostGrantRequest;
@@ -269,9 +269,17 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
     }
     const grantRequest = projected.projectGrantRequestsById[requestId];
     if (grantRequest) {
+      if (
+        !projected.requests.some(
+          (request) => request.id === requestId && request.status === "awaiting_user",
+        )
+      )
+        return;
+      if (grantRequest.targetKind === "project_access" && !props.canDecideHostGrants) return;
       const envelope = buildRespondProjectGrantEnvelope({
         request: grantRequest,
         approve,
+        once,
         requestId: createRequestId(),
       });
       void runCommand(envelope, requestId);
@@ -414,7 +422,7 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
             onOverrideQuestion: workCanAcceptAnswers
               ? (requestId, answer) => handleAnswerOrOverrideQuestion(requestId, answer, "override")
               : undefined,
-            onApproveRequest: (requestId) => handleApprovalDecision(requestId, true),
+            onApproveRequest: (requestId, once) => handleApprovalDecision(requestId, true, once),
             onDenyRequest: (requestId) => handleApprovalDecision(requestId, false),
           }
         : {})}

@@ -1,7 +1,14 @@
 import {
+  ApproveProjectGrantRequestCommand,
+  type ProjectGrantRequest,
+} from "@exodus/contracts/access";
+import {
+  EntityVersion,
   EnvironmentId,
+  ProjectGrantRequestId,
   ProjectId,
   RequestId,
+  RunId,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
@@ -18,7 +25,9 @@ import { render } from "../../../../render";
 import { emptyObservation, grantRequest } from "../../attention/attentionFixtures";
 import {
   BOT_ADA,
+  CONV_MAIN,
   TEST_ISO_TS,
+  makeWorkerAttempt,
   makeWorkerBaseDomainState,
   makeWorkerItem,
 } from "./workerTestFixtures";
@@ -162,3 +171,64 @@ it.each([
     await expect.element(button).not.toBeInTheDocument();
   },
 );
+
+it("shows the operation scope and forwards an exact once decision from the owning Worker", async () => {
+  const workId = WorkItemId.make("worker-project-consent");
+  const item = makeWorkerItem({ workItemId: workId });
+  const runId = RunId.make("worker-project-consent-run");
+  const attempt = makeWorkerAttempt(workId, { runId });
+  const consent: ProjectGrantRequest = {
+    requestId: ProjectGrantRequestId.make("worker-only-consent"),
+    targetKind: "project_access",
+    botId: BOT_ADA,
+    projectId: item.projectId,
+    operation: "write",
+    operationOrigin: { bindingId: attempt.bindingId, runId },
+    requestedAccess: "work",
+    conversationId: CONV_MAIN,
+    workItemId: null,
+    status: "pending",
+    reason: "Update the local project note",
+    decidedAt: null,
+    version: EntityVersion.make(2),
+    createdAt: TEST_ISO_TS,
+    updatedAt: TEST_ISO_TS,
+  };
+  const dispatch = vi.fn(async (_envelope: CommandEnvelope) => true);
+  await using screen = await render(
+    <div data-exodus-shell="" style={{ height: "85vh", width: "min(100vw,740px)" }}>
+      <WorkerLayerSurface
+        canDecideHostGrants
+        domainState={{
+          ...makeWorkerBaseDomainState(),
+          workItems: { [workId]: item },
+          workAttempts: { [attempt.attemptId]: attempt },
+          projectGrantRequests: { [consent.requestId]: consent },
+        }}
+        workItemId={workId}
+        dispatchCommand={dispatch}
+        createRequestId={() => RequestId.make("worker-once-choice")}
+      />
+    </div>,
+    { router: false },
+  );
+  const card = screen.getByText("Update the local project note");
+  await expect.element(card).toBeVisible();
+  await expect.element(screen.getByText("Allow edits and commands")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Allow for project", exact: true }))
+    .toBeVisible();
+  expect(dispatch).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Allow once", exact: true }).click();
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      command: ApproveProjectGrantRequestCommand,
+      payload: {
+        requestId: consent.requestId,
+        expectedVersion: consent.version,
+        access: "work",
+        once: true,
+      },
+    }),
+  );
+});

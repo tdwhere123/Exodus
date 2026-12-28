@@ -256,16 +256,25 @@ export function buildRespondWorkerApprovalEnvelope(input: {
 }
 
 export function buildRespondProjectGrantEnvelope(input: {
-  readonly request: Pick<ProjectGrantRequest, "requestId" | "version">;
+  readonly request: Pick<
+    ProjectGrantRequest,
+    "requestId" | "version" | "requestedAccess" | "operation"
+  >;
   readonly approve: boolean;
+  readonly once?: boolean;
   readonly requestId: RequestId;
 }): CommandEnvelope {
-  const builder = input.approve
-    ? makeApproveProjectGrantRequestEnvelope
-    : makeRejectProjectGrantRequestEnvelope;
-  return builder({
+  const base = {
     requestId: input.requestId,
     grantRequestId: input.request.requestId,
     expectedVersion: input.request.version,
-  });
+  };
+  return input.approve
+    ? makeApproveProjectGrantRequestEnvelope({
+        ...base,
+        ...(input.request.operation && input.request.requestedAccess
+          ? { access: input.request.requestedAccess, once: !!input.once }
+          : {}),
+      })
+    : makeRejectProjectGrantRequestEnvelope(base);
 }
