@@ -3,7 +3,11 @@ import type { StartWorkerPayload } from "@exodus/contracts/work";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import { workerDelegationCommandId } from "../../execution/binding/DispatchEffect.ts";
 import type { ExecutionSnapshotAdmission } from "../../execution/binding/executionSnapshots.ts";
-import { workerGoalSuffix, workerPromptMessageId, workerReportSuffix } from "../result/workCompletion.ts";
+import {
+  workerGoalSuffix,
+  workerPromptMessageId,
+  workerReportSuffix,
+} from "../result/workCompletion.ts";
 import type { ParentContext, PreparedWorkerAttempt, WorkerActor } from "./workAdmission.ts";
 
 // The persisted attempt and its dispatch must share the same launch mode and identities.

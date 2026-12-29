@@ -212,7 +212,9 @@ it.effect.each(["external edit", "matter pause"] as const)(
           now,
         }),
       );
-      expect((yield* readWorkAttemptInTx(worker.attempt.attemptId))?.phase).toBe("result_committed");
+      expect((yield* readWorkAttemptInTx(worker.attempt.attemptId))?.phase).toBe(
+        "result_committed",
+      );
       expect(
         yield* queryMatters(owner, { action: "workResults", matterId: matter.matterId }),
       ).toMatchObject({

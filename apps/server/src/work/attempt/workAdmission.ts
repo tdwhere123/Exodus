@@ -27,11 +27,7 @@ import { type ExecutionCallerContext } from "@exodus/contracts/access";
 import { MessageId as OriginMessageId } from "@exodus/contracts/conversation";
 import { type SkillId } from "@exodus/contracts/execution";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
-import type {
-  StartWorkerPayload,
-  WorkItem,
-  WorkOrigin,
-} from "@exodus/contracts/work";
+import type { StartWorkerPayload, WorkItem, WorkOrigin } from "@exodus/contracts/work";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import { isManagedSkill, type DiscoveredBotSkill } from "@exodus/shared/exodusSkills";
 import * as Context from "effect/Context";
@@ -610,7 +606,13 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
       : { workerRequiredArtifacts: payload.requiredArtifacts }),
   };
   const { attemptInput, dispatch } = planWorkerDispatch(
-    prepared, snapshot, payload, actor, origin?.threadId, parent, now,
+    prepared,
+    snapshot,
+    payload,
+    actor,
+    origin?.threadId,
+    parent,
+    now,
   );
   const accepted =
     resumeWorkItem !== undefined

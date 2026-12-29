@@ -228,7 +228,9 @@ export const bindRun = Effect.fn("MatterWorkTest.bindRun")(function* (main: Main
   };
 });
 
-export const bindWorker = Effect.fn("MatterWorkControlTest.bindWorker")(function* (attempt: WorkAttempt) {
+export const bindWorker = Effect.fn("MatterWorkControlTest.bindWorker")(function* (
+  attempt: WorkAttempt,
+) {
   const sql = yield* SqlClient.SqlClient;
   const snapshot = yield* readExecutionSnapshot({ snapshotId: attempt.executionSnapshotId! });
   if (!snapshot) return yield* Effect.die("Expected Worker snapshot");

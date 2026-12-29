@@ -72,13 +72,13 @@ const isRemoteWorkAttempt = Effect.fn("WorkService.isRemoteAttempt")(function* (
 const readActiveInteraction = Effect.fn("WorkService.readActiveInteraction")(function* (
   payload: AnswerWorkRuntimeRequestPayload,
 ) {
-      const tx = yield* SqlClient.SqlClient;
-      const [request] = yield* tx<{
-        readonly status: "pending" | "resolved";
-        readonly payload: string;
-        readonly nodeId: string;
-        readonly active: 0 | 1;
-      }>`
+  const tx = yield* SqlClient.SqlClient;
+  const [request] = yield* tx<{
+    readonly status: "pending" | "resolved";
+    readonly payload: string;
+    readonly nodeId: string;
+    readonly active: 0 | 1;
+  }>`
         SELECT request.status, request.payload_json AS payload, request.node_id AS nodeId,
           CASE WHEN work.current_attempt_id = attempt.attempt_id
             AND attempt.phase <> 'result_committed'
@@ -99,9 +99,9 @@ const readActiveInteraction = Effect.fn("WorkService.readActiveInteraction")(fun
               : tx`request.kind NOT IN ('user_input', 'dynamic_tool_call', 'auth_refresh')`
           }
       `;
-      if (request === undefined || (request.status === "pending" && request.active !== 1)) {
-        return yield* Effect.fail(invalidated);
-      }
+  if (request === undefined || (request.status === "pending" && request.active !== 1)) {
+    return yield* Effect.fail(invalidated);
+  }
   return request;
 });
 
