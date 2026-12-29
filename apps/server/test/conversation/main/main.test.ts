@@ -228,7 +228,12 @@ const makeUnitLayer = (options: {
 };
 
 describe("main runtime unit and control contracts", () => {
-  it.effect("binds a public feed request to one explicit, authorized Main message", () =>
+  it.effect.each([
+    { platform: "linux", architecture: "x64" },
+    { platform: "win32", architecture: "x64" },
+    { platform: "darwin", architecture: "x64" },
+    { platform: "darwin", architecture: "arm64" },
+  ] as const)("pins one public feed request on $platform/$architecture", ({ platform, architecture }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -279,11 +284,6 @@ describe("main runtime unit and control contracts", () => {
           kind: "error",
           error: { _tag: "permission_denied" },
         });
-        for (const platform of ["darwin", "win32"] as const) {
-          expect(
-            yield* setGrant(true, 0).pipe(Effect.provideService(HostProcess.Platform, platform)),
-          ).toEqual({ status: "unsupported" });
-        }
         expect(yield* setGrant(true, 0)).toMatchObject({
           status: "ready",
           revision: 1,
@@ -293,6 +293,15 @@ describe("main runtime unit and control contracts", () => {
         expect(yield* managePublicFeedGrant({ kind: "read", botId }, undefined)).toEqual({
           status: "restricted",
         });
+        expect(yield* managePublicFeedGrant({ kind: "read", botId }, operatorPrincipal)).toEqual({
+          status: "restricted",
+        });
+        expect(
+          yield* managePublicFeedGrant(
+            { kind: "set", botId, enabled: false, expectedRevision: 1 },
+            operatorPrincipal,
+          ),
+        ).toEqual({ status: "restricted" });
         const accepted = yield* dispatch<typeof MainSendCommand>(send("explicit"), operate);
         if (accepted.outcome.kind !== "success") throw new Error("Expected Main admission");
         const result = accepted.outcome.value;
@@ -489,19 +498,32 @@ describe("main runtime unit and control contracts", () => {
           kind: "error",
           error: { _tag: "permission_denied" },
         });
-        expect(yield* readGrant.pipe(Effect.provideService(HostProcess.Platform, "win32"))).toEqual(
-          { status: "unsupported" },
-        );
-        expect(
-          yield* setGrant(false, 4).pipe(Effect.provideService(HostProcess.Platform, "win32")),
-        ).toEqual({
-          status: "ready",
-          botId,
+        // Stored authorization and original receipts survive loss of runtime support.
+        const withoutProtectedHost = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(
+            Effect.provideService(HostProcess.Platform, "win32"),
+            Effect.provideService(HostProcess.Architecture, "arm64"),
+          );
+        expect(yield* withoutProtectedHost(readGrant)).toEqual(history);
+        expect(yield* withoutProtectedHost(setGrant(true, 4))).toEqual({
+          status: "unsupported",
+        });
+        expect(yield* withoutProtectedHost(setGrant(false, 3))).toEqual({ status: "conflict" });
+        expect(yield* withoutProtectedHost(setGrant(false, 4))).toEqual({
+          ...history,
           enabled: false,
           revision: 5,
         });
+        expect(yield* withoutProtectedHost(readGrant)).toEqual({ ...history, revision: 5 });
+        expect(yield* withoutProtectedHost(setGrant(true, 5))).toEqual({
+          status: "unsupported",
+        });
         expect(yield* sql`SELECT snapshot_id FROM exodus_execution_snapshots`).toHaveLength(4);
-      }).pipe(Effect.provide(layer), Effect.provideService(HostProcess.Platform, "linux"));
+      }).pipe(
+        Effect.provide(layer),
+        Effect.provideService(HostProcess.Platform, platform),
+        Effect.provideService(HostProcess.Architecture, architecture),
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
