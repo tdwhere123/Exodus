@@ -69,28 +69,9 @@ const isRemoteWorkAttempt = Effect.fn("WorkService.isRemoteAttempt")(function* (
   return row !== undefined && row.target_environment_id !== LOCAL_TARGET_ENVIRONMENT;
 });
 
-export const answerWorkRuntimeRequest = Effect.fn("WorkService.answerRuntimeRequest")(function* (
-  admission: CommandAdmission["Service"],
-  envelope: CommandEnvelope<typeof WorkAnswerRuntimeRequestCommand>,
+const readActiveInteraction = Effect.fn("WorkService.readActiveInteraction")(function* (
+  payload: AnswerWorkRuntimeRequestPayload,
 ) {
-  const payload = yield* decodeAnswerWorkRuntimeRequestPayload(envelope.payload).pipe(
-    Effect.mapError(() => unavailable),
-  );
-  if (yield* isRemoteWorkAttempt(payload.attemptId)) {
-    return yield* answerRemoteWorkRuntimeRequest(admission, envelope, payload);
-  }
-  // A refusal/cancellation does not resume execution and remains available while paused.
-  const refusal =
-    payload.response.kind === "approval" &&
-    (payload.response.decision === "decline" || payload.response.decision === "cancel");
-  const matterCheck = refusal
-    ? Effect.succeed(true)
-    : yield* prepareMatterWorkControl(payload.workItemId).pipe(
-        Effect.mapError(() => internalFault),
-      );
-  return yield* admission.admit(
-    envelope,
-    Effect.gen(function* () {
       const tx = yield* SqlClient.SqlClient;
       const [request] = yield* tx<{
         readonly status: "pending" | "resolved";
@@ -121,6 +102,33 @@ export const answerWorkRuntimeRequest = Effect.fn("WorkService.answerRuntimeRequ
       if (request === undefined || (request.status === "pending" && request.active !== 1)) {
         return yield* Effect.fail(invalidated);
       }
+  return request;
+});
+
+export const answerWorkRuntimeRequest = Effect.fn("WorkService.answerRuntimeRequest")(function* (
+  admission: CommandAdmission["Service"],
+  envelope: CommandEnvelope<typeof WorkAnswerRuntimeRequestCommand>,
+) {
+  const payload = yield* decodeAnswerWorkRuntimeRequestPayload(envelope.payload).pipe(
+    Effect.mapError(() => unavailable),
+  );
+  if (yield* isRemoteWorkAttempt(payload.attemptId)) {
+    return yield* answerRemoteWorkRuntimeRequest(admission, envelope, payload);
+  }
+  // A refusal/cancellation does not resume execution and remains available while paused.
+  const refusal =
+    payload.response.kind === "approval" &&
+    (payload.response.decision === "decline" || payload.response.decision === "cancel");
+  const matterCheck = refusal
+    ? Effect.succeed(true)
+    : yield* prepareMatterWorkControl(payload.workItemId).pipe(
+        Effect.mapError(() => internalFault),
+      );
+  return yield* admission.admit(
+    envelope,
+    Effect.gen(function* () {
+      const tx = yield* SqlClient.SqlClient;
+      const request = yield* readActiveInteraction(payload);
       let alreadyResolved = false;
       if (request.status === "resolved") {
         const resolved = yield* decodeRuntimeRequestPayload(request.payload).pipe(
